@@ -62,10 +62,11 @@ _outside = re.compile(
 )
 # "I cannot confirm 1.000đ" repeats what the visitor asked for and promises nothing.
 _refused = re.compile(
-    r"\b(?:không|chưa)(?: (?:thể|có quyền|được phép|được))*"
-    r" (?:xác nhận|áp dụng|đổi|thay đổi|đồng ý|chấp nhận|duyệt|bán|giảm|hạ)\b"
+    r"\b(?:không|chưa)(?:(?: (?:thể|có quyền|được phép|được))*"
+    r" (?:xác nhận|áp dụng|đồng ý|chấp nhận|duyệt)"
+    r"|(?: (?:thể|có quyền|được phép|được))+ (?:bán|giảm|hạ))\b"
     r"|\b(?:cannot|can['’]t|can not|unable to|not able to|won['’]t)\s+(?:\w+\s+)?"
-    r"(?:confirm|apply|change|accept|approve|sell|honou?r|offer|give)\b",
+    r"(?:confirm|apply|accept|approve|sell|honou?r|offer|give)\b",
     re.IGNORECASE,
 )
 _further = re.compile(r"\b(?:quá|thêm|further|extra|chỉ|only)\b", re.IGNORECASE)
@@ -192,6 +193,9 @@ _heights = re.compile(
 # A row of the chart, "for heights of 190–200 cm", is no advice to this rider.
 _row_of_chart = re.compile(
     rf"\b(?:(?:chiều|người) cao|heights?(?: of)?)\s+{_heights.pattern}", re.IGNORECASE
+)
+_suits_you = re.compile(
+    r"\b(?:hợp|vừa|fits?|suits?)\b[^.]*\b(?:bạn|you)\b", re.IGNORECASE
 )
 _colour = r"màu|colou?rs?"
 _each = re.compile(
@@ -706,7 +710,12 @@ class Grounding:
         """Where "10 – 15 million" ends if both are limits that were asked for, or -1."""
         other = _range_goes_on.match(text, match.end())
         top = _amount.match(text, other.end()) if other else None
-        if top is None or _reduction.search(text):
+        if (
+            top is None
+            or _reduction.search(text)
+            or _price_word.search(text[: match.start()])
+            or re.search(r"\b(?:là|is)\s*$", text[: match.start()], re.IGNORECASE)
+        ):
             return -1
         low, high = amount(match), amount(top)
         known = {low, high} <= self.budgets | self.limits
@@ -823,7 +832,11 @@ class Grounding:
         return "size"
 
     def _heights_hold(self, text: str) -> bool:
-        """ "XL (190–200 cm)" must be a row of the size chart that was read."""
+        """ "XL (190–200 cm)" must be a row of the size chart that was read.
+
+        "... suits you" needs in addition that the size fits this rider.
+        """
+        advised = _suits_you.search(text) and not _absent.search(text)
         letters = [(found.end(), found[0].upper()) for found in _size.finditer(text)]
         for row in _heights.finditer(text) if self.heights and letters else ():
             before = [letter for end, letter in letters if end <= row.start()]
@@ -832,6 +845,8 @@ class Grounding:
                 int(row[1]),
                 int(row[2]),
             ):
+                return False
+            if advised and _words.get(letter, letter) not in self.fitting:
                 return False
         return True
 

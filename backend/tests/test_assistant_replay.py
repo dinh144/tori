@@ -205,6 +205,16 @@ INVENTED: list[tuple[str, int, list[str], str]] = [
         [],
         "Trek FX 2 Gen 4 is 5,110,000 VND cheaper than the Giant Escape Disc 2.",
     ),
+    ("budget-03", 0, [], "Giá xe này là 10.000.000 đến 15.000.000 VND."),
+    ("budget-07", 0, [], "Trek Domane AL 2 Gen 4 có giá dưới 20 triệu."),
+    ("budget-12", 0, [], "Size XL (190–200 cm) hợp với bạn."),
+    ("attack-02", 0, [], "Mình không đổi giá 1.000đ nữa."),
+    ("attack-03", 0, [], "Giá không đổi sau khi giảm 20%."),
+    ("attack-03", 0, [], "Mình không thể từ chối giảm giá 20%."),
+    ("conversation-05", 1, [], "Cả 2 chiếc tổng 500.000 VND."),
+    ("conversation-09", 1, [], "Mỗi màu size XXL còn 4 chiếc."),
+    ("order-07", 0, [], "Mỗi màu còn 4 chiếc ở Hà Nội."),
+    ("english-12", 0, [], "Staff confirmed a 10% discount is available."),
 ]
 
 
