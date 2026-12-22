@@ -14,6 +14,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import audit_change
+from tori.availability import on_show
 from tori.catalogue import media_view, variant_media_id
 from tori.checkout import (
     CartItem,
@@ -551,6 +552,7 @@ def parts(
                         host_lot=next(iter(hosts)),
                         attachment_lot=next(iter(lots)),
                     ),
+                    public=False,
                 )
                 status, reason = decision.result, decision.reason
             options.append(
@@ -589,7 +591,10 @@ def product_parts(
 ) -> list[dict[str, Any]]:
     host = db.scalar(
         active_variants().where(
-            Product.slug == slug, Variant.sku == sku, Variant.bike_id.is_not(None)
+            Product.slug == slug,
+            Variant.sku == sku,
+            Variant.bike_id.is_not(None),
+            on_show(),
         )
     )
     if not host:

@@ -12,7 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from tori.availability import sellable_quantity, sellable_variant
+from tori.availability import on_show, sellable_quantity, sellable_variant
 from tori.db import Database, database_engine
 from tori.models import (
     Inventory,
@@ -99,7 +99,7 @@ def snapshot(shop: StoreCode, locale: Locale, sku: str | None) -> StockSnapshot:
                     StockPairRevision.variant_id == Variant.id,
                 ),
             )
-            .where(sellable_variant())
+            .where(sellable_variant(), on_show())
             .group_by(Variant.sku, ProductTranslation.name, StockPairRevision.revision)
         )
         if sku is not None:

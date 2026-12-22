@@ -6,9 +6,10 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
-from sqlalchemy import Select, select, tuple_
+from sqlalchemy import Select, select, true, tuple_
 from sqlalchemy.orm import Session
 
+from tori.availability import on_show
 from tori.db import Database
 from tori.models import HardwareFitEvidence, Inventory, Product, Variant, unverified_lot
 
@@ -204,12 +205,14 @@ def fit_pairs(
     return pairs
 
 
-def check_hardware(db: Session, check: Check) -> Decision:
+def check_hardware(db: Session, check: Check, *, public: bool = True) -> Decision:
+    """Staff and the owner of a bike also get an answer when it is not published."""
     variants = {
         row.sku: row
         for row in db.scalars(
             active_variants().where(
-                Variant.sku.in_([check.host_sku, check.attachment_sku])
+                Variant.sku.in_([check.host_sku, check.attachment_sku]),
+                on_show() if public else true(),
             )
         )
     }
