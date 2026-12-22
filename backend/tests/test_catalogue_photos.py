@@ -37,7 +37,11 @@ def test_every_catalogue_photo_is_a_file_of_ours() -> None:
             path = public / url[1:]
             assert path.is_file(), url
             assert image_format(path.read_bytes()) == "webp", url
-            used.add(path)
+            # The product page shows the small copy in its row of photos.
+            small = path.with_name(f"{path.stem}-160.webp")
+            assert small.is_file(), url
+            assert small.stat().st_size < 12 * 1024, url
+            used |= {path, small}
     stored = {path for path in (public / "photos").rglob("*") if path.is_file()}
     assert stored == used
     assert sum(path.stat().st_size for path in stored) < 12 * 1024 * 1024

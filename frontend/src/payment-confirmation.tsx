@@ -7,6 +7,8 @@ import { Button } from "./components/ui/button";
 
 export type CardConfirmation = ComponentType<{ clientSecret: string; locale: Locale; dark: boolean; onSubmitted: () => void }>;
 
+export const testMode = { vi: "Chế độ thử: không trừ tiền thật.", en: "Test mode: no real money is charged." };
+
 const messages = {
   vi: {
     title: "Xác nhận thanh toán bằng thẻ", reference: "Mã đơn hàng", loading: "Đang kiểm tra phiên thanh toán…",
@@ -54,6 +56,7 @@ export function PaymentConfirmation({ orderId, locale, dark, confirmation: Confi
   return <section className="checkout-page">
     <h1 tabIndex={-1} ref={heading}>{text.title}</h1>
     <p>{text.reference}: <strong>{orderId}</strong></p>
+    <p>{testMode[locale]}</p>
     {Confirm && clientSecret
       ? <Confirm clientSecret={clientSecret} locale={locale} dark={dark} onSubmitted={() => { setClientSecret(undefined); void navigate(resultPath, { replace: true }); }} />
       : <>{(checked || busy) && <p role="status">{busy ? text.loading : text.waiting}</p>}<Button disabled={busy} onClick={() => void checkSession()}>{checked ? text.retry : text.open}</Button></>}

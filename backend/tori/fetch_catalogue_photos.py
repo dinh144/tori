@@ -97,6 +97,17 @@ def convert(content: bytes, *, pad: bool) -> bytes:
     ).stdout
 
 
+def thumbnail(image: bytes) -> bytes:
+    """The small copy that the row of photo buttons shows."""
+    return subprocess.run(
+        ["magick", "webp:-", "-resize", "160x160>", "-quality", "72", "webp:-"],
+        input=image,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    ).stdout
+
+
 def main() -> None:
     records = json.loads(catalogue.read_text(encoding="utf-8"))
     for record in records:
@@ -125,6 +136,10 @@ def main() -> None:
                     "source_url": source,
                 }
                 photo.pop("local_file", None)
+            file = public / photo["url"][1:]
+            small = file.with_name(f"{file.stem}-160.webp")
+            if not small.is_file():
+                small.write_bytes(thumbnail(file.read_bytes()))
             kept.append(photo)
         record["photos"] = kept
         if not kept and "photos" not in record["missing"]:

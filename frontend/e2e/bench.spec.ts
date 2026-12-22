@@ -222,6 +222,7 @@ test.describe("manual WebGL opening", () => {
 
 test("unlocks the mount buttons when the opening misses its next frame", async ({ page, isMobile }) => {
   test.skip(isMobile, "Phones start on the still without the opening animation");
+  test.setTimeout(60_000);
   await page.addInitScript(() => {
     Object.defineProperty(window, "devicePixelRatio", { value: 0.5 });
     const getContext = HTMLCanvasElement.prototype.getContext;
@@ -250,6 +251,8 @@ test("unlocks the mount buttons when the opening misses its next frame", async (
   });
   await page.goto("/bench", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: "Xoay xe 30°" })).toBeVisible({ timeout: 12_000 });
+  // The buttons stay hidden until the opening ends. A slow software renderer needs more than the default 5 s for that.
+  await expect(page.locator(".bench-canvas")).toHaveAttribute("data-opening", "false", { timeout: 20_000 });
   const handlebar = page.getByRole("button", { name: "Ghi đông", exact: true });
   await expect(handlebar).toBeVisible();
   expect(await page.evaluate(() => Reflect.get(window, "benchTestOpeningFrameHeld"))).toBe(true);
@@ -268,6 +271,8 @@ test("keeps the light opening headline at 3:1 in rendered frames", async ({ page
   await page.clock.pauseAt(Date.now() + 1000);
   await page.goto("/bench");
   const heading = page.locator("#bench-heading");
+  // React holds a lazy page back with a timer, and the clock stands still.
+  await expect.poll(async () => { await page.clock.runFor(100); return heading.count(); }).toBe(1);
   await expect(heading).toHaveAttribute("data-ready", "true");
   await expect(page.locator(".bench-stage")).toHaveAttribute("data-intro", "true");
 

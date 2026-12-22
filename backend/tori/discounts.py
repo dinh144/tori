@@ -130,8 +130,9 @@ def allocate_discount(
 # The amounts that one payment can carry. Cash at the counter has no maximum.
 charge_limits = {
     # Local fixture minimums, to be verified for the merchant's settlement account.
-    # Maximum: eight digits, as before. Stripe's page now allows more for cards: 9 digits
-    # for American Express, 12 for most others. https://docs.stripe.com/currencies
+    # Maximum: "up to eight digits", https://docs.stripe.com/api/payment_intents/create
+    # Stripe's https://docs.stripe.com/currencies allows cards 9 to 12 digits instead, so
+    # raise this only after a test payment of the larger amount.
     ("card", "USD"): (50, 99_999_999),
     ("card", "VND"): (10_000, 99_999_999),
     # Minimum: https://sandbox.vnpayment.vn/apis/docs/faqs/ which gives no maximum of

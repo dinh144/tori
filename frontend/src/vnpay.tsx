@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { formatPrice, shopRequest } from "./api";
 import type { Currency, Locale, ShopApiError } from "./api";
 import { Button } from "./components/ui/button";
+import { testMode } from "./payment-confirmation";
 
 // The only host that may receive the customer, whatever the server answers.
 const gateway = "https://sandbox.vnpayment.vn/";
@@ -35,9 +36,9 @@ const messages = {
   },
 };
 
-export function useVnpay(cardReady: boolean, locale: Locale) {
+export function useVnpay(cardReady: boolean, locale: Locale, saved = false) {
   const [available, setAvailable] = useState(false);
-  const [chosen, setChosen] = useState(false);
+  const [chosen, setChosen] = useState(saved);
   const [refusal, refuse] = useState<Refusal>();
   // A card pays in USD on the English page, where another limit applies.
   useEffect(() => { refuse(undefined); }, [locale]);
@@ -48,7 +49,7 @@ export function useVnpay(cardReady: boolean, locale: Locale) {
     }, () => undefined);
     return () => { active = false; };
   }, []);
-  return { available, cardReady, selected: available && (chosen || !cardReady), choose: setChosen, refusal, refuse };
+  return { available, cardReady, chosen, selected: available && (chosen || !cardReady), choose: setChosen, refusal, refuse };
 }
 
 export function PaymentChoice({ vnpay, locale, onChange }: { vnpay: ReturnType<typeof useVnpay>; locale: Locale; onChange: () => void }) {
@@ -105,6 +106,7 @@ export function VnpayPayment({ orderId, locale }: { orderId: string; locale: Loc
     <h1 tabIndex={-1} ref={heading}>{text.title}</h1>
     <p>{text.reference}: <strong>{orderId}</strong></p>
     <p>{text.explain}</p>
+    <p>{testMode[locale]}</p>
     {state !== "ready" && <p role={state === "failed" ? "alert" : "status"}>{state === "failed" ? text.failed : text.loading}</p>}
     <Button disabled={state === "busy"} onClick={() => void open()}>{text.open}</Button>
     <Link to={`${orderPath}/result`}>{text.status}</Link>

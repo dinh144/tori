@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { formatPrice, ShopApiError, shopRequest } from "./api";
 import type { Cart, Currency, Locale } from "./api";
-import { useCart } from "./cart";
+import { cartProblems, PickupOnly, pickupOnlyNames, useCart } from "./cart";
+import { clearDraft, readDraft, writeDraft } from "./checkout-draft";
 import { Button } from "./components/ui/button";
+import { FieldError } from "./components/ui/field";
 import { Input } from "./components/ui/input";
 import { RewardRules, rewardNumber, WaitingPoints, type Wallet } from "./rewards";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
-import { PaymentConfirmation } from "./payment-confirmation";
-import type { CardConfirmation } from "./payment-confirmation";
+import { PaymentConfirmation, testMode } from "./payment-confirmation";
+import { cardConfirmation as confirmation } from "./card-confirmation";
 import { PlacePicker } from "./place-picker";
 import type { Province } from "./place-picker";
 import { chargeRefusal, PaymentChoice, useVnpay, VnpayPayment } from "./vnpay";
@@ -17,7 +19,10 @@ import { chargeRefusal, PaymentChoice, useVnpay, VnpayPayment } from "./vnpay";
 interface Store { id: number; code: string; name_vi: string; name_en: string }
 interface Slot { id: number; starts_at: string; available: number }
 interface Offer {
+  checkout_id: string;
+  cart_revision: number;
   currency: Currency;
+  payment_method: string | null;
   fee_minor: number;
   discount_minor: number;
   reward_minor?: number;
@@ -30,20 +35,47 @@ interface Offer {
   services: { id: string; name: string; starts_at: string; ends_at: string; net_minor: number; no_show_fee_minor: number; no_show_refund_minor: number; fitted_return_terms: { revision: number; notice_vi: string; notice_en: string } | null }[];
 }
 interface Preview extends Offer { pickup_earliest_at: string | null; first_pickup_slot_id: number | null }
-interface Quote extends Offer { quote_id: string; checkout_id: string; cart_revision: number; expires_at: string }
+interface Quote extends Offer { quote_id: string; expires_at: string }
 interface PayResult { order_id: string; state: string }
+
+/** Kept for a reload of this tab. Never a card value, a payment session, an access token or the key of a payment attempt. */
+interface Draft {
+  contact: { name: string; email: string; phone: string };
+  ready: boolean;
+  method: "pickup" | "delivery";
+  vnpay: boolean;
+  store: string;
+  province: string;
+  ward: string | null;
+  address: string;
+  codes: string[];
+  points?: string;
+  slots: Slot[];
+  slot: string;
+  preview?: Preview;
+  quote?: Quote & { cart: Cart };
+}
+
+const contactFields = ["name", "email", "phone"] as const;
+// The request field that the server names in a 422, and the input it belongs to.
+const serverFields = { name: "name", email: "email", phone: "phone", pickup_store_id: "store", pickup_slot_id: "slot", delivery_locality: "province", delivery_address: "address", discount_codes: "code", reward_points: "points" } as const;
+type Field = (typeof serverFields)[keyof typeof serverFields] | "ward";
+
+const wrongContact = (contact: Draft["contact"]) => contactFields.filter((field) =>
+  field === "email" ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim()) : !contact[field].trim());
 
 const messages = {
   vi: {
     vnpayPay: "Tiếp tục đến VNPay", vnpayUnavailable: "VNPay hiện chưa sẵn sàng. Đơn chưa được đặt. Hãy quay lại và chọn cách thanh toán khác.",
     linkedBikeUnavailable: "Xe đạp liên kết không còn khả dụng. Hãy xóa phụ tùng liên kết đó khỏi giỏ hàng rồi thử lại.",
     rewards: "Điểm thưởng", rewardPoints: "Điểm muốn dùng", rewardBalance: "Điểm đang có", rewardMost: "Đơn này dùng được tối đa", rewardFew: "Chưa đủ điểm hoặc tiền hàng để dùng điểm cho đơn này.", rewardOrCode: "Chỉ dùng được điểm hoặc mã giảm giá. Hãy để trống một trong hai.", rewardDiscount: "Giảm từ điểm thưởng", rewardEarn: "Điểm sẽ tích khi hoàn tất đơn", rewardError: "Không thể dùng số điểm này. Hãy xem số dư và điều kiện dùng điểm rồi thử lại.",
-    checkout: "Thanh toán", steps: ["Liên hệ", "Nhận hàng", "Kiểm tra đơn"], cart: "Quay lại giỏ hàng", back: "Quay lại", next: "Tiếp tục", review: "Kiểm tra đơn", empty: "Giỏ hàng đang trống.",
+    checkout: "Thanh toán", steps: ["Liên hệ", "Nhận hàng", "Kiểm tra đơn"], cart: "Quay lại giỏ hàng", back: "Quay lại", next: "Tiếp tục", review: "Kiểm tra đơn", empty: "Giỏ hàng đang trống.", fixCart: "Hãy sửa giỏ hàng rồi tiếp tục.",
     goodsOnly: "Mã giảm giá chỉ áp dụng cho sản phẩm, không áp dụng cho dịch vụ xưởng.", remainder: "Số tiền hoàn lại nếu vắng hẹn", minutes: (value: number) => `${value} phút`,
     workshopTerms: "Bạn có thể tự đổi lịch đến 24 giờ trước giờ hẹn; sau đó hãy nhờ xưởng hỗ trợ. Hủy trước giờ hẹn được hoàn toàn bộ tiền dịch vụ. Phí vắng hẹn là 30% số tiền dịch vụ đã trả và chỉ áp dụng khi nhân viên ghi nhận lý do từ 15 phút sau giờ hẹn.",
     refundTerms: "Tiền hoàn được xử lý sau khi xác nhận hủy hoặc ghi nhận vắng hẹn. Thời điểm tiền về thẻ tùy thuộc vào ngân hàng. Nếu xưởng có lỗi hoặc ghi nhận vắng hẹn nhầm, bạn được hoàn đủ tiền dịch vụ; khoản hoàn trước đó sẽ được trừ khỏi số tiền còn phải hoàn.",
     complaints: "Nếu có tranh chấp về phí vắng hẹn, hãy liên hệ xưởng đã đặt và cung cấp mã đơn hàng để yêu cầu xem xét.",
-    name: "Họ và tên", email: "Email", phone: "Điện thoại", method: "Cách nhận hàng", pickup: "Nhận tại cửa hàng", delivery: "Giao hàng", choose: "Chọn một mục", store: "Cửa hàng", province: "Tỉnh hoặc thành phố", ward: "Phường, xã hoặc đặc khu", placeSearch: "Gõ để tìm", noPlace: "Không tìm thấy", address: "Số nhà, tên đường", promos: "Mã giảm giá (tối đa 3)", code: "Mã", slots: "Giờ nhận hàng", noSlots: "Chưa có giờ nhận hàng phù hợp. Hãy chọn cửa hàng khác hoặc giao hàng.",
+    name: "Họ và tên", email: "Email", phone: "Điện thoại", method: "Cách nhận hàng", pickup: "Nhận tại cửa hàng", delivery: "Giao hàng", choose: "Chọn một mục", store: "Cửa hàng", province: "Tỉnh hoặc thành phố", ward: "Phường, xã hoặc đặc khu", placeSearch: "Gõ để tìm", noPlace: "Không tìm thấy", address: "Số nhà, tên đường", promos: "Có mã giảm giá?", code: "Mã giảm giá", addCode: "Thêm mã", removeCode: "Xóa mã", codeLimit: "Dùng được tối đa 3 mã.",
+    fix: { name: "Hãy nhập họ và tên.", email: "Hãy nhập đúng email, ví dụ ten@example.com.", phone: "Hãy nhập số điện thoại.", store: "Hãy chọn cửa hàng.", slot: "Hãy chọn giờ nhận hàng.", province: "Hãy chọn tỉnh hoặc thành phố trong danh sách.", ward: "Hãy chọn phường, xã hoặc đặc khu trong danh sách.", address: "Hãy nhập số nhà và tên đường.", code: "Mã này không dùng được hoặc đã có trong danh sách.", points: "Hãy nhập số điểm trong mức được dùng cho đơn này, hoặc để trống." }, slots: "Giờ nhận hàng", noSlots: "Chưa có giờ nhận hàng phù hợp. Hãy chọn cửa hàng khác hoặc giao hàng.",
     transfer: (minimum: number, maximum: number) => `Chuyển hàng trong ${minimum}–${maximum} ngày. Chọn giờ nhận sau khi cửa hàng báo hàng đã đến.`,
     loading: "Đang tải…", error: "Không thể hoàn tất yêu cầu. Hãy thử lại.", cartError: "Không thể tải giỏ hàng.", changed: "Giỏ hàng hoặc báo giá đã thay đổi. Hãy kiểm tra lại cách nhận hàng.", unavailable: "Lựa chọn này không còn hàng hoặc không còn chỗ. Hãy chọn lại.", rate: "Chưa có tỷ giá USD. Hãy chuyển sang Tiếng Việt · VND để tiếp tục.", stale: "Đang dùng tỷ giá gần nhất có sẵn.", deliveryError: "Không thể giao các sản phẩm này đến khu vực đã chọn. Hãy thử nhận tại cửa hàng.", discountError: "Không thể áp dụng các mã giảm giá đã nhập.", cardUnavailable: "Thanh toán bằng thẻ hiện chưa sẵn sàng. Đơn chưa được đặt và hàng chưa được giữ. Hãy thử lại sau.",
     discount: "Giảm giá", fee: "Phí giao hàng", total: "Tổng thanh toán", expiry: "Báo giá có hiệu lực đến", reserved: "Hàng và lịch được giữ trong 30 phút khi bắt đầu thanh toán. Nếu xác nhận đến muộn, đơn chỉ được giữ khi vẫn còn hàng và chỗ; nếu không, khoản thanh toán được hoàn lại toàn bộ.", pay: "Tiếp tục thanh toán bằng thẻ", free: "Đặt đơn không cần thanh toán", errors: "Hãy kiểm tra lại các thông tin đã nhập.", consent: "Tôi đã đọc và đồng ý với điều kiện trả hàng đối với phụ kiện đã lắp.", noShow: "Phí vắng hẹn", promised: "Dự kiến giao", workshopOnly: "Đơn này chỉ gồm dịch vụ xưởng.", kept: "Đơn hàng đã được xác nhận", pending: "Đơn hàng đang chờ xác nhận", reference: "Mã đơn hàng", unresolved: "Chưa xác nhận đã thanh toán. Không thanh toán lại cho cùng đơn hàng.",
@@ -52,64 +84,114 @@ const messages = {
     vnpayPay: "Continue to VNPay", vnpayUnavailable: "VNPay is not available right now. No order was placed. Go back and choose another payment method.",
     linkedBikeUnavailable: "The linked bike is no longer available. Remove the linked part from your cart and try again.",
     rewards: "Reward points", rewardPoints: "Points to use", rewardBalance: "Available points", rewardMost: "Most you can use on this order", rewardFew: "You do not have enough points, or enough goods in the cart, to use points on this order.", rewardOrCode: "Use either points or discount codes. Leave one of them empty.", rewardDiscount: "Points discount", rewardEarn: "Points you earn when the order is finished", rewardError: "These points cannot be used. Check your balance and the terms, then try again.",
-    checkout: "Checkout", steps: ["Contact", "Fulfilment", "Review"], cart: "Back to cart", back: "Back", next: "Continue", review: "Review order", empty: "Your cart is empty.",
+    checkout: "Checkout", steps: ["Contact", "Fulfilment", "Review"], cart: "Back to cart", back: "Back", next: "Continue", review: "Review order", empty: "Your cart is empty.", fixCart: "Change your cart, then continue.",
     goodsOnly: "Discount codes apply to goods only, not workshop services.", remainder: "No-show refund", minutes: (value: number) => `${value} min`,
     workshopTerms: "Move your booking online up to 24 hours before it starts. After that, ask the shop. Cancel before the start for a full service refund. The 30% no-show fee applies only if staff record a reason at least 15 minutes after the scheduled start.",
     refundTerms: "Refunds are processed after cancellation is confirmed or a no-show is recorded. When the credit reaches your card depends on your bank. If the shop is at fault or marked you absent in error, you are entitled to a full service refund, less any amount already refunded.",
     complaints: "To dispute a no-show fee, contact the shop you booked with and give your order reference so they can review it.",
-    name: "Full name", email: "Email", phone: "Phone", method: "Fulfilment method", pickup: "Store pickup", delivery: "Delivery", choose: "Choose an option", store: "Store", province: "Province or city", ward: "Ward, commune or special zone", placeSearch: "Type to search", noPlace: "No match", address: "House number and street", promos: "Discount codes (up to 3)", code: "Code", slots: "Pickup time", noSlots: "No eligible pickup times. Choose another store or try delivery.",
+    name: "Full name", email: "Email", phone: "Phone", method: "Fulfilment method", pickup: "Store pickup", delivery: "Delivery", choose: "Choose an option", store: "Store", province: "Province or city", ward: "Ward, commune or special zone", placeSearch: "Type to search", noPlace: "No match", address: "House number and street", promos: "Have a discount code?", code: "Discount code", addCode: "Add code", removeCode: "Remove code", codeLimit: "You can use up to 3 codes.",
+    fix: { name: "Enter your full name.", email: "Enter a valid email, for example name@example.com.", phone: "Enter your phone number.", store: "Choose a store.", slot: "Choose a pickup time.", province: "Choose a province or city from the list.", ward: "Choose a ward, commune or special zone from the list.", address: "Enter your house number and street.", code: "This code cannot be used or is already in the list.", points: "Enter points within the limits for this order, or leave this empty." }, slots: "Pickup time", noSlots: "No eligible pickup times. Choose another store or try delivery.",
     transfer: (minimum: number, maximum: number) => `Transfer takes ${minimum}–${maximum} days. Choose a pickup time once the store confirms arrival.`,
     loading: "Loading…", error: "Could not complete your request. Try again.", cartError: "Could not load your cart.", changed: "Your cart or quote changed. Review fulfilment again.", unavailable: "Stock or appointments are no longer available for this selection. Choose again.", rate: "USD pricing is unavailable. Switch to Tiếng Việt · VND to continue.", stale: "Using the last available exchange rate.", deliveryError: "These items cannot ship to the selected area. Try store pickup.", discountError: "The entered discount codes cannot be applied.", cardUnavailable: "Card payment is not available right now. No order was placed and nothing is held. Try again later.",
     discount: "Discount", fee: "Delivery fee", total: "Total", expiry: "Quote valid until", reserved: "Stock and appointments are held for 30 minutes when payment starts. A late confirmation keeps the order only if stock and appointments are still available; otherwise, the whole payment is refunded.", pay: "Continue to card payment", free: "Place order without payment", errors: "Check the details you entered.", consent: "I have read and agree to the fitted-accessory return terms.", noShow: "No-show fee", promised: "Estimated delivery", workshopOnly: "This order contains workshop services only.", kept: "Order confirmed", pending: "Order awaiting confirmation", reference: "Order reference", unresolved: "Payment is not confirmed. Do not repay the same order.",
   },
 };
 
+type ErrorCode = "error" | "vnpayUnavailable" | "changed" | "unavailable" | "linkedBikeUnavailable" | "rate" | "deliveryError" | "discountError" | "rewardError" | "cardUnavailable" | "errors";
+
+const serverWrong = (error: ShopApiError) => error.fields.flatMap((field) => serverFields[field as keyof typeof serverFields] ?? []);
+
 function timestamp(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
 }
 
-export function CheckoutPage({ locale, dark, confirmation }: { locale: Locale; dark: boolean; confirmation?: CardConfirmation }) {
+export function CheckoutPage({ locale, dark }: { locale: Locale; dark: boolean }) {
   const [params] = useSearchParams();
   const orderId = params.get("payment");
   if (orderId && params.get("method") === "vnpay") return <VnpayPayment key={orderId} orderId={orderId} locale={locale} />;
   if (orderId) return <PaymentConfirmation key={orderId} orderId={orderId} locale={locale} dark={dark} confirmation={confirmation} />;
-  return <CheckoutForm locale={locale} cardReady={!!confirmation} />;
+  return <Checkout locale={locale} cardReady={!!confirmation} />;
 }
 
-function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolean }) {
+/** Waits for the cart, because a saved draft counts only for the checkout it was typed in. */
+function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean }) {
+  const { cart, refresh, notice } = useCart();
+  const [opened, setOpened] = useState(cart);
+  const text = messages[locale];
+  useEffect(() => { void refresh(); }, [refresh]);
+  if (cart && !opened) setOpened(cart);
+  if (opened) return <CheckoutForm locale={locale} cardReady={cardReady} checkoutId={opened.checkout_id} />;
+  return <section className="checkout-page">
+    <Link to="/cart">← {text.cart}</Link>
+    <h1>{text.checkout}</h1>
+    <p role="status">{notice ? text.cartError : text.loading}</p>
+  </section>;
+}
+
+function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardReady: boolean; checkoutId: string }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params] = useSearchParams();
   const { cart: liveCart, refresh, notice } = useCart();
-  const vnpay = useVnpay(cardReady, locale);
-  const paymentMethod = vnpay.selected ? { payment_method: "vnpay" } : {};
-  const paymentPath = (id: string, byVnpay: boolean) => `/checkout?payment=${id}${byVnpay ? "&method=vnpay" : ""}`;
-  const [step, setStep] = useState(0);
-  const [contact, setContact] = useState({ name: "", email: "", phone: "" });
-  const [method, setMethod] = useState<"pickup" | "delivery">("pickup");
+  const [draft] = useState(() => readDraft<Draft>(checkoutId));
+  const [contact, setContact] = useState(draft?.contact ?? { name: "", email: "", phone: "" });
+  const [ready, setReady] = useState(draft?.ready ?? false);
+  const vnpay = useVnpay(cardReady, locale, draft?.vnpay);
+  const [chosenMethod, setMethod] = useState(draft?.method ?? "pickup");
   const [stores, setStores] = useState<Store[]>([]);
   const [provinces, setProvinces] = useState<Province[]>([]);
-  const [store, setStore] = useState("");
-  const [province, setProvince] = useState<Province | null>(null);
-  const [ward, setWard] = useState<string | null>(null);
-  const [address, setAddress] = useState("");
-  const [codes, setCodes] = useState(["", "", ""]);
+  const [store, setStore] = useState(draft?.store ?? "");
+  const [provinceCode, setProvinceCode] = useState(draft?.province ?? "");
+  const province = provinces.find((place) => place.code === provinceCode) ?? null;
+  const [ward, setWard] = useState(draft?.ward ?? null);
+  const [address, setAddress] = useState(draft?.address ?? "");
+  const [codes, setCodes] = useState(draft?.codes ?? []);
   const [wallet, setWallet] = useState<Wallet>();
-  const [rewardPoints, setRewardPoints] = useState("");
-  const [slots, setSlots] = useState<Slot[]>([]);
-  const [slot, setSlot] = useState("");
-  const [preview, setPreview] = useState<Preview>();
-  const [quote, setQuote] = useState<Quote & { cart: Cart }>();
+  const [rewardPoints, setRewardPoints] = useState(draft?.points ?? "");
+  const [typedCode, setTypedCode] = useState("");
+  const [promoOpen, setPromoOpen] = useState(false);
+  const [slots, setSlots] = useState(draft?.slots ?? []);
+  const [slot, setSlot] = useState(draft?.slot ?? "");
+  const [savedPreview, setPreview] = useState(draft?.preview);
+  const [savedQuote, setQuote] = useState(draft?.quote);
+  const requestKey = useRef<string | undefined>(undefined);
+  // While a payment attempt is open its quote stands; otherwise an offer counts only for the cart it was made for.
+  const current = (offer?: Offer) => !!offer && (!liveCart || (offer.checkout_id === liveCart.checkout_id && offer.cart_revision === liveCart.revision));
+  const preview = current(savedPreview) ? savedPreview : undefined;
+  const quote = requestKey.current || current(savedQuote) ? savedQuote : undefined;
   const cart = quote?.cart ?? liveCart;
+  // A quote keeps the method it was made for, also when a reload restores it.
+  const byVnpay = quote ? quote.payment_method === "vnpay" : vnpay.selected;
+  const paymentMethod = byVnpay ? { payment_method: "vnpay" } : {};
+  const paymentPath = (id: string, method?: string | null) => `/checkout?payment=${id}${method === "vnpay" ? "&method=vnpay" : ""}`;
+  const pickupOnly = cart ? pickupOnlyNames(cart, locale) : [];
+  const method = pickupOnly.length ? "pickup" : chosenMethod;
+  // The address holds the step, so Back, Forward and reload work; a step whose details are missing falls back.
+  const at = { 2: 1, 3: 2 }[params.get("step") ?? ""] ?? 0;
+  const step = requestKey.current ? 2 : Math.min(at, !ready ? 0 : quote ? 2 : 1);
+  const depth = (location.state as { checkoutDepth?: number } | null)?.checkoutDepth ?? 0;
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [error, setError] = useState<keyof Pick<typeof messages.en, "error" | "changed" | "unavailable" | "linkedBikeUnavailable" | "rate" | "deliveryError" | "discountError" | "rewardError" | "cardUnavailable" | "vnpayUnavailable" | "errors">>();
-  const requestKey = useRef<string | undefined>(undefined);
+  const [error, setFailure] = useState<{ code: ErrorCode; step: number; sku?: string }>();
+  const [wrong, setWrong] = useState<Field[]>([]);
   const pending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const page = useRef<HTMLElement>(null);
+  const shownStep = useRef(step);
+  const focusWrong = useRef(false);
   const text = messages[locale];
   const rewardTerms = wallet?.terms;
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    writeDraft(checkoutId, { contact, ready, method: chosenMethod, vnpay: vnpay.chosen, store, province: provinceCode, ward, address, codes, points: rewardPoints, slots, slot, preview: savedPreview, quote: savedQuote } satisfies Draft);
+  }, [checkoutId, contact, ready, chosenMethod, vnpay.chosen, store, provinceCode, ward, address, codes, rewardPoints, slots, slot, savedPreview, savedQuote]);
+  useEffect(() => {
+    if (focusWrong.current) page.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    else if (shownStep.current !== step) heading.current?.focus();
+    focusWrong.current = false;
+    shownStep.current = step;
+  });
   useEffect(() => {
     let active = true;
     void shopRequest<Wallet>("/me/rewards").then((result) => {
@@ -117,7 +199,6 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
     }, () => undefined);
     return () => { active = false; };
   }, []);
-  useEffect(() => { if (step > 0) heading.current?.focus(); }, [step]);
   useEffect(() => {
     let active = true;
     void Promise.all([shopRequest<Store[]>("/stores"), shopRequest<{ locality: string }[]>("/zones"), import("./provinces.json")]).then(([locations, zones, places]) => {
@@ -128,6 +209,27 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
     }, () => { if (active) setLoadFailed(true); });
     return () => { active = false; };
   }, []);
+
+  function setError(code?: ErrorCode, failedStep = step, sku?: string) {
+    setFailure(code && { code, step: failedStep, sku });
+  }
+
+  function markWrong(fields: Field[], failedStep = step) {
+    setWrong(fields);
+    focusWrong.current = fields.length > 0;
+    setError("errors", failedStep);
+  }
+
+  const fixed = (field: Field) => setWrong(wrong.filter((item) => item !== field));
+  const mark = (field: Field) => wrong.includes(field) ? { "aria-invalid": true, "aria-describedby": `checkout-${field}-error` } : {};
+  // The focused field reads its own message, so only the summary above is announced as an alert.
+  const hint = (field: Field) => wrong.includes(field) && <FieldError id={`checkout-${field}-error`} role={undefined}>{text.fix[field]}</FieldError>;
+
+  function goTo(next: number) {
+    if (next > at) void navigate(`/checkout?step=${next + 1}`, { state: { checkoutDepth: depth + 1 } });
+    else if (next < at && depth >= at - next) void navigate(next - at);
+    else if (next < at) void navigate(next ? `/checkout?step=${next + 1}` : "/checkout", { replace: true });
+  }
 
   function clearOffer() {
     vnpay.refuse(undefined);
@@ -142,13 +244,31 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
   function reviewContact(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone.trim() };
-    if (!trimmed.name || !trimmed.phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed.email)) {
-      setError("errors");
-      return;
-    }
+    const missing = wrongContact(trimmed);
+    if (missing.length) return markWrong(missing);
     setContact(trimmed);
+    setReady(true);
+    setWrong([]);
     setError(undefined);
-    setStep(1);
+    goTo(1);
+  }
+
+  /** The codes with the typed one added, or nothing when it is already there. */
+  function withTypedCode() {
+    const code = typedCode.trim();
+    if (!code) return codes;
+    if (codes.some((item) => item.toUpperCase() === code.toUpperCase())) return undefined;
+    return [...codes, code];
+  }
+
+  function addCode() {
+    const next = withTypedCode();
+    if (!next) return markWrong(["code"]);
+    if (next === codes) return;
+    clearOffer();
+    fixed("code");
+    setCodes(next);
+    setTypedCode("");
   }
 
   function showError(caught: unknown) {
@@ -158,18 +278,26 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
     if (refusal) {
       clearOffer();
       requestKey.current = undefined;
-      setStep(1);
+      goTo(1);
       return vnpay.refuse(refusal);
     }
     if (code === "payment_unresolved" && caught.order) {
-      const destination = caught.order.state === "pending" ? paymentPath(caught.order.id, caught.order.payment_method === "vnpay") : `/orders/${caught.order.id}/result`;
+      const destination = caught.order.state === "pending" ? paymentPath(caught.order.id, caught.order.payment_method) : `/orders/${caught.order.id}/result`;
+      clearDraft();
       void navigate(destination, { replace: true });
     } else if (code === "checkout_kept" || code === "cart_changed" || code === "quote_expired" || code === "quote_changed" || code === "slot_unavailable" || code === "workshop_unavailable") {
       clearOffer();
       requestKey.current = undefined;
-      setStep(1);
+      goTo(1);
       void refresh();
-      setError("changed");
+      setError("changed", 1);
+    } else if (caught.sku) {
+      // The server refused this one item, so nothing was placed: name it and read the cart again.
+      clearOffer();
+      requestKey.current = undefined;
+      goTo(1);
+      void refresh();
+      setError(code.includes("weight") ? "deliveryError" : "unavailable", 1, caught.sku);
     } else if (code === "payment_unavailable") {
       requestKey.current = undefined;
       setError("cardUnavailable");
@@ -178,29 +306,39 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
       setError("vnpayUnavailable");
     } else if (code.includes("reward")) {
       clearOffer();
-      setStep(1);
+      goTo(1);
       setRewardPoints("");
-      setError("rewardError");
+      setError("rewardError", 1);
       void shopRequest<Wallet>("/me/rewards").then(setWallet, () => setWallet(undefined));
     } else if (code === "bike_not_found" || code === "bike_unavailable") setError("linkedBikeUnavailable");
     else if (code.includes("rate")) setError("rate");
     else if (code.includes("shipping") || code.includes("delivery") || code.includes("weight")) setError("deliveryError");
     else if (code.includes("discount")) setError("discountError");
     else if (caught.status === 409) setError("unavailable");
-    else if (caught.status === 422) setError("errors");
+    else if (caught.status === 422) markWrong(serverWrong(caught));
     else setError("error");
   }
 
   async function project(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!cart || pending.current) return;
+    const physical = cart.lines.length > 0;
+    const allCodes = withTypedCode();
+    const missing: Field[] = !physical ? [] : method === "pickup"
+      ? [...(!store ? ["store" as const] : []), ...(preview && slots.length && !slot ? ["slot" as const] : [])]
+      : [...(!province ? ["province" as const] : !ward ? ["ward" as const] : []), ...(!address.trim() ? ["address" as const] : [])];
+    if (!allCodes) missing.push("code");
+    if (rewardTerms && points && !(Number.isInteger(Number(points)) && Number(points) >= rewardTerms.min_points && Number(points) <= usablePoints)) missing.push("points");
+    if (missing.length || !allCodes) return markWrong(missing);
     pending.current = true;
     setBusy(true);
+    setWrong([]);
     setError(undefined);
-    const physical = cart.lines.length > 0;
+    setCodes(allCodes);
+    setTypedCode("");
     const base = {
-      checkout_id: cart.checkout_id, revision: cart.revision, locale, ...paymentMethod, discount_codes: codes.map((code) => code.trim()).filter(Boolean),
-      ...(physical && rewardTerms && Number(rewardPoints) > 0 ? { reward_points: Number(rewardPoints) } : {}),
+      checkout_id: cart.checkout_id, revision: cart.revision, locale, ...paymentMethod, discount_codes: allCodes,
+      ...(physical && points ? { reward_points: Number(points) } : {}),
       ...(physical && method === "pickup" ? { pickup_store_id: Number(store) } : {}),
       ...(physical && method === "delivery" ? { delivery_locality: province?.code, delivery_address: fullAddress } : {}),
     };
@@ -214,11 +352,11 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
           return;
         }
       }
-      const frozen = await shopRequest<Quote>("/quotes", "POST", { ...base, ...(slot ? { pickup_slot_id: Number(slot) } : {}) });
+      const frozen = await shopRequest<Quote>("/quotes", "POST", { ...base, ...(preview && slot ? { pickup_slot_id: Number(slot) } : {}) });
       setQuote({ ...frozen, cart });
       setConsent(false);
       requestKey.current = undefined;
-      setStep(2);
+      goTo(2);
     } catch (caught) {
       showError(caught);
     } finally {
@@ -240,14 +378,15 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
         ...paymentMethod, name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone.trim(),
         ...(terms ? { fitted_return_terms_revision: terms.revision } : {}),
       }, { "Idempotency-Key": requestKey.current });
-      const destination = placed.state === "pending" && quote.total_minor > 0 ? paymentPath(placed.order_id, vnpay.selected) : `/orders/${placed.order_id}/result`;
+      const destination = placed.state === "pending" && quote.total_minor > 0 ? paymentPath(placed.order_id, quote.payment_method) : `/orders/${placed.order_id}/result`;
+      clearDraft();
       void navigate(destination, { replace: true });
     } catch (caught) {
       if (caught instanceof ShopApiError && caught.status === 422) {
         requestKey.current = undefined;
-        clearOffer();
-        setStep(0);
-        setError("errors");
+        setReady(false);
+        goTo(0);
+        markWrong(serverWrong(caught), 0);
       } else {
         showError(caught);
       }
@@ -260,73 +399,88 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
   const goodsVnd = cart?.lines.reduce((sum, line) => sum + line.quantity * (line.unit_vnd ?? 0), 0) ?? 0;
   // A hint only: the server checks every limit again.
   const usablePoints = rewardTerms ? Math.min(wallet?.balance ?? 0, Math.floor(Math.min(Math.floor(goodsVnd * rewardTerms.max_percent / 100), rewardTerms.max_vnd) / rewardTerms.redeem_vnd)) : 0;
-  const hasCode = codes.some((code) => code.trim());
+  // The points of a restored draft count until the wallet says that this order cannot use any.
+  const points = !wallet || (rewardTerms && usablePoints >= rewardTerms.min_points) ? rewardPoints : "";
+  const hasCode = codes.length > 0 || !!typedCode.trim();
   const terms = quote?.services.find((service) => service.fitted_return_terms)?.fitted_return_terms;
-  const currencyChanged = !!quote && quote.currency !== (locale === "vi" || vnpay.selected ? "VND" : "USD") && !requestKey.current;
-  const cardMissing = !!quote && quote.total_minor > 0 && !cardReady && !vnpay.selected;
+  const currencyChanged = !!quote && quote.currency !== (locale === "vi" || byVnpay ? "VND" : "USD") && !requestKey.current;
+  const cardMissing = !!quote && quote.total_minor > 0 && !cardReady && !byVnpay;
   const storeName = (id: number) => {
     const location = stores.find((item) => item.id === id);
     return location ? location[locale === "vi" ? "name_vi" : "name_en"] : String(id);
   };
   const provinceName = (place: Province) => place[locale === "vi" ? "name_vi" : "name_en"];
   // Couriers read the Vietnamese names, whatever the page language.
-  const fullAddress = [address.trim(), ward, province?.name_vi].join(", ");
+  const fullAddress = [address.trim(), ward, province?.name_vi].filter(Boolean).join(", ");
+  const problems = cart && step < 2 ? cartProblems(cart, locale) : [];
+  const failedLine = cart?.lines.find((line) => line.sku === error?.sku);
+  const failedName = failedLine && ((locale === "vi" ? failedLine.name_vi : failedLine.name_en) ?? failedLine.sku);
   const money = (amount: number) => formatPrice(amount, locale, quote?.currency ?? "VND");
-  return <section className="checkout-page">
+  return <section className="checkout-page" ref={page}>
     {!requestKey.current && <Link to="/cart">← {text.cart}</Link>}
     <h1>{text.checkout}</h1>
     <ol className="toolbar checkout-steps">{text.steps.map((label, index) => <li key={label} aria-current={index === step ? "step" : undefined}>{index + 1}. {label}</li>)}</ol>
     <h2 tabIndex={-1} ref={heading}>{text.steps[step]}</h2>
-    {error && <p role="alert">{text[error]}</p>}
+    {problems.length ? <p role="alert">{problems.join(" ")} {text.fixCart}</p>
+      : error?.step === step && <p role="alert">{failedName && `${failedName}: `}{text[error.code]}</p>}
+    {step < 2 && pickupOnly.length > 0 && <PickupOnly locale={locale} names={pickupOnly} />}
     {!cart ? <p role="status">{notice ? text.cartError : text.loading}</p> : !cart.lines.length && !cart.services.length ? <p>{text.empty}</p> : <>
       {step === 0 && <form className="checkout-fields" noValidate onSubmit={reviewContact}>
-        {(["name", "email", "phone"] as const).map((field) => <label key={field}>{text[field]}<Input required type={field === "email" ? "email" : field === "phone" ? "tel" : "text"} autoComplete={field === "phone" ? "tel" : field}
-          maxLength={{ name: 150, email: 254, phone: 40 }[field]} value={contact[field]} onChange={(event) => setContact({ ...contact, [field]: event.target.value })} /></label>)}
-        <Button type="submit">{text.next}</Button>
+        {contactFields.map((field) => <Fragment key={field}><label>{text[field]}<Input {...mark(field)} required type={field === "email" ? "email" : field === "phone" ? "tel" : "text"} autoComplete={field === "phone" ? "tel" : field}
+          maxLength={{ name: 150, email: 254, phone: 40 }[field]} value={contact[field]} onChange={(event) => {
+            const next = { ...contact, [field]: event.target.value };
+            setContact(next); setReady(ready && !wrongContact(next).length); fixed(field);
+          }} /></label>{hint(field)}</Fragment>)}
+        <Button type="submit" disabled={problems.length > 0}>{text.next}</Button>
       </form>}
-      {step === 1 && <form className="checkout-fields" onSubmit={(event) => void project(event)}>
+      {step === 1 && <form className="checkout-fields" noValidate onSubmit={(event) => void project(event)}>
         <fieldset disabled={busy || loadFailed} className="checkout-fields">
           {!!cart.lines.length ? <>
-            <label>{text.method}<NativeSelect value={method} onChange={(event) => { setMethod(event.target.value === "delivery" ? "delivery" : "pickup"); clearOffer(); }}>
+            <label>{text.method}<NativeSelect value={method} onChange={(event) => { setMethod(event.target.value === "delivery" ? "delivery" : "pickup"); setWrong([]); clearOffer(); }}>
               <NativeSelectOption value="pickup">{text.pickup}</NativeSelectOption>
-              <NativeSelectOption value="delivery">{text.delivery}</NativeSelectOption>
+              <NativeSelectOption value="delivery" disabled={pickupOnly.length > 0}>{text.delivery}</NativeSelectOption>
             </NativeSelect></label>
             {method === "pickup" ? <>
-              <label>{text.store}<NativeSelect required value={store} onChange={(event) => { setStore(event.target.value); clearOffer(); }}>
+              <label>{text.store}<NativeSelect {...mark("store")} required value={store} onChange={(event) => { setStore(event.target.value); fixed("store"); clearOffer(); }}>
                 <NativeSelectOption value="">{text.choose}</NativeSelectOption>
                 {stores.map((location) => <NativeSelectOption key={location.id} value={location.id}>{storeName(location.id)}</NativeSelectOption>)}
-              </NativeSelect></label>
-              {preview && (slots.length ? <label>{text.slots}<NativeSelect required value={slot} onChange={(event) => setSlot(event.target.value)}>
+              </NativeSelect></label>{hint("store")}
+              {preview && (slots.length ? <><label>{text.slots}<NativeSelect {...mark("slot")} required value={slot} onChange={(event) => { setSlot(event.target.value); setQuote(undefined); fixed("slot"); }}>
                 <NativeSelectOption value="">{text.choose}</NativeSelectOption>
                 {slots.map((item) => <NativeSelectOption key={item.id} value={item.id}>{timestamp(item.starts_at, locale)}</NativeSelectOption>)}
-              </NativeSelect></label> : <p role="status">{text.noSlots}</p>)}
+              </NativeSelect></label>{hint("slot")}</> : <p role="status">{text.noSlots}</p>)}
             </> : <>
               <PlacePicker key={locale} label={text.province} placeholder={text.placeSearch} empty={text.noPlace} field="province" places={provinces} name={provinceName}
-                value={province} onChange={(place) => { setProvince(place); setWard(null); clearOffer(); }} />
+                value={province} onChange={(place) => { setProvinceCode(place?.code ?? ""); setWard(null); if (place) fixed("province"); clearOffer(); }} {...mark("province")} />{hint("province")}
               {province && <PlacePicker key={province.code} label={text.ward} placeholder={text.placeSearch} empty={text.noPlace} field="ward" places={province.wards} name={String}
-                value={ward} onChange={(place) => { setWard(place); clearOffer(); }} />}
-              <label>{text.address}<Input required autoComplete="street-address" maxLength={400} value={address} onChange={(event) => { setAddress(event.target.value); clearOffer(); }} /></label>
+                value={ward} onChange={(place) => { setWard(place); if (place) fixed("ward"); clearOffer(); }} {...mark("ward")} />}{hint("ward")}
+              <label>{text.address}<Input {...mark("address")} required autoComplete="street-address" maxLength={400} value={address} onChange={(event) => { setAddress(event.target.value); fixed("address"); clearOffer(); }} /></label>{hint("address")}
             </>}
           </> : <p>{text.workshopOnly}</p>}
           <p>{text.goodsOnly}</p>
-          {!!cart.lines.length && <fieldset className="checkout-fields"><legend>{text.promos}</legend>
-            {codes.map((code, index) => <label key={index}>{text.code} {index + 1}<Input maxLength={80} disabled={!!rewardPoints} value={code} onChange={(event) => {
-              setCodes(codes.map((value, codeIndex) => index === codeIndex ? event.target.value : value)); clearOffer();
-            }} /></label>)}
-          </fieldset>}
+          {!!cart.lines.length && <>
+            {codes.map((code) => <div className="toolbar" key={code}><strong>{code}</strong>
+              <Button type="button" variant="ghost" aria-label={`${text.removeCode} ${code}`} onClick={() => { setCodes(codes.filter((item) => item !== code)); clearOffer(); }}>{text.removeCode}</Button></div>)}
+            {codes.length >= 3 ? <p>{text.codeLimit}</p> : promoOpen || codes.length ? <>
+              <label>{text.code}<Input {...mark("code")} disabled={!!points} autoFocus={promoOpen} autoComplete="off" maxLength={80} value={typedCode}
+                onChange={(event) => { setTypedCode(event.target.value); fixed("code"); }}
+                onKeyDown={(event) => { if (event.key === "Enter" && typedCode.trim()) { event.preventDefault(); addCode(); } }} /></label>{hint("code")}
+              <Button type="button" variant="outline" disabled={!!points || !typedCode.trim()} onClick={addCode}>{text.addCode}</Button>
+            </> : <Button type="button" variant="link" disabled={!!points} aria-expanded={false} onClick={() => setPromoOpen(true)}>{text.promos}</Button>}
+          </>}
           {!!cart.lines.length && wallet && rewardTerms && <fieldset className="checkout-fields"><legend>{text.rewards}</legend>
             <p>{text.rewardBalance}: {rewardNumber(wallet.balance, locale)}</p>
             <WaitingPoints wallet={wallet} locale={locale} />
             <RewardRules terms={rewardTerms} locale={locale} />
             {usablePoints < rewardTerms.min_points ? <p>{text.rewardFew}</p> : <>
               <p>{text.rewardMost}: {rewardNumber(usablePoints, locale)}</p>
-              <label>{text.rewardPoints}<Input type="number" inputMode="numeric" min={rewardTerms.min_points} max={usablePoints} disabled={hasCode} value={rewardPoints} onChange={(event) => { setRewardPoints(event.target.value); clearOffer(); }} /></label>
-              {(hasCode || !!rewardPoints) && <p>{text.rewardOrCode}</p>}
+              <label>{text.rewardPoints}<Input {...mark("points")} type="number" inputMode="numeric" min={rewardTerms.min_points} max={usablePoints} disabled={hasCode} value={rewardPoints} onChange={(event) => { setRewardPoints(event.target.value); fixed("points"); clearOffer(); }} /></label>{hint("points")}
+              {(hasCode || !!points) && <p>{text.rewardOrCode}</p>}
             </>}
           </fieldset>}
           <PaymentChoice vnpay={vnpay} locale={locale} onChange={clearOffer} />
-          <div className="toolbar"><Button type="button" variant="outline" onClick={() => setStep(0)}>{text.back}</Button>
-            <Button type="submit" disabled={(!!cart.lines.length && method === "pickup" && (stores.length === 0 || (!!preview && !slots.length)))}>{text.review}</Button></div>
+          <div className="toolbar"><Button type="button" variant="outline" onClick={() => goTo(0)}>{text.back}</Button>
+            <Button type="submit" disabled={problems.length > 0 || (!!cart.lines.length && method === "pickup" && (stores.length === 0 || (!!preview && !slots.length)))}>{text.review}</Button></div>
         </fieldset>
         {loadFailed && <p role="alert">{text.error}</p>}
       </form>}
@@ -345,9 +499,9 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
         {currencyChanged && <p role="alert">{text.changed}</p>}
         <p>{text.expiry}: <time dateTime={quote.expires_at}>{timestamp(quote.expires_at, locale)}</time></p>
         {terms && <><p>{locale === "vi" ? terms.notice_vi : terms.notice_en}</p><label><input type="checkbox" required disabled={busy || !!requestKey.current} checked={consent} onChange={(event) => setConsent(event.target.checked)} />{text.consent}</label></>}
-        {cardMissing ? <p role="alert">{text.cardUnavailable}</p> : quote.total_minor > 0 && <p>{text.reserved}</p>}
-        <div className="toolbar"><Button type="button" variant="outline" disabled={busy || !!requestKey.current} onClick={() => { clearOffer(); setStep(1); }}>{text.back}</Button>
-          <Button type="submit" disabled={busy || currencyChanged || cardMissing || (!!terms && !consent)}>{quote.total_minor === 0 ? text.free : vnpay.selected ? text.vnpayPay : text.pay}</Button></div>
+        {cardMissing ? <p role="alert">{text.cardUnavailable}</p> : quote.total_minor > 0 && <><p>{text.reserved}</p><p>{testMode[locale]}</p></>}
+        <div className="toolbar"><Button type="button" variant="outline" disabled={busy || !!requestKey.current} onClick={() => goTo(1)}>{text.back}</Button>
+          <Button type="submit" disabled={busy || currencyChanged || cardMissing || (!!terms && !consent)}>{quote.total_minor === 0 ? text.free : byVnpay ? text.vnpayPay : text.pay}</Button></div>
       </form>}
     </>}
     {busy && <p role="status">{text.loading}</p>}

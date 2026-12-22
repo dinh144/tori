@@ -14,14 +14,15 @@ import { DeliveryFees } from "./delivery-fees";
 import type { Locale } from "./api";
 import { AdminCsv } from "./admin-csv";
 import { AdminRewards } from "./admin-rewards";
+import { clearDraft } from "./checkout-draft";
 import { StaffOrder, StaffOrders } from "./staff-orders";
+import { ReviewDesk } from "./review-desk";
 import { StaffCategories, type Category } from "./staff-categories";
 import { StaffProductPhotos } from "./staff-product-photos";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect } from "./components/ui/native-select";
 import { StaffPickupQueue } from "./staff-pickup-queue";
-import { ReviewDesk } from "./reviews";
 import { StaffCalendar, StaffRevenue, StaffStock, StaffUsers } from "./staff-operations";
 import { AdminDiscounts } from "./admin-discounts";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -289,6 +290,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
     setError(false);
     try {
       await request("/logout", { method: "POST" });
+      clearDraft();
       setProfile(null);
     } catch {
       setError(true);
@@ -369,6 +371,6 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
         </Routes>}
       {error && <p role="status">{vi ? "Không thể hoàn tất yêu cầu." : "Could not complete the request."}</p>}
     </main>
-    <SiteFooter admin />
+    <SiteFooter admin locale={locale} />
   </div>;
 }

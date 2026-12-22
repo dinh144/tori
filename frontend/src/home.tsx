@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { Link } from "react-router";
-import { formatPrice, getBike, getProducts, shopRequest } from "./api";
+import { formatPrice, getBike, getProducts, priceText, shopRequest } from "./api";
 import type { BikeDetail, Currency, Locale, ProductCard } from "./api";
 import { bikeCutout, cutouts } from "./cutouts";
 import type { HomeMotion } from "./home-motion";
 import { ProductPhoto } from "./media";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
+import { storeName, useStores } from "./use-stores";
+import { sizeRange } from "./variant-choices";
 import "./home.css";
 
 type Text = Record<Locale, string>;
@@ -36,14 +38,14 @@ const favouriteGear = ["fizik-kudo-mips", "camelbak-podium-620", "wahoo-elemnt-b
 const step = 47;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-function useReducedMotion() {
+export function useReducedMotion() {
   return useSyncExternalStore((change) => {
     reducedMotion.addEventListener("change", change);
     return () => reducedMotion.removeEventListener("change", change);
   }, () => reducedMotion.matches);
 }
 
-function useBox(element: RefObject<HTMLElement | null>) {
+export function useBox(element: RefObject<HTMLElement | null>) {
   const [box, setBox] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const target = element.current;
@@ -72,7 +74,7 @@ function useCatalogue(locale: Locale) {
       if (signal.aborted) return;
       setCatalogue({ locale, products, details: new Map() });
       const shown = new Set([...rideBikes(products).map(({ slug }) => slug), ...wheelSizes.map(({ slug }) => slug)]);
-      // The list has no sizes and does not say which prices are converted, so the bikes on stage are read in full.
+      // The list has no sizes, so the bikes on stage are read in full.
       for (const slug of shown) if (products.has(slug)) void getBike(slug, locale, signal).catch(() => null).then((bike) => {
         if (!signal.aborted) setCatalogue((current) => current && { ...current, details: new Map(current.details).set(slug, bike) });
       });
@@ -96,34 +98,21 @@ function rideBikes(products: Map<string, ProductCard> | undefined): Kind[] {
   return riding.length ? riding : kinds.slice(0, 1);
 }
 
-type Price = Pick<ProductCard, "from_price_vnd" | "from_price_usd_minor">;
+type Price = Pick<ProductCard, "from_price_vnd" | "from_price_usd_minor" | "price_converted">;
 
 const hasPrice = (card: Price, currency: Currency) => (currency === "VND" ? card.from_price_vnd : card.from_price_usd_minor) !== null;
 
-function cardPrice(card: Price, { locale, currency }: Display) {
-  const value = currency === "VND" ? card.from_price_vnd : card.from_price_usd_minor;
-  if (value !== null) return formatPrice(value, locale, currency);
-  if (card.from_price_vnd === null) return locale === "vi" ? "Giá chưa xác minh" : "Price unverified";
-  return locale === "vi" ? "Chưa có giá USD." : "USD pricing is unavailable.";
-}
+const cardPrice = (card: Price, display: Display) => priceText(card.from_price_vnd, card.from_price_usd_minor, card.price_converted, display);
 
-/** The price once we know whether it is converted; undefined while the bike's record is still on its way. */
+/** The price of a bike by its slug; undefined while the list is still on its way. */
 function bikePrice(slug: string, catalogue: Catalogue | undefined, display: Display) {
   const card = catalogue?.products.get(slug);
-  const detail = catalogue?.details.get(slug);
-  if (!card || detail === undefined) return;
-  return `${detail?.provenance.price?.converted && hasPrice(card, display.currency) ? "≈ " : ""}${cardPrice(card, display)}`;
+  return card && cardPrice(card, display);
 }
-
-const sizeOrder = ["XXS", "2XS", "XS", "S", "S/M", "M", "ML", "M/L", "L", "XL", "XXL", "2XL"];
 
 function sizeText(bike: BikeDetail | null | undefined, locale: Locale) {
   if (!bike) return;
-  const sizes = [...new Set(bike.variants.flatMap(({ size }) => size ? [size] : []))];
-  if (sizes.length < 2) return locale === "vi" ? "Một cỡ" : "One size";
-  if (!sizes.every((size) => sizeOrder.includes(size))) return locale === "vi" ? `${sizes.length} cỡ` : `${sizes.length} sizes`;
-  sizes.sort((a, b) => sizeOrder.indexOf(a) - sizeOrder.indexOf(b));
-  return locale === "vi" ? `Cỡ ${sizes[0]} đến ${sizes.at(-1)}` : `Sizes ${sizes[0]} to ${sizes.at(-1)}`;
+  return sizeRange([...new Set(bike.variants.flatMap(({ size }) => size ? [size] : []))], locale);
 }
 
 type RideHandle = { turn: (position: number) => void };
@@ -210,6 +199,8 @@ function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }:
     if (!go(index)) turn(index);
   }
 
+  const stores = useStores();
+  const places = stores?.length ? stores.map((store) => storeName(store, locale)).join(vi ? " hoặc " : " or ") : undefined;
   const current = riding[active];
   const price = bikePrice(current.slug, catalogue, { locale, currency });
   return <section className="ride" aria-label={vi ? "Xe nổi bật" : "Featured bikes"} style={still ? undefined : { height: `${riding.length * 100}svh` }}>
@@ -233,7 +224,8 @@ function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }:
           }
           const r = radius - (narrow ? 27 : 39);
           const photo = (everyPhoto || index === active) && <ProductPhoto slug={slug} path={card?.poster_path} name={card?.name ?? ""} locale={locale}
-            sizes={`${Math.round(room)}px`} loading="eager" fetchPriority={index ? "auto" : "high"} />;
+            // On a phone a slightly smaller file is a third of the bytes, and the eye does not see it.
+            sizes={`${Math.round(narrow ? room * .87 : room)}px`} loading="eager" fetchPriority={index ? "auto" : "high"} />;
           return <div className="mount" key={category} style={{ transform: `rotate(${index * step}deg)` }} inert={index !== active}>
             <Link to={card ? `/bikes/${encodeURIComponent(slug)}` : "/bikes"} aria-label={card?.name ?? all[locale]} style={style}>{photo}</Link>
             {card && <svg aria-hidden="true">
@@ -259,13 +251,17 @@ function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }:
         </> : null}
         <Link className="link" to={`/bikes?category=${encodeURIComponent(current.category)}`}>{current.all[locale]}</Link>
       </div>
-      <div className="hub on-wheel" style={{ top: ground + (narrow ? 50 : 100) }}>
+      <div className="hub on-wheel" style={{ top: ground + (narrow ? 50 : 84) }}>
         <h1>{riding.map(({ category, line }, index) =>
           <span key={category} data-state={index === active ? "now" : index < active ? "past" : undefined}><span>{line[locale]}</span></span>)}</h1>
         <div className="hub-actions">
           <Link className="button inverse" to="/bikes">{vi ? "Xem xe" : "Shop bikes"} <span className="dot" aria-hidden="true" /></Link>
           <Link className="button button-line" to="/bench">{vi ? "Ráp thử" : "Ride Bench"}</Link>
         </div>
+        <p className="hub-promise">
+          <span>{vi ? `Nhận miễn phí tại ${places ?? "cửa hàng"}.` : `Free pickup in ${places ?? "store"}.`}</span>{" "}
+          <span>{vi ? "Đổi ý trả trong 7 ngày, trừ món xưởng đã lắp." : "7-day returns, except workshop-fitted items."}</span>
+        </p>
       </div>
     </div>
   </section>;

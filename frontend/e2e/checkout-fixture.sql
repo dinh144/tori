@@ -1,9 +1,9 @@
 INSERT INTO pickup_slots (store_id, starts_at, ends_at, capacity)
 SELECT id, date_trunc('day', clock_timestamp()) + interval '2 days 3 hours',
-    date_trunc('day', clock_timestamp()) + interval '2 days 4 hours', 20
+    date_trunc('day', clock_timestamp()) + interval '2 days 4 hours', 60
 FROM stores WHERE code = 'hcmc';
 
-UPDATE inventory SET on_hand = 20
+UPDATE inventory SET on_hand = 60
 WHERE variant_id = (SELECT id FROM variants WHERE sku = 'TORI-WAHOO-RPM-CADENCE-SENSOR-1')
     AND store_id = (SELECT id FROM stores WHERE code = 'hcmc');
 

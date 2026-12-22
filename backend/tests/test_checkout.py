@@ -4030,6 +4030,7 @@ def test_imported_delivery_weights_and_manual_weight_survive_rerun(
     unknown_sku = f"{prefix}{unknown.upper()}-1"
     bike_sku = f"{prefix}{bike.upper()}-3"
     other_size = f"{prefix}{bike.upper()}-4"
+    no_figure = f"{prefix}{bike.upper()}-1"
     weights = tmp_path / "weights.csv"
     with (
         weights_path.open(newline="") as source,
@@ -4133,11 +4134,19 @@ def test_imported_delivery_weights_and_manual_weight_survive_rerun(
         json={**order_body, "quote_id": refreshed.json()["quote_id"]},
     )
     assert paid.status_code == 201, paid.text
-    for sku, grams in ((bike_sku, 12_800), (unknown_sku, 37)):
+    for sku, grams in ((bike_sku, 12_800), (unknown_sku, 37), (other_size, 12_800)):
         delivery = quote_delivery(sku)
         assert delivery.status_code == 201
         assert delivery.json()["shipping_weight_grams"] == grams
-    assert quote_delivery(other_size).status_code == 409
+    missing = quote_delivery(no_figure)
+    assert missing.status_code == 409
+    assert missing.json()["detail"]["code"] == "delivery_weight_missing"
+    assert missing.json()["detail"]["sku"] == no_figure
+    choices = {
+        row["sku"]: row["pickup_only"]
+        for row in client.get(f"/api/products/{locality}-{bike}").json()["variants"]
+    }
+    assert not choices[bike_sku] and not choices[other_size] and choices[no_figure]
 
     with Session(database_engine()) as db, db.begin():
         variant = db.scalar(select(Variant).where(Variant.sku == bike_sku))
@@ -4147,18 +4156,20 @@ def test_imported_delivery_weights_and_manual_weight_survive_rerun(
         assert seed_real_catalogue(db, snapshot, weights) == 0
         product = db.get(Product, variant.product_id)
         assert product is not None
-        assert product.provenance["variant_weight_sources"] == {
-            bike_sku: {
-                "variant_size": "M",
-                "finish": "Gloss Ion / Smoke Liquid Metal",
-                "source_grams": 12_800,
-                "applicable_size": "M",
-                "url": "https://www.specialized.com/sg/en/chisel-comp/p/4221770",
-                "access_date": "2026-12-16",
-                "quoted_figure": "Weight 12.80 kg (28 lb, 3.5 oz) Weight Size MD",
-                "source_level": "maker",
-                "weight_basis": "bare",
-            }
+        sources = product.provenance["variant_weight_sources"]
+        assert isinstance(sources, dict) and sources.keys() == {bike_sku, other_size}
+        assert sources[other_size]["status"] == "model_figure"  # type: ignore[index,call-overload]
+        assert sources[bike_sku] == {
+            "status": "exact",
+            "variant_size": "M",
+            "finish": "Gloss Ion / Smoke Liquid Metal",
+            "source_grams": 12_800,
+            "applicable_size": "M",
+            "url": "https://www.specialized.com/sg/en/chisel-comp/p/4221770",
+            "access_date": "2026-12-16",
+            "quoted_figure": "Weight 12.80 kg (28 lb, 3.5 oz) Weight Size MD",
+            "source_level": "maker",
+            "weight_basis": "bare",
         }
     assert quote_delivery(bike_sku).json()["shipping_weight_grams"] == 13_000
 

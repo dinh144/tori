@@ -84,12 +84,22 @@ test("an administrator turns rewards on, a customer spends and earns points", as
     await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
     await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
     const points = page.getByLabel("Điểm muốn dùng");
-    const code = page.getByRole("textbox", { name: "Mã 1" });
+    await page.getByRole("button", { name: "Có mã giảm giá?" }).click();
+    const code = page.getByRole("textbox", { name: "Mã giảm giá" });
     await code.fill("E2E-FREE");
     await expect(points).toBeDisabled();
     await code.fill("");
     await points.fill(String(most));
     await expect(code).toBeDisabled();
+    // The points stay after a reload, and more than this order can use is refused beside the field.
+    await page.reload();
+    await expect(points).toHaveValue(String(most));
+    await expect(page.getByRole("button", { name: "Có mã giảm giá?" })).toBeDisabled();
+    await points.fill(String(most + 1));
+    await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
+    await expect(points).toBeFocused();
+    await expect(points).toHaveAccessibleDescription("Hãy nhập số điểm trong mức được dùng cho đơn này, hoặc để trống.");
+    await points.fill(String(most));
     await expect(page.getByText(`Đơn này dùng được tối đa: ${most.toLocaleString("vi-VN")}`)).toBeVisible();
     await expect(page.getByText(/^12\.990 điểm đang chờ, dùng được từ/)).toBeVisible();
     await check(page, "rewards-checkout-vi", size);

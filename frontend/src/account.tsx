@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useCart } from "./cart";
+import { clearDraft } from "./checkout-draft";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -162,6 +163,7 @@ function AccountHome({ locale }: { locale: Locale }) {
   async function logout() {
     try {
       await api("/logout", undefined, "POST");
+      clearDraft();
       invalidate();
       navigate("/account/login", { replace: true });
     } catch {

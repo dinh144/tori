@@ -41,8 +41,9 @@ main:has(> .home) { padding: 0; }
 .facts { position: absolute; right: var(--edge); top: 50%; translate: 0 -50%; z-index: 4; display: grid; justify-items: end; gap: .35rem; width: 13rem; text-align: right; }
 .facts strong { font: 800 1.35rem/1.2 var(--display); letter-spacing: -.03em; }
 .facts .soft { color: var(--muted); }
-.hub.on-wheel { position: absolute; inset: auto 0 0; z-index: 3; display: grid; justify-items: center; align-content: start; gap: 1.35rem; padding-inline: var(--edge); text-align: center; background: none; pointer-events: none; }
+.hub.on-wheel { position: absolute; inset: auto 0 0; z-index: 3; display: grid; justify-items: center; align-content: start; gap: 1rem; padding-inline: var(--edge); text-align: center; background: none; pointer-events: none; }
 .hub-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; pointer-events: auto; }
+.hub-promise { min-height: 1.5em; margin: 0; color: var(--on-wheel-soft); font-size: var(--small); }
 .hub h1 { display: grid; width: 100%; margin: 0; font-size: var(--h-hero); line-height: 1.04; letter-spacing: -.055em; }
 .hub h1 > span { grid-area: 1 / 1; clip-path: inset(-20% 0); visibility: hidden; }
 .hub h1 > span > span { display: block; opacity: 0; transform: translateY(55%); transition: transform .75s var(--roll), opacity .35s; }
@@ -54,9 +55,11 @@ main:has(> .home) { padding: 0; }
   .kinds button { gap: .4rem; font-size: .92rem; white-space: nowrap; }
   .kinds button::before { width: .5rem; height: .5rem; }
   .mount text { font-size: 12px; }
-  .hub.on-wheel { align-content: center; padding-bottom: 5rem; }
+  .hub.on-wheel { align-content: center; gap: 1.35rem; padding-bottom: 5rem; }
   .hub-actions { gap: .6rem; }
   .hub-actions .button { padding-inline: clamp(1.1rem, 5vw, 1.6rem); }
+  .hub-promise { min-height: 3em; }
+  .hub-promise span { display: block; }
   .hub h1 { align-items: center; font-size: clamp(2.75rem, 13.4vw, 5.5rem); }
   .facts { inset: auto 0 1.1rem; translate: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 1.5rem; width: auto; padding-inline: 1rem; color: var(--on-wheel); }
   .facts :is(strong, .soft) { display: none; }

@@ -1,42 +1,59 @@
 import { expect, test } from "@playwright/test";
 
-const kudoPoster = "/photos/fizik-kudo-mips/91b4858ef4e5fa1d.webp";
-
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`filters gear and opens a persisted SKU in ${colorScheme} mode`, async ({ page }) => {
+  test(`filters gear and opens a persisted SKU in ${colorScheme} mode`, async ({ page, isMobile }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.goto("/riding-gear");
     await expect(page.getByRole("heading", { name: "Đồ đi xe", exact: true })).toBeVisible();
-    await page.getByRole("combobox", { name: "Loại sản phẩm" }).selectOption("helmet");
-    await page.getByRole("textbox", { name: "Cỡ", exact: true }).fill("L");
-    const maximum = page.getByRole("textbox", { name: "Giá tối đa (VND)" });
+    const sheet = page.getByRole("dialog", { name: "Bộ lọc" });
+    if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+    const filters = isMobile ? sheet : page;
+    await filters.getByRole("button", { name: "Mũ bảo hiểm", exact: true }).click();
+    await filters.getByRole("button", { name: "L", exact: true }).click();
+    const maximum = filters.getByRole("textbox", { name: "Giá tối đa (VND)" });
     await maximum.fill("7499999");
-    await expect(page.getByRole("status")).toHaveText("Không có sản phẩm phù hợp.");
+    await filters.getByRole("textbox", { name: "Giá từ (VND)" }).fill("7000000");
+    await expect(page.getByText("Không có sản phẩm phù hợp.")).toBeVisible();
+    await maximum.fill("6000000");
+    await expect(filters.getByRole("alert")).toHaveText("Giá từ đang cao hơn giá tối đa.");
     await maximum.fill("7500000");
-    const inStock = page.getByRole("checkbox", { name: "Chỉ hiện hàng có sẵn" });
+    const inStock = filters.getByRole("checkbox", { name: "Chỉ hiện hàng có sẵn" });
     await inStock.click();
     await expect(inStock).toBeChecked();
     await expect(page).toHaveURL(/in_stock=true/);
+    if (isMobile) {
+      await filters.getByRole("button", { name: "Xem sản phẩm (1)" }).click();
+      await expect(sheet).toBeHidden();
+    }
+    // A reload keeps the filters, and the list says what is on.
+    await page.reload();
+    await expect(page.getByRole("status")).toHaveText("1 sản phẩm");
+    await expect(page.getByRole("button", { name: "Bỏ lọc: Cỡ L" })).toBeVisible();
 
     const helmet = page.getByRole("link", { name: /Fizik Kudo MIPS/ });
     await expect(helmet).toContainText("Còn 12 sản phẩm");
     await helmet.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "Fizik Kudo MIPS", level: 1 })).toBeVisible();
-    const large = page.getByRole("button", { name: "L · Bronze", exact: true });
-    await large.focus();
-    await page.keyboard.press("Space");
-    await expect(large).toHaveAttribute("aria-pressed", "true");
+    const sizes = page.getByRole("group", { name: "Cỡ", exact: true });
+    await sizes.getByRole("radio", { name: "M", exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(sizes.getByRole("radio", { name: "L", exact: true })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Bronze" })).toBeChecked();
     await expect(page.getByRole("status")).toHaveText("Còn 4 sản phẩm");
     await expect(page.getByText(/7\.500\.000\s*₫/)).toBeVisible();
     const poster = page.getByRole("img", { name: "Fizik Kudo MIPS" });
     await expect(poster).toBeVisible();
-    await expect(poster).toHaveAttribute("src", kudoPoster);
+    await expect(poster).toHaveAttribute("src", "/cutouts/fizik-kudo-mips.webp");
     await expect.poll(() => poster.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    await page.getByRole("radio", { name: "White" }).check();
+    await expect(poster).toHaveAttribute("src", "/cutouts/fizik-kudo-mips--white.webp");
+    await expect(sizes.getByRole("radio", { name: "L", exact: true })).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 
     await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
-    await expect(page.getByRole("button", { name: "L · Bronze", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: "Size", exact: true }).getByRole("radio", { name: "L", exact: true })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "White" })).toBeChecked();
     await expect(page.getByRole("status")).toHaveText("4 in stock");
     await expect(page.getByText("USD pricing is unavailable.")).toBeVisible();
   });
@@ -47,6 +64,7 @@ test("keeps price unknown and excludes bikes from gear detail", async ({ page })
   await page.getByRole("link", { name: /Shimano PD-R550/ }).click();
   await expect(page.getByRole("heading", { name: "Shimano PD-R550" })).toBeVisible();
   await expect(page.getByText("Giá chưa xác minh")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Thêm vào giỏ/ })).toHaveCount(0);
   await page.goto("/gear/giant-escape-disc-2");
   await expect(page.getByRole("heading", { name: "Không tìm thấy sản phẩm." })).toBeVisible();
 });
@@ -55,4 +73,108 @@ test("shows the missing photo message for gear without verified photos", async (
   await page.goto("/gear/giant-race-day-short-sleeve-jersey");
   await expect(page.getByRole("heading", { name: "Giant Race Day Short Sleeve Jersey" })).toBeVisible();
   await expect(page.getByText("Chưa có ảnh sản phẩm")).toBeVisible();
+});
+
+test("drops one filter or all of them, and marks converted prices", async ({ page }) => {
+  await page.goto("/bikes?category=road&size=M&min_price_vnd=60000000");
+  const status = page.getByRole("status");
+  await expect(status).toHaveText("1 xe");
+  await expect(page.getByRole("listitem").getByText(/^≈\s86\.526\.000\s*₫$/)).toBeVisible();
+  await page.getByRole("button", { name: /^Bỏ lọc: Từ 60\.000\.000/ }).click();
+  await expect(status).toHaveText("2 xe");
+  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await expect(status).toHaveText("25 xe");
+  await expect(page).toHaveURL(/\/bikes$/);
+  await expect(page.getByRole("listitem").getByText(/^14\.790\.000\s*₫$/)).toBeVisible();
+  // Every bike has a cut-out: no photo of another site stands in the list.
+  await expect(page.getByRole("listitem").locator("img:not([src^='/cutouts/'])")).toHaveCount(0);
+});
+
+test("offers one button for a size that makers write in two ways", async ({ page, isMobile }) => {
+  await page.goto("/bikes?category=folding");
+  if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+  const filters = isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page;
+  await expect(filters.getByRole("button", { name: "S", exact: true })).toHaveCount(1);
+  await filters.getByRole("button", { name: "Cao", exact: true }).click();
+  if (isMobile) await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Brompton C Line - 4-speed" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Brompton P Line - 4-speed" })).toBeVisible();
+});
+
+test("lists what is in stock at one store, together with the other filters, and keeps it on reload", async ({ page, isMobile }) => {
+  const asked: string[] = [];
+  // Hanoi has sold out of one bike; the backend test covers the real query.
+  await page.route("**/api/bikes?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    asked.push(query.toString());
+    const response = await route.fetch();
+    const bikes = await response.json() as { slug: string }[];
+    await route.fulfill({ response, json: query.get("store") === "hanoi" ? bikes.filter(({ slug }) => slug !== "canyon-endurace-cf-6") : bikes });
+  });
+  await page.goto("/bikes?category=road");
+  const status = page.getByRole("status");
+  await expect(status).toHaveText("4 xe");
+  if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+  const stores = (isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page).getByRole("group", { name: "Còn hàng tại" });
+  await stores.getByRole("button", { name: "Hà Nội" }).focus();
+  await page.keyboard.press("Space");
+  await expect(stores.getByRole("button", { name: "Hà Nội" })).toHaveAttribute("aria-pressed", "true");
+  if (isMobile) await page.getByRole("button", { name: "Xem xe (3)" }).click();
+  await expect(status).toHaveText("3 xe");
+  await expect(page).toHaveURL(/category=road&store=hanoi/);
+  await page.reload();
+  await expect(status).toHaveText("3 xe");
+  await expect(page.getByRole("listitem").getByText(/^Còn \d+ xe tại Hà Nội$/)).toHaveCount(3);
+  expect(asked.some((query) => query.includes("category=road") && query.includes("store=hanoi"))).toBe(true);
+  await page.getByRole("button", { name: "Bỏ lọc: Còn hàng tại Hà Nội" }).click();
+  await expect(status).toHaveText("4 xe");
+});
+
+test("ignores a store the shop does not have", async ({ page }) => {
+  await page.goto("/bikes?category=road&store=danang");
+  await expect(page.getByRole("status")).toHaveText("4 xe");
+});
+
+test("keeps every filter when they are chosen faster than the page draws", async ({ page, isMobile }) => {
+  await page.goto("/riding-gear");
+  if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+  const filters = isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page.locator(".list-filters-wide");
+  await expect(filters.getByRole("button", { name: "Hà Nội" })).toBeVisible();
+  await expect(filters.getByRole("button", { name: "L", exact: true })).toBeVisible();
+  // One task for all three clicks: React cannot draw in between.
+  await filters.evaluate((root) => {
+    for (const name of ["L", "Hà Nội"]) [...root.querySelectorAll("button")].find((button) => button.textContent === name)!.click();
+    root.querySelector<HTMLInputElement>("input[type=checkbox]")!.click();
+  });
+  await expect(filters.getByRole("checkbox")).toBeChecked();
+  await expect(page).toHaveURL((url) => url.searchParams.get("size") === "L" && url.searchParams.get("store") === "hanoi" && url.searchParams.get("in_stock") === "true");
+  const from = filters.getByRole("textbox", { name: "Giá từ (VND)" });
+  await from.pressSequentially("1234567");
+  await expect(from).toHaveValue("1234567");
+  await expect(page).toHaveURL(/size=L.*min_price_vnd=1234567/);
+});
+
+test("shows every type name whole on a very wide screen", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Only a desktop is this wide");
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.goto("/bikes");
+  const names = page.getByRole("group", { name: "Chọn trên vành để lọc theo loại." }).getByRole("button").locator("span");
+  await expect(names).toHaveCount(7);
+  for (const name of await names.all()) await expect(name).toBeInViewport({ ratio: .99 });
+});
+
+test("keeps the type that has the keyboard focus on the screen", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bikes");
+  const wheel = page.getByRole("group", { name: "Chọn trên vành để lọc theo loại." }).first();
+  await wheel.getByRole("button", { name: "Đường sỏi" }).focus();
+  for (const name of ["Đường trường", "Thành phố", "Trẻ em"]) {
+    await page.keyboard.press("Shift+Tab");
+    await expect(wheel.getByRole("button", { name })).toBeFocused();
+    // The label carries the focus ring; the box around the turned photo may reach past the wheel's edge.
+    await expect(wheel.getByRole("button", { name }).locator("span")).toBeInViewport({ ratio: .99 });
+  }
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/category=kids/);
+  await expect(page.getByRole("status")).toHaveText("2 xe");
 });

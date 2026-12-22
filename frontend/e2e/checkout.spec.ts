@@ -70,7 +70,14 @@ async function selectPickup(page: Page, free: boolean) {
   await expect(page.getByRole("heading", { name: "Nhận hàng" })).toBeFocused();
   await expect(page.getByText("Mã giảm giá chỉ áp dụng cho sản phẩm, không áp dụng cho dịch vụ xưởng.")).toBeVisible();
   await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
-  if (free) await page.getByRole("textbox", { name: "Mã 1" }).fill("E2E-FREE");
+  if (free) {
+    const promo = page.getByRole("button", { name: "Có mã giảm giá?" });
+    // A code stays after a return to this step.
+    if (await promo.isVisible()) {
+      await promo.click();
+      await page.getByRole("textbox", { name: "Mã giảm giá" }).fill("E2E-FREE");
+    } else await expect(page.getByText("E2E-FREE", { exact: true })).toBeVisible();
+  }
   const review = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
   await review.click();
   await page.getByRole("combobox", { name: "Giờ nhận hàng" }).selectOption({ index: 1 });
@@ -419,7 +426,7 @@ for (const mixed of [false, true]) {
     });
     expect(added.status()).toBe(201);
     await enterContact(page);
-    const promo = page.getByRole("group", { name: "Mã giảm giá (tối đa 3)" });
+    const promo = page.getByRole("button", { name: "Có mã giảm giá?" });
     if (mixed) {
       await expect(promo).toBeVisible();
       await selectPickup(page, false);
@@ -513,4 +520,235 @@ test("picks a province, then one of its wards, and quotes that delivery area", a
   });
   await expect(page.getByText("Giao hàng · 12 Lê Lợi, Phường Sài Gòn, Thành phố Hồ Chí Minh")).toBeVisible();
   await expect(page.getByText("20.000", { exact: false }).first()).toBeVisible();
+});
+
+const savedDraft = (page: Page) => page.evaluate(() => sessionStorage.getItem("tori-checkout"));
+
+test("Back, Forward and reload keep the typed details until the order is placed", async ({ page }) => {
+  await addPickupItem(page);
+  await enterContact(page);
+  await expect(page).toHaveURL(/\/checkout\?step=2$/);
+  const store = page.getByRole("combobox", { name: "Cửa hàng", exact: true });
+  await store.selectOption({ label: "Thành phố Hồ Chí Minh" });
+  const chosen = await store.inputValue();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Liên hệ" })).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toHaveValue("Browser Buyer");
+  await expect(page.getByRole("textbox", { name: "Điện thoại" })).toHaveValue("0900000000");
+  await page.goForward();
+  await expect(store).toHaveValue(chosen);
+  await selectPickup(page, true);
+  await expect(page).toHaveURL(/\/checkout\?step=3$/);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toBeVisible();
+  await expect(page.getByText("Browser Buyer · buyer@example.test · 0900000000")).toBeVisible();
+  await page.goBack();
+  const slot = page.getByRole("combobox", { name: "Giờ nhận hàng" });
+  await expect(slot).not.toHaveValue("");
+  await expect(page.getByText("E2E-FREE", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(store).toHaveValue(chosen);
+  await expect(slot).not.toHaveValue("");
+  await page.goForward();
+  const place = page.getByRole("button", { name: "Đặt đơn không cần thanh toán" });
+  await expect(place).toBeEnabled();
+  await page.getByRole("button", { name: "Quay lại", exact: true }).click();
+  await expect(page).toHaveURL(/\/checkout\?step=2$/);
+  await page.getByRole("button", { name: "Quay lại", exact: true }).click();
+  await expect(page).toHaveURL(/\/checkout$/);
+  await page.goForward();
+  await page.goForward();
+
+  expect(await savedDraft(page)).toContain("buyer@example.test");
+  expect(await savedDraft(page)).not.toMatch(/token|secret|idempotency/i);
+  await place.click();
+  await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
+  expect(await savedDraft(page)).toBeNull();
+  await page.goBack();
+  await expect(page.getByText("Giỏ hàng đang trống.")).toBeVisible();
+  expect(await savedDraft(page)).not.toContain("buyer@example.test");
+});
+
+test("a step opened without its details falls back to the first one", async ({ page }) => {
+  await addPickupItem(page);
+  await page.goto("/checkout?step=3");
+  await expect(page.getByRole("heading", { name: "Liên hệ" })).toBeVisible();
+  // Typing alone must not jump to the next step.
+  await page.getByRole("textbox", { name: "Họ và tên" }).fill("Buyer");
+  await page.getByRole("textbox", { name: "Email" }).fill("buyer@example.test");
+  await page.getByRole("textbox", { name: "Điện thoại" }).fill("0900000000");
+  await expect(page.getByRole("heading", { name: "Liên hệ" })).toBeVisible();
+  await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Nhận hàng" })).toBeFocused();
+});
+
+paymentTest("Back, reload and a second Pay after a lost response lead to the first order", async ({ page }) => {
+  await reviewPickup(page);
+  const keys: string[] = [];
+  let first = "";
+  await page.route("**/api/orders", async (route) => {
+    keys.push(route.request().headers()["idempotency-key"]);
+    if (keys.length > 1) return route.continue();
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    first = (await response.json()).order_id;
+    await route.abort();
+  });
+  const pay = page.getByRole("button", { name: "Tiếp tục thanh toán bằng thẻ" });
+  await expect(page.getByText("Chế độ thử: không trừ tiền thật.")).toBeVisible();
+  await pay.click();
+  await expect(page.getByRole("alert")).toHaveText("Không thể hoàn tất yêu cầu. Hãy thử lại.");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/checkout\?step=2$/);
+  await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toBeVisible();
+  await page.goForward();
+  await page.reload();
+  await pay.click();
+  await expect(page).toHaveURL(new RegExp(`/checkout\\?payment=${first}$`));
+  expect(new Set(keys).size).toBe(2);
+  expect(await savedDraft(page)).toBeNull();
+});
+
+for (const locale of ["vi", "en"] as const) {
+  test(`marks each wrong contact and address field and goes to the first one in ${locale}`, async ({ page }, testInfo) => {
+    const vi = locale === "vi";
+    await addPickupItem(page);
+    await page.evaluate((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.goto("/checkout");
+    const field = (label: string) => page.getByRole("textbox", { name: label });
+    const [name, email, phone] = vi ? ["Họ và tên", "Email", "Điện thoại"].map(field) : ["Full name", "Email", "Phone"].map(field);
+    const next = page.getByRole("button", { name: vi ? "Tiếp tục" : "Continue", exact: true });
+    await next.click();
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAccessibleDescription(vi ? "Hãy nhập họ và tên." : "Enter your full name.");
+    for (const input of [name, email, phone]) await expect(input).toHaveAttribute("aria-invalid", "true");
+    await page.screenshot({ path: testInfo.outputPath("contact-errors.png"), fullPage: true, animations: "disabled" });
+    await name.fill("Buyer");
+    await expect(name).not.toHaveAttribute("aria-invalid", "true");
+    await phone.fill("0900000000");
+    await email.fill("buyer@example");
+    await next.click();
+    await expect(email).toBeFocused();
+    await expect(email).toHaveAccessibleDescription(vi ? "Hãy nhập đúng email, ví dụ ten@example.com." : "Enter a valid email, for example name@example.com.");
+    await expect(phone).not.toHaveAttribute("aria-invalid", "true");
+    await email.fill("buyer@example.test");
+    await next.click();
+
+    const review = page.getByRole("button", { name: vi ? "Kiểm tra đơn" : "Review order", exact: true });
+    await review.click();
+    const store = page.getByRole("combobox", { name: vi ? "Cửa hàng" : "Store", exact: true });
+    await expect(store).toBeFocused();
+    await expect(store).toHaveAccessibleDescription(vi ? "Hãy chọn cửa hàng." : "Choose a store.");
+    await page.getByRole("combobox", { name: vi ? "Cách nhận hàng" : "Fulfilment method" }).selectOption("delivery");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await review.click();
+    const province = page.getByRole("combobox", { name: vi ? "Tỉnh hoặc thành phố" : "Province or city" });
+    await expect(province).toBeFocused();
+    await expect(province).toHaveAttribute("aria-invalid", "true");
+    await expect(province).toHaveAccessibleDescription(vi ? "Hãy chọn tỉnh hoặc thành phố trong danh sách." : "Choose a province or city from the list.");
+    await expect(field(vi ? "Số nhà, tên đường" : "House number and street")).toHaveAttribute("aria-invalid", "true");
+    await page.keyboard.press("Escape");
+    await page.screenshot({ path: testInfo.outputPath("address-errors.png"), fullPage: true, animations: "disabled" });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  });
+}
+
+test("names a sold-out item in the cart and in checkout, and does not offer checkout with it", async ({ page }, testInfo) => {
+  await addPickupItem(page);
+  let soldOut = true;
+  await page.route("**/api/cart", async (route) => {
+    if (!soldOut) return route.continue();
+    // A page change drops a read that is still under way.
+    const cart = await route.fetch().then((response) => response.json()).catch(() => undefined);
+    if (!cart) return;
+    cart.lines[0].stock = [];
+    await route.fulfill({ json: cart });
+  });
+  await page.goto("/cart");
+  await expect(page.getByText(/Wahoo RPM.* đã hết hàng\./)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Tiếp tục thanh toán" })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("cart-sold-out.png"), fullPage: true, animations: "disabled" });
+  await page.goto("/checkout");
+  await expect(page.getByRole("alert")).toHaveText(/Wahoo RPM.* đã hết hàng\. Hãy sửa giỏ hàng rồi tiếp tục\./);
+  await expect(page.getByRole("button", { name: "Tiếp tục", exact: true })).toBeDisabled();
+
+  soldOut = false;
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
+  await page.route("**/api/quotes/preview", (route) => route.fulfill({
+    status: 409, json: { detail: { code: "stock_unavailable", sku: "TORI-WAHOO-RPM-CADENCE-SENSOR-1", revision: 1 } },
+  }));
+  await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText(/Wahoo RPM.*: Lựa chọn này không còn hàng/);
+});
+
+test("says that a bike without an official weight is pickup only before the delivery step", async ({ page }, testInfo) => {
+  await page.goto("/bikes/giant-escape-disc-2");
+  const note = page.getByText("Chưa có cân nặng chính thức để tính phí giao hàng.");
+  await expect(note).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("pickup-only-product.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
+  await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+  await page.goto("/cart");
+  await expect(note).toBeVisible();
+  await page.goto("/checkout");
+  await expect(page.getByText("Chỉ nhận tại cửa hàng: Giant Escape Disc 2.")).toBeVisible();
+  await enterContact(page);
+  await expect(page.getByText("Chỉ nhận tại cửa hàng: Giant Escape Disc 2.")).toBeVisible();
+  await expect(page.getByRole("option", { name: "Giao hàng", exact: true })).toBeDisabled();
+});
+
+test("delivers a bike on the maker's weight for the model", async ({ page }) => {
+  await page.goto("/bikes/giant-talon-1");
+  await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
+  await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+  await expect(page.getByText("Chỉ nhận tại cửa hàng", { exact: false })).toHaveCount(0);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cách nhận hàng" }).selectOption("delivery");
+  await page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" }).fill("da nang");
+  await page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" }).press("Enter");
+  await page.getByRole("combobox", { name: "Phường, xã hoặc đặc khu" }).fill("hai chau");
+  await page.getByRole("option", { name: "Phường Hải Châu", exact: true }).click();
+  await page.getByRole("textbox", { name: "Số nhà, tên đường" }).fill("12 Lê Lợi");
+  await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toBeFocused();
+  await expect(page.getByText(/350\.000/)).toBeVisible();
+  await page.goBack();
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" })).toHaveValue("Thành phố Đà Nẵng");
+  await expect(page.getByRole("combobox", { name: "Phường, xã hoặc đặc khu" })).toHaveValue("Phường Hải Châu");
+  await expect(page.getByRole("textbox", { name: "Số nhà, tên đường" })).toHaveValue("12 Lê Lợi");
+});
+
+test("adds up to three discount codes from one field", async ({ page }, testInfo) => {
+  await addPickupItem(page);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
+  const code = page.getByRole("textbox", { name: "Mã giảm giá" });
+  await expect(code).toHaveCount(0);
+  await page.getByRole("button", { name: "Có mã giảm giá?" }).click();
+  await expect(code).toBeFocused();
+  await code.fill("one");
+  await code.press("Enter");
+  await expect(page.getByText("one", { exact: true })).toBeVisible();
+  await code.fill("ONE");
+  await page.getByRole("button", { name: "Thêm mã" }).click();
+  await expect(code).toBeFocused();
+  await expect(code).toHaveAccessibleDescription("Mã này không dùng được hoặc đã có trong danh sách.");
+  await code.fill("two");
+  await code.press("Enter");
+  await page.screenshot({ path: testInfo.outputPath("discount-codes.png"), fullPage: true, animations: "disabled" });
+  await code.fill("three");
+  await code.press("Enter");
+  await expect(code).toHaveCount(0);
+  await page.getByRole("button", { name: "Xóa mã two" }).click();
+  // A code still in the field counts when the order is reviewed.
+  await code.fill("four");
+  const quoted = page.waitForRequest("**/api/quotes/preview");
+  await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
+  expect((await quoted).postDataJSON().discount_codes).toEqual(["one", "three", "four"]);
+  await expect(page.getByRole("alert")).toHaveText("Không thể áp dụng các mã giảm giá đã nhập.");
+  await page.getByRole("button", { name: "Xóa mã one" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
