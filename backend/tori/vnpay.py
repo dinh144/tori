@@ -1,0 +1,292 @@
+"""VNPay sandbox 2.1.0: settings, signatures and the two server calls.
+
+Read on 22 December 2026:
+- payment link, IPN, codes: https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html
+- query and refund: https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr&refund.html
+"""
+
+import hashlib
+import hmac
+import os
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from ipaddress import ip_address
+from typing import Any, Literal
+from urllib.parse import parse_qsl, urlencode
+from uuid import UUID, uuid4
+
+import httpx
+
+from tori.rates import local_time
+
+sandbox = "https://sandbox.vnpayment.vn"
+payment_page = f"{sandbox}/paymentv2/vpcpay.html"
+transaction_api = f"{sandbox}/merchant_webapi/api/transaction"
+version = "2.1.0"
+# shortcut: the documented sample address; send the real one if VNPay ever checks it.
+server_ip = "127.0.0.1"
+
+# "review": VNPay says the bank took money but the payment is not final (04, 07),
+# or the two codes contradict each other. Only VNPay or a person can settle that.
+Outcome = Literal["paid", "failed", "open", "review"]
+
+
+class NotSent(OSError):
+    """The connection failed before VNPay could receive the request."""
+
+
+class Rejected(Exception):
+    """VNPay answered that it did not accept the request."""
+
+
+@dataclass(frozen=True)
+class Vnpay:
+    tmn_code: str
+    secret: str = field(repr=False)
+
+    def sign(self, data: str) -> str:
+        return hmac.new(self.secret.encode(), data.encode(), hashlib.sha512).hexdigest()
+
+    def matches(self, data: str, signature: str) -> bool:
+        return hmac.compare_digest(
+            self.sign(data).encode(), signature.lower().encode(errors="replace")
+        )
+
+
+def vnpay_settings() -> Vnpay | None:
+    """None leaves VNPay off. Any host but the sandbox stops the program."""
+    host = os.environ.get("VNPAY_BASE_URL", "").strip().rstrip("/") or sandbox
+    if host != sandbox:
+        raise RuntimeError(f"VNPAY_BASE_URL must be empty or {sandbox}")
+    code = os.environ.get("VNPAY_TMN_CODE", "").strip()
+    secret = os.environ.get("VNPAY_HASH_SECRET", "").strip()
+    return Vnpay(code, secret) if code and secret else None
+
+
+def encode(params: dict[str, str]) -> str:
+    """Sorted names, form encoding (space is "+"), as VNPay's samples build it."""
+    # PHP, Java and .NET all encode "~"; Python alone leaves it.
+    return urlencode(sorted(params.items())).replace("~", "%7E")
+
+
+def stamp(moment: datetime) -> str:
+    return moment.astimezone(local_time).strftime("%Y%m%d%H%M%S")
+
+
+def client_ip(host: str | None) -> str:
+    try:
+        return str(ip_address(host or ""))
+    except ValueError:
+        return "127.0.0.1"
+
+
+def payment_url(
+    config: Vnpay,
+    *,
+    order_id: UUID,
+    amount_minor: int,
+    created: datetime,
+    expires: datetime,
+    locale: str,
+    ip: str,
+    return_url: str,
+) -> str:
+    query = encode(
+        {
+            "vnp_Version": version,
+            "vnp_Command": "pay",
+            "vnp_TmnCode": config.tmn_code,
+            "vnp_Amount": str(amount_minor * 100),
+            "vnp_CreateDate": stamp(created),
+            "vnp_CurrCode": "VND",
+            "vnp_IpAddr": ip,
+            "vnp_Locale": "en" if locale == "en" else "vn",
+            # Unaccented letters, digits and spaces only, as the documentation asks.
+            "vnp_OrderInfo": f"Thanh toan don hang Tori {order_id.hex}",
+            "vnp_OrderType": "other",
+            "vnp_ReturnUrl": return_url,
+            "vnp_ExpireDate": stamp(expires),
+            "vnp_TxnRef": order_id.hex,
+        }
+    )
+    return f"{payment_page}?{query}&vnp_SecureHash={config.sign(query)}"
+
+
+def signed_params(config: Vnpay, query: str) -> dict[str, str] | None:
+    """The vnp_ values of a call from VNPay, or None when the signature is wrong."""
+    try:
+        pairs = parse_qsl(query, keep_blank_values=True, max_num_fields=50)
+    except ValueError:
+        return None
+    pairs = [(name, value) for name, value in pairs if name.startswith("vnp_")]
+    params = dict(pairs)
+    signature = params.pop("vnp_SecureHash", "")
+    params.pop("vnp_SecureHashType", None)
+    if len({name for name, _ in pairs}) != len(pairs):
+        return None
+    # VNPay's PHP sample signs empty values, its Java and C# samples leave them out.
+    filled = {name: value for name, value in params.items() if value}
+    return (
+        params
+        if any(config.matches(encode(form), signature) for form in (params, filled))
+        else None
+    )
+
+
+def outcome(status: str, response: str | None = None) -> Outcome:
+    """Read vnp_TransactionStatus, with vnp_ResponseCode when the call has one."""
+    response = status if response is None else response
+    if status == response == "00":
+        return "paid"
+    if "00" in (status, response) or response == "07":
+        return "review"
+    if status == "01":
+        return "open"
+    return "failed" if status == "02" else "review"
+
+
+def dong(value: str) -> int | None:
+    """VNPay's amount is the VND amount times 100."""
+    if not (value.isascii() and value.isdigit() and len(value) <= 12):
+        return None
+    amount, rest = divmod(int(value), 100)
+    return None if rest else amount
+
+
+@dataclass(frozen=True)
+class Transaction:
+    number: str
+    kind: str
+    status: str
+    amount_minor: int | None
+
+
+# The documented checksum order of an answer; querydr adds two promotion fields.
+signed_answer = [
+    "ResponseId",
+    "Command",
+    "ResponseCode",
+    "Message",
+    "TmnCode",
+    "TxnRef",
+    "Amount",
+    "BankCode",
+    "PayDate",
+    "TransactionNo",
+    "TransactionType",
+    "TransactionStatus",
+    "OrderInfo",
+]
+
+
+class VnpayClient:
+    def __init__(
+        self, config: Vnpay, transport: httpx.BaseTransport | None = None
+    ) -> None:
+        self.config = config
+        self.http = httpx.Client(timeout=10, transport=transport)
+
+    def _call(
+        self, command: str, request_id: str, fields: dict[str, str], number: str
+    ) -> dict[str, str]:
+        """`fields` are in the order in which the documentation signs them."""
+        body = {
+            "vnp_RequestId": request_id,
+            "vnp_Version": version,
+            "vnp_Command": command,
+            "vnp_TmnCode": self.config.tmn_code,
+            **fields,
+        }
+        body["vnp_SecureHash"] = self.config.sign("|".join(body.values()))
+        if number:
+            body["vnp_TransactionNo"] = number
+        try:
+            response = self.http.post(transaction_api, json=body)
+            answer: Any = response.json() if response.status_code == 200 else None
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise NotSent("VNPay could not be reached") from None
+        except (httpx.HTTPError, ValueError):
+            raise OSError("VNPay did not answer") from None
+        if not isinstance(answer, dict):
+            raise OSError("VNPay did not answer")
+        return {
+            name: "" if value is None else str(value) for name, value in answer.items()
+        }
+
+    def _transaction(
+        self, answer: dict[str, str], order_id: UUID, *extra: str
+    ) -> Transaction:
+        signed = "|".join(
+            answer.get(f"vnp_{name}", "") for name in (*signed_answer, *extra)
+        )
+        if (
+            not self.config.matches(signed, answer.get("vnp_SecureHash", ""))
+            or answer.get("vnp_TmnCode") != self.config.tmn_code
+            or answer.get("vnp_TxnRef") != order_id.hex
+        ):
+            raise ValueError("Unexpected VNPay answer")
+        return Transaction(
+            answer.get("vnp_TransactionNo", ""),
+            answer.get("vnp_TransactionType", ""),
+            answer.get("vnp_TransactionStatus", ""),
+            dong(answer.get("vnp_Amount", "")),
+        )
+
+    def query(
+        self, order_id: UUID, created: datetime, number: str = ""
+    ) -> Transaction | None:
+        """None when VNPay does not know the reference."""
+        answer = self._call(
+            "querydr",
+            uuid4().hex,
+            {
+                "vnp_TxnRef": order_id.hex,
+                "vnp_TransactionDate": stamp(created),
+                "vnp_CreateDate": stamp(datetime.now(UTC)),
+                "vnp_IpAddr": server_ip,
+                "vnp_OrderInfo": f"Truy van don hang Tori {order_id.hex}",
+            },
+            # Optional and not part of the documented checksum.
+            number,
+        )
+        code = answer.get("vnp_ResponseCode")
+        if code == "91":
+            return None
+        if code != "00":
+            raise OSError("VNPay did not answer the query")
+        return self._transaction(answer, order_id, "PromotionCode", "PromotionAmount")
+
+    def refund(
+        self,
+        order_id: UUID,
+        created: datetime,
+        *,
+        request_id: str,
+        number: str,
+        amount_minor: int,
+        full: bool,
+    ) -> Transaction:
+        """Send one refund. Any other OSError than NotSent means: outcome unknown."""
+        answer = self._call(
+            "refund",
+            request_id,
+            {
+                "vnp_TransactionType": "02" if full else "03",
+                "vnp_TxnRef": order_id.hex,
+                "vnp_Amount": str(amount_minor * 100),
+                "vnp_TransactionNo": number,
+                "vnp_TransactionDate": stamp(created),
+                "vnp_CreateBy": "tori",
+                "vnp_CreateDate": stamp(datetime.now(UTC)),
+                "vnp_IpAddr": server_ip,
+                "vnp_OrderInfo": f"Hoan tien don hang Tori {order_id.hex}",
+            },
+            "",
+        )
+        code = answer.get("vnp_ResponseCode")
+        if code in ("02", "03", "91", "95", "97"):
+            raise Rejected(code)
+        if code != "00":
+            # 94: a refund is already being processed. 99: anything else.
+            raise OSError("VNPay did not confirm the refund")
+        return self._transaction(answer, order_id)
