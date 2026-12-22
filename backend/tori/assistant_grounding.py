@@ -44,6 +44,9 @@ _ungrounded_amount = re.compile(
     r"|(?<![\w.,])(?-i:\d+(?:[.,]\d+)?M)\b",
     re.IGNORECASE,
 )
+_from = re.compile(
+    r"^(?!.*\b(?:giá|price\w*|costs?)\b).*\b(?:từ|from|between)\s*$", re.IGNORECASE
+)
 # "With 16 million, ..." opens a sentence: what follows has to cost no more than that.
 _opens = re.compile(
     r"\W{0,3}(?:(?:với|trong|tầm|khoảng|mức|số tiền|with|for|within|about|around)\s+)+",
@@ -891,7 +894,12 @@ class Grounding:
             subjects = {slug for slugs in parts[part][1] for slug in slugs}
             mark = " "
             if match.end() != range_ends and not (
-                (range_ends := self._range_end(unmarked, match, subjects)) > 0
+                (
+                    range_ends := self._range_end(
+                        unmarked, match, subjects, bool(mentions)
+                    )
+                )
+                > 0
                 or self._budget(unmarked, match, subjects, bool(mentions))
                 or self._worked_out(unmarked, match, mentions)
             ):
@@ -1099,14 +1107,19 @@ class Grounding:
         under = bool(limit["under"]) != outside
         return self._priced(subjects, *((None, value) if under else (value, None)))
 
-    def _range_end(self, text: str, match: re.Match[str], subjects: set[str]) -> int:
+    def _range_end(
+        self, text: str, match: re.Match[str], subjects: set[str], mentioned: bool
+    ) -> int:
         """Where "10 – 15 million" ends if both are limits that were asked for, or -1."""
         other = _range_goes_on.match(text, match.end())
         top = _amount.match(text, other.end()) if other else None
         if (
             top is None
             or _reduction.search(text)
-            or not _within.search(text[: match.start()])
+            or not (
+                _within.search(text[: match.start()])
+                or (not mentioned and _from.search(_around(text, match)[0]))
+            )
             or _absent.search(_around(text, match)[0])
         ):
             return -1

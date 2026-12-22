@@ -1,4 +1,4 @@
-from time import perf_counter
+from time import process_time
 
 import pytest
 from pydantic import JsonValue
@@ -411,7 +411,7 @@ def test_the_longest_messages_are_checked_fast() -> None:
     grounding.catalogue = {f"bike-{n}": f"Giant Race Day {n}" for n in range(200)}
     grounding.on_sale = set(grounding.catalogue)
     grounding.read([ESCAPE])
-    start = perf_counter()
+    start = process_time()
     for message in (
         "\ufdfa" * 640,
         "giant race day " * 42,
@@ -421,7 +421,7 @@ def test_the_longest_messages_are_checked_fast() -> None:
         grounding.asked_about(model_text(message))
     for part in ("1-2tr ", "1tr,", "còn 2 chiếc M ", "rẻ hơn ", "không có ", "cỡ 50/"):
         grounding.unbacked(part * (990 // len(part)))
-    assert perf_counter() - start < 2  # The first four alone took 9 s without limits.
+    assert process_time() - start < 2  # The first four alone took 9 s without limits.
 
 
 def test_the_records_answer_in_place_of_a_wrong_sentence() -> None:

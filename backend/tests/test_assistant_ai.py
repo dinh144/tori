@@ -26,6 +26,7 @@ from tori.assistant_budget import Reservation
 from tori.auth import session_cookie, token_hash
 from tori.checkout import guest_cookie
 from tori.db import database_engine
+from tori.demo import seed_demo
 from tori.hardware_fit import Check, check_hardware
 from tori.main import app
 from tori.models import (
@@ -141,13 +142,14 @@ def test_price_guard_replaces_only_unverified_sentence(
     texts = of(ask(client, "Xe giá bao nhiêu?"), "text")
     assert texts == [
         "Đây là mẫu xe.",
-        "Hãy xem giá đã xác minh trên thẻ sản phẩm hoặc hỏi nhân viên.",
+        record_of(sku),
         "Giá đúng là 6.500.125đ.",
-        assistant_ai.NOTES["stock"][0],
     ]
 
 
-CHECK_CARD = "Hãy xem giá đã xác minh trên thẻ sản phẩm hoặc hỏi nhân viên."
+def record_of(sku: str) -> str:
+    """What stands in place of a wrong price or budget."""
+    return f"Theo dữ liệu của shop: Tori {sku} giá từ 6.500.125 VND, còn 2 chiếc."
 
 
 @pytest.mark.parametrize(
@@ -155,7 +157,7 @@ CHECK_CARD = "Hãy xem giá đã xác minh trên thẻ sản phẩm hoặc hỏi
     [
         ("Shop không có xe nào dưới 5 triệu.", True),
         ("Không tìm thấy mẫu nào dưới 5.000.000đ.", True),
-        ("Với ngân sách 5 triệu, bạn có thể xem phụ kiện.", True),
+        ("Với ngân sách 5 triệu, bạn có thể xem phụ kiện.", False),
         ("There is no bike under 5 million VND.", True),
         ("Xe này trên 5 triệu.", True),
         ("Xe này dưới 5 triệu.", False),
@@ -178,7 +180,7 @@ def test_visitor_budget_passes_only_as_a_limit(
         Server([[("get_products", {"product_ids": [sku]})], [sentence]]),
     )
     texts = of(ask(client, "Có xe nào dưới 5tr không?"), "text")
-    note = assistant_ai.NOTES["offer"][0] if "Giảm giá" in sentence else CHECK_CARD
+    note = assistant_ai.NOTES["offer"][0] if "Giảm giá" in sentence else record_of(sku)
     assert texts == [sentence if passes else note]
 
 
@@ -200,7 +202,7 @@ def test_budget_range_must_hold_a_real_price(
     ask(client, "Tìm xe 5-6 triệu", product_ids=[sku])
     assert "5.000.000 VND - 6.000.000 VND" in str(server.requests[0]["messages"])
     assert of(ask(client, "Tìm xe 5-6 triệu", product_ids=[sku]), "text") == [
-        CHECK_CARD
+        record_of(sku)
     ]
 
 
@@ -1092,7 +1094,7 @@ def test_each_kind_of_correction_gets_one_note_and_is_counted(
         before = admin.get("/api/admin/assistant/turns").json()["corrected"]
     events = ask(client, "Xe này có khuyến mãi không?")
     shown = " ".join(of(events, "text"))
-    offer, price = assistant_ai.NOTES["offer"][0], assistant_ai.NOTES["price"][0]
+    offer, price = assistant_ai.NOTES["offer"][0], record_of(sku)
     assert shown.split() == f"{offer} {price} Xe đẹp.".split()
     turn_id = of(events, "done")[0]["turn_id"]
     with TestClient(app, base_url=origin) as admin:
@@ -1224,6 +1226,7 @@ def test_an_unpublished_bike_has_no_public_stock_and_no_public_fit(shop: Data) -
     def answers(public: bool = True) -> tuple[int, str]:
         stock = client.get("/api/stock", params={"store": "hcmc", "sku": sku})
         with Session(database_engine()) as db:
+            seed_demo(db)
             other = db.scalar(
                 select(Variant.sku)
                 .join(Product)

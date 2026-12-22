@@ -154,6 +154,7 @@ class Turn:
     facts: Grounding = field(default_factory=Grounding)
     named: list[str] = field(default_factory=list)
     corrections: list[Kind] = field(default_factory=list)
+    told: set[str] = field(default_factory=set)
     proposed: bool = False
     handover: bool = False
     spend: int = 0
@@ -217,7 +218,12 @@ def checked(turn: Turn, sentence: str) -> str:
         return ""
     vietnamese = turn.data.locale == "vi"
     recorded = turn.facts.recorded(kind, sentence, vietnamese)
-    return recorded or NOTES[kind][0 if vietnamese else 1]
+    if recorded in turn.told:
+        return ""  # A wrong price and a wrong count have the same record.
+    if recorded:
+        turn.told.add(recorded)
+        return recorded
+    return NOTES[kind][0 if vietnamese else 1]
 
 
 def asked_to_add(turn: Turn) -> bool:
