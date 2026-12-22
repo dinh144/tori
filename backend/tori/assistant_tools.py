@@ -1,12 +1,13 @@
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from difflib import get_close_matches
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import HTTPException, Request, Response
 from pydantic import Field, JsonValue, ValidationError
-from sqlalchemy import Text, cast, func, or_, select
+from sqlalchemy import Select, Text, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from tori.assistant import Input, Proposal, ProposalRequest, propose
@@ -42,6 +43,9 @@ MOST_VARIANTS = 24
 Slug = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[a-z0-9-]+$")]
 Sku = Annotated[str, Field(min_length=1, max_length=128)]
 Price = Annotated[int, Field(strict=True, ge=0, le=2**53 - 1)]
+
+
+Hits = Select[Product, str, int | None, int, UUID]
 
 
 class Search(Input):
@@ -88,11 +92,20 @@ class Handover(Input):
 TOOLS: dict[str, tuple[type[Input], str]] = {
     "search_products": (
         Search,
-        "Search all seven departments. Categories use exact slugs: e.g. folding, city, road, mtb, gravel and e-bike for bikes; adult and kids for helmets; rear-light, lock and bottle for accessories; mini-pump and floor-pump for tools; jersey for wear. Prefer a category to Vietnamese keywords for item types. Keywords are optional AND terms for brand, model or specification.",
+        (
+            "Search the shop. One or two hits come with their full records and variant SKUs. Kinds and exact category slugs, with the words of customers: "
+            "bike: road (xe đua, xe cuộc), city (xe phố, đường phố, đi làm), mtb (xe địa hình, leo núi), gravel, folding (xe gấp, gấp gọn), e-bike (xe điện, trợ lực), kids (xe trẻ em, cho bé); "
+            "helmet (mũ, nón bảo hiểm): adult (người lớn), kids (trẻ em), road; "
+            "accessory: front-light (đèn trước), rear-light (đèn hậu, đèn sau), light-set (bộ đèn), lock (khóa), bottle (bình nước), bottle-cage (gọng bình), bottle-cage-mount (đế gắn gọng bình), bag (túi), fender (chắn bùn); "
+            "tool: mini-pump (bơm mini, mang theo), floor-pump (bơm đứng, bơm sàn), multi-tool (bộ dụng cụ), tyre-lever (cây nạy lốp), tyre-tool (dụng cụ lốp); "
+            "part: saddle (yên), pedals (bàn đạp), chain (xích, sên), tyre (lốp, vỏ xe), bar-tape (băng quấn tay lái); "
+            "wear: jersey (áo), gloves (găng tay), socks (tất, vớ); electronics: gps-computer (đồng hồ, máy GPS), cadence-sensor (cảm biến guồng chân). "
+            "Prefer a category to Vietnamese keywords for item types. Keywords are optional AND terms for brand, model or specification."
+        ),
     ),
     "get_products": (
         Details,
-        "Get recorded facts and variant SKUs for one to three product slugs. Use for comparisons. Null means not recorded.",
+        "Get recorded facts and variant SKUs for one to three product slugs. Use for comparisons and for products whose full record you do not have yet. Null means not recorded.",
     ),
     "get_store_stock": (
         StoreStock,
@@ -116,7 +129,7 @@ TOOLS: dict[str, tuple[type[Input], str]] = {
     ),
     "propose_cart_item": (
         CartItem,
-        "Prepare a proposal for the customer to confirm. Use only on an explicit request and an exact SKU from get_products. Never adds to cart by itself.",
+        "Prepare a proposal for the customer to confirm. Use only on an explicit request and an exact SKU from the records of this turn. Never adds to cart by itself.",
     ),
     "handover_to_staff": (
         Handover,
@@ -133,6 +146,35 @@ _accents = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềế�
 _unaccented = "a" * 17 + "e" * 11 + "i" * 5 + "o" * 17 + "u" * 11 + "y" * 5 + "d"
 
 
+def plain(text: str) -> str:
+    return text.lower().translate(str.maketrans(_accents, _unaccented))
+
+
+def by_ear(word: str) -> str:
+    """One spelling for letters that sound alike, so "trech" and "canion" are found."""
+    for written, heard in (
+        *(("ch", "k"), ("ph", "f"), ("sh", "s"), ("th", "t")),
+        *(("c", "k"), ("x", "s"), ("z", "s"), ("y", "i")),
+    ):
+        word = word.replace(written, heard)
+    return re.sub(r"(.)\1", r"\1", word)
+
+
+def closest(words: list[str], known: set[str]) -> list[str]:
+    """Words of the catalogue in place of misspelled ones. Digits have to be exact."""
+    heard = {by_ear(word): word for word in sorted(known) if len(word) > 3}
+    return [
+        heard[found[0]]
+        if part not in known
+        and len(part) > 3
+        and part.isalpha()
+        and (found := get_close_matches(by_ear(part), heard, n=1, cutoff=0.85))
+        else part
+        for word in words
+        for part in re.findall(r"[^\W\d_]+|\d+(?:\.\d+)?", word)
+    ]
+
+
 class Card(Input):
     slug: str
     kind: str
@@ -147,6 +189,25 @@ class Card(Input):
         return self.model_dump(
             exclude={"poster_path"}, exclude_none=False, exclude_unset=True
         )
+
+
+def having(query: Hits, words: list[str]) -> Hits:
+    haystack = func.translate(
+        func.lower(
+            func.concat_ws(
+                " ",
+                Product.slug,
+                ProductTranslation.name,
+                ProductTranslation.description,
+                cast(Product.specs, Text),
+            )
+        ),
+        _accents,
+        _unaccented,
+    )
+    for word in words:
+        query = query.where(haystack.contains(word, autoescape=True))
+    return query
 
 
 def search(db: Session, data: Search, locale: Language) -> list[Card]:
@@ -196,26 +257,13 @@ def search(db: Session, data: Search, locale: Language) -> list[Card]:
         query = query.where(Variant.price_vnd <= data.max_price_vnd)
     if data.in_stock:
         query = query.where(quantity > 0)
-    if data.keywords:
-        words = re.findall(
-            r"[\w-]+",
-            data.keywords.lower().translate(str.maketrans(_accents, _unaccented)),
-        )
-        haystack = func.translate(
-            func.lower(
-                func.concat_ws(
-                    " ",
-                    Product.slug,
-                    ProductTranslation.name,
-                    ProductTranslation.description,
-                    cast(Product.specs, Text),
-                )
-            ),
-            _accents,
-            _unaccented,
-        )
-        for word in words:
-            query = query.where(haystack.contains(word, autoescape=True))
+    words = re.findall(r"[\w-]+", plain(data.keywords or ""))
+    rows = db.execute(having(query, words)).all()
+    if words and not rows:
+        slugs = db.scalars(select(Product.slug).where(Product.lifecycle == "active"))
+        known = {part for slug in slugs for part in slug.split("-")}
+        if (likely := closest(words, known)) != words:
+            rows = db.execute(having(query, likely)).all()
     return [
         Card(
             slug=product.slug,
@@ -226,7 +274,7 @@ def search(db: Session, data: Search, locale: Language) -> list[Card]:
             from_price_vnd=amount,
             available=stock,
         )
-        for product, name, amount, stock, photo_id in db.execute(query)
+        for product, name, amount, stock, photo_id in rows
     ]
 
 
@@ -237,6 +285,8 @@ class ToolResult:
     proposal: Proposal | None = None
     handover: str | None = None
     comparison: bool = False
+    # What to send instead when the facts would make the prompt too long.
+    brief: JsonValue = None
 
 
 def recorded_weight(provenance: Mapping[str, JsonValue] | None) -> str | None:
@@ -351,7 +401,12 @@ def run_tool(
 
     if isinstance(args, Search):
         hits = search(db, args, locale)
-        return ToolResult([card.facts() for card in hits], hits)
+        brief: list[JsonValue] = [card.facts() for card in hits]
+        if 0 < len(hits) < 3:
+            # The full records now save the model a second look-up.
+            found = Details(product_ids=[card.slug for card in hits])
+            return ToolResult(details(db, found, locale).facts, hits, brief=brief)
+        return ToolResult(brief, hits)
     if isinstance(args, Details):
         return details(db, args, locale)
     if isinstance(args, StoreStock):

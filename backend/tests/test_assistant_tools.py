@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Iterator
 from uuid import uuid4
 
@@ -10,8 +11,11 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from tori.assistant_tools import (
+    TOOLS,
     Details,
     Search,
+    ToolResult,
+    closest,
     details,
     recorded_weight,
     run_tool,
@@ -139,3 +143,66 @@ def test_weights_without_a_unit_are_not_facts() -> None:
         slug for slug in told if slug.startswith("canyon-")
     ]
     assert len([weight for weight in told.values() if weight]) == 13
+
+
+def test_the_model_is_told_every_category_of_the_shop() -> None:
+    told = TOOLS["search_products"][1]
+    categories = {item["category"] for item in json.loads(catalogue_path.read_text())}
+    for item in sorted(categories):
+        assert re.search(rf"[ :]{re.escape(item)} ?[,;(.]", told), item
+
+
+def test_misspelled_words_find_the_nearest_word_of_the_catalogue() -> None:
+    known = {
+        "trek",
+        "marlin",
+        "giant",
+        "escape",
+        "disc",
+        "canyon",
+        "brompton",
+        "shimano",
+        "maxxis",
+        "fx",
+        "2",
+    }
+    for typed, meant in {
+        "trech malin": "trek marlin",
+        "gian escap disc2": "giant escape disc 2",
+        "canion": "canyon",
+        "bromton": "brompton",
+        "simano": "shimano",
+        "maxis": "maxxis",
+    }.items():
+        assert closest(typed.split(), known) == meant.split()
+    # A maker that the shop does not sell stays as it is, and a model number too.
+    for other in [
+        "pinarelo",
+        "merida",
+        "cannondale",
+        "scott",
+        "bianchi",
+        "cervelo",
+        "java",
+        "fuji",
+    ]:
+        assert closest([other], known) == [other]
+    assert closest(["fx3"], known) == ["fx", "3"]
+
+
+@pytest.mark.usefixtures("checkout_data")
+def test_one_hit_comes_with_its_full_record(catalogue: tuple[Session, str]) -> None:
+    db, marker = catalogue
+    request = Request({"type": "http", "headers": []})
+
+    def look(**arguments: str) -> ToolResult:
+        return run_tool(
+            db, request, Response(), None, "vi", "search_products", arguments
+        )
+
+    one = look(kind="part", keywords=marker)
+    (facts,) = json.loads(json.dumps(one.facts))
+    assert facts["variants"][0]["sku"] == f"part-{marker}"
+    assert "variants" not in str(one.brief) and not one.comparison
+    many = look(keywords=marker)
+    assert len(many.cards) == 6 and "variants" not in str(many.facts)
