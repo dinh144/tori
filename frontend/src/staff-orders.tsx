@@ -31,17 +31,20 @@ const states: Record<string, string> = {
 };
 
 const reviewReasons: Record<string, { vi: string; en: string }> = {
-  invalid_provider_record: { vi: "Dữ liệu Stripe không khớp với đơn hàng", en: "The Stripe record does not match the order" },
-  settlement_mismatch: { vi: "Stripe đã thu số tiền khác với đơn hàng", en: "Stripe collected a different amount than the order" },
-  payment_unresolved: { vi: "Stripe chưa có kết quả thanh toán cuối cùng", en: "Stripe has no final payment result yet" },
+  invalid_provider_record: { vi: "Dữ liệu thanh toán không khớp với đơn hàng", en: "The payment provider's record does not match the order" },
+  settlement_mismatch: { vi: "Cổng thanh toán đã thu số tiền khác với đơn hàng", en: "The payment provider collected a different amount than the order" },
+  payment_unresolved: { vi: "Cổng thanh toán chưa có kết quả thanh toán cuối cùng", en: "The payment provider has no final payment result yet" },
   other_refund_in_review: { vi: "Chờ xử lý khoản hoàn tiền khác của đơn này", en: "Waiting for another refund of this order" },
   session_not_found: { vi: "Không tìm thấy phiên thanh toán trên Stripe", en: "No payment session was found at Stripe" },
-  refund_outcome_unknown: { vi: "Chưa rõ Stripe đã hoàn tiền hay chưa", en: "Stripe did not confirm whether the refund went through" },
+  refund_outcome_unknown: { vi: "Chưa rõ cổng thanh toán đã hoàn tiền hay chưa", en: "The payment provider did not confirm whether the refund went through" },
   provider_refund_missing: { vi: "Không tìm thấy khoản hoàn tiền trên Stripe", en: "The refund was not found at Stripe" },
   dispute_open: { vi: "Khách đang khiếu nại khoản thanh toán", en: "The payment is disputed" },
   unknown_refund: { vi: "Stripe có khoản hoàn tiền không do Tori tạo", en: "Stripe shows a refund Tori did not create" },
   exceeds_capture: { vi: "Tiền hoàn vượt quá số đã thu", en: "The refund exceeds the captured amount" },
   capture_mismatch: { vi: "Số tiền đã thu không khớp với Stripe", en: "The captured amount does not match Stripe" },
+  payment_suspected: { vi: "VNPay báo ngân hàng đã trừ tiền nhưng giao dịch chưa hoàn tất hoặc bị nghi ngờ", en: "VNPay says the bank took money, but the payment is not final or is under suspicion" },
+  second_payment: { vi: "VNPay báo thêm một giao dịch đã trả tiền cho cùng đơn. Hãy kiểm tra để hoàn khoản thừa", en: "VNPay reports a second paid transaction for this order. Check it and refund the extra one" },
+  refund_rejected: { vi: "VNPay hoặc ngân hàng từ chối hoàn tiền", en: "VNPay or the bank refused the refund" },
 };
 
 function reviewText(reasons: string[], locale: Locale) {

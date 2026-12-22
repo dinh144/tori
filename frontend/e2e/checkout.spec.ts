@@ -323,6 +323,7 @@ stripeTest("loads Stripe.js again when the customer returns after a failed load"
 });
 
 test("a build without a card key cannot place a card order but still places a free one", async ({ page }) => {
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: { vnpay: false } }));
   let placements = 0;
   page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/orders") placements += 1; });
   await reviewPickup(page);

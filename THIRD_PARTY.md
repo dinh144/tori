@@ -68,6 +68,14 @@ MIT License, Copyright (c) 2021 Thang Le Quoc. The permission notice above appli
 - Lenis 1.3.32, https://github.com/darkroomengineering/lenis. MIT license, text in
   `frontend/public/licenses/lenis.txt`.
 
+## VNPay logo
+
+`frontend/public/brands/vnpay.svg` is VNPay's own logo from
+<https://pay.vnpay.vn/images/brands/logo-en.svg>, downloaded on 22 December 2026. VNPay's
+[integration page](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html) links to that
+file. IDs, editor names and empty paths were removed; the drawing is unchanged. The mark belongs to
+VNPAY and is not covered by the licenses above. Tori uses it only to label this payment method.
+
 ## Product photos
 
 The pictures in `frontend/public/cutouts` are the manufacturers' product photos with

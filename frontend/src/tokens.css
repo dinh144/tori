@@ -376,6 +376,8 @@ button[aria-pressed="true"] { background: var(--chosen); color: var(--on-chosen)
 .checkout-steps [aria-current="step"] { color: var(--text); font-weight: 700; }
 .checkout-fields { display: grid; gap: .8rem; margin: 0; padding: 0; border: 0; min-width: 0; justify-items: start; }
 .checkout-fields > :is(label, fieldset) { width: 100%; }
+.payment-choice { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; }
+.payment-choice img { box-sizing: content-box; flex: none; margin-inline-start: auto; padding: .3rem .4rem; background: #fff; border-radius: .3rem; }
 .checkout-fields label:has([data-slot]) { display: grid; gap: .25rem; }
 .checkout-fields [data-slot="input-group"] { height: auto; border: 0; background: transparent; box-shadow: none; }
 .checkout-fields [data-slot="input-group"] input { padding-inline-end: 2.5rem; }

@@ -12,6 +12,7 @@ import { PaymentConfirmation } from "./payment-confirmation";
 import type { CardConfirmation } from "./payment-confirmation";
 import { PlacePicker } from "./place-picker";
 import type { Province } from "./place-picker";
+import { PaymentChoice, useVnpay, VnpayPayment } from "./vnpay";
 
 interface Store { id: number; code: string; name_vi: string; name_en: string }
 interface Slot { id: number; starts_at: string; available: number }
@@ -34,6 +35,7 @@ interface PayResult { order_id: string; state: string }
 
 const messages = {
   vi: {
+    vnpayPay: "Tiếp tục đến VNPay", vnpayUnavailable: "VNPay hiện chưa sẵn sàng. Đơn chưa được đặt. Hãy quay lại và chọn cách thanh toán khác.",
     linkedBikeUnavailable: "Xe đạp liên kết không còn khả dụng. Hãy xóa phụ tùng liên kết đó khỏi giỏ hàng rồi thử lại.",
     rewards: "Điểm thưởng", rewardPoints: "Điểm muốn dùng", rewardBalance: "Điểm đang có", rewardMost: "Đơn này dùng được tối đa", rewardFew: "Chưa đủ điểm hoặc tiền hàng để dùng điểm cho đơn này.", rewardOrCode: "Chỉ dùng được điểm hoặc mã giảm giá. Hãy để trống một trong hai.", rewardDiscount: "Giảm từ điểm thưởng", rewardEarn: "Điểm sẽ tích khi hoàn tất đơn", rewardError: "Không thể dùng số điểm này. Hãy xem số dư và điều kiện dùng điểm rồi thử lại.",
     checkout: "Thanh toán", steps: ["Liên hệ", "Nhận hàng", "Kiểm tra đơn"], cart: "Quay lại giỏ hàng", back: "Quay lại", next: "Tiếp tục", review: "Kiểm tra đơn", empty: "Giỏ hàng đang trống.",
@@ -47,6 +49,7 @@ const messages = {
     discount: "Giảm giá", fee: "Phí giao hàng", total: "Tổng thanh toán", expiry: "Báo giá có hiệu lực đến", reserved: "Hàng và lịch được giữ trong 30 phút khi bắt đầu thanh toán. Nếu xác nhận đến muộn, đơn chỉ được giữ khi vẫn còn hàng và chỗ; nếu không, khoản thanh toán được hoàn lại toàn bộ.", pay: "Tiếp tục thanh toán bằng thẻ", free: "Đặt đơn không cần thanh toán", errors: "Hãy kiểm tra lại các thông tin đã nhập.", consent: "Tôi đã đọc và đồng ý với điều kiện trả hàng đối với phụ kiện đã lắp.", noShow: "Phí vắng hẹn", promised: "Dự kiến giao", workshopOnly: "Đơn này chỉ gồm dịch vụ xưởng.", kept: "Đơn hàng đã được xác nhận", pending: "Đơn hàng đang chờ xác nhận", reference: "Mã đơn hàng", unresolved: "Chưa xác nhận đã thanh toán. Không thanh toán lại cho cùng đơn hàng.",
   },
   en: {
+    vnpayPay: "Continue to VNPay", vnpayUnavailable: "VNPay is not available right now. No order was placed. Go back and choose another payment method.",
     linkedBikeUnavailable: "The linked bike is no longer available. Remove the linked part from your cart and try again.",
     rewards: "Reward points", rewardPoints: "Points to use", rewardBalance: "Available points", rewardMost: "Most you can use on this order", rewardFew: "You do not have enough points, or enough goods in the cart, to use points on this order.", rewardOrCode: "Use either points or discount codes. Leave one of them empty.", rewardDiscount: "Points discount", rewardEarn: "Points you earn when the order is finished", rewardError: "These points cannot be used. Check your balance and the terms, then try again.",
     checkout: "Checkout", steps: ["Contact", "Fulfilment", "Review"], cart: "Back to cart", back: "Back", next: "Continue", review: "Review order", empty: "Your cart is empty.",
@@ -68,6 +71,7 @@ function timestamp(value: string, locale: Locale) {
 export function CheckoutPage({ locale, dark, confirmation }: { locale: Locale; dark: boolean; confirmation?: CardConfirmation }) {
   const [params] = useSearchParams();
   const orderId = params.get("payment");
+  if (orderId && params.get("method") === "vnpay") return <VnpayPayment key={orderId} orderId={orderId} locale={locale} />;
   if (orderId) return <PaymentConfirmation key={orderId} orderId={orderId} locale={locale} dark={dark} confirmation={confirmation} />;
   return <CheckoutForm locale={locale} cardReady={!!confirmation} />;
 }
@@ -75,6 +79,9 @@ export function CheckoutPage({ locale, dark, confirmation }: { locale: Locale; d
 function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolean }) {
   const navigate = useNavigate();
   const { cart: liveCart, refresh, notice } = useCart();
+  const vnpay = useVnpay(cardReady);
+  const paymentMethod = vnpay.selected ? { payment_method: "vnpay" } : {};
+  const paymentPath = (id: string, byVnpay: boolean) => `/checkout?payment=${id}${byVnpay ? "&method=vnpay" : ""}`;
   const [step, setStep] = useState(0);
   const [contact, setContact] = useState({ name: "", email: "", phone: "" });
   const [method, setMethod] = useState<"pickup" | "delivery">("pickup");
@@ -95,7 +102,7 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [error, setError] = useState<keyof Pick<typeof messages.en, "error" | "changed" | "unavailable" | "linkedBikeUnavailable" | "rate" | "deliveryError" | "discountError" | "rewardError" | "cardUnavailable" | "errors">>();
+  const [error, setError] = useState<keyof Pick<typeof messages.en, "error" | "changed" | "unavailable" | "linkedBikeUnavailable" | "rate" | "deliveryError" | "discountError" | "rewardError" | "cardUnavailable" | "vnpayUnavailable" | "errors">>();
   const requestKey = useRef<string | undefined>(undefined);
   const pending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -147,7 +154,7 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
     if (!(caught instanceof ShopApiError)) return setError("error");
     const code = caught.code ?? "";
     if (code === "payment_unresolved" && caught.order) {
-      const destination = caught.order.state === "pending" ? `/checkout?payment=${caught.order.id}` : `/orders/${caught.order.id}/result`;
+      const destination = caught.order.state === "pending" ? paymentPath(caught.order.id, caught.order.payment_method === "vnpay") : `/orders/${caught.order.id}/result`;
       void navigate(destination, { replace: true });
     } else if (code === "checkout_kept" || code === "cart_changed" || code === "quote_expired" || code === "quote_changed" || code === "slot_unavailable" || code === "workshop_unavailable") {
       clearOffer();
@@ -158,6 +165,9 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
     } else if (code === "payment_unavailable") {
       requestKey.current = undefined;
       setError("cardUnavailable");
+    } else if (code === "vnpay_disabled") {
+      requestKey.current = undefined;
+      setError("vnpayUnavailable");
     } else if (code.includes("reward")) {
       clearOffer();
       setStep(1);
@@ -181,7 +191,7 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
     setError(undefined);
     const physical = cart.lines.length > 0;
     const base = {
-      checkout_id: cart.checkout_id, revision: cart.revision, locale, discount_codes: codes.map((code) => code.trim()).filter(Boolean),
+      checkout_id: cart.checkout_id, revision: cart.revision, locale, ...paymentMethod, discount_codes: codes.map((code) => code.trim()).filter(Boolean),
       ...(physical && rewardTerms && Number(rewardPoints) > 0 ? { reward_points: Number(rewardPoints) } : {}),
       ...(physical && method === "pickup" ? { pickup_store_id: Number(store) } : {}),
       ...(physical && method === "delivery" ? { delivery_locality: province?.code, delivery_address: fullAddress } : {}),
@@ -219,10 +229,10 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
     try {
       const placed = await shopRequest<PayResult>("/orders", "POST", {
         checkout_id: quote.checkout_id, revision: quote.cart_revision, quote_id: quote.quote_id,
-        name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone.trim(),
+        ...paymentMethod, name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone.trim(),
         ...(terms ? { fitted_return_terms_revision: terms.revision } : {}),
       }, { "Idempotency-Key": requestKey.current });
-      const destination = placed.state === "pending" && quote.total_minor > 0 ? `/checkout?payment=${placed.order_id}` : `/orders/${placed.order_id}/result`;
+      const destination = placed.state === "pending" && quote.total_minor > 0 ? paymentPath(placed.order_id, vnpay.selected) : `/orders/${placed.order_id}/result`;
       void navigate(destination, { replace: true });
     } catch (caught) {
       if (caught instanceof ShopApiError && caught.status === 422) {
@@ -244,8 +254,8 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
   const usablePoints = rewardTerms ? Math.min(wallet?.balance ?? 0, Math.floor(Math.min(Math.floor(goodsVnd * rewardTerms.max_percent / 100), rewardTerms.max_vnd) / rewardTerms.redeem_vnd)) : 0;
   const hasCode = codes.some((code) => code.trim());
   const terms = quote?.services.find((service) => service.fitted_return_terms)?.fitted_return_terms;
-  const currencyChanged = !!quote && quote.currency !== (locale === "vi" ? "VND" : "USD") && !requestKey.current;
-  const cardMissing = !!quote && quote.total_minor > 0 && !cardReady;
+  const currencyChanged = !!quote && quote.currency !== (locale === "vi" || vnpay.selected ? "VND" : "USD") && !requestKey.current;
+  const cardMissing = !!quote && quote.total_minor > 0 && !cardReady && !vnpay.selected;
   const storeName = (id: number) => {
     const location = stores.find((item) => item.id === id);
     return location ? location[locale === "vi" ? "name_vi" : "name_en"] : String(id);
@@ -306,6 +316,7 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
               {(hasCode || !!rewardPoints) && <p>{text.rewardOrCode}</p>}
             </>}
           </fieldset>}
+          <PaymentChoice vnpay={vnpay} locale={locale} onChange={clearOffer} />
           <div className="toolbar"><Button type="button" variant="outline" onClick={() => setStep(0)}>{text.back}</Button>
             <Button type="submit" disabled={(!!cart.lines.length && method === "pickup" && (stores.length === 0 || (!!preview && !slots.length)))}>{text.review}</Button></div>
         </fieldset>
@@ -328,7 +339,7 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
         {terms && <><p>{locale === "vi" ? terms.notice_vi : terms.notice_en}</p><label><input type="checkbox" required disabled={busy || !!requestKey.current} checked={consent} onChange={(event) => setConsent(event.target.checked)} />{text.consent}</label></>}
         {cardMissing ? <p role="alert">{text.cardUnavailable}</p> : quote.total_minor > 0 && <p>{text.reserved}</p>}
         <div className="toolbar"><Button type="button" variant="outline" disabled={busy || !!requestKey.current} onClick={() => { clearOffer(); setStep(1); }}>{text.back}</Button>
-          <Button type="submit" disabled={busy || currencyChanged || cardMissing || (!!terms && !consent)}>{quote.total_minor === 0 ? text.free : text.pay}</Button></div>
+          <Button type="submit" disabled={busy || currencyChanged || cardMissing || (!!terms && !consent)}>{quote.total_minor === 0 ? text.free : vnpay.selected ? text.vnpayPay : text.pay}</Button></div>
       </form>}
     </>}
     {busy && <p role="status">{text.loading}</p>}

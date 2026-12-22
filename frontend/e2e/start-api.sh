@@ -36,6 +36,8 @@ export DATABASE_URL="$TORI_E2E_DATABASE_URL"
 export TORI_REFRESH_RATES=0
 # Placement needs a configured key; local-api.py replaces every Stripe call.
 export STRIPE_SECRET_KEY=sk_test_browser_fixture
+# Fixture values: vnpay.spec.ts signs with them and answers for the sandbox itself.
+export VNPAY_TMN_CODE=TORIE2E1 VNPAY_HASH_SECRET=browser-fixture
 uv run --locked alembic upgrade head
 uv run --locked python -m tori.demo
 uv run --locked python - <<'PY'
