@@ -194,6 +194,7 @@ PRICES = "Giant Escape Disc 2 giá 14.790.000 ₫, Giant Talon 1 giá 26.220.000
         "Với 16 triệu, bạn có thể chọn Giant Escape Disc 2 giá 14.790.000 ₫.",
         "Tầm 16 triệu thì bạn chọn Giant Escape Disc 2 nhé.",
         "With about 16 million, you can take the Giant Escape Disc 2.",
+        "Rất tiếc, Tori không có sẵn xe đạp điện nào dưới 10 triệu.",
         "Sorry, there are no electric bikes available under 10 million.",
         f"Giá 2 xe chênh nhau khá nhiều: {PRICES}",
         "Shop chưa ghi thông tin bảo hành.",

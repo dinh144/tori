@@ -253,6 +253,9 @@ _in_stock = re.compile(
     re.IGNORECASE,
 )
 # The link to the staff chat.
+_none_within = re.compile(
+    r"\b(?:nào|no|any)\b[^,;]*\b(?:dưới|under|below)[\s.!]*$", re.IGNORECASE
+)
 _ask_others = re.compile(
     r"\b(?:hỏi|ask)\b(?:(?!\b(?:và|and|này|this)\b)[^,;])*\b(?:khác|other)\b(?! .*\b(?:này|this)\b)[^,;]*",
     re.IGNORECASE,
@@ -1195,7 +1198,9 @@ class Grounding:
                     _stores_in(clause)
                     or _stock_words.search(clause)
                     or _units.search(scope)
-                ) and not self._counts_hold(scope, records, own):
+                ) and not self._counts_hold(
+                    scope + self._colour_before(clause, scope, records), records, own
+                ):
                     kind = "stock"
                 elif not self._weights_hold(scope, records, own or sizes_in(text)):
                     kind = "size"
@@ -1209,6 +1214,14 @@ class Grounding:
             if _claiming(clause) and self._stranger(text, records):
                 return "product"
         return None if self._heights_hold(text, certain) else "size"
+
+    def _colour_before(self, clause: str, scope: str, records: list[Record]) -> str:
+        """ "Black has 2 in Hanoi and 2 in Saigon": the second count is of black too."""
+        finishes = {item.finish for record in records for item in record.items}
+        said = {finish for finish in finishes if finish and finish in clause.casefold()}
+        if any(finish in scope.casefold() for finish in said):
+            return ""
+        return f" {max(said, key=len)}" if said else ""
 
     def _heights_hold(self, text: str, certain: list[str]) -> bool:
         """ "XL (190–200 cm)" must be a row of the size chart that was read.
@@ -1436,6 +1449,8 @@ class Grounding:
         self, clause: str, records: list[Record], sizes: set[str], named: bool
     ) -> bool:
         clause = _link_ready.sub(" ", clause)
+        if not named and _none_within.search(clause):
+            return True  # "No bike under 10 million": the check of budgets decides.
         if not (named or sizes or _stores_in(clause)):
             clause = _ask_others.sub(" ", clause)
         gone = bool(_sold_out.search(clause))
