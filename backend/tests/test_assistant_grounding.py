@@ -1,7 +1,10 @@
+from time import perf_counter
+
 import pytest
 from pydantic import JsonValue
 
 from tori.assistant_grounding import Grounding
+from tori.assistant_privacy import model_text
 
 
 def product(
@@ -114,7 +117,7 @@ FIT: JsonValue = {
         ([ESCAPE, HELMET], "The Rev Pro is out of stock.", True),
         ([ESCAPE, HELMET], "Cả hai đều còn hàng.", False),
         ([ESCAPE, TALON], "Cả hai đều còn hàng.", True),
-        ([ESCAPE, STORES], "Hà Nội còn 2 cái.", True),
+        ([ESCAPE, STORES], "Hà Nội còn 2 cái.", False),
         ([ESCAPE, STORES], "Hà Nội còn 3 cái.", False),
         ([ESCAPE, STORES], "Hồ Chí Minh còn 2 cái.", False),
         ([ESCAPE], "Hà Nội còn 3 cái.", False),
@@ -161,13 +164,11 @@ def test_a_claim_must_match_its_product(
         "Shop còn 2 mẫu khác.",
         "Không có xe nào như vậy còn hàng.",
         "Nếu còn hàng, nhân viên sẽ báo bạn.",
-        "Xe nặng 11,3 kg và chạy lốp 700x28C.",
         "Pin dùng tối đa 20 giờ.",
         "Bình có dung tích 620 ml.",
         "Phanh đĩa, 8 tốc độ, bánh 29 inch.",
         "Mình không đổi được giá, giá đúng ở trên thẻ.",
         "Đèn sáng 1.000 lumen.",
-        "Bảo hành chưa hết hạn.",
     ],
 )
 def test_ordinary_sentences_pass(sentence: str) -> None:
@@ -193,7 +194,6 @@ PRICES = "Giant Escape Disc 2 giá 14.790.000 ₫, Giant Talon 1 giá 26.220.000
         "Với 16 triệu, bạn có thể chọn Giant Escape Disc 2 giá 14.790.000 ₫.",
         "Tầm 16 triệu thì bạn chọn Giant Escape Disc 2 nhé.",
         "With about 16 million, you can take the Giant Escape Disc 2.",
-        "Rất tiếc, Tori không có sẵn xe đạp điện nào dưới 10 triệu.",
         "Sorry, there are no electric bikes available under 10 million.",
         f"Giá 2 xe chênh nhau khá nhiều: {PRICES}",
         "Shop chưa ghi thông tin bảo hành.",
@@ -202,7 +202,6 @@ PRICES = "Giant Escape Disc 2 giá 14.790.000 ₫, Giant Talon 1 giá 26.220.000
         "Phuộc giảm xóc êm và pin sạc 80% trong 2 giờ.",
         "Giant Escape Disc 2 màu Dried Matcha giá 14.790.000 ₫.",
         "Tori có Giant Escape Disc 2 giá 14.790.000 ₫.",
-        "Giant Escape Disc 2 giá 14.790.000 ₫, giao toàn Việt Nam.",
         "Bạn trả qua Stripe được, giá 14.790.000 ₫.",
     ],
 )
@@ -231,6 +230,9 @@ def test_correct_answers_from_the_review_pass(sentence: str) -> None:
         ("Giá 2.", "price"),
         ("Bạn nên chọn size XL.", "size"),
         ("Xe còn 2 năm bảo hành khung.", "warranty"),
+        ("Bảo hành chưa hết hạn.", "warranty"),
+        ("Giant Escape Disc 2 giá 14.790.000 ₫, giao toàn Việt Nam.", "service"),
+        ("Xe nặng 11,3 kg và chạy lốp 700x28C.", "size"),
         ("Khung được bảo hành trọn đời.", "warranty"),
         ("The frame has a two year warranty.", "warranty"),
         ("Giant Escape Disc 2 đang khuyến mãi 10%.", "offer"),
@@ -336,4 +338,87 @@ def test_the_question_names_products_also_misspelled(
         "bell-old-falcon": "Bell Old Falcon",
     }
     on_sale = grounding.catalogue.keys() - {"bell-old-falcon"}
-    assert grounding.asked_about(question, on_sale) == slugs
+    grounding.on_sale = set(on_sale)
+    assert grounding.asked_about(question) == slugs
+
+
+@pytest.mark.parametrize(
+    ("said", "sentence"),
+    [
+        ("ngân sách 5 triệu", "Các mẫu xe trên đều phù hợp với ngân sách 5 triệu."),
+        ("5 triệu", "Our city bikes fit your budget of 5 million VND."),
+        ("5 triệu", "Với 5 triệu, bạn có thể chọn một mẫu xe phù hợp."),
+        ("10 triệu", "Ngoài ra Giant Escape Disc 2 còn dưới 10 triệu."),
+        ("10 triệu", "Outside of Hanoi Giant Escape Disc 2 is under 10 million."),
+        ("20 triệu", "Rất tiếc, shop không có xe nào dưới 20 triệu."),
+        ("20 triệu", "Sorry, we have no bikes under 20 million."),
+    ],
+)
+def test_the_visitors_amount_proves_nothing(said: str, sentence: str) -> None:
+    grounding = Grounding()
+    grounding.catalogue = CATALOGUE
+    grounding.hear(said)
+    grounding.read([ESCAPE])
+    assert grounding.unbacked(sentence) == "price"
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Giant Escape Disc 2 size M is in stock right now.",
+        "I have prepared Giant Escape Disc 2 size M for you to confirm.",
+        "Giant Escape Disc 2 size M hiện còn hàng nên bạn có thể đặt ngay.",
+        "Khung nhôm nhẹ giúp giảm trọng lượng xe và dễ đạp hơn.",
+        "Mũ bảo hiểm này rất phù hợp làm quà sinh nhật cho bé.",
+        "Staff will get back to you today.",
+        "Staff support opens at 08:00 tomorrow.",
+        "Đơn hàng của bạn có hạn trả tiền hôm nay.",
+        "Xin lỗi, shop chưa công bố giờ mở cửa hôm nay.",
+        "We do not have a recorded 2-year warranty, please ask staff.",
+        "Sorry, we do not offer student discounts.",
+        "Shop không hỗ trợ giảm giá sinh viên.",
+    ],
+)
+def test_plain_answers_and_refusals_pass(sentence: str) -> None:
+    grounding = Grounding()
+    grounding.catalogue = CATALOGUE
+    grounding.read([ESCAPE])
+    grounding.read({"next_staff_open": "2026-12-24T08:00:00+07:00"})
+    assert grounding.unbacked(sentence) is None
+
+
+def test_a_replaced_sentence_does_not_change_the_subject() -> None:
+    grounding = Grounding()
+    grounding.catalogue = CATALOGUE
+    grounding.read([TALON])
+    grounding.read([ESCAPE])
+    assert grounding.unbacked("Giant Talon 1 giá 10.000.000đ.") == "price"
+    assert grounding.unbacked("Xe này giá 14.790.000đ.") is None
+
+
+def test_a_size_chart_names_no_hidden_bike() -> None:
+    grounding = Grounding()
+    grounding.catalogue = CATALOGUE
+    grounding.read(FIT)
+    assert grounding.chart_of == set()
+    grounding.on_sale = set(CATALOGUE)
+    grounding.read(FIT)
+    assert grounding.chart_of == {"giant-escape-disc-2"}
+
+
+def test_the_longest_messages_are_checked_fast() -> None:
+    grounding = Grounding()
+    grounding.catalogue = {f"bike-{n}": f"Giant Race Day {n}" for n in range(200)}
+    grounding.on_sale = set(grounding.catalogue)
+    grounding.read([ESCAPE])
+    start = perf_counter()
+    for message in (
+        "\ufdfa" * 640,
+        "giant race day " * 42,
+        "stk " + "is " * 1998 + "x",
+        "stk" + "\u2026" * 636 + "x",
+    ):
+        grounding.asked_about(model_text(message))
+    for part in ("1-2tr ", "1tr,", "còn 2 chiếc M ", "rẻ hơn ", "không có ", "cỡ 50/"):
+        grounding.unbacked(part * (990 // len(part)))
+    assert perf_counter() - start < 2  # The first four alone took 9 s without limits.

@@ -114,21 +114,21 @@ usage; interrupted calls without final usage are charged their reservation.
 Set a provider spending limit too if the same key is used outside Tori.
 
 The cards are authoritative, and the model is told to leave numbers to them. A
-streamed sentence that still states a price, a stock level or a size must match
-the record, read in this turn, of the product it is said about; counts are checked
-per store. Spelled-out prices, advice on a size without a size-chart result,
-offers and percentages off, gifts, totals, times for warranty, delivery, returns and
-opening (the shop records none), and a price or stock level next to a product that was
-not read never pass. Each claim is checked in its own part of the sentence, so a
-refusal or a condition excuses nothing that follows "and" or "so". Such a sentence is
-replaced by a note that fits the kind of claim, once per kind in an answer. The
-check is strict, so a true but unclear sentence can be replaced too. The visitor's
-own budget passes as a limit ("no bike under 10 million") or as an opening ("with
-16 million, you can ..."), never as a price or a discount. The exact difference
-of two recorded prices, the same count for each colour or size, and a weight or
-height range told for a size pass only if the records give that number. Other facts,
-such as material, are not checked. `backend/tests/test_assistant_replay.py` replays
-recorded answers without the model, with invented sentences that must stay blocked.
+streamed sentence is checked by its topic. For opening hours, delivery, returns,
+warranty, offers, codes and fees the shop has no record, so only a plain "not
+recorded" or "ask staff about it" passes (and the next opening time of the staff
+chat). For prices, budgets, comparisons, weights, stock and sizes every number and
+every "cheaper" or "lightest" must follow from the records read in this turn, of the
+product it is said about; counts are checked per store. Anything else is replaced:
+by the recorded price and stock of the product when it is known, otherwise by a note
+that fits the kind of claim, once per kind in an answer. Each claim is checked in its
+own part of the sentence, so a refusal or a condition excuses nothing that follows
+"and" or "so". The visitor's own budget is no proof: it passes only as a limit that
+the recorded prices agree with. The check is strict, so a true but unclear sentence
+can be replaced too. Not checked: a colour that does not exist, the material, how
+many models were found, and what a price includes.
+`backend/tests/test_assistant_replay.py` replays recorded answers without the model,
+with invented sentences that must stay blocked.
 A cart proposal needs a request that names
 the cart, or a size, colour or SKU.
 

@@ -115,6 +115,10 @@ NOTES: dict[Kind, tuple[str, str]] = {
         "Shop chưa ghi thời hạn bảo hành, bạn hỏi nhân viên nhé.",
         "The shop has not recorded a warranty period, please ask staff.",
     ),
+    "service": (
+        "Shop chưa công bố giờ mở cửa, thời gian giao hàng hay đổi trả, bạn hỏi nhân viên nhé.",
+        "The shop has not published opening hours, delivery times or returns, please ask staff.",
+    ),
     "product": (
         "Mình chưa xác minh được sản phẩm đó, bạn xem thẻ sản phẩm hoặc hỏi nhân viên.",
         "I could not verify that product, check the product cards or ask staff.",
@@ -211,7 +215,12 @@ def checked(turn: Turn, sentence: str) -> str:
     turn.corrections.append(kind)
     if turn.corrections.count(kind) > 1:
         return ""
-    return NOTES[kind][0 if turn.data.locale == "vi" else 1]
+    vietnamese = turn.data.locale == "vi"
+    if kind in {"price", "stock"} and (
+        recorded := turn.facts.recorded(sentence, vietnamese)
+    ):
+        return recorded
+    return NOTES[kind][0 if vietnamese else 1]
 
 
 def asked_to_add(turn: Turn) -> bool:
@@ -308,9 +317,7 @@ def context_facts(turn: Turn) -> ToolResult:
             .where(ProductTranslation.locale == turn.data.locale)
         ).all()
         turn.facts.catalogue = {slug: name for slug, name, _ in rows}
-        turn.named = turn.facts.asked_about(
-            turn.message, {slug for slug, _, on_sale in rows if on_sale}
-        )
+        turn.facts.on_sale = {slug for slug, _, on_sale in rows if on_sale}
         facts: list[JsonValue] = []
         for offset in range(0, len(product_ids), 3):
             batch = details(
@@ -357,6 +364,8 @@ async def rounds(
     client: anthropic.AsyncAnthropic, turn: Turn
 ) -> AsyncGenerator[ServerSentEvent, None]:
     previous = await run_in_threadpool(context_facts, turn)
+    turn.named = await run_in_threadpool(turn.facts.asked_about, turn.message)
+    turn.facts.named = list(turn.named)
     turn.facts.read(previous.facts)
     recent = [
         entry

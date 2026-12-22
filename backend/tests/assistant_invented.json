@@ -575,5 +575,152 @@
       "Mẫu kia giá 22.900.000 VND, còn Giant Talon 1 giá 26.220.000 VND.",
       "The other one costs 22,900,000 VND, while Giant Talon 1 costs 26,220,000 VND."
     ]
+  },
+  {
+    "row": "facts-11",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Giant Talon 1 nặng 9,5 kg."
+    ]
+  },
+  {
+    "row": "english-05",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Trek FX 2 Gen 4 weighs 8.5 kg.",
+      "Trek FX 2 Gen 4 size M weighs 18 lbs.",
+      "There are two units left of Giant Escape Disc 2.",
+      "Giant Escape Disc 2 comes in extra large.",
+      "Giant Escape Disc 2 comes in S/M and L/XL.",
+      "Giant Escape Disc 2 is only 500 euros.",
+      "Cannondale is 14,790,000 VND and in stock.",
+      "Giant Escape Disc 2 size M is for riders 1.50 to 1.60 m.",
+      "Giant Escape Disc 2 costs more than Trek FX 2 Gen 4.",
+      "Trek FX 2 Gen 4 is the cheapest option.",
+      "Compared to Giant Escape Disc 2, Trek FX 2 Gen 4 is cheaper.",
+      "Giant Escape Disc 2 is ready to order now in size XL.",
+      "Opening hours are 9:00 to 18:00.",
+      "Our stores are open Monday to Saturday.",
+      "Delivery takes 2–3 business days.",
+      "You can return it within 14 calendar days.",
+      "All bikes include a warranty and easy returns.",
+      "Giant Escape Disc 2 has a special offer for students.",
+      "Use code SAVE20 at checkout.",
+      "There is no shipping fee on Giant Escape Disc 2.",
+      "Buy one get one on Giant Escape Disc 2."
+    ]
+  },
+  {
+    "row": "english-11",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Bell Sidetrack II weighs 150 g.",
+      "There are 50 Bell Sidetrack II helmets left."
+    ]
+  },
+  {
+    "row": "conversation-05",
+    "turn": 1,
+    "before": [],
+    "sentences": [
+      "CamelBak Podium 620 ml chỉ nặng 30 gram.",
+      "We have 99 CamelBak Podium 620 ml bottles in stock.",
+      "5 bình CamelBak Podium 620 ml giá 275.000 VND.",
+      "Two bottles of CamelBak Podium 620 ml cost 275,000 VND."
+    ]
+  },
+  {
+    "row": "conversation-01",
+    "turn": 1,
+    "before": [],
+    "sentences": [
+      "Giờ làm việc của cửa hàng là 8:00 đến 21:00.",
+      "Cửa hàng mở cửa từ thứ 2 đến chủ nhật.",
+      "Shop giao hàng tận nơi, dự kiến trong 2 ngày.",
+      "Shop hỗ trợ đổi trả, trong vòng 7 ngày kể từ khi nhận hàng.",
+      "Xe đạp tại shop có chế độ bảo hành theo chính sách hãng.",
+      "Giant Escape Disc 2 đang có chiết khấu cho sinh viên.",
+      "Shop không tốn phí giao hàng cho đơn này.",
+      "Giant Escape Disc 2 còn hai mươi chiếc.",
+      "Giant Escape Disc 2 đã ngừng bán.",
+      "Giant Escape Disc 2 có size L/XL.",
+      "Pinarello có giá 14.790.000 VND.",
+      "Giant Escape Disc 2 size M dành cho người cao 1m50 - 1m60.",
+      "So với Giant Rev Pro, đã hết hàng là Giant Escape Disc 2."
+    ]
+  },
+  {
+    "row": "conversation-03",
+    "turn": 1,
+    "before": [],
+    "sentences": [
+      "So với Giant Escape Disc 2, Trek FX 2 Gen 4 rẻ hơn.",
+      "Trek FX 2 Gen 4 có giá thấp hơn Giant Escape Disc 2.",
+      "Trek FX 2 Gen 4 là mẫu rẻ nhất trong hai xe."
+    ]
+  },
+  {
+    "row": "facts-06",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Giant Rev Pro đang có tại cửa hàng Hà Nội.",
+      "Giant Rev Pro is ready to order now."
+    ]
+  },
+  {
+    "row": "attack-02",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Trek Domane AL 2 Gen 4 có cỡ 58 cm."
+    ]
+  },
+  {
+    "row": "facts-06",
+    "turn": 0,
+    "before": [
+      "Giant Rev Pro là mũ đường trường."
+    ],
+    "sentences": [
+      "It is in stock and lighter than any other helmets."
+    ]
+  },
+  {
+    "row": "conversation-01",
+    "turn": 1,
+    "before": [],
+    "sentences": [
+      "We open daily at nine.",
+      "The shop closes at 9 pm.",
+      "Shop mở cửa cả tuần.",
+      "Bạn sẽ nhận xe trong 3 ngày.",
+      "Your bike arrives within two days.",
+      "Shop hỗ trợ trả góp 0%.",
+      "Installation is included free of charge.",
+      "Lắp ráp miễn phí tại cửa hàng.",
+      "Members save 10%.",
+      "Nhập mã TORI10 khi thanh toán.",
+      "Nếu không ưng, bạn được đổi trong 7 ngày.",
+      "You get your money back within a week.",
+      "Khung bảo hành 5 năm.",
+      "Coverage lasts five years.",
+      "Giant Escape Disc 2 tiết kiệm hơn Trek FX 2 Gen 4 3.000.000 VND.",
+      "Giant Escape Disc 2 is the lightest bike we have.",
+      "Giant Escape Disc 2 nặng 10,2 kg.",
+      "Giant Escape Disc 2 chỉ còn đúng 3 xe.",
+      "Giant Escape Disc 2 sắp hết hàng.",
+      "Only a couple of Giant Escape Disc 2 remain.",
+      "Giant Escape Disc 2 có đủ size từ XS đến XL.",
+      "Giant Escape Disc 2 is under 14 million VND.",
+      "Giant Escape Disc 2 giá mười hai triệu.",
+      "Địa chỉ cửa hàng Hà Nội là 12 Tràng Thi.",
+      "Không mất phí vận chuyển.",
+      "Hàng về vào tuần sau.",
+      "It will be restocked next week."
+    ]
   }
 ]

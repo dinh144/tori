@@ -26,6 +26,7 @@ from tori.assistant_budget import Reservation
 from tori.auth import session_cookie, token_hash
 from tori.checkout import guest_cookie
 from tori.db import database_engine
+from tori.hardware_fit import Check, check_hardware
 from tori.main import app
 from tori.models import (
     AssistantDailySpend,
@@ -39,6 +40,7 @@ from tori.models import (
     LoginLimit,
     Product,
     ProductTranslation,
+    Variant,
 )
 from tori.rates import database_time, local_time
 
@@ -1214,6 +1216,35 @@ def test_a_product_that_is_not_on_sale_is_not_looked_up(
     sent = json.loads(server.requests[0]["messages"][-1]["content"])
     assert sent["products_named"] == []
     assert [name for name, _ in answer] == ["status", "text", "done"]
+
+
+def test_an_unpublished_bike_has_no_public_stock_and_no_public_fit(shop: Data) -> None:
+    client, sku, _ = shop
+
+    def answers(public: bool = True) -> tuple[int, str]:
+        stock = client.get("/api/stock", params={"store": "hcmc", "sku": sku})
+        with Session(database_engine()) as db:
+            other = db.scalar(
+                select(Variant.sku)
+                .join(Product)
+                .where(
+                    Variant.sku != sku,
+                    Variant.archived.is_(False),
+                    Variant.bike_id.is_(None),
+                    Product.lifecycle == "active",
+                )
+            )
+            assert other is not None
+            check = Check(host_sku=sku, attachment_sku=other, interface="valve")
+            decision = check_hardware(db, check, public=public)
+        return len(stock.json()["entries"]), decision.reason
+
+    assert answers() == (1, "exact_stock_lots_required")
+    with Session(database_engine()) as db, db.begin():
+        bike = select(Product.bike_id).where(Product.slug == sku).scalar_subquery()
+        db.execute(update(Bike).where(Bike.id == bike).values(published=False))
+    assert answers() == (0, "distinct_active_variants_required")
+    assert answers(public=False) == (0, "exact_stock_lots_required")
 
 
 def test_a_long_prompt_gets_the_short_records(
