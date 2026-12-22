@@ -99,6 +99,10 @@ turn can supply price evidence. The model can propose only an SKU that was read
 in this turn, after a message that asks to add or buy; the proposal still needs
 the customer's cart confirmation; there are no payment or order action tools.
 
+A product that the question names, also misspelled, is looked up and shown before
+the model is asked, and a search with one or two hits returns the full records, so
+most answers need one or two model calls.
+
 The model makes at most four calls per turn within 20 seconds. PostgreSQL
 reserves a conservative upper bound (US$0.024) for each turn and records the
 spend per shop day and month. There is no spending cap by default; an admin can
@@ -118,8 +122,12 @@ or stock level next to a product that was not read never pass. Such a sentence i
 replaced by a note that fits the kind of claim, once per kind in an answer. The
 check is strict, so a true but unclear sentence can be replaced too. The visitor's
 own budget passes as a limit ("no bike under 10 million") or as an opening ("with
-16 million, you can ..."), never as a price or a discount. Other facts, such as
-weight or material, are not checked. A cart proposal needs a request that names
+16 million, you can ..."), never as a price or a discount. The exact difference or
+sum of two recorded prices, the same count for each colour or size, and a weight or
+height range told for a size pass only if the records give that number. Other facts,
+such as material, are not checked. `backend/tests/test_assistant_replay.py` replays
+recorded answers without the model, with invented sentences that must stay blocked.
+A cart proposal needs a request that names
 the cart, or a size, colour or SKU.
 
 Each turn records its result, tools, stop reasons, time, cost and thumbs up or
@@ -139,7 +147,8 @@ checks, that unbacked sentences are not shown, and that correct ones are kept,
 without a key (it needs Docker, or `DATABASE_URL` for a server where it
 may create databases). `--live` uses `ANTHROPIC_API_KEY` from the process,
 costs real money, and stops before US$1. Its report counts the answers with a
-replaced sentence and prints each one, so a person can judge if it was wrong.
+replaced sentence and prints each one, so a person can judge if it was wrong. The
+time to the first words has a bar; the time to the first status or card is only shown.
 
 ## Social sign-in
 
