@@ -260,7 +260,14 @@ def search(db: Session, data: Search, locale: Language) -> list[Card]:
     words = re.findall(r"[\w-]+", plain(data.keywords or ""))
     rows = db.execute(having(query, words)).all()
     if words and not rows:
-        slugs = db.scalars(select(Product.slug).where(Product.lifecycle == "active"))
+        slugs = db.scalars(
+            select(Product.slug)
+            .outerjoin(Bike, Bike.id == Product.bike_id)
+            .where(
+                Product.lifecycle == "active",
+                or_(Product.bike_id.is_(None), Bike.published),
+            )
+        )
         known = {part for slug in slugs for part in slug.split("-")}
         if (likely := closest(words, known)) != words:
             rows = db.execute(having(query, likely)).all()
