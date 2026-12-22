@@ -127,14 +127,32 @@ def allocate_discount(
     return [(base, quantity) for (base, _), quantity in zip(bases, extra, strict=True)]
 
 
-def check_charge(total: int, currency: str, positive_line_count: int) -> None:
+# The amounts that one payment can carry. Cash at the counter has no maximum.
+charge_limits = {
+    # Local fixture minimums, to be verified for the merchant's settlement account.
+    # Maximum: eight digits, as before. Stripe's page now allows more for cards: 9 digits
+    # for American Express, 12 for most others. https://docs.stripe.com/currencies
+    ("card", "USD"): (50, 99_999_999),
+    ("card", "VND"): (10_000, 99_999_999),
+    # Minimum: https://sandbox.vnpayment.vn/apis/docs/faqs/ which gives no maximum of
+    # VNPay's own, only "the customer's account limit at the bank". So this is the cap of
+    # an interbank transfer, "under 500 million VND":
+    # https://napas.com.vn/dich-vu-chuyen-tien-nhanh (both read on 22 December 2026).
+    ("vnpay", "VND"): (5_000, 499_999_999),
+}
+
+
+def charge_refusal(
+    total: int, currency: str, positive_line_count: int, method: str
+) -> tuple[str, int] | None:
+    """Why this method cannot take the amount, with the limit that it breaks."""
     if total == 0:
-        return
-    # Local fixture bounds, to be verified for the merchant's settlement account.
-    minimum = {"USD": 50, "VND": 10_000}[currency]
+        return None
+    minimum, maximum = charge_limits[method, currency]
     if total < minimum:
-        raise discount_error("charge_below_minimum")
-    if total > 99_999_999:
-        raise discount_error("charge_above_maximum")
-    if positive_line_count > 100:
-        raise discount_error("charge_too_many_lines")
+        return "charge_below_minimum", minimum
+    if total > maximum:
+        return "charge_above_maximum", maximum
+    if method == "card" and positive_line_count > 100:
+        return "charge_too_many_lines", 100
+    return None

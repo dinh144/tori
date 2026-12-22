@@ -19,7 +19,7 @@ from tori.discounts import (
     AppliedCode,
     DiscountTerms,
     allocate_discount,
-    check_charge,
+    charge_refusal,
     discount_total,
     load_discounts,
     normalize_code,
@@ -263,7 +263,7 @@ class PreviewView(CheckoutOffer):
 Sku = Annotated[str, Path(min_length=1, max_length=128)]
 
 
-def conflict(code: str, **recovery: int | str) -> HTTPException:
+def conflict(code: str, **recovery: int | str | list[str]) -> HTTPException:
     return HTTPException(409, detail={"code": code, **recovery})
 
 
@@ -1250,22 +1250,45 @@ def quote_view(
     currency: Literal["VND", "USD"] = (
         "USD" if data.locale == "en" and data.payment_method is None else "VND"
     )
+    cash_pickup = (
+        total > 0
+        and not services
+        and bool(allocations)
+        and data.pickup_store_id is not None
+        and not transfer
+    )
     if data.payment_method in (None, "vnpay"):
-        check_charge(
-            total,
-            currency,
+        method = data.payment_method or "card"
+        lines = (
             len(positive_lines(allocations))
             + int(fee_minor > 0)
-            + sum(row.net_minor > 0 for row in services),
+            + sum(row.net_minor > 0 for row in services)
         )
+        if refusal := charge_refusal(total, currency, lines, method):
+            code, limit = refusal
+            others = []
+            if (
+                method == "card"
+                and currency == "VND"
+                and vnpay_settings() is not None
+                and charge_refusal(total, currency, lines, "vnpay") is None
+            ):
+                others.append("vnpay")
+            if cash_pickup and cash_enabled():
+                others.append("cash_pickup")
+            raise conflict(
+                code,
+                revision=cart.revision,
+                payment_method=method,
+                limit_minor=limit,
+                currency=currency,
+                other_methods=others,
+            )
     elif (
         total <= 0
         or services
         or not allocations
-        or (
-            data.payment_method == "cash_pickup"
-            and (data.pickup_store_id is None or transfer)
-        )
+        or (data.payment_method == "cash_pickup" and not cash_pickup)
         or (
             data.payment_method == "cash_delivery"
             and (

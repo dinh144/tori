@@ -47,6 +47,7 @@ from test_rewards import collect, grant, ledger, points, return_unit
 
 from tori import worker
 from tori.db import database_engine
+from tori.discounts import charge_refusal
 from tori.main import app
 from tori.models import (
     CaptureDecision,
@@ -592,6 +593,129 @@ def test_nothing_to_pay_needs_no_vnpay(
         "no_charge",
         "no_charge",
     )
+
+
+# Amount limits
+
+
+@pytest.mark.parametrize(
+    ("method", "currency", "smallest", "largest"),
+    [
+        ("card", "VND", 10_000, 99_999_999),
+        ("card", "USD", 50, 99_999_999),
+        ("vnpay", "VND", 5_000, 499_999_999),
+    ],
+)
+def test_exact_amount_limits(
+    method: str, currency: str, smallest: int, largest: int
+) -> None:
+    def refusal(total: int) -> tuple[str, int] | None:
+        return charge_refusal(total, currency, 1, method)
+
+    assert refusal(0) is refusal(smallest) is refusal(largest) is None
+    assert refusal(smallest - 1) == ("charge_below_minimum", smallest)
+    assert refusal(largest + 1) == ("charge_above_maximum", largest)
+
+
+def ask_quote(data: Data, method: str | None, quantity: int = 1) -> httpx.Response:
+    client, sku, stores = data
+    cart = client.get("/api/cart").json()
+    if not cart["lines"]:
+        cart = client.put(
+            f"/api/cart/lines/{sku}",
+            headers=headers,
+            json={
+                "checkout_id": cart["checkout_id"],
+                "revision": cart["revision"],
+                "quantity": quantity,
+            },
+        ).json()
+    answer: Any = client.post(
+        "/api/quotes",
+        headers=headers,
+        json={
+            "checkout_id": cart["checkout_id"],
+            "revision": cart["revision"],
+            "locale": "vi",
+            "pickup_store_id": stores[0],
+            "pickup_slot_id": pickup_slot(stores[0]),
+            "payment_method": method,
+        },
+    )
+    return answer  # type: ignore[no-any-return]
+
+
+expensive = 285_122_040
+
+
+def test_card_refuses_an_expensive_bike_and_names_the_methods_that_work(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, vnpay: FakeVnpay
+) -> None:
+    buyer, _, sku, stores = shop
+    set_price(sku, expensive)
+
+    def refused() -> dict[str, Any]:
+        answer = ask_quote((buyer, sku, stores), None)
+        assert answer.status_code == 409
+        detail: dict[str, Any] = answer.json()["detail"]
+        assert detail.pop("revision")
+        return detail
+
+    reason = {
+        "code": "charge_above_maximum",
+        "payment_method": "card",
+        "limit_minor": 99_999_999,
+        "currency": "VND",
+    }
+    assert refused() == {**reason, "other_methods": ["vnpay", "cash_pickup"]}
+    monkeypatch.delenv("VNPAY_TMN_CODE")
+    assert refused() == {**reason, "other_methods": ["cash_pickup"]}
+    monkeypatch.delenv("TORI_CASH_ENABLED")
+    assert refused() == {**reason, "other_methods": []}
+
+
+def test_vnpay_takes_an_expensive_bike(shop: Shop, vnpay: FakeVnpay) -> None:
+    buyer, _, sku, stores = shop
+    set_price(sku, expensive)
+    order_id = order_with_vnpay((buyer, sku, stores))
+    assert open_link(buyer, order_id)["vnp_Amount"] == "28512204000"
+    vnpay.pay(order_id)
+    assert call(buyer, vnpay.ipn(order_id)) == "00"
+    assert states(order_id) == ("kept", "captured", None)
+    assert captures(order_id) == [("vnpay", "sale", expensive)]
+
+
+def test_cash_at_the_counter_takes_any_amount(shop: Shop, vnpay: FakeVnpay) -> None:
+    buyer, _, sku, stores = shop
+    set_price(sku, expensive)
+    # Two of them are too much for VNPay as well.
+    refused = ask_quote((buyer, sku, stores), "vnpay", 2)
+    assert refused.status_code == 409
+    detail = refused.json()["detail"]
+    assert (detail["code"], detail["limit_minor"], detail["other_methods"]) == (
+        "charge_above_maximum",
+        499_999_999,
+        ["cash_pickup"],
+    )
+    quoted = ask_quote((buyer, sku, stores), "cash_pickup")
+    assert quoted.status_code == 201, quoted.text
+    assert quoted.json()["total_minor"] == 2 * expensive
+    placed = buyer.post(
+        "/api/orders",
+        headers=cash_headers(uuid4().hex),
+        json={
+            "checkout_id": quoted.json()["checkout_id"],
+            "revision": quoted.json()["cart_revision"],
+            "quote_id": quoted.json()["quote_id"],
+            "name": "Buyer",
+            "email": f"{sku}@example.test",
+            "phone": "0900000000",
+            "payment_method": "cash_pickup",
+        },
+    )
+    assert placed.status_code == 201, placed.text
+    _, payment = order_and_payment(UUID(placed.json()["order_id"]))
+    assert (payment.state, payment.expected_minor) == ("cash_due", 2 * expensive)
 
 
 # IPN

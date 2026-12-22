@@ -206,6 +206,7 @@ Tori only talks to the VNPay sandbox. Register at <https://pay.vnpaytest.vn/dev-
 Give VNPay this IPN address: `<public HTTPS origin>/api/webhooks/vnpay`. VNPay cannot call `localhost`; without the IPN the worker still finds a payment, about one minute after the customer opened VNPay. The return address is `<APP_ORIGIN>/orders/<order-id>/result`. Tori sends it with each payment, and that page only shows what the database says. Start a local API with `--no-access-log`, so that signed addresses do not reach the log. Production already does this.
 
 - Orders are in VND, also on the English page. The payment link expires together with the 30-minute hold.
+- One VNPay order can be 5,000 to 499,999,999 VND. The minimum is VNPay's; it publishes [no maximum of its own](https://sandbox.vnpayment.vn/apis/docs/faqs/), only the customer's limit at the bank, so Tori uses the [cap of an interbank transfer](https://napas.com.vn/dich-vu-chuyen-tien-nhanh). A card order stops at 99,999,999. Cash at the counter has no maximum.
 - The reference is the order ID without dashes. A new attempt after a failure is a new order with a new reference. If the first attempt turns out to be paid later, all of that money is refunded.
 - Only a signed IPN or a signed `querydr` answer confirms money. The worker asks once a minute during the first hour and then once an hour. It asks about closed unpaid orders for one day.
 - VNPay has no way to end a link early. An order without payment closes 15 minutes after the link expired.
