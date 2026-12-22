@@ -376,6 +376,9 @@ def submit_refund(
                 attempt = db.get(RefundAttempt, key, with_for_update=True)
                 assert refund is not None and attempt is not None
                 apply_remote(attempt, refund, result, newest=True)
+                if source == "vnpay" and result.status in negative:
+                    # Never sent again by itself, so staff see it now.
+                    hold_refund(refund, "needs_review", "refund_rejected")
     except NotSent:
         undo_send(engine, lease, key, rejected=False)
     except Rejected:

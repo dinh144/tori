@@ -26,6 +26,7 @@ from tori.models import (
     OrderLine,
     OrderUnit,
     Payment,
+    PaymentDebit,
     PickupSlot,
     Refund,
     Shipment,
@@ -41,6 +42,7 @@ from tori.orders import (
     expire_due,
     lock_units,
     locked_order,
+    open_debits,
     queue,
     restore_stock,
     view,
@@ -159,6 +161,8 @@ class OrderDetail(BaseModel):
     currency: str
     total_minor: int
     payment_method: str
+    # VNPay only: a link was given out, or reported money needs a person.
+    payment_check: Literal["opened", "review"] | None
     cash: CashPaymentView | None
     fee_minor: int
     discount_minor: int
@@ -481,6 +485,14 @@ def get_order(
             currency=order.currency,
             total_minor=order.total_minor,
             payment_method=payment.method,
+            payment_check=None
+            if payment.method != "vnpay"
+            else "review"
+            if payment.review_reason is not None
+            or db.scalar(open_debits().where(PaymentDebit.order_id == order.id))
+            else "opened"
+            if payment.first_sent_at is not None
+            else None,
             cash=cash_view(payment),
             fee_minor=quote.fee_minor,
             discount_minor=quote.discount_minor,

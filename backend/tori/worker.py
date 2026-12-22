@@ -17,16 +17,27 @@ log = logging.getLogger(__name__)
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    # A wrong setting of one provider must not leave the other one's money unsettled.
+    vnpay = adapter = None
     try:
         vnpay = vnpay_settings()
-        key = os.environ.get("STRIPE_SECRET_KEY", "")
-        adapter = StripeAdapter(key) if key or vnpay is None else None
+    except RuntimeError:
+        log.error("VNPay is off: leave VNPAY_BASE_URL empty")
+    if vnpay is None and os.environ.get("VNPAY_HASH_SECRET"):
+        log.error("VNPay is off: check VNPAY_TMN_CODE and VNPAY_HASH_SECRET")
+    if key := os.environ.get("STRIPE_SECRET_KEY", ""):
+        try:
+            adapter = StripeAdapter(key)
+        except ValueError:
+            log.error("Stripe is off: use a test secret key and unset STRIPE_LOG")
+    try:
+        if vnpay is None and adapter is None:
+            raise ValueError("No payment provider")
         engine = database_engine()
     except (KeyError, RuntimeError, ValueError, SQLAlchemyError):
         log.error(
             "Configure DATABASE_URL and a Stripe test secret key or the VNPay sandbox "
-            "settings, unset STRIPE_LOG and leave VNPAY_BASE_URL empty, before starting "
-            "the worker"
+            "settings before starting the worker"
         )
         return 1
 

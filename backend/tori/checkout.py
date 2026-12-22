@@ -51,7 +51,7 @@ from tori.models import (
 from tori.models import Session as LoginSession
 from tori.rates import charge_minor, database_time, latest_rate, local_time
 from tori.rewards import active_rule, balance, earned_points, reward_value
-from tori.vnpay import vnpay_settings
+from tori.vnpay import vnpay_checkout
 from tori.workshop import (
     CartServiceView,
     FittedReturnTerms,
@@ -100,7 +100,7 @@ def payment_methods(
     return PaymentMethods(
         cash_methods=["cash_pickup", "cash_delivery"] if cash_enabled() else [],
         cash_sign_in_required=user is None or user.role != "customer",
-        vnpay=vnpay_settings() is not None,
+        vnpay=vnpay_checkout() is not None,
     )
 
 
@@ -944,8 +944,6 @@ def checkout_rate(
     db: Database, data: QuoteRequest, now: datetime
 ) -> ExchangeRate | None:
     if data.payment_method == "vnpay":
-        if vnpay_settings() is None:
-            raise conflict("vnpay_disabled")
         return None
     if data.payment_method is not None:
         if not cash_enabled():
@@ -1259,6 +1257,8 @@ def quote_view(
     )
     if data.payment_method in (None, "vnpay"):
         method = data.payment_method or "card"
+        if method == "vnpay" and total > 0 and vnpay_checkout() is None:
+            raise conflict("vnpay_disabled")
         lines = (
             len(positive_lines(allocations))
             + int(fee_minor > 0)
@@ -1267,11 +1267,12 @@ def quote_view(
         if refusal := charge_refusal(total, currency, lines, method):
             code, limit = refusal
             others = []
+            # Close enough for a hint; VNPay's own quote checks the exact amount.
+            total_vnd = total if rate is None else round(total * rate.vnd_per_usd / 100)
             if (
                 method == "card"
-                and currency == "VND"
-                and vnpay_settings() is not None
-                and charge_refusal(total, currency, lines, "vnpay") is None
+                and vnpay_checkout() is not None
+                and charge_refusal(total_vnd, "VND", lines, "vnpay") is None
             ):
                 others.append("vnpay")
             if cash_pickup and cash_enabled():

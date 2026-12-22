@@ -1012,6 +1012,31 @@ class Payment(Base):
     review_reason: Mapped[str | None] = mapped_column(Text)
 
 
+class PaymentDebit(Base):
+    """Money that VNPay says it took and that did not settle the order.
+
+    A person closes a row; only the final answer about the same transaction ends a
+    suspicion by itself."""
+
+    __tablename__ = "payment_debits"
+    __table_args__ = (
+        CheckConstraint(
+            "reason IN ('settlement_mismatch', 'second_payment', 'payment_suspected')",
+            name="reason",
+        ),
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    number: Mapped[str] = mapped_column(Text, primary_key=True)
+    reason: Mapped[str] = mapped_column(Text)
+    # As VNPay sends it, VND times 100. Null when it was not a number.
+    provider_amount: Mapped[int | None] = mapped_column(BigInteger)
+    final: Mapped[bool]
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class EventInbox(Base):
     __tablename__ = "event_inbox"
     __table_args__ = (Index("ix_event_inbox_ready", "status", "next_run_at"),)

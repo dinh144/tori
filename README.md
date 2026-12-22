@@ -201,7 +201,7 @@ Try these [test cards](https://docs.stripe.com/testing) in Stripe's payment form
 
 ## VNPay test payments
 
-Tori only talks to the VNPay sandbox. Register at <https://pay.vnpaytest.vn/dev-registration>; VNPay sends the merchant code (`vnp_TmnCode`) and the signing key (`vnp_HashSecret`) by email. Set them as `VNPAY_TMN_CODE` and `VNPAY_HASH_SECRET` for the API and the payment worker. If either is missing, VNPay is off and the storefront does not show it. Leave `VNPAY_BASE_URL` empty: any value other than `https://sandbox.vnpayment.vn` stops the API and the worker from starting.
+Tori only talks to the VNPay sandbox. Register at <https://pay.vnpaytest.vn/dev-registration>; VNPay sends the merchant code (`vnp_TmnCode`) and the signing key (`vnp_HashSecret`) by email. Set them as `VNPAY_TMN_CODE` and `VNPAY_HASH_SECRET` for the API and the payment worker. If either is missing, VNPay is off and the storefront does not show it. Leave `VNPAY_BASE_URL` empty: with any value other than `https://sandbox.vnpayment.vn` the API does not start and the worker leaves VNPay off. `VNPAY_PAUSED=1` only stops new VNPay orders: open orders can still be paid, and the IPN, the worker and refunds go on.
 
 Give VNPay this IPN address: `<public HTTPS origin>/api/webhooks/vnpay`. VNPay cannot call `localhost`; without the IPN the worker still finds a payment, about one minute after the customer opened VNPay. The return address is `<APP_ORIGIN>/orders/<order-id>/result`. Tori sends it with each payment, and that page only shows what the database says. Start a local API with `--no-access-log`, so that signed addresses do not reach the log. Production already does this.
 
@@ -210,13 +210,24 @@ Give VNPay this IPN address: `<public HTTPS origin>/api/webhooks/vnpay`. VNPay c
 - The reference is the order ID without dashes. A new attempt after a failure is a new order with a new reference. If the first attempt turns out to be paid later, all of that money is refunded.
 - Only a signed IPN or a signed `querydr` answer confirms money. The worker asks once a minute during the first hour and then once an hour. It asks about closed unpaid orders for one day.
 - VNPay has no way to end a link early. An order without payment closes 15 minutes after the link expired.
-- Refunds use the normal refund flow. VNPay does not promise that a repeated refund request is harmless, and it offers no list of refunds. So Tori never repeats a refund whose outcome is unknown, and it cannot see refunds made in VNPay's own portal.
+- Refunds use the normal refund flow. VNPay does not promise that a repeated refund request is harmless, and it offers no list of refunds. So Tori never repeats a refund whose outcome is unknown, and it cannot see refunds made in VNPay's own portal. Refund VNPay orders only in Tori, otherwise the same item can be refunded twice.
 
 The rules come from VNPay's [payment](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html) and [query and refund](https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr&refund.html) pages, read on 22 December 2026. For a [test payment](https://sandbox.vnpayment.vn/apis/vnpay-demo/), choose the bank NCB, card `9704198526191432198`, name `NGUYEN VAN A`, issue date `07/15`, OTP `123456`.
 
 ### Decide a VNPay payment that needs review
 
-The staff order list shows the reason. When VNPay collected a different amount or a second transaction for the same order, refund that money in VNPay's sandbox merchant portal. If the order is still open, close it with step 1 above; otherwise clear the flag with `UPDATE payments SET review_reason = NULL WHERE order_id = '<order-id>';`. When VNPay reports a suspicious or unfinished payment, wait: the worker keeps asking and settles the order as soon as VNPay decides.
+The staff order list shows the reason, and the order page shows the number and amount of each VNPay transaction that did not settle the order. It stays there until a person closes it.
+
+- **Another amount, or a second transaction.** Refund that transaction in VNPay's sandbox merchant portal. This is the only refund to make there, because Tori has no refund for it. Then close the row:
+
+  ```sql
+  UPDATE payment_debits SET resolved_at = now() WHERE order_id = '<order-id>' AND number = '<transaction number>';
+  ```
+
+  If the order is still open and no other payment for it is expected, close it with step 1 above.
+- **Suspicious payment (code 07).** VNPay waits for the shop: accept or reject the transaction in the merchant portal ([specification 2.1.0](https://sandbox.vnpayment.vn/apis/files/VNPAY%20Payment%20Gateway_Techspec%202.1.0-VN.pdf), page 32). Until then the stock stays held. The worker asks VNPay again and settles or closes the order by itself. If VNPay never gives a final answer, treat it like the case above.
+- **The record does not match the order.** VNPay's answer had a wrong signature, code or reference. Compare the order with the portal, then clear the flag: `UPDATE payments SET review_reason = NULL WHERE order_id = '<order-id>';`
+- **No final result yet.** VNPay did not give a signed answer for a day. If the portal has no payment for the order, close it with step 1 above.
 
 ### Decide a VNPay refund that needs review
 
@@ -230,6 +241,7 @@ SELECT key, status, provider_refund_id FROM refund_attempts WHERE refund_id = '<
 
   ```sql
   BEGIN;
+  SELECT 1 FROM orders WHERE id = '<order-id>' FOR UPDATE;
   UPDATE refund_attempts SET status = 'succeeded', provider_refund_id = 'vnpay:<refund transaction number>:manual' WHERE key = '<key>';
   UPDATE refunds SET status = 'succeeded', review_reason = NULL WHERE id = '<refund-id>';
   COMMIT;
@@ -239,8 +251,20 @@ SELECT key, status, provider_refund_id FROM refund_attempts WHERE refund_id = '<
 
   ```sql
   BEGIN;
+  SELECT 1 FROM orders WHERE id = '<order-id>' FOR UPDATE;
   UPDATE refund_attempts SET status = 'failed', provider_refund_id = NULL WHERE key = '<key>';
   UPDATE refunds SET status = 'due', review_reason = NULL WHERE id = '<refund-id>';
+  COMMIT;
+  ```
+
+- An item was already refunded in the portal by mistake. Stop the payment worker first, so that it cannot send the same refund again. Cancel or return the item in Tori, which creates the refund, check that its amount is the one from the portal, record it, and start the worker:
+
+  ```sql
+  BEGIN;
+  SELECT 1 FROM orders WHERE id = '<order-id>' FOR UPDATE;
+  INSERT INTO refund_attempts (key, refund_id, generation, first_sent_at, provider_refund_id, status)
+    VALUES ('tori-refund:<refund-id>:1', '<refund-id>', 1, now(), 'vnpay:<transaction-number>:manual', 'succeeded');
+  UPDATE refunds SET status = 'succeeded', review_reason = NULL WHERE id = '<refund-id>';
   COMMIT;
   ```
 

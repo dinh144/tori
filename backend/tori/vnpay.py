@@ -8,6 +8,7 @@ Read on 22 December 2026:
 import hashlib
 import hmac
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from ipaddress import ip_address
@@ -60,7 +61,15 @@ def vnpay_settings() -> Vnpay | None:
         raise RuntimeError(f"VNPAY_BASE_URL must be empty or {sandbox}")
     code = os.environ.get("VNPAY_TMN_CODE", "").strip()
     secret = os.environ.get("VNPAY_HASH_SECRET", "").strip()
-    return Vnpay(code, secret) if code and secret else None
+    # Eight letters or digits: with any other code VNPay refuses every payment.
+    valid = re.fullmatch("[A-Za-z0-9]{8}", code)
+    return Vnpay(code, secret) if valid and secret else None
+
+
+def vnpay_checkout() -> Vnpay | None:
+    """None also while new VNPay orders are paused; open ones are still settled."""
+    paused = os.environ.get("VNPAY_PAUSED", "").strip() not in ("", "0")
+    return None if paused else vnpay_settings()
 
 
 def encode(params: dict[str, str]) -> str:
@@ -145,6 +154,10 @@ def outcome(status: str, response: str | None = None) -> Outcome:
     return "failed" if status == "02" else "review"
 
 
+def transaction_number(value: str) -> bool:
+    return value.isascii() and value.isdigit() and int(value) > 0
+
+
 def dong(value: str) -> int | None:
     """VNPay's amount is the VND amount times 100."""
     if not (value.isascii() and value.isdigit() and len(value) <= 12):
@@ -158,7 +171,11 @@ class Transaction:
     number: str
     kind: str
     status: str
-    amount_minor: int | None
+    amount: str
+
+    @property
+    def amount_minor(self) -> int | None:
+        return dong(self.amount)
 
 
 # The documented checksum order of an answer; querydr adds two promotion fields.
@@ -214,13 +231,15 @@ class VnpayClient:
         }
 
     def _transaction(
-        self, answer: dict[str, str], order_id: UUID, *extra: str
+        self, answer: dict[str, str], command: str, order_id: UUID, *extra: str
     ) -> Transaction:
         signed = "|".join(
             answer.get(f"vnp_{name}", "") for name in (*signed_answer, *extra)
         )
         if (
             not self.config.matches(signed, answer.get("vnp_SecureHash", ""))
+            # The documentation marks the command as optional in an answer.
+            or answer.get("vnp_Command", "") not in ("", command)
             or answer.get("vnp_TmnCode") != self.config.tmn_code
             or answer.get("vnp_TxnRef") != order_id.hex
         ):
@@ -229,13 +248,13 @@ class VnpayClient:
             answer.get("vnp_TransactionNo", ""),
             answer.get("vnp_TransactionType", ""),
             answer.get("vnp_TransactionStatus", ""),
-            dong(answer.get("vnp_Amount", "")),
+            answer.get("vnp_Amount", ""),
         )
 
     def query(
         self, order_id: UUID, created: datetime, number: str = ""
     ) -> Transaction | None:
-        """None when VNPay does not know the reference."""
+        """None when VNPay says, signed, that it does not know the reference."""
         answer = self._call(
             "querydr",
             uuid4().hex,
@@ -250,11 +269,17 @@ class VnpayClient:
             number,
         )
         code = answer.get("vnp_ResponseCode")
-        if code == "91":
-            return None
-        if code != "00":
+        if code not in ("00", "91"):
             raise OSError("VNPay did not answer the query")
-        return self._transaction(answer, order_id, "PromotionCode", "PromotionAmount")
+        promotion = ("PromotionCode", "PromotionAmount")
+        try:
+            found = self._transaction(answer, "querydr", order_id, *promotion)
+        except ValueError:
+            if code == "91":
+                # Proves nothing, and is no sign of a wrong record either.
+                raise OSError("VNPay did not sign its answer") from None
+            raise
+        return found if code == "00" else None
 
     def refund(
         self,
@@ -289,4 +314,11 @@ class VnpayClient:
         if code != "00":
             # 94: a refund is already being processed. 99: anything else.
             raise OSError("VNPay did not confirm the refund")
-        return self._transaction(answer, order_id)
+        sent = self._transaction(answer, "refund", order_id)
+        if (
+            sent.kind not in ("02", "03")
+            or not transaction_number(sent.number)
+            or sent.number == number
+        ):
+            raise ValueError("VNPay did not describe a refund")
+        return sent

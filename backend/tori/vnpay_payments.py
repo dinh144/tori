@@ -4,20 +4,29 @@ import hashlib
 import logging
 import os
 import re
+from collections.abc import Set as AbstractSet
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import Engine, and_, case, func, or_, select
+from sqlalchemy import Engine, and_, case, func, not_, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from tori.auth import require_origin
 from tori.db import Database
 from tori.fulfilment import owner_order
-from tori.models import CaptureDecision, Order, Payment, Refund, RefundAttempt
-from tori.orders import close_without_capture, expire_due, locked_order
+from tori.models import (
+    CaptureDecision,
+    Order,
+    Payment,
+    PaymentDebit,
+    Refund,
+    RefundAttempt,
+)
+from tori.orders import close_without_capture, expire_due, locked_order, open_debits
 from tori.payments import (
     SessionObservation,
     apply_observation,
@@ -36,6 +45,7 @@ from tori.vnpay import (
     outcome,
     payment_url,
     signed_params,
+    transaction_number,
     vnpay_settings,
 )
 
@@ -77,7 +87,10 @@ def open_vnpay(
         payment = db.get(Payment, order.id, with_for_update=True)
         if payment is None or payment.method != "vnpay":
             raise HTTPException(404, detail={"code": "order_not_found"})
-        if payment.review_reason is not None or not still_held(db, order):
+        in_review = payment.review_reason is not None or db.scalar(
+            open_debits().where(PaymentDebit.order_id == order.id)
+        )
+        if in_review or not still_held(db, order):
             return VnpayLink(
                 state="checking" if order.state == "pending" else order.state
             )
@@ -104,16 +117,120 @@ def open_vnpay(
         )
 
 
-def settle(
-    db: Session, order: Order, payment: Payment, result: Outcome, amount: int, no: str
+def record_debit(
+    db: Session, order_id: UUID, number: str, amount: str, reason: str, *, final: bool
 ) -> None:
-    """Hand VNPay's answer to the same code that settles a Stripe session."""
-    if result == "open" and payment.review_reason == "payment_suspected":
-        # The bank already took money, so only a final answer ends the review.
-        return
-    if result == "open" and database_time(db) >= order.deadline + closing_grace:
-        # Unpaid after the link ended. Money that still arrives is refunded in full.
-        result = "failed"
+    """Keep money that does not settle the order until a person closes the row."""
+    log.warning("VNPay money needs review on order %s: %s", order_id, reason)
+    row = insert(PaymentDebit).values(
+        order_id=order_id,
+        number=number,
+        reason=reason,
+        provider_amount=int(amount)
+        if amount.isascii() and amount.isdigit() and len(amount) <= 18
+        else None,
+        final=final,
+    )
+    new = row.excluded
+    db.execute(
+        row.on_conflict_do_update(
+            index_elements=["order_id", "number"],
+            set_={
+                "reason": new.reason,
+                "provider_amount": new.provider_amount,
+                "final": new.final,
+                "resolved_at": None,
+            },
+            # A repeated or older call never opens a row again that a person closed.
+            where=or_(
+                and_(new.final, not_(PaymentDebit.final)),
+                and_(
+                    PaymentDebit.reason == "payment_suspected",
+                    new.reason != "payment_suspected",
+                ),
+            ),
+        )
+    )
+
+
+def suspected(db: Session, order_id: UUID) -> set[str]:
+    return set(
+        db.scalars(
+            select(PaymentDebit.number).where(
+                PaymentDebit.order_id == order_id,
+                PaymentDebit.reason == "payment_suspected",
+                PaymentDebit.resolved_at.is_(None),
+            )
+        )
+    )
+
+
+def settle(
+    db: Session,
+    order: Order,
+    payment: Payment,
+    result: Outcome,
+    raw_amount: str,
+    number: str,
+    asked_about: AbstractSet[str] = frozenset(),
+) -> tuple[str, str]:
+    """Apply an authenticated answer and return VNPay's RspCode and Message.
+
+    `asked_about` holds the suspicions that a querydr question was sent for. Only its
+    answer can end them as unpaid: a failed IPN may be older than the suspicion."""
+    now = database_time(db)
+    # "review" also covers money that the bank took and VNPay has not decided about.
+    taken = result in ("paid", "review")
+    if dong(raw_amount) != payment.expected_minor:
+        if taken:
+            record_debit(
+                db,
+                order.id,
+                number,
+                raw_amount,
+                "settlement_mismatch",
+                final=result == "paid",
+            )
+        return "04", "Invalid amount"
+    if payment.provider_intent_id is not None:
+        if taken and payment.provider_intent_id != f"vnpay:{number}":
+            record_debit(
+                db,
+                order.id,
+                number,
+                raw_amount,
+                "second_payment",
+                final=result == "paid",
+            )
+        return "02", "Order already confirmed"
+    usable = transaction_number(number)
+    if result == "review" or result == "paid" and not usable:
+        payment.last_checked_at = now
+        record_debit(db, order.id, number, raw_amount, "payment_suspected", final=False)
+        if result == "paid":
+            return "99", "Invalid transaction number"
+        return "00", "Confirm Success"
+    if result == "paid" or result == "failed" and number in asked_about:
+        db.execute(
+            update(PaymentDebit)
+            .where(
+                PaymentDebit.order_id == order.id,
+                PaymentDebit.number == number,
+                PaymentDebit.reason == "payment_suspected",
+            )
+            .values(resolved_at=func.coalesce(PaymentDebit.resolved_at, now))
+        )
+    if result != "paid":
+        if order.state == "closed":
+            return "02", "Order already confirmed"
+        if db.scalar(open_debits().where(PaymentDebit.order_id == order.id)):
+            # The bank took money, so this answer must not release the stock.
+            payment.last_checked_at = now
+            return "00", "Confirm Success"
+        if now >= order.deadline + closing_grace:
+            # Unpaid after the link ended. Money that still arrives is refunded in full.
+            result = "failed"
+    kept = payment.review_reason
     apply_observation(
         db,
         SessionObservation(
@@ -122,20 +239,21 @@ def settle(
             checkout_id=order.checkout_id,
             attempt_id=order.id,
             currency="VND",
-            amount_minor=amount,
+            amount_minor=payment.expected_minor,
             status="paid"
             if result == "paid"
             else "expired"
             if result == "failed"
-            else "processing"
-            if result == "review"
             else "open",
-            intent_id=f"vnpay:{no}" if result == "paid" else None,
+            intent_id=f"vnpay:{number}" if result == "paid" else None,
             definitive_no_capture=result == "failed",
-            review_reason="payment_suspected" if result == "review" else None,
         ),
         order.id,
     )
+    if kept == "invalid_provider_record":
+        # Something answered for VNPay with a wrong record: only a person ends that.
+        payment.review_reason = kept
+    return "00", "Confirm Success"
 
 
 def confirm(db: Session, config: Vnpay, params: dict[str, str]) -> tuple[str, str]:
@@ -147,27 +265,16 @@ def confirm(db: Session, config: Vnpay, params: dict[str, str]) -> tuple[str, st
     payment = db.get(Payment, order.id, with_for_update=True) if order else None
     if order is None or payment is None or payment.method != "vnpay":
         return "01", "Order not found"
-    result = outcome(
-        params.get("vnp_TransactionStatus", ""), params.get("vnp_ResponseCode", "")
+    return settle(
+        db,
+        order,
+        payment,
+        outcome(
+            params.get("vnp_TransactionStatus", ""), params.get("vnp_ResponseCode", "")
+        ),
+        params.get("vnp_Amount", ""),
+        params.get("vnp_TransactionNo", ""),
     )
-    amount = dong(params.get("vnp_Amount", ""))
-    if amount != payment.expected_minor:
-        if result == "paid":
-            log.warning("VNPay collected a different amount for order %s", order.id)
-            payment.review_reason = "settlement_mismatch"
-        return "04", "Invalid amount"
-    number = params.get("vnp_TransactionNo", "")
-    if result == "paid" and not (number.isascii() and number.isdigit()):
-        return "99", "Invalid transaction number"
-    if payment.provider_intent_id is not None:
-        if result == "paid" and payment.provider_intent_id != f"vnpay:{number}":
-            log.warning("VNPay reports a second payment for order %s", order.id)
-            payment.review_reason = "second_payment"
-        return "02", "Order already confirmed"
-    if order.state == "closed" and result in ("failed", "open"):
-        return "02", "Order already confirmed"
-    settle(db, order, payment, result, payment.expected_minor, number)
-    return "00", "Confirm Success"
 
 
 @router.get("/webhooks/vnpay")
@@ -206,7 +313,7 @@ def claim_checks(engine: Engine, limit: int) -> list[UUID]:
                         Order.state == "closed",
                         or_(
                             Payment.first_sent_at > now - closed_watch,
-                            Payment.review_reason.is_not(None),
+                            Order.id.in_(open_debits()),
                         ),
                     ),
                 ),
@@ -229,6 +336,7 @@ def claim_checks(engine: Engine, limit: int) -> list[UUID]:
 def check_order(engine: Engine, client: VnpayClient, order_id: UUID) -> None:
     with Session(engine) as db:
         created = created_at(db.get_one(Order, order_id))
+        asked_about = suspected(db, order_id)
     found = client.query(order_id, created)
     if found is not None and found.kind != "01":
         raise ValueError("Expected the payment itself")
@@ -238,16 +346,17 @@ def check_order(engine: Engine, client: VnpayClient, order_id: UUID) -> None:
         assert order is not None and payment is not None
         if payment.provider_intent_id is not None:
             return
-        result: Outcome = "open" if found is None else outcome(found.status)
-        amount = payment.expected_minor if found is None else found.amount_minor
-        if result == "paid" and (found is None or not found.number.isdigit()):
-            raise ValueError("Missing VNPay transaction number")
-        if amount != payment.expected_minor:
-            if result != "paid":
-                raise ValueError("VNPay amount does not match the order")
-            payment.review_reason = "settlement_mismatch"
+        if found is None:
+            unpaid = str(payment.expected_minor * 100)
+            settle(db, order, payment, "open", unpaid, "")
             return
-        settle(db, order, payment, result, amount, found.number if found else "")
+        result = outcome(found.status)
+        if (
+            result in ("open", "failed")
+            and found.amount_minor != payment.expected_minor
+        ):
+            raise ValueError("VNPay amount does not match the order")
+        settle(db, order, payment, result, found.amount, found.number, asked_about)
 
 
 def close_unopened(engine: Engine, limit: int) -> None:
@@ -345,7 +454,11 @@ class VnpayRefunds:
         self, order_id: UUID, created: datetime, provider_id: str, amount: int
     ) -> RefundStatus:
         number = provider_id.split(":")[1]
-        found = self.client.query(order_id, created, number)
+        try:
+            found = self.client.query(order_id, created, number)
+        except OSError:
+            # No answer is an unknown outcome too, so the 23-hour limit still runs.
+            return "unknown"
         # The documentation does not promise that querydr answers about a refund. Any other
         # answer proves nothing; after 23 hours a person decides.
         if (

@@ -1,4 +1,4 @@
-"""Accept VNPay as a payment method and as the source of a capture."""
+"""Accept VNPay as a payment method and capture source, and keep unsettled debits."""
 
 import sqlalchemy as sa
 from alembic import op
@@ -42,6 +42,29 @@ def upgrade() -> None:
         " AND settlement_key NOT LIKE 'vnpay:%')"
         " OR (source = 'vnpay' AND settlement_key LIKE 'vnpay:%')" + cash_source,
     )
+    op.create_table(
+        "payment_debits",
+        sa.Column("order_id", sa.Uuid(), nullable=False),
+        sa.Column("number", sa.Text(), nullable=False),
+        sa.Column("reason", sa.Text(), nullable=False),
+        sa.Column("provider_amount", sa.BigInteger(), nullable=True),
+        sa.Column("final", sa.Boolean(), nullable=False),
+        sa.Column(
+            "recorded_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("clock_timestamp()"),
+            nullable=False,
+        ),
+        sa.Column("resolved_at", sa.DateTime(timezone=True), nullable=True),
+        sa.CheckConstraint(
+            "reason IN ('settlement_mismatch', 'second_payment', 'payment_suspected')",
+            name=op.f("ck_payment_debits_reason"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["order_id"], ["orders.id"], name=op.f("fk_payment_debits_order_id_orders")
+        ),
+        sa.PrimaryKeyConstraint("order_id", "number", name=op.f("pk_payment_debits")),
+    )
 
 
 def downgrade() -> None:
@@ -49,6 +72,7 @@ def downgrade() -> None:
         sa.text("SELECT EXISTS (SELECT 1 FROM payments WHERE method = 'vnpay')")
     ):
         raise RuntimeError("Downgrade would lose VNPay order records")
+    op.drop_table("payment_debits")
     replace(
         card + other_methods,
         "(source = 'stripe' AND settlement_key NOT LIKE 'cash:%')" + cash_source,

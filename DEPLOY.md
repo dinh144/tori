@@ -134,7 +134,24 @@ Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hìn
 
 `VITE_STRIPE_PUBLISHABLE_KEY` (`pk_test_...`) nằm công khai trong trang web, đừng dán nhầm khóa bí mật vào đó.
 
-Địa chỉ quay về của VNPay được gửi kèm từng đơn (`https://<SITE>/orders/<mã đơn>/result`), không phải khai báo. Tori chỉ chạy với VNPay sandbox: `VNPAY_BASE_URL` trỏ tới máy chủ khác thì API không khởi động. Trước khi quay về bản phát hành chưa có VNPay, hãy xóa hai khóa VNPay, chạy lại `deploy.sh`, rồi đợi đến khi không còn đơn VNPay đang chờ và khoản hoàn VNPay chưa xong.
+Địa chỉ quay về của VNPay được gửi kèm từng đơn (`https://<SITE>/orders/<mã đơn>/result`), không phải khai báo. Tori chỉ chạy với VNPay sandbox: `VNPAY_BASE_URL` trỏ tới máy chủ khác thì API không khởi động.
+
+**Quay về bản phát hành chưa có VNPay.** Bản cũ không nhận được tiền và không hoàn được tiền của đơn VNPay, và `rollback.sh` không kiểm tra giúp bạn. Hãy làm đúng thứ tự:
+
+1. Điền `VNPAY_PAUSED=1` vào `.env.prod`, giữ nguyên hai khóa VNPay, rồi chạy lại `deploy.sh`. Khách không đặt được đơn VNPay mới; đơn đang mở, IPN và hoàn tiền vẫn chạy.
+2. Đợi đến khi cả ba số dưới đây bằng 0. Đơn không trả tiền tự đóng sau khoảng 45 phút, nhưng còn được hỏi lại trong một ngày để tìm tiền đến muộn, nên hãy đợi đủ một ngày kể từ đơn cuối. Khoản cần người xử lý thì làm theo README.
+
+   ```sh
+   docker exec -i tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+   SELECT
+     (SELECT count(*) FROM payments p JOIN orders o ON o.id = p.order_id
+       WHERE p.method = 'vnpay' AND (o.state IN ('pending', 'checking')
+         OR o.state = 'closed' AND p.provider_intent_id IS NULL AND p.first_sent_at > now() - interval '1 day')) AS don_dang_mo,
+     (SELECT count(*) FROM refunds WHERE settlement_key LIKE 'vnpay:%' AND status <> 'succeeded') AS khoan_hoan_chua_xong,
+     (SELECT count(*) FROM payment_debits WHERE resolved_at IS NULL) AS khoan_can_xem;
+   SQL
+   ```
+3. Chạy `./rollback.sh`. Khách hủy hoặc trả một đơn VNPay đã thanh toán sau lúc này thì bản cũ không hoàn được: hãy đưa bản có VNPay lên lại trước khi xử lý.
 
 Xem trạng thái và nhật ký:
 

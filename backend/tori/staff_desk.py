@@ -25,6 +25,7 @@ from tori.models import (
     OrderLine,
     OrderUnit,
     Payment,
+    PaymentDebit,
     PickupSlot,
     Refund,
     ReturnClaim,
@@ -47,6 +48,9 @@ payment_reviews = union_all(
     ).where(Payment.review_reason.is_not(None)),
     select(Refund.order_id, func.coalesce(Refund.review_reason, Refund.status)).where(
         Refund.status.in_(("blocked", "needs_review"))
+    ),
+    select(PaymentDebit.order_id, PaymentDebit.reason).where(
+        PaymentDebit.resolved_at.is_(None)
     ),
 ).subquery()
 
@@ -99,7 +103,14 @@ class DeskReturn(BaseModel):
     inspection_reason: str | None
 
 
+class DeskDebit(BaseModel):
+    number: str
+    reason: str
+    amount: float | None
+
+
 class DeskOrder(DeskOrderSummary):
+    payment_debits: list[DeskDebit]
     operator_store_id: int | None
     payment_method: str
     cash: CashPaymentView | None
@@ -224,6 +235,23 @@ def order_detail(
             id=order.id,
             state=order.state,
             payment_reviews=review_reasons(db, [order.id])[order.id],
+            payment_debits=[
+                DeskDebit(
+                    number=row.number,
+                    reason=row.reason,
+                    amount=None
+                    if row.provider_amount is None
+                    else row.provider_amount / 100,
+                )
+                for row in db.scalars(
+                    select(PaymentDebit)
+                    .where(
+                        PaymentDebit.order_id == order.id,
+                        PaymentDebit.resolved_at.is_(None),
+                    )
+                    .order_by(PaymentDebit.recorded_at)
+                )
+            ],
             operator_store_id=store_id,
             payment_method=payment.method,
             cash=cash,

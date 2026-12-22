@@ -10,7 +10,18 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import Connection, Engine, String, and_, cast, func, or_, select, true
+from sqlalchemy import (
+    Connection,
+    Engine,
+    Select,
+    String,
+    and_,
+    cast,
+    func,
+    or_,
+    select,
+    true,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -60,6 +71,7 @@ from tori.models import (
     OrderUnit,
     OutboxJob,
     Payment,
+    PaymentDebit,
     PickupSlot,
     Product,
     ProductPhoto,
@@ -307,6 +319,11 @@ def queue_expiry(db: Session, order: Order, payment: Payment | None) -> None:
     # VNPay has no call to end a payment link: it carries the same deadline itself.
     if payment is None or payment.method != "vnpay":
         queue(db, order, "expire_session")
+
+
+def open_debits() -> Select[UUID]:
+    """Orders with money at VNPay that a person still has to look at."""
+    return select(PaymentDebit.order_id).where(PaymentDebit.resolved_at.is_(None))
 
 
 def slot_window(slot: PickupSlot) -> list[str]:
@@ -953,6 +970,7 @@ def expire_due(
             Order.id.not_in(
                 select(Payment.order_id).where(Payment.review_reason.is_not(None))
             ),
+            Order.id.not_in(open_debits()),
         )
         if checkout_id is not None:
             cart_variants = select(CartLine.variant_id).where(
@@ -1019,6 +1037,8 @@ def expire_order(db: Session, order_id: UUID) -> bool:
     if order is not None and order.state == "pending":
         payment = db.get(Payment, order.id)
         if payment is not None and payment.review_reason is not None:
+            return False
+        if db.scalar(open_debits().where(PaymentDebit.order_id == order.id)):
             return False
         locked = lock_reservations(db, order)
         if database_time(db) >= order.deadline:
