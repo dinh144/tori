@@ -12,7 +12,7 @@ import { PaymentConfirmation } from "./payment-confirmation";
 import type { CardConfirmation } from "./payment-confirmation";
 import { PlacePicker } from "./place-picker";
 import type { Province } from "./place-picker";
-import { PaymentChoice, useVnpay, VnpayPayment } from "./vnpay";
+import { chargeRefusal, PaymentChoice, useVnpay, VnpayPayment } from "./vnpay";
 
 interface Store { id: number; code: string; name_vi: string; name_en: string }
 interface Slot { id: number; starts_at: string; available: number }
@@ -79,7 +79,7 @@ export function CheckoutPage({ locale, dark, confirmation }: { locale: Locale; d
 function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolean }) {
   const navigate = useNavigate();
   const { cart: liveCart, refresh, notice } = useCart();
-  const vnpay = useVnpay(cardReady);
+  const vnpay = useVnpay(cardReady, locale);
   const paymentMethod = vnpay.selected ? { payment_method: "vnpay" } : {};
   const paymentPath = (id: string, byVnpay: boolean) => `/checkout?payment=${id}${byVnpay ? "&method=vnpay" : ""}`;
   const [step, setStep] = useState(0);
@@ -130,6 +130,7 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
   }, []);
 
   function clearOffer() {
+    vnpay.refuse(undefined);
     setPreview(undefined);
     setQuote(undefined);
     setSlot("");
@@ -153,6 +154,13 @@ function CheckoutForm({ locale, cardReady }: { locale: Locale; cardReady: boolea
   function showError(caught: unknown) {
     if (!(caught instanceof ShopApiError)) return setError("error");
     const code = caught.code ?? "";
+    const refusal = chargeRefusal(caught);
+    if (refusal) {
+      clearOffer();
+      requestKey.current = undefined;
+      setStep(1);
+      return vnpay.refuse(refusal);
+    }
     if (code === "payment_unresolved" && caught.order) {
       const destination = caught.order.state === "pending" ? paymentPath(caught.order.id, caught.order.payment_method === "vnpay") : `/orders/${caught.order.id}/result`;
       void navigate(destination, { replace: true });

@@ -123,7 +123,7 @@ export interface Cart {
 }
 
 export class ShopApiError extends Error {
-  constructor(readonly status: number, readonly code?: string, readonly order?: { id: string; state: string; payment_method?: string }) {
+  constructor(readonly status: number, readonly code?: string, readonly order?: { id: string; state: string; payment_method?: string }, readonly detail?: unknown) {
     super(code ?? `HTTP ${status}`);
   }
 }
@@ -139,7 +139,7 @@ export async function shopRequest<T>(path: string, method = "GET", body?: unknow
     const error = await response.json().catch(() => null);
     const detail = error?.detail;
     throw new ShopApiError(response.status, typeof detail?.code === "string" ? detail.code : undefined,
-      typeof detail?.order_id === "string" && typeof detail?.state === "string" ? { id: detail.order_id, state: detail.state, payment_method: detail.payment_method } : undefined);
+      typeof detail?.order_id === "string" && typeof detail?.state === "string" ? { id: detail.order_id, state: detail.state, payment_method: detail.payment_method } : undefined, detail);
   }
   return response.json() as Promise<T>;
 }

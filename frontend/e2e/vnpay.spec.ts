@@ -110,11 +110,42 @@ shop("shows a cancelled VNPay payment in English, in VND, and keeps the cart", a
   expect(link.vnp_Locale).toBe("en");
   const cancelled = answer(link, "24", "02");
   expect(await (await page.request.get(`/api/webhooks/vnpay?${cancelled}`)).json()).toMatchObject({ RspCode: "00" });
-  await page.goto(`${link.vnp_ReturnUrl}?${cancelled}`);
+  // This port, where the browser remembers the language.
+  await page.goto(`${new URL(link.vnp_ReturnUrl).pathname}?${cancelled}`);
   await expect(page.getByRole("heading", { name: "Order closed" })).toBeVisible();
   await expect(page.getByText("The VNPay payment was not completed or has expired")).toBeVisible();
   await page.getByRole("link", { name: "Open cart" }).click();
   await expect(page.getByText("Wahoo").first()).toBeVisible();
+});
+
+const tooMuch = (others: string[]) => ({
+  status: 409,
+  json: { detail: { code: "charge_above_maximum", revision: 1, payment_method: "card", limit_minor: 99_999_999, currency: "VND", other_methods: others } },
+});
+
+shop("says that a card cannot take the amount and that VNPay can", async ({ page }) => {
+  await toFulfilment(page);
+  await page.route("**/api/quotes/preview", (route) => route.fulfill(tooMuch(["vnpay", "cash_pickup"])), { times: 1 });
+  await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
+  const reason = page.getByRole("alert");
+  await expect(reason).toHaveText(/^Thẻ quốc tế chỉ thanh toán được tối đa 99\.999\.999\s₫ mỗi đơn, thấp hơn tổng tiền của đơn này\. Đơn này thanh toán được qua VNPay\. Hãy chọn VNPay\.$/);
+  const card = page.getByRole("radio", { name: "Thẻ quốc tế" });
+  await expect(card).toBeDisabled();
+  await expect(card).toHaveAccessibleDescription(/tối đa 99\.999\.999/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.getByRole("radio", { name: /^VNPay/ }).check();
+  await expect(card).toBeDisabled();
+  await review(page);
+  await expect(page.getByRole("button", { name: "Tiếp tục đến VNPay" })).toBeEnabled();
+});
+
+shop("names cash at a store when VNPay is off, in English", async ({ page }) => {
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: { vnpay: false } }));
+  await toFulfilment(page);
+  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  await page.route("**/api/quotes/preview", (route) => route.fulfill(tooMuch(["cash_pickup"])), { times: 1 });
+  await page.getByRole("button", { name: "Review order", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText(/^International card can take at most ₫99,999,999 per order.* You can pay cash for this order at a store\. Contact the store to order\.$/);
 });
 
 shop("hides VNPay when the server has no VNPay settings", async ({ page }) => {
