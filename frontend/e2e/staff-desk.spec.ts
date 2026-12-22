@@ -33,7 +33,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await order.press("Enter");
     await expect(page.getByRole("heading", { name: "Chi tiết đơn hàng" })).toBeVisible();
     await expect(page.getByText(orderId, { exact: false })).toBeVisible();
-    await expect(page.getByRole("alert")).toHaveText("Cần kiểm tra thanh toán: Chưa rõ Stripe đã hoàn tiền hay chưa");
+    await expect(page.getByRole("alert")).toHaveText("Cần kiểm tra thanh toán: Chưa rõ cổng thanh toán đã hoàn tiền hay chưa");
     await fitsViewport();
     await page.getByRole("link", { name: "Kho hàng" }).click();
     await expect(page.getByRole("heading", { name: "Nhập lô mới" })).toBeVisible();

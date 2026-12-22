@@ -19,6 +19,8 @@ async function check(page: Page, name: string, size: string) {
 test("an administrator turns rewards on, a customer spends and earns points", async ({ page, browser, baseURL }, info) => {
   const origin = { origin: baseURL! };
   const size = info.project.name;
+  // This build has no card key, and the order below is placed as a card order.
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: { vnpay: false } }));
   await page.addInitScript(() => { if (!localStorage.getItem("tori-locale")) localStorage.setItem("tori-locale", "vi"); });
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: size === "phone" ? "dark" : "light" });
   const english = (path: string) => page.evaluate(() => localStorage.setItem("tori-locale", "en")).then(() => page.goto(path));
