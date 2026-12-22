@@ -422,3 +422,17 @@ def test_the_longest_messages_are_checked_fast() -> None:
     for part in ("1-2tr ", "1tr,", "còn 2 chiếc M ", "rẻ hơn ", "không có ", "cỡ 50/"):
         grounding.unbacked(part * (990 // len(part)))
     assert perf_counter() - start < 2  # The first four alone took 9 s without limits.
+
+
+def test_the_records_answer_in_place_of_a_wrong_sentence() -> None:
+    grounding = Grounding()
+    grounding.catalogue = CATALOGUE
+    grounding.read([ESCAPE])
+    price = "Giant Escape Disc 2 giá 10.000.000 VND."
+    weight = "Giant Escape Disc 2 weighs 5 kg."
+    for sentence, kind, vietnamese in ((price, "price", True), (weight, "size", False)):
+        assert grounding.unbacked(sentence) == kind
+        answer = grounding.recorded(kind, sentence, vietnamese)
+        assert answer.startswith(("Theo dữ liệu của shop: ", "Shop records: "))
+        assert grounding.unbacked(answer) is None, answer
+    assert grounding.recorded("size", "Giant Escape Disc 2 có size XS.", True) == ""

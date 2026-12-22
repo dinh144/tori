@@ -216,11 +216,8 @@ def checked(turn: Turn, sentence: str) -> str:
     if turn.corrections.count(kind) > 1:
         return ""
     vietnamese = turn.data.locale == "vi"
-    if kind in {"price", "stock"} and (
-        recorded := turn.facts.recorded(sentence, vietnamese)
-    ):
-        return recorded
-    return NOTES[kind][0 if vietnamese else 1]
+    recorded = turn.facts.recorded(kind, sentence, vietnamese)
+    return recorded or NOTES[kind][0 if vietnamese else 1]
 
 
 def asked_to_add(turn: Turn) -> bool:

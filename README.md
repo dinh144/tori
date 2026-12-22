@@ -120,7 +120,7 @@ recorded" or "ask staff about it" passes (and the next opening time of the staff
 chat). For prices, budgets, comparisons, weights, stock and sizes every number and
 every "cheaper" or "lightest" must follow from the records read in this turn, of the
 product it is said about; counts are checked per store. Anything else is replaced:
-by the recorded price and stock of the product when it is known, otherwise by a note
+by the recorded price and stock, or weight, of the product when it is known, otherwise by a note
 that fits the kind of claim, once per kind in an answer. Each claim is checked in its
 own part of the sentence, so a refusal or a condition excuses nothing that follows
 "and" or "so". The visitor's own budget is no proof: it passes only as a limit that

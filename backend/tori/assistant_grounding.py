@@ -265,6 +265,9 @@ _weight = re.compile(r"\b(?:trọng lượng|cân nặng|weights?)\b", re.IGNORE
 _weighed = re.compile(
     r"(?<![\w.,])(\d{1,4}(?:[.,]\d+)?)\s*(kg|g|gr|grams?|lbs?|pounds?)\b", re.IGNORECASE
 )
+_about_weight = re.compile(
+    r"\b(?:nặng|nhẹ|trọng lượng|weigh\w*|heav\w+|light(?:er|est))\b", re.IGNORECASE
+)
 _carried = re.compile(
     r"\b(?:(?:người|bạn|bé|rider|you|child)(?:\s+(?:nặng|cân nặng|weigh\w*|is|are|of|khoảng|about))*"
     r"|(?:tải|chịu|load|carr\w+|up to)\b[^,;]*)\s*$",
@@ -710,39 +713,47 @@ class Grounding:
                     named += slugs - set(named)
         return named[:3]
 
-    def recorded(self, sentence: str, vietnamese: bool) -> str:
-        """The records of the products that a wrong sentence names, as a sentence."""
+    def recorded(self, kind: Kind, sentence: str, vietnamese: bool) -> str:
+        """What the records say of the products that a wrong sentence names."""
+        weight = bool(_about_weight.search(sentence))
+        if kind not in {"price", "stock"} and not (kind == "size" and weight):
+            return ""
         slugs = [
-            s for m in self._mentions(sentence) for s in m.slugs if len(m.slugs) == 1
+            next(iter(mention.slugs))
+            for mention in self._mentions(sentence)
+            if len(mention.slugs) == 1
         ]
         told: list[str] = []
         for slug in dict.fromkeys(slugs or [self.focus or ""]):
             record = self.products.get(slug)
-            if record is None or not record.prices:
+            if record is None:
                 continue
-            price = f"{min(record.prices):,} VND"
-            left = record.available
-            if vietnamese:
-                stock = (
-                    ""
-                    if left is None
-                    else f", còn {left} chiếc"
-                    if left
-                    else ", hết hàng"
-                )
-                told.append(f"{record.name} giá từ {price.replace(',', '.')}{stock}")
+            if kind == "size":
+                lowest = self._measure(slug, True)
+                if lowest is None:
+                    fact = (
+                        "chưa ghi trọng lượng" if vietnamese else "no recorded weight"
+                    )
+                elif vietnamese:
+                    fact = f"nặng từ {lowest.normalize():f} kg".replace(".", ",")
+                else:
+                    fact = f"from {lowest.normalize():f} kg"
+            elif record.prices:
+                price, left = f"{min(record.prices):,} VND", record.available
+                if vietnamese:
+                    count = f", còn {left} chiếc" if left else ", hết hàng"
+                    fact = f"giá từ {price.replace(',', '.')}"
+                else:
+                    count = f", {left} in stock" if left else ", sold out"
+                    fact = f"from {price}"
+                fact += "" if left is None else count
             else:
-                stock = (
-                    ""
-                    if left is None
-                    else f", {left} in stock"
-                    if left
-                    else ", sold out"
-                )
-                told.append(f"{record.name} from {price}{stock}")
+                continue
+            told.append(f"{record.name} {fact}")
         if not told:
             return ""
-        return f"{'Theo dữ liệu của shop' if vietnamese else 'Shop records'}: {'; '.join(told)}."
+        opening = "Theo dữ liệu của shop" if vietnamese else "Shop records"
+        return f"{opening}: {'; '.join(told)}."
 
     def _names(self) -> dict[str, frozenset[str]]:
         """The names of the products that were read, then those of the rest of the shop."""
