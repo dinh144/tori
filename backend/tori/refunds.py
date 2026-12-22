@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from tori.models import CaptureDecision, Payment, Refund, RefundAttempt
 from tori.orders import locked_order
 from tori.rates import database_time
+from tori.vnpay import NotSent, Rejected
 
 check_interval = timedelta(seconds=30)
 review_interval = timedelta(minutes=10)
@@ -35,6 +36,8 @@ class ChargeSnapshot:
     dispute_open: bool
     refunds: tuple[ProviderRefund, ...]
     complete: bool = True
+    # False: a second send with the same key could pay twice, so never send again.
+    idempotent: bool = True
 
 
 class RefundAdapter(Protocol):
@@ -123,7 +126,9 @@ def lock_payment(db: Session, order_id: UUID) -> Payment | None:
     return db.get(Payment, order_id, with_for_update=True)
 
 
-def lease_refund(engine: Engine, refund_id: UUID) -> RefundLease | None:
+def lease_refund(
+    engine: Engine, refund_id: UUID, source: str = "stripe"
+) -> RefundLease | None:
     with Session(engine) as db, db.begin():
         order_id = db.scalar(select(Refund.order_id).where(Refund.id == refund_id))
         if order_id is None:
@@ -138,11 +143,11 @@ def lease_refund(engine: Engine, refund_id: UUID) -> RefundLease | None:
         # Reschedule before any early return or crash so no refund stays first in line.
         refund.next_attempt_at = now + (
             review_interval
-            if refund.status in ("blocked", "needs_review")
+            if refund.status in ("blocked", "needs_review") or source == "vnpay"
             else check_interval
         )
         capture = db.get(CaptureDecision, refund.intent_id)
-        if capture is None or capture.source != "stripe":
+        if capture is None or capture.source != source:
             return None
         if payment.refund_lease_until is not None and payment.refund_lease_until > now:
             return None
@@ -283,6 +288,10 @@ def prepare_submission(
             # Already part of `external`; counting it again would exceed the capture.
             if latest.provider_refund_id not in seen:
                 hold_refund(refund, "needs_review", "provider_refund_missing")
+            elif not observed.idempotent and database_time(
+                db
+            ) - latest.first_sent_at >= timedelta(hours=23):
+                hold_refund(refund, "needs_review", "refund_outcome_unknown")
             return None
         if external + refund.amount_minor > observed.captured_minor:
             hold_refund(refund, "blocked", "exceeds_capture")
@@ -300,11 +309,18 @@ def prepare_submission(
             return None
         now = database_time(db)
         if latest is not None and latest.status not in negative:
-            if now - latest.first_sent_at >= timedelta(hours=23):
+            if not observed.idempotent or now - latest.first_sent_at >= timedelta(
+                hours=23
+            ):
                 hold_refund(refund, "needs_review", "refund_outcome_unknown")
                 return None
             return latest.key
-        if latest is not None and latest.provider_refund_id not in seen:
+        if latest is not None and not observed.idempotent:
+            # Refused by the bank. A person clears the reference to allow a new send.
+            if latest.provider_refund_id is not None:
+                hold_refund(refund, "needs_review", "refund_rejected")
+                return None
+        elif latest is not None and latest.provider_refund_id not in seen:
             hold_refund(refund, "needs_review", "provider_refund_missing")
             return None
         generation = latest.generation + 1 if latest else 1
@@ -323,10 +339,30 @@ def prepare_submission(
         return key
 
 
-def submit_refund(engine: Engine, adapter: RefundAdapter, refund_id: UUID) -> None:
-    lease = lease_refund(engine, refund_id)
+def undo_send(
+    engine: Engine, lease: RefundLease, key: str | None, *, rejected: bool
+) -> None:
+    """The provider has nothing: it never got this request, or it refused it."""
+    with Session(engine) as db, db.begin():
+        if key is None or current_lease(db, lease) is None:
+            return
+        refund = db.get_one(Refund, lease.refund_id, with_for_update=True)
+        attempt = db.get_one(RefundAttempt, key, with_for_update=True)
+        if rejected:
+            attempt.status = "failed"
+            hold_refund(refund, "needs_review", "refund_rejected")
+        else:
+            db.delete(attempt)
+            refund.status = "due"
+
+
+def submit_refund(
+    engine: Engine, adapter: RefundAdapter, refund_id: UUID, source: str = "stripe"
+) -> None:
+    lease = lease_refund(engine, refund_id, source)
     if lease is None:
         return
+    key = None
     try:
         # An authoritative charge, refund and dispute check is required for every send.
         observed = adapter.check_charge(lease.intent_id)
@@ -340,6 +376,10 @@ def submit_refund(engine: Engine, adapter: RefundAdapter, refund_id: UUID) -> No
                 attempt = db.get(RefundAttempt, key, with_for_update=True)
                 assert refund is not None and attempt is not None
                 apply_remote(attempt, refund, result, newest=True)
+    except NotSent:
+        undo_send(engine, lease, key, rejected=False)
+    except Rejected:
+        undo_send(engine, lease, key, rejected=True)
     except (OSError, LookupError):
         # A subsequent attempt must reconcile before deciding whether to resend.
         pass
@@ -358,7 +398,13 @@ def submit_refund(engine: Engine, adapter: RefundAdapter, refund_id: UUID) -> No
                 payment.refund_lease_until = None
 
 
-def refund_tick(engine: Engine, adapter: RefundAdapter, *, limit: int = 100) -> None:
+def refund_tick(
+    engine: Engine,
+    adapter: RefundAdapter,
+    *,
+    limit: int = 100,
+    source: str = "stripe",
+) -> None:
     with Session(engine) as db:
         refunds = list(
             db.scalars(
@@ -368,7 +414,7 @@ def refund_tick(engine: Engine, adapter: RefundAdapter, *, limit: int = 100) -> 
                     CaptureDecision.settlement_key == Refund.settlement_key,
                 )
                 .where(
-                    CaptureDecision.source == "stripe",
+                    CaptureDecision.source == source,
                     Refund.status != "succeeded",
                     Refund.next_attempt_at <= func.clock_timestamp(),
                 )
@@ -377,4 +423,4 @@ def refund_tick(engine: Engine, adapter: RefundAdapter, *, limit: int = 100) -> 
             )
         )
     for refund_id in refunds:
-        submit_refund(engine, adapter, refund_id)
+        submit_refund(engine, adapter, refund_id, source)
