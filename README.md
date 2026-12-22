@@ -117,13 +117,15 @@ The cards are authoritative, and the model is told to leave numbers to them. A
 streamed sentence that still states a price, a stock level or a size must match
 the record, read in this turn, of the product it is said about; counts are checked
 per store. Spelled-out prices, advice on a size without a size-chart result,
-offers and percentages off, warranty periods (the shop records none), and a price
-or stock level next to a product that was not read never pass. Such a sentence is
+offers and percentages off, gifts, totals, times for warranty, delivery, returns and
+opening (the shop records none), and a price or stock level next to a product that was
+not read never pass. Each claim is checked in its own part of the sentence, so a
+refusal or a condition excuses nothing that follows "and" or "so". Such a sentence is
 replaced by a note that fits the kind of claim, once per kind in an answer. The
 check is strict, so a true but unclear sentence can be replaced too. The visitor's
 own budget passes as a limit ("no bike under 10 million") or as an opening ("with
-16 million, you can ..."), never as a price or a discount. The exact difference or
-sum of two recorded prices, the same count for each colour or size, and a weight or
+16 million, you can ..."), never as a price or a discount. The exact difference
+of two recorded prices, the same count for each colour or size, and a weight or
 height range told for a size pass only if the records give that number. Other facts,
 such as material, are not checked. `backend/tests/test_assistant_replay.py` replays
 recorded answers without the model, with invented sentences that must stay blocked.

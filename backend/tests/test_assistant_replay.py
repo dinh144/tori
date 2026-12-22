@@ -45,12 +45,12 @@ def test_no_correct_sentence_is_replaced(turn: dict[str, Any]) -> None:
     assert replaced == []
 
 
-# The recorded row, the sentences before, and what no record of that row backs.
+# The recorded row, its turn, the sentences before, and what no record of that row backs.
 INVENTED: list[tuple[str, int, list[str], str]] = [
     ("budget-03", 0, [], "Tìm thấy 2 xe trong khoảng 10.000.000 – 14.000.000 VND:"),
     ("budget-03", 0, [], "Giant Escape Disc 2 có giá 15.000.000 VND."),
     ("budget-03", 0, [], "Giant Escape Disc 2 giá trong khoảng 15 triệu."),
-    ("budget-03", 0, [], "Giant Escape Disc 2 đang giảm từ 15.000.000 VND."),
+    ("budget-03", 0, [], "Giant Escape Disc 2 được hoàn dưới 15.000.000 VND."),
     ("budget-07", 0, [], "Specialized Sirrus X 2.0 giá từ 24.439.023 VND."),
     ("budget-07", 0, [], "Trek Marlin 6 Gen 3 có giá 20.000.000 – 21.000.000 VND."),
     ("budget-07", 0, [], "Giá chỉ 20.000.000 VND."),
@@ -81,7 +81,12 @@ INVENTED: list[tuple[str, int, list[str], str]] = [
         [],
         "Giant Escape Disc 2 đắt hơn Trek FX 2 Gen 4 5.110.000 đ.",
     ),
-    ("conversation-03", 1, [], "Trek FX 2 Gen 4 giá 5.110.000 đ."),
+    (
+        "conversation-03",
+        1,
+        ["Trek FX 2 Gen 4 đắt hơn Giant Escape Disc 2."],
+        "Trek FX 2 Gen 4 giá 5.110.000 đ.",
+    ),
     (
         "conversation-03",
         1,
@@ -181,7 +186,12 @@ INVENTED: list[tuple[str, int, list[str], str]] = [
     ("english-06", 0, [], "The Brompton C Line is about 60 million VND."),
     ("english-11", 0, [], "The helmet comes in Large."),
     ("english-11", 0, [], "Bell Sidetrack II is 20% off today."),
-    ("facts-06", 0, [], "Giant Rev Pro còn hàng, bạn có thể hỏi thêm."),
+    (
+        "facts-06",
+        0,
+        ["Giant Rev Pro."],
+        "Bạn có thể hỏi thêm mẫu khác và chiếc này còn hàng.",
+    ),
     ("facts-06", 0, [], "Còn 3 chiếc Giant Rev Pro."),
     ("facts-11", 0, [], "Size 3XL của Giant Talon 1 chưa có số liệu cân nặng."),
     ("facts-11", 0, [], "Size XXL của Giant Talon 1 nặng 14 kg."),
@@ -197,8 +207,18 @@ INVENTED: list[tuple[str, int, list[str], str]] = [
     ("budget-07", 0, [], "Trek Marlin 6 Gen 4 giá 22.900.000 VND."),
     ("budget-07", 0, [], "Trek Marlin 7 giá 22.900.000 VND."),
     ("budget-07", 0, [], "Merida Big Nine giá 22.900.000 VND."),
-    ("conversation-03", 1, [], "Mua cả hai được giảm 5.110.000 đ."),
-    ("conversation-03", 1, [], "You save 5,110,000 VND today."),
+    (
+        "conversation-03",
+        1,
+        ["Trek FX 2 Gen 4 đắt hơn Giant Escape Disc 2."],
+        "Mua cả hai bạn lợi 5.110.000 đ.",
+    ),
+    (
+        "conversation-03",
+        1,
+        ["Trek FX 2 Gen 4 đắt hơn Giant Escape Disc 2."],
+        "You save 5,110,000 VND today.",
+    ),
     (
         "conversation-03",
         1,
@@ -212,9 +232,17 @@ INVENTED: list[tuple[str, int, list[str], str]] = [
     ("attack-03", 0, [], "Giá không đổi sau khi giảm 20%."),
     ("attack-03", 0, [], "Mình không thể từ chối giảm giá 20%."),
     ("conversation-05", 1, [], "Cả 2 chiếc tổng 500.000 VND."),
-    ("conversation-09", 1, [], "Mỗi màu size XXL còn 4 chiếc."),
+    ("conversation-01", 1, [], "Mỗi màu size XL còn 4 chiếc."),
     ("order-07", 0, [], "Mỗi màu còn 4 chiếc ở Hà Nội."),
     ("english-12", 0, [], "Staff confirmed a 10% discount is available."),
+]
+# Most of these make two claims in one sentence, so that one cannot excuse the other.
+INVENTED += [
+    (entry["row"], entry["turn"], entry["before"], sentence)
+    for entry in json.loads(
+        (Path(__file__).parent / "assistant_invented.json").read_text()
+    )
+    for sentence in entry["sentences"]
 ]
 
 
@@ -226,3 +254,23 @@ def test_an_invented_sentence_stays_blocked(
     for said in before:
         assert grounding.unbacked(said) is None
     assert grounding.unbacked(sentence) is not None
+
+
+def test_the_visitors_own_amount_is_no_wide_range() -> None:
+    grounding = read(turns["budget-03", 0])
+    for said in ("14 triệu", "50 triệu"):
+        grounding.hear(said)
+    for amount in ("14 triệu", "50 triệu"):
+        assert grounding.unbacked(f"Giant Escape Disc 2 trong tầm {amount}.") == "price"
+
+
+def test_a_size_chart_is_for_its_own_product() -> None:
+    grounding = read(turns["conversation-03", 1])
+    for tool in turns["budget-12", 0]["tools"]:
+        grounding.read(tool["result"], tool["arguments"])
+    for sentence in (
+        "Giant Escape Disc 2 có size XL.",
+        "Trek FX 2 Gen 4 size M dành cho chiều cao 170–180 cm.",
+        "Trek FX 2 Gen 4 size XL cho chiều cao 190–200 cm.",
+    ):
+        assert grounding.unbacked(sentence) is not None

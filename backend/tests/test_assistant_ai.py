@@ -33,6 +33,7 @@ from tori.models import (
     AssistantExchange,
     AssistantSetting,
     AssistantTurn,
+    Bike,
     Checkout,
     GuestSession,
     LoginLimit,
@@ -1191,6 +1192,28 @@ def test_a_named_product_is_looked_up_before_the_model_is_asked(
     ask(client, f"zefira {model} gia bn", product_ids=[sku])
     sent = json.loads(server.requests[-1]["messages"][-1]["content"])
     assert sent["recent_catalogue_facts"] == []
+
+
+@pytest.mark.parametrize("hidden", ["archived", "unpublished"])
+def test_a_product_that_is_not_on_sale_is_not_looked_up(
+    shop: Data, monkeypatch: pytest.MonkeyPatch, hidden: str
+) -> None:
+    client, sku, _ = shop
+    with Session(database_engine()) as db, db.begin():
+        product = db.scalar(select(Product).where(Product.slug == sku))
+        assert product is not None
+        if hidden == "archived":
+            product.lifecycle = "archived"
+        else:
+            db.execute(
+                update(Bike).where(Bike.id == product.bike_id).values(published=False)
+            )
+    server = Server([["Mình chưa có xe này."]])
+    use_server(monkeypatch, server)
+    answer = ask(client, f"tori {sku} gia bn")
+    sent = json.loads(server.requests[0]["messages"][-1]["content"])
+    assert sent["products_named"] == []
+    assert [name for name, _ in answer] == ["status", "text", "done"]
 
 
 def test_a_long_prompt_gets_the_short_records(

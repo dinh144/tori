@@ -297,6 +297,17 @@ def test_the_subject_carries_over_to_the_next_sentence() -> None:
             ["trek-fx-2-gen-4", "giant-escape-disc-2"],
         ),
         ("Add a bel sidetrak II helmet", ["bell-sidetrack-2"]),
+        ("rev pro còn không", ["giant-rev-pro"]),
+        ("Brompton C Line 4-speed", ["brompton-c-line"]),
+        # Another maker, another version, or a product that is not on sale.
+        ("Trek Rev Pro giá bao nhiêu", []),
+        ("trech rev pro", []),
+        ("Brompton C Line Electric", []),
+        ("brompton c line eletric gia bn", []),
+        ("Bell Old Falcon còn không", []),
+        ("Bell Sidetrack III helmet", []),
+        ("Do you have Trek Domane SL 5?", []),
+        ("Do you sell giant ultra light bikes", []),
         # Another model, a maker alone, or words that only look like a name.
         ("Có Trek FX 3 không?", []),
         ("trek marlin 7", []),
@@ -319,5 +330,10 @@ def test_the_question_names_products_also_misspelled(
         "giant-ultra-light-pedals": "Giant Ultra Light Pedals",
         "sahoo-12-in-1-multi-tool": "Sahoo 12-in-1 Multi Tool",
         "bell-sidetrack-2": "Bell Sidetrack II",
+        "giant-rev-pro": "Giant Rev Pro",
+        "brompton-c-line": "Brompton C Line - 4-speed",
+        "brompton-electric-p-line": "Brompton Electric P Line",
+        "bell-old-falcon": "Bell Old Falcon",
     }
-    assert grounding.asked_about(question) == slugs
+    on_sale = grounding.catalogue.keys() - {"bell-old-falcon"}
+    assert grounding.asked_about(question, on_sale) == slugs

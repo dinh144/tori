@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import Field, JsonValue, StrictBool
-from sqlalchemy import select, text
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -39,7 +39,7 @@ from tori.auth import rate_limit, require_origin, session_cookie, token_hash
 from tori.catalogue import Language
 from tori.checkout import issue_guest, lock_guest, lock_login_user
 from tori.db import Database, database_engine
-from tori.models import AssistantTurn, GuestSession, Product, ProductTranslation
+from tori.models import AssistantTurn, Bike, GuestSession, Product, ProductTranslation
 from tori.rates import database_time, local_time
 from tori.support import require_bot_allowed
 
@@ -294,16 +294,23 @@ def context_facts(turn: Turn) -> ToolResult:
     product_ids = turn.recent_products()
     with Session(database_engine()) as db, db.begin():
         db.execute(text("SET LOCAL statement_timeout = '2s'"))
-        names = select(Product.slug, ProductTranslation.name).join(
-            ProductTranslation, ProductTranslation.product_id == Product.id
-        )
-        turn.facts.catalogue = {
-            slug: name
-            for slug, name in db.execute(
-                names.where(ProductTranslation.locale == turn.data.locale)
+        rows = db.execute(
+            select(
+                Product.slug,
+                ProductTranslation.name,
+                and_(
+                    Product.lifecycle == "active",
+                    or_(Product.bike_id.is_(None), Bike.published),
+                ),
             )
-        }
-        turn.named = turn.facts.asked_about(turn.message)
+            .join(ProductTranslation, ProductTranslation.product_id == Product.id)
+            .outerjoin(Bike, Bike.id == Product.bike_id)
+            .where(ProductTranslation.locale == turn.data.locale)
+        ).all()
+        turn.facts.catalogue = {slug: name for slug, name, _ in rows}
+        turn.named = turn.facts.asked_about(
+            turn.message, {slug for slug, _, on_sale in rows if on_sale}
+        )
         facts: list[JsonValue] = []
         for offset in range(0, len(product_ids), 3):
             batch = details(

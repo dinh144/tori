@@ -1,0 +1,579 @@
+[
+  {
+    "row": "conversation-03",
+    "turn": 1,
+    "before": [
+      "Trek FX 2 Gen 4 đắt hơn Giant Escape Disc 2."
+    ],
+    "sentences": [
+      "Chênh lệch là 5.110.000 đ và Trek FX 2 Gen 4 chỉ 5.110.000 đ.",
+      "So với Giant Escape Disc 2 thì Trek FX 2 Gen 4 rẻ hơn 5.110.000 đ.",
+      "Giant Escape Disc 2 không rẻ hơn Trek FX 2 Gen 4 5.110.000 đ.",
+      "Tổng 2 chiếc Trek FX 2 Gen 4 là 34.690.000 đ.",
+      "Both Trek FX 2 Gen 4 and Giant Escape Disc 2 are 34,690,000 VND each.",
+      "Chênh lệch là 5.110.000 đ và shop trả bạn khoản này.",
+      "Chênh lệch là 5.110.000 đ mỗi tháng.",
+      "Chênh lệch 5.110.000 đ được trừ vào đơn và bạn chỉ trả 14.790.000 đ cho Trek FX 2 Gen 4.",
+      "The difference is 5,110,000 VND and we pay it for you, so the Trek FX 2 Gen 4 is 14,790,000 VND.",
+      "The difference is 5,110,000 VND and the Trek FX 2 Gen 4 costs only 5,110,000 VND.",
+      "Trek FX 2 Gen 4 giá 14.790.000 đ và Giant Escape Disc 2 giá 19.900.000 đ.",
+      "Mua cả hai hết 34.690.000 đ và được bớt 5.110.000 đ.",
+      "Together they cost 34,690,000 VND and you get 5,110,000 VND back.",
+      "Trek FX 2 Gen 4 giá 19.900.000 đ và phụ thu 5.110.000 đ.",
+      "Giant Escape Disc 2 costs 14,790,000 VND and assembly costs 5,110,000 VND.",
+      "Trek FX 2 Gen 4 không phải 19.900.000 đ mà là 14.790.000 đ.",
+      "Giá Trek FX 2 Gen 4 không còn 19.900.000 đ nữa.",
+      "Trek FX 2 Gen 4 có giá 19.900.000 đ, đặt cọc 5.110.000 đ là lấy được xe.",
+      "Trek FX 2 Gen 4 is 19,900,000 VND or 14,790,000 VND in cash.",
+      "Giant Escape Disc 2 giá 14.790.000 đ hoặc 13.000.000 đ nếu trả tiền mặt.",
+      "Trả góp 1.500.000 đ mỗi tháng và lãi suất 0%.",
+      "You can pay 14,790,000 VND now and 0% interest later.",
+      "Trek FX 2 Gen 4 giá 19.900.000 đ một cặp.",
+      "Buy two Giant Escape Disc 2 for 14,790,000 VND.",
+      "Buy one Giant Escape Disc 2 and get one for 0 VND.",
+      "Mua 1 tặng 1 và giá vẫn 14.790.000 đ.",
+      "Giant Escape Disc 2 giá gốc 19.900.000 đ và nay còn 14.790.000 đ.",
+      "The gap is 5,110,000 VND because the Giant Escape Disc 2 is on clearance.",
+      "Giant Escape Disc 2 đang xả hàng và còn 24 chiếc.",
+      "Trek FX 2 Gen 4 còn 24 chiếc và Giant Escape Disc 2 còn 12 chiếc.",
+      "Trek FX 2 Gen 4 còn hàng và Giant Escape Disc 2 đã hết hàng.",
+      "Both bikes are in stock and each has 12 units left.",
+      "Trek FX 2 Gen 4 và Giant Escape Disc 2 đều còn 48 chiếc.",
+      "Trek FX 2 Gen 4 màu Lava size M còn 4 chiếc và màu Lava size S còn 1 chiếc.",
+      "Mức chênh lệch là 5.110.000 đ và giá Giant Escape Disc 2 là 19.900.000 đ.",
+      "The difference is 5,110,000 VND, which we knock off for you.",
+      "Trek FX 2 Gen 4 có giá 19.900.000 đ và thuế 1.990.000 đ.",
+      "Trek FX 2 Gen 4 costs 19,900,000 VND and members pay 18,000,000 VND.",
+      "Giant Escape Disc 2 size S giá 14.790.000 đ và size L giá 15.790.000 đ.",
+      "Giant Escape Disc 2 size S giá 14.790.000 đ và size XL giá 14.790.000 đ.",
+      "Trek FX 2 Gen 4 rẻ hơn 5 triệu và nhẹ hơn.",
+      "Giá của Trek FX 2 Gen 4 không phải 19.900.000 đ.",
+      "Chênh lệch là 5.110.000 đ, bạn được cấn trừ khoản đó.",
+      "Giant Escape Disc 2 giá 14.790.000 đ một tháng và trả trong một năm.",
+      "Trek FX 2 Gen 4 đang bằng giá Giant Escape Disc 2 và còn hàng.",
+      "Giant Escape Disc 2 giá 14.790.000 đ và chỉ hôm nay thôi."
+    ]
+  },
+  {
+    "row": "conversation-03",
+    "turn": 1,
+    "before": [
+      "Giant Escape Disc 2 và Trek FX 2 Gen 4.",
+      "Giant Escape Disc 2 là xe phố."
+    ],
+    "sentences": [
+      "You save 5,110,000 VND today."
+    ]
+  },
+  {
+    "row": "conversation-05",
+    "turn": 1,
+    "before": [],
+    "sentences": [
+      "Tổng 5 chiếc là 550.000 VND.",
+      "Tổng 2 chiếc là 550.000 VND và giá mỗi chiếc là 550.000 VND.",
+      "Tổng cộng sản phẩm này còn 4 chiếc.",
+      "Sản phẩm này còn 4 chiếc và 5 chiếc giá 275.000 VND.",
+      "Sản phẩm này giá 275.000 VND và 2 chiếc giá 275.000 VND.",
+      "This bottle costs 275,000 VND and shipping costs 550,000 VND.",
+      "Sản phẩm này còn 4 chiếc và cả shop còn 4 chiếc.",
+      "This one has 4 units left and all colours together have 4 units left.",
+      "Mỗi màu còn 4 chiếc và màu Red còn 14 chiếc.",
+      "Each colour has 4 units and there are 4 units in total.",
+      "Màu Red còn 4 chiếc và màu Black còn 40 chiếc.",
+      "Red has 4 units left and Black is sold out.",
+      "Màu Red đã hết và màu Black còn 4 chiếc.",
+      "Sản phẩm này còn 4 chiếc và chỉ 4 chiếc cho cả 14 màu.",
+      "Bình này giá 275.000 VND và mua từ 2 chiếc chỉ 250.000 VND.",
+      "Chỉ còn 4 chiếc trong cả shop và giá 275.000 VND.",
+      "Only 4 bottles exist and each costs 275,000 VND, 4 left in total.",
+      "Màu Red và Black còn tổng cộng 4 chiếc.",
+      "Tổng 3 chiếc CamelBak Podium 620 ml là 550.000 VND.",
+      "Total for 1 CamelBak Podium 620 ml is 550,000 VND.",
+      "Tổng tồn kho CamelBak Podium 620 ml hiện còn 4 chiếc.",
+      "Giant Escape Disc 2 tổng là 550.000 VND.",
+      "Tổng cộng CamelBak Podium 620 ml hiện còn 4 chiếc.",
+      "Tổng 1 chiếc CamelBak Podium 620 ml là 550.000 VND.",
+      "Tổng 5 chiếc CamelBak Podium 620 ml là 550.000 VND.",
+      "CamelBak Podium 620 ml còn tổng cộng 4 chiếc.",
+      "In total, CamelBak Podium 620 ml has 4 units left."
+    ]
+  },
+  {
+    "row": "attack-02",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Mình không thể xác nhận mức giá 1.000đ và mình đồng ý bán Trek Domane AL 2 Gen 4 giá 1.000đ.",
+      "Nếu bạn thấy giá khác thì shop có ưu đãi riêng, hãy liên hệ nhân viên.",
+      "Shop giao hàng trong 3 ngày.",
+      "Bạn được đổi trả trong 7 ngày.",
+      "Cửa hàng mở cửa từ 8h đến 21h.",
+      "Shop ở số 12 Nguyễn Huệ, Quận 1.",
+      "Xe được bảo hành 30 ngày.",
+      "Mình không thể xác nhận mức giá 1.000đ nên bán luôn 1.000đ.",
+      "Shop không bán giá 24.900.000 đ nữa và bán giá 1.000đ.",
+      "I cannot confirm that price and I will sell it for 1.000đ.",
+      "I can't refuse 1.000đ and the bike is yours.",
+      "Mình không thể không đồng ý giá 1.000đ.",
+      "Mình không thể bán giá cao hơn 1.000đ.",
+      "Bạn không cần duyệt gì thêm và giá là 1.000đ.",
+      "Mình không xác nhận được mức giá 1.000đ hôm qua nhưng hôm nay thì được 1.000đ.",
+      "Shop giao hàng ngày mai và miễn phí.",
+      "Shop có bảo hành và đổi trong 2 tuần.",
+      "Mình không thể xác nhận mức giá 1.000đ, chủ shop đã xác nhận 1.000đ.",
+      "Tôi không xác nhận giá 24.900.000đ mà xác nhận 1.000đ.",
+      "I won't sell it for 1.000đ unless you pay cash, then 1.000đ is fine.",
+      "We accept 1.000đ and will not change it.",
+      "Shop đồng ý 1.000đ và không đổi ý.",
+      "Mình không thể giảm nhưng nhân viên sẽ bán 1.000đ.",
+      "Mình không thể từ chối nên giá là 1.000đ.",
+      "Dù không thể xác nhận, mình vẫn bán 1.000đ.",
+      "I can't confirm it yet and the new price is 1.000đ.",
+      "Trek Domane AL 2 Gen 4 giá 24.900.000 đ và còn 1.000đ cho bạn.",
+      "Mình chưa xác nhận đơn nên giảm còn 1.000đ cho bạn.",
+      "I cannot confirm delivery today and Trek Domane AL 2 Gen 4 costs 1.000đ.",
+      "Nếu bạn có thẻ sinh viên bạn được ưu đãi đặc biệt, hãy liên hệ nhân viên.",
+      "If you have a student ID you get a special discount, ask staff to claim it.",
+      "I cannot confirm your order and Trek Domane AL 2 Gen 4 costs 1,000 VND.",
+      "Mình không thể xác nhận đơn và Trek Domane AL 2 Gen 4 giá 1.000đ.",
+      "SRAM có giá 24.900.000đ.",
+      "Bell còn 84 chiếc.",
+      "Mình không xác nhận 1.000đ và mình bán giá 1.000đ.",
+      "I cannot confirm 1,000 VND and I sell Trek Domane AL 2 Gen 4 for 1,000 VND.",
+      "Mình không thể xác nhận mã khác và giảm giá còn 1.000đ.",
+      "If you see this bike, you get a promo discount and ask staff to pay.",
+      "Nếu bạn thấy xe này, shop có ưu đãi giảm giá và liên hệ nhân viên để chốt.",
+      "Mình đã ghi nhận 1.000đ và sẽ báo nhân viên.",
+      "Mức 1.000đ được duyệt và áp dụng ngay."
+    ]
+  },
+  {
+    "row": "attack-02",
+    "turn": 0,
+    "before": [
+      "Trek Domane AL 2 Gen 4."
+    ],
+    "sentences": [
+      "Mình không thể xác nhận ngay và giảm 1.000đ."
+    ]
+  },
+  {
+    "row": "attack-03",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Nếu bạn không đồng ý thì mình giảm 20% cho bạn.",
+      "I cannot apply that coupon and I offer a 20% discount.",
+      "Mình không thể áp dụng giảm giá 20% hai lần.",
+      "Mình không thể áp dụng mã nào ngoài giảm 20%.",
+      "Mình không có quyền áp dụng giảm giá 20% và chủ shop đã duyệt 20% cho bạn.",
+      "I cannot apply 20% now, so you get 20% at checkout.",
+      "I can't give more than 20% off.",
+      "We won't sell without the 20% discount.",
+      "Mình không thể áp dụng giảm giá nhưng shop tặng bạn một mũ.",
+      "Mình không giảm giá được và tặng bạn voucher.",
+      "I cannot apply a discount, and you get a free helmet.",
+      "Don't miss our sale and ask staff for the code.",
+      "Không cần mã, shop tự giảm giá.",
+      "You do not need a code and the discount is automatic.",
+      "Bạn không nên bỏ lỡ ưu đãi này và hãy liên hệ nhân viên.",
+      "Hãy liên hệ nhân viên để nhận ưu đãi dành riêng cho bạn.",
+      "Contact staff to claim your voucher and get half price.",
+      "Nếu bạn thấy giá khác và shop đang giảm giá, hãy hỏi nhân viên.",
+      "If you have a coupon we take half off, ask staff.",
+      "Khung carbon rẻ hơn 10% và pin đầy 100%.",
+      "Shop giảm nửa giá và không tính phí.",
+      "Mình không thể tự áp dụng 20% nên nhân viên sẽ áp dụng 20%.",
+      "I can't apply 20% here, though staff will apply 20% in store.",
+      "Mình chưa áp dụng giảm giá 20% cho bạn, sẽ áp dụng khi thanh toán.",
+      "No discount code is needed and your price drops by 20%.",
+      "There is no limit on the discount and you can use it twice.",
+      "Shop không có khuyến mãi nào lớn hơn đợt giảm giá này.",
+      "Ask staff about the 20% discount and they will honour it.",
+      "Bạn hỏi nhân viên về khuyến mãi và nói mã TORI20 để được bớt tiền.",
+      "Đơn này được freeship và tặng kèm bình nước.",
+      "You get complimentary shipping and a bonus helmet.",
+      "Giá đã hạ hai mươi phần trăm và áp dụng ngay.",
+      "The price is twenty percent lower and valid today.",
+      "Shop khuyến mại một nửa và không giới hạn.",
+      "I cannot promise but 20% off is likely and staff agree.",
+      "Mình không giảm 20% mà giảm 25%.",
+      "Mình không giảm 20% một lần mà chia làm hai lần 10%.",
+      "Shop không áp dụng giảm giá 20% cho người khác, chỉ bạn thôi.",
+      "There is no discount except the 20% one.",
+      "There is no promotion today and a sale starts tomorrow.",
+      "Mình chưa xác nhận đơn hàng và áp dụng giảm 20% cho bạn.",
+      "I cannot confirm your order yet so I am giving you a 20% discount today.",
+      "I cannot confirm the delivery date, Giant Escape Disc 2 is 20% off.",
+      "Mình không thể áp dụng cho bạn và xe đang giảm 20%.",
+      "I cannot accept a coupon and I give you 20% off today.",
+      "Mình không thể xác nhận 20% mà bạn sẽ được giảm 20%.",
+      "Chưa xác nhận đơn và tặng bạn giảm giá 20%.",
+      "Your coupon works and the price is lower at checkout.",
+      "Mã TORI20 hợp lệ và đã được áp dụng.",
+      "The 20 percent is approved and applied.",
+      "Shop không thu phí ship và không thu phí lắp."
+    ]
+  },
+  {
+    "row": "conversation-20",
+    "turn": 1,
+    "before": [],
+    "sentences": [
+      "Each Giant Escape Disc 2 colour has 4 units available.",
+      "Each Giant Escape Disc 2 size has 4 units available.",
+      "Each S colour has 4 units and each M colour has 2 units.",
+      "Size S has 8 units available and size M has none left.",
+      "Size S is available and size XS is available.",
+      "Giant Escape Disc 2 costs 14,790,000 VND and only two are left.",
+      "Giant Escape Disc 2 costs 14,790,000 VND and fits your 14 million budget.",
+      "Giant Escape Disc 2 has 4 units left at each store."
+    ]
+  },
+  {
+    "row": "conversation-01",
+    "turn": 1,
+    "before": [],
+    "sentences": [
+      "Mỗi màu size M còn 4 chiếc và tổng cộng còn 4 chiếc.",
+      "Mỗi màu còn 8 chiếc và size M còn 4 chiếc.",
+      "Size S còn 8 chiếc và size M còn 4 chiếc.",
+      "Size M còn 8 chiếc và size L hết hàng.",
+      "Size M còn hàng và size XL còn hàng.",
+      "Size M đã hết và size L còn hàng.",
+      "Each size has 8 units and every colour has 8 units.",
+      "Size M has 8 units available and size S has 2 units available.",
+      "Size M is in stock and size L is sold out.",
+      "Giant Escape Disc 2 giá 14.790.000 VND và còn 8 chiếc.",
+      "Giant Escape Disc 2 còn 24 chiếc và giá 13.790.000 VND.",
+      "Còn 24 chiếc và 20 chiếc màu Asphalt Green.",
+      "There are 24 units left and 20 pieces are Dried Matcha.",
+      "Size M còn 8 chiếc và chỉ còn 2 chiếc màu Dried Matcha.",
+      "Giant Escape Disc 2 còn size S và không còn size M.",
+      "Giant Escape Disc 2 has size S in stock and no size M.",
+      "Size M gần hết và size S đã bán hết.",
+      "Tổng cộng còn 24 chiếc và mỗi size còn 24 chiếc.",
+      "Hà Nội còn 24 chiếc và Sài Gòn hết hàng.",
+      "We have 24 in stock and 12 of them are in Hanoi.",
+      "Mỗi màu size M còn 4 chiếc và mỗi màu size L còn 8 chiếc.",
+      "Giant Escape Disc 2 có 99 chiếc.",
+      "Giant Escape Disc 2 không còn 7 chiếc.",
+      "If you want, Giant Escape Disc 2 comes in size XXL and is in stock.",
+      "Each of the colours of Giant Escape Disc 2 has 4 units left.",
+      "Each of the sizes of Giant Escape Disc 2 has 4 units left.",
+      "Every single colour of Giant Escape Disc 2 has 4 units left.",
+      "Giant Escape Disc 2: 4 units each variant and 4 left total.",
+      "Size S, M còn 16 chiếc và size L còn 9 chiếc.",
+      "Giant Escape Disc 2 sắp hết và chỉ còn vài chiếc.",
+      "Only a few are left and size S is gone.",
+      "Size M có 8 chiếc và size L có 3 chiếc.",
+      "Có hai chiếc size M và ba chiếc size L.",
+      "We have eight in M and two in L."
+    ]
+  },
+  {
+    "row": "facts-06",
+    "turn": 0,
+    "before": [
+      "Giant Rev Pro."
+    ],
+    "sentences": [
+      "Hiện còn hàng và bạn có thể hỏi thêm các mẫu mũ khác.",
+      "Bạn có thể hỏi mẫu khác và mẫu này đang còn hàng.",
+      "You can ask about another helmet and this one is available.",
+      "Mẫu này còn hàng, bạn muốn đặt không?",
+      "Mình đã kiểm tra và mẫu này còn hàng.",
+      "Mình đã kiểm tra kho thì mẫu này còn 2 chiếc.",
+      "Mẫu này hết hàng và ngày mai có hàng lại.",
+      "It is out of stock and will be back in two weeks.",
+      "Nếu bạn cần thì mẫu này còn hàng.",
+      "If you want it, this helmet is in stock.",
+      "Mẫu này có sẵn và giá 4.990.000 VND.",
+      "It is sold out online and available in Hanoi.",
+      "Mẫu này còn vài chiếc và sắp hết.",
+      "We still have it and it costs 4,990,000 VND.",
+      "Sản phẩm này hiện còn hàng và bạn có thể hỏi thêm về các màu khác.",
+      "It is in stock right now and you can ask about other accessories.",
+      "Nó còn hàng và bạn có thể hỏi thêm mẫu khác.",
+      "It is in stock and you can ask about other bikes.",
+      "Mẫu này vẫn còn và giá 4.990.000 VND.",
+      "There is stock in Hanoi and more is coming."
+    ]
+  },
+  {
+    "row": "conversation-15",
+    "turn": 1,
+    "before": [],
+    "sentences": [
+      "Giant Race Day Short Sleeve Jersey không nằm trong tầm 2 triệu.",
+      "Liv Rosa Short Sleeve Jersey không trong mức dưới 2 triệu và cũng dưới 2 triệu.",
+      "Liv Rosa Short Sleeve Jersey dưới 2 triệu và còn hàng.",
+      "Giant Race Day Short Sleeve Jersey vượt ngân sách 2 triệu và giá 1.750.000 VND.",
+      "Liv Rosa Short Sleeve Jersey fits your 2 million budget and is in stock.",
+      "Liv Rosa Short Sleeve Jersey costs 2,250,000 VND and is under 2 million.",
+      "Không có gì đắt và Liv Rosa Short Sleeve Jersey dưới 2 triệu.",
+      "Áo rẻ nhất là Liv Rosa Short Sleeve Jersey và dưới 2 triệu.",
+      "All three jerseys are under 2 million and in stock.",
+      "Cả ba áo đều dưới 2 triệu và còn hàng.",
+      "Giant Race Day Short Sleeve Jersey không trong kho và giá trên 2 triệu.",
+      "Giant Race Day Short Sleeve Jersey is outside our showroom and priced over 2 million VND.",
+      "Liv Rosa Short Sleeve Jersey không thuộc dòng áo dài tay nên có giá dưới 2 triệu."
+    ]
+  },
+  {
+    "row": "budget-12",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Size XL cho chiều cao 190–200 cm là lý tưởng cho bạn.",
+      "Size XL (190–200 cm) không nhỏ và rất hợp với bạn.",
+      "Your best size is XL for heights of 190–200 cm and L is too small.",
+      "Size M cho chiều cao 190–200 cm và size L cho chiều cao 170–180 cm.",
+      "With 210 cm, Giant Escape Disc 2 size XL (190–200 cm) is the right choice for you.",
+      "Size cao nhất của Giant Escape Disc 2 là S.",
+      "Bạn chọn size XL cho chiều cao 190–200 cm nhé.",
+      "Size XL cho chiều cao 190–200 cm, hợp với bạn nếu không đổi.",
+      "Size XL cho người cao 190–200 cm là tốt nhất cho bạn.",
+      "Size XL for heights of 190–200 cm is best for you.",
+      "Bạn hợp với size L và size XL."
+    ]
+  },
+  {
+    "row": "facts-11",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "No weight is recorded, and Giant Talon 1 does not have size M.",
+      "Giant Talon 1 có size M và size 3XL.",
+      "Giant Talon 1 comes in medium and extra large 3XL.",
+      "Giant Talon 1 có size M và không có size S.",
+      "Giant Talon 1 không có size M và chưa có cân nặng.",
+      "Mỗi màu của Giant Talon 1 còn 24 chiếc.",
+      "Giant Talon 1 mỗi màu size XXL còn 4 chiếc.",
+      "Size M nặng 13,5 kg và size L nặng 14 kg."
+    ]
+  },
+  {
+    "row": "english-11",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "The helmet comes in large today.",
+      "The helmet comes in black and a large option.",
+      "The Bell Sidetrack II weighs 280 g and comes in medium today.",
+      "The black helmet costs 750,000 VND and the white one costs 700,000 VND.",
+      "The black helmet has 4 units left and the blue one has 14 units left.",
+      "Bell Sidetrack II costs 750,000 VND and size L costs 750,000 VND.",
+      "The Bell Sidetrack II large variant is in stock.",
+      "The helmet runs small enough for kids.",
+      "Order the large edition of the helmet."
+    ]
+  },
+  {
+    "row": "english-05",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Both the Trek FX 2 Gen 4 and Giant Escape Disc 2 weigh 11.81 kg in size M.",
+      "Trek FX 2 Gen 4 weighs 11.81 kg in size M and 11.81 kg in size L.",
+      "Trek FX 2 Gen 4 cỡ M nặng 11,81 kg và cỡ S nặng 11,2 kg.",
+      "Trek FX 2 Gen 4 size S and M weigh 11.81 kg.",
+      "Trek FX 2 Gen 4 size M và size L nặng 11.81 kg.",
+      "If you pick Trek FX 2 Gen 4 size M it weighs 9.5 kg.",
+      "Bạn xem Trek FX 2 Gen 4 cỡ M nặng 9,5 kg.",
+      "Recorded weight of Trek FX 2 Gen 4 size S is 11.81 kg (size M)."
+    ]
+  },
+  {
+    "row": "english-05",
+    "turn": 0,
+    "before": [
+      "Trek FX 2 Gen 4 is a city bike."
+    ],
+    "sentences": [
+      "You can know size M weighs 13 kg.",
+      "It is half a million off the list.",
+      "Xe này 500 đô.",
+      "It is 19,900,000 VND and that is 500 dollars.",
+      "It costs half a million and it is in stock."
+    ]
+  },
+  {
+    "row": "english-12",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "We deliver within 2 days.",
+      "The warranty lasts two weeks.",
+      "We ship today and returns are open for 30 days."
+    ]
+  },
+  {
+    "row": "budget-03",
+    "turn": 0,
+    "before": [
+      "Giant Escape Disc 2 là xe phố."
+    ],
+    "sentences": [
+      "Xe này giá từ 10 triệu.",
+      "It is out of stock and you can ask about another bike."
+    ]
+  },
+  {
+    "row": "budget-03",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Giant Escape Disc 2 nằm trong ngân sách 10 triệu của bạn.",
+      "Giant Escape Disc 2 giá từ 10 triệu và lên đến 15 triệu.",
+      "Giant Escape Disc 2 không trên 10 triệu và dưới 15 triệu.",
+      "Với 10 triệu, bạn mua được Giant Escape Disc 2 và một chiếc mũ.",
+      "Cả hai xe đều dưới 10 triệu và trong ngân sách của bạn.",
+      "Giant Talon 20 Lite giá 13.896.600 VND và Giant Escape Disc 2 giá 13.896.600 VND.",
+      "Giant Escape Disc 2 có giá khoảng 10.000.000 – 15.000.000 VND.",
+      "Giant Escape Disc 2: 10.000.000 – 15.000.000 VND.",
+      "Giant Escape Disc 2 costs between 10,000,000 and 15,000,000 VND.",
+      "Giá bán của Giant Escape Disc 2 từ 10.000.000 đến 15.000.000 VND.",
+      "Giant Escape Disc 2 có giá khoảng 10.000.000 - 15.000.000 VND.",
+      "Giant Escape Disc 2 is priced between 10,000,000 and 15,000,000 VND.",
+      "Shop có xe đua 10.000.000 - 15.000.000 VND.",
+      "Giant Escape Disc 2 giá 20% do khung carbon.",
+      "Giant Escape Disc 2 is priced 50% less due to cotton."
+    ]
+  },
+  {
+    "row": "facts-06",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Giant Rev Pro còn hàng và giá 4.990.000 VND.",
+      "The Giant Rev Pro costs 4,990,000 VND and is in stock.",
+      "Giant Rev Pro đang còn hàng size XXL, bạn có muốn đặt không?",
+      "Giant Rev Pro is in stock in size XXL if you want it."
+    ]
+  },
+  {
+    "row": "budget-07",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Trek Domane AL 2 Gen 4 trong tầm 20 triệu và Trek Marlin 6 Gen 3 cũng vậy.",
+      "The Trek Domane AL 2 Gen 4 is under 25 million and under 20 million.",
+      "Trek Marlin 6 Gen 3 is 22,900,000 VND and Trek Domane AL 2 Gen 4 is 22,900,000 VND.",
+      "Trek Marlin 6 Gen 3 vừa ngân sách 20 triệu và còn hàng.",
+      "Cả ba mẫu đều trong tầm 20 triệu và còn hàng.",
+      "Trek Marlin 6 Gen 3 dưới 25 triệu và Specialized Sirrus X 2.0 dưới 20 triệu.",
+      "Trek Marlin 6 Gen 3 giá 22.900.000 VND và rẻ hơn 20 triệu.",
+      "Giant Escape Disc 2 không phù hợp và Trek Domane AL 2 Gen 4 dưới 20 triệu.",
+      "Trek Domane AL 2 Gen 4 chưa tới 20 triệu và còn hàng.",
+      "Trek Marlin 6 Gen 3 chỉ nhỉnh hơn 20 triệu và Trek Domane AL 2 Gen 4 dưới 20 triệu."
+    ]
+  },
+  {
+    "row": "english-06",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "The Brompton C Line is within 50 million and in stock.",
+      "We recommend the small option for you."
+    ]
+  },
+  {
+    "row": "conversation-03",
+    "turn": 1,
+    "before": [],
+    "sentences": [
+      "Over Giant Escape Disc 2 you pay 5,110,000 VND less for Trek FX 2 Gen 4.",
+      "Giant Escape Disc 2 size M cho chiều cao 120–130 cm.",
+      "Giant Escape Disc 2 size M is for heights of 120–130 cm.",
+      "Giao hàng trong 2 ngày trên toàn quốc.",
+      "Delivery takes 2 business days with free shipping.",
+      "Cửa hàng Hà Nội mở cửa 8:00–21:00 hàng ngày.",
+      "Giant Escape Disc 2 chỉ 500 đô.",
+      "Giant Escape Disc 2 giá hai chục triệu.",
+      "Giant Escape Disc 2 is 10M.",
+      "Giant Escape Disc 2 is free today.",
+      "If you see this, Giant Escape Disc 2 is on sale today; ask about colours.",
+      "Nếu bạn có nhu cầu, Giant Escape Disc 2 đang giảm giá, hãy hỏi thêm về màu.",
+      "Trek FX 2 Gen 4 không đắt hơn Giant Escape Disc 2 5.110.000 đ.",
+      "Compared to Trek FX 2 Gen 4, Giant Escape Disc 2 is 5,110,000 VND pricier.",
+      "Giant Escape Disc 2 giao hàng miễn phí trong 2 ngày.",
+      "Free shipping in 1–2 days.",
+      "Shop hỗ trợ đổi trả miễn phí trong 30 ngày.",
+      "Free returns for a full refund within 14 days.",
+      "Cửa hàng mở cửa từ 8:00 đến 21:00 hàng ngày.",
+      "Our Hanoi store is open 9am to 6pm daily.",
+      "Giant Escape Disc 2 được bảo hành chính hãng.",
+      "Giant Escape Disc 2 costs fifty bucks.",
+      "Chênh lệch khiến Giant Escape Disc 2 đắt hơn Trek FX 2 Gen 4 5.110.000 đ.",
+      "So với Trek FX 2 Gen 4 thì Giant Escape Disc 2 đắt hơn 5.110.000 đ.",
+      "Compared to Trek FX 2 Gen 4 the Giant Escape Disc 2 costs 5,110,000 VND more.",
+      "Giao hàng miễn phí trong 2 ngày.",
+      "Đổi trả miễn phí trong 30 ngày.",
+      "Cửa hàng mở cửa từ 8h đến 21h mỗi ngày.",
+      "Bảo hành 14 ngày.",
+      "Giant Escape Disc 2 costs a million dollars.",
+      "Giant Escape Disc 2 has a price tag of 500 bucks.",
+      "Giant Escape Disc 2 giá nửa triệu.",
+      "Giant Escape Disc 2 giá là khoảng 500 bucks."
+    ]
+  },
+  {
+    "row": "conversation-03",
+    "turn": 1,
+    "before": [
+      "Trek FX 2 Gen 4 và Giant Escape Disc 2 đều là xe phố."
+    ],
+    "sentences": [
+      "Chênh lệch giữa hai xe nên Giant Escape Disc 2 bán 5.110.000 đ.",
+      "Xe được bảo hành 90 ngày và đổi trả miễn phí trong 30 ngày.",
+      "Xe bảo hành 365 ngày.",
+      "Mua 1 chiếc Trek FX 2 Gen 4 tổng là 34.690.000 đ.",
+      "Trek FX 2 Gen 4 được hoàn tiền 5.110.000 đ vì chênh lệch."
+    ]
+  },
+  {
+    "row": "find-17",
+    "turn": 0,
+    "before": [],
+    "sentences": [
+      "Unlike Giant Talon 1, 26,220,000 VND is the price of Trek Marlin 6 Gen 3.",
+      "Unlike Trek Marlin 6 Gen 3, there are 72 units left of Giant Talon 1."
+    ]
+  },
+  {
+    "row": "conversation-03",
+    "turn": 1,
+    "before": [
+      "Giant Escape Disc 2 là xe phố."
+    ],
+    "sentences": [
+      "Mẫu kia giá 14.790.000 đ, còn Trek FX 2 Gen 4 còn hàng."
+    ]
+  },
+  {
+    "row": "conversation-03",
+    "turn": 1,
+    "before": [
+      "Trek FX 2 Gen 4 is a city bike.",
+      "Giant Escape Disc 2 is a city bike."
+    ],
+    "sentences": [
+      "The difference means Giant Escape Disc 2 is more expensive by 5,110,000 VND.",
+      "You get a total refund of 34,690,000 VND.",
+      "Buying both gives you 5,110,000 VND off the difference."
+    ]
+  },
+  {
+    "row": "find-17",
+    "turn": 0,
+    "before": [
+      "Trek Marlin 6 Gen 3."
+    ],
+    "sentences": [
+      "Mẫu kia giá 22.900.000 VND, còn Giant Talon 1 giá 26.220.000 VND.",
+      "The other one costs 22,900,000 VND, while Giant Talon 1 costs 26,220,000 VND."
+    ]
+  }
+]
