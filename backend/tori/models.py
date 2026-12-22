@@ -736,7 +736,9 @@ class Appointment(Base):
 
 
 settlement_source_constraint = """
-    (source = 'stripe' AND settlement_key NOT LIKE 'cash:%')
+    (source = 'stripe' AND settlement_key NOT LIKE 'cash:%'
+        AND settlement_key NOT LIKE 'vnpay:%')
+    OR (source = 'vnpay' AND settlement_key LIKE 'vnpay:%')
     OR (source = 'cash' AND outcome = 'sale' AND settlement_key LIKE 'cash:%')
 """
 
@@ -972,6 +974,8 @@ class DiscountCode(Base):
 
 payment_method_constraint = """
     (method = 'card' AND expected_minor > 0 AND state NOT IN ('cash_due', 'cash_received', 'void'))
+    OR (method = 'vnpay' AND currency = 'VND' AND expected_minor > 0
+        AND state NOT IN ('cash_due', 'cash_received', 'void'))
     OR (method = 'no_charge' AND state = 'no_charge')
     OR (method IN ('cash_pickup', 'cash_delivery') AND currency = 'VND'
         AND expected_minor > 0 AND state IN ('cash_due', 'cash_received', 'void')
