@@ -9,11 +9,10 @@ import { request, RequestError, useAdminData } from "./staff-request";
 import "./reviews.css";
 
 type Props = { slug: string; locale: Locale };
-type Review = { rating: number; body: string };
+export type Review = { rating: number; body: string };
 type Purchase = { line_id: string; sku: string };
-type Managed = Review & { id: string; hidden: boolean };
 
-function Entry({ review, vi }: { review: Review; vi: boolean }) {
+export function Entry({ review, vi }: { review: Review; vi: boolean }) {
   return <article>
     <strong><Star size={17} fill="currentColor" aria-hidden /> {review.rating}/5</strong>
     <span><BadgeCheck size={17} aria-hidden /> {vi ? "Đã mua hàng" : "Verified buyer"}</span>
@@ -98,41 +97,6 @@ export function ProductReviews({ slug, locale }: Props) {
         : !data ? <p role="status">{vi ? "Đang tải…" : "Loading…"}</p>
         : !data.length ? <p>{vi ? "Chưa có đánh giá nào cho sản phẩm này." : "No reviews for this product yet."}</p>
         : data.map((review, i) => <Entry key={i} review={review} vi={vi} />)}
-    </div>
-  </section>;
-}
-
-export function ReviewDesk({ slug, locale }: Props) {
-  const vi = locale === "vi";
-  const { data, setData, error } = useAdminData<Managed[]>("/admin/products/" + encodeURIComponent(slug) + "/reviews");
-  const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
-  async function change(event: FormEvent<HTMLFormElement>, item: Managed) {
-    event.preventDefault();
-    if (!data || saving) return;
-    const reason = String(new FormData(event.currentTarget).get("reason")).trim();
-    const hidden = !item.hidden;
-    setSaving(true);
-    setFailed(false);
-    try {
-      await request("/admin/reviews/" + item.id, { method: "PATCH", body: JSON.stringify({ hidden, reason }) });
-      setData(data.map(row => row.id === item.id ? { ...row, hidden } : row));
-    } catch {
-      setFailed(true);
-    } finally {
-      setSaving(false);
-    }
-  }
-  return <section className="reviews admin-panel">
-    <h2>{vi ? "Đánh giá từ người mua" : "Buyer reviews"}</h2>
-    <div>
-      {(error || failed) && <p role="alert">{vi ? "Không thể cập nhật đánh giá." : "Could not update reviews."}</p>}
-      {data?.length === 0 && <p>{vi ? "Chưa có đánh giá." : "No reviews yet."}</p>}
-      {data?.map(item => <form key={item.id + item.hidden} onSubmit={event => change(event, item)}>
-        <Entry review={item} vi={vi} />
-        <label>{vi ? "Lý do thay đổi" : "Reason for change"}<Textarea name="reason" required maxLength={500} disabled={saving} /></label>
-        <Button type="submit" disabled={saving}>{item.hidden ? (vi ? "Hiện lại đánh giá" : "Restore review") : (vi ? "Ẩn đánh giá" : "Hide review")}</Button>
-      </form>)}
     </div>
   </section>;
 }

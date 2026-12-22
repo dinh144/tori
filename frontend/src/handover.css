@@ -3,7 +3,7 @@
 .bike-book .detail { padding-block: 1.5rem; border-block-start: 1px solid var(--line); }
 .bike-book h2 { margin-block: .5rem; font-size: clamp(1.75rem, 3vw, 3rem); }
 .bike-book h3, .bike-item { padding-top: 1rem; border-top: 1px solid var(--line); }
-.bike-book small, .bike-parts p { color: var(--muted); }
+.bike-book small, .bike-parts > section p { color: var(--muted); }
 .bike-item { margin-block: 1rem; }
 .bike-item label { display: grid; gap: .5rem; }
 .bike-parts { align-content: start; }

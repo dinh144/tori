@@ -65,7 +65,11 @@ def answerable(facts: dict[str, JsonValue], locale: Language) -> list[str]:
     found = []
     if any(item.get("size") for item in options):
         found.append(("Có những cỡ nào, cỡ nào còn hàng?", "Which sizes are in stock?"))
-    if facts.get("recorded_weight") or any(item["weight_grams"] for item in variants):
+    if (
+        facts.get("recorded_weight")
+        or facts.get("maker_weight_for_the_model_not_each_size")
+        or any(item["weight_grams"] for item in variants)
+    ):
         found.append(("Sản phẩm này nặng bao nhiêu?", "How much does this weigh?"))
     found += [
         (vi, en)

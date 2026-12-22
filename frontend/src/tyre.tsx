@@ -36,6 +36,7 @@ export function Tyre({ radius, crest = 0, band = 62, spokes = false, className, 
       if (!element || !context || !width || !height) return;
       const open = radius === undefined;
       const r = radius ?? Math.min(width, height) / 2 - 8;
+      if (r <= band) return; // the box has no room yet, as before the styles have loaded
       const turned = angle.current * Math.PI / 180;
       const reach = open ? Math.PI : Math.asin(Math.min(1, width / 2 / r)) + .06;
       // An open ring needs a whole number of knobs, or the first and the last one overlap.

@@ -308,6 +308,20 @@ def recorded_weight(provenance: Mapping[str, JsonValue] | None) -> str | None:
     return None
 
 
+def model_weights(
+    provenance: Mapping[str, JsonValue] | None, grams: Mapping[str, int | None]
+) -> dict[str, str]:
+    """The maker's one figure for the model, by SKU: not the weight of that size."""
+    sources = (provenance or {}).get("variant_weight_sources")
+    return {
+        sku: str(source["quoted_figure"])
+        for sku, source in (sources if isinstance(sources, dict) else {}).items()
+        if isinstance(source, dict)
+        and source.get("status") == "model_figure"
+        and source.get("source_grams") == grams.get(sku)
+    }
+
+
 def details(db: Session, data: Details, locale: Language) -> ToolResult:
     cards: list[Card] = []
     facts: list[JsonValue] = []
@@ -350,13 +364,17 @@ def details(db: Session, data: Details, locale: Language) -> ToolResult:
         product_facts = card.facts()
         if weight := recorded_weight(product.provenance):
             product_facts["recorded_weight"] = weight
+        if model := model_weights(product.provenance, variants):
+            product_facts["maker_weight_for_the_model_not_each_size"] = next(
+                iter(model.values())
+            )
         product_facts["variants"] = [
             {
                 "sku": item.sku,
                 "price_vnd": item.price_vnd,
                 "options": dict(item.options),
                 "available": item.available,
-                "weight_grams": variants.get(item.sku),
+                "weight_grams": None if item.sku in model else variants.get(item.sku),
             }
             for item in product.variants[:MOST_VARIANTS]
         ]

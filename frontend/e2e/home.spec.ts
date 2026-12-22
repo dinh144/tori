@@ -81,7 +81,9 @@ test("switches language in place and fits 360 px", async ({ page }) => {
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
   await expect(page.getByRole("heading", { level: 1, name: "Their first real bike." })).toBeVisible();
   await expect(kinds(page).getByRole("button", { name: "Kids" })).toHaveAttribute("aria-current", "true");
-  await expect(page.locator("a.link", { hasText: "All kids’ bikes" })).toBeVisible();
+  // The photo's link carries this name too until the English catalogue has loaded.
+  await expect(page.getByRole("link", { name: "All kids’ bikes" })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "All kids’ bikes" })).toBeVisible();
   expect(await fits(page)).toBe(true);
 });
 
@@ -106,6 +108,36 @@ test("shows the catalogue photo when a cut-out is missing", async ({ page }) => 
   await page.route("**/cutouts/giant-defy*", (route) => route.abort());
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Giant Defy Advanced 2" }).locator(".photo-disc")).toBeVisible();
+});
+
+test("says where to pick up and how long a return may take, without moving the main buttons", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/stores", async (route) => { await held; await route.continue(); });
+  await page.goto("/");
+  await expect(page.getByText("Nhận miễn phí tại cửa hàng.")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const shop = page.getByRole("link", { name: "Xem xe", exact: true });
+  const before = await shop.boundingBox();
+  answer();
+  await expect(page.getByText("Nhận miễn phí tại TP. Hồ Chí Minh hoặc Hà Nội.")).toBeVisible();
+  await expect(page.getByText("Đổi ý trả trong 7 ngày, trừ món xưởng đã lắp.")).toBeVisible();
+  expect(await shop.boundingBox()).toEqual(before);
+  await expect(shop).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("main").getByRole("link", { name: "Ráp thử" })).toBeInViewport({ ratio: 1 });
+});
+
+test("says on every page that this is coursework in test mode", async ({ page }) => {
+  const notice = { vi: "Đồ án môn học của sinh viên. Không bán hàng thật, thanh toán ở chế độ thử.", en: "Student coursework. Nothing is really sold; payments run in test mode." };
+  for (const locale of ["vi", "en"] as const) {
+    await page.goto("/");
+    await page.evaluate((value) => localStorage.setItem("tori-locale", value), locale);
+    for (const path of ["/", "/bikes", "/cart", "/account/login", "/admin", "/no-such-page"]) {
+      await page.goto(path);
+      await expect(page.getByRole("contentinfo").getByText(notice[locale], { exact: true })).toBeVisible();
+    }
+  }
 });
 
 test("an uploaded photo replaces the cut-out art on the home gear strip", async ({ page }) => {

@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol
 from zoneinfo import ZoneInfo
@@ -32,6 +32,14 @@ def database_time(db: Session) -> datetime:
     now = db.scalar(select(func.clock_timestamp()))
     assert isinstance(now, datetime)
     return now
+
+
+def return_cutoff(received: datetime) -> datetime:
+    """When a buyer can no longer return goods because they changed their mind."""
+    local_day = received.astimezone(local_time).date()
+    return datetime.combine(
+        local_day + timedelta(days=8), time.min, local_time
+    ).astimezone(UTC)
 
 
 def latest_rate(db: Session, today: date) -> ExchangeRate | None:

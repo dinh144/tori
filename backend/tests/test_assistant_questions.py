@@ -29,6 +29,8 @@ def test_missing_facts_are_never_suggested() -> None:
         "Xe này dùng phanh gì?",
         "Cửa hàng nào còn hàng?",
     ]
+    model = product(maker_weight_for_the_model_not_each_size="13,60 kg (maat M)")
+    assert answerable(model, "en")[0] == "How much does this weigh?"
 
 
 @pytest.mark.skipif(

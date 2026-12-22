@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 import test_checkout
+from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
@@ -130,6 +131,38 @@ def test_recorded_weight_and_missing_part_number_are_told(
         db, request, Response(), None, "vi", "check_part_fit", arguments
     ).facts
     assert "part number" in str(answer)
+
+
+@pytest.mark.usefixtures("checkout_data")
+def test_a_model_weight_is_never_told_as_the_weight_of_a_size(
+    catalogue: tuple[Session, str],
+) -> None:
+    db, marker = catalogue
+    slug = f"part-{marker}"
+    product = db.scalar(select(Product).where(Product.slug == slug))
+    variant = db.scalar(select(Variant).where(Variant.sku == slug))
+    assert product is not None and variant is not None
+    source: dict[str, JsonValue] = {
+        "source_grams": 13_600,
+        "quoted_figure": "13,60 kg (maat M)",
+    }
+    key = "maker_weight_for_the_model_not_each_size"
+    for status, grams, exact, model in (
+        ("model_figure", 13_600, None, "13,60 kg (maat M)"),
+        ("exact", 13_600, 13_600, None),
+        # Staff weighed the bike after the import.
+        ("model_figure", 14_000, 14_000, None),
+    ):
+        product.provenance = {
+            "variant_weight_sources": {slug: {**source, "status": status}}
+        }
+        variant.weight_grams = grams
+        db.flush()
+        (facts,) = json.loads(
+            json.dumps(details(db, Details(product_ids=[slug]), "vi").facts)
+        )
+        (told,) = facts["variants"]
+        assert told["weight_grams"] == exact and facts.get(key) == model
 
 
 def test_weights_without_a_unit_are_not_facts() -> None:

@@ -14,6 +14,8 @@ const actions = {
   "delivery.fee": ["Sửa phí giao hàng", "Edit delivery fee"],
   "delivery.fee_remove": ["Xóa mức phí giao hàng", "Remove delivery fee"],
   "discount.policy": ["Sửa chính sách giảm giá", "Edit discount policy"],
+  "reward.rule": ["Sửa quy tắc điểm thưởng", "Edit reward rule"],
+  "csv.import": ["Nhập tệp CSV", "Import CSV file"],
   "discount.code": ["Sửa mã giảm giá", "Edit discount code"],
   "journal.create": ["Tạo bài viết", "Create post"],
   "journal.update": ["Sửa bài viết", "Edit post"],

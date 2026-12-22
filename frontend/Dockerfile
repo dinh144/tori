@@ -8,6 +8,8 @@ COPY src src
 # Public by design; the storefront hides card payment when it is empty.
 ARG VITE_STRIPE_PUBLISHABLE_KEY=
 RUN pnpm build
+# Brotli at its best level is too slow to run per request; Caddy serves these files.
+RUN cd dist/assets && node -e 'for (const f of fs.readdirSync(".")) if (/\.(js|css)$/.test(f)) fs.writeFileSync(f + ".br", zlib.brotliCompressSync(fs.readFileSync(f)))'
 
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 COPY Caddyfile /etc/caddy/Caddyfile

@@ -1,5 +1,5 @@
 import hashlib
-from datetime import UTC, datetime, time, timedelta
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -48,7 +48,7 @@ from tori.orders import (
     locked_order,
     restore_stock,
 )
-from tori.rates import database_time, local_time
+from tori.rates import database_time, return_cutoff
 from tori.workshop import has_dependent_work
 
 router = APIRouter()
@@ -318,13 +318,6 @@ def cancel_shipment(
         db,
         key,
     )
-
-
-def return_cutoff(received: datetime) -> datetime:
-    local_day = received.astimezone(local_time).date()
-    return datetime.combine(
-        local_day + timedelta(days=8), time.min, local_time
-    ).astimezone(UTC)
 
 
 def fitted_with_terms(db: Session, ids: set[UUID]) -> set[UUID]:

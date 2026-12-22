@@ -1,3 +1,4 @@
+import csv
 import json
 import os
 import subprocess
@@ -13,9 +14,16 @@ from sqlalchemy.orm import Session
 from test_checkout import headers, origin, pay_request
 
 from tori.db import database_engine
-from tori.demo import accounts, provinces_path
+from tori.demo import (
+    accounts,
+    catalogue_path,
+    provinces_path,
+    weight_bands,
+    weights_path,
+)
 from tori.main import app
 from tori.orders import decide_capture
+from tori.real_catalogue import VariantWeightSource, read_variant_weights
 
 backend = Path(__file__).resolve().parents[1]
 secrets = {variable: f"{variable.lower()}-{uuid4().hex}" for *_, variable in accounts}
@@ -154,6 +162,59 @@ def test_one_command_makes_an_empty_database_sellable(empty_database: None) -> N
     status, output = run("tori.demo", "--allow-orders", **secrets)
     assert status == 0, output
     assert counts() == before == seeded
+
+
+def test_every_weighed_bike_fits_the_seeded_delivery_bands() -> None:
+    weights = read_variant_weights(weights_path)
+    slugs = {
+        f"TORI-{row['id'].upper()}-"
+        for row in json.loads(catalogue_path.read_text())
+        if row["department"] == "bikes"
+    }
+    bikes = {
+        sku: source
+        for sku, source in weights.items()
+        if sku[: sku.rindex("-") + 1] in slugs
+    }
+    assert len(bikes) == 138
+    assert max(source.source_grams for source in bikes.values()) == 24_303
+    assert weight_bands[-1][0] >= 24_303
+
+
+def test_only_a_plain_maker_figure_counts_for_the_whole_model(tmp_path: Path) -> None:
+    row = {
+        "sku": "BIKE-1",
+        "status": "model_figure",
+        "variant_size": "S",
+        "finish": "",
+        "source_grams": "13600",
+        "applicable_size": "M",
+        "url": "https://www.example.com/bike",
+        "access_date": "2026-12-22",
+        "quoted_figure": "13.6 kg (M)",
+        "source_level": "maker",
+        "weight_basis": "bare",
+    }
+    path = tmp_path / "weights.csv"
+
+    def read(**changes: str) -> dict[str, VariantWeightSource]:
+        with path.open("w", newline="") as target:
+            writer = csv.DictWriter(target, fieldnames=list(row))
+            writer.writeheader()
+            writer.writerow({**row, **changes})
+        return read_variant_weights(path)
+
+    assert read()["BIKE-1"].status == "model_figure"
+    assert read(status="other_size") == {}
+    changes: dict[str, str]
+    for changes in (
+        {"quoted_figure": "From 13.6 kg"},
+        {"quoted_figure": "ab 13,6 kg"},
+        {"source_level": "dealer"},
+        {"status": "exact"},
+    ):
+        with pytest.raises(ValueError, match="BIKE-1"):
+            read(**changes)
 
 
 def test_checkout_provinces_match_the_delivery_areas() -> None:

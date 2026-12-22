@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import re
 from datetime import date
 from decimal import Decimal
 from itertools import product as combinations
@@ -56,7 +57,14 @@ class Item(BaseModel):
     missing: list[str]
 
 
+# "From 11.3 kg" is the lightest build, not the weight of the bike on sale.
+weight_limit = re.compile(r"\b(from|starting|up to|ab|bis|từ|đến)\b", re.IGNORECASE)
+
+
 class VariantWeightSource(BaseModel):
+    # "model_figure" is the maker's one figure for the model: good enough to ship by,
+    # never the exact weight of this size.
+    status: Literal["exact", "model_figure"] = "exact"
     variant_size: str
     finish: str
     source_grams: Annotated[int, Field(gt=0, le=2**63 - 1)]
@@ -74,21 +82,25 @@ def read_variant_weights(path: Path) -> dict[str, VariantWeightSource]:
     weights: dict[str, VariantWeightSource] = {}
     with path.open(newline="", encoding="utf-8") as handle:
         rows = csv.DictReader(handle)
-        required = {"sku", "status", *VariantWeightSource.model_fields}
+        required = {"sku", *VariantWeightSource.model_fields}
         if not required.issubset(rows.fieldnames or ()):
             raise ValueError("Weight evidence CSV is missing required columns")
         for row in rows:
-            if row["status"] != "exact":
+            if row["status"] not in ("exact", "model_figure"):
                 continue
             source = VariantWeightSource.model_validate(row)
             sku = row["sku"]
             if not sku or sku in weights:
                 raise ValueError(f"Missing or duplicate weight evidence SKU: {sku}")
-            if (
-                source.applicable_size != source.variant_size
-                or not urlsplit(source.url).hostname
-            ):
-                raise ValueError(f"Invalid exact weight source for {sku}")
+            if source.status == "exact":
+                usable = source.applicable_size == source.variant_size
+            else:
+                usable = source.source_level in (
+                    "maker",
+                    "maker_archive",
+                ) and not weight_limit.search(source.quoted_figure)
+            if not usable or not urlsplit(source.url).hostname:
+                raise ValueError(f"Invalid {source.status} weight source for {sku}")
             weights[sku] = source
     return weights
 

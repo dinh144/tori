@@ -65,6 +65,7 @@ from tori.models import (
     ProductTranslation,
     Quote,
     Refund,
+    RewardRule,
     Shipment,
     StockMovement,
     Transfer,
@@ -72,6 +73,7 @@ from tori.models import (
     WorkshopDay,
 )
 from tori.rates import database_time, local_time
+from tori.rewards import reserve_rewards, sync_rewards
 from tori.stripe_request import session_request, stripe_ready
 from tori.workshop import (
     day_key,
@@ -526,7 +528,11 @@ def start_order(
     bind_fit(current, services, pairs)
     if not fits(db, days, services, now):
         raise conflict("workshop_unavailable", revision=cart.revision)
-    latest = quote_view(terms, current, rate, routes, bands, discounts, now, services)
+    version = offered.reward_rule_version
+    rule = db.get(RewardRule, version) if version is not None else None
+    latest = quote_view(
+        terms, current, rate, routes, bands, discounts, now, services, rule
+    )
     frozen_lots = quote.snapshot.get(
         "stock_lots", [item.lot_quantities() for item in offered.allocations]
     )
@@ -596,6 +602,9 @@ def start_order(
     )
     db.add(order)
     db.flush()
+    if version is not None:
+        assert checkout.user_id is not None
+        reserve_rewards(db, checkout.user_id, order, offered.reward_points)
     counts: Counter[tuple[int, int, str]] = Counter()
     for allocation in latest.allocations:
         assert allocation.variant_id is not None
@@ -1056,6 +1065,7 @@ def expire_cash_order(db: Session, order: Order) -> bool:
             details={"by": "system", "deadline": order.deadline.isoformat()},
         )
     )
+    sync_rewards(db, order)
     return True
 
 
@@ -1088,6 +1098,7 @@ def close_without_capture(
         if payment is not None:
             payment.state = "closed"
             payment.review_reason = None
+        sync_rewards(db, order)
 
 
 def decide_capture(
@@ -1209,6 +1220,7 @@ def decide_capture(
             order.state = "closed"
             if payment is not None:
                 payment.state = "reversal_due"
+            sync_rewards(db, order)
     outcome = "sale" if keep else "reversal"
     db.add(
         CaptureDecision(
