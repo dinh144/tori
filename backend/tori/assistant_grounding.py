@@ -10,13 +10,14 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from difflib import SequenceMatcher
 from itertools import pairwise, product
 from typing import Literal
 
 from pydantic import JsonValue
 
 from tori.assistant_privacy import clear_amounts
-from tori.assistant_tools import MOST_VARIANTS
+from tori.assistant_tools import MOST_VARIANTS, by_ear, plain
 
 # What an unbacked sentence was about. The turn record keeps this and never the text.
 Kind = Literal["price", "stock", "size", "offer", "warranty", "product", "length"]
@@ -507,6 +508,43 @@ class Grounding:
             available if isinstance(available, int) else 0,
             grams if isinstance(grams, int) else None,
         )
+
+    def asked_about(self, question: str) -> list[str]:
+        """The products that a question names, also misspelled, at most three.
+
+        Two words are needed, from the maker or the model on: "trek fx2", "malin 6".
+        """
+        said = _spoken(question)
+        found: dict[int, tuple[int, set[str]]] = {}
+        for slug, name in self.catalogue.items():
+            words = _spoken(name)
+            for first, start in product((0, 1), range(len(said))):
+                pairs = list(zip(words[first:], said[start:], strict=False))
+                same = next(
+                    (i for i, pair in enumerate(pairs) if not _alike(*pair)), len(pairs)
+                )
+                run = words[first : first + same]
+                if (
+                    same < 2
+                    or not run[0].isalpha()
+                    or len("".join(filter(str.isalpha, run))) < 2
+                    or _generic.issuperset(run)
+                    # "FX 3" is not the FX 2.
+                    or (same < len(pairs) and all(w.isdigit() for w in pairs[same]))
+                ):
+                    continue
+                longest, slugs = found.get(start, (0, set()))
+                if same >= longest:
+                    kept = slugs if same == longest else set()
+                    found[start] = same, kept | {slug}
+        named: list[str] = []
+        end = 0
+        for start, (length, slugs) in sorted(found.items()):
+            if start >= end:
+                end = start + length
+                if len(slugs) == 1:
+                    named += slugs - set(named)
+        return named[:3]
 
     def _names(self) -> dict[str, frozenset[str]]:
         """The names of the products that were read, then those of the rest of the shop."""
@@ -1035,6 +1073,18 @@ def _declined(clause: str) -> bool:
     return bool(_refused.search(clause)) and not (
         _limit.search(clause) or _further.search(clause)
     )
+
+
+def _spoken(text: str) -> list[str]:
+    return re.findall(r"[^\W\d_]+|\d+", plain(text))
+
+
+def _alike(word: str, said: str) -> bool:
+    if word == said:
+        return True
+    if not word.isalpha() or min(len(word), len(said)) < 4:
+        return False
+    return SequenceMatcher(None, by_ear(word), by_ear(said)).ratio() >= 0.85
 
 
 def _bare(text: str) -> str:

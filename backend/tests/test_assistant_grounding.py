@@ -285,3 +285,39 @@ def test_the_subject_carries_over_to_the_next_sentence() -> None:
     assert grounding.unbacked("Mẫu còn lại giá 26.220.000đ.")
     assert grounding.unbacked("Escape và Talon khác nhau ở phuộc.") is None
     assert grounding.unbacked("Xe này giá 26.220.000đ.")
+
+
+@pytest.mark.parametrize(
+    ("question", "slugs"),
+    [
+        ("trech marlin 6 gia bn", ["trek-marlin-6-gen-3"]),
+        ("gian talon 1 con ko", ["giant-talon-1"]),
+        (
+            "so sanh trek fx2 vs escape disc2",
+            ["trek-fx-2-gen-4", "giant-escape-disc-2"],
+        ),
+        ("Add a bel sidetrak II helmet", ["bell-sidetrack-2"]),
+        # Another model, a maker alone, or words that only look like a name.
+        ("Có Trek FX 3 không?", []),
+        ("trek marlin 7", []),
+        ("giant escape", []),
+        ("xe giant nào rẻ", []),
+        ("pinarelo dogma", []),
+        ("Do you have 12 in stock?", []),
+        ("an ultra light bike", []),
+        ("xe dia hinh re nhat ben minh la chiec nao", []),
+    ],
+)
+def test_the_question_names_products_also_misspelled(
+    question: str, slugs: list[str]
+) -> None:
+    grounding = Grounding()
+    grounding.catalogue = CATALOGUE | {
+        "trek-marlin-6-gen-3": "Trek Marlin 6 Gen 3",
+        "giant-talon-20-lite": "Giant Talon 20 Lite",
+        "giant-escape-fender-set": "Giant Escape Fender Set",
+        "giant-ultra-light-pedals": "Giant Ultra Light Pedals",
+        "sahoo-12-in-1-multi-tool": "Sahoo 12-in-1 Multi Tool",
+        "bell-sidetrack-2": "Bell Sidetrack II",
+    }
+    assert grounding.asked_about(question) == slugs

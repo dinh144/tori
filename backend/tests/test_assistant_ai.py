@@ -1163,3 +1163,54 @@ def test_the_first_turn_of_a_day_prunes_old_rows(
         db.execute(delete(AssistantDailySpend))
     assert not isinstance(assistant_budget.reserve(uuid4(), 0), str)
     assert left() == ({kept}, {kept}, {"current!", "has-cart"})
+
+
+def test_a_named_product_is_looked_up_before_the_model_is_asked(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sku, _ = shop
+    model = sku.translate(str.maketrans("0123456789", "ghijklmnop"))
+    with Session(database_engine()) as db, db.begin():
+        product = db.scalar(select(Product).where(Product.slug == sku))
+        assert product is not None
+        db.execute(
+            update(ProductTranslation)
+            .where(ProductTranslation.product_id == product.id)
+            .values(name=f"Zephyra {model}")
+        )
+    server = Server([["Xe có giá 6.500.125đ."]])
+    use_server(monkeypatch, server)
+    answer = ask(client, f"zefira {model} gia bn")
+    assert [name for name, _ in answer] == ["status", "status", "cards", "text", "done"]
+    assert of(answer, "text") == ["Xe có giá 6.500.125đ."]
+    (request,) = server.requests
+    sent = json.loads(request["messages"][-1]["content"])
+    assert [entry["slug"] for entry in sent["products_named"]] == [sku]
+    assert sent["products_named"][0]["variants"]
+    # The page product is the same one: its record is not sent twice.
+    ask(client, f"zefira {model} gia bn", product_ids=[sku])
+    sent = json.loads(server.requests[-1]["messages"][-1]["content"])
+    assert sent["recent_catalogue_facts"] == []
+
+
+def test_a_long_prompt_gets_the_short_records(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sku, _ = shop
+    script: list[list[Block]] = [
+        [("search_products", {"kind": "bike", "keywords": sku})],
+        ["Vâng."],
+    ]
+    sent = []
+    for _ in range(2):
+        client.cookies.clear()  # A new visitor has no earlier turn in the prompt.
+        server = Server(script)
+        use_server(monkeypatch, server)
+        assert of(ask(client, "Tìm xe giúp mình"), "text") == ["Vâng."]
+        sent.append(server.requests[-1]["messages"])
+        size = len(json.dumps(sent[0], ensure_ascii=False).encode())
+        # Now the same answer would fill the prompt to the last byte.
+        monkeypatch.setattr(
+            assistant_ai, "PROMPT_BYTES", assistant_ai.prompt_overhead + size
+        )
+    assert ["variants" in str(messages[-1]) for messages in sent] == [True, False]
