@@ -23,7 +23,7 @@ _pressure = r"(?!\d+(?:[.,]\d+)?\s*(?:psi|bar)\b)"
 # What may stand between a label and its number: "stk của mình là", "account number is".
 _link = (
     r"(?:[\s:#.-]|\b(?:của|cua|mình|minh|tôi|toi|em|anh|chị|là|la|số|so|is|my|no|number"
-    r"|ngân hàng|ngan hang|bank)\b)*"
+    r"|ngân hàng|ngan hang|bank)\b)*+"
 )
 _private = re.compile(
     "|".join(
@@ -162,7 +162,8 @@ def model_text(message: str) -> str:
     """Remove private data by pattern and write shop shorthand as clear values."""
     message = "".join(
         char
-        for char in unicodedata.normalize("NFKC", message)
+        # One sign can become 18 letters: the limit of the request has to hold after it.
+        for char in unicodedata.normalize("NFKC", message)[: len(message) + 200]
         if char.isspace() or unicodedata.category(char) not in {"Cc", "Cf"}
     )
     message = clear_amounts(_private.sub("[private]", message))
