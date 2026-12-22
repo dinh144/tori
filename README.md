@@ -199,6 +199,50 @@ Work in the same Stripe sandbox as the configured key. Tori has no staff button 
 
 Try these [test cards](https://docs.stripe.com/testing) in Stripe's payment form with a future expiry and any three-digit CVC: `4242 4242 4242 4242` succeeds, `4000 0000 0000 0002` declines, and `4000 0025 0000 3155` prompts for authentication. Use Stripe's test authentication dialog; never enter a real card.
 
+## VNPay test payments
+
+Tori only talks to the VNPay sandbox. Register at <https://pay.vnpaytest.vn/dev-registration>; VNPay sends the merchant code (`vnp_TmnCode`) and the signing key (`vnp_HashSecret`) by email. Set them as `VNPAY_TMN_CODE` and `VNPAY_HASH_SECRET` for the API and the payment worker. If either is missing, VNPay is off and the storefront does not show it. Leave `VNPAY_BASE_URL` empty: any value other than `https://sandbox.vnpayment.vn` stops the API and the worker from starting.
+
+Give VNPay this IPN address: `<public HTTPS origin>/api/webhooks/vnpay`. VNPay cannot call `localhost`; without the IPN the worker still finds a payment, about one minute after the customer opened VNPay. The return address is `<APP_ORIGIN>/orders/<order-id>/result`. Tori sends it with each payment, and that page only shows what the database says. Start a local API with `--no-access-log`, so that signed addresses do not reach the log. Production already does this.
+
+- Orders are in VND, also on the English page. The payment link expires together with the 30-minute hold.
+- The reference is the order ID without dashes. A new attempt after a failure is a new order with a new reference. If the first attempt turns out to be paid later, all of that money is refunded.
+- Only a signed IPN or a signed `querydr` answer confirms money. The worker asks once a minute during the first hour and then once an hour. It asks about closed unpaid orders for one day.
+- VNPay has no way to end a link early. An order without payment closes 15 minutes after the link expired.
+- Refunds use the normal refund flow. VNPay does not promise that a repeated refund request is harmless, and it offers no list of refunds. So Tori never repeats a refund whose outcome is unknown, and it cannot see refunds made in VNPay's own portal.
+
+The rules come from VNPay's [payment](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html) and [query and refund](https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr&refund.html) pages, read on 22 December 2026. For a [test payment](https://sandbox.vnpayment.vn/apis/vnpay-demo/), choose the bank NCB, card `9704198526191432198`, name `NGUYEN VAN A`, issue date `07/15`, OTP `123456`.
+
+### Decide a VNPay payment that needs review
+
+The staff order list shows the reason. When VNPay collected a different amount or a second transaction for the same order, refund that money in VNPay's sandbox merchant portal. If the order is still open, close it with step 1 above; otherwise clear the flag with `UPDATE payments SET review_reason = NULL WHERE order_id = '<order-id>';`. When VNPay reports a suspicious or unfinished payment, wait: the worker keeps asking and settles the order as soon as VNPay decides.
+
+### Decide a VNPay refund that needs review
+
+Search VNPay's sandbox merchant portal for the order ID without dashes, and find the latest attempt:
+
+```sql
+SELECT key, status, provider_refund_id FROM refund_attempts WHERE refund_id = '<refund-id>' ORDER BY generation DESC LIMIT 1;
+```
+
+- The portal shows the refund as completed. Record it with its transaction number:
+
+  ```sql
+  BEGIN;
+  UPDATE refund_attempts SET status = 'succeeded', provider_refund_id = 'vnpay:<refund transaction number>:manual' WHERE key = '<key>';
+  UPDATE refunds SET status = 'succeeded', review_reason = NULL WHERE id = '<refund-id>';
+  COMMIT;
+  ```
+
+- VNPay confirms that no refund exists and none will be processed. Only then allow one more send:
+
+  ```sql
+  BEGIN;
+  UPDATE refund_attempts SET status = 'failed', provider_refund_id = NULL WHERE key = '<key>';
+  UPDATE refunds SET status = 'due', review_reason = NULL WHERE id = '<refund-id>';
+  COMMIT;
+  ```
+
 ## Deploy
 
 [DEPLOY.md](DEPLOY.md) (Vietnamese) has every step from an empty Ubuntu server to

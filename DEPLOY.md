@@ -126,12 +126,15 @@ Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hìn
 | Tính năng | Điền vào `.env.prod` | Đăng ký ở trang dịch vụ |
 |---|---|---|
 | Thẻ Stripe | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `VITE_STRIPE_PUBLISHABLE_KEY` | Webhook `https://<SITE>/api/webhooks/stripe` |
+| VNPay (sandbox) | `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` (để trống `VNPAY_BASE_URL`) | IPN `https://<SITE>/api/webhooks/vnpay` |
 | Gửi mail | `MAILTRAP_API_TOKEN`, `MAILTRAP_SANDBOX_ID` | |
 | Đăng nhập Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://<SITE>/api/auth/google/callback` |
 | Đăng nhập Facebook | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | `https://<SITE>/api/auth/facebook/callback` |
 | Trợ lý | `ANTHROPIC_API_KEY` | Đặt hạn mức chi tiêu cho khóa |
 
 `VITE_STRIPE_PUBLISHABLE_KEY` (`pk_test_...`) nằm công khai trong trang web, đừng dán nhầm khóa bí mật vào đó.
+
+Địa chỉ quay về của VNPay được gửi kèm từng đơn (`https://<SITE>/orders/<mã đơn>/result`), không phải khai báo. Tori chỉ chạy với VNPay sandbox: `VNPAY_BASE_URL` trỏ tới máy chủ khác thì API không khởi động. Trước khi quay về bản phát hành chưa có VNPay, hãy xóa hai khóa VNPay, chạy lại `deploy.sh`, rồi đợi đến khi không còn đơn VNPay đang chờ và khoản hoàn VNPay chưa xong.
 
 Xem trạng thái và nhật ký:
 

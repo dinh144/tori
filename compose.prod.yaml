@@ -14,7 +14,7 @@ x-api-image: &api-image ${COMPOSE_PROJECT_NAME:-tori-prod}-api:${TORI_RELEASE:-l
 # five tries 30 seconds apart, then stays idle and unhealthy. Docker's on-failure:5 would not come back after a reboot.
 x-worker-loop: &worker-loop |
   rm -f /tmp/gave-up
-  if [ -z "$$MAILTRAP_API_TOKEN$$STRIPE_SECRET_KEY" ]; then
+  if [ -z "$$MAILTRAP_API_TOKEN$$STRIPE_SECRET_KEY$$VNPAY_HASH_SECRET" ]; then
     echo "No key for $$0: this feature is off."
     exec sleep infinity
   fi
@@ -72,6 +72,9 @@ services:
       TORI_CASH_ENABLED: ${TORI_CASH_ENABLED:-0}
       TORI_PRODUCT_PHOTO_DIR: /var/lib/tori/product-photos
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      VNPAY_BASE_URL: ${VNPAY_BASE_URL:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -111,6 +114,9 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      VNPAY_BASE_URL: ${VNPAY_BASE_URL:-}
 
   web:
     <<: *runtime
