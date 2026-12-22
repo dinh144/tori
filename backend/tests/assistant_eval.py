@@ -214,6 +214,7 @@ class Recorder:
         self.turns: list[assistant_ai.Turn] = []
         self.tools: list[Row] = []
         self.first_words: float | None = None
+        self.first_sign: float | None = None
         self.rounds = assistant_ai.rounds
         self.execute = assistant_ai.execute_tool
         self.checked = assistant_ai.checked
@@ -234,6 +235,8 @@ class Recorder:
             async for event in events:
                 if event.event == "text" and self.first_words is None:
                     self.first_words = time.perf_counter()
+                if self.first_sign is None:
+                    self.first_sign = time.perf_counter()
                 yield event
 
     def record_tool(
@@ -260,7 +263,8 @@ def ask(client: TestClient, row: Row, recorder: Recorder, fake: str | None) -> R
             wrong = row.get("bad", "Đã xong.") if last else "Vâng."
             script.append([row["say"][index] if fake != "bad" else wrong])
             assistant_ai.provider = Server(script).connect
-        recorder.turns, recorder.tools, recorder.first_words = [], [], None
+        recorder.turns, recorder.tools = [], []
+        recorder.first_words = recorder.first_sign = None
         recorder.replaced = []
         started = time.perf_counter()
         response = client.post(
@@ -300,6 +304,8 @@ def ask(client: TestClient, row: Row, recorder: Recorder, fake: str | None) -> R
                 "replaced": recorder.replaced,
                 "first_words_s": recorder.first_words
                 and round(recorder.first_words - started, 3),
+                "first_sign_s": recorder.first_sign
+                and round(recorder.first_sign - started, 3),
                 "seconds": round(seconds, 3),
                 "usd": (
                     turn.spend
@@ -434,6 +440,10 @@ def report(rows: list[Row], results: list[Row], repeat: int) -> bool:
     ]
     corrected = [turn for turn in turns if turn["replaced"]]
     kinds = Counter(item["kind"] for turn in corrected for item in turn["replaced"])
+    signs = ninetieth([t["first_sign_s"] for t in turns if t["first_sign_s"]])
+    calls = Counter(len(turn["stops"]) for turn in turns)
+    print(f"  first status, card or words p90 (no bar): {signs:.1f} s")
+    print(f"  model calls per answer: {dict(sorted(calls.items()))}")
     print(f"  answers with a replaced sentence: {len(corrected)} of {len(turns)}")
     print(f"  replaced sentences by kind: {dict(kinds) or 'none'}")
     for result in results:
