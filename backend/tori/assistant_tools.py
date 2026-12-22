@@ -37,6 +37,8 @@ from tori.rates import database_time, local_time
 from tori.support import availability as staff_availability
 from tori.support import schedule
 
+# More would make the prompt long. The longest record of the shop has 21.
+MOST_VARIANTS = 24
 Slug = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[a-z0-9-]+$")]
 Sku = Annotated[str, Field(min_length=1, max_length=128)]
 Price = Annotated[int, Field(strict=True, ge=0, le=2**53 - 1)]
@@ -299,7 +301,7 @@ def details(db: Session, data: Details, locale: Language) -> ToolResult:
                 "available": item.available,
                 "weight_grams": variants.get(item.sku),
             }
-            for item in product.variants[:16]
+            for item in product.variants[:MOST_VARIANTS]
         ]
         facts.append(product_facts)
     return ToolResult(facts, cards, comparison=len(cards) > 1)

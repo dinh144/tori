@@ -44,7 +44,7 @@ MARLIN = product(
     "trek-marlin-6-gen-3",
     "Trek Marlin 6 Gen 3",
     22_900_000,
-    *((size, f"Colour {n}", 1) for size in ("M", "L") for n in range(8)),
+    *((size, f"Colour {n}", 1) for size in ("M", "L") for n in range(12)),
 )
 HELMET = product("giant-rev-pro", "Giant Rev Pro", 4_990_000, ("M/L 53-61CM", "", 0))
 CATALOGUE = {
@@ -119,9 +119,9 @@ FIT: JsonValue = {
         ([ESCAPE, STORES], "Hồ Chí Minh còn 2 cái.", False),
         ([ESCAPE], "Hà Nội còn 3 cái.", False),
         ([ESCAPE], "Xe còn hàng ở Hà Nội.", False),
-        # The list may be cut at 16 variants: it proves stock, but no sum and no gap.
+        # The list may be cut at 24 variants: it proves stock, but no sum and no gap.
         ([MARLIN], "Có size L, còn hàng.", True),
-        ([MARLIN], "Size L còn 8 chiếc.", False),
+        ([MARLIN], "Size L còn 12 chiếc.", False),
         ([MARLIN], "Không có size XL.", False),
         ([ESCAPE], "Bạn xem size XXL đang còn hàng nhé.", False),
         # Sizes.
