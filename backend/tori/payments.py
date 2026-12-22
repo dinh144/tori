@@ -58,6 +58,7 @@ class SessionObservation:
     client_secret: str | None = None
     definitive_no_capture: bool = False
     livemode: bool = False
+    review_reason: str | None = None
 
 
 class PaymentAdapter(Protocol):
@@ -268,7 +269,7 @@ def matching_order(
         raise SettlementMismatch("Collected payment does not match the order")
     if (
         payment is None
-        or payment.method != "card"
+        or payment.method not in ("card", "vnpay")
         or payment.expected_minor <= 0
         or result.currency != payment.currency
         or result.amount_minor != payment.expected_minor
@@ -330,7 +331,7 @@ def apply_observation(
     if payment.review_reason == "settlement_mismatch" and result.status != "paid":
         # The collected money is final, so this read is older: keep flag and stock.
         return
-    payment.review_reason = None
+    payment.review_reason = result.review_reason
     if result.status == "paid":
         assert result.intent_id is not None
         decide_capture(
@@ -544,6 +545,7 @@ def payment_tick(
                 .join(Payment, Payment.order_id == Order.id)
                 .where(
                     Order.state.in_(("pending", "checking")),
+                    Payment.method == "card",
                     Payment.first_sent_at.is_not(None),
                     or_(
                         Payment.last_checked_at.is_(None),
@@ -597,7 +599,7 @@ class ResumeView(BaseModel):
     client_secret: str | None = None
 
 
-def can_resume(db: Session, order: Order, payment: Payment) -> bool:
+def still_held(db: Session, order: Order) -> bool:
     states = list(
         db.scalars(
             select(Hold.state)
@@ -610,13 +612,16 @@ def can_resume(db: Session, order: Order, payment: Payment) -> bool:
         db.scalars(select(Booking.state).where(Booking.order_id == order.id))
     )
     return (
-        payment.provider_session_id is not None
-        and order.state == "pending"
+        order.state == "pending"
         and bool(states or bookings)
         and all(state == "held" for state in bookings)
         and all(state == "active" for state in states)
         and database_time(db) < order.deadline
     )
+
+
+def can_resume(db: Session, order: Order, payment: Payment) -> bool:
+    return payment.provider_session_id is not None and still_held(db, order)
 
 
 @router.get("/orders/{order_id}/session")
@@ -627,7 +632,11 @@ def resume_session(
     with db.begin():
         order = owner_order(db, order_id, request, allow_grant=True)
         payment = db.get(Payment, order.id, with_for_update=True)
-        if payment is None or not can_resume(db, order, payment):
+        if (
+            payment is None
+            or payment.method != "card"
+            or not can_resume(db, order, payment)
+        ):
             return ResumeView(
                 state="checking"
                 if order.state == "pending" and database_time(db) >= order.deadline

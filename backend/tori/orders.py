@@ -21,6 +21,7 @@ from tori.checkout import (
     CartView,
     CashMethod,
     CheckoutOffer,
+    PaymentChoice,
     QuoteRequest,
     QuoteView,
     active_checkout,
@@ -96,7 +97,7 @@ IdempotencyKey = Annotated[
 class PayRequest(CartRevision):
     checkout_id: UUID
     quote_id: UUID
-    payment_method: CashMethod | None = None
+    payment_method: PaymentChoice | None = None
     email: str = Field(
         min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
     )
@@ -302,6 +303,12 @@ def queue(
     )
 
 
+def queue_expiry(db: Session, order: Order, payment: Payment | None) -> None:
+    # VNPay has no call to end a payment link: it carries the same deadline itself.
+    if payment is None or payment.method != "vnpay":
+        queue(db, order, "expire_session")
+
+
 def slot_window(slot: PickupSlot) -> list[str]:
     return [slot.starts_at.isoformat(), slot.ends_at.isoformat()]
 
@@ -472,6 +479,7 @@ def start_order(
             "checkout_kept" if blocking.state == "kept" else "payment_unresolved",
             order_id=str(blocking.id),
             state=view(blocking, database_time(db)).state,
+            payment_method=db.get_one(Payment, blocking.id).method,
         )
 
     cart = locked_cart(db, checkout)
@@ -625,12 +633,12 @@ def start_order(
             )
         )
     no_charge = latest.total_minor == 0
-    cash = data.payment_method is not None
+    cash = data.payment_method not in (None, "vnpay")
     payment = Payment(
         order_id=order.id,
         currency=latest.currency,
         expected_minor=latest.total_minor,
-        method=data.payment_method or ("no_charge" if no_charge else "card"),
+        method="no_charge" if no_charge else data.payment_method or "card",
         state="cash_due" if cash else "no_charge" if no_charge else "pending",
     )
     db.add(payment)
@@ -691,7 +699,7 @@ def start_order(
         )
         accept_fulfilment(order, shipments, transfers)
         queue(db, order, "confirm_order")
-    else:
+    elif data.payment_method is None:
         db.add(
             OutboxJob(
                 operation_key=f"create_session:{order.id}",
@@ -721,7 +729,7 @@ def pay(
     for retry in (True, False):
         try:
             with db.begin():
-                if data.payment_method is not None:
+                if data.payment_method not in (None, "vnpay"):
                     require_cash_customer(request, db)
                 checkout = active_checkout(
                     request, response, db, pay_checkout_id=data.checkout_id
@@ -1016,7 +1024,7 @@ def expire_order(db: Session, order_id: UUID) -> bool:
         if database_time(db) >= order.deadline:
             release(db, order, locked)
             order.state = "checking"
-            queue(db, order, "expire_session")
+            queue_expiry(db, order, payment)
             return True
     elif order is not None and order.state == "kept":
         return expire_cash_order(db, order)
@@ -1091,7 +1099,7 @@ def close_without_capture(
     if abandon:
         order.abandoned = True
         if order.state == "pending":
-            queue(db, order, "expire_session")
+            queue_expiry(db, order, payment)
         order.state = "checking"
     else:
         order.state = "closed"
@@ -1115,7 +1123,7 @@ def decide_capture(
         raise ValueError("Capture does not match order")
     payment = db.get(Payment, order.id, with_for_update=True)
     if cash_view(payment) is not None:
-        raise ValueError("Cash order cannot receive a Stripe capture")
+        raise ValueError("Cash order cannot receive an online capture")
     previous = db.get(CaptureDecision, intent_id)
     if previous is not None:
         if previous.order_id != order.id:
@@ -1225,6 +1233,7 @@ def decide_capture(
     db.add(
         CaptureDecision(
             intent_id=intent_id,
+            source="vnpay" if payment and payment.method == "vnpay" else "stripe",
             order_id=order.id,
             outcome=outcome,
             amount_minor=amount_minor,

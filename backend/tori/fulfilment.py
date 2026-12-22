@@ -158,6 +158,7 @@ class OrderDetail(BaseModel):
     deadline: datetime
     currency: str
     total_minor: int
+    payment_method: str
     cash: CashPaymentView | None
     fee_minor: int
     discount_minor: int
@@ -459,6 +460,7 @@ def get_order(
         appointment = db.get(Appointment, order.id)
         slot = db.get(PickupSlot, appointment.slot_id) if appointment else None
         now = database_time(db)
+        payment = db.get_one(Payment, order.id)
         quote = QuoteView.model_validate(order.snapshot["quote"])
         try:
             request.app.url_path_for("get_booking", booking_id=order.id)
@@ -478,7 +480,8 @@ def get_order(
             deadline=order.deadline,
             currency=order.currency,
             total_minor=order.total_minor,
-            cash=cash_view(db.get(Payment, order.id)),
+            payment_method=payment.method,
+            cash=cash_view(payment),
             fee_minor=quote.fee_minor,
             discount_minor=quote.discount_minor,
             reward_points=quote.reward_points,

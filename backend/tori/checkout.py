@@ -51,6 +51,7 @@ from tori.models import (
 from tori.models import Session as LoginSession
 from tori.rates import charge_minor, database_time, latest_rate, local_time
 from tori.rewards import active_rule, balance, earned_points, reward_value
+from tori.vnpay import vnpay_settings
 from tori.workshop import (
     CartServiceView,
     FittedReturnTerms,
@@ -71,12 +72,15 @@ guest_cookie = "__Host-tori-guest"
 max_line_quantity = 10
 max_cart_lines = 10
 CashMethod = Literal["cash_pickup", "cash_delivery"]
-PaymentMethod = Literal["card", "no_charge", "cash_pickup", "cash_delivery"]
+# No choice means a card.
+PaymentChoice = Literal["cash_pickup", "cash_delivery", "vnpay"]
+PaymentMethod = Literal["card", "no_charge", "cash_pickup", "cash_delivery", "vnpay"]
 
 
 class PaymentMethods(BaseModel):
     cash_methods: list[CashMethod]
     cash_sign_in_required: bool
+    vnpay: bool
 
 
 def cash_enabled() -> bool:
@@ -96,6 +100,7 @@ def payment_methods(
     return PaymentMethods(
         cash_methods=["cash_pickup", "cash_delivery"] if cash_enabled() else [],
         cash_sign_in_required=user is None or user.role != "customer",
+        vnpay=vnpay_settings() is not None,
     )
 
 
@@ -150,7 +155,7 @@ class CartEdit(CartVersion):
 class QuoteRequest(CartRevision):
     checkout_id: UUID
     locale: Literal["vi", "en"]
-    payment_method: CashMethod | None = None
+    payment_method: PaymentChoice | None = None
     pickup_store_id: int | None = Field(default=None, gt=0, le=2_147_483_647)
     pickup_slot_id: int | None = Field(default=None, gt=0, le=2_147_483_647)
     delivery_locality: str | None = Field(default=None, min_length=1, max_length=128)
@@ -758,7 +763,7 @@ def project_checkout(
     *,
     preview: bool,
 ) -> tuple[Checkout, CartView, CheckoutOffer, PickupSlot | None, datetime | None]:
-    if data.payment_method is not None:
+    if data.payment_method not in (None, "vnpay"):
         require_cash_customer(request, db)
     checkout = active_checkout(request, response, db, create=not preview)
     if checkout.id != data.checkout_id:
@@ -938,6 +943,10 @@ def quote_rate(db: Database, locale: str, now: datetime) -> ExchangeRate | None:
 def checkout_rate(
     db: Database, data: QuoteRequest, now: datetime
 ) -> ExchangeRate | None:
+    if data.payment_method == "vnpay":
+        if vnpay_settings() is None:
+            raise conflict("vnpay_disabled")
+        return None
     if data.payment_method is not None:
         if not cash_enabled():
             raise conflict("cash_disabled")
@@ -1241,7 +1250,7 @@ def quote_view(
     currency: Literal["VND", "USD"] = (
         "USD" if data.locale == "en" and data.payment_method is None else "VND"
     )
-    if data.payment_method is None:
+    if data.payment_method in (None, "vnpay"):
         check_charge(
             total,
             currency,

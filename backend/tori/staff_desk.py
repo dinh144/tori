@@ -101,6 +101,7 @@ class DeskReturn(BaseModel):
 
 class DeskOrder(DeskOrderSummary):
     operator_store_id: int | None
+    payment_method: str
     cash: CashPaymentView | None
     cash_deadline: datetime | None
     cash_refunds: list[CashRefundView]
@@ -217,12 +218,14 @@ def order_detail(
                 )
             )
         appointment = db.execute(pickup).one_or_none()
-        cash = cash_view(db.get(Payment, order.id))
+        payment = db.get_one(Payment, order.id)
+        cash = cash_view(payment)
         return DeskOrder(
             id=order.id,
             state=order.state,
             payment_reviews=review_reasons(db, [order.id])[order.id],
             operator_store_id=store_id,
+            payment_method=payment.method,
             cash=cash,
             cash_deadline=order.deadline if cash is not None else None,
             cash_refunds=[

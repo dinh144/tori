@@ -46,6 +46,8 @@ from tori.setups import router as setups_router
 from tori.staff_desk import router as staff_desk_router
 from tori.staff_operations import router as staff_operations_router
 from tori.support import router as support_router
+from tori.vnpay import vnpay_settings
+from tori.vnpay_payments import router as vnpay_router
 
 
 async def sweep_cash_orders() -> None:
@@ -64,6 +66,7 @@ async def sweep_cash_orders() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    vnpay_settings()  # Refuse to start with any host but the VNPay sandbox.
     tasks = [asyncio.create_task(sweep_cash_orders())]
     if os.environ.get("TORI_REFRESH_RATES") == "1":
         tasks.append(
@@ -97,6 +100,7 @@ app.include_router(orders_router, prefix="/api")
 app.include_router(fulfilment_router, prefix="/api")
 app.include_router(pricing_router, prefix="/api")
 app.include_router(payments_router, prefix="/api")
+app.include_router(vnpay_router, prefix="/api")
 app.include_router(aftercare_router, prefix="/api")
 app.include_router(cash_router, prefix="/api")
 app.include_router(repair_router, prefix="/api")

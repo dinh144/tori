@@ -1,0 +1,1228 @@
+"""VNPay against a local fake that signs as the public documentation describes.
+
+Nothing here reaches the real sandbox: an approved payment there is still to be proved.
+"""
+
+import hashlib
+import hmac
+import json
+import logging
+import os
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from threading import Barrier, Event
+from typing import Any
+from urllib.parse import parse_qsl, urlsplit
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+import test_checkout
+import test_payment_recovery
+import test_rewards
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
+from fastapi.testclient import TestClient
+from sqlalchemy import select, text, update
+from sqlalchemy.orm import Session
+from test_cash import cash_headers
+from test_checkout import (
+    add_code,
+    headers,
+    make_overdue,
+    origin,
+    pickup_slot,
+    set_price,
+)
+from test_payment_recovery import (
+    held,
+    order_and_payment,
+    place,
+    refund_state,
+)
+from test_rewards import collect, grant, ledger, points, return_unit
+
+from tori import worker
+from tori.db import database_engine
+from tori.main import app
+from tori.models import (
+    CaptureDecision,
+    Inventory,
+    Order,
+    OutboxJob,
+    Payment,
+    Refund,
+    RefundAttempt,
+    Variant,
+)
+from tori.orders import expire_due
+from tori.rates import database_time, local_time
+from tori.refunds import refund_tick
+from tori.vnpay import (
+    Vnpay,
+    VnpayClient,
+    client_ip,
+    dong,
+    encode,
+    outcome,
+    signed_params,
+    vnpay_settings,
+)
+from tori.vnpay_payments import VnpayRefunds, vnpay_tick
+
+pytestmark = pytest.mark.skipif(
+    "TORI_TEST_DATABASE_URL" not in os.environ,
+    reason="Set TORI_TEST_DATABASE_URL to a migrated disposable PostgreSQL database",
+)
+checkout_data = test_checkout.checkout_data
+full_cap = test_checkout.full_cap
+only_this_tests_work = test_payment_recovery.only_this_tests_work
+shop = test_rewards.shop
+Data = tuple[TestClient, str, list[int]]
+Shop = tuple[TestClient, TestClient, str, list[int]]
+code, secret, price = "TORITEST", "local-fake-secret", 6_500_125
+
+# Printed on pay.html (30 October 2026). Their secrets are not published, so these prove
+# the order and the encoding of the signed text, not the hash.
+published_link = (
+    "vnp_Amount=1806000&vnp_Command=pay&vnp_CreateDate=20210801153333&vnp_CurrCode=VND"
+    "&vnp_IpAddr=127.0.0.1&vnp_Locale=vn&vnp_OrderInfo=Thanh+toan+don+hang+%3A5"
+    "&vnp_OrderType=other&vnp_ReturnUrl=https%3A%2F%2Fdomainmerchant.vn%2FReturnUrl"
+    "&vnp_TmnCode=DEMOV210&vnp_TxnRef=5&vnp_Version=2.1.0"
+)
+published_ipn = (
+    "vnp_Amount=1000000&vnp_BankCode=NCB&vnp_BankTranNo=VNP14226112&vnp_CardType=ATM"
+    "&vnp_OrderInfo=Thanh+toan+don+hang+thoi+gian%3A+2023-12-07+17%3A00%3A44"
+    "&vnp_PayDate=20231207170112&vnp_ResponseCode=00&vnp_TmnCode=CTTVNP01"
+    "&vnp_TransactionNo=14226112&vnp_TransactionStatus=00&vnp_TxnRef=166117"
+)
+
+
+def php_urlencode(value: str) -> str:
+    """Written from PHP's manual, so the fake does not share Tori's encoder."""
+    return "".join(
+        chr(byte)
+        if chr(byte).isascii() and (chr(byte).isalnum() or chr(byte) in "-_.")
+        else "+"
+        if byte == 32
+        else f"%{byte:02X}"
+        for byte in value.encode()
+    )
+
+
+def sha512(data: str, key: str = secret) -> str:
+    return hmac.new(key.encode(), data.encode(), hashlib.sha512).hexdigest()
+
+
+def signed_query(params: dict[str, str], key: str = secret) -> str:
+    query = "&".join(
+        f"{php_urlencode(name)}={php_urlencode(params[name])}"
+        for name in sorted(params)
+    )
+    return f"{query}&vnp_SecureHash={sha512(query, key)}"
+
+
+class FakeVnpay:
+    """The gateway: remembers payments and refunds, signs every answer."""
+
+    query_fields = (
+        "RequestId Version Command TmnCode TxnRef TransactionDate CreateDate IpAddr "
+        "OrderInfo"
+    )
+    refund_fields = (
+        "RequestId Version Command TmnCode TransactionType TxnRef Amount TransactionNo "
+        "TransactionDate CreateBy CreateDate IpAddr OrderInfo"
+    )
+    answer_fields = (
+        "ResponseId Command ResponseCode Message TmnCode TxnRef Amount BankCode PayDate "
+        "TransactionNo TransactionType TransactionStatus OrderInfo"
+    )
+
+    def __init__(self) -> None:
+        self.payments: dict[str, dict[str, str]] = {}
+        self.refunds: dict[str, dict[str, str]] = {}
+        self.seen: list[dict[str, str]] = []
+        self.refund_code, self.refund_state = "00", "05"
+        self.query_code = ""
+        self.answers_about_refunds = True
+        self.fail: Callable[[dict[str, str]], None] = lambda body: None
+        self.after: Callable[[dict[str, str]], None] = lambda body: None
+        self.key = secret
+        self.client = VnpayClient(
+            Vnpay(code, secret), httpx.MockTransport(self.respond)
+        )
+
+    def pay(
+        self, order_id: UUID, *, status: str = "00", amount: int | None = None
+    ) -> str:
+        if amount is None:
+            amount = order_and_payment(order_id)[1].expected_minor
+        number = str(14_000_000 + uuid4().int % 10_000_000)
+        self.payments[order_id.hex] = {
+            "TransactionNo": number,
+            "TransactionType": "01",
+            "TransactionStatus": status,
+            "Amount": str(amount * 100),
+        }
+        return number
+
+    def ipn(self, order_id: UUID, response: str = "00", **changes: str) -> str:
+        paid = self.payments[order_id.hex]
+        params = {
+            "vnp_Amount": paid["Amount"],
+            "vnp_BankCode": "NCB",
+            "vnp_BankTranNo": f"VNP{paid['TransactionNo']}",
+            "vnp_CardType": "ATM",
+            "vnp_OrderInfo": f"Thanh toan don hang Tori {order_id.hex}",
+            "vnp_PayDate": "20261222170112",
+            "vnp_ResponseCode": response,
+            "vnp_TmnCode": code,
+            "vnp_TransactionNo": paid["TransactionNo"],
+            "vnp_TransactionStatus": paid["TransactionStatus"],
+            "vnp_TxnRef": order_id.hex,
+            **changes,
+        }
+        return signed_query(params)
+
+    def respond(self, request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == (
+            "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction"
+        )
+        assert request.method == "POST"
+        assert request.headers["content-type"] == "application/json"
+        body: dict[str, str] = json.loads(request.content)
+        self.seen.append(body)
+        self.fail(body)
+        refund = body["vnp_Command"] == "refund"
+        fields = self.refund_fields if refund else self.query_fields
+        signed = "|".join(body[f"vnp_{name}"] for name in fields.split())
+        assert body["vnp_SecureHash"] == sha512(signed)
+        assert len(body["vnp_RequestId"]) <= 32
+        order, _ = order_and_payment(UUID(hex=body["vnp_TxnRef"]))
+        reserved = datetime.fromisoformat(order.snapshot["reserved_at"])
+        assert body["vnp_TransactionDate"] == (
+            f"{reserved.astimezone(local_time):%Y%m%d%H%M%S}"
+        )
+        found = self.payments.get(body["vnp_TxnRef"])
+        answer_code = self.refund_code if refund else self.query_code
+        if found is None:
+            answer_code = answer_code or "91"
+        elif refund and answer_code == "00":
+            assert body["vnp_TransactionNo"] == found["TransactionNo"]
+            whole = body["vnp_Amount"] == found["Amount"]
+            assert body["vnp_TransactionType"] == ("02" if whole else "03")
+            number = str(24_000_000 + len(self.refunds) + uuid4().int % 9_000_000)
+            found = self.refunds[number] = {
+                "TransactionNo": number,
+                "TransactionType": body["vnp_TransactionType"],
+                "TransactionStatus": self.refund_state,
+                "Amount": body["vnp_Amount"],
+            }
+        elif not refund and self.answers_about_refunds:
+            found = self.refunds.get(body.get("vnp_TransactionNo", ""), found)
+        self.after(body)
+        answer: dict[str, Any] = {
+            "ResponseId": uuid4().hex,
+            "Command": body["vnp_Command"],
+            "ResponseCode": answer_code or "00",
+            "Message": "Giao dịch thành công",
+            "TmnCode": code,
+            "TxnRef": body["vnp_TxnRef"],
+            "BankCode": "NCB",
+            "PayDate": "20261222170112",
+            "OrderInfo": "Truy vấn",
+            **(found or {}),
+        }
+        names = self.answer_fields + (
+            "" if refund else " PromotionCode PromotionAmount"
+        )
+        hashed = "|".join(answer.get(name, "") for name in names.split())
+        answer["SecureHash"] = sha512(hashed, self.key)
+        return httpx.Response(
+            200, json={f"vnp_{name}": value for name, value in answer.items()}
+        )
+
+
+@pytest.fixture
+def vnpay(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeVnpay]:
+    monkeypatch.setenv("VNPAY_TMN_CODE", code)
+    monkeypatch.setenv("VNPAY_HASH_SECRET", secret)
+    monkeypatch.delenv("VNPAY_BASE_URL", raising=False)
+    yield FakeVnpay()
+
+
+def vnpay_body(data: Data, quantity: int = 1, **terms: Any) -> dict[str, Any]:
+    client, sku, stores = data
+    body = test_checkout.pay_request(
+        client,
+        sku,
+        quantity,
+        pickup_store_id=stores[0],
+        pickup_slot_id=pickup_slot(stores[0]),
+        payment_method="vnpay",
+        **terms,
+    )
+    return {**body, "payment_method": "vnpay"}
+
+
+def order_with_vnpay(data: Data, quantity: int = 1, **terms: Any) -> UUID:
+    placed = data[0].post(
+        "/api/orders",
+        headers=cash_headers(uuid4().hex),
+        json=vnpay_body(data, quantity, **terms),
+    )
+    assert placed.status_code == 201, placed.text
+    return UUID(placed.json()["order_id"])
+
+
+def open_link(client: TestClient, order_id: UUID) -> dict[str, str]:
+    opened = client.post(f"/api/orders/{order_id}/vnpay", headers=headers)
+    assert opened.status_code == 200, opened.text
+    assert opened.headers["cache-control"] == "no-store"
+    assert opened.json()["state"] == "open", opened.text
+    return dict(parse_qsl(urlsplit(opened.json()["redirect_url"]).query))
+
+
+def opened_order(data: Data, quantity: int = 1, **terms: Any) -> UUID:
+    order_id = order_with_vnpay(data, quantity, **terms)
+    open_link(data[0], order_id)
+    return order_id
+
+
+def call(client: TestClient, query: str) -> str:
+    answer = client.get(f"/api/webhooks/vnpay?{query}")
+    assert answer.status_code == 200
+    assert set(answer.json()) == {"RspCode", "Message"}
+    return str(answer.json()["RspCode"])
+
+
+def states(order_id: UUID) -> tuple[str, str, str | None]:
+    order, payment = order_and_payment(order_id)
+    return order.state, payment.state, payment.review_reason
+
+
+def captures(order_id: UUID) -> list[tuple[str, str, int]]:
+    with Session(database_engine()) as db:
+        return [
+            (row.source, row.outcome, row.amount_minor)
+            for row in db.scalars(
+                select(CaptureDecision).where(CaptureDecision.order_id == order_id)
+            )
+        ]
+
+
+def shift(order_id: UUID, **ages: timedelta) -> None:
+    """Move an order's recorded times into the past."""
+    with Session(database_engine()) as db, db.begin():
+        order, payment = db.get_one(Order, order_id), db.get_one(Payment, order_id)
+        now = database_time(db)
+        if "deadline" in ages:
+            order.deadline = now - ages["deadline"]
+        if "sent" in ages:
+            payment.first_sent_at = now - ages["sent"]
+        if "checked" in ages:
+            payment.last_checked_at = now - ages["checked"]
+
+
+def queries(fake: FakeVnpay, order_id: UUID) -> int:
+    return sum(
+        body["vnp_Command"] == "querydr" and body["vnp_TxnRef"] == order_id.hex
+        for body in fake.seen
+    )
+
+
+def tick(fake: FakeVnpay) -> None:
+    vnpay_tick(database_engine(), fake.client)
+
+
+# Signing
+
+
+@pytest.mark.parametrize("published", [published_link, published_ipn])
+def test_signed_text_equals_the_published_examples(published: str) -> None:
+    params = dict(parse_qsl(published))
+    shuffled = dict(sorted(params.items(), key=lambda item: item[1]))
+    assert encode(shuffled) == published
+    query = f"{published}&vnp_SecureHash={sha512(published)}"
+    assert signed_params(Vnpay(code, secret), query) == params
+
+
+@pytest.mark.parametrize(
+    ("value", "encoded"),
+    [
+        ("hai mot", "hai+mot"),
+        (" hai  mot ", "+hai++mot+"),
+        ("a+b", "a%2Bb"),
+        ("Đơn hàng", "%C4%90%C6%A1n+h%C3%A0ng"),
+        ("Xe đạp ở Huế", "Xe+%C4%91%E1%BA%A1p+%E1%BB%9F+Hu%E1%BA%BF"),
+        # Composed and combining accents are different bytes and stay different.
+        ("e\u0302", "e%CC%82"),
+        ("ê", "%C3%AA"),
+        ("a&b=c?d#e", "a%26b%3Dc%3Fd%23e"),
+        ("https://tori.vn/a", "https%3A%2F%2Ftori.vn%2Fa"),
+        ("100%", "100%25"),
+        ("-_.", "-_."),
+        ("~*", "%7E%2A"),
+        ("'\"(),!", "%27%22%28%29%2C%21"),
+        ("2026-12-22 17:00:44", "2026-12-22+17%3A00%3A44"),
+        ("🚲", "%F0%9F%9A%B2"),
+    ],
+)
+def test_encoding_of_spaces_vietnamese_and_reserved_characters(
+    value: str, encoded: str
+) -> None:
+    assert (
+        encode({"vnp_X": value})
+        == f"vnp_X={encoded}"
+        == f"vnp_X={php_urlencode(value)}"
+    )
+    params = {"vnp_OrderInfo": value, "vnp_Amount": "1000000"}
+    config = Vnpay(code, secret)
+    assert signed_params(config, signed_query(params)) == params
+    # A proxy may write a space as %20; the signed text is still the same.
+    assert signed_params(config, signed_query(params).replace("+", "%20")) == params
+
+
+def test_every_single_character_is_encoded_as_php_does() -> None:
+    letters = [chr(point) for point in range(1, 0x250)]
+    letters += [chr(point) for point in range(0x1EA0, 0x1F00)]
+    for letter in letters:
+        assert encode({"v": letter}) == f"v={php_urlencode(letter)}", hex(ord(letter))
+
+
+def test_altered_or_ambiguous_calls_are_refused() -> None:
+    config = Vnpay(code, secret)
+    query = signed_query({"vnp_Amount": "1000000", "vnp_TxnRef": "5"})
+    assert signed_params(config, query)
+    assert signed_params(config, query.replace("1000000", "9000000")) is None
+    assert signed_params(config, query + "&vnp_Extra=1") is None
+    assert signed_params(config, query + "&vnp_Amount=1000000") is None
+    assert signed_params(config, query.split("&vnp_SecureHash")[0]) is None
+    assert signed_params(config, "vnp_Amount=1&vnp_SecureHash=%C4%90") is None
+    assert signed_params(config, "&".join(f"vnp_{n}=1" for n in range(60))) is None
+    assert signed_params(Vnpay(code, "other"), query) is None
+    # VNPay's samples disagree about empty values: PHP signs them, Java and C# do not.
+    empty = {"vnp_Amount": "1000000", "vnp_BankTranNo": ""}
+    assert signed_params(config, signed_query(empty)) == empty
+    without = signed_query({"vnp_Amount": "1000000"})
+    assert signed_params(config, without + "&vnp_BankTranNo=") == empty
+    # Names without the prefix are not part of the signature and are dropped.
+    assert signed_params(config, query + "&utm=1") == signed_params(config, query)
+
+
+@pytest.mark.parametrize(
+    ("status", "response", "expected"),
+    [
+        ("00", "00", "paid"),
+        ("00", None, "paid"),
+        ("02", "24", "failed"),
+        ("02", "11", "failed"),
+        ("02", None, "failed"),
+        ("01", "99", "open"),
+        ("01", None, "open"),
+        ("00", "24", "review"),
+        ("02", "00", "review"),
+        ("", "00", "review"),
+        ("04", "99", "review"),
+        ("07", "07", "review"),
+        ("02", "07", "review"),
+        ("", "", "review"),
+    ],
+)
+def test_both_codes_must_say_paid(
+    status: str, response: str | None, expected: str
+) -> None:
+    assert outcome(status, response) == expected
+
+
+def test_amounts_and_addresses() -> None:
+    assert dong("650012500") == price
+    for wrong in ("", "650012550", "-100", "1e4", "٣٠٠", "1" * 13, "100.0"):
+        assert dong(wrong) is None
+    assert client_ip("::1") == "::1" and client_ip("testclient") == "127.0.0.1"
+
+
+# Settings
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "https://pay.vnpay.vn",
+        "https://vnpayment.vn",
+        "http://sandbox.vnpayment.vn",
+        "https://sandbox.vnpayment.vn.example.test",
+        "https://sandbox.vnpayment.vn@example.test",
+    ],
+)
+def test_any_other_host_stops_the_api_and_the_worker(
+    host: str, monkeypatch: pytest.MonkeyPatch, vnpay: FakeVnpay
+) -> None:
+    monkeypatch.setenv("VNPAY_BASE_URL", host)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://unused")
+    with pytest.raises(RuntimeError, match="VNPAY_BASE_URL"), TestClient(app):
+        pass
+    assert worker.main() == 1
+
+
+def test_settings_switch_and_never_show_the_secret(
+    monkeypatch: pytest.MonkeyPatch, vnpay: FakeVnpay
+) -> None:
+    monkeypatch.setenv("VNPAY_BASE_URL", "https://sandbox.vnpayment.vn/")
+    config = vnpay_settings()
+    assert config == Vnpay(code, secret) and secret not in repr(config)
+    monkeypatch.setenv("VNPAY_HASH_SECRET", " ")
+    assert vnpay_settings() is None
+
+
+def test_worker_runs_with_vnpay_alone(
+    monkeypatch: pytest.MonkeyPatch, vnpay: FakeVnpay
+) -> None:
+    ran: list[str] = []
+
+    class Once(Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            self.set()
+            return True
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://unused")
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    monkeypatch.setattr(worker, "Event", Once)
+    monkeypatch.setattr(worker, "payment_tick", lambda *a, **k: ran.append("card"))
+    monkeypatch.setattr(worker, "vnpay_tick", lambda *a, **k: ran.append("vnpay"))
+    assert worker.main() == 0 and ran == ["vnpay"]
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_fixture")
+    monkeypatch.delenv("STRIPE_LOG", raising=False)
+    assert worker.main() == 0 and ran == ["vnpay", "card", "vnpay"]
+
+
+# Checkout and payment link
+
+
+def test_off_without_settings_and_shown_with_them(
+    checkout_data: Data, monkeypatch: pytest.MonkeyPatch, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    methods = "/api/checkout/payment-methods"
+    assert client.get(methods).json()["vnpay"] is True
+    body = vnpay_body(checkout_data)
+    monkeypatch.delenv("VNPAY_TMN_CODE")
+    assert client.get(methods).json()["vnpay"] is False
+    refused = client.post("/api/orders", headers=cash_headers(uuid4().hex), json=body)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "vnpay_disabled"
+
+
+def test_link_carries_the_frozen_order_and_the_hold(
+    checkout_data: Data,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    vnpay: FakeVnpay,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    # Neither a Stripe key nor the Stripe worker is needed.
+    monkeypatch.delenv("STRIPE_SECRET_KEY")
+    client = checkout_data[0]
+    # The page is in English, the order is still in VND.
+    order_id = order_with_vnpay(checkout_data, locale="en")
+    order, payment = order_and_payment(order_id)
+    assert (payment.method, payment.currency, order.currency) == ("vnpay", "VND", "VND")
+    assert payment.first_sent_at is None
+    path = f"/api/orders/{order_id}/vnpay"
+    assert client.post(path).status_code == 403
+    with TestClient(app, base_url=origin) as stranger:
+        assert stranger.post(path, headers=headers).status_code == 401
+    url = client.post(path, headers=headers).json()["redirect_url"]
+    assert url.startswith("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?")
+    query, signature = urlsplit(url).query.split("&vnp_SecureHash=")
+    assert signature == sha512(query)
+    link = dict(parse_qsl(query))
+    assert list(link) == sorted(link)
+    created = datetime.fromisoformat(order.snapshot["reserved_at"])
+    assert link == {
+        "vnp_Amount": str(price * 100),
+        "vnp_Command": "pay",
+        "vnp_CreateDate": f"{created.astimezone(local_time):%Y%m%d%H%M%S}",
+        "vnp_CurrCode": "VND",
+        "vnp_ExpireDate": f"{order.deadline.astimezone(local_time):%Y%m%d%H%M%S}",
+        "vnp_IpAddr": "127.0.0.1",
+        "vnp_Locale": "en",
+        "vnp_OrderInfo": f"Thanh toan don hang Tori {order_id.hex}",
+        "vnp_OrderType": "other",
+        "vnp_ReturnUrl": f"{origin}/orders/{order_id}/result",
+        "vnp_TmnCode": code,
+        "vnp_TxnRef": order_id.hex,
+        "vnp_Version": "2.1.0",
+    }
+    assert client.post(path, headers=headers).json()["redirect_url"] == url
+    vnpay.pay(order_id)
+    ipn = vnpay.ipn(order_id)
+    assert call(client, ipn) == "00"
+    logged = "\n".join(
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("tori") or record.name == "httpx"
+    )
+    assert secret not in caplog.text and signature not in caplog.text
+    assert ipn.rsplit("=", 1)[1] not in logged
+
+
+def test_order_must_use_the_quoted_method(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    body = vnpay_body(checkout_data)
+    del body["payment_method"]
+    refused = client.post("/api/orders", headers=cash_headers("card"), json=body)
+    assert refused.json()["detail"]["code"] == "payment_method_changed"
+
+
+def test_nothing_to_pay_needs_no_vnpay(
+    checkout_data: Data, full_cap: None, vnpay: FakeVnpay
+) -> None:
+    order_id = order_with_vnpay(
+        checkout_data, discount_codes=[add_code(checkout_data[1])]
+    )
+    order, payment = order_and_payment(order_id)
+    assert (order.state, payment.method, payment.state) == (
+        "kept",
+        "no_charge",
+        "no_charge",
+    )
+
+
+# IPN
+
+
+def test_paid_once_however_often_vnpay_calls(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    order_id = opened_order(checkout_data)
+    number = vnpay.pay(order_id)
+    assert states(order_id) == ("pending", "pending", None)
+    assert call(client, vnpay.ipn(order_id)) == "00"
+    assert call(client, vnpay.ipn(order_id)) == "02"
+    assert states(order_id) == ("kept", "captured", None)
+    assert captures(order_id) == [("vnpay", "sale", price)]
+    assert order_and_payment(order_id)[1].provider_intent_id == f"vnpay:{number}"
+    assert held(order_id) == {"consumed"}
+    with Session(database_engine()) as db:
+        kinds = db.scalars(select(OutboxJob.kind).where(OutboxJob.order_id == order_id))
+        assert kinds.all() == ["confirm_order"]
+    detail = client.get(f"/api/orders/{order_id}").json()
+    assert (detail["state"], detail["payment_method"]) == ("kept", "vnpay")
+    # An older failure that arrives afterwards changes nothing.
+    vnpay.payments[order_id.hex]["TransactionStatus"] = "02"
+    assert call(client, vnpay.ipn(order_id, "24")) == "02"
+    assert states(order_id) == ("kept", "captured", None)
+
+
+def test_refused_calls_confirm_nothing(checkout_data: Data, vnpay: FakeVnpay) -> None:
+    client = checkout_data[0]
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id)
+    good = vnpay.ipn(order_id)
+    assert call(client, good[:-1] + ("0" if good[-1] != "0" else "1")) == "97"
+    assert call(client, good.replace(f"={price * 100}&", "=1000000&")) == "97"
+    assert call(client, vnpay.ipn(order_id, vnp_TmnCode="OTHERTMN")) == "99"
+    assert call(client, vnpay.ipn(order_id, vnp_TxnRef=uuid4().hex)) == "01"
+    assert call(client, vnpay.ipn(order_id, vnp_TxnRef="1' OR 1=1")) == "01"
+    assert call(client, vnpay.ipn(order_id, vnp_TransactionNo="")) == "99"
+    assert call(client, "") == "99"
+    assert call(client, "vnp_X=" + "1" * 5000) == "99"
+    # Failed for another amount: still unpaid, and not VNPay's final word on this order.
+    failed = vnpay.ipn(order_id, "24", vnp_Amount="100", vnp_TransactionStatus="02")
+    assert call(client, failed) == "04"
+    assert states(order_id) == ("pending", "pending", None)
+    assert captures(order_id) == []
+    # The browser's address is worth nothing, signed or not.
+    assert client.get(f"/api/orders/{order_id}?{good}").json()["state"] == "pending"
+
+
+def test_a_card_order_is_unknown_to_vnpay(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    order_id = place(checkout_data)
+    vnpay.pay(order_id)
+    assert call(client, vnpay.ipn(order_id)) == "01"
+    opened = client.post(f"/api/orders/{order_id}/vnpay", headers=headers)
+    assert opened.status_code == 404
+    assert captures(order_id) == []
+
+
+def test_signed_payment_of_another_amount_goes_to_staff(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id, amount=10_000)
+    assert call(client, vnpay.ipn(order_id)) == "04"
+    assert states(order_id) == ("pending", "pending", "settlement_mismatch")
+    # The stock stays held: money was taken, so nothing is decided by a timer.
+    shift(order_id, deadline=timedelta(hours=1))
+    expire_due(database_engine())
+    assert held(order_id) == {"active"} and captures(order_id) == []
+    closed = client.post(f"/api/orders/{order_id}/vnpay", headers=headers)
+    assert closed.json()["redirect_url"] is None
+
+
+def test_cancelled_payment_frees_the_stock_and_a_retry_never_pays_twice(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    first = opened_order(checkout_data)
+    vnpay.pay(first, status="02")
+    assert call(client, vnpay.ipn(first, "24")) == "00"
+    assert states(first) == ("closed", "closed", None)
+    assert held(first) == {"released"}
+    assert call(client, vnpay.ipn(first, "24")) == "02"
+    closed = client.post(f"/api/orders/{first}/vnpay", headers=headers)
+    assert closed.json() == {"state": "closed", "redirect_url": None}
+
+    second = order_with_vnpay(checkout_data)
+    assert open_link(client, second)["vnp_TxnRef"] == second.hex != first.hex
+    vnpay.pay(second)
+    assert call(client, vnpay.ipn(second)) == "00"
+    # The first attempt turns out to be paid after all: all of it goes back.
+    vnpay.pay(first)
+    assert call(client, vnpay.ipn(first)) == "00"
+    assert call(client, vnpay.ipn(first)) == "02"
+    assert captures(first) == [("vnpay", "reversal", price)]
+    assert captures(second) == [("vnpay", "sale", price)]
+    refund_id = only_refund(first)
+    tick(vnpay)
+    assert refund_state(refund_id) == ("checking", None)
+    [sent] = [body for body in vnpay.seen if body["vnp_Command"] == "refund"]
+    assert (sent["vnp_TxnRef"], sent["vnp_Amount"]) == (first.hex, str(price * 100))
+
+
+def test_second_transaction_for_a_paid_order_is_shown_to_staff(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id)
+    assert call(client, vnpay.ipn(order_id)) == "00"
+    assert call(client, vnpay.ipn(order_id, vnp_TransactionNo="1")) == "02"
+    assert states(order_id) == ("kept", "captured", "second_payment")
+    assert len(captures(order_id)) == 1
+
+
+@pytest.mark.parametrize("stock_left", [True, False])
+def test_payment_after_the_hold_ended_is_a_late_capture(
+    checkout_data: Data, vnpay: FakeVnpay, stock_left: bool
+) -> None:
+    client, sku, _ = checkout_data
+    order_id = opened_order(checkout_data)
+    make_overdue(order_id)
+    expire_due(database_engine())
+    assert states(order_id)[0] == "checking" and held(order_id) == {"released"}
+    with Session(database_engine()) as db, db.begin():
+        # VNPay has no session to end, so nothing is queued for the Stripe worker.
+        assert not db.scalars(
+            select(OutboxJob.kind).where(OutboxJob.order_id == order_id)
+        ).all()
+        if not stock_left:
+            variant = select(Variant.id).where(Variant.sku == sku).scalar_subquery()
+            db.execute(
+                update(Inventory)
+                .where(Inventory.variant_id == variant)
+                .values(on_hand=0)
+            )
+    vnpay.pay(order_id)
+    assert call(client, vnpay.ipn(order_id)) == "00"
+    if stock_left:
+        assert states(order_id) == ("kept", "captured", None)
+        assert captures(order_id) == [("vnpay", "sale", price)]
+    else:
+        assert states(order_id) == ("closed", "reversal_due", None)
+        assert captures(order_id) == [("vnpay", "reversal", price)]
+        assert refund_state(only_refund(order_id)) == ("due", None)
+
+
+def test_ipn_twice_with_the_return_page_and_the_worker_at_once(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id)
+    shift(order_id, sent=timedelta(minutes=5))
+    query, start = vnpay.ipn(order_id), Barrier(6)
+
+    def notify() -> str:
+        start.wait(timeout=10)
+        return call(client, query)
+
+    def come_back() -> str:
+        start.wait(timeout=10)
+        return str(client.get(f"/api/orders/{order_id}").json()["state"])
+
+    def ask() -> str:
+        start.wait(timeout=10)
+        tick(vnpay)
+        return "asked"
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        running = [
+            pool.submit(job)
+            for job in (notify, notify, notify, come_back, come_back, ask)
+        ]
+        results = [job.result(timeout=30) for job in running]
+    assert sorted(results[:3]) in (["00", "02", "02"], ["02", "02", "02"])
+    assert set(results[3:5]) <= {"pending", "kept"}
+    assert captures(order_id) == [("vnpay", "sale", price)]
+    assert states(order_id) == ("kept", "captured", None)
+
+
+def test_money_taken_but_not_final_waits_for_vnpay(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id, status="07")
+    assert call(client, vnpay.ipn(order_id, "07")) == "00"
+    waiting = ("pending", "pending", "payment_suspected")
+    assert states(order_id) == waiting
+    shift(order_id, deadline=timedelta(hours=2), sent=timedelta(hours=3))
+    # "Not complete" is no answer: the bank already took the money.
+    vnpay.payments[order_id.hex]["TransactionStatus"] = "01"
+    shift(order_id, checked=timedelta(hours=2))
+    tick(vnpay)
+    assert queries(vnpay, order_id) == 1
+    assert states(order_id) == waiting and held(order_id) == {"active"}
+    vnpay.payments[order_id.hex]["TransactionStatus"] = "00"
+    shift(order_id, checked=timedelta(hours=2))
+    tick(vnpay)
+    assert states(order_id) == ("kept", "captured", None)
+
+
+# querydr
+
+
+def test_querydr_finds_a_payment_whose_ipn_never_came(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id)
+    tick(vnpay)
+    assert queries(vnpay, order_id) == 0, "Asked before the customer could pay"
+    shift(order_id, sent=timedelta(seconds=61))
+    tick(vnpay)
+    assert queries(vnpay, order_id) == 1
+    assert states(order_id) == ("kept", "captured", None)
+    tick(vnpay)
+    assert queries(vnpay, order_id) == 1
+    assert call(checkout_data[0], vnpay.ipn(order_id)) == "02"
+
+
+def test_querydr_is_asked_once_a_minute_then_once_an_hour(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id = opened_order(checkout_data)
+
+    def asked(sent: timedelta, checked: timedelta) -> bool:
+        before = queries(vnpay, order_id)
+        shift(order_id, sent=sent, checked=checked)
+        tick(vnpay)
+        tick(vnpay)
+        return queries(vnpay, order_id) == before + 1
+
+    minute, hour = timedelta(minutes=1), timedelta(hours=1)
+    assert asked(5 * minute, 1.1 * minute)
+    assert not asked(5 * minute, 0.9 * minute)
+    assert not asked(2 * hour, 50 * minute)
+    assert asked(2 * hour, 1.1 * hour)
+    assert states(order_id) == ("pending", "pending", None)
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_unpaid_order_closes_after_the_link_ended_and_is_watched_for_a_day(
+    checkout_data: Data, vnpay: FakeVnpay, known: bool
+) -> None:
+    order_id = opened_order(checkout_data)
+    if known:
+        vnpay.pay(order_id, status="01")
+    long = timedelta(hours=2)
+    shift(order_id, deadline=timedelta(minutes=10), checked=long)
+    tick(vnpay)
+    assert states(order_id) == ("checking", "pending", None)
+    shift(order_id, deadline=timedelta(minutes=16), checked=long)
+    tick(vnpay)
+    assert states(order_id) == ("closed", "closed", None)
+    # The customer can order again at once, and a late payment still comes back.
+    order_with_vnpay(checkout_data)
+    vnpay.pay(order_id)
+    shift(order_id, sent=timedelta(hours=5), checked=long)
+    tick(vnpay)
+    assert captures(order_id) == [("vnpay", "reversal", price)]
+    asked = queries(vnpay, order_id)
+    shift(order_id, checked=long)
+    tick(vnpay)
+    assert queries(vnpay, order_id) == asked
+
+
+def test_closed_unpaid_order_is_forgotten_after_a_day(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id, status="02")
+    assert call(checkout_data[0], vnpay.ipn(order_id, "24")) == "00"
+    shift(order_id, sent=timedelta(hours=25), checked=timedelta(hours=2))
+    tick(vnpay)
+    assert queries(vnpay, order_id) == 0
+
+
+def test_order_whose_link_was_never_opened_closes_without_a_question(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id = order_with_vnpay(checkout_data)
+    make_overdue(order_id)
+    tick(vnpay)
+    assert states(order_id) == ("closed", "closed", None)
+    assert vnpay.seen == []
+
+
+@pytest.mark.parametrize("problem", ["timeout", "refused", "94", "99"])
+def test_silent_querydr_decides_nothing(
+    checkout_data: Data, vnpay: FakeVnpay, problem: str
+) -> None:
+    def fail(body: dict[str, str]) -> None:
+        if problem == "timeout":
+            raise httpx.ReadTimeout("slow")
+        if problem == "refused":
+            raise httpx.ConnectError("down")
+
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id)
+    vnpay.fail = fail
+    vnpay.query_code = problem if problem.isdigit() else ""
+    shift(order_id, deadline=timedelta(hours=1), checked=timedelta(hours=2))
+    tick(vnpay)
+    assert states(order_id) == ("checking", "pending", None)
+    shift(order_id, sent=timedelta(hours=24), checked=timedelta(hours=2))
+    tick(vnpay)
+    assert states(order_id) == ("checking", "pending", "payment_unresolved")
+    vnpay.fail, vnpay.query_code = lambda body: None, ""
+    shift(order_id, checked=timedelta(hours=2))
+    tick(vnpay)
+    assert states(order_id) == ("kept", "captured", None)
+
+
+@pytest.mark.parametrize("problem", ["signature", "amount"])
+def test_wrong_querydr_answer_goes_to_staff(
+    checkout_data: Data, vnpay: FakeVnpay, problem: str
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id, amount=10_000 if problem == "amount" else None)
+    vnpay.key = "someone-else" if problem == "signature" else secret
+    shift(order_id, sent=timedelta(minutes=5))
+    tick(vnpay)
+    reason = "settlement_mismatch" if problem == "amount" else "invalid_provider_record"
+    assert states(order_id) == ("pending", "pending", reason)
+    assert captures(order_id) == []
+
+
+def test_late_payment_of_another_amount_is_shown_on_the_closed_order(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id, status="02")
+    assert call(checkout_data[0], vnpay.ipn(order_id, "24")) == "00"
+    vnpay.pay(order_id, amount=10_000)
+    shift(order_id, checked=timedelta(hours=2))
+    tick(vnpay)
+    assert states(order_id) == ("closed", "closed", "settlement_mismatch")
+    assert captures(order_id) == []
+
+
+# Refunds
+
+
+def only_refund(order_id: UUID) -> UUID:
+    with Session(database_engine()) as db:
+        return db.scalars(select(Refund.id).where(Refund.order_id == order_id)).one()
+
+
+def paid_with_refunds(
+    data: Data, fake: FakeVnpay, *amounts: int
+) -> tuple[UUID, list[UUID]]:
+    order_id = opened_order(data)
+    number = fake.pay(order_id)
+    assert call(data[0], fake.ipn(order_id)) == "00"
+    ids = sorted(uuid4() for _ in amounts)
+    with Session(database_engine()) as db, db.begin():
+        db.add_all(
+            Refund(
+                id=refund_id,
+                order_id=order_id,
+                settlement_key=f"vnpay:{number}",
+                operation=uuid4().hex,
+                amount_minor=amount,
+            )
+            for refund_id, amount in zip(ids, amounts, strict=True)
+        )
+    return order_id, ids
+
+
+def refunds_sent(fake: FakeVnpay) -> list[dict[str, str]]:
+    return [body for body in fake.seen if body["vnp_Command"] == "refund"]
+
+
+def run_refunds(fake: FakeVnpay) -> None:
+    """Every refund is due now, whatever wait the worker chose."""
+    engine = database_engine()
+    with Session(engine) as db, db.begin():
+        ours = select(CaptureDecision.settlement_key).where(
+            CaptureDecision.order_id.in_([UUID(hex=ref) for ref in fake.payments])
+        )
+        db.execute(
+            update(Refund)
+            .where(Refund.settlement_key.in_(ours))
+            .values(next_attempt_at=database_time(db))
+        )
+    refund_tick(engine, VnpayRefunds(engine, fake.client), source="vnpay")
+
+
+def age_attempts(refund_id: UUID) -> None:
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(RefundAttempt)
+            .where(RefundAttempt.refund_id == refund_id)
+            .values(first_sent_at=database_time(db) - timedelta(hours=24))
+        )
+
+
+def test_full_refund_waits_until_vnpay_reports_it_done(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    _, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("checking", None)
+    [sent] = refunds_sent(vnpay)
+    assert (sent["vnp_TransactionType"], sent["vnp_Amount"]) == ("02", str(price * 100))
+    # The ordinary worker waits ten minutes between questions about a refund.
+    asked = len(vnpay.seen)
+    tick(vnpay)
+    assert len(vnpay.seen) == asked
+    [number] = vnpay.refunds
+    vnpay.refunds[number]["TransactionStatus"] = "06"
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("checking", None)
+    vnpay.refunds[number]["TransactionStatus"] = "00"
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("succeeded", None)
+    run_refunds(vnpay)
+    assert len(refunds_sent(vnpay)) == 1
+
+
+def test_partial_refunds_go_one_after_the_other(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    _, ids = paid_with_refunds(checkout_data, vnpay, 1_000_000, 500_125)
+    run_refunds(vnpay)
+    run_refunds(vnpay)
+    assert len(refunds_sent(vnpay)) == 1, "Sent a second refund before the first ended"
+    vnpay.refund_state = "00"
+    for refund in vnpay.refunds.values():
+        refund["TransactionStatus"] = "00"
+    run_refunds(vnpay)
+    run_refunds(vnpay)
+    assert {refund_state(row) for row in ids} == {("succeeded", None)}
+    sent = refunds_sent(vnpay)
+    assert {body["vnp_TransactionType"] for body in sent} == {"03"}
+    assert {body["vnp_Amount"] for body in sent} == {"100000000", "50012500"}
+    assert len({body["vnp_RequestId"] for body in sent}) == 2
+
+
+@pytest.mark.parametrize("problem", ["lost answer", "94", "99", "wrong signature"])
+def test_refund_with_an_unknown_outcome_is_never_sent_again(
+    checkout_data: Data, vnpay: FakeVnpay, problem: str
+) -> None:
+    def lose(body: dict[str, str]) -> None:
+        if problem == "lost answer":
+            raise httpx.ReadTimeout("slow")
+
+    _, ids = paid_with_refunds(checkout_data, vnpay, 1_000_000, 500_000)
+    vnpay.after = lose
+    vnpay.refund_code = problem if problem.isdigit() else "00"
+    vnpay.key = "someone-else" if problem == "wrong signature" else secret
+    run_refunds(vnpay)
+    vnpay.after, vnpay.refund_code, vnpay.key = lambda body: None, "00", secret
+    for _ in range(3):
+        run_refunds(vnpay)
+    assert len(refunds_sent(vnpay)) == 1
+    assert sorted(refund_state(row) for row in ids) == [
+        ("blocked", "other_refund_in_review"),
+        ("needs_review", "refund_outcome_unknown"),
+    ]
+
+
+def test_refund_that_never_left_is_sent_later(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    def refuse(body: dict[str, str]) -> None:
+        raise httpx.ConnectError("down")
+
+    _, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
+    vnpay.fail, vnpay.refund_state = refuse, "00"
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("due", None)
+    vnpay.fail = lambda body: None
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("succeeded", None)
+    assert len(vnpay.refunds) == 1
+
+
+def test_refused_refund_waits_for_a_person_who_can_allow_one_more(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    _, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
+    vnpay.refund_code = "95"
+    for _ in range(3):
+        run_refunds(vnpay)
+    assert refund_state(refund_id) == ("needs_review", "refund_rejected")
+    assert len(refunds_sent(vnpay)) == 1
+
+    def allow_again() -> None:
+        """The README's SQL for a refund that VNPay did not carry out."""
+        with Session(database_engine()) as db, db.begin():
+            db.execute(
+                update(RefundAttempt)
+                .where(RefundAttempt.refund_id == refund_id)
+                .values(status="failed", provider_refund_id=None)
+            )
+            db.execute(
+                update(Refund)
+                .where(Refund.id == refund_id)
+                .values(status="due", review_reason=None)
+            )
+
+    allow_again()
+    vnpay.refund_code = "00"
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("checking", None)
+    # The bank refuses it later.
+    [number] = vnpay.refunds
+    vnpay.refunds[number]["TransactionStatus"] = "09"
+    for _ in range(3):
+        run_refunds(vnpay)
+    assert refund_state(refund_id) == ("needs_review", "refund_rejected")
+    assert len(refunds_sent(vnpay)) == 2
+    allow_again()
+    vnpay.refund_state = "00"
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("succeeded", None)
+
+
+def test_refund_that_querydr_cannot_see_goes_to_staff_after_a_day(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    _, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
+    vnpay.answers_about_refunds = False
+    for _ in range(2):
+        run_refunds(vnpay)
+    # The answer was about the payment, whose status 00 is not the refund's.
+    assert refund_state(refund_id) == ("checking", None)
+    age_attempts(refund_id)
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("needs_review", "refund_outcome_unknown")
+    vnpay.answers_about_refunds = True
+    for refund in vnpay.refunds.values():
+        refund["TransactionStatus"] = "00"
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("succeeded", None)
+    assert len(refunds_sent(vnpay)) == 1
+
+
+def test_refund_that_staff_found_in_the_portal_is_settled(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    _, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
+    vnpay.refund_code = "99"
+    for _ in range(2):
+        run_refunds(vnpay)
+    assert refund_state(refund_id) == ("needs_review", "refund_outcome_unknown")
+    with Session(database_engine()) as db, db.begin():
+        # The README's SQL for a refund that VNPay did carry out.
+        db.execute(
+            update(RefundAttempt)
+            .where(RefundAttempt.refund_id == refund_id)
+            .values(status="succeeded", provider_refund_id=f"vnpay:1:{refund_id}")
+        )
+        db.execute(
+            update(Refund)
+            .where(Refund.id == refund_id)
+            .values(status="succeeded", review_reason=None)
+        )
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("succeeded", None)
+    assert len(refunds_sent(vnpay)) == 1
+
+
+def test_stripe_worker_leaves_vnpay_refunds_alone(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    _, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
+    provider = test_payment_recovery.RefundProvider()
+    refund_tick(database_engine(), provider)
+    assert provider.sent == [] and refund_state(refund_id) == ("due", None)
+
+
+# Points and permissions
+
+
+def test_points_and_a_return_on_a_vnpay_order(shop: Shop, vnpay: FakeVnpay) -> None:
+    buyer, admin, sku, stores = shop
+    set_price(sku, 1_000_000)
+    grant(sku, 10_000)
+    data = (buyer, sku, stores)
+    # Cancelled first: the points come back and pay for the second attempt.
+    first = opened_order(data, 2, reward_points=10_000)
+    assert points(buyer) == 0
+    vnpay.pay(first, status="02")
+    assert call(buyer, vnpay.ipn(first, "24")) == "00"
+    assert points(buyer) == 10_000
+    order_id = opened_order(data, 2, reward_points=10_000)
+    assert order_and_payment(order_id)[1].expected_minor == 1_900_000
+    vnpay.pay(order_id)
+    assert call(buyer, vnpay.ipn(order_id)) == "00"
+    collect(admin, order_id)
+    assert ("earn", 1_900) in ledger(order_id)
+    # The existing return flow, with its permissions and history, creates the refund.
+    assert return_unit(buyer, admin, order_id, 0) == 950_000
+    vnpay.refund_state = "00"
+    run_refunds(vnpay)
+    assert refund_state(only_refund(order_id)) == ("succeeded", None)
+    [sent] = refunds_sent(vnpay)
+    assert (sent["vnp_TransactionType"], sent["vnp_Amount"]) == ("03", "95000000")
+    desk = admin.get(f"/api/admin/orders/{order_id}").json()
+    assert desk["payment_method"] == "vnpay" and desk["cash_refunds"] == []
+
+
+# Migration
+
+
+def test_downgrade_refuses_to_lose_a_vnpay_order(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_with_vnpay(checkout_data)
+    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
+        "f_vnpay"
+    )
+    assert revision is not None
+    with (
+        database_engine().connect() as connection,
+        connection.begin() as transaction,
+        Operations.context(MigrationContext.configure(connection)),
+    ):
+        with pytest.raises(RuntimeError, match="VNPay"):
+            revision.module.downgrade()
+        assert connection.scalar(
+            text("SELECT count(*) FROM payments WHERE method = 'vnpay'")
+        )
+        transaction.rollback()
