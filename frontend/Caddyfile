@@ -71,6 +71,9 @@
 		}
 		header @static Cache-Control "public, max-age=86400"
 		header ?Cache-Control no-cache
+		# VNPay adds signed payment details to this address.
+		@paid path_regexp ^/orders/[^/]+/result$
+		header @paid Referrer-Policy no-referrer
 		try_files {path} /index.html
 		file_server
 	}

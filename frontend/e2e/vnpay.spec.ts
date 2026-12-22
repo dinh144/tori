@@ -88,13 +88,22 @@ shop("pays with VNPay by keyboard and trusts only the signed IPN", async ({ page
   expect(link.vnp_TxnRef).toBe(orderId.replaceAll("-", ""));
   expect(link.vnp_ReturnUrl).toMatch(new RegExp(`/orders/${orderId}/result$`));
 
+  // Back from VNPay, before anyone knows whether the customer paid.
+  await page.goBack();
+  await expect(page.getByRole("status")).toHaveText(/^Bạn đã mở VNPay cho đơn này\. Nếu đã thanh toán thì đừng trả lại/);
+  await expect(page.getByRole("button", { name: "Mở lại VNPay" })).toBeEnabled();
+
   const paid = answer(link, "00", "00");
   await page.goto(`${link.vnp_ReturnUrl}?${paid}`);
   await expect(page.getByRole("heading", { name: "Đơn hàng đang chờ xác nhận" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.pathname + location.search)).toBe(`/orders/${orderId}/result`);
   await expect(page.getByRole("link", { name: "Tiếp tục thanh toán qua VNPay" })).toBeVisible();
   const ipn = await page.request.get(`/api/webhooks/vnpay?${paid}`);
   expect(await ipn.json()).toMatchObject({ RspCode: "00" });
   await page.getByRole("button", { name: "Cập nhật trạng thái" }).click();
+  await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
+  // Once the money is known, the payment page leads to the result.
+  await page.goto(`/checkout?payment=${orderId}&method=vnpay`);
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
 });
 
@@ -116,6 +125,7 @@ shop("shows a cancelled VNPay payment in English, in VND, and keeps the cart", a
   await page.goto(`${new URL(link.vnp_ReturnUrl).pathname}?${cancelled}`);
   await expect(page.getByRole("heading", { name: "Order closed" })).toBeVisible();
   await expect(page.getByText("The VNPay payment was not completed or has expired")).toBeVisible();
+  await expect(page.getByText(/refund/i)).toHaveCount(0);
   await page.getByRole("link", { name: "Open cart" }).click();
   await expect(page.getByText("Wahoo").first()).toBeVisible();
 });
@@ -148,6 +158,55 @@ shop("names cash at a store when VNPay is off, in English", async ({ page }) => 
   await page.route("**/api/quotes/preview", (route) => route.fulfill(tooMuch(["cash_pickup"])), { times: 1 });
   await page.getByRole("button", { name: "Review order", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText(/^International card can take at most ₫99,999,999 per order.* You can pay cash for this order at a store\. Contact the store to order\.$/);
+});
+
+shop("says what happens to money that did not settle a closed order", async ({ page }) => {
+  await toFulfilment(page);
+  await page.getByRole("radio", { name: /^VNPay/ }).check();
+  await review(page);
+  await page.getByRole("button", { name: "Tiếp tục đến VNPay" }).click();
+  const link = await openGateway(page, "Mở trang VNPay");
+  const notify = async (response: string, status: string, code: string, changes = {}) =>
+    expect(await (await page.request.get(`/api/webhooks/vnpay?${answer({ ...link, ...changes }, response, status)}`)).json()).toMatchObject({ RspCode: code });
+  const result = new URL(link.vnp_ReturnUrl).pathname;
+  await notify("24", "02", "00");
+  await notify("00", "00", "04", { vnp_Amount: "1000000" });
+  await page.goto(result);
+  await expect(page.getByText(/^VNPay báo một khoản tiền mà cửa hàng cần kiểm tra\. Đừng thanh toán lại\./)).toBeVisible();
+  await expect(page.getByText(/hoàn lại|hoàn tiền/i)).toHaveCount(0);
+  // The full amount arrives late as well: now a refund exists, and the page shows it.
+  const path = `/api${result.replace("/result", "")}`;
+  const order = await (await page.request.get(path)).json();
+  expect(order.payment_check).toBe("review");
+  await page.route(`**${path}`, (route) => route.fulfill({
+    json: { ...order, payment_check: "opened", refunds: [{ amount_minor: order.total_minor, status: "due", includes_delivery_fee: false }] },
+  }));
+  await page.reload();
+  await expect(page.getByText(/hoàn lại khoản tiền đó/)).toBeVisible();
+  await expect(page.getByText(/Chờ hoàn tiền — chưa hoàn/)).toBeVisible();
+});
+
+shop("does not let two refused methods take turns", async ({ page }) => {
+  await toFulfilment(page);
+  const refuse = (method: string) => page.route("**/api/quotes/preview", (route) => route.fulfill({
+    status: 409, json: { detail: { code: "charge_below_minimum", revision: 1, payment_method: method, limit_minor: 10_000, currency: "VND", other_methods: [] } },
+  }), { times: 1 });
+  const next = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
+  await refuse("card");
+  await next.click();
+  await expect(next).toBeDisabled();
+  await refuse("vnpay");
+  await page.getByRole("radio", { name: /^VNPay/ }).check();
+  await next.click();
+  await expect(page.getByRole("alert")).toHaveCount(2);
+  for (const radio of await page.getByRole("radio").all()) await expect(radio).toBeDisabled();
+  await expect(next).toBeDisabled();
+});
+
+shop("offers VNPay after a failed first question about payment methods", async ({ page }) => {
+  await page.route("**/api/checkout/payment-methods", (route) => route.abort(), { times: 1 });
+  await toFulfilment(page);
+  await expect(page.getByRole("radio", { name: /^VNPay/ })).toBeVisible({ timeout: 10_000 });
 });
 
 shop("hides VNPay when the server has no VNPay settings", async ({ page }) => {

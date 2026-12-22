@@ -72,7 +72,7 @@ const messages = {
     checkout: "Thanh toán", steps: ["Liên hệ", "Nhận hàng", "Kiểm tra đơn"], cart: "Quay lại giỏ hàng", back: "Quay lại", next: "Tiếp tục", review: "Kiểm tra đơn", empty: "Giỏ hàng đang trống.", fixCart: "Hãy sửa giỏ hàng rồi tiếp tục.",
     goodsOnly: "Mã giảm giá chỉ áp dụng cho sản phẩm, không áp dụng cho dịch vụ xưởng.", remainder: "Số tiền hoàn lại nếu vắng hẹn", minutes: (value: number) => `${value} phút`,
     workshopTerms: "Bạn có thể tự đổi lịch đến 24 giờ trước giờ hẹn; sau đó hãy nhờ xưởng hỗ trợ. Hủy trước giờ hẹn được hoàn toàn bộ tiền dịch vụ. Phí vắng hẹn là 30% số tiền dịch vụ đã trả và chỉ áp dụng khi nhân viên ghi nhận lý do từ 15 phút sau giờ hẹn.",
-    refundTerms: "Tiền hoàn được xử lý sau khi xác nhận hủy hoặc ghi nhận vắng hẹn. Thời điểm tiền về thẻ tùy thuộc vào ngân hàng. Nếu xưởng có lỗi hoặc ghi nhận vắng hẹn nhầm, bạn được hoàn đủ tiền dịch vụ; khoản hoàn trước đó sẽ được trừ khỏi số tiền còn phải hoàn.",
+    refundTerms: "Tiền hoàn được xử lý sau khi xác nhận hủy hoặc ghi nhận vắng hẹn. Thời điểm bạn nhận được tiền tùy thuộc vào ngân hàng. Nếu xưởng có lỗi hoặc ghi nhận vắng hẹn nhầm, bạn được hoàn đủ tiền dịch vụ; khoản hoàn trước đó sẽ được trừ khỏi số tiền còn phải hoàn.",
     complaints: "Nếu có tranh chấp về phí vắng hẹn, hãy liên hệ xưởng đã đặt và cung cấp mã đơn hàng để yêu cầu xem xét.",
     name: "Họ và tên", email: "Email", phone: "Điện thoại", method: "Cách nhận hàng", pickup: "Nhận tại cửa hàng", delivery: "Giao hàng", choose: "Chọn một mục", store: "Cửa hàng", province: "Tỉnh hoặc thành phố", ward: "Phường, xã hoặc đặc khu", placeSearch: "Gõ để tìm", noPlace: "Không tìm thấy", address: "Số nhà, tên đường", promos: "Có mã giảm giá?", code: "Mã giảm giá", addCode: "Thêm mã", removeCode: "Xóa mã", codeLimit: "Dùng được tối đa 3 mã.",
     fix: { name: "Hãy nhập họ và tên.", email: "Hãy nhập đúng email, ví dụ ten@example.com.", phone: "Hãy nhập số điện thoại.", store: "Hãy chọn cửa hàng.", slot: "Hãy chọn giờ nhận hàng.", province: "Hãy chọn tỉnh hoặc thành phố trong danh sách.", ward: "Hãy chọn phường, xã hoặc đặc khu trong danh sách.", address: "Hãy nhập số nhà và tên đường.", code: "Mã này không dùng được hoặc đã có trong danh sách.", points: "Hãy nhập số điểm trong mức được dùng cho đơn này, hoặc để trống." }, slots: "Giờ nhận hàng", noSlots: "Chưa có giờ nhận hàng phù hợp. Hãy chọn cửa hàng khác hoặc giao hàng.",
@@ -87,7 +87,7 @@ const messages = {
     checkout: "Checkout", steps: ["Contact", "Fulfilment", "Review"], cart: "Back to cart", back: "Back", next: "Continue", review: "Review order", empty: "Your cart is empty.", fixCart: "Change your cart, then continue.",
     goodsOnly: "Discount codes apply to goods only, not workshop services.", remainder: "No-show refund", minutes: (value: number) => `${value} min`,
     workshopTerms: "Move your booking online up to 24 hours before it starts. After that, ask the shop. Cancel before the start for a full service refund. The 30% no-show fee applies only if staff record a reason at least 15 minutes after the scheduled start.",
-    refundTerms: "Refunds are processed after cancellation is confirmed or a no-show is recorded. When the credit reaches your card depends on your bank. If the shop is at fault or marked you absent in error, you are entitled to a full service refund, less any amount already refunded.",
+    refundTerms: "Refunds are processed after cancellation is confirmed or a no-show is recorded. When the money reaches you depends on your bank. If the shop is at fault or marked you absent in error, you are entitled to a full service refund, less any amount already refunded.",
     complaints: "To dispute a no-show fee, contact the shop you booked with and give your order reference so they can review it.",
     name: "Full name", email: "Email", phone: "Phone", method: "Fulfilment method", pickup: "Store pickup", delivery: "Delivery", choose: "Choose an option", store: "Store", province: "Province or city", ward: "Ward, commune or special zone", placeSearch: "Type to search", noPlace: "No match", address: "House number and street", promos: "Have a discount code?", code: "Discount code", addCode: "Add code", removeCode: "Remove code", codeLimit: "You can use up to 3 codes.",
     fix: { name: "Enter your full name.", email: "Enter a valid email, for example name@example.com.", phone: "Enter your phone number.", store: "Choose a store.", slot: "Choose a pickup time.", province: "Choose a province or city from the list.", ward: "Choose a ward, commune or special zone from the list.", address: "Enter your house number and street.", code: "This code cannot be used or is already in the list.", points: "Enter points within the limits for this order, or leave this empty." }, slots: "Pickup time", noSlots: "No eligible pickup times. Choose another store or try delivery.",
@@ -279,7 +279,8 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
       clearOffer();
       requestKey.current = undefined;
       goTo(1);
-      return vnpay.refuse(refusal);
+      // clearOffer forgot the other method's refusal, but the order is still the same.
+      return [...vnpay.refusals, refusal].forEach(vnpay.refuse);
     }
     if (code === "payment_unresolved" && caught.order) {
       const destination = caught.order.state === "pending" ? paymentPath(caught.order.id, caught.order.payment_method) : `/orders/${caught.order.id}/result`;
@@ -480,7 +481,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
           </fieldset>}
           <PaymentChoice vnpay={vnpay} locale={locale} onChange={clearOffer} />
           <div className="toolbar"><Button type="button" variant="outline" onClick={() => goTo(0)}>{text.back}</Button>
-            <Button type="submit" disabled={problems.length > 0 || (!!cart.lines.length && method === "pickup" && (stores.length === 0 || (!!preview && !slots.length)))}>{text.review}</Button></div>
+            <Button type="submit" disabled={problems.length > 0 || vnpay.refused || (!!cart.lines.length && method === "pickup" && (stores.length === 0 || (!!preview && !slots.length)))}>{text.review}</Button></div>
         </fieldset>
         {loadFailed && <p role="alert">{text.error}</p>}
       </form>}

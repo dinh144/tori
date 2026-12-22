@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { formatPrice, shopRequest } from "./api";
 import type { Currency, Locale } from "./api";
 import { useCart } from "./cart";
@@ -8,7 +8,6 @@ import type { Aftercare } from "./customer-aftercare";
 import { Button } from "./components/ui/button";
 import { rewardNumber } from "./rewards";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
-import { VnpayClosed } from "./vnpay";
 
 interface Order {
   id: string;
@@ -17,6 +16,7 @@ interface Order {
   currency: Currency;
   total_minor: number;
   payment_method?: string;
+  payment_check?: string | null;
   fee_minor: number;
   discount_minor: number;
   reward_points?: number;
@@ -38,12 +38,18 @@ interface Order {
 const copy = {
   vi: {
     resume: "Tiếp tục thanh toán bằng thẻ", resumeVnpay: "Tiếp tục thanh toán qua VNPay",
+    vnpayReview: "VNPay báo một khoản tiền mà cửa hàng cần kiểm tra. Đừng thanh toán lại. Hãy liên hệ cửa hàng và gửi mã đơn hàng này.",
+    vnpayRefund: "VNPay báo đã nhận tiền sau khi đơn này đóng, nên cửa hàng hoàn lại khoản tiền đó. Xem trạng thái hoàn tiền bên dưới.",
+    vnpayClosed: "Thanh toán qua VNPay không hoàn tất hoặc đã hết hạn, nên đơn đã đóng. Nếu tài khoản của bạn đã bị trừ tiền, hãy liên hệ cửa hàng và gửi mã đơn hàng này trước khi đặt lại.", openCart: "Mở giỏ hàng",
     pendingPayment: "Chưa xác nhận đã thanh toán. Đừng đặt lại đơn hàng.",
     title: "Chi tiết đơn hàng", loading: "Đang tải đơn hàng…", unavailable: "Không thể mở đơn hàng. Hãy thử lại từ trình duyệt đã đặt đơn.", refresh: "Cập nhật trạng thái", reference: "Mã đơn hàng", details: "Xem chi tiết đơn hàng", total: "Tổng đơn hàng", fee: "Phí giao hàng", discount: "Giảm giá", rewards: "Giảm từ điểm thưởng", goods: "Sản phẩm", pickup: "Nhận tại cửa hàng", shipments: "Giao hàng", transfers: "Chuyển hàng", workshop: "Lịch xưởng", refunds: "Hoàn tiền", promise: "Dự kiến", tracking: "Mã vận đơn", choose: "Chọn giờ nhận hàng", book: "Đặt giờ nhận", retry: "Không thể đặt giờ này. Hãy kiểm tra lại trạng thái và chọn giờ khác.", noSlots: "Chưa có giờ nhận hàng.", payment: "Chưa xác nhận đã thanh toán. Không thanh toán lại cho cùng đơn hàng.",
     statuses: { pending: "Đơn hàng đang chờ xác nhận", checking: "Đang kiểm tra thanh toán", kept: "Đơn hàng đã được xác nhận", closed: "Đơn hàng đã đóng", held: "Đang giữ chỗ", booked: "Đã đặt lịch", collected: "Đã nhận hàng", released: "Đã hủy giữ chỗ", preparing: "Đang chuẩn bị", shipped: "Đã gửi", delivered: "Đã giao", cancelled: "Đã hủy", in_transit: "Đang chuyển", arrived: "Đã đến", checked_in: "Đã đến xưởng", completed: "Đã hoàn tất", expired: "Đã hết hạn", succeeded: "Đã hoàn tiền", failed: "Không thành công", needs_review: "Đang xem xét" },
   },
   en: {
     resume: "Resume card payment", resumeVnpay: "Resume VNPay payment",
+    vnpayReview: "VNPay reported money that the shop has to check. Do not pay again. Contact the shop with this order reference.",
+    vnpayRefund: "VNPay reported your payment after this order closed, so the shop is returning that money. See the refund status below.",
+    vnpayClosed: "The VNPay payment was not completed or has expired, so this order is closed. If money left your account, contact the shop with this order reference before you order again.", openCart: "Open cart",
     pendingPayment: "Payment is not confirmed. Do not place another order.",
     title: "Order details", loading: "Loading order…", unavailable: "Could not open this order. Try again in the browser used to place it.", refresh: "Refresh status", reference: "Order reference", details: "View order details", total: "Order total", fee: "Delivery fee", discount: "Discount", rewards: "Points discount", goods: "Items", pickup: "Store pickup", shipments: "Shipments", transfers: "Store transfers", workshop: "Workshop appointments", refunds: "Refunds", promise: "Estimated", tracking: "Tracking number", choose: "Choose a pickup time", book: "Book pickup", retry: "Could not book this time. Check the current status and choose another time.", noSlots: "No pickup times are available.", payment: "Payment is not confirmed. Do not repay the same order.",
     statuses: { pending: "Order awaiting confirmation", checking: "Checking payment", kept: "Order confirmed", closed: "Order closed", held: "Held", booked: "Booked", collected: "Collected", released: "Released", preparing: "Preparing", shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled", in_transit: "In transit", arrived: "Arrived", checked_in: "Checked in", completed: "Completed", expired: "Expired", succeeded: "Refunded", failed: "Failed", needs_review: "Under review" },
@@ -58,6 +64,7 @@ export function CustomerOrder({ locale, result = false }: { locale: Locale; resu
 function OrderView({ locale, orderId, result }: { locale: Locale; orderId: string; result: boolean }) {
   const path = `/orders/${encodeURIComponent(orderId)}`;
   const { invalidate } = useCart();
+  const navigate = useNavigate();
   const text = copy[locale];
   const heading = useRef<HTMLHeadingElement>(null);
   const [order, setOrder] = useState<Order>();
@@ -70,6 +77,8 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
   const storeId = order?.can_book && !result ? order.pickup_store_id : null;
 
   useEffect(() => { heading.current?.focus(); }, []);
+  // A payment provider adds signed payment details to the address; this page needs none.
+  useEffect(() => { if (result && window.location.search) void navigate(`${path}/result`, { replace: true }); }, [result, path, navigate]);
   useEffect(() => {
     if (order?.state === "kept") invalidate();
   }, [order?.state, invalidate]);
@@ -123,6 +132,8 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
   const money = (amount: number) => formatPrice(amount, locale, order?.currency ?? "VND");
   const time = (value: string) => new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
 
+  const refunds = order && order.refunds.length > 0 && <><h2>{text.refunds}</h2><ul>{order.refunds.map((refund, index) => <li key={index}>{money(refund.amount_minor)} · {refundStatus(refund.status)}{refund.includes_delivery_fee && ` · ${locale === "vi" ? "Bao gồm phí giao hàng" : "Includes delivery fee"}`}</li>)}</ul></>;
+
   return <section className="checkout-page">
     <h1 ref={heading} tabIndex={-1}>{result && order ? status(order.state) : text.title}</h1>
     {!order && <p role="status">{failed ? text.unavailable : text.loading}</p>}
@@ -131,13 +142,14 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       <p>{text.reference}: <strong>{order.id}</strong></p>
       {order.state === "pending" && <p>{text.pendingPayment}</p>}
       {order.state === "checking" && <p>{text.payment}</p>}
-      {order.state === "pending" && order.total_minor > 0 && <p><Link to={`/checkout?payment=${encodeURIComponent(order.id)}${order.payment_method === "vnpay" ? "&method=vnpay" : ""}`}>{order.payment_method === "vnpay" ? text.resumeVnpay : text.resume}</Link></p>}
-      {order.state === "closed" && order.payment_method === "vnpay" && <VnpayClosed locale={locale} />}
+      {order.state === "pending" && order.total_minor > 0 && order.payment_check !== "review" && <p><Link to={`/checkout?payment=${encodeURIComponent(order.id)}${order.payment_method === "vnpay" ? "&method=vnpay" : ""}`}>{order.payment_method === "vnpay" ? text.resumeVnpay : text.resume}</Link></p>}
+      {order.payment_check === "review" ? <p>{text.vnpayReview}</p>
+        : order.state === "closed" && order.payment_method === "vnpay" && <p>{order.refunds.length ? text.vnpayRefund : <>{text.vnpayClosed} <Link to="/cart">{text.openCart}</Link></>}</p>}
       <dl className="checkout-totals">
         {!result && <><dt>{text.fee}</dt><dd>{money(order.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(order.discount_minor)}</dd>{!!order.reward_minor && <><dt>{text.rewards} ({rewardNumber(order.reward_points ?? 0, locale)})</dt><dd>{money(order.reward_minor)}</dd></>}</>}
         <dt>{text.total}</dt><dd>{money(order.total_minor)}</dd>
       </dl>
-      {result ? <p><Link to={path}>{text.details}</Link></p> : <>
+      {result ? <>{order.state === "closed" && refunds}<p><Link to={path}>{text.details}</Link></p></> : <>
         {order.lines.length > 0 && <><h2>{text.goods}</h2><ul>{order.lines.map((line) => {
           const photo = line.photos?.[0];
           return <li key={line.id}>{photo && <img className="me-2 inline-block h-12 w-16 object-contain" src={photo.url} alt={photo[locale === "vi" ? "alt_vi" : "alt_en"]} loading="lazy" />}{line.quantity} × {line.name}{[line.size, line.finish].filter(Boolean).map((option, index) => <span key={index}> · {option}</span>)}</li>;
@@ -157,7 +169,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
           {bookFailed && <p role="alert">{text.retry}</p>}
         </>}
         {order.workshop.length > 0 && <><h2>{text.workshop}</h2><ul>{order.workshop.map((visit) => <li key={visit.id}>{visit.name} · {time(visit.starts_at)} · {status(visit.state)} · {money(visit.net_minor)}{order.workshop_management && visit.state === "booked" && <> · <Link to={`/workshop/bookings/${visit.id}`}>{locale === "vi" ? "Quản lý lịch hẹn" : "Manage visit"}</Link></>}</li>)}</ul></>}
-        {order.refunds.length > 0 && <><h2>{text.refunds}</h2><ul>{order.refunds.map((refund, index) => <li key={index}>{money(refund.amount_minor)} · {refundStatus(refund.status)}{refund.includes_delivery_fee && ` · ${locale === "vi" ? "Bao gồm phí giao hàng" : "Includes delivery fee"}`}</li>)}</ul></>}
+        {refunds}
         {order.aftercare && <CustomerAftercare locale={locale} path={path} order={order} money={money} time={time} refreshVersion={version} reload={async () => {
           setOrder(await shopRequest<Order>(path));
         }} />}

@@ -440,7 +440,7 @@ for (const mixed of [false, true]) {
     await expect(quickCheck).toContainText(/30 phút.*190\.000.*Phí vắng hẹn: 57\.000.*Số tiền hoàn lại nếu vắng hẹn: 133\.000/);
     await expect(page.getByText(/tự đổi lịch đến 24 giờ.*Hủy trước giờ hẹn được hoàn toàn bộ tiền dịch vụ/)).toBeVisible();
     await expect(page.getByText(/nhân viên ghi nhận lý do từ 15 phút sau giờ hẹn/)).toBeVisible();
-    await expect(page.getByText(/xác nhận hủy hoặc ghi nhận vắng hẹn.*tiền về thẻ tùy thuộc vào ngân hàng.*xưởng có lỗi.*hoàn đủ tiền dịch vụ/)).toBeVisible();
+    await expect(page.getByText(/xác nhận hủy hoặc ghi nhận vắng hẹn.*bạn nhận được tiền tùy thuộc vào ngân hàng.*xưởng có lỗi.*hoàn đủ tiền dịch vụ/)).toBeVisible();
     await expect(page.getByText(/liên hệ xưởng đã đặt và cung cấp mã đơn hàng/)).toBeVisible();
     await expect(page.getByText(/Mã giảm giá chỉ áp dụng cho sản phẩm/)).toBeVisible();
     await expect(promo).toHaveCount(0);

@@ -11,7 +11,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       const path = url.pathname;
       if (path === "/api/me") return route.fulfill({ json: { email: "staff@example.test", role: "staff" } });
       if (path === "/api/admin/orders") return route.fulfill({ json: [{ id: orderId, state: "kept", payment_reviews: ["dispute_open"] }] });
-      if (path === `/api/admin/orders/${orderId}`) return route.fulfill({ json: { id: orderId, state: "kept", payment_reviews: ["refund_outcome_unknown"], operator_store_id: 1, shipments: [], transfers: [], units: [], pickup: null, returns: [] } });
+      if (path === `/api/admin/orders/${orderId}`) return route.fulfill({ json: { id: orderId, state: "kept", payment_reviews: ["refund_outcome_unknown"], payment_debits: [{ number: "14226112", reason: "second_payment", amount: 1_100_000 }], operator_store_id: 1, shipments: [], transfers: [], units: [], pickup: null, returns: [] } });
       if (path === "/api/admin/desk-stores") return route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] });
       if (path === "/api/admin/stock-balances/1") return route.fulfill({ json: { low_threshold: 0, items: [] } });
       if (path === "/api/admin/stock/1" || path.startsWith("/api/admin/pickup-calendar/1/")) return route.fulfill({ json: [] });
@@ -34,6 +34,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.getByRole("heading", { name: "Chi tiết đơn hàng" })).toBeVisible();
     await expect(page.getByText(orderId, { exact: false })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveText("Cần kiểm tra thanh toán: Chưa rõ cổng thanh toán đã hoàn tiền hay chưa");
+    await expect(page.getByRole("listitem").filter({ hasText: "14226112" })).toHaveText(/^Mã giao dịch 14226112 · 1\.100\.000\s₫ · VNPay báo thêm một giao dịch/);
     await fitsViewport();
     await page.getByRole("link", { name: "Kho hàng" }).click();
     await expect(page.getByRole("heading", { name: "Nhập lô mới" })).toBeVisible();

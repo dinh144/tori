@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { Button } from "./components/ui/button";
+import { formatPrice } from "./api";
 import type { Locale } from "./api";
 import { request, useAdminData } from "./staff-request";
 import { actions } from "./handover";
@@ -10,6 +11,7 @@ import { Input } from "./components/ui/input";
 type Summary = { id: string; state: string; payment_reviews: string[] };
 type OwnedBike = { id: string; sku: string; last_event_id: number };
 type Order = Summary & {
+  payment_debits?: { number: string; reason: string; amount: number | null }[];
   operator_store_id: number | null;
   shipments: { id: string; store_id: number; status: string; promised_on: string; tracking: string | null }[];
   transfers: { id: string; source_store_id: number; destination_store_id: number; status: string }[];
@@ -42,7 +44,7 @@ const reviewReasons: Record<string, { vi: string; en: string }> = {
   unknown_refund: { vi: "Stripe có khoản hoàn tiền không do Tori tạo", en: "Stripe shows a refund Tori did not create" },
   exceeds_capture: { vi: "Tiền hoàn vượt quá số đã thu", en: "The refund exceeds the captured amount" },
   capture_mismatch: { vi: "Số tiền đã thu không khớp với Stripe", en: "The captured amount does not match Stripe" },
-  payment_suspected: { vi: "VNPay báo ngân hàng đã trừ tiền nhưng giao dịch chưa hoàn tất hoặc bị nghi ngờ", en: "VNPay says the bank took money, but the payment is not final or is under suspicion" },
+  payment_suspected: { vi: "VNPay báo ngân hàng đã trừ tiền nhưng giao dịch chưa hoàn tất hoặc bị nghi ngờ. Hãy chấp nhận hoặc từ chối giao dịch trong trang quản trị VNPay", en: "VNPay says the bank took money, but the payment is not final or is under suspicion. Accept or reject it in VNPay's merchant portal" },
   second_payment: { vi: "VNPay báo thêm một giao dịch đã trả tiền cho cùng đơn. Hãy kiểm tra để hoàn khoản thừa", en: "VNPay reports a second paid transaction for this order. Check it and refund the extra one" },
   refund_rejected: { vi: "VNPay hoặc ngân hàng từ chối hoàn tiền", en: "VNPay or the bank refused the refund" },
 };
@@ -106,6 +108,10 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
       : !data ? <p role="status">{vi ? "Đang tải…" : "Loading…"}</p> : <div className="staff-panels">
       <p className="staff-id">{data.id} · {statusLabel(data.state, locale)}</p>
       {!!data.payment_reviews.length && <p role="alert">{reviewText(data.payment_reviews, locale)}</p>}
+      {!!data.payment_debits?.length && <section className="admin-panel"><h2>{vi ? "Tiền ở VNPay cần xử lý" : "Money at VNPay to deal with"}</h2>
+        <ul>{data.payment_debits.map((debit) => <li key={debit.number}>
+          {vi ? "Mã giao dịch" : "Transaction"} <strong>{debit.number || "?"}</strong> · {debit.amount === null ? "?" : formatPrice(debit.amount, locale, "VND")} · {reviewReasons[debit.reason]?.[locale] ?? debit.reason}
+        </li>)}</ul></section>}
       <section className="admin-panel"><h2>{vi ? "Sản phẩm" : "Items"}</h2>
         {data.units.length ? <ul>{data.units.map((unit) => <li key={unit.id}>
           <strong>{unit.name}</strong> · {unit.sku}{unit.size && ` · ${unit.size}`}{unit.finish && ` · ${unit.finish}`} · {statusLabel(unit.disposition, locale)}
