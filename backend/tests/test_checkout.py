@@ -8,7 +8,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import Decimal
-from itertools import count
+from itertools import count, takewhile
 from pathlib import Path
 from threading import Barrier, Event
 from typing import Any
@@ -23,7 +23,7 @@ from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from httpx2 import Client
 from httpx2 import Response as HTTPResponse
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
@@ -1150,6 +1150,95 @@ def test_expired_attempt_fences_replacement_until_verified(
             )
             == "sale"
         )
+
+
+def customer_login(client: TestClient) -> None:
+    from test_assistant import login  # It imports this module.
+
+    login(client)
+
+
+def publish(sku: str, published: bool) -> None:
+    with Session(database_engine()) as db, db.begin():
+        db.execute(update(Bike).where(Bike.slug == sku).values(published=published))
+
+
+@pytest.mark.parametrize("signed_in", [False, True])
+def test_a_bike_that_is_not_published_cannot_be_put_in_a_cart_or_setup(
+    checkout_data: tuple[TestClient, str, list[int]], signed_in: bool
+) -> None:
+    client, sku, stores = checkout_data
+    if signed_in:
+        customer_login(client)
+    publish(sku, False)
+    cart = client.get("/api/cart").json()
+    version = {"checkout_id": cart["checkout_id"], "revision": cart["revision"]}
+    path = f"/api/cart/lines/{sku}"
+    guessed = client.put(path, headers=headers, json={**version, "quantity": 1})
+    assert guessed.status_code == 409, guessed.text
+    assert guessed.json()["detail"]["code"] == "stock_unavailable"
+    assert client.get("/api/cart").json()["lines"] == []
+    item = {"sku": sku, "mode": "bike", "variant_revision": 1, "product_revision": 1}
+
+    def save() -> HTTPResponse:
+        key = {**headers, "Idempotency-Key": str(uuid4())}
+        return client.post("/api/setups", json={"items": [item]}, headers=key)
+
+    refused = save()
+    if not signed_in:
+        assert refused.status_code == 401
+        return
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "selection_unavailable"
+    publish(sku, True)
+    saved = save()
+    assert saved.status_code == 201, saved.text
+    publish(sku, False)
+    opened = client.get(f"/api/setups/{saved.json()['id']}?pickup_store_id={stores[0]}")
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["items"][0]["sku"] == sku
+    assert opened.json()["current"][0]["availability"] == "withdrawn"
+    assert opened.json()["pickup_estimate"] is None
+
+
+def test_a_cart_and_an_order_keep_a_bike_that_is_unpublished_later(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    customer_login(client)
+    body = pay_request(
+        client, sku, 1, pickup_store_id=stores[0], pickup_slot_id=pickup_slot(stores[0])
+    )
+    publish(sku, False)
+    cart = client.get("/api/cart").json()
+    (line,) = cart["lines"]
+    assert line["sku"] == sku and line["quantity"] == 1
+    assert sum(store["available"] for store in line["stock"]) == 0
+    with TestClient(app, base_url=origin) as staff:
+        staff_login(staff, stores[0])
+        path = f"/api/admin/stock-balances/{stores[0]}"
+        pages = (
+            staff.get(path, params={"offset": offset}).json()["items"]
+            for offset in count(0, 50)
+        )
+        rows = (row for page in takewhile(bool, pages) for row in page)
+        assert next(row for row in rows if row["sku"] == sku)["sellable"] == 1
+    key = {**headers, "Idempotency-Key": f"hidden-{sku}"}
+    assert client.post("/api/orders", headers=key, json=body).status_code == 409
+    version = {"checkout_id": cart["checkout_id"], "revision": cart["revision"]}
+    path = f"/api/cart/lines/{sku}"
+    removed = client.delete(path, headers=headers, params=version)
+    assert removed.status_code == 200 and removed.json()["lines"] == []
+    publish(sku, True)
+    body = pay_request(
+        client, sku, 1, pickup_store_id=stores[0], pickup_slot_id=pickup_slot(stores[0])
+    )
+    key = {**headers, "Idempotency-Key": f"shown-{sku}"}
+    order = client.post("/api/orders", headers=key, json=body)
+    assert order.status_code == 201, order.text
+    publish(sku, False)
+    kept = client.get(f"/api/orders/{order.json()['order_id']}")
+    assert kept.status_code == 200 and sku in kept.text
 
 
 def pay_request_after_sweep(

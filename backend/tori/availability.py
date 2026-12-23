@@ -16,4 +16,7 @@ def on_show() -> ColumnElement[bool]:
 
 
 def sellable_quantity() -> ColumnElement[int]:
-    return case((sellable_variant(), Inventory.on_hand - Inventory.held), else_=0)
+    """What a visitor can buy: a bike that is not published counts as sold out."""
+    return case(
+        (sellable_variant() & on_show(), Inventory.on_hand - Inventory.held), else_=0
+    )

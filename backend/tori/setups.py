@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from sqlalchemy import select
 
 from tori.auth import current_user, require_origin
-from tori.availability import sellable_quantity
+from tori.availability import on_show, sellable_quantity
 from tori.checkout import (
     CartItem,
     CartView,
@@ -145,7 +145,7 @@ def current_goods(
             select(Variant, Product, Inventory, sellable_quantity())
             .join(Product, Variant.product_id == Product.id)
             .outerjoin(Inventory, Inventory.variant_id == Variant.id)
-            .where(Variant.sku.in_(by_sku))
+            .where(Variant.sku.in_(by_sku), on_show())
             .order_by(Variant.sku, Inventory.store_id, Inventory.lot)
         ).tuples()
     )

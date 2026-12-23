@@ -8,7 +8,7 @@ from sqlalchemy import and_, case, delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from tori.admin_audit import audit_change
-from tori.availability import sellable_quantity, sellable_variant
+from tori.availability import sellable_variant
 from tori.checkout import conflict
 from tori.db import Database
 from tori.fulfilment import mutation, require_store, staff_user
@@ -95,7 +95,8 @@ def stock_balances(
         threshold = int(os.environ.get("TORI_LOW_STOCK_THRESHOLD", "0"))
         if threshold < 0:
             raise ValueError("TORI_LOW_STOCK_THRESHOLD must be non-negative")
-        sellable = func.sum(sellable_quantity())
+        # Staff also see the stock of a bike that is not published yet.
+        sellable = func.sum(Inventory.on_hand - Inventory.held)
         balances = (
             select(
                 Variant.sku.label("sku"),
