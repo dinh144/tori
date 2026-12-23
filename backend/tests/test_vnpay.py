@@ -1676,6 +1676,10 @@ def test_partial_refunds_go_one_after_the_other(
         "wrong signature 02",
         "wrong signature 95",
         "wrong signature 97",
+        # Signed, but about another order, command or merchant.
+        "other TxnRef 95",
+        "other Command 95",
+        "other TmnCode 95",
     ],
 )
 def test_refund_with_an_unknown_outcome_is_never_sent_again(
@@ -1689,8 +1693,14 @@ def test_refund_with_an_unknown_outcome_is_never_sent_again(
     vnpay.after = lose
     vnpay.refund_code = problem[-2:] if problem[-2:].isdigit() else "00"
     vnpay.key = "someone-else" if problem.startswith("wrong signature") else secret
+    vnpay.answer = {
+        "other TxnRef 95": {"TxnRef": uuid4().hex},
+        "other Command 95": {"Command": "querydr"},
+        "other TmnCode 95": {"TmnCode": "OTHER123"},
+    }.get(problem, {})
     run_refunds(vnpay)
     vnpay.after, vnpay.refund_code, vnpay.key = lambda body: None, "00", secret
+    vnpay.answer = {}
     for _ in range(3):
         run_refunds(vnpay)
     assert len(refunds_sent(vnpay)) == 1
@@ -1994,11 +2004,12 @@ def test_refund_that_never_left_is_sent_later(
     assert len(vnpay.refunds) == 1
 
 
+@pytest.mark.parametrize("refusal", ["02", "03", "91", "95", "97"])
 def test_refused_refund_waits_for_a_person_who_can_allow_one_more(
-    checkout_data: Data, vnpay: FakeVnpay
+    checkout_data: Data, vnpay: FakeVnpay, refusal: str
 ) -> None:
     _, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
-    vnpay.refund_code = "95"
+    vnpay.refund_code = refusal
     for _ in range(3):
         run_refunds(vnpay)
     assert refund_state(refund_id) == ("needs_review", "refund_rejected")
