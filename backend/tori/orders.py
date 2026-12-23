@@ -88,6 +88,7 @@ from tori.models import (
 from tori.rates import database_time, local_time
 from tori.rewards import reserve_rewards, sync_rewards
 from tori.stripe_request import session_request, stripe_ready
+from tori.warranty_terms import variant_terms
 from tori.workshop import (
     day_key,
     earliest_pickup,
@@ -639,6 +640,10 @@ def start_order(
             **quote.snapshot,
             "reserved_at": now.isoformat(),
             "contact": data.model_dump(mode="json", include={"email", "name", "phone"}),
+            "warranties": {
+                sku: [row.model_dump(mode="json") for row in rows]
+                for sku, rows in variant_terms(db, variant_ids).items()
+            },
         },
     )
     db.add(order)

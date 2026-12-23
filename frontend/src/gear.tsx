@@ -8,6 +8,7 @@ import { ProductList } from "./product-list";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { gearEntries } from "./shop-menu";
 import { ProductQuestions } from "./assistant";
+import { ProductWarranty } from "./warranty";
 import { ProductReviews } from "./reviews";
 import { ProductShape } from "./states";
 
@@ -78,6 +79,7 @@ export function GearPage({ locale, currency }: Display) {
         back={<Link className="back-link" to={`/${path}?kind=${product.kind}`}>← {names[product.kind][locale]}<span className="sr-only">, {name[locale]}</span></Link>}
         photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} name={product.name} locale={locale} gear stand={stand} />} />
       <ProductFacts product={product} gear locale={locale} />
+      <ProductWarranty slug={product.slug} locale={locale} />
     </article>
     <ProductQuestions key={`${locale}:${product.slug}`} locale={locale} slug={product.slug} name={product.name} />
     <ProductReviews key={slug} slug={slug} locale={locale} />

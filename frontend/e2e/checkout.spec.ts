@@ -533,6 +533,8 @@ test("delivers to an area the shop added itself, which has no list of wards", as
   await page.getByRole("combobox", { name: "Cách nhận hàng" }).selectOption("delivery");
   const area = page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" });
   await area.fill("khu vuc moi");
+  // The routed list arrives a moment later; Enter on an empty list picks nothing.
+  await expect(page.getByRole("option")).toHaveText(["Khu vực mới"]);
   await area.press("Enter");
   await expect(area).toHaveValue("Khu vực mới");
   await expect(page.getByRole("combobox", { name: "Phường, xã hoặc đặc khu" })).toHaveCount(0);

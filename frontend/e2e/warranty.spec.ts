@@ -1,0 +1,164 @@
+import { expect, test } from "@playwright/test";
+
+const order = "e0af9251-d199-4575-b2ca-59a20ae39ab2";
+const frame = {
+  part: { vi: "Khung xe", en: "Frame" }, term: 60, condition: { vi: "Cần phiếu bảo hành.", en: "Needs the warranty card." },
+  source_url: "https://giant.vn/bao-hanh", read_on: "2026-12-23", vietnam: true,
+};
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test("product pages show the maker's terms with the source, or say none " + colorScheme, async ({ page }) => {
+    const vi = colorScheme === "dark";
+    await page.addInitScript((v) => localStorage.setItem("tori-locale", v ? "vi" : "en"), vi);
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const warranty = page.getByRole("region", { name: vi ? "Bảo hành." : "Warranty." });
+    await page.goto("/bikes/giant-escape-disc-2");
+    await expect(warranty.getByText(vi ? "5 năm" : "5 years")).toBeVisible();
+    await expect(warranty.getByRole("link", { name: "giant.vn" })).toHaveAttribute("href", "https://giant.vn/bao-hanh");
+    await expect(warranty.getByText(vi ? /đọc ngày/ : /read on/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.goto("/gear/sahoo-le-saddle-bag");
+    await expect(warranty.getByText(vi ? "Chưa ghi nhận bảo hành, hãy hỏi cửa hàng." : "No recorded warranty, ask the store.")).toBeVisible();
+  });
+
+  test("an order dates the warranty only from a known handover and term " + colorScheme, async ({ page }) => {
+    const vi = colorScheme === "dark";
+    await page.addInitScript((v) => localStorage.setItem("tori-locale", v ? "vi" : "en"), vi);
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.route(`**/api/orders/${order}`, (route) => route.fulfill({ json: {
+      id: order, state: "kept", revision: 4, currency: "VND", total_minor: 100, fee_minor: 0, discount_minor: 0,
+      appointment: null, pickup_store_id: null, can_book: false, lines: [], units: [], shipments: [], workshop: [], transfers: [], refunds: [],
+      aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] },
+    } }));
+    const unit = { line_id: "bike", name: "Giant Escape Disc 2", size: "M", saved_with_order: true, serial: null, requests: [], can_request: false };
+    await page.route(`**/api/orders/${order}/warranty`, (route) => route.fulfill({ json: [
+      { ...unit, unit_id: "one", ordinal: 1, received_at: "2026-12-20T03:00:00Z", terms: [
+        { ...frame, ends_on: "2031-12-20" }, { ...frame, part: { vi: "Phuộc", en: "Fork" }, term: 12, ends_on: null },
+      ] },
+      { ...unit, unit_id: "two", ordinal: 2, received_at: null, terms: [{ ...frame, ends_on: null }] },
+    ] }));
+    await page.goto(`/orders/${order}`);
+    await expect(page.getByText(vi ? "Khung xe: đến 20 thg 12, 2031" : "Frame: until Dec 20, 2031")).toBeVisible();
+    await expect(page.getByText(vi ? /Phuộc: chưa xác định ngày hết hạn/ : /Fork: end date unknown/)).toBeVisible();
+    await expect(page.getByText(vi ? "Chưa ghi nhận ngày bàn giao" : "No handover date recorded")).toBeVisible();
+    await page.getByText(vi ? "Điều kiện bảo hành" : "Warranty terms").press("Enter");
+    await expect(page.getByRole("link", { name: "giant.vn" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test("staff record and correct a frame serial " + colorScheme, async ({ page }) => {
+    const vi = colorScheme === "dark";
+    await page.addInitScript((v) => localStorage.setItem("tori-locale", v ? "vi" : "en"), vi);
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+    await page.route(`**/api/admin/orders/${order}`, (route) => route.fulfill({ json: {
+      id: order, state: "kept", payment_reviews: [], operator_store_id: 1, shipments: [], transfers: [], returns: [], pickup: null, units: [],
+    } }));
+    const unit = { unit_id: "one", line_id: "bike", ordinal: 1, name: "Giant Escape Disc 2", size: "M", received_at: "2026-12-20T03:00:00Z",
+      saved_with_order: true, terms: [], serial: null as string | null, can_record_serial: true, requests: [], can_request: false, next_steps: [] };
+    await page.route(`**/api/admin/orders/${order}/warranty`, (route) => route.fulfill({ json: [unit] }));
+    const sent: object[] = [];
+    await page.route(`**/api/admin/orders/${order}/units/one/serial`, (route) => {
+      sent.push(route.request().postDataJSON());
+      if (sent.length === 2) return route.fulfill({ status: 409, json: { detail: { code: "serial_taken" } } });
+      unit.serial = String(route.request().postDataJSON().serial);
+      return route.fulfill({ json: { serial: unit.serial } });
+    });
+    await page.goto(`/admin/orders/${order}`);
+    const field = page.getByLabel(vi ? "Số khung trên xe" : "Serial on the frame");
+    await field.fill("K1234");
+    await field.press("Enter");
+    await expect(page.getByText(vi ? "Đã lưu." : "Saved.")).toBeVisible();
+    await field.fill("K1235");
+    await page.getByLabel(vi ? "Lý do sửa" : "Reason for the correction").fill("Typo");
+    await page.getByRole("button", { name: vi ? "Sửa số khung" : "Correct serial" }).click();
+    await expect(page.getByText(vi ? /đã thuộc về một xe khác/ : /already belongs to another bike/)).toBeVisible();
+    expect(sent).toEqual([{ serial: "K1234", previous: null, reason: null }, { serial: "K1235", previous: "K1234", reason: "Typo" }]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
+  test("a customer reads the frame serial on my bikes " + colorScheme, async ({ page }) => {
+    const vi = colorScheme === "dark";
+    await page.addInitScript((v) => localStorage.setItem("tori-locale", v ? "vi" : "en"), vi);
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const bike = { order_id: order, sku: "TORI-GIANT-ESCAPE-DISC-2-3", ordinal: 1, name: "Giant Escape Disc 2", active: false,
+      size: "M", finish: "Asphalt Green", revision: 2, lot: "B12", received_at: "2026-12-01", media: null, events: [], notices: [], returns: [] };
+    await page.route("**/api/me/bikes", (route) => route.fulfill({ json: [
+      { ...bike, bike_unit_id: "one", serial: "K1234" }, { ...bike, bike_unit_id: "two", serial: null },
+    ] }));
+    await page.goto("/me/bikes");
+    await expect(page.getByText(vi ? "Số khung: K1234" : "Frame serial: K1234")).toBeVisible();
+    await expect(page.getByText(vi ? "Số khung: chưa ghi nhận" : "Frame serial: not recorded")).toBeVisible();
+  });
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test("a customer asks for warranty service and the store answers " + colorScheme, async ({ page }) => {
+    const vi = colorScheme === "dark";
+    await page.addInitScript((v) => localStorage.setItem("tori-locale", v ? "vi" : "en"), vi);
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const request = { id: "ask", status: "requested", fault: "The headset creaks", note: null as string | null, requested_at: "2026-12-22T03:00:00Z", updated_at: "2026-12-22T03:00:00Z" };
+    const unit = { unit_id: "one", line_id: "bike", ordinal: 1, name: "Giant Escape Disc 2", size: "M", received_at: "2026-12-20T03:00:00Z", serial: "K1234",
+      saved_with_order: true, terms: [{ ...frame, ends_on: "2031-12-20" }], requests: [] as object[], can_request: true, can_record_serial: false, next_steps: [] as string[] };
+    await page.route(`**/api/orders/${order}`, (route) => route.fulfill({ json: {
+      id: order, state: "kept", revision: 4, currency: "VND", total_minor: 100, fee_minor: 0, discount_minor: 0,
+      appointment: null, pickup_store_id: null, can_book: false, lines: [], units: [], shipments: [], workshop: [], transfers: [], refunds: [],
+      aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] },
+    } }));
+    await page.route(`**/api/orders/${order}/warranty`, (route) => route.fulfill({ json: [unit] }));
+    const keys: string[] = [];
+    await page.route(`**/api/orders/${order}/warranty-requests`, (route) => {
+      keys.push(route.request().headers()["idempotency-key"]);
+      expect(route.request().postDataJSON()).toEqual({ unit_id: "one", fault: "The headset creaks" });
+      if (keys.length === 1) return route.fulfill({ status: 503, json: {} });
+      Object.assign(unit, { requests: [request], can_request: false, next_steps: ["accepted", "refused"] });
+      return route.fulfill({ status: 201, json: { request_id: "ask" } });
+    });
+    await page.goto(`/orders/${order}`);
+    await page.getByText(vi ? "Gửi yêu cầu bảo hành" : "Request warranty service").press("Enter");
+    await page.getByLabel(vi ? "Mô tả lỗi" : "Describe the fault").fill("The headset creaks");
+    const send = page.getByRole("button", { name: vi ? "Gửi yêu cầu" : "Send request", exact: true });
+    await send.click();
+    await expect(page.getByText(vi ? /Hãy bấm gửi lại/ : /Send it again/)).toBeVisible();
+    await send.click();
+    await expect(page.getByText(vi ? "Đang chờ cửa hàng xem" : "Waiting for the store")).toBeVisible();
+    await expect(send).toHaveCount(0);
+    expect(keys).toEqual([keys[0], keys[0]]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+    await page.route("**/api/admin/orders?*", (route) => route.fulfill({ json: [] }));
+    await page.route("**/api/admin/warranty-requests", (route) => route.fulfill({ json: [{ ...request, order_id: order, name: unit.name }] }));
+    await page.route(`**/api/admin/orders/${order}`, (route) => route.fulfill({ json: {
+      id: order, state: "kept", payment_reviews: [], operator_store_id: 1, shipments: [], transfers: [], returns: [], pickup: null, units: [],
+    } }));
+    await page.route(`**/api/admin/orders/${order}/warranty`, (route) => route.fulfill({ json: [unit] }));
+    const steps: object[] = [];
+    await page.route(`**/api/admin/orders/${order}/warranty-requests/ask`, (route) => {
+      steps.push(route.request().postDataJSON());
+      if (steps.length === 1) return route.fulfill({ status: 409, json: { detail: { code: "reason_required" } } });
+      request.status = "refused";
+      request.note = "Bent in a fall";
+      unit.next_steps = [];
+      return route.fulfill({ json: request });
+    });
+    await page.goto("/admin/orders");
+    await page.getByRole("link", { name: "Giant Escape Disc 2" }).click();
+    await expect(page.getByText(vi ? "Khung xe: đến 20 thg 12, 2031" : "Frame: until Dec 20, 2031")).toBeVisible();
+    const refuse = page.getByRole("button", { name: vi ? "Từ chối" : "Refuse" });
+    await refuse.click();
+    await expect(page.getByText(vi ? /Hãy ghi lý do/ : /Write the reason/)).toBeVisible();
+    await page.getByLabel(vi ? /Lời nhắn cho khách/ : /Message to the customer/).fill("Bent in a fall");
+    await refuse.click();
+    await expect(page.getByText(vi ? "Bị từ chối" : "Refused", { exact: true })).toBeVisible();
+    expect(steps).toEqual([
+      { previous: "requested", status: "refused", note: null }, { previous: "requested", status: "refused", note: "Bent in a fall" },
+    ]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    await page.goto(`/orders/${order}`);
+    await expect(page.getByText(vi ? "Cửa hàng: Bent in a fall" : "Store: Bent in a fall")).toBeVisible();
+  });
+}

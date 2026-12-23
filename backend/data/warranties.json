@@ -1,0 +1,517 @@
+[
+  {
+    "brand": "Giant",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Khung xe",
+      "en": "Frame"
+    },
+    "term": 60,
+    "condition": {
+      "vi": "Cần phiếu bảo hành còn hạn; không áp dụng cho hao mòn, tai nạn, thiếu bảo dưỡng hoặc tự ý thay đổi xe. Không gồm móc đề sau và lớp sơn.",
+      "en": "Needs a valid warranty card; wear, accidents, missing maintenance and changes to the bike are not covered. The rear derailleur hanger and paint are excluded."
+    },
+    "vietnam": true,
+    "source_url": "https://giant.vn/bao-hanh",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Giant",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Sơn và tem khung",
+      "en": "Frame paint and decals"
+    },
+    "term": 12,
+    "condition": {
+      "vi": "Chỉ khi lỗi do vật liệu hoặc kỹ thuật, không gồm hư hỏng do sử dụng hay bảo quản.",
+      "en": "Only for faults in material or workmanship, not for damage from use or storage."
+    },
+    "vietnam": true,
+    "source_url": "https://giant.vn/bao-hanh",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Giant",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Bộ đề, ghi đông, pô tăng, vành",
+      "en": "Gears, handlebar, stem and rims"
+    },
+    "term": 12,
+    "condition": {
+      "vi": "Cần phiếu bảo hành còn hạn; không áp dụng cho hao mòn, tai nạn, thiếu bảo dưỡng hoặc tự ý thay đổi xe.",
+      "en": "Needs a valid warranty card; wear, accidents, missing maintenance and changes to the bike are not covered."
+    },
+    "vietnam": true,
+    "source_url": "https://giant.vn/bao-hanh",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Giant",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Đùm, phuộc nhún, giảm xóc, yên, cốt yên",
+      "en": "Hubs, suspension fork, shock, saddle and seatpost"
+    },
+    "term": 6,
+    "condition": {
+      "vi": "Cần phiếu bảo hành còn hạn; không áp dụng cho hao mòn, tai nạn, thiếu bảo dưỡng hoặc tự ý thay đổi xe.",
+      "en": "Needs a valid warranty card; wear, accidents, missing maintenance and changes to the bike are not covered."
+    },
+    "vietnam": true,
+    "source_url": "https://giant.vn/bao-hanh",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Giant",
+    "covers": [
+      "part/pedals"
+    ],
+    "part": {
+      "vi": "Bàn đạp",
+      "en": "Pedals"
+    },
+    "term": 12,
+    "condition": {
+      "vi": "Theo trang toàn cầu của Giant: dành cho người mua đầu tiên; 2 năm nếu đi theo xe đã đăng ký. Điều kiện ở Việt Nam có thể khác.",
+      "en": "From Giant's global page: for the first buyer; 2 years when fitted to a registered bike. Terms in Vietnam may differ."
+    },
+    "vietnam": false,
+    "source_url": "https://www.giant-bicycles.com/global/warranty-v2",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Giant",
+    "covers": [
+      "accessory",
+      "helmet",
+      "tool",
+      "wear"
+    ],
+    "part": {
+      "vi": "Toàn bộ sản phẩm",
+      "en": "Whole product"
+    },
+    "term": 12,
+    "condition": {
+      "vi": "Trang toàn cầu của Giant không nêu riêng món này; mục dành cho sản phẩm không nêu tên ghi 1 năm, dành cho người mua đầu tiên. Điều kiện ở Việt Nam có thể khác.",
+      "en": "Giant's global page does not name this item; its line for items not named gives 1 year, for the first buyer. Terms in Vietnam may differ."
+    },
+    "vietnam": false,
+    "source_url": "https://www.giant-bicycles.com/global/warranty-v2",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Liv",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Khung xe",
+      "en": "Frame"
+    },
+    "term": "lifetime",
+    "condition": {
+      "vi": "Theo trang toàn cầu của Liv: dành cho chủ đầu tiên của xe mua mới. Điều kiện ở Việt Nam có thể khác.",
+      "en": "From Liv's global page: for the first owner of a bike bought new. Terms in Vietnam may differ."
+    },
+    "vietnam": false,
+    "source_url": "https://www.liv-cycling.com/global/warranty-v2",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Liv",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Phuộc cứng",
+      "en": "Rigid fork"
+    },
+    "term": 120,
+    "condition": {
+      "vi": "Theo trang toàn cầu của Liv: dành cho chủ đầu tiên của xe mua mới. Điều kiện ở Việt Nam có thể khác.",
+      "en": "From Liv's global page: for the first owner of a bike bought new. Terms in Vietnam may differ."
+    },
+    "vietnam": false,
+    "source_url": "https://www.liv-cycling.com/global/warranty-v2",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Liv",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Linh kiện mang thương hiệu Giant hoặc Liv",
+      "en": "Giant and Liv branded components"
+    },
+    "term": 24,
+    "condition": {
+      "vi": "Theo trang toàn cầu của Liv: dành cho chủ đầu tiên của xe mua mới. Điều kiện ở Việt Nam có thể khác. Yên, tay nắm, dây quấn tay lái và bàn đạp là 1 năm nếu xe chưa đăng ký.",
+      "en": "From Liv's global page: for the first owner of a bike bought new. Terms in Vietnam may differ. Saddle, grips, bar tape and pedals have 1 year unless the bike is registered."
+    },
+    "vietnam": false,
+    "source_url": "https://www.liv-cycling.com/global/warranty-v2",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Liv",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Sơn và tem",
+      "en": "Paint and decals"
+    },
+    "term": 12,
+    "condition": {
+      "vi": "Theo trang toàn cầu của Liv: dành cho chủ đầu tiên của xe mua mới. Điều kiện ở Việt Nam có thể khác.",
+      "en": "From Liv's global page: for the first owner of a bike bought new. Terms in Vietnam may differ."
+    },
+    "vietnam": false,
+    "source_url": "https://www.liv-cycling.com/global/warranty-v2",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Liv",
+    "covers": [
+      "helmet",
+      "wear"
+    ],
+    "part": {
+      "vi": "Toàn bộ sản phẩm",
+      "en": "Whole product"
+    },
+    "term": 12,
+    "condition": {
+      "vi": "Trang toàn cầu của Liv không nêu riêng món này; mục dành cho sản phẩm không nêu tên ghi 1 năm, dành cho người mua đầu tiên. Điều kiện ở Việt Nam có thể khác.",
+      "en": "Liv's global page does not name this item; its line for items not named gives 1 year, for the first buyer. Terms in Vietnam may differ."
+    },
+    "vietnam": false,
+    "source_url": "https://www.liv-cycling.com/global/warranty-v2",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Trek",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Khung và phuộc cứng",
+      "en": "Frame and rigid fork"
+    },
+    "term": "lifetime",
+    "starts": "purchase",
+    "condition": {
+      "vi": "Dành cho chủ đầu tiên còn giữ chứng từ mua hàng. Không gồm hao mòn, tai nạn hoặc xe đã bị sửa đổi.",
+      "en": "For the first owner, with proof of purchase. Wear, accidents and modified bikes are excluded."
+    },
+    "vietnam": true,
+    "source_url": "https://www.trekbikes.com/international/en_IN_TL/warranty_policy/",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Trek",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Phụ tùng Trek và Bontrager, sơn và tem",
+      "en": "Trek and Bontrager parts, paint and decals"
+    },
+    "term": 24,
+    "starts": "purchase",
+    "condition": {
+      "vi": "Tính từ ngày mua, cần chứng từ mua hàng. Phụ tùng của hãng khác theo bảo hành của hãng đó.",
+      "en": "From the purchase date, with proof of purchase. Parts from other makers follow their own maker's warranty."
+    },
+    "vietnam": true,
+    "source_url": "https://www.trekbikes.com/international/en_IN_TL/warranty_policy/",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Bontrager",
+    "covers": [
+      "accessory"
+    ],
+    "part": {
+      "vi": "Toàn bộ sản phẩm",
+      "en": "Whole product"
+    },
+    "term": 24,
+    "starts": "purchase",
+    "condition": {
+      "vi": "Tính từ ngày mua, cần chứng từ mua hàng. Không gồm hao mòn, lắp sai hoặc tai nạn.",
+      "en": "From the purchase date, with proof of purchase. Wear, wrong assembly and accidents are excluded."
+    },
+    "vietnam": true,
+    "source_url": "https://www.trekbikes.com/international/en_IN_TL/warranty_policy/",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Specialized",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Khung và phuộc cứng Specialized",
+      "en": "Specialized frame and rigid fork"
+    },
+    "term": 24,
+    "starts": "purchase",
+    "condition": {
+      "vi": "Trọn đời cho chủ đầu tiên nếu đăng ký xe với Specialized trong 90 ngày sau khi mua. Không gồm phuộc nhún, va chạm và ăn mòn.",
+      "en": "Lifetime for the first owner if the bike is registered with Specialized within 90 days of purchase. Suspension forks, crashes and corrosion are excluded."
+    },
+    "vietnam": true,
+    "source_url": "https://www.specialized.com/sg/en/warranty",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Specialized",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Phụ tùng Specialized và sơn khung",
+      "en": "Specialized components and frame paint"
+    },
+    "term": 24,
+    "starts": "purchase",
+    "condition": {
+      "vi": "Tính từ ngày mua lẻ đầu tiên, cần chứng từ mua hàng. Phụ tùng của hãng khác theo bảo hành của hãng đó.",
+      "en": "From the first retail purchase, with proof of purchase. Parts from other makers follow their own maker's warranty."
+    },
+    "vietnam": true,
+    "source_url": "https://www.specialized.com/sg/en/warranty",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Canyon",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Khung, phuộc, cụm tay lái và cọc yên Canyon",
+      "en": "Canyon frame, fork, cockpit and seatpost"
+    },
+    "term": 72,
+    "condition": {
+      "vi": "Chỉ dành cho chủ đầu tiên, tính từ ngày nhận xe, với lỗi vật liệu hoặc gia công có sẵn khi giao. Đọc trên trang Singapore của Canyon; trang không nói rõ xe mua qua cửa hàng ở Việt Nam có được bảo hành hay không.",
+      "en": "First owner only, from the day of delivery, for material or manufacturing faults already there on delivery. Read on Canyon's Singapore page, which does not say whether a bike bought through a shop in Vietnam is covered."
+    },
+    "vietnam": false,
+    "source_url": "https://www.canyon.com/en-sg/customer-service/repair-spares-warranty/warranty-guarantee.html",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Canyon",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Linh kiện của hãng khác lắp trên xe",
+      "en": "Other makers' components on the bike"
+    },
+    "term": 24,
+    "condition": {
+      "vi": "Tối thiểu 2 năm trừ khi có quy định khác; không gồm hao mòn và va chạm. Đọc trên trang Singapore của Canyon; trang không nói rõ xe mua qua cửa hàng ở Việt Nam có được bảo hành hay không.",
+      "en": "At least 2 years unless stated otherwise; wear and crashes are excluded. Read on Canyon's Singapore page, which does not say whether a bike bought through a shop in Vietnam is covered."
+    },
+    "vietnam": false,
+    "source_url": "https://www.canyon.com/en-sg/customer-service/repair-spares-warranty/warranty-guarantee.html",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Brompton",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Khung chính",
+      "en": "Main frame"
+    },
+    "term": 24,
+    "condition": {
+      "vi": "7 năm nếu đăng ký xe trên trang My Brompton. Tính từ ngày bán, cần giữ hóa đơn.",
+      "en": "7 years if the bike is registered on My Brompton. From the date of sale; keep the invoice."
+    },
+    "vietnam": true,
+    "source_url": "https://global.brompton.com/support/knowledge/how-long-is-my-warranty",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Brompton",
+    "covers": [
+      "bike"
+    ],
+    "part": {
+      "vi": "Bộ phận không hao mòn khác",
+      "en": "Other parts that do not wear"
+    },
+    "term": 24,
+    "condition": {
+      "vi": "Lỗi sản xuất hoặc vật liệu. Không gồm má phanh, dây cáp, cọc yên, lốp và bộ truyền động.",
+      "en": "Manufacturing or material faults. Brake pads, cables, seat post, tyres and drivetrain are excluded."
+    },
+    "vietnam": true,
+    "source_url": "https://global.brompton.com/support/knowledge/how-long-is-my-warranty",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Brompton",
+    "covers": [
+      "bike/e-bike"
+    ],
+    "part": {
+      "vi": "Bộ phận điện",
+      "en": "Electric parts"
+    },
+    "term": 24,
+    "condition": {
+      "vi": "3 năm nếu đăng ký xe với Brompton.",
+      "en": "3 years if the bike is registered with Brompton."
+    },
+    "vietnam": true,
+    "source_url": "https://global.brompton.com/support/knowledge/how-long-is-my-warranty",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Bell",
+    "covers": [
+      "helmet"
+    ],
+    "part": {
+      "vi": "Toàn bộ mũ",
+      "en": "Whole helmet"
+    },
+    "term": 12,
+    "condition": {
+      "vi": "Người mua đầu tiên, có chứng từ mua hàng. Không gồm tai nạn, dùng sai cách, tự sửa đổi, hư hỏng do nước hoặc nhiệt.",
+      "en": "First buyer with proof of purchase. Accidents, misuse, modifications, water and heat damage are excluded."
+    },
+    "vietnam": true,
+    "source_url": "https://www.bellhelmets.com/warranty",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "CamelBak",
+    "covers": [
+      "accessory"
+    ],
+    "part": {
+      "vi": "Toàn bộ sản phẩm",
+      "en": "Whole product"
+    },
+    "term": "lifetime",
+    "condition": {
+      "vi": "Trang của hãng chỉ áp dụng cho hàng mua từ đại lý ủy quyền tại Hoa Kỳ, trong tuổi thọ của sản phẩm, với lỗi sản xuất. Hàng mua ở nơi khác: hỏi cửa hàng hoặc bộ phận quốc tế của CamelBak.",
+      "en": "The maker's page covers only purchases from authorised dealers in the United States, for the life of the product, against manufacturing faults. Bought elsewhere: ask the store or CamelBak's international team."
+    },
+    "vietnam": false,
+    "source_url": "https://www.camelbak.com/warranty",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Fizik",
+    "covers": [
+      "helmet",
+      "part"
+    ],
+    "part": {
+      "vi": "Toàn bộ sản phẩm",
+      "en": "Whole product"
+    },
+    "term": 24,
+    "condition": {
+      "vi": "Trang của hãng ghi bảo hành theo luật hai năm tính từ ngày giao hàng, cần chứng từ mua hàng. Danh sách nước của trang không có Việt Nam.",
+      "en": "The maker's page gives a two-year legal warranty from the delivery date, with proof of purchase. Its list of countries does not include Vietnam."
+    },
+    "vietnam": false,
+    "source_url": "https://www.fizik.com/pages/warranty-policy",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Maxxis",
+    "covers": [
+      "part/tyre"
+    ],
+    "part": {
+      "vi": "Lốp",
+      "en": "Tyre"
+    },
+    "term": 12,
+    "condition": {
+      "vi": "Tối đa 1 năm hoặc đến khi mòn hết gai, tùy điều nào đến trước. Trang của hãng chỉ áp dụng cho lốp dùng tại Bắc Mỹ.",
+      "en": "Up to 1 year or until the tread is worn out, whichever comes first. The maker's page covers only tyres used in North America."
+    },
+    "vietnam": false,
+    "source_url": "https://www.maxxis.com/us/warranty/bicycle-warranty",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Shimano",
+    "covers": [
+      "part/pedals"
+    ],
+    "part": {
+      "vi": "Toàn bộ sản phẩm",
+      "en": "Whole product"
+    },
+    "term": 24,
+    "starts": "purchase",
+    "condition": {
+      "vi": "Áp dụng tại Nam Á và Đông Nam Á, tính từ ngày mua lẻ, cần hóa đơn. Không gồm hao mòn, tự sửa đổi và dùng cho thuê hoặc thương mại.",
+      "en": "Applies in South and Southeast Asia, from the retail purchase, with the receipt. Wear, modification and rental or commercial use are excluded."
+    },
+    "vietnam": true,
+    "source_url": "https://bike.shimano.com/en-SG/support-and-service/warranty.html",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "SRAM",
+    "covers": [
+      "part/chain"
+    ],
+    "part": {
+      "vi": "Lỗi vật liệu hoặc gia công",
+      "en": "Faults in material or workmanship"
+    },
+    "term": 24,
+    "condition": {
+      "vi": "Chủ đầu tiên, có chứng từ mua hàng. Xích là bộ phận hao mòn nên không bảo hành phần mòn do sử dụng.",
+      "en": "First owner with proof of purchase. A chain is a wear part, so normal wear is not covered."
+    },
+    "vietnam": true,
+    "source_url": "https://www.sram.com/globalassets/document-hierarchy/sram-warranty/sram-and-zipp-warranty.pdf",
+    "read_on": "2026-12-23"
+  },
+  {
+    "brand": "Wahoo",
+    "covers": [
+      "electronics"
+    ],
+    "part": {
+      "vi": "Toàn bộ sản phẩm",
+      "en": "Whole product"
+    },
+    "term": 12,
+    "condition": {
+      "vi": "Người mua đầu tiên, dùng cá nhân, chỉ tại nước đã mua. Không gồm hao mòn, trầy xước và hư hỏng do nước.",
+      "en": "First buyer, private use, only in the country of purchase. Wear, scratches and water damage are excluded."
+    },
+    "vietnam": true,
+    "source_url": "https://www.wahoofitness.com/returns-and-warranty",
+    "read_on": "2026-12-23"
+  }
+]

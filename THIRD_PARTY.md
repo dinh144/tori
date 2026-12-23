@@ -76,6 +76,29 @@ MIT License, Copyright (c) 2021 Thang Le Quoc. The permission notice above appli
 file. IDs, editor names and empty paths were removed; the drawing is unchanged. The mark belongs to
 VNPAY and is not covered by the licenses above. Tori uses it only to label this payment method.
 
+## Opening film
+
+`frontend/src/film` and the posters in `frontend/public/film` are cut from three clips on Pexels, shortened,
+cropped, slowed and recoloured. Pexels License, https://www.pexels.com/license/ (read 23 December 2026):
+free to use and change, no credit required; the people and brands in a clip do not endorse the shop.
+
+- Wheel close up: Samson Katt, https://www.pexels.com/video/close-up-of-a-bicycle-wheel-5228664/
+- Rider from above: cottonbro studio, https://www.pexels.com/video/city-bird-s-eye-view-road-woman-4612892/
+- Rider on the road: Pavel Danilyuk, https://www.pexels.com/video/a-cyclist-on-the-road-5789978/
+
+## 3D models
+
+The files in `frontend/public/models` were made for this project after the makers' product photos.
+The products, names and marks on them belong to the brands. Sides that no photo shows are plain or estimated.
+
+- Modelled in Blender for this project: `specialized-sirrus-x-2-0`, `giant-recon-hl-900`, `giant-illuminator-light-combo`.
+- Built from the outline and surface of the maker's photo: `liv-zorya-long-finger-gloves`, `giant-podium-gel-gloves`.
+- Shape started from an image-to-3D model, then rebuilt and textured from the maker's photo:
+  `giant-path-mips`, `sahoo-le-saddle-bag`, `giant-transfer-long-sleeve-jersey`. Tools used, none of them shipped here:
+  TRELLIS.2, https://github.com/microsoft/TRELLIS.2 (MIT); nvdiffrast 0.4.0, https://github.com/NVlabs/nvdiffrast
+  (NVIDIA Source Code License: non-commercial, research or evaluation only); DINOv3 weights,
+  https://github.com/facebookresearch/dinov3 (DINOv3 License). These three models are for coursework, not for a real shop.
+
 ## Icons and share picture
 
 `favicon.ico`, `apple-touch-icon.png` and `icon-*.png` in `frontend/public` are renders of

@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useOptimistic, useState } from "react";
+import { startTransition, useEffect, useOptimistic, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { formatPrice, priceText } from "./api";
@@ -10,6 +10,7 @@ import { BrandLogo } from "./brand-logo";
 import { bikeCutout, cutouts } from "./cutouts";
 import { ProductPhoto } from "./media";
 import { RateCredit } from "./rate-credit";
+import { useReflow } from "./reflow";
 import { CardShapes, Nothing } from "./states";
 import { storeName, useStores } from "./use-stores";
 import { filterSizes, sizeRange } from "./variant-choices";
@@ -103,6 +104,10 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   }
 
   const items = swapped ? undefined : result?.key === key ? result.items : undefined;
+  // The last answer stays on the page until the next one is here, so its products can glide to their new places.
+  const listed = items === undefined && !swapped && result && JSON.parse(result.key)[0] === title ? result.items : items;
+  const list = useRef<HTMLUListElement>(null);
+  useReflow(list, listed, true);
   const price = (value: string) => formatPrice(Number(value), locale, "VND");
   const active: [string, string][] = [
     ...(group ? [[groupBy, groups.find((item) => item.key === group)!.name] as [string, string]] : []),
@@ -172,10 +177,10 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
         {active.length > 0 && <Button variant="ghost" className="filter-clear" onClick={clear}>{copy.clear}</Button>}
       </div>
     </div>
-    {!swapped && items === undefined && <CardShapes count={Math.min(result?.items?.length || 8, 12)} />}
+    {!swapped && items === undefined && !listed?.length && <CardShapes count={Math.min(result?.items?.length || 8, 12)} />}
     {items?.length === 0 && !swapped && active.length > 0 && <Nothing next={<Button onClick={clear}>{locale === "vi" ? "Xem tất cả" : "Show all"}</Button>}>{locale === "vi" ? "Bỏ bớt bộ lọc để thấy thêm sản phẩm." : "Remove a filter to see more products."}</Nothing>}
-    {!!items?.length && <ul className="shop-list" aria-label={title}>
-      {items.map((card, index) => <li key={card.slug}>
+    {!!listed?.length && <ul className="shop-list" aria-label={title} aria-busy={items === undefined || undefined} ref={list}>
+      {listed.map((card, index) => <li key={card.slug}>
         <Link className="shop-tile" to={path(card)} viewTransition={!!transitionName}>
           <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transitionName?.(card.slug) }}>
             <ProductPhoto slug={card.slug} path={card.poster_path} name="" locale={locale} upload loading={index < 2 ? "eager" : "lazy"} fetchPriority={index < 2 ? "high" : "auto"} sizes="(max-width: 760px) 38vw, 23vw" />

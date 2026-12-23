@@ -1477,9 +1477,9 @@ def test_split_delivery_one_weight_fee_and_store_scoped_dispatch(
         assert [row["store_id"] for row in scoped["shipments"]] == [stores[0]]
         assert len(scoped["units"]) == 1
         assert "total_minor" not in scoped and "net_minor" not in scoped["units"][0]
-        assert str(order_id) in {
-            row["id"] for row in staff.get("/api/admin/orders").json()
-        }
+        # Searched for: the first page is full of other tests' orders by now.
+        found = staff.get("/api/admin/orders", params={"q": str(order_id)})
+        assert [row["id"] for row in found.json()] == [str(order_id)]
         assert staff.get("/api/admin/revenue").status_code == 403
         assert staff.get("/api/admin/users").status_code == 403
         assert client.get(f"/api/admin/orders/{order_id}").status_code == 403

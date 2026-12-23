@@ -5,6 +5,7 @@ import { formatPrice } from "./api";
 import type { Locale } from "./api";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { actions } from "./handover";
+import { OpenWarrantyRequests, StaffWarranty } from "./staff-warranty";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Input } from "./components/ui/input";
 import { optionText } from "./variant-choices";
@@ -79,6 +80,7 @@ export function StaffOrders({ locale }: { locale: Locale }) {
   const filter = (change: Partial<typeof filters>) => { setFilters({ ...filters, ...change }); setOffset(0); };
   return <>
     <h1>{vi ? "Đơn hàng" : "Orders"}</h1>
+    <OpenWarrantyRequests locale={locale} />
     <form className="staff-actions" role="search" onSubmit={(event) => { event.preventDefault(); filter({ q: String(new FormData(event.currentTarget).get("q")).trim() }); }}>
       <Label className="grow">{vi ? "Tìm theo mã đơn, tên, điện thoại hoặc email" : "Search by order number, name, phone or email"}<Input type="search" name="q" maxLength={320} /></Label>
       <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
@@ -162,6 +164,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
         <p>{statusLabel(data.pickup.state, locale)} · {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(data.pickup.starts_at))}</p>
         {data.pickup.state === "booked" && data.cash?.state !== "cash_due" && <WaitButton busy={busy} error={problem} onClick={() => void act("/collect")}>{vi ? "Xác nhận đã nhận hàng" : "Mark collected"}</WaitButton>}
       </section>}
+      <StaffWarranty path={path} order={data} locale={locale} />
       {data.returns.map((claim) => <section key={claim.id} className="admin-panel">
         <h2>{claim.exchange ? vi ? "Đổi hàng" : "Exchange" : vi ? "Trả hàng" : "Return"} · {data.units.filter((unit) => unit.id === claim.unit_id).map((unit) => `${unit.name} · ${unit.sku}`)}</h2>
         <p>{statusLabel(claim.status, locale)} · {claim.reason}</p>

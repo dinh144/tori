@@ -12,6 +12,7 @@ import { finishPhotos } from "./media";
 import { ProductList } from "./product-list";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { sizeName, sortSizes } from "./variant-choices";
+import { ProductWarranty } from "./warranty";
 import { Loading, Nothing, ProductShape } from "./states";
 import { WheelTop } from "./wheel-top";
 import { FitFinder } from "./fit";
@@ -40,10 +41,12 @@ import "./account.css";
 import "./support.css";
 import "./workshop.css";
 import "./tokens.css";
+import "./motion.css";
 import "./bench.css";
 
 const Admin = lazyPage(async () => (await import("./admin")).Admin);
 const Account = lazyPage(async () => (await import("./account")).Account);
+const Privacy = lazyPage(async () => (await import("./privacy")).Privacy);
 const Support = lazyPage(async () => (await import("./support")).Support);
 const Workshop = lazyPage(async () => (await import("./workshop")).Workshop);
 const WorkshopBooking = lazyPage(async () => (await import("./workshop")).WorkshopBooking);
@@ -144,6 +147,7 @@ function BikePage({ locale, currency }: Display) {
             back={<Link className="back-link" to={`/bikes?category=${encodeURIComponent(bike.category)}`}>← {bike.category_name ?? bike.category}{bike.demo && ` · ${copy.demo}`}</Link>}
             extra={<Link className="link" to={`/compare?bike=${encodeURIComponent(bike.slug)}`}>{vi ? "So với xe khác" : "Compare with another"}</Link>} />
           <ProductFacts product={bike} locale={locale} />
+          <ProductWarranty slug={bike.slug} locale={locale} />
         </>} />
     </article>
     <ProductQuestions key={`${locale}:${bike.slug}`} locale={locale} slug={bike.slug} name={bike.name} />
@@ -312,6 +316,7 @@ function App() {
           <Route path="/compare" element={<Comparison locale={locale} currency={currency} />} />
           <Route path="/fit" element={<FitFinder locale={locale} />} />
           <Route path="/account/*" element={<Account locale={locale} />} />
+          <Route path="/privacy" element={<Privacy locale={locale} />} />
           <Route path="/assistant" element={<Assistant key={locale} locale={locale} />} />
           <Route path="/support" element={<Support locale={locale} />} />
           <Route path="/workshop" element={<Workshop locale={locale} />} />

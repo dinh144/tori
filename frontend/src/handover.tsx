@@ -26,7 +26,7 @@ export const actions = {
 
 type Card = {
   bike_unit_id: string; order_id: string; name: string; sku: string; size: string; finish: string;
-  lot: string; revision: number | null; ordinal: number; received_at: string; active: boolean; media: BikeMedia | null;
+  lot: string; serial?: string | null; revision: number | null; ordinal: number; received_at: string; active: boolean; media: BikeMedia | null;
   events: { id: number; kind: keyof typeof actions; position: string | null; sku: string; service?: string; lot: string; recorded_at: string }[];
   returns: { status: string; requested_at: string; unit_id: string }[];
   notices: { reason: string; withdrawn_at: string }[];
@@ -116,6 +116,7 @@ export function Bikes({ locale }: { locale: Locale }) {
           <h2>{card.name}</h2>
           <p>{card.sku} · #{card.ordinal} · {card.size} · {card.finish}</p>
           <p>{vi ? "Phiên bản" : "Revision"} {card.revision ?? "—"} · {vi ? "Lô" : "Lot"} {card.lot === "unverified" ? "—" : card.lot}</p>
+          <p>{vi ? "Số khung" : "Frame serial"}: {card.serial ?? (vi ? "chưa ghi nhận" : "not recorded")}</p>
           <h3>{vi ? "Lịch sử bàn giao" : "Handover history"}</h3>
           {!card.events.some(e => e.kind === "installed" || e.kind === "loose") && <p>{vi ? "Chưa có xác nhận lắp đặt." : "Installation unconfirmed."}</p>}
           {card.events.map(e => <p key={e.id}><small>{date(e.recorded_at)}</small><br />
@@ -123,6 +124,7 @@ export function Bikes({ locale }: { locale: Locale }) {
           {card.returns.map((r, i) => <p key={i}>{date(r.requested_at)} · {vi ? "Trả hàng" : "Return"} · {vi ? states[r.status] : r.status}</p>)}
           {card.notices.map((n, i) => <p key={i}>{date(n.withdrawn_at)} · {vi ? "Thu hồi xác nhận độ vừa" : "Fit withdrawn"} · {n.reason}</p>)}
           {active && <AddItem bike={card.bike_unit_id} locale={locale} />}
+          <Link to={"/orders/" + card.order_id}>{vi ? "Bảo hành và yêu cầu bảo hành" : "Warranty and warranty requests"}</Link>
           {!orderId && <Link to={"/orders/" + card.order_id + "/handover"}>{vi ? "Phiếu bàn giao" : "Handover Card"}</Link>}
         </div>
       </article>;

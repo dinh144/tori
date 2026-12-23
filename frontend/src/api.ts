@@ -36,6 +36,8 @@ export interface BikeMedia {
   angle_paths: string[];
   reference_size: string | null;
   photo_alts?: string[];
+  /** Where the camera stands to see the model as the photo does; only the shop's own models have it. */
+  orbit?: string;
 }
 
 export interface BikeDetail {

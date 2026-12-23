@@ -11,6 +11,9 @@ from sqlalchemy import Engine
 from starlette.middleware.base import RequestResponseEndpoint
 
 from tori.account import router as account_router
+from tori.account_deletion import router as account_deletion_router
+from tori.account_export import router as account_export_router
+from tori.account_security import router as account_security_router
 from tori.admin import router as admin_router
 from tori.admin_csv import router as admin_csv_router
 from tori.aftercare import router as aftercare_router
@@ -52,6 +55,7 @@ from tori.support import router as support_router
 from tori.vnpay import vnpay_settings
 from tori.vnpay_payments import router as vnpay_router
 from tori.vnpay_review import router as vnpay_review_router
+from tori.warranty import router as warranty_router
 
 
 def expire_cash_orders(engine: Engine) -> None:
@@ -92,6 +96,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Tori", lifespan=lifespan)
 app.include_router(auth_router, prefix="/api")
 app.include_router(account_router, prefix="/api")
+app.include_router(account_security_router, prefix="/api")
+app.include_router(account_export_router, prefix="/api")
+app.include_router(account_deletion_router, prefix="/api")
 app.include_router(order_access_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(photo_router, prefix="/api")
@@ -125,6 +132,7 @@ app.include_router(reviews_router, prefix="/api")
 app.include_router(handover_router, prefix="/api")
 app.include_router(journal_router, prefix="/api")
 app.include_router(rewards_router, prefix="/api")
+app.include_router(warranty_router, prefix="/api")
 
 
 @app.middleware("http")

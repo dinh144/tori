@@ -1,0 +1,32 @@
+/* The bike in 3D: it stands still in the middle, the scroll walks around it. */
+.turntable { position: relative; height: 260svh; }
+.turntable[data-still] { height: auto; }
+.turntable-stage { position: sticky; top: 0; height: 100svh; min-height: 34rem; overflow: hidden; }
+.turntable-stage::before { content: ""; position: absolute; inset: 0; background: radial-gradient(48% 56% at 50% 54%, #b4c4cd 0, #71879466 48%, #0000 80%); }
+.turntable h2 { position: absolute; left: var(--edge); top: clamp(1.5rem, 6svh, 4rem); z-index: 2; max-width: 7em; }
+.turntable-bike { position: absolute; left: 50%; top: 53%; width: min(62vw, 105svh); aspect-ratio: 1200 / 690; translate: -50% -50%; }
+.turntable-bike > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.turntable-bike .cutout { object-fit: contain; transition: opacity .5s; }
+.turntable-bike > model-viewer { inset: -30%; width: 160%; height: 160%; opacity: 0; background: none; pointer-events: none; transition: opacity .5s; }
+.turntable-bike[data-live] > model-viewer { opacity: 1; }
+.turntable-bike[data-live] .cutout { opacity: 0; }
+.turntable dl { position: absolute; left: var(--edge); bottom: clamp(1.5rem, 6svh, 4rem); z-index: 2; display: grid; gap: .7rem; width: min(17rem, 24vw); margin: 0; }
+.turntable dl > div { padding-left: 1rem; border-left: 3px solid color-mix(in srgb, var(--on-wheel) 30%, transparent); transition: border-color .4s, translate .6s var(--roll); }
+.turntable dl > [data-on] { border-color: var(--rim); translate: .5rem 0; }
+.turntable dt { color: var(--on-wheel-soft); font-size: var(--small); }
+/* Some makers list every part: three lines keep the heading clear; the bike's page has the full list. */
+.turntable dd { display: -webkit-box; margin: 0; overflow: hidden; font-weight: 600; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.turntable-deal { position: absolute; right: var(--edge); bottom: clamp(1.5rem, 6svh, 4rem); z-index: 2; display: grid; justify-items: end; gap: .3rem; max-width: 15rem; text-align: right; }
+.turntable-deal strong { font: 800 var(--h-2)/1.15 var(--display); letter-spacing: -.035em; }
+@media (max-width: 760px) {
+  .turntable-stage { min-height: 38rem; }
+  .turntable-bike { top: 42%; width: 98vw; }
+  .turntable dl { right: var(--edge); bottom: 10.5rem; width: auto; min-height: 4.5rem; }
+  .turntable dl > div { grid-area: 1 / 1; }
+  .turntable:not([data-still]) dl > div { opacity: 0; transition: opacity .3s; }
+  .turntable:not([data-still]) dl > [data-on] { opacity: 1; }
+  .turntable-deal { right: auto; left: var(--edge); bottom: 1.5rem; justify-items: start; max-width: none; text-align: left; }
+  .turntable[data-still] .turntable-stage { display: grid; gap: var(--s-3); height: auto; padding: var(--s-4) var(--edge); }
+  .turntable[data-still] :is(h2, dl, .turntable-deal, .turntable-bike) { position: relative; inset: auto; width: auto; translate: none; }
+  .turntable[data-still] dl > div { grid-area: auto; }
+}

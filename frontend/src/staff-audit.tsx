@@ -7,6 +7,7 @@ import { useAdminData } from "./staff-request";
 import { Loading, Nothing } from "./states";
 
 const actions = {
+  "account.delete": ["Xóa tài khoản khách", "Delete customer account"],
   "product.edit": ["Sửa sản phẩm", "Edit product"],
   "stock.receive": ["Nhập kho", "Receive stock"],
   "stock.adjust": ["Điều chỉnh tồn kho", "Adjust stock"],
@@ -42,8 +43,10 @@ const actions = {
   "shipment.dispatch": ["Gửi hàng", "Dispatch shipment"],
   "shipment.deliver": ["Giao hàng xong", "Mark delivered"],
   "transfer.update": ["Chuyển kho", "Stock transfer"],
+  "warranty.update": ["Xử lý yêu cầu bảo hành", "Update warranty request"],
   "order.collect": ["Khách nhận hàng", "Order collected"],
   "order.handover": ["Bàn giao xe", "Bike handover"],
+  "order.serial": ["Ghi số khung xe", "Record frame serial"],
   "repair.quote": ["Lập báo giá sửa chữa", "Issue repair quote"],
   "repair.work": ["Ghi công việc sửa chữa", "Record repair work"],
   "review.moderate": ["Kiểm duyệt đánh giá", "Moderate review"],

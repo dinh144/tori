@@ -118,8 +118,9 @@ The cards are authoritative, and the model is told to leave numbers to them. A
 streamed sentence that still states a price, a stock level or a size must match
 the record, read in this turn, of the product it is said about; counts are checked
 per store. Spelled-out prices, advice on a size without a size-chart result,
-offers and percentages off, warranty periods (the shop records none), and a price
-or stock level next to a product that was not read never pass. Such a sentence is
+offers and percentages off, warranty periods (the assistant does not read the
+recorded terms), and a price or stock level next to a product that was not read
+never pass. Such a sentence is
 replaced by a note that fits the kind of claim, once per kind in an answer. The
 check is strict, so a true but unclear sentence can be replaced too. The visitor's
 own budget passes as a limit ("no bike under 10 million") or as an opening ("with

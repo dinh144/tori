@@ -1,0 +1,8 @@
+.warranty-terms dd p { margin: .25rem 0 0; font-weight: 400; color: var(--muted); }
+.warranty-terms > p { margin-top: 1rem; }
+.warranty-terms a { text-decoration: underline; }
+.order-warranty { padding-block: 1rem; border-top: 1px solid var(--line); }
+.order-warranty dl { margin: 0; }
+.order-warranty dl > div { padding-block: .75rem; border-top: 1px solid var(--line); }
+.order-warranty dd { margin: 0; }
+.order-warranty summary { min-height: 2.75rem; padding-block: .6rem; font-weight: 600; cursor: pointer; }

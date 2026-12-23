@@ -12,6 +12,8 @@ type Stage = {
   turnGear: (degrees: number) => void;
   /** The wheel sizes came into view: show them one after another. */
   rollSizes: () => void;
+  /** Walk around the bike in 3D; 1 is one full round. */
+  walk: (progress: number) => void;
 };
 
 // Each bike stands still for 14% of the scroll at both ends of its turn.
@@ -37,9 +39,33 @@ export function startHomeMotion(home: HTMLElement, stage: Stage): HomeMotion {
   let ride: ScrollTrigger | undefined;
   const context = gsap.context((self) => {
     const find = (selector: string) => self.selector!(selector) as Element[];
+    const [film, frame, picture, ring] = [".film", ".film-frame", ".film-window", ".film-ring"].map((name) => find(name)[0] as HTMLElement);
+    // The film lies over the wheel. Scrolling closes it into a wheel of its own, which rolls away as the first bike rolls in.
+    const whole = () => Math.hypot(frame.clientWidth, frame.clientHeight) / 2;
+    const iris = () => ring.offsetWidth / 2 - 48;
+    const away = () => frame.clientWidth / 2 + ring.offsetWidth / 2;
+    const place = () => {
+      const left = 1 - gsap.utils.clamp(0, 1, ((opening.scrollTrigger?.progress ?? 1) - .58) / .42);
+      stage.turn(left ? -.95 * left ** 3 : held((ride?.progress ?? 0) * (stage.bikes() - 1)));
+    };
+    const opening = gsap.timeline({
+      defaults: { ease: "none" },
+      scrollTrigger: { trigger: film, start: "top top", end: "bottom bottom", scrub: true, invalidateOnRefresh: true, onUpdate: place },
+    });
+    opening
+      .fromTo(picture, { clipPath: () => `circle(${whole()}px at 50% 50%)` }, { clipPath: () => `circle(${iris()}px at 50% 50%)`, duration: .55, ease: "power1.inOut" }, 0)
+      .fromTo(ring, { scale: () => whole() / iris(), autoAlpha: 1 }, { scale: 1, duration: .55, ease: "power1.inOut" }, 0)
+      .fromTo(ring, { rotation: -70 }, { rotation: 0, duration: .6 }, 0)
+      .to(".film-words", { autoAlpha: 0, y: -40, duration: .22 }, 0)
+      .to(picture, { "--scrim": 0, duration: .35 }, 0)
+      .to(".film-switch", { autoAlpha: 0, duration: .08 }, .62)
+      .to([picture, ring], { x: away, duration: .4, ease: "power2.in" }, .6)
+      .to(ring, { rotation: () => away() / iris() * 180 / Math.PI, duration: .4, ease: "power2.in" }, .6);
     ride = ScrollTrigger.create({
-      trigger: ".ride", start: "top top", end: "bottom bottom",
-      onUpdate: ({ progress }) => stage.turn(held(progress * (stage.bikes() - 1))),
+      trigger: ".ride", start: () => `top top-=${film.offsetHeight - frame.offsetHeight}`, end: "bottom bottom", onUpdate: place,
+    });
+    if (find(".turntable").length) ScrollTrigger.create({
+      trigger: ".turntable", start: "top top", end: "bottom bottom", onUpdate: ({ progress }) => stage.walk(progress),
     });
     ScrollTrigger.create({
       trigger: ".orbit", start: "top bottom", end: "bottom top",

@@ -164,7 +164,7 @@ test("opens riding gear with the keyboard under reduced motion", async ({ page }
   await page.goto("/");
   const action = page.getByRole("link", { name: "Xem đồ đi xe", exact: true });
   await expect(action).toHaveAttribute("href", "/riding-gear");
-  for (let tab = 0; tab < 30; tab++) {
+  for (let tab = 0; tab < 40; tab++) {
     await page.keyboard.press("Tab");
     if (await action.evaluate((link) => link === document.activeElement)) break;
   }

@@ -1,0 +1,63 @@
+import { useState } from "react";
+import type { Locale } from "./api";
+import { ConfirmButton } from "./confirm-button";
+import { LoadStatus, PageButtons } from "./staff-desk-controls";
+import { request, RequestError, useAdminData } from "./staff-request";
+
+type Deletion = { id: string; email: string; requested_at: string; blockers: string[] };
+
+// The server's page size: requests it can confirm come first.
+const pageSize = 50;
+
+const reasons: Record<string, [string, string]> = {
+  open_order: ["Đơn hàng chưa xong: chưa thanh toán, chưa giao hoặc chưa nhận", "An order is open: not paid, not delivered or not collected"],
+  open_return: ["Yêu cầu trả hàng chưa xử lý xong", "A return is still open"],
+  pending_refund: ["Còn khoản hoàn tiền chưa hoàn tất", "A refund is not finished"],
+  workshop: ["Có lịch hẹn hoặc xe đang ở xưởng", "A workshop visit is booked or the bike is in the workshop"],
+  waiting_points: ["Có điểm thưởng đang chờ, chưa dùng được", "Reward points are on hold and not usable yet"],
+  staff_account: ["Đây là tài khoản nhân viên. Hãy đổi vai trò về khách hàng trước", "This is a staff account. Change its role to customer first"],
+};
+
+export function StaffDeletions({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [offset, setOffset] = useState(0);
+  const { data, error } = useAdminData<Deletion[]>(`/admin/account-deletions?offset=${offset}&v=${version}`);
+
+  async function confirm(row: Deletion) {
+    setBusy(true);
+    setNotice("");
+    try {
+      await request(`/admin/account-deletions/${row.id}/confirm`, { method: "POST" });
+      setNotice(vi ? "Đã xóa dữ liệu cá nhân của tài khoản." : "The account's personal data was deleted.");
+    } catch (failure) {
+      const status = failure instanceof RequestError ? failure.status : 0;
+      setNotice(status === 409 ? (vi ? "Chưa xóa được: có việc còn dở. Xem lý do bên dưới." : "Not deleted: something is still open. See the reason below.")
+        : status === 404 ? (vi ? "Khách đã rút yêu cầu, hoặc yêu cầu đã được xác nhận." : "The customer withdrew the request, or it is already confirmed.")
+        : status === 401 ? (vi ? "Chưa xóa: bước này cần lần đăng nhập trong 15 phút gần đây. Hãy đăng xuất, đăng nhập lại rồi xác nhận." : "Not deleted: this step needs a sign-in from the last 15 minutes. Sign out, sign in again, then confirm.")
+        : (vi ? "Không xác nhận được. Danh sách đang được tải lại." : "Could not confirm. Reloading the list."));
+    } finally {
+      setVersion((value) => value + 1);
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <h1>{vi ? "Yêu cầu xóa tài khoản" : "Account deletion requests"}</h1>
+    <p>{vi ? "Xác nhận sẽ xóa vĩnh viễn dữ liệu cá nhân. Đơn hàng và thanh toán được giữ lại nhưng không còn tên khách." : "Confirming deletes the personal data for good. Orders and payments stay, without the customer's name."}</p>
+    <p role="status">{notice}</p>
+    {!data ? <LoadStatus locale={locale} error={error} /> : !data.length ? <p>{vi ? "Không có yêu cầu nào đang chờ." : "No requests are waiting."}</p> : <div className="staff-panels">
+      {data.map((row) => <section className="admin-panel" key={row.id} aria-label={row.email}>
+        <h2>{row.email}</h2>
+        <p>{vi ? "Gửi lúc" : "Requested"}: {new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(row.requested_at))}</p>
+        {row.blockers.length > 0 && <><p>{vi ? "Chưa thể xác nhận vì:" : "Cannot be confirmed yet:"}</p><ul>{row.blockers.map((code) => <li key={code}>{reasons[code]?.[vi ? 0 : 1] ?? code}</li>)}</ul></>}
+        <div className="staff-actions"><ConfirmButton locale={locale} disabled={busy || row.blockers.length > 0} onConfirm={() => void confirm(row)}
+          label={vi ? "Xác nhận xóa" : "Confirm deletion"} title={vi ? "Xóa dữ liệu của khách này?" : "Delete this customer's data?"}
+          text={vi ? `${row.email} sẽ mất tài khoản. Không thể hoàn tác.` : `${row.email} will lose the account. This cannot be undone.`} /></div>
+      </section>)}
+    </div>}
+    {(offset > 0 || data?.length === pageSize) && <PageButtons locale={locale} offset={offset} go={setOffset} size={pageSize} more={data?.length === pageSize} />}
+  </>;
+}

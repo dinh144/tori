@@ -36,9 +36,12 @@ test("rolls to a chosen type when motion is allowed", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   await expect(page.locator("html")).toHaveClass(/lenis/);
+  await page.getByRole("button", { name: "Lăn tiếp" }).click();
+  // The film rolls away over nine tenths of a screen, then every bike has a screen of its own.
+  await expect.poll(() => page.evaluate(() => scrollY / innerHeight)).toBeCloseTo(.9, 1);
   await kinds(page).getByRole("button", { name: "Xe gấp" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Gấp lại, mang lên nhà." })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => scrollY / innerHeight)).toBeCloseTo(2, 1);
+  await expect.poll(() => page.evaluate(() => scrollY / innerHeight)).toBeCloseTo(2.9, 1);
   await page.getByRole("link", { name: "Xem xe", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Khám phá xe đạp." })).toBeVisible();
   await expect(page.locator("html")).not.toHaveClass(/lenis/);
@@ -51,6 +54,7 @@ test("stays still and loads no motion code under reduced motion", async ({ page 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Đủ đồ rồi hẵng đi." })).toBeVisible();
+  await kinds(page).scrollIntoViewIfNeeded();
   const before = await page.evaluate(() => scrollY);
   await kinds(page).getByRole("button", { name: "Xe phố" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Phố đông, mình vẫn lướt." })).toBeVisible();
@@ -118,6 +122,7 @@ test("says where to pick up and how long a return may take, without moving the m
   await page.goto("/");
   await expect(page.getByText("Nhận miễn phí tại cửa hàng.")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
+  await page.getByRole("button", { name: "Lăn tiếp" }).click();
   const shop = page.getByRole("link", { name: "Xem xe", exact: true });
   const before = await shop.boundingBox();
   answer();

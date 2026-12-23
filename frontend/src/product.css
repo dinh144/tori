@@ -34,6 +34,11 @@ main:has(> .product) > .reviews { width: calc(100% - 2 * var(--edge)); max-width
 .viewer[data-free] .no-photo { position: absolute; left: 50%; bottom: 1.5rem; width: min(14rem, 60%); aspect-ratio: 1; padding: 1.5rem; translate: -50% 0; border: 3px solid var(--border); border-radius: 50%; background: none; }
 .viewer[data-free] .model { position: absolute; inset: 0; }
 .viewer[data-free] .model.loaded { background: none; }
+.viewer[data-free] .product-still[data-fit] { transition: opacity .4s, visibility 0s .4s; }
+.viewer[data-free] .product-still[data-fit][data-hidden] { opacity: 0; }
+.model-fit { position: absolute; }
+.viewer[data-free] .model-fit .model { inset: -30%; width: 160%; height: 160%; background: none; opacity: 0; transition: opacity .4s; }
+.viewer[data-free] .model-fit .model.loaded { opacity: 1; }
 .viewer[data-free] .stage-action { position: absolute; right: max(var(--edge), 50vw - var(--page) / 2 + var(--edge)); top: .7rem; z-index: 3; }
 .viewer[data-free] .media-controls { position: absolute; right: max(var(--edge), 50vw - var(--page) / 2 + var(--edge)); top: 4.2rem; z-index: 3; display: grid; justify-items: end; gap: .6rem; width: 8rem; margin: 0; }
 .viewer[data-free] > p { position: absolute; left: 50%; top: 40%; z-index: 3; margin: 0; padding: .6rem 1.2rem; translate: -50% 0; border-radius: var(--round); background: var(--panel); }

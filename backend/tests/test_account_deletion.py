@@ -1,0 +1,784 @@
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import pytest
+import test_abuse_limits
+import test_account_data
+import test_checkout
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+from test_account_data import Person, Shop, customer_life, visitor, warranty_life
+from test_account_security import mails
+from test_cash import sign_in
+from test_checkout import audit_mark, pay_request, pickup_slot
+
+from tori.account_deletion import blockers, erase, page_size
+from tori.account_mail import queue_proof
+from tori.auth import passwords
+from tori.db import Base, database_engine
+from tori.models import (
+    AccountDeletion,
+    AdminAuditEvent,
+    Assessment,
+    Booking,
+    FrameSerial,
+    Identity,
+    Order,
+    OrderClaim,
+    OrderHistory,
+    Payment,
+    Refund,
+    RepairQuote,
+    ReturnClaim,
+    ReturnPhoto,
+    RewardEntry,
+    SupportMessage,
+    SupportThread,
+    User,
+    WarrantyRequest,
+)
+from tori.models import Session as LoginSession
+from tori.orders import close_without_capture
+from tori.rates import database_time
+
+pytestmark = test_checkout.pytestmark
+checkout_data = test_checkout.checkout_data
+shop = test_account_data.shop
+accessory = test_account_data.accessory
+own_url = "/api/me/deletion"
+desk_url = "/api/admin/account-deletions"
+
+
+def requested(client: TestClient) -> None:
+    response = client.post(own_url)
+    assert response.status_code == 200, response.text
+    assert response.json()["requested_at"] is not None
+
+
+def desk_pages(admin: TestClient) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for offset in range(0, 10_000, page_size):
+        listed = admin.get(desk_url, params={"offset": offset})
+        assert listed.status_code == 200, listed.text
+        assert listed.headers["Cache-Control"] == "no-store"
+        page: list[dict[str, object]] = listed.json()
+        rows += page
+        if len(page) < page_size:
+            return rows
+    raise AssertionError("The desk never reached its last page")
+
+
+def waiting(admin: TestClient, person: Person) -> dict[str, object] | None:
+    # Other tests leave blocked requests open, so look through every page.
+    return next(
+        (row for row in desk_pages(admin) if row["email"] == person.email), None
+    )
+
+
+def confirm(admin: TestClient, person: Person) -> tuple[int, object]:
+    row = waiting(admin, person)
+    assert row is not None
+    result = admin.post(f"{desk_url}/{row['id']}/confirm")
+    return result.status_code, result.json()["detail"] if result.content else None
+
+
+def traces(mark: str) -> set[str]:
+    """Every table that still holds the text anywhere, whatever the column."""
+    with Session(database_engine()) as db:
+        return {
+            name
+            for name in Base.metadata.tables
+            if db.scalar(
+                text(f'SELECT 1 FROM "{name}" t WHERE t::text LIKE :mark LIMIT 1'),
+                {"mark": f"%{mark}%"},
+            )
+        }
+
+
+def photos(person: Person) -> int | None:
+    with Session(database_engine()) as db:
+        return db.scalar(
+            select(func.count()).where(ReturnPhoto.order_id == person.order)
+        )
+
+
+@accessory
+def test_confirmed_deletion_removes_the_person_and_keeps_the_accounts(
+    shop: Shop,
+) -> None:
+    other, person = customer_life(shop), customer_life(shop)
+    before = traces(other.mark)
+    assert traces(person.mark) == before
+    assert photos(person) == photos(other) == 2
+    assert {"users", "orders", "quotes", "outbox_jobs", "assessments"} <= before
+    revenue = shop.admin.get("/api/admin/revenue").json()
+    page = f"/api/admin/orders/{person.order}"
+    order = shop.admin.get(page).json()
+
+    requested(person.client)
+    row = waiting(shop.admin, person)
+    assert row is not None and row["blockers"] == []
+    mark = audit_mark()
+    assert confirm(shop.admin, person) == (204, None)
+
+    assert traces(person.mark) == set()
+    assert traces(other.mark) == before
+    assert (photos(person), photos(other)) == (0, 2)
+    # The books still add up, and the desk can still open the order.
+    assert shop.admin.get("/api/admin/revenue").json() == revenue
+    after = shop.admin.get(page)
+    assert after.status_code == 200, after.text
+    for name in ("state", "cash", "units"):
+        assert after.json()[name] == order[name], name
+    with Session(database_engine()) as db:
+        payment = db.get(Payment, person.order)
+        assert payment is not None and payment.state == "cash_received"
+        user = db.get(User, person.id)
+        assert user is not None and not user.active and user.password_hash is None
+        assert user.email == f"deleted-{person.id}@deleted.invalid"
+        [event] = db.scalars(select(AdminAuditEvent).where(AdminAuditEvent.id > mark))
+        assert (event.actor_id, event.action, event.subject_id, event.store_id) == (
+            shop.admin_id,
+            "account.delete",
+            str(person.id),
+            None,
+        )
+        # Points are part of the books: the database refuses to change them.
+        kept = select(func.count()).where(RewardEntry.user_id == person.id)
+        assert db.scalar(kept) == 1
+    # The review was public without a name, and stays so.
+    reviews = shop.admin.get(f"/api/products/{shop.sku}/reviews").json()
+    assert {"rating": 5, "body": person.review} in reviews
+
+    assert person.client.get("/api/me").status_code == 401
+    login = {"email": person.email, "password": "local-test"}
+    assert visitor(uuid4().hex).post("/api/auth/login", json=login).status_code == 401
+    assert mails(person.email) == []
+    assert waiting(shop.admin, person) is None
+
+    # The same person can come back, as someone the shop has never met.
+    with Session(database_engine()) as db, db.begin():
+        again = User(email=person.email, password_hash=passwords.hash("local-test"))
+        db.add(again)
+        db.flush()
+        db.add(
+            Identity(
+                provider="google", subject=f"google-{person.mark}", user_id=again.id
+            )
+        )
+    fresh = visitor(uuid4().hex)
+    assert fresh.post("/api/auth/login", json=login).status_code == 200
+    data = fresh.post("/api/me/export").json()
+    assert (data["orders"], data["support"], data["addresses"]) == ([], [], [])
+
+
+def warranty_rows(
+    person: Person,
+) -> tuple[list[tuple[str, str, str | None]], list[object]]:
+    with Session(database_engine()) as db:
+        claims = db.execute(
+            select(
+                WarrantyRequest.status, WarrantyRequest.fault, WarrantyRequest.note
+            ).where(WarrantyRequest.order_id == person.order)
+        ).tuples()
+        notes = db.scalars(
+            select(OrderHistory.details)
+            .where(
+                OrderHistory.order_id == person.order,
+                OrderHistory.operation.startswith("warranty:"),
+            )
+            .order_by(OrderHistory.id)
+        ).all()
+        return list(claims), list(notes)
+
+
+def frame(serial: str) -> tuple[str, bool] | None:
+    with Session(database_engine()) as db:
+        row = db.execute(
+            select(FrameSerial.brand, FrameSerial.holds).where(
+                FrameSerial.serial == serial
+            )
+        ).one_or_none()
+        return None if row is None else (row.brand, row.holds)
+
+
+@accessory
+def test_warranty_words_go_and_the_claim_and_frame_stay(shop: Shop) -> None:
+    other, person = customer_life(shop), customer_life(shop)
+    kept, serial = warranty_life(shop, other), warranty_life(shop, person)
+    assert {"warranty_requests", "order_history"} <= traces(person.mark)
+    theirs = warranty_rows(other)
+
+    requested(person.client)
+    assert confirm(shop.admin, person) == (204, None)
+
+    assert traces(person.mark) == set()
+    # The brand and the books still see which bike was claimed and how it ended.
+    assert warranty_rows(person) == (
+        [("refused", "[deleted]", "[deleted]")],
+        [None, {"note": "[deleted]"}],
+    )
+    assert frame(serial) == frame(kept) == ("Tori", True)
+    assert warranty_rows(other) == theirs
+
+
+@accessory
+def test_a_claimed_guest_order_goes_with_the_account(shop: Shop) -> None:
+    """The guest's own cart, prices, letters and mailed links carry data as well."""
+    mark = f"pii-{uuid4().hex[:24]}"
+    guest, client = visitor(uuid4().hex), visitor(uuid4().hex)
+    order_id = test_account_data.place(guest, shop, mark, None)
+    email = sign_in(client)
+    with Session(database_engine()) as db, db.begin():
+        close_without_capture(db, order_id)
+        user_id = db.scalars(select(User.id).where(User.email == email)).one()
+        db.add(OrderClaim(order_id=order_id, user_id=user_id))
+        queue_proof(db, "access", f"{mark}@example.test", order_id=order_id)
+        thread = SupportThread(order_id=order_id, first_id=uuid4())
+        db.add(thread)
+        db.flush()
+        db.add(
+            SupportMessage(
+                thread_id=thread.id,
+                seq=1,
+                sender_id=order_id,
+                staff=False,
+                client_id=uuid4(),
+                body=f"I am {mark}",
+            )
+        )
+    assert {"mail_proofs", "support_messages", "quotes"} <= traces(mark)
+    requested(client)
+    [row] = [row for row in shop.admin.get(desk_url).json() if row["email"] == email]
+    done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
+    assert done.status_code == 204, done.text
+    assert traces(mark) == traces(email) == set()
+
+
+@accessory
+def test_a_guest_visit_under_the_proven_address_loses_its_contact(
+    shop: Shop,
+) -> None:
+    client = visitor(uuid4().hex)
+    email = sign_in(client)
+    other = f"{uuid4().hex}@example.test"
+    days = test_abuse_limits.open_days(shop.stores[0], 2)
+    visits = []
+    for day, contact in zip(days, (email.upper(), other), strict=True):
+        booked = test_abuse_limits.book(
+            visitor(uuid4().hex), shop.stores[0], test_abuse_limits.at(day, 0), contact
+        )
+        assert booked.status_code == 201, booked.text
+        visits.append(UUID(booked.json()["id"]))
+
+    requested(client)
+    [row] = [row for row in desk_pages(shop.admin) if row["email"] == email]
+    assert row["blockers"] == []
+    done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
+    assert done.status_code == 204, done.text
+    with Session(database_engine()) as db:
+        mine, theirs = (db.get_one(Assessment, visit) for visit in visits)
+        assert mine.request_data["contact"] is None
+        assert theirs.request_data["contact"] == other
+
+
+@accessory
+def test_request_can_be_withdrawn_until_it_is_confirmed(shop: Shop) -> None:
+    person = customer_life(shop)
+    client = person.client
+    assert client.get(own_url).json() == {"requested_at": None}
+    assert client.delete(own_url).status_code == 404
+    requested(client)
+    first = client.get(own_url).json()
+    requested(client)
+    assert client.get(own_url).json() == first
+    # Someone else may be using the open session: the owner hears about it, once.
+    [notice] = [m for m in mails(person.email) if m.purpose == "deletion_requested"]
+    assert notice.link.endswith("/account/security") and "token" not in notice.link
+
+    row = waiting(shop.admin, person)
+    assert row is not None
+    assert client.delete(own_url).status_code == 204
+    assert client.get(own_url).json() == {"requested_at": None}
+    assert waiting(shop.admin, person) is None
+    assert shop.admin.post(f"{desk_url}/{row['id']}/confirm").status_code == 404
+    assert client.get("/api/me").status_code == 200
+
+    requested(client)
+    requested_again = waiting(shop.admin, person)
+    assert requested_again is not None and requested_again["id"] != row["id"]
+    client.delete(own_url)
+    requested(client)
+    client.delete(own_url)
+    assert client.post(own_url).status_code == 429
+
+
+Change = Callable[[Session, Person], None]
+
+
+def set_refund(db: Session, person: Person) -> None:
+    db.add(
+        Refund(
+            order_id=person.order,
+            settlement_key=f"cash:{person.order}",
+            operation=f"test:{uuid4()}",
+            amount_minor=1,
+            status="cash_due",
+        )
+    )
+
+
+def set_return(status: str) -> Change:
+    def change(db: Session, person: Person) -> None:
+        claim = db.get(ReturnClaim, UUID(person.claim))
+        assert claim is not None
+        claim.status = status
+
+    return change
+
+
+def set_payment(db: Session, person: Person) -> None:
+    payment = db.get(Payment, person.closed_order)
+    assert payment is not None
+    payment.review_reason = "settlement_mismatch"
+
+
+def set_order(db: Session, person: Person) -> None:
+    order = db.get(Order, person.closed_order)
+    assert order is not None
+    order.state = "checking"
+
+
+def set_booking(state: str) -> Change:
+    def change(db: Session, person: Person) -> None:
+        booking = db.get(Booking, UUID(person.booking))
+        assert booking is not None
+        booking.state = state
+
+    return change
+
+
+def set_repair(decision: str | None, work: str | None) -> Change:
+    def change(db: Session, person: Person) -> None:
+        visit = db.get(Booking, UUID(person.booking))
+        assert visit is not None
+        visit.state = "completed"
+        job = None
+        if work is not None:
+            values = {
+                column.key: getattr(visit, column.key)
+                for column in Booking.__table__.columns
+            }
+            job = Booking(**{**values, "id": uuid4(), "reason": work})
+            db.add(job)
+            db.flush()
+        author = db.scalars(select(User.id).where(User.role == "admin").limit(1)).one()
+        db.add(
+            RepairQuote(
+                assessment_id=visit.id,
+                version=1,
+                author_id=author,
+                issued_at=database_time(db),
+                reason="Worn chain",
+                decision=decision,
+                work_booking_id=job and job.id,
+            )
+        )
+
+    return change
+
+
+def set_points(db: Session, person: Person) -> None:
+    now = database_time(db)
+    db.add(
+        RewardEntry(
+            key=f"earn:{person.closed_order}",
+            order_id=person.closed_order,
+            user_id=person.id,
+            kind="earn",
+            points=10,
+            usable_at=now + timedelta(days=3),
+            expires_at=now + timedelta(days=300),
+        )
+    )
+
+
+def set_role(db: Session, person: Person) -> None:
+    db.execute(update(User).where(User.id == person.id).values(role="admin"))
+
+
+cases: list[tuple[Change, list[str]]] = [
+    (set_order, ["open_order"]),
+    (set_payment, ["open_order"]),
+    (set_refund, ["pending_refund"]),
+    (set_return("approved"), ["open_return"]),
+    (set_return("withdrawn"), []),
+    (set_return("exchanged"), []),
+    (set_booking("booked"), ["workshop"]),
+    (set_booking("checked_in"), ["workshop"]),
+    (set_booking("no_show"), []),
+    (set_repair(None, None), ["workshop"]),
+    (set_repair("accepted", "paused"), ["workshop"]),
+    (set_repair("accepted", "finished"), []),
+    (set_repair("refused", None), []),
+    (set_points, ["waiting_points"]),
+    (set_role, ["staff_account"]),
+]
+
+
+@accessory
+def test_open_business_blocks_confirmation(shop: Shop) -> None:
+    person = customer_life(shop)
+    for change, reasons in cases:
+        with Session(database_engine()) as db:
+            change(db, person)
+            db.flush()
+            user = db.get(User, person.id, populate_existing=True)
+            assert user is not None
+            assert blockers(db, user) == reasons, change
+            db.rollback()
+
+    # The desk sees the reasons, and confirming anyway changes nothing.
+    requested(person.client)
+    with Session(database_engine()) as db, db.begin():
+        set_refund(db, person)
+        set_booking("checked_in")(db, person)
+    reasons = ["pending_refund", "workshop"]
+    row = waiting(shop.admin, person)
+    assert row is not None and row["blockers"] == reasons
+    before = traces(person.mark)
+    assert confirm(shop.admin, person) == (
+        409,
+        {"code": "deletion_blocked", "reasons": reasons},
+    )
+    assert traces(person.mark) == before
+    assert person.client.get("/api/me").status_code == 200
+
+
+@accessory
+def test_goods_on_their_way_block_confirmation(shop: Shop) -> None:
+    """Orders placed through the shop itself, at each step before the goods arrive."""
+    person = customer_life(shop)
+    requested(person.client)
+    delivery = test_account_data.place(
+        person.client, shop, person.mark, "cash_delivery"
+    )
+    desk = f"/api/admin/orders/{delivery}"
+    detail = person.client.get(f"/api/orders/{delivery}").json()
+    shipment = f"{desk}/shipments/{detail['shipments'][0]['id']}"
+
+    def open_now() -> object:
+        row = waiting(shop.admin, person)
+        assert row is not None
+        return row["blockers"]
+
+    assert open_now() == ["open_order"]
+    sent = shop.staff.post(f"{shipment}/dispatch", json={"tracking": "VN1"})
+    assert sent.status_code == 200 and open_now() == ["open_order"]
+    collect = {"action": "collect", "amount_minor": detail["total_minor"]}
+    paid = shop.staff.post(
+        f"{shipment}/cash", headers={"Idempotency-Key": "paid"}, json=collect
+    )
+    assert paid.status_code == 200 and open_now() == []
+
+    terms: dict[str, int | str] = {
+        "pickup_store_id": shop.stores[0],
+        "pickup_slot_id": pickup_slot(shop.stores[0]),
+        "payment_method": "cash_pickup",
+    }
+    body = {**pay_request(person.client, shop.sku, 1, **terms)}
+    placed = person.client.post(
+        "/api/orders",
+        headers={"Idempotency-Key": "pickup"},
+        json={**body, "payment_method": "cash_pickup"},
+    )
+    assert placed.status_code == 201, placed.text
+    assert open_now() == ["open_order"]
+    taken = shop.staff.post(
+        f"/api/admin/orders/{placed.json()['order_id']}/cash/pickup",
+        headers={"Idempotency-Key": "taken"},
+        json={**collect, "amount_minor": placed.json()["cash"]["amount_minor"]},
+    )
+    assert taken.status_code == 200, taken.text
+    assert open_now() == []
+
+
+def test_deletion_is_refused_to_everyone_without_the_right(
+    shop: Shop,
+) -> None:
+    signed_out = visitor(uuid4().hex)
+    owner, neighbour = visitor(uuid4().hex), visitor(uuid4().hex)
+    email = sign_in(owner)
+    sign_in(neighbour)
+    for call in (signed_out.get, signed_out.post, signed_out.delete):
+        assert call(own_url).status_code == 401
+    for operator in (shop.admin, shop.staff):
+        assert operator.post(own_url).status_code == 401
+    foreign = {"Origin": "https://elsewhere.test"}
+    assert owner.post(own_url, headers=foreign).status_code == 403
+    requested(owner)
+    assert owner.delete(own_url, headers=foreign).status_code == 403
+
+    # Another customer neither sees nor withdraws the request.
+    assert neighbour.get(own_url).json() == {"requested_at": None}
+    assert neighbour.delete(own_url).status_code == 404
+    [row] = [row for row in shop.admin.get(desk_url).json() if row["email"] == email]
+    path = f"{desk_url}/{row['id']}/confirm"
+    for person in (signed_out, neighbour, owner, shop.staff):
+        assert person.get(desk_url).status_code == 403
+        assert person.post(path).status_code == 403
+    assert shop.admin.post(path, headers=foreign).status_code == 403
+    assert shop.admin.post(f"{desk_url}/{uuid4()}/confirm").status_code == 404
+    assert owner.get("/api/me").status_code == 200
+    assert shop.admin.post(path).status_code == 204
+    assert shop.admin.post(path).status_code == 404
+
+
+def test_confirming_needs_a_recent_sign_in(shop: Shop) -> None:
+    client = visitor(uuid4().hex)
+    email = sign_in(client)
+    requested(client)
+    [row] = [row for row in shop.admin.get(desk_url).json() if row["email"] == email]
+    path = f"{desk_url}/{row['id']}/confirm"
+
+    def signed_in(minutes: int) -> None:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(
+                update(LoginSession)
+                .where(LoginSession.user_id == shop.admin_id)
+                .values(created_at=func.now() - timedelta(minutes=minutes))
+            )
+
+    signed_in(16)
+    refused = shop.admin.post(path)
+    assert refused.status_code == 401
+    assert refused.json()["detail"] == {"code": "recent_sign_in_required"}
+    # Only the last step asks for it: the list still opens.
+    assert shop.admin.get(desk_url).status_code == 200
+    assert client.get("/api/me").status_code == 200
+    signed_in(14)
+    assert shop.admin.post(path).status_code == 204
+
+
+def test_a_reset_mail_cannot_bring_the_address_back(shop: Shop) -> None:
+    client = visitor(uuid4().hex)
+    email = sign_in(client)
+    with Session(database_engine()) as db, ThreadPoolExecutor(max_workers=1) as pool:
+        user = db.scalars(
+            select(User).where(User.email == email).with_for_update()
+        ).one()
+        erase(db, user)
+        db.flush()
+        holder = db.scalar(select(func.pg_backend_pid()))
+        asked = pool.submit(
+            visitor(uuid4().hex).post, "/api/auth/email/forgot", json={"email": email}
+        )
+        blocked = text(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+            "WHERE :pid = ANY(pg_blocking_pids(pid)))"
+        )
+        with database_engine().connect() as watcher:
+            for _ in range(200):
+                if watcher.scalar(blocked, {"pid": holder}):
+                    break
+                watcher.rollback()
+                time.sleep(0.05)
+            else:
+                pytest.fail("The form never waited for the deletion")
+        db.commit()
+        assert asked.result().status_code == 202
+    assert traces(email) == set()
+    assert mails(email) == []
+
+
+def test_withdrawal_and_confirmation_have_one_winner(shop: Shop) -> None:
+    for _ in range(5):
+        client = visitor(uuid4().hex)
+        email = sign_in(client)
+        requested(client)
+        listed = shop.admin.get(desk_url).json()
+        [row] = [row for row in listed if row["email"] == email]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            withdrawn = pool.submit(client.delete, own_url)
+            confirmed = pool.submit(shop.admin.post, f"{desk_url}/{row['id']}/confirm")
+            codes = withdrawn.result().status_code, confirmed.result().status_code
+        assert codes in ((204, 404), (401, 204))
+        with Session(database_engine()) as db:
+            saved = db.get(AccountDeletion, UUID(row["id"]))
+            assert saved is not None
+            assert (saved.withdrawn_at is None) != (saved.confirmed_at is None)
+
+
+def test_downgrade_keeps_the_record_of_deletions(shop: Shop) -> None:
+    client = visitor(uuid4().hex)
+    sign_in(client)
+    requested(client)
+    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
+        "f_account_deletion"
+    )
+    assert revision is not None
+    with (
+        database_engine().connect() as connection,
+        connection.begin() as transaction,
+        Operations.context(MigrationContext.configure(connection)),
+    ):
+        with (
+            pytest.raises(DBAPIError, match="Cannot discard account deletions"),
+            connection.begin_nested(),
+        ):
+            revision.module.downgrade()
+        connection.execute(text("DELETE FROM account_deletions"))
+        revision.module.downgrade()
+        revision.module.upgrade()
+        transaction.rollback()
+
+
+@accessory
+def test_the_desk_shows_what_it_can_confirm_first_and_pages_the_rest(
+    shop: Shop,
+) -> None:
+    tag = uuid4().hex[:12]
+    names = [f"blocked-{tag}-{number}@example.test" for number in range(page_size + 1)]
+    with Session(database_engine()) as db, db.begin():
+        # A staff account cannot be deleted, so each of these stays blocked.
+        held = [User(email=name, role="admin") for name in names]
+        db.add_all(held)
+        db.flush()
+        ids = [user.id for user in held]
+        earlier = database_time(db) - timedelta(days=1)
+        db.add_all(AccountDeletion(user_id=id, requested_at=earlier) for id in ids)
+    client = visitor(uuid4().hex)
+    email = sign_in(client)
+    requested(client)
+    try:
+        first = shop.admin.get(desk_url).json()
+        assert email in [row["email"] for row in first]
+        rows = desk_pages(shop.admin)
+        listed = [row["email"] for row in rows]
+        assert len(listed) == len(set(listed))
+        assert set(names) <= set(listed)
+        blocked = [bool(row["blockers"]) for row in rows]
+        assert blocked == sorted(blocked)
+    finally:
+        client.delete(own_url)
+        with Session(database_engine()) as db, db.begin():
+            db.execute(
+                update(AccountDeletion)
+                .where(
+                    AccountDeletion.user_id.in_(ids),
+                    AccountDeletion.withdrawn_at.is_(None),
+                )
+                .values(withdrawn_at=func.clock_timestamp())
+            )
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "nothing",
+        "notice sent",
+        "password notice",
+        "deletion notice",
+        "deletion",
+        "same release",
+    ],
+)
+def test_rollback_stops_when_the_older_release_would_misread_account_data(
+    shop: Shop, state: str, tmp_path: Path
+) -> None:
+    client = visitor(uuid4().hex)
+    email = sign_in(client)
+    with Session(database_engine()) as db, db.begin():
+        user_id = db.scalar(select(User.id).where(User.email == email))
+        assert user_id is not None
+        if state in ("notice sent", "password notice", "same release"):
+            queue_proof(db, "password_changed", email, user_id=user_id)
+    if state in ("deletion notice", "deletion"):
+        requested(client)
+    if state in ("notice sent", "deletion"):
+        mails(email)
+    if state == "deletion":
+        with Session(database_engine()) as db:
+            request_id = db.scalar(
+                select(AccountDeletion.id).where(AccountDeletion.user_id == user_id)
+            )
+        done = shop.admin.post(f"{desk_url}/{request_id}/confirm")
+        assert done.status_code == 204, done.text
+
+    here = Path(__file__).parents[2]
+    marker = "backend/migrations/versions/f_account_deletion.py"
+    assert (here / marker).exists()
+    for release in ("new", "old"):
+        saved = tmp_path / "state/releases" / release / marker
+        saved.parent.mkdir(parents=True)
+        if release == "new" or state == "same release":
+            saved.touch()
+    active = tmp_path / "state/active"
+    active.write_text("new\nold\n")
+    (tmp_path / "settings").touch()
+    docker = tmp_path / "bin/docker"
+    docker.parent.mkdir()
+    # Stands in for Docker, but the question goes to the real database.
+    docker.write_text(
+        f"""#!{sys.executable}
+import os, sys
+from sqlalchemy import create_engine, text
+args = sys.argv[1:]
+if "compose" in args:
+    step = next(word for word in args if word in ("up", "stop", "exec"))
+    services = [
+        word for word in args if word in ("api", "web", "mail-worker", "payment-worker")
+    ]
+    with open({str(tmp_path / "steps")!r}, "a") as steps:
+        print(os.environ.get("TORI_RELEASE"), step, *services, file=steps)
+if "psql" in " ".join(args):
+    with create_engine(os.environ["DATABASE_URL"]).connect() as db:
+        # Other tests leave mail and deletions behind: only this person's rows count.
+        for table, column in (("mail_proofs", "user_id"), ("admin_audit_events", "subject_id")):
+            db.execute(text(
+                f"CREATE TEMP TABLE {{table}} AS SELECT * FROM public.{{table}} "
+                f"WHERE {{column}}::text = '{user_id}'"
+            ))
+        print("t" if db.scalar(text(sys.stdin.read())) else "f")
+"""
+    )
+    docker.chmod(0o755)
+    result = subprocess.run(
+        [here / "rollback.sh"],
+        check=False,
+        env={
+            **os.environ,
+            "PATH": f"{docker.parent}:{os.environ['PATH']}",
+            "TORI_DEPLOY_DIR": str(tmp_path / "state"),
+            "TORI_ENV_FILE": str(tmp_path / "settings"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    steps = (tmp_path / "steps").read_text().splitlines()
+    question = ["new stop api mail-worker payment-worker", "new exec"]
+    back = ["new up api web", "new up mail-worker payment-worker"]
+    switch = ["old up api web", "old up mail-worker payment-worker"]
+    if state in ("password notice", "deletion notice", "deletion"):
+        assert result.returncode == 1
+        assert "Not rolled back" in result.stderr
+        assert active.read_text() == "new\nold\n"
+        assert steps == question + back
+    else:
+        assert result.returncode == 0, result.stderr
+        assert active.read_text() == "old\nnew\n"
+        assert steps == (question if state != "same release" else []) + switch

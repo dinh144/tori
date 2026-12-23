@@ -30,7 +30,8 @@ export function standOn(cutout: BikeCutout, width: number, radius: number): CSSP
 /** Turns the tyre to `degrees`, rolling there unless the visitor asked for less motion. */
 export function useRoll(degrees: number) {
   const tyre = useRef<TyreHandle>(null);
-  const now = useRef(degrees);
+  // It rolls in on arrival, together with what stands on it.
+  const now = useRef(degrees + 13);
   const still = useReducedMotion();
   useEffect(() => {
     const from = now.current;
@@ -38,7 +39,7 @@ export function useRoll(degrees: number) {
     let start: number | undefined;
     const step = (time: number) => {
       start ??= time;
-      const left = still ? 0 : 1 - Math.min(1, (time - start) / 700);
+      const left = still ? 0 : 1 - Math.min(1, (time - start) / 800);
       now.current = degrees + (from - degrees) * left ** 3;
       tyre.current?.turn(now.current);
       if (left) frame = requestAnimationFrame(step);

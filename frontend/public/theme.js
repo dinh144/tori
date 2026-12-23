@@ -13,6 +13,16 @@
   document.documentElement.dataset.theme = saved === "dark" || saved !== "light" &&
     matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 
+  // The first picture of the home page; src/film.tsx shows the same file.
+  if (location.pathname === "/") {
+    const poster = document.createElement("link");
+    poster.rel = "preload";
+    poster.as = "image";
+    poster.fetchPriority = "high";
+    poster.href = `/film/film-${matchMedia("(max-aspect-ratio: 1/1)").matches ? "phone" : "wide"}.webp`;
+    document.head.append(poster);
+  }
+
   // The bike list and a bike's page wait for this answer, so it is asked for while the application still loads.
   // The address must be the one that src/api.ts asks for.
   const bike = /^\/bikes(\/[^/]+)?$/.exec(location.pathname);

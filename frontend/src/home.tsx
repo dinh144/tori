@@ -5,10 +5,12 @@ import { formatPrice, getBike, getProducts, priceText, shopRequest } from "./api
 import type { BikeDetail, Currency, Locale, ProductCard } from "./api";
 import { CountUp } from "./count-up";
 import { bikeCutout, cutouts } from "./cutouts";
+import { Film } from "./film";
 import type { HomeMotion } from "./home-motion";
 import { ProductPhoto } from "./media";
 import { NameLoop } from "./name-loop";
 import { RateCredit } from "./rate-credit";
+import { Turntable, type TurntableHandle } from "./turntable";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, useStores } from "./use-stores";
 import { sizeRange } from "./variant-choices";
@@ -36,6 +38,9 @@ const wheelSizes: { label: string; mm: number; share: number; slug: string; text
 
 const favouriteGear = ["fizik-kudo-mips", "camelbak-podium-620", "wahoo-elemnt-bolt-3", "giant-recon-hl-900", "fizik-tempo-argo-r3",
   "giant-surelock-flex-combo-8", "giant-ultra-light-pedals", "liv-zorya-long-finger-gloves"];
+
+// The bike that stands on the home page in 3D.
+const showcaseSlug = "specialized-sirrus-x-2-0";
 
 const step = 47;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -120,7 +125,7 @@ function sizeText(bike: BikeDetail | null | undefined, locale: Locale) {
 type RideHandle = { turn: (position: number) => void };
 
 function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }: Display & {
-  catalogue?: Catalogue; failed: boolean; retry: () => void; still: boolean; go: (index: number) => boolean; handle: RefObject<RideHandle | null>;
+  catalogue?: Catalogue; failed: boolean; retry: () => void; still: boolean; go: (index: number, instant?: boolean) => boolean; handle: RefObject<RideHandle | null>;
 }) {
   const vi = locale === "vi";
   const label = useId();
@@ -130,7 +135,6 @@ function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }:
   const tabs = useRef<HTMLDivElement>(null);
   const tyre = useRef<TyreHandle>(null);
   const place = useRef(0);
-  const intro = useRef(0);
   const { width, height } = useBox(stage);
   const products = catalogue?.products;
   const riding = useMemo(() => rideBikes(products), [products]);
@@ -162,7 +166,7 @@ function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }:
     setActive(now);
   }, [riding]);
 
-  useLayoutEffect(() => { handle.current = { turn(position) { cancelAnimationFrame(intro.current); turn(position); } }; }, [handle, turn]);
+  useLayoutEffect(() => { handle.current = { turn }; }, [handle, turn]);
   useLayoutEffect(() => turn(Math.min(place.current, riding.length - 1)), [turn, riding]);
 
   useEffect(() => {
@@ -172,23 +176,6 @@ function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }:
     return () => removeEventListener("scroll", load);
   }, [still]);
 
-  // On arrival the first bike rolls in over the top.
-  const arrive = useRef(turn);
-  arrive.current = turn;
-  useLayoutEffect(() => {
-    if (still || window.scrollY > 0) return;
-    let start: number | undefined;
-    const frame = (time: number) => {
-      start ??= time;
-      const left = 1 - Math.min(1, (time - start) / 1700);
-      arrive.current(-.95 * left ** 4);
-      if (left) intro.current = requestAnimationFrame(frame);
-    };
-    arrive.current(-.95);
-    intro.current = requestAnimationFrame(frame);
-    return () => { cancelAnimationFrame(intro.current); arrive.current(0); };
-  }, [still]);
-
   useEffect(() => {
     const row = tabs.current;
     const tab = row?.children[active] as HTMLElement | undefined;
@@ -196,7 +183,6 @@ function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }:
   }, [active, still]);
 
   function choose(index: number) {
-    cancelAnimationFrame(intro.current);
     setEveryPhoto(true);
     if (!go(index)) turn(index);
   }
@@ -205,7 +191,9 @@ function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }:
   const places = stores?.length ? stores.map((store) => storeName(store, locale)).join(vi ? " hoặc " : " or ") : undefined;
   const current = riding[active];
   const price = bikePrice(current.slug, catalogue, { locale, currency });
-  return <section className="ride" aria-label={vi ? "Xe nổi bật" : "Featured bikes"} style={still ? undefined : { height: `${riding.length * 100}svh` }}>
+  return <section className="ride" aria-label={vi ? "Xe nổi bật" : "Featured bikes"} style={still ? undefined : { height: `${riding.length * 100 + 90}svh` }}
+    // The film lies over the wheel until the page scrolls: a keyboard that gets here moves it out of the way.
+    onFocus={() => { if (!still && scrollY < innerHeight * .9) go(0, true); }}>
     <div className="ride-stage" ref={stage}>
       <div className="ride-glow" />
       <Tyre ref={tyre} className="ride-wheel" radius={radius} crest={ground} band={narrow ? 44 : 62} spokes />
@@ -227,7 +215,7 @@ function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }:
           const r = radius - (narrow ? 27 : 39);
           const photo = (everyPhoto || index === active) && <ProductPhoto slug={slug} path={card?.poster_path} name={card?.name ?? ""} locale={locale}
             // On a phone a slightly smaller file is a third of the bytes, and the eye does not see it.
-            sizes={`${Math.round(narrow ? room * .87 : room)}px`} loading="eager" fetchPriority={index ? "auto" : "high"} />;
+            sizes={`${Math.round(narrow ? room * .87 : room)}px`} loading="eager" />;
           return <div className="mount" key={category} style={{ transform: `rotate(${index * step}deg)` }} inert={index !== active}>
             <Link to={card ? `/bikes/${encodeURIComponent(slug)}` : "/bikes"} aria-label={card?.name ?? all[locale]} style={style}>{photo}</Link>
             {card && <svg aria-hidden="true">
@@ -447,6 +435,7 @@ export function Home({ locale, currency }: Display) {
   const ride = useRef<RideHandle>(null);
   const turnGear = useRef<(degrees: number) => void>(null);
   const roll = useRef<() => void>(null);
+  const table = useRef<TurntableHandle>(null);
   const bikes = useRef(kinds.length);
   bikes.current = rideBikes(catalogue?.products).length;
 
@@ -461,6 +450,7 @@ export function Home({ locale, currency }: Display) {
         turn: (position) => ride.current?.turn(position),
         turnGear: (degrees) => turnGear.current?.(degrees),
         rollSizes: () => roll.current?.(),
+        walk: (progress) => table.current?.turn(progress),
       });
     }).catch(() => { if (!cancelled) setBroken(true); });
     return () => {
@@ -470,13 +460,17 @@ export function Home({ locale, currency }: Display) {
     };
   }, [still]);
 
-  const go = useCallback((index: number) => {
-    motion.current?.ride(index);
+  const go = useCallback((index: number, instant = false) => {
+    motion.current?.ride(index, instant);
     return motion.current !== null;
   }, []);
 
+  const showcase = catalogue?.products.get(showcaseSlug);
   return <div className="home" ref={root}>
+    <Film locale={locale} reduced={reduced} still={still} onward={() => { if (!go(0)) root.current?.querySelector(".ride")?.scrollIntoView(); }} />
     <Ride locale={locale} currency={currency} catalogue={catalogue} failed={failed} retry={retry} still={still} go={go} handle={ride} />
+    {!failed && (!catalogue || showcase) && <Turntable ref={table} slug={showcaseSlug} name={showcase?.name ?? ""} price={bikePrice(showcaseSlug, catalogue, { locale, currency })}
+      bike={catalogue?.details.get(showcaseSlug)} still={still} locale={locale} />}
     {!failed && <WheelSizes locale={locale} currency={currency} catalogue={catalogue} roll={roll} />}
     <GearOrbit locale={locale} currency={currency} catalogue={catalogue} failed={failed} handle={turnGear} />
     <ShopNumbers locale={locale} catalogue={catalogue} />

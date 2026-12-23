@@ -1,0 +1,31 @@
+/* The opening film lies over the first bike. By scroll its picture closes into a wheel, which then rolls away. */
+.film { --iris: min(40vw, 34svh); position: relative; z-index: 2; height: 190svh; margin-bottom: -190svh; pointer-events: none; }
+.film[data-still] { height: auto; margin-bottom: 0; }
+.film-frame { position: sticky; top: 0; height: 100svh; min-height: 37rem; overflow: hidden; }
+.film-frame > * { pointer-events: auto; }
+.film-window { position: absolute; inset: 0; background: var(--wheel); }
+.film-window :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; }
+.film-window video { opacity: 0; }
+.film-window video[data-moving] { opacity: 1; }
+/* The wheel shot is bright: the words, the menu and the button need the dark behind them in both themes. */
+.film-window::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#0b1014b8, #0b101438 9rem, #0000 40%), linear-gradient(20deg, #0b1014e6, #0b10149e 32%, #0000 62%); opacity: var(--scrim, 1); }
+.film-ring { position: absolute; left: 50%; top: 50%; width: calc(2 * var(--iris) + 96px); aspect-ratio: 1; translate: -50% -50%; visibility: hidden; pointer-events: none; }
+.film-tyre { display: block; width: 100%; height: 100%; }
+.film-words { position: absolute; left: var(--edge); bottom: clamp(1.75rem, 7svh, 4.5rem); z-index: 2; display: grid; gap: var(--s-3); max-width: min(44rem, 100% - 2 * var(--edge)); color: var(--on-wheel); --primary: var(--rim); --primary-foreground: var(--on-rim); }
+.home .film-words p { font: 800 var(--h-hero)/1.08 var(--display); letter-spacing: -.055em; text-wrap: balance; }
+.film-words > div { display: flex; flex-wrap: wrap; gap: .75rem; }
+.film-words .button.inverse { background: var(--rim); color: var(--on-rim); border-color: var(--rim); }
+.film-switch { position: absolute; right: var(--edge); bottom: clamp(1.75rem, 7svh, 4.5rem); z-index: 2; background: var(--wheel); color: var(--on-wheel); border-color: var(--on-wheel-soft); }
+.film-switch svg { width: 1.1rem; height: 1.1rem; }
+/* The menu lies on the film, not on the sky. */
+#root:has(.film) .site-header { color: var(--on-wheel); --bird-eye: var(--wheel); }
+@media (prefers-reduced-motion: no-preference) {
+  .film-words > * { animation: film-rise .9s var(--roll) both; }
+  .film-words > div { animation-delay: .12s; }
+  @keyframes film-rise { from { translate: 0 1.75rem; opacity: 0; } }
+}
+@media (max-width: 760px) {
+  .film-window::after { background: linear-gradient(#0b1014b8, #0b101438 7rem, #0000 35%), linear-gradient(0deg, #0b1014eb, #0b1014a6 34%, #0000 66%); }
+  .film-words { bottom: 6rem; }
+  .film-switch { right: auto; left: var(--edge); bottom: 1.75rem; }
+}

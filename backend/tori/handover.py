@@ -10,7 +10,7 @@ from pydantic import (
     StringConstraints,
     ValidationError,
 )
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import audit_change
@@ -38,6 +38,7 @@ from tori.models import (
     CartLine,
     Checkout,
     FitNotice,
+    FrameSerial,
     HandoverEvent,
     Inventory,
     Order,
@@ -96,16 +97,21 @@ def received(db: Session, order: Order, unit: OrderUnit) -> datetime | None:
     )
 
 
-def revision(db: Session, order: Order, unit: OrderUnit, line: OrderLine) -> int | None:
-    swapped_in = db.scalar(
-        select(OrderHistory.details).where(
+def swap(db: Session, order: Order, unit: OrderUnit) -> OrderHistory | None:
+    """The exchange that put this item in place of a returned one."""
+    return db.scalar(
+        select(OrderHistory).where(
             OrderHistory.order_id == order.id,
             OrderHistory.operation.startswith("return:exchange:"),
             OrderHistory.details["unit"].astext == str(unit.id),
         )
     )
-    if swapped_in is not None:
-        return int(swapped_in["revision"])
+
+
+def revision(db: Session, order: Order, unit: OrderUnit, line: OrderLine) -> int | None:
+    swapped_in = swap(db, order, unit)
+    if swapped_in is not None and swapped_in.details:
+        return int(swapped_in.details["revision"])
     return next(
         (
             item.get("variant_revision")
@@ -123,6 +129,15 @@ def events(db: Session, bike: UUID) -> list[HandoverEvent]:
             .where(HandoverEvent.bike_unit_id == bike)
             .order_by(HandoverEvent.id)
         )
+    )
+
+
+def last_serial(db: Session, unit_id: UUID) -> FrameSerial | None:
+    return db.scalar(
+        select(FrameSerial)
+        .where(FrameSerial.unit_id == unit_id, FrameSerial.holds)
+        .order_by(FrameSerial.id.desc())
+        .limit(1)
     )
 
 
@@ -331,6 +346,12 @@ def append(
             )
             if not actual or (actual.size is None) != (line.size is None):
                 raise missing()
+            # The frame that went back is no longer this customer's.
+            db.execute(
+                update(FrameSerial)
+                .where(FrameSerial.unit_id == unit.id, FrameSerial.holds)
+                .values(holds=False)
+            )
             facts.update(
                 revision=actual.revision,
                 lot=data.substitute_lot,
@@ -366,6 +387,9 @@ def card(
     db: Session, order: Order, bike: OrderUnit, line: OrderLine, when: datetime
 ) -> dict[str, Any]:
     media = db.get(ProductMedia, line.media_id) if line.media_id else None
+    active = bike.disposition == "active"
+    # A bike that went back may already be someone else's.
+    serial = last_serial(db, bike.id) if active else None
     history = events(db, bike.id)
     ids = {bike.id, *(event.unit_id for event in history)}
     returns = list(
@@ -392,9 +416,10 @@ def card(
         "size": line.size,
         "finish": line.finish,
         "lot": bike.lot,
+        "serial": serial.serial if serial else None,
         "revision": revision(db, order, bike, line),
         "received_at": when,
-        "active": bike.disposition == "active",
+        "active": active,
         "media": media_view(media) if media and media.photo_reviewed_at else None,
         "events": [
             dict(

@@ -2,6 +2,7 @@ import { createElement, useEffect, useRef, useState, type ComponentProps, type C
 import type { BikeDetail, BikeMedia, Locale } from "./api";
 import { ZoomIn } from "lucide-react";
 import { cutoutFile, cutouts, finishCutout, sameFinish, type Cutout } from "./cutouts";
+import { bikeFieldOfView, claimStage, loadModelViewer, modelPath, models, savesData, useNear } from "./live-model";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "./components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "./components/ui/toggle-group";
@@ -103,6 +104,13 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
   const viewingModel = mode === "loading" || mode === "model";
   const cutoutKey = cutoutPath.exec(poster ?? "")?.[1];
   const cutout = cutoutKey ? cutouts[cutoutKey] : undefined;
+  const section = useRef<HTMLElement>(null);
+  const near = useNear(section);
+  const [photoDone, setPhotoDone] = useState(false);
+  const [photoWanted, setPhotoWanted] = useState(false);
+  // A bike with a model of ours turns from photo to 3D by itself, in the place where the photo stands.
+  const fit = !gear && media?.orbit && cutout ? stand?.(cutout) : undefined;
+  const alive = !!fit && !photoWanted && !matchMedia("(prefers-reduced-motion: reduce)").matches && !savesData();
   const row = useRef<HTMLDivElement>(null);
   const focused = useRef(false);
   const fail = (path: string) => () => {
@@ -115,11 +123,22 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
     focused.current = false;
   }, [failed]);
 
+  useEffect(() => {
+    if (alive && near && photoDone) void open();
+  }, [alive, near, photoDone]);
+  // A model that is out of sight, or behind another one, gives its memory back.
+  useEffect(() => {
+    if (!viewingModel) return;
+    const close = () => { setLoaded(false); setMode("poster"); };
+    if (near === false) return close();
+    return claimStage(close);
+  }, [viewingModel, near]);
+
   async function open() {
     setMode("loading");
     setRotation(0);
     try {
-      await import("@google/model-viewer");
+      await loadModelViewer();
       setMode((current) => current === "loading" ? "model" : current);
     } catch {
       setMode((current) => current === "loading" ? "error" : current);
@@ -127,15 +146,29 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
   }
 
   function still(path: string) {
+    setPhotoWanted(true);
     setChosen(path);
     setRotation(0);
     setLoaded(false);
     setMode("poster");
   }
 
-  return <section className="viewer" data-free={!!stand || undefined} aria-label={gear ? (vi ? "Hình ảnh sản phẩm" : "Product media") : (vi ? "Hình ảnh xe" : "Bike media")}>
+  const [theta, phi, distance] = media?.orbit?.split(" ") ?? [];
+  const model = mode === "model" && media?.glb_path && createElement("model-viewer", {
+    src: media.glb_path, alt: name, "camera-controls": true, "disable-zoom": true,
+    "touch-action": "pan-y", "interaction-prompt": "none", "shadow-intensity": fit ? "0" : "1",
+    // Once it stands where the photo stood, a bike turns a little to show that it can.
+    "camera-orbit": theta ? `${parseFloat(theta) + rotation + (fit && loaded ? 24 : 0)}deg ${fit && loaded ? "82deg" : phi} ${distance}`
+      : `${(angle === 0 ? 72 : 90) + rotation}deg ${angle === 0 ? 78 : 90}deg auto`,
+    ...(fit && { "field-of-view": bikeFieldOfView, "max-camera-orbit": "auto auto 20m" }),
+    "interpolation-decay": matchMedia("(prefers-reduced-motion: reduce)").matches ? "0" : fit ? "200" : "50",
+    onload: () => setLoaded(true),
+    onerror: () => { setLoaded(false); setMode("error"); },
+    className: loaded ? "model loaded" : "model",
+  }, children);
+  return <section ref={section} className="viewer" data-free={!!stand || undefined} aria-label={gear ? (vi ? "Hình ảnh sản phẩm" : "Product media") : (vi ? "Hình ảnh xe" : "Bike media")}>
     <div className="stage product-stage">
-      <div className="product-still" data-hidden={loaded || undefined} style={{ viewTransitionName: transitionName }}
+      <div className="product-still" data-hidden={loaded || undefined} data-fit={!!fit || undefined} style={{ viewTransitionName: transitionName }}
         onPointerDown={(event) => { swipe.current = event.pointerType === "touch" && event.isPrimary ? [event.clientX, event.clientY] : null; }}
         onPointerCancel={() => { swipe.current = null; }}
         onPointerUp={(event) => {
@@ -150,18 +183,10 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
         {!poster ? <div className="no-photo">{gear ? (vi ? "Chưa có ảnh sản phẩm" : "Photo unavailable") : (vi ? "Chưa có ảnh xe" : "Photo unavailable")}</div>
           : cutout && stand ? <img key={poster} className="cutout" src={poster} width={cutout.w} height={cutout.h} style={stand(cutout)}
             srcSet={cutout.ground ? `${cutoutFile(cutoutKey!, 600)} 600w, ${cutoutFile(cutoutKey!)} ${cutout.w}w` : `${cutoutFile(cutoutKey!)} 1x`}
-            sizes={cutout.ground ? `${Math.round(Number(stand(cutout).width))}px` : undefined} alt={name} fetchPriority="high" onError={fail(poster)} />
+            sizes={cutout.ground ? `${Math.round(Number(stand(cutout).width))}px` : undefined} alt={name} fetchPriority="high" onLoad={() => setPhotoDone(true)} onError={fail(poster)} />
           : <Poster path={poster} name={alt} locale={locale} eager sizes={stand && "(max-width: 700px) 88vw, 600px"} onError={fail(poster)} />}
       </div>
-      {mode === "model" && media?.glb_path && createElement("model-viewer", {
-        src: media.glb_path, alt: name, "camera-controls": true, "disable-zoom": true,
-        "touch-action": "pan-y", "interaction-prompt": "none", "shadow-intensity": "1",
-        "camera-orbit": `${(angle === 0 ? 72 : 90) + rotation}deg ${angle === 0 ? 78 : 90}deg auto`,
-        "interpolation-decay": matchMedia("(prefers-reduced-motion: reduce)").matches ? "0" : "50",
-        onload: () => setLoaded(true),
-        onerror: () => { setLoaded(false); setMode("error"); },
-        className: loaded ? "model loaded" : "model",
-      }, children)}
+      {model && fit ? <div className="model-fit" style={fit}>{model}</div> : model}
       {media?.glb_path && (!viewingModel || angles.length === 1) && <Button variant="outline" className="stage-action" onClick={() => viewingModel ? still(poster) : void open()}>
         {viewingModel ? (vi ? (gear ? "Quay lại ảnh sản phẩm" : "Quay lại ảnh xe") : "Back to photo") : (vi ? "Mở mô hình 3D" : "Open 3D viewer")}
       </Button>}
@@ -187,7 +212,7 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
       {loaded && <Button variant="outline" onClick={() => setRotation(rotation + 45)}>{vi ? "Xoay 45°" : "Rotate 45°"}</Button>}
       {media.reference_size && <small>{vi ? "Cỡ mô hình" : "Model size"} {media.reference_size}</small>}
     </div>}
-    {viewingModel && !loaded && <p role="status">{vi ? "Đang tải mô hình…" : "Loading 3D model…"}</p>}
+    {viewingModel && !loaded && !alive && <p role="status">{vi ? "Đang tải mô hình…" : "Loading 3D model…"}</p>}
     {mode === "error" && <p role="status">{vi ? (gear ? "Không tải được mô hình 3D. Bạn vẫn có thể xem ảnh sản phẩm." : "Không tải được mô hình 3D. Bạn vẫn có thể xem ảnh xe.") : "The 3D model could not load. You can still browse the photos."}</p>}
   </section>;
 }
@@ -221,12 +246,16 @@ export function finishPhotos(product: BikeDetail, finish?: string | null, review
   const wanted = finish === "standard" ? undefined : finish;
   const key = finishCutout(product.slug, wanted) ?? (cutouts[product.slug] ? product.slug : undefined);
   const photos = cataloguePhotos(product, wanted);
-  if (!key) return { media: catalogueMedia(photos.map(({ url }) => url)) };
+  const model = models[key ?? product.slug] && { glb_path: modelPath(key ?? product.slug), orbit: models[key ?? product.slug] };
+  if (!key) {
+    const media = catalogueMedia(photos.map(({ url }) => url));
+    return { media: model ? { poster_path: "", angle_paths: [], reference_size: null, ...media, ...model } : media };
+  }
   const single = new Set(product.variants.map((variant) => variant.finish)).size < 2;
   // Our copies have names without a meaning: the maker's address tells the colour.
   const others = sameFinish[key] ? photos.filter(({ source_url }) => sameFinish[key].test(source_url)) : single ? photos.slice(1) : [];
   return {
-    media: catalogueMedia([`/cutouts/${key}.webp`, ...others.map(({ url }) => url)]),
+    media: { ...catalogueMedia([`/cutouts/${key}.webp`, ...others.map(({ url }) => url)])!, ...model },
     shown: cutouts[key].finish,
   };
 }

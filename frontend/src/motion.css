@@ -1,0 +1,39 @@
+/* The movement of the customer pages. Everything rolls in the same way, --roll, and nothing that can be pressed or read waits for it.
+   Prices, errors and form fields only ever move with `translate`; they are never faded or hidden. */
+.tick { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  /* The wheel at the top of a page rolls its products in. */
+  .wheel-items { animation: wheel-arrive .9s var(--roll) backwards; }
+  @keyframes wheel-arrive { from { rotate: 13deg; } }
+
+  /* Lists: a photo rolls onto its line as the page scrolls to it. */
+  @supports (animation-timeline: view()) {
+    .shop-photo > :is(.cutout, .photo-disc) { animation: photo-roll linear both; animation-timeline: view(); animation-range: entry 0% entry 95%; }
+    /* From the left: a photo waiting below the screen must not widen the page. */
+    @keyframes photo-roll { from { transform: translateX(-22%) rotate(-7deg); } to { transform: none; } }
+    .product-facts :is(h2, dl > div), .home-numbers .counts > li, .home-workshop .jobs > li {
+      animation: settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 80%;
+    }
+    @keyframes settle { from { transform: translateY(2.75rem); } to { transform: none; } }
+  }
+
+  /* Basket */
+  .cart-trigger[data-added] svg, .cart-trigger[data-added] .cart-trigger-label { animation: bag-hop .5s var(--roll); }
+  @keyframes bag-hop { 35% { translate: 0 -.4rem; } }
+  .cart-tray[data-slot="sheet-content"] { transition: translate .32s var(--roll), opacity .32s; }
+  .cart-tray[data-slot="sheet-content"]:is([data-starting-style], [data-ending-style]) { translate: 100% 0; opacity: 1; }
+
+  /* Checkout: the line fills towards the next step, whose panel rolls up. */
+  .checkout-steps li + li::before, .checkout-steps li[data-done] + li::before { background: linear-gradient(var(--inverse), var(--inverse)) 0 0 / 0% 100% no-repeat, var(--line); transition: background-size .32s var(--roll); }
+  .checkout-steps li[data-done] + li::before { background-size: 100% 100%; }
+  .checkout-steps .step-dot { transition: background-color .32s, border-color .32s, color .32s; }
+  .checkout-page, .checkout-page > form { animation: step-in .32s var(--roll); }
+  @keyframes step-in { from { translate: 0 1.75rem; } }
+
+  /* Account */
+  .account-panel { animation: step-in .45s var(--roll); }
+  .account-orders > li { animation: order-in .45s var(--roll) backwards; animation-delay: calc(min(sibling-index(), 8) * 45ms); }
+  @keyframes order-in { from { translate: 2.5rem 0; } }
+}

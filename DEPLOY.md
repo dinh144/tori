@@ -195,6 +195,11 @@ Khi lệnh từ chối:
 
 Yêu cầu trả hàng mà khách đã rút không chặn lệnh này, nhưng điểm của đơn đó bị treo cho tới khi đưa bản mới lên lại.
 
+Nếu bản trước chưa có trang bảo mật tài khoản, lệnh cũng dừng và báo `Not rolled back` khi:
+
+- Còn thư báo đổi mật khẩu hoặc báo yêu cầu xóa tài khoản chưa gửi. Bản đó không biết loại thư này và sẽ dừng gửi mọi thư. Cách xử lý: đợi `mail-worker` gửi xong (thư hết hạn sau 24 giờ) rồi chạy lại lệnh.
+- Đã xác nhận xóa ít nhất một tài khoản. Trang nhật ký thay đổi của bản đó sẽ báo lỗi ở dòng xóa tài khoản. Không quay lại bản đó nữa, hãy sửa lỗi rồi đưa bản mới lên bằng `./deploy.sh`.
+
 ## 8. Khôi phục dữ liệu
 
 Tập dượt, không đụng tới trang đang chạy:
