@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { ThumbsDown, ThumbsUp } from "lucide-react";
-import { Link, useLocation } from "react-router";
+import { ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { formatPrice, type Locale } from "./api";
-import { readAssistant, type AssistantCard, type AssistantProposal } from "./assistant-stream";
+import { readAssistant, type AssistantAction, type AssistantCard, type AssistantProposal } from "./assistant-stream";
 import { AssistantTrace, correctedNote, readingQuestion, stepNames, type AnswerTrace } from "./assistant-trace";
 import { BirdMark } from "./bird-mark";
 import { useCart } from "./cart";
+import { useChat, type ChatFilters } from "./chat-dock";
+import { useStaff } from "./chat-staff";
 import { Button } from "./components/ui/button";
 import { Checkbox } from "./components/ui/checkbox";
 import { Input } from "./components/ui/input";
 import { Message, MessageContent } from "./components/ui/message";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { Textarea } from "./components/ui/textarea";
 import { Poster } from "./media";
 import "./assistant.css";
 
@@ -26,11 +29,10 @@ const states = {
   kept: ["Đã xác nhận", "Confirmed"], closed: ["Đã đóng", "Closed"],
 };
 type Status = { status: keyof typeof states; eta: string | null };
-type Filters = { locale: Locale; style: string; size: string; budget_vnd: number };
 
 const chatCopy = {
   vi: {
-    title: "Trò chuyện với AI Tori", lead: "Hỏi về xe, phụ kiện, cỡ xe, tồn kho hoặc đơn hàng của bạn.",
+    title: "Trợ lý AI Tori",
     privacy: "Đừng nhập tên, số điện thoại, email, địa chỉ, số giấy tờ hay thông tin thanh toán.",
     question: "Câu hỏi cho AI", ask: "Gửi câu hỏi", stop: "Dừng trả lời",
     stopped: "Đã dừng câu trả lời.", complete: "AI đã trả lời.",
@@ -39,11 +41,10 @@ const chatCopy = {
     limit: "Bạn đã dùng hết số câu hỏi AI của hôm nay. AI mở lại lúc 0 giờ đêm nay, giờ Việt Nam. Bạn có thể dùng bộ lọc xe hoặc hỏi nhân viên.",
     resting: "AI đang tạm nghỉ. Bạn có thể dùng bộ lọc xe hoặc hỏi nhân viên.",
     signIn: "Phiên đăng nhập đã hết. Hãy đăng nhập lại rồi hỏi tiếp.",
-    cannot: "AI không đặt hàng, thanh toán, sửa hay hủy đơn, và không giảm giá được. Những việc đó hãy hỏi nhân viên.",
     basis: "Sản phẩm AI đã tra cho câu trả lời này", filtered: "Xe khớp với bộ lọc của bạn",
     tooMany: "Đang có nhiều người hỏi cùng lúc. Hãy đợi một phút rồi hỏi lại.",
     paused: "AI đã dừng trong cuộc trò chuyện này. Hãy quay lại trang hỗ trợ.",
-    staff: "Trò chuyện với nhân viên", share: "Gửi kèm tóm tắt này cho nhân viên", asked: "Khách hỏi", replied: "AI đã trả lời",
+    share: "Gửi kèm tóm tắt này cho nhân viên", asked: "Khách hỏi", replied: "AI đã trả lời",
     summary: "Yêu cầu nhân viên giúp qua trợ lý AI.", products: "Sản phẩm đã xem", comparison: "So sánh sản phẩm",
     reasons: { product: "Cần hỏi về sản phẩm.", fit: "Cần kiểm tra cỡ xe hoặc độ tương thích.", order: "Cần trợ giúp về đơn hàng.", complaint: "Cần trao đổi với nhân viên.", other: "Chưa chọn chủ đề hỗ trợ." },
     product: "Sản phẩm", price: "Giá", stock: "Tồn kho", contact: "Hỏi giá tại cửa hàng", you: "Bạn", ai: "AI Tori",
@@ -52,11 +53,18 @@ const chatCopy = {
     rate: "Đánh giá câu trả lời", helpful: "Hữu ích", unhelpful: "Chưa hữu ích", rated: "Cảm ơn bạn đã đánh giá.", rateFailed: "Chưa gửi được đánh giá. Vui lòng thử lại.",
     cartQuantity: "Số lượng trong giỏ sau khi xác nhận", expires: "Xác nhận trước",
     cartAdded: "Đã thêm vào giỏ.", cartFailed: "Đề xuất không còn hiệu lực. Vui lòng hỏi lại.",
-    productTitle: "Hỏi AI Tori về sản phẩm này", productLead: "Chọn một câu hỏi hoặc tự viết câu của bạn.",
+    scope: "Trợ lý AI trả lời về xe, phụ kiện, cỡ, tồn kho và đơn của bạn. AI không đặt hàng, thanh toán, sửa hay hủy đơn, và không giảm giá được: việc đó hãy hỏi nhân viên.",
+    fresh: "Trò chuyện mới", close: "Đóng", log: "Nội dung trò chuyện", about: "Đang hỏi về", drop: (name: string) => `Bỏ ${name} khỏi câu hỏi`,
+    states: { ai: "AI", asking: "Nhắn cho nhân viên", waiting: "Đang chờ nhân viên", joined: "Nhân viên đã tham gia" },
+    toStaff: "Nói với nhân viên", toAi: "Quay lại hỏi AI", end: "Kết thúc với nhân viên", staffQuestion: "Tin nhắn cho nhân viên", send: "Gửi", employee: "Nhân viên",
+    hours: "Trong giờ hỗ trợ", closed: "Ngoài giờ hỗ trợ. Bạn vẫn có thể nhắn, nhân viên trả lời ngay tại đây.", next: "Mở lại", position: "Vị trí chờ",
+    signInStaff: "Để nhân viên trả lời được bạn, hãy đăng nhập hoặc mở đơn hàng của bạn.", signInLink: "Đăng nhập", orderLink: "Mở đơn hàng", offline: "Đang kết nối lại…",
+    sendFailed: "Chưa gửi được. Tin của bạn vẫn còn đây, hãy thử lại.", tooManyStaff: "Bạn đã gửi nhiều tin. Hãy đợi 10 phút rồi gửi lại.",
+    openBike: (name: string) => `Mở ${name}`, compareBikes: (count: number) => `So sánh ${count} xe này`, applyFilters: "Xem danh sách với bộ lọc này", actions: "Mở trang liên quan",
     suggestions: ["Tìm xe đi làm dưới 16 triệu", "Cao 170 cm thì chọn cỡ xe gì?", "Đơn của tôi tới đâu rồi?"],
   },
   en: {
-    title: "Chat with Tori AI", lead: "Ask about bikes, gear, sizing, availability, or your own orders.",
+    title: "Tori AI assistant",
     privacy: "Do not enter names, phone numbers, email addresses, street addresses, ID numbers, or payment details.",
     question: "Question for AI", ask: "Send question", stop: "Stop answer",
     stopped: "Answer stopped.", complete: "AI replied.",
@@ -65,11 +73,10 @@ const chatCopy = {
     limit: "You have used all AI questions for today. AI opens again at midnight, Vietnam time. Try the bike filter or ask staff.",
     resting: "AI is taking a break. Try the bike filter or ask staff.",
     signIn: "Your sign-in has ended. Sign in again to keep asking.",
-    cannot: "AI cannot place, pay for, change or cancel orders, and cannot give discounts. Ask staff for those.",
     basis: "Products AI looked up for this answer", filtered: "Bikes that match your filter",
     tooMany: "Many people are asking right now. Wait one minute and ask again.",
     paused: "AI is paused for this conversation. Return to support.",
-    staff: "Talk to staff", share: "Attach this summary for staff", asked: "Customer asked", replied: "AI replied",
+    share: "Attach this summary for staff", asked: "Customer asked", replied: "AI replied",
     summary: "Customer requested help from staff via the AI assistant.", products: "Products viewed", comparison: "Product comparison",
     reasons: { product: "Help with a product.", fit: "Help with sizing or compatibility.", order: "Help with an order.", complaint: "The customer wants to talk to staff.", other: "No support topic was selected." },
     product: "Product", price: "Price", stock: "Stock", contact: "Ask the shop for pricing", you: "You", ai: "Tori AI",
@@ -78,7 +85,14 @@ const chatCopy = {
     rate: "Rate this answer", helpful: "Helpful", unhelpful: "Not helpful", rated: "Thanks for your rating.", rateFailed: "The rating was not sent. Please try again.",
     cartQuantity: "Quantity in cart after confirmation", expires: "Confirm before",
     cartAdded: "Added to cart.", cartFailed: "This proposal is no longer valid. Please ask again.",
-    productTitle: "Ask Tori AI about this product", productLead: "Pick a question or write your own.",
+    scope: "The AI assistant answers about bikes, gear, sizing, stock and your own orders. It cannot place, pay for, change or cancel orders, or give discounts: ask staff for those.",
+    fresh: "New chat", close: "Close", log: "Conversation", about: "Asking about", drop: (name: string) => `Remove ${name} from the question`,
+    states: { ai: "AI", asking: "Message staff", waiting: "Waiting for staff", joined: "Staff joined" },
+    toStaff: "Talk to staff", toAi: "Back to AI", end: "End chat with staff", staffQuestion: "Message for staff", send: "Send", employee: "Staff",
+    hours: "Within support hours", closed: "Outside support hours. You can still write; staff reply right here.", next: "Opens again", position: "Queue position",
+    signInStaff: "Sign in or open your order so that staff can reply to you.", signInLink: "Sign in", orderLink: "Open your order", offline: "Reconnecting…",
+    sendFailed: "Not sent. Your message is still here; please try again.", tooManyStaff: "You sent many messages. Wait 10 minutes, then send again.",
+    openBike: (name: string) => `Open ${name}`, compareBikes: (count: number) => `Compare these ${count} bikes`, applyFilters: "See the list with these filters", actions: "Open a related page",
     suggestions: ["Find a commuter bike under 16 million VND", "What frame size should I try at 170 cm?", "Where are my orders?"],
   },
 };
@@ -95,23 +109,32 @@ function noticeText(code: string, copy: typeof chatCopy.vi) {
   }
 }
 
-function AssistantChat({ locale, threadId, product, questions, getFilters, manualSummary }: {
-  locale: Locale;
-  threadId?: string;
-  product?: { slug: string; name: string };
-  questions?: string[];
-  getFilters: () => Filters | undefined;
-  manualSummary: string[];
-}) {
+type Exchange = { question: string; answer: string } & AnswerTrace;
+
+export function AssistantChat({ locale, phone }: { locale: Locale; phone: boolean }) {
   const copy = chatCopy[locale];
+  const vi = locale === "vi";
   const { invalidate } = useCart();
+  const { open, full, product: viewing, filters, found: manualSummary, close, setUnread } = useChat();
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const threadId = typeof state?.threadId === "string" ? state.threadId : undefined;
+  const staff = useStaff(threadId);
+  const [dropped, setDropped] = useState("");
+  const product = viewing && viewing.slug !== dropped ? viewing : undefined;
+  const questions = useQuestions(product?.slug, locale);
   const controller = useRef<AbortController | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const recent = useRef<string[]>(product ? [product.slug] : []);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const nearEnd = useRef(true);
+  const shown = useRef(open);
+  const recent = useRef<string[]>([]);
+  const [actions, setActions] = useState<AssistantAction[]>([]);
   const [draft, setDraft] = useState("");
-  const [history, setHistory] = useState<({ question: string; answer: string } & AnswerTrace)[]>([]);
+  const [history, setHistory] = useState<Exchange[]>([]);
   const [cards, setCards] = useState<AssistantCard[]>([]);
-  const [viewed, setViewed] = useState<{ slug: string; name: string }[]>(product ? [product] : []);
+  const [viewed, setViewed] = useState<{ slug: string; name: string }[]>([]);
   const [comparison, setComparison] = useState<AssistantCard[]>([]);
   const [proposal, setProposal] = useState<AssistantProposal>();
   const [phase, setPhase] = useState("");
@@ -119,6 +142,7 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
   const [notice, setNotice] = useState("");
   const [staffTopic, setStaffTopic] = useState<keyof typeof copy.reasons>("other");
   const [replying, setReplying] = useState(false);
+  const [sending, setSending] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [share, setShare] = useState("");
   const [cartStatus, setCartStatus] = useState("");
@@ -128,11 +152,71 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
 
   useEffect(() => () => controller.current?.abort(), []);
 
+  // A reload or another tab: the server keeps the last turns of this session.
+  useEffect(() => {
+    const loading = new AbortController();
+    void fetch("/api/chat/history", { signal: loading.signal }).then((response) => response.ok ? response.json() : undefined)
+      .then((kept?: { turns: { question: string; answer: string }[]; product_ids: string[] }) => {
+        if (!kept) return;
+        setHistory((current) => current.length ? current : kept.turns.map((turn) => ({ ...turn, steps: [], corrected: 0, ended: "done" })));
+        recent.current = [...new Set([...recent.current, ...kept.product_ids])].slice(0, 8);
+      }).catch(() => undefined); // Without the old turns the chat still works.
+    return () => loading.abort();
+  }, []);
+
+  useEffect(() => {
+    shown.current = open;
+    if (!open || full) return;
+    // A phone would cover half the sheet with its keyboard at once.
+    if (phone) heading.current?.focus();
+    else input.current?.focus();
+  }, [open, full, phone]);
+
+  const staffState = staff.state;
+  useEffect(() => {
+    if (staffState !== "ai") announce(chatCopy[locale].states[staffState]);
+  }, [staffState, locale]);
+
+  // New text moves the log only for a reader who is at its end.
+  useEffect(() => {
+    if (nearEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [history, cards, actions, proposal, notice, staff.messages.length, open]);
+
   /** An offer or a card from an answer that failed must not stay on screen. */
   function clearResults() {
     setCards([]);
     setComparison([]);
     setProposal(undefined);
+    setActions([]);
+  }
+
+  async function startOver() {
+    controller.current?.abort();
+    const response = await fetch("/api/chat/history", { method: "DELETE" }).catch(() => undefined);
+    if (!response?.ok) return announce(copy.sendFailed);
+    setHistory([]);
+    clearResults();
+    setViewed([]);
+    recent.current = [];
+    for (const clear of [setPhase, setNotice, setShare, setCartStatus, setTurnId, setRateStatus, announce]) clear("");
+    input.current?.focus();
+  }
+
+  async function tellStaff() {
+    const body = [...(!staff.thread && share === summaryKey && summaryKey ? [summaryKey] : []), draft.trim()].join("\n\n").slice(0, 2000);
+    if (!draft.trim() || sending) return;
+    setSending(true);
+    nearEnd.current = true;
+    if (await staff.send(body)) {
+      setDraft("");
+      setShare("");
+    }
+    setSending(false);
+  }
+
+  function submit() {
+    if (staff.state === "ai") void ask(draft);
+    else void tellStaff();
   }
 
   async function ask(value: string) {
@@ -140,6 +224,7 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
     if (!question || controller.current || confirming) return;
     const active = new AbortController();
     controller.current = active;
+    nearEnd.current = true;
     setDraft("");
     setHistory((current) => [...current.slice(-4), { question, answer: "", steps: [], corrected: 0 }]);
     clearResults();
@@ -164,7 +249,7 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
       const response = await fetch("/api/chat/stream", {
         method: "POST", signal: active.signal,
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ message: question, locale, thread_id: threadId, product_ids: recent.current, filters: getFilters() }),
+        body: JSON.stringify({ message: question, locale, thread_id: staff.thread?.id, product_ids: [...new Set([...(product ? [product.slug] : []), ...recent.current])].slice(0, 8), filters: full ? filters.current() : undefined }),
       });
       await readAssistant(response, ({ name, data }) => {
         if (active.signal.aborted) return;
@@ -184,6 +269,8 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
           if (data.comparison) setComparison(data.items);
           setCards((previous) => [...new Map([...previous, ...data.items].map((item) => [item.slug, item])).values()]);
           setViewed((previous) => [...data.items, ...previous.filter(({ slug }) => !data.items.some((item) => item.slug === slug))].slice(0, 4));
+        } else if (name === "actions") {
+          setActions(data);
         } else if (name === "proposal") {
           setProposal(data);
         } else if (name === "notice") {
@@ -194,6 +281,7 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
         } else if (name === "done") {
           recent.current = [...new Set([...data.product_ids, ...recent.current])].slice(0, 8);
           setPhase(data.mode);
+          if (!shown.current) setUnread(true);
           update(() => ({ ended: data.mode === "fallback" ? "fallback" : "done" }));
           if (data.mode !== "fallback") setTurnId(data.turn_id);
           announce((data.mode === "fallback" ? [noticeText(failure, copy), answer && copy.cut]
@@ -261,37 +349,33 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
   const suggestions = questions ?? copy.suggestions;
   const labels = [...new Set(comparison.flatMap((item) => Object.keys(item.specs ?? {})))].slice(0, 8);
 
-  return <section className="assistant-chat" aria-labelledby="assistant-chat-heading">
-    <div className="guide-label"><BirdMark /> <span>AI</span></div>
-    <h2 id="assistant-chat-heading">{product ? copy.productTitle : copy.title}</h2>
-    <p>{product ? copy.productLead : copy.lead}</p>
-    <small>{copy.cannot}</small>
-    <div className="assistant-suggestions">
-      {suggestions.map((question) => <Button key={question} variant="outline" disabled={replying || confirming || notice === "bot_paused"}
-        onClick={() => void ask(question)}>{question}</Button>)}
-    </div>
-    <form className="assistant-compose" onSubmit={(event) => { event.preventDefault(); void ask(draft); }}>
-      <label>{copy.question}<Input ref={input} value={draft} onChange={(event) => setDraft(event.target.value)}
-        maxLength={640} autoComplete="off" aria-describedby="assistant-privacy" /></label>
-      <small id="assistant-privacy">{copy.privacy}</small>
-      <div className="assistant-suggestions">
-        <Button type="submit" disabled={replying || confirming || !draft.trim() || notice === "bot_paused"}>{copy.ask}</Button>
-        {replying && <Button type="button" variant="outline" onClick={() => { controller.current?.abort(); input.current?.focus(); }}>{copy.stop}</Button>}
-      </div>
-    </form>
+  const path = (action: AssistantAction) => action.kind === "filters"
+    ? `/bikes?${new URLSearchParams(Object.entries(action.filters).map(([name, value]) => [name, String(value)]))}`
+    : action.kind === "open" ? `/bikes/${encodeURIComponent(action.bikes[0].slug)}`
+      : `/compare?${new URLSearchParams(action.bikes.map(({ slug }) => ["bike", slug]))}`;
+  const label = (action: AssistantAction) => action.kind === "filters" ? copy.applyFilters
+    : action.kind === "open" ? copy.openBike(action.bikes[0].name) : copy.compareBikes(action.bikes.length);
+  const withAi = staff.state === "ai";
+  const format = new Intl.DateTimeFormat(vi ? "vi-VN" : "en-GB", { timeZone: "Asia/Ho_Chi_Minh", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+  return <section className="assistant-chat">
+    <header className="assistant-head">
+      <BirdMark />
+      <h2 id="assistant-chat-heading" ref={heading} tabIndex={-1}>{copy.title}</h2>
+      <strong className="assistant-state" data-state={staff.state}>{copy.states[staff.state]}</strong>
+      {withAi && history.length > 0 && <Button variant="outline" size="sm" disabled={replying} onClick={() => void startOver()}>{copy.fresh}</Button>}
+      {!full && <Button variant="outline" size="icon" aria-label={copy.close} onClick={close}><X aria-hidden="true" /></Button>}
+    </header>
+    <small>{copy.scope}</small>
     <p className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
-    <div className="assistant-history">
+    {/* The line above reads a finished answer once; a live log would read every sentence again. */}
+    <div className="assistant-log" ref={log} role="log" aria-live={withAi ? "off" : "polite"} aria-label={copy.log} tabIndex={0}
+      onScroll={({ currentTarget: box }) => { nearEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80; }}>
       {history.map(({ question, answer, ...trace }, index) => <div key={index} className="assistant-exchange">
         <Message align="end"><MessageContent><b>{copy.you}</b><p>{question}</p></MessageContent></Message>
         <AssistantTrace {...trace} locale={locale} />
         {answer && <Message><MessageContent><b>{copy.ai}</b><p>{answer}</p></MessageContent></Message>}
       </div>)}
-    </div>
-    {turnId && <div className="assistant-suggestions" role="group" aria-label={copy.rate}>
-      <Button variant="outline" size="icon" aria-label={copy.helpful} aria-pressed={helpful === true} onClick={() => void rate(true)}><ThumbsUp aria-hidden="true" /></Button>
-      <Button variant="outline" size="icon" aria-label={copy.unhelpful} aria-pressed={helpful === false} onClick={() => void rate(false)}><ThumbsDown aria-hidden="true" /></Button>
-      {rateStatus && <small role="status">{rateStatus}</small>}
-    </div>}
     {phase === "stopped" && <p>{copy.stopped}</p>}
     {notice && notice !== "handover" && <p>{noticeText(notice, copy)}</p>}
     {(phase === "stopped" || phase === "fallback") && history.at(-1)?.answer && <p>{copy.cut}</p>}
@@ -317,6 +401,9 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
         </tbody>
       </table>
     </div>}
+    {!!actions.length && <div className="assistant-suggestions" role="group" aria-label={copy.actions}>
+      {actions.map((action) => <Button key={action.kind} variant="outline" disabled={replying} onClick={() => { void navigate(path(action)); if (phone && !full) close(); }}>{label(action)}</Button>)}
+    </div>}
     {proposal && <div className="assistant-proposal">
       <strong>{copy.proposal}</strong><p>{proposal.sku} · {proposal.quantity} × {formatPrice(proposal.unit_vnd, locale, "VND")}</p>
       {!!Object.keys(proposal.options).length && <p>{Object.values(proposal.options).join(" · ")}</p>}
@@ -328,11 +415,51 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
       </div>
     </div>}
     {cartStatus && <p role="status">{cartStatus}</p>}
-    <div className="handoff">
-      {!!summaryKey && <label><Checkbox checked={share === summaryKey} onCheckedChange={(checked) => setShare(checked ? summaryKey : "")} />{copy.share}</label>}
-      {!!summaryKey && <blockquote aria-label={copy.share}>{summary.map((line, index) => <p key={index}>{line}</p>)}</blockquote>}
-      <Link to="/support" state={{ threadId, ...(summaryKey && share === summaryKey ? { shoppingChat: summary } : {}) }}>{copy.staff} →</Link>
+    {turnId && <div className="assistant-suggestions" role="group" aria-label={copy.rate}>
+      <Button variant="outline" size="icon" aria-label={copy.helpful} aria-pressed={helpful === true} onClick={() => void rate(true)}><ThumbsUp aria-hidden="true" /></Button>
+      <Button variant="outline" size="icon" aria-label={copy.unhelpful} aria-pressed={helpful === false} onClick={() => void rate(false)}><ThumbsDown aria-hidden="true" /></Button>
+      {rateStatus && <small role="status">{rateStatus}</small>}
+    </div>}
+      {staff.messages.map((message) => <div key={message.seq} className="assistant-exchange">
+        <Message align={message.staff ? "start" : "end"}><MessageContent><b>{message.staff ? copy.employee : copy.you} · {format.format(new Date(message.sent_at))}</b><p>{message.body}</p></MessageContent></Message>
+      </div>)}
     </div>
+    {withAi ? <>
+      {!replying && <div className="assistant-suggestions">
+        {suggestions.map((question) => <Button key={question} variant="outline" size="sm" disabled={confirming || notice === "bot_paused"}
+          onClick={() => void ask(question)}>{question}</Button>)}
+      </div>}
+      {product && <div className="assistant-about"><span>{copy.about} <b>{product.name}</b></span>
+        <Button variant="outline" size="icon" aria-label={copy.drop(product.name)} onClick={() => { setDropped(product.slug); input.current?.focus(); }}><X aria-hidden="true" /></Button></div>}
+    </> : <div className="assistant-staff">
+      {staff.trouble === "signed_out" ? <p>{copy.signInStaff} <Link to="/account/login">{copy.signInLink}</Link> · <Link to="/account/order-access">{copy.orderLink}</Link></p>
+        : staff.trouble === "offline" ? <p role="status">{copy.offline}</p>
+        : staff.inbox && <p>{staff.inbox.open ? copy.hours : `${copy.closed}${staff.inbox.next_open ? ` ${copy.next} ${format.format(new Date(staff.inbox.next_open))} (GMT+7).` : ""}`}
+          {staff.state === "waiting" && staff.thread?.position != null && ` ${copy.position} ${staff.thread.position}.`}</p>}
+      {staff.state === "asking" && staff.trouble !== "signed_out" && !!summaryKey && <>
+        <label><Checkbox checked={share === summaryKey} onCheckedChange={(checked) => setShare(checked ? summaryKey : "")} />{copy.share}</label>
+        <blockquote aria-label={copy.share}>{summary.map((line, index) => <p key={index}>{line}</p>)}</blockquote>
+      </>}
+      {!!staff.failed && <p role="alert">{staff.failed === 429 ? copy.tooManyStaff : copy.sendFailed}</p>}
+    </div>}
+    <form className="assistant-compose" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+      <label>{withAi ? copy.question : copy.staffQuestion}<Textarea ref={input} value={draft} rows={1} onChange={(event) => setDraft(event.target.value)}
+        maxLength={withAi ? 640 : 2000} autoComplete="off" enterKeyHint="send" aria-describedby="assistant-privacy"
+        onKeyDown={(event) => {
+          // Enter also ends a Vietnamese syllable that is still being composed.
+          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          submit();
+        }} /></label>
+      <small id="assistant-privacy">{copy.privacy}</small>
+      <div className="assistant-suggestions">
+        <Button type="submit" disabled={!draft.trim() || (withAi ? replying || confirming || notice === "bot_paused" : sending || staff.trouble === "signed_out" || staff.operator)}>{withAi ? copy.ask : copy.send}</Button>
+        {replying && <Button type="button" variant="outline" onClick={() => { controller.current?.abort(); input.current?.focus(); }}>{copy.stop}</Button>}
+        {withAi && !replying && <Button type="button" variant="outline" onClick={() => staff.talk(true)}>{copy.toStaff}</Button>}
+        {(staff.state === "asking" || staff.state === "waiting") && <Button type="button" variant="outline" onClick={() => staff.talk(false)}>{copy.toAi}</Button>}
+        {staff.thread && <Button type="button" variant="outline" onClick={() => void staff.end()}>{copy.end}</Button>}
+      </div>
+    </form>
   </section>;
 }
 
@@ -345,18 +472,18 @@ async function send<T>(body: object, path = "/api/chat"): Promise<T> {
   return response.json();
 }
 
-const noFilters = () => undefined;
-
-export function ProductQuestions({ locale, slug, name }: { locale: Locale; slug: string; name: string }) {
-  const [questions, setQuestions] = useState<string[]>([]);
+/** Questions that the record of this product answers; without them the usual ones stay. */
+function useQuestions(slug: string | undefined, locale: Locale) {
+  const [result, setResult] = useState<{ key: string; questions: string[] }>();
+  const key = `${locale}:${slug}`;
   useEffect(() => {
+    if (!slug) return;
     const controller = new AbortController();
-    // Without suggestions the question box still works.
     void fetch(`/api/chat/questions/${encodeURIComponent(slug)}?locale=${locale}`, { signal: controller.signal })
-      .then((response) => response.ok ? response.json() : []).then(setQuestions, () => undefined);
+      .then((response) => response.ok ? response.json() : []).then((questions) => setResult({ key, questions }), () => undefined);
     return () => controller.abort();
-  }, [locale, slug]);
-  return <AssistantChat locale={locale} product={{ slug, name }} questions={questions} getFilters={noFilters} manualSummary={[]} />;
+  }, [key, slug, locale]);
+  return result?.key === key && result.questions.length ? result.questions : undefined;
 }
 
 export function Assistant({ locale }: { locale: Locale }) {
@@ -373,9 +500,9 @@ export function Assistant({ locale }: { locale: Locale }) {
   const [added, setAdded] = useState("");
   const [error, setError] = useState("");
   const [order, setOrder] = useState<Status>();
-  const [shoppingChat, setShoppingChat] = useState<string[]>([]);
+  const { filters, setFound: setShoppingChat } = useChat();
 
-  function getFilters(): Filters | undefined {
+  function getFilters(): ChatFilters | undefined {
     if (!filter.current) return;
     const values = new FormData(filter.current);
     const style = String(values.get("style") || "city");
@@ -383,6 +510,14 @@ export function Assistant({ locale }: { locale: Locale }) {
     const budget_vnd = Number(values.get("budget") || Number.MAX_SAFE_INTEGER);
     if (size && Number.isSafeInteger(budget_vnd) && budget_vnd > 0) return { locale, style, size, budget_vnd };
   }
+
+  useEffect(() => {
+    filters.current = getFilters;
+    return () => {
+      filters.current = () => undefined;
+      setShoppingChat([]);
+    };
+  }, [locale]);
 
   function reset() {
     setChoices(undefined);
@@ -415,9 +550,6 @@ export function Assistant({ locale }: { locale: Locale }) {
   }
 
   return <section className="assistant">
-    <div className="assistant-main">
-      <AssistantChat key={`${locale}:${threadId ?? ""}`} locale={locale} threadId={threadId} getFilters={getFilters} manualSummary={shoppingChat} />
-    </div>
     <div className="assistant-filter">
       <div className="guide-label"><BirdMark />{vi ? "Trợ lý Tori" : "Tori assistant"}</div>
       <h1>{vi ? "Bạn thích đạp xe ở đâu?" : "Where do you ride?"}</h1>

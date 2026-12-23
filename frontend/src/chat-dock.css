@@ -1,0 +1,24 @@
+.chat-dock { position: fixed; inset: 0 0 0 auto; z-index: 30; width: 25rem; border-left: 1px solid var(--line); background: var(--panel); }
+.chat-dock > :not(section) { margin: 1rem; }
+.ask-product { margin-block: .5rem; }
+/* The page moves aside, so nothing of it lies under the panel. */
+@media (min-width: 1000px) {
+  #root:has(> .chat-dock:not([hidden], [data-full])) { padding-right: 25rem; }
+}
+/* On the full page the same chat stands beside the bike filter. */
+.chat-dock[data-full] { position: static; width: auto; height: min(48rem, 85dvh); margin: 1.5rem var(--edge); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+@media (min-width: 1000px) {
+  #root:has(> .chat-dock[data-full]) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  #root:has(> .chat-dock[data-full]) > :not(#main, .chat-dock) { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .chat-dock:not([data-full]) { inset: auto 0 auto 0; top: calc(var(--view-top, 0px) + .75rem); width: auto; height: calc(var(--view, 100dvh) - .75rem); border: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; overflow: hidden; }
+  #root:has(> .chat-dock[data-full]) { display: flex; flex-direction: column; }
+  .chat-dock[data-full] { order: 1; margin: 1rem; }
+  #root:has(> .chat-dock[data-full]) > #main { order: 2; }
+  #root:has(> .chat-dock[data-full]) > .site-footer { order: 3; }
+}
+/* At 200% zoom or with a keyboard the whole chat scrolls, so the log keeps a readable height. */
+@media (max-height: 32rem) {
+  .chat-dock .assistant-chat { overflow-y: auto; }
+}

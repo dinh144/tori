@@ -6,8 +6,7 @@ for (const locale of ["vi", "en"] as const) {
       const vi = locale === "vi";
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       await page.addInitScript((lang) => localStorage.setItem("tori-locale", lang), locale);
-      await page.goto("/bikes");
-      await page.getByRole("button", { name: vi ? "Trò chuyện với Tori" : "Chat with Tori" }).press("Enter");
+      await page.goto("/assistant");
       await page.getByLabel(vi ? /Ngân sách/ : /Maximum budget/).fill("14790000");
       await page.getByRole("button", { name: vi ? "Tìm xe" : "Find a bike", exact: true }).press("Enter");
       await page.locator("article").filter({ hasText: "TORI-GIANT-ESCAPE-DISC-2-3" }).getByRole("button", { name: vi ? "Xem lại trước khi thêm" : "Review before adding" }).press("Enter");
@@ -32,18 +31,22 @@ for (const locale of ["vi", "en"] as const) {
       await page.locator('[name="order"]').fill(order);
       await page.locator('[name="order"]').press("Enter");
       await expect(page.locator("details [role=status]")).toContainText("2027");
-      const consent = page.getByRole("checkbox");
+      let sent = "";
+      await page.route("**/api/support/threads", (route) => {
+        if (route.request().method() === "POST") sent = route.request().postDataJSON().body;
+        return route.fulfill({ json: { role: "customer", order_id: null, threads: [], open: true, next_open: null } });
+      });
+      const panel = page.locator(".assistant-chat");
+      await panel.getByRole("button", { name: vi ? "Nói với nhân viên" : "Talk to staff" }).press("Enter");
+      const consent = panel.getByRole("checkbox");
       await expect(consent).not.toBeChecked();
       await consent.press("Space");
-      await page.route("**/api/support/threads", (route) => route.fulfill({ json: { role: "customer", order_id: null, threads: [], open: true, next_open: null } }));
-      await page.locator('a[href="/support"]').click();
-      await expect(page).toHaveURL(/\/support$/);
-      const handoff = await page.evaluate(() => history.state.usr);
-      expect(handoff.shoppingChat).toHaveLength(3);
-      expect(JSON.stringify(handoff)).toContain("TORI-GIANT-ESCAPE-DISC-2-3");
-      expect(JSON.stringify(handoff)).toContain("TORI-GIANT-ESCAPE-DISC-2-4");
-      expect(JSON.stringify(handoff)).not.toMatch(/9b046c47|2027|kept/);
-      await expect(page.getByRole("textbox", { name: vi ? "Tin nhắn" : "Message" })).toHaveValue(handoff.shoppingChat.join("\n"));
+      await panel.getByRole("textbox").fill("Help");
+      await panel.getByRole("textbox").press("Enter");
+      await expect.poll(() => sent).toMatch(/Help$/);
+      expect(sent).toContain("TORI-GIANT-ESCAPE-DISC-2-3");
+      expect(sent).toContain("TORI-GIANT-ESCAPE-DISC-2-4");
+      expect(sent).not.toMatch(/9b046c47|2027|kept/);
     });
   }
 }
@@ -102,10 +105,13 @@ for (const locale of ["vi", "en"] as const) {
       return route.fulfill({ status: 204 });
     });
     await page.goto("/gear/camelbak-podium-620");
-    const panel = page.getByRole("region", { name: vi ? "Hỏi AI Tori về sản phẩm này" : "Ask Tori AI about this product" });
-    await expect(panel.getByRole("button")).toHaveText(vi
-      ? ["Có những cỡ nào, cỡ nào còn hàng?", "Sản phẩm này nặng bao nhiêu?", "Dung tích của sản phẩm này là bao nhiêu?", "Gửi câu hỏi"]
-      : ["Which sizes are in stock?", "How much does this weigh?", "What is the capacity of this product?", "Send question"]);
+    const opener = page.getByRole("button", { name: vi ? "Hỏi về sản phẩm này" : "Ask about this product" });
+    await opener.press("Enter");
+    const panel = page.locator("#chat-dock");
+    await expect(panel.getByText(vi ? "Đang hỏi về CamelBak Podium" : "Asking about CamelBak Podium")).toBeVisible();
+    await expect(panel.locator(".assistant-suggestions").first().getByRole("button")).toHaveText(vi
+      ? ["Có những cỡ nào, cỡ nào còn hàng?", "Sản phẩm này nặng bao nhiêu?", "Dung tích của sản phẩm này là bao nhiêu?"]
+      : ["Which sizes are in stock?", "How much does this weigh?", "What is the capacity of this product?"]);
     const input = panel.getByRole("textbox", { name: vi ? "Câu hỏi cho AI" : "Question for AI" });
     await input.fill(vi ? "Hỏi về bình nước" : "Ask about a bottle");
     await input.press("Enter");
@@ -145,14 +151,20 @@ for (const locale of ["vi", "en"] as const) {
     await helpful.press("Enter");
     await expect(helpful).toHaveAttribute("aria-pressed", "true");
     expect(rating).toEqual({ helpful: true });
+    await page.screenshot({ path: info.outputPath("product-chat.png"), fullPage: true });
+    let sent = "";
+    await page.route("**/api/support/threads", (route) => {
+      if (route.request().method() === "POST") sent = route.request().postDataJSON().body;
+      return route.fulfill({ json: { role: "customer", order_id: null, threads: [], open: true, next_open: null } });
+    });
+    await panel.getByRole("button", { name: vi ? "Nói với nhân viên" : "Talk to staff" }).press("Enter");
     const summary = panel.getByRole("checkbox");
     await expect(summary).not.toBeChecked();
-    const preview = await panel.locator("blockquote p").allTextContents();
     await summary.press("Space");
-    await page.screenshot({ path: info.outputPath("product-chat.png"), fullPage: true });
-    await panel.getByRole("link", { name: vi ? /Trò chuyện với nhân viên/ : /Talk to staff/ }).press("Enter");
-    const handoff = await page.evaluate(() => history.state.usr.shoppingChat);
-    expect(handoff).toEqual(preview);
+    await panel.getByRole("textbox").fill("OK");
+    await panel.getByRole("textbox").press("Enter");
+    await expect.poll(() => sent.split("\n\n").at(-1)).toBe("OK");
+    const handoff = sent.split("\n\n")[0].split("\n");
     expect(handoff).toEqual(vi ? [
       "Yêu cầu nhân viên giúp qua trợ lý AI. Cần kiểm tra cỡ xe hoặc độ tương thích.",
       "Sản phẩm đã xem: CamelBak Podium",
@@ -175,7 +187,8 @@ test("bike pages suggest questions that the record answers", async ({ page }, in
     return route.fulfill({ contentType: "text/event-stream", body: 'event: done\ndata: {"mode":"model","product_ids":[],"turn_id":"t"}\n\n' });
   });
   await page.goto("/bikes/canyon-grizl-6");
-  const panel = page.getByRole("region", { name: "Ask Tori AI about this product" });
+  await page.getByRole("button", { name: "Ask about this bike" }).press("Enter");
+  const panel = page.locator("#chat-dock");
   await expect(panel.getByRole("textbox", { name: "Question for AI" })).toBeVisible();
   await panel.getByRole("button", { name: "What brakes does this bike have?" }).press("Enter");
   await expect.poll(() => sent).toMatchObject({ message: "What brakes does this bike have?", product_ids: ["canyon-grizl-6"] });
@@ -209,7 +222,8 @@ for (const ending of ["error event", "lost connection", "failure notice", "silen
       };
     }, ending);
     await page.goto("/gear/camelbak-podium-620");
-    const panel = page.getByRole("region", { name: "Ask Tori AI about this product" });
+    await page.getByRole("button", { name: "Ask about this product" }).click();
+    const panel = page.locator("#chat-dock");
     await expect(panel.getByText("Do not enter names, phone numbers")).toBeVisible();
     await panel.getByRole("textbox", { name: "Question for AI" }).fill("Add the bottle to my cart");
     await panel.getByRole("button", { name: "Send question" }).click();
@@ -282,12 +296,12 @@ test("no-model chat falls back to the current bike filter", async ({ page }) => 
   const question = page.getByRole("textbox", { name: "Question for AI" });
   await question.fill("Show me a bike");
   await question.press("Enter");
-  const panel = page.getByRole("region", { name: "Chat with Tori AI" });
+  const panel = page.getByRole("region", { name: "Tori AI assistant" });
   await expect(panel.locator("[aria-live=polite]")).toContainText("AI is taking a break. Try the bike filter or ask staff");
   await panel.getByRole("button", { name: "Looked up 1 step · AI could not answer" }).press("Enter");
   await expect(panel.getByRole("listitem").filter({ hasText: "Search with your bike filter" })).toHaveText(/Found \d products?$/);
   await expect(panel.getByRole("link", { name: /Giant Escape Disc 2/ })).toBeVisible();
-  await expect(panel.getByRole("link", { name: /Talk to staff/ })).toHaveAttribute("href", "/support");
+  await expect(panel.getByRole("button", { name: "Talk to staff" })).toBeVisible();
 });
 
 for (const locale of ["vi", "en"] as const) {

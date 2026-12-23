@@ -7,7 +7,7 @@ import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { gearEntries } from "./shop-menu";
-import { ProductQuestions } from "./assistant";
+import { AskButton, useChatProduct } from "./chat-dock";
 import { ProductReviews } from "./reviews";
 
 const sections = {
@@ -63,6 +63,7 @@ export function GearPage({ locale, currency }: Display) {
   }, [key, slug, locale]);
 
   const product = result?.key === key ? result.product : undefined;
+  useChatProduct(typeof product === "object" ? { slug: product.slug, name: product.name, gear: true } : undefined);
   if (product === undefined) return <p role="status">{text.loading}</p>;
   if (product === "error") return <p role="alert">{text.error}</p>;
   if (product === "missing" || product.kind === "bike") return <h1>{text.missing}</h1>;
@@ -73,12 +74,11 @@ export function GearPage({ locale, currency }: Display) {
   const [path, name] = product.kind === "part" || product.kind === "tool" ? gearEntries[1] : gearEntries[0];
   return <>
     <article className="product">
-      <ProductStage product={product} variant={variant} choose={(sku) => setSelection({ slug, sku })} shown={shown} gear locale={locale} currency={currency}
+      <ProductStage product={product} variant={variant} choose={(sku) => setSelection({ slug, sku })} shown={shown} gear locale={locale} currency={currency} ask={<AskButton locale={locale} gear />}
         back={<Link className="back-link" to={`/${path}?kind=${product.kind}`}>← {names[product.kind][locale]}<span className="sr-only">, {name[locale]}</span></Link>}
         photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} name={product.name} locale={locale} gear stand={stand} />} />
       <ProductFacts product={product} gear locale={locale} />
     </article>
-    <ProductQuestions key={`${locale}:${product.slug}`} locale={locale} slug={product.slug} name={product.name} />
     <ProductReviews key={slug} slug={slug} locale={locale} />
   </>;
 }

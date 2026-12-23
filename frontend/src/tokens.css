@@ -473,7 +473,8 @@ button[data-slot="button"][data-variant="link"] { padding-inline: 0; background:
 .bird-eye, .bird-cutout { fill: var(--bird-eye, var(--on-inverse)); }
 .bird-detail { fill: none; stroke: var(--bird-eye, var(--on-inverse)); stroke-width: 2.5; stroke-linecap: round; }
 .bird-mark[data-flying] { visibility: hidden; }
-.chat-button { width: 2.75rem; min-height: 2.75rem; padding: .25rem; }
+.chat-button { display: inline-flex; align-items: center; gap: .35rem; min-width: 2.75rem; min-height: 2.75rem; padding: .25rem .5rem; }
+.chat-button[data-unread]::after { content: ""; width: .6rem; height: .6rem; border-radius: 50%; background: var(--primary); }
 .chat-button .bird-mark { width: 1.9rem; height: 1.9rem; }
 .bird-toggle { min-height: 2.25rem; padding: .25rem .9rem; font-size: var(--small); }
 .bird-toggle[aria-pressed] { background: transparent; color: inherit; border-color: currentColor; }

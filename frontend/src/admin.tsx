@@ -6,8 +6,8 @@ import { AdminJournalPreview } from "./admin-journal-preview";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useParams } from "react-router";
-import { BirdControls } from "./bird-controls";
-import { BrandLink } from "./bird-mark";
+import { PointerControl } from "./bird-controls";
+import { BirdMark, BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
 import { DeliveryAreas } from "./delivery-areas";
 import { DeliveryFees } from "./delivery-fees";
@@ -342,7 +342,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
       </nav>
       <div className="admin-appearance">
         <button aria-pressed={dark} onClick={() => setDark(!dark)}>{vi ? "Giao diện tối" : "Dark theme"}</button>
-        <BirdControls locale={locale} />
+        <PointerControl locale={locale} /><Link to="/assistant" className="chat-button" aria-label={vi ? "Trò chuyện với Tori" : "Chat with Tori"}><BirdMark /></Link>
       </div>
     </aside>
     <main className="admin-main">

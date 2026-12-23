@@ -147,6 +147,7 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
   return <section className="checkout-page">
     <Link to="/cart">← {text.cart}</Link>
     <h1>{text.checkout}</h1>
+    <p><Link to="/support">{locale === "vi" ? "Cần giúp đặt hàng? Hỏi nhân viên" : "Need help with this order? Ask staff"}</Link></p>
     {failed ? <><p role="alert">{text.error}</p><Button variant="outline" onClick={() => void recover()}>{text.retry}</Button></>
       : <p role="status">{notice ? text.cartError : text.loading}</p>}
   </section>;
@@ -446,6 +447,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   return <section className="checkout-page" ref={page}>
     {!requestKey.current && <Link to="/cart">← {text.cart}</Link>}
     <h1>{text.checkout}</h1>
+    <p><Link to="/support">{locale === "vi" ? "Cần giúp đặt hàng? Hỏi nhân viên" : "Need help with this order? Ask staff"}</Link></p>
     <StepList steps={text.steps} current={step} done={locale === "vi" ? "đã xong" : "done"} />
     <h2 tabIndex={-1} ref={heading}>{text.steps[step]}</h2>
     {problems.length ? <p role="alert">{problems.join(" ")} {text.fixCart}</p>

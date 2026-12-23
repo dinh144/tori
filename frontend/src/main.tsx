@@ -14,10 +14,9 @@ import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { sizeName, sortSizes } from "./variant-choices";
 import { WheelTop } from "./wheel-top";
 import { FitFinder } from "./fit";
-import { Assistant, ProductQuestions } from "./assistant";
+import { AskButton, ChatButton, ChatDock, ChatProvider, useChatProduct } from "./chat-dock";
 import { ProductReviews } from "./reviews";
 import { Bikes, PartViewer } from "./handover";
-import { ChatButton } from "./bird-controls";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
 import { lazyPage, PageBoundary } from "./lazy-page";
@@ -40,6 +39,7 @@ import "./workshop.css";
 import "./tokens.css";
 import "./bench.css";
 
+const Assistant = lazyPage(async () => (await import("./assistant")).Assistant);
 const Admin = lazyPage(async () => (await import("./admin")).Admin);
 const Account = lazyPage(async () => (await import("./account")).Account);
 const Support = lazyPage(async () => (await import("./support")).Support);
@@ -129,6 +129,7 @@ function BikePage({ locale, currency }: Display) {
   const vi = locale === "vi";
   const result = useResource(useCallback((signal) => getBike(slug, locale, signal), [slug, locale]));
   const [sku, setSku] = useState("");
+  useChatProduct(result.status === "ready" ? result.data : undefined);
   if (result.status !== "ready") return <p role="status">{copy[result.status]}</p>;
   const bike = result.data;
   const variant = bike.variants.find((item) => item.sku === sku) ?? firstVariant(bike);
@@ -137,13 +138,12 @@ function BikePage({ locale, currency }: Display) {
     <article className="product">
       <PartViewer path={variant ? `/products/${encodeURIComponent(bike.slug)}/parts?sku=${encodeURIComponent(variant.sku)}` : null} media={media} name={bike.name} locale={locale} transitionName={transitionName(slug)}
         stage={(viewer) => <>
-          <ProductStage product={bike} variant={variant} choose={setSku} shown={shown} locale={locale} currency={currency} photos={viewer}
+          <ProductStage product={bike} variant={variant} choose={setSku} shown={shown} locale={locale} currency={currency} photos={viewer} ask={<AskButton locale={locale} />}
             back={<Link className="back-link" to={`/bikes?category=${encodeURIComponent(bike.category)}`}>← {bike.category_name ?? bike.category}{bike.demo && ` · ${copy.demo}`}</Link>}
             extra={<Link className="link" to={`/compare?bike=${encodeURIComponent(bike.slug)}`}>{vi ? "So với xe khác" : "Compare with another"}</Link>} />
           <ProductFacts product={bike} locale={locale} />
         </>} />
     </article>
-    <ProductQuestions key={`${locale}:${bike.slug}`} locale={locale} slug={bike.slug} name={bike.name} />
     <ProductReviews key={slug} slug={slug} locale={locale} />
   </>;
 }
@@ -261,7 +261,7 @@ function App() {
   if (admin) return <PageBoundary locale={locale} path={pathname}><Admin locale={locale} dark={dark} setDark={setDark} /></PageBoundary>;
 
   return (
-    <>
+    <ChatProvider>
       <a className="skip-link" href="#main">{locale === "vi" ? "Tới nội dung" : "Skip to content"}</a>
       <header className="site-header">
         <BrandLink to="/" />
@@ -326,8 +326,9 @@ function App() {
           <Route path="*" element={<h1>{copy.unknown}</h1>} />
         </Routes></PageBoundary>
       </main>
+      <ChatDock locale={locale} />
       <SiteFooter locale={locale} />
-    </>
+    </ChatProvider>
   );
 }
 

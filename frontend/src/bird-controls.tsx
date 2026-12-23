@@ -1,4 +1,3 @@
-import { useNavigate } from "react-router";
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "./api";
 import { BirdMark } from "./bird-mark";
@@ -43,15 +42,4 @@ export function PointerControl({ locale }: { locale: Locale }) {
       <div className="pointer-bird"><BirdMark /></div>
     </div>
   </>;
-}
-
-export function ChatButton({ locale }: { locale: Locale }) {
-  const navigate = useNavigate();
-  return <button onClick={() => navigate("/assistant")} className="chat-button" type="button" aria-label={locale === "vi" ? "Trò chuyện với Tori" : "Chat with Tori"}>
-    <BirdMark />
-  </button>;
-}
-
-export function BirdControls({ locale }: { locale: Locale }) {
-  return <><PointerControl locale={locale} /><ChatButton locale={locale} /></>;
 }

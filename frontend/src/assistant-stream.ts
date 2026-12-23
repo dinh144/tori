@@ -11,15 +11,20 @@ export type AssistantStep = {
   step: number; tool: string; state?: "done" | "empty" | "failed"; found?: number; more?: boolean; names?: string[];
   options?: Record<string, string>; stores?: Record<string, number>; sizes?: string[]; fit?: string; sign_in?: boolean; at?: string;
 };
+/** A page the visitor may open; the server builds it from what the look-ups returned. */
+export type AssistantAction =
+  | { kind: "open" | "compare"; bikes: { slug: string; name: string }[] }
+  | { kind: "filters"; filters: Record<string, string | number | boolean> };
 export type AssistantEvent =
   | { name: "status"; data: { stage: string } | { corrected: number } | AssistantStep }
   | { name: "text"; data: string }
   | { name: "cards"; data: { items: AssistantCard[]; comparison: boolean } }
   | { name: "proposal"; data: AssistantProposal }
+  | { name: "actions"; data: AssistantAction[] }
   | { name: "notice"; data: { code: string; reason?: string } }
   | { name: "done"; data: { mode: "model" | "fallback" | "handover"; product_ids: string[]; turn_id: string } };
 
-const eventNames = new Set(["status", "text", "cards", "proposal", "notice", "done"]);
+const eventNames = new Set(["status", "text", "cards", "proposal", "actions", "notice", "done"]);
 
 export async function readAssistant(response: Response, show: (event: AssistantEvent) => void) {
   if (!response.ok) {

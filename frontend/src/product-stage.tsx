@@ -117,10 +117,10 @@ function Swatch({ slug, finish }: { slug: string; finish: string }) {
 }
 
 /** A product on the wheel: name and colour beside it, its sizes on the rim, price and basket below. */
-export function ProductStage({ product, variant, choose, gear = false, shown, back, extra, photos, locale, currency }: Display & {
+export function ProductStage({ product, variant, choose, gear = false, shown, back, extra, ask, photos, locale, currency }: Display & {
   product: BikeDetail; variant?: Variant; choose: (sku: string) => void; gear?: boolean;
   /** The colour on the photo, when it is known. */
-  shown?: string; back: ReactNode; extra?: ReactNode; photos: (stand: (cutout: Cutout) => CSSProperties) => ReactNode;
+  shown?: string; back: ReactNode; extra?: ReactNode; ask?: ReactNode; photos: (stand: (cutout: Cutout) => CSSProperties) => ReactNode;
 }) {
   const vi = locale === "vi";
   const stage = useRef<HTMLDivElement>(null);
@@ -226,6 +226,7 @@ export function ProductStage({ product, variant, choose, gear = false, shown, ba
               {nearby?.stores.map(({ name, count }) => count !== undefined && <span key={name} data-in={count > 0}>{name} {count ? (vi ? `còn ${count}` : count) : (vi ? "tạm hết" : "none")}</span>)}
             </div>
           </div>
+          {ask}
           {currency === "USD" && <RateCredit locale={locale} rate={product.usd_rate} />}
         </> : <p role="status">{vi ? "Chưa có phiên bản để chọn." : "No options available."}</p>}
       </div>
