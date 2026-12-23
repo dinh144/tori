@@ -1705,6 +1705,8 @@ def test_partial_refunds_go_one_after_the_other(
         "wrong signature",
         # A refusal proves nothing unless VNPay signed it.
         "wrong signature 02",
+        "wrong signature 03",
+        "wrong signature 91",
         "wrong signature 95",
         "wrong signature 97",
         # Signed, but about another order, command or merchant.
