@@ -293,6 +293,8 @@ class ToolResult:
     proposal: Proposal | None = None
     handover: str | None = None
     comparison: bool = False
+    # The size and colour of the SKU, for the visitor.
+    options: dict[str, str] | None = None
     # What to send instead when the facts would make the prompt too long.
     brief: JsonValue = None
 
@@ -449,7 +451,8 @@ def run_tool(
         return ToolResult(
             {"sku": args.sku, "available_by_store": counts}
             if counts
-            else {"error": "unknown_sku_or_store"}
+            else {"error": "unknown_sku_or_store"},
+            options=db.scalar(select(Variant.options).where(Variant.sku == args.sku)),
         )
     if isinstance(args, Size):
         return ToolResult(find_fit(args.chart, args.height_cm).model_dump(mode="json"))

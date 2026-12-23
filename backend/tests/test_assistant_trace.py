@@ -25,7 +25,9 @@ def seen(
     if on_sale:
         grounding.on_sale = set(grounding.catalogue)
         grounding.read([ESCAPE])
-    found = outcome(name, ToolResult(facts), grounding)
+    found = outcome(
+        name, ToolResult(facts, options={"size": "M", "finish": "Black"}), grounding
+    )
     assert ("at" in found) == ("stock" in name or "products" in name) or (
         found["state"] != "done"
     )
@@ -49,7 +51,7 @@ def seen(
             {"sku": "ESCAPE-M", "available_by_store": {"hcmc": 2, "hanoi": 0}},
             {
                 "state": "done",
-                "sku": "ESCAPE-M",
+                "options": {"size": "M", "finish": "Black"},
                 "stores": {"hcmc": 2, "hanoi": 0},
                 "names": [ESCAPE["name"]],
             },

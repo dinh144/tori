@@ -183,6 +183,7 @@ function AssistantSettings({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const { data, error, setData } = useAdminData<AssistantSetting>("/admin/assistant");
   const steps = { ...stepNames[locale], get_my_orders: vi ? "Xem đơn của khách" : "Read the visitor's orders" } as Record<string, string>;
+  const headings = vi ? ["Lúc", "Kết quả", "Các bước đã tra", "Lý do dừng", "Thời gian", "Chi phí", "Câu bị thay", "Đánh giá"] : ["Time", "Result", "Look-up steps", "Stop reason", "Duration", "Cost", "Corrected", "Rating"];
   const [only, setOnly] = useState("");
   const { data: report, error: reportError } = useAdminData<AssistantReport>(`/admin/assistant/turns${only && `?only=${only}`}`);
   const [saving, setSaving] = useState(false);
@@ -244,22 +245,21 @@ function AssistantSettings({ locale }: { locale: Locale }) {
       </NativeSelect></label>
     {report && <>
       <p>{vi ? "Hôm nay" : "Today"} {usd(report.today_nanodollars, 4)} · {vi ? "Tháng này" : "This month"} {usd(report.month_nanodollars, 4)} · {vi ? "Hữu ích" : "Helpful"} {report.helpful} · {vi ? "Chưa hữu ích" : "Not helpful"} {report.unhelpful} · {vi ? "Có câu bị thay" : "Corrected answers"} {report.corrected}</p>
-      <Table>
+      <Table role="table" className="assistant-turns">
         <TableCaption>{vi ? "50 lượt gần nhất, không lưu nội dung chat trong bảng này" : "Latest 50 turns; this table holds no chat text"}</TableCaption>
-        <TableHeader><TableRow>
-          {(vi ? ["Lúc", "Kết quả", "Các bước đã tra", "Lý do dừng", "Thời gian", "Chi phí", "Câu bị thay", "Đánh giá"] : ["Time", "Result", "Look-up steps", "Stop reason", "Duration", "Cost", "Corrected", "Rating"])
-            .map((heading) => <TableHead key={heading} scope="col">{heading}</TableHead>)}
+        <TableHeader role="rowgroup"><TableRow role="row">
+          {headings.map((heading) => <TableHead key={heading} role="columnheader" scope="col">{heading}</TableHead>)}
         </TableRow></TableHeader>
-        <TableBody>{report.turns.map((turn) => <TableRow key={turn.id}>
-          <TableCell>{new Date(turn.at).toLocaleString(locale, { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}</TableCell>
-          <TableCell className="min-w-32 whitespace-normal">{modes[turn.mode] ?? turn.mode}{turn.reason && ` (${reasons[turn.reason] ?? turn.reason})`}</TableCell>
-          <TableCell className="min-w-52 whitespace-normal">{turn.tools.length
+        <TableBody role="rowgroup">{report.turns.map((turn) => <TableRow role="row" key={turn.id}>
+          <TableCell role="cell" data-label={headings[0]}>{new Date(turn.at).toLocaleString(locale, { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}</TableCell>
+          <TableCell role="cell" data-label={headings[1]} className="min-w-32 whitespace-normal">{modes[turn.mode] ?? turn.mode}{turn.reason && ` (${reasons[turn.reason] ?? turn.reason})`}</TableCell>
+          <TableCell role="cell" data-label={headings[2]} className="min-w-52 whitespace-normal">{turn.tools.length
             ? <ol className="m-0 pl-5">{turn.tools.map((tool, index) => <li key={index}>{steps[tool] ?? tool}</li>)}</ol> : "—"}</TableCell>
-          <TableCell className="whitespace-normal">{turn.stops.join(", ") || "—"}</TableCell>
-          <TableCell>{(turn.milliseconds / 1000).toFixed(1)} s</TableCell>
-          <TableCell>{usd(turn.nanodollars, 4)}</TableCell>
-          <TableCell>{turn.corrections.map((kind) => corrections[kind] ?? kind).join(", ") || "—"}</TableCell>
-          <TableCell>{turn.helpful === null ? "—" : turn.helpful ? (vi ? "Hữu ích" : "Helpful") : (vi ? "Chưa hữu ích" : "Not helpful")}</TableCell>
+          <TableCell role="cell" data-label={headings[3]} className="whitespace-normal">{turn.stops.join(", ") || "—"}</TableCell>
+          <TableCell role="cell" data-label={headings[4]}>{(turn.milliseconds / 1000).toFixed(1)} s</TableCell>
+          <TableCell role="cell" data-label={headings[5]}>{usd(turn.nanodollars, 4)}</TableCell>
+          <TableCell role="cell" data-label={headings[6]}>{turn.corrections.map((kind) => corrections[kind] ?? kind).join(", ") || "—"}</TableCell>
+          <TableCell role="cell" data-label={headings[7]}>{turn.helpful === null ? "—" : turn.helpful ? (vi ? "Hữu ích" : "Helpful") : (vi ? "Chưa hữu ích" : "Not helpful")}</TableCell>
         </TableRow>)}</TableBody>
       </Table>
       {!report.turns.length && <p>{vi ? "Không có lượt nào." : "No turns."}</p>}

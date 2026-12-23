@@ -9,7 +9,7 @@ export type AssistantProposal = {
 /** One look-up: without a state it is still running. The server fills it from the real result. */
 export type AssistantStep = {
   step: number; tool: string; state?: "done" | "empty" | "failed"; found?: number; more?: boolean; names?: string[];
-  sku?: string; stores?: Record<string, number>; sizes?: string[]; fit?: string; sign_in?: boolean; at?: string;
+  options?: Record<string, string>; stores?: Record<string, number>; sizes?: string[]; fit?: string; sign_in?: boolean; at?: string;
 };
 export type AssistantEvent =
   | { name: "status"; data: { stage: string } | { corrected: number } | AssistantStep }

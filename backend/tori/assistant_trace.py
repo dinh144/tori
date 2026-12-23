@@ -25,7 +25,7 @@ def outcome(
         case {"error": _}:
             return {"state": "failed"}
         case {"sku": str(sku), "available_by_store": dict(stores)}:
-            found = {"sku": sku, "stores": stores}
+            found = {"options": dict(result.options or {}), "stores": stores}
             if slug := grounding.skus.get(sku):
                 found["names"] = [grounding.products[slug].name]
         case {"chart": {"name": str(chart)}, "matches": list(matches)}:

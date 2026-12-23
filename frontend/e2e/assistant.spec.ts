@@ -67,7 +67,7 @@ for (const locale of ["vi", "en"] as const) {
           controller.enqueue(event("status", { stage: "thinking" }));
           controller.enqueue(event("status", { step: 1, tool: "get_store_stock" }));
           if (count === 2) {
-            controller.enqueue(event("status", { step: 1, tool: "get_store_stock", state: "done", names: ["CamelBak Podium"], sku: "PODIUM-620", stores: { hcmc: 3, hanoi: 0 }, at: "2026-12-23T03:15:00Z" }));
+            controller.enqueue(event("status", { step: 1, tool: "get_store_stock", state: "done", names: ["CamelBak Podium"], options: { size: "620 ml", finish: "Black" }, stores: { hcmc: 3, hanoi: 0 }, at: "2026-12-23T03:15:00Z" }));
             controller.enqueue(event("status", { step: 2, tool: "find_size" }));
             controller.enqueue(event("status", { step: 2, tool: "find_size", state: "empty", sizes: [] }));
           }
@@ -129,8 +129,8 @@ for (const locale of ["vi", "en"] as const) {
     const closed = panel.getByRole("button", { name: vi ? "Đã tra 2 bước" : "Looked up 2 steps", exact: true });
     await closed.click();
     await expect(steps).toHaveText(vi
-      ? ["Xem tồn kho từng cửa hàngCamelBak Podium (PODIUM-620) · TP.HCM: 3, Hà Nội: hết hàng · đọc lúc 10:15", "Tra bảng cỡ xeKhông cỡ nào khớp"]
-      : [/CamelBak Podium \(PODIUM-620\) · Ho Chi Minh City: 3, Hanoi: out of stock · read at 10:15/, /No size matches/]);
+      ? ["Xem tồn kho từng cửa hàngCamelBak Podium · Cỡ 620 ml, Black · TP.HCM: 3, Hà Nội: hết hàng · đọc lúc 10:15", "Tra bảng cỡ xeKhông cỡ nào khớp"]
+      : [/CamelBak Podium · Size 620 ml, Black · Ho Chi Minh City: 3, Hanoi: out of stock · read at 10:15/, /No size matches/]);
     await closed.press("Enter");
     await expect(steps).toHaveCount(0);
     await expect(panel.locator("[aria-live=polite]")).toContainText(vi ? "AI đã trả lời" : "AI replied");

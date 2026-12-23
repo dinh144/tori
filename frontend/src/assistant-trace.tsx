@@ -1,6 +1,7 @@
 import { Check, CircleSlash, PencilLine, SearchX, TriangleAlert } from "lucide-react";
 import type { Locale } from "./api";
 import type { AssistantStep } from "./assistant-stream";
+import { optionText } from "./variant-choices";
 import { Spinner } from "./components/ui/spinner";
 import {
   Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
@@ -68,8 +69,8 @@ function result(step: AssistantStep, locale: Locale) {
       return step.found ? copy.found(step.found, step.more) : copy.noProducts;
     case "get_store_stock":
       if (!step.stores) return copy.notFound;
-      return [[names, step.sku && `(${step.sku})`].filter(Boolean).join(" "),
-        Object.entries(step.stores).map(([store, count]) => `${copy.stores[store] ?? store}: ${count || copy.soldOut}`).join(", ")].join(" · ");
+      return [names, step.options && optionText(step.options, locale),
+        Object.entries(step.stores).map(([store, count]) => `${copy.stores[store] ?? store}: ${count || copy.soldOut}`).join(", ")].filter(Boolean).join(" · ");
     case "find_size":
       return step.sizes?.length ? copy.sizes(step.sizes.join(", "), names) : copy.noSize(names);
     case "check_part_fit":

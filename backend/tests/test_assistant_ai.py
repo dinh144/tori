@@ -40,6 +40,7 @@ from tori.models import (
     GuestSession,
     LoginLimit,
     Product,
+    ProductFinish,
     ProductTranslation,
     Variant,
 )
@@ -1275,13 +1276,36 @@ def test_a_hidden_bike_is_in_no_step(
         *((3, "get_products", None), (3, "get_products", "done")),
         *((4, "get_store_stock", None), (4, "get_store_stock", "done")),
     ]
-    assert shown[0]["names"] == [f"Tori {sku}"] and shown[-1]["sku"] == sku
+    assert shown[0]["names"] == [f"Tori {sku}"] and "sku" not in str(shown)
+    assert shown[-1]["options"] == {"size": "M", "finish": "black"}
     with Session(database_engine()) as db, db.begin():
         bike = select(Product.bike_id).where(Product.slug == sku).scalar_subquery()
         db.execute(update(Bike).where(Bike.id == bike).values(published=False))
     hidden = steps()
     assert [step.get("state") for step in hidden] == [None, "empty"] * 3
     assert sku not in str(hidden)
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_the_stock_step_of_an_accessory_tells_its_options_and_no_sku(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sku, _ = shop
+    with Session(database_engine()) as db, db.begin():
+        product = db.scalar(select(Product.id).where(Product.slug == sku))
+        db.add(ProductFinish(product_id=product, name="Blue"))
+        db.flush()
+        db.execute(
+            update(Variant)
+            .where(Variant.sku == sku)
+            .values(sku=f"CODE-{sku[:8]}", options={"size": "M", "finish": "Blue"})
+        )
+    code = f"CODE-{sku[:8]}"
+    use_server(monkeypatch, Server([[("get_store_stock", {"sku": code})], ["Vâng."]]))
+    *_, step = of(ask(client, "Còn hàng không?", product_ids=[sku]), "status")
+    assert step["options"] == {"size": "M", "finish": "Blue"}
+    assert step["names"] == [f"Tori {sku}"]
+    assert code not in str(step)
 
 
 def test_a_fallback_tells_what_the_bike_filter_found(shop: Data) -> None:

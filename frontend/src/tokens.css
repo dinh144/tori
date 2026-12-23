@@ -428,6 +428,14 @@ button[data-slot="button"][data-variant="link"] { padding-inline: 0; background:
 .admin-product-list span, .admin-stock small { color: var(--muted); }
 .admin-editor { display: grid; grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr); align-items: start; gap: 1rem; }
 .admin-panel { background: var(--panel); border-radius: var(--radius); padding: var(--s-3); }
+/* On a phone each turn is a block of labelled lines: nothing is cut or needs sideways scrolling. */
+@media (max-width: 720px) {
+  .assistant-turns :is(tbody, tr, caption), .assistant-turns { display: block; }
+  .assistant-turns thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .assistant-turns tr { padding-block: var(--s-2); }
+  .assistant-turns td { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: .75rem; padding: .2rem 0; min-width: 0; white-space: normal; }
+  .assistant-turns td::before { content: attr(data-label); color: var(--muted); }
+}
 .admin-panel label { display: grid; gap: .3rem; margin-bottom: .75rem; font-size: .9rem; }
 .admin-panel fieldset { border: 0; padding: 0; margin: 0 0 .75rem; }
 .admin-panel legend { color: var(--muted); padding: 0; margin-bottom: .45rem; }
