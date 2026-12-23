@@ -40,6 +40,7 @@ from tori.models import (
     OrderClaim,
     OrderHistory,
     Payment,
+    PaymentDebit,
     Refund,
     RepairQuote,
     ReturnClaim,
@@ -356,6 +357,23 @@ def set_payment(db: Session, person: Person) -> None:
     payment.review_reason = "settlement_mismatch"
 
 
+def set_debit(resolved: bool) -> Change:
+    def change(db: Session, person: Person) -> None:
+        db.add(
+            PaymentDebit(
+                order_id=person.closed_order,
+                number="14012345",
+                reason="second_payment",
+                provider_amount=100,
+                bank_reference="",
+                final=True,
+                resolved_at=database_time(db) if resolved else None,
+            )
+        )
+
+    return change
+
+
 def set_order(db: Session, person: Person) -> None:
     order = db.get(Order, person.closed_order)
     assert order is not None
@@ -423,6 +441,8 @@ def set_role(db: Session, person: Person) -> None:
 cases: list[tuple[Change, list[str]]] = [
     (set_order, ["open_order"]),
     (set_payment, ["open_order"]),
+    (set_debit(resolved=False), ["open_order"]),
+    (set_debit(resolved=True), []),
     (set_refund, ["pending_refund"]),
     (set_return("approved"), ["open_return"]),
     (set_return("withdrawn"), []),

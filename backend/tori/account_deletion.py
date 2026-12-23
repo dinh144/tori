@@ -57,7 +57,7 @@ from tori.models import (
 )
 from tori.models import Session as LoginSession
 from tori.order_access import customer
-from tori.orders import locked_order
+from tori.orders import locked_order, open_debits
 from tori.rates import database_time
 from tori.rewards import lots
 
@@ -179,7 +179,7 @@ def blockers(db: Database, user: User) -> list[str]:
         )
         .correlate(Order)
         .exists()
-    )
+    ) | Order.id.in_(open_debits())  # VNPay took money a person has not closed.
     newest = (
         select(
             RepairQuote.assessment_id, func.max(RepairQuote.version).label("version")
