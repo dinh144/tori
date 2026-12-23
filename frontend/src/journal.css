@@ -1,0 +1,32 @@
+/* Product photos come on white, so their frame stays white in both themes. */
+.journal-photo { display: block; width: 100%; height: auto; aspect-ratio: 1.42; object-fit: contain; border-radius: var(--radius); background: #fff; }
+span.journal-photo { background: var(--stage); }
+
+.journal-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4) var(--s-3); margin: 0 0 var(--s-4); padding: 0; list-style: none; }
+.journal-list > li { min-width: 0; overflow-wrap: anywhere; }
+.journal-card { display: block; text-decoration: none; }
+.journal-card h2 { margin: var(--s-2) 0 var(--s-1); font-size: clamp(1.25rem, 2.2vw, 1.9rem); letter-spacing: -.03em; }
+.journal-card p { margin: 0; color: var(--muted); }
+.journal-card:hover h2 { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .2em; }
+
+.journal-article { max-width: 46rem; overflow-wrap: anywhere; }
+.journal-article header p { color: var(--muted); font-size: 1.15rem; }
+.journal-article > .journal-photo { margin-bottom: var(--s-3); }
+.journal-body { font-size: 1.05rem; line-height: 1.7; }
+.journal-body h2 { margin: var(--s-4) 0 var(--s-2); font-size: var(--h-2); line-height: 1.15; }
+.journal-body :is(p, ul) { margin: 0 0 var(--s-2); }
+.journal-body ul { padding-left: 1.3rem; }
+.journal-body li { margin-bottom: var(--s-1); }
+
+/* A wide screen puts the photo beside the text. */
+@media (min-width: 961px) {
+  .journal-article[data-cover] { display: grid; grid-template-columns: minmax(0, 46rem) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: clamp(2rem, 5vw, 5rem); max-width: none; }
+  .journal-article[data-cover] > .journal-photo { grid-area: 1 / 2 / 3; position: sticky; top: var(--s-2); align-self: start; }
+  .journal-article[data-cover] > .journal-body { grid-column: 1; }
+  .journal-list > li:only-child { grid-column: 1 / -1; }
+  .journal-list > li:only-child .journal-card { display: grid; grid-template-columns: 1.4fr 1fr; grid-template-rows: 1fr auto auto 1fr; column-gap: var(--s-4); }
+  .journal-list > li:only-child .journal-photo { grid-row: 1 / -1; }
+  .journal-list > li:only-child h2 { grid-row: 2; }
+  .journal-list > li:only-child p { grid-row: 3; }
+}
+@media (max-width: 640px) { .journal-list { grid-template-columns: minmax(0, 1fr); } }

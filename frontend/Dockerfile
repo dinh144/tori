@@ -7,6 +7,8 @@ COPY public public
 COPY src src
 # Public by design; the storefront hides card payment when it is empty.
 ARG VITE_STRIPE_PUBLISHABLE_KEY=
+# Public host name, for the absolute addresses in the link-preview tags.
+ARG TORI_SITE=
 RUN pnpm build
 # Brotli at its best level is too slow to run per request; Caddy serves these files.
 RUN cd dist/assets && node -e 'for (const f of fs.readdirSync(".")) if (/\.(js|css)$/.test(f)) fs.writeFileSync(f + ".br", zlib.brotliCompressSync(fs.readFileSync(f)))'

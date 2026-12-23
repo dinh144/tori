@@ -4,8 +4,10 @@ import os
 from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import timedelta
 from threading import Barrier, Thread
 from time import monotonic, sleep
+from uuid import uuid4
 
 import httpx2
 import pytest
@@ -16,10 +18,13 @@ from sqlalchemy.orm import Session
 from test_checkout import checkout_data, headers, pay_request, pickup_slot
 
 from tori import public_stock
+from tori.auth import token_hash
+from tori.checkout import guest_cookie
 from tori.db import database_engine
 from tori.demo import seed_demo
 from tori.main import app
 from tori.models import (
+    GuestSession,
     Inventory,
     OrderLine,
     ProductTranslation,
@@ -32,6 +37,8 @@ pytestmark = pytest.mark.skipif(
     "TORI_TEST_DATABASE_URL" not in os.environ,
     reason="Set TORI_TEST_DATABASE_URL to a migrated disposable PostgreSQL database",
 )
+from tori.rates import database_time
+
 Goods = tuple[TestClient, str, list[int]]
 
 
@@ -62,11 +69,16 @@ def server(checkout_data: Goods) -> Iterator[str]:
 @contextmanager
 def buyer(server: str) -> Iterator[httpx2.Client]:
     with httpx2.Client(base_url=server, timeout=20) as client:
-        response = client.get("/api/cart")
-        # The cookies are Secure, so the jar would hold them back on plain HTTP.
-        client.headers["Cookie"] = "; ".join(
-            f"{name}={value}" for name, value in response.cookies.items()
-        )
+        token = uuid4().hex
+        with Session(database_engine()) as db, db.begin():
+            db.add(
+                GuestSession(
+                    token_hash=token_hash(token),
+                    expires_at=database_time(db) + timedelta(hours=1),
+                )
+            )
+        # The cookie is Secure, so the jar would hold it back on plain HTTP.
+        client.headers["Cookie"] = f"{guest_cookie}={token}"
         yield client
 
 

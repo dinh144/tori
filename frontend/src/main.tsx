@@ -290,8 +290,7 @@ function App() {
                 <Menu.Positioner className="phone-menu-place">
                   <Menu.Popup className="phone-menu-popup">
                     {entries.map(([path, name]) => <Menu.LinkItem key={path} closeOnClick render={<Link to={"/" + path} />}>{name[locale]}</Menu.LinkItem>)}
-                    {/* Keyboard and screen-reader users close the menu with Escape. */}
-                    <button type="button" tabIndex={-1} onClick={() => setMenuOpen(false)}>{locale === "vi" ? "Đóng" : "Close"}</button>
+                    <Menu.Item nativeButton render={<button type="button" />}>{locale === "vi" ? "Đóng" : "Close"}</Menu.Item>
                   </Menu.Popup>
                 </Menu.Positioner>
               </Menu.Portal>

@@ -5,7 +5,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request, Response
-from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import RequestResponseEndpoint
@@ -144,26 +143,16 @@ async def private_response(
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError) -> Response:
-    if request.url.path.startswith(
-        (
-            "/api/auth/",
-            "/api/order-access",
-            "/api/order-claims",
-            "/api/chat",
-            "/api/support",
-            "/api/admin/journal",
-        )
-    ):
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": [
-                    {key: issue[key] for key in ("type", "loc", "msg")}
-                    for issue in error.errors()
-                ]
-            },
-        )
-    return await request_validation_exception_handler(request, error)
+    # Never `input` or `ctx`: they repeat names, addresses and passwords.
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": [
+                {key: issue[key] for key in ("type", "loc", "msg")}
+                for issue in error.errors()
+            ]
+        },
+    )
 
 
 @app.get("/api/health")

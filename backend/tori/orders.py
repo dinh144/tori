@@ -531,7 +531,16 @@ def start_order(
     version = offered.reward_rule_version
     rule = db.get(RewardRule, version) if version is not None else None
     latest = quote_view(
-        terms, current, rate, routes, bands, discounts, now, services, rule
+        terms,
+        current,
+        rate,
+        routes,
+        bands,
+        discounts,
+        now,
+        services,
+        rule,
+        delivery_day=offered.server_time.astimezone(local_time).date(),
     )
     frozen_lots = quote.snapshot.get(
         "stock_lots", [item.lot_quantities() for item in offered.allocations]
@@ -539,6 +548,10 @@ def start_order(
     omit = {"server_time", "rate_stale", "fulfilment", "quote_id", "expires_at"}
     if (
         offered.model_dump(exclude=omit) != latest.model_dump(exclude=omit)
+        or any(
+            route.promised_on < now.astimezone(local_time).date()
+            for route in latest.delivery_routes
+        )
         or frozen_lots != [item.lot_quantities() for item in latest.allocations]
         or quote.snapshot.get("fit_pairs", {}) != fit_snapshot(services)
         or not same_cart(CartView.model_validate(quote.snapshot["cart"]), current)
@@ -579,10 +592,13 @@ def start_order(
         assert slot is not None
         deadline = slot.ends_at + timedelta(hours=24)
     elif data.payment_method == "cash_delivery":
-        deadline = datetime.combine(
-            latest.delivery_routes[0].promised_on + timedelta(days=1),
-            time.min,
-            tzinfo=local_time,
+        deadline = max(
+            now + timedelta(hours=24),
+            datetime.combine(
+                latest.delivery_routes[0].promised_on + timedelta(days=1),
+                time.min,
+                tzinfo=local_time,
+            ),
         )
     order = Order(
         checkout_id=checkout.id,

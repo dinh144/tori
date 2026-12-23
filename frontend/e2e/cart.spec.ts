@@ -142,3 +142,17 @@ test("shows photo, line totals and subtotal, and keeps one checkout button in re
   await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight / 3, behavior: "instant" }));
   await expect(checkout).toBeInViewport({ ratio: 1 });
 });
+
+test("a cart photo that does not load is not replaced by one of another colour", async ({ page }) => {
+  const line = (sku: string, slug: string, name: string, finish: string) => ({
+    sku, product_slug: slug, name_vi: name, name_en: name, bike_unit_id: null, quantity: 1, unit_vnd: 19900000, unit_usd_minor: null,
+    includes_bike: true, options: { size: "M", finish }, stock: [{ store_id: 1, available: 4 }],
+  });
+  await page.route("**/api/cart", (route) => route.fulfill({ json: { checkout_id: "fixture", revision: 2, usd_rate: null, services: [], lines: [line("A", "trek-fx-2-gen-4", "Trek FX 2 Gen 4", "Lava")] } }));
+  await page.route("**/cutouts/trek-fx-2-gen-4--lava*", (route) => route.abort());
+  await page.goto("/cart");
+  const row = page.getByRole("listitem").filter({ hasText: "Trek FX 2 Gen 4" });
+  await expect(row).toContainText("Chưa có ảnh");
+  await page.waitForLoadState("networkidle");
+  await expect(row.locator("img")).toHaveCount(0);
+});

@@ -1,6 +1,5 @@
 import { Link } from "react-router";
 import type { Locale } from "./api";
-import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card";
 import { JournalLoad, useJournal, useJournalMetadata, type ArticleSummary } from "./journal";
 
 export function JournalList({ locale }: { locale: Locale }) {
@@ -13,12 +12,16 @@ export function JournalList({ locale }: { locale: Locale }) {
     <h1>{title}</h1>
     {!result?.data ? <JournalLoad locale={locale} error={result?.error} /> : result.data.length === 0
       ? <p>{vi ? "Chưa có bài viết." : "No articles yet."}</p>
-      : <ul className="grid max-w-5xl grid-cols-1 gap-4 p-0 sm:grid-cols-2">
-        {result.data.map((post) => <li key={post.slug} className="list-none">
-          <Card className="h-full wrap-anywhere">
-            <CardHeader><CardTitle><Link to={`/journal/${post.slug}`}>{post.title}</Link></CardTitle></CardHeader>
-            <CardContent>{post.description}</CardContent>
-          </Card>
+      : <ul className="journal-list">
+        {result.data.map((post, index) => <li key={post.slug}>
+          <Link className="journal-card" to={`/journal/${post.slug}`} aria-labelledby={`journal-${post.slug}`}>
+            {post.cover_url
+              ? <img src={post.cover_url} alt="" width={1420} height={1000} referrerPolicy="no-referrer"
+                className="journal-photo" loading={index < 2 ? "eager" : "lazy"} />
+              : <span className="journal-photo" aria-hidden="true" />}
+            <h2 id={`journal-${post.slug}`}>{post.title}</h2>
+            <p>{post.description}</p>
+          </Link>
         </li>)}
       </ul>}
   </section>;

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from tori.auth import passwords
 from tori.db import database_engine
 from tori.main import app
-from tori.models import DiscountCode, Store, User
+from tori.models import DiscountCode, DiscountPolicy, Store, User
 
 pytestmark = pytest.mark.skipif(
     "TORI_TEST_DATABASE_URL" not in os.environ,
@@ -165,3 +165,48 @@ def test_invalid_discount_window_returns_422(
         ).status_code
         == 422
     )
+
+
+def test_stale_discount_policy_revision_returns_409_without_overwriting(
+    discount_workspace: tuple[str, str],
+) -> None:
+    unique, _ = discount_workspace
+    client = TestClient(app, base_url=origin, client=(unique, 5000))
+    headers = {"Origin": origin}
+    sign_in(client, unique, "admin")
+
+    engine = database_engine()
+    with Session(engine) as db:
+        policy = db.get_one(DiscountPolicy, 1)
+        original_cap = policy.cap_bps
+        original_revision = policy.revision
+    new_cap = 2000 if original_cap != 2000 else 2500
+    try:
+        updated = client.put(
+            "/api/admin/discount-policy",
+            json={"cap_bps": new_cap, "revision": original_revision},
+            headers=headers,
+        )
+        assert updated.status_code == 200, updated.text
+        current_revision = updated.json()["revision"]
+        assert current_revision == original_revision + 1
+
+        stale = client.put(
+            "/api/admin/discount-policy",
+            json={"cap_bps": 10_000, "revision": original_revision},
+            headers=headers,
+        )
+        assert stale.status_code == 409, stale.text
+        assert stale.json()["detail"] == {
+            "code": "discount_policy_changed",
+            "revision": current_revision,
+        }
+        with Session(engine) as db:
+            saved = db.get_one(DiscountPolicy, 1)
+            assert saved.cap_bps == new_cap
+            assert saved.revision == current_revision
+    finally:
+        with Session(engine) as db, db.begin():
+            policy = db.get_one(DiscountPolicy, 1, with_for_update=True)
+            policy.cap_bps = original_cap
+            policy.revision += 1

@@ -32,7 +32,7 @@ export function Support({ locale }: { locale: Locale }) {
   const [offline, setOffline] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"" | "retry" | "threads" | "messages">("");
   const [draft, setDraft] = useState(() => Array.isArray(state?.shoppingChat)
     ? state.shoppingChat.filter((line: unknown) => typeof line === "string").join("\n").slice(0, 2000) : "");
   const [refresh, update] = useState(0);
@@ -49,7 +49,7 @@ export function Support({ locale }: { locale: Locale }) {
     select(id);
     setMessages([]);
     setDraft("");
-    setFailed(false);
+    setFailed("");
     pending.current = null;
   }
 
@@ -102,7 +102,7 @@ export function Support({ locale }: { locale: Locale }) {
     if (busy || (sending && !body)) return;
     if (sending && pending.current?.body !== body) pending.current = { body, client_id: crypto.randomUUID() };
     setBusy(true);
-    setFailed(false);
+    setFailed("");
     try {
       const path = selected ? "threads/" + selected + "/" + action : "threads";
       const result = await request<Thread>(path, !sending ? {} : selected ? pending.current : { ...pending.current, order_id: inbox?.order_id });
@@ -111,8 +111,8 @@ export function Support({ locale }: { locale: Locale }) {
         setDraft("");
       }
       choose(result.closed && operator ? "" : result.id);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailed(error === 429 ? "messages" : error === 409 && sending && !selected ? "threads" : "retry");
     } finally {
       setBusy(false);
       update(n => n + 1);
@@ -171,7 +171,9 @@ export function Support({ locale }: { locale: Locale }) {
             <Textarea aria-label={vi ? "Tin nhắn" : "Message"} placeholder={vi ? "Viết tin nhắn…" : "Write a message…"} maxLength={2000} value={draft} readOnly={busy} onChange={event => setDraft(event.target.value)} />
             <Button type="submit" disabled={busy || !draft.trim()}>{vi ? "Gửi" : "Send"}</Button>
           </form>}
-          {failed && <p role="alert">{vi ? "Không thể hoàn tất. Kiểm tra cuộc trò chuyện và thử lại." : "Could not complete the request. Check the conversation and retry."}</p>}
+          {failed === "threads" && <p role="alert">{vi ? "Bạn đang có ba cuộc trò chuyện chưa kết thúc. Hãy viết tiếp trong một cuộc, hoặc kết thúc bớt rồi gửi lại." : "You already have three open conversations. Write in one of them, or end one and send again."}</p>}
+          {failed === "messages" && <p role="alert">{vi ? "Bạn đã gửi nhiều tin trong ít phút. Hãy đợi 10 phút rồi gửi lại; tin đang viết vẫn còn đây." : "You sent many messages in a few minutes. Wait 10 minutes, then send again; your draft stays here."}</p>}
+          {failed === "retry" && <p role="alert">{vi ? "Không thể hoàn tất. Kiểm tra cuộc trò chuyện và thử lại." : "Could not complete the request. Check the conversation and retry."}</p>}
         </div>
       </div>
       {inbox.role === "admin" && <HoursEditor vi={vi} />}

@@ -17,6 +17,7 @@ from test_checkout import (
     origin,
     pay_request,
     pickup_slot,
+    purposes,
     set_price,
     staff_login,
 )
@@ -27,6 +28,7 @@ from tori.auth import passwords
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    AdminAuditEvent,
     Appointment,
     CaptureDecision,
     DeliveryCoverage,
@@ -34,17 +36,21 @@ from tori.models import (
     DiscountCode,
     Inventory,
     Order,
+    OrderAction,
     OrderHistory,
     OutboxJob,
     Payment,
     PickupSlot,
+    Refund,
+    ReturnClaim,
+    Shipment,
     ShippingWeightBand,
     StockMovement,
     User,
     Variant,
 )
 from tori.orders import decide_capture, expire_due
-from tori.rates import database_time
+from tori.rates import database_time, local_time
 from tori.refunds import ChargeSnapshot, ProviderRefund, submit_refund
 
 pytestmark = test_checkout.pytestmark
@@ -418,6 +424,7 @@ def test_cash_delivery_policy_and_failed_receipt(
                 )
                 assert receipt.status_code == 200, receipt.text
                 assert receipt.json()["shipment_status"] == "delivered"
+                assert purposes(order_id) == ["confirm_order", "notify_delivered"]
                 assert receipt.json()["cash"]["state"] == "cash_received"
                 return
             result = staff.post(
@@ -602,12 +609,11 @@ def test_cash_refund_cap_counter_payout_and_revenue(
             ).json()
             == paid.json()
         )
-        assert (
-            admin.post(
-                payout, headers=cash_headers("new-key"), json={"amount_minor": amount}
-            ).status_code
-            == 409
+        already_paid = admin.post(
+            payout, headers=cash_headers("new-key"), json={"amount_minor": amount}
         )
+        assert already_paid.status_code == 409
+        assert already_paid.json()["detail"] == {"code": "cash_refund_not_due"}
         assert revenue() == (sales_before + amount, refunds_before + amount)
 
 
@@ -947,6 +953,29 @@ def test_two_staff_report_one_absence_once_and_damage_is_quarantined(
 
 
 @pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_same_day_cash_delivery_gets_a_full_day(
+    checkout_data: tuple[TestClient, str, list[int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    sign_in(buyer)
+    set_price(sku, 500_000)
+    delivery_zone(sku, stores[0])
+    with Session(database_engine()) as db, db.begin():
+        route = db.get(DeliveryCoverage, (sku, stores[0]))
+        assert route is not None
+        route.lead_days = 0
+        now = (database_time(db).astimezone(local_time) + timedelta(days=1)).replace(
+            hour=23, minute=59, second=0, microsecond=0
+        )
+    monkeypatch.setattr("tori.checkout.database_time", lambda db: now)
+    order_id, _, _ = delivery_order(buyer, sku)
+    with Session(database_engine()) as db:
+        order = db.get(Order, order_id)
+        assert order is not None and order.deadline == now + timedelta(hours=24)
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
 def test_cash_delivery_not_dispatched_in_time_expires(
     checkout_data: tuple[TestClient, str, list[int]],
     monkeypatch: pytest.MonkeyPatch,
@@ -1093,12 +1122,11 @@ def test_cash_refund_is_admin_only_partial_and_paid_once(
         actors = {staff_login(admin, None), staff_login(peer, None)}
         staff_login(staff, stores[0])
         unpaid = f"{desk}/cash/refunds/{order_id}/pay"
-        assert (
-            admin.post(
-                unpaid, headers=cash_headers("early"), json={"amount_minor": 1}
-            ).status_code
-            == 404
+        missing_refund = admin.post(
+            unpaid, headers=cash_headers("early"), json={"amount_minor": 1}
         )
+        assert missing_refund.status_code == 404
+        assert missing_refund.json()["detail"] == {"code": "cash_refund_not_found"}
         assert (
             staff.post(
                 f"{desk}/cash/pickup",
@@ -1430,3 +1458,252 @@ def test_pickup_queue_shows_cash_as_unpaid_until_paid_or_expired(
     with Session(engine) as db:
         payment = db.get(Payment, expired_id)
         assert payment is not None and payment.state == "void"
+
+
+def test_return_claim_enforces_role_and_store(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    sign_in(buyer)
+    order_id, amount = pickup_order(buyer, sku, stores[0])
+    desk = f"/api/admin/orders/{order_id}"
+    with (
+        TestClient(app, base_url=origin, client=(f"ret-admin-{sku}", 5000)) as admin,
+        TestClient(app, base_url=origin, client=(f"ret-staff-{sku}", 5000)) as staff,
+        TestClient(app, base_url=origin, client=(f"ret-other-{sku}", 5000)) as other,
+    ):
+        staff_login(admin, None)
+        staff_login(staff, stores[0])
+        staff_login(other, stores[1])
+        assert (
+            staff.post(
+                f"{desk}/cash/pickup",
+                headers=cash_headers("collect"),
+                json={"action": "collect", "amount_minor": amount},
+            ).status_code
+            == 200
+        )
+        detail = buyer.get(f"/api/orders/{order_id}").json()
+        claim = buyer.post(
+            f"/api/orders/{order_id}/returns",
+            headers=cash_headers("return"),
+            json={
+                "unit_ids": [detail["units"][0]["id"]],
+                "reason": "Unused",
+                "revision": detail["revision"],
+            },
+        ).json()["claim_ids"][0]
+        claim_path = f"{desk}/returns/{claim}"
+
+        def snapshot() -> tuple[str, int, int, int, int]:
+            with Session(database_engine()) as db:
+                row = db.get_one(ReturnClaim, UUID(claim))
+                order = db.get_one(Order, order_id)
+                refunds = len(
+                    db.scalars(
+                        select(Refund.id).where(Refund.order_id == order_id)
+                    ).all()
+                )
+                actions = len(
+                    db.scalars(
+                        select(OrderAction.key).where(OrderAction.order_id == order_id)
+                    ).all()
+                )
+                audits = len(
+                    db.scalars(
+                        select(AdminAuditEvent.id).where(
+                            AdminAuditEvent.subject_id == claim
+                        )
+                    ).all()
+                )
+                return row.status, order.revision, refunds, actions, audits
+
+        before = snapshot()
+        for action in ("approve", "reject"):
+            denied = staff.post(
+                claim_path,
+                headers=cash_headers(f"staff-{action}"),
+                json={"action": action, "reason": "No permission"},
+            )
+            assert denied.status_code == 403
+            assert denied.json()["detail"] == {"code": "staff_access_required"}
+            assert snapshot() == before
+
+        approved = admin.post(
+            claim_path,
+            headers=cash_headers("admin-approve"),
+            json={"action": "approve", "reason": "Approved"},
+        )
+        assert approved.status_code == 200, approved.text
+        after_approve = snapshot()
+        assert after_approve[0] == "approved"
+
+        wrong_store = other.post(
+            claim_path,
+            headers=cash_headers("other-receive"),
+            json={
+                "action": "receive",
+                "condition": "saleable",
+                "verified_issue": "unused",
+                "reason": "Wrong store",
+            },
+        )
+        assert wrong_store.status_code == 404
+        assert wrong_store.json()["detail"] == {"code": "fulfilment_not_found"}
+        assert snapshot() == after_approve
+
+        received = staff.post(
+            claim_path,
+            headers=cash_headers("staff-receive"),
+            json={
+                "action": "receive",
+                "condition": "saleable",
+                "verified_issue": "unused",
+                "reason": "Inspected",
+            },
+        )
+        assert received.status_code == 200, received.text
+        after_receive = snapshot()
+        assert after_receive[0] == "received"
+
+        denied_settle = staff.post(
+            claim_path,
+            headers=cash_headers("staff-settle"),
+            json={"action": "settle", "reason": "No permission"},
+        )
+        assert denied_settle.status_code == 403
+        assert denied_settle.json()["detail"] == {"code": "staff_access_required"}
+        assert snapshot() == after_receive
+        assert on_hand(sku) == [(0, 0), (1, 0)]
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_deliver_and_collect_refuse_unconfirmed_cash(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    sign_in(buyer)
+    delivery_zone(sku, stores[0])
+    set_price(sku, 200_000)
+    with Session(database_engine()) as db, db.begin():
+        stock = db.scalar(
+            select(Inventory)
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .where(Variant.sku == sku, Inventory.store_id == stores[0])
+        )
+        assert stock is not None
+        stock.on_hand = 2
+    with TestClient(app, base_url=origin, client=(f"unconf-{sku}", 5000)) as staff:
+        staff_login(staff, stores[0])
+        delivery_id, shipment_path, _ = delivery_order(buyer, sku, staff)
+        shipment_id = UUID(shipment_path.rsplit("/", 1)[1])
+        pickup_id, _ = pickup_order(buyer, sku, stores[0], key="pickup-unconf")
+
+        with Session(database_engine()) as db:
+            delivery_rev = db.get_one(Order, delivery_id).revision
+            pickup_rev = db.get_one(Order, pickup_id).revision
+
+        deliver_res = staff.post(f"{shipment_path}/deliver", headers=headers)
+        assert deliver_res.status_code == 409
+        assert deliver_res.json()["detail"] == {"code": "cash_confirmation_required"}
+
+        collect_res = staff.post(
+            f"/api/admin/orders/{pickup_id}/collect", headers=headers
+        )
+        assert collect_res.status_code == 409
+        assert collect_res.json()["detail"] == {"code": "cash_confirmation_required"}
+
+        with Session(database_engine()) as db:
+            assert db.get_one(Payment, delivery_id).state == "cash_due"
+            assert db.get_one(Payment, pickup_id).state == "cash_due"
+            assert (
+                db.scalars(
+                    select(CaptureDecision).where(
+                        CaptureDecision.order_id.in_([delivery_id, pickup_id])
+                    )
+                ).all()
+                == []
+            )
+            shipment = db.get_one(Shipment, shipment_id)
+            assert shipment.status == "shipped" and shipment.delivered_at is None
+            assert db.get_one(Appointment, pickup_id).state == "booked"
+            assert db.get_one(Order, delivery_id).revision == delivery_rev
+            assert db.get_one(Order, pickup_id).revision == pickup_rev
+
+
+def test_cash_method_mismatch_and_void_order_refund_payout(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    sign_in(buyer)
+    with Session(database_engine()) as db, db.begin():
+        stock = db.scalar(
+            select(Inventory)
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .where(Variant.sku == sku, Inventory.store_id == stores[0])
+        )
+        assert stock is not None
+        stock.on_hand = 2
+    card_body = pay_request(
+        buyer, sku, 1, pickup_store_id=stores[0], pickup_slot_id=pickup_slot(stores[0])
+    )
+    card_order = buyer.post(
+        "/api/orders", headers=cash_headers("card-pickup"), json=card_body
+    )
+    assert card_order.status_code == 201, card_order.text
+    card_id = UUID(card_order.json()["order_id"])
+    with Session(database_engine()) as db, db.begin():
+        order = db.get_one(Order, card_id)
+        assert (
+            decide_capture(db, card_id, f"pi-{sku}", order.total_minor, "VND") == "sale"
+        )
+
+    cash_id, amount = pickup_order(buyer, sku, stores[0], key="void-order")
+    with (
+        TestClient(app, base_url=origin, client=(f"mismatch-{sku}", 5000)) as staff,
+        TestClient(app, base_url=origin, client=(f"void-adm-{sku}", 5000)) as admin,
+    ):
+        staff_login(staff, stores[0])
+        staff_login(admin, None)
+        wrong_method = staff.post(
+            f"/api/admin/orders/{card_id}/cash/pickup",
+            headers=cash_headers("wrong-method"),
+            json={"action": "collect", "amount_minor": amount},
+        )
+        assert wrong_method.status_code == 409
+        assert wrong_method.json()["detail"] == {"code": "cash_method_mismatch"}
+        with Session(database_engine()) as db:
+            assert db.get_one(Payment, card_id).method == "card"
+            assert (
+                db.scalars(
+                    select(OrderAction.key).where(OrderAction.order_id == card_id)
+                ).all()
+                == []
+            )
+
+        refused = staff.post(
+            f"/api/admin/orders/{cash_id}/cash/pickup",
+            headers=cash_headers("void-it"),
+            json={"action": "refuse", "reason": "Declined"},
+        )
+        assert refused.status_code == 200, refused.text
+        with Session(database_engine()) as db:
+            assert db.get_one(Payment, cash_id).state == "void"
+        void_refund = admin.post(
+            f"/api/admin/orders/{cash_id}/cash/refunds/{uuid4()}/pay",
+            headers=cash_headers("void-refund"),
+            json={"amount_minor": 1},
+        )
+        assert void_refund.status_code == 404
+        assert void_refund.json()["detail"] == {"code": "cash_refund_not_found"}
+        with Session(database_engine()) as db:
+            assert (
+                db.scalars(select(Refund.id).where(Refund.order_id == cash_id)).all()
+                == []
+            )

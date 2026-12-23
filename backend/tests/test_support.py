@@ -12,7 +12,7 @@ from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -384,3 +384,80 @@ def test_simultaneous_retries_and_inactive_claimant() -> None:
     assert staff.get(root).status_code == 401
     assert staff.post(path + "/close").status_code == 401
     assert other.post(path + "/claim").status_code == 200
+
+
+def test_customer_holds_three_open_threads() -> None:
+    with actor() as customer:
+        threads = []
+        for number in range(3):
+            first = message(f"Question {number}")
+            started = customer.post(root, json=first)
+            assert started.status_code == 200
+            threads.append(started.json()["id"])
+        # A repeated send is the same thread, not a fourth one.
+        assert customer.post(root, json=first).json()["id"] == threads[-1]
+        refused = customer.post(root, json=message("One more"))
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == "too_many_threads"
+        assert customer.post(f"{root}/{threads[0]}/close").status_code == 200
+        assert customer.post(root, json=message("One more")).status_code == 200
+
+
+def test_customer_sends_thirty_messages_in_ten_minutes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime.now(UTC).replace(minute=5)
+    monkeypatch.setattr("tori.support.database_time", lambda db: now)
+    with actor() as customer, actor("staff") as staff:
+        thread = customer.post(root, json=message("Hello")).json()["id"]
+        url = f"{root}/{thread}/messages"
+        for number in range(29):
+            last = message(f"Line {number}")
+            assert customer.post(url, json=last).status_code == 200
+        refused = customer.post(url, json=message("Too much"))
+        assert refused.status_code == 429
+        assert refused.json()["detail"] == "too_many_messages"
+        assert refused.headers["retry-after"] == "600"
+        assert customer.post(url, json=last).status_code == 200
+        assert staff.post(f"{root}/{thread}/claim").status_code == 200
+        for number in range(31):
+            answer = staff.post(url, json=message(f"Answer {number}"))
+            assert answer.status_code == 200
+        now += timedelta(minutes=10)
+        assert customer.post(url, json=message("Later")).status_code == 200
+
+
+def test_inbox_is_bounded_and_reads_in_a_fixed_number_of_queries() -> None:
+    engine = database_engine()
+    with actor("staff") as staff, actor() as customer:
+        mine = customer.post(root, json=message("Mine")).json()["id"]
+        assert staff.post(f"{root}/{mine}/claim").status_code == 200
+        with Session(engine) as db, db.begin():
+            owner = db.get_one(SupportThread, UUID(mine)).customer_id
+            db.add_all(
+                SupportThread(customer_id=owner, first_id=uuid4()) for _ in range(60)
+            )
+        statements: list[str] = []
+
+        def count(*args: object) -> None:
+            statements.append(str(args[2]))
+
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            shown = staff.get(root).json()["threads"]
+            staff_queries = len(statements)
+            own = customer.get(root).json()["threads"]
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        waiting = [row for row in shown if row["position"] is not None]
+        assert [row["position"] for row in waiting] == list(range(1, 51))
+        assert mine in [row["id"] for row in shown if row["assigned"]]
+        assert len(own) == 50
+        assert own == sorted(own, key=lambda row: str(row["created_at"]))
+        assert staff_queries <= 6 and len(statements) - staff_queries <= 6
+        with Session(engine) as db, db.begin():
+            db.execute(
+                update(SupportThread)
+                .where(SupportThread.customer_id == owner)
+                .values(closed=True)
+            )

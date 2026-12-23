@@ -260,6 +260,7 @@ main { padding: clamp(1.25rem, 4vw, 3.5rem) var(--edge) var(--s-5); }
 .phone-menu-popup { position: relative; width: 100%; height: 100dvh; padding: 5.5rem var(--edge) 2rem; overflow-y: auto; overscroll-behavior: contain; background: var(--wheel); color: var(--on-wheel); outline: none; }
 .phone-menu-popup a { display: block; padding: .7rem 0; font: 800 2.2rem/1.2 var(--display); letter-spacing: -.04em; text-decoration: none; }
 .phone-menu-popup a[data-highlighted] { color: var(--rim); outline: none; }
+.phone-menu-popup button[data-highlighted] { color: var(--rim); border-color: currentColor; outline: none; }
 .phone-menu-popup button { position: absolute; right: var(--edge); top: .55rem; color: inherit; background: none; border-color: transparent; box-shadow: none; }
 
 .site-footer { display: grid; gap: var(--s-4); padding: var(--s-5) max(var(--edge), calc((100% - var(--page)) / 2 + var(--edge))) var(--s-4); background: var(--wheel); color: var(--on-wheel); --bird-eye: var(--wheel); }
@@ -273,6 +274,8 @@ main { padding: clamp(1.25rem, 4vw, 3.5rem) var(--edge) var(--s-5); }
 h1, h2, h3 { font-family: var(--display); font-weight: 800; text-wrap: balance; }
 h1, h2, p { margin-top: 0; }
 h1 { font-size: var(--h-1); line-height: 1.08; letter-spacing: -.05em; margin-bottom: var(--s-2); }
+/* The letters of a title reach above its line box and would take the clicks of the link before it. */
+a:has(+ h1) { position: relative; }
 h2 { font-size: var(--h-2); line-height: 1.15; letter-spacing: -.035em; }
 h3 { font-size: var(--h-3); line-height: 1.3; letter-spacing: -.02em; }
 
@@ -311,6 +314,8 @@ button[data-slot="button"][data-variant="link"] { padding-inline: 0; background:
 .back-link { text-decoration: none; }
 .back-link:hover { text-decoration: underline; }
 :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+/* The text colour of a main button is close to the page or the wheel behind it. */
+:is(.inverse, button[data-slot="button"][data-variant="default"]):focus-visible { outline-color: var(--primary); }
 .toolbar + section > h2 { margin-top: var(--s-3); }
 .toolbar { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
 .hero, .detail { display: grid; gap: clamp(1rem, 3vw, 2.75rem); align-items: start; }
@@ -370,8 +375,17 @@ button[data-slot="button"][data-variant="link"] { padding-inline: 0; background:
 .cart-tray-items { overflow-y: auto; padding-inline: 1rem; }
 .cart-tray [data-slot="sheet-header"] > button, .cart-tray [data-slot="sheet-footer"] > a { align-self: start; }
 .checkout-page { width: 100%; max-width: 38rem; margin-inline: auto; overflow-wrap: anywhere; }
-.checkout-steps { list-style: none; padding: 0; color: var(--muted); }
+.brand-mark { display: flex; align-items: center; min-height: 1.5rem; color: var(--muted); font-size: .875rem; font-weight: 700; }
+.brand-mark img { max-width: 100%; height: auto; filter: brightness(0); opacity: .75; }
+[data-theme="dark"] .brand-mark img { filter: brightness(0) invert(1); }
+.checkout-steps { display: flex; list-style: none; padding: 0; color: var(--muted); }
+.checkout-steps li { flex: 1; display: grid; justify-items: center; gap: var(--s-2); position: relative; text-align: center; }
+/* The line from the step before, ending short of both circles. */
+.checkout-steps li + li::before { content: ""; position: absolute; top: calc(1rem - 1px); height: 2px; left: calc(-50% + 1.5rem); right: calc(50% + 1.5rem); background: var(--line); }
+.checkout-steps li[data-done] + li::before { background: var(--inverse); }
+.step-dot { display: grid; place-items: center; width: 2rem; height: 2rem; border: 2px solid var(--line); border-radius: 50%; font-weight: 700; }
 .checkout-steps [aria-current="step"] { color: var(--text); font-weight: 700; }
+.checkout-steps :is([aria-current="step"], [data-done]) .step-dot { border-color: var(--inverse); background: var(--inverse); color: var(--surface); }
 .checkout-fields { display: grid; gap: .8rem; margin: 0; padding: 0; border: 0; min-width: 0; justify-items: start; }
 .checkout-fields > :is(label, fieldset) { width: 100%; }
 .checkout-fields label:has([data-slot]) { display: grid; gap: .25rem; }
@@ -492,4 +506,5 @@ button[data-slot="button"][data-variant="link"] { padding-inline: 0; background:
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
+  [data-slot="dialog-overlay"], [data-slot="dialog-content"] { animation: none !important; }
 }

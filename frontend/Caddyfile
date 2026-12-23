@@ -63,6 +63,16 @@
 			precompressed br
 		}
 	}
+	# A missing file is a 404. Only page addresses fall back to the app.
+	@missing {
+		path *.png *.ico *.txt *.webmanifest *.js *.css
+		not file {
+			root /srv
+		}
+	}
+	handle @missing {
+		respond 404
+	}
 	handle {
 		root * /srv
 		@static {
@@ -70,6 +80,7 @@
 			not path / /index.html
 		}
 		header @static Cache-Control "public, max-age=86400"
+		header /manifest.webmanifest Content-Type application/manifest+json
 		header ?Cache-Control no-cache
 		try_files {path} /index.html
 		file_server

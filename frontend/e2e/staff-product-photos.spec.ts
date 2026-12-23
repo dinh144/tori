@@ -65,3 +65,76 @@ test("product photos upload, reorder, edit alt text, and retire by keyboard", as
     await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
   }
 });
+
+test("several photos go one after another, wait for a busy server and keep a failed file", async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const api = "/api/admin/products/road-bike/photos";
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=", "base64");
+  const sent: string[] = [];
+  let busy = 1;
+  let inFlight = 0;
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/catalogue/photos/*", (route) => route.fulfill({ body: png, contentType: "image/png" }));
+  await page.route((url) => url.pathname === api, async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") return route.fulfill({ json: [] });
+    const alt = new URL(request.url()).searchParams.get("alt_en")!;
+    sent.push(alt);
+    expect(inFlight++).toBe(0);
+    await new Promise((done) => setTimeout(done, 100));
+    inFlight -= 1;
+    if (alt === "one" && busy-- > 0) return route.fulfill({ status: 503, json: { detail: "Another photo is being processed" } });
+    if (alt === "two") return route.fulfill({ status: 422, json: { detail: "bad" } });
+    return route.fulfill({ status: 201, json: { id: alt, url: `/api/catalogue/photos/${alt}`, alt_vi: alt, alt_en: alt, retired: false } });
+  });
+  await page.goto("/admin/products/road-bike/photos");
+  const submit = page.getByRole("button", { name: "Tải ảnh lên", exact: true });
+  await expect(submit).toBeDisabled();
+
+  // The button opens the picker from the keyboard.
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Chọn ảnh" }).press("Enter");
+  await (await chooser).setFiles([{ name: "one.png", mimeType: "image/png", buffer: png }, { name: "note.gif", mimeType: "image/gif", buffer: png }]);
+  await expect(page.getByRole("status").filter({ hasText: "note.gif" })).toBeVisible();
+
+  // A dropped file joins the queue.
+  const dropped = await page.evaluateHandle((bytes) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(bytes)], "two.png", { type: "image/png" }));
+    return data;
+  }, [...png]);
+  await page.getByText("Kéo ảnh vào đây").dispatchEvent("drop", { dataTransfer: dropped });
+  await page.getByLabel("Tệp ảnh").setInputFiles({ name: "three.png", mimeType: "image/png", buffer: png });
+
+  // Both descriptions are required before anything is sent.
+  await submit.press("Enter");
+  expect(sent).toEqual([]);
+  for (const name of ["one", "two", "three"]) {
+    const item = page.getByRole("group", { name: `${name}.png` });
+    await item.getByLabel("Mô tả ảnh tiếng Việt").fill(name);
+    await item.getByLabel("Mô tả ảnh tiếng Anh").fill(name);
+  }
+  const directory = process.env.TORI_ADMIN_SCREENSHOTS;
+  const picture = async (name: string) => {
+    for (const theme of ["light", "dark"]) {
+      if (theme === "dark") await page.getByRole("button", { name: "Giao diện tối" }).click();
+      await expect(page.locator(".admin-shell")).toHaveAttribute("data-admin-theme", theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+      const file = `${name}-${info.project.name}-${theme}.png`;
+      await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
+    }
+    await page.getByRole("button", { name: "Giao diện tối" }).click();
+  };
+  await expect(page.getByRole("group", { name: "one.png" }).getByText("1 KB")).toBeVisible();
+  await picture("upload-queue");
+  await submit.press("Enter");
+
+  await expect(page.getByRole("status").filter({ hasText: "Đã tải 2 ảnh, 1 ảnh chưa tải được." })).toBeVisible({ timeout: 10_000 });
+  expect(sent).toEqual(["one", "one", "two", "three"]);
+  await expect(page.getByRole("group", { name: "two.png" }).getByRole("alert")).toContainText("JPEG hoặc PNG");
+  await expect(page.getByRole("group", { name: "one.png" })).toHaveCount(0);
+  await expect(page.getByRole("img", { name: "three" })).toBeVisible();
+  await picture("upload-failed");
+  await page.getByRole("button", { name: "Bỏ two.png" }).press("Enter");
+  await expect(submit).toBeDisabled();
+});

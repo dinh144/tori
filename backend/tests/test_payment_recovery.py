@@ -60,7 +60,10 @@ from tori.refunds import (
     ChargeSnapshot,
     ProviderRefund,
     RefundStatus,
+    apply_remote,
+    lease_refund,
     observe_charge,
+    prepare_submission,
     refund_tick,
     submit_refund,
 )
@@ -1088,3 +1091,160 @@ def test_card_and_cash_refunds_due_together_stay_on_their_own_path(
         assert len(provider.sent) == 1
         reviews = admin.get(cash_desk).json()["payment_reviews"]
         assert reviews == []
+
+
+def test_apply_remote_rejects_mismatched_id_or_amount(checkout_data: Data) -> None:
+    _, [refund_id] = refund_for(checkout_data, 500)
+    with Session(database_engine()) as db:
+        refund = db.get_one(Refund, refund_id)
+        attempt = RefundAttempt(
+            key=f"tori-refund:{refund.id}:1",
+            refund_id=refund.id,
+            generation=1,
+            first_sent_at=database_time(db),
+            provider_refund_id="re_expected",
+            status="pending",
+        )
+        for remote in (
+            ProviderRefund("re_expected", attempt.key, 499, "succeeded"),
+            ProviderRefund("re_other", attempt.key, 500, "succeeded"),
+        ):
+            with pytest.raises(ValueError, match="Refund identity or amount mismatch"):
+                apply_remote(attempt, refund, remote, newest=True)
+            assert attempt.provider_refund_id == "re_expected"
+            assert attempt.status == "pending"
+            assert refund.status == "due"
+
+
+def test_prepare_submission_blocks_capture_mismatch_and_exceeds_capture(
+    checkout_data: Data,
+) -> None:
+    engine = database_engine()
+    bad_snapshots: tuple[Callable[[str], ChargeSnapshot], ...] = (
+        lambda intent: ChargeSnapshot(intent, "VND", price, False, (), complete=False),
+        lambda intent: ChargeSnapshot(intent, "USD", price, False, ()),
+        lambda intent: ChargeSnapshot(intent, "VND", price - 1, False, ()),
+        lambda intent: ChargeSnapshot(f"{intent}_other", "VND", price, False, ()),
+    )
+    for bad in bad_snapshots:
+        intent, [refund_id] = refund_for(checkout_data, 100)
+        lease = lease_refund(engine, refund_id)
+        assert lease is not None
+        assert prepare_submission(engine, lease, bad(intent)) is None
+        assert refund_state(refund_id) == ("blocked", "capture_mismatch")
+        with Session(engine) as db:
+            assert (
+                db.scalars(
+                    select(RefundAttempt.key).where(
+                        RefundAttempt.refund_id == refund_id
+                    )
+                ).all()
+                == []
+            )
+
+    intent, [refund_id] = refund_for(checkout_data, price)
+    first_key = f"tori-refund:{refund_id}:1"
+    second_key = f"tori-refund:{refund_id}:2"
+    with Session(engine) as db, db.begin():
+        now = database_time(db)
+        db.add_all(
+            [
+                RefundAttempt(
+                    key=first_key,
+                    refund_id=refund_id,
+                    generation=1,
+                    first_sent_at=now,
+                    provider_refund_id="re_first",
+                    status="failed",
+                ),
+                RefundAttempt(
+                    key=second_key,
+                    refund_id=refund_id,
+                    generation=2,
+                    first_sent_at=now,
+                    provider_refund_id="re_second",
+                    status="failed",
+                ),
+            ]
+        )
+    lease = lease_refund(engine, refund_id)
+    assert lease is not None
+    # An older attempt still reading as pending leaves no room for a fresh full send.
+    stale_pending = ChargeSnapshot(
+        intent,
+        "VND",
+        price,
+        False,
+        (
+            ProviderRefund("re_first", first_key, price, "pending"),
+            ProviderRefund("re_second", second_key, price, "failed"),
+        ),
+    )
+    assert prepare_submission(engine, lease, stale_pending) is None
+    assert refund_state(refund_id) == ("blocked", "exceeds_capture")
+    with Session(engine) as db:
+        assert db.scalars(
+            select(RefundAttempt.generation)
+            .where(RefundAttempt.refund_id == refund_id)
+            .order_by(RefundAttempt.generation)
+        ).all() == [1, 2]
+
+
+def test_decide_capture_rejects_mismatched_amount_currency_or_reused_intent(
+    checkout_data: Data,
+) -> None:
+    engine = database_engine()
+    order_a = place(checkout_data)
+    checkout_data[0].cookies.clear()
+    order_b = place(checkout_data)
+    intent_a = f"pi_{uuid4().hex}"
+    intent_b = f"pi_{uuid4().hex}"
+
+    for amount_minor, currency in (
+        (price - 1, "VND"),
+        (0, "VND"),
+        (-price, "VND"),
+        (price, "USD"),
+    ):
+        with (
+            Session(engine) as db,
+            db.begin(),
+            pytest.raises(ValueError, match="Capture does not match order"),
+        ):
+            decide_capture(db, order_a, intent_a, amount_minor, currency)
+
+    with Session(engine) as db:
+        order = db.get_one(Order, order_a)
+        order.total_minor = 0
+        db.flush()
+        with pytest.raises(ValueError, match="Capture does not match order"):
+            decide_capture(db, order_a, intent_b, 0, "VND")
+        db.rollback()
+
+    with Session(engine) as db:
+        assert (
+            db.scalars(
+                select(CaptureDecision).where(CaptureDecision.order_id == order_a)
+            ).all()
+            == []
+        )
+
+    with Session(engine) as db, db.begin():
+        assert decide_capture(db, order_a, intent_a, price, "VND") == "sale"
+
+    with (
+        Session(engine) as db,
+        db.begin(),
+        pytest.raises(ValueError, match="Capture belongs to another order"),
+    ):
+        decide_capture(db, order_b, intent_a, price, "VND")
+
+    with Session(engine) as db:
+        saved = db.get_one(CaptureDecision, intent_a)
+        assert saved.order_id == order_a
+        assert (
+            db.scalars(
+                select(CaptureDecision).where(CaptureDecision.order_id == order_b)
+            ).all()
+            == []
+        )

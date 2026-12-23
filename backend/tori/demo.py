@@ -13,11 +13,14 @@ from sqlalchemy.orm import Session
 
 from tori.auth import passwords
 from tori.db import database_engine
+from tori.journal import photos
 from tori.models import (
     DeliveryCoverage,
     DeliveryLocality,
+    JournalPost,
     Order,
     PickupSlot,
+    Product,
     ShippingWeightBand,
     Store,
     User,
@@ -29,6 +32,15 @@ from tori.real_catalogue import seed_real_catalogue
 catalogue_path = Path(__file__).resolve().parents[1] / "data" / "catalogue-real.json"
 weights_path = catalogue_path.with_name("weights.csv")
 provinces_path = catalogue_path.with_name("provinces.json")
+
+journal_path = catalogue_path.with_name("journal")
+# First articles, each with the product whose photo is its cover.
+journal_covers = {
+    "chon-co-xe": "giant-escape-disc-2",
+    "chon-loai-xe": "canyon-grizl-6",
+    "cham-soc-xe-moi": "trek-fx-2-gen-4",
+    "chon-mu-bao-hiem": "giant-relay-mips",
+}
 
 days_ahead = 28
 pickup_windows = ((9, 11), (13, 15), (15, 17))
@@ -58,6 +70,36 @@ class Province(BaseModel):
 
 def seed_demo(db: Session) -> int:
     return seed_real_catalogue(db, catalogue_path, weights_path)
+
+
+def seed_journal(db: Session) -> int:
+    """Publish the first articles. A slug already there is left as it is."""
+    added = 0
+    for slug, product in journal_covers.items():
+        copy: dict[str, str] = {}
+        for locale in ("vi", "en"):
+            text = (journal_path / f"{slug}.{locale}.md").read_text(encoding="utf-8")
+            title, description, body = text.split("\n\n", 2)
+            copy[f"title_{locale}"] = title.removeprefix("# ")
+            copy[f"description_{locale}"] = description
+            copy[f"body_{locale}"] = body.strip()
+        product_id = db.scalar(select(Product.id).where(Product.slug == product))
+        cover = photos(db, product_id)[:1] if product_id is not None else []
+        created = db.scalar(
+            insert(JournalPost)
+            .values(
+                slug=slug,
+                state="published",
+                published_at=func.now(),
+                cover_product_id=cover[0].product_id if cover else None,
+                cover_url=cover[0].url if cover else None,
+                **copy,
+            )
+            .on_conflict_do_nothing(index_elements=[JournalPost.slug])
+            .returning(JournalPost.slug)
+        )
+        added += created is not None
+    return added
 
 
 def seed_delivery(db: Session, stores: dict[str, int]) -> int:
@@ -168,7 +210,17 @@ def main() -> None:
         action="store_true",
         help="add missing demonstration data to a database that already has orders",
     )
+    parser.add_argument(
+        "--journal-only",
+        action="store_true",
+        help="add only the missing journal articles, safe on a database with orders",
+    )
     args = parser.parse_args()
+    if args.journal_only:
+        with Session(database_engine()) as db, db.begin():
+            articles = seed_journal(db)
+        print(f"Added {articles} journal articles.")
+        return
     with Session(database_engine()) as db, db.begin():
         if not args.allow_orders and db.scalar(select(Order.id).limit(1)) is not None:
             raise SystemExit(
@@ -182,6 +234,7 @@ def main() -> None:
                 select(Store).where(Store.code.in_(store_provinces))
             )
         }
+        articles = seed_journal(db)
         areas = seed_delivery(db, stores)
         slots = seed_calendar(db, stores)
         try:
@@ -190,6 +243,7 @@ def main() -> None:
             raise SystemExit(f"{error}. Nothing was changed.") from None
     print("Demonstration data only: stock, fees, times and accounts are not real.")
     print(f"Added {products} products, {areas} delivery areas, {slots} pickup times.")
+    print(f"Added {articles} journal articles.")
     print("\n".join(report))
 
 

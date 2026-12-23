@@ -16,7 +16,19 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from tori.auth import token_hash
-from tori.models import MailProof, MailProofToken, Order, OutboxJob, User
+from tori.models import (
+    Appointment,
+    Booking,
+    FitNotice,
+    MailProof,
+    MailProofToken,
+    Order,
+    OrderLine,
+    OrderUnit,
+    OutboxJob,
+    Shipment,
+    User,
+)
 
 proof_lifetime = timedelta(minutes=30)
 mail_kind = "send_mail_proof"
@@ -28,6 +40,94 @@ longest_retry_after = timedelta(hours=1)
 # Mail without a proof has no expiry of its own: stop this long after the first 429.
 throttled_mail_lifetime = timedelta(hours=24)
 logger = logging.getLogger(__name__)
+# Order mail older than this is old news, for example jobs that waited for this code.
+order_mail_lifetime = timedelta(hours=24)
+# The shipment status each mail reports; a later status makes the mail stale.
+shipment_mail_status = {"notify_shipped": "shipped", "notify_delivered": "delivered"}
+order_mail_kinds = (*shipment_mail_status, "invite_pickup", "notify_fit_withdrawal")
+order_mail_text = {
+    "invite_pickup": {
+        "vi": (
+            "Đơn hàng Tori của bạn đã sẵn sàng để nhận",
+            "Hàng của bạn đã về cửa hàng nhận. Mở đơn hàng để chọn hoặc xem giờ nhận.",
+        ),
+        "en": (
+            "Your Tori order is ready to collect",
+            (
+                "Your goods have arrived at the pickup store. "
+                "Open your order to choose or check your pickup time."
+            ),
+        ),
+    },
+    "notify_shipped": {
+        "vi": (
+            "Đơn hàng Tori của bạn đã được gửi",
+            (
+                "Một kiện hàng trong đơn đã được gửi đi. "
+                "Mở đơn hàng để xem mã vận đơn và ngày dự kiến."
+            ),
+        ),
+        "en": (
+            "A shipment of your Tori order has been sent",
+            (
+                "One shipment of your order is on its way. "
+                "Open your order to see the tracking number and estimated date."
+            ),
+        ),
+    },
+    "notify_delivered": {
+        "vi": (
+            "Đơn hàng Tori của bạn đã được giao",
+            "Một kiện hàng trong đơn đã được giao. Mở đơn hàng để xem chi tiết.",
+        ),
+        "en": (
+            "A shipment of your Tori order was delivered",
+            "One shipment of your order was delivered. Open your order for details.",
+        ),
+    },
+    "notify_fit_withdrawal": {
+        "vi": (
+            "Tori thu hồi xác nhận độ vừa trong đơn hàng của bạn",
+            (
+                "Chúng tôi đã thu hồi xác nhận độ vừa dùng cho: {names}.\n"
+                "Lý do: {reason}\n"
+                "Đừng tự lắp hoặc dùng tiếp phụ tùng theo xác nhận cũ. Cửa hàng cần kiểm tra "
+                "trước: mở đơn hàng, rồi nhắn cửa hàng ở trang Hỗ trợ."
+            ),
+        ),
+        "en": (
+            "We withdrew a fit confirmation for your Tori order",
+            (
+                "We withdrew the fit confirmation used for: {names}.\n"
+                "Reason: {reason}\n"
+                "Do not fit or ride with the part on the strength of it. The shop needs to "
+                "check first: open your order, then message the shop on the Support page."
+            ),
+        ),
+    },
+    # The withdrawal stopped an order that was still waiting for payment.
+    "fit_not_accepted": {
+        "vi": (
+            "Đơn hàng Tori của bạn đã dừng vì thu hồi xác nhận độ vừa",
+            (
+                "Chúng tôi đã thu hồi xác nhận độ vừa dùng cho: {names}.\n"
+                "Lý do: {reason}\n"
+                "Đơn hàng chưa được xác nhận nên đã dừng lại. Đừng thanh toán lại cho đơn "
+                "này. Mở đơn hàng để xem trạng thái, hoặc nhắn cửa hàng ở trang Hỗ trợ."
+            ),
+        ),
+        "en": (
+            "Your Tori order stopped: a fit confirmation was withdrawn",
+            (
+                "We withdrew the fit confirmation used for: {names}.\n"
+                "Reason: {reason}\n"
+                "The order was not confirmed, so it did not go ahead. Do not pay for it "
+                "again. Open the order to see its status, or message the shop on the "
+                "Support page."
+            ),
+        ),
+    },
+}
 paths = {
     "verify": "/account/verify",
     "reset": "/account/reset",
@@ -51,6 +151,8 @@ class MailMessage:
     recipient: str
     purpose: str
     link: str = field(repr=False)
+    subject: str = ""
+    body: str = field(default="", repr=False)
 
 
 class MailAdapter(Protocol):
@@ -126,7 +228,12 @@ class MailtrapSandbox:
             raise MailRejected("Mailtrap rejected the email")
 
     async def _send(self, message: MailMessage) -> tuple[int, str | None]:
-        title = mail_placeholders[message.purpose]
+        title = message.subject or mail_placeholders[message.purpose]
+        text = (
+            f"{message.body}\n\n{message.link}"
+            if message.body
+            else f"{title}: {message.link}"
+        )
         async with (
             asyncio.timeout(mail_send_deadline),
             httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client,
@@ -138,7 +245,7 @@ class MailtrapSandbox:
                     "from": {"email": "tori@example.com"},
                     "to": [{"email": message.recipient}],
                     "subject": title,
-                    "text": f"{title}: {message.link}",
+                    "text": text,
                 },
             ) as response,
         ):
@@ -189,7 +296,7 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         job = db.scalar(
             select(OutboxJob)
             .where(
-                OutboxJob.kind.in_((mail_kind, "confirm_order")),
+                OutboxJob.kind.in_((mail_kind, "confirm_order", *order_mail_kinds)),
                 OutboxJob.next_run_at <= now,
                 or_(
                     OutboxJob.status == "pending",
@@ -311,7 +418,7 @@ def main() -> None:
 
 def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
     origin = os.environ.get("APP_ORIGIN", "http://localhost:5173").rstrip("/")
-    if job.kind == "confirm_order":
+    if job.kind == "confirm_order" or job.kind in order_mail_kinds:
         assert job.order_id is not None
         order = db.get(Order, job.order_id)
         assert order is not None
@@ -319,7 +426,11 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         email = contact.get("email") if isinstance(contact, dict) else None
         if not isinstance(email, str) or not email:
             return None
-        return MailMessage(email, "confirm_order", f"{origin}/orders/{order.id}")
+        link = f"{origin}/orders/{order.id}"
+        if job.kind == "confirm_order":
+            return MailMessage(email, "confirm_order", link)
+        text = order_mail(db, job, order)
+        return None if text is None else MailMessage(email, job.kind, link, *text)
     proof = db.scalar(
         select(MailProof).where(
             MailProof.id == UUID(job.payload["proof_id"]),
@@ -339,6 +450,71 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
     db.add(MailProofToken(token_hash=token_hash(token), proof_id=proof.id))
     return MailMessage(
         proof.email, proof.purpose, f"{origin}{paths[proof.purpose]}#token={token}"
+    )
+
+
+def order_mail(db: Session, job: OutboxJob, order: Order) -> tuple[str, str] | None:
+    """Subject and text in the order's language, or None if no longer true."""
+    # Imported late: fulfilment reaches this module through order_access.
+    from tori.fulfilment import pickup_units_active
+
+    # A job that was never retried still carries the time it was queued.
+    now = db.scalars(select(func.clock_timestamp())).one()
+    if job.next_run_at < now - order_mail_lifetime:
+        return None
+    text = job.kind
+    names: list[str] = []
+    if job.kind == "notify_fit_withdrawal":
+        evidence_id = int(job.payload["evidence_id"])
+        notices = db.execute(
+            select(Booking.name, FitNotice.resolution)
+            .join(FitNotice, FitNotice.booking_id == Booking.id)
+            .where(Booking.order_id == order.id, FitNotice.evidence_id == evidence_id)
+            .order_by(Booking.name)
+        ).all()
+        if notices:
+            units = set(
+                db.scalars(
+                    select(OrderUnit.disposition)
+                    .join(OrderLine)
+                    .where(OrderLine.order_id == order.id)
+                )
+            )
+            names = [name for name, resolution in notices if resolution is None]
+            cancelled = bool(units) and "active" not in units
+            if order.state != "kept" or cancelled or not names:
+                return None
+        elif order.abandoned:
+            text = "fit_not_accepted"
+            names = list(
+                db.scalars(
+                    select(Booking.name)
+                    .where(
+                        Booking.order_id == order.id,
+                        Booking.fit_pin == str(evidence_id),
+                    )
+                    .order_by(Booking.name)
+                )
+            )
+        else:
+            return None
+    elif order.state != "kept":
+        return None
+    elif job.kind == "invite_pickup":
+        appointment = db.get(Appointment, order.id)
+        if not pickup_units_active(db, order) or (
+            appointment is not None and appointment.state == "collected"
+        ):
+            return None
+    else:
+        shipment = db.get(Shipment, UUID(job.payload["shipment_id"]))
+        if shipment is None or shipment.status != shipment_mail_status[job.kind]:
+            return None
+    request = order.snapshot.get("request")
+    english = isinstance(request, dict) and request.get("locale") == "en"
+    subject, body = order_mail_text[text]["en" if english else "vi"]
+    return subject, body.format(
+        names=", ".join(dict.fromkeys(names)), reason=job.payload.get("reason", "")
     )
 
 

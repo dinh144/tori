@@ -37,6 +37,7 @@ from tori.orders import (
     IdempotencyKey,
     cash_view,
     lock_units,
+    queue,
     restore_stock,
 )
 from tori.rates import database_time
@@ -246,6 +247,13 @@ def cash_delivery(
                 details["reference"] = data.reference
             shipment_status = "delivered"
             shipment.delivered_at = now
+            queue(
+                db,
+                order,
+                "notify_delivered",
+                f":{shipment.id}",
+                shipment_id=str(shipment.id),
+            )
         else:
             if (
                 isinstance(data, CashAbsence)

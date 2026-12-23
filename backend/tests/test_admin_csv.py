@@ -11,6 +11,7 @@ import pytest
 import test_checkout
 from fastapi.testclient import TestClient
 from httpx import Response
+from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_checkout import audit_mark, headers, origin, pay_request, staff_login
@@ -24,6 +25,7 @@ from tori.models import (
     Inventory,
     Order,
     PickupSlot,
+    Product,
     Store,
     Variant,
     WorkshopDay,
@@ -216,6 +218,38 @@ def test_admin_csv_round_trip_stale_batches_and_row_errors(
         assert listed.json()["entries"][0]["subject_id"] == file_subject(
             "weights", weights
         )
+
+
+def test_csv_weight_edit_removes_only_that_skus_weight_source(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    _, sku, _ = checkout_data
+    source: dict[str, JsonValue] = {
+        "status": "model_figure",
+        "source_grams": 5000,
+        "quoted_figure": "5 kg",
+    }
+    with Session(database_engine()) as db, db.begin():
+        product = db.scalar(select(Product).where(Product.slug == sku))
+        assert product is not None
+        product.provenance = {
+            "maker": "Example",
+            "variant_weight_sources": {sku: source, "other-size": source},
+        }
+    with TestClient(app, base_url=origin) as admin:
+        staff_login(admin, None)
+        weights = encode([{"sku": sku, "revision": "1", "weight_grams": "6250"}])
+        preview = post_file(admin, "weights/preview", weights).json()
+        assert not preview["errors"]
+        assert not post_file(
+            admin, "weights/apply", weights, preview["fingerprint"]
+        ).json()["errors"]
+    with Session(database_engine()) as db:
+        product = db.scalar(select(Product).where(Product.slug == sku))
+        assert product is not None and product.provenance == {
+            "maker": "Example",
+            "variant_weight_sources": {"other-size": source},
+        }
 
 
 def test_csv_exports_are_store_scoped_and_orders_have_no_contact_details(

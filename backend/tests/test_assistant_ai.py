@@ -19,7 +19,14 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.types import Message
 from test_assistant import login
-from test_checkout import headers, origin, pay_request, pickup_slot, staff_login
+from test_checkout import (
+    headers,
+    origin,
+    pay_request,
+    pickup_slot,
+    staff_login,
+    start_guest,
+)
 
 from tori import assistant_ai, assistant_budget, assistant_memory, auth
 from tori.assistant_budget import Reservation
@@ -36,6 +43,8 @@ from tori.models import (
     AssistantSetting,
     AssistantTurn,
     Bike,
+    Cart,
+    CartLine,
     Checkout,
     GuestSession,
     LoginLimit,
@@ -1035,7 +1044,7 @@ def test_disconnect_cancels_model_and_counts_turn(
     shop: Data, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, _, _ = shop
-    assert client.get("/api/cart").is_success
+    start_guest(client)
     token = client.cookies.get(guest_cookie)
     assert token is not None
     before = spend()
@@ -1170,7 +1179,13 @@ def test_the_first_turn_of_a_day_prunes_old_rows(
         }
         db.add_all(guests.values())
         db.flush()
-        db.add(Checkout(guest_id=guests["has-cart"].id))
+        checkout = Checkout(guest_id=guests["has-cart"].id)
+        db.add(checkout)
+        db.flush()
+        db.add(Cart(checkout_id=checkout.id))
+        db.flush()
+        variant = db.scalars(select(Variant.id).limit(1)).one()
+        db.add(CartLine(checkout_id=checkout.id, variant_id=variant, quantity=1))
         ids = {name: guest.id for name, guest in guests.items()}
 
     def left() -> tuple[set[UUID], set[UUID], set[str]]:

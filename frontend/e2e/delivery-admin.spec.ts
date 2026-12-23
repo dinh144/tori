@@ -49,6 +49,10 @@ test("delivery areas: search, create, update coverage, retire and restore", asyn
   await expect(store.getByLabel(text("Lead time (days)", "Số ngày chuẩn bị"))).toHaveValue("3");
   await expect(store.getByRole("checkbox", { name: text("Sun", "Chủ nhật"), exact: true })).not.toBeChecked();
   await screenshot(page, testInfo, "delivery-areas");
+  // An active area shows at checkout, where later tests count the provinces.
+  await localityStatus.selectOption("false");
+  await page.getByRole("button", { name: text("Save locality", "Lưu khu vực") }).press("Enter");
+  await expect(page.getByText(text("This locality is retired.", "Khu vực đã ngừng."), { exact: false })).toBeVisible();
 });
 
 test("shipping fees: create, move a boundary, reject overlap and delete", async ({ page, baseURL, isMobile }, testInfo) => {
