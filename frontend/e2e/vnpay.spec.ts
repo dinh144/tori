@@ -76,8 +76,10 @@ shop("pays with VNPay by keyboard and trusts only the signed IPN", async ({ page
   await review(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   // The reload restores the quote, and with it the method it was made for.
+  const pay = page.getByRole("button", { name: "Tiếp tục đến VNPay" });
+  await expect(pay).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Tiếp tục đến VNPay" }).click();
+  await pay.click();
   await expect(page.getByRole("heading", { name: "Thanh toán qua VNPay" })).toBeFocused();
   const orderId = new URL(page.url()).searchParams.get("payment")!;
 
