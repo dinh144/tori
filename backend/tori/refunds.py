@@ -360,7 +360,8 @@ def undo_send(
         refund = db.get_one(Refund, lease.refund_id, with_for_update=True)
         attempt = db.get_one(RefundAttempt, key, with_for_update=True)
         if rejected:
-            attempt.status = "failed"
+            # A reference, as on any refusal: only a person who clears it allows a resend.
+            attempt.status, attempt.provider_refund_id = "failed", f"rejected:{key}"
             hold_refund(refund, "needs_review", "refund_rejected")
         else:
             db.delete(attempt)
@@ -403,7 +404,11 @@ def submit_refund(
         with Session(engine) as db, db.begin():
             if current_lease(db, lease) is not None:
                 refund = db.get(Refund, refund_id, with_for_update=True)
-                if refund is not None and refund.status != "succeeded":
+                # A refund already with staff stays there; the error may be another's.
+                if refund is not None and refund.status not in (
+                    "succeeded",
+                    "needs_review",
+                ):
                     hold_refund(refund, "blocked", "invalid_provider_record")
     finally:
         with Session(engine) as db, db.begin():

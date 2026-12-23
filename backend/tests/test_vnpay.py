@@ -1791,6 +1791,34 @@ def test_another_refund_does_not_hide_one_that_needs_staff(
     assert len(refunds_sent(vnpay)) == (1 if stuck else 2)
 
 
+def test_refusal_stays_with_staff_when_another_refund_cannot_be_read(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    _, [first, second] = paid_with_refunds(checkout_data, vnpay, 1_000_000, 500_000)
+
+    def accept_the_next(body: dict[str, str]) -> None:
+        if body["vnp_Command"] == "refund":
+            vnpay.refund_code = "00"
+
+    vnpay.refund_code, vnpay.after = "95", accept_the_next
+    run_refunds(vnpay)
+    run_refunds(vnpay)
+    assert refund_state(first) == ("needs_review", "refund_rejected")
+    assert refund_state(second) == ("checking", None)
+    # querydr about the other refund comes back as "00" without a valid signature.
+    vnpay.key = "someone-else"
+    run_refunds(vnpay)
+    assert refund_state(first) == ("needs_review", "refund_rejected")
+    vnpay.key = secret
+    for refund in vnpay.refunds.values():
+        refund["TransactionStatus"] = "00"
+    for _ in range(3):
+        run_refunds(vnpay)
+    assert refund_state(second) == ("succeeded", None)
+    assert refund_state(first) == ("needs_review", "refund_rejected")
+    assert len(refunds_sent(vnpay)) == 2, "Sent the refused refund again by itself"
+
+
 def test_later_refund_finds_a_refusal_and_shows_it_at_once(
     checkout_data: Data, vnpay: FakeVnpay
 ) -> None:
