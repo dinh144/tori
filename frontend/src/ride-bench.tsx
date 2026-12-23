@@ -204,7 +204,7 @@ export function RideBench({ locale }: { locale: Locale }) {
           {offer.items.map((item) => {
             const on = item.fit.state === "fits" && mounted.has(item.mount);
             return <Button key={item.id} aria-pressed={item.fit.state === "fits" ? on : undefined}
-              data-current={selected.id === item.id} onClick={() => choose(item)} aria-label={item.name[locale]}>
+              data-current={selected.id === item.id} onClick={() => choose(item)}>
               <img src={"/bench/" + item.mount + "-detail.webp"} alt="" width="44" height="38" />
               <span><strong>{item.name[locale]}</strong><small>{price(item.price)}</small></span>
               <span aria-hidden="true">{item.fit.state !== "fits" ? "›" : on ? "−" : "+"}</span>

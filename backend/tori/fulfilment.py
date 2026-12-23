@@ -95,6 +95,7 @@ class LineView(BaseModel):
     name: str
     size: str | None
     finish: str | None
+    options: dict[str, str]
     quantity: int
     unit_minor: int
     photos: list[dict[str, str]]
@@ -129,10 +130,27 @@ class CashRefundView(RefundView):
     id: UUID
 
 
+class ExchangeItem(BaseModel):
+    sku: str
+    size: str | None
+    finish: str | None
+    options: dict[str, str]
+
+
+class ExchangeOption(ExchangeItem):
+    status: Literal["available", "out_of_stock", "price_differs"]
+
+
+class ExchangeView(ExchangeItem):
+    reserved: bool
+    expires_at: datetime | None
+
+
 class ReturnUnitView(BaseModel):
     unit_id: UUID
     cutoff_at: datetime
     change_of_mind: bool
+    exchange: list[ExchangeOption] = Field(default_factory=list)
 
 
 class ReturnClaimView(BaseModel):
@@ -141,6 +159,8 @@ class ReturnClaimView(BaseModel):
     unit_id: UUID
     status: str
     requested_at: datetime
+    photos: list[UUID] = Field(default_factory=list)
+    exchange: ExchangeView | None = None
 
 
 class AftercareView(BaseModel):

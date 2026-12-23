@@ -31,6 +31,8 @@ from tori.models import (
 )
 
 proof_lifetime = timedelta(minutes=30)
+# A notice opens nothing, so it may wait out a slow queue.
+notice_lifetime = timedelta(hours=24)
 mail_kind = "send_mail_proof"
 max_mail_attempts = 5
 mail_send_deadline = 15.0
@@ -135,6 +137,14 @@ paths = {
     "claim": "/account/claim",
     "social_signup": "/account/social-confirm",
 }
+# What happened to an account, for an owner who did not do it.
+account_notices = ("password_changed", "deletion_requested")
+# These mails carry a plain link and no token.
+notices = {
+    "social_existing": "/account/login",
+    "password_changed": "/account/forgot",
+    "deletion_requested": "/account/security",
+}
 mail_placeholders = {
     "verify": "Email verification",
     "reset": "Password reset",
@@ -143,6 +153,12 @@ mail_placeholders = {
     "confirm_order": "Order confirmation",
     "social_signup": "Confirm your email to create your account",
     "social_existing": "Use your usual sign-in",
+    "password_changed": (
+        "Your Tori password was changed. If this was not you, set a new one"
+    ),
+    "deletion_requested": (
+        "You asked us to delete your Tori account. If this was not you, withdraw it"
+    ),
 }
 
 
@@ -276,7 +292,8 @@ def queue_proof(
             email=email,
             user_id=user_id,
             order_id=order_id,
-            expires_at=func.clock_timestamp() + proof_lifetime,
+            expires_at=func.clock_timestamp()
+            + (notice_lifetime if purpose in account_notices else proof_lifetime),
         )
     )
     db.add(
@@ -440,12 +457,15 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
     )
     if proof is None:
         return None
-    if proof.purpose == "social_existing" or (
-        proof.purpose == "social_signup"
+    purpose = proof.purpose
+    if (
+        purpose == "social_signup"
         and db.scalar(select(User.id).where(func.lower(User.email) == proof.email))
         is not None
     ):
-        return MailMessage(proof.email, "social_existing", f"{origin}/account/login")
+        purpose = "social_existing"
+    if purpose in notices:
+        return MailMessage(proof.email, purpose, f"{origin}{notices[purpose]}")
     token = secrets.token_urlsafe(32)
     db.add(MailProofToken(token_hash=token_hash(token), proof_id=proof.id))
     return MailMessage(

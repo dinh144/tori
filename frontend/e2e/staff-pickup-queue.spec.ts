@@ -49,6 +49,8 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     await links.first().press("Enter");
     await expect(page.getByRole("button", { name: vi ? "Xác nhận đã nhận hàng" : "Mark collected" })).toBeVisible();
 
+    const menu = page.getByRole("button", { name: vi ? "Mở menu" : "Open menu" });
+    if (await menu.isVisible()) await menu.click();
     await page.getByRole("link", { name: vi ? "Kho hàng" : "Inventory" }).click();
     await expect(page.getByText(vi ? "Hết hàng có thể bán · 0" : "Zero sellable stock · 0", { exact: true })).toBeVisible();
     await expect(page.getByRole("listitem").getByText(vi ? "Chưa ghi nhận" : "Unrecorded", { exact: true })).toBeVisible();

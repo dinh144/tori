@@ -1,0 +1,408 @@
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+import test_abuse_limits
+import test_checkout
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+from test_account_security import mails
+from test_cash import cash_headers, delivery_zone, sign_in
+from test_checkout import headers, origin, pay_request, set_price, staff_login
+from test_rewards import past_order
+
+from tori.db import database_engine
+from tori.main import app
+from tori.models import (
+    Checkout,
+    Identity,
+    Inventory,
+    OrderClaim,
+    Quote,
+    ReturnPhoto,
+    RewardAccount,
+    RewardEntry,
+    Setup,
+    SetupItem,
+    User,
+    Variant,
+)
+from tori.orders import close_without_capture
+from tori.rates import database_time
+
+pytestmark = test_checkout.pytestmark
+checkout_data = test_checkout.checkout_data
+# Cash on delivery is for parts only.
+accessory = pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+export_url = "/api/me/export"
+internal = "Internal note for the shop only"
+
+
+def visitor(name: str) -> TestClient:
+    return TestClient(app, base_url=origin, client=(name, 5000), headers=headers)
+
+
+@dataclass
+class Shop:
+    admin: TestClient
+    staff: TestClient
+    admin_id: UUID
+    staff_id: UUID
+    sku: str
+    stores: list[int]
+
+
+@dataclass
+class Person:
+    """Everything a customer can leave behind. Each personal text holds the mark."""
+
+    client: TestClient
+    mark: str
+    id: UUID
+    closed_order: UUID
+    order: UUID
+    review: str
+    claim: str
+    thread: str
+    booking: str
+
+    @property
+    def email(self) -> str:
+        return f"{self.mark}@example.test"
+
+
+@pytest.fixture
+def shop(
+    checkout_data: tuple[TestClient, str, list[int]], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Shop]:
+    _, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    set_price(sku, 200_000)
+    delivery_zone(sku, stores[0])
+    with Session(database_engine()) as db, db.begin():
+        for stock in db.scalars(
+            select(Inventory).join(Variant).where(Variant.sku == sku)
+        ):
+            stock.on_hand = 5
+    with visitor(f"admin-{sku}") as admin, visitor(f"staff-{sku}") as staff:
+        yield Shop(
+            admin,
+            staff,
+            staff_login(admin, None),
+            staff_login(staff, stores[0]),
+            sku,
+            stores,
+        )
+    # Other files expect to find an empty mail queue.
+    mails("")
+
+
+def place(buyer: TestClient, shop: Shop, mark: str, method: str | None) -> UUID:
+    terms = {"payment_method": method} if method else {}
+    body: dict[str, Any] = {
+        **pay_request(
+            buyer,
+            shop.sku,
+            1,
+            delivery_locality=shop.sku,
+            delivery_address=f"12 Hidden Street {mark}",
+            **terms,
+        ),
+        **terms,
+        "email": f"{mark}@example.test",
+        "name": f"Nguyen {mark}",
+        "phone": f"0901 {mark}"[:40],
+    }
+    placed = buyer.post("/api/orders", headers=cash_headers(uuid4().hex), json=body)
+    assert placed.status_code == 201, placed.text
+    return UUID(placed.json()["order_id"])
+
+
+def customer_life(shop: Shop) -> Person:
+    mark = f"pii-{uuid4().hex[:24]}"
+    buyer = visitor(uuid4().hex)
+    sign_in(buyer, email=f"{mark}@example.test")
+
+    closed_order = place(buyer, shop, mark, None)
+    with Session(database_engine()) as db, db.begin():
+        close_without_capture(db, closed_order)
+    order = place(buyer, shop, mark, "cash_delivery")
+    detail = buyer.get(f"/api/orders/{order}").json()
+    desk = f"/api/admin/orders/{order}"
+    shipment = f"{desk}/shipments/{detail['shipments'][0]['id']}"
+    sent = shop.staff.post(f"{shipment}/dispatch", json={"tracking": f"VN {mark}"})
+    assert sent.status_code == 200, sent.text
+    paid = shop.staff.post(
+        f"{shipment}/cash",
+        headers=cash_headers("collect"),
+        json={"action": "collect", "amount_minor": detail["total_minor"]},
+    )
+    assert paid.status_code == 200, paid.text
+
+    detail = buyer.get(f"/api/orders/{order}").json()
+    claimed = buyer.post(
+        f"/api/orders/{order}/returns",
+        headers=cash_headers("return"),
+        json={
+            "unit_ids": [detail["units"][0]["id"]],
+            "reason": f"Call {mark} about it",
+            "revision": detail["revision"],
+        },
+    )
+    assert claimed.status_code == 201, claimed.text
+    claim = claimed.json()["claim_ids"][0]
+    rejected = shop.admin.post(
+        f"{desk}/returns/{claim}",
+        headers=cash_headers("reject"),
+        json={"action": "reject", "reason": internal},
+    )
+    assert rejected.status_code == 200, rejected.text
+
+    review = f"Rides well {uuid4().hex}"
+    reviewed = buyer.post(
+        f"/api/products/{shop.sku}/reviews",
+        json={"line_id": detail["lines"][0]["id"], "rating": 5, "body": review},
+    )
+    assert reviewed.status_code == 201, reviewed.text
+
+    asked = buyer.post(
+        "/api/support/threads",
+        json={"client_id": str(uuid4()), "body": f"I am {mark}"},
+    )
+    assert asked.status_code == 200, asked.text
+    thread = asked.json()["id"]
+    threads = f"/api/support/threads/{thread}"
+    assert shop.staff.post(f"{threads}/claim").status_code == 200
+    answer = {"client_id": str(uuid4()), "body": f"Hello {mark}, we can help"}
+    replied = shop.staff.post(f"{threads}/messages", json=answer)
+    assert replied.status_code == 200, replied.text
+    assert buyer.post(f"{threads}/close").status_code == 200
+
+    [day] = test_abuse_limits.open_days(shop.stores[0], 1)
+    booked = test_abuse_limits.book(
+        buyer, shop.stores[0], test_abuse_limits.at(day, 0), f"zalo-{mark}@example.test"
+    )
+    assert booked.status_code == 201, booked.text
+    booking = booked.json()["id"]
+    cancelled = buyer.post(
+        f"/api/bookings/{booking}/cancel",
+        json={"revision": 1, "reason": f"{mark} is ill"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+
+    with Session(database_engine()) as db, db.begin():
+        user = db.scalar(select(User).where(User.email == f"{mark}@example.test"))
+        assert user is not None
+        user_id = user.id
+        now = database_time(db)
+        db.add_all(
+            [
+                Identity(provider="google", subject=f"google-{mark}", user_id=user_id),
+                RewardAccount(user_id=user_id),
+                setup := Setup(
+                    user_id=user_id, request_key=uuid4(), request_digest="test"
+                ),
+            ]
+        )
+        db.flush()
+        db.add_all(
+            [
+                # One sent with the request, one left behind.
+                *(
+                    ReturnPhoto(
+                        order_id=order,
+                        claim_id=claim_id,
+                        owner_id=user_id,
+                        created_at=now,
+                        content=b"photo",
+                    )
+                    for claim_id in (UUID(claim), None)
+                ),
+                SetupItem(
+                    setup_id=setup.id,
+                    position=0,
+                    selection={"sku": shop.sku, "mode": "bike", "quantity": 1},
+                ),
+                RewardEntry(
+                    key=f"earn:{order}",
+                    order_id=order,
+                    user_id=user_id,
+                    kind="earn",
+                    points=700,
+                    usable_at=now - timedelta(days=1),
+                    expires_at=now + timedelta(days=300),
+                ),
+            ]
+        )
+    return Person(
+        buyer, mark, user_id, closed_order, order, review, claim, thread, booking
+    )
+
+
+@accessory
+def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> None:
+    other = customer_life(shop)
+    person = customer_life(shop)
+    response = person.client.post(export_url)
+    assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Content-Type"] == "application/json"
+    assert response.headers["Content-Disposition"] == (
+        'attachment; filename="tori-data.json"'
+    )
+    data = response.json()
+
+    assert set(data) == {
+        "exported_at",
+        "profile",
+        "addresses",
+        "orders",
+        "bookings",
+        "reviews",
+        "support",
+        "points",
+        "setups",
+    }
+    assert data["profile"]["email"] == person.email
+    assert data["profile"]["sign_in_with"] == ["password", "google"]
+    address = f"12 Hidden Street {person.mark}"
+    assert data["addresses"] == [{"locality": shop.sku, "address": address}]
+
+    orders = {order["id"]: order for order in data["orders"]}
+    assert set(orders) == {str(person.order), str(person.closed_order)}
+    order = orders[str(person.order)]
+    assert order["contact"]["name"] == f"Nguyen {person.mark}"
+    assert order["delivery_address"] == address
+    assert order["payment"] == {"method": "cash_delivery", "state": "cash_received"}
+    assert [line["sku"] for line in order["lines"]] == [shop.sku]
+    [shipment] = order["shipments"]
+    assert (shipment["status"], shipment["tracking"]) == (
+        "delivered",
+        f"VN {person.mark}",
+    )
+    [claim] = order["returns"]
+    assert claim["reason"] == f"Call {person.mark} about it"
+    assert claim["status"] == "rejected"
+    [photo] = claim["photos"]
+    assert person.client.get(photo).content == b"photo"
+    assert claim["exchange_sku"] is None
+
+    [booking] = data["bookings"]
+    assert booking["id"] == person.booking
+    assert booking["contact"] == f"zalo-{person.mark}@example.test"
+    [review] = data["reviews"]
+    assert (review["rating"], review["body"]) == (5, person.review)
+    [thread] = data["support"]
+    assert [(row["from"], row["body"]) for row in thread["messages"]] == [
+        ("you", f"I am {person.mark}"),
+        ("shop", f"Hello {person.mark}, we can help"),
+    ]
+    assert data["points"]["balance"] == 700
+    assert [row["points"] for row in data["points"]["entries"]] == [700]
+    [setup] = data["setups"]
+    assert setup["items"] == [{"sku": shop.sku, "mode": "bike", "quantity": 1}]
+
+    text = response.text
+    for foreign in (
+        other.mark,
+        other.review,
+        str(other.id),
+        str(shop.admin_id),
+        str(shop.staff_id),
+        internal,
+        "password_hash",
+        "$argon2",
+    ):
+        assert foreign not in text
+
+
+@accessory
+def test_export_leaves_out_what_a_guest_did_in_the_same_browser(shop: Shop) -> None:
+    """The guest cookie outlives a sign-in, and the cart moves to the account."""
+    guest, member = f"pii-{uuid4().hex[:24]}", f"pii-{uuid4().hex[:24]}"
+    browser = visitor(uuid4().hex)
+
+    def price(mark: str) -> None:
+        terms: dict[str, Any] = {
+            "delivery_locality": shop.sku,
+            "delivery_address": f"12 Hidden Street {mark}",
+        }
+        pay_request(browser, shop.sku, 1, **terms)
+
+    order = place(browser, shop, guest, None)
+    with Session(database_engine()) as db, db.begin():
+        close_without_capture(db, order)
+    [day] = test_abuse_limits.open_days(shop.stores[0], 1)
+    booked = test_abuse_limits.book(
+        browser, shop.stores[0], test_abuse_limits.at(day, 0), f"{guest}@example.test"
+    )
+    assert booked.status_code == 201, booked.text
+    price(guest)
+    sign_in(browser)
+    price(member)
+    with Session(database_engine()) as db:
+        prices = select(func.count()).select_from(Quote).join(Checkout)
+        moved = Quote.snapshot["request"]["delivery_address"].astext.contains(guest)
+        # The prices the guest asked for now hang on the member's own checkout.
+        assert db.scalar(prices.where(moved, Checkout.user_id.is_not(None))) == 2
+
+    response = browser.post(export_url)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert guest not in response.text
+    assert [row["address"] for row in data["addresses"]] == [
+        f"12 Hidden Street {member}"
+    ]
+    assert data["orders"] == data["bookings"] == []
+
+
+def test_export_of_a_new_account_is_empty_but_complete(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client = checkout_data[0]
+    email = sign_in(client)
+    data = client.post(export_url, headers=headers).json()
+    assert data["profile"]["email"] == email
+    assert [data[name] for name in ("addresses", "orders", "support")] == [[], [], []]
+    assert data["points"] == {"balance": 0, "entries": []}
+
+
+def test_claimed_guest_order_belongs_to_the_account_that_claimed_it(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    first, second = visitor(uuid4().hex), visitor(uuid4().hex)
+    ids = []
+    for client in (first, second):
+        email = sign_in(client)
+        with Session(database_engine()) as db:
+            ids.append(db.scalars(select(User.id).where(User.email == email)).one())
+    order = past_order(ids[0])
+    with Session(database_engine()) as db, db.begin():
+        db.add(OrderClaim(order_id=order, user_id=ids[1]))
+    assert first.post(export_url).json()["orders"] == []
+    [claimed] = second.post(export_url).json()["orders"]
+    assert claimed["id"] == str(order)
+
+
+@accessory
+def test_export_is_for_signed_in_customers_and_limited(shop: Shop) -> None:
+    assert visitor(uuid4().hex).post(export_url).status_code == 401
+    for operator in (shop.admin, shop.staff):
+        assert operator.post(export_url).status_code == 401
+    client = visitor(uuid4().hex)
+    sign_in(client)
+    foreign = {"Origin": "https://elsewhere.test"}
+    assert client.post(export_url, headers=foreign).status_code == 403
+    assert client.get(export_url).status_code == 405
+    codes = [client.post(export_url).status_code for _ in range(4)]
+    assert codes == [200, 200, 200, 429]
+    refused = client.post(export_url)
+    assert 0 < int(refused.headers["Retry-After"]) <= 1800
+    # The limit belongs to the account, not to a shared address.
+    neighbour = visitor(uuid4().hex)
+    sign_in(neighbour)
+    assert neighbour.post(export_url).status_code == 200

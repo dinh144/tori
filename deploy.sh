@@ -61,8 +61,9 @@ cleanup() {
     local status=$?
     if (( status != 0 && switching )); then
         if [[ -n $current ]]; then
-            echo "Activation failed; restarting $current." >&2
+            echo "Not switched; restarting $current." >&2
             start "$current" || echo 'Recovery failed; check service logs and database compatibility.' >&2
+            start_workers "$current"
         else
             compose "$target" rm -sf api web || echo 'Could not remove failed application containers.' >&2
         fi
@@ -82,6 +83,32 @@ if [[ $1 == --rollback ]]; then
         exit 1
     fi
     docker image inspect "$COMPOSE_PROJECT_NAME-api:$target" "$COMPOSE_PROJECT_NAME-web:$target" >/dev/null
+    # Data an older release would misread: the migration that brought it, its name and
+    # the question. A release from before size exchanges would keep their stock held for
+    # ever and give spent points back. One from before account security would stop all
+    # mail on an unsent account notice, and its audit page fails on a deletion.
+    guards=(
+        f_return_exchange 'size exchanges' \
+        "SELECT EXISTS (SELECT FROM return_claims WHERE exchange_lot IS NOT NULL OR status = 'exchanged')"
+        f_account_deletion 'unsent account notices or confirmed deletions' \
+        "SELECT EXISTS (SELECT FROM outbox_jobs JOIN mail_proofs ON payload->>'proof_id' = mail_proofs.id::text WHERE kind = 'send_mail_proof' AND status IN ('pending', 'leased') AND purpose IN ('password_changed', 'deletion_requested') AND used_at IS NULL AND expires_at > clock_timestamp()) OR EXISTS (SELECT FROM admin_audit_events WHERE action = 'account.delete')"
+    )
+    for (( i = 0; i < ${#guards[@]}; i += 3 )); do
+        marker=backend/migrations/versions/${guards[i]}.py
+        if [[ ! -e $state/releases/$current/$marker || -e $state/releases/$target/$marker ]]; then continue; fi
+        if (( !switching )); then
+            # Stopped first: nothing new is written between this question and the switch.
+            switching=1
+            compose "$current" stop api mail-worker payment-worker
+        fi
+        found=$(compose "$current" exec -T postgres sh -ec \
+            'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qAtX -v ON_ERROR_STOP=1' \
+            <<<"${guards[i + 2]}")
+        if [[ $found != f ]]; then
+            echo "Not rolled back: $target cannot handle the ${guards[i + 1]} in the database. See DEPLOY.md, section 7." >&2
+            exit 1
+        fi
+    done
 else
     target=$(git rev-parse --verify --end-of-options "$1^{commit}")
     if [[ ! -d $state/releases/$target ]]; then

@@ -9,10 +9,12 @@ from sqlalchemy import Text, cast, func, or_, select, union_all
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from tori.aftercare import claim_photos
 from tori.db import Database
 from tori.fulfilment import (
     BookingView,
     CashRefundView,
+    ExchangeView,
     ShipmentView,
     TransferView,
     require_store,
@@ -35,6 +37,7 @@ from tori.models import (
 )
 from tori.orders import CashPaymentView, cash_view
 from tori.rates import local_time
+from tori.size_exchange import exchange_views
 from tori.staff_pickup_queue import router as pickup_queue_router
 from tori.workshop import capacity_states
 
@@ -98,6 +101,9 @@ class DeskReturn(BaseModel):
     condition: str | None
     verified_issue: str | None
     inspection_reason: str | None
+    photos: list[UUID]
+    exchange: ExchangeView | None
+    exchange_lot: str | None
 
 
 class DeskOrder(DeskOrderSummary):
@@ -127,6 +133,13 @@ def unit_scope(store_id: int) -> ColumnElement[bool]:
         OrderUnit.shipment_id.in_(select(Shipment.id).where(shipment_scope(store_id))),
         OrderUnit.pickup_store_id == store_id,
         OrderUnit.transfer_id.in_(select(Transfer.id).where(transfer_scope(store_id))),
+    )
+
+
+def claim_scope(store_id: int) -> ColumnElement[bool]:
+    return or_(
+        OrderUnit.pickup_store_id == store_id,
+        OrderUnit.shipment_id.in_(select(Shipment.id).where(shipment_scope(store_id))),
     )
 
 
@@ -240,16 +253,11 @@ def order_detail(
             transfers = transfers.where(transfer_scope(store_id))
             units = units.where(unit_scope(store_id))
             pickup = pickup.where(PickupSlot.store_id == store_id)
-            claims = claims.where(
-                or_(
-                    OrderUnit.pickup_store_id == store_id,
-                    OrderUnit.shipment_id.in_(
-                        select(Shipment.id).where(shipment_scope(store_id))
-                    ),
-                )
-            )
+            claims = claims.where(claim_scope(store_id))
         appointment = db.execute(pickup).one_or_none()
         cash = cash_view(db.get(Payment, order.id))
+        photos = claim_photos(db, order.id)
+        exchanges = exchange_views(db, order.id)
         return DeskOrder(
             id=order.id,
             state=order.state,
@@ -313,6 +321,9 @@ def order_detail(
                     condition=claim.condition,
                     verified_issue=claim.verified_issue,
                     inspection_reason=claim.inspection_reason,
+                    photos=photos.get(claim.id, []),
+                    exchange=exchanges.get(claim.id),
+                    exchange_lot=claim.exchange_lot,
                 )
                 for claim in db.scalars(
                     claims.order_by(ReturnClaim.requested_at, ReturnClaim.id)

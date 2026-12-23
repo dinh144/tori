@@ -1,0 +1,452 @@
+from datetime import datetime, timedelta
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from pydantic import BaseModel
+from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, update
+
+from tori.account_export import owned_orders
+from tori.account_mail import queue_proof
+from tori.account_security import current_hash, limit_account, mutation
+from tori.admin_audit import audit_change
+from tori.db import Database
+from tori.fulfilment import staff_user
+from tori.models import (
+    AccountDeletion,
+    Appointment,
+    Assessment,
+    AssistantDailyTurn,
+    Booking,
+    CartLine,
+    CartProposal,
+    CartService,
+    Checkout,
+    FitNotice,
+    Identity,
+    MailProof,
+    Order,
+    OrderAccessGrant,
+    OrderLine,
+    OrderUnit,
+    OutboxJob,
+    Payment,
+    Quote,
+    Refund,
+    RepairQuote,
+    ReturnClaim,
+    ReturnPhoto,
+    Setup,
+    Shipment,
+    SocialSignupProof,
+    SupportMessage,
+    SupportThread,
+    User,
+)
+from tori.models import Session as LoginSession
+from tori.order_access import customer
+from tori.orders import locked_order
+from tori.rates import database_time
+from tori.rewards import lots
+
+router = APIRouter()
+# What the desk can confirm comes first, then the rest, oldest first.
+page_size = 50
+removed = "[deleted]"
+# What cannot be undone needs more than a session somebody left open.
+recent_sign_in = timedelta(minutes=15)
+
+
+class DeletionState(BaseModel):
+    requested_at: datetime | None
+
+
+class DeletionRequest(BaseModel):
+    id: UUID
+    email: str
+    requested_at: datetime
+    blockers: list[str]
+
+
+still_open = (
+    AccountDeletion.withdrawn_at.is_(None),
+    AccountDeletion.confirmed_at.is_(None),
+)
+
+
+def open_request(user: User) -> Select[AccountDeletion]:
+    return select(AccountDeletion).where(
+        AccountDeletion.user_id == user.id, *still_open
+    )
+
+
+@router.get("/me/deletion")
+def deletion_state(request: Request, db: Database) -> DeletionState:
+    with db.begin():
+        found = db.scalar(open_request(customer(request, db)))
+        return DeletionState(requested_at=found.requested_at if found else None)
+
+
+@router.post("/me/deletion", dependencies=mutation)
+def request_deletion(request: Request, db: Database) -> DeletionState:
+    user = customer(request, db)
+    found = db.scalar(open_request(user))
+    if found is None:
+        limit_account(db, user, "deletion")
+        found = AccountDeletion(user_id=user.id)
+        db.add(found)
+        queue_proof(db, "deletion_requested", user.email.lower(), user_id=user.id)
+        db.flush()
+    state = DeletionState(requested_at=found.requested_at)
+    db.commit()
+    return state
+
+
+@router.delete("/me/deletion", status_code=204, dependencies=mutation)
+def withdraw_deletion(request: Request, db: Database) -> Response:
+    with db.begin():
+        user = customer(request, db)
+        found = db.scalar(open_request(user).with_for_update())
+        if found is None:
+            raise HTTPException(404, detail={"code": "deletion_not_found"})
+        found.withdrawn_at = database_time(db)
+    return Response(status_code=204)
+
+
+def own_bookings(user: User) -> Select[UUID]:
+    return (
+        select(Booking.id)
+        .outerjoin(Assessment, Assessment.booking_id == Booking.id)
+        .where(
+            or_(
+                Booking.order_id.in_(owned_orders(user)),
+                Assessment.principal == user.id,
+            )
+        )
+    )
+
+
+def blockers(db: Database, user: User) -> list[str]:
+    """What the shop and the customer still owe each other."""
+    owned = owned_orders(user)
+    units = (
+        select(OrderUnit.id)
+        .join(OrderLine)
+        .where(OrderLine.order_id == Order.id)
+        .correlate(Order)
+    )
+    collected = (
+        select(Appointment.order_id)
+        .where(Appointment.order_id == Order.id, Appointment.state == "collected")
+        .correlate(Order)
+        .exists()
+    )
+    in_hand = and_(
+        Order.state == "kept",
+        or_(
+            select(Shipment.id)
+            .where(
+                Shipment.order_id == Order.id,
+                Shipment.status.in_(("reserved", "preparing", "shipped", "returning")),
+            )
+            .correlate(Order)
+            .exists(),
+            units.where(OrderUnit.disposition == "awaiting_receipt").exists(),
+            units.where(
+                OrderUnit.disposition == "active",
+                OrderUnit.pickup_store_id.is_not(None),
+            ).exists()
+            & ~collected,
+        ),
+    )
+    unsettled = (
+        select(Payment.order_id)
+        .where(
+            Payment.order_id == Order.id,
+            or_(Payment.state == "cash_due", Payment.review_reason.is_not(None)),
+        )
+        .correlate(Order)
+        .exists()
+    )
+    newest = (
+        select(
+            RepairQuote.assessment_id, func.max(RepairQuote.version).label("version")
+        )
+        .join(Assessment, Assessment.booking_id == RepairQuote.assessment_id)
+        .where(Assessment.principal == user.id)
+        .group_by(RepairQuote.assessment_id)
+        .subquery()
+    )
+    checks: list[tuple[str, Select[*tuple[Any, ...]]]] = [
+        (
+            "open_order",
+            select(Order.id).where(
+                Order.id.in_(owned),
+                or_(Order.state.in_(("pending", "checking")), in_hand, unsettled),
+            ),
+        ),
+        (
+            "open_return",
+            select(ReturnClaim.id).where(
+                ReturnClaim.order_id.in_(owned),
+                ReturnClaim.status.not_in(
+                    ("completed", "rejected", "withdrawn", "exchanged")
+                ),
+            ),
+        ),
+        (
+            "pending_refund",
+            select(Refund.id).where(
+                Refund.order_id.in_(owned), Refund.status != "succeeded"
+            ),
+        ),
+        (
+            "workshop",
+            select(Booking.id).where(
+                Booking.id.in_(own_bookings(user)),
+                Booking.state.in_(("held", "booked", "checked_in")),
+            ),
+        ),
+        # The bike waits here for an answer, or for work that was accepted.
+        (
+            "workshop",
+            select(RepairQuote.version)
+            .join(
+                newest,
+                (newest.c.assessment_id == RepairQuote.assessment_id)
+                & (newest.c.version == RepairQuote.version),
+            )
+            .outerjoin(Booking, Booking.id == RepairQuote.work_booking_id)
+            .where(
+                or_(
+                    RepairQuote.decision.is_(None),
+                    Booking.id.is_not(None)
+                    & Booking.reason.is_distinct_from("finished"),
+                )
+            ),
+        ),
+    ]
+    found = {name for name, query in checks if db.scalar(query.limit(1)) is not None}
+    now = database_time(db)
+    if any(
+        lot.points > 0 and (lot.usable_at is None or lot.usable_at > now)
+        for lot in lots(db, user.id)
+    ):
+        found.add("waiting_points")
+    if user.role != "customer":
+        found.add("staff_account")
+    return sorted(found)
+
+
+@router.get("/admin/account-deletions")
+def deletion_requests(
+    request: Request,
+    response: Response,
+    db: Database,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> list[DeletionRequest]:
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        staff_user(request, db, admin_only=True)
+        # shortcut: blockers are worked out for every open request on each page;
+        # move them into SQL if open requests ever reach the thousands.
+        rows = [
+            DeletionRequest(
+                id=found.id,
+                email=user.email,
+                requested_at=found.requested_at,
+                blockers=blockers(db, user),
+            )
+            for found, user in db.execute(
+                select(AccountDeletion, User)
+                .join(User, User.id == AccountDeletion.user_id)
+                .where(*still_open)
+                .order_by(AccountDeletion.requested_at, AccountDeletion.id)
+            )
+        ]
+    # Stable: within each group the oldest request stays first.
+    rows.sort(key=lambda row: bool(row.blockers))
+    return rows[offset : offset + page_size]
+
+
+@router.post(
+    "/admin/account-deletions/{request_id}/confirm",
+    status_code=204,
+    dependencies=mutation,
+)
+def confirm_deletion(request_id: UUID, request: Request, db: Database) -> Response:
+    with db.begin():
+        actor = staff_user(request, db, admin_only=True)
+        recent = select(LoginSession.id).where(
+            LoginSession.token_hash == current_hash(request),
+            LoginSession.created_at > func.clock_timestamp() - recent_sign_in,
+        )
+        if db.scalar(recent) is None:
+            raise HTTPException(401, detail={"code": "recent_sign_in_required"})
+        user_id = db.scalar(
+            select(AccountDeletion.user_id).where(AccountDeletion.id == request_id)
+        )
+        # The account first, as in every request of the customer: nothing new starts.
+        user = db.get(User, user_id, with_for_update=True) if user_id else None
+        found = db.scalar(
+            select(AccountDeletion)
+            .where(AccountDeletion.id == request_id)
+            .where(*still_open)
+            .with_for_update()
+        )
+        if user is None or found is None:
+            raise HTTPException(404, detail={"code": "deletion_not_found"})
+        lock_history(db, user)
+        reasons = blockers(db, user)
+        if reasons:
+            raise HTTPException(
+                409, detail={"code": "deletion_blocked", "reasons": reasons}
+            )
+        erase(db, user)
+        found.confirmed_at = database_time(db)
+        found.confirmed_by = actor.id
+        audit_change(db, actor.id, "account.delete", subject_id=user.id)
+    return Response(status_code=204)
+
+
+def lock_history(db: Database, user: User) -> None:
+    """Hold what staff could still change, in the order the desk locks it."""
+    for order_id in db.scalars(
+        select(Order.id)
+        .where(Order.id.in_(owned_orders(user)))
+        .order_by(Order.checkout_id, Order.id)
+    ).all():
+        locked_order(db, order_id)
+    db.scalars(
+        select(Booking)
+        .where(Booking.id.in_(own_bookings(user)))
+        .order_by(Booking.id)
+        .with_for_update()
+    ).all()
+
+
+def without_person(snapshot: dict[str, Any]) -> dict[str, Any]:
+    kept = {name: value for name, value in snapshot.items() if name != "contact"}
+    terms = kept.get("request", {})
+    # A delivery area is only valid together with some address.
+    if terms.get("delivery_address"):
+        kept["request"] = {**terms, "delivery_address": removed}
+    return kept
+
+
+def erase(db: Database, user: User) -> None:
+    """Every table with personal data. The caller holds the account and its orders."""
+    owned = list(db.scalars(owned_orders(user)))
+    bookings = list(db.scalars(own_bookings(user)))
+
+    # Orders and payments stay for the books, without the person.
+    checkouts = set(db.scalars(select(Checkout.id).where(Checkout.user_id == user.id)))
+    for order in db.scalars(select(Order).where(Order.id.in_(owned))):
+        checkouts.add(order.checkout_id)
+        order.snapshot = without_person(order.snapshot)
+        # A digest over a name, an address and a phone number can be guessed back.
+        order.request_digest = removed
+    for quote in db.scalars(select(Quote).where(Quote.checkout_id.in_(checkouts))):
+        quote.snapshot = without_person(quote.snapshot)
+    for job in db.scalars(
+        select(OutboxJob).where(
+            OutboxJob.order_id.in_(owned), OutboxJob.kind == "create_session"
+        )
+    ):
+        sent = {
+            name: value
+            for name, value in job.payload.get("request", {}).items()
+            if name != "customer_email"
+        }
+        job.payload = {**job.payload, "request": sent}
+    # The carrier's page for this number shows who received the parcel.
+    db.execute(
+        update(Shipment).where(Shipment.order_id.in_(owned)).values(tracking=None)
+    )
+    db.execute(
+        update(ReturnClaim)
+        .where(ReturnClaim.order_id.in_(owned))
+        .values(reason=removed)
+    )
+    db.execute(
+        delete(ReturnPhoto).where(
+            or_(ReturnPhoto.order_id.in_(owned), ReturnPhoto.owner_id == user.id)
+        )
+    )
+    db.execute(delete(OrderAccessGrant).where(OrderAccessGrant.order_id.in_(owned)))
+
+    # Workshop visits: the time and the work stay, the contact and the words go.
+    visits: ColumnElement[bool] = Assessment.booking_id.in_(bookings)
+    if user.email_verified_at is not None:
+        # A guest visit has no account; only an address the person proved links it.
+        visits = or_(
+            visits,
+            Assessment.principal.not_in(select(User.id))
+            & (
+                func.lower(Assessment.request_data["contact"].astext)
+                == user.email.lower()
+            ),
+        )
+    for visit in db.scalars(select(Assessment).where(visits)):
+        visit.request_data = {**visit.request_data, "contact": None}
+    db.execute(update(Booking).where(Booking.id.in_(bookings)).values(reason=None))
+    for notice in db.scalars(
+        select(FitNotice).where(
+            FitNotice.booking_id.in_(bookings), FitNotice.resolution.is_not(None)
+        )
+    ):
+        notice.resolution = {**(notice.resolution or {}), "reason": ""}
+
+    # Unsent mail finds its proof or its contact gone and is dropped.
+    linked = (
+        select(SocialSignupProof.proof_id)
+        .join(
+            Identity,
+            (Identity.provider == SocialSignupProof.provider)
+            & (Identity.subject == SocialSignupProof.subject),
+        )
+        .where(Identity.user_id == user.id)
+    )
+    db.execute(
+        delete(MailProof).where(
+            or_(
+                MailProof.user_id == user.id,
+                func.lower(MailProof.email) == user.email.lower(),
+                MailProof.order_id.in_(owned),
+                MailProof.id.in_(linked),
+            )
+        )
+    )
+
+    # Letters to the shop hold names, numbers and addresses in free text.
+    threads = list(
+        db.scalars(
+            select(SupportThread.id)
+            .where(
+                or_(
+                    SupportThread.customer_id == user.id,
+                    SupportThread.order_id.in_(owned),
+                )
+            )
+            .order_by(SupportThread.id)
+            .with_for_update()
+        )
+    )
+    db.execute(delete(SupportMessage).where(SupportMessage.thread_id.in_(threads)))
+    db.execute(delete(SupportThread).where(SupportThread.id.in_(threads)))
+
+    db.execute(delete(CartProposal).where(CartProposal.checkout_id.in_(checkouts)))
+    db.execute(delete(CartService).where(CartService.checkout_id.in_(checkouts)))
+    db.execute(delete(CartLine).where(CartLine.checkout_id.in_(checkouts)))
+    db.execute(delete(Setup).where(Setup.user_id == user.id))
+    db.execute(
+        delete(AssistantDailyTurn).where(AssistantDailyTurn.principal == user.id)
+    )
+    db.execute(delete(Identity).where(Identity.user_id == user.id))
+    db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+
+    # The row stays: orders, reviews and points refer to it.
+    user.email = f"deleted-{user.id}@deleted.invalid"
+    user.password_hash = None
+    user.email_verified_at = None
+    user.active = False

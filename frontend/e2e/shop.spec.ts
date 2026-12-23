@@ -408,7 +408,8 @@ test("a thumbnail without its small copy shows the full photo", async ({ page })
 });
 
 test("a chosen photo that fails hands the keyboard focus to the main view", async ({ page }) => {
-  await page.route(/\/photos\/trek-fx-2-gen-4\/[^-]+\.webp$/, (route) => route.abort());
+  // The photo itself in both widths; its button keeps the 160 px copy.
+  await page.route(/\/photos\/trek-fx-2-gen-4\/[^-]+(-720)?\.webp$/, (route) => route.abort());
   await page.goto("/bikes/trek-fx-2-gen-4");
   const main = page.getByRole("button", { name: "Góc chính" });
   await main.focus();

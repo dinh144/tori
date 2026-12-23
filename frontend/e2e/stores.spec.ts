@@ -8,7 +8,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       for (const [city, store] of [["Hà Nội", "Hà Nội"], ["TP. Hồ Chí Minh", "Thành phố Hồ Chí Minh"]]) {
         await page.goto("/");
         await page.getByRole("link", { name: `${city} Thử xe và nhận xe` }).click();
-        await expect(page.getByRole("button", { name: store, exact: true })).toHaveAttribute("aria-pressed", "true");
+        await expect(page.getByRole("tab", { name: store, exact: true })).toHaveAttribute("aria-selected", "true");
       }
       await page.getByRole("link", { name: "Đặt lịch xưởng" }).click();
       await expect(page.getByRole("heading", { name: "Xưởng xe", exact: true })).toBeVisible();
@@ -21,10 +21,10 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.route(stream, (route) => route.abort());
       await page.goto("/stores?sku=TORI-GIANT-ESCAPE-DISC-2-3");
       await expect(item).toBeVisible();
-      const hanoi = page.getByRole("button", { name: "Hà Nội", exact: true });
+      const hanoi = page.getByRole("tab", { name: "Hà Nội", exact: true });
       await hanoi.focus();
       await page.keyboard.press("Enter");
-      await expect(hanoi).toHaveAttribute("aria-pressed", "true");
+      await expect(hanoi).toHaveAttribute("aria-selected", "true");
       await expect(item).toBeVisible();
       await expect(page.getByRole("link", { name: "Đặt lịch xưởng" })).toHaveAttribute("href", "/workshop");
       await expect(page.getByRole("link", { name: "Chọn lịch nhận khi thanh toán" })).toHaveAttribute("href", "/checkout");

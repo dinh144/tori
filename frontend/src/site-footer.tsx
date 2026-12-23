@@ -10,6 +10,7 @@ const links = [
   ["launch", { vi: "Bình chọn", en: "Vote" }],
   ["me/bikes", { vi: "Xe của tôi", en: "My bikes" }],
   ["journal", { vi: "Nhật ký", en: "Journal" }],
+  ["privacy", { vi: "Quyền riêng tư", en: "Privacy" }],
 ] as const;
 
 export function SiteFooter({ admin = false, locale = "vi" }: { admin?: boolean; locale?: Locale }) {

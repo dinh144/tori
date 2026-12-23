@@ -1,0 +1,357 @@
+"""The customer's own data as one file. Fields are named one by one on purpose: a new
+column stays out until someone decides that the customer may read it."""
+
+from collections import defaultdict
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, Request, Response
+from sqlalchemy import Select, Text, func, or_, select
+from sqlalchemy.dialects.postgresql import array
+
+from tori.account_security import limit_account, mutation
+from tori.checkout import QuoteView
+from tori.db import Database
+from tori.models import (
+    Appointment,
+    Assessment,
+    Booking,
+    Checkout,
+    Identity,
+    Order,
+    OrderClaim,
+    OrderLine,
+    Payment,
+    PickupSlot,
+    Quote,
+    Refund,
+    ReturnClaim,
+    ReturnPhoto,
+    Review,
+    RewardEntry,
+    Setup,
+    SetupItem,
+    Shipment,
+    Store,
+    SupportMessage,
+    SupportThread,
+    User,
+    Variant,
+)
+from tori.order_access import customer
+from tori.rates import database_time
+from tori.repair import history, quote_view
+from tori.rewards import balance
+
+router = APIRouter()
+Record = dict[str, Any]
+
+
+def owned_orders(user: User) -> Select[UUID]:
+    """A claimed guest order belongs to the account that claimed it."""
+    return (
+        select(Order.id)
+        .outerjoin(OrderClaim)
+        .where(func.coalesce(OrderClaim.user_id, Order.principal) == user.id)
+    )
+
+
+def records(db: Database, query: Select[*tuple[Any, ...]]) -> list[Record]:
+    return [dict(row) for row in db.execute(query).mappings()]
+
+
+def by_order(db: Database, query: Select[*tuple[Any, ...]]) -> dict[UUID, list[Record]]:
+    grouped = defaultdict(list)
+    for row in records(db, query):
+        grouped[row.pop("order_id")].append(row)
+    return grouped
+
+
+def order_records(db: Database, user: User) -> list[Record]:
+    owned = owned_orders(user)
+    lines = by_order(
+        db,
+        select(
+            OrderLine.order_id,
+            OrderLine.sku,
+            OrderLine.name,
+            OrderLine.size,
+            OrderLine.finish,
+            OrderLine.quantity,
+            OrderLine.unit_minor,
+        )
+        .where(OrderLine.order_id.in_(owned))
+        .order_by(OrderLine.id),
+    )
+    payments = by_order(
+        db,
+        select(Payment.order_id, Payment.method, Payment.state).where(
+            Payment.order_id.in_(owned)
+        ),
+    )
+    shipments = by_order(
+        db,
+        select(
+            Shipment.order_id,
+            Shipment.status,
+            Shipment.tracking,
+            Shipment.promised_on,
+            Shipment.shipped_at,
+            Shipment.delivered_at,
+        )
+        .where(Shipment.order_id.in_(owned))
+        .order_by(Shipment.id),
+    )
+    pickups = by_order(
+        db,
+        select(
+            Appointment.order_id,
+            Store.name_vi.label("store"),
+            PickupSlot.starts_at,
+            Appointment.state,
+        )
+        .join(PickupSlot, PickupSlot.id == Appointment.slot_id)
+        .join(Store, Store.id == PickupSlot.store_id)
+        .where(Appointment.order_id.in_(owned)),
+    )
+    refunds = by_order(
+        db,
+        select(Refund.order_id, Refund.amount_minor, Refund.status)
+        .where(Refund.order_id.in_(owned))
+        .order_by(Refund.id),
+    )
+    # Links, as the pictures would make the file many megabytes large.
+    link = func.concat(
+        "/api/orders/", ReturnPhoto.order_id, "/return-photos/", ReturnPhoto.id
+    )
+    photos = (
+        select(func.coalesce(func.array_agg(link), array([], type_=Text)))
+        .where(ReturnPhoto.claim_id == ReturnClaim.id)
+        .correlate(ReturnClaim)
+        .scalar_subquery()
+    )
+    returns = by_order(
+        db,
+        select(
+            ReturnClaim.order_id,
+            ReturnClaim.requested_at,
+            ReturnClaim.issue,
+            ReturnClaim.reason,
+            ReturnClaim.status,
+            Variant.sku.label("exchange_sku"),
+            photos.label("photos"),
+        )
+        .outerjoin(Variant, Variant.id == ReturnClaim.exchange_variant_id)
+        .where(ReturnClaim.order_id.in_(owned))
+        .order_by(ReturnClaim.requested_at, ReturnClaim.id),
+    )
+    result = []
+    for order in db.scalars(
+        select(Order)
+        .where(Order.id.in_(owned))
+        .order_by(Order.deadline.desc(), Order.id)
+    ):
+        request = order.snapshot.get("request", {})
+        quote = order.snapshot.get("quote")
+        price = QuoteView.model_validate(quote) if quote else None
+        result.append(
+            {
+                "id": order.id,
+                "placed_at": order.snapshot.get("reserved_at"),
+                "state": order.state,
+                "currency": order.currency,
+                "total_minor": order.total_minor,
+                "fee_minor": price and price.fee_minor,
+                "discount_minor": price and price.discount_minor,
+                "contact": order.snapshot.get("contact"),
+                "delivery_locality": request.get("delivery_locality"),
+                "delivery_address": request.get("delivery_address"),
+                "lines": lines[order.id],
+                "payment": next(iter(payments[order.id]), None),
+                "shipments": shipments[order.id],
+                "pickup": next(iter(pickups[order.id]), None),
+                "refunds": refunds[order.id],
+                "returns": returns[order.id],
+            }
+        )
+    return result
+
+
+def booking_records(db: Database, user: User) -> list[Record]:
+    result = []
+    for booking, store, contact, currency in db.execute(
+        select(
+            Booking,
+            Store.name_vi,
+            Assessment.request_data["contact"].astext,
+            Order.currency,
+        )
+        .join(Store, Store.id == Booking.store_id)
+        .outerjoin(Assessment, Assessment.booking_id == Booking.id)
+        .outerjoin(Order, Order.id == Booking.order_id)
+        .where(
+            or_(
+                Booking.order_id.in_(owned_orders(user)),
+                Assessment.principal == user.id,
+            )
+        )
+        .order_by(Booking.starts_at, Booking.id)
+    ):
+        quotes = history(db, booking) if booking.order_id is None else []
+        result.append(
+            {
+                "id": booking.id,
+                "order_id": booking.order_id,
+                "service": booking.name,
+                "store": store,
+                "starts_at": booking.starts_at,
+                "ends_at": booking.ends_at,
+                "state": booking.state,
+                "reason": booking.reason,
+                "contact": contact,
+                "currency": currency,
+                "net_minor": booking.net_minor,
+                "repair_quote": quote_view(db, quotes) if quotes else None,
+            }
+        )
+    return result
+
+
+def support_records(db: Database, user: User) -> list[Record]:
+    threads = list(
+        db.scalars(
+            select(SupportThread)
+            .where(
+                or_(
+                    SupportThread.customer_id == user.id,
+                    SupportThread.order_id.in_(owned_orders(user)),
+                )
+            )
+            .order_by(SupportThread.created_at, SupportThread.id)
+        )
+    )
+    messages = defaultdict(list)
+    for message in db.scalars(
+        select(SupportMessage)
+        .where(SupportMessage.thread_id.in_([thread.id for thread in threads]))
+        .order_by(SupportMessage.thread_id, SupportMessage.seq)
+    ):
+        messages[message.thread_id].append(
+            {
+                "from": "shop" if message.staff else "you",
+                "sent_at": message.sent_at,
+                "body": message.body,
+            }
+        )
+    return [
+        {
+            "started_at": thread.created_at,
+            "closed": thread.closed,
+            "messages": messages[thread.id],
+        }
+        for thread in threads
+    ]
+
+
+def address_records(db: Database, user: User) -> list[Record]:
+    """Addresses live in orders and in prices asked for at checkout."""
+    typed = (
+        select(Quote.snapshot)
+        .join(Checkout)
+        .where(
+            Checkout.user_id == user.id,
+            # A sign-in takes over the browser's cart with the prices a guest asked for.
+            Quote.snapshot["principal"].astext == str(user.id),
+        )
+    )
+    ordered = select(Order.snapshot).where(Order.id.in_(owned_orders(user)))
+    found = {
+        (request.get("delivery_locality"), request["delivery_address"])
+        for query in (typed, ordered)
+        for snapshot in db.scalars(query)
+        if (request := snapshot.get("request", {})).get("delivery_address")
+    }
+    return [
+        {"locality": locality, "address": address}
+        for locality, address in sorted(found)
+    ]
+
+
+def account_data(db: Database, user: User, now: datetime) -> Record:
+    providers = db.scalars(
+        select(Identity.provider)
+        .where(Identity.user_id == user.id)
+        .order_by(Identity.provider)
+    )
+    setups = [
+        {
+            "saved_at": setup.created_at,
+            "items": list(
+                db.scalars(
+                    select(SetupItem.selection)
+                    .where(SetupItem.setup_id == setup.id)
+                    .order_by(SetupItem.position)
+                )
+            ),
+        }
+        for setup in db.scalars(
+            select(Setup)
+            .where(Setup.user_id == user.id)
+            .order_by(Setup.created_at, Setup.id)
+        )
+    ]
+    return {
+        "exported_at": now,
+        "profile": {
+            "email": user.email,
+            "email_verified_at": user.email_verified_at,
+            "created_at": user.created_at,
+            "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
+        },
+        "addresses": address_records(db, user),
+        "orders": order_records(db, user),
+        "bookings": booking_records(db, user),
+        "reviews": records(
+            db,
+            select(
+                OrderLine.sku,
+                OrderLine.name,
+                Review.rating,
+                Review.body,
+                Review.created_at,
+            )
+            .join(OrderLine, OrderLine.id == Review.line_id)
+            .where(Review.author_id == user.id)
+            .order_by(Review.created_at, Review.id),
+        ),
+        "support": support_records(db, user),
+        "points": {
+            "balance": balance(db, user.id, now),
+            "entries": records(
+                db,
+                select(
+                    RewardEntry.kind,
+                    RewardEntry.points,
+                    RewardEntry.order_id,
+                    RewardEntry.created_at,
+                    RewardEntry.usable_at,
+                    RewardEntry.expires_at,
+                )
+                .where(RewardEntry.user_id == user.id)
+                .order_by(RewardEntry.created_at, RewardEntry.key),
+            ),
+        },
+        "setups": setups,
+    }
+
+
+@router.post("/me/export", dependencies=mutation)
+def export_account(request: Request, response: Response, db: Database) -> Record:
+    """Built for this answer only: nothing is written to disk or kept."""
+    user = customer(request, db)
+    limit_account(db, user, "export")
+    data = account_data(db, user, database_time(db))
+    db.commit()
+    response.headers["Content-Disposition"] = 'attachment; filename="tori-data.json"'
+    return data

@@ -7,9 +7,13 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import Engine
 from starlette.middleware.base import RequestResponseEndpoint
 
 from tori.account import router as account_router
+from tori.account_deletion import router as account_deletion_router
+from tori.account_export import router as account_export_router
+from tori.account_security import router as account_security_router
 from tori.admin import router as admin_router
 from tori.admin_csv import router as admin_csv_router
 from tori.aftercare import router as aftercare_router
@@ -40,31 +44,37 @@ from tori.product_photos import router as photo_router
 from tori.public_stock import router as public_stock_router
 from tori.rates import refresh_daily
 from tori.repair import router as repair_router
+from tori.return_photos import drop_left_photos
+from tori.return_photos import router as return_photos_router
 from tori.reviews import router as reviews_router
 from tori.rewards import router as rewards_router
 from tori.setups import router as setups_router
+from tori.size_exchange import expire_exchanges
 from tori.staff_desk import router as staff_desk_router
 from tori.staff_operations import router as staff_operations_router
 from tori.support import router as support_router
 
 
-async def sweep_cash_orders() -> None:
+def expire_cash_orders(engine: Engine) -> None:
+    # No limit: orders that keep failing must not crowd out later ones.
+    expire_due(engine, limit=None, cash_only=True)
+
+
+async def sweep() -> None:
     while True:
         await asyncio.sleep(30)
-        try:
-            # No limit: orders that keep failing must not crowd out later ones.
-            await asyncio.to_thread(
-                expire_due, database_engine(), limit=None, cash_only=True
-            )
-        except Exception as error:  # noqa: BLE001 - keep expiring the other orders
-            logging.getLogger(__name__).error(
-                "Cash expiry sweep failed: error=%s", type(error).__name__
-            )
+        for job in (expire_cash_orders, expire_exchanges, drop_left_photos):
+            try:
+                await asyncio.to_thread(job, database_engine())
+            except Exception as error:  # noqa: BLE001 - keep doing the other jobs
+                logging.getLogger(__name__).error(
+                    "Sweep failed: job=%s error=%s", job.__name__, type(error).__name__
+                )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    tasks = [asyncio.create_task(sweep_cash_orders())]
+    tasks = [asyncio.create_task(sweep())]
     if os.environ.get("TORI_REFRESH_RATES") == "1":
         tasks.append(
             asyncio.create_task(refresh_daily(database_engine(), ExchangeRateApi()))
@@ -82,6 +92,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Tori", lifespan=lifespan)
 app.include_router(auth_router, prefix="/api")
 app.include_router(account_router, prefix="/api")
+app.include_router(account_security_router, prefix="/api")
+app.include_router(account_export_router, prefix="/api")
+app.include_router(account_deletion_router, prefix="/api")
 app.include_router(order_access_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(photo_router, prefix="/api")
@@ -98,6 +111,7 @@ app.include_router(fulfilment_router, prefix="/api")
 app.include_router(pricing_router, prefix="/api")
 app.include_router(payments_router, prefix="/api")
 app.include_router(aftercare_router, prefix="/api")
+app.include_router(return_photos_router, prefix="/api")
 app.include_router(cash_router, prefix="/api")
 app.include_router(repair_router, prefix="/api")
 app.include_router(booking_router, prefix="/api")

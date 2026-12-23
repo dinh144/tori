@@ -1,0 +1,141 @@
+from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel
+from sqlalchemy import Engine, delete, func, select
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from tori.aftercare import lock_fulfilments, received_units
+from tori.checkout import conflict
+from tori.db import Database
+from tori.fulfilment import mutation, owner_order, staff_user
+from tori.models import OrderClaim, OrderUnit, ReturnClaim, ReturnPhoto
+from tori.order_access import lock_photo_limit
+from tori.orders import lock_units
+from tori.product_photos import read_body, reencode
+from tori.rates import database_time
+from tori.staff_desk import claim_scope
+
+router = APIRouter()
+# Per person in `kept_for`, files that could not be read included.
+max_uploads = 20
+# A photo that no return request uses is removed after this time.
+kept_for = timedelta(hours=24)
+
+
+class PhotoReference(BaseModel):
+    id: UUID
+
+
+def start_upload(db: Session, order_id: UUID, request: Request) -> UUID:
+    with db.begin():
+        order = owner_order(db, order_id, request, allow_grant=True)
+        shipments, _ = lock_fulfilments(db, order)
+        units = [
+            unit for unit, _ in lock_units(db, order) if unit.disposition == "active"
+        ]
+        if order.state != "kept" or not received_units(db, order, shipments, units):
+            raise conflict("units_not_returnable")
+        claim = db.get(OrderClaim, order.id)
+        owner_id = claim.user_id if claim is not None else order.principal
+        # The order is locked, but the limit covers every order of the person.
+        lock_photo_limit(db, owner_id)
+        now = database_time(db)
+        recent = db.scalar(
+            select(func.count())
+            .select_from(ReturnPhoto)
+            .where(
+                ReturnPhoto.owner_id == owner_id,
+                ReturnPhoto.created_at > now - kept_for,
+            )
+        )
+        if (recent or 0) >= max_uploads:
+            raise HTTPException(
+                429, {"code": "photo_limit"}, {"Retry-After": str(24 * 60 * 60)}
+            )
+        photo = ReturnPhoto(order_id=order.id, owner_id=owner_id, created_at=now)
+        db.add(photo)
+        db.flush()
+        return photo.id
+
+
+def finish_upload(db: Session, photo_id: UUID, content: bytes) -> None:
+    try:
+        with TemporaryDirectory() as temporary:
+            output = Path(temporary) / "photo.jpg"
+            reencode(content, output)
+            stored = output.read_bytes()
+    except (HTTPException, OSError) as error:
+        if isinstance(error, HTTPException) and error.status_code != 503:
+            raise
+        # The shop's own trouble does not use up the customer's limit.
+        with db.begin():
+            db.execute(delete(ReturnPhoto).where(ReturnPhoto.id == photo_id))
+        raise HTTPException(503, detail={"code": "photo_busy"}) from error
+    with db.begin():
+        db.get_one(ReturnPhoto, photo_id, with_for_update=True).content = stored
+
+
+@router.post("/orders/{order_id}/return-photos", status_code=201, dependencies=mutation)
+async def upload(order_id: UUID, request: Request, db: Database) -> PhotoReference:
+    # The row comes first, so that every attempt counts towards the limit.
+    photo_id = await run_in_threadpool(start_upload, db, order_id, request)
+    content = await read_body(request)
+    await run_in_threadpool(finish_upload, db, photo_id, content)
+    return PhotoReference(id=photo_id)
+
+
+def photo_response(content: bytes | None) -> Response:
+    if content is None:
+        raise HTTPException(404, detail={"code": "photo_not_found"})
+    return Response(
+        content,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get("/orders/{order_id}/return-photos/{photo_id}")
+def customer_photo(
+    order_id: UUID, photo_id: UUID, request: Request, db: Database
+) -> Response:
+    with db.begin():
+        order = owner_order(db, order_id, request, allow_grant=True)
+        return photo_response(
+            db.scalar(
+                select(ReturnPhoto.content).where(
+                    ReturnPhoto.id == photo_id, ReturnPhoto.order_id == order.id
+                )
+            )
+        )
+
+
+@router.get("/admin/orders/{order_id}/return-photos/{photo_id}")
+def staff_photo(
+    order_id: UUID, photo_id: UUID, request: Request, db: Database
+) -> Response:
+    with db.begin():
+        actor = staff_user(request, db)
+        query = (
+            select(ReturnPhoto.content)
+            .join(ReturnClaim, ReturnClaim.id == ReturnPhoto.claim_id)
+            .join(OrderUnit, OrderUnit.id == ReturnClaim.unit_id)
+            .where(ReturnPhoto.id == photo_id, ReturnPhoto.order_id == order_id)
+        )
+        if actor.store_id is not None:
+            query = query.where(claim_scope(actor.store_id))
+        return photo_response(db.scalar(query))
+
+
+def drop_left_photos(engine: Engine) -> None:
+    with Session(engine) as db, db.begin():
+        db.execute(
+            delete(ReturnPhoto).where(
+                ReturnPhoto.claim_id.is_(None),
+                ReturnPhoto.created_at < func.clock_timestamp() - kept_for,
+            )
+        )

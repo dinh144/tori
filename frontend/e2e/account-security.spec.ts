@@ -1,0 +1,273 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const devices = [
+  { id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c1111", browser: "Edge", system: "Windows", created_at: "2026-12-22T02:00:00Z", last_used_at: "2026-12-23T03:10:00Z", current: true },
+  { id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c2222", browser: "Safari", system: "iPhone", created_at: "2026-12-20T02:00:00Z", last_used_at: "2026-12-21T13:30:00Z", current: false },
+  { id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c3333", browser: null, system: null, created_at: "2026-12-19T02:00:00Z", last_used_at: "2026-12-19T02:00:00Z", current: false },
+];
+
+async function noOverflow(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
+async function open(page: Page, locale: "vi" | "en", hasPassword = true, role = "customer") {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "test@example.test", role } }));
+  await page.route("**/api/me/orders", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/me/password", (route) => route.request().method() === "GET" ? route.fulfill({ json: { set: hasPassword } }) : route.fallback());
+  await page.route("**/api/me/deletion", (route) => route.request().method() === "GET" ? route.fulfill({ json: { requested_at: null } }) : route.fallback());
+  await page.route("**/api/me/rewards", (route) => route.fulfill({ json: { balance: 0, terms: null, waiting: [], next_expiry: null, entries: [] } }));
+  await page.route("**/api/me/sessions", (route) => route.request().method() === "GET" ? route.fulfill({ json: devices }) : route.fallback());
+}
+
+test("the current password is asked before a new one is saved", async ({ page }) => {
+  await open(page, "en");
+  const sent: unknown[] = [];
+  await page.route("**/api/me/password", (route) => {
+    if (route.request().method() === "GET") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    return route.fulfill(sent.length === 1 ? { status: 400, json: { detail: { code: "wrong_password" } } } : { status: 204 });
+  });
+  await page.goto("/account");
+  await page.getByRole("link", { name: "Security and data" }).click();
+  await page.getByLabel("Current password").fill("not this one");
+  await page.getByLabel(/^New password/).fill("a brand new password");
+  await page.getByLabel(/^New password/).press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("The current password is not right.");
+  await page.getByLabel("Current password").fill("the old password");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByRole("region", { name: "Password" }).getByRole("status")).toContainText("Password changed.");
+  await expect(page.getByLabel("Current password")).toHaveValue("");
+  expect(sent).toEqual(["not this one", "the old password"].map((current_password) => ({ current_password, password: "a brand new password" })));
+});
+
+test("an account without a password only gets a mailed link", async ({ page }) => {
+  await open(page, "vi", false);
+  await page.route("**/api/me/password/link", (route) => route.fulfill({ status: 204 }));
+  await page.goto("/account/security");
+  await page.getByRole("button", { name: "Gửi liên kết đặt mật khẩu" }).click();
+  await expect(page.getByRole("status")).toContainText("Đã gửi liên kết.");
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
+});
+
+test("one device or all others are signed out, never this one", async ({ page }) => {
+  await open(page, "en");
+  const ended: string[] = [];
+  await page.route(/\/api\/me\/sessions/, (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    ended.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/account/security");
+  const rows = page.getByRole("region", { name: "Signed-in devices" }).getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("Edge on WindowsThis device");
+  await expect(rows.first().getByRole("button")).toHaveCount(0);
+  await rows.filter({ hasText: "Safari on iPhone" }).getByRole("button", { name: /^Sign out/ }).press("Enter");
+  await expect(page.getByRole("status")).toHaveText("That device was signed out.");
+  await expect(rows).toHaveCount(2);
+  await page.getByRole("button", { name: "Sign out all other devices" }).click();
+  await expect(rows).toHaveCount(1);
+  expect(ended).toEqual([`/api/me/sessions/${devices[1].id}`, "/api/me/sessions"]);
+});
+
+test("data is downloaded as a file and the limit is explained", async ({ page }) => {
+  await open(page, "en");
+  let asked = 0;
+  await page.route("**/api/me/export", (route) => {
+    expect(route.request().method()).toBe("POST");
+    asked += 1;
+    return route.fulfill(asked === 1 ? { json: { profile: { email: "test@example.test" } } } : { status: 429 });
+  });
+  await page.goto("/account/security");
+  const file = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download data" }).click();
+  expect((await file).suggestedFilename()).toBe("tori-data.json");
+  expect(JSON.parse(await readFile(await (await file).path(), "utf8"))).toEqual({ profile: { email: "test@example.test" } });
+  await expect(page.getByRole("status")).toContainText("File downloaded.");
+  await page.getByRole("button", { name: "Download data" }).click();
+  await expect(page.getByRole("alert")).toContainText("Try again in 30 minutes.");
+});
+
+test("staff manage their password and devices but have no customer data here", async ({ page }) => {
+  await open(page, "en", true, "staff");
+  await page.goto("/account/security");
+  await expect(page.getByLabel("Current password")).toBeVisible();
+  await expect(page.getByText("This device")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download data" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Request deletion" })).toHaveCount(0);
+});
+
+test("deletion is asked for twice and can be withdrawn", async ({ page }) => {
+  await open(page, "en");
+  const sent: string[] = [];
+  await page.route("**/api/me/deletion", (route) => {
+    const method = route.request().method();
+    if (method === "GET") return route.fallback();
+    sent.push(method);
+    if (method === "DELETE") return route.fulfill({ status: 204 });
+    return route.fulfill(sent.length > 1 ? { status: 429 } : { json: { requested_at: "2026-12-23T03:10:00Z" } });
+  });
+  await page.goto("/account/security");
+  const section = page.getByRole("region", { name: "Delete my account" });
+  const ask = section.getByRole("button", { name: "Request deletion" });
+  await ask.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  expect(sent).toEqual([]);
+  await ask.press("Enter");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Request deletion" }).press("Enter");
+  await expect(section.getByRole("status")).toHaveText("Request sent.");
+  await expect(section).toContainText("It is waiting for an administrator.");
+  await section.getByRole("button", { name: "Withdraw the request" }).click();
+  await expect(section.getByRole("status")).toContainText("Request withdrawn.");
+  await ask.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Request deletion" }).click();
+  await expect(section.getByRole("alert")).toContainText("Try again in 30 minutes.");
+  expect(sent).toEqual(["POST", "DELETE", "POST"]);
+});
+
+test("the points a deletion takes are counted before the request is sent", async ({ page }, info) => {
+  const directory = process.env.TORI_ACCOUNT_SCREENSHOTS;
+  const wallet = { balance: 20000, terms: null, waiting: [] as { points: number; usable_at: null }[], next_expiry: null, entries: [] };
+  for (const locale of ["vi", "en"] as const) {
+    await open(page, locale);
+    await page.route("**/api/me/rewards", (route) => route.fulfill({ json: wallet }));
+    const section = page.getByRole("region", { name: locale === "vi" ? "Xóa tài khoản" : "Delete my account" });
+    const ask = section.getByRole("button", { name: locale === "vi" ? "Yêu cầu xóa tài khoản" : "Request deletion" });
+    for (const [balance, points, text] of [
+      [20000, [], locale === "vi" ? "Số điểm thưởng bạn sẽ mất: 20.000." : "Reward points you will lose: 20,000."],
+      [20000, [12000, 990], locale === "vi" ? "Số điểm thưởng bạn sẽ mất: 32.990 (gồm 12.990 điểm đang chờ)." : "Reward points you will lose: 32,990 (including 12,990 still waiting)."],
+    ] as [number, number[], string][]) {
+      Object.assign(wallet, { balance, waiting: points.map((count) => ({ points: count, usable_at: null })) });
+      await page.goto("/account/security");
+      await expect(section.getByText(text, { exact: true })).toBeVisible();
+      await ask.click();
+      await expect(page.getByRole("alertdialog")).toContainText(text);
+      await noOverflow(page);
+    }
+    const file = `deletion-points-${info.project.name}-${locale}.png`;
+    await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file) });
+    // Nothing to lose, nothing to say.
+    Object.assign(wallet, { balance: 0, waiting: [] });
+    await page.goto("/account/security");
+    await ask.click();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    await expect(page.getByText(/điểm thưởng bạn sẽ mất|points you will lose/)).toHaveCount(0);
+  }
+  // Without the count there is no button to press.
+  await page.route("**/api/me/rewards", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/account/security");
+  await expect(page.getByRole("region", { name: "Delete my account" }).getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Request deletion" })).toHaveCount(0);
+});
+
+const waiting = [
+  { id: "0b6c2f8e-7d0a-4a51-8d0c-3a9f7a3c0001", email: "blocked@example.test", requested_at: "2026-12-21T02:00:00Z", blockers: ["open_order", "workshop"] },
+  { id: "0b6c2f8e-7d0a-4a51-8d0c-3a9f7a3c0002", email: "ready@example.test", requested_at: "2026-12-22T02:00:00Z", blockers: [] },
+];
+
+test("the desk sees why a deletion must wait and confirms the rest", async ({ page }, info) => {
+  const directory = process.env.TORI_ACCOUNT_SCREENSHOTS;
+  await open(page, "en", true, "admin");
+  let rows = waiting;
+  const confirmed: string[] = [];
+  await page.route("**/api/admin/account-deletions?**", (route) => route.fulfill({ json: rows }));
+  await page.route("**/api/admin/account-deletions/*/confirm", (route) => {
+    confirmed.push(new URL(route.request().url()).pathname);
+    if (confirmed.length < 3) return route.fulfill({ status: confirmed.length === 1 ? 401 : 409 });
+    rows = waiting.slice(0, 1);
+    return route.fulfill({ status: 204 });
+  });
+  for (const locale of ["vi", "en"] as const) {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.goto("/admin/account-deletions");
+    const blocked = page.getByRole("region", { name: "blocked@example.test" });
+    await expect(blocked.getByRole("listitem")).toHaveCount(2);
+    await expect(blocked.getByRole("button")).toBeDisabled();
+    for (const theme of ["light", "dark"]) {
+      const shell = page.locator(".admin-shell");
+      if (await shell.getAttribute("data-admin-theme") !== theme) await page.getByRole("button", { name: /Giao diện tối|Giao diện sáng|Dark theme|Light theme/ }).click();
+      await expect(shell).toHaveAttribute("data-admin-theme", theme);
+      await noOverflow(page);
+      const file = `deletions-${info.project.name}-${locale}-${theme}.png`;
+      await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
+    }
+  }
+  const ready = page.getByRole("region", { name: "ready@example.test" });
+  for (const answer of ["Sign out, sign in again, then confirm.", "Not deleted: something is still open.", "The account's personal data was deleted."]) {
+    await ready.getByRole("button", { name: "Confirm deletion" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("ready@example.test will lose the account.");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm deletion" }).click();
+    await expect(page.getByRole("status").filter({ hasText: answer })).toBeVisible();
+  }
+  await expect(ready).toHaveCount(0);
+  expect(confirmed).toEqual([1, 2, 3].map(() => `/api/admin/account-deletions/${waiting[1].id}/confirm`));
+});
+
+test("the desk pages through more requests than one page holds", async ({ page }) => {
+  await open(page, "en", true, "admin");
+  const many = Array.from({ length: 51 }, (_, index) => ({ ...waiting[0], id: `0b6c2f8e-7d0a-4a51-8d0c-${String(index).padStart(12, "0")}`, email: `blocked-${index}@example.test` }));
+  const asked: string[] = [];
+  await page.route("**/api/admin/account-deletions?**", (route) => {
+    const offset = Number(new URL(route.request().url()).searchParams.get("offset"));
+    asked.push(String(offset));
+    return route.fulfill({ json: many.slice(offset, offset + 50) });
+  });
+  await page.goto("/admin/account-deletions");
+  await expect(page.getByRole("region", { name: "blocked-49@example.test" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Previous page" })).toBeDisabled();
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.getByRole("region", { name: "blocked-50@example.test" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "blocked-0@example.test" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Next page" })).toBeDisabled();
+  await page.getByRole("button", { name: "Previous page" }).click();
+  await expect(page.getByRole("region", { name: "blocked-0@example.test" })).toBeVisible();
+  expect(asked).toEqual(["0", "50", "0"]);
+});
+
+test("shop staff cannot open the deletion desk", async ({ page }) => {
+  await open(page, "en", true, "staff");
+  await page.goto("/admin/account-deletions");
+  await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Account deletions" })).toHaveCount(0);
+});
+
+test("the privacy page is reached from every page and fits", async ({ page }, info) => {
+  const directory = process.env.TORI_ACCOUNT_SCREENSHOTS;
+  for (const locale of ["vi", "en"] as const) {
+    await open(page, locale);
+    await page.goto("/support");
+    await page.getByRole("contentinfo").getByRole("link", { name: locale === "vi" ? "Quyền riêng tư" : "Privacy" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: locale === "vi" ? "Quyền riêng tư" : "Privacy" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(4);
+    for (const theme of ["light", "dark"]) {
+      const dark = page.getByRole("switch", { name: locale === "vi" ? "Giao diện tối" : "Dark theme" });
+      if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+      await noOverflow(page);
+      const file = `privacy-${info.project.name}-${locale}-${theme}.png`;
+      await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
+    }
+  }
+});
+
+test("the security page fits in both languages and themes", async ({ page }, info) => {
+  const directory = process.env.TORI_ACCOUNT_SCREENSHOTS;
+  for (const locale of ["vi", "en"] as const) {
+    await open(page, locale);
+    await page.goto("/account/security");
+    for (const theme of ["light", "dark"]) {
+      const dark = page.getByRole("switch", { name: locale === "vi" ? "Giao diện tối" : "Dark theme" });
+      if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+      await expect(page.getByLabel(locale === "vi" ? "Mật khẩu hiện tại" : "Current password")).toBeVisible();
+      await expect(page.getByText(/^Edge (trên|on) Windows$/)).toBeVisible();
+      await expect(page.getByRole("button", { name: /^(Tải dữ liệu|Download data)$/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^(Yêu cầu xóa tài khoản|Request deletion)$/ })).toBeVisible();
+      await noOverflow(page);
+      const file = `security-${info.project.name}-${locale}-${theme}.png`;
+      await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
+    }
+  }
+});

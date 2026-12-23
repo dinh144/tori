@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { bikeCutout, cutouts } from "./cutouts";
+import { bikeCutout, cutoutFile, cutouts } from "./cutouts";
 import { useBox } from "./home";
 import { standOn, useRoll } from "./product-stage";
 import { Tyre } from "./tyre";
@@ -45,9 +45,8 @@ export function WheelTop({ items, label, children }: { items: WheelItem[]; label
       style={{ height: crest, transform: `rotate(${turn}deg)`, transformOrigin: `50% ${crest + radius}px` }}>
       {shown.map(({ key, cutout, label: name, pressed, choose }, index) => {
         const style = stand(cutout);
-        const file = `/cutouts/${cutout}`;
         // The wheel is decoration: the photos of the list go first.
-        const photo = <img {...bikeCutout(cutout) ? { src: `${file}-600.webp`, srcSet: `${file}-280.webp 280w, ${file}-600.webp 600w`, sizes: `${Math.round(Number(style.width))}px` } : { src: `${file}.webp` }}
+        const photo = <img {...bikeCutout(cutout) ? { src: cutoutFile(cutout, 600), srcSet: `${cutoutFile(cutout, 280)} 280w, ${cutoutFile(cutout, 600)} 600w`, sizes: `${Math.round(Number(style.width))}px` } : { src: cutoutFile(cutout) }}
           alt="" fetchPriority="low" style={choose ? { ...style, bottom: Number(style.bottom) + band } : style} />;
         return <div key={key} style={{ transform: `rotate(${angles[index]}deg)`, transformOrigin: `50% ${crest + radius}px` }}>
           {choose ? <button type="button" aria-pressed={pressed} onClick={choose}

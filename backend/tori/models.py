@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    LargeBinary,
     Numeric,
     Text,
     UniqueConstraint,
@@ -74,6 +75,32 @@ class User(Base):
     )
 
 
+class AccountDeletion(Base):
+    __tablename__ = "account_deletions"
+    __table_args__ = (
+        CheckConstraint(
+            "(confirmed_at IS NULL) = (confirmed_by IS NULL) "
+            "AND num_nonnulls(withdrawn_at, confirmed_at) <= 1",
+            name="outcome",
+        ),
+        Index(
+            "uq_account_deletions_open",
+            "user_id",
+            unique=True,
+            postgresql_where=text("withdrawn_at IS NULL AND confirmed_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+
+
 class Identity(Base):
     __tablename__ = "identities"
 
@@ -93,6 +120,18 @@ class Session(Base):
     )
     role: Mapped[str] = mapped_column(Text)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # Names the row to its owner; the token hash never leaves the server.
+    id: Mapped[UUID] = mapped_column(
+        Uuid, unique=True, server_default=func.gen_random_uuid()
+    )
+    browser: Mapped[str | None] = mapped_column(Text)
+    system: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_used_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Bike(Base):
@@ -1085,6 +1124,12 @@ class ReturnClaim(Base):
                 "status IN ('requested', 'approved', 'received', 'completed')"
             ),
         ),
+        CheckConstraint(
+            "(exchange_lot IS NULL OR (exchange_variant_id IS NOT NULL "
+            "AND status IN ('approved', 'received'))) "
+            "AND (exchange_expires_at IS NULL OR exchange_lot IS NOT NULL)",
+            name="exchange_hold",
+        ),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     unit_id: Mapped[UUID] = mapped_column(ForeignKey("order_units.id"))
@@ -1097,6 +1142,30 @@ class ReturnClaim(Base):
     condition: Mapped[str | None] = mapped_column(Text)
     verified_issue: Mapped[str | None] = mapped_column(Text)
     inspection_reason: Mapped[str | None] = mapped_column(Text)
+    exchange_variant_id: Mapped[int | None] = mapped_column(ForeignKey("variants.id"))
+    # Set while one item of this lot is held at the store that takes the old one back.
+    exchange_lot: Mapped[str | None] = mapped_column(Text)
+    exchange_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+
+class ReturnPhoto(Base):
+    __tablename__ = "return_photos"
+    __table_args__ = (
+        CheckConstraint("claim_id IS NULL OR content IS NOT NULL", name="sent"),
+        Index("ix_return_photos_owner_id", "owner_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), index=True)
+    # Null until a return request uses the photo.
+    claim_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("return_claims.id"), index=True
+    )
+    owner_id: Mapped[UUID] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # In the database, not in the folder of public product photos.
+    content: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
 
 
 class OrderAction(Base):

@@ -305,7 +305,9 @@ def test_photo_upload_validation_permissions_and_ordering(
         and b"private-metadata" not in original.content
     )
     assert {entry.name for entry in tmp_path.iterdir()} == {
-        f"{UUID(row['id'])}.jpg" for row in (before, after)
+        f"{UUID(row['id'])}{end}"
+        for row in (before, after)
+        for end in (".jpg", "-320.webp", "-720.webp", "-1200.webp")
     }
     ids = [before["id"], after["id"]]
     reorder = {"previous": ids, "ids": ids[::-1]}
@@ -439,6 +441,71 @@ def test_largest_photo_is_accepted_and_failed_commit_leaves_nothing(
     assert stored.headers["X-Content-Type-Options"] == "nosniff"
     start = stored.content.index(b"\xff\xc0")
     assert unpack(">HH", stored.content[start + 5 : start + 9]) == (2048, 2048)
+
+
+@pytest.mark.skipif(
+    not (shutil.which("magick") or shutil.which("convert")),
+    reason="ImageMagick is not installed",
+)
+def test_photo_copies_are_made_for_earlier_uploads(
+    workspace: tuple[str, str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unique, product_path, slug = workspace
+    monkeypatch.setenv("TORI_PRODUCT_PHOTO_DIR", str(tmp_path))
+    client = TestClient(app, base_url=origin, client=(unique, 5000))
+    visitor = TestClient(app, base_url=origin)
+    headers = {"Origin": origin}
+    path = f"{product_path}/photos"
+    alt = {"alt_vi": "Khung xe", "alt_en": "Frame"}
+    sign_in(client, unique, "admin")
+    row = client.post(path, headers=headers, params=alt, content=png(1000, 500)).json()
+    with Session(database_engine()) as db, db.begin():
+        product = db.scalar(select(Product).where(Product.slug == slug))
+        assert product is not None
+        product.lifecycle = "active"
+
+    def width_of(content: bytes) -> int:
+        assert (content[:4], content[8:16]) == (b"RIFF", b"WEBPVP8 ")
+        return int(unpack("<H", content[26:28])[0]) & 0x3FFF
+
+    # A photo is never enlarged.
+    for width, real in ((320, 320), (720, 720), (1200, 1000)):
+        copy = visitor.get(f"{row['url']}/{width}.webp")
+        assert copy.headers["Content-Type"] == "image/webp"
+        assert copy.headers["Cache-Control"] == "public, max-age=300"
+        assert copy.headers["X-Content-Type-Options"] == "nosniff"
+        assert width_of(copy.content) == real
+    assert visitor.get(f"{row['url']}/640.webp").status_code == 404
+    assert visitor.get(f"{path}/{uuid4()}/320.webp").status_code == 404
+
+    # A photo from before the copies: the first visitor makes them.
+    copies = list(tmp_path.glob("*.webp"))
+    assert len(copies) == 3
+    for file in copies:
+        file.unlink()
+    small = f"{row['url']}/320.webp"
+    with product_photos.decoder:
+        busy = visitor.get(small)
+    assert busy.headers["Content-Type"] == "image/jpeg"
+    assert busy.headers["Cache-Control"] == "public, max-age=300"
+    assert not list(tmp_path.glob("*.webp"))
+    assert width_of(visitor.get(small).content) == 320
+    assert {file.name for file in tmp_path.iterdir()} == {
+        f"{row['id']}.jpg",
+        *(file.name for file in copies),
+    }
+    # A file that no longer decodes is still answered as it is.
+    for file in copies:
+        file.unlink()
+    (tmp_path / f"{row['id']}.jpg").write_bytes(b"\xff\xd8\xffbroken")
+    assert visitor.get(small).headers["Content-Type"] == "image/jpeg"
+    with monkeypatch.context() as patch:
+        patch.setattr(product_photos, "reencode", pytest.fail)
+        assert visitor.get(small).headers["Content-Type"] == "image/jpeg"
+
+    client.post(f"{path}/{row['id']}/retire", headers=headers)
+    assert visitor.get(small).status_code == 404
+    assert client.get(small).headers["Cache-Control"] == "private, no-store"
 
 
 @pytest.mark.parametrize(

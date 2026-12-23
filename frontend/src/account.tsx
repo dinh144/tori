@@ -2,10 +2,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useCart } from "./cart";
 import { clearDraft } from "./checkout-draft";
+import { AccountSecurity } from "./account-security";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { RewardWallet } from "./rewards";
+import { Loading, Nothing, WaitButton } from "./states";
 import "./account.css";
 
 export type AccountMode = "login" | "signup" | "verify" | "forgot" | "reset" | "order-access" | "claim";
@@ -18,7 +20,7 @@ const labels = {
     requested: "If these details match, a link will arrive by email. Open it in your browser to continue.",
     changed: "Password saved. You can now sign in.", error: "Could not complete this request. Check your details or request a new link.",
     missing: "Open the link from your email to continue.", clear: "Remove guest access from this browser", cleared: "Guest access removed.",
-    claimHelp: "Sign in to the account that requested this link before you confirm.", busy: "Please wait…", logout: "Sign out",
+    claimHelp: "Sign in to the account that requested this link before you confirm.", logout: "Sign out",
     orders: "Your orders", none: "You have no orders yet.", pending: "Payment pending", checking: "Checking payment", kept: "Confirmed", closed: "Closed",
   },
   vi: {
@@ -28,7 +30,7 @@ const labels = {
     requested: "Nếu thông tin khớp, bạn sẽ nhận được liên kết qua email. Hãy mở liên kết trong trình duyệt để tiếp tục.",
     changed: "Đã lưu mật khẩu. Bạn có thể đăng nhập ngay.", error: "Không thể hoàn tất yêu cầu. Hãy kiểm tra thông tin hoặc yêu cầu liên kết mới.",
     missing: "Hãy mở liên kết trong email để tiếp tục.", clear: "Xóa quyền xem đơn hàng trên trình duyệt này", cleared: "Đã xóa quyền xem đơn hàng.",
-    claimHelp: "Hãy đăng nhập vào tài khoản đã yêu cầu liên kết này trước khi xác nhận.", busy: "Vui lòng đợi…", logout: "Đăng xuất",
+    claimHelp: "Hãy đăng nhập vào tài khoản đã yêu cầu liên kết này trước khi xác nhận.", logout: "Đăng xuất",
     orders: "Đơn hàng của bạn", none: "Bạn chưa có đơn hàng nào.", pending: "Chờ thanh toán", checking: "Đang kiểm tra thanh toán", kept: "Đã xác nhận", closed: "Đã đóng",
   },
 };
@@ -117,18 +119,18 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   return <section className="account-panel" aria-labelledby="account-title">
     <h1 id="account-title">{copy[mode]}</h1>
     {mode === "claim" && <p>{copy.claimHelp} <Link target="_blank" rel="noreferrer" to="/account/login">{copy.login}</Link></p>}
-    {notice && <p role="status">{copy[notice]}</p>}
+    {notice && <p role="status" className="notice" data-tone={notice === "requested" ? "info" : "success"}>{copy[notice]}</p>}
     {failed && <p role="alert">{copy.error}</p>}
-    {missing && <p>{copy.missing}</p>}
+    {missing && <p className="notice" data-tone="info">{copy.missing}</p>}
     {!missing && notice !== "changed" && notice !== "requested" && <form onSubmit={submit}>
       {email && <label>{copy.email}<Input type="email" name="email" autoComplete="email" maxLength={254} required /></label>}
       {order && <label>{copy.order}<Input name="order_id" maxLength={36} required /></label>}
       {(passwordProof || mode === "login") && <label>{copy[passwordProof ? "newPassword" : "password"]}
         <Input type="password" name="password" autoComplete={passwordProof ? "new-password" : "current-password"} required minLength={passwordProof ? 12 : 1} maxLength={256} />
       </label>}
-      <Button type="submit" disabled={busy}>{busy ? copy.busy : (token && mode === "claim" ? copy.confirm : token && mode === "order-access" ? copy.open : mode === "login" ? copy.login : passwordProof ? copy.next : copy.send)}</Button>
+      <WaitButton type="submit" busy={busy}>{token && mode === "claim" ? copy.confirm : token && mode === "order-access" ? copy.open : mode === "login" ? copy.login : passwordProof ? copy.next : copy.send}</WaitButton>
     </form>}
-    {mode === "order-access" && !token && <Button type="button" variant="outline" disabled={busy} onClick={() => void revoke()}>{copy.clear}</Button>}
+    {mode === "order-access" && !token && <WaitButton type="button" variant="outline" busy={busy} onClick={() => void revoke()}>{copy.clear}</WaitButton>}
     <nav aria-label={copy.account}>
       {(["login", "signup", "forgot", "order-access"] as const).filter((item) => item !== mode).map((item) => <Link key={item} to={`/account/${item}`}>{copy[item]}</Link>)}
     </nav>
@@ -173,8 +175,9 @@ function AccountHome({ locale }: { locale: Locale }) {
 
   return <section className="account-panel" aria-labelledby="account-title">
     <h1 id="account-title">{copy.account}</h1>
-    {failed ? <p role="alert">{copy.error}</p> : !profile && <p role="status">{copy.busy}</p>}
+    {failed ? <p role="alert">{copy.error}</p> : (!profile || profile.role === "customer" && !orders) && <Loading locale={locale} />}
     {profile && <><p>{profile.email}</p><Button variant="outline" onClick={() => void logout()}>{copy.logout}</Button></>}
+    {profile && <Link to="/account/security">{locale === "vi" ? "Bảo mật và dữ liệu" : "Security and data"}</Link>}
     <Link to="/me/bikes">{locale === "vi" ? "Xe của tôi" : "My bikes"}</Link>
     {orders && <><h2>{copy.orders}</h2>{orders.length ? <ul className="account-orders">
       {orders.map((order) => <li key={order.order_id}>
@@ -182,7 +185,7 @@ function AccountHome({ locale }: { locale: Locale }) {
         {order.state === "kept" && <Link to={`/orders/${order.order_id}/handover`}>{locale === "vi" ? "Phiếu bàn giao" : "Handover Card"}</Link>}
         <span>{copy[order.state]} · {new Intl.NumberFormat(locale, { style: "currency", currency: order.currency }).format(order.total_minor / (order.currency === "USD" ? 100 : 1))}</span>
       </li>)}
-    </ul> : <p>{copy.none}</p>}<Link to="/account/claim">{copy.claim}</Link><RewardWallet locale={locale} /></>}
+    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><RewardWallet locale={locale} /></>}
   </section>;
 }
 
@@ -217,7 +220,7 @@ function SocialConfirmation() {
         <p>Confirm only if you started this sign-up.</p>
         {status === "failed" && <p role="alert">Could not confirm this link. <Link to="/account/login">Go to sign-in</Link></p>}
         {status === "other-browser" && <p role="alert">Open this link in the browser where you started.</p>}
-        <Button type="submit" disabled={status === "working"}>Confirm</Button>
+        <WaitButton type="submit" busy={status === "working"}>Confirm</WaitButton>
       </form>}
   </section>;
 }
@@ -228,6 +231,7 @@ export function Account({ locale }: { locale: Locale }) {
     return <section className="account-panel"><h1>Check your email to continue</h1></section>;
   }
   if (location.pathname === "/account/social-confirm") return <SocialConfirmation key={location.key} />;
+  if (location.pathname === "/account/security") return <AccountSecurity locale={locale} />;
   const mode = modes.find((entry) => location.pathname === `/account/${entry}`);
   return mode ? <AccountForm key={location.key} locale={locale} mode={mode} /> : <AccountHome locale={locale} />;
 }

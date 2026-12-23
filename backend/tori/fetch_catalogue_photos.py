@@ -97,10 +97,13 @@ def convert(content: bytes, *, pad: bool) -> bytes:
     ).stdout
 
 
-def thumbnail(image: bytes) -> bytes:
-    """The small copy that the row of photo buttons shows."""
+# The row of photo buttons shows the smallest, a phone or a small stage the other.
+copies = {"160": "160x160>", "720": "720x>"}
+
+
+def smaller(image: bytes, size: str) -> bytes:
     return subprocess.run(
-        ["magick", "webp:-", "-resize", "160x160>", "-quality", "72", "webp:-"],
+        ["magick", "webp:-", "-resize", size, "-quality", "72", "webp:-"],
         input=image,
         capture_output=True,
         check=True,
@@ -137,9 +140,10 @@ def main() -> None:
                 }
                 photo.pop("local_file", None)
             file = public / photo["url"][1:]
-            small = file.with_name(f"{file.stem}-160.webp")
-            if not small.is_file():
-                small.write_bytes(thumbnail(file.read_bytes()))
+            for suffix, size in copies.items():
+                copy = file.with_name(f"{file.stem}-{suffix}.webp")
+                if not copy.is_file():
+                    copy.write_bytes(smaller(file.read_bytes(), size))
             kept.append(photo)
         record["photos"] = kept
         if not kept and "photos" not in record["missing"]:

@@ -37,8 +37,12 @@ max_bytes = 8 * 1024 * 1024
 max_photos = 12
 # shortcut: retired photos keep their files and count here, delete them when a product hits this.
 max_uploads = 100
+# Widths of the WebP copies. The storefront's media.tsx names the same ones.
+widths = (1200, 720, 320)
 # One decoder at a time: its memory ceiling is most of the API container's.
 decoder = Lock()
+# Files that did not decode: not tried again for every visitor.
+undecodable: set[UUID] = set()
 Alt = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
 ]
@@ -109,9 +113,11 @@ def photos(
     )
 
 
-def store_photo(
-    db: Session, actor_id: UUID, slug: str, alt: PhotoAlt, content: bytes
-) -> PhotoView:
+def reencode(content: bytes, output: Path, copies: tuple[int, ...] = ()) -> None:
+    """Write any accepted photo as a new JPEG of limited size, without metadata.
+
+    A copy is a WebP of that width beside it.
+    """
     if content.startswith(b"\x89PNG\r\n\x1a\n"):
         coder = "png"
     elif content.startswith(b"\xff\xd8\xff"):
@@ -121,45 +127,63 @@ def store_photo(
     command = shutil.which("magick") or shutil.which("convert")
     if command is None:
         raise HTTPException(503, "Product photo decoder unavailable")
+    smaller = [
+        argument
+        for width in copies
+        for argument in (
+            *("-resize", f"{width}x>"),
+            *("-write", f"webp:{output.with_name(f'{output.stem}-{width}.webp')}"),
+        )
+    ]
+    # Never queue: a waiting request keeps its database connection.
+    if not decoder.acquire(blocking=False):
+        raise HTTPException(503, "Another photo is being processed")
+    try:
+        subprocess.run(
+            [
+                command,
+                # A 4096 x 4096 input needs 640 MiB on ImageMagick 7 HDRI.
+                *("-limit", "memory", "640MiB"),
+                *("-limit", "map", "0"),
+                *("-limit", "disk", "0"),
+                *("-limit", "width", "4096"),
+                *("-limit", "height", "4096"),
+                *("-limit", "thread", "1"),
+                "-regard-warnings",
+                f"{coder}:-[0]",
+                *("-resize", "2048x2048>"),
+                "-auto-orient",
+                "-strip",
+                *("-colorspace", "sRGB"),
+                *("-background", "white"),
+                *("-alpha", "remove"),
+                *("-alpha", "off"),
+                *("-quality", "85"),
+                *("-write", f"jpeg:{output}"),
+                *("-quality", "75"),
+                *smaller,
+                "null:",
+            ],
+            input=content,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=20,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise HTTPException(422, "Invalid or oversized image") from error
+    finally:
+        decoder.release()
+
+
+def store_photo(
+    db: Session, actor_id: UUID, slug: str, alt: PhotoAlt, content: bytes
+) -> PhotoView:
     root = storage_root()
     photo_id = uuid4()
     try:
         with TemporaryDirectory(dir=root) as temporary:
-            output = Path(temporary) / "photo.jpg"
-            # Never queue: a waiting request keeps its database connection.
-            if not decoder.acquire(blocking=False):
-                raise HTTPException(503, "Another photo is being processed")
-            try:
-                subprocess.run(
-                    [
-                        command,
-                        # A 4096 x 4096 input needs 640 MiB on ImageMagick 7 HDRI.
-                        *("-limit", "memory", "640MiB"),
-                        *("-limit", "map", "0"),
-                        *("-limit", "disk", "0"),
-                        *("-limit", "width", "4096"),
-                        *("-limit", "height", "4096"),
-                        *("-limit", "thread", "1"),
-                        "-regard-warnings",
-                        f"{coder}:-[0]",
-                        *("-resize", "2048x2048>"),
-                        "-auto-orient",
-                        "-strip",
-                        *("-colorspace", "sRGB"),
-                        *("-background", "white"),
-                        *("-alpha", "remove"),
-                        *("-alpha", "off"),
-                        *("-quality", "85"),
-                        f"jpeg:{output}",
-                    ],
-                    input=content,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    check=True,
-                    timeout=20,
-                )
-            finally:
-                decoder.release()
+            reencode(content, Path(temporary) / f"{photo_id}.jpg", widths)
             product = find_product(db, slug, lock=True)
             current = photos(db, product.id)
             uploaded = len(photos(db, product.id, include_retired=True))
@@ -176,19 +200,19 @@ def store_photo(
             audit_change(db, actor_id, "photo.upload", subject_id=row.id)
             db.flush()
             result = view(row)
-            stored = root / f"{photo_id}.jpg"
-            os.link(output, stored)
+            stored = [root / made.name for made in Path(temporary).iterdir()]
+            for file in stored:
+                os.link(Path(temporary) / file.name, file)
             try:
                 db.commit()
             except Exception:
-                # If the outcome cannot be checked, this raises and keeps the file:
+                # If the outcome cannot be checked, this raises and keeps the files:
                 # an orphan is harmless, a committed row without its file is not.
                 db.rollback()
                 if db.get(ProductPhoto, photo_id) is None:
-                    stored.unlink()
+                    for file in stored:
+                        file.unlink()
                 raise
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        raise HTTPException(422, "Invalid or oversized image") from error
     except OSError as error:
         raise HTTPException(503, "Product photo storage unavailable") from error
     return result
@@ -201,6 +225,15 @@ def gallery(slug: str, db: Database, user: Operator) -> list[PhotoView]:
     ]
 
 
+async def read_body(request: Request) -> bytes:
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > max_bytes:
+            raise HTTPException(413, "Photo exceeds 8 MiB")
+        content.extend(chunk)
+    return bytes(content)
+
+
 @router.post("/admin/products/{slug}/photos", status_code=201, dependencies=write)
 async def upload(
     slug: str,
@@ -210,13 +243,9 @@ async def upload(
     alt_vi: Annotated[Alt, Query()],
     alt_en: Annotated[Alt, Query()],
 ) -> PhotoView:
-    content = bytearray()
-    async for chunk in request.stream():
-        if len(content) + len(chunk) > max_bytes:
-            raise HTTPException(413, "Photo exceeds 8 MiB")
-        content.extend(chunk)
+    content = await read_body(request)
     alt = PhotoAlt(alt_vi=alt_vi, alt_en=alt_en)
-    return await run_in_threadpool(store_photo, db, user.id, slug, alt, bytes(content))
+    return await run_in_threadpool(store_photo, db, user.id, slug, alt, content)
 
 
 @router.put("/admin/products/{slug}/photos/order", dependencies=write)
@@ -316,8 +345,9 @@ def may_see_hidden(db: Session, request: Request, photo_id: UUID) -> bool:
     return db.scalar(query) is not None
 
 
-@router.get("/catalogue/photos/{photo_id}", response_model=None)
-def read_file(photo_id: UUID, request: Request, db: Database) -> FileResponse:
+def photo_file(
+    photo_id: UUID, request: Request, db: Session, width: int | None = None
+) -> FileResponse:
     row = db.execute(
         select(ProductPhoto.retired, Product.lifecycle)
         .join(Product, Product.id == ProductPhoto.product_id)
@@ -328,15 +358,45 @@ def read_file(photo_id: UUID, request: Request, db: Database) -> FileResponse:
     public = not row.retired and row.lifecycle == "active"
     if not public and not may_see_hidden(db, request, photo_id):
         raise HTTPException(404, "Photo not found")
-    path = storage_root() / f"{photo_id}.jpg"
+    root = storage_root()
+    original = path = root / f"{photo_id}.jpg"
+    if width is not None:
+        path = root / f"{photo_id}-{width}.webp"
+        if not path.is_file() and original.is_file() and photo_id not in undecodable:
+            # Uploaded before the copies existed. Until they can be made, the original answers.
+            try:
+                with TemporaryDirectory(dir=root) as temporary:
+                    copy = Path(temporary) / original.name
+                    reencode(original.read_bytes(), copy, widths)
+                    for made in Path(temporary).glob("*.webp"):
+                        made.replace(root / made.name)
+            except (HTTPException, OSError) as error:
+                if isinstance(error, HTTPException) and error.status_code == 422:
+                    undecodable.add(photo_id)
+        if not path.is_file():
+            path = original
     if not path.is_file():
         raise HTTPException(404, "Photo not found")
+    # Short-lived, so that retiring a photo takes effect.
     return FileResponse(
         path,
-        media_type="image/jpeg",
+        media_type="image/jpeg" if path == original else "image/webp",
         headers={
-            # Short, so that retiring a photo takes effect.
             "Cache-Control": "public, max-age=300" if public else "private, no-store",
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get("/catalogue/photos/{photo_id}", response_model=None)
+def read_file(photo_id: UUID, request: Request, db: Database) -> FileResponse:
+    return photo_file(photo_id, request, db)
+
+
+@router.get("/catalogue/photos/{photo_id}/{width}.webp", response_model=None)
+def read_copy(
+    photo_id: UUID, width: int, request: Request, db: Database
+) -> FileResponse:
+    if width not in widths:
+        raise HTTPException(404, "Photo not found")
+    return photo_file(photo_id, request, db, width)

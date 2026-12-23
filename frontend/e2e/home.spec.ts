@@ -142,7 +142,7 @@ test("says on every page that this is coursework in test mode", async ({ page })
 
 test("an uploaded photo replaces the cut-out art on the home gear strip", async ({ page }) => {
   const upload = "/api/catalogue/photos/uploaded";
-  await page.route(`**${upload}`, (route) => route.fulfill({
+  await page.route(new RegExp(upload), (route) => route.fulfill({
     contentType: "image/png",
     body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"),
   }));
@@ -152,7 +152,10 @@ test("an uploaded photo replaces the cut-out art on the home gear strip", async 
     await route.fulfill({ response, json: items.map((item) => item.slug === "fizik-kudo-mips" ? { ...item, poster_path: upload } : item) });
   });
   await page.goto("/");
-  await expect(page.locator(`.goods-photo img[src="${upload}"]`)).toHaveCount(1);
+  const photo = page.locator(`.goods-photo img[src="${upload}"]`);
+  await expect(photo).toHaveCount(1);
+  await photo.scrollIntoViewIfNeeded();
+  await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.currentSrc)).toContain(`${upload}/320.webp`);
 });
 
 test("shows the shop's own numbers and a strip of brand names that can be stopped", async ({ page, request }, info) => {

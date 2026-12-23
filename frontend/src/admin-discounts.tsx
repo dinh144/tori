@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { request, RequestError, useAdminData } from "./staff-request";
+import { Loading, Nothing, Rows, WaitButton } from "./states";
 
 type DiscountKind = "percent" | "fixed";
 
@@ -155,9 +156,9 @@ function CodeRow({
           {row.active ? (vi ? "Đang hoạt động" : "Active") : (vi ? "Đã tắt" : "Inactive")} ·{" "}
           {row.stackable ? (vi ? "Cho cộng dồn" : "Stackable") : (vi ? "Không cộng dồn" : "Non-stackable")}
         </span>
-        <Button type="button" disabled={busy} onClick={() => void onToggle(row)}>
+        <WaitButton type="button" busy={busy} onClick={() => void onToggle(row)}>
           {row.active ? (vi ? "Tắt mã" : "Disable") : (vi ? "Bật lại" : "Enable")}
-        </Button>
+        </WaitButton>
       </div>
       <p>
         {vi ? "Hiệu lực" : "Valid"}: {formatTime(row.starts_at, locale)} → {formatTime(row.ends_at, locale)}
@@ -207,12 +208,12 @@ function CodeRow({
           <input name="active" type="checkbox" defaultChecked={row.active} />
           {vi ? "Đang bật" : "Active"}
         </label>
-        <Button type="submit" disabled={busy}>
+        <WaitButton type="submit" busy={busy}>
           {vi ? "Lưu thay đổi" : "Save changes"}
-        </Button>
+        </WaitButton>
       </form>
       {clientError && <p role="alert">{clientError}</p>}
-      {notice && <p role={notice.tone}>{notice.text}</p>}
+      {notice && <p role={notice.tone} className="notice" data-tone={notice.tone === "status" ? "success" : undefined}>{notice.text}</p>}
     </section>
   );
 }
@@ -440,7 +441,7 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
           {policy.error ? (
             <p role="alert">{vi ? "Không thể tải trần giảm giá." : "Could not load discount cap."}</p>
           ) : !policy.data ? (
-            <p role="status">{vi ? "Đang tải…" : "Loading…"}</p>
+            <Loading locale={locale} rows={1} />
           ) : (
             <form className="staff-actions" onSubmit={(e) => void savePolicy(e)}>
               <label>
@@ -455,12 +456,12 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
                   defaultValue={bpsToPercent(policy.data.cap_bps)}
                 />
               </label>
-              <Button type="submit" disabled={busyKey === "policy"}>
+              <WaitButton type="submit" busy={busyKey === "policy"}>
                 {vi ? "Lưu trần giảm giá" : "Save cap"}
-              </Button>
+              </WaitButton>
             </form>
           )}
-          {policyNotice && <p role={policyNotice.tone}>{policyNotice.text}</p>}
+          {policyNotice && <p role={policyNotice.tone} className="notice" data-tone={policyNotice.tone === "status" ? "success" : undefined}>{policyNotice.text}</p>}
         </section>
 
         <section className="admin-panel" key={`create:${createKey}`}>
@@ -513,11 +514,11 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
               <input name="active" type="checkbox" defaultChecked />
               {vi ? "Đang bật" : "Active"}
             </label>
-            <Button type="submit" disabled={busyKey === "create"}>
+            <WaitButton type="submit" busy={busyKey === "create"}>
               {vi ? "Tạo mã" : "Create code"}
-            </Button>
+            </WaitButton>
           </form>
-          {createNotice && <p role={createNotice.tone}>{createNotice.text}</p>}
+          {createNotice && <p role={createNotice.tone} className="notice" data-tone={createNotice.tone === "status" ? "success" : undefined}>{createNotice.text}</p>}
         </section>
 
         <section className="admin-panel">
@@ -543,9 +544,9 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
         {codes.error ? (
           <p role="alert">{vi ? "Không thể tải danh sách mã giảm giá." : "Could not load discount codes."}</p>
         ) : !codes.data ? (
-          <p role="status">{vi ? "Đang tải…" : "Loading…"}</p>
+          !policy.data && !policy.error ? <Rows count={4} /> : <Loading locale={locale} />
         ) : !filteredCodes.length ? (
-          <p>{vi ? "Không tìm thấy mã giảm giá nào." : "No discount codes found."}</p>
+          <Nothing next={vi ? "Tạo mã mới ở trên hoặc xóa từ khóa tìm kiếm." : "Create a code above, or clear the search."}>{vi ? "Không tìm thấy mã giảm giá nào." : "No discount codes found."}</Nothing>
         ) : (
           filteredCodes.map((row) => (
             <CodeRow

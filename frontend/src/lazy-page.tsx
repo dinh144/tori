@@ -2,6 +2,7 @@ import { Component, lazy, Suspense } from "react";
 import type { ComponentType, ReactNode } from "react";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
+import { PageLoading } from "./states";
 
 /** A page whose code loads when it is opened, not with the shop. */
 export const lazyPage = <Props,>(load: () => Promise<ComponentType<Props>>) => lazy(async () => ({ default: await load() }));
@@ -27,6 +28,6 @@ export class PageBoundary extends Component<{ locale: Locale; path: string; chil
       <p>{vi ? "Có thể cửa hàng vừa được cập nhật hoặc mạng bị ngắt. Hãy tải lại trang." : "The shop may have just been updated, or the connection dropped. Reload the page."}</p>
       <Button onClick={() => window.location.reload()}>{vi ? "Tải lại trang" : "Reload the page"}</Button>
     </div>;
-    return <Suspense fallback={<p role="status">{vi ? "Đang tải…" : "Loading…"}</p>}>{this.props.children}</Suspense>;
+    return <Suspense fallback={<PageLoading locale={this.props.locale} />}>{this.props.children}</Suspense>;
   }
 }

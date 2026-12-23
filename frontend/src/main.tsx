@@ -12,6 +12,7 @@ import { finishPhotos } from "./media";
 import { ProductList } from "./product-list";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { sizeName, sortSizes } from "./variant-choices";
+import { Loading, Nothing, ProductShape } from "./states";
 import { WheelTop } from "./wheel-top";
 import { FitFinder } from "./fit";
 import { AskButton, ChatButton, ChatDock, ChatProvider, useChatProduct } from "./chat-dock";
@@ -30,6 +31,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
+import { Skeleton } from "./components/ui/skeleton";
 import { Switch } from "./components/ui/switch";
 // The styles of the lazy pages stay here: tokens.css must come after them.
 import "./staff-desk.css";
@@ -42,6 +44,7 @@ import "./bench.css";
 const Assistant = lazyPage(async () => (await import("./assistant")).Assistant);
 const Admin = lazyPage(async () => (await import("./admin")).Admin);
 const Account = lazyPage(async () => (await import("./account")).Account);
+const Privacy = lazyPage(async () => (await import("./privacy")).Privacy);
 const Support = lazyPage(async () => (await import("./support")).Support);
 const Workshop = lazyPage(async () => (await import("./workshop")).Workshop);
 const WorkshopBooking = lazyPage(async () => (await import("./workshop")).WorkshopBooking);
@@ -67,7 +70,7 @@ const messages = {
   },
 };
 
-type Resource<T> = { status: "loading" | "error" } | { status: "ready"; data: T };
+type Resource<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
 
 function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
   const [resource, setResource] = useState<Resource<T>>({ status: "loading" });
@@ -130,7 +133,8 @@ function BikePage({ locale, currency }: Display) {
   const result = useResource(useCallback((signal) => getBike(slug, locale, signal), [slug, locale]));
   const [sku, setSku] = useState("");
   useChatProduct(result.status === "ready" ? result.data : undefined);
-  if (result.status !== "ready") return <p role="status">{copy[result.status]}</p>;
+  if (result.status === "loading") return <ProductShape locale={locale} />;
+  if (result.status === "error") return <p role="alert">{copy.error}</p>;
   const bike = result.data;
   const variant = bike.variants.find((item) => item.sku === sku) ?? firstVariant(bike);
   const { media, shown } = finishPhotos(bike, variant?.finish, variant?.media);
@@ -212,8 +216,10 @@ function Comparison({ locale, currency }: Display) {
             <NativeSelectOption key={slug} value={slug} disabled={slug !== slugs[index] && slugs.includes(slug)}>{name}</NativeSelectOption>)}
         </NativeSelect>
       </label>)}
-    </div> : <p role="status">{copy[catalogue.status]}</p>}
-    {slugs.length > 0 && details.status === "loading" && <p role="status">{copy.loading}</p>}
+    </div> : catalogue.status === "error" ? <p role="alert">{copy.error}</p>
+      : <Loading locale={locale}><div className="compare-selectors">{[1, 2, 3].map((item) => <Skeleton key={item} className="loading-row" />)}</div></Loading>}
+    {!slugs.length && catalogue.status === "ready" && <Nothing next={vi ? "Chọn xe trong các ô ở trên để bắt đầu." : "Pick a bike in the fields above to begin."}>{vi ? "Chưa có xe nào để so sánh." : "No bikes to compare yet."}</Nothing>}
+    {slugs.length > 0 && catalogue.status === "ready" && details.status === "loading" && <Loading locale={locale} rows={8} />}
     {!!columns.length && <>
       <div className="compare-options">
         {columns.length > 1 && <label><Switch checked={differences} onCheckedChange={setDifferences} /> {vi ? "Chỉ hiện điểm khác" : "Only show differences"}</label>}
@@ -275,7 +281,7 @@ function App() {
             </NativeSelect>
           </label>
           <label className="theme">
-            <Switch aria-label={copy.dark} checked={dark} onCheckedChange={setDark} />
+            <Switch className="hint" aria-label={copy.dark} checked={dark} onCheckedChange={setDark} />
             <span className="sr-only">{copy.dark}</span>
           </label>
           <ChatButton locale={locale} />
@@ -307,6 +313,7 @@ function App() {
           <Route path="/compare" element={<Comparison locale={locale} currency={currency} />} />
           <Route path="/fit" element={<FitFinder locale={locale} />} />
           <Route path="/account/*" element={<Account locale={locale} />} />
+          <Route path="/privacy" element={<Privacy locale={locale} />} />
           <Route path="/assistant" element={<Assistant key={locale} locale={locale} />} />
           <Route path="/support" element={<Support locale={locale} />} />
           <Route path="/workshop" element={<Workshop locale={locale} />} />

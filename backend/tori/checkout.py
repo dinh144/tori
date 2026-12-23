@@ -11,7 +11,13 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_valid
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from tori.auth import require_origin, session_cookie, session_lifetime, token_hash
+from tori.auth import (
+    note_use,
+    require_origin,
+    session_cookie,
+    session_lifetime,
+    token_hash,
+)
 from tori.availability import sellable_quantity
 from tori.catalogue import RateView
 from tori.db import Database
@@ -280,6 +286,7 @@ def lock_login_user(request: Request, db: Database) -> User | None:
     )
     if user is None:
         raise HTTPException(401, detail={"code": "session_required"})
+    note_use(db, token)
     return user
 
 

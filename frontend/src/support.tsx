@@ -6,6 +6,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
 import { Switch } from "./components/ui/switch";
+import { Loading, Nothing, useNavCount, WaitButton } from "./states";
 import "./support.css";
 
 type Thread = { id: string; created_at: string; assigned: boolean; closed: boolean; position: number | null };
@@ -38,8 +39,11 @@ export function Support({ locale }: { locale: Locale }) {
   const [refresh, update] = useState(0);
   const pending = useRef<{ body: string; client_id: string } | null>(null);
   const log = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const [unread, setUnread] = useState(false);
   const operator = inbox?.role === "staff" || inbox?.role === "admin";
   const thread = inbox?.threads.find(t => t.id === selected);
+  useNavCount("support", inbox?.threads.filter(t => !t.assigned && !t.closed).length);
   const format = new Intl.DateTimeFormat(vi ? "vi-VN" : "en-GB", {
     timeZone: "Asia/Ho_Chi_Minh", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   });
@@ -48,6 +52,8 @@ export function Support({ locale }: { locale: Locale }) {
     if (selected === id) return;
     select(id);
     setMessages([]);
+    follow.current = true;
+    setUnread(false);
     setDraft("");
     setFailed("");
     pending.current = null;
@@ -93,8 +99,22 @@ export function Support({ locale }: { locale: Locale }) {
   }, [selected, refresh]);
 
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    const own = messages.at(-1)?.staff === operator;
+    if (follow.current || own) toEnd();
+    else setUnread(messages.length > 0);
   }, [messages.length]);
+
+  function toEnd() {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    follow.current = true;
+    setUnread(false);
+  }
+
+  /** Someone who scrolled up to read stays where they are. */
+  function scrolled(node: HTMLElement) {
+    follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+    if (follow.current) setUnread(false);
+  }
 
   async function act(action: "claim" | "close" | "messages") {
     const sending = action === "messages";
@@ -130,8 +150,8 @@ export function Support({ locale }: { locale: Locale }) {
     {signedOut && <p><Link to="/account/login">{vi ? "Đăng nhập" : "Sign in"}</Link>
       {vi ? " hoặc " : " or "}<Link to="/account/order-access">{vi ? "mở đơn hàng" : "open your guest order"}</Link>
       {vi ? " để trò chuyện." : " to start chatting."}</p>}
-    {offline && <p role="status">{vi ? "Đang kết nối lại…" : "Reconnecting…"}</p>}
-    {!inbox && !signedOut && !offline && <p role="status">{vi ? "Đang tải…" : "Loading…"}</p>}
+    {offline && <p role="status" className="notice" data-tone="info">{vi ? "Đang kết nối lại…" : "Reconnecting…"}</p>}
+    {!inbox && !signedOut && !offline && <Loading locale={locale} />}
     {inbox && <>
       <p className="support-hours" role="status">
         {inbox.open ? (vi ? "Trong giờ hỗ trợ" : "Within support hours") : inbox.next_open
@@ -142,7 +162,7 @@ export function Support({ locale }: { locale: Locale }) {
       <div className="support-layout">
         <aside>
           {!operator && <Button disabled={busy} variant={!selected ? "default" : "outline"} onClick={() => choose("")}>{vi ? "Cuộc trò chuyện mới" : "New conversation"}</Button>}
-          {operator && !inbox.threads.length && <p>{vi ? "Không có yêu cầu đang chờ." : "No requests waiting."}</p>}
+          {operator && !inbox.threads.length && <Nothing next={vi ? "Yêu cầu mới tự hiện ở đây." : "New requests appear here by themselves."}>{vi ? "Không có yêu cầu đang chờ." : "No requests waiting."}</Nothing>}
           {inbox.threads.map(t => <Button key={t.id} aria-pressed={t.id === selected} variant={t.id === selected ? "default" : "outline"} disabled={busy} onClick={() => choose(t.id)}>
             {status(t)}<small>{format.format(new Date(t.created_at))} · {t.id.slice(0, 6)}</small>
           </Button>)}
@@ -154,22 +174,23 @@ export function Support({ locale }: { locale: Locale }) {
               {vi ? "Hỏi trợ lý Tori" : "Ask the Tori assistant"}
             </Link>}
             {!thread.closed && (operator && !thread.assigned
-              ? <Button disabled={busy} onClick={() => act("claim")}>{vi ? "Tiếp nhận" : "Claim chat"}</Button>
-              : <Button variant="outline" disabled={busy} onClick={() => act("close")}>{vi ? "Kết thúc" : "End chat"}</Button>)}
+              ? <WaitButton busy={busy} onClick={() => act("claim")}>{vi ? "Tiếp nhận" : "Claim chat"}</WaitButton>
+              : <WaitButton variant="outline" busy={busy} onClick={() => act("close")}>{vi ? "Kết thúc" : "End chat"}</WaitButton>)}
           </div> : <div className="support-intro"><BirdMark />
             <h2>{operator ? (vi ? "Chọn yêu cầu để hỗ trợ" : "Choose a request") : vi ? "Bạn cần Tori giúp gì?" : "How can Tori help?"}</h2>
             {inbox.order_id && <p>{vi ? "Đơn hàng " : "Order "}{inbox.order_id}</p>}
             {!operator && <p>{vi ? "Gửi câu hỏi để vào hàng chờ. Không gửi mật khẩu hay thông tin thẻ." : "Send a question to join the queue. Keep passwords and card details private."}</p>}
           </div>}
-          {thread && <div className="support-log" role="log" ref={log} tabIndex={0}>
+          {thread && <div className="support-log" role="log" ref={log} tabIndex={0} onScroll={event => scrolled(event.currentTarget)}>
             {messages.map(m => <article key={m.seq} data-own={m.staff === operator}>
               <small>{m.staff ? (vi ? "Nhân viên" : "Team") : (vi ? "Khách hàng" : "Customer")} · {format.format(new Date(m.sent_at))}</small>
               <div>{m.body}</div>
             </article>)}
           </div>}
+          {thread && unread && <Button type="button" className="support-new" onClick={() => { toEnd(); log.current?.focus(); }}>↓ {vi ? "Tin nhắn mới" : "New message"}</Button>}
           {!thread?.closed && (!operator || thread?.assigned) && <form onSubmit={event => { event.preventDefault(); void act("messages"); }}>
             <Textarea aria-label={vi ? "Tin nhắn" : "Message"} placeholder={vi ? "Viết tin nhắn…" : "Write a message…"} maxLength={2000} value={draft} readOnly={busy} onChange={event => setDraft(event.target.value)} />
-            <Button type="submit" disabled={busy || !draft.trim()}>{vi ? "Gửi" : "Send"}</Button>
+            <WaitButton type="submit" busy={busy} disabled={!draft.trim()}>{vi ? "Gửi" : "Send"}</WaitButton>
           </form>}
           {failed === "threads" && <p role="alert">{vi ? "Bạn đang có ba cuộc trò chuyện chưa kết thúc. Hãy viết tiếp trong một cuộc, hoặc kết thúc bớt rồi gửi lại." : "You already have three open conversations. Write in one of them, or end one and send again."}</p>}
           {failed === "messages" && <p role="alert">{vi ? "Bạn đã gửi nhiều tin trong ít phút. Hãy đợi 10 phút rồi gửi lại; tin đang viết vẫn còn đây." : "You sent many messages in a few minutes. Wait 10 minutes, then send again; your draft stays here."}</p>}
@@ -209,6 +230,7 @@ function HoursEditor({ vi }: { vi: boolean }) {
 
   return <details className="support-editor">
     <summary>{vi ? "Giờ hỗ trợ (GMT+7)" : "Support hours (GMT+7)"}</summary>
+    {!hours && !status && <Loading locale={vi ? "vi" : "en"} />}
     {hours && <form onSubmit={async event => {
       event.preventDefault();
       setStatus("saving");

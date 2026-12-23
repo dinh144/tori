@@ -9,6 +9,7 @@ import { NativeSelect, NativeSelectOption } from "./components/ui/native-select"
 import { Textarea } from "./components/ui/textarea";
 import { JournalLoad, journalState, useJournal, type Cover, type JournalCopy, type JournalPost, type Photo } from "./journal";
 import { request, RequestError } from "./staff-request";
+import { WaitButton } from "./states";
 
 const emptyCopy: JournalCopy = { title: "", description: "", body: "" };
 const emptyDraft: JournalPost = { slug: "", state: "draft", revision: 0, vi: emptyCopy, en: emptyCopy, cover: null };
@@ -127,10 +128,10 @@ function Editor({ locale, initial }: { locale: Locale; initial: JournalPost }) {
       </div>
       {editable && <p className="text-sm text-muted-foreground">{vi ? "Dùng văn bản thuần. Cần đủ tiêu đề, mô tả và nội dung bằng cả hai ngôn ngữ để xuất bản." : "Use plain text. Publishing requires a title, description, and body in both languages."}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        {editable && <Button type="submit" disabled={busy || (!dirty && !creating)}>{vi ? "Lưu bản nháp" : "Save draft"}</Button>}
+        {editable && <WaitButton type="submit" busy={busy} disabled={(!dirty && !creating)}>{vi ? "Lưu bản nháp" : "Save draft"}</WaitButton>}
         {!creating && !dirty && <Link to={`/admin/journal/preview/${saved.slug}`}>{vi ? "Xem trước" : "Preview"}</Link>}
-        {!creating && editable && <Button type="button" variant="outline" disabled={dirty || busy || !complete || (!!draft.cover && !photo)} onClick={() => void mutate("publish")}>{vi ? "Xuất bản" : "Publish"}</Button>}
-        {saved.state === "published" && <Button type="button" variant="outline" disabled={busy} onClick={() => void mutate("unpublish")}>{vi ? "Gỡ xuất bản" : "Unpublish"}</Button>}
+        {!creating && editable && <WaitButton type="button" variant="outline" busy={busy} disabled={dirty || !complete || (!!draft.cover && !photo)} onClick={() => void mutate("publish")}>{vi ? "Xuất bản" : "Publish"}</WaitButton>}
+        {saved.state === "published" && <WaitButton type="button" variant="outline" busy={busy} onClick={() => void mutate("unpublish")}>{vi ? "Gỡ xuất bản" : "Unpublish"}</WaitButton>}
         {!creating && saved.state !== "archived" && <AlertDialog open={archiveOpen} onOpenChange={setArchiveOpen}>
           <AlertDialogTrigger render={<Button type="button" variant="outline" disabled={dirty || busy} />}>{archive}</AlertDialogTrigger>
           <AlertDialogContent>
@@ -146,7 +147,7 @@ function Editor({ locale, initial }: { locale: Locale; initial: JournalPost }) {
         </AlertDialog>}
       </div>
       {dirty && !creating && <p className="text-sm text-muted-foreground">{vi ? "Lưu thay đổi trước khi xem trước hoặc xuất bản." : "Save your changes before previewing or publishing."}</p>}
-      {status && <p role={status.error ? "alert" : "status"}>{status.message}</p>}
+      {status && <p role={status.error ? "alert" : "status"} className="notice" data-tone={status.error ? undefined : "success"}>{status.message}</p>}
     </form>
   </section>;
 }

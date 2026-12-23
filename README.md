@@ -333,7 +333,11 @@ The API needs ImageMagick (`magick`, or the ImageMagick 6 `convert` command) and
 an existing writable directory outside the source tree. For local development,
 create the directory yourself and set `TORI_PRODUCT_PHOTO_DIR` to its absolute
 path before starting the API. PNG and JPEG uploads are limited to 8 MiB and
-4096 × 4096 input pixels; the API re-encodes them as metadata-free JPEGs.
+4096 × 4096 input pixels; the API re-encodes them as metadata-free JPEGs with
+WebP copies 1200, 720 and 320 pixels wide. Browsers keep the copies for five
+minutes, so a retired photo stops showing soon; a new upload gets a new address. The first
+visitor of a photo uploaded before the copies existed makes them; no command is
+needed.
 
 In `compose.prod.yaml`, add `TORI_PRODUCT_PHOTO_DIR: /var/lib/tori/product-photos`
 to the API service's environment and mount a persistent volume there (for example,
@@ -344,3 +348,25 @@ and configure the reverse proxy to allow 8 MiB request bodies on photo uploads.
 Back up and restore the volume with PostgreSQL. Do not delete retired files:
 past orders may still reference them. A failed database commit can leave an
 unreferenced file; verify against the database before cleaning up any file.
+
+### Photos in return requests
+
+A customer can add up to three photos of one faulty item to a return request.
+They pass through the same decoder and limits as product photos, but the result
+is kept in PostgreSQL (`return_photos`), never in the public photo folder. Only
+the customer who owns the order and staff who handle the item can open them. One
+person can upload 20 photos in 24 hours; the API removes photos that no request
+used after 24 hours. Photos in a request are kept with it.
+
+### Exchanges for another size or colour
+
+An exchange is a return request that names another variant of the same product.
+It is allowed while the customer can still return the item for a change of mind,
+and only when the new variant costs today exactly what the customer paid before
+discounts. Approval holds one item at the store that handles the old one, until
+the end of the seventh day after approval; the API then frees it and the request
+goes on as a normal return, also when the old item arrives later. Staff record
+the hand-over after the old item passes inspection. No payment, refund or change
+of points takes place, and the new item keeps the original price and return
+deadline. `rollback.sh` refuses a release from before exchanges while the database
+holds one (see `DEPLOY.md`).

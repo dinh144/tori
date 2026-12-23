@@ -4,7 +4,8 @@ SELECT id, date_trunc('day', clock_timestamp()) + interval '2 days 3 hours',
 FROM stores WHERE code = 'hcmc';
 
 UPDATE inventory SET on_hand = 60
-WHERE variant_id = (SELECT id FROM variants WHERE sku = 'TORI-WAHOO-RPM-CADENCE-SENSOR-1')
+WHERE variant_id IN (SELECT id FROM variants WHERE sku IN
+        ('TORI-WAHOO-RPM-CADENCE-SENSOR-1', 'TORI-GIANT-PATH-MIPS-1', 'TORI-GIANT-PATH-MIPS-2'))
     AND store_id = (SELECT id FROM stores WHERE code = 'hcmc');
 
 INSERT INTO delivery_localities (code) VALUES ('e2e-aftercare');

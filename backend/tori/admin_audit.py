@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from tori.models import AdminAuditEvent
 
 AuditAction = Literal[
+    "account.delete",
     "product.edit",
     "stock.receive",
     "stock.adjust",

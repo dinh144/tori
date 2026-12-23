@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import secrets
+import time
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
@@ -84,6 +85,7 @@ from tori.models import (
     Refund,
     RefundAttempt,
     RepairQuote,
+    ReturnPhoto,
     ReviewChange,
     Shipment,
     ShippingWeightBand,
@@ -93,7 +95,7 @@ from tori.models import (
     Variant,
     WorkshopDay,
 )
-from tori.order_access import grant_cookie
+from tori.order_access import grant_cookie, lock_photo_limit
 from tori.orders import close_without_capture, decide_capture, expire_due
 from tori.payments import (
     ProviderEvent,
@@ -1564,9 +1566,9 @@ def test_split_delivery_one_weight_fee_and_store_scoped_dispatch(
         assert [row["store_id"] for row in scoped["shipments"]] == [stores[0]]
         assert len(scoped["units"]) == 1
         assert "total_minor" not in scoped and "net_minor" not in scoped["units"][0]
-        assert str(order_id) in {
-            row["id"] for row in staff.get("/api/admin/orders").json()
-        }
+        # Searched for: the first page is full of other tests' orders by now.
+        found = staff.get("/api/admin/orders", params={"q": str(order_id)})
+        assert [row["id"] for row in found.json()] == [str(order_id)]
         assert staff.get("/api/admin/revenue").status_code == 403
         assert staff.get("/api/admin/users").status_code == 403
         assert client.get(f"/api/admin/orders/{order_id}").status_code == 403
@@ -3222,9 +3224,40 @@ def test_guest_recovery_and_explicit_claim(
             stranger.post("/api/order-claims", headers=headers, json=proof).status_code
             == 400
         )
-        assert owner.post("/api/order-claims", headers=headers, json=proof).json() == {
-            "order_id": order_id
-        }
+        with Session(engine) as db, db.begin():
+            sent = db.get_one(Order, UUID(order_id))
+            fault = ReturnPhoto(
+                order_id=sent.id,
+                owner_id=sent.principal,
+                created_at=database_time(db),
+            )
+            db.add(fault)
+            db.flush()
+            fault_id = fault.id
+        with (
+            Session(engine) as db,
+            Session(engine) as watch,
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            account = db.scalars(select(User.id).where(User.email == email)).one()
+            lock_photo_limit(db, account)
+            claiming = pool.submit(
+                owner.post, "/api/order-claims", headers=headers, json=proof
+            )
+            waiting = text(
+                """SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory'
+                AND classid = 15024 AND NOT granted)"""
+            )
+            # An upload that is being counted for this account goes first.
+            while not watch.scalar(waiting):
+                assert not claiming.done()
+                time.sleep(0.05)
+            db.rollback()
+            assert claiming.result(timeout=30).json() == {"order_id": order_id}
+        # Photos the guest sent count towards the limit of the account.
+        with Session(engine) as db:
+            moved = db.get_one(OrderClaim, UUID(order_id)).user_id
+            assert db.get_one(ReturnPhoto, fault_id).owner_id == moved
         assert (
             owner.post("/api/order-claims", headers=headers, json=proof).status_code
             == 400

@@ -51,8 +51,12 @@ class TokenBody(BaseModel):
     token: Annotated[SecretStr, Field(min_length=43, max_length=43)]
 
 
-class PasswordProof(TokenBody):
+class NewPassword(BaseModel):
     password: Annotated[SecretStr, Field(min_length=12, max_length=256)]
+
+
+class PasswordProof(TokenBody, NewPassword):
+    pass
 
 
 class SocialProof(TokenBody):
@@ -150,15 +154,32 @@ def forgot(data: Mailbox, request: Request, db: Database) -> Response:
     rate_limit(db, request, account=data.email)
     with db.begin():
         user_id = db.scalar(
-            select(User.id).where(
+            select(User.id)
+            .where(
                 func.lower(User.email) == data.email,
                 User.active,
                 User.password_hash.is_not(None),
             )
+            # A deletion under way empties this row: wait, then look again.
+            .with_for_update()
         )
         if user_id is not None:
             queue_proof(db, "reset", data.email, user_id=user_id)
     return Response(status_code=202, headers={"Cache-Control": "no-store"})
+
+
+def set_password(db: Session, user: User, data: NewPassword) -> None:
+    """The caller holds the user row. Links mailed before this stop working."""
+    user.password_hash = passwords.hash(data.password.get_secret_value())
+    db.execute(
+        update(MailProof)
+        .where(
+            MailProof.purpose == "reset",
+            MailProof.user_id == user.id,
+            MailProof.used_at.is_(None),
+        )
+        .values(used_at=func.clock_timestamp())
+    )
 
 
 @router.post("/auth/email/reset", status_code=204)
@@ -170,23 +191,9 @@ def reset(data: PasswordProof, request: Request, db: Database) -> Response:
             raise invalid_proof()
         user = db.get(User, candidate.user_id, with_for_update=True)
         proof = lock_proof(db, data, "reset")
-        if (
-            user is None
-            or not user.active
-            or not user.password_hash
-            or user.email.lower() != proof.email
-        ):
+        if user is None or not user.active or user.email.lower() != proof.email:
             raise invalid_proof()
-        user.password_hash = passwords.hash(data.password.get_secret_value())
+        set_password(db, user, data)
         user.email_verified_at = user.email_verified_at or func.clock_timestamp()
-        db.execute(
-            update(MailProof)
-            .where(
-                MailProof.purpose == "reset",
-                MailProof.user_id == user.id,
-                MailProof.used_at.is_(None),
-            )
-            .values(used_at=func.clock_timestamp())
-        )
         db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
     return Response(status_code=204, headers={"Cache-Control": "no-store"})

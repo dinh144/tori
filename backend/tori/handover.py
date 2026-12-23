@@ -97,7 +97,16 @@ def received(db: Session, order: Order, unit: OrderUnit) -> datetime | None:
     )
 
 
-def revision(order: Order, line: OrderLine) -> int | None:
+def revision(db: Session, order: Order, unit: OrderUnit, line: OrderLine) -> int | None:
+    swapped_in = db.scalar(
+        select(OrderHistory.details).where(
+            OrderHistory.order_id == order.id,
+            OrderHistory.operation.startswith("return:exchange:"),
+            OrderHistory.details["unit"].astext == str(unit.id),
+        )
+    )
+    if swapped_in is not None:
+        return int(swapped_in["revision"])
     return next(
         (
             item.get("variant_revision")
@@ -286,7 +295,9 @@ def append(
             mode="json",
             exclude={"previous", "unit_id", "bike_unit_id", "consent_reference"},
         )
-        facts.update(sku=line.sku, revision=revision(order, line), lot=unit.lot)
+        facts.update(
+            sku=line.sku, revision=revision(db, order, unit, line), lot=unit.lot
+        )
         if data.booking_id:
             booking = db.scalar(
                 select(Booking)
@@ -382,7 +393,7 @@ def card(
         "size": line.size,
         "finish": line.finish,
         "lot": bike.lot,
-        "revision": revision(order, line),
+        "revision": revision(db, order, bike, line),
         "received_at": when,
         "active": bike.disposition == "active",
         "media": media_view(media) if media and media.photo_reviewed_at else None,
@@ -616,7 +627,7 @@ def bike_parts(
     return parts(
         db,
         host,
-        revision(order, line),
+        revision(db, order, bike, line),
         line.media_id,
         bike.lot,
         events(db, bike.id),

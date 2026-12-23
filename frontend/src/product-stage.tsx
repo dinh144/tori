@@ -6,7 +6,7 @@ import type { BikeDetail, Display, Locale } from "./api";
 import { BrandLogo } from "./brand-logo";
 import { bikeParts, specValue } from "./bike-facts";
 import { AddToCart, PickupOnly } from "./cart";
-import { bikeCutout, cutouts, finishCutout } from "./cutouts";
+import { bikeCutout, cutoutFile, cutouts, finishCutout } from "./cutouts";
 import type { BikeCutout, Cutout } from "./cutouts";
 import { useBox, useReducedMotion } from "./home";
 import { RateCredit } from "./rate-credit";
@@ -113,7 +113,7 @@ function Swatch({ slug, finish }: { slug: string; finish: string }) {
   const key = finishCutout(slug, finish);
   if (!key) return null;
   const bike = bikeCutout(key);
-  return <span className="swatch" data-bike={!!bike || undefined} aria-hidden="true" style={{ backgroundImage: `url("/cutouts/${key}${bike ? "-280" : ""}.webp")` }} />;
+  return <span className="swatch" data-bike={!!bike || undefined} aria-hidden="true" style={{ backgroundImage: `url("${cutoutFile(key, bike ? 280 : undefined)}")` }} />;
 }
 
 /** A product on the wheel: name and colour beside it, its sizes on the rim, price and basket below. */

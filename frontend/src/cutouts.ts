@@ -96,6 +96,9 @@ export const cutouts: Record<string, Cutout> = {
   "wahoo-rpm-cadence-sensor": { w: 427, h: 347 },
 };
 
+/** The address of a cut-out. It changes with the pictures, so that a browser can keep them for a year. */
+export const cutoutFile = (key: string, width?: number) => `/cutouts/${key}${width ? `-${width}` : ""}.webp?v=${import.meta.env.VITE_CUTOUTS}`;
+
 /** The key of the cut-out that shows this colour, or undefined when there is no such photo. */
 export function finishCutout(slug: string, finish: string | null | undefined) {
   if (!cutouts[slug]) return;
