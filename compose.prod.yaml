@@ -84,6 +84,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       TORI_CHAT_PER_MINUTE: ${TORI_CHAT_PER_MINUTE:-12}
       TORI_ORDERS_PER_HALF_HOUR: ${TORI_ORDERS_PER_HALF_HOUR:-10}
+      TORI_ASSESSMENTS_PER_DAY: ${TORI_ASSESSMENTS_PER_DAY:-6}
     volumes:
       - product_photos:/var/lib/tori/product-photos
     networks: [default, database]
@@ -126,6 +127,7 @@ services:
       context: ./frontend
       args:
         VITE_STRIPE_PUBLISHABLE_KEY: ${VITE_STRIPE_PUBLISHABLE_KEY:-}
+        TORI_SITE: ${TORI_SITE:?Set TORI_SITE}
     mem_limit: 256m
     environment:
       TORI_SITE: ${TORI_SITE:?Set TORI_SITE}

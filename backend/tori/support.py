@@ -6,11 +6,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import audit_change
-from tori.auth import require_origin, token_hash
+from tori.auth import count_attempt, require_origin, token_hash
 from tori.checkout import lock_login_user
 from tori.db import Database
 from tori.models import (
@@ -26,6 +26,10 @@ from tori.rates import database_time, local_time
 
 router = APIRouter(prefix="/support")
 mutation = [Depends(require_origin)]
+max_open_threads = 3
+# In ten minutes: a line every twenty seconds is still a person.
+max_messages = 30
+inbox_size = 50
 
 
 class Send(BaseModel):
@@ -150,34 +154,56 @@ def require_bot_allowed(db: Session, customer_id: UUID, thread_id: UUID) -> None
 
 @router.get("/threads")
 def inbox(person: Principal, db: Database) -> Inbox:
-    query = select(SupportThread).order_by(SupportThread.created_at, SupportThread.id)
-    if person.operator:
-        query = query.where(~SupportThread.closed)
-    elif person.role == "guest":
-        query = query.where(SupportThread.order_id == person.id)
-    else:
-        claimed = select(OrderClaim.order_id).where(OrderClaim.user_id == person.id)
-        query = query.where(
-            (SupportThread.customer_id == person.id)
-            | SupportThread.order_id.in_(claimed)
-        )
-    waiting = (
-        select(SupportThread.id)
-        .outerjoin(User, User.id == SupportThread.claimant_id)
-        .where(
-            ~SupportThread.closed,
-            (User.id.is_(None)) | (~User.active) | (User.role == "customer"),
-        )
-        .order_by(SupportThread.created_at, SupportThread.id)
+    helping = and_(
+        User.id == SupportThread.claimant_id,
+        User.active,
+        User.role.in_(("admin", "staff")),
     )
-    positions = {key: i for i, key in enumerate(db.scalars(waiting), 1)}
-    items = []
-    for row in db.scalars(query):
-        if person.operator and row.id not in positions and row.claimant_id != person.id:
-            continue
-        item = view(db, row)
-        item.position = positions.get(row.id)
-        items.append(item)
+    waiting = (
+        select(
+            SupportThread.id,
+            func.row_number()
+            .over(order_by=(SupportThread.created_at, SupportThread.id))
+            .label("position"),
+        )
+        .outerjoin(User, helping)
+        .where(~SupportThread.closed, User.id.is_(None))
+        .subquery()
+    )
+    query = (
+        select(SupportThread, waiting.c.position, User.id)
+        .outerjoin(waiting, waiting.c.id == SupportThread.id)
+        .outerjoin(User, helping)
+    )
+    if person.operator:
+        # The queue moves up as chats are claimed, so the first ones are enough.
+        query = query.where(
+            ~SupportThread.closed,
+            or_(waiting.c.position <= inbox_size, User.id == person.id),
+        )
+    else:
+        if person.role == "guest":
+            query = query.where(SupportThread.order_id == person.id)
+        else:
+            claimed = select(OrderClaim.order_id).where(OrderClaim.user_id == person.id)
+            query = query.where(
+                (SupportThread.customer_id == person.id)
+                | SupportThread.order_id.in_(claimed)
+            )
+        query = query.order_by(
+            SupportThread.closed, SupportThread.created_at.desc()
+        ).limit(inbox_size)
+    items = [
+        Thread(
+            id=row.id,
+            created_at=row.created_at,
+            assigned=helper is not None,
+            closed=row.closed,
+            position=position,
+        )
+        for row, position, helper in db.execute(query)
+    ]
+    items.sort(key=lambda item: (item.created_at, item.id))
     opened, upcoming = availability(
         schedule(db), database_time(db).astimezone(local_time)
     )
@@ -204,6 +230,11 @@ def append(db: Session, thread: SupportThread, person: Actor, data: Send) -> Thr
     else:
         if thread.closed:
             raise HTTPException(409, "thread_closed")
+        if not person.operator:
+            now = database_time(db)
+            window = now.replace(minute=now.minute // 10 * 10, second=0, microsecond=0)
+            if count_attempt(db, f"support:{person.id}", window) > max_messages:
+                raise HTTPException(429, "too_many_messages", {"Retry-After": "600"})
         last = db.scalar(
             select(func.max(SupportMessage.seq)).where(
                 SupportMessage.thread_id == thread.id
@@ -241,6 +272,13 @@ def start(person: Principal, data: Start, db: Database) -> Thread:
         .with_for_update()
     )
     if not thread:
+        held = db.scalar(
+            select(func.count())
+            .select_from(SupportThread)
+            .filter_by(customer_id=customer, order_id=order, closed=False)
+        )
+        if (held or 0) >= max_open_threads:
+            raise HTTPException(409, "too_many_threads")
         thread = SupportThread(
             customer_id=customer, order_id=order, first_id=data.client_id
         )

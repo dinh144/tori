@@ -76,6 +76,13 @@ MIT License, Copyright (c) 2021 Thang Le Quoc. The permission notice above appli
 file. IDs, editor names and empty paths were removed; the drawing is unchanged. The mark belongs to
 VNPAY and is not covered by the licenses above. Tori uses it only to label this payment method.
 
+## Icons and share picture
+
+`favicon.ico`, `apple-touch-icon.png` and `icon-*.png` in `frontend/public` are renders of
+Tori's own bird mark (`favicon-32.svg`). `frontend/public/og.png` puts that mark and the name
+in Manrope next to `cutouts/canyon-grizl-6.webp`, Canyon's product photo (see below; original
+`source_url` for `canyon-grizl-6` in `backend/data/catalogue-real.json`).
+
 ## Product photos
 
 The pictures in `frontend/public/cutouts` are the manufacturers' product photos with

@@ -3,6 +3,7 @@ import os
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
+from ipaddress import IPv6Address, ip_address, ip_network
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -105,6 +106,20 @@ def count_attempt(db: Session, key: str, window: datetime) -> int:
     ).one()
 
 
+def client_address(request: Request) -> str:
+    """The address limits count by. One IPv6 visitor holds a whole /64 of them."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return host
+    if isinstance(address, IPv6Address):
+        if address.ipv4_mapped is None:
+            return str(ip_network((int(address), 64), strict=False))
+        return str(address.ipv4_mapped)
+    return host
+
+
 def rate_limit(
     db: Session,
     request: Request,
@@ -114,7 +129,7 @@ def rate_limit(
     chat: bool = False,
     order: bool = False,
 ) -> None:
-    client = request.client.host if request.client else "unknown"
+    client = client_address(request)
     limit = address_attempts
     if assessment:
         client = f"assessment:{client}"

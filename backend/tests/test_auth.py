@@ -134,6 +134,29 @@ def test_class_behind_one_address_signs_in_within_a_higher_ceiling(
     assert sign_in(client, email, "test-password").status_code == 429
 
 
+def test_one_ipv6_network_counts_as_one_address(
+    account: tuple[str, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("tori.auth.datetime", FixedClock)
+    email, _ = account
+    # A /64 of its own for each run; one home or phone can use every address in it.
+    run = uuid4().hex
+    network = f"2001:db8:{run[:4]}:{run[4:8]}"
+    for host in range(1, 13):
+        with TestClient(
+            app, base_url=origin, client=(f"{network}::{host:x}", 5000)
+        ) as client:
+            assert sign_in(client, email, "wrong").status_code == 401
+    with TestClient(app, base_url=origin, client=(f"{network}::ff", 5000)) as client:
+        assert sign_in(client, email, "wrong").status_code == 429
+    for other in ("2001:db9::1", "203.0.113.7", "::ffff:203.0.113.8"):
+        with TestClient(app, base_url=origin, client=(other, 5000)) as client:
+            assert sign_in(client, email, "wrong").status_code == 401
+    with Session(database_engine()) as db:
+        counted = set(db.scalars(select(LoginLimit.client)))
+    assert {"2001:db9::/64", "203.0.113.7", "203.0.113.8"} <= counted
+
+
 def test_role_changes_revoke_existing_sessions(account: tuple[str, TestClient]) -> None:
     email, client = account
     assert (

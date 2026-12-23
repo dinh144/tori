@@ -100,11 +100,11 @@ class ArticleSummary(BaseModel):
     title: str
     description: str
     published_at: datetime
+    cover_url: str | None
 
 
 class Article(ArticleSummary):
     body: str
-    cover_url: str | None
 
 
 def photo_url_allowed(url: str) -> bool:
@@ -165,6 +165,12 @@ def stored_cover(post: JournalPost) -> Cover | None:
     if post.cover_product_id is None or post.cover_url is None:
         return None
     return Cover(product_id=post.cover_product_id, url=post.cover_url)
+
+
+def shown_cover(db: Session, post: JournalPost) -> str | None:
+    """The stored cover, while its product still offers that photo."""
+    cover = stored_cover(post)
+    return cover.url if cover and cover_available(db, cover) else None
 
 
 def copy_for(post: JournalPost, locale: Language) -> Copy:
@@ -321,22 +327,27 @@ def articles(
     db: Database, response: Response, locale: Language = "vi"
 ) -> list[ArticleSummary]:
     response.headers["Cache-Control"] = "no-store"
-    title = JournalPost.title_vi if locale == "vi" else JournalPost.title_en
-    description = (
-        JournalPost.description_vi if locale == "vi" else JournalPost.description_en
-    )
-    rows = db.execute(
-        select(JournalPost.slug, title, description, JournalPost.published_at)
+    posts = db.scalars(
+        select(JournalPost)
         .where(JournalPost.state == "published")
         .order_by(JournalPost.published_at.desc(), JournalPost.slug)
     )
-    return [
-        ArticleSummary(
-            slug=slug, title=heading, description=summary, published_at=published_at
+    found = []
+    for post in posts:
+        if post.published_at is None:
+            continue
+        copy = copy_for(post, locale)
+        found.append(
+            ArticleSummary(
+                slug=post.slug,
+                title=copy.title,
+                description=copy.description,
+                published_at=post.published_at,
+                # shortcut: one photo lookup per article; batch it past a few dozen.
+                cover_url=shown_cover(db, post),
+            )
         )
-        for slug, heading, summary, published_at in rows
-        if published_at is not None
-    ]
+    return found
 
 
 @router.get("/journal/{slug}")
@@ -347,7 +358,6 @@ def article(
     post = find_post(db, slug, published=True)
     if post.published_at is None:
         raise HTTPException(404, "Journal post not found")
-    cover = stored_cover(post)
     copy = copy_for(post, locale)
     return Article(
         slug=post.slug,
@@ -355,7 +365,7 @@ def article(
         description=copy.description,
         body=copy.body,
         published_at=post.published_at,
-        cover_url=cover.url if cover and cover_available(db, cover) else None,
+        cover_url=shown_cover(db, post),
     )
 
 

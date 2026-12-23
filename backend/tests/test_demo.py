@@ -1,6 +1,7 @@
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -228,3 +229,30 @@ def test_checkout_provinces_match_the_delivery_areas() -> None:
         [row[field] for field in fields] for row in areas
     ]
     assert sum(len(row["wards"]) for row in picker) == 3321
+
+
+def test_journal_is_added_once_and_keeps_edits(empty_database: None) -> None:
+    assert run("alembic", "upgrade", "head")[0] == 0
+    code, output = run("tori.demo")
+    assert code == 0 and "Added 4 journal articles." in output, output
+    with database_engine().begin() as db:
+        db.execute(
+            text(
+                "UPDATE journal_posts SET title_vi = 'Edited' WHERE slug = 'chon-co-xe'"
+            )
+        )
+        covers = db.scalar(text("SELECT count(cover_url) FROM journal_posts"))
+    assert covers == 4
+    code, output = run("tori.demo", "--journal-only")
+    assert code == 0 and "Added 0 journal articles." in output, output
+    with TestClient(app, base_url=origin) as client:
+        for locale in ("vi", "en"):
+            listed = client.get(f"/api/journal?locale={locale}").json()
+            assert len(listed) == 4
+            for post in listed:
+                article = client.get(f"/api/journal/{post['slug']}?locale={locale}")
+                assert article.json()["body"]
+                words = len(re.sub(r"\]\([^)]*\)", "]", article.json()["body"]).split())
+                assert 400 <= words <= 700, (post["slug"], locale, words)
+        edited = client.get("/api/journal/chon-co-xe?locale=vi").json()
+        assert edited["title"] == "Edited"

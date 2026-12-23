@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from tori.auth import current_user, require_origin
 from tori.availability import sellable_quantity
@@ -27,6 +27,7 @@ from tori.models import Inventory, Product, Setup, SetupItem, Store, User, Varia
 from tori.rates import database_time
 
 router = APIRouter()
+max_setups = 50
 PositiveInt = Annotated[int, Field(gt=0, le=2_147_483_647)]
 SelectionText = Annotated[
     str, StringConstraints(min_length=1, max_length=128, pattern=r"^[^\x00]+$")
@@ -213,6 +214,11 @@ def save_setup(
             if setup.request_digest != digest:
                 raise conflict("idempotency_payload_changed")
             return read_receipt(db, setup)
+        saved_setups = db.scalar(
+            select(func.count()).select_from(Setup).where(Setup.user_id == user.id)
+        )
+        if (saved_setups or 0) >= max_setups:
+            raise conflict("setup_limit")
         variants, _ = current_goods(db, data.items)
         bike = next(item for item in data.items if item.mode == "bike")
         saved = []

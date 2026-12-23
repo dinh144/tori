@@ -112,7 +112,7 @@ for (const scheme of ["light", "dark"] as const) {
       await footerLink.focus();
       await footerLink.press("Enter");
       await expect(page.getByRole("heading", { name: "Nhật ký" })).toBeVisible();
-      await expect(page.locator(`a[href='/journal/${visible}']`)).toHaveText(content.vi.title);
+      await expect(page.locator(`a[href='/journal/${visible}']`)).toHaveAccessibleName(content.vi.title);
       await expect(page.locator(`a[href='/journal/${hidden}']`)).toHaveCount(0);
       await expect(page).toHaveTitle("Nhật ký | Tori");
       await expect(page.locator('head meta[name="description"]')).toHaveCount(1);
@@ -139,3 +139,42 @@ for (const scheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test("the first articles are listed and link to the size finder", async ({ page }) => {
+  await page.goto("/journal");
+  await page.getByRole("link", { name: "Chọn cỡ xe đạp vừa người" }).click();
+  const article = page.getByRole("article");
+  await expect(article.getByRole("heading", { level: 2, name: "Nguồn tham khảo" })).toBeVisible();
+  await article.getByRole("link", { name: "Tìm cỡ xe" }).click();
+  await expect(page).toHaveURL("/fit");
+});
+
+test("each card is one link with a cover, and dashes become a list", async ({ page }) => {
+  await page.goto("/journal");
+  const card = page.getByRole("listitem").filter({ has: page.locator("a[href='/journal/chon-mu-bao-hiem']") });
+  await expect(card.getByRole("link")).toHaveCount(1);
+  await card.locator("img").scrollIntoViewIfNeeded();
+  await expect(card.locator("img")).toHaveJSProperty("complete", true);
+  await card.locator("img").click();
+  const article = page.getByRole("article");
+  await expect(article.getByRole("listitem").first()).toBeVisible();
+  await expect(article.getByText(/^- /)).toHaveCount(0);
+});
+
+test("every internal link in the first articles opens a real page", async ({ page }) => {
+  test.slow();
+  const links = new Set<string>();
+  for (const slug of ["chon-co-xe", "chon-loai-xe", "cham-soc-xe-moi", "chon-mu-bao-hiem"]) {
+    for (const locale of ["vi", "en"]) {
+      const { body } = await (await page.request.get(`/api/journal/${slug}?locale=${locale}`)).json() as { body: string };
+      for (const match of body.matchAll(/\]\((\/[^)]*)\)/g)) links.add(match[1]);
+    }
+  }
+  expect(links.size).toBeGreaterThan(5);
+  for (const link of links) {
+    await page.goto(link);
+    await expect(page.getByRole("heading", { level: 1 }), link).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("main"), link).not.toContainText(/Không tìm thấy|not found|Không có sản phẩm phù hợp/i);
+  }
+});

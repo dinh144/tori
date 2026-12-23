@@ -148,7 +148,8 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
     const url = page.url();
     const orderURL = new URL(`/api/orders/${firstOrder}`, url).href;
     expect((await stranger.request.get(orderURL)).status()).toBe(401);
-    expect((await stranger.request.get(new URL("/api/cart", url).href)).ok()).toBe(true);
+    // Looking at a cart starts no guest session any more, so ask for one.
+    expect((await stranger.request.post(new URL("/api/bookings/assessment-session", url).href, { headers: { Origin: new URL(url).origin } })).status()).toBe(204);
     expect((await stranger.request.get(orderURL)).status()).toBe(404);
     await stranger.goto(url);
     await expect(stranger.getByText(/Không thể mở đơn hàng/)).toBeVisible();
