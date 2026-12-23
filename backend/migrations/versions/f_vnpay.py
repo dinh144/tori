@@ -47,7 +47,7 @@ def upgrade() -> None:
         sa.Column("order_id", sa.Uuid(), nullable=False),
         sa.Column("number", sa.Text(), nullable=False),
         sa.Column("reason", sa.Text(), nullable=False),
-        sa.Column("provider_amount", sa.BigInteger(), nullable=True),
+        sa.Column("provider_amount", sa.BigInteger(), nullable=False),
         sa.Column("final", sa.Boolean(), nullable=False),
         sa.Column(
             "recorded_at",
@@ -63,7 +63,9 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["order_id"], ["orders.id"], name=op.f("fk_payment_debits_order_id_orders")
         ),
-        sa.PrimaryKeyConstraint("order_id", "number", name=op.f("pk_payment_debits")),
+        sa.PrimaryKeyConstraint(
+            "order_id", "number", "provider_amount", name=op.f("pk_payment_debits")
+        ),
     )
 
 

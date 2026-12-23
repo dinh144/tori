@@ -239,9 +239,7 @@ def order_detail(
                 DeskDebit(
                     number=row.number,
                     reason=row.reason,
-                    amount=None
-                    if row.provider_amount is None
-                    else row.provider_amount / 100,
+                    amount=row.provider_amount / 100 or None,
                 )
                 for row in db.scalars(
                     select(PaymentDebit)

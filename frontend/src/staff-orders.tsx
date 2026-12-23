@@ -109,7 +109,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
       <p className="staff-id">{data.id} · {statusLabel(data.state, locale)}</p>
       {!!data.payment_reviews.length && <p role="alert">{reviewText(data.payment_reviews, locale)}</p>}
       {!!data.payment_debits?.length && <section className="admin-panel"><h2>{vi ? "Tiền ở VNPay cần xử lý" : "Money at VNPay to deal with"}</h2>
-        <ul>{data.payment_debits.map((debit) => <li key={debit.number}>
+        <ul>{data.payment_debits.map((debit) => <li key={`${debit.number}:${debit.amount}`}>
           {vi ? "Mã giao dịch" : "Transaction"} <strong>{debit.number || "?"}</strong> · {debit.amount === null ? "?" : formatPrice(debit.amount, locale, "VND")} · {reviewReasons[debit.reason]?.[locale] ?? debit.reason}
         </li>)}</ul></section>}
       <section className="admin-panel"><h2>{vi ? "Sản phẩm" : "Items"}</h2>

@@ -38,6 +38,7 @@ from tori.rates import database_time
 from tori.refunds import ChargeSnapshot, ProviderRefund, RefundStatus, refund_tick
 from tori.vnpay import (
     Outcome,
+    UnprovenNotFound,
     Vnpay,
     VnpayClient,
     client_ip,
@@ -62,6 +63,9 @@ fresh, fresh_wait, later_wait = (
     timedelta(hours=1),
 )
 closed_watch = timedelta(days=1)
+# "Not found" without a valid signature is weaker, so the order waits longer. Closing it
+# frees the customer's cart, and money that still arrives is refunded in full.
+unproven_grace = timedelta(hours=1)
 
 
 def created_at(order: Order) -> datetime:
@@ -128,16 +132,15 @@ def record_debit(
         reason=reason,
         provider_amount=int(amount)
         if amount.isascii() and amount.isdigit() and len(amount) <= 18
-        else None,
+        else 0,
         final=final,
     )
     new = row.excluded
     db.execute(
         row.on_conflict_do_update(
-            index_elements=["order_id", "number"],
+            index_elements=["order_id", "number", "provider_amount"],
             set_={
                 "reason": new.reason,
-                "provider_amount": new.provider_amount,
                 "final": new.final,
                 "resolved_at": None,
             },
@@ -154,15 +157,18 @@ def record_debit(
 
 
 def suspected(db: Session, order_id: UUID) -> set[str]:
-    return set(
-        db.scalars(
+    """Without a usable number no later answer can be about the same transaction."""
+    return {
+        number
+        for number in db.scalars(
             select(PaymentDebit.number).where(
                 PaymentDebit.order_id == order_id,
                 PaymentDebit.reason == "payment_suspected",
                 PaymentDebit.resolved_at.is_(None),
             )
         )
-    )
+        if transaction_number(number)
+    }
 
 
 def settle(
@@ -173,6 +179,7 @@ def settle(
     raw_amount: str,
     number: str,
     asked_about: AbstractSet[str] = frozenset(),
+    grace: timedelta = closing_grace,
 ) -> tuple[str, str]:
     """Apply an authenticated answer and return VNPay's RspCode and Message.
 
@@ -206,7 +213,14 @@ def settle(
     usable = transaction_number(number)
     if result == "review" or result == "paid" and not usable:
         payment.last_checked_at = now
-        record_debit(db, order.id, number, raw_amount, "payment_suspected", final=False)
+        record_debit(
+            db,
+            order.id,
+            number,
+            raw_amount,
+            "payment_suspected",
+            final=result == "paid",
+        )
         if result == "paid":
             return "99", "Invalid transaction number"
         return "00", "Confirm Success"
@@ -227,7 +241,7 @@ def settle(
             # The bank took money, so this answer must not release the stock.
             payment.last_checked_at = now
             return "00", "Confirm Success"
-        if now >= order.deadline + closing_grace:
+        if now >= order.deadline + grace:
             # Unpaid after the link ended. Money that still arrives is refunded in full.
             result = "failed"
     kept = payment.review_reason
@@ -337,18 +351,20 @@ def check_order(engine: Engine, client: VnpayClient, order_id: UUID) -> None:
     with Session(engine) as db:
         created = created_at(db.get_one(Order, order_id))
         asked_about = suspected(db, order_id)
-    found = client.query(order_id, created)
+    grace = closing_grace
+    try:
+        found = client.query(order_id, created)
+    except UnprovenNotFound:
+        found, grace = None, unproven_grace
     if found is not None and found.kind != "01":
         raise ValueError("Expected the payment itself")
     with Session(engine) as db, db.begin():
         order = locked_order(db, order_id)
         payment = db.get(Payment, order_id, with_for_update=True)
         assert order is not None and payment is not None
-        if payment.provider_intent_id is not None:
-            return
+        unpaid = str(payment.expected_minor * 100)
         if found is None:
-            unpaid = str(payment.expected_minor * 100)
-            settle(db, order, payment, "open", unpaid, "")
+            settle(db, order, payment, "open", unpaid, "", grace=grace)
             return
         result = outcome(found.status)
         if (
@@ -357,6 +373,9 @@ def check_order(engine: Engine, client: VnpayClient, order_id: UUID) -> None:
         ):
             raise ValueError("VNPay amount does not match the order")
         settle(db, order, payment, result, found.amount, found.number, asked_about)
+        if result == "review" or payment.provider_intent_id is None:
+            # Once a person dealt with that money, it no longer holds the order.
+            settle(db, order, payment, "open", unpaid, "")
 
 
 def close_unopened(engine: Engine, limit: int) -> None:

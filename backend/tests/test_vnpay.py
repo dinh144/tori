@@ -249,7 +249,7 @@ class FakeVnpay:
             "" if refund else " PromotionCode PromotionAmount"
         )
         hashed = "|".join(answer.get(name, "") for name in names.split())
-        answer["SecureHash"] = sha512(hashed, self.key)
+        answer["SecureHash"] = self.answer.get("SecureHash", sha512(hashed, self.key))
         return httpx.Response(
             200, json={f"vnp_{name}": value for name, value in answer.items()}
         )
@@ -1168,19 +1168,142 @@ def test_paid_without_a_usable_number_is_kept_for_staff(
     assert captures(order_id) == []
 
 
+@pytest.mark.parametrize("number", ["", "0"])
+@pytest.mark.parametrize("status", ["00", "07"])
+def test_failed_attempt_without_a_number_never_clears_a_debit(
+    checkout_data: Data, vnpay: FakeVnpay, number: str, status: str
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id, status=status)
+    taken = vnpay.ipn(order_id, status, vnp_TransactionNo=number)
+    call(checkout_data[0], taken)
+    vnpay.pay(order_id, status="02")
+    vnpay.payments[order_id.hex]["TransactionNo"] = number
+    shift(order_id, deadline=timedelta(hours=1), checked=timedelta(hours=2))
+    tick(vnpay)
+    assert queries(vnpay, order_id) == 1
+    assert states(order_id) == ("pending", "pending", "payment_suspected")
+    assert held(order_id) == {"active"}
+
+
+@pytest.mark.parametrize("number", ["", "0"])
+def test_debits_without_a_number_do_not_replace_each_other(
+    checkout_data: Data, vnpay: FakeVnpay, number: str
+) -> None:
+    client = checkout_data[0]
+    order_id = opened_order(checkout_data)
+
+    def takes(amount: int, status: str = "00") -> None:
+        vnpay.pay(order_id, amount=amount, status=status)
+        call(client, vnpay.ipn(order_id, status, vnp_TransactionNo=number))
+
+    takes(10_000)
+    takes(20_000)
+    wrong = [(number, "settlement_mismatch", amount) for amount in (1000000, 2000000)]
+    assert debits(order_id) == wrong
+    takes(price, "07")
+    close_debits(order_id)
+    # Closed as a suspicion, and then really paid: a person has to see it again.
+    takes(price)
+    assert debits(order_id) == [(number, "payment_suspected", price * 100)]
+    takes(price, "07")
+    close_debits(order_id)
+    takes(price)
+    takes(10_000)
+    assert debits(order_id) == [], "A repeated call opened a closed row"
+
+
+@pytest.mark.parametrize("status", ["00", "07"])
+@pytest.mark.parametrize("amount", [price, 10_000])
+def test_other_payment_in_an_answer_that_an_ipn_overtook_is_kept(
+    checkout_data: Data, vnpay: FakeVnpay, status: str, amount: int
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id)
+    paid = vnpay.ipn(order_id)
+    other = vnpay.pay(order_id, status=status, amount=amount)
+
+    def overtake(body: dict[str, str]) -> None:
+        assert call(checkout_data[0], paid) == "00"
+
+    vnpay.after = overtake
+    shift(order_id, sent=timedelta(minutes=5))
+    tick(vnpay)
+    reason = "second_payment" if amount == price else "settlement_mismatch"
+    assert debits(order_id) == [(other, reason, amount * 100)]
+    assert states(order_id) == ("kept", "captured", reason)
+
+
+@pytest.mark.parametrize(("status", "amount"), [("00", 10_000), ("07", price)])
+def test_order_is_closed_after_a_person_dealt_with_its_debit(
+    checkout_data: Data, vnpay: FakeVnpay, status: str, amount: int
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id, status=status, amount=amount)
+    call(checkout_data[0], vnpay.ipn(order_id, status))
+    shift(order_id, deadline=timedelta(hours=1), checked=timedelta(hours=2))
+    tick(vnpay)
+    assert held(order_id) == {"active"}, "Nobody has looked at the money yet"
+    close_debits(order_id)
+    shift(order_id, checked=timedelta(hours=2))
+    tick(vnpay)
+    assert states(order_id) == ("closed", "closed", None)
+    order_with_vnpay(checkout_data)
+
+
 # querydr
 
 
-@pytest.mark.parametrize("wrong", ["signature", "TmnCode", "TxnRef"])
-def test_unchecked_not_found_decides_nothing(
+@pytest.mark.parametrize("signature", ["missing", "wrong"])
+@pytest.mark.parametrize("bare", [False, True])
+def test_unproven_not_found_frees_the_cart_later_and_late_money_goes_back(
+    checkout_data: Data, vnpay: FakeVnpay, signature: str, bare: bool
+) -> None:
+    client = checkout_data[0]
+    order_id = opened_order(checkout_data)
+    if signature == "missing":
+        vnpay.answer["SecureHash"] = ""
+    else:
+        vnpay.key = "someone-else"
+    if bare:
+        vnpay.answer |= {"TmnCode": "", "TxnRef": "", "Command": ""}
+    shift(order_id, deadline=timedelta(minutes=50), checked=timedelta(hours=2))
+    tick(vnpay)
+    assert states(order_id) == ("checking", "pending", None), "Money may still arrive"
+    shift(order_id, deadline=timedelta(minutes=61), checked=timedelta(hours=2))
+    tick(vnpay)
+    assert states(order_id) == ("closed", "closed", None)
+    # The cart is free, and money that arrives after all is returned in full.
+    second = order_with_vnpay(checkout_data)
+    vnpay.answer, vnpay.key = {}, secret
+    vnpay.pay(order_id)
+    assert call(client, vnpay.ipn(order_id)) == "00"
+    assert captures(order_id) == [("vnpay", "reversal", price)]
+    assert refund_state(only_refund(order_id)) == ("due", None)
+    assert states(second)[0] == "pending"
+
+
+def test_unproven_not_found_never_ends_a_suspicion(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id, status="07")
+    assert call(checkout_data[0], vnpay.ipn(order_id, "07")) == "00"
+    vnpay.payments.clear()
+    vnpay.answer["SecureHash"] = ""
+    shift(order_id, deadline=timedelta(hours=5), checked=timedelta(hours=2))
+    tick(vnpay)
+    assert held(order_id) == {"active"}
+    assert states(order_id) == ("pending", "pending", "payment_suspected")
+
+
+@pytest.mark.parametrize("wrong", ["TmnCode", "TxnRef", "Command"])
+def test_not_found_about_something_else_decides_nothing(
     checkout_data: Data, vnpay: FakeVnpay, wrong: str
 ) -> None:
     order_id = opened_order(checkout_data)
-    if wrong == "signature":
-        vnpay.key = "someone-else"
-    else:
-        vnpay.answer = {wrong: "SOMEELSE"}
-    shift(order_id, deadline=timedelta(hours=1), checked=timedelta(hours=2))
+    vnpay.answer = {wrong: "SOMEELSE", "SecureHash": ""}
+    shift(order_id, deadline=timedelta(hours=2), checked=timedelta(hours=2))
     tick(vnpay)
     assert queries(vnpay, order_id) == 1
     assert states(order_id) == ("checking", "pending", None)

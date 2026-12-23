@@ -36,6 +36,10 @@ class NotSent(OSError):
     """The connection failed before VNPay could receive the request."""
 
 
+class UnprovenNotFound(OSError):
+    """The official host says "not found", but no valid signature proves it."""
+
+
 class Rejected(Exception):
     """VNPay answered that it did not accept the request."""
 
@@ -275,10 +279,16 @@ class VnpayClient:
         try:
             found = self._transaction(answer, "querydr", order_id, *promotion)
         except ValueError:
-            if code == "91":
-                # Proves nothing, and is no sign of a wrong record either.
-                raise OSError("VNPay did not sign its answer") from None
-            raise
+            if code == "00":
+                raise
+            about = {
+                "vnp_Command": "querydr",
+                "vnp_TmnCode": self.config.tmn_code,
+                "vnp_TxnRef": order_id.hex,
+            }
+            if any(answer.get(name) not in (None, "", about[name]) for name in about):
+                raise OSError("VNPay answered about something else") from None
+            raise UnprovenNotFound from None
         return found if code == "00" else None
 
     def refund(

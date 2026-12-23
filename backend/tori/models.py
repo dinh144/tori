@@ -1028,8 +1028,11 @@ class PaymentDebit(Base):
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), primary_key=True)
     number: Mapped[str] = mapped_column(Text, primary_key=True)
     reason: Mapped[str] = mapped_column(Text)
-    # As VNPay sends it, VND times 100. Null when it was not a number.
-    provider_amount: Mapped[int | None] = mapped_column(BigInteger)
+    # As VNPay sends it, VND times 100. 0 when it was not a number. Part of the key,
+    # because VNPay can leave the number out for two different debits.
+    provider_amount: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=False
+    )
     final: Mapped[bool]
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()

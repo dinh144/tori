@@ -209,7 +209,7 @@ Give VNPay this IPN address: `<public HTTPS origin>/api/webhooks/vnpay`. VNPay c
 - One VNPay order can be 5,000 to 499,999,999 VND. The minimum is VNPay's; it publishes [no maximum of its own](https://sandbox.vnpayment.vn/apis/docs/faqs/), only the customer's limit at the bank, so Tori uses the [cap of an interbank transfer](https://napas.com.vn/dich-vu-chuyen-tien-nhanh). A card order stops at 99,999,999. Cash at the counter has no maximum.
 - The reference is the order ID without dashes. A new attempt after a failure is a new order with a new reference. If the first attempt turns out to be paid later, all of that money is refunded.
 - Only a signed IPN or a signed `querydr` answer confirms money. The worker asks once a minute during the first hour and then once an hour. It asks about closed unpaid orders for one day.
-- VNPay has no way to end a link early. An order without payment closes 15 minutes after the link expired.
+- VNPay has no way to end a link early. An order without payment closes 15 minutes after the link expired, or one hour after it when VNPay's "not found" (code 91) has no valid signature. Money that arrives after that is refunded in full.
 - Refunds use the normal refund flow. VNPay does not promise that a repeated refund request is harmless, and it offers no list of refunds. So Tori never repeats a refund whose outcome is unknown, and it cannot see refunds made in VNPay's own portal. Refund VNPay orders only in Tori, otherwise the same item can be refunded twice.
 
 The rules come from VNPay's [payment](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html) and [query and refund](https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr&refund.html) pages, read on 22 December 2026. For a [test payment](https://sandbox.vnpayment.vn/apis/vnpay-demo/), choose the bank NCB, card `9704198526191432198`, name `NGUYEN VAN A`, issue date `07/15`, OTP `123456`.
@@ -224,10 +224,10 @@ The staff order list shows the reason, and the order page shows the number and a
   UPDATE payment_debits SET resolved_at = now() WHERE order_id = '<order-id>' AND number = '<transaction number>';
   ```
 
-  If the order is still open and no other payment for it is expected, close it with step 1 above.
+  Two transactions can have no number; then add `AND provider_amount = <amount times 100>`. If the order is still open, the worker closes it and frees the cart, at most about an hour later.
 - **Suspicious payment (code 07).** VNPay waits for the shop: accept or reject the transaction in the merchant portal ([specification 2.1.0](https://sandbox.vnpayment.vn/apis/files/VNPAY%20Payment%20Gateway_Techspec%202.1.0-VN.pdf), page 32). Until then the stock stays held. The worker asks VNPay again and settles or closes the order by itself. If VNPay never gives a final answer, treat it like the case above.
 - **The record does not match the order.** VNPay's answer had a wrong signature, code or reference. Compare the order with the portal, then clear the flag: `UPDATE payments SET review_reason = NULL WHERE order_id = '<order-id>';`
-- **No final result yet.** VNPay did not give a signed answer for a day. If the portal has no payment for the order, close it with step 1 above.
+- **No final result yet.** VNPay did not answer for a day. If the portal has no payment for the order, close it with step 1 above.
 
 ### Decide a VNPay refund that needs review
 
