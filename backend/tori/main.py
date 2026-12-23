@@ -14,6 +14,7 @@ from tori.admin import router as admin_router
 from tori.admin_csv import router as admin_csv_router
 from tori.aftercare import router as aftercare_router
 from tori.assistant import router as assistant_router
+from tori.assistant_ai import history_router as assistant_history_router
 from tori.assistant_ai import router as assistant_ai_router
 from tori.assistant_budget import router as assistant_budget_router
 from tori.assistant_questions import router as assistant_questions_router
@@ -104,6 +105,7 @@ app.include_router(staff_desk_router, prefix="/api")
 app.include_router(staff_operations_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")
 app.include_router(assistant_ai_router, prefix="/api")
+app.include_router(assistant_history_router, prefix="/api")
 app.include_router(assistant_budget_router, prefix="/api")
 app.include_router(assistant_questions_router, prefix="/api")
 app.include_router(support_router, prefix="/api")

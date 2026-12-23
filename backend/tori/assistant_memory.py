@@ -74,6 +74,10 @@ def recall(db: Session, owner: Owner) -> list[Exchange]:
     return kept
 
 
+def forget(db: Session, owner: Owner) -> None:
+    db.execute(delete(AssistantExchange).where(owner.rows()))
+
+
 def remember(owner: Owner, question: str, answer: str, product_ids: list[str]) -> None:
     with Session(database_engine()) as db, db.begin():
         db.execute(text("SET LOCAL statement_timeout = '2s'"))

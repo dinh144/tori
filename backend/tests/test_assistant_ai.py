@@ -47,6 +47,7 @@ from tori.models import (
     CartLine,
     Checkout,
     GuestSession,
+    Inventory,
     LoginLimit,
     Product,
     ProductFinish,
@@ -1227,7 +1228,7 @@ def test_a_named_product_is_looked_up_before_the_model_is_asked(
     use_server(monkeypatch, server)
     answer = ask(client, f"zefira {model} gia bn")
     assert [name for name, _ in answer] == [
-        *("status", "status", "status", "cards", "text", "done")
+        *("status", "status", "status", "cards", "text", "actions", "done")
     ]
     _, running, done = of(answer, "status")
     assert running == {"step": 1, "tool": "get_products"}
@@ -1321,6 +1322,89 @@ def test_the_stock_step_of_an_accessory_tells_its_options_and_no_sku(
     assert step["options"] == {"size": "M", "finish": "Blue"}
     assert step["names"] == [f"Tori {sku}"]
     assert code not in str(step)
+
+
+def test_a_fallback_shows_a_bike_with_two_colours_once(shop: Data) -> None:
+    client, sku, stores = shop
+    with Session(database_engine()) as db, db.begin():
+        first = db.scalar(select(Variant).where(Variant.sku == sku))
+        assert first is not None
+        first.price_vnd = 1_000  # The cheapest bikes come first.
+        db.add(ProductFinish(product_id=first.product_id, name="Blue"))
+        db.flush()
+        second = Variant(
+            product_id=first.product_id,
+            bike_id=first.bike_id,
+            sku=f"{sku}-blue",
+            size=first.size,
+            finish="Blue",
+            options={"size": first.options["size"], "finish": "Blue"},
+            price_vnd=first.price_vnd,
+        )
+        db.add(second)
+        db.flush()
+        db.add(Inventory(store_id=stores[0], variant_id=second.id, on_hand=1))
+    filters = {"locale": "vi", "style": "city", "size": "M", "budget_vnd": 1_000}
+    (cards,) = of(ask(client, "Tìm xe", filters=filters), "cards")
+    slugs = [card["slug"] for card in cards["items"]]
+    assert sku in slugs and len(slugs) == len(set(slugs))
+
+
+def test_a_reload_gets_the_conversation_back_and_only_its_own(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sku, _ = shop
+    path = "/api/chat/history"
+    empty = client.get(path)
+    assert empty.json() == {"turns": [], "product_ids": []}
+    assert empty.headers["cache-control"] == "no-store"
+    assert "set-cookie" not in empty.headers  # Reading makes no guest session.
+    use_server(
+        monkeypatch,
+        Server([[("get_products", {"product_ids": [sku]})], ["Đây là mẫu này."]]),
+    )
+    ask(client, "Xem xe này, gọi 0912345678")
+    kept = client.get(path).json()
+    (turn,) = kept["turns"]
+    assert turn["answer"] == "Đây là mẫu này." and "0912345678" not in str(kept)
+    assert kept["product_ids"] == [sku]
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as other:
+        assert other.get(path).json()["turns"] == []
+        assert other.delete(path, headers=headers).status_code == 204
+    assert client.delete(path).status_code == 403
+    assert len(client.get(path).json()["turns"]) == 1
+    assert client.delete(path, headers=headers).status_code == 204
+    assert client.get(path).json()["turns"] == []
+
+
+def test_page_actions_come_from_tool_results_only(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sku, _ = shop
+    search = {"kind": "bike", "category": "city", "max_price_vnd": 7_000_000}
+    use_server(monkeypatch, Server([[("search_products", search)], ["Vâng."]]))
+    events = ask(client, "Tìm xe đi phố dưới 7 triệu")
+    (actions,) = of(events, "actions")
+    filters = {"category": "city", "max_price_vnd": 7_000_000}
+    assert {"kind": "filters", "filters": filters} in actions
+    assert [name for name, _ in events][-2:] == ["actions", "done"]
+    # A search with words the list cannot filter by gets no filter button.
+    use_server(
+        monkeypatch,
+        Server(
+            [
+                [("search_products", {"kind": "bike", "keywords": sku})],
+                [("search_products", {"kind": "bike", "category": "no-such"})],
+                ["Mở https://evil.test nhé."],
+            ]
+        ),
+    )
+    (actions,) = of(ask(client, "Tìm xe"), "actions")
+    assert actions == [
+        {"kind": "open", "bikes": [{"slug": sku, "name": f"Tori {sku}"}]}
+    ]
+    use_server(monkeypatch, Server([["Chào bạn."]]))
+    assert of(ask(client, "Chào"), "actions") == []
 
 
 def test_a_fallback_tells_what_the_bike_filter_found(shop: Data) -> None:

@@ -16,20 +16,21 @@ from anyio import CancelScope
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import Field, JsonValue, StrictBool
+from pydantic import BaseModel, Field, JsonValue, StrictBool
 from sqlalchemy import and_, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from tori.assistant import Input, Preferences, recommendations
+from tori.assistant import Choice, Input, Preferences, recommendations
 from tori.assistant_budget import Reservation, record, reserve, settle
 from tori.assistant_grounding import Grounding, Kind
-from tori.assistant_memory import Exchange, Owner, recall, remember
+from tori.assistant_memory import Exchange, Owner, forget, recall, remember
 from tori.assistant_privacy import model_text
 from tori.assistant_tools import (
     TOOLS,
     Card,
     Details,
+    Search,
     Slug,
     ToolResult,
     details,
@@ -46,6 +47,9 @@ from tori.support import require_bot_allowed
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_origin)])
+history_router = (
+    APIRouter()
+)  # A page load reads it, and a browser sends no origin then.
 MODEL = "claude-haiku-5-5"
 EFFORT: Literal["low", "medium"] = "low"
 ROUNDS = 4
@@ -163,6 +167,7 @@ class Turn:
     stops: list[str] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
     steps: int = 0
+    filters: dict[str, JsonValue] | None = None
     id: UUID = field(default_factory=uuid4)
 
     def step(self, tool: str, **found: JsonValue) -> ServerSentEvent:
@@ -186,6 +191,32 @@ class Turn:
 
 def guest_owner(guest: GuestSession) -> Owner:
     return Owner(guest_id=guest.id, conversation=guest.conversation)
+
+
+def page_actions(turn: Turn) -> list[dict[str, JsonValue]]:
+    """Buttons the visitor may press: the pages of what the tools really returned."""
+    bikes: list[JsonValue] = [
+        {"slug": card.slug, "name": card.name}
+        for card in turn.cards.values()
+        if card.kind == "bike"
+    ]
+    actions: list[dict[str, JsonValue]] = []
+    if len(bikes) == 1:
+        actions.append({"kind": "open", "bikes": bikes})
+    elif len(bikes) in {2, 3}:
+        actions.append({"kind": "compare", "bikes": bikes})
+    if turn.filters:
+        actions.append({"kind": "filters", "filters": dict(turn.filters)})
+    return actions
+
+
+def bike_filters(arguments: object) -> dict[str, JsonValue] | None:
+    """The filters of the bike list that show the same search, if it can."""
+    search = Search.model_validate(arguments)
+    if search.kind != "bike" or search.keywords:
+        return None
+    names = {"category", "size", "min_price_vnd", "max_price_vnd", "in_stock"}
+    return search.model_dump(include=names, exclude_defaults=True)
 
 
 def start_turn(
@@ -354,6 +385,10 @@ def default_cards(turn: Turn) -> list[Card]:
     if filters is None:
         return []
     with Session(database_engine()) as db:
+        # A row per colour, cheapest first: a bike is one card.
+        bikes: dict[str, Choice] = {}
+        for choice in recommendations(filters, db):
+            bikes.setdefault(choice.slug, choice)
         return [
             Card(
                 slug=card.slug,
@@ -364,7 +399,7 @@ def default_cards(turn: Turn) -> list[Card]:
                 from_price_vnd=card.unit_vnd,
                 available=None,
             )
-            for card in recommendations(filters, db)[:8]
+            for card in list(bikes.values())[:8]
         ]
 
 
@@ -516,6 +551,8 @@ async def rounds(
             turn.facts.read(result.facts, call.input)
             if call.name in TOOLS:
                 yield turn.finished(call.name, **outcome(call.name, result, turn.facts))
+            if call.name == "search_products" and result.cards:
+                turn.filters = bike_filters(call.input)
             if result.cards:
                 turn.cards.update((card.slug, card) for card in result.cards)
                 yield ServerSentEvent(
@@ -646,6 +683,8 @@ async def conversation(
                     await run_in_threadpool(
                         remember, turn.owner, turn.message, " ".join(answer), shown
                     )
+            if actions := page_actions(turn):
+                yield ServerSentEvent(event="actions", data=actions)
             yield ServerSentEvent(
                 event="done",
                 data={
@@ -679,6 +718,36 @@ async def conversation(
 
 class Rating(Input):
     helpful: StrictBool
+
+
+class History(BaseModel):
+    turns: list[Exchange]
+    product_ids: list[str]
+
+
+def conversation_owner(request: Request, db: Session) -> Owner | None:
+    if lock_login_user(request, db):
+        return Owner(session_hash=token_hash(request.cookies[session_cookie]))
+    guest = lock_guest(request, db)
+    return guest_owner(guest) if guest else None
+
+
+@history_router.get("/chat/history")
+def history(request: Request, response: Response, db: Database) -> History:
+    """What this login or guest session asked, for a page that was reloaded."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        owner = conversation_owner(request, db)
+        turns = recall(db, owner) if owner else []
+    ids = [slug for turn in reversed(turns) for slug in turn.product_ids]
+    return History(turns=turns, product_ids=list(dict.fromkeys(ids))[:8])
+
+
+@router.delete("/chat/history", status_code=204)
+def new_conversation(request: Request, db: Database) -> None:
+    with db.begin():
+        if owner := conversation_owner(request, db):
+            forget(db, owner)
 
 
 @router.post("/chat/turns/{turn_id}/rating", status_code=204)
