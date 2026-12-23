@@ -213,7 +213,7 @@ Give VNPay this IPN address: `<public HTTPS origin>/api/webhooks/vnpay`. VNPay c
 - Orders are in VND, also on the English page. The payment link expires together with the 30-minute hold.
 - One VNPay order can be 5,000 to 499,999,999 VND. The minimum is VNPay's; it publishes [no maximum of its own](https://sandbox.vnpayment.vn/apis/docs/faqs/), only the customer's limit at the bank, so Tori uses the [cap of an interbank transfer](https://napas.com.vn/dich-vu-chuyen-tien-nhanh). A card order stops at 99,999,999. Cash at the counter has no maximum.
 - The reference is the order ID without dashes. A new attempt after a failure is a new order with a new reference. If the first attempt turns out to be paid later, all of that money is refunded.
-- Only a signed IPN or a signed `querydr` answer confirms money. The worker asks once a minute during the first hour and then once an hour. It asks about closed unpaid orders for one day.
+- Only a signed IPN or a signed `querydr` answer confirms money. The worker asks once a minute during the first hour and then once an hour. It keeps asking about an unpaid order for one day after it closed.
 - VNPay has no way to end a link early. An order without payment closes 15 minutes after the link expired, or one hour after it when VNPay's "not found" (code 91) has no valid signature. Money that arrives after that is refunded in full.
 - Refunds use the normal refund flow. VNPay does not promise that a repeated refund request is harmless, and it offers no list of refunds. So Tori never repeats a refund whose outcome is unknown, and it cannot see refunds made in VNPay's own portal. Refund VNPay orders only in Tori, otherwise the same item can be refunded twice.
 

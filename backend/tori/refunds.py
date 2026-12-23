@@ -196,8 +196,8 @@ def apply_remote(
     if remote.status == "succeeded":
         refund.status = "succeeded"
         refund.review_reason = None
-    elif known and remote.status == "unknown" and refund.status == "needs_review":
-        return  # No news. Reading it for another refund must not hide it from staff.
+    elif known and remote.status not in negative and refund.status == "needs_review":
+        return  # Not final. Reading it for another refund must not hide it from staff.
     elif newest and refund.status != "succeeded":
         refund.status = "due" if remote.status in negative else "checking"
         refund.review_reason = None

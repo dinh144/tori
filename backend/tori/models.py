@@ -1007,6 +1007,8 @@ class Payment(Base):
     provider_intent_id: Mapped[str | None] = mapped_column(Text, unique=True)
     first_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Closed without money. Late money is looked for from here on.
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     refund_generation: Mapped[int] = mapped_column(server_default="0")
     refund_lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_reason: Mapped[str | None] = mapped_column(Text)
@@ -1033,6 +1035,8 @@ class PaymentDebit(Base):
     provider_amount: Mapped[int] = mapped_column(
         BigInteger, primary_key=True, autoincrement=False
     )
+    # The bank's reference, kept only when VNPay's own number cannot tell debits apart.
+    bank_reference: Mapped[str] = mapped_column(Text, primary_key=True)
     final: Mapped[bool]
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()

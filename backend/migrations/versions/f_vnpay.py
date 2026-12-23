@@ -48,6 +48,7 @@ def upgrade() -> None:
         sa.Column("number", sa.Text(), nullable=False),
         sa.Column("reason", sa.Text(), nullable=False),
         sa.Column("provider_amount", sa.BigInteger(), nullable=False),
+        sa.Column("bank_reference", sa.Text(), nullable=False),
         sa.Column("final", sa.Boolean(), nullable=False),
         sa.Column(
             "recorded_at",
@@ -64,9 +65,14 @@ def upgrade() -> None:
             ["order_id"], ["orders.id"], name=op.f("fk_payment_debits_order_id_orders")
         ),
         sa.PrimaryKeyConstraint(
-            "order_id", "number", "provider_amount", name=op.f("pk_payment_debits")
+            "order_id",
+            "number",
+            "provider_amount",
+            "bank_reference",
+            name=op.f("pk_payment_debits"),
         ),
     )
+    op.add_column("payments", sa.Column("closed_at", sa.DateTime(timezone=True)))
 
 
 def downgrade() -> None:
@@ -74,6 +80,7 @@ def downgrade() -> None:
         sa.text("SELECT EXISTS (SELECT 1 FROM payments WHERE method = 'vnpay')")
     ):
         raise RuntimeError("Downgrade would lose VNPay order records")
+    op.drop_column("payments", "closed_at")
     op.drop_table("payment_debits")
     replace(
         card + other_methods,

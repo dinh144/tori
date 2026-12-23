@@ -1141,6 +1141,7 @@ def close_without_capture(
         order.state = "closed"
         if payment is not None:
             payment.state = "closed"
+            payment.closed_at = database_time(db)
             payment.review_reason = None
         sync_rewards(db, order)
 

@@ -369,6 +369,8 @@ def shift(order_id: UUID, **ages: timedelta) -> None:
             payment.first_sent_at = now - ages["sent"]
         if "checked" in ages:
             payment.last_checked_at = now - ages["checked"]
+        if "closed" in ages:
+            payment.closed_at = now - ages["closed"]
 
 
 def queries(fake: FakeVnpay, order_id: UUID) -> int:
@@ -1193,9 +1195,10 @@ def test_debits_without_a_number_do_not_replace_each_other(
     client = checkout_data[0]
     order_id = opened_order(checkout_data)
 
-    def takes(amount: int, status: str = "00") -> None:
+    def takes(amount: int, status: str = "00", bank: str = "VNP1") -> None:
         vnpay.pay(order_id, amount=amount, status=status)
-        call(client, vnpay.ipn(order_id, status, vnp_TransactionNo=number))
+        same = {"vnp_TransactionNo": number, "vnp_BankTranNo": bank}
+        call(client, vnpay.ipn(order_id, status, **same))
 
     takes(10_000)
     takes(20_000)
@@ -1211,6 +1214,55 @@ def test_debits_without_a_number_do_not_replace_each_other(
     takes(price)
     takes(10_000)
     assert debits(order_id) == [], "A repeated call opened a closed row"
+    # The same amount again, but the bank's own reference says that it is other money.
+    takes(price, bank="VNP2")
+    takes(10_000, bank="VNP2")
+    again = [
+        (number, "payment_suspected", price * 100),
+        (number, "settlement_mismatch", 1_000_000),
+    ]
+    assert debits(order_id) == again
+    takes(price, bank="VNP2")
+    assert debits(order_id) == again
+
+
+def test_debit_without_a_number_or_bank_reference_is_shown_once_while_open(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id)
+    vnpay.payments[order_id.hex]["TransactionNo"] = "0"
+    call(checkout_data[0], vnpay.ipn(order_id))
+    # querydr returns no bank reference, so this cannot be told apart from the IPN.
+    shift(order_id, checked=timedelta(hours=2))
+    tick(vnpay)
+    assert queries(vnpay, order_id) == 1
+    row = ("0", "payment_suspected", price * 100)
+    assert debits(order_id) == [row]
+    close_debits(order_id)
+    for _ in range(2):
+        shift(order_id, checked=timedelta(hours=2))
+        tick(vnpay)
+        # Rather one look too many than money that nobody sees.
+        assert debits(order_id) == [row]
+
+
+def test_closed_order_is_watched_for_a_day_after_closing(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.answer["SecureHash"] = ""
+    long_ago = {"deadline": timedelta(hours=25), "sent": timedelta(hours=25)}
+    shift(order_id, checked=timedelta(hours=2), **long_ago)
+    tick(vnpay)
+    assert states(order_id) == ("closed", "closed", None)
+    # Only querydr knows about the late payment; its IPN never came.
+    vnpay.answer = {}
+    vnpay.pay(order_id)
+    shift(order_id, checked=timedelta(hours=2))
+    tick(vnpay)
+    assert captures(order_id) == [("vnpay", "reversal", price)]
+    assert refund_state(only_refund(order_id)) == ("due", None)
 
 
 @pytest.mark.parametrize("status", ["00", "07"])
@@ -1415,7 +1467,7 @@ def test_closed_unpaid_order_is_forgotten_after_a_day(
     order_id = opened_order(checkout_data)
     vnpay.pay(order_id, status="02")
     assert call(checkout_data[0], vnpay.ipn(order_id, "24")) == "00"
-    shift(order_id, sent=timedelta(hours=25), checked=timedelta(hours=2))
+    shift(order_id, closed=timedelta(hours=25), checked=timedelta(hours=2))
     tick(vnpay)
     assert queries(vnpay, order_id) == 0
 
@@ -1663,7 +1715,9 @@ def test_refund_that_the_bank_refuses_at_once_is_shown_at_once(
     assert refund_state(refund_id) == ("needs_review", "refund_rejected")
 
 
-@pytest.mark.parametrize("problem", ["unknown", "refused later", "refused at once"])
+@pytest.mark.parametrize(
+    "problem", ["unknown", "waiting", "refused later", "refused at once"]
+)
 def test_another_refund_does_not_hide_one_that_needs_staff(
     checkout_data: Data, vnpay: FakeVnpay, problem: str
 ) -> None:
@@ -1679,20 +1733,19 @@ def test_another_refund_does_not_hide_one_that_needs_staff(
     if problem == "refused later":
         [sent] = vnpay.refunds.values()
         sent["TransactionStatus"] = "09"
-    if problem == "unknown":
-        vnpay.answers_about_refunds = False
+    stuck = problem in ("unknown", "waiting")
+    if stuck:
+        vnpay.answers_about_refunds = problem == "waiting"
         age_attempts(first)
     for _ in range(3):
         run_refunds(vnpay)
-        reason = "refund_outcome_unknown" if problem == "unknown" else "refund_rejected"
+        reason = "refund_outcome_unknown" if stuck else "refund_rejected"
         assert refund_state(first) == ("needs_review", reason)
         expected = (
-            ("blocked", "other_refund_in_review")
-            if problem == "unknown"
-            else ("checking", None)
+            ("blocked", "other_refund_in_review") if stuck else ("checking", None)
         )
         assert refund_state(second) == expected
-    assert len(refunds_sent(vnpay)) == (1 if problem == "unknown" else 2)
+    assert len(refunds_sent(vnpay)) == (1 if stuck else 2)
 
 
 def test_later_refund_finds_a_refusal_and_shows_it_at_once(

@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import Engine, and_, case, func, not_, or_, select, update
+from sqlalchemy import Engine, and_, case, func, literal, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -122,23 +122,53 @@ def open_vnpay(
 
 
 def record_debit(
-    db: Session, order_id: UUID, number: str, amount: str, reason: str, *, final: bool
+    db: Session,
+    order_id: UUID,
+    number: str,
+    amount: str,
+    reason: str,
+    bank_reference: str,
+    *,
+    final: bool,
 ) -> None:
     """Keep money that does not settle the order until a person closes the row."""
     log.warning("VNPay money needs review on order %s: %s", order_id, reason)
+    provider_amount = (
+        int(amount)
+        if amount.isascii() and amount.isdigit() and len(amount) <= 18
+        else 0
+    )
+    if transaction_number(number):
+        bank_reference = ""
+    elif not bank_reference and db.scalar(
+        select(PaymentDebit.order_id)
+        .where(
+            PaymentDebit.order_id == order_id,
+            PaymentDebit.number == number,
+            PaymentDebit.provider_amount == provider_amount,
+            or_(PaymentDebit.final, literal(not final)),
+            PaymentDebit.resolved_at.is_(None),
+        )
+        .limit(1)
+    ):
+        return  # querydr names no bank reference, and staff already see this amount.
     row = insert(PaymentDebit).values(
         order_id=order_id,
         number=number,
         reason=reason,
-        provider_amount=int(amount)
-        if amount.isascii() and amount.isdigit() and len(amount) <= 18
-        else 0,
+        provider_amount=provider_amount,
+        bank_reference=bank_reference,
         final=final,
     )
     new = row.excluded
     db.execute(
         row.on_conflict_do_update(
-            index_elements=["order_id", "number", "provider_amount"],
+            index_elements=[
+                "order_id",
+                "number",
+                "provider_amount",
+                "bank_reference",
+            ],
             set_={
                 "reason": new.reason,
                 "final": new.final,
@@ -180,6 +210,7 @@ def settle(
     number: str,
     asked_about: AbstractSet[str] = frozenset(),
     grace: timedelta = closing_grace,
+    bank_reference: str = "",
 ) -> tuple[str, str]:
     """Apply an authenticated answer and return VNPay's RspCode and Message.
 
@@ -196,6 +227,7 @@ def settle(
                 number,
                 raw_amount,
                 "settlement_mismatch",
+                bank_reference,
                 final=result == "paid",
             )
         return "04", "Invalid amount"
@@ -207,6 +239,7 @@ def settle(
                 number,
                 raw_amount,
                 "second_payment",
+                bank_reference,
                 final=result == "paid",
             )
         return "02", "Order already confirmed"
@@ -219,6 +252,7 @@ def settle(
             number,
             raw_amount,
             "payment_suspected",
+            bank_reference,
             final=result == "paid",
         )
         if result == "paid":
@@ -288,6 +322,7 @@ def confirm(db: Session, config: Vnpay, params: dict[str, str]) -> tuple[str, st
         ),
         params.get("vnp_Amount", ""),
         params.get("vnp_TransactionNo", ""),
+        bank_reference=params.get("vnp_BankTranNo", ""),
     )
 
 
@@ -326,7 +361,7 @@ def claim_checks(engine: Engine, limit: int) -> list[UUID]:
                     and_(
                         Order.state == "closed",
                         or_(
-                            Payment.first_sent_at > now - closed_watch,
+                            Payment.closed_at > now - closed_watch,
                             Order.id.in_(open_debits()),
                         ),
                     ),
