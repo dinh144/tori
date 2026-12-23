@@ -301,20 +301,25 @@ for (const locale of ["vi", "en"] as const) {
       return route.fulfill({ json: setting });
     });
     const turn = { at: "2026-12-22T03:00:00Z", tools: [], stops: [], milliseconds: 1840, nanodollars: 0, helpful: null, reason: null, corrections: [] };
-    await page.route("**/api/admin/assistant/turns", (route) => route.fulfill({ json: {
+    await page.route("**/api/admin/assistant/turns*", (route) => route.fulfill({ json: {
       today_nanodollars: 1.2e6, month_nanodollars: 3.4e7, helpful: 3, unhelpful: 1, corrected: 1,
-      turns: [
+      turns: route.request().url().endsWith("?only=unhelpful") ? [] : [
         { ...turn, id: "a", mode: "model", tools: ["search_products", "get_products"], stops: ["tool_use", "end_turn"], nanodollars: 6e5, helpful: true, corrections: ["offer", "price"] },
         { ...turn, id: "b", mode: "fallback", reason: "unavailable" },
       ],
     } }));
     await page.goto("/admin/assistant");
     await expect(page.getByRole("row")).toHaveCount(3);
-    await expect(page.getByRole("row").nth(1)).toContainText("search_products, get_products");
-    await expect(page.getByRole("row").nth(2)).toContainText(vi ? "Dự phòng (unavailable)" : "Fallback (unavailable)");
+    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "Tìm sản phẩmXem thông số và giá" : "Find productsRead specs and prices");
+    await expect(page.getByRole("row").nth(2)).toContainText(vi ? "Dự phòng (AI lỗi hoặc câu trả lời hỏng)" : "Fallback (AI error or unusable answer)");
     await expect(page.getByRole("row").nth(1)).toContainText(vi ? "ưu đãi, giá" : "offer, price");
     await expect(page.getByText(vi ? /Có câu bị thay 1/ : /Corrected answers 1/)).toBeVisible();
     await expect(page.getByText("US$0.0340")).toBeVisible();
+    const filter = page.getByLabel(vi ? "Lọc lượt" : "Filter turns");
+    await filter.selectOption("unhelpful");
+    await expect(page.getByText(vi ? "Không có lượt nào." : "No turns.")).toBeVisible();
+    await filter.selectOption("");
+    await expect(page.getByRole("row")).toHaveCount(3);
     const monthly = page.getByLabel(vi ? /mỗi tháng/ : /Monthly/);
     const save = page.getByRole("button", { name: vi ? "Lưu mức chi" : "Save caps" });
     await expect(monthly).toHaveValue("");

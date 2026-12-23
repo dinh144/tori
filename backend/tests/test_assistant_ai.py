@@ -939,7 +939,19 @@ def test_turns_are_recorded_and_rated_without_their_text(
     ):
         staff_login(admin, None)
         staff_login(staff, stores[0])
-        assert staff.get("/api/admin/assistant/turns").status_code == 403
+        path = "/api/admin/assistant/turns"
+        assert staff.get(path).status_code == 403
+        assert staff.get(path, params={"only": "corrected"}).status_code == 403
+        kept = {
+            only: [
+                turn["id"]
+                for turn in admin.get(path, params={"only": only}).json()["turns"]
+            ]
+            for only in ("unhelpful", "fallback", "corrected")
+        }
+        assert good in kept["unhelpful"] and failed not in kept["unhelpful"]
+        assert failed in kept["fallback"] and good not in kept["fallback"]
+        assert not {good, failed} & set(kept["corrected"])
         report = admin.get("/api/admin/assistant/turns")
     assert "bí mật" not in report.text and sku not in report.text
     data = report.json()

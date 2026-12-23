@@ -141,7 +141,8 @@ the cart, or a size, colour or SKU.
 
 Each turn records its result, tools, stop reasons, time, cost and thumbs up or
 down, and the kind of each replaced sentence, without the text or the person;
-admins see the newest 50 turns and how many answers were corrected this month.
+admins see the newest 50 turns, or the newest 50 that fell back, were corrected or
+were rated not helpful, and how many answers were corrected this month.
 The first admitted turn of a day deletes turns older than 90 days, turn counts of
 past days, and expired guest sessions without a checkout, order or booking. A hash of
 the turn and its session lets only that session rate it. For staff

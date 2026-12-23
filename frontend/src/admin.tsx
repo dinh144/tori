@@ -13,6 +13,7 @@ import { DeliveryAreas } from "./delivery-areas";
 import { DeliveryFees } from "./delivery-fees";
 import type { Locale } from "./api";
 import { AdminCsv } from "./admin-csv";
+import { stepNames } from "./assistant-trace";
 import { AdminRewards } from "./admin-rewards";
 import { clearDraft } from "./checkout-draft";
 import { StaffOrder, StaffOrders } from "./staff-orders";
@@ -21,7 +22,7 @@ import { StaffCategories, type Category } from "./staff-categories";
 import { StaffProductPhotos } from "./staff-product-photos";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
-import { NativeSelect } from "./components/ui/native-select";
+import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { StaffPickupQueue } from "./staff-pickup-queue";
 import { StaffCalendar, StaffRevenue, StaffStock, StaffUsers } from "./staff-operations";
 import { AdminDiscounts } from "./admin-discounts";
@@ -181,16 +182,22 @@ type AssistantReport = {
 function AssistantSettings({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const { data, error, setData } = useAdminData<AssistantSetting>("/admin/assistant");
-  const { data: report, error: reportError } = useAdminData<AssistantReport>("/admin/assistant/turns");
+  const steps = { ...stepNames[locale], get_my_orders: vi ? "Xem đơn của khách" : "Read the visitor's orders" } as Record<string, string>;
+  const [only, setOnly] = useState("");
+  const { data: report, error: reportError } = useAdminData<AssistantReport>(`/admin/assistant/turns${only && `?only=${only}`}`);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const usd = (nanodollars: number, digits = 2) => `US$${(nanodollars / 1e9).toFixed(digits)}`;
   const corrections: Record<string, string> = vi
-    ? { price: "giá", stock: "tồn kho", size: "cỡ", offer: "ưu đãi", warranty: "bảo hành", product: "sản phẩm lạ", length: "quá dài" }
-    : { price: "price", stock: "stock", size: "size", offer: "offer", warranty: "warranty", product: "unknown product", length: "too long" };
+    ? { price: "giá", stock: "tồn kho", size: "cỡ", offer: "ưu đãi", warranty: "bảo hành", service: "dịch vụ", product: "sản phẩm lạ", length: "quá dài" }
+    : { price: "price", stock: "stock", size: "size", offer: "offer", warranty: "warranty", service: "service", product: "unknown product", length: "too long" };
   const modes: Record<string, string> = vi
     ? { model: "AI trả lời", handover: "Chuyển nhân viên", fallback: "Dự phòng", stopped: "Khách dừng" }
     : { model: "AI answer", handover: "Sent to staff", fallback: "Fallback", stopped: "Visitor stopped" };
+
+  const reasons: Record<string, string> = vi
+    ? { timeout: "quá thời gian", unavailable: "AI lỗi hoặc câu trả lời hỏng", disabled: "AI đang tắt", budget: "hết mức chi", turn_limit: "khách hết lượt trong ngày", no_model: "chưa cài AI", bot_paused: "nhân viên đang trả lời", session_required: "khách hết phiên đăng nhập" }
+    : { timeout: "timed out", unavailable: "AI error or unusable answer", disabled: "AI is off", budget: "spending cap reached", turn_limit: "visitor used all turns today", no_model: "AI not set up", bot_paused: "staff are answering", session_required: "visitor's sign-in ended" };
 
   async function save(change: Partial<AssistantSetting>) {
     if (saving) return;
@@ -229,25 +236,33 @@ function AssistantSettings({ locale }: { locale: Locale }) {
     {!data && !error && <p role="status">{vi ? "Đang tải…" : "Loading…"}</p>}
     {(error || failed) && <p role="alert">{vi ? "Không thể lưu hoặc tải cài đặt." : "Could not load or save the setting."}</p>}
     {reportError && <p role="alert">{vi ? "Không thể tải nhật ký AI." : "Could not load the AI log."}</p>}
+    <label>{vi ? "Lọc lượt" : "Filter turns"}
+      <NativeSelect value={only} onChange={(event) => setOnly(event.target.value)}>
+        {(vi ? [["", "Tất cả"], ["fallback", "Dự phòng"], ["corrected", "Có câu bị thay"], ["unhelpful", "Khách chấm chưa hữu ích"]]
+          : [["", "All"], ["fallback", "Fallback"], ["corrected", "Corrected"], ["unhelpful", "Rated not helpful"]])
+          .map(([value, name]) => <NativeSelectOption key={value} value={value}>{name}</NativeSelectOption>)}
+      </NativeSelect></label>
     {report && <>
       <p>{vi ? "Hôm nay" : "Today"} {usd(report.today_nanodollars, 4)} · {vi ? "Tháng này" : "This month"} {usd(report.month_nanodollars, 4)} · {vi ? "Hữu ích" : "Helpful"} {report.helpful} · {vi ? "Chưa hữu ích" : "Not helpful"} {report.unhelpful} · {vi ? "Có câu bị thay" : "Corrected answers"} {report.corrected}</p>
       <Table>
         <TableCaption>{vi ? "50 lượt gần nhất, không lưu nội dung chat trong bảng này" : "Latest 50 turns; this table holds no chat text"}</TableCaption>
         <TableHeader><TableRow>
-          {(vi ? ["Lúc", "Kết quả", "Công cụ", "Lý do dừng", "Thời gian", "Chi phí", "Câu bị thay", "Đánh giá"] : ["Time", "Result", "Tools", "Stop reason", "Duration", "Cost", "Corrected", "Rating"])
+          {(vi ? ["Lúc", "Kết quả", "Các bước đã tra", "Lý do dừng", "Thời gian", "Chi phí", "Câu bị thay", "Đánh giá"] : ["Time", "Result", "Look-up steps", "Stop reason", "Duration", "Cost", "Corrected", "Rating"])
             .map((heading) => <TableHead key={heading} scope="col">{heading}</TableHead>)}
         </TableRow></TableHeader>
         <TableBody>{report.turns.map((turn) => <TableRow key={turn.id}>
           <TableCell>{new Date(turn.at).toLocaleString(locale, { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}</TableCell>
-          <TableCell>{modes[turn.mode] ?? turn.mode}{turn.reason && ` (${turn.reason})`}</TableCell>
-          <TableCell>{turn.tools.join(", ") || "—"}</TableCell>
-          <TableCell>{turn.stops.join(", ") || "—"}</TableCell>
+          <TableCell className="min-w-32 whitespace-normal">{modes[turn.mode] ?? turn.mode}{turn.reason && ` (${reasons[turn.reason] ?? turn.reason})`}</TableCell>
+          <TableCell className="min-w-52 whitespace-normal">{turn.tools.length
+            ? <ol className="m-0 pl-5">{turn.tools.map((tool, index) => <li key={index}>{steps[tool] ?? tool}</li>)}</ol> : "—"}</TableCell>
+          <TableCell className="whitespace-normal">{turn.stops.join(", ") || "—"}</TableCell>
           <TableCell>{(turn.milliseconds / 1000).toFixed(1)} s</TableCell>
           <TableCell>{usd(turn.nanodollars, 4)}</TableCell>
           <TableCell>{turn.corrections.map((kind) => corrections[kind] ?? kind).join(", ") || "—"}</TableCell>
           <TableCell>{turn.helpful === null ? "—" : turn.helpful ? (vi ? "Hữu ích" : "Helpful") : (vi ? "Chưa hữu ích" : "Not helpful")}</TableCell>
         </TableRow>)}</TableBody>
       </Table>
+      {!report.turns.length && <p>{vi ? "Không có lượt nào." : "No turns."}</p>}
     </>}
   </section>;
 }

@@ -1,7 +1,7 @@
 import logging
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -205,8 +205,13 @@ def set_setting(
 
 
 @router.get("/turns")
-def read_turns(request: Request, response: Response, db: Database) -> Report:
-    """This month's spend and ratings, and the newest 50 turns."""
+def read_turns(
+    request: Request,
+    response: Response,
+    db: Database,
+    only: Literal["fallback", "corrected", "unhelpful"] | None = None,
+) -> Report:
+    """This month's spend and ratings, and the newest 50 turns, or 50 of one kind."""
     admin_setting(request, response, db)
     day = database_time(db).astimezone(local_time).date()
     today = db.get(AssistantDailySpend, day)
@@ -222,9 +227,14 @@ def read_turns(request: Request, response: Response, db: Database) -> Report:
         .one()
         ._tuple()
     )
-    turns = db.scalars(
-        select(AssistantTurn).order_by(AssistantTurn.at.desc()).limit(50)
-    )
+    query = select(AssistantTurn).order_by(AssistantTurn.at.desc()).limit(50)
+    if only == "fallback":
+        query = query.where(AssistantTurn.mode == "fallback")
+    elif only == "corrected":
+        query = query.where(AssistantTurn.corrections != [])
+    elif only == "unhelpful":
+        query = query.where(AssistantTurn.helpful.is_(False))
+    turns = db.scalars(query)
     return Report(
         today_nanodollars=today.nanodollars if today else 0,
         month_nanodollars=month_spend(db, day),
