@@ -36,6 +36,11 @@ AuditAction = Literal[
     "photo.reorder",
     "photo.retire",
     "photo.upload",
+    "payment.checked",
+    "payment.close",
+    "payment.debit",
+    "payment.refund_done",
+    "payment.refund_retry",
     "pickup.slot",
     "repair.quote",
     "repair.work",
@@ -60,6 +65,7 @@ def audit_change(
     *,
     subject_id: UUID | int | str | None = None,
     store_id: int | None = None,
+    note: str | None = None,
 ) -> None:
     db.add(
         AdminAuditEvent(
@@ -67,5 +73,6 @@ def audit_change(
             action=action,
             subject_id=str(subject_id) if subject_id is not None else None,
             store_id=store_id,
+            note=note,
         )
     )

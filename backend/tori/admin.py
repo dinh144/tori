@@ -134,6 +134,7 @@ class AuditEntry(BaseModel):
     action: AuditAction
     subject_id: str | None
     store_id: int | None
+    note: str | None
 
 
 class AuditPage(BaseModel):

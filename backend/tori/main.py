@@ -47,6 +47,7 @@ from tori.staff_operations import router as staff_operations_router
 from tori.support import router as support_router
 from tori.vnpay import vnpay_settings
 from tori.vnpay_payments import router as vnpay_router
+from tori.vnpay_review import router as vnpay_review_router
 
 
 async def sweep_cash_orders() -> None:
@@ -105,6 +106,7 @@ app.include_router(cash_router, prefix="/api")
 app.include_router(repair_router, prefix="/api")
 app.include_router(booking_router, prefix="/api")
 app.include_router(staff_desk_router, prefix="/api")
+app.include_router(vnpay_review_router, prefix="/api")
 app.include_router(staff_operations_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")
 app.include_router(assistant_ai_router, prefix="/api")

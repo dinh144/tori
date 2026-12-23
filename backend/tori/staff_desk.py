@@ -37,6 +37,7 @@ from tori.models import (
 from tori.orders import CashPaymentView, cash_view
 from tori.rates import local_time
 from tori.staff_pickup_queue import router as pickup_queue_router
+from tori.vnpay_review import DebitView, RefundView, debit_views, refund_views
 from tori.workshop import capacity_states
 
 router = APIRouter(prefix="/admin")
@@ -104,14 +105,9 @@ class DeskReturn(BaseModel):
     inspection_reason: str | None
 
 
-class DeskDebit(BaseModel):
-    number: str
-    reason: str
-    amount: float | None
-
-
 class DeskOrder(DeskOrderSummary):
-    payment_debits: list[DeskDebit]
+    payment_debits: list[DebitView]
+    vnpay_refunds: list[RefundView]
     operator_store_id: int | None
     payment_method: str
     cash: CashPaymentView | None
@@ -267,21 +263,10 @@ def order_detail(
             id=order.id,
             state=order.state,
             payment_reviews=review_reasons(db, [order.id])[order.id],
-            payment_debits=[
-                DeskDebit(
-                    number=row.number,
-                    reason=row.reason,
-                    amount=row.provider_amount / 100 or None,
-                )
-                for row in db.scalars(
-                    select(PaymentDebit)
-                    .where(
-                        PaymentDebit.order_id == order.id,
-                        PaymentDebit.resolved_at.is_(None),
-                    )
-                    .order_by(PaymentDebit.recorded_at)
-                )
-            ],
+            payment_debits=debit_views(db, order.id),
+            vnpay_refunds=refund_views(db, order.id)
+            if payment.method == "vnpay" and actor.role == "admin"
+            else [],
             operator_store_id=store_id,
             payment_method=payment.method,
             cash=cash,

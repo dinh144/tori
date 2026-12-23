@@ -53,6 +53,7 @@ from tori.db import database_engine
 from tori.discounts import charge_refusal
 from tori.main import app
 from tori.models import (
+    AdminAuditEvent,
     CaptureDecision,
     ExchangeRate,
     Inventory,
@@ -337,15 +338,45 @@ def staff_view(order_id: UUID) -> dict[str, Any]:
         return dict(shown.json())
 
 
-def close_debits(order_id: UUID) -> None:
-    """The README's statement for a person who dealt with the money."""
-    with Session(database_engine()) as db, db.begin():
-        db.execute(
-            text(
-                "UPDATE payment_debits SET resolved_at = now() WHERE order_id = :order"
-            ),
-            {"order": order_id},
+def decide(order_id: UUID, **body: Any) -> str:
+    """An administrator's decision on the order page: "ok" or the error code."""
+    store = body.pop("store", None)
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as admin:
+        staff_login(admin, store)
+        answer = admin.post(
+            f"/api/admin/orders/{order_id}/payment-review",
+            json={"note": "Seen in the portal", **body},
+            headers={"Origin": origin},
         )
+    if answer.status_code == 204:
+        return "ok"
+    detail = answer.json()["detail"]
+    return str(detail["code"]) if isinstance(detail, dict) else "invalid"
+
+
+def decide_debit(order_id: UUID, shown: dict[str, Any]) -> str:
+    seen = {name: shown[name] for name in shown if name != "recorded_at"}
+    return decide(order_id, action="debit", **seen)
+
+
+def close_debits(order_id: UUID) -> None:
+    for shown in staff_view(order_id)["payment_debits"]:
+        assert decide_debit(order_id, shown) == "ok"
+
+
+def notes(order_id: UUID) -> list[tuple[str, str | None]]:
+    with Session(database_engine()) as db:
+        return [
+            (row.action, row.note)
+            for row in db.scalars(
+                select(AdminAuditEvent)
+                .where(
+                    AdminAuditEvent.subject_id == str(order_id),
+                    AdminAuditEvent.action.startswith("payment."),
+                )
+                .order_by(AdminAuditEvent.id)
+            )
+        ]
 
 
 def captures(order_id: UUID) -> list[tuple[str, str, int]]:
@@ -998,9 +1029,9 @@ def test_second_transaction_for_a_paid_order_is_shown_to_staff(
     assert debits(order_id) == [("1", "second_payment", price * 100)]
     assert len(captures(order_id)) == 1
     desk = staff_view(order_id)
-    assert desk["payment_debits"] == [
-        {"number": "1", "reason": "second_payment", "amount": price}
-    ]
+    [row] = desk["payment_debits"]
+    assert (row["number"], row["reason"]) == ("1", "second_payment")
+    assert row["provider_amount"] == str(price * 100)
     close_debits(order_id)
     assert call(client, second) == "02"
     assert states(order_id) == ("kept", "captured", None)
@@ -1760,50 +1791,85 @@ def test_later_refund_finds_a_refusal_and_shows_it_at_once(
     assert refund_state(first) == ("needs_review", "refund_rejected")
 
 
+def test_decision_about_a_debit_never_covers_newer_money(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id = opened_order(checkout_data)
+
+    def takes(amount: int, bank: str, status: str = "00") -> None:
+        vnpay.pay(order_id, amount=amount, status=status)
+        same = {"vnp_TransactionNo": "0", "vnp_BankTranNo": bank}
+        call(checkout_data[0], vnpay.ipn(order_id, status, **same))
+
+    takes(price, "VNP1", "07")
+    [shown] = staff_view(order_id)["payment_debits"]
+    takes(10_000, "VNP1")
+    takes(price, "VNP2")
+    takes(price, "VNP1")
+    assert decide_debit(order_id, shown) == "review_changed", "It is final by now"
+    assert len(debits(order_id)) == 3
+    [shown] = [
+        row
+        for row in staff_view(order_id)["payment_debits"]
+        if (row["provider_amount"], row["bank_reference"]) == ("1000000", "VNP1")
+    ]
+    assert decide(order_id, store=1, action="debit", **shown) == "staff_access_required"
+    assert decide_debit(order_id, shown | {"note": "  "}) == "invalid"
+    assert decide_debit(order_id, shown) == "ok"
+    assert decide_debit(order_id, shown) == "review_changed"
+    assert [row[2] for row in debits(order_id)] == [price * 100] * 2
+    assert notes(order_id) == [("payment.debit", "0/1000000/VNP1: Seen in the portal")]
+
+
 @pytest.mark.parametrize(
-    ("heading", "settled"),
+    ("decision", "settled"),
     [
-        ("shows the refund as completed", ("succeeded", None)),
-        ("no refund exists and none will be processed", ("checking", None)),
+        ({"action": "refund_done", "transaction": "24999111"}, ("succeeded", None)),
+        ({"action": "refund_retry"}, ("checking", None)),
     ],
 )
-def test_manual_refund_statements_win_over_a_running_lookup(
-    checkout_data: Data, vnpay: FakeVnpay, heading: str, settled: tuple[str, None]
+def test_decision_about_a_refund_waits_for_the_worker(
+    checkout_data: Data,
+    vnpay: FakeVnpay,
+    decision: dict[str, str],
+    settled: tuple[str, None],
 ) -> None:
-    order_id, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
-    run_refunds(vnpay)
-    vnpay.answers_about_refunds = False
-    age_attempts(refund_id)
-    run_refunds(vnpay)
-    assert refund_state(refund_id) == ("needs_review", "refund_outcome_unknown")
+    order_id, [first, second] = paid_with_refunds(
+        checkout_data, vnpay, 1_000_000, 500_000
+    )
+    seen = {"refund_id": str(first), "status": "needs_review", "generation": 1}
+    during: list[str] = []
 
     def person_decides(body: dict[str, str]) -> None:
-        vnpay.after = lambda body: None
-        with Session(database_engine()) as db, db.begin():
-            for statement in readme_sql(
-                heading,
-                order_id=str(order_id),
-                refund_id=str(refund_id),
-                key=f"tori-refund:{refund_id}:1",
-                **{"refund transaction number": "24999111"},
-            ):
-                db.execute(text(statement.replace(":", "\\:")))
+        if body["vnp_Command"] == "refund":
+            if vnpay.refund_state == "05":
+                during.append(decide(order_id, **decision, **seen))
+            vnpay.refund_state = "05"
 
-    vnpay.after = person_decides
+    vnpay.refund_state, vnpay.after = "02", person_decides
     run_refunds(vnpay)
-    vnpay.answers_about_refunds = True
+    assert during == ["refund_busy"]
+    assert refund_state(first) == ("needs_review", "refund_rejected")
+    assert refund_state(second) == ("checking", None), "VNPay's answer was kept"
+    vnpay.after = lambda body: None
+
+    old = seen | {"generation": 0}
+    assert decide(order_id, **decision, **old) == "review_changed"
+    assert decide(uuid4(), **decision, **seen) == "review_changed"
+    assert decide(order_id, **decision, **seen) == "ok"
+    assert decide(order_id, **decision, **seen) == "review_changed"
+    # The next refund is only sent when no other one is still running.
+    for refund in vnpay.refunds.values():
+        refund["TransactionStatus"] = "00"
     run_refunds(vnpay)
-    assert refund_state(refund_id) == settled
-
-
-def readme_sql(heading: str, **values: str) -> list[str]:
-    """The statements that README.md gives staff, with its placeholders filled in."""
-    readme = (Path(__file__).parents[2] / "README.md").read_text()
-    block = readme.split(heading, 1)[1].split("BEGIN;", 1)[1].split("COMMIT;", 1)[0]
-    for name, value in values.items():
-        block = block.replace(f"<{name.replace('_', '-')}>", value)
-    assert "<" not in block, block
-    return [part.strip() for part in block.split(";") if part.strip()]
+    run_refunds(vnpay)
+    assert refund_state(first) == settled
+    assert refund_state(second) == ("succeeded", None)
+    sent = 3 if decision["action"] == "refund_retry" else 2
+    assert len(refunds_sent(vnpay)) == sent
+    [(action, note)] = notes(order_id)
+    assert action == f"payment.{decision['action']}"
+    assert note is not None and note.startswith(str(first))
 
 
 def test_refund_made_in_the_portal_is_recorded_and_not_sent_again(
@@ -1812,28 +1878,64 @@ def test_refund_made_in_the_portal_is_recorded_and_not_sent_again(
     order_id, [by_hand, left] = paid_with_refunds(
         checkout_data, vnpay, 6_000_000, 500_125
     )
-    with Session(database_engine()) as db, db.begin():
-        for statement in readme_sql(
-            "already refunded in the portal by mistake",
-            order_id=str(order_id),
-            refund_id=str(by_hand),
-            transaction_number="24999999",
-        ):
-            db.execute(text(statement.replace(":", "\\:")))
+    assert {row["id"] for row in staff_view(order_id)["vnpay_refunds"]} == {
+        str(by_hand),
+        str(left),
+    }
+    done = {"action": "refund_done", "transaction": "24999999"}
+    waiting: dict[str, object] = {"status": "due", "generation": 0}
+    retry = waiting | {"action": "refund_retry", "refund_id": str(by_hand)}
+    assert decide(order_id, **retry) == "review_changed"
+    assert decide(order_id, **done, refund_id=str(by_hand), **waiting) == "ok"
+    again = decide(order_id, **done, refund_id=str(left), **waiting)
+    assert again == "transaction_used"
     vnpay.refund_state = "00"
     run_refunds(vnpay)
     assert refund_state(by_hand) == refund_state(left) == ("succeeded", None)
     assert [row["vnp_Amount"] for row in refunds_sent(vnpay)] == ["50012500"]
 
 
-def test_manual_refund_statements_take_the_workers_lock_order() -> None:
-    readme = (Path(__file__).parents[2] / "README.md").read_text()
-    section = readme.split("### Decide a VNPay refund", 1)[1].split("\n## ", 1)[0]
-    blocks = [part.split("COMMIT;")[0] for part in section.split("BEGIN;")[1:]]
-    assert len(blocks) == 3
-    for block in blocks:
-        lock = block.strip().splitlines()[0].strip()
-        assert lock == "SELECT 1 FROM orders WHERE id = '<order-id>' FOR UPDATE;"
+def test_unpaid_order_without_an_answer_is_closed_by_a_person(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    def silent(body: dict[str, str]) -> None:
+        raise httpx.ConnectError("down")
+
+    order_id = opened_order(checkout_data)
+    vnpay.fail = silent
+    close = {"action": "close", "reason": "payment_unresolved"}
+    assert decide(order_id, **close) == "review_changed", "The customer can still pay"
+    day = timedelta(hours=24)
+    shift(order_id, deadline=day, sent=day, checked=timedelta(hours=2))
+    tick(vnpay)
+    assert states(order_id) == ("checking", "pending", "payment_unresolved")
+    vnpay.pay(order_id, amount=10_000)
+    call(checkout_data[0], vnpay.ipn(order_id))
+    assert decide(order_id, **close) == "order_not_closable", "Money is waiting"
+    close_debits(order_id)
+    assert decide(order_id, **close) == "ok"
+    assert states(order_id) == ("closed", "closed", None)
+    vnpay.pay(order_id)
+    assert call(checkout_data[0], vnpay.ipn(order_id)) == "00"
+    assert captures(order_id) == [("vnpay", "reversal", price)]
+
+
+def test_compared_record_is_cleared_and_the_order_goes_on(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id)
+    vnpay.key = "someone-else"
+    shift(order_id, sent=timedelta(minutes=5), checked=timedelta(hours=2))
+    tick(vnpay)
+    assert states(order_id) == ("pending", "pending", "invalid_provider_record")
+    seen = {"reason": "invalid_provider_record"}
+    assert decide(order_id, action="close", **seen) == "order_not_closable"
+    assert decide(order_id, action="checked", **seen) == "ok"
+    assert states(order_id) == ("pending", "pending", None)
+    vnpay.key = secret
+    assert call(checkout_data[0], vnpay.ipn(order_id)) == "00"
+    assert states(order_id) == ("kept", "captured", None)
 
 
 def test_refund_that_never_left_is_sent_later(

@@ -9,11 +9,12 @@ import { NativeSelect, NativeSelectOption } from "./components/ui/native-select"
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import type { Store } from "./use-stores";
+import { VnpayReviewPanel } from "./vnpay-review";
+import type { VnpayReview } from "./vnpay-review";
 
 type Summary = { id: string; state: string; payment_reviews: string[] };
 type OwnedBike = { id: string; sku: string; last_event_id: number };
-type Order = Summary & {
-  payment_debits?: { number: string; reason: string; amount: number | null }[];
+type Order = Summary & VnpayReview & {
   operator_store_id: number | null;
   shipments: { id: string; store_id: number; status: string; promised_on: string; tracking: string | null }[];
   transfers: { id: string; source_store_id: number; destination_store_id: number; status: string }[];
@@ -126,10 +127,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
       : !data ? <p role="status">{vi ? "Đang tải…" : "Loading…"}</p> : <div className="staff-panels">
       <p className="staff-id">{data.id} · {statusLabel(data.state, locale)}</p>
       {!!data.payment_reviews.length && <p role="alert">{reviewText(data.payment_reviews, locale)}</p>}
-      {!!data.payment_debits?.length && <section className="admin-panel"><h2>{vi ? "Tiền ở VNPay cần xử lý" : "Money at VNPay to deal with"}</h2>
-        <ul>{data.payment_debits.map((debit) => <li key={`${debit.number}:${debit.amount}`}>
-          {vi ? "Mã giao dịch" : "Transaction"} <strong>{debit.number || "?"}</strong> · {debit.amount === null ? "?" : formatPrice(debit.amount, locale, "VND")} · {reviewReasons[debit.reason]?.[locale] ?? debit.reason}
-        </li>)}</ul></section>}
+      <VnpayReviewPanel data={data} locale={locale} admin={role === "admin"} busy={busy} label={(reason) => reviewReasons[reason]?.[locale] ?? reason} send={(body) => void act("/payment-review", body)} />
       <section className="admin-panel"><h2>{vi ? "Sản phẩm" : "Items"}</h2>
         {data.units.length ? <ul>{data.units.map((unit) => <li key={unit.id}>
           <strong>{unit.name}</strong> · {unit.sku}{unit.size && ` · ${unit.size}`}{unit.finish && ` · ${unit.finish}`} · {statusLabel(unit.disposition, locale)}

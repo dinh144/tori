@@ -72,6 +72,7 @@ def upgrade() -> None:
             name=op.f("pk_payment_debits"),
         ),
     )
+    op.add_column("admin_audit_events", sa.Column("note", sa.Text()))
     op.add_column("payments", sa.Column("closed_at", sa.DateTime(timezone=True)))
 
 
@@ -81,6 +82,7 @@ def downgrade() -> None:
     ):
         raise RuntimeError("Downgrade would lose VNPay order records")
     op.drop_column("payments", "closed_at")
+    op.drop_column("admin_audit_events", "note")
     op.drop_table("payment_debits")
     replace(
         card + other_methods,

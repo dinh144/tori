@@ -47,12 +47,17 @@ const actions = {
   "repair.work": ["Ghi công việc sửa chữa", "Record repair work"],
   "review.moderate": ["Kiểm duyệt đánh giá", "Moderate review"],
   "support.hours": ["Sửa giờ hỗ trợ", "Edit support hours"],
+  "payment.checked": ["Đối chiếu thanh toán VNPay", "Compare VNPay payment"],
+  "payment.close": ["Đóng đơn VNPay chưa thanh toán", "Close unpaid VNPay order"],
+  "payment.debit": ["Xử lý khoản tiền VNPay", "Deal with VNPay money"],
+  "payment.refund_done": ["Ghi nhận hoàn tiền VNPay", "Record VNPay refund"],
+  "payment.refund_retry": ["Gửi lại hoàn tiền VNPay", "Send VNPay refund again"],
   "support.claim": ["Nhận hỗ trợ", "Claim support thread"],
   "support.close": ["Đóng hỗ trợ", "Close support thread"],
   "support.reply": ["Trả lời khách", "Reply to customer"],
 } as const;
 
-type Entry = { id: number; occurred_at: string; actor_id: string; actor_email: string | null; action: keyof typeof actions; subject_id: string | null; store_id: number | null };
+type Entry = { id: number; occurred_at: string; actor_id: string; actor_email: string | null; action: keyof typeof actions; subject_id: string | null; store_id: number | null; note?: string | null };
 type AuditPage = { entries: Entry[]; next_before: number | null };
 
 export function StaffAudit({ locale }: { locale: Locale }) {
@@ -103,6 +108,7 @@ export function StaffAudit({ locale }: { locale: Locale }) {
           <p>{vi ? "Người thực hiện" : "Actor"}: {entry.actor_email ?? entry.actor_id}</p>
           {entry.subject_id && <p>{vi ? "Mã đối tượng" : "Subject ID"}: {entry.subject_id}</p>}
           {entry.store_id !== null && <p>{vi ? "Cửa hàng" : "Store"}: {entry.store_id}</p>}
+          {entry.note && <p>{vi ? "Ghi chú" : "Note"}: {entry.note}</p>}
         </li>)}
       </ul> : <p>{vi ? "Không có thay đổi." : "No changes found."}</p>}
     <div className="flex flex-wrap gap-2">
