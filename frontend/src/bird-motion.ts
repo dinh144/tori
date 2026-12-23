@@ -3,6 +3,21 @@ import { birdPoints } from "./bird-points";
 
 const controls = "a[href], button, select, summary, input:is([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio]), [role=button]";
 const editable = "input:not([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio]), textarea, [contenteditable]:not([contenteditable=false])";
+// What a click or a drag does here. Each one also has its own button or link for touch and keyboard.
+const jobs: [string, string, string][] = [
+  ["model-viewer, .bench-stage[data-mode=live]", "Kéo để xoay", "Drag to rotate"],
+  [".product-still:not([data-hidden]) img", "Phóng to", "Enlarge"],
+  ["video", "Phát", "Play"],
+  ["main a:is([href^='/bikes/'], [href^='/gear/'])", "Xem", "View"],
+];
+const pointing = 6000; // How long the bird shows where a new answer waits.
+
+function jobOf(hit: Element, vi: boolean) {
+  const job = jobs.find(([hosts]) => hit.closest(hosts));
+  if (job) return job[vi ? 1 : 2];
+  return hit.closest<HTMLElement>("[data-bird-label]")?.dataset.birdLabel ?? "";
+}
+
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const smooth = (value: number) => value * value * (3 - 2 * value);
 const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
@@ -69,6 +84,7 @@ export function installBird(layer: HTMLDivElement, eligible: MediaQueryList, isE
   const dot = layer.querySelector<HTMLElement>(".pointer-dot")!;
   const outline = layer.querySelector<HTMLElement>(".pointer-outline")!;
   const bird = layer.querySelector<HTMLElement>(".pointer-bird")!;
+  const label = layer.querySelector<HTMLElement>(".pointer-label")!;
   const logo = document.querySelector<SVGSVGElement>("[data-bird-logo]")!;
   const paintLogo = painter(logo);
   const paintBird = painter(bird.querySelector("svg")!);
@@ -83,6 +99,7 @@ export function installBird(layer: HTMLDivElement, eligible: MediaQueryList, isE
   let birdX = 0;
   let birdY = 0;
   let last = 0;
+  let unreadSince = 0;
 
   function reset() {
     delete layer.dataset.active;
@@ -124,10 +141,19 @@ export function installBird(layer: HTMLDivElement, eligible: MediaQueryList, isE
       }
       outline.hidden = !button;
       dot.hidden = !!button;
-      dot.style.transform = `translate(${x}px, ${y}px)`;
       const elapsed = 1 - Math.exp(-Math.min(now - last, 48) / 105);
-      const targetX = clamp(x + (x > innerWidth - 95 ? -76 : 76), 26, innerWidth - 26);
-      const targetY = clamp(y + (y > innerHeight - 90 ? -63 : 63), 26, innerHeight - 26);
+      const unread = document.querySelector(".chat-button[data-unread]")?.getBoundingClientRect();
+      if (!unread) unreadSince = 0;
+      else unreadSince ||= now;
+      const goal = unread && now - unreadSince < pointing ? unread : undefined;
+      const vi = document.documentElement.lang === "vi";
+      const text = goal ? (vi ? "Có câu trả lời" : "New answer") : jobOf(hit, vi);
+      if (label.textContent !== text) label.textContent = text;
+      label.hidden = !text;
+      const left = goal ? goal.left > innerWidth / 2 : x > innerWidth - 220;
+      label.toggleAttribute("data-left", left);
+      const targetX = goal ? goal.left + goal.width / 2 : clamp(x + (x > innerWidth - 95 ? -76 : 76), 26, innerWidth - 26);
+      const targetY = goal ? goal.bottom + 34 : clamp(y + (y > innerHeight - 90 ? -63 : 63), 26, innerHeight - 26);
       birdX = mix(birdX, targetX, elapsed);
       birdY = mix(birdY, targetY, elapsed);
       last = now;
@@ -156,6 +182,7 @@ export function installBird(layer: HTMLDivElement, eligible: MediaQueryList, isE
       }
       x = event.clientX;
       y = event.clientY;
+      dot.style.transform = `translate(${x}px, ${y}px)`; // With the event, not a frame later.
       if (frame) return;
       const home = logo.getBoundingClientRect();
       birdX = home.left + home.width / 2;

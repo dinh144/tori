@@ -496,6 +496,9 @@ button[data-slot="button"][data-variant="link"] { padding-inline: 0; background:
   translate: -50% -50%;
 }
 .pointer-outline { outline: 2px solid var(--inverse); outline-offset: 2px; }
+.pointer-label { position: absolute; left: 1.9rem; translate: 0 -50%; padding: .15rem .65rem; border-radius: var(--round); background: var(--inverse); color: var(--on-inverse); font-size: var(--small); font-weight: 600; white-space: nowrap; }
+.pointer-label[data-left] { left: auto; right: 1.9rem; }
+.pointer-label[hidden] { display: none; }
 .pointer-bird .bird-mark { width: 3.25rem; height: 3.25rem; translate: -50% -50%; color: var(--inverse); }
 
 @media (pointer: fine) and (hover: hover) and (prefers-reduced-motion: no-preference) {

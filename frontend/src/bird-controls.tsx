@@ -39,7 +39,7 @@ export function PointerControl({ locale }: { locale: Locale }) {
     <div className="pointer-layer" ref={layer} aria-hidden="true">
       <div className="pointer-dot" />
       <div className="pointer-outline" />
-      <div className="pointer-bird"><BirdMark /></div>
+      <div className="pointer-bird"><BirdMark /><span className="pointer-label" /></div>
     </div>
   </>;
 }
