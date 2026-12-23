@@ -319,12 +319,19 @@ class VnpayClient:
             "",
         )
         code = answer.get("vnp_ResponseCode")
-        if code in ("02", "03", "91", "95", "97"):
-            raise Rejected(code)
-        if code != "00":
+        refused = code in ("02", "03", "91", "95", "97")
+        if code != "00" and not refused:
             # 94: a refund is already being processed. 99: anything else.
             raise OSError("VNPay did not confirm the refund")
-        sent = self._transaction(answer, "refund", order_id)
+        try:
+            sent = self._transaction(answer, "refund", order_id)
+        except ValueError:
+            if not refused:
+                raise
+            # Only a signed refusal proves that nothing was refunded.
+            raise OSError("VNPay did not sign the refusal") from None
+        if refused:
+            raise Rejected(code)
         if (
             sent.kind not in ("02", "03")
             or not transaction_number(sent.number)

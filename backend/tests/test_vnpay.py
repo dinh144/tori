@@ -1665,7 +1665,19 @@ def test_partial_refunds_go_one_after_the_other(
     assert len({body["vnp_RequestId"] for body in sent}) == 2
 
 
-@pytest.mark.parametrize("problem", ["lost answer", "94", "99", "wrong signature"])
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "lost answer",
+        "94",
+        "99",
+        "wrong signature",
+        # A refusal proves nothing unless VNPay signed it.
+        "wrong signature 02",
+        "wrong signature 95",
+        "wrong signature 97",
+    ],
+)
 def test_refund_with_an_unknown_outcome_is_never_sent_again(
     checkout_data: Data, vnpay: FakeVnpay, problem: str
 ) -> None:
@@ -1675,8 +1687,8 @@ def test_refund_with_an_unknown_outcome_is_never_sent_again(
 
     _, ids = paid_with_refunds(checkout_data, vnpay, 1_000_000, 500_000)
     vnpay.after = lose
-    vnpay.refund_code = problem if problem.isdigit() else "00"
-    vnpay.key = "someone-else" if problem == "wrong signature" else secret
+    vnpay.refund_code = problem[-2:] if problem[-2:].isdigit() else "00"
+    vnpay.key = "someone-else" if problem.startswith("wrong signature") else secret
     run_refunds(vnpay)
     vnpay.after, vnpay.refund_code, vnpay.key = lambda body: None, "00", secret
     for _ in range(3):
