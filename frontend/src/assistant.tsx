@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { ArrowUp, SquarePen, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { formatPrice, type Locale } from "./api";
 import { readAssistant, type AssistantAction, type AssistantCard, type AssistantProposal } from "./assistant-stream";
@@ -109,6 +109,13 @@ function noticeText(code: string, copy: typeof chatCopy.vi) {
   }
 }
 
+/** The end of the log, or the start of its last turn when that turn is taller than the log. */
+function restingPlace(box: HTMLElement) {
+  const last = [...box.querySelectorAll<HTMLElement>(":scope > .assistant-exchange")].at(-1);
+  const end = box.scrollHeight - box.clientHeight;
+  return last ? Math.min(end, last.offsetTop) : end;
+}
+
 type Exchange = { question: string; answer: string } & AnswerTrace;
 
 export function AssistantChat({ locale, phone }: { locale: Locale; phone: boolean }) {
@@ -177,9 +184,9 @@ export function AssistantChat({ locale, phone }: { locale: Locale; phone: boolea
     if (staffState !== "ai") announce(chatCopy[locale].states[staffState]);
   }, [staffState, locale]);
 
-  // New text moves the log only for a reader who is at its end.
+  // New text moves the log only for a reader who follows it.
   useEffect(() => {
-    if (nearEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight;
+    if (nearEnd.current && log.current) log.current.scrollTop = restingPlace(log.current);
   }, [history, cards, actions, proposal, notice, staff.messages.length, open]);
 
   /** An offer or a card from an answer that failed must not stay on screen. */
@@ -363,14 +370,14 @@ export function AssistantChat({ locale, phone }: { locale: Locale; phone: boolea
       <BirdMark />
       <h2 id="assistant-chat-heading" ref={heading} tabIndex={-1}>{copy.title}</h2>
       <strong className="assistant-state" data-state={staff.state}>{copy.states[staff.state]}</strong>
-      {withAi && history.length > 0 && <Button variant="outline" size="sm" disabled={replying} onClick={() => void startOver()}>{copy.fresh}</Button>}
+      {withAi && history.length > 0 && <Button variant="outline" size="icon" aria-label={copy.fresh} title={copy.fresh} disabled={replying} onClick={() => void startOver()}><SquarePen aria-hidden="true" /></Button>}
       {!full && <Button variant="outline" size="icon" aria-label={copy.close} onClick={close}><X aria-hidden="true" /></Button>}
     </header>
     <small>{copy.scope}</small>
     <p className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
     {/* The line above reads a finished answer once; a live log would read every sentence again. */}
     <div className="assistant-log" ref={log} role="log" aria-live={withAi ? "off" : "polite"} aria-label={copy.log} tabIndex={0}
-      onScroll={({ currentTarget: box }) => { nearEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80; }}>
+      onScroll={({ currentTarget: box }) => { nearEnd.current = restingPlace(box) - box.scrollTop < 80; }}>
       {history.map(({ question, answer, ...trace }, index) => <div key={index} className="assistant-exchange">
         <Message align="end"><MessageContent><b>{copy.you}</b><p>{question}</p></MessageContent></Message>
         <AssistantTrace {...trace} locale={locale} />
@@ -425,7 +432,7 @@ export function AssistantChat({ locale, phone }: { locale: Locale; phone: boolea
       </div>)}
     </div>
     {withAi ? <>
-      {!replying && <div className="assistant-suggestions">
+      {!history.length && <div className="assistant-suggestions">
         {suggestions.map((question) => <Button key={question} variant="outline" size="sm" disabled={confirming || notice === "bot_paused"}
           onClick={() => void ask(question)}>{question}</Button>)}
       </div>}
@@ -443,7 +450,7 @@ export function AssistantChat({ locale, phone }: { locale: Locale; phone: boolea
       {!!staff.failed && <p role="alert">{staff.failed === 429 ? copy.tooManyStaff : copy.sendFailed}</p>}
     </div>}
     <form className="assistant-compose" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      <label>{withAi ? copy.question : copy.staffQuestion}<Textarea ref={input} value={draft} rows={1} onChange={(event) => setDraft(event.target.value)}
+      <div className="assistant-write"><label>{withAi ? copy.question : copy.staffQuestion}<Textarea ref={input} value={draft} rows={1} onChange={(event) => setDraft(event.target.value)}
         maxLength={withAi ? 640 : 2000} autoComplete="off" enterKeyHint="send" aria-describedby="assistant-privacy"
         onKeyDown={(event) => {
           // Enter also ends a Vietnamese syllable that is still being composed.
@@ -451,9 +458,9 @@ export function AssistantChat({ locale, phone }: { locale: Locale; phone: boolea
           event.preventDefault();
           submit();
         }} /></label>
+        <Button type="submit" size="icon" aria-label={withAi ? copy.ask : copy.send} disabled={!draft.trim() || (withAi ? replying || confirming || notice === "bot_paused" : sending || staff.trouble === "signed_out" || staff.operator)}><ArrowUp aria-hidden="true" /></Button></div>
       <small id="assistant-privacy">{copy.privacy}</small>
       <div className="assistant-suggestions">
-        <Button type="submit" disabled={!draft.trim() || (withAi ? replying || confirming || notice === "bot_paused" : sending || staff.trouble === "signed_out" || staff.operator)}>{withAi ? copy.ask : copy.send}</Button>
         {replying && <Button type="button" variant="outline" onClick={() => { controller.current?.abort(); input.current?.focus(); }}>{copy.stop}</Button>}
         {withAi && !replying && <Button type="button" variant="outline" onClick={() => staff.talk(true)}>{copy.toStaff}</Button>}
         {(staff.state === "asking" || staff.state === "waiting") && <Button type="button" variant="outline" onClick={() => staff.talk(false)}>{copy.toAi}</Button>}

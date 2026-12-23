@@ -5,6 +5,12 @@
 @media (min-width: 1000px) {
   #root:has(> .chat-dock:not([hidden], [data-full])) { padding-right: 25rem; }
 }
+/* The menu folds as on a narrow window, because the panel takes its room. */
+@media (min-width: 1000px) and (max-width: 1500px) {
+  #root:has(> .chat-dock:not([hidden], [data-full])) .site-header { grid-template-columns: 1fr auto; }
+  #root:has(> .chat-dock:not([hidden], [data-full])) :is(.site-header > nav, .settings > a) { display: none; }
+  #root:has(> .chat-dock:not([hidden], [data-full])) .phone-menu { display: block; }
+}
 /* On the full page the same chat stands beside the bike filter. */
 .chat-dock[data-full] { position: static; width: auto; height: min(48rem, 85dvh); margin: 1.5rem var(--edge); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 @media (min-width: 1000px) {

@@ -114,6 +114,7 @@ test("staff answer in the same window and the AI stops", async ({ page }) => {
   thread.assigned = true;
   messages.push({ seq: 2, staff: true, body: "Hello from the shop", sent_at: "2026-12-23T03:01:00Z" });
   await expect(state).toHaveText("Staff joined", { timeout: 8000 });
+  expect((await panel.locator(".assistant-head").boundingBox())!.height).toBeLessThan(50);
   await expect(panel.getByRole("log")).toContainText("Hello from the shop");
   await expect(panel.getByRole("button", { name: /Back to AI|Send question/ })).toHaveCount(0);
   expect(sent).toEqual([]);
@@ -132,7 +133,7 @@ test("an answer in a closed panel marks the header button, and the reader's plac
     await expect(panel.getByText(`Answer ${turn}.`, { exact: true })).toBeAttached();
   }
   const log = panel.getByRole("log");
-  await expect.poll(() => log.evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight)).toBeLessThan(80);
+  await expect(log.getByText("Answer 4.", { exact: true })).toBeInViewport({ ratio: 1 });
   await page.route("**/api/chat/stream", async (route) => {
     await new Promise((done) => setTimeout(done, 700));
     return route.fulfill({ contentType: "text/event-stream", body: events([["text", "Late."], ["done", { mode: "model", product_ids: [], turn_id: "t" }]]) });
@@ -151,4 +152,22 @@ test("checkout has a plain help link", async ({ page }) => {
   await setup(page);
   await page.goto("/checkout");
   await expect(page.getByRole("link", { name: "Need help with this order? Ask staff" })).toHaveAttribute("href", "/support");
+});
+
+test("the answer is in view, the title keeps one line and no menu item is cut", async ({ page }) => {
+  await setup(page, "vi");
+  await page.goto("/bikes/giant-escape-disc-2");
+  await page.getByRole("button", { name: "Hỏi về xe này" }).click();
+  const panel = page.locator("#chat-dock");
+  await panel.getByRole("textbox").fill("Xe này còn không?");
+  await panel.getByRole("textbox").press("Enter");
+  const log = panel.getByRole("log");
+  await expect(log.getByText("Answer 1.", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole("button", { name: "Trò chuyện mới" })).toBeVisible();
+  expect((await panel.getByRole("heading").boundingBox())!.height).toBeLessThan(32);
+  const edge = (await panel.boundingBox())!.x;
+  if (edge > 0) for (const item of await page.locator(".site-header :is(a, button):visible").all()) {
+    const box = (await item.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(edge);
+  }
 });

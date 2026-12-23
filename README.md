@@ -82,9 +82,16 @@ settings persist in the browser.
 Set `ANTHROPIC_API_KEY` in the backend process to enable Claude Haiku 5.5.
 Without a key, the same panel offers the existing catalogue filter and staff
 chat. The admin assistant switch (`GET`/`PATCH /api/admin/assistant`) pauses
-new model requests without disabling the filter or staff inbox. Product pages
-offer up to three questions whose answers are recorded for that product, and a
-question box.
+new model requests without disabling the filter or staff inbox.
+
+"Ask AI" in the header and "Ask about this bike" on product pages open one chat: a
+panel beside the page, a sheet on phones, and part of the page at `/assistant`. Its
+code loads on first opening. The product in view goes with the question until the
+customer removes it, and offers up to three questions whose answers are recorded for
+it. After a reload `GET /api/chat/history` brings back the last six turns of the same
+login or guest session. Page buttons under an answer are built on the server from what
+the look-ups returned, and open only on a click. Staff reply in the same window; the AI
+stops once an employee has joined.
 
 The assistant uses the public catalogue, current stock, recorded fit rules, and
 a minimal view of the signed-in customer's own orders. It never receives account

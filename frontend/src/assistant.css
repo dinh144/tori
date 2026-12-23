@@ -5,12 +5,15 @@
   overflow-wrap: anywhere;
 }
 .assistant-chat { display: flex; flex-direction: column; gap: .75rem; height: 100%; min-height: 0; padding: 1rem; background: var(--panel); overflow-wrap: anywhere; }
-.assistant-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.assistant-head { display: flex; align-items: center; gap: .4rem; }
 .assistant-head .bird-mark { width: 1.75rem; height: 1.75rem; }
-.assistant-head h2 { flex: 1; outline: none; }
-.assistant-state { padding: .2rem .7rem; border: 1px solid var(--line); border-radius: var(--round); font-size: var(--small); }
+.assistant-head h2 { flex: 1; min-width: 0; outline: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.assistant-chat button:has(> svg:only-child) { flex: none; width: 2.75rem; justify-content: center; }
+.assistant-write { display: flex; align-items: end; gap: .5rem; }
+.assistant-write label { flex: 1; }
+.assistant-state { white-space: nowrap; padding: .2rem .7rem; border: 1px solid var(--line); border-radius: var(--round); font-size: var(--small); }
 .assistant-state:not([data-state="ai"]) { background: var(--stage); }
-.assistant-log { flex: 1 1 8rem; min-height: 8rem; display: grid; align-content: start; gap: .75rem; overflow-y: auto; overscroll-behavior: contain; }
+.assistant-log { position: relative; flex: 1 1 8rem; min-height: 8rem; display: grid; align-content: start; gap: .75rem; overflow-y: auto; overscroll-behavior: contain; }
 .assistant-staff, .assistant-staff blockquote { display: grid; gap: .5rem; margin: 0; }
 .assistant-staff blockquote { max-height: 7rem; overflow-y: auto; color: var(--muted); }
 .assistant-staff label { display: flex; gap: .65rem; align-items: center; }
