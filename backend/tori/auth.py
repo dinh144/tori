@@ -244,7 +244,9 @@ def note_use(db: Session, token: str) -> bool:
     )
 
 
-def issue_session(db: Session, req: Request, res: Response, user: User) -> Profile:
+def issue_session(
+    db: Session, req: Request, res: Response, user: User, *, proved: bool = False
+) -> Profile:
     guest_id = end_guest_conversation(db, req)
     if guest_id is not None:
         db.execute(delete(CartProposal).where(CartProposal.principal == guest_id))
@@ -268,6 +270,7 @@ def issue_session(db: Session, req: Request, res: Response, user: User) -> Profi
             browser=browser,
             system=system,
             expires_at=datetime.now(UTC) + session_lifetime,
+            proved_at=func.now() if proved else None,
         )
     )
     profile = Profile(email=user.email, role=user.role)
@@ -299,7 +302,7 @@ def login(data: Credentials, req: Request, res: Response, db: Database) -> Profi
         raise HTTPException(401, "Invalid credentials")
     if updated:
         user.password_hash = updated
-    return issue_session(db, req, res, user)
+    return issue_session(db, req, res, user, proved=True)
 
 
 def current_user(request: Request, response: Response, db: Database) -> User:

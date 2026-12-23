@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "f_vnpay"
-down_revision = "f_warranty_requests"
+down_revision = "f_session_proof"
 branch_labels = None
 depends_on = None
 

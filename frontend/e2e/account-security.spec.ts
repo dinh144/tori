@@ -129,6 +129,31 @@ test("deletion is asked for twice and can be withdrawn", async ({ page }) => {
   expect(sent).toEqual(["POST", "DELETE", "POST"]);
 });
 
+test("an old sign-in is sent to sign in again and comes back here", async ({ page }) => {
+  for (const locale of ["vi", "en"] as const) {
+    const vi = locale === "vi";
+    await open(page, locale);
+    await page.route("**/api/me/deletion", (route) => route.request().method() === "POST" ? route.fulfill({ status: 401, json: { detail: { code: "recent_sign_in_required" } } }) : route.fallback());
+    await page.route("**/api/auth/login", (route) => route.fulfill({ json: { signed_in: true } }));
+    await page.goto("/account/security");
+    const ask = page.getByRole("region", { name: vi ? "Xóa tài khoản" : "Delete my account" }).getByRole("button", { name: vi ? "Yêu cầu xóa tài khoản" : "Request deletion" });
+    await ask.click();
+    await page.getByRole("alertdialog").getByRole("button", { name: vi ? "Yêu cầu xóa tài khoản" : "Request deletion" }).click();
+    await expect(page).toHaveURL(/\/account\/login$/);
+    await expect(page.getByRole("status")).toHaveText(vi ? "Để xóa tài khoản, bạn cần đăng nhập lại bằng mật khẩu. Sau đó bạn sẽ quay về trang bảo mật. Nếu bạn đăng nhập bằng Google hoặc Facebook, hãy đặt mật khẩu ở trang bảo mật trước." : "To delete your account, sign in again with your password. You will then return to the security page. If you sign in with Google or Facebook, set a password on the security page first.");
+    for (const theme of ["light", "dark"]) {
+      const dark = page.getByRole("switch", { name: vi ? "Giao diện tối" : "Dark theme" });
+      if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+      await noOverflow(page);
+    }
+    await page.locator("input[type=email]").fill("test@example.test");
+    await page.locator("input[type=password]").fill("local-test-password");
+    await page.locator("input[type=password]").press("Enter");
+    await expect(page).toHaveURL(/\/account\/security$/);
+    await expect(ask).toBeVisible();
+  }
+});
+
 test("the points a deletion takes are counted before the request is sent", async ({ page }, info) => {
   const directory = process.env.TORI_ACCOUNT_SCREENSHOTS;
   const wallet = { balance: 20000, terms: null, waiting: [] as { points: number; usable_at: null }[], next_expiry: null, entries: [] };
@@ -165,7 +190,7 @@ test("the points a deletion takes are counted before the request is sent", async
 });
 
 const waiting = [
-  { id: "0b6c2f8e-7d0a-4a51-8d0c-3a9f7a3c0001", email: "blocked@example.test", requested_at: "2026-12-21T02:00:00Z", blockers: ["open_order", "workshop"] },
+  { id: "0b6c2f8e-7d0a-4a51-8d0c-3a9f7a3c0001", email: "blocked@example.test", requested_at: "2026-12-21T02:00:00Z", blockers: ["open_order", "open_warranty", "workshop"] },
   { id: "0b6c2f8e-7d0a-4a51-8d0c-3a9f7a3c0002", email: "ready@example.test", requested_at: "2026-12-22T02:00:00Z", blockers: [] },
 ];
 
@@ -185,7 +210,8 @@ test("the desk sees why a deletion must wait and confirms the rest", async ({ pa
     await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
     await page.goto("/admin/account-deletions");
     const blocked = page.getByRole("region", { name: "blocked@example.test" });
-    await expect(blocked.getByRole("listitem")).toHaveCount(2);
+    await expect(blocked.getByRole("listitem")).toHaveCount(3);
+    await expect(blocked).toContainText(locale === "vi" ? "Yêu cầu bảo hành chưa xử lý xong" : "A warranty claim is still open");
     await expect(blocked.getByRole("button")).toBeDisabled();
     for (const theme of ["light", "dark"]) {
       const shell = page.locator(".admin-shell");

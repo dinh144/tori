@@ -12,6 +12,7 @@ const pageSize = 50;
 const reasons: Record<string, [string, string]> = {
   open_order: ["Đơn hàng chưa xong: chưa thanh toán, chưa giao hoặc chưa nhận", "An order is open: not paid, not delivered or not collected"],
   open_return: ["Yêu cầu trả hàng chưa xử lý xong", "A return is still open"],
+  open_warranty: ["Yêu cầu bảo hành chưa xử lý xong", "A warranty claim is still open"],
   pending_refund: ["Còn khoản hoàn tiền chưa hoàn tất", "A refund is not finished"],
   workshop: ["Có lịch hẹn hoặc xe đang ở xưởng", "A workshop visit is booked or the bike is in the workshop"],
   waiting_points: ["Có điểm thưởng đang chờ, chưa dùng được", "Reward points are on hold and not usable yet"],

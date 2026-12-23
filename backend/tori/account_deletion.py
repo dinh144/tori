@@ -37,6 +37,7 @@ from tori.models import (
     MailProof,
     Order,
     OrderAccessGrant,
+    OrderClaim,
     OrderHistory,
     OrderLine,
     OrderUnit,
@@ -92,6 +93,15 @@ def open_request(user: User) -> Select[AccountDeletion]:
     )
 
 
+def require_recent_sign_in(request: Request, db: Database) -> None:
+    recent = select(LoginSession.id).where(
+        LoginSession.token_hash == current_hash(request),
+        LoginSession.proved_at > func.clock_timestamp() - recent_sign_in,
+    )
+    if db.scalar(recent) is None:
+        raise HTTPException(401, detail={"code": "recent_sign_in_required"})
+
+
 @router.get("/me/deletion")
 def deletion_state(request: Request, db: Database) -> DeletionState:
     with db.begin():
@@ -102,6 +112,7 @@ def deletion_state(request: Request, db: Database) -> DeletionState:
 @router.post("/me/deletion", dependencies=mutation)
 def request_deletion(request: Request, db: Database) -> DeletionState:
     user = customer(request, db)
+    require_recent_sign_in(request, db)
     found = db.scalar(open_request(user))
     if found is None:
         limit_account(db, user, "deletion")
@@ -125,13 +136,26 @@ def withdraw_deletion(request: Request, db: Database) -> Response:
     return Response(status_code=204)
 
 
-def own_bookings(user: User) -> Select[UUID]:
+def linked_orders(user: User) -> Select[UUID]:
+    """Own orders, and unclaimed guest orders under the address the person proved."""
+    if user.email_verified_at is None:
+        return owned_orders(user)
+    contact = Order.snapshot["contact"]["email"].astext
+    guest = (
+        Order.principal.not_in(select(User.id))
+        & ~select(OrderClaim.order_id).where(OrderClaim.order_id == Order.id).exists()
+        & (func.lower(func.btrim(contact)) == user.email.lower())
+    )
+    return select(Order.id).where(or_(Order.id.in_(owned_orders(user)), guest))
+
+
+def own_bookings(user: User, orders: Select[UUID] | list[UUID]) -> Select[UUID]:
     return (
         select(Booking.id)
         .outerjoin(Assessment, Assessment.booking_id == Booking.id)
         .where(
             or_(
-                Booking.order_id.in_(owned_orders(user)),
+                Booking.order_id.in_(orders),
                 Assessment.principal == user.id,
             )
         )
@@ -140,7 +164,7 @@ def own_bookings(user: User) -> Select[UUID]:
 
 def blockers(db: Database, user: User) -> list[str]:
     """What the shop and the customer still owe each other."""
-    owned = owned_orders(user)
+    owned = linked_orders(user)
     units = (
         select(OrderUnit.id)
         .join(OrderLine)
@@ -207,6 +231,13 @@ def blockers(db: Database, user: User) -> list[str]:
             ),
         ),
         (
+            "open_warranty",
+            select(WarrantyRequest.id).where(
+                WarrantyRequest.order_id.in_(owned),
+                WarrantyRequest.status.not_in(("refused", "closed")),
+            ),
+        ),
+        (
             "pending_refund",
             select(Refund.id).where(
                 Refund.order_id.in_(owned), Refund.status != "succeeded"
@@ -215,7 +246,7 @@ def blockers(db: Database, user: User) -> list[str]:
         (
             "workshop",
             select(Booking.id).where(
-                Booking.id.in_(own_bookings(user)),
+                Booking.id.in_(own_bookings(user, owned)),
                 Booking.state.in_(("held", "booked", "checked_in")),
             ),
         ),
@@ -289,12 +320,7 @@ def deletion_requests(
 def confirm_deletion(request_id: UUID, request: Request, db: Database) -> Response:
     with db.begin():
         actor = staff_user(request, db, admin_only=True)
-        recent = select(LoginSession.id).where(
-            LoginSession.token_hash == current_hash(request),
-            LoginSession.created_at > func.clock_timestamp() - recent_sign_in,
-        )
-        if db.scalar(recent) is None:
-            raise HTTPException(401, detail={"code": "recent_sign_in_required"})
+        require_recent_sign_in(request, db)
         user_id = db.scalar(
             select(AccountDeletion.user_id).where(AccountDeletion.id == request_id)
         )
@@ -308,33 +334,49 @@ def confirm_deletion(request_id: UUID, request: Request, db: Database) -> Respon
         )
         if user is None or found is None:
             raise HTTPException(404, detail={"code": "deletion_not_found"})
-        lock_history(db, user)
+        held = lock_history(db, user)
         reasons = blockers(db, user)
         if reasons:
             raise HTTPException(
                 409, detail={"code": "deletion_blocked", "reasons": reasons}
             )
-        erase(db, user)
+        erase(db, user, held)
         found.confirmed_at = database_time(db)
         found.confirmed_by = actor.id
         audit_change(db, actor.id, "account.delete", subject_id=user.id)
     return Response(status_code=204)
 
 
-def lock_history(db: Database, user: User) -> None:
-    """Hold what staff could still change, in the order the desk locks it."""
-    for order_id in db.scalars(
-        select(Order.id)
-        .where(Order.id.in_(owned_orders(user)))
-        .order_by(Order.checkout_id, Order.id)
-    ).all():
-        locked_order(db, order_id)
+def lock_history(db: Database, user: User) -> list[UUID]:
+    """Hold what staff could still change, in the order the desk locks it.
+
+    Guest checkout never holds the account, so a guest order under the address can
+    appear at any moment: only the orders held here are checked and erased.
+    """
+    held = [
+        order_id
+        for order_id in db.scalars(
+            select(Order.id)
+            .where(Order.id.in_(linked_orders(user)))
+            .order_by(Order.checkout_id, Order.id)
+        ).all()
+        if locked_order(db, order_id) is not None
+    ]
+    # A claim can commit while we wait on an order lock; keep only orders still linked.
+    held = list(
+        db.scalars(
+            select(Order.id)
+            .where(Order.id.in_(held), Order.id.in_(linked_orders(user)))
+            .order_by(Order.checkout_id, Order.id)
+        ).all()
+    )
     db.scalars(
         select(Booking)
-        .where(Booking.id.in_(own_bookings(user)))
+        .where(Booking.id.in_(own_bookings(user, held)))
         .order_by(Booking.id)
         .with_for_update()
     ).all()
+    return held
 
 
 def without_person(snapshot: dict[str, Any]) -> dict[str, Any]:
@@ -346,19 +388,23 @@ def without_person(snapshot: dict[str, Any]) -> dict[str, Any]:
     return kept
 
 
-def erase(db: Database, user: User) -> None:
-    """Every table with personal data. The caller holds the account and its orders."""
-    owned = list(db.scalars(owned_orders(user)))
-    bookings = list(db.scalars(own_bookings(user)))
+def erase(db: Database, user: User, owned: list[UUID]) -> None:
+    """Every table with personal data. The caller holds the account and `owned`."""
+    bookings = list(db.scalars(own_bookings(user, owned)))
 
     # Orders and payments stay for the books, without the person.
     checkouts = set(db.scalars(select(Checkout.id).where(Checkout.user_id == user.id)))
+    # A guest's checkout outlives an unpaid order and may be someone else's cart
+    # by now: of it, only the prices this order was placed with go.
+    quotes = set()
     for order in db.scalars(select(Order).where(Order.id.in_(owned))):
-        checkouts.add(order.checkout_id)
+        quotes.add(order.quote_id)
         order.snapshot = without_person(order.snapshot)
         # A digest over a name, an address and a phone number can be guessed back.
         order.request_digest = removed
-    for quote in db.scalars(select(Quote).where(Quote.checkout_id.in_(checkouts))):
+    for quote in db.scalars(
+        select(Quote).where(or_(Quote.checkout_id.in_(checkouts), Quote.id.in_(quotes)))
+    ):
         quote.snapshot = without_person(quote.snapshot)
     for job in db.scalars(
         select(OutboxJob).where(

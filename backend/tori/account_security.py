@@ -104,7 +104,7 @@ def change_password(
     # This session as well: someone may hold a copy of its cookie.
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
     response = Response(status_code=204)
-    issue_session(db, request, response, user)
+    issue_session(db, request, response, user, proved=True)
     return response
 
 

@@ -6,6 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import pytest
@@ -24,23 +25,32 @@ from test_account_data import Person, Shop, customer_life, visitor, warranty_lif
 from test_account_security import mails
 from test_cash import sign_in
 from test_checkout import audit_mark, pay_request, pickup_slot
+from test_social_signup import FakeProvider
 
-from tori.account_deletion import blockers, erase, page_size
+from tori import account_deletion
+from tori.account_deletion import blockers, erase, lock_history, page_size
 from tori.account_mail import queue_proof
-from tori.auth import passwords
+from tori.auth import login_provider, passwords
 from tori.db import Base, database_engine
+from tori.login_providers import VerifiedIdentity
+from tori.main import app
 from tori.models import (
     AccountDeletion,
     AdminAuditEvent,
     Assessment,
     Booking,
+    CartLine,
     FrameSerial,
     Identity,
     Order,
     OrderClaim,
     OrderHistory,
+    OrderLine,
+    OrderUnit,
+    OutboxJob,
     Payment,
     PaymentDebit,
+    Quote,
     Refund,
     RepairQuote,
     ReturnClaim,
@@ -327,6 +337,190 @@ def test_request_can_be_withdrawn_until_it_is_confirmed(shop: Shop) -> None:
     assert client.post(own_url).status_code == 429
 
 
+def signed_in_ago(email: str, minutes: int) -> None:
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(LoginSession)
+            .where(LoginSession.user_id.in_(select(User.id).where(User.email == email)))
+            .values(proved_at=func.clock_timestamp() - timedelta(minutes=minutes))
+        )
+
+
+def test_requesting_needs_a_recent_sign_in(shop: Shop) -> None:
+    """Someone at a session left open cannot ask for what cannot be undone."""
+    client = visitor(uuid4().hex)
+    email = sign_in(client)
+    signed_in_ago(email, 16)
+    late = client.post(own_url)
+    assert late.status_code == 401
+    assert late.json()["detail"] == {"code": "recent_sign_in_required"}
+    assert client.get(own_url).json() == {"requested_at": None}
+    assert client.get("/api/me").status_code == 200
+    assert [mail.purpose for mail in mails(email)] == []
+    signed_in_ago(email, 14)
+    requested(client)
+
+
+def test_a_recent_sign_in_is_this_browser_s_own(shop: Shop) -> None:
+    """Signing in elsewhere does not make a session left open fresh."""
+    left_open, elsewhere = visitor(uuid4().hex), visitor(uuid4().hex)
+    email = sign_in(left_open)
+    signed_in_ago(email, 16)
+    login = {"email": email, "password": "local-test"}
+    assert elsewhere.post("/api/auth/login", json=login).status_code == 200
+    late = left_open.post(own_url)
+    assert late.status_code == 401
+    assert late.json()["detail"] == {"code": "recent_sign_in_required"}
+    requested(elsewhere)
+
+
+def test_a_provider_sign_in_is_not_a_recent_sign_in(shop: Shop) -> None:
+    """A provider signs an open browser in without asking: only a password counts."""
+    client = visitor(uuid4().hex)
+    email = sign_in(client)
+    subject = uuid4().hex
+    with Session(database_engine()) as db, db.begin():
+        user_id = db.scalars(select(User.id).where(User.email == email)).one()
+        db.add(Identity(provider="google", subject=subject, user_id=user_id))
+    signed_in_ago(email, 16)
+    adapter = FakeProvider(VerifiedIdentity(subject, email, True))
+    app.dependency_overrides[login_provider] = lambda: adapter
+    try:
+        start = client.get("/api/auth/google/start", follow_redirects=False)
+        state = parse_qs(urlsplit(start.headers["Location"]).query)["state"][0]
+        back = client.get(
+            "/api/auth/google/callback",
+            params={"state": state, "code": "code"},
+            follow_redirects=False,
+        )
+        assert (back.status_code, back.headers["Location"]) == (303, "/")
+    finally:
+        app.dependency_overrides.pop(login_provider)
+    assert client.get("/api/me").status_code == 200
+    late = client.post(own_url)
+    assert late.status_code == 401
+    assert late.json()["detail"] == {"code": "recent_sign_in_required"}
+    login = {"email": email, "password": "local-test"}
+    assert client.post("/api/auth/login", json=login).status_code == 200
+    requested(client)
+
+
+@accessory
+def test_a_guest_order_leaves_the_next_cart_in_that_browser_alone(
+    shop: Shop,
+) -> None:
+    """A browser's checkout outlives an order that was never paid."""
+    mark, theirs = (f"pii-{uuid4().hex[:24]}" for _ in range(2))
+    leaving, browser = visitor(uuid4().hex), visitor(uuid4().hex)
+    email = sign_in(leaving, email=f"{mark}@example.test")
+    order_id = test_account_data.place(browser, shop, mark, None)
+    with Session(database_engine()) as db, db.begin():
+        close_without_capture(db, order_id)
+        checkout_id = db.get_one(Order, order_id).checkout_id
+    # The next person at that browser signs in and takes the cart over.
+    sign_in(browser)
+    body = pay_request(
+        browser,
+        shop.sku,
+        1,
+        delivery_locality=shop.sku,
+        delivery_address=f"9 Other Street {theirs}",
+    )
+    assert body["checkout_id"] == str(checkout_id)
+
+    requested(leaving)
+    [row] = [row for row in desk_pages(shop.admin) if row["email"] == email]
+    assert row["blockers"] == []
+    done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
+    assert done.status_code == 204, done.text
+    with Session(database_engine()) as db:
+        quote = db.get_one(Quote, UUID(str(body["quote_id"])))
+        assert theirs in quote.snapshot["request"]["delivery_address"]
+        assert db.scalar(
+            select(func.count()).where(CartLine.checkout_id == checkout_id)
+        )
+    assert mark not in str(browser.get("/api/cart").json())
+
+
+@accessory
+def test_a_guest_order_placed_while_confirming_keeps_its_contact(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Guest checkout never holds the account, so the erase sees only what was held."""
+    mark = f"pii-{uuid4().hex[:24]}"
+    client = visitor(uuid4().hex)
+    email = sign_in(client, email=f"{mark}@example.test")
+    requested(client)
+    placed: list[UUID] = []
+    checked = account_deletion.blockers
+
+    def then_a_guest_order(db: Session, user: User) -> list[str]:
+        found = checked(db, user)
+        if not placed:
+            placed.append(
+                test_account_data.place(visitor(uuid4().hex), shop, mark, None)
+            )
+        return found
+
+    [row] = [row for row in desk_pages(shop.admin) if row["email"] == email]
+    monkeypatch.setattr(account_deletion, "blockers", then_a_guest_order)
+    done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
+    assert done.status_code == 204, done.text
+    with Session(database_engine()) as db:
+        late = db.get_one(Order, placed[0])
+        assert late.state == "pending"
+        assert late.snapshot["contact"]["email"] == f"{mark}@example.test"
+        assert mark in late.snapshot["request"]["delivery_address"]
+
+
+@accessory
+def test_guest_orders_under_the_proven_address_go_with_the_account(
+    shop: Shop,
+) -> None:
+    mark, unproven = (f"pii-{uuid4().hex[:24]}" for _ in range(2))
+    client, stranger = visitor(uuid4().hex), visitor(uuid4().hex)
+    email = sign_in(client, email=f"{mark}@EXAMPLE.test")
+    unverified = sign_in(stranger, email=f"{unproven}@example.test", verified=False)
+    order_id = test_account_data.place(visitor(uuid4().hex), shop, mark, None)
+    theirs = test_account_data.place(visitor(uuid4().hex), shop, unproven, None)
+    # Typed with the same address, but added to another account: theirs now.
+    claimed = test_account_data.place(visitor(uuid4().hex), shop, mark, None)
+    with Session(database_engine()) as db, db.begin():
+        close_without_capture(db, claimed)
+        owner = db.scalars(select(User.id).where(User.role == "admin").limit(1)).one()
+        db.add(OrderClaim(order_id=claimed, user_id=owner))
+        kept = db.get_one(Order, claimed).snapshot["contact"]
+
+    # Like an order of the account: while it is open, nothing is deleted.
+    requested(client)
+    [row] = [row for row in desk_pages(shop.admin) if row["email"] == email]
+    assert row["blockers"] == ["open_order"]
+    with Session(database_engine()) as db, db.begin():
+        close_without_capture(db, order_id)
+    done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
+    assert done.status_code == 204, done.text
+    # What is left belongs to the order the other account claimed.
+    assert traces(mark) == {"orders", "quotes", "outbox_jobs"}
+    with Session(database_engine()) as db:
+        mine = db.get_one(Order, order_id)
+        assert mine.request_digest == "[deleted]" and mine.total_minor > 0
+        quote = db.scalars(select(Quote).where(Quote.checkout_id == mine.checkout_id))
+        jobs = db.scalars(
+            select(OutboxJob.payload).where(OutboxJob.order_id == mine.id)
+        )
+        assert mark not in str([mine.snapshot, *quote.all(), *jobs.all()])
+        assert db.get_one(Order, claimed).snapshot["contact"] == kept
+
+    # Only a proven address links a guest order to a person.
+    requested(stranger)
+    [row] = [row for row in desk_pages(shop.admin) if row["email"] == unverified]
+    assert row["blockers"] == []
+    done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
+    assert done.status_code == 204, done.text
+    with Session(database_engine()) as db:
+        assert db.get_one(Order, theirs).snapshot["contact"]["email"] == unverified
+
+
 Change = Callable[[Session, Person], None]
 
 
@@ -419,6 +613,30 @@ def set_repair(decision: str | None, work: str | None) -> Change:
     return change
 
 
+def set_warranty(status: str) -> Change:
+    def change(db: Session, person: Person) -> None:
+        unit = db.scalars(
+            select(OrderUnit.id)
+            .join(OrderLine)
+            .where(OrderLine.order_id == person.order)
+            .limit(1)
+        ).one()
+        now = database_time(db)
+        db.add(
+            WarrantyRequest(
+                order_id=person.order,
+                unit_id=unit,
+                status=status,
+                fault="The bottom bracket creaks",
+                note="Worn, not a fault" if status == "refused" else None,
+                requested_at=now,
+                updated_at=now,
+            )
+        )
+
+    return change
+
+
 def set_points(db: Session, person: Person) -> None:
     now = database_time(db)
     db.add(
@@ -447,6 +665,12 @@ cases: list[tuple[Change, list[str]]] = [
     (set_return("approved"), ["open_return"]),
     (set_return("withdrawn"), []),
     (set_return("exchanged"), []),
+    (set_warranty("requested"), ["open_warranty"]),
+    (set_warranty("accepted"), ["open_warranty"]),
+    (set_warranty("sent_to_brand"), ["open_warranty"]),
+    (set_warranty("repaired"), ["open_warranty"]),
+    (set_warranty("refused"), []),
+    (set_warranty("closed"), []),
     (set_booking("booked"), ["workshop"]),
     (set_booking("checked_in"), ["workshop"]),
     (set_booking("no_show"), []),
@@ -579,7 +803,7 @@ def test_confirming_needs_a_recent_sign_in(shop: Shop) -> None:
             db.execute(
                 update(LoginSession)
                 .where(LoginSession.user_id == shop.admin_id)
-                .values(created_at=func.now() - timedelta(minutes=minutes))
+                .values(proved_at=func.now() - timedelta(minutes=minutes))
             )
 
     signed_in(16)
@@ -600,7 +824,7 @@ def test_a_reset_mail_cannot_bring_the_address_back(shop: Shop) -> None:
         user = db.scalars(
             select(User).where(User.email == email).with_for_update()
         ).one()
-        erase(db, user)
+        erase(db, user, lock_history(db, user))
         db.flush()
         holder = db.scalar(select(func.pg_backend_pid()))
         asked = pool.submit(

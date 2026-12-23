@@ -133,6 +133,9 @@ class Session(Base):
     last_used_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # Set only by a password typed for this session. A provider can sign an open
+    # browser in without asking, so its sessions are never a recent sign-in.
+    proved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Bike(Base):

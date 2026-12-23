@@ -88,7 +88,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
       if (mode === "login") {
         await api("/auth/login", body);
         invalidate();
-        navigate("/account", { replace: true });
+        navigate(location.state?.next === "/account/security" ? "/account/security" : "/account", { replace: true });
       } else if ((mode === "claim" || mode === "order-access") && token) {
         const result = await api<OrderReference>(mode === "claim" ? "/order-claims" : "/order-access/redeem", body);
         navigate(`/orders/${result.order_id}`, { replace: true });
@@ -118,6 +118,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
 
   return <section className="account-panel" aria-labelledby="account-title">
     <h1 id="account-title">{copy[mode]}</h1>
+    {mode === "login" && location.state?.reason === "recent_sign_in_required" && <p role="status">{locale === "vi" ? "Để xóa tài khoản, bạn cần đăng nhập lại bằng mật khẩu. Sau đó bạn sẽ quay về trang bảo mật. Nếu bạn đăng nhập bằng Google hoặc Facebook, hãy đặt mật khẩu ở trang bảo mật trước." : "To delete your account, sign in again with your password. You will then return to the security page. If you sign in with Google or Facebook, set a password on the security page first."}</p>}
     {mode === "claim" && <p>{copy.claimHelp} <Link target="_blank" rel="noreferrer" to="/account/login">{copy.login}</Link></p>}
     {notice && <p role="status" className="notice" data-tone={notice === "requested" ? "info" : "success"}>{copy[notice]}</p>}
     {failed && <p role="alert">{copy.error}</p>}

@@ -21,7 +21,8 @@ function useAction(locale: Locale) {
       setNotice({ text: await action() });
     } catch (error) {
       const status = error instanceof RequestError ? error.status : 0;
-      if (status === 401) navigate("/account/login", { replace: true });
+      // Back here after signing in; a step that needs a fresh sign-in says why there.
+      if (status === 401) navigate("/account/login", { replace: true, state: { next: "/account/security", reason: error instanceof RequestError ? error.code : undefined } });
       setNotice({ failed: true, text: reasons[status] ?? (status === 429
         ? (vi ? "Bạn đã thử quá nhiều lần. Hãy đợi rồi thử lại." : "Too many tries. Wait a while and try again.")
         : (vi ? "Không thể hoàn tất. Hãy thử lại." : "Could not complete this. Try again.")) });
@@ -156,7 +157,7 @@ function DeletionSection({ locale }: { locale: Locale }) {
     </> : <>
       <p>{vi ? "Chúng tôi xóa email, họ tên, số điện thoại, địa chỉ, tin nhắn và thiết bị đăng nhập của bạn. Đơn hàng và thanh toán được giữ lại nhưng không còn tên." : "We delete your email, name, phone number, addresses, messages and signed-in devices. Orders and payments stay without your name."} <Link to="/privacy">{vi ? "Xem chi tiết" : "Read the details"}</Link></p>
       {loss && <p><strong>{loss}</strong></p>}
-      <p>{vi ? "Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, hoàn tiền, lịch xưởng hoặc điểm đang chờ." : "A request is confirmed only when no order, return, refund, workshop visit or waiting points are open."}</p>
+      <p>{vi ? "Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, yêu cầu bảo hành, hoàn tiền, lịch xưởng hoặc điểm đang chờ." : "A request is confirmed only when no order, return, warranty claim, refund, workshop visit or waiting points are open."}</p>
       <ConfirmButton locale={locale} disabled={busy} label={vi ? "Yêu cầu xóa tài khoản" : "Request deletion"} title={vi ? "Gửi yêu cầu xóa tài khoản?" : "Ask us to delete your account?"}
         text={`${loss ? `${loss} ` : ""}${vi ? "Bạn có thể rút yêu cầu cho đến khi quản trị viên xác nhận. Hãy tải dữ liệu trước nếu bạn cần giữ lại." : "You can withdraw it until an administrator confirms. Download your data first if you want to keep it."}`}
         onConfirm={() => void run(async () => {
