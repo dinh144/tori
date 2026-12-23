@@ -1711,7 +1711,19 @@ def test_refund_with_an_unknown_outcome_is_never_sent_again(
     ]
 
 
-@pytest.mark.parametrize("problem", ["timeout", "99", "unsigned 91"])
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "timeout",
+        "99",
+        "unsigned 91",
+        # "00", but not signed by VNPay or not about this refund.
+        "unsigned 00",
+        "other TxnRef",
+        "other TmnCode",
+        "other Command",
+    ],
+)
 def test_refund_whose_lookup_keeps_failing_goes_to_staff_after_a_day(
     checkout_data: Data, vnpay: FakeVnpay, problem: str
 ) -> None:
@@ -1723,7 +1735,12 @@ def test_refund_whose_lookup_keeps_failing_goes_to_staff_after_a_day(
     run_refunds(vnpay)
     vnpay.after = slow
     vnpay.query_code = {"99": "99", "unsigned 91": "91"}.get(problem, "")
-    vnpay.key = "someone-else" if problem == "unsigned 91" else secret
+    vnpay.key = "someone-else" if problem.startswith("unsigned") else secret
+    vnpay.answer = {
+        "other TxnRef": {"TxnRef": uuid4().hex},
+        "other TmnCode": {"TmnCode": "OTHER123"},
+        "other Command": {"Command": "refund"},
+    }.get(problem, {})
     run_refunds(vnpay)
     assert refund_state(refund_id) == ("checking", None)
     age_attempts(refund_id)

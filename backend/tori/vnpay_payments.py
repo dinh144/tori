@@ -510,8 +510,9 @@ class VnpayRefunds:
         number = provider_id.split(":")[1]
         try:
             found = self.client.query(order_id, created, number)
-        except OSError:
-            # No answer is an unknown outcome too, so the 23-hour limit still runs.
+        except (OSError, ValueError):
+            # No answer, or one VNPay did not sign about this refund, is an unknown
+            # outcome too, so the 23-hour limit still runs.
             return "unknown"
         # The documentation does not promise that querydr answers about a refund. Any other
         # answer proves nothing; after 23 hours a person decides.
