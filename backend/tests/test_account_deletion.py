@@ -280,30 +280,92 @@ def test_a_claimed_guest_order_goes_with_the_account(shop: Shop) -> None:
 
 
 @accessory
-def test_a_guest_visit_under_the_proven_address_loses_its_contact(
+def test_a_guest_visit_under_the_proven_address_goes_with_the_account(
     shop: Shop,
 ) -> None:
-    client = visitor(uuid4().hex)
+    client, stranger = visitor(uuid4().hex), visitor(uuid4().hex)
     email = sign_in(client)
+    unverified = sign_in(stranger, verified=False)
     other = f"{uuid4().hex}@example.test"
-    days = test_abuse_limits.open_days(shop.stores[0], 2)
+    days = test_abuse_limits.open_days(shop.stores[0], 3)
     visits = []
-    for day, contact in zip(days, (email.upper(), other), strict=True):
+    for day, contact in zip(days, (email.upper(), other, unverified), strict=True):
         booked = test_abuse_limits.book(
             visitor(uuid4().hex), shop.stores[0], test_abuse_limits.at(day, 0), contact
         )
         assert booked.status_code == 201, booked.text
         visits.append(UUID(booked.json()["id"]))
 
+    # Like a visit of the account: while the bike is in the shop, nothing is deleted.
     requested(client)
     [row] = [row for row in desk_pages(shop.admin) if row["email"] == email]
+    assert row["blockers"] == ["workshop"]
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(Booking, visits[0]).state = "completed"
+        author = db.scalars(select(User.id).where(User.role == "admin").limit(1)).one()
+        quote = RepairQuote(
+            assessment_id=visits[0],
+            version=1,
+            author_id=author,
+            issued_at=database_time(db),
+            reason="Worn chain",
+        )
+        db.add(quote)
+    # A quote still waiting for the guest's answer keeps the bike in the shop.
+    [row] = [row for row in desk_pages(shop.admin) if row["email"] == email]
+    assert row["blockers"] == ["workshop"]
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(RepairQuote, (visits[0], 1)).decision = "refused"
+    done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
+    assert done.status_code == 204, done.text
+    with Session(database_engine()) as db:
+        mine, theirs, _ = (db.get_one(Assessment, visit) for visit in visits)
+        assert mine.request_data["contact"] is None
+        assert theirs.request_data["contact"] == other
+
+    # Only a proven address links a guest visit to a person.
+    requested(stranger)
+    [row] = [row for row in desk_pages(shop.admin) if row["email"] == unverified]
     assert row["blockers"] == []
     done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
     assert done.status_code == 204, done.text
     with Session(database_engine()) as db:
-        mine, theirs = (db.get_one(Assessment, visit) for visit in visits)
-        assert mine.request_data["contact"] is None
-        assert theirs.request_data["contact"] == other
+        visit = db.get_one(Assessment, visits[2])
+        assert visit.request_data["contact"] == unverified
+
+
+@accessory
+def test_a_guest_visit_booked_while_confirming_keeps_its_contact(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Guest booking never holds the account, so the erase sees only what was held."""
+    client = visitor(uuid4().hex)
+    email = sign_in(client)
+    requested(client)
+    [day] = test_abuse_limits.open_days(shop.stores[0], 1)
+    booked: list[UUID] = []
+    checked = account_deletion.blockers
+
+    def then_a_guest_visit(db: Session, user: User) -> list[str]:
+        found = checked(db, user)
+        if not booked:
+            late = test_abuse_limits.book(
+                visitor(uuid4().hex),
+                shop.stores[0],
+                test_abuse_limits.at(day, 0),
+                email,
+            )
+            assert late.status_code == 201, late.text
+            booked.append(UUID(late.json()["id"]))
+        return found
+
+    [row] = [row for row in desk_pages(shop.admin) if row["email"] == email]
+    monkeypatch.setattr(account_deletion, "blockers", then_a_guest_visit)
+    done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
+    assert done.status_code == 204, done.text
+    with Session(database_engine()) as db:
+        late = db.get_one(Assessment, booked[0])
+        assert late.request_data["contact"] == email
 
 
 @accessory
@@ -824,7 +886,7 @@ def test_a_reset_mail_cannot_bring_the_address_back(shop: Shop) -> None:
         user = db.scalars(
             select(User).where(User.email == email).with_for_update()
         ).one()
-        erase(db, user, lock_history(db, user))
+        erase(db, user, *lock_history(db, user))
         db.flush()
         holder = db.scalar(select(func.pg_backend_pid()))
         asked = pool.submit(

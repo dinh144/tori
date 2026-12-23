@@ -5,11 +5,11 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import (
-    ColumnElement,
     Select,
     and_,
     case,
     delete,
+    false,
     func,
     or_,
     select,
@@ -149,6 +149,17 @@ def linked_orders(user: User) -> Select[UUID]:
     return select(Order.id).where(or_(Order.id.in_(owned_orders(user)), guest))
 
 
+def guest_visits(user: User) -> Select[UUID]:
+    """Workshop visits booked without an account under the address the person proved."""
+    contact = Assessment.request_data["contact"].astext
+    return select(Assessment.booking_id).where(
+        false()
+        if user.email_verified_at is None
+        else Assessment.principal.not_in(select(User.id))
+        & (func.lower(func.btrim(contact)) == user.email.lower())
+    )
+
+
 def own_bookings(user: User, orders: Select[UUID] | list[UUID]) -> Select[UUID]:
     return (
         select(Booking.id)
@@ -209,7 +220,12 @@ def blockers(db: Database, user: User) -> list[str]:
             RepairQuote.assessment_id, func.max(RepairQuote.version).label("version")
         )
         .join(Assessment, Assessment.booking_id == RepairQuote.assessment_id)
-        .where(Assessment.principal == user.id)
+        .where(
+            or_(
+                Assessment.principal == user.id,
+                Assessment.booking_id.in_(guest_visits(user)),
+            )
+        )
         .group_by(RepairQuote.assessment_id)
         .subquery()
     )
@@ -246,7 +262,10 @@ def blockers(db: Database, user: User) -> list[str]:
         (
             "workshop",
             select(Booking.id).where(
-                Booking.id.in_(own_bookings(user, owned)),
+                or_(
+                    Booking.id.in_(own_bookings(user, owned)),
+                    Booking.id.in_(guest_visits(user)),
+                ),
                 Booking.state.in_(("held", "booked", "checked_in")),
             ),
         ),
@@ -334,24 +353,25 @@ def confirm_deletion(request_id: UUID, request: Request, db: Database) -> Respon
         )
         if user is None or found is None:
             raise HTTPException(404, detail={"code": "deletion_not_found"})
-        held = lock_history(db, user)
+        held, visits = lock_history(db, user)
         reasons = blockers(db, user)
         if reasons:
             raise HTTPException(
                 409, detail={"code": "deletion_blocked", "reasons": reasons}
             )
-        erase(db, user, held)
+        erase(db, user, held, visits)
         found.confirmed_at = database_time(db)
         found.confirmed_by = actor.id
         audit_change(db, actor.id, "account.delete", subject_id=user.id)
     return Response(status_code=204)
 
 
-def lock_history(db: Database, user: User) -> list[UUID]:
+def lock_history(db: Database, user: User) -> tuple[list[UUID], list[UUID]]:
     """Hold what staff could still change, in the order the desk locks it.
 
-    Guest checkout never holds the account, so a guest order under the address can
-    appear at any moment: only the orders held here are checked and erased.
+    Guest checkout and guest booking never hold the account, so a guest order or
+    visit under the address can appear at any moment: only the orders and guest
+    visits held here are erased.
     """
     held = [
         order_id
@@ -370,13 +390,27 @@ def lock_history(db: Database, user: User) -> list[UUID]:
             .order_by(Order.checkout_id, Order.id)
         ).all()
     )
-    db.scalars(
-        select(Booking)
-        .where(Booking.id.in_(own_bookings(user, held)))
+    locked = db.scalars(
+        select(Booking.id)
+        .where(
+            or_(
+                Booking.id.in_(own_bookings(user, held)),
+                Booking.id.in_(guest_visits(user)),
+            )
+        )
         .order_by(Booking.id)
         .with_for_update()
     ).all()
-    return held
+    # Another deletion can clear a contact while we wait; keep only visits still linked.
+    visits = list(
+        db.scalars(
+            select(Assessment.booking_id).where(
+                Assessment.booking_id.in_(locked),
+                Assessment.booking_id.in_(guest_visits(user)),
+            )
+        )
+    )
+    return held, visits
 
 
 def without_person(snapshot: dict[str, Any]) -> dict[str, Any]:
@@ -388,9 +422,10 @@ def without_person(snapshot: dict[str, Any]) -> dict[str, Any]:
     return kept
 
 
-def erase(db: Database, user: User, owned: list[UUID]) -> None:
-    """Every table with personal data. The caller holds the account and `owned`."""
-    bookings = list(db.scalars(own_bookings(user, owned)))
+def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> None:
+    """Every table with personal data. The caller holds the account, `owned` and
+    `visits`, the guest visits under the proven address."""
+    bookings = [*db.scalars(own_bookings(user, owned)), *visits]
 
     # Orders and payments stay for the books, without the person.
     checkouts = set(db.scalars(select(Checkout.id).where(Checkout.user_id == user.id)))
@@ -453,18 +488,9 @@ def erase(db: Database, user: User, owned: list[UUID]) -> None:
     )
 
     # Workshop visits: the time and the work stay, the contact and the words go.
-    visits: ColumnElement[bool] = Assessment.booking_id.in_(bookings)
-    if user.email_verified_at is not None:
-        # A guest visit has no account; only an address the person proved links it.
-        visits = or_(
-            visits,
-            Assessment.principal.not_in(select(User.id))
-            & (
-                func.lower(Assessment.request_data["contact"].astext)
-                == user.email.lower()
-            ),
-        )
-    for visit in db.scalars(select(Assessment).where(visits)):
+    for visit in db.scalars(
+        select(Assessment).where(Assessment.booking_id.in_(bookings))
+    ):
         visit.request_data = {**visit.request_data, "contact": None}
     db.execute(update(Booking).where(Booking.id.in_(bookings)).values(reason=None))
     for notice in db.scalars(

@@ -6,7 +6,7 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: ["**.md", "mobile/**"]
+    # No paths-ignore: main requires these checks, so every pull request must produce them.
   workflow_dispatch:
 
 # A new commit cancels the older run of its pull request.

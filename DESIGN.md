@@ -49,7 +49,7 @@ Follow the device on the first storefront visit and persist the visitor's choice
 | text | #f5f8f9 |
 | muted | #c0ccd2 |
 | panel | #222a30 |
-| header | #222a30 |
+| header | #171c20 |
 | stage | #48545b |
 | inverse | #d5e67d |
 | on-inverse | #252c0b |
