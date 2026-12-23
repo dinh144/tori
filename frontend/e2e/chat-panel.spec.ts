@@ -120,7 +120,7 @@ test("staff answer in the same window and the AI stops", async ({ page }) => {
   expect(sent).toEqual([]);
 });
 
-test("an answer in a closed panel marks the header button, and the reader's place stays", async ({ page }) => {
+test("an answer in a closed panel marks the header button, and the reader's place stays", async ({ page, isMobile }) => {
   await setup(page);
   await page.goto("/bikes");
   const button = page.getByRole("button", { name: /^Ask AI/ });
@@ -143,6 +143,11 @@ test("an answer in a closed panel marks the header button, and the reader's plac
   await log.evaluate((box) => { box.scrollTop = 0; });
   await page.keyboard.press("Escape");
   await expect(button).toHaveAccessibleName("Ask AI (new answer)");
+  if (isMobile) for (const width of [360, 375, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const menu = (await page.getByRole("button", { name: "Open menu" }).boundingBox())!;
+    expect(menu.x + menu.width, `menu at ${width}px with a new answer`).toBeLessThanOrEqual(width);
+  }
   await button.click();
   await expect(panel.getByText("Late.", { exact: true })).toBeAttached();
   await expect(button).toHaveAccessibleName("Ask AI");
