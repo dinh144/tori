@@ -41,7 +41,7 @@ Trên Windows, gõ mọi lệnh trong **Git Bash** (có sẵn khi cài Git), kh�
    cd backend
    uv run --locked alembic upgrade head
    uv run --locked python -m tori.demo
-   uv run --locked uvicorn tori.main:app --reload
+   uv run --locked uvicorn tori.main:app --reload --no-access-log
    ```
 
 3. Mở cửa sổ thứ hai ở thư mục `tori`:
