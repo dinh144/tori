@@ -42,7 +42,7 @@ test("the bird points at the chat button when an answer waits", async ({ page, i
   await input.fill("Chào");
   await input.press("Enter");
   await page.keyboard.press("Escape");
-  await expect(button).toHaveAccessibleName("Hỏi AI, có câu trả lời mới");
+  await expect(button).toHaveAccessibleName("Hỏi AI (có câu trả lời mới)");
   await page.mouse.move(300, 600);
   await expect(page.locator(".pointer-label")).toHaveText("Có câu trả lời");
   const target = (await button.boundingBox())!;

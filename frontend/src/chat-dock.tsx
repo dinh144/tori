@@ -68,7 +68,7 @@ export function ChatButton({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   return <button onClick={full ? undefined : open ? close : show} className="chat-button" type="button" aria-expanded={open} aria-controls="chat-dock"
     data-bird-label={vi ? "Hỏi AI" : "Ask AI"} data-unread={unread || undefined}>
-    <BirdMark /><span>{vi ? "Hỏi AI" : "Ask AI"}</span>{unread && <span className="sr-only">{vi ? ", có câu trả lời mới" : ", new answer"}</span>}
+    <BirdMark /><span>{vi ? "Hỏi AI" : "Ask AI"}</span>{unread && <span className="sr-only">{vi ? "(có câu trả lời mới)" : "(new answer)"}</span>}
   </button>;
 }
 

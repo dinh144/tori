@@ -22,7 +22,7 @@ for (const locale of ["vi", "en"] as const) {
     const vi = locale === "vi";
     const phone = info.project.name === "phone";
     const code: string[] = [];
-    page.on("request", (request) => { if (/\/assets\/assistant-[^/]+\.js/.test(request.url())) code.push(request.url()); });
+    page.on("request", (request) => { if (/\/assistant(-[\w-]+\.js|\.tsx)/.test(request.url())) code.push(request.url()); });
     await setup(page, locale);
     await page.goto("/bikes/giant-escape-disc-2");
     const button = page.getByRole("button", { name: vi ? "Hỏi AI" : "Ask AI", exact: true });
@@ -141,7 +141,7 @@ test("an answer in a closed panel marks the header button, and the reader's plac
   await input.press("Enter");
   await log.evaluate((box) => { box.scrollTop = 0; });
   await page.keyboard.press("Escape");
-  await expect(button).toHaveAccessibleName("Ask AI, new answer");
+  await expect(button).toHaveAccessibleName("Ask AI (new answer)");
   await button.click();
   await expect(panel.getByText("Late.", { exact: true })).toBeAttached();
   await expect(button).toHaveAccessibleName("Ask AI");
