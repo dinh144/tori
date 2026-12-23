@@ -3,6 +3,7 @@ import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { formatPrice, type Locale } from "./api";
 import { readAssistant, type AssistantCard, type AssistantProposal } from "./assistant-stream";
+import { AssistantTrace, correctedNote, readingQuestion, stepNames, type AnswerTrace } from "./assistant-trace";
 import { BirdMark } from "./bird-mark";
 import { useCart } from "./cart";
 import { Button } from "./components/ui/button";
@@ -31,9 +32,15 @@ const chatCopy = {
   vi: {
     title: "Trò chuyện với AI Tori", lead: "Hỏi về xe, phụ kiện, cỡ xe, tồn kho hoặc đơn hàng của bạn.",
     privacy: "Đừng nhập tên, số điện thoại, email, địa chỉ, số giấy tờ hay thông tin thanh toán.",
-    question: "Câu hỏi cho AI", ask: "Gửi câu hỏi", stop: "Dừng trả lời", waiting: "AI đang kiểm tra thông tin…",
-    stopped: "Đã dừng câu trả lời.", complete: "AI đã trả lời.", empty: "Chưa có sản phẩm phù hợp với bộ lọc.",
+    question: "Câu hỏi cho AI", ask: "Gửi câu hỏi", stop: "Dừng trả lời",
+    stopped: "Đã dừng câu trả lời.", complete: "AI đã trả lời.",
     fallback: "AI chưa thể trả lời. Bạn có thể dùng bộ lọc xe hoặc hỏi nhân viên.",
+    cut: "Câu trả lời ở trên bị ngắt giữa chừng nên có thể thiếu.",
+    limit: "Bạn đã dùng hết số câu hỏi AI của hôm nay. AI mở lại lúc 0 giờ đêm nay, giờ Việt Nam. Bạn có thể dùng bộ lọc xe hoặc hỏi nhân viên.",
+    resting: "AI đang tạm nghỉ. Bạn có thể dùng bộ lọc xe hoặc hỏi nhân viên.",
+    signIn: "Phiên đăng nhập đã hết. Hãy đăng nhập lại rồi hỏi tiếp.",
+    cannot: "AI không đặt hàng, thanh toán, sửa hay hủy đơn, và không giảm giá được. Những việc đó hãy hỏi nhân viên.",
+    basis: "Sản phẩm AI đã tra cho câu trả lời này", filtered: "Xe khớp với bộ lọc của bạn",
     tooMany: "Đang có nhiều người hỏi cùng lúc. Hãy đợi một phút rồi hỏi lại.",
     paused: "AI đã dừng trong cuộc trò chuyện này. Hãy quay lại trang hỗ trợ.",
     staff: "Trò chuyện với nhân viên", share: "Gửi kèm tóm tắt này cho nhân viên", asked: "Khách hỏi", replied: "AI đã trả lời",
@@ -51,9 +58,15 @@ const chatCopy = {
   en: {
     title: "Chat with Tori AI", lead: "Ask about bikes, gear, sizing, availability, or your own orders.",
     privacy: "Do not enter names, phone numbers, email addresses, street addresses, ID numbers, or payment details.",
-    question: "Question for AI", ask: "Send question", stop: "Stop answer", waiting: "AI is checking the shop…",
-    stopped: "Answer stopped.", complete: "AI replied.", empty: "No products match the current filter.",
+    question: "Question for AI", ask: "Send question", stop: "Stop answer",
+    stopped: "Answer stopped.", complete: "AI replied.",
     fallback: "AI could not answer. Try the bike filter or ask staff.",
+    cut: "The answer above was cut short and may be incomplete.",
+    limit: "You have used all AI questions for today. AI opens again at midnight, Vietnam time. Try the bike filter or ask staff.",
+    resting: "AI is taking a break. Try the bike filter or ask staff.",
+    signIn: "Your sign-in has ended. Sign in again to keep asking.",
+    cannot: "AI cannot place, pay for, change or cancel orders, and cannot give discounts. Ask staff for those.",
+    basis: "Products AI looked up for this answer", filtered: "Bikes that match your filter",
     tooMany: "Many people are asking right now. Wait one minute and ask again.",
     paused: "AI is paused for this conversation. Return to support.",
     staff: "Talk to staff", share: "Attach this summary for staff", asked: "Customer asked", replied: "AI replied",
@@ -70,6 +83,18 @@ const chatCopy = {
   },
 };
 
+/** Why there is no answer. A reason the visitor cannot act on gets the general sentence. */
+function noticeText(code: string, copy: typeof chatCopy.vi) {
+  switch (code) {
+    case "bot_paused": return copy.paused;
+    case "too_many": return copy.tooMany;
+    case "turn_limit": return copy.limit;
+    case "session_required": return copy.signIn;
+    case "disabled": case "budget": case "no_model": return copy.resting;
+    default: return copy.fallback;
+  }
+}
+
 function AssistantChat({ locale, threadId, product, questions, getFilters, manualSummary }: {
   locale: Locale;
   threadId?: string;
@@ -84,7 +109,7 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
   const input = useRef<HTMLInputElement>(null);
   const recent = useRef<string[]>(product ? [product.slug] : []);
   const [draft, setDraft] = useState("");
-  const [history, setHistory] = useState<{ question: string; answer: string }[]>([]);
+  const [history, setHistory] = useState<({ question: string; answer: string } & AnswerTrace)[]>([]);
   const [cards, setCards] = useState<AssistantCard[]>([]);
   const [viewed, setViewed] = useState<{ slug: string; name: string }[]>(product ? [product] : []);
   const [comparison, setComparison] = useState<AssistantCard[]>([]);
@@ -116,7 +141,7 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
     const active = new AbortController();
     controller.current = active;
     setDraft("");
-    setHistory((current) => [...current.slice(-4), { question, answer: "" }]);
+    setHistory((current) => [...current.slice(-4), { question, answer: "", steps: [], corrected: 0 }]);
     clearResults();
     setCartStatus("");
     setTurnId("");
@@ -127,8 +152,12 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
     setStaffTopic("other");
     setReplying(true);
     setPhase("");
-    announce(copy.waiting);
+    announce(readingQuestion(locale));
     let answer = "";
+    let corrected = 0;
+    let failure = "";
+    const update = (change: (last: { answer: string } & AnswerTrace) => Partial<{ answer: string } & AnswerTrace>) =>
+      setHistory((current) => [...current.slice(0, -1), { ...current.at(-1)!, ...change(current.at(-1)!) }]);
     const deadline = window.setTimeout(() => active.abort("timeout"), 30_000); // The server stops at 20 s.
     input.current?.focus();
     try {
@@ -139,10 +168,18 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
       });
       await readAssistant(response, ({ name, data }) => {
         if (active.signal.aborted) return;
-        if (name === "text") {
+        if (name === "status") {
+          if ("corrected" in data) {
+            corrected = data.corrected;
+            update(() => ({ corrected: data.corrected }));
+          } else if ("tool" in data && Object.hasOwn(stepNames[locale], data.tool)) {
+            update(({ steps }) => ({ steps: [...steps.filter(({ step }) => step !== data.step), data] }));
+            if (!data.state) announce(`${stepNames[locale][data.tool]}…`); // The results wait in the trace.
+          }
+        } else if (name === "text") {
           answer = [answer, data].filter(Boolean).join(" ");
           const checkedAnswer = answer;
-          setHistory((current) => [...current.slice(0, -1), { question, answer: checkedAnswer }]);
+          update(() => ({ answer: checkedAnswer }));
         } else if (name === "cards") {
           if (data.comparison) setComparison(data.items);
           setCards((previous) => [...new Map([...previous, ...data.items].map((item) => [item.slug, item])).values()]);
@@ -151,27 +188,32 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
           setProposal(data);
         } else if (name === "notice") {
           setNotice(data.code);
+          failure = data.code;
           if (data.reason && Object.hasOwn(copy.reasons, data.reason)) setStaffTopic(data.reason as keyof typeof copy.reasons);
           if (data.code !== "handover") clearResults();
         } else if (name === "done") {
           recent.current = [...new Set([...data.product_ids, ...recent.current])].slice(0, 8);
           setPhase(data.mode);
+          update(() => ({ ended: data.mode === "fallback" ? "fallback" : "done" }));
           if (data.mode !== "fallback") setTurnId(data.turn_id);
-          announce(data.mode === "fallback" ? copy.fallback : [copy.complete, answer].filter(Boolean).join(" "));
+          announce((data.mode === "fallback" ? [noticeText(failure, copy), answer && copy.cut]
+            : [copy.complete, answer, corrected > 0 && correctedNote(locale, corrected)]).filter(Boolean).join(" "));
         }
       });
       if (active.signal.aborted) throw new Error("stopped");
     } catch (error) {
       if (active.signal.aborted && active.signal.reason !== "timeout") {
         setPhase("stopped");
+        update(() => ({ ended: "stopped" }));
         setProposal(undefined);
-        announce(copy.stopped);
+        announce([copy.stopped, answer && copy.cut].filter(Boolean).join(" "));
       } else {
         const code = error instanceof Error ? error.message : "unavailable";
         clearResults();
         setNotice(code);
         setPhase("fallback");
-        announce(code === "bot_paused" ? copy.paused : code === "too_many" ? copy.tooMany : copy.fallback);
+        update(() => ({ ended: "fallback" }));
+        announce([noticeText(code, copy), answer && copy.cut].filter(Boolean).join(" "));
       }
     } finally {
       window.clearTimeout(deadline);
@@ -223,6 +265,7 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
     <div className="guide-label"><BirdMark /> <span>AI</span></div>
     <h2 id="assistant-chat-heading">{product ? copy.productTitle : copy.title}</h2>
     <p>{product ? copy.productLead : copy.lead}</p>
+    <small>{copy.cannot}</small>
     <div className="assistant-suggestions">
       {suggestions.map((question) => <Button key={question} variant="outline" disabled={replying || confirming || notice === "bot_paused"}
         onClick={() => void ask(question)}>{question}</Button>)}
@@ -237,10 +280,10 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
       </div>
     </form>
     <p className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
-    {replying && <p>{copy.waiting}</p>}
     <div className="assistant-history">
-      {history.map(({ question, answer }, index) => <div key={index} className="assistant-exchange">
+      {history.map(({ question, answer, ...trace }, index) => <div key={index} className="assistant-exchange">
         <Message align="end"><MessageContent><b>{copy.you}</b><p>{question}</p></MessageContent></Message>
+        <AssistantTrace {...trace} locale={locale} />
         {answer && <Message><MessageContent><b>{copy.ai}</b><p>{answer}</p></MessageContent></Message>}
       </div>)}
     </div>
@@ -250,8 +293,9 @@ function AssistantChat({ locale, threadId, product, questions, getFilters, manua
       {rateStatus && <small role="status">{rateStatus}</small>}
     </div>}
     {phase === "stopped" && <p>{copy.stopped}</p>}
-    {notice && notice !== "handover" && <p>{notice === "bot_paused" ? copy.paused : notice === "too_many" ? copy.tooMany : copy.fallback}</p>}
-    {phase === "fallback" && !cards.length && notice !== "bot_paused" && notice !== "too_many" && <small>{copy.empty}</small>}
+    {notice && notice !== "handover" && <p>{noticeText(notice, copy)}</p>}
+    {(phase === "stopped" || phase === "fallback") && history.at(-1)?.answer && <p>{copy.cut}</p>}
+    {!!cards.length && <small>{phase === "fallback" ? copy.filtered : copy.basis}</small>}
     {!!cards.length && <ul className="assistant-cards" aria-label={copy.products}>
       {cards.map((item) => <li key={item.slug}>
         <Poster name={item.name} locale={locale} path={item.poster_path ?? undefined} />

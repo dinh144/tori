@@ -40,6 +40,7 @@ from tori.support import schedule
 
 # More would make the prompt long. The longest record of the shop has 21.
 MOST_VARIANTS = 24
+MOST_HITS = 8
 Slug = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[a-z0-9-]+$")]
 Sku = Annotated[str, Field(min_length=1, max_length=128)]
 Price = Annotated[int, Field(strict=True, ge=0, le=2**53 - 1)]
@@ -241,7 +242,7 @@ def search(db: Session, data: Search, locale: Language) -> list[Card]:
             (price.asc() if data.order == "price_asc" else price.desc()).nulls_last(),
             Product.slug,
         )
-        .limit(8)
+        .limit(MOST_HITS)
     )
     if data.kind is not None:
         query = query.where(Product.kind == data.kind)

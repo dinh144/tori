@@ -64,6 +64,13 @@ for (const locale of ["vi", "en"] as const) {
           const sentence = language === "vi" ? "Đây là gợi ý đã kiểm tra." : "Here is a checked suggestion.";
           const bytes = event("text", sentence);
           const middle = Math.floor(bytes.length / 2);
+          controller.enqueue(event("status", { stage: "thinking" }));
+          controller.enqueue(event("status", { step: 1, tool: "get_store_stock" }));
+          if (count === 2) {
+            controller.enqueue(event("status", { step: 1, tool: "get_store_stock", state: "done", names: ["CamelBak Podium"], sku: "PODIUM-620", stores: { hcmc: 3, hanoi: 0 }, at: "2026-12-23T03:15:00Z" }));
+            controller.enqueue(event("status", { step: 2, tool: "find_size" }));
+            controller.enqueue(event("status", { step: 2, tool: "find_size", state: "empty", sizes: [] }));
+          }
           controller.enqueue(bytes.slice(0, middle));
           controller.enqueue(bytes.slice(middle));
           if (count === 1) {
@@ -103,13 +110,29 @@ for (const locale of ["vi", "en"] as const) {
     await input.fill(vi ? "Hỏi về bình nước" : "Ask about a bottle");
     await input.press("Enter");
     await expect(panel.getByText(vi ? "Đây là gợi ý đã kiểm tra." : "Here is a checked suggestion.", { exact: true })).toBeVisible();
+    const steps = panel.getByRole("listitem").and(panel.locator("[data-slot=trace-line]"));
+    await expect(steps).toHaveText([vi ? "Xem tồn kho từng cửa hàng…" : "Check stock in each store…"]);
+    await expect(steps).toHaveAttribute("data-state", "running");
+    await expect(panel.locator("[aria-live=polite]")).toHaveText(vi ? "Xem tồn kho từng cửa hàng…" : "Check stock in each store…");
     await panel.getByRole("button", { name: vi ? "Dừng trả lời" : "Stop answer" }).press("Enter");
     await expect(page.locator("html")).toHaveAttribute("data-ai-aborted", "true");
-    await expect(panel.locator("[aria-live=polite]")).toContainText(vi ? "Đã dừng" : "Answer stopped");
+    await expect(panel.locator("[aria-live=polite]")).toContainText(vi ? "Đã dừng câu trả lời. Câu trả lời ở trên bị ngắt" : "Answer stopped. The answer above was cut short");
     await expect(input).toBeFocused();
+    const stopped = panel.getByRole("button", { name: vi ? "Đã tra 0 bước · đã dừng giữa chừng" : "Looked up 0 steps · stopped part-way" });
+    await stopped.press("Enter");
+    await expect(steps).toHaveText([vi ? /Bị ngắt trước khi có kết quả/ : /Interrupted before a result/]);
+    await stopped.press("Enter");
     await input.fill(vi ? "Thêm bình vào giỏ" : "Propose adding the bottle");
     await input.press("Enter");
     await expect(panel.getByRole("link", { name: "CamelBak Podium" })).toHaveAttribute("href", "/gear/camelbak-podium-620");
+    await expect(steps).toHaveCount(0);
+    const closed = panel.getByRole("button", { name: vi ? "Đã tra 2 bước" : "Looked up 2 steps", exact: true });
+    await closed.click();
+    await expect(steps).toHaveText(vi
+      ? ["Xem tồn kho từng cửa hàngCamelBak Podium (PODIUM-620) · TP.HCM: 3, Hà Nội: hết hàng · đọc lúc 10:15", "Tra bảng cỡ xeKhông cỡ nào khớp"]
+      : [/CamelBak Podium \(PODIUM-620\) · Ho Chi Minh City: 3, Hanoi: out of stock · read at 10:15/, /No size matches/]);
+    await closed.press("Enter");
+    await expect(steps).toHaveCount(0);
     await expect(panel.locator("[aria-live=polite]")).toContainText(vi ? "AI đã trả lời" : "AI replied");
     const confirm = panel.getByRole("button", { name: vi ? "Xác nhận thêm vào giỏ" : "Confirm add to cart" });
     await expect(confirm).toBeEnabled();
@@ -206,6 +229,40 @@ for (const ending of ["error event", "lost connection", "failure notice", "silen
   });
 }
 
+for (const locale of ["vi", "en"] as const) {
+  test(`an answer that breaks off after a correction leaves an honest trace in ${locale}`, async ({ page }) => {
+    const vi = locale === "vi";
+    await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
+    const body = (events: [string, unknown][]) => events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+    const answers = [
+      body([["status", { step: 1, tool: "search_products" }], ["status", { step: 1, tool: "search_products", state: "done", found: 8, more: true }],
+        ["status", { step: 2, tool: "get_my_orders" }], ["status", { step: 2, tool: "get_my_orders", state: "empty", sign_in: true }],
+        ["text", "9.000.000 ₫."], ["status", { corrected: 1 }], ["status", { step: 3, tool: "get_products" }],
+        ["notice", { code: "timeout" }], ["done", { mode: "fallback", product_ids: [], turn_id: "t" }]]),
+      body([["notice", { code: "turn_limit" }], ["done", { mode: "fallback", product_ids: [], turn_id: "t" }]]),
+    ];
+    await page.route("**/api/chat/stream", (route) => route.fulfill({ contentType: "text/event-stream", body: answers.shift()! }));
+    await page.goto("/assistant");
+    const panel = page.locator(".assistant-chat");
+    const question = panel.getByRole("textbox");
+    await question.fill("A");
+    await question.press("Enter");
+    const trace = panel.getByRole("button", { name: vi
+      ? "Đã tra 2 bước · AI chưa trả lời được · Tori đã sửa câu này theo dữ liệu cửa hàng"
+      : "Looked up 2 steps · AI could not answer · Tori corrected this answer from shop records" });
+    await expect(trace).toHaveAttribute("aria-expanded", "false");
+    await trace.press("Space");
+    await expect(panel.getByRole("listitem").and(panel.locator("[data-slot=trace-line]"))).toHaveText(vi
+      ? [/Tìm thấy ít nhất 8 sản phẩm/, /Bạn cần đăng nhập/, /Bị ngắt trước khi có kết quả/, /Tori đã sửa câu này/]
+      : [/Found at least 8 products/, /Sign in to see your orders/, /Interrupted before a result/, /Tori corrected this answer/]);
+    await expect(panel.getByText(vi ? "Câu trả lời ở trên bị ngắt giữa chừng nên có thể thiếu." : "The answer above was cut short and may be incomplete.", { exact: true })).toBeVisible();
+    await question.fill("B");
+    await question.press("Enter");
+    await expect(panel.locator("p:not(.sr-only)", { hasText: vi ? "AI mở lại lúc 0 giờ" : "AI opens again at midnight" })).toBeVisible();
+    await expect(panel.locator("[data-slot=trace-collapsible]")).toHaveCount(1);
+  });
+}
+
 test("a busy minute asks the visitor to wait", async ({ page }) => {
   await page.route("**/api/chat/stream", (route) => route.fulfill({ status: 429, json: { detail: "Too many questions" } }));
   await page.goto("/assistant");
@@ -226,7 +283,9 @@ test("no-model chat falls back to the current bike filter", async ({ page }) => 
   await question.fill("Show me a bike");
   await question.press("Enter");
   const panel = page.getByRole("region", { name: "Chat with Tori AI" });
-  await expect(panel.locator("[aria-live=polite]")).toContainText("Try the bike filter or ask staff");
+  await expect(panel.locator("[aria-live=polite]")).toContainText("AI is taking a break. Try the bike filter or ask staff");
+  await panel.getByRole("button", { name: "Looked up 1 step · AI could not answer" }).press("Enter");
+  await expect(panel.getByRole("listitem").filter({ hasText: "Search with your bike filter" })).toHaveText(/Found \d products?$/);
   await expect(panel.getByRole("link", { name: /Giant Escape Disc 2/ })).toBeVisible();
   await expect(panel.getByRole("link", { name: /Talk to staff/ })).toHaveAttribute("href", "/support");
 });

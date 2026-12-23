@@ -6,8 +6,13 @@ export type AssistantProposal = {
   id: string; sku: string; options: Record<string, string>; unit_vnd: number;
   quantity: number; previous_quantity: number; expires_at: string;
 };
+/** One look-up: without a state it is still running. The server fills it from the real result. */
+export type AssistantStep = {
+  step: number; tool: string; state?: "done" | "empty" | "failed"; found?: number; more?: boolean; names?: string[];
+  sku?: string; stores?: Record<string, number>; sizes?: string[]; fit?: string; sign_in?: boolean; at?: string;
+};
 export type AssistantEvent =
-  | { name: "status"; data: { stage?: string; tool?: string } }
+  | { name: "status"; data: { stage: string } | { corrected: number } | AssistantStep }
   | { name: "text"; data: string }
   | { name: "cards"; data: { items: AssistantCard[]; comparison: boolean } }
   | { name: "proposal"; data: AssistantProposal }

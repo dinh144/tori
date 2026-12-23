@@ -103,6 +103,13 @@ A product that the question names, also misspelled, is looked up and shown befor
 the model is asked, and a search with one or two hits returns the full records, so
 most answers need one or two model calls.
 
+While an answer is made the chat lists each look-up and what it found, and keeps
+the list, closed, above the answer. `backend/tori/assistant_trace.py` builds it from the
+tool results: counts, public names, stock per store, sizes and the reading time, never
+model text, prompts, costs or a product that is not on sale. It also says when a
+sentence was replaced, a look-up failed or the answer was cut short. The list is not
+stored.
+
 The model makes at most four calls per turn within 20 seconds. PostgreSQL
 reserves a conservative upper bound (US$0.024) for each turn and records the
 spend per shop day and month. There is no spending cap by default; an admin can

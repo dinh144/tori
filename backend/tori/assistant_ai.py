@@ -35,6 +35,7 @@ from tori.assistant_tools import (
     details,
     run_tool,
 )
+from tori.assistant_trace import outcome
 from tori.auth import rate_limit, require_origin, session_cookie, token_hash
 from tori.catalogue import Language
 from tori.checkout import issue_guest, lock_guest, lock_login_user
@@ -161,7 +162,19 @@ class Turn:
     reserved_round: bool = False
     stops: list[str] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
+    steps: int = 0
     id: UUID = field(default_factory=uuid4)
+
+    def step(self, tool: str, **found: JsonValue) -> ServerSentEvent:
+        """A new step of the trace, still running unless it says what was found."""
+        self.steps += 1
+        return self.finished(tool, **found)
+
+    def finished(self, tool: str, **found: JsonValue) -> ServerSentEvent:
+        """The same step again, now with its result."""
+        return ServerSentEvent(
+            event="status", data={"step": self.steps, "tool": tool, **found}
+        )
 
     def recent_products(self) -> list[str]:
         """The page or last answer first, then products of earlier turns."""
@@ -379,11 +392,14 @@ async def rounds(
     if turn.named:
         # The question names them, so the look-up need not wait for the model to ask.
         turn.tools.append("get_products")
-        yield ServerSentEvent(event="status", data={"tool": "get_products"})
+        yield turn.step("get_products")
         named = await run_in_threadpool(
             execute_tool, turn, "get_products", {"product_ids": turn.named}
         )
         turn.facts.read(named.facts)
+        yield turn.finished(
+            "get_products", **outcome("get_products", named, turn.facts)
+        )
         if named.cards:
             looked_up = named.facts
             turn.cards.update((card.slug, card) for card in named.cards)
@@ -393,6 +409,9 @@ async def rounds(
             )
     while recent and _bytes([looked_up, recent]) > RECORD_BYTES:
         recent.pop()
+    if recent:
+        read = outcome("get_products", ToolResult(cast(JsonValue, recent)), turn.facts)
+        yield turn.step("recent_products", **read)
     for said in (turn.message, *(exchange.question for exchange in turn.history)):
         turn.facts.hear(said)
     messages: list[MessageParam] = []
@@ -492,9 +511,11 @@ async def rounds(
         for call in calls:
             if call.name in TOOLS:
                 turn.tools.append(call.name)
-                yield ServerSentEvent(event="status", data={"tool": call.name})
+                yield turn.step(call.name)
             result = await run_in_threadpool(execute_tool, turn, call.name, call.input)
             turn.facts.read(result.facts, call.input)
+            if call.name in TOOLS:
+                yield turn.finished(call.name, **outcome(call.name, result, turn.facts))
             if result.cards:
                 turn.cards.update((card.slug, card) for card in result.cards)
                 yield ServerSentEvent(
@@ -572,6 +593,7 @@ async def conversation(
         # A visitor who leaves cancels this generator: only "finally" still runs.
         mode = "stopped"
         answer: list[str] = []
+        corrected = 0
         try:
             yield ServerSentEvent(event="status", data={"stage": "thinking"})
             async with (
@@ -583,6 +605,11 @@ async def conversation(
                     if event.event == "text":
                         answer.append(str(event.data))
                     yield event
+                    if len(turn.corrections) > corrected:
+                        corrected = len(turn.corrections)
+                        yield ServerSentEvent(
+                            event="status", data={"corrected": corrected}
+                        )
             mode = "handover" if turn.handover else "model"
         except TimeoutError:
             mode, reason = "fallback", "timeout"
@@ -608,6 +635,10 @@ async def conversation(
                     )
                 with suppress(SQLAlchemyError):
                     await run_in_threadpool(record, saved)
+        if len(turn.corrections) > corrected:  # The last sentence was left out.
+            yield ServerSentEvent(
+                event="status", data={"corrected": len(turn.corrections)}
+            )
         if reason is None:
             shown = list(turn.cards)[:8]
             if answer:
@@ -632,10 +663,13 @@ async def conversation(
             )
     yield ServerSentEvent(event="notice", data={"code": reason})
     if reason not in {"bot_paused", "session_required"}:
-        try:
+        state = "failed"
+        cards: list[Card] = []
+        with suppress(SQLAlchemyError):
             cards = await run_in_threadpool(default_cards, turn)
-        except SQLAlchemyError:
-            cards = []
+            state = "done" if cards else "empty"
+        if turn.data.filters is not None:
+            yield turn.step("bike_filter", state=state, found=len(cards))
         yield ServerSentEvent(event="cards", data={"items": cards, "comparison": False})
     yield ServerSentEvent(
         event="done",
