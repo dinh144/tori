@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import AuditAction, audit_change
@@ -61,7 +61,7 @@ class RefundSeen(BaseModel):
 
 class RefundDone(RefundSeen):
     action: Literal["refund_done"]
-    transaction: str = Field(pattern=r"^[0-9]{1,20}$")
+    transaction: str = Field(pattern=r"^[1-9][0-9]{0,19}$")
 
 
 class RefundRetry(RefundSeen):
@@ -170,8 +170,17 @@ def decide_refund(db: Session, payment: Payment, seen: RefundDone | RefundRetry)
             attempt.status, attempt.provider_refund_id = "failed", None
         return str(refund.id)
     provider_id = f"vnpay:{seen.transaction}:manual"
+    # A number closes one refund, whether the worker or a person recorded it; only
+    # this attempt's own record (the send staff checked in the portal) may hold it.
+    # shortcut: two people racing on one number get a 500 from the unique index;
+    # map IntegrityError to transaction_used if that ever happens in practice.
     if db.scalar(
-        select(RefundAttempt.key).where(RefundAttempt.provider_refund_id == provider_id)
+        select(RefundAttempt.key).where(
+            RefundAttempt.provider_refund_id.like("vnpay:%"),
+            func.split_part(RefundAttempt.provider_refund_id, ":", 2)
+            == seen.transaction,
+            RefundAttempt.key != (attempt.key if attempt else None),
+        )
     ):
         raise conflict("transaction_used")
     if attempt is None:

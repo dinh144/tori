@@ -1144,7 +1144,16 @@ class RefundUnit(Base):
 
 class RefundAttempt(Base):
     __tablename__ = "refund_attempts"
-    __table_args__ = (UniqueConstraint("refund_id", "generation"),)
+    __table_args__ = (
+        UniqueConstraint("refund_id", "generation"),
+        # The VNPay refund transaction number, whatever send or person recorded it.
+        Index(
+            "uq_refund_attempts_vnpay_number",
+            text("split_part(provider_refund_id, ':', 2)"),
+            unique=True,
+            postgresql_where=text("provider_refund_id LIKE 'vnpay:%'"),
+        ),
+    )
     key: Mapped[str] = mapped_column(Text, primary_key=True)
     refund_id: Mapped[UUID] = mapped_column(ForeignKey("refunds.id"))
     generation: Mapped[int]

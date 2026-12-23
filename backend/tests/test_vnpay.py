@@ -223,7 +223,8 @@ class FakeVnpay:
             assert body["vnp_TransactionNo"] == found["TransactionNo"]
             whole = body["vnp_Amount"] == found["Amount"]
             assert body["vnp_TransactionType"] == ("02" if whole else "03")
-            number = str(24_000_000 + len(self.refunds) + uuid4().int % 9_000_000)
+            # Wide enough that the unique refund number never collides by chance.
+            number = str(24 * 10**14 + uuid4().int % 10**14)
             found = self.refunds[number] = {
                 "TransactionNo": number,
                 "TransactionType": body["vnp_TransactionType"],
@@ -1973,6 +1974,33 @@ def test_refund_made_in_the_portal_is_recorded_and_not_sent_again(
     assert [row["vnp_Amount"] for row in refunds_sent(vnpay)] == ["50012500"]
 
 
+def test_refund_number_the_worker_recorded_cannot_close_another_refund(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id, [sent] = paid_with_refunds(checkout_data, vnpay, 500_000)
+    vnpay.refund_state = "00"
+    run_refunds(vnpay)
+    assert refund_state(sent) == ("succeeded", None)
+    [number] = vnpay.refunds
+    later = uuid4()
+    with Session(database_engine()) as db, db.begin():
+        db.add(
+            Refund(
+                id=later,
+                order_id=order_id,
+                settlement_key=f"vnpay:{vnpay.payments[order_id.hex]['TransactionNo']}",
+                operation=uuid4().hex,
+                amount_minor=100_000,
+            )
+        )
+    waiting: dict[str, object] = {"status": "due", "generation": 0}
+    done = {"action": "refund_done", "refund_id": str(later), **waiting}
+    assert decide(order_id, **done, transaction=number) == "transaction_used"
+    assert decide(order_id, **done, transaction=f"0{number}") == "invalid"
+    assert refund_state(later) == ("due", None)
+    assert decide(order_id, **done, transaction="24999998") == "ok"
+
+
 def test_unpaid_order_without_an_answer_is_closed_by_a_person(
     checkout_data: Data, vnpay: FakeVnpay
 ) -> None:
@@ -2102,12 +2130,15 @@ def test_refund_that_staff_found_in_the_portal_is_settled(
     for _ in range(2):
         run_refunds(vnpay)
     assert refund_state(refund_id) == ("needs_review", "refund_outcome_unknown")
+    number = uuid4().int % 10**15 + 1  # A number belongs to one refund only.
     with Session(database_engine()) as db, db.begin():
         # The README's SQL for a refund that VNPay did carry out.
         db.execute(
             update(RefundAttempt)
             .where(RefundAttempt.refund_id == refund_id)
-            .values(status="succeeded", provider_refund_id=f"vnpay:1:{refund_id}")
+            .values(
+                status="succeeded", provider_refund_id=f"vnpay:{number}:{refund_id}"
+            )
         )
         db.execute(
             update(Refund)

@@ -17,7 +17,7 @@ function Decide({ seen, help, button, vi, busy, transaction, send }: { seen: obj
     send({ ...seen, ...Object.fromEntries(new FormData(event.currentTarget)) });
   }}>
     <p className="basis-full">{help}</p>
-    {transaction && <label>{vi ? "Mã giao dịch hoàn tiền ở VNPay" : "VNPay refund transaction number"}<input name="transaction" required inputMode="numeric" pattern="[0-9]{1,20}" /></label>}
+    {transaction && <label>{vi ? "Mã giao dịch hoàn tiền ở VNPay" : "VNPay refund transaction number"}<input name="transaction" required inputMode="numeric" pattern="[1-9][0-9]{0,19}" /></label>}
     <label>{vi ? "Lý do" : "Reason"}<input name="note" required minLength={3} maxLength={500} /></label>
     <Button type="submit" disabled={busy}>{button}</Button>
   </form>;
