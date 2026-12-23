@@ -122,12 +122,12 @@ def job_state(engine: Engine, key: str) -> tuple[str, int]:
         return job.status, job.lease_generation
 
 
-def make_due(engine: Engine, key: str) -> None:
+def make_due(engine: Engine, key: str, age: timedelta = timedelta(days=1)) -> None:
     with Session(engine) as db, db.begin():
         db.execute(
             update(OutboxJob)
             .where(OutboxJob.operation_key == key)
-            .values(next_run_at=func.clock_timestamp() - timedelta(days=1))
+            .values(next_run_at=func.clock_timestamp() - age)
         )
 
 
@@ -526,3 +526,24 @@ def test_mail_worker_stops_when_requested(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr("tori.account_mail.deliver_mail", deliver)
     run_mail_worker(engine, adapter, stop)
     assert stop.is_set()
+
+
+def test_mailtrap_gets_the_order_subject_and_text(
+    queued_order_mail: tuple[Engine, str],
+    queued_mail: tuple[Engine, str, str],
+    sandbox: Sandbox,
+) -> None:
+    engine, key = queued_order_mail
+    adapter, _, requests = sandbox
+    with Session(engine) as db, db.begin():
+        db.execute(delete(OutboxJob).where(OutboxJob.operation_key == queued_mail[1]))
+        job = db.get(OutboxJob, key)
+        assert job is not None and job.order_id is not None
+        job.kind = "invite_pickup"
+        order_id = job.order_id
+    make_due(engine, key, timedelta(minutes=1))
+    assert deliver_mail(engine, adapter)
+    [(_, _, data)] = requests
+    assert data["subject"] == "Đơn hàng Tori của bạn đã sẵn sàng để nhận"
+    assert data["text"].endswith(f"/orders/{order_id}")
+    assert "giờ nhận" in data["text"]

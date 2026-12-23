@@ -110,6 +110,26 @@ test("finds a bike from home, filters the catalogue and compares two bikes", asy
   await expect(page.getByRole("row", { name: /Giá.*86\.526\.000.*14\.790\.000/ })).toBeVisible();
 });
 
+test("closes the phone menu with the keyboard", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "The wide header has no menu button.");
+  await page.goto("/");
+  const trigger = page.getByRole("button", { name: "Mở menu" });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const close = page.getByRole("menuitem", { name: "Đóng", exact: true });
+  await expect(close).toBeVisible();
+  // The last entry of the menu: one step up from the first.
+  await expect(page.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(close).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.tap();
+  await close.tap();
+  await expect(close).toHaveCount(0);
+});
+
 test("gets a fit result and switches from Vietnamese VND to English USD", async ({ page, isMobile }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Tìm cỡ xe", exact: true }).click();
@@ -378,6 +398,67 @@ test("leaves out a photo that does not load", async ({ page }) => {
   await expect(page.getByRole("img", { name: "Trek FX 2 Gen 4" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Góc 2" })).toHaveCount(0);
 });
+
+test("a thumbnail without its small copy shows the full photo", async ({ page }) => {
+  await page.route("**/photos/trek-fx-2-gen-4/*-160.webp", (route) => route.abort());
+  await page.goto("/bikes/trek-fx-2-gen-4");
+  const thumb = page.getByRole("button", { name: "Góc 2" }).locator("img");
+  await expect(thumb).toHaveAttribute("src", /\/photos\/trek-fx-2-gen-4\/[^-]+\.webp$/);
+  await expect.poll(() => thumb.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(160);
+});
+
+test("a chosen photo that fails hands the keyboard focus to the main view", async ({ page }) => {
+  await page.route(/\/photos\/trek-fx-2-gen-4\/[^-]+\.webp$/, (route) => route.abort());
+  await page.goto("/bikes/trek-fx-2-gen-4");
+  const main = page.getByRole("button", { name: "Góc chính" });
+  await main.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Xem thêm 5 ảnh" })).toBeVisible();
+  await expect(main).toBeFocused();
+  await expect(main).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the photo stays in place when every other photo fails", async ({ page }) => {
+  const photo = page.getByRole("img", { name: "Trek FX 2 Gen 4" });
+  await page.goto("/bikes/trek-fx-2-gen-4");
+  await expect(page.getByRole("button", { name: "Góc 2" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const top = (await photo.boundingBox())!.y;
+  await page.route("**/photos/trek-fx-2-gen-4/*", (route) => route.abort());
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Góc 2" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Xem thêm/ })).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  expect((await photo.boundingBox())!.y).toBeCloseTo(top, 0);
+});
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`the focus outline of a main button stands out in ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    for (const [path, name, ground] of [["/bikes/trek-fx-2-gen-4", "Thêm vào giỏ", "--wheel"], ["/account/login", "Đăng nhập", "--surface"]] as const) {
+      await page.goto(path);
+      const button = page.getByRole("button", { name, exact: true }).last();
+      await expect(button).toBeEnabled();
+      await page.keyboard.press("Tab");
+      await button.focus();
+      const ratio = await button.evaluate((element, token) => {
+        const brush = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+        const light = (color: string) => {
+          brush.fillStyle = color;
+          brush.fillRect(0, 0, 1, 1);
+          const [r, g, b] = [...brush.getImageData(0, 0, 1, 1).data].map((value) => value / 255).map((value) => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+          return .2126 * r + .7152 * g + .0722 * b + .05;
+        };
+        const style = getComputedStyle(element);
+        if (style.outlineStyle !== "solid") return 0;
+        const pair = [light(style.outlineColor), light(getComputedStyle(document.documentElement).getPropertyValue(token))];
+        return Math.max(...pair) / Math.min(...pair);
+      }, ground);
+      expect(ratio, path).toBeGreaterThanOrEqual(3);
+    }
+  });
+}
 
 test("shows price, stock, terms and a whole buy button in the first view", async ({ page }) => {
   for (const [slug, price] of [["giant-defy-advanced-2", /^≈\s86\.526\.000\s*₫$/], ["brompton-g-line-8-speed", /^≈\s93\.284\.731\s*₫$/], ["trek-fx-2-gen-4", /^19\.900\.000\s*₫$/]] as const) {

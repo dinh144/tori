@@ -1283,6 +1283,40 @@ def test_unproven_not_found_frees_the_cart_later_and_late_money_goes_back(
     assert states(second)[0] == "pending"
 
 
+@pytest.mark.parametrize("signature", ["", "0" * 128])
+def test_unproven_not_found_never_marks_an_order_paid(
+    checkout_data: Data, vnpay: FakeVnpay, signature: str
+) -> None:
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id)
+    vnpay.query_code = "91"
+    # The rest of the answer describes the full payment, but nothing proves it.
+    vnpay.answer["SecureHash"] = signature
+    for past in (timedelta(minutes=-5), timedelta(minutes=16), timedelta(minutes=61)):
+        shift(order_id, deadline=past, checked=timedelta(hours=2))
+        tick(vnpay)
+        assert captures(order_id) == []
+    assert queries(vnpay, order_id) == 3
+    assert states(order_id) == ("closed", "closed", None)
+
+
+@pytest.mark.parametrize("signature", ["", "0" * 128])
+def test_unproven_not_found_never_marks_a_refund_done(
+    checkout_data: Data, vnpay: FakeVnpay, signature: str
+) -> None:
+    _, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
+    run_refunds(vnpay)
+    for refund in vnpay.refunds.values():
+        refund["TransactionStatus"] = "00"
+    vnpay.query_code = "91"
+    vnpay.answer["SecureHash"] = signature
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("checking", None)
+    vnpay.query_code, vnpay.answer = "", {}
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("succeeded", None)
+
+
 def test_unproven_not_found_never_ends_a_suspicion(
     checkout_data: Data, vnpay: FakeVnpay
 ) -> None:

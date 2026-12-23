@@ -821,6 +821,8 @@ def project_checkout(
         if db.get(Store, data.pickup_store_id) is None:
             raise HTTPException(422, detail={"code": "unknown_store"})
         if offer.transfer_days is None:
+            if not preview and data.pickup_slot_id is None:
+                raise conflict("slot_unavailable", revision=cart.revision)
             earliest = earliest_pickup(
                 now,
                 now,
@@ -1059,6 +1061,8 @@ def quote_view(
     now: datetime,
     services: list[ServiceOffer],
     reward_rule: RewardRule | None = None,
+    *,
+    delivery_day: date | None = None,
 ) -> CheckoutOffer:
     if not cart.lines and not services:
         raise conflict("cart_empty", revision=cart.revision)
@@ -1073,19 +1077,27 @@ def quote_view(
             revision=cart.revision,
         )
     today = now.astimezone(local_time).date()
+    delivery_day = delivery_day or today
     preferred_stores = None
+    workshop_stores: dict[str, int] = {}
     if data.delivery_locality is not None:
         if not routes:
             raise conflict("delivery_unserved", revision=cart.revision)
+        workshop_stores = {
+            sku: service.store_id
+            for service in services
+            if service._fit_pair is None
+            for sku in service.goods_skus
+        }
         preferred_stores = [
             route.store_id
             for route in sorted(
                 routes,
-                key=lambda row: (promised_date(today, row), row.store_id),
+                key=lambda row: (promised_date(delivery_day, row), row.store_id),
             )
         ]
         for store_id in preferred_stores:
-            if all(
+            if all(store == store_id for store in workshop_stores.values()) and all(
                 any(
                     stock.store_id == store_id and stock.available >= item.quantity
                     for stock in item.stock
@@ -1154,10 +1166,11 @@ def quote_view(
             )
         else:
             stock_by_store = {stock.store_id: stock for stock in item.stock}
+            workshop_store = workshop_stores.get(item.sku)
             rows = [
                 stock_by_store[store]
                 for store in preferred_stores
-                if store in stock_by_store
+                if store in stock_by_store and workshop_store in (None, store)
             ]
         for stock in rows:
             for lot, available in stock._lots.items():
@@ -1180,7 +1193,13 @@ def quote_view(
                     remaining -= count
         allocations.extend(selected.values())
         if remaining:
-            raise conflict("stock_unavailable", sku=item.sku, revision=cart.revision)
+            raise conflict(
+                "workshop_goods_unavailable"
+                if item.sku in workshop_stores
+                else "stock_unavailable",
+                sku=item.sku,
+                revision=cart.revision,
+            )
     for service in services:
         if service._fit_pair is not None:
             continue
@@ -1199,7 +1218,7 @@ def quote_view(
         DeliveryRoute(
             store_id=route.store_id,
             fee_vnd=0,
-            promised_on=promised_date(today, route),
+            promised_on=promised_date(delivery_day, route),
             coverage_revision=route.revision,
         )
         for route in routes
@@ -1237,7 +1256,10 @@ def quote_view(
         if data.discount_codes:
             raise conflict("reward_with_discount_code", revision=cart.revision)
         reward_vnd = reward_value(reward_rule, data.reward_points, gross_vnd)
-        reward_minor = charge_minor(reward_vnd, rate)
+        assert reward_rule is not None and reward_rule.max_percent is not None
+        reward_minor = min(
+            charge_minor(reward_vnd, rate), gross_minor * reward_rule.max_percent // 100
+        )
         if not reward_minor:
             raise conflict("reward_below_minimum", revision=cart.revision)
     if reward_rule is not None and reward_rule.earn_vnd is not None:

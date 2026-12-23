@@ -107,6 +107,31 @@ shop("pays with VNPay by keyboard and trusts only the signed IPN", async ({ page
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
 });
 
+shop("a restored checkout keeps VNPay, also after a lost answer", async ({ page }) => {
+  await toFulfilment(page);
+  const vnpay = page.getByRole("radio", { name: /^VNPay/ });
+  await vnpay.check();
+  await page.reload();
+  await expect(vnpay).toBeChecked();
+  await review(page);
+
+  let order = "";
+  await page.route("**/api/orders", async (route) => {
+    order ||= (await (await route.fetch()).json()).order_id;
+    await route.abort();
+  });
+  const pay = page.getByRole("button", { name: "Tiếp tục đến VNPay" });
+  await pay.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  expect(order).toMatch(/^[0-9a-f-]{36}$/);
+  await page.unroute("**/api/orders");
+  // The order exists, so the way back must lead to VNPay and not to the card form.
+  await page.reload();
+  await pay.click();
+  await expect(page).toHaveURL(`/checkout?payment=${order}&method=vnpay`);
+  await expect(page.getByRole("heading", { name: "Thanh toán qua VNPay" })).toBeVisible();
+});
+
 shop("shows a cancelled VNPay payment in English, in VND, and keeps the cart", async ({ page }) => {
   await toFulfilment(page);
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });

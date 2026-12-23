@@ -5,8 +5,10 @@ import { formatPrice } from "./api";
 import type { Locale } from "./api";
 import { request, useAdminData } from "./staff-request";
 import { actions } from "./handover";
-import { NativeSelect } from "./components/ui/native-select";
+import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Input } from "./components/ui/input";
+import { Label } from "./components/ui/label";
+import type { Store } from "./use-stores";
 
 type Summary = { id: string; state: string; payment_reviews: string[] };
 type OwnedBike = { id: string; sku: string; last_event_id: number };
@@ -60,9 +62,25 @@ export function statusLabel(state: string, locale: Locale) {
 export function StaffOrders({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const [offset, setOffset] = useState(0);
-  const { data, error } = useAdminData<Summary[]>(`/admin/orders?offset=${offset}`);
+  const [filters, setFilters] = useState({ q: "", state: "", store_id: "" });
+  const { data: stores } = useAdminData<Store[]>("/admin/desk-stores");
+  const query = new URLSearchParams([["offset", String(offset)], ...Object.entries(filters).filter(([, value]) => value)]);
+  const { data, error } = useAdminData<Summary[]>(`/admin/orders?${query}`);
+  const filter = (change: Partial<typeof filters>) => { setFilters({ ...filters, ...change }); setOffset(0); };
   return <>
     <h1>{vi ? "Đơn hàng" : "Orders"}</h1>
+    <form className="staff-actions" role="search" onSubmit={(event) => { event.preventDefault(); filter({ q: String(new FormData(event.currentTarget).get("q")).trim() }); }}>
+      <Label className="grow">{vi ? "Tìm theo mã đơn, tên, điện thoại hoặc email" : "Search by order number, name, phone or email"}<Input type="search" name="q" maxLength={320} /></Label>
+      <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
+      <Label>{vi ? "Trạng thái" : "Status"}<NativeSelect value={filters.state} onChange={(event) => filter({ state: event.target.value })}>
+        <NativeSelectOption value="">{vi ? "Tất cả" : "All"}</NativeSelectOption>
+        {["pending", "checking", "kept", "closed"].map((state) => <NativeSelectOption key={state} value={state}>{statusLabel(state, locale)}</NativeSelectOption>)}
+      </NativeSelect></Label>
+      {stores && stores.length > 1 && <Label>{vi ? "Cửa hàng" : "Store"}<NativeSelect value={filters.store_id} onChange={(event) => filter({ store_id: event.target.value })}>
+        <NativeSelectOption value="">{vi ? "Tất cả" : "All"}</NativeSelectOption>
+        {stores.map((store) => <NativeSelectOption key={store.id} value={store.id}>{vi ? store.name_vi : store.name_en}</NativeSelectOption>)}
+      </NativeSelect></Label>}
+    </form>
     {error ? <p role="alert">{vi ? "Không tải được đơn hàng." : "Could not load orders."}</p>
       : !data ? <p role="status">{vi ? "Đang tải…" : "Loading…"}</p>
       : data.length ? <ul className="admin-product-list staff-list">{data.map((row) =>

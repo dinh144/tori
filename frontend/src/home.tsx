@@ -3,9 +3,11 @@ import type { CSSProperties, RefObject } from "react";
 import { Link } from "react-router";
 import { formatPrice, getBike, getProducts, priceText, shopRequest } from "./api";
 import type { BikeDetail, Currency, Locale, ProductCard } from "./api";
+import { CountUp } from "./count-up";
 import { bikeCutout, cutouts } from "./cutouts";
 import type { HomeMotion } from "./home-motion";
 import { ProductPhoto } from "./media";
+import { NameLoop } from "./name-loop";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, useStores } from "./use-stores";
@@ -411,6 +413,30 @@ function TwinStores({ locale }: { locale: Locale }) {
   </section>;
 }
 
+/** What the shop holds today, counted from the API; a number that has not arrived is left out. */
+function ShopNumbers({ locale, catalogue }: { locale: Locale; catalogue?: Catalogue }) {
+  const vi = locale === "vi";
+  const stores = useStores();
+  const [brands, setBrands] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    void shopRequest<string[]>("/catalogue/brands").then((names) => { if (active) setBrands(names); }, () => {});
+    return () => { active = false; };
+  }, []);
+  const numbers = [
+    [catalogue?.products.size, vi ? "sản phẩm" : "products"],
+    [brands.length, vi ? "thương hiệu" : "brands"],
+    [stores?.length, vi ? "cửa hàng" : "stores"],
+  ].filter((entry): entry is [number, string] => !!entry[0]);
+  if (!numbers.length) return null;
+  return <section className="home-numbers" aria-labelledby="numbers-heading">
+    <h2 id="numbers-heading">{vi ? "Trong cửa hàng." : "In the shop."}</h2>
+    <ul className="counts">{numbers.map(([value, name]) => <li key={name}><strong><CountUp to={value} /></strong> <span>{name}</span></li>)}</ul>
+    {!!brands.length && <NameLoop names={brands} label={vi ? "Thương hiệu đang bán" : "Brands we sell"}
+      pause={vi ? "Dừng chạy chữ" : "Pause the names"} play={vi ? "Cho chữ chạy" : "Play the names"} />}
+  </section>;
+}
+
 export function Home({ locale, currency }: Display) {
   const root = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
@@ -453,6 +479,7 @@ export function Home({ locale, currency }: Display) {
     <Ride locale={locale} currency={currency} catalogue={catalogue} failed={failed} retry={retry} still={still} go={go} handle={ride} />
     {!failed && <WheelSizes locale={locale} currency={currency} catalogue={catalogue} roll={roll} />}
     <GearOrbit locale={locale} currency={currency} catalogue={catalogue} failed={failed} handle={turnGear} />
+    <ShopNumbers locale={locale} catalogue={catalogue} />
     <WorkshopWindow locale={locale} />
     <TwinStores locale={locale} />
     {currency === "USD" && <p className="home-rate"><RateCredit locale={locale} rate={catalogue?.products.values().next().value?.usd_rate} /></p>}

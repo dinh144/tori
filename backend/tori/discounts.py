@@ -90,8 +90,13 @@ def discount_total(
                 remaining = max(Decimal(0), remaining - code.value)
         saving = int((gross_vnd - remaining).to_integral_value(rounding=ROUND_HALF_UP))
         saving_vnd = min(saving, gross_vnd * terms.policy.cap_bps // 10_000)
-        saving_minor = min(
-            charge_minor(saving_vnd, rate), gross_minor * terms.policy.cap_bps // 10_000
+        saving_minor = (
+            gross_minor
+            if saving_vnd == gross_vnd
+            else min(
+                charge_minor(saving_vnd, rate),
+                gross_minor * terms.policy.cap_bps // 10_000,
+            )
         )
 
     return saving_minor, [

@@ -3,6 +3,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from http.client import HTTPException
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
@@ -59,7 +60,7 @@ def refresh_rate(engine: Engine, adapter: RateProvider) -> bool:
     """Daily worker entry point. A failed refresh keeps the previous rate."""
     try:
         observation = adapter.fetch()
-    except (OSError, ValueError):
+    except (OSError, ValueError, HTTPException):
         return False
     rate = observation.vnd_per_usd
     if not observation.source.strip() or not rate.is_finite() or rate <= 0:
@@ -83,19 +84,23 @@ def charge_minor(vnd: int, rate: ExchangeRate | None) -> int:
     if rate is None:
         return vnd
     cents = Decimal(vnd) * 100 / rate.vnd_per_usd
-    return int(cents.to_integral_value(rounding=ROUND_HALF_UP))
+    rounded = int(cents.to_integral_value(rounding=ROUND_HALF_UP))
+    return max(1, rounded) if vnd > 0 else rounded
 
 
 async def refresh_daily(engine: Engine, adapter: RateProvider) -> None:
     """Refresh at startup and at 01:00 UTC after the feed's daily update."""
     while True:
         try:
-            if not await asyncio.to_thread(refresh_rate, engine, adapter):
+            refreshed = await asyncio.to_thread(refresh_rate, engine, adapter)
+            if not refreshed:
                 logger.warning("Could not refresh USD exchange rate")
         except SQLAlchemyError:
+            refreshed = False
             logger.warning("Could not store USD exchange rate")
         now = datetime.now(UTC)
         next_run = now.replace(hour=1, minute=0, second=0, microsecond=0)
         if next_run <= now:
             next_run += timedelta(days=1)
-        await asyncio.sleep((next_run - now).total_seconds())
+        delay = (next_run - now).total_seconds()
+        await asyncio.sleep(delay if refreshed else min(delay, 300))

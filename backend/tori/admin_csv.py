@@ -487,9 +487,34 @@ def review_csv(
                 subject_id=stock.variant_id,
                 store_id=stock.store_id,
             )
+        product_ids = {variant.product_id for variant, _ in weight_updates}
+        products = (
+            {
+                product.id: product
+                for product in db.scalars(
+                    select(Product)
+                    .where(Product.id.in_(product_ids))
+                    .order_by(Product.id)
+                    .with_for_update()
+                )
+            }
+            if product_ids
+            else {}
+        )
         for variant, grams in weight_updates:
             variant.weight_grams = grams
             variant.revision += 1
+            product = products[variant.product_id]
+            sources = product.provenance.get("variant_weight_sources")
+            if isinstance(sources, dict) and variant.sku in sources:
+                product.provenance = {
+                    **product.provenance,
+                    "variant_weight_sources": {
+                        sku: source
+                        for sku, source in sources.items()
+                        if sku != variant.sku
+                    },
+                }
             audit_change(db, actor.id, "product.edit", subject_id=variant.product_id)
     return Review(
         rows=count,

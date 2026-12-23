@@ -6,6 +6,7 @@ import type { Display, Locale, ProductCard } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
+import { BrandLogo } from "./brand-logo";
 import { bikeCutout, cutouts } from "./cutouts";
 import { ProductPhoto } from "./media";
 import { RateCredit } from "./rate-credit";
@@ -177,6 +178,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
             <ProductPhoto slug={card.slug} path={card.poster_path} name="" locale={locale} upload loading={index < 2 ? "eager" : "lazy"} fetchPriority={index < 2 ? "high" : "auto"} sizes="(max-width: 760px) 38vw, 23vw" />
           </span>
           <small>{tag(card)}</small>
+          <BrandLogo brand={card.brand} name={card.name} />
           <h2>{card.name}</h2>
           <strong>{priceText(card.from_price_vnd, card.from_price_usd_minor, card.price_converted, { locale, currency })}</strong>
           {!!card.sizes.length && <small>{sizeRange(card.sizes, locale)}</small>}

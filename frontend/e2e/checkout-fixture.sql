@@ -22,6 +22,12 @@ INSERT INTO users (id, email, password_hash, role)
 SELECT gen_random_uuid(), 'delivery-admin@example.test', password_hash, 'admin'
 FROM users WHERE email = 'aftercare-staff@example.test';
 
+-- One buyer per browser size for the accessory review test.
+INSERT INTO users (id, email, password_hash, role)
+SELECT gen_random_uuid(), 'reviewer-' || size || '@example.test', password_hash, 'customer'
+FROM users CROSS JOIN (VALUES ('desktop'), ('phone')) AS sizes(size)
+WHERE email = 'aftercare-staff@example.test';
+
 INSERT INTO workshop_days (store_id, day, intervals)
 SELECT id, (clock_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + offset_days, '[[480,1020]]'
 FROM stores CROSS JOIN generate_series(2, 5) AS days(offset_days) WHERE code = 'hcmc'

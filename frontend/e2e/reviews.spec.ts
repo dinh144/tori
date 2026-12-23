@@ -82,3 +82,63 @@ for (const locale of ["vi", "en"]) {
     });
   }
 }
+
+test("a buyer reviews a received accessory and a visitor sees it", async ({ page, browser, baseURL }, info) => {
+  const headers = { Origin: baseURL! };
+  const email = `reviewer-${info.project.name}@example.test`;
+  const login = await page.request.post("/api/auth/login", { headers, data: { email, password: "aftercare-fixture" } });
+  expect(login.status(), await login.text()).toBe(200);
+  const accessory = await (await page.request.get("/api/products/camelbak-podium-620?locale=vi")).json();
+  const stores = await (await page.request.get("/api/stores")).json() as { id: number; code: string }[];
+  const store = stores.find((item) => item.code === "hcmc")!.id;
+  const slots = await (await page.request.get(`/api/pickup-slots?store_id=${store}`)).json() as { id: number; available: number }[];
+  const cart = await (await page.request.get("/api/cart")).json();
+  const added = await page.request.put(`/api/cart/lines/${accessory.variants[0].sku}`, {
+    headers, data: { checkout_id: cart.checkout_id, revision: cart.revision, quantity: 1 },
+  });
+  expect(added.status(), await added.text()).toBe(200);
+  // The empty cart is not stored: its first item gives it its id.
+  const { checkout_id, revision } = await added.json();
+  const quote = await page.request.post("/api/quotes", {
+    headers,
+    data: {
+      checkout_id, revision, locale: "vi", pickup_store_id: store,
+      pickup_slot_id: slots.find((slot) => slot.available > 0)!.id, discount_codes: ["E2E-FREE"],
+    },
+  });
+  expect(quote.status(), await quote.text()).toBe(201);
+  const placed = await page.request.post("/api/orders", {
+    headers: { ...headers, "Idempotency-Key": `review-${info.project.name}-${info.retry}` },
+    data: { checkout_id, revision, quote_id: (await quote.json()).quote_id, email, name: "Buyer", phone: "000123" },
+  });
+  expect(placed.status(), await placed.text()).toBe(201);
+  const staff = await browser.newContext({ baseURL });
+  try {
+    await staff.request.post("/api/auth/login", { headers, data: { email: "aftercare-staff@example.test", password: "aftercare-fixture" } });
+    const collected = await staff.request.post(`/api/admin/orders/${(await placed.json()).order_id}/collect`, { headers });
+    expect(collected.status(), await collected.text()).toBe(200);
+  } finally {
+    await staff.close();
+  }
+
+  const body = `Bình không rò (${info.project.name}, ${info.retry})`;
+  await page.goto("/gear/camelbak-podium-620");
+  const section = page.locator(".reviews");
+  await section.getByRole("combobox", { name: "Số sao" }).selectOption("4");
+  await section.getByRole("textbox", { name: "Nhận xét của bạn" }).fill(body);
+  await section.getByRole("button", { name: "Đăng đánh giá" }).click();
+  await expect(section.getByText("Đã đăng đánh giá.")).toBeVisible();
+  await expect(section.getByText(body)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  const visitor = await browser.newContext({ baseURL });
+  try {
+    const other = await visitor.newPage();
+    await other.goto("/gear/camelbak-podium-620");
+    await expect(other.locator(".reviews").getByText(body)).toBeVisible();
+    await expect(other.locator(".reviews").getByRole("link", { name: "Đăng nhập để đánh giá sau khi nhận hàng" })).toBeVisible();
+    await expect(other.locator(".reviews form")).toHaveCount(0);
+  } finally {
+    await visitor.close();
+  }
+});

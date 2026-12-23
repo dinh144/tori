@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 import { priceText, shopRequest } from "./api";
 import type { BikeDetail, Display, Locale } from "./api";
+import { BrandLogo } from "./brand-logo";
 import { bikeParts, specValue } from "./bike-facts";
 import { AddToCart, PickupOnly } from "./cart";
 import { bikeCutout, cutouts, finishCutout } from "./cutouts";
@@ -184,6 +185,7 @@ export function ProductStage({ product, variant, choose, gear = false, shown, ba
   return <div className="product-top" ref={stage}>
     <div className="product-head">
       {back}
+      <BrandLogo brand={product.provenance.brand} name={product.name} />
       <h1>{product.name}</h1>
       {others.map(({ key, values }) => <fieldset className="finishes" key={key} data-many={values.length > 6 || undefined}>
         <legend>{choiceName(key, values, locale)}: <b>{variant?.options[key]}</b></legend>

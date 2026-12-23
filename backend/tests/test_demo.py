@@ -182,6 +182,12 @@ def test_every_weighed_bike_fits_the_seeded_delivery_bands() -> None:
     assert weight_bands[-1][0] >= 24_303
 
 
+def test_a_chain_sold_longer_than_the_weighed_one_has_no_weight() -> None:
+    # SRAM gives 240 g for 114 links; the shop sells 126.
+    chain = "TORI-SRAM-XX-SL-EAGLE-TRANSMISSION-CHAIN-1"
+    assert chain not in read_variant_weights(weights_path)
+
+
 def test_only_a_plain_maker_figure_counts_for_the_whole_model(tmp_path: Path) -> None:
     row = {
         "sku": "BIKE-1",

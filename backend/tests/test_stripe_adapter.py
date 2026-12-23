@@ -319,3 +319,128 @@ def test_partial_refund_replays_the_same_idempotency_key(
     assert first == repeated and first.key == "refund-1"
     assert first.status == "succeeded" and first.amount_minor == 17_500
     assert sent == ["refund-1", "refund-1"]
+
+
+def test_check_charge_verifies_capture_refunds_and_disputes(
+    adapter: StripeAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def make_intent(amount_received: int, *, disputed: bool) -> stripe.PaymentIntent:
+        return stripe.PaymentIntent.construct_from(
+            {
+                "id": "pi_fixture",
+                "object": "payment_intent",
+                "livemode": False,
+                "status": "succeeded",
+                "currency": "vnd",
+                "amount_received": amount_received,
+                "latest_charge": {
+                    "id": "ch_fixture",
+                    "object": "charge",
+                    "livemode": False,
+                    "payment_intent": "pi_fixture",
+                    "captured": True,
+                    "currency": "vnd",
+                    "amount_captured": 100_000,
+                    "disputed": disputed,
+                },
+            },
+            "sk_test_fixture",
+        )
+
+    def make_list(
+        rows: list[dict[str, Any]], url: str, *, has_more: bool = False
+    ) -> stripe.ListObject[Any]:
+        return stripe.ListObject.construct_from(
+            {"object": "list", "url": url, "data": rows, "has_more": has_more},
+            "sk_test_fixture",
+        )
+
+    refund_page_1 = make_list(
+        [
+            {
+                "id": "re_1",
+                "object": "refund",
+                "payment_intent": "pi_fixture",
+                "amount": 25_000,
+                "status": "succeeded",
+                "metadata": {"tori_refund_key": "k1"},
+            }
+        ],
+        "/v1/refunds",
+        has_more=True,
+    )
+    refund_page_2 = make_list(
+        [
+            {
+                "id": "re_2",
+                "object": "refund",
+                "payment_intent": "pi_fixture",
+                "amount": 10_000,
+                "status": "pending",
+                "metadata": {"tori_refund_key": "k2"},
+            }
+        ],
+        "/v1/refunds",
+    )
+    won = {
+        "id": "dp_won",
+        "object": "dispute",
+        "charge": "ch_fixture",
+        "payment_intent": "pi_fixture",
+        "status": "won",
+        "is_charge_refundable": True,
+    }
+    non_refundable = {
+        "id": "dp_locked",
+        "object": "dispute",
+        "charge": "ch_fixture",
+        "payment_intent": "pi_fixture",
+        "status": "won",
+        "is_charge_refundable": False,
+    }
+
+    current_intent = make_intent(99_999, disputed=False)
+    current_disputes: list[dict[str, Any]] = []
+
+    def retrieve_intent(intent_id: str, params: dict[str, Any]) -> stripe.PaymentIntent:
+        assert intent_id == "pi_fixture" and params == {"expand": ["latest_charge"]}
+        return current_intent
+
+    def list_refunds(params: dict[str, Any]) -> stripe.ListObject[Any]:
+        assert params == {"charge": "ch_fixture", "limit": 100}
+        return refund_page_1
+
+    def list_disputes(params: dict[str, Any]) -> stripe.ListObject[Any]:
+        assert params == {"charge": "ch_fixture", "limit": 100}
+        return make_list(current_disputes, "/v1/disputes")
+
+    def next_page(*args: object, **kwargs: object) -> tuple[str, int, dict[str, str]]:
+        return json.dumps(refund_page_2.to_dict()), 200, {}
+
+    monkeypatch.setattr(adapter.client.v1.payment_intents, "retrieve", retrieve_intent)
+    monkeypatch.setattr(adapter.client.v1.refunds, "list", list_refunds)
+    monkeypatch.setattr(adapter.client.v1.disputes, "list", list_disputes)
+    monkeypatch.setattr(stripe.RequestsClient, "request", next_page)
+
+    with pytest.raises(ValueError, match="Unexpected Stripe Charge"):
+        adapter.check_charge("pi_fixture")
+
+    current_intent = make_intent(100_000, disputed=True)
+    current_disputes = []
+    empty_disputes = adapter.check_charge("pi_fixture")
+    assert empty_disputes.intent_id == "pi_fixture"
+    assert empty_disputes.currency == "VND"
+    assert empty_disputes.captured_minor == 100_000
+    assert empty_disputes.dispute_open is True
+    assert [
+        (r.id, r.key, r.amount_minor, r.status) for r in empty_disputes.refunds
+    ] == [
+        ("re_1", "k1", 25_000, "succeeded"),
+        ("re_2", "k2", 10_000, "pending"),
+    ]
+
+    current_disputes = [won, non_refundable]
+    assert adapter.check_charge("pi_fixture").dispute_open is True
+
+    current_disputes = [won]
+    assert adapter.check_charge("pi_fixture").dispute_open is False

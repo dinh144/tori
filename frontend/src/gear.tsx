@@ -8,6 +8,7 @@ import { ProductList } from "./product-list";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { gearEntries } from "./shop-menu";
 import { ProductQuestions } from "./assistant";
+import { ProductReviews } from "./reviews";
 
 const sections = {
   "riding-gear": ["accessory", "helmet", "wear", "electronics"],
@@ -78,5 +79,6 @@ export function GearPage({ locale, currency }: Display) {
       <ProductFacts product={product} gear locale={locale} />
     </article>
     <ProductQuestions key={`${locale}:${product.slug}`} locale={locale} slug={product.slug} name={product.name} />
+    <ProductReviews key={slug} slug={slug} locale={locale} />
   </>;
 }

@@ -1,10 +1,11 @@
+import re
 from datetime import date, datetime, time, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select, union_all
+from sqlalchemy import Text, cast, func, or_, select, union_all
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -152,6 +153,26 @@ def order_scope(store_id: int) -> ColumnElement[bool]:
     )
 
 
+def order_match(term: str) -> ColumnElement[bool]:
+    """Order number, or name, phone or email of the contact, holding this text."""
+    contact = Order.snapshot["contact"]
+    matches = [
+        column.icontains(term, autoescape=True)
+        for column in (
+            cast(Order.id, Text),
+            contact["name"].astext,
+            contact["email"].astext,
+            contact["phone"].astext,
+        )
+    ]
+    if re.fullmatch(r"[\d\s+().-]*\d[\d\s+().-]*", term):
+        # 0901 234 567 and +84 901-234-567 are one number.
+        digits = re.sub(r"^(?:84|0)(?=\d{9}$)", "", re.sub(r"\D", "", term))
+        phone = func.regexp_replace(contact["phone"].astext, "[^0-9]", "", "g")
+        matches.append(phone.contains(digits))
+    return or_(*matches)
+
+
 @router.get("/orders")
 def orders(
     request: Request,
@@ -159,13 +180,24 @@ def orders(
     db: Database,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    q: Annotated[str, Query(max_length=320)] = "",
+    state: Literal["pending", "checking", "kept", "closed"] | None = None,
+    store_id: Annotated[int | None, Query(gt=0, le=2_147_483_647)] = None,
 ) -> list[DeskOrderSummary]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(request, db)
+        if store_id is not None:
+            require_store(actor, store_id)
         query = select(Order.id, Order.state)
         if actor.store_id is not None:
             query = query.where(order_scope(actor.store_id))
+        elif store_id is not None:
+            query = query.where(order_scope(store_id))
+        if state is not None:
+            query = query.where(Order.state == state)
+        if term := q.strip():
+            query = query.where(order_match(term))
         rows = db.execute(
             query.order_by(
                 Order.id.in_(select(payment_reviews.c.order_id)).desc(),

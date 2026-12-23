@@ -186,7 +186,10 @@ function CartContents({ locale, currency, cards, onNavigate }: Display & { cards
         const unknown = (currency === "VND" ? line.unit_vnd : line.unit_usd_minor) == null;
         const shown = cutouts[linePhoto(line)]?.finish;
         return <li className="cart-line" key={line.sku}>
-          <div className="cart-photo"><ProductPhoto slug={linePhoto(line)} path={card?.poster_path} name="" locale={locale} sizes="112px" /></div>
+          <div className="cart-photo">
+            {/* The catalogue photo may show another colour. */}
+            <ProductPhoto slug={linePhoto(line)} path={shown ? undefined : card?.poster_path} name="" locale={locale} sizes="112px" />
+          </div>
           <div>
             <h2>{path ? <Link to={path} onClick={onNavigate}>{name}</Link> : name}</h2>
             <p>{optionText(line.options, locale)}</p>
