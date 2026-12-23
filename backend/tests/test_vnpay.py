@@ -942,6 +942,19 @@ def test_signed_payment_link_is_no_answer_from_vnpay(
     assert states(order_id) == ("kept", "captured", None)
 
 
+def test_answer_in_another_currency_is_refused(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    order_id = opened_order(checkout_data)
+    vnpay.pay(order_id)
+    assert call(client, vnpay.ipn(order_id, vnp_CurrCode="USD")) == "99"
+    assert states(order_id) == ("pending", "pending", None)
+    assert debits(order_id) == [] and captures(order_id) == []
+    assert call(client, vnpay.ipn(order_id, vnp_CurrCode="VND")) == "00"
+    assert states(order_id) == ("kept", "captured", None)
+
+
 def test_a_card_order_is_unknown_to_vnpay(
     checkout_data: Data, vnpay: FakeVnpay
 ) -> None:

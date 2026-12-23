@@ -312,6 +312,8 @@ def confirm(db: Session, config: Vnpay, params: dict[str, str]) -> tuple[str, st
         not params.get("vnp_ResponseCode")
         or not params.get("vnp_TransactionStatus")
         or "vnp_TransactionNo" not in params
+        # Orders are in VND only; an answer may leave the currency out.
+        or params.get("vnp_CurrCode", "") not in ("", "VND")
     ):
         return "99", "Invalid request"
     if params.get("vnp_TmnCode") != config.tmn_code:
