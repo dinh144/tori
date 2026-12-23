@@ -116,6 +116,8 @@ negative = {"failed", "canceled"}
 def hold_refund(
     refund: Refund, status: Literal["blocked", "needs_review"], reason: str
 ) -> None:
+    if status == "blocked" and refund.status == "needs_review":
+        return  # Staff already have it; a hold for another reason must not hide it.
     refund.status = status
     refund.review_reason = reason
 
@@ -404,11 +406,7 @@ def submit_refund(
         with Session(engine) as db, db.begin():
             if current_lease(db, lease) is not None:
                 refund = db.get(Refund, refund_id, with_for_update=True)
-                # A refund already with staff stays there; the error may be another's.
-                if refund is not None and refund.status not in (
-                    "succeeded",
-                    "needs_review",
-                ):
+                if refund is not None and refund.status != "succeeded":
                     hold_refund(refund, "blocked", "invalid_provider_record")
     finally:
         with Session(engine) as db, db.begin():

@@ -1827,6 +1827,34 @@ def test_refusal_stays_with_staff_when_another_refund_cannot_be_read(
     assert refund_state(second) == ("succeeded", None)
     assert refund_state(first) == ("needs_review", "refund_rejected")
     assert len(refunds_sent(vnpay)) == 2, "Sent the refused refund again by itself"
+    # Tori's reference of the refusal is never asked about as a VNPay transaction.
+    numbers = [body.get("vnp_TransactionNo", "") for body in vnpay.seen]
+    assert all(number == "" or number.isdigit() for number in numbers)
+
+
+def test_refusal_stays_in_the_review_table_when_the_order_is_held(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
+    vnpay.refund_code = "95"
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("needs_review", "refund_rejected")
+    # A wrong record: the refunds now exceed what was captured.
+    with Session(database_engine()) as db, db.begin():
+        db.add(
+            Refund(
+                id=uuid4(),
+                order_id=order_id,
+                settlement_key=db.get_one(Refund, refund_id).settlement_key,
+                operation=uuid4().hex,
+                amount_minor=1,
+            )
+        )
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("needs_review", "refund_rejected")
+    shown = {row["id"]: row for row in staff_view(order_id)["vnpay_refunds"]}
+    assert shown[str(refund_id)]["status"] == "needs_review"
+    assert len(refunds_sent(vnpay)) == 1
 
 
 def test_later_refund_finds_a_refusal_and_shows_it_at_once(
