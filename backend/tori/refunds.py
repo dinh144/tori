@@ -196,6 +196,8 @@ def apply_remote(
     if remote.status == "succeeded":
         refund.status = "succeeded"
         refund.review_reason = None
+    elif known and remote.status == "unknown" and refund.status == "needs_review":
+        return  # No news. Reading it for another refund must not hide it from staff.
     elif newest and refund.status != "succeeded":
         refund.status = "due" if remote.status in negative else "checking"
         refund.review_reason = None
@@ -261,6 +263,15 @@ def prepare_submission(
                     remote,
                     newest=attempt is newest[attempt.refund_id],
                 )
+                if (
+                    not observed.idempotent
+                    and remote.status in negative
+                    and refunds[attempt.refund_id].status == "due"
+                ):
+                    # Refused by the bank. A person clears the reference to send again.
+                    hold_refund(
+                        refunds[attempt.refund_id], "needs_review", "refund_rejected"
+                    )
             if remote.status not in negative:
                 external += remote.amount_minor
 

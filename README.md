@@ -242,6 +242,7 @@ SELECT key, status, provider_refund_id FROM refund_attempts WHERE refund_id = '<
   ```sql
   BEGIN;
   SELECT 1 FROM orders WHERE id = '<order-id>' FOR UPDATE;
+  UPDATE payments SET refund_generation = refund_generation + 1, refund_lease_until = NULL WHERE order_id = '<order-id>';
   UPDATE refund_attempts SET status = 'succeeded', provider_refund_id = 'vnpay:<refund transaction number>:manual' WHERE key = '<key>';
   UPDATE refunds SET status = 'succeeded', review_reason = NULL WHERE id = '<refund-id>';
   COMMIT;
@@ -252,6 +253,7 @@ SELECT key, status, provider_refund_id FROM refund_attempts WHERE refund_id = '<
   ```sql
   BEGIN;
   SELECT 1 FROM orders WHERE id = '<order-id>' FOR UPDATE;
+  UPDATE payments SET refund_generation = refund_generation + 1, refund_lease_until = NULL WHERE order_id = '<order-id>';
   UPDATE refund_attempts SET status = 'failed', provider_refund_id = NULL WHERE key = '<key>';
   UPDATE refunds SET status = 'due', review_reason = NULL WHERE id = '<refund-id>';
   COMMIT;

@@ -66,7 +66,7 @@ from tori.models import (
 )
 from tori.orders import expire_due
 from tori.rates import database_time, local_time
-from tori.refunds import refund_tick
+from tori.refunds import refund_tick, submit_refund
 from tori.staff_desk import review_reasons
 from tori.vnpay import (
     Vnpay,
@@ -1627,6 +1627,86 @@ def test_refund_that_the_bank_refuses_at_once_is_shown_at_once(
     vnpay.refund_state = status
     run_refunds(vnpay)
     assert refund_state(refund_id) == ("needs_review", "refund_rejected")
+
+
+@pytest.mark.parametrize("problem", ["unknown", "refused later", "refused at once"])
+def test_another_refund_does_not_hide_one_that_needs_staff(
+    checkout_data: Data, vnpay: FakeVnpay, problem: str
+) -> None:
+    _, [first, second] = paid_with_refunds(checkout_data, vnpay, 1_000_000, 500_000)
+
+    def accept_the_next(body: dict[str, str]) -> None:
+        if body["vnp_Command"] == "refund":
+            vnpay.refund_state = "05"
+
+    vnpay.refund_state = "02" if problem == "refused at once" else "05"
+    vnpay.after = accept_the_next
+    run_refunds(vnpay)
+    if problem == "refused later":
+        [sent] = vnpay.refunds.values()
+        sent["TransactionStatus"] = "09"
+    if problem == "unknown":
+        vnpay.answers_about_refunds = False
+        age_attempts(first)
+    for _ in range(3):
+        run_refunds(vnpay)
+        reason = "refund_outcome_unknown" if problem == "unknown" else "refund_rejected"
+        assert refund_state(first) == ("needs_review", reason)
+        expected = (
+            ("blocked", "other_refund_in_review")
+            if problem == "unknown"
+            else ("checking", None)
+        )
+        assert refund_state(second) == expected
+    assert len(refunds_sent(vnpay)) == (1 if problem == "unknown" else 2)
+
+
+def test_later_refund_finds_a_refusal_and_shows_it_at_once(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    _, [first, second] = paid_with_refunds(checkout_data, vnpay, 1_000_000, 500_000)
+    run_refunds(vnpay)
+    for refund in vnpay.refunds.values():
+        refund["TransactionStatus"] = "09"
+    refunds = VnpayRefunds(database_engine(), vnpay.client)
+    submit_refund(database_engine(), refunds, second, "vnpay")
+    assert refund_state(first) == ("needs_review", "refund_rejected")
+
+
+@pytest.mark.parametrize(
+    ("heading", "settled"),
+    [
+        ("shows the refund as completed", ("succeeded", None)),
+        ("no refund exists and none will be processed", ("checking", None)),
+    ],
+)
+def test_manual_refund_statements_win_over_a_running_lookup(
+    checkout_data: Data, vnpay: FakeVnpay, heading: str, settled: tuple[str, None]
+) -> None:
+    order_id, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
+    run_refunds(vnpay)
+    vnpay.answers_about_refunds = False
+    age_attempts(refund_id)
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("needs_review", "refund_outcome_unknown")
+
+    def person_decides(body: dict[str, str]) -> None:
+        vnpay.after = lambda body: None
+        with Session(database_engine()) as db, db.begin():
+            for statement in readme_sql(
+                heading,
+                order_id=str(order_id),
+                refund_id=str(refund_id),
+                key=f"tori-refund:{refund_id}:1",
+                **{"refund transaction number": "24999111"},
+            ):
+                db.execute(text(statement.replace(":", "\\:")))
+
+    vnpay.after = person_decides
+    run_refunds(vnpay)
+    vnpay.answers_about_refunds = True
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == settled
 
 
 def readme_sql(heading: str, **values: str) -> list[str]:
