@@ -258,6 +258,9 @@ importers:
         specifier: ^1.5.0
         version: 1.5.0
     devDependencies:
+      '@axe-core/playwright':
+        specifier: 4.14.1
+        version: 4.14.1(playwright-core@1.66.0)
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
@@ -287,6 +290,12 @@ importers:
         version: 8.4.5(jiti@2.7.0)
 
 packages:
+
+  '@axe-core/playwright@4.14.1':
+    resolution: {integrity: sha512-cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==}
+    engines: {node: '>=22.12.0'}
+    peerDependencies:
+      playwright-core: '>= 1.0.0'
 
   '@babel/runtime@7.29.19':
     resolution: {integrity: sha512-+JezpAGYSxs8/Yd+4fNxF/LkLzqd/YXn6RGpTsU4peX1EhXkUUYJ/A4fgEDh74BRCaznV/1jaN7ovUS+xN/Hbg==}
@@ -1027,6 +1036,10 @@ packages:
       oxc-transform-react:
         optional: true
 
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
+
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
 
@@ -1669,6 +1682,11 @@ packages:
 
 snapshots:
 
+  '@axe-core/playwright@4.14.1(playwright-core@1.66.0)':
+    dependencies:
+      axe-core: 4.14.1
+      playwright-core: 1.66.0
+
   '@babel/runtime@7.29.19': {}
 
   '@base-ui/react@1.10.0(@date-fns/tz@1.5.0)(@types/react@19.3.4)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
@@ -2218,6 +2236,8 @@ snapshots:
     dependencies:
       '@rolldown/pluginutils': 1.1.2
       vite: 8.4.5(jiti@2.7.0)
+
+  axe-core@4.14.1: {}
 
   ccount@2.0.1: {}
 

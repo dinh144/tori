@@ -21,7 +21,7 @@ async function layoutShift(page: Page, path: string) {
   return page.evaluate(() => (window as unknown as { shifts: { value: number; nodes: string[] }[] }).shifts);
 }
 
-for (const path of ["/bikes", "/riding-gear", product]) {
+for (const path of ["/bikes", "/riding-gear", product, "/stores", "/workshop", "/journal", "/compare"]) {
   test(`${path} does not jump while it loads`, async ({ page }) => {
     const shifts = await layoutShift(page, path);
     expect(shifts.reduce((total, { value }) => total + value, 0), JSON.stringify(shifts, null, 1)).toBeLessThan(0.1);

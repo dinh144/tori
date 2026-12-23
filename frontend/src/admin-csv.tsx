@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 import type { Locale } from "./api";
-import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { useAdminData } from "./staff-request";
+import { WaitButton } from "./states";
+import { saved } from "./staff-saved";
 
 type Import = "stock" | "weights";
 type Review = {
@@ -70,7 +71,7 @@ export function AdminCsv({ locale, canImport }: { locale: Locale; canImport: boo
       const result = await response.json() as Review;
       if (phase === "apply" && !result.errors.length) {
         setReview(undefined);
-        setMessage(vi ? `Đã lưu ${result.changes.length} thay đổi.` : `Saved ${result.changes.length} changes.`);
+        saved(vi ? `Đã lưu ${result.changes.length} thay đổi.` : `Saved ${result.changes.length} changes.`);
       } else {
         setReview(result);
       }
@@ -122,9 +123,9 @@ export function AdminCsv({ locale, canImport }: { locale: Locale; canImport: boo
         <label>{vi ? "Tệp CSV" : "CSV file"}<Input type="file" accept=".csv,text/csv" disabled={busy} onChange={(event) => {
           setFile(event.target.files?.[0]); setReview(undefined); setMessage("");
         }} required /></label>
-        <Button type="submit" disabled={busy || !file}>{vi ? "Xem trước" : "Preview"}</Button>
+        <WaitButton type="submit" busy={busy} disabled={!file}>{vi ? "Xem trước" : "Preview"}</WaitButton>
       </form>
-      {message && <p role="status">{message}</p>}
+      {message && <p role="alert">{message}</p>}
       {review && <div className="staff-list">
         <p role="status">{vi ? `${review.rows} dòng · ${review.changes.length} thay đổi · ${review.errors.length} lỗi` : `${review.rows} rows · ${review.changes.length} changes · ${review.errors.length} errors`}</p>
         {review.errors.length > 0 && <ul>{review.errors.map((error) => <li key={`${error.row}-${error.code}`}>
@@ -133,7 +134,7 @@ export function AdminCsv({ locale, canImport }: { locale: Locale; canImport: boo
         {review.changes.length > 0 && <ul>{review.changes.map((change) => <li key={change.row}>
           {vi ? "Dòng" : "Row"} {change.row}: {[change.store, change.sku, change.lot].filter(Boolean).join(" / ")}: {change.before ?? "–"} → {change.after ?? "–"}
         </li>)}</ul>}
-        {review.fingerprint && review.changes.length > 0 && <Button type="button" disabled={busy} onClick={() => void submit("apply")}>{vi ? "Lưu toàn bộ thay đổi" : "Apply all changes"}</Button>}
+        {review.fingerprint && review.changes.length > 0 && <WaitButton type="button" busy={busy} onClick={() => void submit("apply")}>{vi ? "Lưu toàn bộ thay đổi" : "Apply all changes"}</WaitButton>}
       </div>}
     </>}
   </section>;

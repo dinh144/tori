@@ -73,7 +73,7 @@ test("store staff creates a new repair quote version", async ({ page, baseURL })
   });
   await page.goto("/admin/workshop/assessments");
   const listed = page.waitForRequest((request) => request.url().includes("assessments?view=completed&offset=0"));
-  await page.getByRole("button", { name: "Inspected" }).click();
+  await page.getByRole("tab", { name: "Inspected" }).click();
   await listed;
   await page.getByRole("button", { name: /Completed/ }).click();
   await page.getByLabel("Reason for scope or changes").fill("Inspection complete");

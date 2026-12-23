@@ -4,6 +4,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect } from "./components/ui/native-select";
 import { useAdminData } from "./staff-request";
+import { Loading, Nothing } from "./states";
 
 const actions = {
   "product.edit": ["Sửa sản phẩm", "Edit product"],
@@ -100,7 +101,7 @@ export function StaffAudit({ locale }: { locale: Locale }) {
       <div><Button type="submit">{vi ? "Lọc" : "Filter"}</Button></div>
     </form>
     {rangeError && <p role="alert">{vi ? "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu." : "The end date must be on or after the start date."}</p>}
-    {error ? <p role="alert">{vi ? "Không thể tải nhật ký." : "Could not load the change log."}</p> : !data ? <p role="status">{vi ? "Đang tải…" : "Loading…"}</p> :
+    {error ? <p role="alert">{vi ? "Không thể tải nhật ký." : "Could not load the change log."}</p> : !data ? <Loading locale={locale} rows={8} /> :
       data.entries.length ? <ul className="my-4 grid list-none gap-2 p-0 wrap-anywhere">
         {data.entries.map((entry) => <li className="admin-panel" key={entry.id}>
           <strong>{actions[entry.action][vi ? 0 : 1]}</strong>
@@ -110,7 +111,7 @@ export function StaffAudit({ locale }: { locale: Locale }) {
           {entry.store_id !== null && <p>{vi ? "Cửa hàng" : "Store"}: {entry.store_id}</p>}
           {entry.note && <p>{vi ? "Ghi chú" : "Note"}: {entry.note}</p>}
         </li>)}
-      </ul> : <p>{vi ? "Không có thay đổi." : "No changes found."}</p>}
+      </ul> : <Nothing next={vi ? "Đổi khoảng ngày hoặc bộ lọc rồi tìm lại." : "Change the dates or filters and search again."}>{vi ? "Không có thay đổi." : "No changes found."}</Nothing>}
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0, -1))}>{vi ? "Trang trước" : "Previous"}</Button>
       <Button variant="outline" disabled={!data?.next_before} onClick={() => { if (data?.next_before) setCursors([...cursors, data.next_before]); }}>{vi ? "Trang sau" : "Next"}</Button>

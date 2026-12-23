@@ -1,0 +1,86 @@
+/* Waiting. The shapes stand where the content will be, so nothing moves when it arrives. */
+[data-slot="skeleton"] { background: var(--stage); }
+.loading, .loading-rows { width: 100%; min-width: 0; }
+.loading-rows { display: grid; gap: .6rem; }
+.loading-title { width: min(60%, 24rem); height: var(--h-1); margin-bottom: 1.5rem; }
+.loading-row { height: 3.4rem; border-radius: calc(var(--radius) * .5); }
+.bar { height: 1em; margin-block: .275em; }
+.shop-photo[data-slot="skeleton"]::after { content: none; }
+.product-shape { min-height: calc(100svh - 5rem); }
+.product-shape .product-head { width: min(18rem, 100%); }
+.product-shape .product-head .bar { width: 100%; }
+.product-shape .product-photo { display: grid; place-items: end center; }
+.product-shape [data-slot="skeleton"] { background: color-mix(in srgb, var(--sky), var(--text) 9%); }
+.product-shape .product-photo > * { width: min(70%, 34rem); height: 70%; margin-bottom: .8rem; border-radius: var(--radius); }
+/* As round as the wheel of the page (product-stage.tsx). */
+.product-shape-wheel { --r: max(1100px, 90vw); position: absolute; left: calc(50% - var(--r)); width: calc(2 * var(--r)); aspect-ratio: 1; border-radius: 50%; background: var(--wheel); }
+@media (max-width: 1100px) {
+  .product-shape-wheel { --r: max(520px, 120vw); }
+  .product-shape .product-head { min-height: 14.5rem; }
+  .product-shape .product-photo { height: min(70vw, 26rem); }
+}
+button[aria-busy="true"] { position: relative; }
+/* The words keep the width of the button and stay readable for screen readers. */
+button[data-slot="button"][data-variant][aria-busy="true"]:disabled { color: transparent; }
+button[aria-busy="true"] > [data-slot="spinner"] { position: absolute; inset: 0; margin: auto; color: var(--text); }
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="skeleton"] { animation: none; }
+  [data-slot="spinner"] { animation-duration: 3s; }
+}
+
+/* Messages: every alert, and any text with the class `notice`. The tone is an error unless data-tone says success or info. */
+p[role="alert"], .notice {
+  --tone: var(--destructive);
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 7v6M12 16.5v.01'/%3E%3C/svg%3E");
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  padding: .7rem 1.1rem .7rem 2.9rem;
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent);
+  border-radius: calc(var(--radius) * .6);
+  background: color-mix(in srgb, var(--tone) 9%, var(--panel));
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 400;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.notice[data-tone="success"] {
+  --tone: var(--inverse);
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m8 12.5 2.7 2.7L16 9.5'/%3E%3C/svg%3E");
+}
+.notice[data-tone="info"] {
+  --tone: var(--muted);
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 11v6M12 7.5v.01'/%3E%3C/svg%3E");
+}
+p[role="alert"]::before, .notice::before {
+  content: "";
+  position: absolute;
+  left: 1.05rem;
+  top: calc(.7rem + (1lh - 1.2rem) / 2);
+  width: 1.2rem;
+  height: 1.2rem;
+  background: var(--tone);
+  mask: var(--sign) center / contain no-repeat;
+  forced-color-adjust: none;
+}
+.notice > p { margin: 0; }
+.staff-actions > p[role="alert"] { margin: 0; }
+
+/* Empty lists. */
+.nothing { border: 0; background: var(--stage); border-radius: var(--radius); }
+.nothing p { margin: 0; color: var(--text); font-size: 1rem; }
+.nothing p + p { margin-top: .35rem; color: var(--muted); }
+
+/* The name of a button that shows only an icon, for a pointer and for the keyboard. */
+.hint { position: relative; }
+.hint:focus-visible::after { content: attr(aria-label); }
+@media (hover: hover) { .hint:hover::after { content: attr(aria-label); } }
+.hint::after { position: absolute; z-index: 5; inset: calc(100% + .4rem) 0 auto auto; width: max-content; max-width: 14rem; padding: .3rem .7rem; border-radius: .5rem; background: var(--inverse); color: var(--on-inverse); font-size: var(--small); font-weight: 400; line-height: 1.4; pointer-events: none; }
+/* A sideways swipe changes the photo; up and down still scrolls the page. */
+.product-still { touch-action: pan-y pinch-zoom; }
+h2[data-slot="toast-title"] { margin: 0; font-size: 1rem; line-height: 1.4; letter-spacing: 0; }
+/* What a set of tabs shows (view-tabs.tsx). */
+.toolbar + [role="tabpanel"] { margin-top: 1rem; }
+.workshop-panel [role="tabpanel"] { display: grid; gap: .75rem; justify-items: start; }
+.workshop-panel [role="tabpanel"] > :is(.loading-rows, .nothing) { width: 100%; }

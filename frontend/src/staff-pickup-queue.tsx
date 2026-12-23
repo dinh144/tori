@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Locale } from "./api";
-import { Button } from "./components/ui/button";
 import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
 import { statusLabel } from "./staff-orders";
 import { useAdminData } from "./staff-request";
+import { Nothing, useNavCount, WaitButton } from "./states";
 
 const steps = {
   pick: ["Chuẩn bị hàng", "Prepare items"],
@@ -34,23 +34,24 @@ export function StaffPickupQueue({ locale }: { locale: Locale }) {
     if (group) group.push(item);
     else groups.set(key, [item]);
   }
+  useNavCount("pickup-queue", groups.size);
 
   return <>
     <h1>{vi ? "Hàng chờ nhận tại cửa hàng" : "Pickup queue"}</h1>
     {!stores.data ? <LoadStatus locale={locale} error={stores.error} /> : !store ? <p>{vi ? "Không có cửa hàng." : "No stores available."}</p> : <>
       <div className="staff-actions">
         <StoreSelect stores={stores.data} locale={locale} value={store} setValue={setSelected} />
-        <Button variant="outline" onClick={() => setVersion((value) => value + 1)}>{vi ? "Tải lại" : "Refresh"}</Button>
+        <WaitButton variant="outline" busy={queue.refreshing} onClick={() => setVersion((value) => value + 1)}>{vi ? "Tải lại" : "Refresh"}</WaitButton>
       </div>
       {!queue.data ? <LoadStatus locale={locale} error={queue.error} /> : <div className="staff-panels">
         <p>{vi ? "Ngày làm việc (giờ Việt Nam)" : "Queue date (Vietnam time)"}: <time dateTime={queue.data.day}>{dateFormat.format(new Date(`${queue.data.day}T00:00:00+07:00`))}</time></p>
-        {groups.size === 0 && <p>{vi ? "Không có việc nhận hàng đang chờ." : "No pending pickup work."}</p>}
+        {groups.size === 0 && <Nothing next={vi ? "Bấm “Tải lại” để kiểm tra đơn mới." : "Press “Refresh” to check for new orders."}>{vi ? "Không có việc nhận hàng đang chờ." : "No pending pickup work."}</Nothing>}
         {Array.from(groups, ([key, items]) => {
           const first = items[0];
           return <section className="admin-panel" key={key}>
             <h2>{first.step === "collect" && first.unpaid_vnd !== null ? (vi ? "Thu tiền rồi giao hàng" : "Take payment, then hand over") : steps[first.step][vi ? 0 : 1]}</h2>
             <p>{first.due_at ? <time dateTime={first.due_at}>{format.format(new Date(first.due_at))}</time> : (vi ? "Chưa có giờ hẹn" : "No appointment time")}</p>
-            {first.unpaid_vnd !== null && first.pay_by && <div>
+            {first.unpaid_vnd !== null && first.pay_by && <div className="notice">
               <p><strong>{vi ? "Chưa thanh toán" : "Unpaid"}</strong> · {vi ? "Cần thu" : "Collect"} {vnd.format(first.unpaid_vnd)} · {vi ? "Hạn" : "Deadline"} <time dateTime={first.pay_by}>{format.format(new Date(first.pay_by))}</time></p>
               <p>{vi ? "Phải thu tiền trước khi giao hàng." : "Take payment before handing over the items."}</p>
               {/* Issue #11: the button that records the cash goes here. */}

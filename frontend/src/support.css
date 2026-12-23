@@ -17,6 +17,8 @@
 .support-log article { width: fit-content; max-width: 88%; background: var(--surface); padding: .7rem 1rem; border-radius: var(--radius); margin-bottom: .65rem; white-space: pre-wrap; }
 .support-log [data-own=true] { background: var(--inverse); color: var(--on-inverse); margin-left: auto; }
 .support-log small { display: block; font-size: .75rem; margin-bottom: .25rem; }
+.support-room form button { flex: none; white-space: nowrap; }
+.support-room .support-new { align-self: center; }
 .support-editor { margin-top: 1rem; }
 .support-editor summary { cursor: pointer; font-weight: 600; }
 .support-editor fieldset { border: 0; min-width: 0; padding: 0; max-width: 38rem; }

@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Poster } from "./media";
+import { ViewTabs } from "./view-tabs";
 
 type Section = "products" | "builds";
 type Item = { image: string; name: Record<Locale, string>; intro: Record<Locale, string> };
@@ -67,10 +68,8 @@ export function Launch({ locale }: { locale: Locale }) {
   return <>
     <h1>{text.title}</h1>
     <p>{text.intro}</p>
-    <div className="toolbar" role="group" aria-label={text.choose}>
-      {(["products", "builds"] as const).map((key) => <Button key={key} variant="outline" aria-pressed={key === section}
-        onClick={() => setParams({ section: key })}>{text[key]}</Button>)}
-    </div>
-    <LaunchCards section={section} items={samples[section]} locale={locale} />
+    <ViewTabs label={text.choose} value={section} views={(["products", "builds"] as const).map((key) => [key, text[key]] as const)} choose={(key) => setParams({ section: key })}>
+      <LaunchCards section={section} items={samples[section]} locale={locale} />
+    </ViewTabs>
   </>;
 }

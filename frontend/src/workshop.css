@@ -11,3 +11,7 @@
 .workshop-page button { max-inline-size: 100%; white-space: normal; }
 .workshop-page table { inline-size: 100%; text-align: start; border-collapse: collapse; }
 .workshop-page td, .workshop-page th { padding: .4rem; border-bottom: 1px solid var(--line); text-align: start; }
+/* As tall as a service with its text and button. */
+.workshop-shape { min-height: 16.4rem; }
+@media (max-width: 700px) { .workshop-shape { min-height: 11.8rem; } }
+.workshop-shape > * { margin-block: 0; }

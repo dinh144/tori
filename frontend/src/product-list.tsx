@@ -10,6 +10,7 @@ import { BrandLogo } from "./brand-logo";
 import { bikeCutout, cutouts } from "./cutouts";
 import { ProductPhoto } from "./media";
 import { RateCredit } from "./rate-credit";
+import { CardShapes, Nothing } from "./states";
 import { storeName, useStores } from "./use-stores";
 import { filterSizes, sizeRange } from "./variant-choices";
 import { WheelTop } from "./wheel-top";
@@ -171,6 +172,8 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
         {active.length > 0 && <Button variant="ghost" className="filter-clear" onClick={clear}>{copy.clear}</Button>}
       </div>
     </div>
+    {!swapped && items === undefined && <CardShapes count={Math.min(result?.items?.length || 8, 12)} />}
+    {items?.length === 0 && !swapped && active.length > 0 && <Nothing next={<Button onClick={clear}>{locale === "vi" ? "Xem tất cả" : "Show all"}</Button>}>{locale === "vi" ? "Bỏ bớt bộ lọc để thấy thêm sản phẩm." : "Remove a filter to see more products."}</Nothing>}
     {!!items?.length && <ul className="shop-list" aria-label={title}>
       {items.map((card, index) => <li key={card.slug}>
         <Link className="shop-tile" to={path(card)} viewTransition={!!transitionName}>

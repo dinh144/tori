@@ -13,16 +13,16 @@ test("opens from the menu, switches section by keyboard and changes language", a
   await expect(page.getByRole("heading", { name: "Bình chọn cùng Tori.", level: 1 })).toBeVisible();
   await expect(page.getByRole("list", { name: "Sản phẩm sắp về" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Sản phẩm sắp về", exact: true }).focus();
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Xe của khách", exact: true })).toBeFocused();
+  await page.getByRole("tab", { name: "Sản phẩm sắp về", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Xe của khách", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("list", { name: "Xe của khách" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Sản phẩm sắp về" })).toHaveCount(0);
 
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
   await expect(page.getByRole("heading", { name: "Vote with Tori.", level: 1 })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Customer builds", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("tab", { name: "Customer builds", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("list", { name: "Customer builds" })).toBeVisible();
 });
 

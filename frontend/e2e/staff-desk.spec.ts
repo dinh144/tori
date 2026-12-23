@@ -36,17 +36,24 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.getByRole("alert")).toHaveText("Cần kiểm tra thanh toán: Chưa rõ cổng thanh toán đã hoàn tiền hay chưa");
     await expect(page.getByRole("listitem").filter({ hasText: "14226112" })).toHaveText(/^Mã giao dịch 14226112 · 1\.100\.000\s₫ · VNPay báo thêm một giao dịch/);
     await fitsViewport();
-    await page.getByRole("link", { name: "Kho hàng" }).click();
+    const open = async (name: string) => {
+      const menu = page.getByRole("button", { name: "Mở menu" });
+      if (await menu.isVisible()) await menu.click();
+      await page.getByRole("link", { name }).click();
+    };
+    await open("Kho hàng");
     await expect(page.getByRole("heading", { name: "Nhập lô mới" })).toBeVisible();
     await fitsViewport();
-    await page.getByRole("link", { name: "Lịch nhận hàng" }).click();
+    await open("Lịch nhận hàng");
     await expect(page.getByText("Không có khung giờ.")).toBeVisible();
-    await page.getByRole("link", { name: "Lịch xưởng" }).click();
+    await open("Lịch xưởng");
     await expect(page.getByRole("heading", { name: "Kiểm tra xe" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Sửa xe" })).toBeVisible();
     const orderLink = page.getByRole("link", { name: "Xem đơn hàng" });
     await expect(orderLink).toHaveCount(1);
     await expect(orderLink).toHaveAttribute("href", `/admin/orders/${orderId}`);
+    const menu = page.getByRole("button", { name: "Mở menu" });
+    if (await menu.isVisible()) await menu.click();
     await expect(page.getByRole("link", { name: "Doanh thu" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Người dùng" })).toHaveCount(0);
     await page.goto("/admin/revenue");
@@ -101,6 +108,8 @@ test("admin can open role and currency revenue screens", async ({ page }) => {
   await page.route("**/api/admin/revenue", (route) => route.fulfill({ json: [{ currency: "VND", captured_sales_minor: 120000, settled_sale_refunds_minor: 20000, net_minor: 100000 }] }));
   await page.goto("/admin/users");
   await expect(page.getByRole("button", { name: "Lưu vai trò" })).toBeVisible();
+  const menu = page.getByRole("button", { name: "Mở menu" });
+  if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name: "Doanh thu" }).click();
   await expect(page.getByRole("heading", { name: "VND" })).toBeVisible();
   await expect(page.getByText("Doanh thu ròng")).toBeVisible();

@@ -6,6 +6,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Textarea } from "./components/ui/textarea";
+import { WaitButton } from "./states";
 import { optionText } from "./variant-choices";
 
 export type Aftercare = {
@@ -258,8 +259,8 @@ export function CustomerAftercare({ locale, path, order, money, time, refreshVer
         <Button type="submit" disabled={disabled || !issue || !selectedUnits.length || selectedUnits.length > 100 || !reason.trim() || photoProblem || targetMissing}>{text.send}</Button>
       </form>
     </>}
-    {notice && <p role={successes.includes(notice) ? "status" : "alert"}>{text[notice]}</p>}
-    {attempt && <Button type="button" disabled={busy} onClick={() => void submit(attempt)}>{text.retry}</Button>}
+    {notice && <p role={successes.includes(notice) ? "status" : "alert"} className="notice" data-tone={successes.includes(notice) ? "success" : undefined}>{text[notice]}</p>}
+    {attempt && <WaitButton type="button" busy={busy} onClick={() => void submit(attempt)}>{text.retry}</WaitButton>}
     {aftercare.return_claims.length > 0 && <><h2>{text.claims}</h2><ul>{aftercare.return_claims.map((claim) => <li key={claim.id}>
       {unitLabel(claim.unit_id)} · {text.statuses[claim.status as keyof typeof text.statuses] ?? claim.status} · {time(claim.requested_at)}
       {claim.exchange && ` · ${text.exchangeTo} ${optionText(claim.exchange.options, locale)}`}

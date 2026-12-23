@@ -878,3 +878,22 @@ test("adds up to three discount codes from one field", async ({ page }, testInfo
   await page.getByRole("button", { name: "Xóa mã one" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+test("a wrong field that is not on the page does not take the focus when it shows up later", async ({ page }) => {
+  let release = () => {};
+  const arrived = new Promise<void>((resolve) => { release = resolve; });
+  const wallet = { balance: 100, waiting: [], next_expiry: null, entries: [],
+    terms: { earn_vnd: 10000, redeem_vnd: 1000, min_points: 1, max_percent: 50, max_vnd: 1000000, expires_days: 365 } };
+  await page.route("**/api/me/rewards", async (route) => { await arrived; await route.fulfill({ json: wallet }); });
+  await page.route("**/api/quotes/preview", (route) => route.fulfill({ status: 422, json: { detail: [{ loc: ["body", "reward_points"] }] } }));
+  await addPickupItem(page);
+  await enterContact(page);
+  const store = page.getByRole("combobox", { name: "Cửa hàng", exact: true });
+  await store.selectOption({ label: "Thành phố Hồ Chí Minh" });
+  await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("Hãy kiểm tra lại các thông tin đã nhập.");
+  await store.focus();
+  release();
+  await expect(page.locator('input[aria-invalid="true"]')).toBeVisible();
+  await expect(store).toBeFocused();
+});

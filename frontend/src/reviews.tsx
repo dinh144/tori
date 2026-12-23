@@ -2,10 +2,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { BadgeCheck, Star } from "lucide-react";
 import type { Locale } from "./api";
-import { Button } from "./components/ui/button";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Textarea } from "./components/ui/textarea";
 import { request, RequestError, useAdminData } from "./staff-request";
+import { Loading, WaitButton } from "./states";
 import "./reviews.css";
 
 type Props = { slug: string; locale: Locale };
@@ -85,16 +85,16 @@ export function ProductReviews({ slug, locale }: Props) {
           <Textarea name="body" required maxLength={2000} rows={4} disabled={sending} aria-describedby="review-privacy" />
         </label>
         <small id="review-privacy">{vi ? "Nhận xét sẽ hiển thị công khai. Đừng ghi thông tin cá nhân hoặc mã đơn hàng." : "Your review will be public. Leave out personal details and order numbers."}</small>
-        <Button type="submit" disabled={sending || status === "stale"}>{vi ? "Đăng đánh giá" : "Publish review"}</Button>
+        <WaitButton type="submit" busy={sending} disabled={status === "stale"}>{vi ? "Đăng đánh giá" : "Publish review"}</WaitButton>
       </form> : null}
-      {status === "saved" && <p role="status">{vi ? "Đã đăng đánh giá." : "Review published."}</p>}
+      {status === "saved" && <p role="status" className="notice" data-tone="success">{vi ? "Đã đăng đánh giá." : "Review published."}</p>}
       {status === "stale" && <p role="alert">{vi ? "Hãy tải lại trang để kiểm tra lần mua này." : "Reload to check this purchase again."}</p>}
       {status === "error" && <p role="alert">{vi ? "Chưa đăng được. Hãy kiểm tra nội dung và thử lại." : "Could not publish. Check your review and try again."}</p>}
       {status === "failed" && <p role="alert">{vi ? "Không kiểm tra được lần mua." : "Could not check your purchases."}</p>}
     </div>
     <div>
       {error ? <p role="alert">{vi ? "Không tải được đánh giá." : "Could not load reviews."}</p>
-        : !data ? <p role="status">{vi ? "Đang tải…" : "Loading…"}</p>
+        : !data ? <Loading locale={locale} rows={2} />
         : !data.length ? <p>{vi ? "Chưa có đánh giá nào cho sản phẩm này." : "No reviews for this product yet."}</p>
         : data.map((review, i) => <Entry key={i} review={review} vi={vi} />)}
     </div>
