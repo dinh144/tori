@@ -121,7 +121,7 @@ for (const [locale, words] of Object.entries({
 })) {
   test(`an administrator decides about VNPay money on the order page (${locale})`, async ({ page }) => {
     const id = "0198a6d5-0000-7000-8000-000000000001";
-    const refund = { refund_id: "0198a6d5-0000-7000-8000-000000000002", status: "needs_review", generation: 1 };
+    const refund = { refund_id: "0198a6d5-0000-7000-8000-000000000002", status: "needs_review", generation: 1, attempt_status: "failed" };
     const debit = { number: "0", provider_amount: "110000000", bank_reference: "VNP14226112", reason: "settlement_mismatch", final: true };
     const sent: unknown[] = [];
     await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
@@ -134,7 +134,7 @@ for (const [locale, words] of Object.entries({
       }
       if (path === `/api/admin/orders/${id}`) return route.fulfill({ json: {
         id, state: "checking", payment_method: "vnpay", payment_reviews: ["payment_unresolved"], payment_debits: [{ ...debit, recorded_at: "2026-12-23T02:00:00Z" }],
-        vnpay_refunds: [{ id: refund.refund_id, amount_minor: 500_000, status: refund.status, review_reason: "refund_rejected", generation: refund.generation }],
+        vnpay_refunds: [{ id: refund.refund_id, amount_minor: 500_000, status: refund.status, review_reason: "refund_rejected", generation: refund.generation, attempt_status: refund.attempt_status }],
         operator_store_id: null, shipments: [], transfers: [], units: [], pickup: null, returns: [],
       } });
       return route.fulfill({ json: [] });

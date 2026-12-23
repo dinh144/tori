@@ -40,6 +40,7 @@ class RefundView(BaseModel):
     status: str
     review_reason: str | None
     generation: int
+    attempt_status: str | None
 
 
 class DebitHandled(BaseModel):
@@ -57,6 +58,8 @@ class RefundSeen(BaseModel):
     refund_id: UUID
     status: Literal["needs_review", "due"]
     generation: int
+    # The worker can change what VNPay said about the same send meanwhile.
+    attempt_status: str | None
 
 
 class RefundDone(RefundSeen):
@@ -123,6 +126,7 @@ def refund_views(db: Session, order_id: UUID) -> list[RefundView]:
                 status=refund.status,
                 review_reason=refund.review_reason,
                 generation=attempt.generation if attempt else 0,
+                attempt_status=attempt.status if attempt else None,
             )
         )
     return views
@@ -156,6 +160,7 @@ def decide_refund(db: Session, payment: Payment, seen: RefundDone | RefundRetry)
         or refund.order_id != payment.order_id
         or refund.status != seen.status
         or (attempt.generation if attempt else 0) != seen.generation
+        or (attempt.status if attempt else None) != seen.attempt_status
         # A refund that waits for the worker can only be recorded before it was sent.
         or (
             seen.status == "due"

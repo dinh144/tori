@@ -1916,7 +1916,12 @@ def test_decision_about_a_refund_waits_for_the_worker(
     order_id, [first, second] = paid_with_refunds(
         checkout_data, vnpay, 1_000_000, 500_000
     )
-    seen = {"refund_id": str(first), "status": "needs_review", "generation": 1}
+    seen = {
+        "refund_id": str(first),
+        "status": "needs_review",
+        "generation": 1,
+        "attempt_status": "failed",
+    }
     during: list[str] = []
 
     def person_decides(body: dict[str, str]) -> None:
@@ -1962,7 +1967,11 @@ def test_refund_made_in_the_portal_is_recorded_and_not_sent_again(
         str(left),
     }
     done = {"action": "refund_done", "transaction": "24999999"}
-    waiting: dict[str, object] = {"status": "due", "generation": 0}
+    waiting: dict[str, object] = {
+        "status": "due",
+        "generation": 0,
+        "attempt_status": None,
+    }
     retry = waiting | {"action": "refund_retry", "refund_id": str(by_hand)}
     assert decide(order_id, **retry) == "review_changed"
     assert decide(order_id, **done, refund_id=str(by_hand), **waiting) == "ok"
@@ -1993,7 +2002,11 @@ def test_refund_number_the_worker_recorded_cannot_close_another_refund(
                 amount_minor=100_000,
             )
         )
-    waiting: dict[str, object] = {"status": "due", "generation": 0}
+    waiting: dict[str, object] = {
+        "status": "due",
+        "generation": 0,
+        "attempt_status": None,
+    }
     done = {"action": "refund_done", "refund_id": str(later), **waiting}
     assert decide(order_id, **done, transaction=number) == "transaction_used"
     assert decide(order_id, **done, transaction=f"0{number}") == "invalid"
@@ -2119,6 +2132,32 @@ def test_refund_that_querydr_cannot_see_goes_to_staff_after_a_day(
         refund["TransactionStatus"] = "00"
     run_refunds(vnpay)
     assert refund_state(refund_id) == ("succeeded", None)
+    assert len(refunds_sent(vnpay)) == 1
+
+
+def test_decision_about_a_refund_is_refused_once_vnpay_said_more(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id, [refund_id] = paid_with_refunds(checkout_data, vnpay, price)
+    vnpay.answers_about_refunds = False
+    run_refunds(vnpay)
+    age_attempts(refund_id)
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("needs_review", "refund_outcome_unknown")
+    [shown] = staff_view(order_id)["vnpay_refunds"]
+    # The page sends back everything it showed about the refund.
+    shown_only = ("id", "amount_minor", "review_reason")
+    seen = {name: shown[name] for name in shown if name not in shown_only}
+    seen["refund_id"] = shown["id"]
+    # Meanwhile VNPay says, signed, that it is processing the refund (05).
+    vnpay.answers_about_refunds = True
+    run_refunds(vnpay)
+    assert refund_state(refund_id) == ("needs_review", "refund_outcome_unknown")
+    assert decide(order_id, action="refund_retry", **seen) == "review_changed"
+    [shown] = staff_view(order_id)["vnpay_refunds"]
+    assert shown["attempt_status"] == "pending"
+    for _ in range(2):
+        run_refunds(vnpay)
     assert len(refunds_sent(vnpay)) == 1
 
 

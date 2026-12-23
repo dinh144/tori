@@ -6,7 +6,7 @@ export interface VnpayReview {
   payment_method: string;
   payment_reviews: string[];
   payment_debits?: { number: string; provider_amount: string; bank_reference: string; reason: string; final: boolean; recorded_at: string }[];
-  vnpay_refunds?: { id: string; amount_minor: number; status: string; review_reason: string | null; generation: number }[];
+  vnpay_refunds?: { id: string; amount_minor: number; status: string; review_reason: string | null; generation: number; attempt_status: string | null }[];
 }
 interface Props { data: VnpayReview; locale: Locale; admin: boolean; busy: boolean; label: (reason: string) => string; send: (body: object) => void }
 
@@ -37,7 +37,7 @@ export function VnpayReviewPanel({ data, locale, admin, busy, label, send }: Pro
         help={vi ? "Chỉ bấm sau khi đã hoàn hoặc từ chối khoản này trên trang VNPay. Tori không tự hoàn khoản này." : "Only after you refunded or rejected this money in VNPay's portal. Tori does not refund it by itself."} />}
     </li>)}</ul>}
     {admin && refunds.map((refund) => {
-      const seen = { refund_id: refund.id, status: refund.status, generation: refund.generation };
+      const seen = { refund_id: refund.id, status: refund.status, generation: refund.generation, attempt_status: refund.attempt_status };
       return <div key={refund.id}><h3>{vi ? "Hoàn tiền" : "Refund"} {formatPrice(refund.amount_minor, locale, "VND")} · {refund.review_reason ? label(refund.review_reason) : vi ? "Đang chờ gửi" : "Waiting to be sent"}</h3>
         {(refund.status === "needs_review" || !refund.generation) && <Decide {...form} transaction seen={{ action: "refund_done", ...seen }} button={vi ? "Ghi nhận đã hoàn" : "Record as refunded"}
           help={vi ? "Khi trang VNPay cho thấy khoản này đã hoàn xong." : "When VNPay's portal shows this refund as completed."} />}
