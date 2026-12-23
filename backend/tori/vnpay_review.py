@@ -15,7 +15,7 @@ from tori.admin_audit import AuditAction, audit_change
 from tori.checkout import conflict
 from tori.db import Database
 from tori.fulfilment import mutation, staff_user
-from tori.models import Payment, PaymentDebit, Refund, RefundAttempt
+from tori.models import CaptureDecision, Payment, PaymentDebit, Refund, RefundAttempt
 from tori.orders import close_without_capture, locked_order, open_debits
 from tori.rates import database_time
 from tori.vnpay_payments import unproven_grace
@@ -168,6 +168,9 @@ def decide_refund(db: Session, payment: Payment, seen: RefundDone | RefundRetry)
         )
     ):
         raise conflict("review_changed")
+    if isinstance(seen, RefundRetry) and refund.review_reason == "refund_number_taken":
+        # VNPay took this send; a new one would refund the customer twice.
+        raise conflict("resend_not_allowed")
     refund.review_reason = None
     if isinstance(seen, RefundRetry):
         refund.status = "due"
@@ -175,11 +178,12 @@ def decide_refund(db: Session, payment: Payment, seen: RefundDone | RefundRetry)
             attempt.status, attempt.provider_refund_id = "failed", None
         return str(refund.id)
     provider_id = f"vnpay:{seen.transaction}:manual"
-    # A number closes one refund, whether the worker or a person recorded it; only
+    # A payment's number is never a refund's (the worker refuses it too). A number
+    # closes one refund, whether the worker or a person recorded it; only
     # this attempt's own record (the send staff checked in the portal) may hold it.
     # shortcut: two people racing on one number get a 500 from the unique index;
     # map IntegrityError to transaction_used if that ever happens in practice.
-    if db.scalar(
+    if db.get(CaptureDecision, f"vnpay:{seen.transaction}") is not None or db.scalar(
         select(RefundAttempt.key).where(
             RefundAttempt.provider_refund_id.like("vnpay:%"),
             func.split_part(RefundAttempt.provider_refund_id, ":", 2)

@@ -1,16 +1,19 @@
+import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal, Protocol
 from uuid import UUID
 
 from sqlalchemy import Engine, func, select
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.orm import Session
 
 from tori.models import CaptureDecision, Payment, Refund, RefundAttempt
 from tori.orders import locked_order
 from tori.rates import database_time
 from tori.vnpay import NotSent, Rejected
+
+log = logging.getLogger(__name__)
 
 check_interval = timedelta(seconds=30)
 review_interval = timedelta(minutes=10)
@@ -389,10 +392,22 @@ def submit_refund(
                 refund = db.get(Refund, refund_id, with_for_update=True)
                 attempt = db.get(RefundAttempt, key, with_for_update=True)
                 assert refund is not None and attempt is not None
-                apply_remote(attempt, refund, result, newest=True)
-                if source == "vnpay" and result.status in negative:
-                    # Never sent again by itself, so staff see it now.
-                    hold_refund(refund, "needs_review", "refund_rejected")
+                try:
+                    with db.begin_nested():
+                        apply_remote(attempt, refund, result, newest=True)
+                except IntegrityError:
+                    # Staff recorded this VNPay number on another refund by mistake.
+                    # VNPay took this send, so it must never go out again.
+                    log.error(
+                        "VNPay refund %s came back as %s, already recorded",
+                        refund_id,
+                        result.id,
+                    )
+                    hold_refund(refund, "needs_review", "refund_number_taken")
+                else:
+                    if source == "vnpay" and result.status in negative:
+                        # Never sent again by itself, so staff see it now.
+                        hold_refund(refund, "needs_review", "refund_rejected")
     except NotSent:
         undo_send(engine, lease, key, rejected=False)
     except Rejected:

@@ -54,6 +54,7 @@ const reviewReasons: Record<string, { vi: string; en: string }> = {
   payment_suspected: { vi: "VNPay báo ngân hàng đã trừ tiền nhưng giao dịch chưa hoàn tất hoặc bị nghi ngờ. Hãy chấp nhận hoặc từ chối giao dịch trong trang quản trị VNPay", en: "VNPay says the bank took money, but the payment is not final or is under suspicion. Accept or reject it in VNPay's merchant portal" },
   second_payment: { vi: "VNPay báo thêm một giao dịch đã trả tiền cho cùng đơn. Hãy kiểm tra để hoàn khoản thừa", en: "VNPay reports a second paid transaction for this order. Check it and refund the extra one" },
   refund_rejected: { vi: "VNPay hoặc ngân hàng từ chối hoàn tiền", en: "VNPay or the bank refused the refund" },
+  refund_number_taken: { vi: "VNPay đã nhận yêu cầu hoàn nhưng trả về mã giao dịch đã được ghi cho một khoản hoàn khác. Không gửi lại; hãy đối chiếu mã trên trang quản trị VNPay", en: "VNPay took the refund but returned a transaction number already recorded for another refund. Do not send it again; compare the numbers in VNPay's portal" },
 };
 
 const exchangeProblems: Record<string, { vi: string; en: string }> = {

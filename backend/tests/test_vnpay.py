@@ -1787,6 +1787,7 @@ def test_refund_whose_lookup_keeps_failing_goes_to_staff_after_a_day(
         {"Command": "querydr"},
         {"TransactionType": "01"},
         {"TransactionNo": "0"},
+        {"TransactionNo": "024999111"},
         {"TransactionNo": ""},
         {"TransactionNo": "the payment"},
     ],
@@ -2061,6 +2062,41 @@ def test_refund_number_the_worker_recorded_cannot_close_another_refund(
     assert decide(order_id, **done, transaction=f"0{number}") == "invalid"
     assert refund_state(later) == ("due", None)
     assert decide(order_id, **done, transaction="24999998") == "ok"
+
+
+def test_refund_cannot_be_closed_with_the_payment_number(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    order_id, [refund_id] = paid_with_refunds(checkout_data, vnpay, 500_000)
+    paid = vnpay.payments[order_id.hex]["TransactionNo"]
+    waiting = {"status": "due", "generation": 0, "attempt_status": None}
+    done = {"action": "refund_done", "refund_id": str(refund_id), **waiting}
+    assert decide(order_id, **done, transaction=paid) == "transaction_used"
+    assert refund_state(refund_id) == ("due", None)
+
+
+def test_refund_number_staff_recorded_by_mistake_holds_the_send(
+    checkout_data: Data, vnpay: FakeVnpay, caplog: pytest.LogCaptureFixture
+) -> None:
+    order_id, [by_hand, sent] = paid_with_refunds(
+        checkout_data, vnpay, 1_000_000, 500_000
+    )
+    waiting = {"status": "due", "generation": 0, "attempt_status": None}
+    done = {"action": "refund_done", "refund_id": str(by_hand), **waiting}
+    assert decide(order_id, **done, transaction="24999333") == "ok"
+    # VNPay refunds the other one under the number staff typed.
+    vnpay.refund_state, vnpay.answer = "00", {"TransactionNo": "24999333"}
+    run_refunds(vnpay)
+    assert refund_state(sent) == ("needs_review", "refund_number_taken")
+    assert any("24999333" in record.getMessage() for record in caplog.records)
+    vnpay.answer = {}
+    run_refunds(vnpay)
+    assert refund_state(sent) == ("needs_review", "refund_number_taken")
+    [shown] = staff_view(order_id)["vnpay_refunds"]
+    seen = {name: shown[name] for name in ("status", "generation", "attempt_status")}
+    retry = {"action": "refund_retry", "refund_id": str(sent), **seen}
+    assert decide(order_id, **retry) == "resend_not_allowed"
+    assert len(refunds_sent(vnpay)) == 1
 
 
 def test_unpaid_order_without_an_answer_is_closed_by_a_person(

@@ -159,7 +159,8 @@ def outcome(status: str, response: str | None = None) -> Outcome:
 
 
 def transaction_number(value: str) -> bool:
-    return value.isascii() and value.isdigit() and int(value) > 0
+    # As the staff form: no leading zero, so one number has one spelling.
+    return value.isascii() and value.isdigit() and value[0] != "0"
 
 
 def dong(value: str) -> int | None:

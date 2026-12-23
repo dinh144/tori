@@ -41,7 +41,7 @@ export function VnpayReviewPanel({ data, locale, admin, busy, label, send }: Pro
       return <div key={refund.id}><h3>{vi ? "Hoàn tiền" : "Refund"} {formatPrice(refund.amount_minor, locale, "VND")} · {refund.review_reason ? label(refund.review_reason) : vi ? "Đang chờ gửi" : "Waiting to be sent"}</h3>
         {(refund.status === "needs_review" || !refund.generation) && <Decide {...form} transaction seen={{ action: "refund_done", ...seen }} button={vi ? "Ghi nhận đã hoàn" : "Record as refunded"}
           help={vi ? "Khi trang VNPay cho thấy khoản này đã hoàn xong." : "When VNPay's portal shows this refund as completed."} />}
-        {refund.status === "needs_review" && <Decide {...form} seen={{ action: "refund_retry", ...seen }} button={vi ? "Gửi lại yêu cầu hoàn" : "Send the refund again"}
+        {refund.status === "needs_review" && refund.review_reason !== "refund_number_taken" && <Decide {...form} seen={{ action: "refund_retry", ...seen }} button={vi ? "Gửi lại yêu cầu hoàn" : "Send the refund again"}
           help={vi ? "Chỉ khi VNPay xác nhận chưa có và sẽ không có khoản hoàn này. Nếu không, khách có thể được hoàn hai lần." : "Only when VNPay confirms that this refund does not exist and will not be processed. Otherwise the customer can be refunded twice."} />}
       </div>;
     })}
