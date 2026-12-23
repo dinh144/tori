@@ -706,12 +706,12 @@ def test_latest_filter_survives_model_failure(
     )
     assert of(answer, "done")[0]["mode"] == "fallback"
     assert of(answer, "notice")
-    expected_cards = client.post(
-        "/api/recommendations", headers=headers, json=filters
-    ).json()[:8]
-    assert expected_cards and [
+    # A recommendation per colour, but one card per bike.
+    choices = client.post("/api/recommendations", headers=headers, json=filters).json()
+    bikes = list(dict.fromkeys(choice["slug"] for choice in choices))[:8]
+    assert bikes and bikes == [
         card["slug"] for card in of(answer, "cards")[-1]["items"]
-    ] == [card["slug"] for card in expected_cards]
+    ]
     expected = {"no-key": 0, "loop": 4}.get(failure, 1)
     assert len(server.requests) == expected
 
