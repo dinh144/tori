@@ -306,6 +306,14 @@ def settle(
 
 def confirm(db: Session, config: Vnpay, params: dict[str, str]) -> tuple[str, str]:
     """Apply one signed IPN call and return VNPay's documented RspCode and Message."""
+    # Tori's own payment link is signed with the same key; only VNPay's answer
+    # carries these. Empty values sign too, so they count as missing.
+    if (
+        not params.get("vnp_ResponseCode")
+        or not params.get("vnp_TransactionStatus")
+        or "vnp_TransactionNo" not in params
+    ):
+        return "99", "Invalid request"
     if params.get("vnp_TmnCode") != config.tmn_code:
         return "99", "Invalid merchant"
     ref = params.get("vnp_TxnRef", "")

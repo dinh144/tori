@@ -925,6 +925,23 @@ def test_refused_calls_confirm_nothing(checkout_data: Data, vnpay: FakeVnpay) ->
     assert client.get(f"/api/orders/{order_id}?{good}").json()["state"] == "pending"
 
 
+def test_signed_payment_link_is_no_answer_from_vnpay(
+    checkout_data: Data, vnpay: FakeVnpay
+) -> None:
+    client = checkout_data[0]
+    order_id = order_with_vnpay(checkout_data)
+    opened = client.post(f"/api/orders/{order_id}/vnpay", headers=headers)
+    link = urlsplit(opened.json()["redirect_url"]).query
+    # Empty values are left out of one of the two signed forms, so they sign too.
+    empty = "&vnp_ResponseCode=&vnp_TransactionStatus=&vnp_TransactionNo="
+    assert call(client, link) == call(client, link + empty) == "99"
+    assert states(order_id) == ("pending", "pending", None)
+    assert debits(order_id) == [] and captures(order_id) == []
+    vnpay.pay(order_id)
+    assert call(client, vnpay.ipn(order_id)) == "00"
+    assert states(order_id) == ("kept", "captured", None)
+
+
 def test_a_card_order_is_unknown_to_vnpay(
     checkout_data: Data, vnpay: FakeVnpay
 ) -> None:
