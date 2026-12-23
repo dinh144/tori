@@ -116,8 +116,8 @@ test("admin can open role and currency revenue screens", async ({ page }) => {
 });
 
 for (const [locale, words] of Object.entries({
-  vi: { debit: "Đánh dấu đã xử lý", done: "Ghi nhận đã hoàn", retry: "Gửi lại yêu cầu hoàn", close: "Đóng đơn chưa thanh toán", note: "Lý do", transaction: "Mã giao dịch hoàn tiền ở VNPay", saved: "Đã lưu thay đổi." },
-  en: { debit: "Mark as dealt with", done: "Record as refunded", retry: "Send the refund again", close: "Close the unpaid order", note: "Reason", transaction: "VNPay refund transaction number", saved: "Change saved." },
+  vi: { debit: "Đánh dấu đã xử lý", done: "Ghi nhận đã hoàn", retry: "Gửi lại yêu cầu hoàn", close: "Đóng đơn chưa thanh toán", note: "Lý do", transaction: "Mã giao dịch hoàn tiền ở VNPay", saved: "Đã lưu thay đổi.", toasts: "Thông báo", closeToast: "Đóng thông báo" },
+  en: { debit: "Mark as dealt with", done: "Record as refunded", retry: "Send the refund again", close: "Close the unpaid order", note: "Reason", transaction: "VNPay refund transaction number", saved: "Change saved.", toasts: "Notifications", closeToast: "Close notification" },
 })) {
   test(`an administrator decides about VNPay money on the order page (${locale})`, async ({ page }) => {
     const id = "0198a6d5-0000-7000-8000-000000000001";
@@ -148,7 +148,11 @@ for (const [locale, words] of Object.entries({
       if (transaction) await form.getByRole("textbox", { name: words.transaction }).fill(transaction);
       await form.getByRole("button", { name }).press("Enter");
       await expect.poll(() => sent.length).toBe(1);
-      await expect(page.getByRole("status").filter({ hasText: words.saved })).toBeVisible();
+      // The save is confirmed by a toast; closing it makes the next decision show its own.
+      const toasts = page.getByRole("region", { name: words.toasts });
+      await expect(toasts.getByText(words.saved)).toBeVisible();
+      await toasts.getByLabel(words.closeToast).click();
+      await expect(toasts.getByText(words.saved)).toHaveCount(0);
       return sent.pop();
     };
     const note = "Checked in the portal";
