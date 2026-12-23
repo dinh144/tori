@@ -7,7 +7,9 @@ const card = {
   bike_unit_id: bike, order_id: order, sku: "TORI-GIANT-ESCAPE-DISC-2-3", ordinal: 1, name: "Giant Escape Disc 2", active: true,
   size: "M", finish: "Asphalt Green", revision: 2, lot: "B12", received_at: "2026-12-01",
   media: null,
-  events: [], notices: [], returns: [],
+  events: [], notices: [],
+  // A withdrawn request leaves the bike in use.
+  returns: [{ status: "withdrawn", requested_at: "2026-12-02", unit_id: bike }],
 };
 
 for (const colorScheme of ["light", "dark"] as const) {

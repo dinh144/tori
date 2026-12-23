@@ -109,9 +109,8 @@ def photos(
     )
 
 
-def store_photo(
-    db: Session, actor_id: UUID, slug: str, alt: PhotoAlt, content: bytes
-) -> PhotoView:
+def reencode(content: bytes, output: Path) -> None:
+    """Write any accepted photo as a new JPEG of limited size, without metadata."""
     if content.startswith(b"\x89PNG\r\n\x1a\n"):
         coder = "png"
     elif content.startswith(b"\xff\xd8\xff"):
@@ -121,45 +120,53 @@ def store_photo(
     command = shutil.which("magick") or shutil.which("convert")
     if command is None:
         raise HTTPException(503, "Product photo decoder unavailable")
+    # Never queue: a waiting request keeps its database connection.
+    if not decoder.acquire(blocking=False):
+        raise HTTPException(503, "Another photo is being processed")
+    try:
+        subprocess.run(
+            [
+                command,
+                # A 4096 x 4096 input needs 640 MiB on ImageMagick 7 HDRI.
+                *("-limit", "memory", "640MiB"),
+                *("-limit", "map", "0"),
+                *("-limit", "disk", "0"),
+                *("-limit", "width", "4096"),
+                *("-limit", "height", "4096"),
+                *("-limit", "thread", "1"),
+                "-regard-warnings",
+                f"{coder}:-[0]",
+                *("-resize", "2048x2048>"),
+                "-auto-orient",
+                "-strip",
+                *("-colorspace", "sRGB"),
+                *("-background", "white"),
+                *("-alpha", "remove"),
+                *("-alpha", "off"),
+                *("-quality", "85"),
+                f"jpeg:{output}",
+            ],
+            input=content,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=20,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise HTTPException(422, "Invalid or oversized image") from error
+    finally:
+        decoder.release()
+
+
+def store_photo(
+    db: Session, actor_id: UUID, slug: str, alt: PhotoAlt, content: bytes
+) -> PhotoView:
     root = storage_root()
     photo_id = uuid4()
     try:
         with TemporaryDirectory(dir=root) as temporary:
             output = Path(temporary) / "photo.jpg"
-            # Never queue: a waiting request keeps its database connection.
-            if not decoder.acquire(blocking=False):
-                raise HTTPException(503, "Another photo is being processed")
-            try:
-                subprocess.run(
-                    [
-                        command,
-                        # A 4096 x 4096 input needs 640 MiB on ImageMagick 7 HDRI.
-                        *("-limit", "memory", "640MiB"),
-                        *("-limit", "map", "0"),
-                        *("-limit", "disk", "0"),
-                        *("-limit", "width", "4096"),
-                        *("-limit", "height", "4096"),
-                        *("-limit", "thread", "1"),
-                        "-regard-warnings",
-                        f"{coder}:-[0]",
-                        *("-resize", "2048x2048>"),
-                        "-auto-orient",
-                        "-strip",
-                        *("-colorspace", "sRGB"),
-                        *("-background", "white"),
-                        *("-alpha", "remove"),
-                        *("-alpha", "off"),
-                        *("-quality", "85"),
-                        f"jpeg:{output}",
-                    ],
-                    input=content,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    check=True,
-                    timeout=20,
-                )
-            finally:
-                decoder.release()
+            reencode(content, output)
             product = find_product(db, slug, lock=True)
             current = photos(db, product.id)
             uploaded = len(photos(db, product.id, include_retired=True))
@@ -187,8 +194,6 @@ def store_photo(
                 if db.get(ProductPhoto, photo_id) is None:
                     stored.unlink()
                 raise
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        raise HTTPException(422, "Invalid or oversized image") from error
     except OSError as error:
         raise HTTPException(503, "Product photo storage unavailable") from error
     return result
@@ -201,6 +206,15 @@ def gallery(slug: str, db: Database, user: Operator) -> list[PhotoView]:
     ]
 
 
+async def read_body(request: Request) -> bytes:
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > max_bytes:
+            raise HTTPException(413, "Photo exceeds 8 MiB")
+        content.extend(chunk)
+    return bytes(content)
+
+
 @router.post("/admin/products/{slug}/photos", status_code=201, dependencies=write)
 async def upload(
     slug: str,
@@ -210,13 +224,9 @@ async def upload(
     alt_vi: Annotated[Alt, Query()],
     alt_en: Annotated[Alt, Query()],
 ) -> PhotoView:
-    content = bytearray()
-    async for chunk in request.stream():
-        if len(content) + len(chunk) > max_bytes:
-            raise HTTPException(413, "Photo exceeds 8 MiB")
-        content.extend(chunk)
+    content = await read_body(request)
     alt = PhotoAlt(alt_vi=alt_vi, alt_en=alt_en)
-    return await run_in_threadpool(store_photo, db, user.id, slug, alt, bytes(content))
+    return await run_in_threadpool(store_photo, db, user.id, slug, alt, content)
 
 
 @router.put("/admin/products/{slug}/photos/order", dependencies=write)

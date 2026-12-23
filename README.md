@@ -344,3 +344,25 @@ and configure the reverse proxy to allow 8 MiB request bodies on photo uploads.
 Back up and restore the volume with PostgreSQL. Do not delete retired files:
 past orders may still reference them. A failed database commit can leave an
 unreferenced file; verify against the database before cleaning up any file.
+
+### Photos in return requests
+
+A customer can add up to three photos of one faulty item to a return request.
+They pass through the same decoder and limits as product photos, but the result
+is kept in PostgreSQL (`return_photos`), never in the public photo folder. Only
+the customer who owns the order and staff who handle the item can open them. One
+person can upload 20 photos in 24 hours; the API removes photos that no request
+used after 24 hours. Photos in a request are kept with it.
+
+### Exchanges for another size or colour
+
+An exchange is a return request that names another variant of the same product.
+It is allowed while the customer can still return the item for a change of mind,
+and only when the new variant costs today exactly what the customer paid before
+discounts. Approval holds one item at the store that handles the old one, until
+the end of the seventh day after approval; the API then frees it and the request
+goes on as a normal return, also when the old item arrives later. Staff record
+the hand-over after the old item passes inspection. No payment, refund or change
+of points takes place, and the new item keeps the original price and return
+deadline. `rollback.sh` refuses a release from before exchanges while the database
+holds one (see `DEPLOY.md`).

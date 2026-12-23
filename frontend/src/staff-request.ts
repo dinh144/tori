@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export class RequestError extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly code?: string) {
     super(`HTTP ${status}`);
   }
 }
@@ -11,7 +11,10 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
   headers.set("Accept", "application/json");
   if (options?.body) headers.set("Content-Type", "application/json");
   const response = await fetch(`/api${path}`, { ...options, headers });
-  if (!response.ok) throw new RequestError(response.status);
+  if (!response.ok) {
+    const code = (await response.json().catch(() => null))?.detail?.code;
+    throw new RequestError(response.status, typeof code === "string" ? code : undefined);
+  }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
 

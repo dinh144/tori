@@ -1,5 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 
 test("offers only available pickup times at or after the arrived order's cutoff", async ({ page }) => {
   const path = "/orders/arrived-bike";
@@ -123,14 +124,37 @@ async function placeCapturedOrder(page: Page, origin: string, cart: { checkout_i
   return path;
 }
 
-async function placeShipmentOrder(page: Page, origin: string, quantity: number) {
+async function placeShipmentOrder(page: Page, origin: string, quantity: number, sku = "TORI-WAHOO-RPM-CADENCE-SENSOR-1") {
   const cart = await page.request.get("/api/cart");
   const currentCart = await cart.json();
-  const edit = await page.request.put("/api/cart/lines/TORI-WAHOO-RPM-CADENCE-SENSOR-1", {
+  const edit = await page.request.put(`/api/cart/lines/${sku}`, {
     headers: { Origin: origin }, data: { checkout_id: currentCart.checkout_id, revision: currentCart.revision, quantity },
   });
   expect(edit.ok(), await edit.text()).toBe(true);
   return placeCapturedOrder(page, origin, await edit.json(), true);
+}
+
+async function staffContext(browser: Browser, baseURL: string, email = "aftercare-staff@example.test") {
+  const staff = await browser.newContext({ baseURL });
+  const login = await staff.request.post("/api/auth/login", {
+    headers: { Origin: baseURL }, data: { email, password: "aftercare-fixture" },
+  });
+  expect(login.status(), await login.text()).toBe(200);
+  return staff;
+}
+
+async function deliver(browser: Browser, baseURL: string, path: string, id: string) {
+  const staff = await staffContext(browser, baseURL);
+  try {
+    const headers = { Origin: baseURL };
+    const shipment = `/api/admin${path}/shipments/${id}`;
+    const dispatch = await staff.request.post(`${shipment}/dispatch`, { headers, data: { tracking: "E2E-DELIVERY" } });
+    expect(dispatch.status(), await dispatch.text()).toBe(200);
+    const delivery = await staff.request.post(`${shipment}/deliver`, { headers });
+    expect(delivery.status(), await delivery.text()).toBe(200);
+  } finally {
+    await staff.close();
+  }
 }
 
 async function openOrderDetails(page: Page, path: string) {
@@ -170,21 +194,7 @@ test("requests a return for only the selected delivered unit", async ({ page, br
   expect(before.shipments).toMatchObject([{ status: "preparing" }]);
   expect(before.units).toHaveLength(2);
   expect(before.units[0].line_id).toBe(before.units[1].line_id);
-  const staff = await browser.newContext({ baseURL });
-  try {
-    const headers = { Origin: baseURL! };
-    const login = await staff.request.post("/api/auth/login", {
-      headers, data: { email: "aftercare-staff@example.test", password: "aftercare-fixture" },
-    });
-    expect(login.status(), await login.text()).toBe(200);
-    const shipment = `/api/admin${path}/shipments/${before.shipments[0].id}`;
-    const dispatch = await staff.request.post(`${shipment}/dispatch`, { headers, data: { tracking: "E2E-DELIVERY" } });
-    expect(dispatch.status(), await dispatch.text()).toBe(200);
-    const delivery = await staff.request.post(`${shipment}/deliver`, { headers });
-    expect(delivery.status(), await delivery.text()).toBe(200);
-  } finally {
-    await staff.close();
-  }
+  await deliver(browser, baseURL!, path, before.shipments[0].id);
   await openOrderDetails(page, path);
   await expect(page.getByText(/Đã giao.*E2E-DELIVERY/)).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /Kiện hàng 1/ })).toHaveCount(0);
@@ -204,6 +214,114 @@ test("requests a return for only the selected delivered unit", async ({ page, br
     },
     refunds: [],
   });
+  await page.getByRole("button", { name: "Rút yêu cầu" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Giữ yêu cầu" }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByText(/Món 2.*Chờ xem xét/)).toBeVisible();
+  await page.getByRole("button", { name: "Rút yêu cầu" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Rút yêu cầu" }).click();
+  await expect(page.getByRole("status").getByText("Đã rút yêu cầu.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/Món 2.*Đã rút/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rút yêu cầu" })).toHaveCount(0);
+  expect((await (await page.request.get(`/api${path}`)).json()).aftercare.return_units).toHaveLength(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+test("sends photos of a fault that only the customer and the shop can open", async ({ page, browser, baseURL, isMobile }) => {
+  test.skip(!!spawnSync("magick", ["-version"]).error && !!spawnSync("convert", ["-version"]).error, "ImageMagick is not installed");
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: isMobile ? "dark" : "light" });
+  const path = await placeShipmentOrder(page, baseURL!, 1);
+  const before = await (await page.request.get(`/api${path}`)).json();
+  await deliver(browser, baseURL!, path, before.shipments[0].id);
+  await openOrderDetails(page, path);
+  const picture = await page.screenshot();
+  const file = (name: string, buffer = picture) => ({ name, mimeType: "image/png", buffer });
+  await page.getByRole("combobox", { name: "Loại yêu cầu trả hàng" }).selectOption("faulty");
+  await page.getByRole("checkbox", { name: /Món 1/ }).check();
+  await page.getByRole("textbox", { name: "Lý do trả hàng" }).fill("Cracked");
+  const photos = page.getByLabel(/Ảnh chỗ lỗi/);
+  const send = page.getByRole("button", { name: "Gửi yêu cầu trả hàng" });
+  await photos.setInputFiles(["1.png", "2.png", "3.png", "4.png"].map((name) => file(name)));
+  await expect(page.getByRole("alert")).toHaveText("Chọn tối đa 3 ảnh và chỉ một món.");
+  await expect(send).toBeDisabled();
+  await photos.setInputFiles([file("1.png", Buffer.from("not a photo"))]);
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("Có ảnh không đọc được");
+  await photos.setInputFiles([file("1.png"), file("2.png")]);
+  await send.click();
+  await expect(page.getByRole("status").getByText(/Đã nhận yêu cầu trả hàng/)).toBeVisible();
+  const shown = page.getByRole("img", { name: /^Ảnh \d$/ });
+  await expect(shown).toHaveCount(2);
+  await shown.first().scrollIntoViewIfNeeded();
+  await expect.poll(() => shown.first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const address = (await shown.first().getAttribute("src"))!;
+  const stranger = await browser.newContext({ baseURL });
+  const staff = await staffContext(browser, baseURL!);
+  try {
+    expect((await stranger.request.get(address)).status()).toBe(401);
+    const desk = await staff.newPage();
+    await desk.goto(`/admin${path}`);
+    const fault = desk.getByRole("img", { name: /^(Ảnh lỗi|Fault photo) \d$/ });
+    await expect(fault).toHaveCount(2);
+    await fault.first().scrollIntoViewIfNeeded();
+    await expect.poll(() => fault.first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  } finally {
+    await staff.close();
+    await stranger.close();
+  }
+});
+
+test("swaps a delivered helmet for its other colour without moving money", async ({ page, browser, baseURL, isMobile }) => {
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: isMobile ? "dark" : "light" });
+  const path = await placeShipmentOrder(page, baseURL!, 1, "TORI-GIANT-PATH-MIPS-1");
+  const before = await (await page.request.get(`/api${path}`)).json();
+  await deliver(browser, baseURL!, path, before.shipments[0].id);
+  await openOrderDetails(page, path);
+  await page.getByRole("combobox", { name: "Loại yêu cầu trả hàng" }).selectOption("exchange");
+  await page.getByRole("radio", { name: /Cỡ M\/L 53-61CM, .+ · Món 1.*Hạn đổi ý/ }).check();
+  await page.getByRole("textbox", { name: "Lý do trả hàng" }).fill("Other colour");
+  const send = page.getByRole("button", { name: "Gửi yêu cầu trả hàng" });
+  await expect(send).toBeDisabled();
+  await page.getByRole("combobox", { name: "Cỡ hoặc màu mới" }).selectOption("TORI-GIANT-PATH-MIPS-2");
+  await send.click();
+  await expect(page.getByRole("status").getByText(/Đã nhận yêu cầu đổi hàng/)).toBeVisible();
+  await expect(page.getByText(/Chờ xem xét.*Đổi sang/)).toBeVisible();
+  const admin = await staffContext(browser, baseURL!, "delivery-admin@example.test");
+  const staff = await staffContext(browser, baseURL!);
+  try {
+    for (const context of [admin, staff]) await context.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+    const office = await admin.newPage();
+    await office.goto(`/admin${path}`);
+    await office.getByRole("textbox", { name: "Reason" }).fill("In stock");
+    await office.getByRole("button", { name: "Approve and hold new item" }).click();
+    await expect(office.getByText(/New item: TORI-GIANT-PATH-MIPS-2.*Phantom Green.*held until/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/Đã duyệt.*giữ cho bạn đến/)).toBeVisible();
+    const desk = await staff.newPage();
+    await desk.goto(`/admin${path}`);
+    await desk.getByRole("textbox", { name: "Reason" }).fill("Like new");
+    await desk.getByRole("combobox", { name: "Condition" }).selectOption("saleable");
+    await desk.getByRole("combobox", { name: "Verified issue" }).selectOption("unused");
+    await desk.getByRole("button", { name: "Receive return" }).click();
+    // Two colours share a name: the desk needs the code of the old item and the lot of the new one.
+    await expect(desk.getByRole("heading", { name: /^Exchange · .+ · TORI-GIANT-PATH-MIPS-1$/ })).toBeVisible();
+    await expect(desk.getByText(/New item: TORI-GIANT-PATH-MIPS-2.* · lot \S+ · held/)).toBeVisible();
+    await desk.getByRole("textbox", { name: "Reason" }).fill("Given to the customer");
+    await expect(desk.getByRole("button", { name: "Return instead of exchange" })).toHaveCount(0);
+    await desk.getByRole("button", { name: "New item handed over" }).click();
+    await expect(desk.getByText(/^exchanged/)).toBeVisible();
+  } finally {
+    await admin.close();
+    await staff.close();
+  }
+  await page.reload();
+  await expect(page.getByText(/Đã đổi.*Đổi sang/)).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: /^1 × / })).toHaveText(["1 × Giant Path Mips · Cỡ M/L 53-61CM, Phantom Green"]);
+  const after = await (await page.request.get(`/api${path}`)).json();
+  expect(after).toMatchObject({ total_minor: before.total_minor, refunds: [] });
+  expect(after.aftercare.return_units).toHaveLength(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 

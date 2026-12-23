@@ -61,8 +61,9 @@ cleanup() {
     local status=$?
     if (( status != 0 && switching )); then
         if [[ -n $current ]]; then
-            echo "Activation failed; restarting $current." >&2
+            echo "Not switched; restarting $current." >&2
             start "$current" || echo 'Recovery failed; check service logs and database compatibility.' >&2
+            start_workers "$current"
         else
             compose "$target" rm -sf api web || echo 'Could not remove failed application containers.' >&2
         fi
@@ -82,6 +83,21 @@ if [[ $1 == --rollback ]]; then
         exit 1
     fi
     docker image inspect "$COMPOSE_PROJECT_NAME-api:$target" "$COMPOSE_PROJECT_NAME-web:$target" >/dev/null
+    # A release from before size exchanges would keep their stock held for ever and
+    # give spent points back.
+    exchanges=backend/migrations/versions/f_return_exchange.py
+    if [[ -e $state/releases/$current/$exchanges && ! -e $state/releases/$target/$exchanges ]]; then
+        # Stopped first: nobody can approve an exchange between this question and the switch.
+        switching=1
+        compose "$current" stop api mail-worker payment-worker
+        found=$(compose "$current" exec -T postgres sh -ec \
+            'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qAtX -v ON_ERROR_STOP=1' \
+            <<<"SELECT EXISTS (SELECT FROM return_claims WHERE exchange_lot IS NOT NULL OR status = 'exchanged')")
+        if [[ $found != f ]]; then
+            echo "Not rolled back: $target cannot handle the size exchanges in the database. See DEPLOY.md, section 7." >&2
+            exit 1
+        fi
+    fi
 else
     target=$(git rev-parse --verify --end-of-options "$1^{commit}")
     if [[ ! -d $state/releases/$target ]]; then

@@ -4,14 +4,22 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.orm import Session
 
 from tori.account import Mailbox, TokenBody, invalid_proof, lock_proof, proof_query
 from tori.account_mail import queue_proof
 from tori.auth import rate_limit, require_origin, token_hash
 from tori.checkout import lock_login_user
 from tori.db import Database
-from tori.models import GuestSession, Order, OrderAccessGrant, OrderClaim, User
+from tori.models import (
+    GuestSession,
+    Order,
+    OrderAccessGrant,
+    OrderClaim,
+    ReturnPhoto,
+    User,
+)
 from tori.orders import locked_order
 from tori.rates import database_time
 
@@ -41,6 +49,11 @@ def customer(request: Request, db: Database) -> User:
     if user is None or user.role != "customer":
         raise HTTPException(401, detail={"code": "customer_session_required"})
     return user
+
+
+def lock_photo_limit(db: Session, owner_id: UUID) -> None:
+    """Taken after the order, wherever the photos counted for a person change."""
+    db.execute(select(func.pg_advisory_xact_lock(15024, func.hashtext(str(owner_id)))))
 
 
 def guest_order(db: Database, order: Order | None, email: str) -> Order | None:
@@ -166,6 +179,13 @@ def claim(data: TokenBody, request: Request, db: Database) -> OrderReference:
         proof = lock_proof(db, data, "claim")
         proof.used_at = database_time(db)
         db.add(OrderClaim(order_id=order.id, user_id=user.id))
+        # The daily photo limit follows the person who now owns the order.
+        lock_photo_limit(db, user.id)
+        db.execute(
+            update(ReturnPhoto)
+            .where(ReturnPhoto.order_id == order.id)
+            .values(owner_id=user.id)
+        )
         db.execute(
             delete(OrderAccessGrant).where(OrderAccessGrant.order_id == order.id)
         )

@@ -38,6 +38,7 @@ from tori.models import (
     Refund,
     RefundUnit,
     ReturnClaim,
+    ReturnPhoto,
     Shipment,
     Transfer,
     Variant,
@@ -49,6 +50,14 @@ from tori.orders import (
     restore_stock,
 )
 from tori.rates import database_time, return_cutoff
+from tori.size_exchange import (
+    chosen_variant,
+    exchange_choices,
+    exchange_views,
+    hand_over,
+    release_exchange,
+    reserve_exchange,
+)
 from tori.workshop import has_dependent_work
 
 router = APIRouter()
@@ -68,10 +77,14 @@ class ReturnRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
     issue: ReturnIssue | None = None
     revision: int | None = Field(default=None, gt=0)
+    photo_ids: list[UUID] | None = Field(default=None, max_length=3)
+    exchange_sku: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class ClaimUpdate(BaseModel):
-    action: Literal["approve", "reject", "receive", "settle"]
+    action: Literal[
+        "approve", "approve_as_return", "reject", "receive", "exchange", "settle"
+    ]
     condition: Literal["saleable", "damaged"] | None = None
     verified_issue: (
         Literal["unused", "faulty", "wrong", "wrong_fit", "ineligible"] | None
@@ -83,7 +96,9 @@ def action_digest(action: str, data: BaseModel) -> str:
     excluded = set()
     if isinstance(data, ReturnRequest):
         excluded = {
-            field for field in ("issue", "revision") if getattr(data, field) is None
+            field
+            for field in ("issue", "revision", "photo_ids", "exchange_sku")
+            if getattr(data, field) is None
         }
     return hashlib.sha256(
         (action + data.model_dump_json(exclude=excluded)).encode()
@@ -99,6 +114,13 @@ def replay(
     if action.digest != digest:
         raise conflict("idempotency_conflict")
     return action.response
+
+
+def locked_claim(db: Session, order: Order, claim_id: UUID) -> ReturnClaim:
+    claim = db.get(ReturnClaim, claim_id, with_for_update=True)
+    if claim is None or claim.order_id != order.id:
+        raise HTTPException(404, detail={"code": "return_not_found"})
+    return claim
 
 
 def capture_for_refund(db: Session, order: Order) -> CaptureDecision | None:
@@ -364,6 +386,17 @@ def received_units(
     }
 
 
+def claim_photos(db: Session, order_id: UUID) -> dict[UUID | None, list[UUID]]:
+    photos: dict[UUID | None, list[UUID]] = {}
+    for claim_id, photo_id in db.execute(
+        select(ReturnPhoto.claim_id, ReturnPhoto.id)
+        .where(ReturnPhoto.order_id == order_id, ReturnPhoto.claim_id.is_not(None))
+        .order_by(ReturnPhoto.created_at, ReturnPhoto.id)
+    ):
+        photos.setdefault(claim_id, []).append(photo_id)
+    return photos
+
+
 def aftercare_view(
     db: Session,
     order: Order,
@@ -393,6 +426,14 @@ def aftercare_view(
         and unit.id not in claimed
     }
     fitted = fitted_with_terms(db, set(cutoffs)) if cutoffs else set()
+    voluntary = {
+        unit_id
+        for unit_id, cutoff in cutoffs.items()
+        if now < cutoff and unit_id not in fitted
+    }
+    choices = exchange_choices(db, order, voluntary) if voluntary else {}
+    photos = claim_photos(db, order.id) if claims else {}
+    exchanges = exchange_views(db, order.id) if claims else {}
     return AftercareView(
         cancel_pickup=not shipments
         and pickup_cancellable(units, appointment)
@@ -409,11 +450,22 @@ def aftercare_view(
             ReturnUnitView(
                 unit_id=unit_id,
                 cutoff_at=cutoff,
-                change_of_mind=now < cutoff and unit_id not in fitted,
+                change_of_mind=unit_id in voluntary,
+                exchange=list(choices.get(unit_id, {}).values()),
             )
             for unit_id, cutoff in cutoffs.items()
         ],
-        return_claims=[ReturnClaimView.model_validate(claim) for claim in claims],
+        return_claims=[
+            ReturnClaimView(
+                id=claim.id,
+                unit_id=claim.unit_id,
+                status=claim.status,
+                requested_at=claim.requested_at,
+                photos=photos.get(claim.id, []),
+                exchange=exchanges.get(claim.id),
+            )
+            for claim in claims
+        ],
     )
 
 
@@ -450,6 +502,29 @@ def request_returns(
         )
         if existing is not None:
             raise conflict("return_already_requested")
+        photos: list[ReturnPhoto] = []
+        if data.photo_ids:
+            if data.issue != "faulty" or len(units) != 1:
+                raise HTTPException(422, detail={"code": "photos_need_one_faulty_unit"})
+            photos = list(
+                db.scalars(
+                    select(ReturnPhoto)
+                    .where(
+                        ReturnPhoto.id.in_(data.photo_ids),
+                        ReturnPhoto.order_id == order.id,
+                        ReturnPhoto.claim_id.is_(None),
+                        ReturnPhoto.content.is_not(None),
+                    )
+                    .order_by(ReturnPhoto.id)
+                    .with_for_update()
+                )
+            )
+            if len(photos) != len(data.photo_ids):
+                raise conflict("photos_unavailable")
+        if data.exchange_sku is not None and (
+            data.issue != "change_of_mind" or len(units) != 1
+        ):
+            raise HTTPException(422, detail={"code": "exchange_needs_one_unit"})
         now = database_time(db)
         claims = []
         voluntary = data.issue in (None, "change_of_mind")
@@ -475,11 +550,47 @@ def request_returns(
                     cutoff_at=return_cutoff(received),
                 )
             )
+        if data.exchange_sku is not None:
+            claims[0].exchange_variant_id = chosen_variant(
+                db, order, units[0], data.exchange_sku
+            )
         db.add_all(claims)
         db.flush()
+        for photo in photos:
+            photo.claim_id = claims[0].id
         result: dict[str, object] = {"claim_ids": [str(claim.id) for claim in claims]}
         db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
         record(db, order, f"returns:{claims[0].id}", order.principal, now)
+        return result
+
+
+@router.post("/orders/{order_id}/returns/{claim_id}/withdraw", dependencies=mutation)
+def withdraw_return(
+    order_id: UUID,
+    claim_id: UUID,
+    request: Request,
+    response: Response,
+    db: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        order = owner_order(db, order_id, request, allow_grant=True)
+        digest = hashlib.sha256(f"withdraw:{claim_id}".encode()).hexdigest()
+        prior = replay(db, order, key, digest)
+        if prior is not None:
+            return prior
+        claim = locked_claim(db, order, claim_id)
+        # Receipt and inspection are one step, so from there on the shop has the goods.
+        if claim.status not in ("requested", "approved"):
+            raise conflict("return_transition_unavailable")
+        operation = f"return:withdraw:{claim.id}"
+        if claim.exchange_lot is not None:
+            release_exchange(db, order, claim, operation)
+        claim.status = "withdrawn"
+        record(db, order, operation, order.principal, database_time(db))
+        result: dict[str, object] = {"status": claim.status}
+        db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
         return result
 
 
@@ -495,15 +606,15 @@ def update_claim(
 ) -> dict[str, object]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
-        actor = staff_user(request, db, admin_only=data.action != "receive")
+        actor = staff_user(
+            request, db, admin_only=data.action not in ("receive", "exchange")
+        )
         order = locked_order(db, order_id)
         if order is None:
             raise HTTPException(404, detail={"code": "order_not_found"})
         capture = capture_for_refund(db, order)
         lock_fulfilments(db, order)
-        claim = db.get(ReturnClaim, claim_id, with_for_update=True)
-        if claim is None or claim.order_id != order_id:
-            raise HTTPException(404, detail={"code": "return_not_found"})
+        claim = locked_claim(db, order, claim_id)
         selected = next(
             (
                 (unit, variant)
@@ -526,14 +637,26 @@ def update_claim(
             return prior
         expected, next_status = {
             "approve": ("requested", "approved"),
+            "approve_as_return": ("requested", "approved"),
             "reject": ("requested", "rejected"),
             "receive": ("approved", "received"),
+            "exchange": ("received", "exchanged"),
             "settle": ("received", "completed"),
         }[data.action]
-        if claim.status != expected:
+        if (
+            claim.status != expected
+            or (data.action == "exchange" and claim.exchange_lot is None)
+            or (
+                data.action == "approve_as_return" and claim.exchange_variant_id is None
+            )
+        ):
             raise conflict("return_transition_unavailable")
         operation = f"return:{data.action}:{claim.id}"
         amount = 0
+        details: dict[str, str | int] | None = None
+        now = database_time(db)
+        if data.action == "approve" and claim.exchange_variant_id is not None:
+            reserve_exchange(db, order, claim, unit, operation, now)
         if data.action == "receive":
             if data.condition is None:
                 raise HTTPException(422, detail={"code": "condition_required"})
@@ -542,6 +665,22 @@ def update_claim(
             claim.condition = data.condition
             claim.verified_issue = data.verified_issue
             claim.inspection_reason = data.reason
+            if claim.exchange_lot is not None:
+                assert claim.exchange_expires_at is not None
+                if (
+                    claim.exchange_expires_at > now
+                    and data.condition == "saleable"
+                    and data.verified_issue == "unused"
+                    and not fitted_with_terms(db, {unit.id})
+                ):
+                    # The goods are here, so the new item waits for the hand-over.
+                    claim.exchange_expires_at = None
+                else:
+                    release_exchange(db, order, claim, operation)
+        if data.action == "exchange":
+            details = hand_over(db, order, claim, unit, operation)
+        if data.action == "settle" and claim.exchange_lot is not None:
+            release_exchange(db, order, claim, operation)
         if data.action == "settle" and claim.verified_issue == "ineligible":
             next_status = "rejected"
             unit.disposition = "quarantined"
@@ -568,7 +707,7 @@ def update_claim(
         claim.status = next_status
         if data.action == "reject":
             claim.inspection_reason = data.reason
-        record(db, order, operation, actor.id, database_time(db))
+        record(db, order, operation, actor.id, now, details=details)
         result: dict[str, object] = {"status": next_status}
         if actor.role == "admin":
             result["refund_minor"] = amount
