@@ -1,8 +1,8 @@
 from datetime import date, datetime, time, timedelta
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import and_, case, func, or_, select
 
@@ -44,7 +44,10 @@ class PickupQueue(BaseModel):
 
 @router.get("/pickup-queue/{store_id}")
 def pickup_queue(
-    store_id: int, request: Request, response: Response, db: Database
+    store_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
+    request: Request,
+    response: Response,
+    db: Database,
 ) -> PickupQueue:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():

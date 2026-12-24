@@ -39,6 +39,7 @@ from tori.auth import rate_limit, require_origin, session_cookie, token_hash
 from tori.catalogue import Language
 from tori.checkout import issue_guest, lock_guest, lock_login_user
 from tori.db import Database, database_engine
+from tori.errors import unprocessable_json
 from tori.models import AssistantTurn, GuestSession, Product, ProductTranslation
 from tori.rates import database_time, local_time
 from tori.support import require_bot_allowed
@@ -504,7 +505,9 @@ def turn_record(
     )
 
 
-@router.post("/chat/stream", response_class=EventSourceResponse)
+@router.post(
+    "/chat/stream", response_class=EventSourceResponse, responses=unprocessable_json
+)
 async def conversation(
     turn: Annotated[Turn, Depends(start_turn)],
 ) -> AsyncIterator[ServerSentEvent]:

@@ -167,7 +167,7 @@ def verify(data: PasswordProof, request: Request, db: Database) -> Response:
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
-@router.post("/auth/email/forgot", status_code=202)
+@router.post("/auth/email/forgot", status_code=202, response_class=Response)
 def forgot(data: Mailbox, request: Request, db: Database) -> Response:
     rate_limit(db, request, account=data.email)
     with db.begin():

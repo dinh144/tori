@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 
 from tori.admin_audit import audit_change
@@ -28,7 +28,7 @@ from tori.models import (
     RepairStockMovement,
 )
 from tori.orders import lock_inventory, lock_variants
-from tori.rates import database_time
+from tori.rates import Moment, database_time
 from tori.workshop import day_key, fits, lock_days, minutes
 
 router = APIRouter()
@@ -63,7 +63,7 @@ class Scope(BaseModel):
 class QuoteRequest(BaseModel):
     previous_version: int = Field(ge=0)
     reason: Description
-    starts_at: AwareDatetime | None = None
+    starts_at: Moment | None = None
     lines: list[Scope] = Field(max_length=40)
 
 

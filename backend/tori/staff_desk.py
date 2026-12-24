@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import Text, cast, func, or_, select, union_all
 from sqlalchemy.orm import Session
@@ -36,7 +36,7 @@ from tori.models import (
     WorkshopDay,
 )
 from tori.orders import CashPaymentView, cash_view
-from tori.rates import local_time
+from tori.rates import Day, local_time
 from tori.size_exchange import exchange_views
 from tori.staff_pickup_queue import router as pickup_queue_router
 from tori.workshop import capacity_states
@@ -179,7 +179,7 @@ def orders(
     request: Request,
     response: Response,
     db: Database,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     q: Annotated[str, Query(max_length=320)] = "",
     state: Literal["pending", "checking", "kept", "closed"] | None = None,
@@ -349,7 +349,11 @@ class DeskSlot(BaseModel):
 
 @router.get("/pickup-calendar/{store_id}/{day}")
 def pickup_calendar(
-    store_id: int, day: date, request: Request, response: Response, db: Database
+    store_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
+    day: Day,
+    request: Request,
+    response: Response,
+    db: Database,
 ) -> list[DeskSlot]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
@@ -407,7 +411,11 @@ class DeskWorkshop(BaseModel):
 
 @router.get("/workshop-calendar/{store_id}/{day}")
 def workshop_calendar(
-    store_id: int, day: date, request: Request, response: Response, db: Database
+    store_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
+    day: date,
+    request: Request,
+    response: Response,
+    db: Database,
 ) -> DeskWorkshop:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():

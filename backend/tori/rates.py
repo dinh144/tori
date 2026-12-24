@@ -4,9 +4,10 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from http.client import HTTPException
-from typing import Protocol
+from typing import Annotated, Protocol
 from zoneinfo import ZoneInfo
 
+from pydantic import AfterValidator, AwareDatetime
 from sqlalchemy import Engine, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -15,6 +16,17 @@ from sqlalchemy.orm import Session
 from tori.models import ExchangeRate
 
 local_time = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def calendar_date[D: date](value: D) -> D:
+    # A time zone or a day more must not leave Python's years 1 to 9999.
+    if not 1 < value.year < 9999:
+        raise ValueError("Date out of range")
+    return value
+
+
+Day = Annotated[date, AfterValidator(calendar_date)]
+Moment = Annotated[AwareDatetime, AfterValidator(calendar_date)]
 logger = logging.getLogger(__name__)
 
 

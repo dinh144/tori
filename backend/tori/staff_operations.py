@@ -2,7 +2,7 @@ import os
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import and_, case, delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -80,12 +80,12 @@ class StockBalances(BaseModel):
 
 @router.get("/stock-balances/{store_id}")
 def stock_balances(
-    store_id: int,
+    store_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
     request: Request,
     response: Response,
     db: Database,
     level: StockLevel | None = None,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> StockBalances:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
@@ -134,12 +134,12 @@ def stock_balances(
 
 @router.get("/stock/{store_id}")
 def stock(
-    store_id: int,
+    store_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
     request: Request,
     response: Response,
     db: Database,
     sku: Annotated[str | None, Query(max_length=200)] = None,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> list[DeskStock]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
@@ -178,7 +178,11 @@ class StockEdit(BaseModel):
 
 @router.post("/stock/{store_id}", dependencies=mutation)
 def change_stock(
-    store_id: int, data: StockEdit, request: Request, response: Response, db: Database
+    store_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
+    data: StockEdit,
+    request: Request,
+    response: Response,
+    db: Database,
 ) -> DeskStock:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
@@ -255,7 +259,7 @@ def users(
     request: Request,
     response: Response,
     db: Database,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> list[DeskUser]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():

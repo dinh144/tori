@@ -69,7 +69,9 @@ def guest_order(db: Database, order: Order | None, email: str) -> Order | None:
     return order
 
 
-@router.post("/order-access", status_code=202, dependencies=mutation)
+@router.post(
+    "/order-access", status_code=202, response_class=Response, dependencies=mutation
+)
 def request_access(data: OrderMailbox, request: Request, db: Database) -> Response:
     rate_limit(db, request, account=data.email)
     with db.begin():
@@ -164,7 +166,12 @@ def revoke(request: Request, db: Database) -> Response:
     return response
 
 
-@router.post("/order-claims/request", status_code=202, dependencies=mutation)
+@router.post(
+    "/order-claims/request",
+    status_code=202,
+    response_class=Response,
+    dependencies=mutation,
+)
 def request_claim(data: OrderMailbox, request: Request, db: Database) -> Response:
     rate_limit(db, request, account=data.email)
     with db.begin():

@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from starlette.routing import NoMatchFound
@@ -45,7 +45,7 @@ from tori.orders import (
     restore_stock,
     view,
 )
-from tori.rates import database_time
+from tori.rates import calendar_date, database_time
 from tori.rewards import sync_rewards
 from tori.workshop import earliest_pickup, has_dependent_work, occupied, slot_available
 
@@ -204,8 +204,8 @@ class SlotRequest(BaseModel):
 
 class SlotEdit(BaseModel):
     store_id: int = Field(gt=0, le=2_147_483_647)
-    starts_at: datetime
-    ends_at: datetime
+    starts_at: Annotated[datetime, AfterValidator(calendar_date)]
+    ends_at: Annotated[datetime, AfterValidator(calendar_date)]
     capacity: int = Field(ge=0, le=2_147_483_647)
     closed: bool = False
 
@@ -761,7 +761,11 @@ def validate_slot(db: Database, data: SlotEdit) -> None:
         raise HTTPException(422, detail={"code": "unknown_store"})
 
 
-@router.post("/admin/pickup-slots", status_code=201, dependencies=mutation)
+@router.post(
+    "/admin/pickup-slots",
+    status_code=201,
+    dependencies=mutation,
+)
 def add_slot(data: SlotEdit, request: Request, db: Database) -> SlotView:
     with db.begin():
         actor = staff_user(request, db, admin_only=True)
@@ -822,7 +826,8 @@ def get_weight_bands(locality: str, db: Database) -> list[PublicWeightBand]:
 
 
 @router.put(
-    "/admin/zones/{locality}/weight-bands/{max_weight_grams}", dependencies=mutation
+    "/admin/zones/{locality}/weight-bands/{max_weight_grams}",
+    dependencies=mutation,
 )
 def update_weight_band(
     locality: str,
