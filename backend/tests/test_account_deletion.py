@@ -49,6 +49,7 @@ from tori.models import (
     Assessment,
     Booking,
     CartLine,
+    DeskRoleChange,
     FrameSerial,
     Identity,
     Order,
@@ -886,6 +887,70 @@ def test_confirming_needs_a_recent_sign_in(shop: Shop) -> None:
     assert client.get("/api/me").status_code == 200
     signed_in(14)
     assert shop.admin.post(path).status_code == 204
+
+
+def test_granting_a_desk_role_needs_a_recent_sign_in(shop: Shop) -> None:
+    client = visitor(uuid4().hex)
+    email = sign_in(client)
+    admin_email = shop.admin.get("/api/me").json()["email"]
+    with Session(database_engine()) as db:
+        user_id = db.scalars(select(User.id).where(User.email == email)).one()
+    path = f"/api/admin/users/{user_id}/role"
+    staff = {"role": "staff", "store_id": shop.stores[0]}
+    before = {"previous_role": "customer", "previous_store_id": None}
+
+    def set_admin_password(password_hash: str | None) -> None:
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(User, shop.admin_id).password_hash = password_hash
+
+    def refused(status: int, code: str) -> None:
+        for grant in (staff, {"role": "admin", "store_id": None}):
+            late = shop.admin.put(path, json={**grant, **before, "reason": "New hire"})
+            assert late.status_code == status
+            assert late.json()["detail"] == {"code": code}
+        with Session(database_engine()) as db:
+            assert db.get_one(User, user_id).role == "customer"
+            assert db.scalars(changes).all() == []
+        # A refused grant leaves the person signed in and the admin's list open.
+        assert client.get("/api/me").status_code == 200
+        assert shop.admin.get("/api/admin/users").status_code == 200
+
+    def take_away() -> None:
+        taken = shop.admin.put(
+            path,
+            json={
+                "role": "customer",
+                "store_id": None,
+                "previous_role": "staff",
+                "previous_store_id": shop.stores[0],
+                "reason": "Left the shop",
+            },
+        )
+        assert taken.status_code == 200, taken.text
+        assert taken.json()["role"] == "customer"
+
+    changes = select(DeskRoleChange.id).where(DeskRoleChange.user_id == user_id)
+    signed_in_ago(admin_email, 16)
+    refused(401, "recent_sign_in_required")
+    with Session(database_engine()) as db:
+        password_hash = db.get_one(User, shop.admin_id).password_hash
+    # Signing in again cannot help an admin who has only Google or Facebook.
+    set_admin_password(None)
+    refused(409, "password_not_set")
+    set_admin_password(password_hash)
+    login = {"email": admin_email, "password": "local-test"}
+    assert shop.admin.post("/api/auth/login", json=login).status_code == 200
+    signed_in_ago(admin_email, 14)
+    granted = shop.admin.put(path, json={**staff, **before, "reason": "New hire"})
+    assert granted.status_code == 200, granted.text
+    assert granted.json()["role"] == "staff"
+    # Taking the role away does not wait for a password, not even a first one.
+    signed_in_ago(admin_email, 16)
+    set_admin_password(None)
+    take_away()
+    with Session(database_engine()) as db:
+        assert db.get_one(User, user_id).role == "customer"
+        assert len(db.scalars(changes).all()) == 2
 
 
 def test_a_reset_mail_cannot_bring_the_address_back(shop: Shop) -> None:

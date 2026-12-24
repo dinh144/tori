@@ -193,3 +193,28 @@ test("staff announce a pickup order and its customer sees that it is ready", asy
   await page.reload();
   await expect(pickup).toContainText("Ready to collect");
 });
+
+test("a refused role grant says what to do next", async ({ page }) => {
+  let answer = { status: 401, code: "recent_sign_in_required" };
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
+  await page.route((url) => url.pathname === "/api/admin/users", (route) => route.fulfill({ json: [{ id: orderId, email: "employee@example.test", role: "customer", store_id: null, active: true }] }));
+  await page.route(`**/api/admin/users/${orderId}/role`, (route) => route.fulfill({ status: answer.status, json: { detail: { code: answer.code } } }));
+  for (const locale of ["vi", "en"] as const) {
+    const vi = locale === "vi";
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.goto("/admin/users");
+    await page.getByRole("combobox", { name: vi ? "Vai trò" : "Role" }).selectOption("admin");
+    await page.getByLabel(vi ? "Lý do" : "Reason").fill("New hire");
+    for (const [status, code, text] of [
+      [401, "recent_sign_in_required", vi ? "Chưa lưu: bước này cần đăng nhập bằng mật khẩu trong 15 phút gần đây. Hãy đăng xuất, đăng nhập lại bằng mật khẩu rồi lưu." : "Not saved: this step needs a password sign-in from the last 15 minutes. Sign out, sign in again with your password, then save."],
+      [409, "password_not_set", vi ? "Chưa lưu: bước này cần mật khẩu, mà tài khoản của bạn chỉ đăng nhập bằng Google hoặc Facebook. Hãy vào cửa hàng, mở Tài khoản, chọn Bảo mật và dữ liệu để đặt mật khẩu, đăng nhập lại bằng mật khẩu rồi lưu." : "Not saved: this step needs a password, and your account only signs in with Google or Facebook. In the shop, open Account, then Security and data, and set a password. Sign in again with it, then save."],
+      [409, "role_changed", vi ? "Không xác nhận được thay đổi. Dữ liệu đang được tải lại." : "Could not confirm the change. Refreshing data."],
+    ] as const) {
+      answer = { status, code };
+      await page.getByRole("button", { name: vi ? "Lưu vai trò" : "Save role" }).click();
+      await expect(page.getByRole("alert")).toHaveText(text);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    }
+  }
+});

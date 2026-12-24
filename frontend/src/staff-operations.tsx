@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { Button } from "./components/ui/button";
 import type { Locale } from "./api";
 import { statusLabel } from "./staff-orders";
-import { request, useAdminData } from "./staff-request";
+import { request, RequestError, useAdminData } from "./staff-request";
 import { StaffStockBalances } from "./staff-stock-balances";
 import { LoadStatus, PageButtons, StoreSelect, type Store } from "./staff-desk-controls";
 import { Nothing, WaitButton } from "./states";
@@ -27,8 +27,14 @@ function useMutation(locale: Locale) {
       await request(path, { method, body: JSON.stringify(payload) });
       saved(locale === "vi" ? "Đã lưu." : "Saved.");
       setSaves((value) => value + 1);
-    } catch {
-      setError(locale === "vi" ? "Không xác nhận được thay đổi. Dữ liệu đang được tải lại." : "Could not confirm the change. Refreshing data.");
+    } catch (error) {
+      // Only granting a desk role answers with these two codes.
+      const code = error instanceof RequestError ? error.code : undefined;
+      setError(code === "recent_sign_in_required"
+        ? (locale === "vi" ? "Chưa lưu: bước này cần đăng nhập bằng mật khẩu trong 15 phút gần đây. Hãy đăng xuất, đăng nhập lại bằng mật khẩu rồi lưu." : "Not saved: this step needs a password sign-in from the last 15 minutes. Sign out, sign in again with your password, then save.")
+        : code === "password_not_set"
+        ? (locale === "vi" ? "Chưa lưu: bước này cần mật khẩu, mà tài khoản của bạn chỉ đăng nhập bằng Google hoặc Facebook. Hãy vào cửa hàng, mở Tài khoản, chọn Bảo mật và dữ liệu để đặt mật khẩu, đăng nhập lại bằng mật khẩu rồi lưu." : "Not saved: this step needs a password, and your account only signs in with Google or Facebook. In the shop, open Account, then Security and data, and set a password. Sign in again with it, then save.")
+        : (locale === "vi" ? "Không xác nhận được thay đổi. Dữ liệu đang được tải lại." : "Could not confirm the change. Refreshing data."));
     } finally {
       setVersion((value) => value + 1);
       setBusy(false);

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import and_, case, delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
+from tori.account_security import require_recent_sign_in
 from tori.admin_audit import audit_change
 from tori.availability import sellable_quantity, sellable_variant
 from tori.checkout import conflict
@@ -303,6 +304,12 @@ def change_role(
             and db.get(Store, data.store_id) is None
         ):
             raise HTTPException(422, detail={"code": "invalid_staff_store"})
+        # Taking access away stays quick; handing it out needs the password just now.
+        if data.role != "customer":
+            # A Google or Facebook sign-in never counts: a first password must come first.
+            if actor.password_hash is None:
+                raise conflict("password_not_set")
+            require_recent_sign_in(request, db)
         db.add(
             DeskRoleChange(
                 user_id=row.id,
