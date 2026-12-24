@@ -16,6 +16,32 @@ const themeCss: Plugin = {
   load: (id) => id === "\0theme.css" ? `@layer astryx-theme {\n${generateThemeCSS(theme).component}\n}` : undefined,
 };
 
+// Two libraries bring far more than the shop uses. Both imports get an empty module.
+const unused = [
+  // The headset emulator of the AR library, 5.7 MB; src/ar.tsx turns it off.
+  { id: "./emulate.js", importer: /\/@pmndrs\/xr\// },
+  // <Canvas> makes an element of every class in three; src/model-scene.tsx names the ones we use.
+  { id: "three", importer: /\/react-three-fiber\.esm\.js$/ },
+];
+const emptied = new Set<object>();
+const lean3d: Plugin = {
+  name: "tori-lean-3d",
+  apply: "build",
+  enforce: "pre",
+  resolveId(id, importer = "") {
+    const found = unused.find((part) => part.id === id && part.importer.test(importer));
+    if (!found) return;
+    emptied.add(found);
+    return "\0nothing";
+  },
+  load: (id) => id === "\0nothing" ? "export {}" : undefined,
+  // An update of a library can rename its files, and megabytes would come back in silence.
+  buildEnd(error) {
+    const missed = unused.filter((part) => !emptied.has(part));
+    if (!error && missed.length) this.error(`tori-lean-3d no longer finds: ${missed.map(({ id, importer }) => `${id} in ${importer}`).join(", ")}`);
+  },
+};
+
 export default defineConfig(({ mode, isPreview }) => {
   // The production build passes the host Caddy serves; without it the tags stay relative.
   const site = loadEnv(mode, ".", "TORI_SITE").TORI_SITE ?? "";
@@ -25,7 +51,7 @@ export default defineConfig(({ mode, isPreview }) => {
   return {
     // Part of every address of a cut-out, see src/cutouts.ts.
     define: { "import.meta.env.VITE_CUTOUTS": JSON.stringify(cutouts.digest("hex").slice(0, 12)) },
-    plugins: [react(), tailwindcss(), themeCss, {
+    plugins: [react(), tailwindcss(), themeCss, lean3d, {
       name: "site-origin",
       transformIndexHtml: (html) => html.replaceAll("%SITE_ORIGIN%", siteOrigin),
     }],

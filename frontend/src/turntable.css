@@ -7,8 +7,8 @@
 .turntable-bike { position: absolute; left: 50%; top: 53%; width: min(62vw, 105svh); aspect-ratio: 1200 / 690; translate: -50% -50%; }
 .turntable-bike > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 .turntable-bike .cutout { object-fit: contain; transition: opacity .5s; }
-.turntable-bike > model-viewer { inset: -30%; width: 160%; height: 160%; opacity: 0; background: none; pointer-events: none; transition: opacity .5s; }
-.turntable-bike[data-live] > model-viewer { opacity: 1; }
+.turntable-bike > .turntable-model { inset: -30%; width: 160%; height: 160%; opacity: 0; background: none; pointer-events: none; transition: opacity .5s; }
+.turntable-bike[data-live] > .turntable-model { opacity: 1; }
 .turntable-bike[data-live] .cutout { opacity: 0; }
 .turntable dl { position: absolute; left: var(--edge); bottom: clamp(1.5rem, 6svh, 4rem); z-index: 2; display: grid; gap: .7rem; width: min(17rem, 24vw); margin: 0; }
 .turntable dl > div { padding-left: 1rem; border-left: 3px solid color-mix(in srgb, var(--on-wheel) 30%, transparent); transition: border-color .4s, translate .6s var(--roll); }

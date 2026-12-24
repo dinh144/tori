@@ -1,4 +1,5 @@
 import { expect, test as base, type Page } from "@playwright/test";
+import { expectDrawn } from "./model-drawn";
 
 // vite preview sends the policy of the Caddyfile, see vite.config.ts.
 const test = base.extend<{ refused: string[] }>({
@@ -36,6 +37,7 @@ test("the shop runs under the content policy", async ({ page }) => {
   await visit(page, "/bikes/specialized-sirrus-x-2-0");
   await page.getByRole("button", { name: "Mở mô hình 3D" }).click();
   await expect(page.getByRole("button", { name: "Xoay 45°" })).toBeVisible({ timeout: 12_000 });
+  await expectDrawn(page.locator(".model"));
 
   await visit(page, "/bench");
   await page.getByRole("button", { name: "Mở 3D" }).click();

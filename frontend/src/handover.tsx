@@ -74,8 +74,8 @@ export function PartViewer({ path, bike, stage = (photos) => photos(), ...viewer
   const specified = vi ? { fits_by_specification: "Theo thông số: hợp", unknown: "Theo thông số: chưa rõ", does_not_fit: "Theo thông số: không hợp" }
     : { fits_by_specification: "By specification: fits", unknown: "By specification: unknown", does_not_fit: "By specification: does not fit" };
   return <div className="bike-parts">
-    {stage((stand) => <Viewer key={viewer.media?.id ?? viewer.media?.poster_path} {...viewer} stand={stand}>{data?.map(p => p.position && <Button key={p.id} slot={"hotspot-" + p.id}
-      data-position={p.position.map(n => n + "m").join(" ")} aria-pressed={selected === p.id}
+    {stage((stand) => <Viewer key={viewer.media?.id ?? viewer.media?.poster_path} {...viewer} stand={stand}>{data?.map(p => p.position && <Button key={p.id}
+      data-position={p.position.join(" ")} aria-pressed={selected === p.id}
       onClick={() => select(p.id)}>{p[locale]}</Button>)}</Viewer>)}
     {!!data?.length && <section>
       <h3>{vi ? "Phụ tùng và dịch vụ" : "Parts and service"}</h3>

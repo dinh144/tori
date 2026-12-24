@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectDrawn } from "./model-drawn";
 
 test.beforeEach(async ({ page, baseURL }) => {
   await page.route("**/*", (route) =>
@@ -207,6 +208,7 @@ test.describe("reviewed Sirrus media", () => {
       await modelReady;
       await route.fulfill({ path: "e2e/sirrus.glb", contentType: "model/gltf-binary" });
     });
+    await page.addInitScript(() => Object.defineProperty(navigator, "xr", { value: { isSessionSupported: async () => true } }));
     await page.goto("/bikes/specialized-sirrus-x-2-0");
     const still = page.getByRole("img", { name: "Specialized Sirrus X 2.0", exact: true });
     const open = page.getByRole("button", { name: "Mở mô hình 3D" });
@@ -222,10 +224,13 @@ test.describe("reviewed Sirrus media", () => {
       releaseModel();
     }
     await expect(page.getByRole("button", { name: "Xoay 45°" })).toBeVisible({ timeout: 12_000 });
+    await expectDrawn(page.locator(".model"));
+    // Nobody checked the size of this model, so it has no AR even where the browser can show it.
+    await expect(page.getByRole("button", { name: /AR/ })).toHaveCount(0);
     await expect(back).toBeFocused();
     await page.keyboard.press("Space");
     await expect(open).toBeFocused();
-    await expect(page.locator("model-viewer")).toHaveCount(0);
+    await expect(page.locator(".model")).toHaveCount(0);
     await expect(still).toBeVisible();
   });
 });

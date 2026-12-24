@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, openSync, readSync, statSync } from "node:fs";
+import { existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { Box3, Matrix4, Quaternion, Vector3 } from "three";
 import { test } from "vitest";
-import { modelPath, models } from "./live-model.ts";
+import { modelPath, models, sideInView } from "./live-model.ts";
 
 test("every model in the map is a glTF binary file under 2.5 MB", () => {
   for (const name of Object.keys(models)) {
@@ -16,4 +17,54 @@ test("every model in the map is a glTF binary file under 2.5 MB", () => {
 test("the Draco decoder the models need is served from /draco/", () => {
   for (const file of ["draco_decoder.wasm", "draco_wasm_wrapper.js"])
     assert.ok(existsSync(new URL(`../public/draco/${file}`, import.meta.url)), file);
+});
+
+/** Width, height and depth in metres, from the measures that a glTF file keeps for each mesh. */
+function modelSize(name) {
+  const file = readFileSync(new URL(`../public${modelPath(name)}`, import.meta.url));
+  const { accessors, meshes, nodes, scene = 0, scenes } = JSON.parse(file.toString("utf8", 20, 20 + file.readUInt32LE(12)));
+  const box = new Box3();
+  const visit = (parent) => (index) => {
+    const { matrix, translation = [0, 0, 0], rotation = [0, 0, 0, 1], scale = [1, 1, 1], mesh, children = [] } = nodes[index];
+    const own = matrix ? new Matrix4().fromArray(matrix) : new Matrix4().compose(new Vector3(...translation), new Quaternion(...rotation), new Vector3(...scale));
+    const world = parent.clone().multiply(own);
+    for (const { attributes } of meshes[mesh]?.primitives ?? []) {
+      const { min, max } = accessors[attributes.POSITION];
+      box.union(new Box3(new Vector3(...min), new Vector3(...max)).applyMatrix4(world));
+    }
+    children.forEach(visit(world));
+  };
+  scenes[scene].nodes.forEach(visit(new Matrix4()));
+  return box.getSize(new Vector3()).toArray();
+}
+
+/** The longest side of a product of each catalogue category, in metres: least and most. */
+const longest = {
+  city: [1.6, 2], mtb: [1.6, 2], "e-bike": [1.6, 2], kids: [1.1, 1.6], folding: [1.3, 1.7],
+  adult: [.24, .4], gloves: [.15, .35], jersey: [.5, .9], socks: [.15, .45], bag: [.12, .45],
+  saddle: [.2, .32], "bar-tape": [.05, .25], pedals: [.07, .15], tyre: [.6, .8], chain: [.15, 1.6],
+  "front-light": [.04, .15], "rear-light": [.03, .12], "light-set": [.05, .2], "gps-computer": [.05, .15], "cadence-sensor": [.02, .08],
+  bottle: [.15, .3], "bottle-cage": [.1, .25], "bottle-cage-mount": [.03, .15], fender: [.3, 1], lock: [.12, .45],
+  "mini-pump": [.1, .4], "floor-pump": [.5, .85], "tyre-lever": [.08, .2], "tyre-tool": [.1, .35], "multi-tool": [.05, .15],
+};
+
+test("a model that AR may show has the size of a real product of its kind", () => {
+  const catalogue = JSON.parse(readFileSync(new URL("../../backend/data/catalogue-real.json", import.meta.url), "utf8"));
+  const wrong = Object.entries(models).filter(([, orbit]) => !orbit.endsWith(" unsized")).flatMap(([name]) => {
+    const kind = catalogue.find(({ id }) => id === name)?.category;
+    const size = Math.max(...modelSize(name));
+    const [least, most] = longest[kind] ?? [];
+    return size >= least && size <= most ? [] : [`${name} (${kind}): ${size.toFixed(3)} m, expected ${least} to ${most}`];
+  });
+  assert.deepEqual(wrong, []);
+});
+
+test("a turn is told by the side in view, in both languages", () => {
+  const { PI } = Math;
+  const names = (ownBike) => [0, PI / 2, PI, -PI / 2, 9 * PI].map((theta) => sideInView(theta, PI / 2, false, ownBike));
+  // Our bikes are photographed from their right side.
+  assert.deepEqual(names(true), ["right", "front", "left", "back", "left"].map((side) => `View from the ${side}`));
+  assert.deepEqual(names(false), ["front", "right", "back", "left", "back"].map((side) => `View from the ${side}`));
+  assert.equal(sideInView(PI, .3, true, true), "Nhìn từ bên trái, từ trên xuống");
+  assert.equal(sideInView(0, 2.5, true, false), "Nhìn từ phía trước, từ dưới lên");
 });
