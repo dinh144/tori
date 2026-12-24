@@ -33,6 +33,10 @@
 		# and a bad certificate here, and certificates under sslip.io share one limit with strangers.
 		# A year is fine on a domain of our own. includeSubDomains and preload stay out: hard to undo.
 		Strict-Transport-Security max-age=86400
+		# Nothing here uses these. payment covers the Payment Request API inside the Stripe frame; checkout takes cards only.
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		# Popups stay allowed: the Link popup of the Stripe card form talks back to the page that opened it.
+		Cross-Origin-Opener-Policy same-origin-allow-popups
 		# Everything comes from this host except the Stripe card form (and Link inside it). blob: is for the textures
 		# of 3D models and the workers that unpack them, 'wasm-unsafe-eval' for the decoder the 3D viewer starts with, and
 		# 'unsafe-inline' for the styles that the viewer and the UI library add.

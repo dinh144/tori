@@ -20,6 +20,9 @@ async function visit(page: Page, path: string) {
 }
 
 test("the shop runs under the content policy", async ({ page }) => {
+  const sent = (await page.request.get("/")).headers();
+  expect(sent["permissions-policy"]).toBe("camera=(), microphone=(), geolocation=(), payment=()");
+  expect(sent["cross-origin-opener-policy"]).toBe("same-origin-allow-popups");
   for (const path of ["/", "/bikes", "/gear/fizik-kudo-mips", "/fit", "/stores", "/journal", "/workshop"]) await visit(page, path);
 
   await page.route("**/sirrus.jpg", (route) => route.fulfill({ path: "e2e/sirrus.jpg" }));

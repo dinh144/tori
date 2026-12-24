@@ -33,8 +33,8 @@ export default defineConfig(({ mode, isPreview }) => {
     build: {
       assetsInlineLimit: (filePath) => /\.woff2?$/.test(filePath) ? false : undefined,
     },
-    // The browser tests run under the policy that Caddy sends.
-    preview: isPreview ? { headers: { "Content-Security-Policy": /Content-Security-Policy "(.+)"/.exec(readFileSync("Caddyfile", "utf8"))![1] } } : undefined,
+    // The browser tests run under the policies that Caddy sends.
+    preview: isPreview ? { headers: Object.fromEntries(["Content-Security-Policy", "Permissions-Policy", "Cross-Origin-Opener-Policy"].map((name) => [name, new RegExp(`${name} "?([^"\n]+)`).exec(readFileSync("Caddyfile", "utf8"))![1]])) } : undefined,
     server: {
       proxy: { "/api": loadEnv(mode, ".", "TORI_API_").TORI_API_ORIGIN ?? "http://127.0.0.1:8000" },
     },

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, RefObject } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { formatPrice, getBike, getProducts, priceText, shopRequest } from "./api";
 import type { BikeDetail, Currency, Locale, ProductCard } from "./api";
 import { CountUp } from "./count-up";
@@ -465,8 +465,14 @@ export function Home({ locale, currency }: Display) {
     return motion.current !== null;
   }, []);
 
+  // Set by "Done on this computer"; focus moves to it so it is read out on arrival.
+  const guestDone = useLocation().state?.guestDone === true;
+  const doneNote = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { doneNote.current?.focus(); }, []);
+
   const showcase = catalogue?.products.get(showcaseSlug);
   return <div className="home" ref={root}>
+    {guestDone && <p ref={doneNote} tabIndex={-1} role="status" className="notice done-note" data-tone="success">{locale === "vi" ? "Đã xong. Trình duyệt này không còn mở được đơn hàng và lịch hẹn của bạn." : "Done. This browser no longer opens your orders or visits."}</p>}
     <Film locale={locale} reduced={reduced} still={still} onward={() => { if (!go(0)) root.current?.querySelector(".ride")?.scrollIntoView(); }} />
     <Ride locale={locale} currency={currency} catalogue={catalogue} failed={failed} retry={retry} still={still} go={go} handle={ride} />
     {!failed && (!catalogue || showcase) && <Turntable ref={table} slug={showcaseSlug} name={showcase?.name ?? ""} price={bikePrice(showcaseSlug, catalogue, { locale, currency })}

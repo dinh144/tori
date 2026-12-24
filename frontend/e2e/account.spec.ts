@@ -51,6 +51,7 @@ test("reset and guest recovery work without exposing tokens during navigation", 
   await page.getByRole("button", { name: "Tiếp tục" }).click();
   await expect(page).toHaveURL(/\/account$/);
   await expect(page.getByText("Bạn chưa có đơn hàng nào.")).toBeVisible();
+  await expect(page.getByText("lịch hẹn đặt không cần tài khoản sẽ không mở lại được trên web")).toBeVisible();
   await page.goto("/account/order-access");
   await page.getByLabel("Địa chỉ email").fill("test@example.test");
   await page.getByLabel("Mã đơn hàng").fill(order);
@@ -80,6 +81,7 @@ test("account lists owned orders and claiming uses separate confirmation", async
   await page.getByLabel("Password", { exact: true }).fill("a secure test password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("link", { name: order })).toHaveAttribute("href", `/orders/${order}`);
+  await expect(page.getByText("a visit booked without an account cannot be opened online again")).toBeVisible();
   await page.getByRole("link", { name: "Claim a guest order" }).click();
   await page.getByLabel("Email address").fill("test@example.test");
   await page.getByLabel("Order ID").fill(order);

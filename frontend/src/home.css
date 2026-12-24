@@ -5,6 +5,8 @@ main:has(> .home) { padding: 0; }
 .home { --sky-road: #e7ecee; --sky-mtb: #d5e67d; --sky-folding: #f9f7ed; --sky-city: #cbd4d8; --sky-kids: #e6efb4; }
 [data-theme="dark"] .home { --sky-road: #2b3a48; --sky-mtb: #3d5870; --sky-folding: #48545b; --sky-city: #344b62; --sky-kids: #2f4a4f; }
 .home :is(h2, p) { margin: 0; }
+/* Below the header, which lies over the film. */
+.home > .done-note { position: absolute; z-index: 3; top: 5rem; left: var(--edge); margin-right: var(--edge); }
 .home h2 { font-size: var(--h-1); line-height: 1.08; letter-spacing: -.05em; }
 .home .num { font-variant-numeric: tabular-nums lining-nums; }
 .home ul { list-style: none; margin: 0; padding: 0; }

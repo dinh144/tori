@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from tori.assistant_budget import prune
-from tori.auth import session_cookie, token_hash
+from tori.auth import passwords, session_cookie, token_hash
 from tori.checkout import guest_cookie
 from tori.db import database_engine
 from tori.main import app
@@ -247,6 +247,26 @@ def test_guest_keeps_the_assessment_until_the_work_is_done(stores: list[int]) ->
         with Session(database_engine()) as db, db.begin():
             db.get_one(Booking, UUID(booked["id"])).state = "cancelled_by_shop"
         assert "set-cookie" not in client.get(path).headers
+
+
+def test_account_sign_out_ends_access_to_a_guest_visit(stores: list[int]) -> None:
+    day = open_days(stores[0], 1)[0]
+    login = {"email": f"{uuid4().hex}@example.test", "password": "member password"}
+    with Session(database_engine()) as db, db.begin():
+        db.add(
+            User(email=login["email"], password_hash=passwords.hash(login["password"]))
+        )
+    with visitor(uuid4().hex) as client:
+        booked = book(client, stores[0], at(day, 0))
+        assert booked.status_code == 201, booked.text
+        path = f"/api/bookings/{booked.json()['id']}"
+        assert client.post("/api/auth/login", json=login).status_code == 200
+        assert client.get(path).status_code == 200
+        assert client.post("/api/logout").status_code == 204
+        assert client.get(path).status_code == 401
+        # The visit never belonged to the account, so signing in does not open it.
+        assert client.post("/api/auth/login", json=login).status_code == 200
+        assert client.get(path).status_code == 404
 
 
 def rows(db: Session) -> list[int]:

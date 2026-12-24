@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,12 +19,15 @@ from tori.auth import (
     address_attempts,
     login_provider,
     passwords,
+    session_cookie,
     token_hash,
 )
+from tori.checkout import guest_cookie
 from tori.db import database_engine
 from tori.login_providers import ProviderError, VerifiedIdentity
 from tori.main import app
 from tori.models import (
+    GuestSession,
     Identity,
     LoginLimit,
     MailProof,
@@ -105,6 +108,50 @@ def test_password_login_rotation_logout_and_origin(
     )
     assert client.post("/api/logout", headers={"Origin": origin}).status_code == 204
     assert client.get("/api/me").status_code == 401
+
+
+def test_sign_out_takes_the_session_before_the_guest(
+    account: tuple[str, TestClient],
+) -> None:
+    """A cart request takes them in this order; the other way round can deadlock."""
+    email, client = account
+    engine = database_engine()
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as browser:
+        started = browser.post(
+            "/api/bookings/assessment-session", headers={"Origin": origin}
+        )
+        assert started.status_code == 204
+        client.cookies.set(guest_cookie, browser.cookies[guest_cookie])
+    assert sign_in(client, email, "test-password").status_code == 200
+    session = LoginSession.token_hash == token_hash(client.cookies[session_cookie])
+    guest = GuestSession.token_hash == token_hash(client.cookies[guest_cookie])
+    # The holder closes first: a failed assert must free its lock before the pool joins.
+    with ThreadPoolExecutor(1) as pool, Session(engine) as cart:
+        cart.execute(
+            update(LoginSession).where(session).values(last_used_at=func.now())
+        )
+        pid = cart.scalar(select(func.pg_backend_pid()))
+        signing_out = pool.submit(
+            client.post, "/api/logout", headers={"Origin": origin}
+        )
+        waiting, deadline = False, time.monotonic() + 30
+        while not waiting and time.monotonic() < deadline:
+            time.sleep(0.05)
+            with engine.connect() as probe:
+                waiting = probe.scalar(
+                    text(
+                        "select exists (select from pg_stat_activity"
+                        " where :pid = any(pg_blocking_pids(pid)))"
+                    ),
+                    {"pid": pid},
+                )
+        assert waiting
+        # Sign-out waits for the session and holds no lock on the guest yet.
+        assert cart.scalar(
+            select(GuestSession.id).where(guest).with_for_update(nowait=True)
+        )
+        cart.commit()
+        assert signing_out.result(timeout=30).status_code == 204
 
 
 class FixedClock(datetime):

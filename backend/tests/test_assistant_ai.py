@@ -532,7 +532,8 @@ def test_late_guest_answer_never_reaches_the_next_person(
     assert spend() - before == 250_000
     if not sign_out:
         client.cookies.delete(session_cookie)  # The sign-in ended by its time limit.
-    assert client.cookies.get(guest_cookie) == guest
+    # A sign-in keeps the guest cookie; a sign-out ends it.
+    assert client.cookies.get(guest_cookie) == (None if sign_out else guest)
     server = Server([["Chào bạn."]])
     use_server(monkeypatch, server)
     ask(client, "Người khác")

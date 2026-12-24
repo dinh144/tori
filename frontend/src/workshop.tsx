@@ -7,6 +7,7 @@ import { PageButtons } from "./staff-desk-controls";
 import { Bars, Loading, Nothing, useNavCount, WaitButton } from "./states";
 import { ViewTabs } from "./view-tabs";
 import { saved } from "./staff-saved";
+import { GuestDone } from "./guest-done";
 import "./workshop.css";
 
 type Text = (english: string, vietnamese: string) => string;
@@ -244,6 +245,7 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
       </div>}</> : <p>{text("No quote yet. The workshop will inspect the bike first.", "Chưa có báo giá. Xưởng sẽ kiểm tra xe trước.")}</p>}
       <WaitButton variant="outline" busy={busy} onClick={() => act(refresh)}>{text("Refresh booking", "Cập nhật lịch hẹn")}</WaitButton>
     </article>}
+    {booking && <GuestDone locale={locale} />}
   </section>;
 }
 
