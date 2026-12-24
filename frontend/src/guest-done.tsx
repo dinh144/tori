@@ -42,8 +42,8 @@ export function GuestDone({ locale }: { locale: Locale }) {
     <ConfirmButton locale={locale} disabled={busy} onConfirm={() => void end()}
       label={vi ? "Xong trên máy này" : "Done on this computer"}
       title={vi ? "Xong trên máy này?" : "Done on this computer?"}
-      text={vi ? "Trình duyệt này sẽ quên đơn hàng, lịch hẹn và giỏ hàng của bạn. Đơn hàng mở lại được bằng mã đơn và email đã đặt. Lịch kiểm tra xe đặt riêng sẽ không mở lại được trên web, khi cần bạn hãy liên hệ cửa hàng."
-        : "This browser will forget your orders, visits and cart. You can reopen an order with its order ID and your email. A repair assessment booked on its own cannot be reopened online, so ask the store if you need it."} />
+      text={vi ? "Trình duyệt này sẽ quên đơn hàng, lịch hẹn và giỏ hàng của bạn. Đơn hàng mở lại được bằng mã đơn và email đã đặt. Lịch hẹn miễn phí (kiểm tra xe, thử xe, bảo dưỡng năm đầu) sẽ không mở lại được trên web, khi cần bạn hãy liên hệ cửa hàng."
+        : "This browser will forget your orders, visits and cart. You can reopen an order with its order ID and your email. A free visit (repair assessment, test ride or first-year service) cannot be reopened online, so ask the store if you need it."} />
     {failed && <p role="alert">{vi ? "Chưa kết thúc được. Hãy thử lại." : "Could not finish. Please try again."}</p>}
   </div>;
 }
