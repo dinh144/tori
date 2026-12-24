@@ -39,6 +39,7 @@ def test_operations_open_to_store_staff() -> None:
         "POST /api/admin/orders/{order_id}/cash/pickup",
         "POST /api/admin/orders/{order_id}/collect",
         "POST /api/admin/orders/{order_id}/handover",
+        "POST /api/admin/orders/{order_id}/ready",
         "POST /api/admin/orders/{order_id}/returns/{claim_id}",
         "POST /api/admin/orders/{order_id}/shipments/{shipment_id}/cash",
         "POST /api/admin/orders/{order_id}/shipments/{shipment_id}/deliver",
