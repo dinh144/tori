@@ -32,7 +32,8 @@ test("home, list and product load no code of the account, checkout, admin, bench
   const scripts: string[] = [];
   page.on("request", (request) => { if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname); });
   const other = /\/assets\/(admin|account|checkout|customer-order|card-confirmation|payment-confirmation|ride-bench|bench-scene|three|GLTFLoader|model-scene|events-|ar-|support|workshop|launch|journal|provinces)/;
-  for (const path of ["/", "/bikes", product]) {
+  // The Strive has no 3D model yet; a bike with one loads the 3D viewer by itself.
+  for (const path of ["/", "/bikes", "/bikes/canyon-strive-on-cfr"]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.waitForLoadState("networkidle");

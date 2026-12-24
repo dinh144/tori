@@ -10,7 +10,7 @@ export const cutouts: Record<string, Cutout> = {
   "bell-sidetrack-2--white": { w: 440, h: 329, finish: "White" },
   "bell-sidetrack-2--yellow": { w: 440, h: 314, finish: "Yellow" },
   "brompton-c-line-4-speed": { w: 944, h: 696, ground: 0.9885, rear: 0.1568, front: 0.8512, finish: "Lunar Ice" },
-  "brompton-electric-c-line-4-speed": { w: 1000, h: 664, ground: 0.987, rear: 0.1378, front: 0.7403, finish: "Racing Green" },
+  "brompton-electric-c-line-4-speed": { w: 862, h: 637, ground: 0.9882, rear: 0.1575, front: 0.8565, finish: "Racing Green" },
   "brompton-g-line-8-speed": { w: 921, h: 676, ground: 0.929, rear: 0.1645, front: 0.8393, finish: "Brompton Blue" },
   "brompton-p-line-4-speed": { w: 1000, h: 743, ground: 0.9946, rear: 0.1614, front: 0.8521, finish: "Racing Green" },
   "brompton-p-line-4-speed--matt-black": { w: 900, h: 716, ground: 0.993, rear: 0.1599, front: 0.8546, finish: "Matt Black" },

@@ -368,6 +368,7 @@ test("changes the photo of a bike with the keyboard", async ({ page }) => {
 });
 
 test("keeps colour and size apart and marks a pair that is not made", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" }); // keeps the photo in place of the 3D model
   await page.route("**/api/bikes/giant-defy-advanced-2?*", async (route) => {
     const response = await route.fetch();
     const bike = await response.json();
