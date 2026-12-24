@@ -130,6 +130,40 @@ def test_old_waiting_jobs_are_closed_without_mail(
     assert status(key) == "done"
 
 
+@pytest.mark.parametrize(
+    "locale, subject, body",
+    [
+        (
+            "vi",
+            "Hàng trong đơn Tori của bạn đã có tại cửa hàng nhận",
+            (
+                "Hàng của bạn đã có tại cửa hàng nhận. "
+                "Mở đơn hàng để chọn hoặc xem giờ nhận."
+            ),
+        ),
+        (
+            "en",
+            "The goods of your Tori order are at the pickup store",
+            (
+                "Your goods are at the pickup store. "
+                "Open your order to choose or check your pickup time."
+            ),
+        ),
+    ],
+)
+def test_pickup_mail_promises_only_that_the_goods_are_there(
+    mailed_order: tuple[UUID, UUID], locale: str, subject: str, body: str
+) -> None:
+    """A transfer sends it too, while the workshop may still work on the goods."""
+    order_id, _ = mailed_order
+    with Session(database_engine()) as db, db.begin():
+        order = db.get_one(Order, order_id)
+        order.snapshot = {**order.snapshot, "request": {"locale": locale}}
+    queue_job(order_id, "invite_pickup", timedelta(minutes=1))
+    [message] = order_mails(order_id)
+    assert (message.subject, message.body) == (subject, body)
+
+
 def test_shipped_mail_follows_the_order_language(
     mailed_order: tuple[UUID, UUID],
 ) -> None:

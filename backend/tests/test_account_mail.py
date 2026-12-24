@@ -551,7 +551,7 @@ def test_mailtrap_gets_the_order_subject_and_text(
     make_due(engine, key, timedelta(minutes=1))
     assert deliver_mail(engine, adapter)
     [(_, _, data)] = requests
-    assert data["subject"] == "Đơn hàng Tori của bạn đã sẵn sàng để nhận"
+    assert data["subject"] == "Hàng trong đơn Tori của bạn đã có tại cửa hàng nhận"
     assert data["text"].endswith(f"/orders/{order_id}")
     assert "giờ nhận" in data["text"]
 

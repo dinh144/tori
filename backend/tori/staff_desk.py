@@ -9,6 +9,7 @@ from sqlalchemy import Text, cast, func, or_, select, union_all
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from tori.accents import fold, folded
 from tori.aftercare import claim_photos
 from tori.db import Database
 from tori.fulfilment import (
@@ -17,6 +18,8 @@ from tori.fulfilment import (
     ExchangeView,
     ShipmentView,
     TransferView,
+    pickup_announced,
+    require_announceable,
     require_store,
     staff_user,
 )
@@ -36,7 +39,7 @@ from tori.models import (
     WorkshopDay,
 )
 from tori.orders import CashPaymentView, cash_view
-from tori.rates import Day, local_time
+from tori.rates import Day, database_time, local_time
 from tori.size_exchange import exchange_views
 from tori.staff_pickup_queue import router as pickup_queue_router
 from tori.workshop import capacity_states
@@ -73,6 +76,10 @@ class DeskOrderSummary(BaseModel):
     payment_reviews: list[str]
 
 
+class DeskOrderRow(DeskOrderSummary):
+    customer_name: str | None
+
+
 class DeskUnit(BaseModel):
     last_event_id: int
     owned_bike: DeskBike | None
@@ -91,6 +98,8 @@ class DeskPickup(BookingView):
     store_id: int
     day: date
     starts_at: datetime
+    ready: bool
+    can_mark_ready: bool
 
 
 class DeskReturn(BaseModel):
@@ -154,6 +163,17 @@ def order_scope(store_id: int) -> ColumnElement[bool]:
     )
 
 
+def can_mark_ready(db: Session, order: Order, appointment: Appointment) -> bool:
+    now = database_time(db)
+    if pickup_announced(db, order, appointment, now):
+        return False
+    try:
+        require_announceable(db, order, appointment, now)
+    except HTTPException:
+        return False
+    return True
+
+
 def order_match(term: str) -> ColumnElement[bool]:
     """Order number, or name, phone or email of the contact, holding this text."""
     contact = Order.snapshot["contact"]
@@ -161,11 +181,11 @@ def order_match(term: str) -> ColumnElement[bool]:
         column.icontains(term, autoescape=True)
         for column in (
             cast(Order.id, Text),
-            contact["name"].astext,
             contact["email"].astext,
             contact["phone"].astext,
         )
     ]
+    matches.append(folded(contact["name"].astext).contains(fold(term), autoescape=True))
     if re.fullmatch(r"[\d\s+().-]*\d[\d\s+().-]*", term):
         # 0901 234 567 and +84 901-234-567 are one number.
         digits = re.sub(r"^(?:84|0)(?=\d{9}$)", "", re.sub(r"\D", "", term))
@@ -184,13 +204,13 @@ def orders(
     q: Annotated[str, Query(max_length=320)] = "",
     state: Literal["pending", "checking", "kept", "closed"] | None = None,
     store_id: Annotated[int | None, Query(gt=0, le=2_147_483_647)] = None,
-) -> list[DeskOrderSummary]:
+) -> list[DeskOrderRow]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(request, db)
         if store_id is not None:
             require_store(actor, store_id)
-        query = select(Order.id, Order.state)
+        query = select(Order.id, Order.state, Order.snapshot["contact"]["name"].astext)
         if actor.store_id is not None:
             query = query.where(order_scope(actor.store_id))
         elif store_id is not None:
@@ -208,12 +228,15 @@ def orders(
             .offset(offset)
             .limit(limit)
         ).all()
-        reasons = review_reasons(db, [order_id for order_id, _ in rows])
+        reasons = review_reasons(db, [order_id for order_id, _, _ in rows])
         return [
-            DeskOrderSummary(
-                id=order_id, state=state, payment_reviews=reasons[order_id]
+            DeskOrderRow(
+                id=order_id,
+                state=state,
+                payment_reviews=reasons[order_id],
+                customer_name=name,
             )
-            for order_id, state in rows
+            for order_id, state, name in rows
         ]
 
 
@@ -308,6 +331,10 @@ def order_detail(
                     day=appointment[1].starts_at.astimezone(local_time).date(),
                     starts_at=appointment[1].starts_at,
                     state=appointment[0].state,
+                    ready=pickup_announced(
+                        db, order, appointment[0], database_time(db)
+                    ),
+                    can_mark_ready=can_mark_ready(db, order, appointment[0]),
                 )
                 if appointment
                 else None

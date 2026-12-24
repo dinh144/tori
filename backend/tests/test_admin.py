@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from struct import pack, unpack
 from typing import Any
+from unicodedata import normalize
 from uuid import UUID, uuid4
 from zlib import compress, crc32
 
@@ -225,6 +226,31 @@ def test_category_rename_retire_and_keep_references(
         client.patch(path, headers=headers, json={**edit, "revision": 3}).status_code
         == 409
     )
+
+
+def test_product_search_ignores_accents(workspace: tuple[str, str, str]) -> None:
+    unique, path, slug = workspace
+    client = TestClient(app, base_url=origin, client=(unique, 5000))
+    sign_in(client, unique, "admin")
+
+    def found(term: str) -> bool:
+        rows = client.get("/api/admin/products", params={"search": term})
+        assert rows.status_code == 200, rows.text
+        return slug in {row["slug"] for row in rows.json()}
+
+    names = ("Xe đạp Đường phố", normalize("NFD", "Xe đạp Đường phố"), "XE DAP DUONG")
+    for revision, name in enumerate(names, 1):
+        copy = {"name": f"{name} {unique}", "description": ""}
+        saved = client.patch(
+            path,
+            headers={"Origin": origin},
+            json={"revision": revision, "vi": copy, "en": copy},
+        )
+        assert saved.status_code == 200, saved.text
+        for typed in ("xe dap", "xe đạp", "XE ĐẠP", normalize("NFD", "xe đạp")):
+            assert found(f"{typed} duong"), (name, typed)
+        assert found(slug.upper())
+        assert not found("xe_dap duong")
 
 
 def png(width: int = 1, height: int = 1) -> bytes:

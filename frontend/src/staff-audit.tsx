@@ -44,6 +44,7 @@ const actions = {
   "shipment.deliver": ["Giao hàng xong", "Mark delivered"],
   "transfer.update": ["Chuyển kho", "Stock transfer"],
   "warranty.update": ["Xử lý yêu cầu bảo hành", "Update warranty request"],
+  "order.ready": ["Báo hàng sẵn sàng", "Order marked ready"],
   "order.collect": ["Khách nhận hàng", "Order collected"],
   "order.handover": ["Bàn giao xe", "Bike handover"],
   "order.serial": ["Ghi số khung xe", "Record frame serial"],

@@ -53,13 +53,16 @@ demo_activity_domain = "demo-activity.test"
 order_mail_text = {
     "invite_pickup": {
         "vi": (
-            "Đơn hàng Tori của bạn đã sẵn sàng để nhận",
-            "Hàng của bạn đã về cửa hàng nhận. Mở đơn hàng để chọn hoặc xem giờ nhận.",
+            "Hàng trong đơn Tori của bạn đã có tại cửa hàng nhận",
+            (
+                "Hàng của bạn đã có tại cửa hàng nhận. "
+                "Mở đơn hàng để chọn hoặc xem giờ nhận."
+            ),
         ),
         "en": (
-            "Your Tori order is ready to collect",
+            "The goods of your Tori order are at the pickup store",
             (
-                "Your goods have arrived at the pickup store. "
+                "Your goods are at the pickup store. "
                 "Open your order to choose or check your pickup time."
             ),
         ),
@@ -505,7 +508,7 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
 def order_mail(db: Session, job: OutboxJob, order: Order) -> tuple[str, str] | None:
     """Subject and text in the order's language, or None if no longer true."""
     # Imported late: fulfilment reaches this module through order_access.
-    from tori.fulfilment import pickup_units_active
+    from tori.fulfilment import pickup_open, pickup_units_active
 
     # A job that was never retried still carries the time it was queued.
     now = db.scalars(select(func.clock_timestamp())).one()
@@ -551,8 +554,11 @@ def order_mail(db: Session, job: OutboxJob, order: Order) -> tuple[str, str] | N
         return None
     elif job.kind == "invite_pickup":
         appointment = db.get(Appointment, order.id)
-        if not pickup_units_active(db, order) or (
-            appointment is not None and appointment.state == "collected"
+        if (
+            not pickup_units_active(db, order)
+            or (appointment is not None and appointment.state == "collected")
+            # Without an appointment the mail asks to choose a time, which stays true.
+            or (appointment is not None and not pickup_open(db, order, now))
         ):
             return None
     else:

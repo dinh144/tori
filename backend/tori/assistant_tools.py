@@ -9,6 +9,7 @@ from pydantic import Field, JsonValue, ValidationError
 from sqlalchemy import Text, cast, func, or_, select
 from sqlalchemy.orm import Session
 
+from tori.accents import fold, folded
 from tori.assistant import Input, Proposal, ProposalRequest, propose
 from tori.catalogue import (
     Kind,
@@ -127,9 +128,6 @@ _needed = {
     "exact_stock_lots_required": "The lot code on each of the two parts; workshop staff can read it.",
 }
 
-_accents = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
-_unaccented = "a" * 17 + "e" * 11 + "i" * 5 + "o" * 17 + "u" * 11 + "y" * 5 + "d"
-
 
 class Card(Input):
     slug: str
@@ -195,22 +193,15 @@ def search(db: Session, data: Search, locale: Language) -> list[Card]:
     if data.in_stock:
         query = query.where(quantity > 0)
     if data.keywords:
-        words = re.findall(
-            r"[\w-]+",
-            data.keywords.lower().translate(str.maketrans(_accents, _unaccented)),
-        )
-        haystack = func.translate(
-            func.lower(
-                func.concat_ws(
-                    " ",
-                    Product.slug,
-                    ProductTranslation.name,
-                    ProductTranslation.description,
-                    cast(Product.specs, Text),
-                )
-            ),
-            _accents,
-            _unaccented,
+        words = re.findall(r"[\w-]+", fold(data.keywords))
+        haystack = folded(
+            func.concat_ws(
+                " ",
+                Product.slug,
+                ProductTranslation.name,
+                ProductTranslation.description,
+                cast(Product.specs, Text),
+            )
         )
         for word in words:
             query = query.where(haystack.contains(word, autoescape=True))

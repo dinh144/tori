@@ -1,5 +1,6 @@
 """Search and filters of the staff order list."""
 
+from unicodedata import normalize
 from uuid import UUID, uuid4
 
 import pytest
@@ -72,10 +73,16 @@ def test_order_search_and_filters_stay_inside_store_rights(
         def found(client: TestClient, **params: str | int) -> set[UUID]:
             answer = client.get("/api/admin/orders", params={"limit": 100, **params})
             assert answer.status_code == 200, answer.text
-            # The list still shows no contact details.
-            assert mark not in answer.text
+            rows = {UUID(row["id"]): row for row in answer.json()}
+            for row in rows.values():
+                assert set(row) == {"id", "state", "payment_reviews", "customer_name"}
+            for order_id, name in ((here, "Nguyễn Văn"), (there, "Trần Thị")):
+                if order_id in rows:
+                    assert rows[order_id]["customer_name"] == f"{name} {mark}"
+            # The name is the only contact detail in the list.
+            assert f"{mark}@example.test" not in answer.text
             # Other tests leave orders behind with their own contacts.
-            return {UUID(row["id"]) for row in answer.json()} & {here, there}
+            return rows.keys() & {here, there}
 
         assert found(admin, q=mark) == {here, there}
         for term in (
@@ -98,6 +105,9 @@ def test_order_search_and_filters_stay_inside_store_rights(
 
         for term in (str(there), f"Trần Thị {mark}", f"binh.{mark}", "0907654321"):
             assert there not in found(staff, q=term), term
+        own_store = staff.get("/api/admin/orders", params={"limit": 100})
+        assert f"Nguyễn Văn {mark}" in own_store.text
+        assert f"Trần Thị {mark}" not in own_store.text
 
         assert found(admin, q=mark, state="kept") == {here}
         assert found(admin, q=mark, state="closed") == set()
@@ -108,5 +118,31 @@ def test_order_search_and_filters_stay_inside_store_rights(
         refused = staff.get("/api/admin/orders", params={"store_id": stores[1]})
         assert refused.status_code == 404
         assert refused.json()["detail"] == {"code": "fulfilment_not_found"}
+        # A deleted account leaves its orders without a contact.
+        with Session(database_engine()) as db, db.begin():
+            order = db.get_one(Order, there)
+            order.snapshot = {k: v for k, v in order.snapshot.items() if k != "contact"}
+        nameless = admin.get("/api/admin/orders", params={"q": str(there)}).json()
+        assert [row["customer_name"] for row in nameless] == [None]
         for bad in ({"state": "lost"}, {"store_id": 0}, {"q": "x" * 321}):
             assert admin.get("/api/admin/orders", params=bad).status_code == 422, bad
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_order_search_by_name_ignores_accents(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    _, sku, stores = checkout_data
+    mark = sku[:12]
+    # One customer typed the marks apart from the letters, the other none at all.
+    names = (normalize("NFD", f"Đặng Nguyễn {mark}"), f"DANG NGUYEN {mark}")
+    orders = {
+        place(sku, store, "kept", name=name)
+        for store, name in zip(stores, names, strict=True)
+    }
+    with TestClient(app, base_url=origin, client=(f"adm-{sku}", 5000)) as admin:
+        staff_login(admin, None)
+        for typed in ("đặng nguyễn", "dang nguyen", "ĐẶNG NGUYỄN", "Đang nguyên"):
+            for term in (f"{typed} {mark}", normalize("NFD", f"{typed} {mark}")):
+                answer = admin.get("/api/admin/orders", params={"q": term})
+                assert {UUID(row["id"]) for row in answer.json()} == orders, term
