@@ -192,30 +192,33 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
           : <Poster path={poster} name={alt} locale={locale} eager sizes={stand && "(max-width: 700px) 88vw, 600px"} onError={fail(poster)} />}
       </div>
       {model && fit ? <div className="model-fit" style={fit}>{model}</div> : model}
-      {media?.glb_path && (!viewingModel || angles.length === 1) && <Button variant="outline" className="stage-action" onClick={() => viewingModel ? still(poster) : void open()}>
+      {media?.glb_path && (!viewingModel || angles.length === 1) && <Button variant="outline" className={gear || views.length > 1 ? "stage-action" : "stage-action beside-row"} onClick={() => viewingModel ? still(poster) : void open()}>
         {viewingModel ? (vi ? (gear ? "Quay lại ảnh sản phẩm" : "Quay lại ảnh xe") : "Back to photo") : (vi ? "Mở mô hình 3D" : "Open 3D viewer")}
       </Button>}
     </div>
     {media && <div className="toolbar media-controls">
-      {poster && !viewingModel && <LargePhoto src={poster} alt={alt} locale={locale} open={large} onOpenChange={setLarge} />}
-      {views.length > 1 && <ToggleGroup ref={row} aria-label={vi ? "Góc nhìn" : "Photo views"}
-        value={mode === "poster" ? [poster] : []}
-        onValueChange={([value]) => { if (value !== undefined) still(value); }}>
-        {(everyView ? angles : angles.slice(0, viewLimit)).map((path, index) => {
-          const small = thumbnail(path);
-          const source = failed.includes(small) ? path : small;
-          return <ToggleGroupItem key={path} value={path} className="view-thumb"
-            aria-label={index === 0 ? (vi ? "Góc chính" : "Main view") : index === 1 && media.id != null ? (vi ? "Góc ngang" : "Side view") : `${vi ? "Góc" : "View"} ${index + 1}`}>
-            <img src={source} alt="" width="56" height="56" loading="lazy" referrerPolicy="no-referrer" onError={fail(source)} />
-          </ToggleGroupItem>;
-        })}
-      </ToggleGroup>}
-      {angles.length > viewLimit && <Button variant="outline" className="view-more hint" aria-expanded={everyView} onClick={() => setEveryView(!everyView)}
-        aria-label={everyView ? (vi ? "Thu gọn ảnh" : "Show fewer photos") : (vi ? `Xem thêm ${angles.length - viewLimit} ảnh` : `Show ${angles.length - viewLimit} more photos`)}>
-        {everyView ? "−" : `+${angles.length - viewLimit}`}
-      </Button>}
-      {loaded && <Button variant="outline" onClick={() => setRotation(rotation + 45)}>{vi ? "Xoay 45°" : "Rotate 45°"}</Button>}
-      {loaded && viewer?.ar && <Button variant="outline" disabled={arOpening} onClick={() => { setArFailed(false); setArOpening(true); viewer.ar!.enterAr().catch(() => setArFailed(true)).finally(() => setArOpening(false)); }}>
+      <div className="media-row">
+        {poster && !viewingModel && <LargePhoto src={poster} alt={alt} locale={locale} open={large} onOpenChange={setLarge} />}
+        {views.length > 1 && <ToggleGroup ref={row} aria-label={vi ? "Góc nhìn" : "Photo views"}
+          value={mode === "poster" ? [poster] : []}
+          onValueChange={([value]) => { if (value !== undefined) still(value); }}>
+          {(everyView ? angles : angles.slice(0, viewLimit)).map((path, index) => {
+            const small = thumbnail(path);
+            const source = failed.includes(small) ? path : small;
+            return <ToggleGroupItem key={path} value={path} className="view-thumb"
+              aria-label={index === 0 ? (vi ? "Góc chính" : "Main view") : index === 1 && media.id != null ? (vi ? "Góc ngang" : "Side view") : `${vi ? "Góc" : "View"} ${index + 1}`}>
+              <img src={source} alt="" width="56" height="56" loading="lazy" referrerPolicy="no-referrer" onError={fail(source)} />
+            </ToggleGroupItem>;
+          })}
+        </ToggleGroup>}
+        {angles.length > viewLimit && <Button variant="outline" className="view-more hint" aria-expanded={everyView} onClick={() => setEveryView(!everyView)}
+          aria-label={everyView ? (vi ? "Thu gọn ảnh" : "Show fewer photos") : (vi ? `Xem thêm ${angles.length - viewLimit} ảnh` : `Show ${angles.length - viewLimit} more photos`)}>
+          {everyView ? "−" : `+${angles.length - viewLimit}`}
+        </Button>}
+        {loaded && <Button variant="outline" onClick={() => setRotation(rotation + 45)}>{vi ? "Xoay 45°" : "Rotate 45°"}</Button>}
+      </div>
+      {/* It takes its place while the photo still stands: later it would push the bike down in the middle of its change to 3D. */}
+      {viewingModel && viewer?.ar && <Button variant="outline" disabled={!loaded || arOpening} onClick={() => { setArFailed(false); setArOpening(true); viewer.ar!.enterAr().catch(() => setArFailed(true)).finally(() => setArOpening(false)); }}>
         {vi ? "Xem bằng AR (chưa thử trên máy thật)" : "View in AR (not tested on a real device)"}</Button>}
       {media.reference_size && <small>{vi ? "Cỡ mô hình" : "Model size"} {media.reference_size}</small>}
     </div>}

@@ -277,6 +277,28 @@ test("a browser with AR gets its button, and keeps the 3D model when AR does not
   await expect.poll(() => page.evaluate(() => ended)).toBe(2);
 });
 
+for (const [locale, back, ar] of [["vi", "Quay lại ảnh xe", "Xem bằng AR (chưa thử trên máy thật)"], ["en", "Back to photo", "View in AR (not tested on a real device)"]]) {
+  test(`the buttons of a 3D bike stay off the bike and on a phone's screen in ${locale}`, async ({ page, isMobile }) => {
+    test.skip(!isMobile, "A wide page has them in a column beside the bike.");
+    test.slow();
+    await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
+    await page.addInitScript(() => Object.defineProperty(navigator, "xr", { value: Object.assign(new EventTarget(), { isSessionSupported: async () => true }) }));
+    await page.goto("/bikes/specialized-sirrus-x-2-0");
+    await expect(page.locator(".model.loaded")).toBeVisible({ timeout: 30_000 });
+    const box = async (name: string) => (await page.getByRole("button", { name, exact: true }).boundingBox())!;
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(async () => (await page.locator(".product-stage").boundingBox())!.width).toBe(width);
+      const [stage, toPhoto, toAr, turn] = [(await page.locator(".product-stage").boundingBox())!, await box(back), await box(ar), await box(locale === "vi" ? "Xoay 45°" : "Rotate 45°")];
+      expect(toPhoto.y + toPhoto.height, `${back} ends above the bike at ${width}`).toBeLessThanOrEqual(stage.y);
+      expect(toAr.x + toAr.width, `the AR label ends on the screen at ${width}`).toBeLessThanOrEqual(width);
+      expect(turn.x + turn.width, `the turn button ends before ${back} at ${width}`).toBeLessThan(toPhoto.x);
+      expect(toAr.y + toAr.height, `the AR button ends above the others at ${width}`).toBeLessThanOrEqual(Math.min(toPhoto.y, turn.y));
+      for (const { height } of [toPhoto, toAr, turn]) expect(height).toBeGreaterThanOrEqual(44);
+    }
+  });
+}
+
 test("a bike page keeps its photo when the browser has no WebGL", async ({ page }) => {
   await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
   await page.goto("/bikes/specialized-sirrus-x-2-0");

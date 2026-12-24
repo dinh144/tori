@@ -398,6 +398,32 @@ test("says when the photo shows another colour", async ({ page }) => {
   await expect(page.getByText("Ảnh đang hiện màu Brompton Blue. Chưa có ảnh màu Forest Green.")).toBeVisible();
 });
 
+test("a long name keeps the words below it readable on the dark wheel", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto("/bikes/brompton-electric-c-line-4-speed");
+  // This colour has no photo, so a note stands above the link.
+  await page.getByRole("radio", { name: "Black", exact: true }).check();
+  const head = page.locator(".product-head");
+  for (const words of [head.locator(".photo-note"), head.getByRole("link", { name: "So với xe khác" })]) {
+    await expect(words).toBeVisible();
+    const behind = await words.screenshot({ animations: "disabled", style: ".product-head > * { color: #0000 !important }" });
+    const contrast = await words.evaluate(async (element, image) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(image), (letter) => letter.charCodeAt(0))]));
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      const light = ([r, g, b]: ArrayLike<number>) => [r, g, b].map((part) => part / 255).map((part) => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4).reduce((sum, part, index) => sum + part * [.2126, .7152, .0722][index], 0);
+      context.fillStyle = getComputedStyle(element).color;
+      context.fillRect(0, 0, 1, 1);
+      const text = light(context.getImageData(0, 0, 1, 1).data);
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      let darkest = 1;
+      for (let i = 0; i < data.length; i += 4) darkest = Math.min(darkest, light(data.subarray(i, i + 3)));
+      return (darkest + .05) / (text + .05);
+    }, behind.toString("base64"));
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
 test("leaves out a photo that does not load", async ({ page }) => {
   await page.route("**/*", (route) => /\/photos\/trek-fx-2-gen-4\//.test(route.request().url()) ? route.abort() : route.fallback());
   // The photos are the subject: the bike stays a photo, so its 3D model does not compete with them for the main thread.
