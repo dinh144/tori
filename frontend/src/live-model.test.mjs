@@ -42,7 +42,8 @@ function modelSize(name) {
 
 /** The longest side of a product of each catalogue category, in metres: least and most. */
 const longest = {
-  city: [1.6, 2], mtb: [1.6, 2], "e-bike": [1.6, 2], kids: [1.1, 1.6], folding: [1.3, 1.7],
+  // The shortest e-bike is a folding one.
+  city: [1.6, 2], mtb: [1.6, 2], road: [1.6, 1.8], gravel: [1.6, 1.85], "e-bike": [1.4, 2], kids: [1.1, 1.6], folding: [1.3, 1.7],
   adult: [.24, .4], gloves: [.15, .35], jersey: [.5, .9], socks: [.15, .45], bag: [.12, .45],
   saddle: [.2, .32], "bar-tape": [.05, .25], pedals: [.07, .15], tyre: [.6, .8], chain: [.15, 1.6],
   "front-light": [.04, .15], "rear-light": [.03, .12], "light-set": [.05, .2], "gps-computer": [.05, .15], "cadence-sensor": [.02, .08],
