@@ -29,6 +29,8 @@ def test_operations_open_to_store_staff() -> None:
         "GET /api/admin/products/{slug}/photos",
         "GET /api/admin/stock-balances/{store_id}",
         "GET /api/admin/stock/{store_id}",
+        "GET /api/admin/trade-ins",
+        "GET /api/admin/trade-ins/{trade_in_id}/photos/{photo_id}",
         "GET /api/admin/warranty-requests",
         "GET /api/admin/workshop-calendar/{store_id}/{day}",
         "GET /api/admin/workshop/assessments",
@@ -47,6 +49,7 @@ def test_operations_open_to_store_staff() -> None:
         "POST /api/admin/orders/{order_id}/transfers/{transfer_id}/{action}",
         "POST /api/admin/orders/{order_id}/warranty-requests/{request_id}",
         "POST /api/admin/stock/{store_id}",
+        "POST /api/admin/trade-ins/{trade_in_id}/{action}",
         "POST /api/support/threads/{thread_id}/claim",
         "PUT /api/admin/orders/{order_id}/units/{unit_id}/serial",
     }
