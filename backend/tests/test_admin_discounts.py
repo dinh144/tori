@@ -167,6 +167,53 @@ def test_invalid_discount_window_returns_422(
     )
 
 
+@pytest.mark.parametrize(
+    "dates",
+    [
+        {"starts_at": "0001-01-01T00:00:00+14:00"},
+        {"ends_at": "9999-12-31T23:59:00-12:00"},
+    ],
+)
+def test_dates_outside_the_years_of_utc_return_422(
+    discount_workspace: tuple[str, str], dates: dict[str, str]
+) -> None:
+    unique, code = discount_workspace
+    client = TestClient(app, base_url=origin, client=(unique, 5000))
+    sign_in(client, unique, "admin")
+
+    refused = client.put(
+        f"/api/admin/discount-codes/{code}",
+        json={**valid_payload(0), **dates},
+        headers={"Origin": origin},
+    )
+    # Reading a stored one back fails, so the whole list would answer 500.
+    assert client.get("/api/admin/discount-codes").status_code == 200
+    assert refused.status_code == 422, refused.text
+
+
+def test_first_and_last_moments_of_utc_are_saved_and_listed(
+    discount_workspace: tuple[str, str],
+) -> None:
+    unique, code = discount_workspace
+    client = TestClient(app, base_url=origin, client=(unique, 5000))
+    sign_in(client, unique, "admin")
+    dates = {
+        "starts_at": "0001-01-01T00:00:00Z",
+        "ends_at": "9999-12-31T23:59:59.999999Z",
+    }
+
+    saved = client.put(
+        f"/api/admin/discount-codes/{code}",
+        json={**valid_payload(0), **dates},
+        headers={"Origin": origin},
+    )
+    assert saved.status_code == 200, saved.text
+    rows = client.get("/api/admin/discount-codes")
+    assert rows.status_code == 200
+    listed = next(row for row in rows.json() if row["code"] == code)
+    assert {name: listed[name] for name in dates} == dates
+
+
 def test_stale_discount_policy_revision_returns_409_without_overwriting(
     discount_workspace: tuple[str, str],
 ) -> None:

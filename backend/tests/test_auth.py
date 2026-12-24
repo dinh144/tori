@@ -326,7 +326,10 @@ def test_parallel_guesses_at_a_missing_account_stop_at_its_cap(
             db.execute(delete(LoginLimit).where(LoginLimit.client == failures))
 
 
-def test_social_mails_share_the_inbox_cap(account: tuple[str, TestClient]) -> None:
+def test_social_mails_share_the_inbox_cap(
+    account: tuple[str, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("tori.auth.datetime", FixedClock)
     email, client = account
 
     class FakeProvider:

@@ -323,14 +323,15 @@ def test_session_list_names_devices_and_hides_secrets() -> None:
         assert token not in page and token_hash(token).hex() not in page
     # Neither the address nor the browser's own words are stored.
     with Session(database_engine()) as db:
-        stored = str(
-            db.execute(
-                select(LoginSession.__table__).where(
-                    LoginSession.id == UUID(rows[0]["id"])
-                )
-            ).one()
-        )
-    assert "Mozilla" not in stored and "143" not in stored
+        stored = db.execute(
+            select(LoginSession.__table__).where(LoginSession.id == UUID(rows[0]["id"]))
+        ).one()
+    assert "Mozilla" not in str(stored)
+    # All but the ids, the hash and the times, whose digits can be anything.
+    words = [
+        value for value in stored if not isinstance(value, bytes | UUID | datetime)
+    ]
+    assert words == ["customer", "Edge", "Windows"]
 
 
 # The cart locks the account; /api/me only reads it, as the staff pages do.

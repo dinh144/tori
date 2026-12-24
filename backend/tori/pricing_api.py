@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -41,6 +41,13 @@ class CodeUpdate(BaseModel):
             and (self.ends_at.utcoffset() is None or self.ends_at <= self.starts_at)
         ):
             raise ValueError("Invalid discount window")
+        try:
+            for moment in (self.starts_at, self.ends_at):
+                if moment is not None:
+                    moment.astimezone(UTC)
+        except OverflowError as error:
+            # PostgreSQL would store it, but psycopg cannot read it back.
+            raise ValueError("Discount window is outside years 1 to 9999") from error
         return self
 
 

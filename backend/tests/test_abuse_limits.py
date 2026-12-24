@@ -88,7 +88,13 @@ def stores(checkout_data: tuple[TestClient, str, list[int]]) -> Iterator[list[in
     yield checkout_data[2]
 
 
-def test_one_address_books_six_assessments_a_day(stores: list[int]) -> None:
+def test_one_address_books_six_assessments_a_day(
+    stores: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One day for the whole test, also across midnight.
+    with Session(database_engine()) as db:
+        now = database_time(db)
+    monkeypatch.setattr("tori.booking_api.database_time", lambda db: now)
     address = uuid4().hex
     days = open_days(stores[0], 3)
     for number in range(6):

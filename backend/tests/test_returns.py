@@ -31,6 +31,7 @@ from tori import product_photos, return_photos
 from tori.db import database_engine
 from tori.main import app
 from tori.models import OrderUnit, ReturnClaim, ReturnPhoto
+from tori.rates import database_time
 from tori.return_photos import drop_left_photos
 
 pytestmark = test_checkout.pytestmark
@@ -334,10 +335,14 @@ def test_photo_uploads_are_limited_per_person_and_left_behind_ones_are_removed(
 
 @needs_decoder
 def test_photo_uploads_per_minute_are_limited_so_one_person_cannot_hold_the_decoder(
-    shop: Shop,
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     buyer = shop[0]
     order_id = bought(shop)
+    # One minute for the whole test, whenever it runs.
+    with Session(database_engine()) as db:
+        now = database_time(db)
+    monkeypatch.setattr(return_photos, "database_time", lambda db: now)
     # A busy decoder leaves no photo row, so the daily limit never stops this loop.
     with product_photos.decoder:
         codes = [upload(buyer, order_id, png()).status_code for _ in range(6)]
