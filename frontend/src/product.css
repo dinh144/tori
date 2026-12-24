@@ -14,7 +14,8 @@ main:has(> .product) > .reviews { width: calc(100% - 2 * var(--edge)); max-width
 .product-head .back-link { display: inline-flex; align-items: center; min-height: 2.75rem; margin: 0; font-size: .95rem; font-weight: 600; }
 .product-head .link { font-size: .95rem; }
 /* A long name pushes these down onto the dark wheel, where dark text needs the sky behind it. */
-:root:not([data-theme="dark"]) .product-head > :is(.link, .photo-note) { border-radius: .4rem; background-color: var(--sky); box-shadow: 0 0 0 .5rem var(--sky); }
+.product-head > :is(.link, .photo-note) { position: relative; }
+:root:not([data-theme="dark"]) .product-head > :is(.link, .photo-note)::before { content: ""; position: absolute; inset: -.5rem; z-index: -1; border-radius: .6rem; background: var(--sky); }
 .photo-note { max-width: 30ch; margin: 0; color: var(--text); font-size: var(--small); }
 .product-wheel { position: relative; }
 .product-tyre { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
