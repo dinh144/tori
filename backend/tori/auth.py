@@ -15,6 +15,7 @@ from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from tori.address import normalize_email
 from tori.db import Database
 from tori.login_providers import (
     FacebookLogin,
@@ -183,7 +184,7 @@ def rate_limit(
         window = window.replace(minute=window.minute // 30 * 30)
     allowed = True
     if account is not None:
-        digest = token_hash(account.strip().lower()).hex()
+        digest = token_hash(normalize_email(account)).hex()
         allowed = count_attempt(db, f"{client}:{digest}", window) <= account_attempts
     # Repeats on a blocked account do not use up the shared address.
     if allowed:
@@ -303,7 +304,7 @@ def issue_session(
 @router.post("/auth/login", dependencies=[Depends(require_origin)])
 def login(data: Credentials, req: Request, res: Response, db: Database) -> Profile:
     rate_limit(db, req, account=data.email)
-    email = data.email.strip().lower()
+    email = normalize_email(data.email)
     # Counted for every address, known or not, so the cap reveals no account.
     failures, window = failure_key(email), half_hour()
     user = db.scalar(

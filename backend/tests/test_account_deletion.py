@@ -1097,3 +1097,20 @@ if "psql" in " ".join(args):
         assert result.returncode == 0, result.stderr
         assert active.read_text() == "old\nnew\n"
         assert steps == (question if state != "same release" else []) + switch
+
+
+@accessory
+def test_an_ideographic_stop_in_a_guest_contact_is_a_dot(shop: Shop) -> None:
+    mark = f"pii-{uuid4().hex[:24]}"
+    owner = sign_in(visitor(uuid4().hex), email=f"{mark}@mail.example.test")
+    [day] = test_abuse_limits.open_days(shop.stores[0], 1)
+    booked = test_abuse_limits.book(
+        visitor(uuid4().hex),
+        shop.stores[0],
+        test_abuse_limits.at(day, 0),
+        f"{mark}@mail\u3002example\u3002test",
+    )
+    assert booked.status_code == 201, booked.text
+    with Session(database_engine()) as db:
+        user = db.scalars(select(User).where(User.email == owner)).one()
+        assert UUID(booked.json()["id"]) in db.scalars(guest_visits(user)).all()

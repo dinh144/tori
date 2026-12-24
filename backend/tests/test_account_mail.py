@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
 from time import sleep
 from typing import Any, Literal
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -29,8 +30,10 @@ from tori.account_mail import (
     run_mail_worker,
     throttled_mail_lifetime,
 )
+from tori.booking_api import AssessmentRequest
 from tori.db import engine_for
 from tori.models import Checkout, GuestSession, MailProof, Order, OutboxJob, Quote
+from tori.order_access import guest_order
 from tori.orders import PayRequest
 
 type SandboxReply = (
@@ -597,3 +600,38 @@ def test_checkout_refuses_addresses_order_access_cannot_take(email: str) -> None
     assert typed.email == "Buyer@Example.test"
     with pytest.raises(ValidationError):
         PayRequest.model_validate({**order, "email": email})
+
+
+@pytest.mark.parametrize("stop", ["\u3002", "\uff0e", "\uff61"])
+def test_signup_checkout_and_booking_agree_on_an_ideographic_stop(stop: str) -> None:
+    typed = f"Buyer@Example{stop}com"
+    assert Mailbox(email=typed).email == "buyer@example.com"
+    order = PayRequest.model_validate(
+        {
+            "checkout_id": str(uuid4()),
+            "quote_id": str(uuid4()),
+            "revision": 1,
+            "name": "Buyer",
+            "phone": "000123",
+            # A separator Python strips, though the pattern does not see a space.
+            "email": f"{typed}\x1f",
+        }
+    )
+    assert order.email == "Buyer@Example.com"
+    visit = {"store_id": 1, "starts_at": "2026-01-05T09:00:00Z", "service_revision": 1}
+    # Kept as typed; the account export reads it as an address.
+    assert (
+        AssessmentRequest.model_validate({**visit, "contact": typed}).contact == typed
+    )
+
+
+def test_a_guest_order_stored_with_an_ideographic_stop_is_found() -> None:
+    contact = {"email": "Buyer@mail.example\u3002test"}
+    order = Order(id=uuid4(), principal=uuid4(), snapshot={"contact": contact})
+    db = Mock()
+    # No claim on the order, and its guest exists.
+    db.get.side_effect = lambda model, _: (
+        GuestSession() if model is GuestSession else None
+    )
+    assert guest_order(db, order, "buyer@mail.example.test") is order
+    assert guest_order(db, order, "other@mail.example.test") is None

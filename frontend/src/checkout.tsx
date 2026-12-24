@@ -66,7 +66,7 @@ const serverFields = { name: "name", email: "email", phone: "phone", pickup_stor
 type Field = (typeof serverFields)[keyof typeof serverFields] | "ward";
 
 const wrongContact = (contact: Draft["contact"]) => contactFields.filter((field) =>
-  field === "email" ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim()) : !contact[field].trim());
+  field === "email" ? !/^[^\s@]+@[^\s@]+[.\u3002\uff0e\uff61][^\s@]+$/.test(contact.email.trim()) : !contact[field].trim());
 
 const messages = {
   vi: {

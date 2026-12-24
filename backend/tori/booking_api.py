@@ -343,7 +343,8 @@ class AssessmentRequest(BaseModel):
             StringConstraints(
                 strip_whitespace=True,
                 max_length=254,
-                pattern=r"^(\+?[0-9][0-9 .()-]{7,19}|[^\s@]+@[^\s@]+\.[^\s@]+)$",
+                pattern=r"^(\+?[0-9][0-9 .()-]{7,19}"
+                r"|[^\s@]+@[^\s@]+[.\u3002\uff0e\uff61][^\s@]+)$",
             ),
         ]
         | None

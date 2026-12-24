@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from tori.account import Mailbox
 from tori.account_mail import recipient_allowed
+from tori.address import with_dots
 from tori.auth import rate_limit, require_origin
 from tori.catalogue import photo_url, variant_media_id
 from tori.checkout import (
@@ -101,7 +102,9 @@ class PayRequest(CartRevision):
     quote_id: UUID
     payment_method: CashMethod | None = None
     email: str = Field(
-        min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
+        min_length=3,
+        max_length=254,
+        pattern=r"^[^\s@]+@[^\s@]+[.\u3002\uff0e\uff61][^\s@]+$",
     )
     name: str = Field(min_length=1, max_length=150)
     phone: str = Field(min_length=1, max_length=40)
@@ -112,7 +115,7 @@ class PayRequest(CartRevision):
     def recoverable(cls, value: str) -> str:
         # A guest can only reach the order again through an address Mailbox takes.
         Mailbox.normalize(value)
-        return value
+        return with_dots(value)
 
 
 class CashPaymentView(BaseModel):

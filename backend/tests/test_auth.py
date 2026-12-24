@@ -169,12 +169,23 @@ def sign_in(client: TestClient, email: str, password: str) -> Response:
     return response
 
 
+@pytest.mark.parametrize("stop", ["\u3002", "\uff0e", "\uff61"])
+def test_an_ideographic_stop_signs_in_to_the_same_account(
+    account: tuple[str, TestClient], stop: str
+) -> None:
+    email, client = account
+    answer = sign_in(client, email.replace(".", stop), "test-password")
+    assert answer.status_code == 200
+    assert answer.json()["email"] == email
+
+
 def test_guessing_one_account_is_blocked_without_blocking_its_neighbours(
     account: tuple[str, TestClient], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("tori.auth.datetime", FixedClock)
     email, client = account
-    for spelling in [email, f" {email.upper()} "] * 6:
+    stopped = email.replace(".", "\u3002")
+    for spelling in [email, f" {email.upper()} ", stopped] * 4:
         assert sign_in(client, spelling, "wrong").status_code == 401
     for _ in range(address_attempts):
         response = sign_in(client, email, "test-password")

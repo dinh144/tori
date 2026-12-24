@@ -1,10 +1,15 @@
 import os
-from datetime import datetime, timedelta, tzinfo
+import secrets
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Self
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -319,3 +324,117 @@ def test_expired_mail_is_not_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     while deliver_mail(database_engine(), mail):
         pass
     assert not any(message.recipient == email for message in mail.messages)
+
+
+@pytest.mark.parametrize("domain", ["x\u2024y.com", "example.com.\u034f"])
+def test_signup_refuses_a_domain_that_hides_a_full_stop(
+    monkeypatch: pytest.MonkeyPatch, domain: str
+) -> None:
+    origin = "https://tori.test"
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as client:
+        answer = client.post(
+            "/api/auth/email/signup",
+            json={"email": f"{uuid4().hex}@{domain}"},
+            headers={"Origin": origin},
+        )
+    assert answer.status_code == 422
+
+
+def dot_stored_addresses(db: Session) -> None:
+    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
+        "f_email_stops"
+    )
+    assert revision is not None
+    db.flush()
+    with Operations.context(MigrationContext.configure(db.connection())):
+        revision.module.upgrade()
+    db.expire_all()
+
+
+def test_stored_ideographic_stops_become_dots_without_merging_accounts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    mark = uuid4().hex
+    joined = datetime(2026, 1, 1, tzinfo=UTC)
+    # In order of age: what is stored, and what it becomes.
+    rows = [
+        ("match@a.b\u3002test", "match@a.b.test"),
+        ("three@a\uff0eb.c\uff61test", "three@a.b.c.test"),
+        ("local\u3002part@a.test", "local\u3002part@a.test"),
+        ("b\u00fccher@b\u00fccher.test", "b\u00fccher@b\u00fccher.test"),
+        ("taken@a.b\u3002test", "taken@a.b\u3002test"),
+        ("TAKEN@a.b.test", "TAKEN@a.b.test"),
+        ("twice@a.b\u3002test", "twice@a.b.test"),
+        ("twice@a\u3002b.test", "twice@a\u3002b.test"),
+    ]
+    with Session(database_engine()) as db:
+        users = [
+            User(email=mark + old, created_at=joined + timedelta(days=day))
+            for day, (old, _) in enumerate(rows)
+        ]
+        db.add_all(users)
+        db.flush()
+        proofs = [
+            MailProof(
+                purpose="reset", email=user.email, user_id=user.id, expires_at=joined
+            )
+            for user in users
+        ]
+        # Not an account yet: a sign-up, and a guest's order.
+        proofs.append(
+            MailProof(
+                purpose="verify", email=f"{mark}new@a.b\uff0etest", expires_at=joined
+            )
+        )
+        db.add_all(proofs)
+        dot_stored_addresses(db)
+        wanted = [mark + new for _, new in rows]
+        assert [user.email for user in users] == wanted
+        # A link keeps the spelling of its account, or its reset would be refused.
+        assert [proof.email for proof in proofs] == [*wanted, f"{mark}new@a.b.test"]
+
+
+def test_links_and_accounts_from_before_the_dots_still_sign_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    origin = "https://tori.test"
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    mark = uuid4().hex
+    old = {
+        name: f"{mark}-{name}@mail.example\u3002test" for name in ("reset", "verify")
+    }
+    tokens = {name: secrets.token_urlsafe(32) for name in old}
+    with Session(database_engine()) as db, db.begin():
+        member = User(email=old["reset"], password_hash=passwords.hash("old-password"))
+        db.add(member)
+        db.flush()
+        for name, email in old.items():
+            proof = MailProof(
+                purpose=name,
+                email=email,
+                user_id=member.id if name == "reset" else None,
+                expires_at=database_time(db) + timedelta(minutes=30),
+            )
+            db.add(proof)
+            db.flush()
+            db.add(
+                MailProofToken(token_hash=token_hash(tokens[name]), proof_id=proof.id)
+            )
+        dot_stored_addresses(db)
+    for name, email in old.items():
+        with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as client:
+            for path, data in (
+                (f"email/{name}", {"token": tokens[name]}),
+                ("login", {"email": email}),
+            ):
+                answer = client.post(
+                    f"/api/auth/{path}",
+                    json={**data, "password": "a new password"},
+                    headers={"Origin": origin},
+                )
+                assert answer.is_success, answer.text
+            assert client.get("/api/me").json()["email"] == email.replace("\u3002", ".")

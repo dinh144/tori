@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from tori.account import Mailbox, TokenBody, invalid_proof, lock_proof, proof_query
 from tori.account_mail import queue_proof, recipient_allowed
+from tori.address import normalize_email
 from tori.auth import rate_limit, require_origin, token_hash
 from tori.checkout import lock_login_user
 from tori.db import Database
@@ -64,7 +65,7 @@ def guest_order(db: Database, order: Order | None, email: str) -> Order | None:
         return None
     contact = order.snapshot.get("contact")
     stored_email = contact.get("email") if isinstance(contact, dict) else None
-    if not isinstance(stored_email, str) or stored_email.strip().lower() != email:
+    if not isinstance(stored_email, str) or normalize_email(stored_email) != email:
         return None
     return order
 

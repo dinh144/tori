@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.account_mail import queue_proof, recipient_allowed
+from tori.address import ascii_domain, normalize_email
 from tori.auth import (
     failure_key,
     issue_session,
@@ -38,7 +39,7 @@ class Mailbox(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize(cls, value: str) -> str:
-        email = value.strip().lower()
+        email = normalize_email(value)
         local, separator, domain = email.partition("@")
         if (
             # Checked again here: lower-casing can lengthen it, as U+0130 does.
@@ -57,11 +58,11 @@ class Mailbox(BaseModel):
             raise ValueError("Enter a valid email address")
         try:
             # The per-inbox mail cap keys on this form.
-            ascii_domain = domain.encode("idna")
+            dns_domain = ascii_domain(domain)
         except UnicodeError:
             raise ValueError("Enter a valid email address") from None
-        # IDNA turns full stops such as U+3002 into ".".
-        if ascii_domain.endswith(b"."):
+        # An ignored character after a final ".", such as U+034F, hides it above.
+        if dns_domain.endswith("."):
             raise ValueError("Enter a valid email address")
         return email
 
