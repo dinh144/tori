@@ -101,6 +101,7 @@ function StoreStock({ store, sku, locale }: { store: Store; sku: string; locale:
     <p>{vi ? "Địa chỉ và giờ mở cửa chưa được công bố." : "Address and opening hours have not been published."}</p>
     <div className="toolbar">
       <Button variant="outline" render={<Link to={store.workshop_path} />}>{vi ? "Đặt lịch xưởng" : "Workshop appointments"}</Button>
+      <Button variant="outline" render={<Link to={`/test-ride?store=${encodeURIComponent(store.code)}`} />}>{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Button>
       <Button variant="outline" render={<Link to={store.pickup_path} />}>{vi ? "Chọn lịch nhận khi thanh toán" : "Choose pickup at checkout"}</Button>
     </div>
     <h3>{vi ? "Tồn kho có thể bán" : "Sellable stock"}</h3>

@@ -78,6 +78,7 @@ from tori.models import (
 from tori.rates import database_time, local_time
 from tori.rewards import reserve_rewards, sync_rewards
 from tori.stripe_request import session_request, stripe_ready
+from tori.trade_in_credit import sync_trade_in, usable_trade_in
 from tori.warranty_terms import variant_terms
 from tori.workshop import (
     day_key,
@@ -560,6 +561,14 @@ def start_order(
         raise conflict("workshop_unavailable", revision=cart.revision)
     version = offered.reward_rule_version
     rule = db.get(RewardRule, version) if version is not None else None
+    # Locked until the order holds it, so one credit never pays for two orders.
+    credit = (
+        usable_trade_in(
+            db, checkout.user_id, terms.trade_in_id, cart.revision, lock=True
+        )
+        if terms.trade_in_id is not None
+        else None
+    )
     latest = quote_view(
         terms,
         current,
@@ -571,6 +580,7 @@ def start_order(
         services,
         rule,
         delivery_day=offered.server_time.astimezone(local_time).date(),
+        trade_in_vnd=credit.credit_vnd if credit is not None else None,
     )
     frozen_lots = quote.snapshot.get(
         "stock_lots", [item.lot_quantities() for item in offered.allocations]
@@ -655,6 +665,10 @@ def start_order(
     if version is not None:
         assert checkout.user_id is not None
         reserve_rewards(db, checkout.user_id, order, offered.reward_points)
+    if credit is not None:
+        credit.order_id = order.id
+        credit.revision += 1
+        credit.updated_at = now
     counts: Counter[tuple[int, int, str]] = Counter()
     for allocation in latest.allocations:
         assert allocation.variant_id is not None
@@ -1116,6 +1130,7 @@ def expire_cash_order(db: Session, order: Order) -> bool:
         )
     )
     sync_rewards(db, order)
+    sync_trade_in(db, order)
     return True
 
 
@@ -1149,6 +1164,7 @@ def close_without_capture(
             payment.state = "closed"
             payment.review_reason = None
         sync_rewards(db, order)
+        sync_trade_in(db, order)
 
 
 def decide_capture(
@@ -1271,6 +1287,7 @@ def decide_capture(
             if payment is not None:
                 payment.state = "reversal_due"
             sync_rewards(db, order)
+            sync_trade_in(db, order)
     outcome = "sale" if keep else "reversal"
     db.add(
         CaptureDecision(

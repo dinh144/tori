@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { Button } from "./components/ui/button";
-import type { Locale } from "./api";
+import { formatPrice, type Currency, type Locale } from "./api";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { actions } from "./handover";
 import { OpenWarrantyRequests, StaffWarranty } from "./staff-warranty";
@@ -9,13 +9,14 @@ import { NativeSelect, NativeSelectOption } from "./components/ui/native-select"
 import { Input } from "./components/ui/input";
 import { optionText } from "./variant-choices";
 import { Label } from "./components/ui/label";
-import type { Store } from "./use-stores";
+import { storeName, useStores, type Store } from "./use-stores";
 import { Loading, Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 
 type Summary = { id: string; state: string; payment_reviews: string[] };
 type Row = Summary & { customer_name?: string | null };
 type OwnedBike = { id: string; sku: string; last_event_id: number };
+type TradeInCredit = { bike: string; amount_minor: number; currency: Currency; store_id: number };
 type Order = Summary & {
   operator_store_id: number | null;
   shipments: { id: string; store_id: number; status: string; promised_on: string; tracking: string | null }[];
@@ -23,6 +24,7 @@ type Order = Summary & {
   units: { last_event_id: number; owned_bike: OwnedBike | null; id: string; name: string; sku: string; size: string | null; finish: string | null; disposition: string }[];
   pickup: { store_id: number; starts_at: string; state: string; ready?: boolean; can_mark_ready?: boolean } | null;
   cash?: { state: string } | null;
+  trade_in?: TradeInCredit | null;
   returns: { id: string; unit_id: string; status: string; reason: string; condition: string | null; verified_issue: string | null; inspection_reason: string | null; photos?: string[]; exchange?: { sku: string; options: Record<string, string>; reserved: boolean; expires_at: string | null } | null; exchange_lot?: string | null }[];
 };
 
@@ -139,6 +141,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
           <strong>{unit.name}</strong> · {unit.sku}{unit.size && ` · ${unit.size}`}{unit.finish && ` · ${unit.finish}`} · {statusLabel(unit.disposition, locale)}
         </li>)}</ul> : <p>{vi ? "Không có sản phẩm được phân công." : "No assigned items."}</p>}
       </section>
+      {data.trade_in && <TradeInPanel credit={data.trade_in} locale={locale} />}
       {data.state === "kept" && data.units.some(u => u.size) && <Evidence units={data.units} locale={locale} busy={busy} error={problem} save={body => act("/handover", body)} />}
       {data.units.map(unit => unit.owned_bike && <OwnedBikeEvidence key={unit.id} unit={unit} bike={unit.owned_bike}
         locale={locale} busy={busy} error={problem} save={body => act("/handover", body)} />)}
@@ -198,6 +201,15 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
       </section>)}
     </div>}
   </>;
+}
+
+function TradeInPanel({ credit, locale }: { credit: TradeInCredit; locale: Locale }) {
+  const vi = locale === "vi";
+  const store = useStores()?.find((item) => item.id === credit.store_id);
+  return <section className="admin-panel"><h2>{vi ? "Thu cũ đổi mới" : "Trade-in"}</h2>
+    <p><strong>{credit.bike}</strong> · {formatPrice(credit.amount_minor, locale, credit.currency)}</p>
+    <p>{vi ? "Cửa hàng báo giá" : "Quoted by"}: {store ? storeName(store, locale) : credit.store_id}</p>
+  </section>;
 }
 
 function Evidence({ units, locale, busy, error, save }: {

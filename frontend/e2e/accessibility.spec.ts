@@ -3,7 +3,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const pages = [
   "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/fit", "/bench",
-  "/cart", "/checkout", "/account/login", "/stores", "/workshop", "/journal", "/assistant", "/support",
+  "/cart", "/checkout", "/account/login", "/stores", "/workshop", "/test-ride", "/journal", "/assistant", "/support",
 ];
 
 async function check(page: Page, path: string) {
@@ -89,7 +89,7 @@ for (const path of ["/account", "/account/security", "/me/bikes", "/cart", "/che
 
 for (const path of [
   "/admin/orders", "/admin/orders/:id", "/admin/pickup-queue", "/admin/stock", "/admin/pickup-calendar", "/admin/delivery-areas",
-  "/admin/delivery-fees", "/admin/workshop-calendar", "/admin/workshop/assessments", "/admin/support", "/admin/users",
+  "/admin/delivery-fees", "/admin/workshop-calendar", "/admin/workshop/assessments", "/admin/trade-ins", "/admin/support", "/admin/users",
   "/admin/account-deletions", "/admin/revenue", "/admin/assistant", "/admin/discounts", "/admin/rewards", "/admin/audit",
   "/admin/csv", "/admin/products", "/admin/products/giant-defy-advanced-2", "/admin/products/giant-defy-advanced-2/photos",
   "/admin/categories", "/admin/journal", "/admin/journal/edit",

@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
@@ -47,28 +47,35 @@ def start_upload(db: Session, order_id: UUID, request: Request) -> UUID:
             raise conflict("units_not_returnable")
         claim = db.get(OrderClaim, order.id)
         owner_id = claim.user_id if claim is not None else order.principal
-        # The order is locked, but the limit covers every order of the person.
-        lock_photo_limit(db, owner_id)
-        now = database_time(db)
-        recent = db.scalar(
-            select(func.count())
-            .select_from(ReturnPhoto)
-            .where(
-                ReturnPhoto.owner_id == owner_id,
-                ReturnPhoto.created_at > now - kept_for,
-            )
+        photo = ReturnPhoto(
+            order_id=order.id, owner_id=owner_id, created_at=count_upload(db, owner_id)
         )
-        if (recent or 0) >= max_uploads:
-            raise HTTPException(
-                429, {"code": "photo_limit"}, {"Retry-After": str(24 * 60 * 60)}
-            )
-        minute = now.replace(second=0, microsecond=0)
-        if count_attempt(db, f"photo:{owner_id}", minute) > uploads_per_minute:
-            raise HTTPException(429, {"code": "photo_rate"}, {"Retry-After": "60"})
-        photo = ReturnPhoto(order_id=order.id, owner_id=owner_id, created_at=now)
         db.add(photo)
         db.flush()
         return photo.id
+
+
+def count_upload(db: Session, owner_id: UUID) -> datetime:
+    """Every photo of a person counts, for returns and trade-ins alike."""
+    # The caller may hold one order, but the limit covers all of the person.
+    lock_photo_limit(db, owner_id)
+    now = database_time(db)
+    recent = db.scalar(
+        select(func.count())
+        .select_from(ReturnPhoto)
+        .where(
+            ReturnPhoto.owner_id == owner_id,
+            ReturnPhoto.created_at > now - kept_for,
+        )
+    )
+    if (recent or 0) >= max_uploads:
+        raise HTTPException(
+            429, {"code": "photo_limit"}, {"Retry-After": str(24 * 60 * 60)}
+        )
+    minute = now.replace(second=0, microsecond=0)
+    if count_attempt(db, f"photo:{owner_id}", minute) > uploads_per_minute:
+        raise HTTPException(429, {"code": "photo_rate"}, {"Retry-After": "60"})
+    return now
 
 
 def finish_upload(db: Session, photo_id: UUID, content: bytes) -> None:
@@ -156,6 +163,7 @@ def drop_left_photos(engine: Engine) -> None:
         db.execute(
             delete(ReturnPhoto).where(
                 ReturnPhoto.claim_id.is_(None),
+                ReturnPhoto.trade_in_id.is_(None),
                 ReturnPhoto.created_at < func.clock_timestamp() - kept_for,
             )
         )

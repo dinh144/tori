@@ -17,6 +17,7 @@ from tori.account_export import router as account_export_router
 from tori.account_security import router as account_security_router
 from tori.admin import router as admin_router
 from tori.admin_csv import router as admin_csv_router
+from tori.after_sale import router as after_sale_router
 from tori.aftercare import router as aftercare_router
 from tori.assistant import router as assistant_router
 from tori.assistant_ai import router as assistant_ai_router
@@ -132,6 +133,7 @@ app.include_router(handover_router, prefix="/api")
 app.include_router(journal_router, prefix="/api")
 app.include_router(rewards_router, prefix="/api")
 app.include_router(warranty_router, prefix="/api")
+app.include_router(after_sale_router, prefix="/api")
 
 
 @app.middleware("http")

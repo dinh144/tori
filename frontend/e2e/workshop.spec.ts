@@ -63,7 +63,7 @@ test("store staff creates a new repair quote version", async ({ page, baseURL })
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/me") return route.fulfill({ json: { role: "staff", email: "staff@example.test" } });
-    if (path === "/api/admin/workshop/assessments") return route.fulfill({ json: [{ id: "assessment", starts_at: "2099-06-01T08:00:00+07:00", state: "completed" }] });
+    if (path === "/api/admin/workshop/assessments") return route.fulfill({ json: [{ id: "assessment", service_code: "repair-assessment", starts_at: "2099-06-01T08:00:00+07:00", state: "completed" }] });
     if (path.endsWith("/quote")) return route.fulfill({ status: 404, json: { detail: { code: "repair_quote_not_found" } } });
     if (path.endsWith("/quotes")) {
       expect(route.request().postDataJSON()).toEqual({ previous_version: 0, reason: "Inspection complete", starts_at: "2099-06-01T09:00:00+07:00", lines: [line] });
@@ -98,7 +98,7 @@ test("resumed repair reports elapsed work without resubmitting consumed parts", 
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/me") return route.fulfill({ json: { role: "staff", email: "staff@example.test" } });
-    if (path === "/api/admin/workshop/assessments") return route.fulfill({ json: [{ id: "assessment", starts_at: quote.starts_at, state: "completed" }] });
+    if (path === "/api/admin/workshop/assessments") return route.fulfill({ json: [{ id: "assessment", service_code: "repair-assessment", starts_at: quote.starts_at, state: "completed" }] });
     if (path.endsWith("/quote")) return route.fulfill({ json: quote });
     if (path.endsWith("/repair-work")) {
       expect(route.request().postDataJSON()).toEqual({ version: 5, minutes_worked: 15, finished: false, used_parts: [] });

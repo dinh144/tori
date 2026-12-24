@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { formatPrice, type Locale } from "./api";
+import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { useStores } from "./use-stores";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { PageButtons } from "./staff-desk-controls";
@@ -15,7 +17,7 @@ type Store = { id: number; name_en: string; name_vi: string };
 type Service = { code: string; name_en: string; name_vi: string; assessment: boolean; price_vnd: number; minutes: number };
 type Catalogue = { services: Service[]; stores: Store[] };
 type Availability = { starts_at: string[]; service_revision: number };
-type Booking = { id: string; name: string; store_id: number; store_name_en: string; store_name_vi: string; service_code: string; revision: number; state: string; starts_at: string; ends_at: string };
+type Booking = { id: string; name: string; store_id: number; store_name_en: string; store_name_vi: string; service_code: string; revision: number; state: string; starts_at: string; ends_at: string; visit?: Record<string, string> | null };
 type Part = { variant_id: number; lot: string; quantity: number };
 type Line = { kind: "labour" | "part"; description: string; amount_vnd: number; minutes: number; part?: Part; fit_evidence_id?: number | null };
 type StaffBooking = Booking & { contact: string | null };
@@ -49,8 +51,11 @@ const when = (locale: Locale, date: string, dateStyle?: "medium") => new Intl.Da
 function errorCopy(cause: unknown, text: Text) {
   if (cause instanceof ApiError) {
     if (cause.code === "workshop_unavailable") return text("That time is no longer available. Choose another time.", "Khung giờ đó không còn trống. Vui lòng chọn giờ khác.");
-    if (cause.code === "assessment_day_limit") return text("This network has booked today's free assessments. Book again tomorrow, or visit or call the store.", "Mạng này đã đặt hết lượt kiểm tra miễn phí của hôm nay. Hãy đặt lại vào ngày mai, hoặc đến hay gọi cửa hàng.");
-    if (cause.code === "assessment_open_limit") return text("You already have two open assessments. Move or cancel one before booking another.", "Bạn đang có hai lịch kiểm tra chưa xong. Hãy đổi hoặc hủy một lịch trước khi đặt thêm.");
+    if (cause.code === "assessment_day_limit") return text("This network has booked today's free visits. Book again tomorrow, or visit or call the store.", "Mạng này đã đặt hết lượt hẹn miễn phí của hôm nay. Hãy đặt lại vào ngày mai, hoặc đến hay gọi cửa hàng.");
+    if (cause.code === "assessment_open_limit") return text("You already have two open bookings of this kind. Move or cancel one before booking another.", "Bạn đang có hai lịch loại này chưa xong. Hãy đổi hoặc hủy một lịch trước khi đặt thêm.");
+    if (cause.code === "test_ride_unavailable") return text("This bike is no longer on the floor at that store. Choose another bike or store.", "Cửa hàng này không còn mẫu xe đó để thử. Hãy chọn xe hoặc cửa hàng khác.");
+    if (cause.code === "first_service_unavailable") return text("This bike has no free first-year service left to book.", "Xe này không còn lượt bảo dưỡng năm đầu miễn phí để đặt.");
+    if (cause.code === "visit_after_deadline") return text("The free service ends before that time. Choose an earlier date.", "Lượt bảo dưỡng miễn phí hết hạn trước giờ đó. Hãy chọn ngày sớm hơn.");
     if (cause.status === 422) return text("Check the phone number or email and the time, then try again.", "Hãy kiểm tra số điện thoại hoặc email và giờ hẹn rồi thử lại.");
     if (cause.code === "staff_reschedule_required") return text("Contact the workshop to move an appointment within 24 hours.", "Vui lòng liên hệ xưởng để dời lịch trong vòng 24 giờ trước hẹn.");
     if (cause.code === "repair_quote_changed") return text("The quote changed. Review the current version before deciding.", "Báo giá đã thay đổi. Hãy xem phiên bản hiện tại trước khi quyết định.");
@@ -70,7 +75,7 @@ const scopes: Record<string, [string, string]> = {
   "build-check": ["Assembly and safety check.", "Lắp ráp và kiểm tra an toàn."],
 };
 
-function SlotPicker({ locale, service, stores, storeId, askContact, onPick, busy }: { locale: Locale; service: string; stores: Store[]; storeId?: number; askContact?: boolean; onPick: (store: number, start: string, revision: number, contact: string) => Promise<void>; busy: boolean }) {
+export function SlotPicker({ locale, service, stores, storeId, askContact, onPick, busy }: { locale: Locale; service: string; stores: Store[]; storeId?: number; askContact?: boolean; onPick: (store: number, start: string, revision: number, contact: string) => Promise<void>; busy: boolean }) {
   const text = language(locale);
   const [store, setStore] = useState(storeId ?? stores[0]?.id ?? 0);
   const [day, setDay] = useState(today);
@@ -117,7 +122,7 @@ export function Workshop({ locale }: { locale: Locale }) {
   return <section className="workshop-page">
     <p className="workshop-kicker">{text("TORI / SERVICE", "TORI / DỊCH VỤ")}</p>
     <h1>{text("Workshop", "Xưởng xe")}</h1>
-    <p>{text("Book a service at your local Tori workshop. Not sure what your bike needs? Start with a free assessment.", "Đặt lịch tại xưởng Tori. Chưa rõ xe cần làm gì? Hãy bắt đầu bằng buổi kiểm tra miễn phí.")}</p>
+    <p>{text("Book a service at your local Tori workshop. Not sure what your bike needs? Start with a free assessment.", "Đặt lịch tại xưởng Tori. Chưa rõ xe cần làm gì? Hãy bắt đầu bằng buổi kiểm tra miễn phí.")} <Link to="/test-ride">{text("Want to try a bike first? Book a free test ride.", "Muốn thử xe trước? Đặt lịch thử xe miễn phí.")}</Link></p>
     {error != null && <p role="alert">{errorCopy(error, text)}</p>}
     {!catalogue && error == null && <Loading locale={locale}><div className="workshop-services">{[1, 2, 3, 4, 5].map((item) =>
       <div className="workshop-panel workshop-shape" key={item}><Bars widths={[45, 70, 95, 80]} /></div>)}</div></Loading>}
@@ -220,6 +225,9 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
     {!booking && error == null && <Loading locale={locale} />}
     {booking && <article className="workshop-panel">
       <h2>{booking.service_code === "repair-assessment" ? text("Repair Assessment", "Kiểm tra trước khi sửa") : booking.name}</h2>
+      {booking.visit && <p>{[booking.visit[`name_${locale}`] ?? booking.visit.name, booking.visit.size, booking.visit.finish].filter(Boolean).join(" · ")}</p>}
+      {booking.service_code === "test-ride" && <p>{text("Free.", "Miễn phí.")}</p>}
+      {booking.service_code === "first-year-service" && <p>{text("Free first-year service. A missed visit uses it unless the store corrects it.", "Bảo dưỡng năm đầu miễn phí. Nếu vắng mặt, lượt này được tính là đã dùng trừ khi cửa hàng điều chỉnh.")}</p>}
       <p>{booking[`store_name_${locale}`]}</p>
       <p>{when(locale, booking.starts_at, "medium")}–{when(locale, booking.ends_at)} · {text("Vietnam time", "Giờ Việt Nam")}</p>
       <p role="status">{bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")}</p>
@@ -267,6 +275,7 @@ export function AssessmentDesk({ locale }: { locale: Locale }) {
   useEffect(() => { setBookings(undefined); setError(undefined); refresh(); }, [view, offset]);
   return <section className="workshop-page">
     <h1>{text("Repair assessment desk", "Tiếp nhận kiểm tra xe")}</h1>
+    <p>{text("Free visits: repair assessments, test rides and first-year services.", "Lịch miễn phí: kiểm tra trước khi sửa, thử xe và bảo dưỡng năm đầu.")}</p>
     {error != null && <p role="alert">{errorCopy(error, text)}</p>}
     <article className="workshop-panel">
       <h2>{text("Assessments", "Lịch kiểm tra")}</h2>
@@ -274,7 +283,7 @@ export function AssessmentDesk({ locale }: { locale: Locale }) {
         views={[["active", text("To do", "Cần làm")], ["completed", text("Inspected", "Đã kiểm tra")], ["closed", text("Cancelled or missed", "Đã hủy hoặc vắng")]]}>
       {!bookings ? error == null && <Loading locale={locale} /> : !bookings.length && <Nothing next={text("Choose another list above.", "Chọn danh sách khác ở trên.")}>{text("Nothing here.", "Không có lịch nào.")}</Nothing>}
       {bookings?.map((booking) => <Button key={booking.id} variant="outline" aria-pressed={booking.id === selected?.id} onClick={() => setSelected(booking)}>
-        {when(locale, booking.starts_at, "medium")} · {bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")} · {booking.id.slice(0, 8)}
+        {when(locale, booking.starts_at, "medium")} · {booking.name} · {bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")} · {booking.id.slice(0, 8)}
       </Button>)}
       <PageButtons locale={locale} offset={offset} go={setOffset} size={50} more={bookings?.length === 50} />
       </ViewTabs>
@@ -291,21 +300,23 @@ function AssessmentEditor({ locale, initial, onChange }: { locale: Locale; initi
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
-  useEffect(() => { readQuote<StaffQuote>(path).then(setQuote).catch(setError); }, [path]);
+  const repair = initial.service_code === "repair-assessment";
+  useEffect(() => { if (repair) readQuote<StaffQuote>(path).then(setQuote).catch(setError); else setQuote(null); }, [path, repair]);
   const act = async (callback: () => Promise<void>) => {
     setBusy(true); setError(undefined);
     try { await callback(); saved(text("Saved.", "Đã lưu.")); } catch (cause) { setError(cause); }
     finally { setBusy(false); }
   };
-  const editable = booking.state === "completed" && quote !== undefined;
+  const editable = repair && booking.state === "completed" && quote !== undefined;
   return <article className="workshop-panel">
-    <h2>{text("Assessment", "Kiểm tra xe")} {booking.id.slice(0, 8)}</h2>
+    <h2>{repair ? text("Assessment", "Kiểm tra xe") : initial.name} {booking.id.slice(0, 8)}</h2>
+    {initial.visit && <p>{[initial.visit[`name_${locale}`] ?? initial.visit.name, initial.visit.size, initial.visit.finish, initial.visit.sku].filter(Boolean).join(" · ")}</p>}
     <Link to={`/workshop/bookings/${booking.id}`}>{text("Customer booking link", "Liên kết lịch hẹn cho khách")}</Link>
     <p>{text("Contact", "Liên hệ")}: {initial.contact ?? text("Not recorded", "Chưa có")}</p>
     {error != null && <p role="alert">{errorCopy(error, text)}</p>}
     {(booking.state === "booked" || booking.state === "checked_in") && <WaitButton busy={busy} onClick={() => act(async () => {
       setBooking(await post<Booking>(`${path}/${booking.state === "booked" ? "check-in" : "complete"}`, { revision: booking.revision })); onChange();
-    })}>{booking.state === "booked" ? text("Check in bike", "Tiếp nhận xe") : text("Complete assessment", "Hoàn tất kiểm tra")}</WaitButton>}
+    })}>{booking.state === "booked" ? text("Check in bike", "Tiếp nhận xe") : repair ? text("Complete assessment", "Hoàn tất kiểm tra") : text("Complete visit", "Hoàn tất lịch hẹn")}</WaitButton>}
     {/* Without this a missed appointment stays at the top of the list. */}
     {booking.state === "booked" && Date.now() > Date.parse(booking.starts_at) + 15 * 60_000 && <WaitButton variant="outline" busy={busy} onClick={() => act(async () => {
       setBooking(await post<Booking>(`${path}/no-show`, { revision: booking.revision, reason: text("The customer did not arrive.", "Khách không đến.") })); onChange();
@@ -371,4 +382,87 @@ function PartFields({ locale, part, fit, update }: { locale: Locale; part: Part;
     <label>{text("Quantity", "Số lượng")}<Input type="number" min={1} max={100} value={part.quantity} required onChange={(event) => update({ part: { ...part, quantity: Number(event.target.value) } })} /></label>
     <label>{text("Reviewed fit evidence ID", "Mã bằng chứng lắp vừa đã duyệt")}<Input type="number" min={1} value={fit ?? ""} onChange={(event) => update({ fit_evidence_id: Number(event.target.value) || undefined })} /></label>
   </>;
+}
+
+/** Book a free visit: open a guest session if needed, then post once per choice with a stable key. */
+function useVisit(path: string) {
+  const navigate = useNavigate();
+  const replay = useRef<{ payload: string; key: string } | null>(null);
+  return async (body: object) => {
+    await post("/bookings/assessment-session", {});
+    const payload = JSON.stringify(body);
+    if (replay.current?.payload !== payload) replay.current = { payload, key: crypto.randomUUID() };
+    const booking = await post<Booking>(path, body, replay.current.key);
+    navigate(`/workshop/bookings/${booking.id}`);
+  };
+}
+
+type RideBike = { variant_id: number; product: string; name_en: string; name_vi: string; size: string | null; finish: string | null; store_id: number };
+
+export function TestRide({ locale }: { locale: Locale }) {
+  const text = language(locale);
+  const [params] = useSearchParams();
+  const product = params.get("product");
+  const stores = useStores();
+  const [bikes, setBikes] = useState<RideBike[]>();
+  const [error, setError] = useState<unknown>();
+  const [store, setStore] = useState(0);
+  const [variant, setVariant] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const book = useVisit("/bookings/test-rides");
+  useEffect(() => {
+    read<RideBike[]>(`/test-rides/bikes${product ? `?${new URLSearchParams({ product })}` : ""}`).then(setBikes).catch(setError);
+  }, [product]);
+  const chosen = store || stores?.find((item) => item.code === params.get("store"))?.id || bikes?.[0]?.store_id || 0;
+  const here = bikes?.filter((bike) => bike.store_id === chosen) ?? [];
+  const bike = here.find((item) => item.variant_id === variant) ?? here[0];
+  return <section className="workshop-page">
+    <p className="workshop-kicker">{text("TORI / TEST RIDE", "TORI / THỬ XE")}</p>
+    <h1>{text("Book a test ride", "Đặt lịch thử xe")}</h1>
+    <p>{text("Free, 30 minutes, at the store. Choose a bike the store has on the floor today and a time; no account needed.", "Miễn phí, 30 phút, tại cửa hàng. Chọn mẫu xe cửa hàng đang có và giờ hẹn; không cần tài khoản.")}</p>
+    {error != null && <p role="alert">{errorCopy(error, text)}</p>}
+    {(!bikes || !stores) && error == null && <Loading locale={locale} rows={3} />}
+    {bikes && stores && (!bikes.length ? <Nothing next={<Link to="/bikes">{text("See all bikes", "Xem tất cả xe")}</Link>}>{text("No store has this bike to ride right now.", "Hiện chưa cửa hàng nào có mẫu xe này để thử.")}</Nothing> : <>
+      <div className="workshop-panel workshop-fields">
+        <label>{text("Store", "Cửa hàng")}<NativeSelect value={chosen} onChange={(event) => { setStore(Number(event.target.value)); setVariant(0); }}>
+          {stores.filter((item) => bikes.some((row) => row.store_id === item.id)).map((item) => <NativeSelectOption key={item.id} value={item.id}>{item[`name_${locale}`]}</NativeSelectOption>)}
+        </NativeSelect></label>
+        <label>{text("Bike and size", "Xe và cỡ")}<NativeSelect value={bike?.variant_id ?? 0} onChange={(event) => setVariant(Number(event.target.value))}>
+          {here.map((item) => <NativeSelectOption key={item.variant_id} value={item.variant_id}>{[item[`name_${locale}`], item.size, item.finish].filter(Boolean).join(" · ")}</NativeSelectOption>)}
+        </NativeSelect></label>
+      </div>
+      {bike && <SlotPicker key={chosen} locale={locale} service="test-ride" stores={[]} storeId={chosen} askContact busy={busy} onPick={async (store_id, starts_at, service_revision, contact) => {
+        setBusy(true);
+        try { await book({ store_id, starts_at, service_revision, variant_id: bike.variant_id, contact }); } finally { setBusy(false); }
+      }} />}
+    </>)}
+  </section>;
+}
+
+type FirstVisit = { unit_id: string; name: string; size: string | null; received_at: string | null; until: string | null; booking_id: string | null; booking_state: string | null; can_book: boolean };
+
+/** The free first-year service of each bike on an order. */
+export function FirstService({ locale, path }: { locale: Locale; path: string }) {
+  const text = language(locale);
+  const stores = useStores();
+  const [units, setUnits] = useState<FirstVisit[]>();
+  const [open, setOpen] = useState("");
+  const [busy, setBusy] = useState(false);
+  const book = useVisit(`${path}/first-service`);
+  // An order the visitor cannot open shows its own error; this card then stays away.
+  useEffect(() => { read<FirstVisit[]>(`${path}/first-service`).then(setUnits).catch(() => setUnits([])); }, [path]);
+  if (!units?.length) return null;
+  return <section aria-labelledby="first-service">
+    <h2 id="first-service">{text("Free first-year service", "Bảo dưỡng năm đầu miễn phí")}</h2>
+    <p>{text("One free workshop service per bike in the first year after you receive it.", "Mỗi xe được một lần bảo dưỡng miễn phí tại xưởng trong năm đầu kể từ ngày nhận xe.")}</p>
+    <ul>{units.map((unit) => <li key={unit.unit_id}>
+      {[unit.name, unit.size].filter(Boolean).join(" · ")} · {unit.until ? `${text("Free until", "Miễn phí đến")} ${new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-GB", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium" }).format(new Date(unit.until))}` : text("Starts when you receive the bike", "Bắt đầu khi bạn nhận xe")}
+      {unit.booking_id && <> · {bookingStates[unit.booking_state ?? ""] ? text(...bookingStates[unit.booking_state ?? ""]) : ""} · <Link to={`/workshop/bookings/${unit.booking_id}`}>{text("View visit", "Xem lịch hẹn")}</Link></>}
+      {unit.can_book && <> · <Button variant="outline" aria-expanded={open === unit.unit_id} onClick={() => setOpen(open === unit.unit_id ? "" : unit.unit_id)}>{text("Book free service", "Đặt lịch bảo dưỡng")}</Button></>}
+      {open === unit.unit_id && stores && <SlotPicker locale={locale} service="first-year-service" stores={stores} busy={busy} onPick={async (store_id, starts_at, service_revision) => {
+        setBusy(true);
+        try { await book({ store_id, starts_at, service_revision, unit_id: unit.unit_id }); } finally { setBusy(false); }
+      }} />}
+    </li>)}</ul>
+  </section>;
 }

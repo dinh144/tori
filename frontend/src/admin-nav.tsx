@@ -17,6 +17,7 @@ const groups: { vi: string; en: string; items: Item[] }[] = [
   { vi: "Xưởng", en: "Workshop", items: [
     ["workshop/assessments", "Lịch kiểm tra xe", "Repair assessments"],
     ["workshop-calendar", "Lịch xưởng", "Workshop calendar"],
+    ["trade-ins", "Thu cũ đổi mới", "Trade-ins"],
   ] },
   { vi: "Kho và giao hàng", en: "Stock and delivery", items: [
     ["stock", "Kho hàng", "Inventory"],

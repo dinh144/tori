@@ -108,7 +108,8 @@ def assessment_access(
     db: Database, booking_id: UUID, request: Request, *, staff: bool
 ) -> Booking:
     booking, order = booking_access(db, booking_id, request, staff=staff)
-    if order is not None:
+    # Test rides and the free service are visits too, but never get a repair quote.
+    if order is not None or booking.service_code != "repair-assessment":
         raise HTTPException(404, detail={"code": "assessment_not_found"})
     return booking
 

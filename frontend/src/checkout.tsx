@@ -9,6 +9,7 @@ import { Button } from "./components/ui/button";
 import { FieldError } from "./components/ui/field";
 import { Input } from "./components/ui/input";
 import { RewardRules, rewardNumber, WaitingPoints, type Wallet } from "./rewards";
+import { handoverNote, type TradeIn } from "./trade-in";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { PaymentConfirmation, testMode } from "./payment-confirmation";
 import { cardConfirmation as confirmation } from "./card-confirmation";
@@ -28,6 +29,7 @@ interface Offer {
   discount_minor: number;
   reward_minor?: number;
   reward_earn_points?: number;
+  trade_in_minor?: number;
   total_minor: number;
   rate_stale: boolean;
   transfer_days: [number, number] | null;
@@ -53,6 +55,7 @@ interface Draft {
   address: string;
   codes: string[];
   points?: string;
+  tradeIn?: string;
   slots: Slot[];
   slot: string;
   preview?: Preview;
@@ -62,7 +65,7 @@ interface Draft {
 
 const contactFields = ["name", "email", "phone"] as const;
 // The request field that the server names in a 422, and the input it belongs to.
-const serverFields = { name: "name", email: "email", phone: "phone", pickup_store_id: "store", pickup_slot_id: "slot", delivery_locality: "province", delivery_address: "address", discount_codes: "code", reward_points: "points" } as const;
+const serverFields = { name: "name", email: "email", phone: "phone", pickup_store_id: "store", pickup_slot_id: "slot", delivery_locality: "province", delivery_address: "address", discount_codes: "code", reward_points: "points", trade_in_id: "tradeIn" } as const;
 type Field = (typeof serverFields)[keyof typeof serverFields] | "ward";
 
 const wrongContact = (contact: Draft["contact"]) => contactFields.filter((field) =>
@@ -72,14 +75,14 @@ const messages = {
   vi: {
     linkedBikeUnavailable: "Xe đạp liên kết không còn khả dụng. Hãy xóa phụ tùng liên kết đó khỏi giỏ hàng rồi thử lại.",
     fullStreetAddress: "Số nhà, tên đường và phường, xã hoặc đặc khu",
-    rewards: "Điểm thưởng", rewardPoints: "Điểm muốn dùng", rewardBalance: "Điểm đang có", rewardMost: "Đơn này dùng được tối đa", rewardFew: "Chưa đủ điểm hoặc tiền hàng để dùng điểm cho đơn này.", rewardOrCode: "Chỉ dùng được điểm hoặc mã giảm giá. Hãy để trống một trong hai.", rewardDiscount: "Giảm từ điểm thưởng", rewardEarn: "Điểm sẽ tích khi hoàn tất đơn", rewardError: "Không thể dùng số điểm này. Hãy xem số dư và điều kiện dùng điểm rồi thử lại.",
+    rewards: "Điểm thưởng", rewardPoints: "Điểm muốn dùng", rewardBalance: "Điểm đang có", rewardMost: "Đơn này dùng được tối đa", rewardFew: "Chưa đủ điểm hoặc tiền hàng để dùng điểm cho đơn này.", rewardOrCode: "Chỉ dùng được điểm hoặc mã giảm giá. Hãy để trống một trong hai.", rewardDiscount: "Giảm từ điểm thưởng", rewardEarn: "Điểm sẽ tích khi hoàn tất đơn", rewardError: "Không thể dùng số điểm này. Hãy xem số dư và điều kiện dùng điểm rồi thử lại.", tradeIn: "Khoản thu cũ", tradeInNone: "Không dùng", tradeInOnly: "Khoản thu cũ chỉ trừ vào giá xe đạp và không dùng chung với mã giảm giá hay điểm thưởng.", tradeInError: "Không thể dùng khoản thu cũ này. Đơn cần có xe đạp và không dùng mã giảm giá hay điểm thưởng.", tradeInDiscount: "Trừ khoản thu cũ",
     checkout: "Thanh toán", steps: ["Liên hệ", "Nhận hàng", "Kiểm tra đơn"], cart: "Quay lại giỏ hàng", back: "Quay lại", next: "Tiếp tục", review: "Kiểm tra đơn", empty: "Giỏ hàng đang trống.", fixCart: "Hãy sửa giỏ hàng rồi tiếp tục.",
     goodsOnly: "Mã giảm giá chỉ áp dụng cho sản phẩm, không áp dụng cho dịch vụ xưởng.", remainder: "Số tiền hoàn lại nếu vắng hẹn", minutes: (value: number) => `${value} phút`,
     workshopTerms: "Bạn có thể tự đổi lịch đến 24 giờ trước giờ hẹn; sau đó hãy nhờ xưởng hỗ trợ. Hủy trước giờ hẹn được hoàn toàn bộ tiền dịch vụ. Phí vắng hẹn là 30% số tiền dịch vụ đã trả và chỉ áp dụng khi nhân viên ghi nhận lý do từ 15 phút sau giờ hẹn.",
     refundTerms: "Tiền hoàn được xử lý sau khi xác nhận hủy hoặc ghi nhận vắng hẹn. Thời điểm tiền về thẻ tùy thuộc vào ngân hàng. Nếu xưởng có lỗi hoặc ghi nhận vắng hẹn nhầm, bạn được hoàn đủ tiền dịch vụ; khoản hoàn trước đó sẽ được trừ khỏi số tiền còn phải hoàn.",
     complaints: "Nếu có tranh chấp về phí vắng hẹn, hãy liên hệ xưởng đã đặt và cung cấp mã đơn hàng để yêu cầu xem xét.",
     name: "Họ và tên", email: "Email", phone: "Điện thoại", method: "Cách nhận hàng", pickup: "Nhận tại cửa hàng", delivery: "Giao hàng", choose: "Chọn một mục", store: "Cửa hàng", province: "Tỉnh hoặc thành phố", ward: "Phường, xã hoặc đặc khu", placeSearch: "Gõ để tìm", noPlace: "Không tìm thấy", address: "Số nhà, tên đường", promos: "Có mã giảm giá?", code: "Mã giảm giá", addCode: "Thêm mã", removeCode: "Xóa mã", codeLimit: "Dùng được tối đa 3 mã.",
-    fix: { name: "Hãy nhập họ và tên.", email: "Hãy nhập đúng email, ví dụ ten@example.com.", phone: "Hãy nhập số điện thoại.", store: "Hãy chọn cửa hàng.", slot: "Hãy chọn giờ nhận hàng.", province: "Hãy chọn tỉnh hoặc thành phố trong danh sách.", ward: "Hãy chọn phường, xã hoặc đặc khu trong danh sách.", address: "Hãy nhập số nhà và tên đường.", code: "Mã này không dùng được hoặc đã có trong danh sách.", points: "Hãy nhập số điểm trong mức được dùng cho đơn này, hoặc để trống." }, slots: "Giờ nhận hàng", noSlots: "Chưa có giờ nhận hàng phù hợp. Hãy chọn cửa hàng khác hoặc giao hàng.",
+    fix: { name: "Hãy nhập họ và tên.", email: "Hãy nhập đúng email, ví dụ ten@example.com.", phone: "Hãy nhập số điện thoại.", store: "Hãy chọn cửa hàng.", slot: "Hãy chọn giờ nhận hàng.", province: "Hãy chọn tỉnh hoặc thành phố trong danh sách.", ward: "Hãy chọn phường, xã hoặc đặc khu trong danh sách.", address: "Hãy nhập số nhà và tên đường.", code: "Mã này không dùng được hoặc đã có trong danh sách.", points: "Hãy nhập số điểm trong mức được dùng cho đơn này, hoặc để trống.", tradeIn: "Hãy chọn lại khoản thu cũ hoặc không dùng." }, slots: "Giờ nhận hàng", noSlots: "Chưa có giờ nhận hàng phù hợp. Hãy chọn cửa hàng khác hoặc giao hàng.",
     transfer: (minimum: number, maximum: number) => `Chuyển hàng trong ${minimum}–${maximum} ngày. Chọn giờ nhận sau khi cửa hàng báo hàng đã đến.`,
     loading: "Đang tải…", retry: "Thử lại", error: "Không thể hoàn tất yêu cầu. Hãy thử lại.", cartError: "Không thể tải giỏ hàng.", changed: "Giỏ hàng hoặc báo giá đã thay đổi. Hãy kiểm tra lại cách nhận hàng.", unavailable: "Lựa chọn này không còn hàng hoặc không còn chỗ. Hãy chọn lại.", rate: "Chưa có tỷ giá USD. Hãy chuyển sang Tiếng Việt · VND để tiếp tục.", stale: "Đang dùng tỷ giá gần nhất có sẵn.", deliveryError: "Không thể giao các sản phẩm này đến khu vực đã chọn. Hãy thử nhận tại cửa hàng.", discountError: "Không thể áp dụng các mã giảm giá đã nhập.", cardUnavailable: "Thanh toán bằng thẻ hiện chưa sẵn sàng. Đơn chưa được đặt và hàng chưa được giữ. Hãy thử lại sau.",
     discount: "Giảm giá", fee: "Phí giao hàng", total: "Tổng thanh toán", expiry: "Báo giá có hiệu lực đến", reserved: "Hàng và lịch được giữ trong 30 phút khi bắt đầu thanh toán. Nếu xác nhận đến muộn, đơn chỉ được giữ khi vẫn còn hàng và chỗ; nếu không, khoản thanh toán được hoàn lại toàn bộ.", pay: "Tiếp tục thanh toán bằng thẻ", free: "Đặt đơn không cần thanh toán", errors: "Hãy kiểm tra lại các thông tin đã nhập.", consent: "Tôi đã đọc và đồng ý với điều kiện trả hàng đối với phụ kiện đã lắp.", noShow: "Phí vắng hẹn", promised: "Dự kiến giao", workshopOnly: "Đơn này chỉ gồm dịch vụ xưởng.", kept: "Đơn hàng đã được xác nhận", pending: "Đơn hàng đang chờ xác nhận", reference: "Mã đơn hàng", unresolved: "Chưa xác nhận đã thanh toán. Không thanh toán lại cho cùng đơn hàng.",
@@ -87,21 +90,21 @@ const messages = {
   en: {
     linkedBikeUnavailable: "The linked bike is no longer available. Remove the linked part from your cart and try again.",
     fullStreetAddress: "House number, street, and ward, commune or special zone",
-    rewards: "Reward points", rewardPoints: "Points to use", rewardBalance: "Available points", rewardMost: "Most you can use on this order", rewardFew: "You do not have enough points, or enough goods in the cart, to use points on this order.", rewardOrCode: "Use either points or discount codes. Leave one of them empty.", rewardDiscount: "Points discount", rewardEarn: "Points you earn when the order is finished", rewardError: "These points cannot be used. Check your balance and the terms, then try again.",
+    rewards: "Reward points", rewardPoints: "Points to use", rewardBalance: "Available points", rewardMost: "Most you can use on this order", rewardFew: "You do not have enough points, or enough goods in the cart, to use points on this order.", rewardOrCode: "Use either points or discount codes. Leave one of them empty.", rewardDiscount: "Points discount", rewardEarn: "Points you earn when the order is finished", rewardError: "These points cannot be used. Check your balance and the terms, then try again.", tradeIn: "Trade-in credit", tradeInNone: "Do not use", tradeInOnly: "Trade-in credit comes off bikes only and cannot be combined with discount codes or points.", tradeInError: "This trade-in credit cannot be used. The order needs a bike and no discount codes or points.", tradeInDiscount: "Trade-in credit",
     checkout: "Checkout", steps: ["Contact", "Fulfilment", "Review"], cart: "Back to cart", back: "Back", next: "Continue", review: "Review order", empty: "Your cart is empty.", fixCart: "Change your cart, then continue.",
     goodsOnly: "Discount codes apply to goods only, not workshop services.", remainder: "No-show refund", minutes: (value: number) => `${value} min`,
     workshopTerms: "Move your booking online up to 24 hours before it starts. After that, ask the shop. Cancel before the start for a full service refund. The 30% no-show fee applies only if staff record a reason at least 15 minutes after the scheduled start.",
     refundTerms: "Refunds are processed after cancellation is confirmed or a no-show is recorded. When the credit reaches your card depends on your bank. If the shop is at fault or marked you absent in error, you are entitled to a full service refund, less any amount already refunded.",
     complaints: "To dispute a no-show fee, contact the shop you booked with and give your order reference so they can review it.",
     name: "Full name", email: "Email", phone: "Phone", method: "Fulfilment method", pickup: "Store pickup", delivery: "Delivery", choose: "Choose an option", store: "Store", province: "Province or city", ward: "Ward, commune or special zone", placeSearch: "Type to search", noPlace: "No match", address: "House number and street", promos: "Have a discount code?", code: "Discount code", addCode: "Add code", removeCode: "Remove code", codeLimit: "You can use up to 3 codes.",
-    fix: { name: "Enter your full name.", email: "Enter a valid email, for example name@example.com.", phone: "Enter your phone number.", store: "Choose a store.", slot: "Choose a pickup time.", province: "Choose a province or city from the list.", ward: "Choose a ward, commune or special zone from the list.", address: "Enter your house number and street.", code: "This code cannot be used or is already in the list.", points: "Enter points within the limits for this order, or leave this empty." }, slots: "Pickup time", noSlots: "No eligible pickup times. Choose another store or try delivery.",
+    fix: { name: "Enter your full name.", email: "Enter a valid email, for example name@example.com.", phone: "Enter your phone number.", store: "Choose a store.", slot: "Choose a pickup time.", province: "Choose a province or city from the list.", ward: "Choose a ward, commune or special zone from the list.", address: "Enter your house number and street.", code: "This code cannot be used or is already in the list.", points: "Enter points within the limits for this order, or leave this empty.", tradeIn: "Choose the trade-in credit again, or do not use it." }, slots: "Pickup time", noSlots: "No eligible pickup times. Choose another store or try delivery.",
     transfer: (minimum: number, maximum: number) => `Transfer takes ${minimum}–${maximum} days. Choose a pickup time once the store confirms arrival.`,
     loading: "Loading…", retry: "Try again", error: "Could not complete your request. Try again.", cartError: "Could not load your cart.", changed: "Your cart or quote changed. Review fulfilment again.", unavailable: "Stock or appointments are no longer available for this selection. Choose again.", rate: "USD pricing is unavailable. Switch to Tiếng Việt · VND to continue.", stale: "Using the last available exchange rate.", deliveryError: "These items cannot ship to the selected area. Try store pickup.", discountError: "The entered discount codes cannot be applied.", cardUnavailable: "Card payment is not available right now. No order was placed and nothing is held. Try again later.",
     discount: "Discount", fee: "Delivery fee", total: "Total", expiry: "Quote valid until", reserved: "Stock and appointments are held for 30 minutes when payment starts. A late confirmation keeps the order only if stock and appointments are still available; otherwise, the whole payment is refunded.", pay: "Continue to card payment", free: "Place order without payment", errors: "Check the details you entered.", consent: "I have read and agree to the fitted-accessory return terms.", noShow: "No-show fee", promised: "Estimated delivery", workshopOnly: "This order contains workshop services only.", kept: "Order confirmed", pending: "Order awaiting confirmation", reference: "Order reference", unresolved: "Payment is not confirmed. Do not repay the same order.",
   },
 };
 
-type ErrorCode = "error" | "changed" | "unavailable" | "linkedBikeUnavailable" | "rate" | "deliveryError" | "discountError" | "rewardError" | "cardUnavailable" | "errors";
+type ErrorCode = "error" | "changed" | "unavailable" | "linkedBikeUnavailable" | "rate" | "deliveryError" | "discountError" | "rewardError" | "tradeInError" | "cardUnavailable" | "errors";
 
 const serverWrong = (error: ShopApiError) => error.fields.flatMap((field) => serverFields[field as keyof typeof serverFields] ?? []);
 
@@ -171,6 +174,8 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   const [codes, setCodes] = useState(draft?.codes ?? []);
   const [wallet, setWallet] = useState<Wallet>();
   const [rewardPoints, setRewardPoints] = useState(draft?.points ?? "");
+  const [credits, setCredits] = useState<TradeIn[]>([]);
+  const [tradeIn, setTradeIn] = useState(draft?.tradeIn ?? "");
   const [typedCode, setTypedCode] = useState("");
   const [promoOpen, setPromoOpen] = useState(false);
   const [slots, setSlots] = useState(draft?.slots ?? []);
@@ -206,8 +211,8 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   const rewardTerms = wallet?.terms;
 
   useEffect(() => {
-    writeDraft(checkoutId, { contact, ready, method: chosenMethod, store, province: provinceCode, ward, address, codes, points: rewardPoints, slots, slot, preview: savedPreview, quote: savedQuote, submitted } satisfies Draft);
-  }, [checkoutId, contact, ready, chosenMethod, store, provinceCode, ward, address, codes, rewardPoints, slots, slot, savedPreview, savedQuote, submitted]);
+    writeDraft(checkoutId, { contact, ready, method: chosenMethod, store, province: provinceCode, ward, address, codes, points: rewardPoints, tradeIn, slots, slot, preview: savedPreview, quote: savedQuote, submitted } satisfies Draft);
+  }, [checkoutId, contact, ready, chosenMethod, store, provinceCode, ward, address, codes, rewardPoints, tradeIn, slots, slot, savedPreview, savedQuote, submitted]);
   useEffect(() => {
     place.current = location.key;
     return () => { place.current = ""; };
@@ -222,9 +227,11 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   });
   useEffect(() => {
     let active = true;
+    // A guest gets 401 here; only members can have trade-in credit, so ask for it after.
     void shopRequest<Wallet>("/me/rewards").then((result) => {
       if (active) setWallet(result);
-    }, () => undefined);
+      return shopRequest<TradeIn[]>("/me/trade-ins").then((rows) => { if (active) setCredits(rows.filter((row) => row.usable)); });
+    }).catch(() => undefined);
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -327,6 +334,12 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     } else if (code === "payment_unavailable") {
       requestKey.current = undefined;
       setError("cardUnavailable");
+    } else if (code.startsWith("trade_in")) {
+      clearOffer();
+      requestKey.current = undefined;
+      goTo(1);
+      setTradeIn("");
+      setError("tradeInError", 1);
     } else if (code.includes("reward")) {
       clearOffer();
       requestKey.current = undefined;
@@ -365,6 +378,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     const base = {
       checkout_id: cart.checkout_id, revision: cart.revision, locale, discount_codes: physical ? allCodes : [],
       ...(physical && points ? { reward_points: Number(points) } : {}),
+      ...(physical && credit ? { trade_in_id: credit.id } : {}),
       ...(physical && method === "pickup" ? { pickup_store_id: Number(store) } : {}),
       ...(physical && method === "delivery" ? { delivery_locality: province?.code, delivery_address: fullAddress } : {}),
     };
@@ -432,6 +446,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   // The points of a restored draft count until the wallet says that this order cannot use any.
   const points = !wallet || (rewardTerms && usablePoints >= rewardTerms.min_points) ? rewardPoints : "";
   const hasCode = codes.length > 0 || !!typedCode.trim();
+  const credit = credits.find((row) => row.id === tradeIn);
   const terms = quote?.services.find((service) => service.fitted_return_terms)?.fitted_return_terms;
   const currencyChanged = !!quote && quote.currency !== (locale === "vi" ? "VND" : "USD") && !requestKey.current;
   const cardMissing = !!quote && quote.total_minor > 0 && !cardReady;
@@ -492,11 +507,11 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
             {codes.map((code) => <div className="toolbar" key={code}><strong>{code}</strong>
               <Button type="button" variant="ghost" aria-label={`${text.removeCode} ${code}`} onClick={() => { setCodes(codes.filter((item) => item !== code)); clearOffer(); }}>{text.removeCode}</Button></div>)}
             {codes.length >= 3 ? <p>{text.codeLimit}</p> : promoOpen || codes.length ? <>
-              <label>{text.code}<Input {...mark("code")} disabled={!!points} autoFocus={promoOpen} autoComplete="off" maxLength={80} value={typedCode}
+              <label>{text.code}<Input {...mark("code")} disabled={!!points || !!credit} autoFocus={promoOpen} autoComplete="off" maxLength={80} value={typedCode}
                 onChange={(event) => { setTypedCode(event.target.value); fixed("code"); }}
                 onKeyDown={(event) => { if (event.key === "Enter" && typedCode.trim()) { event.preventDefault(); addCode(); } }} /></label>{hint("code")}
-              <Button type="button" variant="outline" disabled={!!points || !typedCode.trim()} onClick={addCode}>{text.addCode}</Button>
-            </> : <Button type="button" variant="link" disabled={!!points} aria-expanded={false} onClick={() => setPromoOpen(true)}>{text.promos}</Button>}
+              <Button type="button" variant="outline" disabled={!!points || !!credit || !typedCode.trim()} onClick={addCode}>{text.addCode}</Button>
+            </> : <Button type="button" variant="link" disabled={!!points || !!credit} aria-expanded={false} onClick={() => setPromoOpen(true)}>{text.promos}</Button>}
           </>}
           {!!cart.lines.length && wallet && rewardTerms && <fieldset className="checkout-fields"><legend>{text.rewards}</legend>
             <p>{text.rewardBalance}: {rewardNumber(wallet.balance, locale)}</p>
@@ -504,9 +519,16 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
             <RewardRules terms={rewardTerms} locale={locale} />
             {usablePoints < rewardTerms.min_points ? <p>{text.rewardFew}</p> : <>
               <p>{text.rewardMost}: {rewardNumber(usablePoints, locale)}</p>
-              <label>{text.rewardPoints}<Input {...mark("points")} type="number" inputMode="numeric" min={rewardTerms.min_points} max={usablePoints} disabled={hasCode} value={rewardPoints} onChange={(event) => { setRewardPoints(event.target.value); fixed("points"); clearOffer(); }} /></label>{hint("points")}
+              <label>{text.rewardPoints}<Input {...mark("points")} type="number" inputMode="numeric" min={rewardTerms.min_points} max={usablePoints} disabled={hasCode || !!credit} value={rewardPoints} onChange={(event) => { setRewardPoints(event.target.value); fixed("points"); clearOffer(); }} /></label>{hint("points")}
               {(hasCode || !!points) && <p>{text.rewardOrCode}</p>}
             </>}
+          </fieldset>}
+          {!!cart.lines.length && credits.length > 0 && <fieldset className="checkout-fields"><legend>{text.tradeIn}</legend>
+            <label>{text.tradeIn}<NativeSelect {...mark("tradeIn")} value={tradeIn} disabled={hasCode || !!points} onChange={(event) => { setTradeIn(event.target.value); fixed("tradeIn"); clearOffer(); }}>
+              <NativeSelectOption value="">{text.tradeInNone}</NativeSelectOption>
+              {credits.map((row) => <NativeSelectOption key={row.id} value={row.id}>{row.bike} · {formatPrice(row.credit_vnd ?? 0, locale, "VND")}</NativeSelectOption>)}
+            </NativeSelect></label>{hint("tradeIn")}
+            <p>{text.tradeInOnly}</p><p>{handoverNote(locale, method === "pickup")}</p>
           </fieldset>}
           <div className="toolbar"><Button type="button" variant="outline" onClick={() => goTo(0)}>{text.back}</Button>
             <Button type="submit" disabled={problems.length > 0 || (!!cart.lines.length && method === "pickup" && (stores.length === 0 || (!!preview && !slots.length)))}>{text.review}</Button></div>
@@ -523,7 +545,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
           return <li key={`${line.sku}:${line.store_id}`}>{(locale === "vi" ? item?.name_vi : item?.name_en) ?? line.sku} · {line.quantity} × {money(line.unit_minor)}</li>;
         })}{quote.services.map((service) => <li key={service.id}>{service.name} · {timestamp(service.starts_at, locale)} · {text.minutes((Date.parse(service.ends_at) - Date.parse(service.starts_at)) / 60_000)} · {money(service.net_minor)}<small> · {text.noShow}: {money(service.no_show_fee_minor)} · {text.remainder}: {money(service.no_show_refund_minor)}</small></li>)}</ul>
         {quote.services.length > 0 && <><p>{text.workshopTerms}</p><p>{text.refundTerms}</p><p>{text.complaints}</p><p>{text.goodsOnly}</p></>}
-        <dl className="checkout-totals"><dt>{text.fee}</dt><dd>{money(quote.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(quote.discount_minor)}</dd>{!!quote.reward_minor && <><dt>{text.rewardDiscount}</dt><dd>{money(quote.reward_minor)}</dd></>}<dt><strong>{text.total}</strong></dt><dd><strong>{money(quote.total_minor)}</strong></dd>{!!quote.reward_earn_points && <><dt>{text.rewardEarn}</dt><dd>{rewardNumber(quote.reward_earn_points, locale)}</dd></>}</dl>
+        <dl className="checkout-totals"><dt>{text.fee}</dt><dd>{money(quote.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(quote.discount_minor)}</dd>{!!quote.reward_minor && <><dt>{text.rewardDiscount}</dt><dd>{money(quote.reward_minor)}</dd></>}{!!quote.trade_in_minor && <><dt>{text.tradeInDiscount}</dt><dd>{money(quote.trade_in_minor)}</dd></>}<dt><strong>{text.total}</strong></dt><dd><strong>{money(quote.total_minor)}</strong></dd>{!!quote.reward_earn_points && <><dt>{text.rewardEarn}</dt><dd>{rewardNumber(quote.reward_earn_points, locale)}</dd></>}</dl>
         {quote.rate_stale && <p>{text.stale}</p>}
         {currencyChanged && <p role="alert">{text.changed}</p>}
         <p>{text.expiry}: <time dateTime={quote.expires_at}>{timestamp(quote.expires_at, locale)}</time></p>

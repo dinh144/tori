@@ -57,6 +57,7 @@ from tori.models import (
 from tori.models import Session as LoginSession
 from tori.rates import charge_minor, database_time, latest_rate, local_time
 from tori.rewards import active_rule, balance, earned_points, reward_value
+from tori.trade_in_credit import usable_trade_in
 from tori.workshop import (
     CartServiceView,
     FittedReturnTerms,
@@ -163,6 +164,7 @@ class QuoteRequest(CartRevision):
     delivery_locality: str | None = Field(default=None, min_length=1, max_length=128)
     delivery_address: str | None = Field(default=None, min_length=1, max_length=500)
     reward_points: int = Field(default=0, strict=True, ge=0, le=2_147_483_647)
+    trade_in_id: UUID | None = None
 
     discount_codes: list[Annotated[str, Field(max_length=80)]] = Field(
         default_factory=list, max_length=3
@@ -243,6 +245,8 @@ class CheckoutOffer(BaseModel):
     reward_vnd: int = 0
     reward_minor: int = 0
     reward_earn_points: int = 0
+    trade_in_id: UUID | None = None
+    trade_in_minor: int = 0
     transfer_days: tuple[int, int] | None
     allocations: list[Allocation]
     total_minor: int
@@ -806,6 +810,11 @@ def project_checkout(
         or data.reward_points > balance(db, checkout.user_id, now)
     ):
         raise conflict("reward_balance_changed", revision=cart.revision)
+    credit = (
+        usable_trade_in(db, checkout.user_id, data.trade_in_id, cart.revision)
+        if data.trade_in_id is not None
+        else None
+    )
     offer = quote_view(
         data,
         snapshot,
@@ -816,6 +825,7 @@ def project_checkout(
         now,
         services,
         rule,
+        trade_in_vnd=credit.credit_vnd if credit is not None else None,
     )
     slot = None
     earliest = None
@@ -1065,6 +1075,7 @@ def quote_view(
     reward_rule: RewardRule | None = None,
     *,
     delivery_day: date | None = None,
+    trade_in_vnd: int | None = None,
 ) -> CheckoutOffer:
     if not cart.lines and not services:
         raise conflict("cart_empty", revision=cart.revision)
@@ -1264,13 +1275,37 @@ def quote_view(
         )
         if not reward_minor:
             raise conflict("reward_below_minimum", revision=cart.revision)
+    # Trade-in credit goes on the bikes alone and never past their price.
+    bikes = {item.sku for item in cart.lines if item._product_kind == "bike"}
+    trade_in_minor = 0
+    if data.trade_in_id is not None:
+        assert trade_in_vnd is not None
+        if data.discount_codes or data.reward_points:
+            raise conflict("trade_in_with_discount", revision=cart.revision)
+        trade_in_minor = min(
+            charge_minor(trade_in_vnd, rate),
+            sum(
+                item.quantity * item.unit_minor
+                for item in allocations
+                if item.sku in bikes
+            ),
+        )
+        if not trade_in_minor:
+            raise conflict("trade_in_needs_bike", revision=cart.revision)
     if reward_rule is not None and reward_rule.earn_vnd is not None:
         reward_earn = earned_points(
-            reward_rule.earn_vnd, gross_minor - saving - reward_minor, rate
+            reward_rule.earn_vnd,
+            gross_minor - saving - reward_minor - trade_in_minor,
+            rate,
         )
     shares = allocate_discount(
-        [(item.unit_minor, item.quantity) for item in allocations],
-        saving + reward_minor,
+        [
+            (item.unit_minor, item.quantity)
+            if not trade_in_minor or item.sku in bikes
+            else (0, 0)
+            for item in allocations
+        ],
+        saving + reward_minor + trade_in_minor,
     )
     for allocation, (base, extra) in zip(allocations, shares, strict=True):
         allocation.unit_discount_minor = base
@@ -1279,6 +1314,7 @@ def quote_view(
         gross_minor
         - saving
         - reward_minor
+        - trade_in_minor
         + fee_minor
         + sum(row.net_minor for row in services)
     )
@@ -1337,6 +1373,8 @@ def quote_view(
         reward_minor=reward_minor,
         reward_vnd=reward_vnd,
         reward_earn_points=reward_earn,
+        trade_in_id=data.trade_in_id,
+        trade_in_minor=trade_in_minor,
         total_minor=total,
         payment_method=data.payment_method,
         services=services,

@@ -10,6 +10,7 @@ import { Button } from "./components/ui/button";
 import { thumbnail } from "./media";
 import { rewardNumber } from "./rewards";
 import { OrderWarranty } from "./warranty";
+import { FirstService } from "./workshop";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Loading, WaitButton } from "./states";
 import { GuestDone } from "./guest-done";
@@ -24,6 +25,7 @@ interface Order {
   discount_minor: number;
   reward_points?: number;
   reward_minor?: number;
+  trade_in_minor?: number;
   appointment: { state: string; starts_at: string | null; ready?: boolean } | null;
   pickup_store_id: number | null;
   pickup_earliest_at: string | null;
@@ -42,13 +44,13 @@ const copy = {
   vi: {
     resume: "Tiếp tục thanh toán bằng thẻ",
     pendingPayment: "Chưa xác nhận đã thanh toán. Đừng đặt lại đơn hàng.",
-    title: "Chi tiết đơn hàng", unavailable: "Không thể mở đơn hàng. Nếu đơn thuộc tài khoản của bạn, hãy đăng nhập. Nếu bạn mua không cần tài khoản, hãy tìm lại đơn bằng email đã đặt và mã đơn hàng trong địa chỉ trang này.", find: "Tìm đơn hàng mua không cần tài khoản", refresh: "Cập nhật trạng thái", reference: "Mã đơn hàng", details: "Xem chi tiết đơn hàng", total: "Tổng đơn hàng", fee: "Phí giao hàng", discount: "Giảm giá", rewards: "Giảm từ điểm thưởng", goods: "Sản phẩm", pickup: "Nhận tại cửa hàng", shipments: "Giao hàng", transfers: "Chuyển hàng", workshop: "Lịch xưởng", refunds: "Hoàn tiền", promise: "Dự kiến", tracking: "Mã vận đơn", choose: "Chọn giờ nhận hàng", book: "Đặt giờ nhận", retry: "Không thể đặt giờ này. Hãy kiểm tra lại trạng thái và chọn giờ khác.", noSlots: "Chưa có giờ nhận hàng.", payment: "Chưa xác nhận đã thanh toán. Không thanh toán lại cho cùng đơn hàng.",
+    title: "Chi tiết đơn hàng", unavailable: "Không thể mở đơn hàng. Nếu đơn thuộc tài khoản của bạn, hãy đăng nhập. Nếu bạn mua không cần tài khoản, hãy tìm lại đơn bằng email đã đặt và mã đơn hàng trong địa chỉ trang này.", find: "Tìm đơn hàng mua không cần tài khoản", refresh: "Cập nhật trạng thái", reference: "Mã đơn hàng", details: "Xem chi tiết đơn hàng", total: "Tổng đơn hàng", fee: "Phí giao hàng", discount: "Giảm giá", rewards: "Giảm từ điểm thưởng", tradeIn: "Trừ khoản thu cũ", goods: "Sản phẩm", pickup: "Nhận tại cửa hàng", shipments: "Giao hàng", transfers: "Chuyển hàng", workshop: "Lịch xưởng", refunds: "Hoàn tiền", promise: "Dự kiến", tracking: "Mã vận đơn", choose: "Chọn giờ nhận hàng", book: "Đặt giờ nhận", retry: "Không thể đặt giờ này. Hãy kiểm tra lại trạng thái và chọn giờ khác.", noSlots: "Chưa có giờ nhận hàng.", payment: "Chưa xác nhận đã thanh toán. Không thanh toán lại cho cùng đơn hàng.",
     statuses: { pending: "Đơn hàng đang chờ xác nhận", checking: "Đang kiểm tra thanh toán", kept: "Đơn hàng đã được xác nhận", closed: "Đơn hàng đã đóng", held: "Đang giữ chỗ", booked: "Đã đặt lịch", ready: "Sẵn sàng để nhận", collected: "Đã nhận hàng", released: "Đã hủy giữ chỗ", preparing: "Đang chuẩn bị", shipped: "Đã gửi", delivered: "Đã giao", cancelled: "Đã hủy", in_transit: "Đang chuyển", arrived: "Đã đến", checked_in: "Đã đến xưởng", completed: "Đã hoàn tất", expired: "Đã hết hạn", succeeded: "Đã hoàn tiền", failed: "Không thành công", needs_review: "Đang xem xét" },
   },
   en: {
     resume: "Resume card payment",
     pendingPayment: "Payment is not confirmed. Do not place another order.",
-    title: "Order details", unavailable: "Could not open this order. If it belongs to your account, sign in. If you ordered without an account, find it again with your email address and the order ID in this page's address.", find: "Find a guest order", refresh: "Refresh status", reference: "Order reference", details: "View order details", total: "Order total", fee: "Delivery fee", discount: "Discount", rewards: "Points discount", goods: "Items", pickup: "Store pickup", shipments: "Shipments", transfers: "Store transfers", workshop: "Workshop appointments", refunds: "Refunds", promise: "Estimated", tracking: "Tracking number", choose: "Choose a pickup time", book: "Book pickup", retry: "Could not book this time. Check the current status and choose another time.", noSlots: "No pickup times are available.", payment: "Payment is not confirmed. Do not repay the same order.",
+    title: "Order details", unavailable: "Could not open this order. If it belongs to your account, sign in. If you ordered without an account, find it again with your email address and the order ID in this page's address.", find: "Find a guest order", refresh: "Refresh status", reference: "Order reference", details: "View order details", total: "Order total", fee: "Delivery fee", discount: "Discount", rewards: "Points discount", tradeIn: "Trade-in credit", goods: "Items", pickup: "Store pickup", shipments: "Shipments", transfers: "Store transfers", workshop: "Workshop appointments", refunds: "Refunds", promise: "Estimated", tracking: "Tracking number", choose: "Choose a pickup time", book: "Book pickup", retry: "Could not book this time. Check the current status and choose another time.", noSlots: "No pickup times are available.", payment: "Payment is not confirmed. Do not repay the same order.",
     statuses: { pending: "Order awaiting confirmation", checking: "Checking payment", kept: "Order confirmed", closed: "Order closed", held: "Held", booked: "Booked", ready: "Ready to collect", collected: "Collected", released: "Released", preparing: "Preparing", shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled", in_transit: "In transit", arrived: "Arrived", checked_in: "Checked in", completed: "Completed", expired: "Expired", succeeded: "Refunded", failed: "Failed", needs_review: "Under review" },
   },
 };
@@ -138,7 +140,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       {order.state === "checking" && <p>{text.payment}</p>}
       {order.state === "pending" && order.total_minor > 0 && <p><Link to={`/checkout?payment=${encodeURIComponent(order.id)}`}>{text.resume}</Link></p>}
       <dl className="checkout-totals">
-        {!result && <><dt>{text.fee}</dt><dd>{money(order.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(order.discount_minor)}</dd>{!!order.reward_minor && <><dt>{text.rewards} ({rewardNumber(order.reward_points ?? 0, locale)})</dt><dd>{money(order.reward_minor)}</dd></>}</>}
+        {!result && <><dt>{text.fee}</dt><dd>{money(order.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(order.discount_minor)}</dd>{!!order.reward_minor && <><dt>{text.rewards} ({rewardNumber(order.reward_points ?? 0, locale)})</dt><dd>{money(order.reward_minor)}</dd></>}{!!order.trade_in_minor && <><dt>{text.tradeIn}</dt><dd>{money(order.trade_in_minor)}</dd></>}</>}
         <dt>{text.total}</dt><dd>{money(order.total_minor)}</dd>
       </dl>
       {result ? <p><Link to={path}>{text.details}</Link></p> : <>
@@ -149,6 +151,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
           const photo = line.photos?.[0];
           return <li key={line.id}>{photo && <img className="me-2 inline-block h-12 w-16 object-contain" src={thumbnail(photo.url)} alt={photo[locale === "vi" ? "alt_vi" : "alt_en"]} loading="lazy" />}{quantity} × {line.name}{(line.size || line.finish ? [line.size, line.finish] : [optionText(line.options ?? {}, locale)]).filter(Boolean).map((option, index) => <span key={index}> · {option}</span>)}</li>;
         })}</ul></>}
+        {order.state === "kept" && <FirstService key={version} locale={locale} path={path} />}
         <OrderWarranty path={path} version={version} reload={() => setVersion((current) => current + 1)} locale={locale} />
         {order.state === "kept" && !order.shipments.length && order.units?.length > 0 && order.appointment?.state !== "collected" && order.units.every((unit) => unit.disposition === "restored" || unit.disposition === "awaiting_receipt") && <p>{locale === "vi" ? "Đã hủy hàng nhận tại cửa hàng" : "Pickup goods cancelled"}</p>}
         {order.shipments.length > 0 && <><h2>{text.shipments}</h2><ul>{order.shipments.map((shipment) => <li key={shipment.id}>{status(shipment.status)} · {text.promise}: {shipment.promised_on}{shipment.tracking && <> · {text.tracking}: {shipment.tracking}</>}</li>)}</ul></>}

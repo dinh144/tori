@@ -51,6 +51,7 @@ from tori.models import (
     SocialSignupProof,
     SupportMessage,
     SupportThread,
+    TradeIn,
     User,
     WarrantyRequest,
 )
@@ -448,6 +449,28 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
             OrderHistory.details.has_key("note"),
         )
         .values(details={"note": removed})
+    )
+
+    # Nobody waits for the answer to an open request: it leaves the store's queue.
+    db.execute(
+        update(TradeIn)
+        .where(TradeIn.user_id == user.id, TradeIn.status == "requested")
+        .values(
+            status="declined",
+            note=removed,
+            updated_at=func.now(),
+            revision=TradeIn.revision + 1,
+        )
+    )
+    # A trade-in keeps its credit for the order that used it; the words go.
+    db.execute(
+        update(TradeIn)
+        .where(TradeIn.user_id == user.id)
+        .values(
+            bike=removed,
+            condition=removed,
+            note=case((TradeIn.note.is_(None), None), else_=removed),
+        )
     )
 
     # Workshop visits: the time and the work stay, the contact and the words go.

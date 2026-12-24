@@ -118,7 +118,7 @@ def bought(shop: Shop, quantity: int = 1, **data: int) -> UUID:
 def ask(
     buyer: TestClient,
     order_id: UUID,
-    target: str,
+    target: str | None,
     *,
     key: str | None = None,
     **changes: object,
@@ -137,7 +137,7 @@ def ask(
     )
 
 
-def asked(buyer: TestClient, order_id: UUID, target: str) -> str:
+def asked(buyer: TestClient, order_id: UUID, target: str | None) -> str:
     result = ask(buyer, order_id, target)
     assert result.status_code == 201, result.text
     return str(result.json()["claim_ids"][0])

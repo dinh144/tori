@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
-import type { Locale } from "./api";
+import { formatPrice, type Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect } from "./components/ui/native-select";
 import { useAdminData } from "./staff-request";
 import { Loading, Nothing } from "./states";
 
-const actions = {
+const actions: Record<string, [string, string]> = {
   "account.delete": ["Xóa tài khoản khách", "Delete customer account"],
   "product.edit": ["Sửa sản phẩm", "Edit product"],
   "stock.receive": ["Nhập kho", "Receive stock"],
@@ -55,9 +55,12 @@ const actions = {
   "support.claim": ["Nhận hỗ trợ", "Claim support thread"],
   "support.close": ["Đóng hỗ trợ", "Close support thread"],
   "support.reply": ["Trả lời khách", "Reply to customer"],
-} as const;
+  "trade_in.quote": ["Báo giá thu cũ", "Quote trade-in"],
+  "trade_in.decline": ["Từ chối thu cũ", "Decline trade-in"],
+};
 
-type Entry = { id: number; occurred_at: string; actor_id: string; actor_email: string | null; action: keyof typeof actions; subject_id: string | null; store_id: number | null };
+type Entry = { id: number; occurred_at: string; actor_id: string; actor_email: string | null; action: string; subject_id: string | null; store_id: number | null;
+  details?: { old_vnd?: number | null; new_vnd?: number | null } | null };
 type AuditPage = { entries: Entry[]; next_before: number | null };
 
 export function StaffAudit({ locale }: { locale: Locale }) {
@@ -68,6 +71,8 @@ export function StaffAudit({ locale }: { locale: Locale }) {
   const query = new URLSearchParams(filters);
   if (cursors.length) query.set("before", String(cursors.at(-1)));
   const { data, error } = useAdminData<AuditPage>(`/admin/audit?${query}`);
+
+  const amount = (value: number | null | undefined) => value == null ? vi ? "không có" : "none" : formatPrice(value, locale, "VND");
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -103,11 +108,12 @@ export function StaffAudit({ locale }: { locale: Locale }) {
     {error ? <p role="alert">{vi ? "Không thể tải nhật ký." : "Could not load the change log."}</p> : !data ? <Loading locale={locale} rows={8} /> :
       data.entries.length ? <ul className="my-4 grid list-none gap-2 p-0 wrap-anywhere">
         {data.entries.map((entry) => <li className="admin-panel" key={entry.id}>
-          <strong>{actions[entry.action][vi ? 0 : 1]}</strong>
+          <strong>{actions[entry.action]?.[vi ? 0 : 1] ?? entry.action}</strong>
           <p><time dateTime={entry.occurred_at}>{new Date(entry.occurred_at).toLocaleString(locale, { timeZone: "Asia/Ho_Chi_Minh", timeZoneName: "short" })}</time></p>
           <p>{vi ? "Người thực hiện" : "Actor"}: {entry.actor_email ?? entry.actor_id}</p>
           {entry.subject_id && <p>{vi ? "Mã đối tượng" : "Subject ID"}: {entry.subject_id}</p>}
           {entry.store_id !== null && <p>{vi ? "Cửa hàng" : "Store"}: {entry.store_id}</p>}
+          {entry.details?.new_vnd !== undefined && <p>{vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}</p>}
         </li>)}
       </ul> : <Nothing next={vi ? "Đổi khoảng ngày hoặc bộ lọc rồi tìm lại." : "Change the dates or filters and search again."}>{vi ? "Không có thay đổi." : "No changes found."}</Nothing>}
     <div className="flex flex-wrap gap-2">
