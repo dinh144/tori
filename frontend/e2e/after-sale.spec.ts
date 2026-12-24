@@ -19,6 +19,11 @@ async function mock(page: Page, baseURL: string | undefined, answer: (path: stri
   });
 }
 
+// Chromium refuses a screenshot before the page's first frame, and text checks and fill() pass without one (microsoft/playwright#44327).
+async function painted(page: Page) {
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByType("paint").length)).toBeGreaterThan(0);
+}
+
 test("books a free test ride for a bike a store has on the floor", async ({ page, baseURL }, testInfo) => {
   const bike = { variant_id: 7, sku: "SIR-M", product: "sirrus", name_en: "Sirrus", name_vi: "Sirrus", size: "M", finish: "Gloss", available: 1 };
   const posted: unknown[] = [];
@@ -41,6 +46,7 @@ test("books a free test ride for a bike a store has on the floor", async ({ page
   await page.getByLabel("Date", { exact: true }).fill("2099-06-01");
   await page.getByLabel("Time (Vietnam)").selectOption(slot);
   await page.getByLabel(/^Phone number or email/).fill("0901234567");
+  await painted(page);
   await page.screenshot({ path: testInfo.outputPath("test-ride.png") });
   await page.getByRole("button", { name: "Confirm time" }).click();
   await expect(page).toHaveURL(/\/workshop\/bookings\/visit$/);
@@ -173,6 +179,7 @@ test("store staff quote a trade-in credit", async ({ page, baseURL }, testInfo) 
   await expect(page.getByText("buyer@example.test")).toBeVisible();
   await expect(page.getByRole("img", { name: "Photo 1" })).toHaveAttribute("src", "/api/admin/trade-ins/t1/photos/photo");
   await page.getByLabel("Credit (VND)").fill("2000000");
+  await painted(page);
   await page.screenshot({ path: testInfo.outputPath("trade-in-desk.png") });
   await page.getByRole("button", { name: "Send quote" }).click();
   await expect(page.getByText("Saved.")).toBeVisible();
