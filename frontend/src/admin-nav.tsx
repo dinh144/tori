@@ -10,6 +10,7 @@ type Item = [path: string, vi: string, en: string, adminOnly?: boolean];
 const groups: { vi: string; en: string; items: Item[] }[] = [
   { vi: "Bán hàng", en: "Sales", items: [
     ["orders", "Đơn hàng", "Orders"],
+    ["counter", "Bán tại quầy", "Counter sales"],
     ["pickup-queue", "Hàng chờ nhận tại cửa hàng", "Pickup queue"],
     ["pickup-calendar", "Lịch nhận hàng", "Pickup calendar"],
     ["support", "Hỗ trợ", "Support"],

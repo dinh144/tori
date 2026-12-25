@@ -16,6 +16,8 @@ import { DeliveryFees } from "./delivery-fees";
 import type { Locale } from "./api";
 import { AdminMenu, AdminNav } from "./admin-nav";
 import { AdminCsv } from "./admin-csv";
+import { CounterReceipt } from "./counter-receipt";
+import { CounterSales } from "./counter";
 import { AdminLaunch } from "./admin-launch";
 import { AdminRewards } from "./admin-rewards";
 import { useChat } from "./chat";
@@ -333,6 +335,8 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
         </form> : !allowed ? <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1> : <Routes>
           <Route path="/admin" element={<Navigate to="/admin/orders" replace />} />
           <Route path="/admin/orders" element={<StaffOrders locale={locale} />} />
+          <Route path="/admin/counter" element={<CounterSales locale={locale} email={profile.email} admin={profile.role === "admin"} />} />
+          <Route path="/admin/orders/:orderId/receipt" element={<CounterReceipt locale={locale} />} />
           <Route path="/admin/pickup-queue" element={<StaffPickupQueue locale={locale} />} />
           <Route path="/admin/orders/:orderId" element={<StaffOrder locale={locale} role={profile.role} />} />
           <Route path="/admin/stock" element={<StaffStock locale={locale} />} />

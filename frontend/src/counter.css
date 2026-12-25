@@ -1,0 +1,33 @@
+.counter .staff-actions label { margin: 0; }
+.counter-desk { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); align-items: start; gap: 1rem; }
+.counter-desk > * { min-width: 0; }
+.counter-lines { display: grid; gap: .75rem; padding: 0; list-style: none; }
+.counter-lines li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding-block-end: .75rem; border-block-end: 1px solid var(--line); }
+.counter-lines li > div { flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; }
+.counter-lines small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.admin-panel .counter-lines label { margin: 0; }
+.counter-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .5rem; font-variant-numeric: tabular-nums; }
+.counter-total strong { font-size: 1.5rem; }
+.counter-desk summary { min-height: 2.75rem; align-content: center; cursor: pointer; }
+.counter-shifts { display: grid; gap: 1rem; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.counter-shifts li + li { padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
+.counter-shifts dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .75rem; margin: 0; font-variant-numeric: tabular-nums; }
+.counter-shifts dt { color: var(--muted); font-size: var(--small); }
+.counter-shifts dd { margin: 0; font-weight: 700; }
+
+.counter-receipt { max-width: 26rem; }
+.counter-receipt h1 { margin-block-start: 0; font-size: 1.5rem; }
+.counter-receipt ul { padding: 0; list-style: none; border-block: 1px solid var(--line); }
+.counter-receipt li { display: grid; grid-template-columns: 1fr auto; gap: .1rem .75rem; padding-block: .6rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.counter-receipt :is(li > strong, li > small) { grid-column: 1 / -1; }
+.counter-receipt dl { display: grid; grid-template-columns: 1fr auto; gap: .35rem .75rem; font-variant-numeric: tabular-nums; }
+.counter-receipt dd { margin: 0; text-align: end; }
+
+@media print {
+  body:has(.counter-receipt) :is(.admin-sidebar, .admin-account, .site-footer, .counter-screen, .astryx-toast) { display: none; }
+  body:has(.counter-receipt) .admin-shell { display: block; min-height: 0; background: none; }
+  body:has(.counter-receipt) .admin-main { padding: 0; }
+  .counter-receipt, .counter-receipt * { color: #000; background: none; border-color: #000; }
+  .counter-receipt { max-width: 80mm; padding: 2mm 0; }
+  .counter-receipt li { break-inside: avoid; }
+}

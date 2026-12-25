@@ -334,6 +334,19 @@ together with the delivery, or as a missed visit, a refusal or a returned parcel
 order ends there too, not with “Mark delivered”.
 Only an administrator can record there that a cash refund was paid back.
 
+## Counter sales
+
+`/admin/counter` sells to a person at the desk. Staff open a shift with the cash in
+the till, scan or search for items of their own store, take the cash and print a
+receipt. The sale is an ordinary order, paid and collected at once, and the item
+leaves this store's stock. The contact is optional; without an email, staff ask for a
+return or the warranty on the order page, which also prints the receipt again.
+Closing the shift stores the counted cash and its difference from the expected sum:
+the cash at the start, counter sales, web orders paid in cash and cash deliveries of
+this store, less cash refunds. Without a connection the cart stays and no cash is
+taken. `TORI_CASH_ENABLED` turns off cash for web orders only. An administrator links
+the maker's bar code to an item by scanning it there.
+
 Set `TORI_LOW_STOCK_THRESHOLD` on the API to classify a positive sellable
 balance at or below that number as low. The default `0` disables the low
 classification. Balances subtract held units across a store's lots; a SKU
