@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from threading import Barrier
+from time import sleep
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,6 +21,7 @@ from httpx import Response
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from test_after_sale import quoted_credit
+from test_card_parcel_back import back, dispatch, parcel_paths, refuse, send
 from test_cash import cash_headers, pickup_order
 from test_checkout import headers, make_overdue, pay_request, pickup_slot, set_price
 from test_point_offers import (
@@ -92,11 +94,14 @@ def agreed(shop: Shop) -> Shop:
     return shop
 
 
-def at_once(*calls: Any) -> list[Response]:
+def at_once(*calls: Any, lead: float = 0) -> list[Response]:
+    """All at the same moment, or the first one `lead` seconds ahead."""
     start = Barrier(len(calls))
 
     def go(call: Any) -> Response:
         start.wait(timeout=10)
+        if call is not calls[0]:
+            sleep(lead)
         answer: Response = call()
         return answer
 
@@ -250,6 +255,21 @@ def test_an_order_cut_below_the_amount_stops_promising_the_points(
     assert used(offer) == 0
     deliver(admin, order_id, second)
     assert ledger(order_id) == [("earn", 1_000)]
+
+
+def test_a_card_parcel_that_nobody_takes_frees_the_offer(agreed: Shop) -> None:
+    buyer, admin, sku, stores = agreed
+    old_bike(agreed)
+    offer = create(admin, comeback(min_vnd=1_500_000))
+    order_id = split_delivery(buyer, sku, stores, 0)
+    refused, taken = parcel_paths(buyer, order_id)
+    dispatch(admin, refused)
+    send(admin, refused, "refuse", refuse)
+    assert buyer.get(f"/api/orders/{order_id}").json()["offer_points"] == 0
+    assert used(offer) == 0
+    deliver(admin, order_id, taken[-36:])
+    send(admin, refused, "back", back)
+    assert ledger(order_id) == [("earn", 1_000)] and used(offer) == 0
 
 
 def test_a_cancelled_service_stops_promising_the_points_before_the_goods_leave(
@@ -426,7 +446,8 @@ def test_a_payment_under_review_keeps_the_offer_until_it_is_decided(
 def test_an_order_races_a_change_of_its_offer(agreed: Shop, change: str) -> None:
     buyer, admin, _, stores = agreed
     old_bike(agreed)
-    for _ in range(4):
+    wins = 0
+    for lead in (0, 0.02, 0.04, 0.08, 1):
         clear_offers()
         offer = create(admin, offer_terms())
         _, body = service_quote(buyer, stores[0])
@@ -437,10 +458,11 @@ def test_an_order_races_a_change_of_its_offer(agreed: Shop, change: str) -> None
             terms = {"points": 100} if change == "points" else {"active": False}
             return edit(admin, offer, **terms)
 
-        placed, changed = at_once(lambda body=body: pay(buyer, body), other)
+        placed, changed = at_once(lambda body=body: pay(buyer, body), other, lead=lead)
         assert changed.status_code == 200, changed.text
         assert placed.status_code in (201, 409), placed.text
         if placed.status_code == 201:
+            wins += 1
             # The customer gets what the quote said, not what came after.
             order_id = UUID(placed.json()["order_id"])
             assert used(offer) == 300
@@ -461,6 +483,7 @@ def test_an_order_races_a_change_of_its_offer(agreed: Shop, change: str) -> None
                     "revision": cart["revision"],
                 },
             ).json()
+    assert wins, "The order never came first"
 
 
 def test_two_tabs_place_one_order_and_take_one_offer(agreed: Shop) -> None:
@@ -498,7 +521,8 @@ def test_collection_races_a_cancel(agreed: Shop) -> None:
         assert ledger(order_id) == [] and used(offer) == 0
 
 
-def test_an_order_races_an_accepted_price(priced_shop: Shop) -> None:
+@pytest.mark.parametrize("lead", [0, 0.03, 0.06, 1])
+def test_an_order_races_an_accepted_price(priced_shop: Shop, lead: float) -> None:
     visitor, admin, sku, stores = priced_shop
     slow_bike(sku, stores)
     set_limits(admin)
@@ -516,7 +540,9 @@ def test_an_order_races_an_accepted_price(priced_shop: Shop) -> None:
             "/api/orders", headers=cash_headers(uuid4().hex), json=body
         ),
         lambda: decide(admin, row, "accept"),
+        lead=lead,
     )
+    assert lead < 1 or placed.status_code == 201, placed.text
     assert placed.status_code in (201, 409), placed.text
     # The order took one of the four: the suggestion is about the price, and still holds.
     assert accepted.status_code in (200, 409), accepted.text
