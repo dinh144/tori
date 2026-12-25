@@ -732,7 +732,7 @@ class Receipt(CounterSold):
 def receipt(
     order_id: UUID, request: Request, response: Response, db: Database
 ) -> Receipt:
-    """What was sold, as often as it is printed; a later return does not change it."""
+    """What was sold, as often as it is printed; a later return or exchange does not change it."""
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(request, db)
@@ -746,6 +746,13 @@ def receipt(
         facts: dict[str, Any] = sale.details or {}
         store = db.get_one(Store, facts["store_id"])
         offer = QuoteView.model_validate(order.snapshot["quote"])
+        # An exchange adds to the lines of the order: what was paid for is in the offer.
+        lines = {
+            line.sku: line
+            for line in db.scalars(
+                select(OrderLine).where(OrderLine.order_id == order.id)
+            )
+        }
         return Receipt(
             **sold_view(order, facts["received_minor"]).model_dump(),
             store_id=store.id,
@@ -754,17 +761,13 @@ def receipt(
             sold_at=sale.recorded_at,
             lines=[
                 ReceiptLine(
-                    name=line.name,
-                    sku=line.sku,
-                    options=line.options,
-                    quantity=line.quantity,
-                    unit_minor=line.unit_minor,
+                    name=lines[item.sku].name,
+                    sku=item.sku,
+                    options=lines[item.sku].options,
+                    quantity=item.quantity,
+                    unit_minor=item.unit_minor,
                 )
-                for line in db.scalars(
-                    select(OrderLine)
-                    .where(OrderLine.order_id == order.id)
-                    .order_by(OrderLine.sku)
-                )
+                for item in offer.allocations
             ],
             discount_minor=offer.discount_minor,
             discount_codes=[row.code for row in offer.discounts],

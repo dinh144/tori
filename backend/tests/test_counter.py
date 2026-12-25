@@ -18,6 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from test_cash import sign_in
 from test_checkout import add_code, headers, order_mails, origin, staff_login
+from test_size_exchange import add_size
 
 from tori.db import database_engine
 from tori.main import app
@@ -522,6 +523,52 @@ def test_the_shift_counts_all_cash_of_the_desk(desk: Desk) -> None:
     assert past["past"][0]["id"] == shift
     # Turnover of earlier shifts is for administrators.
     assert len(client.get(f"/api/admin/till/{store}").json()["past"]) == 1
+
+
+def test_an_exchange_in_the_next_shift_leaves_the_receipt_and_the_cash(
+    desk: Desk,
+) -> None:
+    client, sku, store, elsewhere = desk
+    admin = other()
+    staff_login(admin, None)
+    large = add_size(sku, "L", [store, elsewhere])
+    shift = open_till(client, store, 0)
+    order_id = sold(client, store, body(sku))
+    receipt = f"/api/admin/orders/{order_id}/receipt"
+    slip = client.get(receipt).json()
+    close_till(client, store, shift, price)
+    shift = open_till(client, store, price)
+
+    unit = client.get(f"/api/admin/orders/{order_id}").json()["units"][0]["id"]
+    path = f"/api/admin/orders/{order_id}/returns"
+    asked = client.post(
+        path,
+        headers={**headers, "Idempotency-Key": "exchange"},
+        json={
+            "unit_ids": [unit],
+            "reason": "Too small",
+            "issue": "change_of_mind",
+            "exchange_sku": large,
+        },
+    )
+    assert asked.status_code == 201, asked.text
+    (claim,) = asked.json()["claim_ids"]
+    passed = {"condition": "saleable", "verified_issue": "unused"}
+    for person, step in (
+        (admin, {"action": "approve"}),
+        (client, {"action": "receive", **passed}),
+        (client, {"action": "exchange"}),
+    ):
+        moved = person.post(
+            f"{path}/{claim}",
+            headers={**headers, "Idempotency-Key": step["action"]},
+            json={**step, "reason": "ok"},
+        )
+        assert moved.status_code == 200, moved.text
+    assert (on_hand(sku, store), on_hand(large, store)) == ((1, 0), (0, 0))
+    # The slip says what was paid for on that day, and its lines add up to the total.
+    assert client.get(receipt).json() == slip
+    assert close_till(client, store, shift, price)["difference_vnd"] == 0
 
 
 def test_closing_waits_for_a_sale_that_has_started(desk: Desk) -> None:
