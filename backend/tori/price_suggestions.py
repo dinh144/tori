@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import DateTime, Integer, cast, func, literal, select, union_all
+from sqlalchemy import DateTime, Integer, case, cast, func, literal, select, union_all
 from sqlalchemy.orm import Session
 
 from tori.account_mail import demo_activity_domain
@@ -208,7 +208,11 @@ def build_page(db: Session, locale: Language) -> Page:
         select(
             DeskStockMovement.variant_id,
             DeskStockMovement.recorded_at,
-            DeskStockMovement.delta,
+            # A positive count correction is no arrival: those units came by then.
+            case(
+                (DeskStockMovement.action == "receive", DeskStockMovement.delta),
+                else_=0,
+            ),
             func.lower(User.email).like(demo_person),
         )
         .join(User, User.id == DeskStockMovement.actor_id)

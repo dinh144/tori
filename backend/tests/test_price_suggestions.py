@@ -566,6 +566,34 @@ def test_a_reduction_of_almost_nothing_is_not_suggested(shop: Shop) -> None:
     assert found(set_limits(admin, lowest_vnd=6_500_000), sku) is None
 
 
+def test_a_count_correction_is_not_an_arrival(shop: Shop) -> None:
+    _, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    # Written off by mistake, then put back: the same bikes as 200 days ago.
+    with Session(database_engine()) as db, db.begin():
+        first = db.scalars(
+            select(DeskStockMovement)
+            .join(Variant, Variant.id == DeskStockMovement.variant_id)
+            .where(Variant.sku == sku)
+        ).one()
+        for number, delta in enumerate((-4, 4), 1):
+            db.add(
+                DeskStockMovement(
+                    store_id=first.store_id,
+                    variant_id=first.variant_id,
+                    lot=first.lot,
+                    revision=first.revision + number,
+                    actor_id=first.actor_id,
+                    action="adjust",
+                    delta=delta,
+                    reason="Count",
+                )
+            )
+    set_limits(admin)
+    row = suggested(admin, sku)
+    assert (row["age_days"], row["age_exact"], row["stock"]) == (200, True, 4)
+
+
 def test_downgrade_refuses_to_discard_price_decisions(shop: Shop) -> None:
     _, admin, sku, stores = shop
     slow_bike(sku, stores)
