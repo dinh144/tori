@@ -461,6 +461,24 @@ the maker's bar code to an item by scanning it there. A scanner that ends each c
 with Enter works wherever the focus is on that page. Two tabs of one login share one
 cart.
 
+### Desktop app for the counter
+
+The staff pages install as an app of their own on Windows, macOS and Linux. It opens the
+counter in its own window and is always the version on the server, so nothing is packaged,
+signed or updated by hand. Sign in at `/admin/counter` over HTTPS (or on `localhost`), then:
+
+- Chrome or Edge: "Install app" beside the email address, or the install icon in the
+  address bar.
+- Safari on macOS 14 or later: File > Add to Dock.
+
+The app prints through the browser's print window. For a receipt printer choose its 80 mm
+paper once; the slip sets its own margins. A managed computer can print without the window
+with the browser policy `SilentPrintingEnabled` (Chrome and Edge 144 or later).
+
+There are no offline sales. A small service worker (`frontend/public/counter-sw.js`) covers
+`/admin` only, stores nothing, and shows a page that says so when the server cannot be
+reached; the page opens again by itself.
+
 ## Browser tests
 
 With Docker, Python 3.12 and uv available, run this from `frontend/` after

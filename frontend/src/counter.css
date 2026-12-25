@@ -23,11 +23,14 @@
 .counter-receipt dl { display: grid; grid-template-columns: 1fr auto; gap: .35rem .75rem; font-variant-numeric: tabular-nums; }
 .counter-receipt dd { margin: 0; text-align: end; }
 
+/* Without a page margin the browser prints no address and date of its own; the slip keeps the space. */
+@page receipt { margin: 0; }
+
 @media print {
   body:has(.counter-receipt) :is(.admin-sidebar, .admin-account, .site-footer, .counter-screen, .astryx-toast) { display: none; }
   body:has(.counter-receipt) .admin-shell { display: block; min-height: 0; background: none; }
   body:has(.counter-receipt) .admin-main { padding: 0; }
   .counter-receipt, .counter-receipt * { color: #000; background: none; border-color: #000; }
-  .counter-receipt { max-width: 80mm; padding: 2mm 0; }
+  .counter-receipt { page: receipt; max-width: 80mm; padding: 4mm; }
   .counter-receipt li { break-inside: avoid; }
 }
