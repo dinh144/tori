@@ -11,7 +11,7 @@ A failure prints the steps of its story.
 import os
 from collections import Counter
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from random import Random
 from typing import Any
@@ -144,18 +144,6 @@ class Shop:
                 select(User.id).where(User.email == f"{self.name}@example.test")
             ).one()
             self.stores = list(db.scalars(select(Store.id).order_by(Store.id)))
-            now = database_time(db)
-            day = now.astimezone(local_time).date()
-            if not db.scalar(
-                select(ExchangeRate.id).where(ExchangeRate.effective_on == day)
-            ):
-                db.add(
-                    ExchangeRate(
-                        source="money-steps",
-                        vnd_per_usd=Decimal("26123.5"),
-                        effective_on=day,
-                    )
-                )
             frame = Bike(slug=self.name, category="city", published=True)
             db.add(frame)
             db.flush()
@@ -1098,10 +1086,25 @@ def money_shop(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.delenv("STRIPE_LOG", raising=False)
     with Session(database_engine()) as db:
         cap = db.scalars(select(DiscountPolicy.cap_bps)).one()
+        rate = ExchangeRate(
+            source=uuid4().hex,
+            vnd_per_usd=Decimal("26123.5"),
+            effective_on=database_time(db).astimezone(local_time).date(),
+        )
+        db.add(rate)
+        db.flush()
+        rate_id = rate.id
+        db.commit()
     yield
     # Shop-wide rules: leave them as the other tests expect them.
     with Session(database_engine()) as db, db.begin():
         db.execute(update(DiscountPolicy).values(cap_bps=cap))
+        # Quotes keep it, so it cannot go; a rate of a day to come counts for nobody.
+        db.execute(
+            update(ExchangeRate)
+            .where(ExchangeRate.id == rate_id)
+            .values(effective_on=date(2999, 1, 1))
+        )
     with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as admin:
         staff_login(admin, None)
         publish(admin, {})

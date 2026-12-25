@@ -168,7 +168,10 @@ in_order = {
 # By the ids of a route in one group; a route with an "action" beside them still fits.
 paths: dict[tuple[str, ...], str] = {
     **{("order_id", key): query for key, query in in_order.items()},
-    ("order_id",): "SELECT id order_id FROM orders",
+    # checkout-fixture.sql writes orders without a quote; the shop never does.
+    (
+        "order_id",
+    ): "SELECT id order_id FROM orders WHERE snapshot->>'quote' IS NOT NULL",
     ("refund_id",): "SELECT id refund_id FROM refunds",
     ("booking_id",): "SELECT id booking_id FROM bookings",
     ("trade_in_id",): "SELECT id trade_in_id FROM trade_ins",
