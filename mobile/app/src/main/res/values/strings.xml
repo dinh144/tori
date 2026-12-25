@@ -134,6 +134,7 @@
     <string name="order_pay">Resume card payment</string>
     <string name="order_pending_note">Payment is not confirmed. Do not place another order.</string>
     <string name="order_cash">Not paid yet. Pay %1$s in cash when you receive the order.</string>
+    <string name="order_deposit">Deposit of %1$s paid. Pay the remaining %2$s at the store.</string>
     <string name="order_can_book">Choose a pickup time on the shop\'s page.</string>
     <string name="shipment_promised">expected %1$s</string>
     <string name="shipment_tracking">tracking %1$s</string>

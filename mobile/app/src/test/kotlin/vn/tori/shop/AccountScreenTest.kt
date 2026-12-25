@@ -138,6 +138,14 @@ class AccountScreenTest {
     }
 
     @Test
+    fun `a paid deposit is not called unpaid`() {
+        show(OrderState(Load.Ready(order.copy(cash = Cash("cash_pickup", "cash_due", 108_142_574, 12_016_000)))))
+        rule.onNodeWithText("Deposit of", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("at the store.", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Not paid yet", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `an order that is not this customer's has no retry`() {
         show(OrderState(Load.Failed(LoadError.MISSING)))
         rule.onNodeWithText("Could not find this order in your account.").assertIsDisplayed()

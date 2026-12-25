@@ -304,7 +304,13 @@ data class OrderDetail(
 )
 
 @Serializable
-data class Cash(val method: String, val state: String, @SerialName("amount_minor") val amountMinor: Long)
+data class Cash(
+    val method: String,
+    val state: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    /** Paid by card before; the amount is then the rest. */
+    @SerialName("deposit_minor") val depositMinor: Long = 0,
+)
 
 @Serializable
 data class Pickup(val state: String, @SerialName("starts_at") val startsAt: String?, val ready: Boolean)

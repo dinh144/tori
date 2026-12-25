@@ -114,7 +114,12 @@ private fun Head(order: OrderDetail, onPay: () -> Unit) {
         Text(stringResource(R.string.order_pending_note))
         if (order.totalMinor > 0) Button(onPay) { Text(stringResource(R.string.order_pay)) }
     }
-    order.cash?.takeIf { it.state == "cash_due" }?.let { Text(stringResource(R.string.order_cash, money(it.amountMinor))) }
+    order.cash?.takeIf { it.state == "cash_due" }?.let {
+        Text(
+            if (it.depositMinor > 0) stringResource(R.string.order_deposit, money(it.depositMinor), money(it.amountMinor))
+            else stringResource(R.string.order_cash, money(it.amountMinor)),
+        )
+    }
     Column {
         Text(stringResource(R.string.order_id, order.id))
         order.placedAt?.let { Text(stringResource(R.string.order_placed, shopDay(it, vi))) }

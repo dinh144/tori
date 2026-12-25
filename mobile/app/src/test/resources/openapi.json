@@ -132,6 +132,7 @@
       "min_price_vnd": false,
       "offset": false,
       "size": false,
+      "sort": false,
       "store": false
     },
     "/api/bikes/{slug}": {
@@ -166,6 +167,7 @@
       "min_price_vnd": false,
       "offset": false,
       "size": false,
+      "sort": false,
       "store": false
     },
     "/api/products/{slug}": {
@@ -230,8 +232,44 @@
         "deadline": {
           "type": "string"
         },
+        "has_bike": {
+          "type": "boolean"
+        },
+        "item_count": {
+          "type": "integer"
+        },
+        "name_en": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name_vi": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "order_id": {
           "type": "string"
+        },
+        "placed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "state": {
           "type": "string"
@@ -244,9 +282,37 @@
         "order_id",
         "state",
         "cancelled",
+        "has_bike",
+        "placed_at",
+        "name_en",
+        "name_vi",
+        "item_count",
         "currency",
         "total_minor",
         "deadline"
+      ],
+      "type": "object"
+    },
+    "AccountView": {
+      "properties": {
+        "bank": {
+          "type": "string"
+        },
+        "holder": {
+          "type": "string"
+        },
+        "number": {
+          "type": "string"
+        },
+        "qr": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bank",
+        "number",
+        "holder",
+        "qr"
       ],
       "type": "object"
     },
@@ -274,6 +340,43 @@
           "type": "array"
         }
       },
+      "type": "object"
+    },
+    "BankPaymentView": {
+      "properties": {
+        "account": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AccountView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "amount_minor": {
+          "type": "integer"
+        },
+        "content": {
+          "type": "string"
+        },
+        "received": {
+          "items": {
+            "$ref": "#/components/schemas/ReceivedView"
+          },
+          "type": "array"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "amount_minor",
+        "content",
+        "account",
+        "received"
+      ],
       "type": "object"
     },
     "BikeCard": {
@@ -879,6 +982,9 @@
         "currency": {
           "type": "string"
         },
+        "deposit_minor": {
+          "type": "integer"
+        },
         "method": {
           "type": "string"
         },
@@ -975,6 +1081,33 @@
       "required": [
         "server_time",
         "deliveries"
+      ],
+      "type": "object"
+    },
+    "DeliveryEstimate": {
+      "properties": {
+        "basis": {
+          "type": "string"
+        },
+        "demo": {
+          "type": "boolean"
+        },
+        "earliest": {
+          "type": "string"
+        },
+        "latest": {
+          "type": "string"
+        },
+        "overdue": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "earliest",
+        "latest",
+        "basis",
+        "demo",
+        "overdue"
       ],
       "type": "object"
     },
@@ -1295,6 +1428,16 @@
             }
           ]
         },
+        "bank": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/BankPaymentView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "can_book": {
           "type": "boolean"
         },
@@ -1317,6 +1460,9 @@
         "deadline": {
           "type": "string"
         },
+        "deposit_minor": {
+          "type": "integer"
+        },
         "discount_minor": {
           "type": "integer"
         },
@@ -1331,6 +1477,9 @@
             "$ref": "#/components/schemas/LineView"
           },
           "type": "array"
+        },
+        "offer_points": {
+          "type": "integer"
         },
         "pickup_earliest_at": {
           "anyOf": [
@@ -1382,7 +1531,7 @@
         },
         "shipments": {
           "items": {
-            "$ref": "#/components/schemas/ShipmentView"
+            "$ref": "#/components/schemas/OrderShipmentView"
           },
           "type": "array"
         },
@@ -1438,10 +1587,13 @@
         "currency",
         "total_minor",
         "cash",
+        "deposit_minor",
+        "bank",
         "fee_minor",
         "discount_minor",
         "reward_points",
         "reward_minor",
+        "offer_points",
         "trade_in_minor",
         "trade_in_refusal",
         "refunds",
@@ -1456,6 +1608,77 @@
         "can_book",
         "aftercare",
         "workshop_management"
+      ],
+      "type": "object"
+    },
+    "OrderShipmentView": {
+      "properties": {
+        "cash_delivery_attempts": {
+          "type": "integer"
+        },
+        "delivered_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estimate": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeliveryEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "promised_on": {
+          "type": "string"
+        },
+        "shipped_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "store_id": {
+          "type": "integer"
+        },
+        "tracking": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "store_id",
+        "status",
+        "promised_on",
+        "tracking",
+        "shipped_at",
+        "delivered_at",
+        "cash_delivery_attempts",
+        "estimate"
       ],
       "type": "object"
     },
@@ -1553,6 +1776,29 @@
         "source",
         "effective_on",
         "vnd_per_usd"
+      ],
+      "type": "object"
+    },
+    "ReceivedView": {
+      "properties": {
+        "amount_minor": {
+          "type": "integer"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "received_at": {
+          "type": "string"
+        },
+        "returned": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "amount_minor",
+        "outcome",
+        "received_at",
+        "returned"
       ],
       "type": "object"
     },
@@ -1735,66 +1981,6 @@
         "unit_id",
         "cutoff_at",
         "change_of_mind"
-      ],
-      "type": "object"
-    },
-    "ShipmentView": {
-      "properties": {
-        "cash_delivery_attempts": {
-          "type": "integer"
-        },
-        "delivered_at": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "id": {
-          "type": "string"
-        },
-        "promised_on": {
-          "type": "string"
-        },
-        "shipped_at": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "status": {
-          "type": "string"
-        },
-        "store_id": {
-          "type": "integer"
-        },
-        "tracking": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "store_id",
-        "status",
-        "promised_on",
-        "tracking",
-        "shipped_at",
-        "delivered_at",
-        "cash_delivery_attempts"
       ],
       "type": "object"
     },
@@ -2488,6 +2674,12 @@
           "type": "string"
         },
         "name": {
+          "type": "string"
+        },
+        "name_en": {
+          "type": "string"
+        },
+        "name_vi": {
           "type": "string"
         },
         "net_minor": {
