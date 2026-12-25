@@ -44,7 +44,7 @@ def forget_visits() -> Iterator[None]:
 def look(slug: str, address: str = "192.0.2.1", agent: str = browser) -> None:
     with TestClient(app, base_url=origin, client=(address, 5000)) as visitor:
         seen = visitor.post(
-            f"/api/products/{slug}/view", headers={**headers, "User-Agent": agent}
+            f"/api/products/{slug}/view", headers={**headers, "user-agent": agent}
         )
     # The same answer whether it counted or not.
     assert (seen.status_code, seen.content) == (204, b"")
@@ -115,7 +115,7 @@ def test_views_need_the_shop_page_and_a_product_on_sale(
 ) -> None:
     client, slug, _ = checkout_data
     path = f"/api/products/{slug}/view"
-    assert client.post(path, headers={"User-Agent": browser}).status_code == 403
+    assert client.post(path, headers={"user-agent": browser}).status_code == 403
     with Session(database_engine()) as db, db.begin():
         product = db.scalars(select(Product).where(Product.slug == slug)).one()
         product.lifecycle = "archived"
@@ -142,7 +142,7 @@ def test_a_view_that_fails_takes_no_room_among_the_visits(
     # The database refuses NUL, so nothing is counted: one address could send such
     # names without end and fill the list for every visitor.
     failed = client.post(
-        f"/api/products/{slug}%00/view", headers={**headers, "User-Agent": browser}
+        f"/api/products/{slug}%00/view", headers={**headers, "user-agent": browser}
     )
     assert failed.status_code == 422
     assert not popularity.visits
