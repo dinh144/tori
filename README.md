@@ -81,8 +81,8 @@ settings persist in the browser.
 
 `GET /api/bikes` and `GET /api/products` take `sort=popular`. The score is the
 product page views plus the paid orders of the last 30 days, one point each; an
-order counts once per product, on the day it was placed, also if it is refunded
-later. The score and its parts are never sent to customers or shown on the site.
+order counts once per product, on the day it was placed. A returned item keeps its
+point, a cancelled one loses it. The score and its parts are never sent to customers or shown on the site.
 
 A product page sends one `POST /api/products/{slug}/view` without cookies.
 `product_views` holds only the product, the day, the count and a demo mark. An

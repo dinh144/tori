@@ -10,7 +10,17 @@ from hashlib import blake2b
 from threading import Lock
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import DateTime, Subquery, cast, func, literal, select, union_all
+from sqlalchemy import (
+    DateTime,
+    Subquery,
+    cast,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    union_all,
+)
 from sqlalchemy.dialects.postgresql import insert
 
 from tori.auth import client_address, require_origin
@@ -19,8 +29,10 @@ from tori.models import (
     CaptureDecision,
     Order,
     OrderLine,
+    OrderUnit,
     Product,
     ProductView,
+    ReturnClaim,
     Variant,
 )
 from tori.rates import local_time
@@ -105,15 +117,19 @@ def count_view(slug: str, request: Request, db: Database) -> None:
 def popularity() -> Subquery:
     """Views and paid orders of the last days, one row for each product with any."""
     first = datetime.now(local_time).date() - timedelta(days=recent_days - 1)
+    returned = exists().where(ReturnClaim.unit_id == OrderUnit.id)
     ordered = (
         select(Variant.product_id, OrderLine.order_id)
         .join(OrderLine, OrderLine.variant_id == Variant.id)
         .join(Order, Order.id == OrderLine.order_id)
         .join(CaptureDecision, CaptureDecision.order_id == Order.id)
+        .join(OrderUnit, OrderUnit.line_id == OrderLine.id)
         .where(
             CaptureDecision.outcome == "sale",
             cast(Order.snapshot["reserved_at"].astext, DateTime(timezone=True))
             >= datetime.combine(first, time(), local_time),
+            # Paying and cancelling is free, so an item that never left gives no point.
+            or_(OrderUnit.disposition == "active", returned),
         )
         .distinct()
         .subquery()

@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 import test_checkout
+import test_rewards
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -11,8 +12,10 @@ from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
+from test_after_sale import Shop, cancel
 from test_cash import cash_headers, pickup_order, sign_in
 from test_checkout import headers, origin, staff_login
+from test_rewards import capture, card_order, collect, return_unit
 
 from tori import popularity
 from tori.catalogue import BikeCard, BikeDetail
@@ -23,6 +26,7 @@ from tori.rates import local_time
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
+shop = test_rewards.shop
 browser = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36"
 )
@@ -240,6 +244,37 @@ def test_popular_sort_adds_recent_views_and_paid_orders(
         placed = datetime.now(local_time) - timedelta(days=popularity.recent_days + 1)
         old.snapshot = {**old.snapshot, "reserved_at": placed.isoformat()}
     assert order() == tied
+
+
+def test_a_cancelled_order_gives_no_point_and_a_returned_one_keeps_it(
+    shop: Shop,
+) -> None:
+    buyer, admin, sku, stores = shop
+
+    def score() -> int:
+        popular = popularity.popularity()
+        with Session(database_engine()) as db:
+            return (
+                db.scalar(
+                    select(popular.c.score)
+                    .join(Product, Product.id == popular.c.product_id)
+                    .where(Product.slug == sku)
+                )
+                or 0
+            )
+
+    # Paying and cancelling costs nothing, so it must not push a product up.
+    for _ in range(3):
+        order_id = card_order(buyer, sku, stores[0])
+        capture(order_id)
+        assert score() == 1
+        assert cancel(buyer, order_id) == 6_500_125
+        assert score() == 0
+    order_id = card_order(buyer, sku, stores[0])
+    capture(order_id)
+    collect(admin, order_id)
+    return_unit(buyer, admin, order_id, 0)
+    assert score() == 1
 
 
 def test_no_answer_tells_customers_a_count() -> None:
