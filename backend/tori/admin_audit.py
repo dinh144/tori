@@ -44,6 +44,9 @@ AuditAction = Literal[
     "photo.retire",
     "photo.upload",
     "pickup.slot",
+    "price.accept",
+    "price.dismiss",
+    "price.limits",
     "repair.quote",
     "repair.work",
     "refund.paid_by_hand",
@@ -55,6 +58,7 @@ AuditAction = Literal[
     "return.rejected",
     # Older entries, without the outcome.
     "return.update",
+    "reward.offer",
     "reward.rule",
     "review.moderate",
     "service.edit",

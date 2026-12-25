@@ -15,6 +15,7 @@
 .account-panel h1, .account-panel h2, .account-panel p { margin: 0; }
 .account-panel form, .account-panel label { display: grid; gap: .5rem; width: 100%; }
 .account-panel form { gap: 1rem; }
+.account-panel .account-switch { display: flex; flex-wrap: nowrap; align-items: center; min-height: 2.75rem; }
 .account-panel button { min-height: 2.75rem; height: auto; white-space: normal; justify-self: start; }
 .account-panel nav { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
 .account-panel a { text-decoration: underline; text-underline-offset: .18em; }

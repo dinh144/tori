@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from tori.accents import fold, folded
+from tori.account_mail import is_demo_activity
 from tori.aftercare import claim_photos
 from tori.db import Database
 from tori.fulfilment import (
@@ -98,6 +99,8 @@ class DeskOrderSummary(BaseModel):
     state: str
     cancelled: bool
     payment_reviews: list[str]
+    # Made by `python -m tori.demo --activity`, not by a customer.
+    demo: bool
 
 
 class DeskOrderRow(DeskOrderSummary):
@@ -316,10 +319,12 @@ def orders(
         actor = staff_user(request, db)
         if store_id is not None:
             require_store(actor, store_id)
+        contact = Order.snapshot["contact"]
         query = select(
             Order.id,
             Order.state,
-            Order.snapshot["contact"]["name"].astext,
+            contact["name"].astext,
+            contact["email"].astext,
             Order.snapshot["reserved_at"].astext,
             Order.currency,
             Order.total_minor,
@@ -342,9 +347,7 @@ def orders(
             .offset(offset)
             .limit(limit)
         ).all()
-        reasons = review_reasons(
-            db, [order_id for order_id, *_ in rows], actor.store_id
-        )
+        reasons = review_reasons(db, [row.id for row in rows], actor.store_id)
         cancelled = cancelled_orders(db, list(reasons))
         return [
             DeskOrderRow(
@@ -352,12 +355,13 @@ def orders(
                 state=state,
                 cancelled=order_id in cancelled,
                 payment_reviews=reasons[order_id],
+                demo=is_demo_activity(email or ""),
                 customer_name=name,
                 placed_at=placed_at,
                 currency=currency,
                 total_minor=total if actor.role == "admin" else None,
             )
-            for order_id, state, name, placed_at, currency, total in rows
+            for order_id, state, name, email, placed_at, currency, total in rows
         ]
 
 
@@ -424,6 +428,9 @@ def order_detail(
             cancelled=order.id in cancelled_orders(db, [order.id]),
             payment_reviews=review_reasons(db, [order.id], store_id)[order.id],
             customer_name=(order.snapshot.get("contact") or {}).get("name"),
+            demo=is_demo_activity(
+                (order.snapshot.get("contact") or {}).get("email") or ""
+            ),
             operator_store_id=store_id,
             cash=cash,
             cash_deadline=order.deadline if cash is not None else None,

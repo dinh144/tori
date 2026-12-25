@@ -41,6 +41,16 @@ async function openMap(page: Page) {
   await card(page).getByRole("button", { name: "Xem bản đồ" }).click();
   await expect(card(page).locator(".trip-map[data-ready]")).toBeVisible({ timeout: 20_000 });
 }
+test("a parcel on the road shows one time of arrival, not a range beside it", async ({ page }) => {
+  const estimate = { earliest: "2027-01-12", latest: "2027-01-15", basis: "history", demo: false, overdue: false };
+  const shipments = ["shipped", "preparing"].map((status, index) => ({ id: index ? "packed" : "parcel", status, promised_on: "2027-01-12", tracking: null, estimate }));
+  await openOrder(page, {}, { shipments });
+  await expect(page.getByRole("region", { name: "Giao hàng mô phỏng, kiện hàng 1" })).toContainText("Dự kiến tới lúc");
+  await expect(page.getByText(/^Dự kiến nhận: /)).toHaveCount(1);
+  await expect(page.getByRole("listitem").filter({ hasText: "Kiện hàng 2" })).toContainText("Dự kiến nhận: ");
+  await expect(page.getByRole("listitem").filter({ hasText: "Kiện hàng 1" })).not.toContainText("Dự kiến nhận: ");
+});
+
 const width = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 test("draws the city from our own host, under the strict policy, and rides along in 3D", async ({ page, baseURL }) => {

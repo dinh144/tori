@@ -80,6 +80,8 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # The customer's own block on the home page; they can switch it off.
+    personal_home: Mapped[bool] = mapped_column(server_default=text("true"))
 
 
 class AccountDeletion(Base):
@@ -249,6 +251,21 @@ class ProductTranslation(Base):
     locale: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text)
+
+
+class ProductView(Base):
+    """Page views of a product on one day. Nothing here points to a visitor."""
+
+    __tablename__ = "product_views"
+    __table_args__ = (CheckConstraint("views > 0", name="views"),)
+
+    day: Mapped[date] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), primary_key=True
+    )
+    # True for simulated views of the demo seed, which stand apart from real ones.
+    demo: Mapped[bool] = mapped_column(primary_key=True, server_default=text("false"))
+    views: Mapped[int]
 
 
 class SizeRule(Base):
@@ -563,6 +580,54 @@ class RewardRule(Base):
 class RewardAccount(Base):
     __tablename__ = "reward_accounts"
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    # The customer wants to see personal point offers.
+    offers: Mapped[bool] = mapped_column(server_default=text("true"))
+
+
+class PointOffer(Base):
+    __tablename__ = "point_offers"
+    __table_args__ = (
+        CheckConstraint(
+            "(rule = 'service_due' AND service_code IS NOT NULL AND min_vnd IS NULL) "
+            "OR (rule = 'comeback' AND service_code IS NULL AND min_vnd IS NOT NULL "
+            "AND min_vnd > 0)",
+            name="rule",
+        ),
+        CheckConstraint(
+            "after_days > 0 AND points > 0 AND starts_at < ends_at", name="terms"
+        ),
+        CheckConstraint(
+            "used_points >= 0 AND used_points <= budget_points", name="budget"
+        ),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rule: Mapped[str] = mapped_column(Text)
+    service_code: Mapped[str | None] = mapped_column(ForeignKey("services.code"))
+    after_days: Mapped[int]
+    min_vnd: Mapped[int | None] = mapped_column(BigInteger)
+    points: Mapped[int]
+    budget_points: Mapped[int]
+    # The points of every claim: set aside for an open order, or booked.
+    used_points: Mapped[int] = mapped_column(server_default="0")
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    active: Mapped[bool]
+    revision: Mapped[int] = mapped_column(server_default="1")
+
+
+class PointClaim(Base):
+    """One order of one customer that takes an offer; its terms are in the order."""
+
+    __tablename__ = "point_claims"
+    __table_args__ = (CheckConstraint("points > 0", name="points"),)
+    offer_id: Mapped[int] = mapped_column(
+        ForeignKey("point_offers.id"), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("reward_accounts.user_id"), primary_key=True
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), unique=True)
+    points: Mapped[int]
 
 
 class RewardEntry(Base):
@@ -593,6 +658,11 @@ class RewardEntry(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+    @property
+    def offer(self) -> bool:
+        """Points of a personal offer, not of the money paid."""
+        return (self.source or self.key).startswith("offer:")
 
 
 class DeliveryLocality(Base):
@@ -1034,6 +1104,40 @@ class DiscountPolicy(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     cap_bps: Mapped[int]
     revision: Mapped[int] = mapped_column(server_default="1")
+
+
+class PriceLimits(Base):
+    """What price suggestions may do; no row means they are off."""
+
+    __tablename__ = "price_limits"
+    __table_args__ = (
+        CheckConstraint(
+            "id = 1 AND max_percent BETWEEN 1 AND 90 AND lowest_vnd > 0 "
+            "AND revision > 0",
+            name="singleton",
+        ),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    max_percent: Mapped[int]
+    lowest_vnd: Mapped[int] = mapped_column(BigInteger)
+    # Slugs of the goods that never get a suggestion.
+    left_out: Mapped[list[str]] = mapped_column(JSONB)
+    revision: Mapped[int]
+
+
+class PriceDecision(Base):
+    __tablename__ = "price_decisions"
+    __table_args__ = (
+        CheckConstraint("action IN ('accept', 'dismiss')", name="action"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    action: Mapped[str] = mapped_column(Text)
+    # For each SKU the regular price and the suggested one, in dong.
+    prices: Mapped[dict[str, dict[str, int]]] = mapped_column(JSONB)
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
 
 
 class DiscountCode(Base):

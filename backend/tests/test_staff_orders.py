@@ -300,6 +300,7 @@ def test_order_search_and_filters_stay_inside_store_rights(
                     "state",
                     "cancelled",
                     "payment_reviews",
+                    "demo",
                     "customer_name",
                     "placed_at",
                     "currency",

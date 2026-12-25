@@ -86,7 +86,7 @@ def seed_journal(db: Session) -> int:
             copy[f"description_{locale}"] = description
             copy[f"body_{locale}"] = body.strip()
         product_id = db.scalar(select(Product.id).where(Product.slug == product))
-        cover = photos(db, product_id)[:1] if product_id is not None else []
+        cover = photos(db, {product_id})[:1] if product_id is not None else []
         created = db.scalar(
             insert(JournalPost)
             .values(
@@ -266,6 +266,7 @@ def main() -> None:
             f"{added['warranties']} warranty requests, {added['chats']} support chats, "
             f"{added['trade_ins']} trade-ins, {added['reviews']} sample reviews."
         )
+        print(f"Added {added['view_days']} days of simulated product views.")
         if added["resumed"]:
             print(f"Finished {added['resumed']} half-done orders.")
         if added["expired"]:

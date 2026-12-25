@@ -27,11 +27,13 @@ from tori.models import (
     Store,
     Variant,
 )
+from tori.popularity import popularity
 from tori.public_stock import StoreCode
 from tori.rates import charge_minor, database_time, latest_rate, local_time
 
 router = APIRouter()
 Language = Literal["vi", "en"]
+CatalogueSort = Literal["default", "popular"]
 
 
 class RateView(BaseModel):
@@ -255,6 +257,7 @@ def list_catalogue(
     limit: Annotated[int, Query(ge=1, le=100)] = 24,
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     store: StoreCode | None = None,
+    sort: CatalogueSort = "default",
 ) -> list[BikeCard]:
     if (
         min_price_vnd is not None
@@ -316,6 +319,15 @@ def list_catalogue(
         query = query.where(Variant.price_vnd <= max_price_vnd)
     if in_stock or store is not None:
         query = query.where(on_shelf > 0)
+    if sort == "popular":
+        popular = popularity()
+        score = func.coalesce(popular.c.score, 0)
+        query = (
+            query.outerjoin(popular, popular.c.product_id == Product.id)
+            .group_by(popular.c.score)
+            .order_by(None)
+            .order_by(score.desc(), Product.slug)
+        )
     rate = catalogue_rate(db, locale)
     rate_view = RateView.model_validate(rate) if rate else None
     return [
@@ -355,6 +367,13 @@ def list_catalogue(
     ]
 
 
+def every_card(
+    db: Database, locale: Language, *, in_stock: bool = False
+) -> list[BikeCard]:
+    # One query: each page of the list adds up the stock of the whole shop again.
+    return list_catalogue(db, locale, in_stock=in_stock, limit=2**31 - 1)
+
+
 @router.get("/bikes")
 def list_bikes(
     db: Database,
@@ -367,6 +386,7 @@ def list_bikes(
     limit: Annotated[int, Query(ge=1, le=100)] = 24,
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     store: StoreCode | None = None,
+    sort: CatalogueSort = "default",
 ) -> list[BikeCard]:
     return list_catalogue(
         db,
@@ -380,6 +400,7 @@ def list_bikes(
         limit,
         offset,
         store,
+        sort=sort,
     )
 
 
@@ -408,9 +429,12 @@ def product_detail(
     product, demo, translation, category_name = result
     photo_rows = db.scalars(photo_query(product.id))
     rate = catalogue_rate(db, locale)
+    # Only this product's stock, not a sum over the whole shop.
+    shelf = stock_by_variant.where(Variant.product_id == product.id).subquery()
+    on_shelf = func.coalesce(shelf.c.quantity, 0)
     rows = db.execute(
-        select(Variant, quantity, ProductFinish.paint_hex, ProductMedia)
-        .outerjoin(availability, availability.c.variant_id == Variant.id)
+        select(Variant, on_shelf, ProductFinish.paint_hex, ProductMedia)
+        .outerjoin(shelf, shelf.c.variant_id == Variant.id)
         .outerjoin(
             ProductFinish,
             (ProductFinish.product_id == Variant.product_id)

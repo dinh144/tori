@@ -51,6 +51,7 @@ from tori.models import (
     ReturnPhoto,
     Review,
     ReviewChange,
+    RewardAccount,
     Setup,
     Shipment,
     SocialSignupProof,
@@ -634,3 +635,9 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     user.password_hash = None
     user.email_verified_at = None
     user.active = False
+    user.personal_home = True
+    db.execute(
+        update(RewardAccount)
+        .where(RewardAccount.user_id == user.id)
+        .values(offers=True)
+    )
