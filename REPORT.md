@@ -1,9 +1,9 @@
-IN PROGRESS (the whole backend suite is still running)
+DONE
 Verdict: merge yes, from `claude/vietqr-fixes`, not from `claude/vietqr`
 
 # N19: independent review of the VietQR transfer
 
-Reviewed `claude/vietqr` 79712041 against `main` 45e32550 (already joined there, so no new merge). The diff was read before the N16 report. Repairs: `claude/vietqr-fixes`. Postgres 18.7, no real call to SePay or a bank.
+Reviewed `claude/vietqr` 79712041 against `main` 45e32550 (already joined there, so no new merge). The diff was read before the N16 report. Repairs: `claude/vietqr-fixes` 3a585c97. Postgres 18.7, no real call to SePay or a bank.
 
 ## Repaired (each test failed first)
 | Fault in `claude/vietqr` | Effect | Repair |
@@ -50,7 +50,7 @@ Its table of cases is right, except "counted once, told apart by the bank's refe
 ## Run
 | Check | Result |
 | --- | --- |
-| Whole backend suite | RUNNING |
+| Whole backend suite | 2282 passed |
 | Browser: bank-transfer, held-refunds, policies, cash; desktop and phone | 92 passed |
 | Frontend unit tests, build; ruff, format, mypy | 39 passed; clean |
 
