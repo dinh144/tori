@@ -46,7 +46,7 @@ const stepShare = { left: 0, on_way: .08, near: .85, arrived: 1 };
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const onCalm = (tell: () => void) => { calm.addEventListener("change", tell); return () => calm.removeEventListener("change", tell); };
-const onTheme = (tell: () => void) => {
+export const onTheme = (tell: () => void) => {
   const watch = new MutationObserver(tell);
   watch.observe(document.documentElement, { attributeFilter: ["data-theme"] });
   return () => watch.disconnect();
@@ -93,7 +93,7 @@ export function useTrips(path: string | undefined, version: number) {
 /** An order asks about its rides only once a parcel has left. */
 export const hasLeft = ({ status }: { status: string }) => ["shipped", "delivered", "returning", "returned"].includes(status);
 
-class MapBoundary extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
+export class MapBoundary extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   componentDidCatch() { this.props.onFail(); }

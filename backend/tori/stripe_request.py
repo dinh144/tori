@@ -77,8 +77,7 @@ def session_request(
                     "currency": currency,
                     "unit_amount": quote.deposit_minor,
                     "product_data": {
-                        # Stripe shows it in the language of the order, always Vietnamese.
-                        "name": "Đặt cọc 10% cho đơn hàng Tori"
+                        "name": "Đặt cọc 10% cho đơn hàng Tori (10% deposit)"
                     },
                 },
                 "quantity": 1,

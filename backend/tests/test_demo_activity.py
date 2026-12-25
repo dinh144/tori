@@ -1,12 +1,12 @@
 import re
 import shutil
 from collections import Counter, defaultdict
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from uuid import uuid4
 
 import demo_helpers
 import pytest
-from demo_helpers import activity_counts, run
+from demo_helpers import activity_counts, customer_rows, run
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
@@ -341,7 +341,9 @@ def test_demo_activity_skips_a_booking_whose_workshop_day_is_closed(
     status, output = run("tori.demo")
     assert status == 0, output
     engine = database_engine()
-    activity = Activity(engine, app, plan_history(engine, date.today()))
+    activity = Activity(
+        engine, app, plan_history(engine, datetime.now(local_time).date())
+    )
     # Bookings 1 and 15 both fall on the Hanoi workshop three days ahead.
     with Session(engine) as db, db.begin():
         today = database_time(db).astimezone(local_time).date()
@@ -411,6 +413,11 @@ def test_demo_history_is_the_same_plan_for_the_same_seed_and_end_day(
     assert history != plan_history(engine, until, seed=1)
     assert len(history.orders) == 400
     assert len({plan.customer for plan in history.orders}) >= 55
+    # The largest history: one bike each, and the ten orders one address may place.
+    largest = plan_history(engine, until, orders=500).orders
+    assert len(largest) == 498
+    assert max(Counter(plan.customer for plan in largest).values()) <= 10
+    assert max(Counter(p.customer for p in largest if p.bike).values()) == 1
     placed = [plan.placed for plan in history.orders if plan.placed]
     first = until - timedelta(weeks=weeks)
     assert all(first <= at.date() < until for at in placed)
@@ -462,54 +469,13 @@ def test_demo_activity_refuses_a_shop_with_real_customers(
     status, output = run("tori.demo")
     assert status == 0, output
     engine = database_engine()
-    visitor, booking = uuid4(), uuid4()
+    visitor = uuid4()
     with Session(engine) as db, db.begin():
         db.add(User(id=visitor, email="visitor@example.test", password_hash="none"))
         db.flush()
         # An account alone is no reason to stop.
         assert real_rows(db) is None
-        day = db.scalars(select(WorkshopDay).order_by(WorkshopDay.day.desc())).first()
-        service = db.get_one(Service, "repair-assessment")
-        assert day is not None
-        starts = datetime.combine(day.day, time(9), local_time)
-        visit = Booking(
-            id=booking,
-            service_code=service.code,
-            service_revision=service.revision,
-            name=service.name_en,
-            store_id=day.store_id,
-            day=day.day,
-            starts_at=starts,
-            ends_at=starts + timedelta(minutes=30),
-            state="booked",
-            gross_minor=0,
-            discount_minor=0,
-            net_minor=0,
-            policy={},
-        )
-        # A guest books without an account.
-        assessment = Assessment(
-            booking_id=booking,
-            principal=uuid4(),
-            request_key="real",
-            request_data={},
-            response_data={},
-        )
-        trade_in = TradeIn(
-            user_id=visitor,
-            store_id=day.store_id,
-            request_key="real",
-            bike="Bike",
-            condition="Used",
-            status="requested",
-            requested_at=starts,
-            updated_at=starts,
-        )
-        for rows, name in (
-            ((visit, assessment), "workshop bookings"),
-            ((SupportThread(customer_id=visitor, first_id=uuid4()),), "support chats"),
-            ((trade_in,), "trade-ins"),
-        ):
+        for rows, name in customer_rows(db, visitor):
             with db.begin_nested() as undo:
                 for row in rows:
                     db.add(row)
@@ -523,7 +489,7 @@ def test_demo_activity_refuses_a_shop_with_real_customers(
     assert "support chats of real customers, so nothing was changed" in output
     assert activity_counts() == before
 
-    history = plan_history(engine, date.today(), orders=20)
+    history = plan_history(engine, datetime.now(local_time).date(), orders=20)
     with monkeypatch.context() as patch:
         patch.setattr(
             "tori.demo_activity.customer_email", lambda number: "real@example.test"

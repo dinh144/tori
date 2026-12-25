@@ -178,6 +178,22 @@ def test_customer_payment_status_checks_a_closed_order_until_its_refund_is_paid(
     assert customer_payment_status("closed", 100, row, refunds) == "checking"
 
 
-def test_customer_payment_status_keeps_a_half_refunded_order_paid() -> None:
-    row = payment(state="captured")
-    assert customer_payment_status("kept", 100, row, [refund_row(50)]) == "paid"
+@pytest.mark.parametrize("payment_state", ["captured", "cash_received"])
+def test_customer_payment_status_tells_a_part_refund_from_a_paid_order(
+    payment_state: str,
+) -> None:
+    row = payment(state=payment_state)
+
+    def status(*refunds: Refund) -> str:
+        return customer_payment_status("kept", 100, row, list(refunds))
+
+    # The goods went back and the delivery fee stayed.
+    goods = refund_row(70)
+    assert status(goods) == "partly_refunded"
+    assert status(goods, refund_row(10, "due")) == "partly_refunded"
+    # Nothing arrived yet, or the rest is on its way.
+    assert status(refund_row(70, "due")) == "paid"
+    assert status(goods, refund_row(30, "due")) == "paid"
+    assert status(goods, refund_row(30)) == "refunded"
+    # A second payment sent back is no refund of the goods.
+    assert status(refund_row(70, operation="reversal:second-payment")) == "paid"

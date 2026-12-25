@@ -84,14 +84,8 @@ test("a bike above one card charge is paid with a deposit and the rest at the de
   await look(page, "order-received-real-vi");
 });
 
-test("the English checkout charges the same bike in full, in US dollars, and says so", async ({ page }) => {
+test("the English checkout asks the same deposit in dong, and no delivery", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
-  // The local shop has no exchange rate: its own offer comes back in dollars. test_deposit.py proves the real charge.
-  await page.route(/\/api\/quotes(\/preview)?$/, async (route) => {
-    const response = await route.fetch({ postData: { ...route.request().postDataJSON(), locale: "vi" } });
-    const offer = JSON.parse(await response.text(), (key, value) => key.endsWith("_minor") && typeof value === "number" ? Math.round(value / 250) : value);
-    await route.fulfill({ response, json: { ...offer, currency: "USD", deposit_minor: 0 } });
-  });
   await page.goto("/");
   const headers = { Origin: new URL(page.url()).origin };
   const cart = await (await page.request.get("/api/cart")).json();
@@ -109,12 +103,32 @@ test("the English checkout charges the same bike in full, in US dollars, and say
   const quoted = page.waitForResponse((response) => response.url().endsWith("/api/quotes"));
   await review.click();
   const quote = await (await quoted).json();
-  expect([quote.currency, quote.deposit_minor]).toEqual(["USD", 0]);
-  const full = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(quote.total_minor / 100);
-  await expect(page.locator(".checkout-totals")).toContainText(`Total${full}`);
-  await expect(page.locator(".notice[data-tone=info]")).toHaveText(`The full amount of ${full} is charged to your card now, in US dollars.`);
-  await expect(page.locator("main")).not.toContainText(/deposit/i);
+  expect([quote.currency, quote.deposit_minor]).toEqual(["VND", Math.ceil(quote.total_minor / 10_000) * 1_000]);
+  await expect(page.locator(".checkout-totals")).toContainText(`Deposit, paid now by card${vnd(quote.deposit_minor, "en")}`);
+  await expect(page.locator(".checkout-totals")).toContainText(`Rest, paid at the store${vnd(quote.total_minor - quote.deposit_minor, "en")}`);
+  await expect(page.locator(".notice[data-tone=info]")).toContainText("The deposit and the rest are in Vietnamese dong.");
+  await expect(page.locator(".notice[data-tone=info]")).toContainText("you get the whole deposit back.");
+  await expect(page.getByRole("button", { name: "Continue to card payment" })).toBeVisible();
+  await expect(page.getByText("Your cart or quote changed.")).toHaveCount(0);
   await look(page, "checkout-en");
+});
+
+for (const locale of ["vi", "en"] as const) test(`the product page and the cart name the deposit before the checkout in ${locale}`, async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" }); // keeps the photo: starting the 3D model blocks a page without a GPU for seconds
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  const rule = locale === "vi" ? `Đơn trên ${vnd(99_999_999)}: đặt cọc 10% qua mạng, chỉ nhận tại cửa hàng, giữ hàng 7 ngày.`
+    : `Orders above ${vnd(99_999_999, "en")}: 10% deposit online in Vietnamese dong, store pickup only, goods held 7 days.`;
+  const add = page.getByRole("button", { name: locale === "vi" ? "Thêm vào giỏ" : "Add to cart", exact: true });
+  await page.goto("/bikes/giant-escape-disc-2");
+  await expect(add).toBeVisible();
+  await expect(page.getByText(rule)).toHaveCount(0);
+  await page.goto("/bikes/brompton-t-line-explore-12-speed");
+  await expect(page.locator(".promises")).toContainText(rule);
+  await add.click();
+  await expect(page.getByText(locale === "vi" ? "Đã thêm vào giỏ hàng." : "Added to your cart.")).toBeVisible();
+  await page.goto("/cart");
+  await expect(page.locator(".cart-summary")).toContainText(rule);
+  await expect(page.locator(".cart-summary")).toContainText(locale === "vi" ? "Không có cho giỏ hàng này" : "Not available for this cart");
 });
 
 for (const locale of ["vi", "en"] as const) test(`the checkout says why a deposit order is refused in ${locale}`, async ({ page }) => {

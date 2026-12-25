@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { underBird } from "./under-bird";
 
 // The page may still load a list when its test ends; without this wait route.fetch fails on the closed page.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
@@ -280,4 +281,58 @@ for (const [answers, notice] of [
   await form.getByRole("button", { name: "Gửi yêu cầu báo giá" }).click();
   await expect(form).toContainText(notice);
   expect(sent).toBe(answers.length);
+});
+
+test("the English workshop shows the dollars that its checkout charges", async ({ page }) => {
+  const { services } = await (await page.request.get("/api/services")).json() as { services: { name_en: string; assessment: boolean; price_vnd: number }[] };
+  const paid = services.find((service) => !service.assessment)!;
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [], services, usd_rate: { source: "Test", effective_on: "2026-12-25", vnd_per_usd: "25000" } } }));
+  const price = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(paid.price_vnd / 25_000);
+  await page.goto("/workshop");
+  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: paid.name_en, exact: true }) });
+  await expect(card).toContainText(price);
+  await expect(page.getByText("USD prices are estimates. Check the total at checkout.")).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("₫");
+});
+
+test("an unknown journal article has a heading, and /trade-in opens the account page", async ({ page }) => {
+  await page.goto("/journal/khong-co-bai");
+  await expect(page.getByText("Không tìm thấy bài viết.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nhật ký");
+  await page.goto("/trade-in");
+  await expect(page).toHaveURL("/account/trade-in");
+});
+
+test("the review step asks a guest for no points and keeps the chat bird off its words", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" }); // keeps the photo: starting the 3D model blocks a page without a GPU for seconds
+  const refused: string[] = [];
+  page.on("response", (response) => { if (response.status() === 401) refused.push(response.url()); });
+  await page.goto("/bikes/brompton-t-line-explore-12-speed");
+  await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
+  await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+  await page.goto("/checkout");
+  await page.getByRole("textbox", { name: "Họ và tên" }).fill("Bird Buyer");
+  await page.getByRole("textbox", { name: "Email" }).fill("bird@example.test");
+  await page.getByRole("textbox", { name: "Điện thoại" }).fill("0900000000");
+  await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
+  const review = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
+  await review.click();
+  await page.getByRole("combobox", { name: "Giờ nhận hàng" }).selectOption({ index: 1 });
+  await review.click();
+  await expect(page.locator(".checkout-totals")).toBeVisible();
+  await expect(page.getByText("Hãy đăng nhập nếu bạn muốn trả tiền khi nhận hàng.")).toBeVisible();
+  expect(refused).toEqual([]);
+  if (page.viewportSize()!.width <= 720) {
+    // It stands in the empty end of the footer, so no scrolling brings it over any words.
+    const top = await page.locator(".chat-open").evaluate((bird) => bird.getBoundingClientRect().top + scrollY);
+    const end = await page.locator(".site-footer > :last-child").evaluate((words) => words.getBoundingClientRect().bottom + scrollY);
+    expect(top).toBeGreaterThan(end);
+  }
+  await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+  expect(await underBird(page)).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath("review-end.png"), fullPage: true });
+  await page.locator(".chat-open").click();
+  await expect(page.locator(".chat-panel")).toBeVisible();
 });

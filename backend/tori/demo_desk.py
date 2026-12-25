@@ -2,7 +2,8 @@
 
 The demo history has no open returns, no measured parts and no workshop visit of one
 bike. Nobody measured these pairs, and the shop would tell customers that they fit, so
-`--desk-samples` is an option of its own that a public shop never needs.
+`--desk-samples` is an option of its own that a public shop never needs, and it runs
+only together with `--local-only`.
 """
 
 from datetime import timedelta

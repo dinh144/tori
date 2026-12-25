@@ -55,6 +55,8 @@ export interface BikeDetail {
   media: BikeMedia | null;
   demo: boolean;
   usd_rate: UsdRate | null;
+  /** The most one card payment takes; an order above it needs a deposit. */
+  card_limit_vnd: number;
   variants: {
     sku: string;
     options: Record<string, string>;
@@ -132,6 +134,7 @@ export interface Cart {
   checkout_id: string;
   revision: number;
   usd_rate: UsdRate | null;
+  card_limit_vnd: number;
   lines: CartLine[];
   services: { id: string; service: string; store_id: number; starts_at: string }[];
 }

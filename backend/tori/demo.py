@@ -231,7 +231,12 @@ def main() -> None:
         "--desk-samples",
         action="store_true",
         help="after --activity, on a local demo only: open returns, visits and "
-        "made-up fit evidence for the staff desk",
+        "made-up fit evidence for the staff desk; needs --local-only",
+    )
+    parser.add_argument(
+        "--local-only",
+        action="store_true",
+        help="with --desk-samples: confirm that this is no public shop",
     )
     parser.add_argument(
         "--until",
@@ -251,6 +256,9 @@ def main() -> None:
     )
     args = parser.parse_args()
     if args.desk_samples:
+        # A public demo shop looks the same in the database: only a person can tell.
+        if not args.local_only:
+            parser.error("--desk-samples needs --local-only: never on a public shop")
         from tori.demo_activity import real_rows
         from tori.demo_desk import seed_desk
 

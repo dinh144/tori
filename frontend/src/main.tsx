@@ -1,7 +1,7 @@
 import { startTransition, StrictMode, useCallback, useEffect, useLayoutEffect, useOptimistic, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
 
 import { getBike, getBikeCategories, getBikes, priceText } from "./api";
 import type { BikeCard, BikeDetail, Currency, Locale } from "./api";
@@ -333,7 +333,8 @@ function App() {
           <Route path="/privacy" element={<Privacy locale={locale} />} />
           <Route path="/assistant" element={<Assistant key={locale} locale={locale} />} />
           <Route path="/support" element={<Support locale={locale} />} />
-          <Route path="/workshop" element={<Workshop locale={locale} />} />
+          <Route path="/trade-in" element={<Navigate to="/account/trade-in" replace />} />
+          <Route path="/workshop" element={<Workshop locale={locale} currency={currency} />} />
           <Route path="/test-ride" element={<TestRide locale={locale} />} />
           <Route path="/workshop/bookings/:id" element={<WorkshopBooking locale={locale} />} />
           {gearEntries.map(([path, name]) => <Route key={path} path={path} element={<GearCatalogue key={path} section={path} title={name[locale]} locale={locale} currency={currency} />} />)}

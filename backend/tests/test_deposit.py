@@ -21,6 +21,7 @@ from test_after_sale import credit_order, credit_purchase, quoted_credit, refuse
 from test_cash import (
     cash_headers,
     cash_offer,
+    delivery_zone,
     history,
     on_hand,
     pickup_order,
@@ -253,10 +254,56 @@ def dollar_rate(shop: tuple[TestClient, str, int]) -> Iterator[None]:
 
 
 @pytest.mark.usefixtures("dollar_rate")
-def test_an_english_order_above_the_limit_is_charged_in_full_in_dollars(
+def test_an_english_order_above_the_limit_pays_the_same_deposit_in_dong(
     shop: tuple[TestClient, str, int],
 ) -> None:
     client, sku, store = shop
+    delivery_zone(sku, store)
+    slot = pickup_slot(store)
+    body = pay_request(
+        client, sku, 1, locale="en", pickup_store_id=store, pickup_slot_id=slot
+    )
+
+    def preview(locale: str, **destination: object) -> tuple[int, dict[str, object]]:
+        answer = client.post(
+            "/api/quotes/preview",
+            headers=headers,
+            json={
+                "checkout_id": body["checkout_id"],
+                "revision": body["revision"],
+                "locale": locale,
+                **destination,
+            },
+        )
+        return answer.status_code, answer.json()
+
+    for locale in ("vi", "en"):
+        status, refused = preview(
+            locale, delivery_locality=sku, delivery_address="12 Lê Lợi"
+        )
+        assert (status, refused["detail"]) == (
+            409,
+            {"code": "charge_above_maximum", "limit": 99_999_999, "currency": "VND"},
+        )
+
+    placed = client.post("/api/orders", headers=cash_headers("order"), json=body)
+    assert placed.status_code == 201, placed.text
+    order_id = UUID(placed.json()["order_id"])
+    with Session(database_engine()) as db:
+        order, payment = db.get(Order, order_id), db.get(Payment, order_id)
+        assert order is not None and payment is not None
+        assert (order.currency, order.total_minor) == ("VND", price)
+        assert payment.expected_minor == deposit
+    assert capture(order_id) == "sale"
+    assert state(order_id) == ("kept", "deposit_paid")
+
+
+@pytest.mark.usefixtures("dollar_rate")
+def test_an_english_order_at_the_limit_stays_in_dollars(
+    shop: tuple[TestClient, str, int],
+) -> None:
+    client, sku, store = shop
+    set_price(sku, 99_999_999)
     body = pay_request(
         client,
         sku,
@@ -272,10 +319,8 @@ def test_an_english_order_above_the_limit_is_charged_in_full_in_dollars(
         order, payment = db.get(Order, order_id), db.get(Payment, order_id)
         assert order is not None and payment is not None
         total = order.total_minor
-        quote = order.snapshot["quote"]
-        assert total == round(price / 250)
+        assert total == 400_000
         assert (order.currency, payment.expected_minor) == ("USD", total)
-        assert (quote["total_minor"], quote["deposit_minor"]) == (total, 0)
         job = db.scalars(
             select(OutboxJob).where(
                 OutboxJob.order_id == order_id, OutboxJob.kind == "create_session"
@@ -290,6 +335,15 @@ def test_an_english_order_above_the_limit_is_charged_in_full_in_dollars(
     assert state(order_id) == ("kept", "captured")
     seen = client.get(f"/api/orders/{order_id}").json()
     assert (seen["cash"], seen["deposit_minor"]) == (None, 0)
+
+
+@pytest.mark.usefixtures("dollar_rate")
+def test_the_workshop_list_carries_the_rate_its_checkout_charges_with(
+    shop: tuple[TestClient, str, int],
+) -> None:
+    assert Decimal(shop[0].get("/api/services").json()["usd_rate"]["vnd_per_usd"]) == (
+        25000
+    )
 
 
 def test_deposit_then_rest_at_the_desk(

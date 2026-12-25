@@ -1,6 +1,10 @@
+from typing import Literal
+
 from sqlalchemy import ColumnElement, case
 
 from tori.models import Inventory, Product, Variant
+
+StoreCode = Literal["hcmc", "hanoi"]
 
 
 def sellable_variant() -> ColumnElement[bool]:

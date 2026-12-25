@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { ShoppingBag } from "lucide-react";
-import { changeCartLine, getCart, getProducts, priceText, removeCartService, shopRequest, ShopApiError } from "./api";
+import { changeCartLine, formatPrice, getCart, getProducts, priceText, removeCartService, shopRequest, ShopApiError } from "./api";
 import type { Cart, CartLine, Currency, Locale, ProductCard } from "./api";
 import { cutouts, finishCutout } from "./cutouts";
 import { ProductPhoto } from "./media";
@@ -137,6 +137,15 @@ export function PickupOnly({ locale, names }: { locale: Locale; names?: string[]
   const vi = locale === "vi";
   return <p><strong>{vi ? "Chỉ nhận tại cửa hàng" : "Store pickup only"}{names && `: ${names.join(", ")}`}.</strong>{" "}
     {vi ? "Chưa có cân nặng chính thức để tính phí giao hàng." : "There is no official weight to work out a delivery fee."}</p>;
+}
+
+/** The server decides by the same sum and limit, in either language. */
+export const aboveCardLimit = (cart: Cart) => cart.lines.reduce((total, line) => total + (line.unit_vnd ?? 0) * line.quantity, 0) > cart.card_limit_vnd;
+
+export function DepositRule({ locale, limit }: { locale: Locale; limit: number }) {
+  const amount = formatPrice(limit, locale, "VND");
+  return <>{locale === "vi" ? `Đơn trên ${amount}: đặt cọc 10% qua mạng, chỉ nhận tại cửa hàng, giữ hàng 7 ngày.`
+    : `Orders above ${amount}: 10% deposit online in Vietnamese dong, store pickup only, goods held 7 days.`}</>;
 }
 
 export const pickupOnlyNames = (cart: Cart, locale: Locale) => cart.lines.filter((line) => line.weight_grams === null).map((line) => lineName(line, locale));
@@ -317,10 +326,11 @@ export function CartPage({ locale, currency }: Display) {
         <dl>
           {!!lines.length && <><dt className="cart-subtotal">{vi ? "Tạm tính" : "Subtotal"}</dt><dd className="cart-subtotal"><Tick>{subtotal}</Tick></dd></>}
           {!!lines.length && <><dt>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</dt><dd>{vi ? "Không mất phí" : "Free"}</dd></>}
-          {!!lines.length && <><dt>{vi ? "Giao tận nơi" : "Delivery"}</dt><dd>{cart && pickupOnlyNames(cart, locale).length ? (vi ? "Không có cho giỏ hàng này" : "Not available for this cart")
+          {!!lines.length && <><dt>{vi ? "Giao tận nơi" : "Delivery"}</dt><dd>{aboveCardLimit(cart) || pickupOnlyNames(cart, locale).length ? (vi ? "Không có cho giỏ hàng này" : "Not available for this cart")
             : vi ? "Chưa tính, tùy khu vực bạn chọn ở bước sau" : "Not included; depends on the area you choose next"}</dd></>}
           {!!cart.services.length && <><dt>{text.services}</dt><dd>{vi ? "Chưa tính, hiện ở bước sau" : "Not included; shown at the next step"}</dd></>}
         </dl>
+        {aboveCardLimit(cart) && <p><DepositRule locale={locale} limit={cart.card_limit_vnd} /></p>}
         {unpriced > 0 && known.length > 0 && <p>{vi ? `Chưa gồm ${unpriced} món chưa có giá.` : `${unpriced} unpriced ${unpriced === 1 ? "item is" : "items are"} not included.`}</p>}
         {problems.length ? <p role="status" className="notice">{problems.join(" ")} {vi ? "Hãy giảm số lượng hoặc xóa món đó để thanh toán." : "Reduce the quantity or remove the item to check out."}</p> : <div className="cart-checkout">
           {!!lines.length && <strong aria-hidden="true"><Tick>{subtotal}</Tick></strong>}

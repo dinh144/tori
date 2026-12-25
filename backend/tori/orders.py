@@ -585,7 +585,7 @@ def start_order(
     now = current.server_time
     if now >= quote.expires_at:
         raise conflict("quote_expired", revision=cart.revision)
-    rate = checkout_rate(db, terms, now)
+    rate = checkout_rate(db, terms, current, now)
     services = service_offers(db, current, terms, rate)
     bind_fit(current, services, pairs)
     if not fits(db, days, services, now):

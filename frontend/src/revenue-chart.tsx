@@ -2,6 +2,20 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import type { Locale } from "./api";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from "./components/ui/chart";
 
+// Recharts measures each label in the element with this id. It swaps the text node every time, and with the :has() rules
+// of our styles each new node restyles the whole page: the screen stood still for half a second, or seconds on a slow
+// computer. This element keeps one node and only changes its text.
+if (!document.getElementById("recharts_measurement_span")) {
+  const text = new Text("0");
+  const span = document.createElement("span");
+  span.id = "recharts_measurement_span";
+  span.ariaHidden = "true";
+  span.style.cssText = "position: absolute; top: -20000px";
+  span.append(text);
+  Object.defineProperty(span, "textContent", { get: () => text.data, set: (value: string) => { text.data = value; } });
+  document.body.append(span);
+}
+
 type Point = { key: string; name: string; captured_sales_minor: number; settled_sale_refunds_minor: number };
 
 /** A bar for the money taken; its refunds are in the tooltip, which the arrow keys open as well. The table on the page holds the same numbers. */

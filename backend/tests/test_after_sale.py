@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 from itertools import count
 from pathlib import Path
 from threading import Barrier
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -68,6 +69,7 @@ from tori.models import (
     OrderHistory,
     OrderLine,
     OrderUnit,
+    Refund,
     ReturnPhoto,
     Service,
     TradeIn,
@@ -1470,6 +1472,52 @@ def test_a_credit_whose_old_bike_the_store_has_cannot_be_declined(shop: Shop) ->
     assert mine() == before
 
 
+def test_a_credit_whose_old_bike_the_store_has_is_never_quoted_lower(
+    shop: Shop,
+) -> None:
+    buyer, admin, sku, stores = shop
+    credit, _, second = bought_again(shop)
+    cancel(buyer, second)
+    # Without the old bike a quote still moves both ways.
+    at_home = quoted_credit(sku, stores[0], 2_000_000)
+
+    def decide(
+        client: TestClient, row: UUID, action: str, credit_vnd: int | None = None
+    ) -> tuple[int, dict[str, Any]]:
+        answer = client.post(
+            f"/api/admin/trade-ins/{row}/{action}",
+            headers=headers,
+            json={"revision": revision_of(row), "credit_vnd": credit_vnd},
+        )
+        return answer.status_code, answer.json()
+
+    def credit_vnd() -> int | None:
+        with Session(database_engine()) as db:
+            return db.get_one(TradeIn, credit).credit_vnd
+
+    with TestClient(app, base_url=origin, client=(f"low-{sku}", 5000)) as desk:
+        staff_login(desk, stores[0])
+        for client in (desk, admin):
+            for lower in (1, 1_999_999):
+                status, body = decide(client, credit, "quote", lower)
+                assert (status, body.get("detail")) == (
+                    409,
+                    {"code": "trade_in_received_lower"},
+                )
+        assert credit_vnd() == 2_000_000
+        assert decide(admin, at_home, "quote", 1)[0] == 200
+        assert decide(desk, credit, "quote", 2_000_000)[0] == 200
+        assert decide(desk, credit, "quote", 3_000_000)[0] == 200
+        assert credit_vnd() == 3_000_000
+        # From the limit on, the higher amount still waits for an administrator.
+        assert decide(desk, credit, "quote", 30_000_000)[0] == 200
+        assert credit_vnd() == 3_000_000
+        assert decide(admin, credit, "approve")[0] == 200
+        assert credit_vnd() == 30_000_000
+        # Neither may a lower amount be sent up for approval.
+        assert decide(desk, credit, "quote", 20_000_000)[0] == 409
+
+
 def test_an_order_that_ended_before_pickup_did_not_bring_the_old_bike(
     shop: Shop,
 ) -> None:
@@ -1956,6 +2004,67 @@ def test_no_new_words_on_the_trade_in_of_a_deleted_account(shop: Shop) -> None:
         )
         assert late.status_code == 409, late.text
         assert late.json()["detail"]["code"] == "trade_in_closed"
+
+
+def test_a_credit_that_comes_back_after_the_request_blocks_the_deletion(
+    shop: Shop,
+) -> None:
+    buyer, admin, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 2_000_000)
+    # Not one of these: the old bike is still at home.
+    quoted_credit(sku, stores[0], 1_000_000)
+    order_id = credit_purchase(buyer, sku, stores[0], credit)
+    capture(order_id)
+    collect_checked(admin, order_id)
+
+    def ask() -> None:
+        assert buyer.post("/api/me/deletion", headers=headers).status_code == 200
+
+    def reasons() -> list[str]:
+        with Session(database_engine()) as db:
+            return blockers(db, db.get_one(User, buyer_id(sku)))
+
+    def confirm() -> tuple[int, object]:
+        with Session(database_engine()) as db:
+            request = db.scalars(
+                select(AccountDeletion.id).where(
+                    AccountDeletion.user_id == buyer_id(sku),
+                    AccountDeletion.withdrawn_at.is_(None),
+                )
+            ).one()
+        answer = admin.post(
+            f"/api/admin/account-deletions/{request}/confirm", headers=headers
+        )
+        return answer.status_code, answer.json()["detail"] if answer.content else None
+
+    ask()
+    assert reasons() == ["waiting_points"]
+    assert return_unit(buyer, admin, order_id, 0, "faulty") == 4_500_125
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(Refund).where(Refund.order_id == order_id).values(status="succeeded")
+        )
+    assert confirm() == (
+        409,
+        {"code": "deletion_blocked", "reasons": ["trade_in_credit"]},
+    )
+    # A credit nobody can use any more holds nothing up.
+    with Session(database_engine()) as db, db.begin():
+        row = db.get_one(TradeIn, credit)
+        kept, row.expires_at = row.expires_at, database_time(db)
+    assert reasons() == []
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(TradeIn, credit).expires_at = kept
+    assert reasons() == ["trade_in_credit"]
+    # Asking again is done with the credit in sight, so it gives the credit up.
+    withdrawn = buyer.delete("/api/me/deletion", headers=headers)
+    assert withdrawn.status_code == 204, withdrawn.text
+    [mine] = [
+        row for row in buyer.get("/api/me/trade-ins").json() if row["received_order_id"]
+    ]
+    assert mine["usable"] is True
+    ask()
+    assert confirm() == (204, None)
 
 
 def test_the_export_tells_what_the_order_page_tells_about_the_old_bike(

@@ -658,6 +658,15 @@ def decide_trade_in(
             flags = {"approved": 1}
         if action == "quote" and credit is None:
             raise HTTPException(422, detail={"code": "trade_in_credit_required"})
+        # Nor may a new quote take part of that credit away.
+        if (
+            action in ("quote", "approve")
+            and credit is not None
+            and old is not None
+            and credit < old
+            and old_bike_order(db, row) is not None
+        ):
+            raise conflict("trade_in_received_lower")
         # updated_at stays while the customer's side stays: it dates the quote.
         if action == "reject":
             old, new = row.proposed_vnd, row.credit_vnd

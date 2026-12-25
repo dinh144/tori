@@ -2,19 +2,63 @@
 
 Tori is a bilingual bicycle shop built with FastAPI, PostgreSQL and React.
 
-Use Python 3.12, uv, Node.js 24, pnpm 12 and Docker Compose.
+Use Python 3.12 (uv downloads it), [uv](https://docs.astral.sh/uv/getting-started/installation/),
+Node.js 24 or newer, pnpm 12 (`npm install -g pnpm@12.30.1`) and Docker Compose, with
+Docker running. On Windows, type the commands in Git Bash. The same steps in Vietnamese
+are in [CONTRIBUTING.md](CONTRIBUTING.md#cài-lần-đầu).
 
-```sh
-cp .env.example .env
-docker compose up -d --wait
-set -a
-. ./.env
-set +a
-(cd backend && uv run --locked alembic upgrade head)
-(cd backend && uv run --locked uvicorn tori.main:app --reload --no-access-log)
-```
+1. In the folder of the repository, copy the settings:
 
-In another terminal, run `cd frontend && pnpm install --frozen-lockfile && pnpm dev`.
+   ```sh
+   cp .env.example .env
+   ```
+
+2. Open `.env` and choose the three `TORI_DEMO_…_PASSWORD` values: 12 or more letters and
+   digits, no spaces or signs, because the shell reads this file. They become the
+   passwords of the [demo accounts](#demo-data-and-accounts). Every key of an outside
+   service can stay empty.
+
+3. Start the database, create its tables, fill the shop and start the API. Keep this
+   terminal open:
+
+   ```sh
+   docker compose up -d --wait
+   set -a
+   . ./.env
+   set +a
+   (cd backend && uv run --locked alembic upgrade head)
+   (cd backend && uv run --locked python -m tori.demo)
+   (cd backend && uv run --locked uvicorn tori.main:app --reload --no-access-log)
+   ```
+
+4. In another terminal, in the folder of the repository, start the storefront. Vite reads
+   the Stripe key from the environment, so the settings are loaded here too:
+
+   ```sh
+   set -a
+   . ./.env
+   set +a
+   cd frontend
+   pnpm install --frozen-lockfile
+   pnpm dev
+   ```
+
+5. Open <http://localhost:5173>, not `127.0.0.1`: sign-in accepts only the address in
+   `APP_ORIGIN`. Staff pages are at `/admin` after signing in with a staff or admin account.
+
+If port 5432 is taken by another PostgreSQL, stop that one first. After a change to `.env`,
+load it again and restart both programs. `docker compose down` stops the database and keeps
+its data; `docker compose down --volumes` deletes the data for a fresh start.
+
+What works without any key: the catalogue, sign-in with the demo accounts, orders paid in
+cash on receipt (`TORI_CASH_ENABLED=1`, only for signed-in customers), the staff desk and
+written answers in place of the assistant. Not without keys: card payments, emails (so no new
+account can confirm its address), model answers, Google and Facebook sign-in. Uploading product
+photos needs ImageMagick and a folder, see [Uploaded product photos](#uploaded-product-photos).
+
+A script for showing the shop to an audience is in
+[docs/kich-ban-demo.md](docs/kich-ban-demo.md) (Vietnamese).
+
 Vite proxies `/api` to FastAPI. The health endpoint is `/api/health`.
 Keep Uvicorn access logging off and omit OAuth callback query strings from
 reverse-proxy access logs. They can contain authorization codes and state.
@@ -45,6 +89,8 @@ again when it prepares each one and closes it without sending if it is no longer
 true. All but the confirmation are also closed after waiting more than 24 hours.
 Account mails carry both languages.
 
+## Demo data and accounts
+
 To make a migrated database ready for orders, run
 `uv run --locked python -m tori.demo` in `backend/` with `DATABASE_URL` exported.
 It adds the source-backed catalogue and simulated stock, delivery to all 34
@@ -55,9 +101,13 @@ following weeks. It stops without changes when the database has orders;
 `--allow-orders` adds the missing data anyway.
 
 For a staff desk with something to pick in a local demo, run it with `--activity` and
-then with `--desk-samples`: open returns, workshop visits and fit evidence that nobody
-measured. Never use the last one on a public shop, because it would tell customers
-that those parts fit.
+then with `--desk-samples --local-only`: open returns, workshop visits and fit evidence
+that nobody measured. Never use the last one on a public shop, because it would tell
+customers that those parts fit; without `--local-only` it stops and changes nothing.
+`--activity` takes about a minute and prints many lines "Order confirmation dropped by
+the inbox cap"; they are expected. Run both before you place an order of your own: they
+stop when somebody else than the demo people has made an order, booking, chat or
+trade-in.
 
 The same command creates the demo accounts whose passwords (12 to 256
 characters) are in its environment. An existing account keeps its password.
@@ -318,12 +368,13 @@ be submitted explicitly before they can be used.
 
 ## Staff pickup and stock
 
-A card order in VND above 99,999,999 VND, the most the shop takes in one card
-charge, is paid with a deposit: 10% of the total after every reduction, rounded up
-to 1,000 VND, by card now, and the rest at the store. It needs pickup at a store
+A card order above 99,999,999 VND, the most the shop takes in one card charge, is
+paid with a deposit: 10% of the total after every reduction, rounded up to 1,000 VND,
+by card now, and the rest at the store. It needs pickup at a store
 that has all the items and no workshop service in the cart. The store holds the
 goods for 7 days from the payment of the deposit, so the pickup time must end
-within 7 days. Unpaid cash orders and open deposit orders count together: at most
+within 7 days. An English order whose goods are above the limit is in VND too, not in
+USD, so the same rule holds. Unpaid cash orders and open deposit orders count together: at most
 3 per account and per phone number, and 2 units of one variant. Staff record the exact rest in the “Cash” section, with a payment
 reference if there is one, before handing over the items. If the customer cancels
 before pickup, staff refuse the order or nobody collects it in time, the order

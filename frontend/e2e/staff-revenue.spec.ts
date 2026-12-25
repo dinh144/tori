@@ -120,6 +120,18 @@ test("two currencies on one screen keep their ids apart", async ({ page }) => {
   expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
 });
 
+test("the charts measure their labels without a new restyle of the whole page for each one", async ({ page }) => {
+  // A node that comes into the page restyles all of it, some milliseconds each time; new text in the same node does not.
+  await page.addInitScript(() => new MutationObserver((changes) => {
+    const added = changes.filter(({ target, addedNodes }) => (target as Element).id === "recharts_measurement_span" && addedNodes.length).length;
+    Reflect.set(window, "measuredNodes", (Reflect.get(window, "measuredNodes") ?? 0) + added);
+  }).observe(document, { childList: true, subtree: true }));
+  await open(page, month, ["VND", "USD"]);
+  await expect(chart(page)).toHaveCount(2);
+  await expect(page.locator("#recharts_measurement_span")).not.toBeEmpty();
+  expect(await page.evaluate(() => Reflect.get(window, "measuredNodes"))).toBe(0);
+});
+
 test("the switch leaves demo orders out of all figures", async ({ page }) => {
   const asked = await open(page);
   await expect(page.getByText("Có dữ liệu mẫu")).toBeVisible();

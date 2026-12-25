@@ -12,8 +12,9 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import InstrumentedAttribute
 
-from tori.availability import sellable_quantity
+from tori.availability import StoreCode, sellable_quantity
 from tori.db import Database
+from tori.discounts import charge_maximum
 from tori.models import (
     Bike,
     ExchangeRate,
@@ -27,7 +28,6 @@ from tori.models import (
     Store,
     Variant,
 )
-from tori.public_stock import StoreCode
 from tori.rates import charge_minor, database_time, latest_rate, local_time
 
 router = APIRouter()
@@ -107,6 +107,7 @@ class BikeDetail(BaseModel):
     revision: int
     specs: dict[str, Any]
     usd_rate: RateView | None
+    card_limit_vnd: int = charge_maximum
     variants: list[VariantView]
     media: MediaView | None
     photos: list["PublicPhoto"]
@@ -507,7 +508,7 @@ def share_tags(section: Literal["bikes", "gear"], slug: str, db: Database) -> Re
         f"<title>{name} | Tori</title>",
         f'<meta property="og:title" content="{name}" />',
         f'<meta property="og:description" content="{escape(about)}" />',
-        f'<meta property="og:url" content="{origin}/{address}/{product.slug}" />',
+        f'<meta property="og:url" content="{origin}/{address}/{escape(product.slug)}" />',
     ]
     # The shop's own picture comes last, for a reader that cannot open the first.
     for image in filter(None, (poster, "/og.png")):
