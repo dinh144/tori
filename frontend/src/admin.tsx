@@ -21,6 +21,7 @@ import { CounterSales } from "./counter";
 import { AdminLaunch } from "./admin-launch";
 import { AdminRewards } from "./admin-rewards";
 import { useChat } from "./chat";
+import { DeskApp } from "./desk-app";
 import { clearDraft } from "./checkout-draft";
 import { StaffOrder, StaffOrders } from "./staff-orders";
 import { AllReviews, ReviewDesk } from "./review-desk";
@@ -323,6 +324,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
     </aside>
     <main className="admin-main">
       {profile && <div className="admin-account">
+        <DeskApp locale={locale} />
         <span>{profile.email}</span>
         <button disabled={busy} onClick={() => void signOut()}>{vi ? "Đăng xuất" : "Sign out"}</button>
       </div>}
