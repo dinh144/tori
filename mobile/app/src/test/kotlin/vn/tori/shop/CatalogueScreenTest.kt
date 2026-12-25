@@ -69,6 +69,25 @@ class CatalogueScreenTest {
     }
 
     @Test
+    fun `typed words narrow the list and can be cleared, and clearing the filters keeps them`() {
+        show(catalogue().copy(filters = Filters(inStock = true, query = "road")))
+        rule.onNodeWithText("1 bike").assertIsDisplayed()
+        rule.onNodeWithText("Sample City 3").assertDoesNotExist()
+        rule.onNodeWithText("Search by name or maker").performTextInput("x")
+        rule.onNodeWithContentDescription("Clear the search").performClick()
+        rule.onNodeWithText("Clear filters").performClick()
+        assertEquals(listOf("", "road"), filtered.drop(1).map { it.query })
+        assertTrue("x" in filtered.first().query)
+    }
+
+    @Test
+    fun `gear is counted as products`() {
+        show(catalogue().copy(gear = true))
+        rule.onNodeWithText("Gear").assertIsDisplayed()
+        rule.onNodeWithText("3 products").assertIsDisplayed()
+    }
+
+    @Test
     fun `a list that did not load says why and tries again`() {
         show(CatalogueState(bikes = Load.Failed(LoadError.OFFLINE)))
         rule.onNodeWithText("No connection. Check your network and try again.").assertIsDisplayed()

@@ -87,9 +87,9 @@ fun FilterSheet(state: CatalogueState, onFilter: (Filters) -> Unit, onClose: () 
             }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (filters.count > 0) OutlinedButton({ onFilter(Filters()) }) { Text(stringResource(R.string.filters_clear)) }
+                if (filters.count > 0) OutlinedButton({ onFilter(Filters(query = filters.query)) }) { Text(stringResource(R.string.filters_clear)) }
                 Button(onClose) {
-                    Text(stringResource(R.string.bikes_show) + (state.bikes.data?.let { " (${it.size})" } ?: ""))
+                    Text(stringResource(if (state.gear) R.string.products_show else R.string.bikes_show) + (state.shown.data?.let { " (${it.size})" } ?: ""))
                 }
             }
         }

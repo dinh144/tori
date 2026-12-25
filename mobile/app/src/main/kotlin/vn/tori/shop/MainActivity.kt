@@ -2,52 +2,104 @@ package vn.tori.shop
 
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import vn.tori.shop.data.Visit
 import vn.tori.shop.data.api.BikeCard
 import vn.tori.shop.data.api.assetUrl
 import vn.tori.shop.data.api.data
+import vn.tori.shop.data.pickupOf
+import vn.tori.shop.data.visitOf
+import vn.tori.shop.feature.account.AccountScreen
+import vn.tori.shop.feature.account.AccountViewModel
+import vn.tori.shop.feature.account.OrderScreen
+import vn.tori.shop.feature.account.OrderViewModel
+import vn.tori.shop.feature.account.hasLeft
 import vn.tori.shop.feature.ar.ArScreen
 import vn.tori.shop.feature.bike.Bike3dScreen
 import vn.tori.shop.feature.bike.BikeScreen
 import vn.tori.shop.feature.bike.BikeViewModel
+import vn.tori.shop.feature.cart.CartScreen
+import vn.tori.shop.feature.cart.CartViewModel
 import vn.tori.shop.feature.catalogue.CatalogueScreen
 import vn.tori.shop.feature.catalogue.CatalogueViewModel
+import vn.tori.shop.feature.request.MAX_PHOTOS
+import vn.tori.shop.feature.request.RequestScreen
+import vn.tori.shop.feature.request.RequestViewModel
+import vn.tori.shop.feature.request.smallPhoto
+import vn.tori.shop.feature.visit.EXTRA_VISIT
+import vn.tori.shop.feature.visit.ReminderSwitch
+import vn.tori.shop.feature.visit.TestRideScreen
+import vn.tori.shop.feature.visit.TestRideViewModel
+import vn.tori.shop.feature.visit.VisitScreen
+import vn.tori.shop.feature.visit.VisitViewModel
+import vn.tori.shop.feature.web.WebScreen
+import vn.tori.shop.ui.common.Tab
+import vn.tori.shop.ui.common.Tabs
+import vn.tori.shop.ui.common.shopToday
 import vn.tori.shop.ui.theme.ToriTheme
+import java.util.UUID
 
 // AppCompatActivity, because setApplicationLocales needs it before Android 13.
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { ToriTheme { ToriNav() } }
+        if (savedInstanceState == null) opened = intent.getStringExtra(EXTRA_VISIT)
+        setContent { ToriTheme { ToriNav(opened, onOpened = { opened = null }) } }
+    }
+
+    /** The visit of a tapped reminder, until its page is open. */
+    private var opened by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_VISIT)?.let { opened = it }
     }
 }
 
+/** One of the four main pages. Bikes is always the lowest, so "back" from the others leads there. */
 @Serializable
-private data object Catalogue : NavKey
+private data class Main(val tab: Tab) : NavKey
 
 @Serializable
-private data class Bike(val slug: String) : NavKey
+private data class Product(val slug: String, val gear: Boolean) : NavKey
 
 @Serializable
 private data class Bike3d(val model: String, val name: String) : NavKey
@@ -55,30 +107,108 @@ private data class Bike3d(val model: String, val name: String) : NavKey
 @Serializable
 private data class BikeAr(val model: String) : NavKey
 
+@Serializable
+private data class Order(val id: String) : NavKey
+
+/** A return or a repair under warranty. */
+@Serializable
+private data class Request(val orderId: String) : NavKey
+
+/** [sku]: the size and colour chosen on the bike's page. */
+@Serializable
+private data class TestRide(val slug: String, val sku: String?) : NavKey
+
+@Serializable
+private data class Appointment(val id: String) : NavKey
+
+/** A page of the website inside the app, with the app's cart and sign-in. */
+@Serializable
+private data class Web(val path: String, val title: Int) : NavKey
+
 @Composable
-private fun ToriNav() {
-    val backStack = rememberNavBackStack(Catalogue)
+private fun ToriNav(opened: String?, onOpened: () -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext as App
+    val api = app.api
+    val cart = viewModel { CartViewModel(api) }
+    val account = viewModel { AccountViewModel(api, onSignOut = app.visits::clear, onSession = cart::restart) }
+    val cartState by cart.state.collectAsStateWithLifecycle()
+
+    val backStack = rememberNavBackStack(Main(Tab.BIKES))
     fun back() {
         backStack.removeLastOrNull()
+    }
+    fun select(tab: Tab) {
+        while (backStack.size > 1) backStack.removeLastOrNull()
+        if (tab != Tab.BIKES) backStack.add(Main(tab))
     }
     fun open3d(model: String, name: String) {
         assetUrl(BuildConfig.ORIGIN, model)?.let { backStack.add(Bike3d(it, name)) }
     }
-    NavDisplay(
-        backStack,
-        entryProvider = entryProvider {
-            entry<Catalogue> { CatalogueRoute(onOpen = { backStack.add(Bike(it.slug)) }, ::open3d) }
-            entry<Bike> { key -> BikeRoute(key.slug, ::back, ::open3d) }
-            entry<Bike3d> { key -> Bike3dScreen(key.model, key.name, ::back, onOpenAr = { backStack.add(BikeAr(key.model)) }) }
-            entry<BikeAr> { key -> ArScreen(key.model, ::back) }
-        },
-    )
+
+    fun openVisit(visit: Visit) = backStack.add(if (visit.pickup) Order(visit.id) else Appointment(visit.id))
+
+    LaunchedEffect(Unit) { cart.refresh() }
+    LaunchedEffect(opened) {
+        // Cancelled or signed out since: then the app just opens.
+        app.visits.all.value.find { it.id == opened }?.let(::openVisit)
+        onOpened()
+    }
+    val tab = (backStack.lastOrNull() as? Main)?.tab
+    Column {
+        // The bar stands on the phone's own buttons, so the page above it must not leave room for them again.
+        Box(Modifier.weight(1f).then(if (tab == null) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars))) {
+            NavDisplay(
+                backStack,
+                entryProvider = entryProvider {
+                    entry<Main> { key ->
+                        when (key.tab) {
+                            Tab.BIKES, Tab.GEAR -> {
+                                val gear = key.tab == Tab.GEAR
+                                CatalogueRoute(gear, onOpen = { backStack.add(Product(it.slug, gear)) }, ::open3d)
+                            }
+                            Tab.CART -> CartRoute(
+                                cart,
+                                onOpen = { slug, gear -> backStack.add(Product(slug, gear)) },
+                                onSelect = ::select,
+                                onCheckout = { backStack.add(Web("/checkout", R.string.checkout_title)) },
+                            )
+                            Tab.ACCOUNT -> AccountRoute(account, onOpenOrder = { backStack.add(Order(it)) }, onOpenWeb = context::openShopPage, onOpenVisit = ::openVisit)
+                        }
+                    }
+                    entry<Product> { key -> ProductRoute(key.slug, key.gear, cart, ::back, ::open3d, onOpenCart = { select(Tab.CART) }, onTestRide = { backStack.add(TestRide(key.slug, it)) }) }
+                    entry<Bike3d> { key -> Bike3dScreen(key.model, key.name, ::back, onOpenAr = { backStack.add(BikeAr(key.model)) }) }
+                    entry<BikeAr> { key -> ArScreen(key.model, ::back) }
+                    entry<Order> { key -> 
+                        OrderRoute(
+                            key.id, ::back,
+                            onOpenPage = { path, title -> backStack.add(Web(path, title)) },
+                            onSignIn = { select(Tab.ACCOUNT) },
+                            onRequest = { backStack.add(Request(key.id)) },
+                            onOpenVisit = { backStack.add(Appointment(it)) },
+                        )
+                    }
+                    entry<Request> { key -> RequestRoute(key.orderId, ::back) }
+                    entry<TestRide> { key ->
+                        TestRideRoute(key.slug, key.sku, ::back, onBooked = { back(); backStack.add(Appointment(it)) })
+                    }
+                    entry<Appointment> { key ->
+                        VisitRoute(key.id, ::back, onOpenPage = { backStack.add(Web("/workshop/bookings/${Uri.encode(key.id)}", R.string.visit)) })
+                    }
+                    entry<Web> { key ->
+                        WebScreen(BuildConfig.ORIGIN, key.path, stringResource(R.string.api_locale), stringResource(key.title), ::back)
+                    }
+                },
+            )
+        }
+        if (tab != null) Tabs(tab, cartState.cart?.count ?: 0, ::select)
+    }
 }
 
 @Composable
-private fun CatalogueRoute(onOpen: (BikeCard) -> Unit, onOpen3dSample: (model: String, name: String) -> Unit) {
+private fun CatalogueRoute(gear: Boolean, onOpen: (BikeCard) -> Unit, onOpen3dSample: (model: String, name: String) -> Unit) {
     val api = (LocalContext.current.applicationContext as App).api
-    val catalogue = viewModel { CatalogueViewModel(api) }
+    val catalogue = viewModel(key = "catalogue-$gear") { CatalogueViewModel(api, gear) }
     val state by catalogue.state.collectAsStateWithLifecycle()
     val locale = stringResource(R.string.api_locale)
     LaunchedEffect(locale) { catalogue.show(locale) }
@@ -92,17 +222,25 @@ private fun CatalogueRoute(onOpen: (BikeCard) -> Unit, onOpen3dSample: (model: S
         },
         onOpen = onOpen,
         // Until the shop's data has 3D models, testers need another way to reach 3D and AR.
-        onOpen3dSample = onOpen3dSample.takeIf { BuildConfig.DEBUG },
+        onOpen3dSample = onOpen3dSample.takeIf { BuildConfig.DEBUG && !gear },
     )
 }
 
 @Composable
-private fun BikeRoute(slug: String, onBack: () -> Unit, onOpen3d: (model: String, name: String) -> Unit) {
-    val context = LocalContext.current
-    val api = (context.applicationContext as App).api
-    // shortcut: kept per bike until the app closes; add lifecycle-viewmodel-navigation3 when a page holds more than text
-    val model = viewModel(key = slug) { BikeViewModel(api, slug) }
+private fun ProductRoute(
+    slug: String,
+    gear: Boolean,
+    cart: CartViewModel,
+    onBack: () -> Unit,
+    onOpen3d: (model: String, name: String) -> Unit,
+    onOpenCart: () -> Unit,
+    onTestRide: (sku: String?) -> Unit,
+) {
+    val api = (LocalContext.current.applicationContext as App).api
+    // shortcut: kept per product until the app closes; add lifecycle-viewmodel-navigation3 when a page holds more than text
+    val model = viewModel(key = slug) { BikeViewModel(api, slug, gear) }
     val state by model.state.collectAsStateWithLifecycle()
+    val cartState by cart.state.collectAsStateWithLifecycle()
     val locale = stringResource(R.string.api_locale)
     LaunchedEffect(locale) { model.show(locale) }
     BikeScreen(
@@ -112,13 +250,131 @@ private fun BikeRoute(slug: String, onBack: () -> Unit, onOpen3d: (model: String
         onChoose = model::choose,
         onRetryNearby = model::loadNearby,
         onOpen3d = { path -> onOpen3d(path, state.bike.data?.name.orEmpty()) },
-        onBuy = { context.openShopPage(slug) },
+        cart = cartState,
+        onAdd = cart::add,
+        onOpenCart = onOpenCart,
+        onTestRide = { onTestRide(state.variant?.sku) },
     )
 }
 
-/** Buying happens on the web until the app has its own cart (slice E1). */
-private fun Context.openShopPage(slug: String) {
-    val page = BuildConfig.ORIGIN.toUri().buildUpon().appendPath("bikes").appendPath(slug).build()
+@Composable
+private fun CartRoute(cart: CartViewModel, onOpen: (slug: String, gear: Boolean) -> Unit, onSelect: (Tab) -> Unit, onCheckout: () -> Unit) {
+    val state by cart.state.collectAsStateWithLifecycle()
+    val locale = stringResource(R.string.api_locale)
+    // Also after checkout, which leaves an empty cart.
+    LaunchedEffect(Unit) { cart.refresh() }
+    LaunchedEffect(locale) { cart.loadCards(locale) }
+    CartScreen(
+        state = state,
+        onRefresh = cart::refresh,
+        onQuantity = cart::setQuantity,
+        onRemoveService = cart::removeService,
+        onOpen = { line -> line.productSlug?.let { onOpen(it, !line.includesBike) } },
+        onShop = { onSelect(Tab.BIKES) },
+        onSignIn = { onSelect(Tab.ACCOUNT) },
+        onCheckout = onCheckout,
+    )
+}
+
+@Composable
+private fun AccountRoute(account: AccountViewModel, onOpenOrder: (String) -> Unit, onOpenWeb: (String) -> Unit, onOpenVisit: (Visit) -> Unit) {
+    val app = LocalContext.current.applicationContext as App
+    val visits by app.visits.all.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { app.visits.refresh(app.api) }
+    val state by account.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { account.refresh() }
+    AccountScreen(state, account::refresh, account::signIn, account::signOut, onOpenOrder, onOpenWeb, visits, onOpenVisit)
+}
+
+@Composable
+private fun OrderRoute(
+    id: String,
+    onBack: () -> Unit,
+    onOpenPage: (path: String, title: Int) -> Unit,
+    onSignIn: () -> Unit,
+    onRequest: () -> Unit,
+    onOpenVisit: (String) -> Unit,
+) {
+    val app = LocalContext.current.applicationContext as App
+    val model = viewModel(key = id) { OrderViewModel(app.api, id) }
+    val state by model.state.collectAsStateWithLifecycle()
+    // Also after the web page, which may have changed or paid it.
+    LaunchedEffect(Unit) { model.refresh() }
+    val left = state.order.data?.shipments.orEmpty().count { it.hasLeft }
+    // Only while the page is in view.
+    LifecycleStartEffect(left) {
+        val following = if (left > 0) lifecycleScope.launch { model.follow() } else null
+        onStopOrDispose { following?.cancel() }
+    }
+    val pickup = state.order.data?.let { pickupOf(it, state.pickupStore) }
+    OrderScreen(
+        state = state,
+        onBack = onBack,
+        onRefresh = model::refresh,
+        onOpenPage = { onOpenPage("/orders/${Uri.encode(id)}", R.string.order) },
+        onPay = { onOpenPage("/checkout?payment=${Uri.encode(id)}", R.string.checkout_title) },
+        onSignIn = onSignIn,
+        onRequest = onRequest,
+        onOpenVisit = onOpenVisit,
+        reminder = { pickup?.let { ReminderSwitch(app.visits, it) } },
+    )
+}
+
+@Composable
+private fun RequestRoute(orderId: String, onBack: () -> Unit) {
+    val app = LocalContext.current.applicationContext as App
+    val model = viewModel(key = "request-$orderId") { RequestViewModel(app.api, orderId) { smallPhoto(app, it) } }
+    val state by model.state.collectAsStateWithLifecycle()
+    // The phone's own photo page: the app sees only what is chosen there and needs no permission.
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { chosen ->
+        if (chosen.isNotEmpty()) model.setPhotos(chosen.map(Uri::toString))
+    }
+    RequestScreen(
+        state = state,
+        onBack = onBack,
+        onRetry = model::refresh,
+        onAsk = model::choose,
+        onUnit = model::chooseUnit,
+        onPickPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onDropPhotos = { model.setPhotos(emptyList()) },
+        onSend = model::send,
+    )
+}
+
+@Composable
+private fun TestRideRoute(slug: String, sku: String?, onBack: () -> Unit, onBooked: (id: String) -> Unit) {
+    val app = LocalContext.current.applicationContext as App
+    // A new page each time, so that a second ride does not begin with the first one's answer.
+    val page = rememberSaveable { UUID.randomUUID().toString() }
+    val model = viewModel(key = page) { TestRideViewModel(app.api, app.visits, slug, sku, shopToday()) }
+    val state by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.booked) { state.booked?.let { onBooked(it.id) } }
+    TestRideScreen(
+        state = state,
+        onBack = onBack,
+        onRetry = model::refresh,
+        onStore = model::chooseStore,
+        onBike = model::chooseBike,
+        onDay = model::chooseDay,
+        onTime = model::chooseTime,
+        onRetryTimes = model::loadTimes,
+        onBook = model::book,
+    )
+}
+
+@Composable
+private fun VisitRoute(id: String, onBack: () -> Unit, onOpenPage: () -> Unit) {
+    val app = LocalContext.current.applicationContext as App
+    val model = viewModel(key = "visit-$id") { VisitViewModel(app.api, app.visits, id) }
+    val state by model.state.collectAsStateWithLifecycle()
+    // Also after the shop's page, which may have moved or cancelled it.
+    LaunchedEffect(Unit) { model.refresh() }
+    VisitScreen(state, onBack, model::refresh, onOpenPage, reminder = { state.data?.let { ReminderSwitch(app.visits, visitOf(it)) } })
+}
+
+/** In the phone's browser, where the links of the shop's mails open too. It does not share the app's sign-in. */
+private fun Context.openShopPage(path: String) {
+    val page = BuildConfig.ORIGIN.toUri().buildUpon().appendEncodedPath(path).build()
     try {
         CustomTabsIntent.Builder().build().launchUrl(this, page)
     } catch (_: ActivityNotFoundException) {

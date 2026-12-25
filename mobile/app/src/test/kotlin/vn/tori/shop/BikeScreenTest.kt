@@ -1,11 +1,14 @@
 package vn.tori.shop
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -18,6 +21,8 @@ import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.feature.bike.BikeScreen
 import vn.tori.shop.feature.bike.BikeState
 import vn.tori.shop.feature.bike.Moved
+import vn.tori.shop.feature.cart.CartNotice
+import vn.tori.shop.feature.cart.CartState
 import vn.tori.shop.ui.theme.ToriTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -29,7 +34,7 @@ class BikeScreenTest {
     private val chosen = mutableListOf<Pair<String, String>>()
     private val done = mutableListOf<String>()
 
-    private fun show(state: BikeState = bikeState()) = rule.setContent {
+    private fun show(state: BikeState = bikeState(), cart: CartState = CartState()) = rule.setContent {
         ToriTheme {
             BikeScreen(
                 state,
@@ -38,7 +43,10 @@ class BikeScreenTest {
                 onChoose = { key, value -> chosen += key to value },
                 onRetryNearby = { done += "nearby" },
                 onOpen3d = { done += "3d" },
-                onBuy = { done += "buy" },
+                cart = cart,
+                onAdd = { done += "add $it" },
+                onOpenCart = { done += "cart" },
+                onTestRide = { done += "ride" },
             )
         }
     }
@@ -73,11 +81,46 @@ class BikeScreenTest {
     }
 
     @Test
-    fun `back and buy reach their actions`() {
+    fun `back and add to cart reach their actions`() {
         show()
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("Buy on the website").performScrollTo().performClick()
-        assertEquals(listOf("back", "buy"), done)
+        rule.onNodeWithText("Add to cart").performScrollTo().performClick()
+        rule.onNodeWithText("Book a free test ride").performScrollTo().performClick()
+        assertEquals(listOf("back", "add SC3-Green-S", "ride"), done)
+    }
+
+    @Test
+    fun `what the cart said about this variant stands below the button`() {
+        show(cart = CartState(adding = "SC3-Green-S"))
+        rule.onNodeWithText("Added to your cart.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("View cart").performScrollTo().performClick()
+        assertEquals(listOf("cart"), done)
+    }
+
+    @Test
+    fun `a full cart says so, and nothing is added while the last change is under way`() {
+        val cart = mutableStateOf(CartState(adding = "SC3-Green-S", notice = CartNotice.FULL))
+        rule.setContent { ToriTheme { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, cart.value, {}, {}, {}) } }
+        rule.onNodeWithText("Your cart already holds 10 different items. Order these first.").performScrollTo().assertIsDisplayed()
+        cart.value = CartState(busy = true, adding = "SC3-Green-S")
+        rule.onNodeWithText("Add to cart").assertIsNotEnabled()
+        // Another variant's answer does not belong here.
+        cart.value = CartState(adding = "SC3-Grey-L")
+        rule.onNodeWithText("Added to your cart.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `gear shows its own facts and says when it cannot be sent`() {
+        val gear = bike.copy(
+            specs = Json.parseToJsonElement("""{"capacity_ml": 620, "source_note": "x"}""").jsonObject,
+            variants = listOf(bike.variants[0].copy(pickupOnly = true)),
+        )
+        show(BikeState(Load.Ready(gear), gear.variants[0], nearby = Load.Ready(nearby), gear = true))
+        rule.onNodeWithText("Book a free test ride").assertDoesNotExist()
+        rule.onNodeWithText("Store pickup only").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Delivery").assertDoesNotExist()
+        rule.onNodeWithText("620 ml").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Every specification from the maker", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -103,5 +146,14 @@ class BikeScreenTest {
         rule.onNodeWithText("This bike is no longer in the shop.").assertIsDisplayed()
         rule.onNodeWithText("Try again").assertDoesNotExist()
         assertTrue(done.isEmpty())
+    }
+
+    @Test
+    fun `a size that cannot be bought still leads to a test ride of another one`() {
+        val soldOut = bike.variants[1]
+        show(bikeState().copy(variant = soldOut))
+        rule.onNodeWithText("Add to cart").assertDoesNotExist()
+        rule.onNodeWithText("Book a free test ride").performScrollTo().performClick()
+        assertEquals(listOf("ride"), done)
     }
 }
