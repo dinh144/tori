@@ -67,7 +67,10 @@ One commit each, with a test that failed before, unless marked "no test".
 | Low | Forms touched what followed them (no test) | desk: assistant, categories, photos | 0a7cdd2, 825349b |
 
 ## Tests
-The full suites are still running; this section will be updated.
+- **Backend:** all 1,181 tests pass. Ten needed a second run, because I had left `DATABASE_URL` unset. Ruff and mypy are clean.
+- **Browser:** all pass except one; 13 are skipped. Bench and one cart test needed a second run: my browser path, and a date format I had changed (`shop.spec.ts:70` now expects "Dec 20, 2026").
+- **Still failing:** `shop.spec.ts:36` on desktop, a photo in the bike list that does not load in time. It fails the same way without my changes.
+- **Unit tests:** 35 pass, and the build is clean. The screenshot tests run only in CI.
 
 ## Not reached
 - Card payment: the build has no Stripe key, so the card form never opened. Orders were placed with a 100% code.
