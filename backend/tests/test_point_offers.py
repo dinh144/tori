@@ -88,9 +88,17 @@ def clear_offers() -> None:
         db.execute(update(PointOffer).values(active=False))
 
 
+def agree(buyer: TestClient, enabled: bool = True) -> dict[str, Any]:
+    answer = buyer.put(mine, headers=headers, json={"enabled": enabled})
+    assert answer.status_code == 200, answer.text
+    return dict(answer.json())
+
+
 @pytest.fixture
 def shop(rewards_shop: Shop) -> Iterator[Shop]:
+    """The buyer has asked for personal offers."""
     clear_offers()
+    agree(rewards_shop[0])
     yield rewards_shop
     clear_offers()
 
@@ -305,7 +313,8 @@ def test_a_customer_sees_one_offer_with_its_reason_and_can_turn_offers_off(
             guest.put(mine, headers=headers, json={"enabled": False}).status_code == 401
         )
     assert admin.get(mine).json() == {
-        "enabled": True,
+        "enabled": False,
+        "available": False,
         "offer": None,
         "free_visit_order": None,
     }
@@ -313,6 +322,7 @@ def test_a_customer_sees_one_offer_with_its_reason_and_can_turn_offers_off(
     # No bike and no visit: no reason to offer a service.
     assert buyer.get(mine).json() == {
         "enabled": True,
+        "available": True,
         "offer": None,
         "free_visit_order": None,
     }
@@ -332,7 +342,12 @@ def test_a_customer_sees_one_offer_with_its_reason_and_can_turn_offers_off(
     assert "budget_points" not in shown and "used_points" not in shown
 
     off = buyer.put(mine, headers=headers, json={"enabled": False})
-    assert off.json() == {"enabled": False, "offer": None, "free_visit_order": None}
+    assert off.json() == {
+        "enabled": False,
+        "available": True,
+        "offer": None,
+        "free_visit_order": None,
+    }
     assert buyer.put(mine, json={"enabled": True}).status_code == 403
     assert seen(buyer) is None
     on = buyer.put(mine, headers=headers, json={"enabled": True}).json()
@@ -436,6 +451,8 @@ def test_a_finished_service_books_the_points_once(shop: Shop) -> None:
     assert edit(admin, later, active=True).status_code == 200
     assert seen(buyer) is None
     exported = buyer.post("/api/me/export", headers=headers).json()["points"]
+    [quoted_offer] = exported["offers"].pop("quoted")
+    assert (quoted_offer["reason"], quoted_offer["points"]) == ("bike", 300)
     assert exported["offers"] == {
         "enabled": True,
         "taken": [{"order_id": str(order_id), "points": 300}],
@@ -630,6 +647,7 @@ def due_customer(shop: Shop) -> tuple[UUID, UUID]:
     with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as client:
         mark = uuid4().hex
         sign_in(client, email=f"{mark}@example.test")
+        agree(client)
     user_id = buyer_id(mark)
     visited, order_id = past_order(user_id), past_order(user_id)
     with Session(database_engine()) as db, db.begin():
@@ -742,6 +760,7 @@ def test_a_first_switch_never_deadlocks_with_an_order(shop: Shop) -> None:
         db.commit()
         assert switched.result(timeout=10).json() == {
             "enabled": True,
+            "available": False,
             "offer": None,
             "free_visit_order": None,
         }

@@ -381,9 +381,8 @@ def support_records(db: Database, user: User) -> list[Record]:
     ]
 
 
-def address_records(db: Database, user: User) -> list[Record]:
-    """Addresses live in orders and in prices asked for at checkout."""
-    typed = (
+def quoted_prices(user: User) -> Select[dict[str, Any]]:
+    return (
         select(Quote.snapshot)
         .join(Checkout)
         .where(
@@ -392,10 +391,27 @@ def address_records(db: Database, user: User) -> list[Record]:
             Quote.snapshot["principal"].astext == str(user.id),
         )
     )
+
+
+def offer_records(db: Database, user: User) -> list[Record]:
+    """The offers that were kept with a price, each with its reason, once."""
+    found = {
+        (offer["since"], offer["reason"], offer["points"])
+        for snapshot in db.scalars(quoted_prices(user))
+        if (offer := snapshot.get("quote", {}).get("point_offer"))
+    }
+    return [
+        {"since": since, "reason": reason, "points": points}
+        for since, reason, points in sorted(found)
+    ]
+
+
+def address_records(db: Database, user: User) -> list[Record]:
+    """Addresses live in orders and in prices asked for at checkout."""
     ordered = select(Order.snapshot).where(Order.id.in_(linked_orders(user)))
     found = {
         (request.get("delivery_locality"), request["delivery_address"])
-        for query in (typed, ordered)
+        for query in (quoted_prices(user), ordered)
         for snapshot in db.scalars(query)
         if (request := snapshot.get("request", {})).get("delivery_address")
     }
@@ -474,13 +490,14 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
                 .order_by(RewardEntry.created_at, RewardEntry.key),
             ),
             "offers": {
-                "enabled": account is None or account.offers,
+                "enabled": account is not None and account.offers,
                 "taken": records(
                     db,
                     select(PointClaim.order_id, PointClaim.points)
                     .where(PointClaim.user_id == user.id)
                     .order_by(PointClaim.offer_id),
                 ),
+                "quoted": offer_records(db, user),
             },
         },
         "setups": setups,
