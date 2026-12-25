@@ -281,8 +281,9 @@ function App() {
     if (navigation !== "POP" && !(navigation === "REPLACE" && page.current === pathname)) {
       window.scrollTo({ top: 0, behavior: "instant" });
       // The next Tab starts at the new page too. The chat stays open beside it and keeps the focus; so does a field of the page that asked for it.
+      // At the staff desk the menu keeps it, or takes it back when it closes on a phone.
       const main = document.getElementById("main");
-      if (page.current !== pathname && !document.activeElement?.closest("#main, [role=dialog]")) main?.focus({ preventScroll: true });
+      if (!admin && page.current !== pathname && !document.activeElement?.closest("#main, [role=dialog]")) main?.focus({ preventScroll: true });
     }
     page.current = pathname;
   }, [pathname, navigation]);
