@@ -49,6 +49,7 @@ AuditAction = Literal[
     "price.accept",
     "price.dismiss",
     "price.limits",
+    "price.undo",
     "repair.quote",
     "repair.work",
     "refund.paid_by_hand",

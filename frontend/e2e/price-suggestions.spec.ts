@@ -54,7 +54,7 @@ test("an administrator sets limits, then accepts one suggestion and dismisses an
   // Nothing is suggested until the limits are saved; the keyboard alone does all of it.
   const most = page.getByLabel("Giảm nhiều nhất (%)");
   await most.fill("20");
-  await page.getByLabel("Giá thấp nhất (đồng)").fill("50000");
+  await page.getByLabel("Giá thấp nhất (đồng)").fill("50k");
   const picker = page.getByRole("combobox", { name: "Hàng không gợi ý" });
   await picker.focus();
   await page.keyboard.type(leave);
@@ -104,6 +104,15 @@ test("an administrator sets limits, then accepts one suggestion and dismisses an
   await other.getByRole("button", { name: "Bỏ qua" }).click();
   await expect(other).toHaveCount(0);
   expect(await priceOf(page, keep)).toBe(kept);
+
+  // A price that was applied can be taken back.
+  const applied = page.getByRole("region", { name: "Giá đã áp dụng" });
+  await check(page, `price-suggestions-applied-${info.project.name}`);
+  await applied.getByRole("button", { name: `Hoàn tác giá ${names[lower]}` }).click();
+  await dialog.getByRole("button", { name: `Hoàn tác giá ${names[lower]}` }).click();
+  await expect(applied.getByText(names[lower])).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^Đề xuất \(\d+\)$/ })).toBeFocused();
+  expect(await priceOf(page, lower)).toBe(before);
 
   await page.goto("/admin/audit");
   await expect(page.getByRole("listitem").filter({ hasText: "Áp dụng giá đề xuất" }).first()).toContainText(/Giá: .+₫ → .+₫/);
@@ -164,7 +173,7 @@ test("a suggestion that changed elsewhere is loaded again, and no price is taken
   let percent = 10;
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
   await page.route("**/api/admin/price-suggestions?*", (route) => route.fulfill({ json: {
-    limits: { max_percent: 20, lowest_vnd: 50_000, left_out: [], revision: 1 }, goods: [], suggestions: [suggestion(percent)], unknown_age: [{ slug: "old", name: "Hàng chưa rõ" }] } }));
+    limits: { max_percent: 20, lowest_vnd: 50_000, left_out: [], revision: 1 }, goods: [], applied: [], suggestions: [suggestion(percent)], unknown_age: [{ slug: "old", name: "Hàng chưa rõ" }] } }));
   await page.route("**/api/admin/price-suggestions/bike?*", (route) => {
     percent = 15;
     return route.fulfill({ status: 409, json: { detail: { code: "suggestion_changed" } } });

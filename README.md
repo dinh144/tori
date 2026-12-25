@@ -157,7 +157,8 @@ settings persist in the browser.
 `GET /api/bikes` and `GET /api/products` take `sort=popular`. The score is the
 product page views plus the paid orders of the last 30 days, one point each; an
 order counts once per product, on the day it was placed. A returned item keeps its
-point, a cancelled one loses it. The score and its parts are never sent to customers or shown on the site.
+point, a cancelled one loses it. Orders and views of the demo activity count only with
+`TORI_DEMO_SHOP=1` on the API. The score and its parts are never sent to customers or shown on the site.
 
 A product page sends one `POST /api/products/{slug}/view` without cookies.
 `product_views` holds only the product, the day, the count and a demo mark. An
@@ -271,7 +272,8 @@ the lowest price and the goods left out. Looking at the page changes nothing; ea
 suggestion is applied or dismissed by an administrator, and that product then rests
 for 30 days. Discount codes cover a whole order, so an accepted suggestion writes the
 new price of the slow SKUs, the same for every customer, and the change log records
-the old and the new price of each. There is no page to raise a price again. While
+the old and the new price of each. The last accepted price of a product can be undone on the
+same page while no other price was set since; the goods then rest as if dismissed. While
 the largest running discount code would take a new price below the lowest one, the
 suggestion gives that reason instead of the button and cannot be applied.
 
@@ -533,7 +535,7 @@ the cash at the start, counter sales, web orders paid in cash and cash deliverie
 this store, less cash refunds. Without a connection the cart stays and no cash is
 taken. `TORI_CASH_ENABLED` turns off cash for web orders only. An administrator links
 the maker's bar code to an item by scanning it there. A scanner that ends each code
-with Enter works wherever the focus is on that page. Two tabs of one login share one
+with Enter works wherever the focus is on that page. Amounts can be typed as `500k` or `1,5tr`. Two tabs of one login share one
 cart.
 
 ### Desktop app for the counter

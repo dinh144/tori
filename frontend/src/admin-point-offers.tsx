@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import type { Locale } from "./api";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { priceIn, PriceInput } from "./price-input";
 import { rewardNumber } from "./rewards";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
@@ -32,7 +33,7 @@ function OfferForm({ offer, services, locale, onSave }: { offer?: Offer; service
       onSave(await request<Offer>(`/admin/point-offers${offer ? `/${offer.id}` : ""}`, { method: offer ? "PUT" : "POST", body: JSON.stringify({
         revision: offer?.revision ?? 0, rule,
         service_code: rule === "service_due" ? values.get("service_code") : null,
-        min_vnd: rule === "comeback" ? Number(values.get("min_vnd")) : null,
+        min_vnd: rule === "comeback" ? priceIn(values, "min_vnd") : null,
         after_days: Number(values.get("after_days")), points: Number(values.get("points")), budget_points: Number(values.get("budget_points")),
         starts_at: `${values.get("starts_on")}T00:00:00+07:00`, ends_at: `${values.get("ends_on")}T23:59:59+07:00`, active: values.has("active"),
       }) }));
@@ -50,7 +51,7 @@ function OfferForm({ offer, services, locale, onSave }: { offer?: Offer; service
   }
 
   const label = offer ? vi ? `Sửa ưu đãi ${offer.id}` : `Edit offer ${offer.id}` : vi ? "Thêm ưu đãi" : "Add offer";
-  const number = (name: "after_days" | "points" | "budget_points" | "min_vnd", text: string, value: number, max = 2147483647) => <label>{text}
+  const number = (name: "after_days" | "points" | "budget_points", text: string, value: number, max = 2147483647) => <label>{text}
     <Input name={name} type="number" min="1" max={max} defaultValue={offer?.[name] ?? value} required /></label>;
   return <form className="staff-actions" aria-label={label} onSubmit={(event) => void submit(event)}>
     <label>{vi ? "Điều kiện" : "Rule"}<NativeSelect value={rule} onChange={(event) => setRule(event.target.value as Offer["rule"])}>
@@ -59,7 +60,8 @@ function OfferForm({ offer, services, locale, onSave }: { offer?: Offer; service
     </NativeSelect></label>
     {rule === "service_due" ? <label>{vi ? "Dịch vụ" : "Service"}<NativeSelect name="service_code" defaultValue={offer?.service_code ?? undefined} required>
       {services.filter((service) => service.active || service.code === offer?.service_code).map((service) => <NativeSelectOption key={service.code} value={service.code}>{vi ? service.name_vi : service.name_en}</NativeSelectOption>)}
-    </NativeSelect></label> : number("min_vnd", vi ? "Tiền hàng ít nhất (đồng)" : "Least amount of goods (VND)", 1_000_000)}
+    </NativeSelect></label> : <label>{vi ? "Tiền hàng ít nhất (đồng)" : "Least amount of goods (VND)"}
+      <PriceInput name="min_vnd" value={offer?.min_vnd ?? 1_000_000} max={2147483647} locale={locale} /></label>}
     {number("after_days", rule === "service_due" ? vi ? "Số ngày từ lần vào xưởng gần nhất" : "Days since the last workshop visit" : vi ? "Số ngày từ đơn gần nhất" : "Days since the last order", 180, 3650)}
     {number("points", vi ? "Điểm tặng mỗi khách" : "Points for each customer", 300)}
     {number("budget_points", vi ? "Tổng ngân sách điểm" : "Points budget in total", 10_000)}

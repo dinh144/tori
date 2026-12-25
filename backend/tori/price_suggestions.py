@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from math import ceil, floor, sqrt
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import DateTime, Integer, case, cast, func, literal, select, union_all
 from sqlalchemy.orm import Session
@@ -148,9 +148,24 @@ class Suggestion(Good):
     fingerprint: str
 
 
+class AppliedLine(BaseModel):
+    sku: str
+    options: dict[str, str]
+    old_vnd: int
+    price_vnd: int
+
+
+class Applied(Good):
+    """An accepted price that still stands, so it can be taken back."""
+
+    id: int
+    lines: list[AppliedLine]
+
+
 class Page(BaseModel):
     limits: Limits | None
     suggestions: list[Suggestion]
+    applied: list[Applied]
     # Goods whose stock has no recorded arrival: too little is known to judge them.
     unknown_age: list[Good]
     goods: list[Good]
@@ -164,6 +179,13 @@ class Answer(BaseModel):
 def outlook(units: Range, prices: list[int]) -> Outlook:
     low, high = units
     return Outlook(units=units, revenue_vnd=(low * min(prices), high * max(prices)))
+
+
+def stands(decision: PriceDecision, prices: dict[str, int | None]) -> bool:
+    """No other price was set since; on one that was, an undo would write over it."""
+    return all(
+        prices.get(sku) == price["new_vnd"] for sku, price in decision.prices.items()
+    )
 
 
 def build_page(db: Session, locale: Language) -> Page:
@@ -203,7 +225,9 @@ def build_page(db: Session, locale: Language) -> Page:
     ]
     limits = db.get(PriceLimits, 1)
     if limits is None:
-        return Page(limits=None, suggestions=[], unknown_age=[], goods=goods)
+        return Page(
+            limits=None, suggestions=[], applied=[], unknown_age=[], goods=goods
+        )
 
     receipts: dict[int, list[tuple[datetime, int]]] = defaultdict(list)
     demo = set()
@@ -266,11 +290,33 @@ def build_page(db: Session, locale: Language) -> Page:
     }
     resting = set()
     regular: dict[str, dict[str, int]] = {}
+    accepted: dict[int, PriceDecision] = {}
     for decision in db.scalars(select(PriceDecision).order_by(PriceDecision.id)):
         if decision.decided_at > now - timedelta(days=rest_days):
             resting.add(decision.product_id)
         if decision.action == "accept":
             regular |= decision.prices
+            accepted[decision.product_id] = decision
+    applied = [
+        Applied(
+            id=decision.id,
+            slug=products[product_id][0].slug,
+            name=products[product_id][0].name,
+            lines=[
+                AppliedLine(
+                    sku=size.sku,
+                    options=size.options,
+                    old_vnd=decision.prices[size.sku]["old_vnd"],
+                    price_vnd=size.price_vnd,
+                )
+                for size in products[product_id]
+                if size.sku in decision.prices
+            ],
+        )
+        for product_id, decision in accepted.items()
+        if product_id in products
+        and stands(decision, {row.sku: row.price_vnd for row in products[product_id]})
+    ]
 
     codes = running_codes(db, now)
     suggestions = []
@@ -397,6 +443,7 @@ def build_page(db: Session, locale: Language) -> Page:
     return Page(
         limits=Limits.model_validate(limits, from_attributes=True),
         suggestions=suggestions,
+        applied=applied,
         unknown_age=unknown,
         goods=goods,
     )
@@ -486,6 +533,7 @@ def answer_suggestion(
                 continue
             prices[line.sku] = {
                 "regular_vnd": line.regular_vnd,
+                "old_vnd": line.price_vnd,
                 "new_vnd": line.new_vnd,
             }
             if data.action == "accept":
@@ -508,5 +556,57 @@ def answer_suggestion(
                 prices=prices,
             )
         )
+        db.flush()
+        return build_page(db, locale)
+
+
+@router.post("/price-decisions/{decision_id}/undo", dependencies=write)
+def undo_decision(
+    decision_id: Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)],
+    request: Request,
+    response: Response,
+    db: Database,
+    locale: Language = "vi",
+) -> Page:
+    """Gives the sizes of the last accepted price back the one they had before it."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db, admin_only=True)
+        # As for an answer: one decision at a time, and no other price under it.
+        db.get(PriceLimits, 1, with_for_update=True)
+        decision = db.get(PriceDecision, decision_id)
+        if decision is None:
+            raise conflict("price_changed")
+        variants = {
+            row.sku: row
+            for row in db.scalars(
+                select(Variant)
+                .where(Variant.product_id == decision.product_id)
+                .order_by(Variant.id)
+                .with_for_update()
+            )
+        }
+        last = db.scalar(
+            select(func.max(PriceDecision.id)).where(
+                PriceDecision.product_id == decision.product_id,
+                PriceDecision.action == "accept",
+            )
+        )
+        if decision.id != last or not stands(
+            decision, {sku: row.price_vnd for sku, row in variants.items()}
+        ):
+            raise conflict("price_changed")
+        for sku, price in sorted(decision.prices.items()):
+            variants[sku].price_vnd = price["old_vnd"]
+            variants[sku].revision += 1
+            audit_change(
+                db,
+                actor.id,
+                "price.undo",
+                subject_id=sku,
+                details={"old_vnd": price["new_vnd"], "new_vnd": price["old_vnd"]},
+            )
+        # Dismissed after all: the goods rest, and their regular price is the old one.
+        decision.action = "dismiss"
         db.flush()
         return build_page(db, locale)

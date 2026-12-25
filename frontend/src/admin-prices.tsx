@@ -6,6 +6,7 @@ import { Button } from "./components/ui/button";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "./components/ui/combobox";
 import { Input } from "./components/ui/input";
 import { ConfirmButton } from "./confirm-button";
+import { priceIn, PriceInput } from "./price-input";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
 import { Loading, Nothing, WaitButton } from "./states";
@@ -20,7 +21,8 @@ type Suggestion = Good & {
   percent: number; age_days: number; age_exact: boolean; stock: number; sold: number; demo: boolean;
   thin: ("few_sales" | "undated_stock" | "short_history")[]; kept: Outlook; lowered: Outlook; lines: Line[]; code_below_floor: boolean; fingerprint: string;
 };
-type Page = { limits: Limits | null; suggestions: Suggestion[]; unknown_age: Good[]; goods: Good[] };
+type Applied = Good & { id: number; lines: { sku: string; options: Record<string, string>; old_vnd: number; price_vnd: number }[] };
+type Page = { limits: Limits | null; suggestions: Suggestion[]; applied: Applied[]; unknown_age: Good[]; goods: Good[] };
 
 const thinReasons = {
   few_sales: ["bán dưới 5 chiếc trong 90 ngày", "fewer than 5 sold in 90 days"],
@@ -39,7 +41,7 @@ function LimitsForm({ locale, page, busy, error, onSave }: { locale: Locale; pag
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    onSave({ max_percent: Number(form.get("max_percent")), lowest_vnd: Number(form.get("lowest_vnd")), left_out: leftOut, revision: limits?.revision ?? 0 });
+    onSave({ max_percent: Number(form.get("max_percent")), lowest_vnd: priceIn(form, "lowest_vnd"), left_out: leftOut, revision: limits?.revision ?? 0 });
   }
 
   // The owner's values fill the form; without a saved version nothing is suggested.
@@ -47,7 +49,7 @@ function LimitsForm({ locale, page, busy, error, onSave }: { locale: Locale; pag
     <h2>{vi ? "Giới hạn" : "Limits"}</h2>
     <div className="staff-actions">
       <label>{vi ? "Giảm nhiều nhất (%)" : "Largest discount (%)"}<Input name="max_percent" type="number" min="1" max="90" required defaultValue={limits?.max_percent ?? 20} /></label>
-      <label>{vi ? "Giá thấp nhất (đồng)" : "Lowest price (VND)"}<Input name="lowest_vnd" type="number" min="1" max="1000000000000" required defaultValue={limits?.lowest_vnd ?? 50_000} /></label>
+      <label>{vi ? "Giá thấp nhất (đồng)" : "Lowest price (VND)"}<PriceInput name="lowest_vnd" value={limits?.lowest_vnd ?? 50_000} max={1_000_000_000_000} locale={locale} /></label>
       <label>{label}<Combobox items={goods.filter(({ slug }) => !leftOut.includes(slug))} itemToStringLabel={({ name }: Good) => name} value={null} autoHighlight
         onValueChange={(good: Good | null) => { if (good) setLeftOut([...leftOut, good.slug]); }}>
         <ComboboxInput placeholder={vi ? "Tìm theo tên" : "Search by name"} />
@@ -102,7 +104,7 @@ function Card({ locale, row, busy, refused, onAnswer }: { locale: Locale; row: S
     <div className="staff-actions">
       {!row.code_below_floor && <ConfirmButton locale={locale} disabled={busy} label={vi ? "Áp dụng giá mới" : "Apply new price"}
         title={vi ? `Giảm giá ${row.name}?` : `Lower the price of ${row.name}?`}
-        text={vi ? "Giá mới áp dụng ngay cho mọi khách hàng. Trang quản trị chưa có chỗ để tăng giá lại." : "The new price applies to every customer at once. The admin site has no way yet to raise it again."}
+        text={vi ? "Giá mới áp dụng ngay cho mọi khách hàng. Bạn có thể hoàn tác ở mục “Giá đã áp dụng” trên trang này." : "The new price applies to every customer at once. You can undo it under “Applied prices” on this page."}
         onConfirm={() => onAnswer("accept")} />}
       <WaitButton type="button" variant="outline" busy={busy} onClick={() => onAnswer("dismiss")}>{vi ? "Bỏ qua" : "Dismiss"}</WaitButton>
     </div>
@@ -152,6 +154,12 @@ export function AdminPrices({ locale }: { locale: Locale }) {
     if (!inCard) list.current?.focus();
   }
 
+  async function undo(row: Applied) {
+    await save(`/admin/price-decisions/${row.id}/undo`, "POST", {}, vi ? `Đã trả lại giá cũ: ${row.name}.` : `Old price is back: ${row.name}.`, setMessage,
+      vi ? "Giá này đã được đổi sau khi áp dụng nên không hoàn tác được. Hãy xem lại danh sách." : "This price was changed after it was applied, so it cannot be undone. Review the list again.");
+    list.current?.focus();
+  }
+
   return <section className="staff-list">
     <h1>{vi ? "Gợi ý giá" : "Price suggestions"}</h1>
     <p>{vi ? "Hàng là bán chậm khi đã ở kho từ 60 ngày và lượng còn lại đủ bán hơn 180 ngày theo tốc độ 90 ngày qua. Giá chỉ đổi khi bạn áp dụng, và như nhau cho mọi khách hàng. Món đã áp dụng hoặc bỏ qua được xem lại sau 30 ngày."
@@ -168,6 +176,15 @@ export function AdminPrices({ locale }: { locale: Locale }) {
           : "The ranges come from past sales and assume that a 10% discount sells 0–30% more. The shop has not tested this assumption."}</p>
           : <Nothing>{vi ? "Không có hàng nào cần giảm giá trong giới hạn này." : "No goods need a lower price within these limits."}</Nothing>}
         {data.suggestions.map((row) => <Card key={row.slug} locale={locale} row={row} busy={busy || refreshing} refused={refused === row.slug} onAnswer={(action) => void answer(row, action)} />)}
+        {data.applied.length > 0 && <section className="admin-panel" aria-labelledby="applied-prices">
+          <h2 id="applied-prices">{vi ? "Giá đã áp dụng" : "Applied prices"}</h2>
+          <ul>{data.applied.map((row) => <li key={row.id}>{row.name}
+            {row.lines.map((line) => <p key={line.sku}>{optionText(line.options, locale) || line.sku}: {formatPrice(line.old_vnd, locale, "VND")} → <strong>{formatPrice(line.price_vnd, locale, "VND")}</strong></p>)}
+            <ConfirmButton locale={locale} disabled={busy || refreshing} label={vi ? `Hoàn tác giá ${row.name}` : `Undo the price of ${row.name}`}
+              title={vi ? `Trả lại giá cũ cho ${row.name}?` : `Give ${row.name} its old price back?`}
+              text={vi ? "Giá cũ áp dụng lại ngay cho mọi khách hàng." : "The old price applies to every customer again at once."} onConfirm={() => void undo(row)} />
+          </li>)}</ul>
+        </section>}
         {data.unknown_age.length > 0 && <details className="admin-panel"><summary>{vi ? `Chưa đủ dữ liệu để đánh giá: ${data.unknown_age.length} món` : `Not enough data to judge: ${data.unknown_age.length} goods`}</summary>
           <p>{vi ? "Kho không có ngày nhập của các món này." : "The stock records have no arrival date for these goods."}</p>
           <ul>{data.unknown_age.map((good) => <li key={good.slug}>{good.name}</li>)}</ul>

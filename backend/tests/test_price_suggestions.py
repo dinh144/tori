@@ -350,6 +350,88 @@ def test_accept_changes_the_price_for_everyone_and_the_log_shows_it(
     assert prices(sku)[sku] == (5_201_000, 2)
 
 
+def undo(admin: TestClient, applied: dict[str, Any]) -> Any:
+    return admin.post(
+        f"/api/admin/price-decisions/{applied['id']}/undo", headers=headers
+    )
+
+
+def applied_price(admin: TestClient, slug: str) -> dict[str, Any] | None:
+    applied = admin.get(page_path).json()["applied"]
+    return next((row for row in applied if row["slug"] == slug), None)
+
+
+def test_an_accepted_price_can_be_undone_once(shop: Shop) -> None:
+    visitor, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    set_limits(admin)
+    row = suggested(admin, sku)
+    assert applied_price(admin, sku) is None
+    assert decide(admin, row, "accept").status_code == 200
+    applied = applied_price(admin, sku)
+    assert applied is not None
+    assert [
+        (line["sku"], line["old_vnd"], line["price_vnd"]) for line in applied["lines"]
+    ] == [(sku, 6_500_125, 5_201_000)]
+    refused = visitor.post(
+        f"/api/admin/price-decisions/{applied['id']}/undo", headers=headers
+    )
+    assert refused.status_code == 403
+    mark = audit_mark()
+    answer = undo(admin, applied)
+    assert answer.status_code == 200, answer.text
+    # The very price it had, not a rounded one; the other size was never touched.
+    assert prices(sku) == {sku: (6_500_125, 3), f"{sku}-L": (6_500_125, 1)}
+    with Session(database_engine()) as db:
+        events = db.scalars(
+            select(AdminAuditEvent).where(AdminAuditEvent.id > mark)
+        ).all()
+        assert [(item.action, item.subject_id, item.details) for item in events] == [
+            ("price.undo", sku, {"old_vnd": 5_201_000, "new_vnd": 6_500_125})
+        ]
+    # It counts as dismissed now: nothing more to undo, and a rest of 30 days.
+    assert applied_price(admin, sku) is None
+    assert undo(admin, applied).status_code == 409
+    assert found(answer.json(), sku) is None
+    rest(sku, 31)
+    line = next(line for line in suggested(admin, sku)["lines"] if line["sku"] == sku)
+    assert (line["regular_vnd"], line["price_vnd"]) == (6_500_125, 6_500_125)
+
+
+def test_undo_goes_back_one_cut_at_a_time(shop: Shop) -> None:
+    _, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    set_limits(admin, max_percent=10)
+    assert decide(admin, suggested(admin, sku), "accept").status_code == 200
+    first = applied_price(admin, sku)
+    assert first is not None
+    rest(sku, 31)
+    set_limits(admin, max_percent=15)
+    assert decide(admin, suggested(admin, sku), "accept").status_code == 200
+    second = applied_price(admin, sku)
+    assert second is not None and prices(sku)[sku][0] == 5_526_000
+    assert undo(admin, first).status_code == 409
+    assert undo(admin, second).status_code == 200
+    assert prices(sku)[sku][0] == 5_851_000
+    assert undo(admin, first).status_code == 200
+    assert prices(sku)[sku][0] == 6_500_125
+
+
+def test_undo_does_not_overwrite_a_price_set_since(shop: Shop) -> None:
+    _, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    set_limits(admin)
+    assert decide(admin, suggested(admin, sku), "accept").status_code == 200
+    applied = applied_price(admin, sku)
+    assert applied is not None
+    set_price(sku, 6_000_000)
+    assert applied_price(admin, sku) is None
+    refused = undo(admin, applied)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "price_changed"
+    assert prices(sku)[sku][0] == 6_000_000
+
+
 def test_dismiss_keeps_the_price_and_rests_for_thirty_days(shop: Shop) -> None:
     _, admin, sku, stores = shop
     slow_bike(sku, stores)

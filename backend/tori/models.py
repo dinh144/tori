@@ -1170,7 +1170,7 @@ class PriceDecision(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
     action: Mapped[str] = mapped_column(Text)
-    # For each SKU the regular price and the suggested one, in dong.
+    # For each SKU the regular price, the one it had and the suggested one, in dong.
     prices: Mapped[dict[str, dict[str, int]]] = mapped_column(JSONB)
     decided_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
