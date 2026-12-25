@@ -6,7 +6,8 @@ from uuid import uuid4
 import demo_helpers
 import pytest
 from demo_helpers import activity_counts, run
-from sqlalchemy import func, select, update
+from fastapi.testclient import TestClient
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from tori.account_mail import MailMessage, deliver_mail, is_demo_activity
@@ -15,6 +16,7 @@ from tori.demo_activity import (
     Activity,
     real_rows,
     seed_activity,
+    seed_views,
 )
 from tori.demo_history import plan_history, weeks
 from tori.main import app
@@ -32,6 +34,8 @@ from tori.models import (
     OrderUnit,
     OutboxJob,
     Payment,
+    Product,
+    ProductView,
     Refund,
     RepairQuote,
     Service,
@@ -42,6 +46,7 @@ from tori.models import (
     WarrantyRequest,
     WorkshopDay,
 )
+from tori.popularity import recent_days
 from tori.rates import database_time, local_time
 
 # A module name, so pytest finds the fixture.
@@ -132,6 +137,7 @@ def test_demo_activity_is_opt_in_quiet_and_added_once(
     status, output = run("tori.demo", "--activity", "--orders", "60")
     assert status == 0, output
     assert "Added 0 orders, 0 workshop bookings, 0 stock receipts." in output
+    assert "Added 0 days of simulated product views." in output
     assert activity_counts() == first
     # Another end day would be a second history.
     status, output = run("tori.demo", "--activity", "--until", "2026-11-30")
@@ -383,3 +389,59 @@ def test_demo_activity_refuses_a_shop_with_real_customers(
     assert status == 1, output
     assert "orders of real customers, so nothing was changed" in output
     assert activity_counts() == before
+
+
+def demo_views() -> list[tuple[date, str, int, bool]]:
+    with Session(database_engine()) as db:
+        return [
+            (day, slug, views, demo)
+            for day, slug, views, demo in db.execute(
+                select(
+                    ProductView.day, Product.slug, ProductView.views, ProductView.demo
+                )
+                .join(Product)
+                .order_by(ProductView.day, Product.slug, ProductView.demo)
+            )
+        ]
+
+
+def test_demo_views_are_marked_and_the_same_on_a_rerun(
+    empty_database: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    status, output = run("alembic", "upgrade", "head")
+    assert status == 0, output
+    status, output = run("tori.demo")
+    assert status == 0, output
+    assert demo_views() == []
+    engine = database_engine()
+    until = date.today()
+    history = plan_history(engine, until, orders=20)
+    added = seed_views(engine, history, until)
+    first = demo_views()
+    assert added == len(first) > 0
+    assert all(demo and views > 0 for _, _, views, demo in first)
+    days = {day for day, *_ in first}
+    assert (min(days), max(days)) == (
+        until - timedelta(days=recent_days),
+        until - timedelta(days=1),
+    )
+    # A real view of the same product and day stands beside the demo one.
+    with Session(engine) as db, db.begin():
+        slug = first[-1][1]
+        product = db.scalars(select(Product).where(Product.slug == slug)).one()
+        db.add(ProductView(day=first[-1][0], product_id=product.id, views=5))
+    assert seed_views(engine, history, until) == 0
+    assert [row for row in demo_views() if row[3]] == first
+    with Session(engine) as db, db.begin():
+        db.execute(delete(ProductView))
+    seed_views(engine, history, until)
+    assert demo_views() == first
+    # The popular order is not simply the default one.
+    popular = [
+        card["slug"]
+        for card in TestClient(app)
+        .get("/api/bikes", params={"sort": "popular", "limit": 100})
+        .json()
+    ]
+    assert popular != sorted(popular)

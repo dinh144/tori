@@ -42,6 +42,7 @@ from tori.order_access import router as order_access_router
 from tori.orders import expire_due
 from tori.orders import router as orders_router
 from tori.payments import router as payments_router
+from tori.popularity import router as popularity_router
 from tori.pricing_api import router as pricing_router
 from tori.product_photos import router as photo_router
 from tori.public_stock import router as public_stock_router
@@ -105,6 +106,7 @@ app.include_router(admin_router, prefix="/api")
 app.include_router(photo_router, prefix="/api")
 app.include_router(admin_csv_router, prefix="/api")
 app.include_router(catalogue_router, prefix="/api")
+app.include_router(popularity_router, prefix="/api")
 app.include_router(public_stock_router, prefix="/api")
 app.include_router(fit_router, prefix="/api")
 app.include_router(hardware_fit_router, prefix="/api")
