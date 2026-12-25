@@ -303,6 +303,24 @@ def test_only_an_administrator_sets_offers_and_the_terms_are_checked(
     assert edit(admin, {**offer, "id": 2_000_000_000}).status_code == 404
 
 
+def test_points_worth_more_than_the_minimum_order_are_refused(shop: Shop) -> None:
+    _, admin, _, _ = shop
+    # A point is worth 10 VND.
+    offer = create(admin, comeback(min_vnd=3_000, points=300))
+    for answer in (
+        admin.post(desk, headers=headers, json=comeback(min_vnd=2_999, points=300)),
+        edit(admin, offer, points=301),
+        admin.post(
+            desk,
+            headers=headers,
+            json=offer_terms(points=2_000_000, budget_points=2_000_000),
+        ),
+    ):
+        assert answer.status_code == 409, answer.text
+        assert answer.json()["detail"]["code"] == "point_offer_above_minimum"
+    assert edit(admin, offer, points=301, active=False).status_code == 200
+
+
 def test_a_customer_sees_one_offer_with_its_reason_and_can_turn_offers_off(
     shop: Shop,
 ) -> None:

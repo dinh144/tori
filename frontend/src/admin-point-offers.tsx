@@ -41,6 +41,7 @@ function OfferForm({ offer, services, locale, onSave }: { offer?: Offer; service
       const code = failure instanceof RequestError ? failure.code ?? failure.status : 0;
       setMessage(code === "point_offer_changed" ? vi ? "Ưu đãi đã thay đổi. Hãy tải lại trang." : "The offer changed. Reload the page."
         : code === "point_offer_budget_used" ? vi ? "Chưa lưu: ngân sách thấp hơn số điểm đã dùng." : "Not saved: the budget is below the points already used."
+        : code === "point_offer_above_minimum" ? vi ? "Chưa lưu: số điểm đáng giá hơn đơn tối thiểu hoặc giá dịch vụ." : "Not saved: the points are worth more than the minimum order or the price of the service."
         : code === 422 ? vi ? "Chưa lưu: hãy kiểm tra ngày, và ngân sách phải đủ cho ít nhất một khách." : "Not saved: check the dates, and the budget must cover at least one customer."
         : vi ? "Không thể lưu ưu đãi." : "Could not save the offer.");
     } finally {

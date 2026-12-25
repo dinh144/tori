@@ -117,6 +117,20 @@ def save_offer(
         service = db.get(Service, data.service_code)
         if service is None or service.assessment:
             raise HTTPException(422, detail={"code": "invalid_service"})
+        minimum = service.price_vnd
+    else:
+        assert data.min_vnd is not None
+        minimum = data.min_vnd
+    # The last worth of a point, also while the points are off.
+    worth = db.scalar(
+        select(RewardRule.redeem_vnd)
+        .where(RewardRule.redeem_vnd.is_not(None))
+        .order_by(RewardRule.version.desc())
+        .limit(1)
+    )
+    # Inactive terms may stay, so that an old offer can always be switched off.
+    if data.active and worth is not None and data.points * worth > minimum:
+        raise offer_conflict("point_offer_above_minimum", limit=minimum // worth)
     if (offer.used_points or 0) > data.budget_points:
         raise offer_conflict("point_offer_budget_used", used=offer.used_points)
     for field, value in data.model_dump(exclude={"revision"}).items():
