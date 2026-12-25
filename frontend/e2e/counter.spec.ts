@@ -180,8 +180,11 @@ test("an admin links an unknown bar code to an item", async ({ page }) => {
 
 /** What a scanner does: the keys come faster than a hand can type, wherever the focus is. */
 async function scanCode(page: Page, code: string) {
-  await page.keyboard.type(code);
-  await page.keyboard.press("Enter");
+  // Sent as one burst: waiting for the page after each key would make a busy machine type like a hand.
+  const keys = await page.context().newCDPSession(page);
+  await Promise.all([...code, "Enter"].flatMap((key) => (["keyDown", "keyUp"] as const).map((type) =>
+    keys.send("Input.dispatchKeyEvent", { type, key, text: type === "keyUp" ? undefined : key === "Enter" ? "\r" : key, windowsVirtualKeyCode: key === "Enter" ? 13 : undefined }))));
+  await keys.detach();
 }
 
 test("a scan reaches the cart wherever the focus is, and never changes a quantity or an amount", async ({ page }) => {
