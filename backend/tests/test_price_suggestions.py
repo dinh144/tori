@@ -550,6 +550,22 @@ def test_only_administrators_and_only_valid_limits(shop: Shop) -> None:
     )
 
 
+def test_a_floor_between_whole_thousands_still_gives_a_whole_price(shop: Shop) -> None:
+    _, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    row = found(set_limits(admin, lowest_vnd=6_000_500), sku)
+    assert row is not None
+    slow = next(line for line in row["lines"] if line["sku"] == sku)
+    assert slow["new_vnd"] == 6_001_000
+
+
+def test_a_reduction_of_almost_nothing_is_not_suggested(shop: Shop) -> None:
+    _, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    # 125 dong off 6,500,125 would show as 0% and use up the 30 days.
+    assert found(set_limits(admin, lowest_vnd=6_500_000), sku) is None
+
+
 def test_downgrade_refuses_to_discard_price_decisions(shop: Shop) -> None:
     _, admin, sku, stores = shop
     slow_bike(sku, stores)

@@ -315,9 +315,11 @@ def build_page(db: Session, locale: Language) -> Page:
             )
             percent = min(asked or 0, limits.max_percent)
             for line in slow:
-                price = -(-line.regular_vnd * (100 - percent) // (100 * price_step))
-                price = max(price * price_step, limits.lowest_vnd)
-                if price < line.price_vnd:
+                price = -(-line.regular_vnd * (100 - percent) // 100)
+                price = max(price, limits.lowest_vnd)
+                price = -(-price // price_step) * price_step
+                # Under 1% would read as 0% and still use up the rest of 30 days.
+                if 100 * price <= 99 * line.price_vnd:
                     line.new_vnd = price
         cheaper = [(line, line.new_vnd) for line in slow if line.new_vnd is not None]
         if not cheaper:
