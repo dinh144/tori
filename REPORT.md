@@ -67,7 +67,7 @@ The two demo faults, the chart fault and the mail tests were each seen failing b
 - **Backend** on a41e3a6 (same backend files as the tip): 2138 passed, 1 failed (the cap above). Ruff, format and mypy clean.
 - **Browser** on a41e3a6: 1066 passed, 18 skipped (8 of them screenshots), 6 failed: three tests, each on desktop and phone. Two causes: the repeated bike above, and a chat test that expected "M" where the shop now says "Cỡ M".
 - **Browser on the tip `3589f63`**, only the files around the later changes (assistant, chat, account security, accessibility, policies, support): 241 passed, 1 skipped. The full suite was not repeated there.
-- tsc and build pass on the tip; unit tests ran on a41e3a6.
+- tsc, build and unit tests pass on the tip.
 - **Alembic:** one head; upgrade, check, one step down, up again; also down to base and up again.
 - **Demo history at its default size:** 400 orders, 30 bookings, 25 repairs, 5 trade-ins, 80 sample reviews.
 
