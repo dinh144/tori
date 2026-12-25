@@ -254,7 +254,7 @@ function PersonalSwitches({ offers: { offers, busy: offersBusy, failed: offersFa
   const offersShown = !offers || offers.enabled || offers.available;
   return <section aria-labelledby="personal-title">
     <h2 id="personal-title">{offersShown ? vi ? "Gợi ý và ưu đãi" : "Suggestions and offers" : vi ? "Gợi ý" : "Suggestions"}</h2>
-    <p>{vi ? "Phần này tắt cho đến khi bạn bật. Khi bật, trang chủ dùng đơn hàng và xe của bạn để gợi ý đồ hợp xe và nhắc lịch bảo dưỡng, và giỏ hàng dùng xe của bạn để gợi ý đồ lắp vừa. Chỉ bạn thấy phần này." : "This is off until you turn it on. Then the home page uses your orders and bikes to suggest gear that fits and to remind you of a service, and the cart uses your bikes to suggest items that fit them. Only you see it."}</p>
+    <p>{vi ? "Phần này tắt cho đến khi bạn bật. Khi bật, trang chủ dùng đơn hàng và xe của bạn để gợi ý đồ hợp xe và nhắc lịch bảo dưỡng, trang “Xe của tôi” ước tính ngày bảo dưỡng tới, và giỏ hàng dùng xe của bạn để gợi ý đồ lắp vừa. Chỉ bạn thấy phần này." : "This is off until you turn it on. Then the home page uses your orders and bikes to suggest gear that fits and to remind you of a service, “My bikes” estimates the next service date, and the cart uses your bikes to suggest items that fit them. Only you see it."}</p>
     {/* Until the answer is there the switch is hidden, not shown as off. */}
     <label className="account-switch"><span className={data ? "contents" : "invisible"}><Switch checked={!!data?.on} loading={busy} onCheckedChange={(on) => void choose(on)} /></span> {vi ? "Dùng đơn hàng và xe của tôi để gợi ý" : "Use my orders and bikes for suggestions"}</label>
     {offersShown && <div className={`grid w-full gap-4 ${offers ? "" : "invisible"}`}>

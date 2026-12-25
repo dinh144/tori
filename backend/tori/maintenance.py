@@ -178,6 +178,9 @@ def next_service(
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         user = customer(request, db)
+        # A guess from the customer's own dates, so it waits for the switch.
+        if not user.personal_home:
+            return []
         now = database_time(db)
         orders = owned_orders(user.id).with_only_columns(Order.id).order_by(None)
         bikes = []

@@ -449,8 +449,7 @@ def cart_addons(
         chosen = {unit_id for *_, unit_id in lines if unit_id}
         bikes = [
             host(db, own)
-            # Switched off, only a bike the customer chose for an item in this cart.
-            for own in (own_bikes(db, owner) if owner and (personal or chosen) else [])
+            for own in (own_bikes(db, owner) if owner and personal else [])
             if not chosen or own.unit.id in chosen
         ]
     have = {

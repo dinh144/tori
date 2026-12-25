@@ -803,6 +803,7 @@ def test_an_offer_and_my_bikes_name_the_same_last_visit(shop: Shop) -> None:
     buyer, admin, sku, stores = shop
     create(admin, offer_terms(after_days=30))
     old_bike(shop)
+    buyer.put("/api/me/home", headers=headers, json={"on": True})
     repaired(sku, stores[0], 60)
     # A repair is found by its quote, not by an order: look a day after the assessment.
     with Session(database_engine()) as db, db.begin():

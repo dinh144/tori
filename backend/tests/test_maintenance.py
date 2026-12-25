@@ -15,6 +15,7 @@ from test_checkout import headers, origin
 from test_rewards import buyer_id, capture, card_order, collect, past_order
 from test_size_exchange import act, add_size, asked, done, passed
 
+from tori import maintenance
 from tori.db import database_engine
 from tori.main import app
 from tori.maintenance import service_days, service_due
@@ -103,6 +104,7 @@ def buy(shop: Shop, ago: int) -> UUID:
     capture(order_id)
     collect(admin, order_id)
     with Session(database_engine()) as db, db.begin():
+        db.get_one(User, buyer_id(sku)).personal_home = True
         db.execute(
             update(OrderHistory)
             .where(
@@ -198,6 +200,24 @@ def test_the_owner_sees_the_date_and_what_it_rests_on(shop: Shop) -> None:
     [bike] = bikes(buyer)
     assert bike["last_visit_on"] == str(today() - timedelta(days=30))
     assert bike["due_on"] == str(today() + timedelta(days=usual - 30))
+
+
+@needs_database
+def test_no_date_is_worked_out_while_the_switch_is_off(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buyer, *_ = shop
+    buy(shop, 100)
+    assert len(bikes(buyer)) == 1
+    off = buyer.put("/api/me/home", headers=headers, json={"on": False})
+    assert off.status_code == 204
+
+    def forbidden(*_: object) -> None:
+        raise AssertionError("Worked out without consent")
+
+    for name in ("handed", "account_visits", "bike_visits", "service_due"):
+        monkeypatch.setattr(maintenance, name, forbidden)
+    assert bikes(buyer) == []
 
 
 @needs_database

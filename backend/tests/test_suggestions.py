@@ -23,6 +23,7 @@ from tori.auth import session_cookie, token_hash
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    CartLine,
     Checkout,
     HardwareFitEvidence,
     Inventory,
@@ -597,6 +598,22 @@ def test_the_switch_also_keeps_the_own_bike_out_of_the_cart(shop: None) -> None:
     done = browser.put("/api/me/home", headers=headers, json={"on": False})
     assert done.status_code == 204
     assert all(item["bike"] is None for item in addons(browser))
+    # Also not the bike the customer chose for an item in the cart.
+    with Session(database_engine()) as db, db.begin():
+        unit = db.scalars(
+            select(OrderUnit.id)
+            .join(OrderLine, OrderLine.id == OrderUnit.line_id)
+            .join(Order, Order.id == OrderLine.order_id)
+            .where(Order.principal == owner[0])
+        ).one()
+        db.scalars(
+            select(CartLine)
+            .join(Checkout, Checkout.id == CartLine.checkout_id)
+            .where(Checkout.user_id == owner[0])
+        ).one().bike_unit_id = unit
+    assert all(item["bike"] is None for item in addons(browser))
+    browser.put("/api/me/home", headers=headers, json={"on": True})
+    assert rack_slug in {item["slug"] for item in addons(browser)}
 
 
 def test_goods_on_their_way_back_suggest_nothing(shop: None) -> None:
