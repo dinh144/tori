@@ -30,6 +30,7 @@ from tori.cash import router as cash_router
 from tori.catalogue import router as catalogue_router
 from tori.checkout import router as checkout_router
 from tori.db import database_engine
+from tori.demand_forecast import router as demand_forecast_router
 from tori.errors import unprocessable
 from tori.exchange import ExchangeRateApi
 from tori.fit import router as fit_router
@@ -38,6 +39,7 @@ from tori.fulfilment import router as fulfilment_router
 from tori.handover import router as handover_router
 from tori.hardware_fit import router as hardware_fit_router
 from tori.journal import router as journal_router
+from tori.maintenance import router as maintenance_router
 from tori.order_access import router as order_access_router
 from tori.orders import expire_due
 from tori.orders import router as orders_router
@@ -134,6 +136,8 @@ app.include_router(journal_router, prefix="/api")
 app.include_router(rewards_router, prefix="/api")
 app.include_router(warranty_router, prefix="/api")
 app.include_router(after_sale_router, prefix="/api")
+app.include_router(maintenance_router, prefix="/api")
+app.include_router(demand_forecast_router, prefix="/api")
 
 
 @app.middleware("http")

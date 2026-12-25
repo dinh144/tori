@@ -305,6 +305,30 @@ balance at or below that number as low. The default `0` disables the low
 classification. Balances subtract held units across a store's lots; a SKU
 without any lot at that store is unrecorded, not zero.
 
+## Next service and sales forecast
+
+Both are plain arithmetic on the shop's own rows, without a model call.
+
+"My bikes" shows when the next service is due. The time starts at the handover, or at
+the last finished workshop visit since. `service_days` in `backend/tori/maintenance.py`
+holds the shop's usual interval for each kind of bike: rules of thumb to review, not a
+manufacturer's schedule. From the second visit on, a bike that comes in more often
+gets the average time between its visits, but at least half the usual interval. A
+repair booking names no bike, so it counts only when the account has had one bike. The
+date is an estimate, never a statement that the bike is safe.
+
+`/admin/forecast` (administrators only) shows the units each product group may sell in
+the next four weeks: the weekly average of the last eight whole weeks, times four, with
+a range of about 80 percent. A group with under eight weeks of orders or under eight
+units in them gets no number. The page runs the same rule on past periods, each
+time only from the weeks before, and shows its error next to that of "same as last month".
+
+On the 26 weeks of `python -m tori.demo --activity` that end on 2026-12-25, the rule was
+off by 5.1 units per group in four weeks and "same as last month" by 5.5, with 20.6
+sold on average; 72 of 82 overlapping periods fell inside the range. The orders are
+simulated, so this says nothing about a real shop. Both pages carry the label "Dữ liệu
+demo" when they rest on demo activity.
+
 ## Browser tests
 
 With Docker, Python 3.12 and uv available, run this from `frontend/` after

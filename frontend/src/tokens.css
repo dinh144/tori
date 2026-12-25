@@ -440,6 +440,11 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .admin-stock li { display: flex; justify-content: space-between; gap: .6rem; padding: .6rem 0; overflow-wrap: anywhere; }
 .admin-stock small { display: block; }
 .admin-login { max-width: 24rem; }
+.demo-label { display: inline-block; margin-block-end: .5rem; padding: .1rem .6rem; border: 1px solid var(--border); border-radius: var(--round); font-size: var(--small); font-weight: 600; }
+.forecast { width: 100%; margin-block: 1rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.forecast :is(th, td) { padding: .6rem .5rem; text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.forecast tbody tr { border-block-start: 1px solid var(--line); }
+.forecast small { display: block; color: var(--muted); }
 @media (max-width: 760px) {
   .admin-shell, .admin-editor { grid-template-columns: minmax(0, 1fr); }
   .admin-shell { grid-template-rows: auto 1fr auto; }
