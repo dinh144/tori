@@ -1,4 +1,4 @@
-IN PROGRESS: the last full test run is under way
+DONE
 
 # N4: tests that do not catch faults (branch `claude/stronger-tests`)
 
@@ -52,6 +52,8 @@ Base: `origin/main` 65270aaa instead of `claude/train-1`, because `dinh144/guard
 
 One old test was weaker than it looked: `test_two_admissions_around_midnight_cannot_pass_the_monthly_cap` caught a missing lock when run alone, but not after the rest of its file. It now catches it both ways.
 
+**An old test that fails every evening, also on `main`.** The demo history tests took "today" from UTC, the shop takes it from Vietnam. `test_demo_activity_rerun_finishes_an_order_a_crash_left_half_done` was red after 17:00 UTC (midnight in Vietnam) and green with the machine set to Vietnam time. Fixed in the last commit of the branch, in all seven places. The shop itself is right.
+
 ## Left, and why
 
 | Fault | Why no test |
@@ -75,6 +77,7 @@ One old test was weaker than it looked: `test_two_admissions_around_midnight_can
 
 - Before the work, on `main`: 2371 backend tests passed.
 - Each fault ran in its own copy of the code with its own Postgres 18.7 database, against every test that reaches the changed line. Locks: only against tests that run things at the same time.
+- After the work: 2406 of 2407 backend tests passed. The one failure was an old test, see below; after its fix I ran the 12 tests of its three files again (all passed), not the full suite.
 - Every new test was seen red on its fault and green without it.
 - ruff, ruff format and mypy (strict): clean.
 
