@@ -40,3 +40,15 @@ test("opening the 3D model keeps the focus at the photos", async ({ page }) => {
   await page.getByRole("button", { name: "Mở mô hình 3D" }).press("Enter");
   await expect(page.getByRole("region", { name: "Hình ảnh sản phẩm" })).toBeFocused();
 });
+
+test("the pickup times that appear in the checkout get the focus", async ({ page }) => {
+  await addSensor(page);
+  await page.goto("/checkout");
+  await page.getByLabel("Họ và tên").fill("Axe Buyer");
+  await page.getByLabel("Email").fill("axe-buyer@example.test");
+  await page.getByLabel("Điện thoại").fill("0900000000");
+  await page.getByRole("button", { name: "Tiếp tục" }).press("Enter");
+  await page.getByRole("combobox", { name: "Cửa hàng" }).selectOption({ label: "Thành phố Hồ Chí Minh" });
+  await page.getByRole("button", { name: "Kiểm tra đơn" }).press("Enter");
+  await expect(page.getByRole("combobox", { name: "Giờ nhận hàng" })).toBeFocused();
+});

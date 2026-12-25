@@ -222,6 +222,8 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   const shownStep = useRef(step);
   // The wrong fields that asked for the focus, and their step: the request ends on the render that shows both, even with none of the fields on the page.
   const focusWrong = useRef<{ fields: Field[]; step: number }>(undefined);
+  // The pickup times, or that there are none, come above the pressed button.
+  const focusTimes = useRef(false);
   const place = useRef("");
   const text = messages[locale];
   const rewardTerms = wallet?.terms;
@@ -238,6 +240,10 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     const field = asked ? page.current?.querySelector<HTMLElement>('[aria-invalid="true"]') : undefined;
     if (field) field.focus();
     else if (shownStep.current !== step) heading.current?.focus();
+    else if (focusTimes.current && !busy) {
+      page.current?.querySelector<HTMLElement>("[data-times]")?.focus();
+      focusTimes.current = false;
+    }
     if (asked) focusWrong.current = undefined;
     shownStep.current = step;
   });
@@ -451,6 +457,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
           if (left()) return;
           setSlots(offer.pickup_earliest_at ? allSlots.filter((item) => item.available > 0 && Date.parse(item.starts_at) >= Date.parse(offer.pickup_earliest_at!)) : []);
           setPreview(offer);
+          focusTimes.current = true;
           return;
         }
       }
@@ -553,10 +560,10 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
                 <NativeSelectOption value="">{text.choose}</NativeSelectOption>
                 {stores.map((location) => <NativeSelectOption key={location.id} value={location.id}>{storeName(location.id)}</NativeSelectOption>)}
               </NativeSelect></label>{hint("store")}
-              {preview && (slots.length ? <><label>{text.slots}<NativeSelect {...mark("slot")} required value={slot} onChange={(event) => { setSlot(event.target.value); setQuote(undefined); fixed("slot"); }}>
+              {preview && (slots.length ? <><label>{text.slots}<NativeSelect data-times {...mark("slot")} required value={slot} onChange={(event) => { setSlot(event.target.value); setQuote(undefined); fixed("slot"); }}>
                 <NativeSelectOption value="">{text.choose}</NativeSelectOption>
                 {slots.map((item) => <NativeSelectOption key={item.id} value={item.id}>{timestamp(item.starts_at, locale)}</NativeSelectOption>)}
-              </NativeSelect></label>{hint("slot")}</> : <p role="status">{text.noSlots}</p>)}
+              </NativeSelect></label>{hint("slot")}</> : <p role="status" tabIndex={-1} data-times>{text.noSlots}</p>)}
             </> : <>
               <PlacePicker key={locale} label={text.province} placeholder={text.placeSearch} empty={text.noPlace} field="province" places={provinces} name={provinceName}
                 value={province} onChange={(place) => { setProvinceCode(place?.code ?? ""); setWard(null); if (place) fixed("province"); clearOffer(); }} {...mark("province")} />{hint("province")}
