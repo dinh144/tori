@@ -333,6 +333,11 @@ jobs:
           with database_engine().begin() as connection:
               connection.exec_driver_sql(Path("../frontend/e2e/checkout-fixture.sql").read_text())
               connection.exec_driver_sql(Path("../frontend/e2e/journal-fixture.sql").read_text())
+              # Without a rate every order in English is a planned 503.
+              connection.exec_driver_sql(
+                  "INSERT INTO exchange_rates (source, effective_on, vnd_per_usd)"
+                  " VALUES ('fuzz', current_date, 26000)"
+              )
           PY
       # Photo uploads answer 503 without a storage folder outside the checkout.
       - run: mkdir -p "$RUNNER_TEMP/product-photos"
