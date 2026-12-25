@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from suggestions_eval import Score, scores
 from test_checkout import origin
 
+from tori import suggestions
 from tori.account_mail import demo_activity_domain
 from tori.auth import session_cookie, token_hash
 from tori.db import database_engine
@@ -46,7 +47,10 @@ lock, lights, rack, bag = (
 
 
 @pytest.fixture
-def shop(empty_database: None) -> Iterator[None]:
+def shop(empty_database: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    # Each test sells and looks at once.
+    monkeypatch.setattr(suggestions, "keep_seconds", 0.0)
+    monkeypatch.setattr(suggestions, "kept", None)
     for command in (("alembic", "upgrade", "head"), ("tori.demo",)):
         code, output = run(*command)
         assert code == 0, output
@@ -633,3 +637,25 @@ def test_store_staff_count_only_the_orders_of_their_store(shop: None) -> None:
     assert others
     for store in others:
         assert seen[store] == {"orders": 0, "demo_orders": 0}
+
+
+def test_the_orders_are_counted_once_for_many_customers(
+    shop: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(suggestions, "keep_seconds", 600.0)
+    counted = []
+    count = suggestions.past_baskets
+
+    def counting(db: Session, buyer: UUID | None = None) -> dict[UUID, Basket]:
+        counted.append(buyer)
+        return count(db, buyer)
+
+    monkeypatch.setattr(suggestions, "past_baskets", counting)
+    owner = person()
+    bought(owner, slugs_of("lock")[0])
+    for _ in range(3):
+        guest = client()
+        add(guest, slugs_of("lock")[0])
+        assert addons(guest)
+    client(owner[0]).get("/api/me/home")
+    assert counted == [None, owner[0]]

@@ -7,6 +7,7 @@ never holds a count or a name from another customer's order.
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from datetime import datetime
+from time import monotonic
 from typing import Literal, NamedTuple
 from uuid import UUID
 
@@ -49,9 +50,11 @@ shown = 3
 enough_buyers = 3
 # "Often bought with" needs one order in ten.
 often = 0.1
-# shortcut: each answer counts the newest orders again; keep the counts in a table
-# once the shop has more orders than this.
+# shortcut: the newest orders are counted in the API process; keep the counts in a
+# table once the shop has more orders than this.
 newest_orders = 2000
+# How long one count serves everybody.
+keep_seconds = 300.0
 # The plain rule while the orders say too little. None: the helmet for the bike.
 basics: tuple[Group | None, ...] = (
     None,
@@ -168,6 +171,16 @@ def past_baskets(
         )
         basket.goods[product_id] = (kind, category)
     return baskets
+
+
+kept: tuple[float, Learned] | None = None
+
+
+def learn(db: Session) -> Learned:
+    global kept
+    if kept is None or monotonic() - kept[0] >= keep_seconds:
+        kept = monotonic(), Learned(past_baskets(db).values())
+    return kept[1]
 
 
 class HostBike(NamedTuple):
@@ -444,7 +457,7 @@ def cart_addons(
         (product.kind, product.category): called.get(product.id, product.slug)
         for _, product, _ in lines
     }
-    learned = Learned(past_baskets(db).values())
+    learned = learn(db)
     wanted = [*together(learned, have), *plain(have, bikes)]
     return suggest(db, shelf(db, locale), learned, bikes, wanted)
 
@@ -478,7 +491,7 @@ def personal_home(
     }
     if not have:
         return PersonalHome(on=True, gear=[], services=[])
-    learned = Learned(past_baskets(db).values())
+    learned = learn(db)
     called = names(db, locale, have.values())
     bikes = [host(db, own) for own in owned]
     goods = shelf(db, locale)
