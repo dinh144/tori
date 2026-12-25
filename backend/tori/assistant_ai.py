@@ -35,8 +35,10 @@ from tori.assistant_grounding import Grounding
 from tori.assistant_memory import (
     Exchange,
     Owner,
+    rated,
     recall,
     remember,
+    report,
 )
 from tori.assistant_privacy import model_text, shows_contact
 from tori.assistant_rules import Kind, amounts_in, negated
@@ -72,7 +74,7 @@ from tori.db import Database, database_engine
 from tori.errors import unprocessable_json
 from tori.fit import charts, find_fit
 from tori.knowledge import Found, drawn_from, search, titles
-from tori.models import AssistantExchange, AssistantTurn, GuestSession
+from tori.models import AssistantExchange, AssistantTurn, GuestSession, KnowledgeGap
 from tori.rates import database_time, local_time
 from tori.support import availability as staff_availability
 from tori.support import require_bot_allowed, schedule
@@ -158,6 +160,12 @@ _no_request = re.compile(
     r"(?:thêm|them|đặt|dat|mua|lấy|lay|chốt|chot|bỏ vào|add|order|buy|take|want)\b"
     r"|\b(?:nên|có nên|hay) mua\b|\bxem thêm\b|\bmua được\b|\bshould i\b"
     r"|\bthêm (?:thông tin|chi tiết|về|hình|ảnh)\b|\bđặt lịch\b|\bmy order\b",
+    re.IGNORECASE,
+)
+# "Tori chưa công bố ..." tells the visitor the truth and the shop what is missing.
+_unknown = re.compile(
+    r"\b(?:chưa (?:công bố|ghi|có (?:thông tin|số liệu)|xác nhận)|không (?:ghi|có thông tin)"
+    r"|(?:not|n't) (?:published|recorded|say|have (?:any )?information))\b",
     re.IGNORECASE,
 )
 # A person has to act: something is wrong, or the visitor wants to talk to one.
@@ -541,7 +549,7 @@ def read_up(turn: Turn) -> tuple[str, dict[str, JsonValue]]:
     return f"THE SHOP\n\n{shop.text}\n\nLIST OF ANSWERS\n{listed}", newest
 
 
-def without_model(turn: Turn) -> tuple[Found | None, list[Card]]:
+def without_model(turn: Turn, answered: bool) -> tuple[Found | None, list[Card]]:
     """What code alone can tell: the shop's closest answer and the products asked for."""
     locale, filters = turn.data.locale, turn.data.filters
     with Session(database_engine()) as db:
@@ -551,9 +559,24 @@ def without_model(turn: Turn) -> tuple[Found | None, list[Card]]:
         meant = pointed_at(turn.message, shown, turn.data.viewing)
         named_ones = named_in(turn.message, goods(db, locale))
         slugs = list(dict.fromkeys([*meant, *named_ones]))[:4]
-        if filters and not (closest or slugs):
-            slugs = [card.slug for card in recommendations(filters, db)[:8]]
+        if not (closest or slugs):
+            if not answered:
+                keep(turn, "", "fallback")
+            if filters:
+                slugs = [card.slug for card in recommendations(filters, db)[:8]]
         return closest, named(db, slugs, locale)
+
+
+def unanswered(turn: Turn, answer: str) -> str | None:
+    """Why the shop should look at a question itself."""
+    if turn.handover:
+        return "handover"
+    return "unknown" if _unknown.search(answer) else None
+
+
+def keep(turn: Turn, answer: str, reason: str) -> None:
+    before = turn.history[-1].question if turn.history else None
+    report(turn.owner, turn.id, turn.message, before, answer, reason)
 
 
 def cards_for(turn: Turn, answer: str) -> list[Card]:
@@ -852,7 +875,11 @@ async def conversation(
             with suppress(SQLAlchemyError):
                 cards = await run_in_threadpool(cards_for, turn, said)
                 shown = [card.slug for card in turn.comparison or cards]
-                await run_in_threadpool(remember, turn.owner, turn.message, said, shown)
+                await run_in_threadpool(
+                    remember, turn.owner, turn.message, said, shown, turn.id
+                )
+                if why := unanswered(turn, said):
+                    await run_in_threadpool(keep, turn, said, why)
             if cards:
                 yield ServerSentEvent(
                     event="cards", data={"items": cards, "comparison": False}
@@ -878,7 +905,7 @@ async def conversation(
     if reason not in {"bot_paused", "session_required"}:
         closest: Found | None = None
         with suppress(SQLAlchemyError):
-            closest, cards = await run_in_threadpool(without_model, turn)
+            closest, cards = await run_in_threadpool(without_model, turn, bool(answer))
         if closest and not answer:
             answer, turn.sources = [closest.text], [closest.title]
             yield ServerSentEvent(event="text", data=closest.text)
@@ -910,15 +937,18 @@ def forget(request: Request, db: Database) -> None:
     """A new chat: what was said before is deleted, not only out of sight."""
     if owner := visitor(request, db):
         db.execute(delete(AssistantExchange).where(owner.rows()))
+        db.execute(delete(KnowledgeGap).where(owner.gaps()))
         db.commit()
 
 
-def own_turn(turn_id: UUID, request: Request, db: Session) -> AssistantTurn:
+def own_turn(
+    turn_id: UUID, request: Request, db: Session
+) -> tuple[Owner, AssistantTurn]:
     owner = visitor(request, db)
     turn = db.get(AssistantTurn, turn_id)
     if turn is None or owner is None or turn.owner_proof != owner.proof(turn_id):
         raise HTTPException(404, "Answer not found")
-    return turn
+    return owner, turn
 
 
 class Rating(Input):
@@ -928,5 +958,7 @@ class Rating(Input):
 @router.post("/chat/turns/{turn_id}/rating", status_code=204)
 def rate(turn_id: UUID, data: Rating, request: Request, db: Database) -> None:
     """Only the session that got the answer may rate it."""
-    own_turn(turn_id, request, db).helpful = data.helpful
+    owner, turn = own_turn(turn_id, request, db)
+    turn.helpful = data.helpful
+    rated(db, owner, turn_id, data.helpful)
     db.commit()

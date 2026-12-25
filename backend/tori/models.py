@@ -1527,6 +1527,8 @@ class AssistantExchange(Base):
     guest_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("guest_sessions.id", ondelete="CASCADE"), index=True
     )
+    # Leads a rating back to the words that it is about.
+    turn_id: Mapped[UUID | None] = mapped_column(Uuid)
     question: Mapped[str] = mapped_column(Text)
     answer: Mapped[str] = mapped_column(Text)
     product_ids: Mapped[list[str]] = mapped_column(JSONB)
@@ -1579,6 +1581,33 @@ class KnowledgeText(Base):
     question: Mapped[bool]
     # shortcut: compared one by one, 3 ms for 6,000 texts. Add an HNSW index past 100,000.
     embedding: Mapped[Vector | None] = mapped_column(Embedding())
+
+
+class KnowledgeGap(Base):
+    """A question without a good answer. It goes with its turn after 90 days."""
+
+    __tablename__ = "knowledge_gaps"
+    __table_args__ = (
+        CheckConstraint(
+            "reason IN ('unknown', 'handover', 'fallback', 'unhelpful')", name="reason"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    turn_id: Mapped[UUID] = mapped_column(
+        ForeignKey("assistant_turns.id", ondelete="CASCADE"), unique=True
+    )
+    # Whose it is, so that it goes with their account or with "New chat".
+    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
+    guest_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("guest_sessions.id", ondelete="SET NULL"), index=True
+    )
+    # As the model got them: private details were removed before.
+    question: Mapped[str] = mapped_column(Text)
+    before: Mapped[str | None] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    resolved: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class SupportHours(Base):

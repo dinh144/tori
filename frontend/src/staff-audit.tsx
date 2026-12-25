@@ -32,6 +32,8 @@ const actions = {
   "photo.alt": ["Sửa mô tả ảnh", "Edit photo alt text"],
   "photo.retire": ["Ngừng dùng ảnh", "Retire photo"],
   "assistant.setting": ["Sửa cài đặt trợ lý AI", "Edit AI assistant settings"],
+  "knowledge.answer": ["Sửa câu trả lời của trợ lý", "Edit an answer of the assistant"],
+  "knowledge.gap": ["Dạy trợ lý một câu hỏi", "Teach the assistant a question"],
   "cash.pickup": ["Thu tiền khi nhận tại cửa hàng", "Cash at pickup"],
   "cash.delivery": ["Thu tiền khi giao hàng", "Cash on delivery"],
   "cash.refund": ["Hoàn tiền mặt", "Cash refund"],

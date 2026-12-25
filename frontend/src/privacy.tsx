@@ -21,7 +21,7 @@ const text = {
         "Google hoặc Facebook, chỉ khi bạn chọn đăng nhập bằng dịch vụ đó.",
       ]],
       ["Thời gian giữ", [
-        "Phiên đăng nhập hết hạn sau 7 ngày. Khi phiên kết thúc và bị xóa, câu hỏi cho trợ lý trong phiên đó cũng bị xóa.",
+        "Phiên đăng nhập hết hạn sau 7 ngày. Khi phiên kết thúc và bị xóa, câu hỏi cho trợ lý trong phiên đó cũng bị xóa. Câu trợ lý trả lời chưa tốt được giữ thêm tối đa 90 ngày để cửa hàng xem lại, hoặc tới khi bạn bấm Chat mới hay xóa tài khoản. Câu được dùng để dạy trợ lý thì giữ lại, không kèm tên.",
         "Đơn hàng, lịch hẹn, đánh giá và tin nhắn hỗ trợ chưa có hạn xóa. Mục dưới cho biết phần nào mất và phần nào ở lại khi bạn xóa tài khoản.",
         "Máy chủ giữ 7 bản sao lưu mới nhất. Dữ liệu đã xóa còn trong các bản cũ đến khi chúng bị thay.",
       ]],
@@ -55,7 +55,7 @@ const text = {
         "Google or Facebook, only if you choose to sign in with them.",
       ]],
       ["How long we keep it", [
-        "A sign-in ends after 7 days. When it is ended and removed, the questions you asked the assistant in it go too.",
+        "A sign-in ends after 7 days. When it is ended and removed, the questions you asked the assistant in it go too. One it did not answer well is kept for the shop to review for up to 90 days, or until you press New chat or delete your account. One used to teach the assistant is kept, without your name.",
         "Orders, bookings, reviews and support messages have no end date. The next section says what goes and what stays when you delete your account.",
         "The server keeps the 7 newest backups. Deleted data stays in older ones until they are replaced.",
       ]],

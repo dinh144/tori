@@ -86,7 +86,7 @@ answer that the shop has written and the products that the question names; the c
 filter and staff chat keep working. The admin assistant switch
 (`GET`/`PATCH /api/admin/assistant`) pauses new model requests.
 
-An answer is made in three steps, so that the model only has to write:
+An answer is made in four steps, so that the model only has to write:
 
 1. **Look up** (`assistant_shop.py`, `knowledge.py`). Code finds the products that a
    question names or points at ("this one", "the second one"), the goods of the kind it asks
@@ -113,6 +113,9 @@ An answer is made in three steps, so that the model only has to write:
    go. Of 240 sentences that a second reader wrote without seeing the code, it let 41 of the
    120 false ones pass and held 8 of the 120 true ones. Taste and general advice are not
    checked.
+4. **Learn** (`assistant_desk.py`). A question without a good answer waits at
+   `/admin/knowledge`. Staff link it to an answer or write a new one, and the next customer
+   who asks something close to it gets that answer.
 
 `data/assistant/answers.json` holds the written answers and `questions.txt` the ways in which
 people ask for them. `python -m tori.demo` loads both (`--answers-only` on a shop that has
@@ -142,7 +145,10 @@ as an amount; the panel asks people not to type private details.
 Conversation text is not logged. The last six answered turns (filtered question, checked
 answer, product slugs) are stored with the login or guest session, are filtered
 again on every read, and are deleted with that session or by "New chat". A guest conversation
-ends at sign-in and at sign-out: an answer that arrives later is dropped.
+ends at sign-in and at sign-out: an answer that arrives later is dropped. Only a question
+without a good answer is kept for staff, filtered in the same way, with the question before it
+and the answer that was given, and without the person. It is deleted after 90 days, and the
+chat says so.
 
 The model can propose only an SKU that was read in this turn, after a message that asks to
 add or buy; the proposal still needs the customer's cart confirmation; there are no payment or
@@ -163,8 +169,9 @@ outside Tori.
 Each turn records its result, tools, stop reasons, time, cost and thumbs up or
 down, and the kind of each held sentence, without the text or the person;
 admins see the newest 50 turns and how many answers were corrected this month.
-The first admitted turn of a day deletes turns older than 90 days, turn counts of
-past days, and expired guest sessions without a checkout, order or booking. A hash of
+Turns older than 90 days are deleted within a minute. The first admitted turn of a day
+deletes turn counts of past days, and expired guest sessions without a checkout, order or
+booking. A hash of
 the turn and its session lets only that session rate it. For staff
 help the panel shows the reason, the products, the customer's own last two
 questions and the last answer. Nothing is attached until the customer ticks the

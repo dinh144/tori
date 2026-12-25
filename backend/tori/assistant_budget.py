@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
-from sqlalchemy import delete, exists, func, select, text, update
+from sqlalchemy import Engine, delete, exists, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -55,11 +55,20 @@ def month_spend(db: Session, day: date) -> int:
     )
 
 
+def forget_old_turns(engine: Engine) -> None:
+    """Drop old turns with the questions kept for staff, also where no model answers."""
+    with Session(engine) as db, db.begin():
+        db.execute(
+            delete(AssistantTurn).where(
+                AssistantTurn.at < func.clock_timestamp() - KEEP_TURNS
+            )
+        )
+
+
 def prune(db: Session, day: date) -> None:
-    """Once a day: drop the counts of past days, old turns and ended guest sessions."""
+    """Once a day: drop the counts of past days and ended guest sessions."""
     now = func.clock_timestamp()
     db.execute(delete(AssistantDailyTurn).where(AssistantDailyTurn.day < day))
-    db.execute(delete(AssistantTurn).where(AssistantTurn.at < now - KEEP_TURNS))
     # A batch a day: old empty carts must not use up the two seconds a visitor waits.
     ended = select(GuestSession.id).where(GuestSession.expires_at <= now)
     empty = list(

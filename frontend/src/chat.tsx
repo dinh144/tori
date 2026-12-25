@@ -17,6 +17,7 @@ const words = {
   vi: {
     open: "Trò chuyện với Tori", title: "Trợ lý AI của Tori", close: "Đóng khung chat", fresh: "Chat mới",
     hello: "Bạn cần tìm xe, chọn cỡ, hỏi giá, phí giao hay sửa xe? Mình đọc dữ liệu của cửa hàng rồi trả lời ngay.",
+    kept: "Câu nào mình trả lời chưa tốt sẽ được cửa hàng xem lại để dạy mình. Câu không dùng tới bị xóa sau 90 ngày.",
     privacy: "AI có thể sai. Đừng nhập tên, số điện thoại, email, địa chỉ, số giấy tờ hay thông tin thanh toán.",
     log: "Cuộc trò chuyện", question: "Câu hỏi cho AI", hint: "Nhắn cho Tori…", ask: "Gửi câu hỏi", stop: "Dừng trả lời", again: "Hỏi lại",
     ideas: ["Xe đi làm dưới 20 triệu", "Bé 7 tuổi nên đi xe nào?", "Mình cao 1m70 thì đi cỡ nào?", "Ship về Cần Thơ bao nhiêu?", "Mua rồi đổi trả thế nào?"],
@@ -43,12 +44,13 @@ const words = {
     confirm: "Xác nhận thêm vào giỏ", dismiss: "Bỏ qua", added: "Đã thêm vào giỏ.", cart: "Xem giỏ hàng",
     failed: "Đề xuất không còn hiệu lực. Vui lòng hỏi lại.",
     rate: "Đánh giá câu trả lời", helpful: "Hữu ích", unhelpful: "Chưa hữu ích",
-    thanks: "Cảm ơn bạn đã đánh giá.", unrated: "Chưa gửi được đánh giá. Vui lòng thử lại.",
+    thanks: "Cảm ơn bạn đã đánh giá.", sorry: "Cảm ơn bạn. Cửa hàng sẽ xem lại câu này.", unrated: "Chưa gửi được đánh giá. Vui lòng thử lại.",
     about: "Hỏi AI Tori về sản phẩm này", aboutLead: "Chọn một câu hỏi hoặc tự viết câu của bạn.", own: "Viết câu hỏi",
   },
   en: {
     open: "Chat with Tori", title: "Tori AI assistant", close: "Close chat", fresh: "New chat",
     hello: "Looking for a bike, your size, a price, delivery or a repair? I read the shop's data and answer right away.",
+    kept: "Questions I could not answer well are reviewed by the shop to teach me. Those it does not use are deleted after 90 days.",
     privacy: "AI can be wrong. Do not enter names, phone numbers, email addresses, street addresses, ID numbers, or payment details.",
     log: "Conversation", question: "Question for AI", hint: "Message Tori…", ask: "Send question", stop: "Stop answer", again: "Ask again",
     ideas: ["Commuter bikes under 20 million VND", "Which bike suits a 7-year-old?", "What size should I try at 170 cm?", "How much is delivery to Cần Thơ?", "How do I return something?"],
@@ -75,7 +77,7 @@ const words = {
     confirm: "Confirm add to cart", dismiss: "Dismiss", added: "Added to cart.", cart: "View cart",
     failed: "This proposal is no longer valid. Please ask again.",
     rate: "Rate this answer", helpful: "Helpful", unhelpful: "Not helpful",
-    thanks: "Thanks for your rating.", unrated: "The rating was not sent. Please try again.",
+    thanks: "Thanks for your rating.", sorry: "Thank you. The shop will review this answer.", unrated: "The rating was not sent. Please try again.",
     about: "Ask Tori AI about this product", aboutLead: "Pick a question or write your own.", own: "Write a question",
   },
 };
@@ -407,6 +409,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
         <ul className="chat-choices">{(questions.length ? questions : copy.ideas).map((idea) => <li key={idea}>
           <Button variant="outline" onClick={() => ask(idea)}>{idea}</Button>
         </li>)}</ul>
+        <small>{copy.kept}</small>
       </div>}
       {turns.map((turn, index) => {
         const last = index === turns.length - 1;
@@ -444,7 +447,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
               {id && <div className="chat-rating chat-late" role="group" aria-label={copy.rate}>
                 <Button variant="ghost" aria-label={copy.helpful} title={copy.helpful} aria-pressed={turn.rating === "helpful"} onClick={() => void chat.rate(index, id, true)}><ThumbsUp aria-hidden="true" /></Button>
                 <Button variant="ghost" aria-label={copy.unhelpful} title={copy.unhelpful} aria-pressed={turn.rating === "unhelpful"} onClick={() => void chat.rate(index, id, false)}><ThumbsDown aria-hidden="true" /></Button>
-                {turn.rating && <small role="status">{turn.rating === "failed" ? copy.unrated : copy.thanks}</small>}
+                {turn.rating && <small role="status">{turn.rating === "helpful" ? copy.thanks : turn.rating === "unhelpful" ? copy.sorry : copy.unrated}</small>}
               </div>}
               {last && !busy && (turn.handover || turn.state === "failed"
                 ? <Handover summary={summary} locale={locale} threadId={threadId} />
