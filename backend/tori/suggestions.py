@@ -318,8 +318,12 @@ def suggest(
 ) -> list[Suggestion]:
     """The best-selling item of each wanted group that is in stock and fits."""
     found: dict[Group, Suggestion] = {}
+    child = any(bike.category == "kids" for bike in bikes)
     for group, reason, because, demo in wanted:
         if need(group) in map(need, found):
+            continue
+        # A pair from parents' orders says nothing about somebody without a child's bike.
+        if group == ("helmet", "kids") and not child:
             continue
         for good in sorted(
             goods.get(group, []),

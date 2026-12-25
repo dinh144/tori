@@ -211,6 +211,7 @@ helped to find is marked "demo data". Until then a plain rule offers a helmet, a
 pump. Every item is in stock and from another group than those in the cart. An item
 that is mounted on a bike is offered only when the fit rules match it to the bike in
 the cart or, without one, to a bike the customer owns. No model is called.
+A child's helmet is offered only beside a child's bike.
 
 A signed-in customer also gets a block on the home page: gear that fits their bikes,
 items that go with what they bought, and the free first-year service they have not

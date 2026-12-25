@@ -576,6 +576,28 @@ def test_the_cart_offers_one_helmet_for_a_grown_up(shop: None) -> None:
     assert not {"adult", "road"} & {item["category"] for item in addons(guest)}
 
 
+def test_a_childs_helmet_is_only_offered_beside_a_childs_bike(shop: None) -> None:
+    # The orders say that a kickstand and a child's helmet go together.
+    stand, small = "jett-alloy-rear-kickstand", slugs_of("kids")[0]
+    for _ in range(3):
+        bought(person(), stand, small)
+    for _ in range(8):
+        bought(person(), slugs_of("cleaner")[0])
+
+    # Bikes are never suggested, so this category is the helmet.
+    def offered(bike: str) -> set[object]:
+        owner = person()
+        bought(owner, bike, stand)
+        browser = client(owner[0])
+        gear = browser.get("/api/me/home").json()["gear"]
+        add(browser, stand)
+        found = [item["card"] for item in gear] + addons(browser)
+        return {item["category"] for item in found}
+
+    assert "kids" not in offered("trek-fx-2-gen-4")
+    assert "kids" in offered("trek-precaliber-20-7-speed")
+
+
 def test_the_switch_also_keeps_the_own_bike_out_of_the_cart(shop: None) -> None:
     lock_slug, rack_slug = slugs_of("lock")[0], "jett-alloy-rear-rack"
     for _ in range(3):
