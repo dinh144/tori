@@ -112,14 +112,19 @@ def test_ride_bikes(
 ) -> list[TestRideBike]:
     """Bikes a store has on the floor today, so there is one to ride."""
     response.headers["Cache-Control"] = "no-store"
-    if not db.get_one(Service, "test-ride").active:
-        raise HTTPException(404, detail={"code": "service_unavailable"})
-    query = bike_stock().order_by(Product.slug, Variant.size, Inventory.store_id)
+    offered = select(Service.active).where(Service.code == "test-ride")
+    query = (
+        bike_stock()
+        .where(offered.scalar_subquery())
+        .order_by(Product.slug, Variant.size, Inventory.store_id)
+    )
     if store_id is not None:
         query = query.where(Inventory.store_id == store_id)
     if product is not None:
         query = query.where(Product.slug == product)
     rows = db.execute(query.limit(200)).all()
+    if not rows and not db.scalar(offered):
+        raise HTTPException(404, detail={"code": "service_unavailable"})
     named = names(db, [row for _, row, _, _ in rows])
     return [
         TestRideBike(
