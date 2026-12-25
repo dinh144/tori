@@ -121,7 +121,7 @@ sequenceDiagram
         else Bị từ chối
             P->>D: Gửi lại sau 10 phút, rồi 1 giờ
         else Từ chối lần thứ ba
-            P->>D: needs_review, nhân viên trả cách khác
+            P->>D: needs_review, quản trị viên quyết định
         end
     end
 ```
@@ -348,24 +348,21 @@ Không có hãng vận chuyển nào được nối, và trang ghi rõ điều �
 ```mermaid
 stateDiagram-v2
     state "Đang đi" as moving
-    state "Tạm dừng" as paused
     state "Đã tới nơi" as arrived
     state "Giao hụt" as failed
     state "Đã giao" as delivered
     state "Đang về cửa hàng" as returning
     [*] --> moving: nhân viên bắt đầu giao
-    moving --> paused: tạm dừng
-    paused --> moving: đi tiếp
     moving --> arrived: hết đường
-    moving --> failed: ghi giao hụt lần 1
-    arrived --> failed: ghi giao hụt lần 1
+    arrived --> failed: vắng lần 1
     failed --> moving: giao lại
-    arrived --> delivered: người xác nhận, thu đủ tiền
-    moving --> returning: giao hụt lần 2
-    arrived --> returning: giao hụt lần 2 hoặc khách từ chối
+    arrived --> delivered: có người xác nhận
+    arrived --> returning: vắng lần 2, hoặc từ chối
     delivered --> [*]
     returning --> [*]
 ```
+
+Sơ đồ vẽ đường thường gặp. Nhân viên còn tạm dừng được, và ghi giao hụt được cả khi xe chưa tới nơi.
 
 1. Bắt đầu chuyến là gửi kiện theo đúng quy tắc gửi thường, trong cùng giao dịch (`backend/tori/delivery_trips.py:523`). Kiện đã có mã vận đơn thì không mô phỏng được (`backend/tori/delivery_trips.py:522`). Kiện mô phỏng không có mã vận đơn giả.
 2. Vị trí không được ghi mỗi giây. Hệ thống lưu giờ bắt đầu, tốc độ và quãng đã đi, rồi tính vị trí từ đồng hồ mỗi lần có người hỏi (`backend/tori/delivery_trips.py:123`).

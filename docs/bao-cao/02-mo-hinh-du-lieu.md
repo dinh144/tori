@@ -754,7 +754,7 @@ erDiagram
         text pace
         int duration_seconds
         timestamptz started_at
-        double precision base_seconds
+        float8 base_seconds
         timestamptz moved_at
         int speed
         boolean paused

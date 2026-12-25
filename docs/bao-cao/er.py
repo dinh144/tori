@@ -148,7 +148,12 @@ areas = {
 
 def type_name(column) -> str:
     name = column.type.compile(dialect=dialect).lower()
-    return {"timestamp with time zone": "timestamptz", "integer": "int"}.get(name, name)
+    # Mermaid không đọc được tên kiểu có dấu cách.
+    return {
+        "timestamp with time zone": "timestamptz",
+        "integer": "int",
+        "double precision": "float8",
+    }.get(name, name)
 
 
 def unique(table: Table, columns: list[str]) -> bool:

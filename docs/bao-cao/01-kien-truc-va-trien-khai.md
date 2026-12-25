@@ -116,7 +116,7 @@ sequenceDiagram
 ## 1.6 Đưa bản mới lên
 
 ```mermaid
-flowchart LR
+flowchart TB
     push["main thay đổi"] --> ci["CI chạy lại<br/>backend, frontend, e2e"]
     ci -->|đạt hết| oidc["Nhận vai trò AWS<br/>ngắn hạn qua OIDC"]
     ci -->|có lỗi| stop["Dừng"]
