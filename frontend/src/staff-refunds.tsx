@@ -1,3 +1,4 @@
+import { useBankOffered } from "./bank-pay";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { formatPrice, type Currency, type Locale } from "./api";
@@ -71,6 +72,9 @@ function UnmatchedTransfers({ locale }: { locale: Locale }) {
       setVersion((value) => value + 1);
     }
   }
+  const offered = useBankOffered();
+  // While the shop takes no transfers, only money that still waits is shown.
+  if (!offered && !data?.length && !version) return null;
   return <section aria-labelledby="unmatched" className="mt-8">
     <h2 id="unmatched">{vi ? "Tiền chuyển khoản chưa rõ của đơn nào" : "Bank transfers that name no order"}</h2>
     {failed && <p role="alert">{vi ? "Chưa đóng được khoản này. Hãy xem lại danh sách rồi thử lại." : "This transfer was not closed. Check the list and try again."}</p>}

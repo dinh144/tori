@@ -123,3 +123,33 @@ for (const [locale, words] of [
   await expect(section).toContainText(words.none);
   expect(closed).toEqual([["/api/admin/bank-transfers/webhook:12/close", { outcome: "returned" }]]);
 });
+
+test("while bank transfer is off no page speaks of it", async ({ page }) => {
+  await page.goto("/");
+  await bank(page, "off");
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  for (const path of ["/terms", "/returns", "/privacy"]) {
+    const asked = page.waitForResponse("**/api/checkout/payment-methods");
+    await page.goto(path);
+    await asked;
+    await expect(page.getByRole("article")).toContainText("Stripe");
+    await expect(page.getByRole("article")).not.toContainText(/bank transfer|VietQR|SePay/i);
+  }
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route((url) => url.pathname === "/api/admin/refunds", (route) => route.fulfill({ json: [] }));
+  await page.route((url) => url.pathname === "/api/admin/bank-transfers", (route) => route.fulfill({ json: [] }));
+  const listed = page.waitForResponse((answer) => new URL(answer.url()).pathname === "/api/admin/bank-transfers");
+  await page.goto("/admin/refunds");
+  await listed;
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByText("Bank transfers that name no order")).toHaveCount(0);
+});
+
+test("while bank transfer is on the terms and the privacy page explain it", async ({ page }) => {
+  await page.goto("/");
+  await bank(page, "on");
+  await page.goto("/terms");
+  await expect(page.getByRole("article")).toContainText("VietQR");
+  await page.goto("/privacy");
+  await expect(page.getByRole("article")).toContainText("SePay");
+});

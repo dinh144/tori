@@ -260,6 +260,8 @@ Cần biết trước khi quay lại hoặc revert:
 
 Nếu bản trước chưa có tính năng đổi cỡ, đổi màu, lệnh sẽ dừng và báo `Not rolled back` khi đang giữ hàng để đổi hoặc đã đổi xong ít nhất một món. Bản đó không biết trả lại hàng đang giữ và sẽ cộng điểm sai.
 
+Nếu bản trước chưa có chuyển khoản, lệnh cũng dừng khi còn đơn chuyển khoản đang chờ tiền, khoản hoàn chuyển khoản chưa trả hoặc tiền chuyển khoản chưa rõ của đơn nào. Hãy xóa `SEPAY_WEBHOOK_SECRET` rồi triển khai lại để không có đơn mới, đợi 30 phút, đóng hết các khoản ở trang "Khoản hoàn tiền bị giữ", rồi chạy lại lệnh.
+
 Để không ai duyệt đổi hàng giữa lúc kiểm tra và lúc đổi bản, lệnh dừng `api`, `mail-worker` và `payment-worker` trước khi kiểm tra, nên trang tạm ngừng phục vụ. Nếu lệnh từ chối hoặc kiểm tra bị lỗi, bản đang dùng tự chạy lại. Nếu thấy `Recovery failed`, xem nhật ký dịch vụ.
 
 Khi lệnh từ chối:

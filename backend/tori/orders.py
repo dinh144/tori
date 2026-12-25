@@ -1016,10 +1016,14 @@ def expire_due(
             Payment.order_id == Order.id, Payment.method == "bank_transfer"
         )
         cash_candidate = and_(Order.state == "kept", cash_due)
+        # Only a release from before bank transfers leaves one "checking".
+        bank_candidate = and_(
+            Order.state.in_(("pending", "checking")), by_bank.exists()
+        )
         query = select(Order.id).where(
-            or_(cash_candidate, and_(Order.state == "pending", by_bank.exists()))
+            or_(cash_candidate, bank_candidate)
             if cash_only
-            else or_(Order.state == "pending", cash_candidate),
+            else or_(Order.state == "pending", cash_candidate, bank_candidate),
             Order.deadline <= func.clock_timestamp(),
             # The provider outcome is unknown under review, so keep the stock held.
             Order.id.not_in(
@@ -1088,7 +1092,7 @@ def expire_due(
 
 def expire_order(db: Session, order_id: UUID) -> bool:
     order = locked_order(db, order_id)
-    if order is not None and order.state == "pending":
+    if order is not None and order.state in ("pending", "checking"):
         payment = db.get(Payment, order.id)
         if payment is not None and payment.review_reason is not None:
             return False
@@ -1098,6 +1102,8 @@ def expire_order(db: Session, order_id: UUID) -> bool:
             # No session is left open anywhere: money that still comes goes back.
             close_without_capture(db, order.id)
             return True
+        if order.state == "checking":
+            return False
         locked = lock_reservations(db, order)
         if database_time(db) >= order.deadline:
             release(db, order, locked)

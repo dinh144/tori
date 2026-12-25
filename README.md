@@ -184,11 +184,13 @@ accounts without provider-proved email need a confirmation email before sign-up.
 
 ## Bank transfer with a VietQR code (SePay test mode)
 
-Off unless `TORI_BANK_BIN` (six digits), `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER` and `SEPAY_WEBHOOK_SECRET` (16 characters or more) are all set for the API. The shop shows nothing about it while one is missing.
+Off unless `TORI_BANK_BIN` (six digits), `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER` and `SEPAY_WEBHOOK_SECRET` (16 characters or more) are all set for the API. The shop shows nothing about it while one is missing; money that still waits for staff stays on their page.
 
 The order page shows a code with the exact amount and the text `TORI` plus the first 12 characters of the order ID. [SePay's webhook](https://developer.sepay.vn/en/sepay-webhooks/tich-hop-webhook) calls `/api/webhooks/sepay`, signed with [HMAC-SHA256](https://developer.sepay.vn/en/sepay-webhooks/xac-thuc). Only the exact amount with that text, within the 30-minute hold, pays the order. Any other money that names an order appears under "Held refunds", and money that names none is listed on the same page: staff send both back by hand. Orders of this kind close at their deadline without the payment worker.
 
 With the optional `SEPAY_API_TOKEN` of the test mode, the API also reads the last day's transfers from `userapi-sandbox.sepay.vn` every 30 seconds, in case a webhook got lost. SePay gives one transfer different IDs in the two places, so the bank's reference tells them apart.
+
+In SePay, switch on the retry on server errors, leave the payment-code filter off, and test with a simulated transaction: "Test send" uses the ID 0, which the shop refuses. Reports are refused while this is off, so let open orders pass their 30 minutes first. The written answer "Ways to pay" of the assistant says that bank transfer cannot be chosen: edit it when you switch this on.
 
 Test mode only: nothing in a report says whether money is real, so never enter a live account or a live webhook secret.
 

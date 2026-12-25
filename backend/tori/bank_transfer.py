@@ -11,10 +11,10 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from tori.models import BankTransfer, Order, Payment
+from tori.models import BankTransfer, Order, Payment, Refund
 from tori.vietqr import transfer_qr
 
 # One instant transfer through NAPAS stays under 500 million VND.
@@ -88,6 +88,8 @@ class ReceivedView(BaseModel):
     amount_minor: int
     outcome: str
     received_at: datetime
+    # True once staff have sent it back.
+    returned: bool
 
 
 class BankPaymentView(BaseModel):
@@ -123,8 +125,20 @@ def bank_view(db: Session, order: Order, now: datetime) -> BankPaymentView | Non
             else None,
             "received": [
                 ReceivedView.model_validate(row)
-                for row in db.scalars(
-                    select(BankTransfer)
+                for row in db.execute(
+                    select(
+                        BankTransfer.amount_minor,
+                        BankTransfer.outcome,
+                        BankTransfer.received_at,
+                        select(Refund.id)
+                        .where(
+                            Refund.operation
+                            == func.concat("reversal:bank:", BankTransfer.id),
+                            Refund.status == "succeeded",
+                        )
+                        .exists()
+                        .label("returned"),
+                    )
                     .where(BankTransfer.order_id == order.id)
                     .order_by(BankTransfer.received_at, BankTransfer.id)
                 )

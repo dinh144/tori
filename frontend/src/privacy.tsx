@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { Locale } from "./api";
+import { useBankOffered } from "./bank-pay";
 import { policyLinks } from "./policy-links";
 
 export const privacyText = {
@@ -77,12 +78,13 @@ export const privacyText = {
 
 export function Privacy({ locale }: { locale: Locale }) {
   const copy = privacyText[locale];
+  const bank = useBankOffered();
   return <article className="account-panel privacy-page">
     <h1>{copy.title}</h1>
     <p>{copy.intro}</p>
     {copy.sections.map(([title, items]) => <section key={title}>
       <h2>{title}</h2>
-      <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>
+      <ul>{items.filter((item) => bank || !item.startsWith("SePay")).map((item) => <li key={item}>{item}</li>)}</ul>
     </section>)}
     <nav aria-label={copy.title}>
       <Link to="/account/security">{copy.actions}</Link>

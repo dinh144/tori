@@ -88,14 +88,17 @@ if [[ $1 == --rollback ]]; then
     # ever and give spent points back. One from before account security would stop all
     # mail on an unsent account notice, and its audit page fails on a deletion. One from
     # before after-sale services would delete trade-in photos after a day and keep the
-    # credit tied to closed orders.
+    # credit tied to closed orders. One from before bank transfers refuses the report of
+    # the money, never closes such an order and cannot close its refund.
     guards=(
         f_return_exchange 'size exchanges' \
         "SELECT EXISTS (SELECT FROM return_claims WHERE exchange_lot IS NOT NULL OR status = 'exchanged')"
         f_account_deletion 'unsent account notices or confirmed deletions' \
         "SELECT EXISTS (SELECT FROM outbox_jobs JOIN mail_proofs ON payload->>'proof_id' = mail_proofs.id::text WHERE kind = 'send_mail_proof' AND status IN ('pending', 'leased') AND purpose IN ('password_changed', 'deletion_requested') AND used_at IS NULL AND expires_at > clock_timestamp()) OR EXISTS (SELECT FROM admin_audit_events WHERE action = 'account.delete')"
         f_after_sale 'trade-ins' \
-        "SELECT EXISTS (SELECT FROM trade_ins)"
+        "SELECT EXISTS (SELECT FROM trade_ins)" \
+        f_bank_transfer 'open bank transfer orders, refunds or unknown transfers' \
+        "SELECT EXISTS (SELECT FROM payments JOIN orders ON orders.id = payments.order_id WHERE method = 'bank_transfer' AND orders.state IN ('pending', 'checking')) OR EXISTS (SELECT FROM refunds WHERE settlement_key LIKE 'bank:%' AND status <> 'succeeded') OR EXISTS (SELECT FROM bank_transfers WHERE outcome = 'unmatched')"
     )
     for (( i = 0; i < ${#guards[@]}; i += 3 )); do
         marker=backend/migrations/versions/${guards[i]}.py

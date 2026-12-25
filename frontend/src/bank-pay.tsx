@@ -9,7 +9,7 @@ export interface BankPayment {
   amount_minor: number;
   content: string;
   account: { bank: string; number: string; holder: string; qr: string } | null;
-  received: { amount_minor: number; outcome: string; received_at: string }[];
+  received: { amount_minor: number; outcome: string; received_at: string; returned?: boolean }[];
 }
 
 const outcomes: Record<string, { vi: string; en: string }> = {
@@ -18,6 +18,17 @@ const outcomes: Record<string, { vi: string; en: string }> = {
   second: { vi: "đơn đã được trả tiền trước đó", en: "the order was already paid" },
   not_kept: { vi: "hàng hoặc lịch hẹn không còn", en: "the items or the appointment are gone" },
 };
+
+/** Whether customers can choose bank transfer now; false until the shop answers. */
+export function useBankOffered() {
+  const [offered, setOffered] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void shopRequest<{ bank_transfer?: boolean }>("/checkout/payment-methods").then((shop) => { if (active) setOffered(!!shop.bank_transfer); }, () => undefined);
+    return () => { active = false; };
+  }, []);
+  return offered;
+}
 
 const testOnly = {
   vi: "Chế độ thử: đây không phải tài khoản nhận tiền thật. Đừng chuyển tiền thật.",
@@ -69,7 +80,7 @@ export function BankPay({ bank, deadline, path, locale, onChange }: { bank: Bank
         : bank.state === "pending" ? vi ? "Đừng chuyển tiền lúc này. Trang này tự cập nhật." : "Do not transfer now. This page updates by itself."
           : vi ? "Đơn này không còn nhận chuyển khoản. Đừng chuyển tiền nữa; nếu bạn đã chuyển, cửa hàng sẽ trả lại." : "This order no longer takes a transfer. Do not send money; if you already did, the shop will send it back."}</p>
     {back.length > 0 && <div className="notice" data-tone="info">
-      {back.map((row) => <p key={row.received_at}>{vi ? `Đã nhận ${money(row.amount_minor)}: ${outcomes[row.outcome].vi}. Nhân viên sẽ trả lại khoản này.` : `Received ${money(row.amount_minor)}: ${outcomes[row.outcome].en}. Staff will send this money back.`}</p>)}
+      {back.map((row) => <p key={row.received_at}>{vi ? `Đã nhận ${money(row.amount_minor)}: ${outcomes[row.outcome].vi}. ${row.returned ? "Khoản này đã được trả lại." : "Nhân viên sẽ trả lại khoản này."}` : `Received ${money(row.amount_minor)}: ${outcomes[row.outcome].en}. ${row.returned ? "This money was sent back." : "Staff will send this money back."}`}</p>)}
     </div>}
   </section>;
 }

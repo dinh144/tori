@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 
 from tori.admin import Administrator
 from tori.admin_audit import audit_change
@@ -27,14 +27,9 @@ from tori.refunds import (
 router = APIRouter(prefix="/admin/refunds")
 
 
-# Money that came by bank transfer goes back by hand: nothing here can send it.
-bank_reasons = (
-    "bank_wrong_amount",
-    "bank_late",
-    "bank_second",
-    "bank_not_kept",
-    "bank_refund",
-)
+def by_bank(refund: Refund) -> bool:
+    """Its money came by bank transfer and goes back by hand: nothing here can send it."""
+    return refund.settlement_key.startswith("bank:")
 
 
 def refund_provider() -> RefundAdapter | None:
@@ -84,9 +79,8 @@ def can_retry(refund: Refund) -> bool:
 
 
 def can_settle(refund: Refund) -> bool:
-    return can_retry(refund) or (
-        refund.status == "needs_review" and refund.review_reason in bank_reasons
-    )
+    # A release from before bank transfers leaves theirs "due".
+    return can_retry(refund) or (by_bank(refund) and refund.status != "succeeded")
 
 
 @router.get("")
@@ -97,23 +91,32 @@ def held_refunds(
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> list[HeldRefund]:
     response.headers["Cache-Control"] = "no-store"
+    from_bank = Refund.settlement_key.startswith("bank:")
     return [
         HeldRefund(
             id=refund.id,
             order_id=refund.order_id,
             amount_minor=refund.amount_minor,
             currency=currency,
-            reason=refund.review_reason or refund.status,
+            reason=refund.review_reason
+            or ("bank_refund" if by_bank(refund) else refund.status),
             can_settle=can_settle(refund),
             can_retry=can_retry(refund),
         )
         for refund, currency in db.execute(
             select(Refund, Payment.currency)
             .join(Payment, Payment.order_id == Refund.order_id)
-            .where(Refund.status.in_(("blocked", "needs_review")))
+            .where(
+                or_(
+                    Refund.status.in_(("blocked", "needs_review")),
+                    and_(from_bank, Refund.status != "succeeded"),
+                )
+            )
             # Those that wait for a person come first.
             .order_by(
-                Refund.review_reason.in_(settled_by_staff + bank_reasons).desc(),
+                func.coalesce(
+                    or_(from_bank, Refund.review_reason.in_(settled_by_staff)), False
+                ).desc(),
                 Refund.id,
             )
             .offset(offset)
@@ -215,7 +218,7 @@ def paid_by_hand(
         refund = db.get_one(Refund, refund_id)
         if refund.status == "succeeded":
             return result
-        if refund.review_reason in bank_reasons:
+        if by_bank(refund):
             return settle(db, actor, order, refund_id, "paid_by_hand", key, data)
         if provider is None:
             raise HTTPException(503, detail={"code": "payment_adapter_unavailable"})

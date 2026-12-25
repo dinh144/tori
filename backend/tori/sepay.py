@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from tori.admin import Administrator
@@ -97,29 +97,37 @@ def record_transfer(
 ) -> None:
     """Count money that came in once, and pay the order it names if it fits exactly."""
     # Reports of one transfer wait for each other, whichever way they came.
-    db.execute(select(func.pg_advisory_xact_lock(15051, func.hashtext(reference))))
+    db.execute(select(func.pg_advisory_xact_lock(15051, amount % 2**31)))
     channel = key.partition(":")[0]
-    if db.get(BankTransfer, key) is not None or (
-        reference
-        and db.scalar(
-            select(BankTransfer.id)
-            .where(
-                BankTransfer.reference == reference,
-                BankTransfer.amount_minor == amount,
-                ~BankTransfer.id.startswith(f"{channel}:"),
-            )
-            .limit(1)
-        )
-    ):
-        return
+    transferred_at = datetime.strptime(at, time_format).replace(tzinfo=local_time)
     account = bank_account()
     ours = account is not None and account.number in accounts
     order_id = named_order(db, content) if ours else None
+    # The webhook can leave the reference out: then its second and its order tell.
+    alike = and_(
+        BankTransfer.transferred_at == transferred_at,
+        BankTransfer.order_id.is_not_distinct_from(order_id),
+    )
+    if db.get(BankTransfer, key) is not None or db.scalar(
+        select(BankTransfer.id)
+        .where(
+            BankTransfer.amount_minor == amount,
+            ~BankTransfer.id.startswith(f"{channel}:"),
+            or_(
+                BankTransfer.reference == reference,
+                and_(BankTransfer.reference == "", alike),
+            )
+            if reference
+            else alike,
+        )
+        .limit(1)
+    ):
+        return
     transfer = BankTransfer(
         id=key,
         reference=reference,
         amount_minor=amount,
-        transferred_at=datetime.strptime(at, time_format).replace(tzinfo=local_time),
+        transferred_at=transferred_at,
         order_id=order_id,
         content=content if order_id is None else None,
         outcome="unmatched",
@@ -220,6 +228,23 @@ def sepay_webhook(
     return {"success": True}
 
 
+def record_listed(engine: Engine, row: Listed) -> None:
+    reference = clean(row.reference_number)
+    # Without a reference nobody can tell it from one the webhook reported.
+    if row.transfer_type != "in" or not row.amount_in or not reference:
+        return
+    with Session(engine) as db, db.begin():
+        record_transfer(
+            db,
+            f"api:{row.id}",
+            amount=row.amount_in,
+            accounts=(row.account_number, row.va),
+            content=clean(row.transaction_content),
+            reference=reference,
+            at=row.transaction_date,
+        )
+
+
 def fetch_missed(engine: Engine) -> None:
     """Ask SePay for the transfers of the last day, in case a webhook got lost."""
     token = os.environ.get("SEPAY_API_TOKEN", "")
@@ -243,26 +268,19 @@ def fetch_missed(engine: Engine) -> None:
                 raise OSError(f"SePay answered {answer.status_code}")
             try:
                 found = answer.json()
-                rows = [Listed.model_validate(row) for row in found["data"]]
+                rows = found["data"]
+                if not isinstance(rows, list):
+                    raise TypeError
                 more = found["meta"]["pagination"]["has_more"] is True
             except (KeyError, TypeError, ValueError):
                 # Without the cause: it repeats the rows.
                 raise ValueError("SePay's list could not be read") from None
             for row in rows:
-                reference = clean(row.reference_number)
-                # Without a reference nobody can tell it from one the webhook reported.
-                if row.transfer_type != "in" or not row.amount_in or not reference:
-                    continue
-                with Session(engine) as db, db.begin():
-                    record_transfer(
-                        db,
-                        f"api:{row.id}",
-                        amount=row.amount_in,
-                        accounts=(row.account_number, row.va),
-                        content=clean(row.transaction_content),
-                        reference=reference,
-                        at=row.transaction_date,
-                    )
+                try:
+                    record_listed(engine, Listed.model_validate(row))
+                except Exception as error:  # noqa: BLE001 - keep reading the other rows
+                    # An error can quote the row, so log only the class.
+                    log.error("A listed transfer failed: %s", type(error).__name__)
             if not more:
                 break
 
