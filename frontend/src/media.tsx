@@ -82,6 +82,7 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
   const [mode, setMode] = useState<"poster" | "loading" | "model" | "error">("poster");
   const [viewer, setViewer] = useState<Awaited<ReturnType<typeof loadModelScene>>>();
   const [loaded, setLoaded] = useState(false);
+  const [asked, setAsked] = useState(false);
   const [arFailed, setArFailed] = useState(false);
   const [arOpening, setArOpening] = useState(false);
   const [rotation, setRotation] = useState(0);
@@ -132,7 +133,7 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
 
   // A layout effect: a deferred one can run after the click that chose another photo, and turn that photo into 3D.
   useLayoutEffect(() => {
-    if (alive && near && photoDone) void open();
+    if (alive && near && photoDone) void open(false);
   }, [alive, near, photoDone]);
   // A model that is out of sight, or behind another one, gives its memory back.
   useEffect(() => {
@@ -143,7 +144,8 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
   }, [viewingModel, near]);
 
   const [theta, phi, distance, unsized] = media?.orbit?.split(" ") ?? [];
-  async function open() {
+  async function open(byVisitor: boolean) {
+    setAsked(byVisitor);
     setMode("loading");
     setRotation(0);
     setArFailed(false);
@@ -164,7 +166,7 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
     setMode("poster");
   }
 
-  const model = mode === "model" && viewer && media?.glb_path && <viewer.ModelScene src={media.glb_path}
+  const model = mode === "model" && viewer && media?.glb_path && <viewer.ModelScene src={media.glb_path} asked={asked}
     label={vi ? `${name}, mô hình 3D. Kéo hoặc dùng phím mũi tên để xoay.` : `${name}, 3D model. Drag or use the arrow keys to turn it.`}
     // The first photo of gear can show any side of it.
     nameSide={gear ? undefined : (theta, phi) => sideInView(theta, phi, vi, !!media.orbit)}
@@ -197,7 +199,7 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
           : <Poster path={poster} name={alt} locale={locale} eager sizes={stand && "(max-width: 700px) 88vw, 600px"} onLoad={() => setPhotoDone(true)} onError={fail(poster)} />}
       </div>
       {model && fit ? <div className="model-fit" style={fit}>{model}</div> : model}
-      {media?.glb_path && (!viewingModel || angles.length === 1) && <Button variant="outline" className={gear || views.length > 1 ? "stage-action" : "stage-action beside-row"} onClick={() => viewingModel ? still(poster) : void open()}>
+      {media?.glb_path && (!viewingModel || angles.length === 1) && <Button variant="outline" className={gear || views.length > 1 ? "stage-action" : "stage-action beside-row"} onClick={() => viewingModel ? still(poster) : void open(true)}>
         {viewingModel ? (vi ? (gear ? "Quay lại ảnh sản phẩm" : "Quay lại ảnh xe") : "Back to photo") : (vi ? "Mở mô hình 3D" : "Open 3D viewer")}
       </Button>}
     </div>

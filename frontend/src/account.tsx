@@ -35,7 +35,7 @@ const labels = {
     newPassword: "New password", order: "Order ID", send: "Send email", open: "Open order", confirm: "Claim this order", next: "Continue",
     requested: "If these details match, a link will arrive by email. Open it in your browser to continue.",
     changed: "Password saved. You can now sign in.", error: "Could not complete this request. Check your details or request a new link.",
-    wrongLogin: "The email address or password is not right. Try again, or choose “Forgot your password?” below.", failedLogin: "Could not sign you in. Try again in a few minutes.",
+    wrongLogin: "The email address or password is not right. Try again, or choose “Forgot your password?” below.", failedLogin: "Could not sign you in. Try again in a few minutes.", tooMany: "Could not complete this request. Try again in a few minutes.",
     missing: "Open the link from your email to continue.", clear: "Remove guest access from this browser", cleared: "Guest access removed.",
     claimFirst: "Sign in first. Then enter the email address and the ID of the order. A link to confirm arrives at that address.",
     claimHelp: "Sign in to the account that requested this link before you confirm.", logout: "Sign out",
@@ -57,7 +57,7 @@ const labels = {
     newPassword: "Mật khẩu mới", order: "Mã đơn hàng", send: "Gửi email", open: "Mở đơn hàng", confirm: "Thêm đơn hàng này", next: "Tiếp tục",
     requested: "Nếu thông tin khớp, bạn sẽ nhận được liên kết qua email. Hãy mở liên kết trong trình duyệt để tiếp tục.",
     changed: "Đã lưu mật khẩu. Bạn có thể đăng nhập ngay.", error: "Không thể hoàn tất yêu cầu. Hãy kiểm tra thông tin hoặc yêu cầu liên kết mới.",
-    wrongLogin: "Email hoặc mật khẩu chưa đúng. Hãy thử lại, hoặc chọn “Quên mật khẩu?” bên dưới.", failedLogin: "Chưa đăng nhập được. Hãy thử lại sau ít phút.",
+    wrongLogin: "Email hoặc mật khẩu chưa đúng. Hãy thử lại, hoặc chọn “Quên mật khẩu?” bên dưới.", failedLogin: "Chưa đăng nhập được. Hãy thử lại sau ít phút.", tooMany: "Chưa thực hiện được yêu cầu. Hãy thử lại sau ít phút.",
     missing: "Hãy mở liên kết trong email để tiếp tục.", clear: "Xóa quyền xem đơn hàng trên trình duyệt này", cleared: "Đã xóa quyền xem đơn hàng.",
     claimFirst: "Hãy đăng nhập trước. Sau đó nhập email và mã của đơn hàng. Liên kết xác nhận sẽ được gửi đến email đó.",
     claimHelp: "Hãy đăng nhập vào tài khoản đã yêu cầu liên kết này trước khi xác nhận.", logout: "Đăng xuất",
@@ -121,7 +121,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   const [token, setToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token"));
   const [notice, setNotice] = useState<"requested" | "changed" | "cleared" | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"error" | "wrongLogin" | "failedLogin" | null>(null);
+  const [failed, setFailed] = useState<"error" | "tooMany" | "wrongLogin" | "failedLogin" | null>(null);
   const [providers, setProviders] = useState<string[]>([]);
   const passwordProof = mode === "verify" || mode === "reset";
   const email = mode === "login" || mode === "signup" || mode === "forgot" || (!token && (mode === "order-access" || mode === "claim"));
@@ -166,7 +166,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
         const { next, ...rest } = location.state ?? {};
         // The way back to the staff chat keeps what the visitor wanted to send.
         if (next === "/support") navigate(next, { replace: true, state: rest });
-        else navigate(next === "/account/security" ? next : "/account", { replace: true });
+        else navigate(next === "/account/security" || next === "/checkout" ? next : "/account", { replace: true });
       } else if (mode === "reset") {
         await api("/auth/email/reset", body);
         forget(false);
@@ -181,7 +181,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
       }
     } catch (error) {
       // The same words for an unknown address and a wrong password.
-      setFailed(mode !== "login" ? "error" : error === 401 ? "wrongLogin" : "failedLogin");
+      setFailed(passwordProof && error === 429 ? "tooMany" : mode !== "login" ? "error" : error === 401 ? "wrongLogin" : "failedLogin");
     } finally {
       setBusy(false);
     }
@@ -217,11 +217,11 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     </form>}
     {mode === "login" && providers.length > 0 && <div className="social-login">
       <p className="social-login-heading">{copy.socialHeading}</p>
-      {providers.includes("google") && <a className="button social-button" href="/api/auth/google/start">
+      {providers.includes("google") && <a className="button social-button" href={`/api/auth/google/start${location.state?.next === "/checkout" ? "?next=checkout" : ""}`}>
         <img className="social-logo social-logo-google" src="/google-g.svg" alt="" width={20} height={20} />
         <span>{copy.continueGoogle}</span>
       </a>}
-      {providers.includes("facebook") && <a className="button social-button" href="/api/auth/facebook/start">
+      {providers.includes("facebook") && <a className="button social-button" href={`/api/auth/facebook/start${location.state?.next === "/checkout" ? "?next=checkout" : ""}`}>
         <img className="social-logo" src="/facebook-f.svg" alt="" width={20} height={20} />
         <span>{copy.continueFacebook}</span>
       </a>}

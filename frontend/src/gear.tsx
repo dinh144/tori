@@ -6,6 +6,7 @@ import type { Display, GearDetail, GearKind } from "./api";
 import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
+import { PageFailed } from "./lazy-page";
 import { gearEntries } from "./shop-menu";
 import { ProductQuestions } from "./chat";
 import { ProductWarranty } from "./warranty";
@@ -21,15 +22,15 @@ const sections = {
 const names = {
   accessory: { vi: "Phụ kiện", en: "Accessories" },
   helmet: { vi: "Mũ bảo hiểm", en: "Helmets" },
-  wear: { vi: "Trang phục", en: "Apparel" },
+  wear: { vi: "Trang phục", en: "Clothing" },
   electronics: { vi: "Thiết bị điện tử", en: "Electronics" },
   part: { vi: "Phụ tùng", en: "Parts" },
   tool: { vi: "Dụng cụ", en: "Tools" },
 };
 
 const copy = {
-  vi: { error: "Không thể tải sản phẩm. Chưa xác nhận được tồn kho.", missing: "Không tìm thấy sản phẩm.", filter: "Chỉ hiện hàng có sẵn", stock: (count: number) => `Còn ${count} sản phẩm`, count: (count: number) => `${count} sản phẩm`, show: "Xem sản phẩm" },
-  en: { error: "Could not load products. Stock is unconfirmed.", missing: "Product not found.", filter: "In stock only", stock: (count: number) => `${count} in stock`, count: (count: number) => `${count} ${count === 1 ? "product" : "products"}`, show: "Show products" },
+  vi: { missing: "Không tìm thấy sản phẩm.", filter: "Chỉ hiện hàng có sẵn", stock: (count: number) => `Còn ${count} sản phẩm`, count: (count: number) => `${count} sản phẩm`, show: "Xem sản phẩm" },
+  en: { missing: "Product not found.", filter: "In stock only", stock: (count: number) => `${count} in stock`, count: (count: number) => `${count} ${count === 1 ? "product" : "products"}`, show: "Show products" },
 };
 
 const onWheel: Record<GearKind, string> = {
@@ -68,7 +69,7 @@ export function GearPage({ locale, currency }: Display) {
   const product = result?.key === key ? result.product : undefined;
   usePageTitle(typeof product === "object" ? product.name : product === "missing" ? text.missing : undefined);
   if (product === undefined) return <ProductShape locale={locale} />;
-  if (product === "error") return <p role="alert">{text.error}</p>;
+  if (product === "error") return <PageFailed locale={locale} />;
   if (product === "missing" || product.kind === "bike") return <><h1>{text.missing}</h1><p><Link className="button" to="/riding-gear">{gearEntries[0][1][locale]}</Link> <Link className="button" to="/parts-tools">{gearEntries[1][1][locale]}</Link></p></>;
 
   const variant = (selection?.slug === slug && product.variants.find((item) => item.sku === selection.sku))

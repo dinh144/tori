@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { Locale } from "./api";
 import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
-import { statusLabel } from "./staff-orders";
+import { statusLabel } from "./staff-status";
 import { useAdminData } from "./staff-request";
 import { Nothing, useNavCount, WaitButton } from "./states";
 

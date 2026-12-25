@@ -98,3 +98,16 @@ test("the staff desk: a way past the menu, a switch that keeps the focus, and a 
     return link.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   })).toBe(true);
 });
+
+test("the staff menu keeps the focus after a page is chosen", async ({ page, baseURL, isMobile }) => {
+  await signIn(page, baseURL!, "delivery-admin@example.test");
+  await page.goto("/admin/assistant");
+  await expect(page.getByRole("switch", { name: "Cho phép trợ lý AI" })).toBeVisible();
+  const menu = page.getByRole("button", { name: "Mở menu" });
+  if (isMobile) await menu.press("Enter");
+  const link = (isMobile ? page.getByRole("dialog") : page.getByRole("complementary")).getByRole("link", { name: "Nhật ký thay đổi" });
+  await link.press("Enter");
+  await expect(page).toHaveURL("/admin/audit");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(isMobile ? menu : link).toBeFocused();
+});

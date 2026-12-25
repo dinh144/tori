@@ -8,7 +8,8 @@ import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { ConfirmButton } from "./confirm-button";
 import { LoadStatus, PageButtons } from "./staff-desk-controls";
-import { reviewReasons, statusLabel } from "./staff-orders";
+import { reviewReasons } from "./staff-orders";
+import { statusLabel } from "./staff-status";
 import { request, RequestError, useAdminData } from "./staff-request";
 
 type Held = { id: string; order_id: string; amount_minor: number; currency: Currency; reason: string; can_settle: boolean; can_retry: boolean };

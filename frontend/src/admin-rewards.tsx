@@ -61,7 +61,7 @@ export function AdminRewards({ locale }: { locale: Locale }) {
     <h1>{vi ? "Điểm thưởng" : "Rewards"}</h1>
     {error ? <p role="alert">{vi ? "Không thể tải quy tắc." : "Could not load rules."}</p> : !data ? <Loading locale={locale} /> : <>
       <p>{isOn(current) ? vi ? "Đang bật" : "Enabled" : vi ? "Đang tắt" : "Disabled"}</p>
-      <p>{vi ? "Điểm chỉ tính trên tiền hàng, không tính phí giao hàng hay dịch vụ xưởng. Khách chỉ dùng được điểm mới tích khi đã hết hạn đổi ý trả hàng và không còn yêu cầu trả hàng đang mở; số ngày có hạn tính từ lúc đó. Thay đổi chỉ áp dụng cho báo giá mới; đơn đã đặt giữ quy tắc cũ." : "Points count goods only, not shipping or workshop services. New points can be used only after the change-of-mind return period ends and no return request is open; the days until expiry start then. Changes apply to new quotes only; placed orders keep their terms."}</p>
+      <p>{vi ? "Điểm chỉ tính trên tiền hàng, không tính phí giao hàng hay dịch vụ xưởng. Khách chỉ dùng được điểm mới tích khi đã hết hạn đổi ý trả hàng và không còn yêu cầu trả hàng đang mở; số ngày có hạn tính từ lúc đó. Thay đổi chỉ áp dụng cho báo giá mới; đơn đã đặt giữ quy tắc cũ." : "Points count goods only, not delivery fees or workshop services. New points can be used only after the change-of-mind return period ends and no return request is open; the days until expiry start then. Changes apply to new quotes only; placed orders keep their terms."}</p>
       <form key={current?.revision} onSubmit={submit} className="staff-actions">
         {fields.map(([name, launch, max, labelVi, labelEn]) => <label key={name}>{vi ? labelVi : labelEn}
           <Input name={name} type="number" min="1" max={max} defaultValue={current?.[name] ?? launch} required /></label>)}

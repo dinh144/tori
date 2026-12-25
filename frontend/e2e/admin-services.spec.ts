@@ -35,7 +35,7 @@ test("staff cannot see or access admin services screen", async ({ page, baseURL 
   });
 
   await page.goto("/admin");
-  await expect(page.getByRole("link", { name: "Dịch vụ sửa xe" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Dịch vụ xưởng" })).toHaveCount(0);
   await page.goto("/admin/services");
   await expect(
     page.getByRole("heading", { name: "Bạn không có quyền truy cập" }),
@@ -206,7 +206,7 @@ test("audit log renders service.edit entries without crashing", async ({
   await page.goto("/admin/audit");
   await expect(page.getByRole("heading", { name: "Nhật ký thay đổi" })).toBeVisible();
   await expect(
-    page.getByRole("listitem").getByText("Sửa dịch vụ sửa xe", { exact: true }),
+    page.getByRole("listitem").getByText("Sửa dịch vụ xưởng", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Mã đối tượng: quick-check")).toBeVisible();
 });

@@ -20,8 +20,8 @@ test("the list and a bike's page load the first photo before everything else", a
   await expect(wheel).toHaveCount(7);
   if (isMobile) for (const photo of await wheel.all()) await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.currentSrc)).toContain("-280.webp");
   await page.waitForLoadState("networkidle");
-  // Once early for the list itself, once for the filters.
-  expect(times("/api/bikes")).toBe(2);
+  // Once, early: the filters take their sizes from the same answer.
+  expect(times("/api/bikes")).toBe(1);
   // The Vietnamese files hold every Vietnamese letter and ₫.
   expect(asked.filter((path) => path.includes("-latin-ext-"))).toEqual([]);
   expect(asked.some((path) => /be-vietnam-pro-vietnamese-400/.test(path))).toBe(true);
@@ -139,7 +139,7 @@ test("gets a fit result and switches from Vietnamese VND to English USD", async 
   await model.focus();
   await page.keyboard.press("ArrowDown");
   await expect(model).toHaveValue("city");
-  const height = page.getByRole("spinbutton", { name: "Chiều cao (cm)" });
+  const height = page.getByRole("textbox", { name: "Chiều cao (cm)" });
   await page.keyboard.press("Tab");
   await expect(height).toBeFocused();
   await height.fill("170");
@@ -509,7 +509,7 @@ test("shows price, stock, terms and a whole buy button in the first view", async
   await expect(page.getByText(/trả hàng trong 7 ngày sau ngày nhận/)).toBeVisible();
   await expect(page.locator("article a[href='/support']")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Bên trong chiếc xe." })).toBeVisible();
-  await expect(page.getByText("Phanh", { exact: true })).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: /^Phanh$/ })).toBeVisible();
   await expect(page.getByText("Phụ tùng và dịch vụ")).toHaveCount(0);
 });
 
@@ -517,7 +517,7 @@ test("compares the main parts, then only the differences, then every maker's row
   await page.goto("/compare?bike=trek-fx-2-gen-4&bike=giant-escape-disc-2");
   const table = page.getByRole("table", { name: "So sánh xe đạp." });
   await expect(table.getByRole("row", { name: /^Bộ đề Shimano CUES U4000 Shimano CUES U3020$/ })).toBeVisible();
-  await expect(table.getByRole("row", { name: /^Lốp Hãng chưa ghi/ })).toBeVisible();
+  await expect(table.getByRole("row", { name: /^Lốp Bontrager H2 Comp, .* Giant S-X2,/ })).toBeVisible();
   await expect(table.getByRole("row", { name: /^Loại xe/ })).toBeVisible();
   const rows = await table.getByRole("row").count();
   const differences = page.getByRole("switch", { name: "Chỉ hiện điểm khác" });
@@ -528,12 +528,13 @@ test("compares the main parts, then only the differences, then every maker's row
   await differences.click();
   await page.getByRole("switch", { name: "Hiện mọi thông số của hãng" }).click();
   await expect.poll(() => table.getByRole("row").count()).toBeGreaterThan(rows + 5);
+  await expect(table.getByRole("row", { name: /Hãng chưa ghi/ }).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
 test("shows both sizes when a height falls in two, and leads to the bikes", async ({ page }) => {
   await page.goto("/fit");
-  const height = page.getByRole("spinbutton", { name: "Chiều cao (cm)" });
+  const height = page.getByRole("textbox", { name: "Chiều cao (cm)" });
   await height.fill("173");
   await page.keyboard.press("Enter");
   await expect(page.getByText("S · M", { exact: true })).toBeVisible();
@@ -543,4 +544,20 @@ test("shows both sizes when a height falls in two, and leads to the bikes", asyn
   await page.keyboard.press("Enter");
   await expect(page.getByText("Chiều cao nằm ngoài khoảng công bố của mẫu này.")).toBeVisible();
   await expect(page.getByText("Cỡ của bạn")).toHaveCount(0);
+});
+
+for (const vi of [true, false]) test(`reads a height in metres and says when it cannot in ${vi ? "vi" : "en"}`, async ({ page }) => {
+  await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), vi ? "vi" : "en");
+  await page.goto("/fit");
+  const height = page.getByLabel(vi ? "Chiều cao (cm)" : "Height (cm)");
+  for (const text of ["1.7", "1,7", "1m70"]) {
+    await height.fill("");
+    await height.pressSequentially(text);
+    await height.press("Enter");
+    await expect(page.getByText("170 cm", { exact: true })).toBeVisible();
+  }
+  await height.fill("tall");
+  await height.press("Enter");
+  await expect(height).toHaveAccessibleDescription(vi ? "Hãy nhập chiều cao bằng cm, ví dụ 170." : "Enter your height in cm, for example 170.");
+  await page.screenshot({ path: test.info().outputPath("height.png") });
 });

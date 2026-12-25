@@ -68,7 +68,7 @@ export const privacyText = {
       ]],
       ["Who receives it", [
         "Shop staff see orders, bookings and support messages so that they can help you.",
-        "Stripe (in test mode) receives your email, order reference, item or service names, and amounts when you pay by card. Card details go straight to Stripe's form; we never see or store the card number.",
+        "Stripe (in test mode) receives your email, order ID, item or service names, and amounts when you pay by card. Card details go straight to Stripe's form; we never see or store the card number.",
         "SePay (in test mode, when the shop has bank transfer switched on) tells us the amount, time, bank reference and text of a transfer. When the text names one order, we do not keep the text; otherwise staff see it until they have dealt with the money. The amount and the bank reference stay for our accounts.",
         "Mailtrap receives the recipient email address, subject, message text, and verification or order links for account and order emails. This site runs in test mode, so mail goes to the team's test inbox.",
         "The AI assistant (Anthropic) receives your question and up to 6 recent turns in the session, along with public product data; if you are signed in and ask about orders, it only sees the status and payment due date of recent orders, never your name, email, phone, address, or reviews. We try to strip phone numbers, emails, links, order codes, addresses, and ID or card numbers first, but bare names can still pass, so do not enter private details.",

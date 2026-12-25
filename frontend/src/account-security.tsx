@@ -179,7 +179,7 @@ function DeletionSection({ locale }: { locale: Locale }) {
           }
           return vi ? "Đã gửi yêu cầu." : "Request sent.";
         }, {
-          409: vi ? "Chưa gửi yêu cầu: bạn có khoản thu cũ mà trang này chưa hiển thị. Hãy xem lại những gì bạn sẽ mất rồi gửi lại." : "Request not sent: you have a trade-in credit that this page had not shown. Check what you will lose, then ask again.",
+          409: vi ? "Chưa gửi yêu cầu: bạn có khoản thu cũ mới, hoặc số tiền của khoản thu cũ đã đổi. Hãy xem lại những gì bạn sẽ mất rồi gửi lại." : "Request not sent: you have a new trade-in credit, or the amount of one has changed. Check what you will lose, then ask again.",
           429: vi ? "Bạn vừa gửi yêu cầu nhiều lần. Hãy thử lại sau 30 phút." : "You have sent several requests just now. Try again in 30 minutes.",
         })} />
     </>}

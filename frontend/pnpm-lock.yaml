@@ -312,6 +312,9 @@ importers:
       gltf-validator:
         specifier: 2.0.0-dev.3.10
         version: 2.0.0-dev.3.10
+      postcss:
+        specifier: 8.5.35
+        version: 8.5.35
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5

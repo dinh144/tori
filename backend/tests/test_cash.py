@@ -1400,7 +1400,11 @@ def test_cash_needs_a_signed_in_customer_with_a_verified_email(
         assert on_hand(sku) == [(1, 0), (1, 0)]
 
     methods = "/api/checkout/payment-methods"
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "")
+    assert buyer.get(methods).json()["card"] is False
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_fixture")
     assert buyer.get(methods).json() == {
+        "card": True,
         "cash_methods": ["cash_pickup", "cash_delivery"],
         "cash_sign_in_required": True,
         "bank_transfer": False,

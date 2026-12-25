@@ -41,7 +41,7 @@ permissions:
 jobs:
   backend:
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # A hung test once held a deploy for 30 minutes; fail fast instead.
     timeout-minutes: 20
     services:
@@ -72,6 +72,12 @@ jobs:
         with:
           version: "0.13.13"
       - run: docker compose -f ../compose.prod.yaml config --quiet --no-interpolate
+      # ImageMagick 6 (Ubuntu 26.04 has 7) with the memory limit of backend/Dockerfile; backend/tests/conftest.py fails without it.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick
+          sudo sed -i 's/name="memory" value="[^"]*"/name="memory" value="640MiB"/' /etc/ImageMagick-6/policy.xml
+          grep -q 'name="memory" value="640MiB"' /etc/ImageMagick-6/policy.xml
       - run: uv python install 3.12
       - run: uv run --locked --python 3.12 ruff check .
       - run: uv run --locked ruff format --check .

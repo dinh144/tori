@@ -1,4 +1,5 @@
 import secrets
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -13,6 +14,7 @@ from tori.auth import (
     failure_key,
     issue_session,
     oauth_headers,
+    password_request,
     passwords,
     rate_limit,
     register_oauth_identity,
@@ -149,9 +151,18 @@ def signup(
     return {"accepted": True}
 
 
+async def proof_request(
+    data: PasswordProof, request: Request
+) -> AsyncIterator[PasswordProof]:
+    async with password_request(lambda db: rate_limit(db, request)):
+        yield data
+
+
+LimitedProof = Annotated[PasswordProof, Depends(proof_request, scope="function")]
+
+
 @router.post("/auth/email/verify", status_code=204)
-def verify(data: PasswordProof, request: Request, db: Database) -> Response:
-    rate_limit(db, request)
+def verify(data: LimitedProof, db: Database) -> Response:
     with db.begin():
         proof = lock_proof(db, data, "verify")
         user_id = db.scalar(
@@ -204,8 +215,7 @@ def set_password(db: Session, user: User, data: NewPassword) -> None:
 
 
 @router.post("/auth/email/reset", status_code=204)
-def reset(data: PasswordProof, request: Request, db: Database) -> Response:
-    rate_limit(db, request)
+def reset(data: LimitedProof, request: Request, db: Database) -> Response:
     candidate = db.scalar(proof_query(data, "reset"))
     if candidate is None or candidate.user_id is None:
         raise invalid_proof()

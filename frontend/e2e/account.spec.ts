@@ -30,6 +30,20 @@ test("signup and verification wait for deliberate submission", async ({ page }) 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+for (const [locale, field, words] of [
+  ["vi", "Mật khẩu mới", "Chưa thực hiện được yêu cầu. Hãy thử lại sau ít phút."],
+  ["en", "New password", "Could not complete this request. Try again in a few minutes."],
+] as const) for (const mode of ["verify", "reset"]) {
+  test(`${mode} after too many tries asks to wait, not for a new link (${locale})`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.route(`**/api/auth/email/${mode}`, (route) => route.fulfill({ status: 429, json: { detail: "Too many sign-in attempts" } }));
+    await page.goto(`/account/${mode}#token=${token}`);
+    await page.getByLabel(field, { exact: true }).fill("a secure test password");
+    await page.getByLabel(field, { exact: true }).press("Enter");
+    await expect(page.getByRole("alert")).toHaveText(words);
+  });
+}
+
 test("reset and guest recovery work without exposing tokens during navigation", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });

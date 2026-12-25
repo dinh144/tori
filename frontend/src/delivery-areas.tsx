@@ -30,18 +30,18 @@ export function LocalityList({ locale, refresh = 0, action }: {
   const [page, setPage] = useState(0);
   const query = new URLSearchParams({ q: search, status, offset: String(page * pageSize), limit: String(pageSize), refresh: String(refresh) });
   const { data, error } = useAdminData<LocalityPage>(`/admin/zones?${query}`);
-  return <section className="admin-panel min-w-0" aria-label={vi ? "Danh sách khu vực" : "Locality list"}>
+  return <section className="admin-panel min-w-0" aria-label={vi ? "Danh sách khu vực" : "Area list"}>
     <div className="staff-actions">
-      <Label className="grow">{vi ? "Tìm khu vực" : "Search localities"}<Input type="search" maxLength={128} value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} /></Label>
+      <Label className="grow">{vi ? "Tìm khu vực" : "Search areas"}<Input type="search" maxLength={128} value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} /></Label>
       <Label>{vi ? "Trạng thái" : "Status"}<NativeSelect value={status} onChange={(event) => { setStatus(event.target.value); setPage(0); }}>
         <NativeSelectOption value="all">{vi ? "Tất cả" : "All"}</NativeSelectOption>
         <NativeSelectOption value="active">{vi ? "Đang hoạt động" : "Active"}</NativeSelectOption>
         <NativeSelectOption value="inactive">{vi ? "Đã ngừng" : "Retired"}</NativeSelectOption>
       </NativeSelect></Label>
     </div>
-    {error ? <p role="alert">{vi ? "Không tải được khu vực." : "Could not load localities."}</p>
+    {error ? <p role="alert">{vi ? "Không tải được khu vực." : "Could not load areas."}</p>
       : !data ? <Loading locale={locale} rows={6} />
-      : data.items.length === 0 ? <Nothing next={vi ? "Đổi từ khóa hoặc trạng thái." : "Change the search or status."}>{vi ? "Không tìm thấy khu vực." : "No localities found."}</Nothing>
+      : data.items.length === 0 ? <Nothing next={vi ? "Đổi từ khóa hoặc trạng thái." : "Change the search or status."}>{vi ? "Không tìm thấy khu vực." : "No areas found."}</Nothing>
       : <ul className="divide-y list-none p-0">{data.items.map((row) => <li className="flex flex-wrap items-center justify-between gap-2 py-3 wrap-break-word" key={row.code}>
         <div className="min-w-0"><strong>{row[vi ? "name_vi" : "name_en"] ?? row.code}</strong> <span className="text-muted-foreground">· {row.active ? (vi ? "Hoạt động" : "Active") : (vi ? "Đã ngừng" : "Retired")}</span><div className="text-sm text-muted-foreground">{row.code}</div></div>
         {action(row)}
@@ -72,7 +72,7 @@ export function DeliveryAreas({ locale, role }: { locale: Locale; role: string }
     if (!row) heading.current?.focus();
   }
 
-  async function save<Result>(path: string, payload: object, update: (result: Result) => void, conflict = vi ? "Dữ liệu đã thay đổi. Hãy mở lại khu vực trước khi lưu." : "Data changed. Reopen the locality before saving.") {
+  async function save<Result>(path: string, payload: object, update: (result: Result) => void, conflict = vi ? "Dữ liệu đã thay đổi. Hãy mở lại khu vực trước khi lưu." : "Data changed. Reopen the area before saving.") {
     setBusy(true);
     setMessage("");
     try {
@@ -95,7 +95,7 @@ export function DeliveryAreas({ locale, role }: { locale: Locale; role: string }
     const code = area?.code ?? String(fields.get("code") ?? "").trim();
     void save<Locality>(`/admin/zones/${encodeURIComponent(code)}`, {
       name_vi: fields.get("name_vi"), name_en: fields.get("name_en"), revision: area?.revision ?? 0, active: fields.get("active") === "true",
-    }, setEditing, area ? undefined : (vi ? "Mã khu vực đã tồn tại." : "That locality code already exists."));
+    }, setEditing, area ? undefined : (vi ? "Mã khu vực đã tồn tại." : "That area code already exists."));
   }
 
   function saveCoverage(event: FormEvent<HTMLFormElement>, store: Store, current?: Coverage) {
@@ -118,29 +118,29 @@ export function DeliveryAreas({ locale, role }: { locale: Locale; role: string }
     <header>
       <h1 tabIndex={-1} ref={heading}>{vi ? "Khu vực giao hàng" : "Delivery areas"}</h1>
       <p>{vi ? "Mỗi khu vực là một tỉnh hoặc thành phố, ghi theo tên chính thức. Cửa hàng chỉ giao đến khu vực đã bật." : "Each area is a province or city under its official name. Stores deliver only to areas that are switched on."}</p>
-      {!editing && canWrite && <Button className="mt-2" onClick={() => selectArea("new")}>{vi ? "Thêm khu vực" : "Add locality"}</Button>}
+      {!editing && canWrite && <Button className="mt-2" onClick={() => selectArea("new")}>{vi ? "Thêm khu vực" : "Add area"}</Button>}
     </header>
     <div hidden={!!editing}><LocalityList locale={locale} refresh={refresh} action={(row) => <Button variant="outline" onClick={() => selectArea(row)} aria-label={`${vi ? "Mở" : "Open"} ${row[vi ? "name_vi" : "name_en"] ?? row.code}`}>{vi ? "Mở" : "Open"}</Button>} /></div>
     {editing && <>
         <div className="staff-actions">
           <Button variant="outline" disabled={busy} onClick={() => selectArea(null)}>{vi ? "Về danh sách" : "Back to list"}</Button>
-          {area && <Link to={`/admin/delivery-fees?${new URLSearchParams({ locality: area.code })}`}>{vi ? "Xem biểu phí" : "View shipping fees"}</Link>}
+          {area && <Link to={`/admin/delivery-fees?${new URLSearchParams({ locality: area.code })}`}>{vi ? "Xem biểu phí" : "View delivery fees"}</Link>}
         </div>
         <section className="admin-panel min-w-0">
-          <h2 tabIndex={-1} ref={focusEditor} className="wrap-break-word">{area ? (area[vi ? "name_vi" : "name_en"] ?? area.code) : (vi ? "Khu vực mới" : "New locality")}</h2>
+          <h2 tabIndex={-1} ref={focusEditor} className="wrap-break-word">{area ? (area[vi ? "name_vi" : "name_en"] ?? area.code) : (vi ? "Khu vực mới" : "New area")}</h2>
           {canWrite ? <form key={area?.revision ?? "new"} onSubmit={saveArea}>
             <fieldset disabled={busy}>
-              <Label>{vi ? "Mã khu vực (không đổi)" : "Locality code (permanent)"}<Input name="code" defaultValue={area?.code} readOnly={!!area} required maxLength={128} pattern={area ? undefined : "[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"} placeholder="ha-noi" /></Label>
+              <Label>{vi ? "Mã khu vực (không đổi)" : "Area code (permanent)"}<Input name="code" defaultValue={area?.code} readOnly={!!area} required maxLength={128} pattern={area ? undefined : "[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"} placeholder="ha-noi" /></Label>
               <Label>{vi ? "Tên tiếng Việt" : "Vietnamese name"}<Input name="name_vi" defaultValue={area?.name_vi ?? area?.code} required maxLength={128} /></Label>
               <Label>{vi ? "Tên tiếng Anh" : "English name"}<Input name="name_en" defaultValue={area?.name_en ?? area?.code} required maxLength={128} /></Label>
               <ActiveField active={area?.active ?? true} locale={locale} />
-              <WaitButton type="submit" busy={busy} error={message} place="area">{vi ? "Lưu khu vực" : "Save locality"}</WaitButton>
+              <WaitButton type="submit" busy={busy} error={message} place="area">{vi ? "Lưu khu vực" : "Save area"}</WaitButton>
             </fieldset>
           </form> : <p>{area?.code} · {area?.active ? (vi ? "Hoạt động" : "Active") : (vi ? "Đã ngừng" : "Retired")}</p>}
         </section>
         {area && <section aria-label={vi ? "Phạm vi theo cửa hàng" : "Store coverage"} className="staff-panels">
           <h2>{vi ? "Phạm vi theo cửa hàng" : "Store coverage"}</h2>
-          {!area.active && <p>{vi ? "Khu vực đã ngừng. Khôi phục khu vực để áp dụng lịch giao hàng đang hoạt động." : "This locality is retired. Restore it to use its active store calendars."}</p>}
+          {!area.active && <p>{vi ? "Khu vực đã ngừng. Khôi phục khu vực để áp dụng lịch giao hàng đang hoạt động." : "This area is retired. Restore it to use its active store calendars."}</p>}
           {stores.error && <p role="alert">{vi ? "Không tải được cửa hàng." : "Could not load stores."}</p>}
           {!stores.error && !stores.data && <Loading locale={locale} rows={2} />}
           {stores.data?.map((store) => {

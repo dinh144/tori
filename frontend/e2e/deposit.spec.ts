@@ -134,11 +134,12 @@ for (const locale of ["vi", "en"] as const) test(`the product page and the cart 
 for (const locale of ["vi", "en"] as const) test(`the cart ties the deposit and the delivery to the total after discounts and credit in ${locale}`, async ({ page }) => {
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
   let services: object[] = [];
+  let price: object = {};
   await page.route("**/api/cart", async (route) => {
     const response = await route.fetch();
     const cart = await response.json();
     // With a weight, only the total can rule delivery out.
-    await route.fulfill({ response, json: { ...cart, services, lines: cart.lines.map((line: object) => ({ ...line, weight_grams: 15_000 })) } });
+    await route.fulfill({ response, json: { ...cart, services, lines: cart.lines.map((line: object) => ({ ...line, weight_grams: 15_000, ...price })) } });
   });
   await page.goto("/");
   const headers = { Origin: new URL(page.url()).origin };
@@ -153,6 +154,14 @@ for (const locale of ["vi", "en"] as const) test(`the cart ties the deposit and 
   services = [{ id: "e0af9251-d199-4575-b2ca-59a20ae39ab2", service: "basic", starts_at: "2026-12-28T03:00:00Z" }];
   await page.reload();
   await expect(summary).toContainText(locale === "vi" ? "Dịch vụ xưởng" : "Workshop services");
+  await expect(summary).not.toContainText(locale === "vi" ? "giữ hàng 7 ngày" : "goods held 7 days");
+  await expect(summary).toContainText(locale === "vi" ? "bỏ dịch vụ sửa xe khỏi giỏ." : "remove workshop services from the cart.");
+  // Just under the limit a delivery fee or a service lifts a total in dong over it; a total in dollars stays far below.
+  price = { unit_vnd: 99_900_000 };
+  await page.reload();
+  const over = summary.getByText(locale === "vi" ? /vượt quá mức tối đa|Không có cho giỏ hàng này nếu/ : /more than one card payment allows|Not available for this cart if/);
+  await expect(summary).toContainText(locale === "vi" ? "Dịch vụ xưởng" : "Workshop services");
+  await expect(over).toHaveCount(locale === "vi" ? 2 : 0);
   await expect(summary).not.toContainText(/cọc|deposit/);
 });
 

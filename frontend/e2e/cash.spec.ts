@@ -27,7 +27,7 @@ const desk = async (browser: Browser, page: Page, email: string) => {
 };
 
 /** Up to the review step with a sensor of the Ho Chi Minh City store, collected at the counter. */
-async function review(page: Page, sku = "TORI-WAHOO-RPM-CADENCE-SENSOR-1", delivered = false, phone = `09000000${delivered ? 3 : 2}${test.info().project.name === "phone" ? 1 : 2}`) {
+async function review(page: Page, sku = "TORI-WAHOO-RPM-CADENCE-SENSOR-1", delivered = false) {
   const cart = await (await page.request.get("/api/cart")).json();
   const line = await page.request.put(`/api/cart/lines/${sku}`, {
     headers: origin(page), data: { checkout_id: cart.checkout_id, revision: cart.revision, quantity: 1 },
@@ -36,7 +36,7 @@ async function review(page: Page, sku = "TORI-WAHOO-RPM-CADENCE-SENSOR-1", deliv
   await page.goto("/checkout");
   await page.getByRole("textbox", { name: "Họ và tên" }).fill("Cash Buyer");
   await page.getByRole("textbox", { name: "Email" }).fill("cash-buyer@example.test");
-  await page.getByRole("textbox", { name: "Điện thoại" }).fill(phone);
+  await page.getByRole("textbox", { name: "Điện thoại" }).fill(`09000000${delivered ? 3 : 2}${test.info().project.name === "phone" ? 1 : 2}`);
   await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
   if (delivered) {
     await page.getByRole("combobox", { name: "Cách nhận hàng" }).selectOption("delivery");
@@ -70,6 +70,41 @@ test("a customer chooses to pay on receipt and the order says what is due", asyn
   await expect(page).toHaveURL(/\/orders\/[^/]+\/result$/);
   await expect(page.getByText(/Chưa thanh toán\. Hãy trả .* tiền mặt khi nhận hàng\./)).toContainText(/Trả tại quầy của cửa hàng nhận hàng, chậm nhất .*Sau giờ này đơn bị hủy\./);
   await accessible(page, "order-cash");
+});
+
+for (const locale of ["vi", "en"] as const) test(`with cards off a guest is asked to sign in first and comes back to the checkout in ${locale}`, async ({ page, isMobile }) => {
+  const vi = locale === "vi";
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: isMobile ? "dark" : "light" });
+  await page.goto("/");
+  if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  await page.route("**/api/checkout/payment-methods", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), card: false } });
+  });
+  const cart = await (await page.request.get("/api/cart")).json();
+  await page.request.put("/api/cart/lines/TORI-WAHOO-RPM-CADENCE-SENSOR-1", { headers: origin(page), data: { checkout_id: cart.checkout_id, revision: cart.revision, quantity: 1 } });
+  const said = page.getByText(vi ? "Để mua hàng, hãy đăng nhập rồi trả tiền mặt khi nhận." : "To buy, sign in and pay cash when you receive the order.");
+  await page.goto("/cart");
+  await expect(said).toBeVisible();
+  await accessible(page, "cart-card-off");
+  await page.goto("/checkout");
+  await expect(said).toBeVisible();
+  await accessible(page, "checkout-card-off");
+  if (vi) {
+    await review(page);
+    await expect(page.getByRole("button", { name: "Quay lại", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tiếp tục thanh toán bằng thẻ" })).toHaveCount(0);
+  }
+  await page.locator(".checkout-page").getByRole("link", { name: vi ? "Đăng nhập" : "Sign in" }).click();
+  // The checkout has an email field too and stays until the sign-in page has loaded.
+  const login = page.locator(".account-panel");
+  await login.getByLabel("Email").fill(`cash-${isMobile ? "phone" : "desktop"}@example.test`);
+  await login.getByLabel(vi ? "Mật khẩu" : "Password").fill(password);
+  await login.locator("form").getByRole("button", { name: vi ? "Đăng nhập" : "Sign in" }).click();
+  await expect(page).toHaveURL(/\/checkout$/);
+  await expect(page.getByRole("textbox", { name: vi ? "Họ và tên" : "Full name" })).toBeVisible();
+  await expect(said).toHaveCount(0);
+  expect((await (await page.request.get("/api/cart")).json()).lines).toHaveLength(1);
 });
 
 test("a guest reads why cash is not offered", async ({ page }) => {
@@ -135,7 +170,9 @@ for (const locale of ["vi", "en"] as const) test(`a third unit of one item is re
 for (const locale of ["vi", "en"] as const) test(`a cash order asks for one phone number at the field in ${locale}`, async ({ page, isMobile }) => {
   const vi = locale === "vi";
   await signIn(page, `cash-${isMobile ? "phone" : "desktop"}@example.test`);
-  await review(page, undefined, false, "0901234567 #2");
+  // The first step refuses such a number itself, so it is put into the request: the server's own answer is tested here.
+  await page.route("**/api/orders", (route) => route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), phone: "0901234567 #2" }) }));
+  await review(page);
   await page.getByRole("radio", { name: /Trả tiền mặt tại quầy/ }).click();
   await expect(page.getByRole("radio", { name: /Trả tiền mặt tại quầy/ })).toBeChecked();
   if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });

@@ -69,7 +69,7 @@ function formatTime(iso: string | null, locale: Locale): string {
 }
 
 function formatValue(kind: DiscountKind, value: number, locale: Locale): string {
-  if (kind === "percent") return `${bpsToPercent(value)}%`;
+  if (kind === "percent") return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(value / 10_000);
   return new Intl.NumberFormat(locale, { style: "currency", currency: "VND" }).format(value);
 }
 

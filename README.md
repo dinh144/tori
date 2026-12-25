@@ -45,6 +45,8 @@ are in [CONTRIBUTING.md](CONTRIBUTING.md#cài-lần-đầu).
 
 5. Open <http://localhost:5173>, not `127.0.0.1`: sign-in accepts only the address in
    `APP_ORIGIN`. Staff pages are at `/admin` after signing in with a staff or admin account.
+   If port 5173 is busy, Vite opens the next one and sign-in fails there: stop the program
+   that uses 5173, then run `pnpm dev` again.
 
 If port 5432 is taken by another PostgreSQL, stop that one first. After a change to `.env`,
 load it again and restart both programs. `docker compose down` stops the database and keeps

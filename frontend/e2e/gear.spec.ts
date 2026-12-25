@@ -191,3 +191,28 @@ test("keeps the type that has the keyboard focus on the screen", async ({ page }
   await expect(page).toHaveURL(/category=kids/);
   await expect(page.getByRole("status")).toHaveText("2 xe");
 });
+
+for (const vi of [true, false]) test(`reads a price as people write it and says when it cannot in ${vi ? "vi" : "en"}`, async ({ page, isMobile }) => {
+  await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), vi ? "vi" : "en");
+  await page.goto("/bikes");
+  if (isMobile) await page.getByRole("button", { name: vi ? /^Bộ lọc/ : /^Filters/ }).click();
+  const filters = isMobile ? page.getByRole("dialog") : page.locator(".list-filters-wide");
+  const from = filters.getByRole("textbox", { name: vi ? /^Giá từ/ : /^Minimum price/ });
+  const message = vi ? "Hãy nhập giá bằng số, ví dụ 30.000.000 hoặc 30tr." : "Enter the price as a number, for example 1200.";
+  // The test database has no dollar rate, so the English page asks in dong too.
+  for (const text of ["30tr", "30 triệu", "30.000.000"]) {
+    await from.fill("");
+    await from.pressSequentially(text);
+    await expect(page).toHaveURL(/min_price_vnd=30000000$/);
+    await expect(from).toHaveValue(text);
+  }
+  await from.fill("cheap");
+  await expect(filters.getByText(message)).toHaveCount(0);
+  await from.press("Enter");
+  await expect(from).toHaveAccessibleDescription(message);
+  await expect(page).toHaveURL("/bikes");
+  await page.screenshot({ path: test.info().outputPath("price.png") });
+  await from.fill("30tr");
+  await expect(filters.getByText(message)).toHaveCount(0);
+  await expect(page).toHaveURL(/min_price_vnd=30000000$/);
+});

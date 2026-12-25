@@ -189,6 +189,13 @@ export function formatPrice(minorUnits: number, locale: Locale, currency: Curren
   }).format(units);
 }
 
+/** The demo history has no tracking numbers and says so in their place, in Vietnamese. */
+export const trackingText = (tracking: string, locale: Locale) => locale === "en" && tracking === "Dữ liệu demo" ? "Demo data" : tracking;
+
+/** The time of day in Vietnam, where the shop is, whatever clock the browser has. */
+export const shopTime = (moment: string, locale: Locale) =>
+  new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(moment));
+
 /** A catalogue price in the buyer's currency, with ≈ when it is converted, or the reason why there is none. */
 export function priceText(vnd: number | null, usdMinor: number | null, converted: boolean | undefined, { locale, currency }: Display) {
   const amount = currency === "VND" ? vnd : usdMinor;

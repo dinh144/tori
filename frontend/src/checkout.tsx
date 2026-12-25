@@ -4,7 +4,9 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { formatPrice, getCart, ShopApiError, shopRequest } from "./api";
 import type { Cart, Currency, Locale } from "./api";
 import { CashChoice, cashErrorKey, cashReason, type PayMethod } from "./cash-choice";
-import { aboveCardLimit, cartProblems, PickupOnly, pickupOnlyNames, staffCart, useCart } from "./cart";
+import { SignInToBuy, type PaymentMethods } from "./sign-in-to-buy";
+import { aboveCardLimit, cartProblems, depositInstead, PickupOnly, pickupOnlyNames, staffCart, useCart } from "./cart";
+import { isOnePhone } from "./one-phone";
 import { clearDraft, readDraft, savedDraft, writeDraft } from "./checkout-draft";
 import { DeliveryRange, type Estimate } from "./delivery-estimate";
 import { Button } from "./components/ui/button";
@@ -81,7 +83,8 @@ const serverFields = { name: "name", email: "email", phone: "phone", pickup_stor
 type Field = (typeof serverFields)[keyof typeof serverFields] | "ward";
 
 const wrongContact = (contact: Draft["contact"]) => contactFields.filter((field) =>
-  field === "email" ? !/^[^\s@]+@[^\s@]+[.\u3002\uff0e\uff61][^\s@]+$/.test(contact.email.trim()) : !contact[field].trim());
+  field === "email" ? !/^[^\s@]+@[^\s@]+[.\u3002\uff0e\uff61][^\s@]+$/.test(contact.email.trim())
+    : field === "phone" ? !isOnePhone(contact.phone) : !contact[field].trim());
 
 const messages = {
   vi: {
@@ -111,12 +114,12 @@ const messages = {
     goodsOnly: "Discount codes apply to goods only, not workshop services.", remainder: "No-show refund", minutes: (value: number) => `${value} min`,
     workshopTerms: "Move your booking online up to 24 hours before it starts. After that, ask the shop. Cancel before the start for a full service refund. The 30% no-show fee applies only if staff record a reason at least 15 minutes after the scheduled start.",
     refundTerms: "Refunds are processed after cancellation is confirmed or a no-show is recorded. When the credit reaches your card depends on your bank. If the shop is at fault or marked you absent in error, you are entitled to a full service refund, less any amount already refunded.",
-    complaints: "To dispute a no-show fee, contact the shop you booked with and give your order reference so they can review it.",
+    complaints: "To dispute a no-show fee, contact the shop you booked with and give your order ID so they can review it.",
     name: "Full name", email: "Email", phone: "Phone", method: "Fulfilment method", pickup: "Store pickup", delivery: "Delivery", choose: "Choose an option", store: "Store", province: "Province or city", ward: "Ward, commune or special zone", placeSearch: "Type to search", noPlace: "No match", address: "House number and street", promos: "Have a discount code?", code: "Discount code", addCode: "Add code", removeCode: "Remove code", codeLimit: "You can use up to 3 codes.",
     fix: { name: "Enter your full name.", email: "Enter a valid email, for example name@example.com.", phone: "Enter exactly one phone number, for example 0901234567. Start a number from abroad with +.", store: "Choose a store.", slot: "Choose a pickup time.", province: "Choose a province or city from the list.", ward: "Choose a ward, commune or special zone from the list.", address: "Enter your house number and street.", code: "This code cannot be used or is already in the list.", points: "Enter points within the limits for this order, or leave this empty.", tradeIn: "Choose the trade-in credit again, or do not use it." }, slots: "Pickup time", noSlots: "No eligible pickup times. Choose another store or try delivery.",
     transfer: (minimum: number, maximum: number) => `Transfer takes ${minimum}–${maximum} days. Choose a pickup time once the store confirms arrival.`,
     loading: "Loading…", retry: "Try again", error: "Could not complete your request. Try again.", cartError: "Could not load your cart.", changed: "Your cart or quote changed. Review fulfilment again.", unavailable: "Stock or appointments are no longer available for this selection. Choose again.", rate: "USD pricing is unavailable. Switch to Tiếng Việt · VND to continue.", stale: "Using the last available exchange rate.", deliveryError: "These items cannot ship to the selected area. Try store pickup.", discountError: "The entered discount codes cannot be applied.", bankUnavailable: "Bank transfer is not available right now. No order was placed. Choose another way to pay.", cardUnavailable: "Card payment is not available right now. No order was placed and nothing is held. Try again later.",
-    discount: "Discount", fee: "Delivery fee", total: "Total", expiry: "Quote valid until", reserved: "Stock and appointments are held for 30 minutes when payment starts. A late confirmation keeps the order only if stock and appointments are still available; otherwise, the whole payment is refunded.", reservedVisit: "If the workshop visit in this order starts within those 30 minutes, stock and appointments are held only until it starts.", missedDelivery: "Each shipment gets at most 2 delivery attempts. If we miss you both times, or you refuse it, it goes back to the store. Once it is back, what you paid for its items is refunded to your card, but the delivery fee is not.", pay: "Continue to card payment", free: "Place order without payment", errors: "Check the details you entered.", consent: "I have read and agree to the fitted-accessory return terms.", noShow: "No-show fee", promised: "Estimated delivery", sentFrom: "sent from the store in", estimateFrom: "Sent from", offerPoints: "Extra points from your offer", workshopOnly: "This order contains workshop services only.", kept: "Order confirmed", pending: "Order awaiting confirmation", reference: "Order reference", unresolved: "Payment is not confirmed. Do not repay the same order.",
+    discount: "Discount", fee: "Delivery fee", total: "Total", expiry: "Quote valid until", reserved: "Stock and appointments are held for 30 minutes when payment starts. A late confirmation keeps the order only if stock and appointments are still available; otherwise, the whole payment is refunded.", reservedVisit: "If the workshop visit in this order starts within those 30 minutes, stock and appointments are held only until it starts.", missedDelivery: "Each shipment gets at most 2 delivery attempts. If we miss you both times, or you refuse it, it goes back to the store. Once it is back, what you paid for its items is refunded to your card, but the delivery fee is not.", pay: "Continue to card payment", free: "Place order without payment", errors: "Check the details you entered.", consent: "I have read and agree to the fitted-accessory return terms.", noShow: "No-show fee", promised: "Estimated delivery", sentFrom: "sent from the store in", estimateFrom: "Sent from", offerPoints: "Extra points from your offer", workshopOnly: "This order contains workshop services only.", kept: "Order confirmed", pending: "Order awaiting confirmation", reference: "Order ID", unresolved: "Payment is not confirmed. Do not repay the same order.",
   },
 };
 
@@ -222,6 +225,8 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   const [wrong, setWrong] = useState<Field[]>([]);
   // A refused cash order asks the server again whether cash is still possible.
   const [cashAsked, setCashAsked] = useState(0);
+  // The server takes no cards: the card button is left out.
+  const [cardOff, setCardOff] = useState(false);
   const pending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const page = useRef<HTMLElement>(null);
@@ -257,7 +262,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     let active = true;
     // Only members have points and trade-in credit; both answer a guest with 401. Cash needs the same sign-in.
     void (async () => {
-      if ((await shopRequest<{ cash_sign_in_required: boolean }>("/checkout/payment-methods")).cash_sign_in_required) return;
+      if ((await shopRequest<PaymentMethods>("/checkout/payment-methods")).cash_sign_in_required) return;
       const points = await shopRequest<Wallet>("/me/rewards");
       if (active) setWallet(points);
       const rows = await shopRequest<TradeIn[]>("/me/trade-ins");
@@ -534,7 +539,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   const bikeCount = (cart?.lines ?? []).reduce((sum, line) => sum + (line.includes_bike ? line.quantity : 0), 0);
   const terms = quote?.services.find((service) => service.fitted_return_terms)?.fitted_return_terms;
   const currencyChanged = !!quote && quote.currency !== (locale === "vi" || quote.payment_method || (cart && aboveCardLimit(cart)) ? "VND" : "USD") && !requestKey.current;
-  const cardMissing = !!quote && !quote.payment_method && quote.total_minor > 0 && !cardReady;
+  const cardMissing = !!quote && !quote.payment_method && quote.total_minor > 0 && (!cardReady || cardOff);
   const storeName = (id: number) => {
     const location = stores.find((item) => item.id === id);
     return location ? location[locale === "vi" ? "name_vi" : "name_en"] : String(id);
@@ -553,11 +558,10 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     <h2 tabIndex={-1} ref={heading}>{text.steps[step]}</h2>
     {problems.length ? <p role="alert">{problems.join(" ")} {text.fixCart}</p>
       : error?.step === step && <p role="alert">{failedName && `${failedName}: `}{error.code === "cash" ? cashReason(error.cash ?? "", locale) : text[error.code]}{error.limit && `: ${error.limit.currency ? formatPrice(error.limit.value, locale, error.limit.currency) : error.limit.value}.`}
-        {error.code === "aboveMaximum" && error.limit?.currency === "VND" && (locale === "vi"
-          ? " Để đặt cọc 10% và trả phần còn lại tại cửa hàng, hãy chọn nhận tại cửa hàng đang có đủ hàng và bỏ dịch vụ sửa xe khỏi giỏ."
-          : " To pay a 10% deposit and the rest at the store, choose pickup at a store that has all the items and remove workshop services from the cart.")}</p>}
+        {error.code === "aboveMaximum" && error.limit?.currency === "VND" && ` ${depositInstead(locale)}`}</p>}
     {step < 2 && pickupOnly.length > 0 && <PickupOnly locale={locale} names={pickupOnly} />}
     {!cart ? <p role="status">{notice ? text.cartError : text.loading}</p> : !cart.lines.length && !cart.services.length ? <p>{text.empty}</p> : <>
+      {step === 0 && !cart.services.length && <SignInToBuy locale={locale} />}
       {step === 0 && <form className="checkout-fields" noValidate onSubmit={reviewContact}>
         {contactFields.map((field) => <Fragment key={field}><label>{text[field]}<Input {...mark(field)} required type={field === "email" ? "email" : field === "phone" ? "tel" : "text"} autoComplete={field === "phone" ? "tel" : field}
           maxLength={{ name: 150, email: 254, phone: 40 }[field]} value={contact[field]} onChange={(event) => {
@@ -649,11 +653,11 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
         <p>{text.expiry}: <time dateTime={quote.expires_at}>{timestamp(quote.expires_at, locale)}</time></p>
         {terms && <><p>{locale === "vi" ? terms.notice_vi : terms.notice_en}</p><label><input type="checkbox" required disabled={busy || !!requestKey.current} checked={consent} onChange={(event) => setConsent(event.target.checked)} />{text.consent}</label></>}
         {quote.total_minor > 0 && !requestKey.current && <CashChoice key={`${quote.cart_revision}:${cashAsked}`} locale={locale} method={!cart.lines.length ? undefined : method === "pickup" ? "cash_pickup" : "cash_delivery"}
-          body={sameOffer(quote)} chosen={quote.payment_method} busy={busy} onChoose={(payment) => void choosePayment(payment)} />}
-        {cardMissing ? <p role="alert">{text.cardUnavailable}</p> : quote.total_minor > 0 && !quote.payment_method && <><p>{text.reserved}</p>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery}</p>}<p>{testMode[locale]}</p></>}
+          body={sameOffer(quote)} chosen={quote.payment_method} busy={busy} onChoose={(payment) => void choosePayment(payment)} onCardOff={() => setCardOff(true)} />}
+        {cardMissing ? <p role="alert">{cardOff ? cashReason("card_off", locale) : text.cardUnavailable}</p> : quote.total_minor > 0 && !quote.payment_method && <><p>{text.reserved}</p>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery}</p>}<p>{testMode[locale]}</p></>}
         {quote.payment_method === "bank_transfer" && <>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery.replace("vào thẻ", "vào tài khoản ngân hàng").replace("your card", "your bank account")}</p>}<p>{locale === "vi" ? "Hàng và lịch được giữ trong 30 phút để bạn chuyển khoản. Đây là chế độ thử: đừng chuyển tiền thật." : "Stock and appointments are held for 30 minutes while you transfer. This is test mode: do not send real money."}</p></>}
         <div className="toolbar"><Button type="button" variant="outline" disabled={busy || !!requestKey.current} onClick={() => goTo(1)}>{text.back}</Button>
-          <Button type="submit" disabled={busy || currencyChanged || cardMissing || (!!terms && !consent)}>{quote.payment_method === "bank_transfer" ? locale === "vi" ? "Đặt hàng và xem mã QR" : "Place order and show the QR code" : quote.payment_method ? locale === "vi" ? "Đặt hàng, trả tiền khi nhận" : "Place order, pay on receipt" : quote.total_minor === 0 ? text.free : text.pay}</Button></div>
+          {!(cardMissing && cardOff) && <Button type="submit" disabled={busy || currencyChanged || cardMissing || (!!terms && !consent)}>{quote.payment_method === "bank_transfer" ? locale === "vi" ? "Đặt hàng và xem mã QR" : "Place order and show the QR code" : quote.payment_method ? locale === "vi" ? "Đặt hàng, trả tiền khi nhận" : "Place order, pay on receipt" : quote.total_minor === 0 ? text.free : text.pay}</Button>}</div>
       </form>}
     </>}
     {busy && <p role="status">{text.loading}</p>}

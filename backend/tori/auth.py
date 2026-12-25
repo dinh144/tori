@@ -2,12 +2,16 @@ import hashlib
 import os
 import re
 import secrets
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv6Address, ip_address, ip_network
 from threading import Semaphore
 from typing import Annotated, Literal, get_args
 from uuid import UUID, uuid4
 
+from anyio import CapacityLimiter
+from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pwdlib import PasswordHash
@@ -16,9 +20,10 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from tori.address import normalize_email
-from tori.db import Database
+from tori.db import Database, db_session, limiter_of
 from tori.login_providers import (
     FacebookLogin,
     GoogleLogin,
@@ -42,6 +47,21 @@ from tori.models import Session as LoginSession
 
 router = APIRouter()
 password_turns = Semaphore(2)
+# Requests with a password: so many have a database turn, so many more wait without one.
+max_password_requests, max_password_queue = 4, 20
+password_requests: RunVar[CapacityLimiter] = RunVar("password_requests")
+
+
+@asynccontextmanager
+async def password_request(count: Callable[[Session], None]) -> AsyncIterator[None]:
+    """`count` applies the limits first, in a database turn that ends before the wait."""
+    async with asynccontextmanager(db_session)() as db:
+        await run_in_threadpool(count, db)
+    limiter = limiter_of(password_requests, max_password_requests)
+    if limiter.statistics().tasks_waiting >= max_password_queue:
+        raise HTTPException(429, "Too many sign-in attempts", {"Retry-After": "10"})
+    async with limiter:
+        yield
 
 
 class TwoAtOnce(Argon2Hasher):
@@ -319,9 +339,19 @@ def issue_session(
     return profile
 
 
+async def login_request(data: Credentials, req: Request) -> AsyncIterator[Credentials]:
+    async with password_request(lambda db: rate_limit(db, req, account=data.email)):
+        yield data
+
+
+# `data` comes before `db` here and in the other password routes: its wait takes no turn.
 @router.post("/auth/login", dependencies=[Depends(require_origin)])
-def login(data: Credentials, req: Request, res: Response, db: Database) -> Profile:
-    rate_limit(db, req, account=data.email)
+def login(
+    data: Annotated[Credentials, Depends(login_request, scope="function")],
+    req: Request,
+    res: Response,
+    db: Database,
+) -> Profile:
     email = normalize_email(data.email)
     # Counted for every address, known or not, so the cap reveals no account.
     failures, window = failure_key(email), half_hour()
@@ -494,6 +524,7 @@ def oauth_start(
     provider: ProviderName,
     request: Request,
     adapter: Annotated[LoginProvider | None, Depends(login_provider)],
+    next: Literal["checkout"] | None = None,
 ) -> RedirectResponse:
     if adapter is None:
         return oauth_error("provider_unavailable")
@@ -505,7 +536,7 @@ def oauth_start(
     )
     response.set_cookie(
         f"__Host-tori-{provider}",
-        f"{state}.{verifier}",
+        f"{state}.{verifier}.{next or ''}",
         max_age=600,
         secure=True,
         httponly=True,
@@ -530,7 +561,8 @@ def oauth_callback(
     from tori.account_mail import queue_proof, recipient_allowed
 
     cookie_name = f"__Host-tori-{provider}"
-    expected, _, verifier = request.cookies.get(cookie_name, "").partition(".")
+    expected, _, kept = request.cookies.get(cookie_name, "").partition(".")
+    verifier, _, next = kept.partition(".")
     if (
         not verifier
         or not state
@@ -605,7 +637,11 @@ def oauth_callback(
             return response
     if not user.active:
         return oauth_error("account_unavailable", cookie_name)
-    response = RedirectResponse("/", status_code=303, headers=oauth_headers)
+    response = RedirectResponse(
+        "/checkout" if next == "checkout" else "/",
+        status_code=303,
+        headers=oauth_headers,
+    )
     response.delete_cookie(cookie_name, secure=True, httponly=True, samesite="lax")
     issue_session(db, request, response, user)
     return response

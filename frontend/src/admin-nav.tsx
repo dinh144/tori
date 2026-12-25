@@ -17,15 +17,15 @@ const groups: { vi: string; en: string; items: Item[] }[] = [
     ["support", "Hỗ trợ", "Support"],
   ] },
   { vi: "Xưởng", en: "Workshop", items: [
-    ["workshop/assessments", "Lịch kiểm tra xe", "Repair assessments"],
+    ["workshop/assessments", "Lịch hẹn miễn phí", "Free visits"],
     ["workshop-calendar", "Lịch xưởng", "Workshop calendar"],
     ["trade-ins", "Thu cũ đổi mới", "Trade-ins"],
-    ["services", "Dịch vụ sửa xe", "Repair services", true],
+    ["services", "Dịch vụ xưởng", "Workshop services", true],
   ] },
   { vi: "Kho và giao hàng", en: "Stock and delivery", items: [
     ["stock", "Kho hàng", "Inventory"],
     ["delivery-areas", "Khu vực giao hàng", "Delivery areas"],
-    ["delivery-fees", "Phí giao hàng", "Shipping fees"],
+    ["delivery-fees", "Phí giao hàng", "Delivery fees"],
   ] },
   { vi: "Hàng bán và nội dung", en: "Products and content", items: [
     ["products", "Sản phẩm", "Products"],
