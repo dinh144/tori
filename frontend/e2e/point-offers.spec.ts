@@ -49,7 +49,7 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
     await expect(page.getByText("Đã dùng 0 trên 900 điểm")).toBeVisible();
     await check(page, "offers-admin-vi", size);
     await open("en", "/admin/rewards");
-    await expect(page.getByText("0 of 900 points used")).toBeVisible();
+    await expect(page.getByText("0 of 900 points used", { exact: true })).toBeVisible();
     await check(page, "offers-admin-en", size);
 
     await page.context().clearCookies();

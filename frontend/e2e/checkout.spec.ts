@@ -852,7 +852,7 @@ test("delivers a bike on the maker's weight for the model", async ({ page }) => 
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toBeFocused();
   await expect(page.getByText(/350\.000/)).toBeVisible();
-  await expect(page.locator("time").first()).toHaveText(/^\d{1,2} thg \d{1,2}, \d{4}$/);
+  await expect(page.getByText(/^Dự kiến nhận: \d{1,2}\/\d{1,2}[^:]* – \d{1,2}\/\d{1,2}[^:]*$/)).toBeVisible();
   await page.goBack();
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" })).toHaveValue("Thành phố Đà Nẵng");
