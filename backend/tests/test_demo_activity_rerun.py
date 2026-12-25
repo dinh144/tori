@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import demo_helpers
@@ -33,7 +33,7 @@ from tori.models import (
     WarrantyRequest,
     WorkshopDay,
 )
-from tori.rates import database_time
+from tori.rates import database_time, local_time
 
 # A module name, so pytest finds the fixture.
 empty_database = demo_helpers.empty_database
@@ -66,7 +66,7 @@ def test_demo_activity_rerun_finishes_an_order_a_crash_left_half_done(
     status, output = run("tori.demo", "--activity", "--orders", "60")
     assert status == 0, output
     assert "Finished 1 half-done orders." in output
-    plans = plan_history(engine, date.today(), orders=60).orders
+    plans = plan_history(engine, datetime.now(local_time).date(), orders=60).orders
     with Session(engine) as db:
         assert list(db.scalars(select(Refund.status))) == ["succeeded"] * 2
         assert set(db.scalars(select(ReturnClaim.status))) == {"completed"}
@@ -137,7 +137,7 @@ def test_demo_activity_rerun_leaves_half_done_orders_the_server_voided(
     status, output = run("tori.demo")
     assert status == 0, output
     engine = database_engine()
-    plans = plan_history(engine, date.today(), orders=60).orders
+    plans = plan_history(engine, datetime.now(local_time).date(), orders=60).orders
     # A finished plan, one that would stay open, and a pickup.
     keys = {
         next(plan.key for plan in plans if plan.outcome == outcome)
