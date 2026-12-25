@@ -486,6 +486,9 @@
     },
     "BikeDetail": {
       "properties": {
+        "card_limit_vnd": {
+          "type": "integer"
+        },
         "category": {
           "type": "string"
         },
@@ -934,6 +937,9 @@
     },
     "CartView": {
       "properties": {
+        "card_limit_vnd": {
+          "type": "integer"
+        },
         "checkout_id": {
           "type": "string"
         },
