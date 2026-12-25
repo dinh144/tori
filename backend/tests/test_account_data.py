@@ -341,6 +341,7 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
     }
     assert data["profile"]["email"] == person.email
     assert data["profile"]["sign_in_with"] == ["password", "google"]
+    assert data["profile"]["personal_home"] is True
     address = f"12 Hidden Street {person.mark}"
     assert data["addresses"] == [{"locality": shop.sku, "address": address}]
 

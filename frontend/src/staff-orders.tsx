@@ -15,7 +15,7 @@ import { storeName, useStores, type Store } from "./use-stores";
 import { Loading, Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 
-type Summary = { id: string; state: string; cancelled?: boolean; payment_reviews: string[] };
+type Summary = { id: string; state: string; cancelled?: boolean; payment_reviews: string[]; demo?: boolean };
 type Row = Summary & { customer_name?: string | null };
 type OwnedBike = { id: string; sku: string; last_event_id: number };
 type TradeInCredit = { bike: string; amount_minor: number; currency: Currency; store_id: number };
@@ -76,6 +76,8 @@ export function statusLabel(state: string, locale: Locale) {
   return locale === "vi" ? states[state] ?? state : state.replaceAll("_", " ");
 }
 
+const demoLabel = (locale: Locale) => locale === "vi" ? "Dữ liệu demo" : "Demo data";
+
 /** "active" says only that a unit was not cancelled or returned; the shipment or pickup says whether the customer has it. */
 function unitState(unit: Order["units"][number], order: Order) {
   if (unit.disposition !== "active") return unit.disposition;
@@ -100,17 +102,20 @@ function HeldRefund({ locale, role }: { locale: Locale; role: string }) {
     <a href="https://github.com/dinh144/tori#close-a-refund-that-staff-repay" target="_blank" rel="noreferrer">“Close a refund that staff repay”</a>{vi ? " trong README." : " in the README."}</p>;
 }
 
-export function StaffOrders({ locale }: { locale: Locale }) {
+export function StaffOrders({ locale, role }: { locale: Locale; role: string }) {
   const vi = locale === "vi";
   const [offset, setOffset] = useState(0);
   const [filters, setFilters] = useState({ q: "", state: "", store_id: "" });
   const { data: stores } = useAdminData<Store[]>("/admin/desk-stores");
   const query = new URLSearchParams([["offset", String(offset)], ...Object.entries(filters).filter(([, value]) => value)]);
   const { data, error } = useAdminData<Row[]>(`/admin/orders?${query}`);
+  const { data: source } = useAdminData<{ orders: number; demo_orders: number }>("/admin/suggestions");
   const filter = (change: Partial<typeof filters>) => { setFilters({ ...filters, ...change }); setOffset(0); };
   return <>
     <h1>{vi ? "Đơn hàng" : "Orders"}</h1>
     <OpenWarrantyRequests locale={locale} />
+    {!!source?.demo_orders && <p role="note">{role !== "admin" ? (vi ? `Gợi ý mua thêm cho khách học từ các đơn hàng. Cửa hàng của bạn góp ${source.orders} đơn, trong đó ${source.demo_orders} đơn là dữ liệu demo.` : `The add-ons customers see are learned from orders. Your store has ${source.orders} of them; ${source.demo_orders} are demo data.`)
+      : vi ? `Gợi ý mua thêm cho khách đang học từ ${source.orders} đơn, trong đó ${source.demo_orders} đơn là dữ liệu demo.` : `The add-ons customers see are learned from ${source.orders} orders; ${source.demo_orders} of them are demo data.`}</p>}
     <form className="staff-actions" role="search" onSubmit={(event) => { event.preventDefault(); filter({ q: String(new FormData(event.currentTarget).get("q")).trim() }); }}>
       <Label className="grow">{vi ? "Tìm theo mã đơn, tên, điện thoại hoặc email" : "Search by order number, name, phone or email"}<Input type="search" name="q" maxLength={320} /></Label>
       <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
@@ -126,7 +131,7 @@ export function StaffOrders({ locale }: { locale: Locale }) {
     {error ? <p role="alert">{vi ? "Không tải được đơn hàng." : "Could not load orders."}</p>
       : !data ? <Loading locale={locale} rows={8} />
       : data.length ? <ul className="admin-product-list staff-list">{data.map((row) =>
-        <li key={row.id}><Link to={`/admin/orders/${row.id}`}><div><strong>{row.id}</strong><br /><span>{row.customer_name?.trim() || (vi ? "Khách chưa có tên" : "No customer name")}</span></div><span>{statusLabel(row.cancelled ? "cancelled" : row.state, locale)}{!!row.payment_reviews.length && ` · ${reviewText(row.payment_reviews, locale)}`}</span></Link></li>)}</ul>
+        <li key={row.id}><Link to={`/admin/orders/${row.id}`}><div><strong>{row.id}</strong><br /><span>{row.customer_name?.trim() || (vi ? "Khách chưa có tên" : "No customer name")}</span></div><span>{statusLabel(row.cancelled ? "cancelled" : row.state, locale)}{row.demo && ` · ${demoLabel(locale)}`}{!!row.payment_reviews.length && ` · ${reviewText(row.payment_reviews, locale)}`}</span></Link></li>)}</ul>
       : <Nothing next={vi ? "Đổi từ khóa, trạng thái hoặc cửa hàng để tìm đơn khác." : "Change the search, status or store to find other orders."}>{vi ? "Không có đơn hàng." : "No orders found."}</Nothing>}
     <div className="staff-actions">
       <Button disabled={!offset} onClick={() => setOffset(offset - 25)}>{vi ? "Trang trước" : "Previous page"}</Button>
@@ -172,7 +177,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
     <h1>{vi ? "Chi tiết đơn hàng" : "Order details"}</h1>
     {error ? <p role="alert">{vi ? "Không tìm thấy đơn hàng hoặc bạn không có quyền truy cập." : "Order not found or access denied."}</p>
       : !data ? <Loading locale={locale} /> : <div className="staff-panels">
-      <p className="staff-id">{data.id} · {statusLabel(data.cancelled ? "cancelled" : data.state, locale)}</p>
+      <p className="staff-id">{data.id} · {statusLabel(data.cancelled ? "cancelled" : data.state, locale)}{data.demo && ` · ${demoLabel(locale)}`}</p>
       {!!data.payment_reviews.length && <p role="alert">{reviewText(data.payment_reviews, locale)}</p>}
       {data.cash?.state === "cash_due" && <div className="notice">
         <p><strong>{vi ? "Chưa thanh toán" : "Unpaid"}</strong> · {vi ? "Cần thu" : "Collect"} {formatPrice(data.cash.amount_minor, locale, "VND")}</p>

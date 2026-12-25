@@ -402,6 +402,7 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             "email_verified_at": user.email_verified_at,
             "created_at": user.created_at,
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
+            "personal_home": user.personal_home,
         },
         "addresses": address_records(db, user),
         "orders": order_records(db, user),

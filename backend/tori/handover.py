@@ -10,8 +10,8 @@ from pydantic import (
     StringConstraints,
     ValidationError,
 )
-from sqlalchemy import Select, func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import Exists, Select, func, select, update
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from tori.admin_audit import audit_change
 from tori.catalogue import media_view, variant_media_id
@@ -148,18 +148,19 @@ def last_serial(db: Session, unit_id: UUID) -> FrameSerial | None:
     )
 
 
-def pending(db: Session, unit_id: UUID) -> bool:
+def returning(unit_id: UUID | InstrumentedAttribute[UUID]) -> Exists:
     return (
-        db.scalar(
-            select(ReturnClaim.id).where(
-                ReturnClaim.unit_id == unit_id,
-                ReturnClaim.status.in_(
-                    ["requested", "approved", "received", "completed"]
-                ),
-            )
+        select(ReturnClaim.id)
+        .where(
+            ReturnClaim.unit_id == unit_id,
+            ReturnClaim.status.in_(["requested", "approved", "received", "completed"]),
         )
-        is not None
+        .exists()
     )
+
+
+def pending(db: Session, unit_id: UUID) -> bool:
+    return bool(db.scalar(select(returning(unit_id))))
 
 
 def available(db: Session, order: Order, unit: OrderUnit) -> bool:

@@ -10,6 +10,7 @@ import { Tick, useReflow } from "./reflow";
 import { optionText } from "./variant-choices";
 import { WheelTop } from "./wheel-top";
 import { RateCredit } from "./rate-credit";
+import { CartAddons } from "./suggestions";
 import { Button } from "./components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Loading, Nothing, WaitButton } from "./states";
@@ -136,12 +137,13 @@ export function PickupOnly({ locale, names }: { locale: Locale; names?: string[]
 export const pickupOnlyNames = (cart: Cart, locale: Locale) => cart.lines.filter((line) => line.weight_grams === null).map((line) => lineName(line, locale));
 
 /** Adds one more unit of a SKU; a list of SKUs adds each one not yet in the cart, so a retry after a partial add does not double any. */
-export function AddToCart({ sku, locale, loose = false, label }: { sku: string | readonly string[]; locale: Locale; loose?: boolean; label?: string }) {
+export function AddToCart({ sku, locale, loose = false, label, name }: { sku: string | readonly string[]; locale: Locale; loose?: boolean; label?: string; name?: string }) {
   const { busy, run, notice } = useCart();
   // A number: that many of the SKUs are in the cart, the others failed.
   const [result, setResult] = useState<"added" | "failed" | number>();
   const text = messages[locale];
   const skus = typeof sku === "string" ? [sku] : sku;
+  const action = label ?? (loose ? text.addLoose : text.add);
 
   async function add() {
     setResult(undefined);
@@ -159,7 +161,7 @@ export function AddToCart({ sku, locale, loose = false, label }: { sku: string |
   }
 
   return <div className="purchase">
-    <WaitButton className="w-full" busy={busy} disabled={!skus.length} onClick={() => void add()}>{label ?? (loose ? text.addLoose : text.add)}</WaitButton>
+    <WaitButton className="w-full" variant={name ? "outline" : undefined} busy={busy} disabled={!skus.length} aria-label={name && `${action}: ${name}`} onClick={() => void add()}>{action}</WaitButton>
     {result === "added" && <p role="status" className="notice" data-tone="success">{text.added}</p>}
     {result === "failed" && notice && <p role="alert">{text[notice]}</p>}
     {typeof result === "number" && <p role="alert">{text.partial(result, skus.length)} {notice && text[notice]}</p>}
@@ -308,6 +310,8 @@ export function CartPage({ locale, currency }: Display) {
         </div>}
         <small>{vi ? "Tổng cuối cùng hiện ra trước khi bạn trả tiền." : "You see the final total before you pay."}</small>
       </section>}
+      {/* Last: it arrives after the cart, and must not push the total away. */}
+      <CartAddons locale={locale} currency={currency} />
     </div>
   </section>;
 }

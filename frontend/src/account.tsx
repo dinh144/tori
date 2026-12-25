@@ -6,7 +6,9 @@ import { AccountSecurity } from "./account-security";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import { Switch } from "./components/ui/switch";
 import { RewardWallet } from "./rewards";
+import { request, useAdminData } from "./staff-request";
 import { TradeIns } from "./trade-in";
 import { Loading, Nothing, WaitButton } from "./states";
 import "./account.css";
@@ -145,6 +147,31 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   </section>;
 }
 
+function PersonalSwitch({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const { data, error, setData } = useAdminData<{ on: boolean }>("/me/home");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function choose(on: boolean) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await request("/me/home", { method: "PUT", body: JSON.stringify({ on }) });
+      setData({ on });
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section aria-labelledby="personal-title">
+    <h2 id="personal-title">{vi ? "Gợi ý cho bạn" : "Suggestions for you"}</h2>
+    <p>{vi ? "Trang chủ dùng đơn hàng và xe của bạn để gợi ý đồ hợp xe và nhắc lịch bảo dưỡng. Giỏ hàng dùng xe của bạn để gợi ý đồ lắp vừa. Khi bạn tắt, cả hai không dùng nữa. Chỉ bạn thấy phần này." : "The home page uses your orders and bikes to suggest gear that fits and to remind you of a service. The cart uses your bikes to suggest items that fit them. When this is off, neither does. Only you see it."}</p>
+    {data && <label className="account-switch"><Switch checked={data.on} loading={busy} onCheckedChange={(on) => void choose(on)} /> {vi ? "Hiện gợi ý trên trang chủ" : "Show suggestions on the home page"}</label>}
+    {(failed || error) && <p role="alert">{vi ? "Không thể đọc hoặc lưu lựa chọn này. Hãy thử lại." : "Could not read or save this choice. Try again."}</p>}
+  </section>;
+}
+
 function AccountHome({ locale }: { locale: Locale }) {
   const { invalidate } = useCart();
   const copy = labels[locale];
@@ -193,7 +220,7 @@ function AccountHome({ locale }: { locale: Locale }) {
         {order.state === "kept" && !order.cancelled && <span><Link to={`/orders/${order.order_id}/handover`}>{locale === "vi" ? "Phiếu bàn giao" : "Handover Card"}</Link></span>}
         <span>{copy[order.cancelled ? "cancelled" : order.state]} · {new Intl.NumberFormat(locale, { style: "currency", currency: order.currency }).format(order.total_minor / (order.currency === "USD" ? 100 : 1))}</span>
       </li>)}
-    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><RewardWallet locale={locale} /><TradeIns locale={locale} /></>}
+    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><RewardWallet locale={locale} /><TradeIns locale={locale} /><PersonalSwitch locale={locale} /></>}
   </section>;
 }
 
