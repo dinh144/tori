@@ -177,6 +177,22 @@ def test_the_range_keeps_to_the_working_days_of_the_route(
     assert ask(client, sku, sku) == dates(3, 3 + 5 * 7, "thin")
 
 
+def test_the_first_day_is_never_a_day_off(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    delivery_zone(sku, stores[0])
+    with Session(database_engine()) as db, db.begin():
+        route = db.get(DeliveryCoverage, (sku, stores[0]))
+        assert route is not None
+        # Planned for tomorrow, the only day of the week with deliveries.
+        route.service_days = [(today() + timedelta(days=1)).weekday()]
+    for _ in range(10):
+        past_delivery(sku, stores[0], -7, ago=20)
+    # Past parcels came a delivery day early, but today nobody delivers.
+    assert ask(client, sku, sku) == dates(1, 8, "history")
+
+
 def test_the_store_that_would_send_the_item_decides(
     checkout_data: tuple[TestClient, str, list[int]],
 ) -> None:

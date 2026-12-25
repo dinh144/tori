@@ -51,6 +51,13 @@ def move(day: date, count: int, service_days: list[int]) -> date:
     return day
 
 
+def working_day(day: date, service_days: list[int]) -> date:
+    """This day, or the next one with deliveries."""
+    while day.weekday() not in service_days:
+        day += timedelta(days=1)
+    return day
+
+
 def span(late: list[int]) -> tuple[int, int, Literal["history", "thin"]]:
     """The first and last working day after the planned one, and how sure that is."""
     if len(late) < enough:
@@ -88,12 +95,12 @@ def estimate(
             if delivered is not None
         ]
     )
-    earliest = max(placed, move(planned, low, days))
+    earliest = working_day(max(placed, move(planned, low, days)), days)
     latest = max(move(planned, high, days), move(earliest, 1, days))
     today = now.astimezone(local_time).date()
     overdue = latest < today
     return DeliveryEstimate(
-        earliest=earliest if overdue else max(earliest, today),
+        earliest=earliest if overdue else working_day(max(earliest, today), days),
         latest=latest,
         basis=basis,
         demo=any(
