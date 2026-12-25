@@ -43,7 +43,7 @@ Few cases reached the end of an exchange (1 to 3 in each run), so exchanges rest
 
 ## Runs
 
-- On the last commit, `bccf0991`: the full backend suite is still running.
+- On the last commit, `bccf0991` (with `main` merged in): full backend suite, 2210 passed, none failed.
 - On `b0d548af`, before `main` was merged in: 2144 passed, 1 failed (`test_spending_is_capped_unless_an_admin_chooses_otherwise`).
   The same test fails on `claude/train-1` itself. `main` already holds the fix (at most three of the dearest model calls for each turn).
 - Browser, `after-sale` and `held-refunds`, desktop and phone, before that merge: 64 passed. Chromium build 1243, not the pinned one.
