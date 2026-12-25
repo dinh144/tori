@@ -207,6 +207,15 @@ sudo /snap/amazon-ssm-agent/current/amazon-ssm-agent -register -y -id "$ID" -cod
 sudo snap start amazon-ssm-agent
 ```
 
+Máy đang chạy bản chưa có pgvector (trợ lý tìm câu trả lời theo nghĩa) thì phải đổi ảnh cơ sở dữ liệu một lần. Lần cập nhật đầu tiên, tự động hay bằng tay, sẽ dừng với lỗi `extension "vector" is not available`, còn bản cũ vẫn chạy. Lúc đó làm trên máy, thay `<mã commit>` bằng đủ 40 ký tự của commit vừa cập nhật:
+
+```sh
+cd /srv/tori && ./backup.sh
+docker compose -p tori-prod --env-file .env.prod -f .tori-deploy/releases/<mã commit>/compose.prod.yaml up -d --wait postgres
+```
+
+Trang ngừng vài giây. Ảnh mới vẫn là PostgreSQL 18.7 nên đọc được dữ liệu cũ. Xong thì chạy lại workflow **Deploy** (Actions, Deploy, Run workflow) hoặc lệnh cập nhật ở đầu mục này.
+
 ```sh
 ./rollback.sh
 ```

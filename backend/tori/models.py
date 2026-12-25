@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from tori.db import Base
+from tori.vectors import Embedding, Vector
 
 
 class AdminAuditEvent(Base):
@@ -1576,6 +1577,8 @@ class KnowledgeText(Base):
     text: Mapped[str] = mapped_column(Text)
     # Written by a person. The sentences are cut from their source again when it changes.
     question: Mapped[bool]
+    # shortcut: compared one by one, 3 ms for 6,000 texts. Add an HNSW index past 100,000.
+    embedding: Mapped[Vector | None] = mapped_column(Embedding())
 
 
 class SupportHours(Base):

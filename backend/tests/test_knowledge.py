@@ -3,11 +3,13 @@
 import re
 from collections.abc import Iterator
 
+import numpy as np
 import pytest
 import test_checkout
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
+from tori import knowledge
 from tori.db import database_engine
 from tori.demo import seed_journal
 from tori.knowledge import (
@@ -15,6 +17,7 @@ from tori.knowledge import (
     Seed,
     asked,
     drawn_from,
+    fill_vectors,
     folder,
     read,
     refresh,
@@ -24,6 +27,7 @@ from tori.knowledge import (
     titles,
 )
 from tori.models import JournalPost, KnowledgeAnswer, KnowledgeText
+from tori.vectors import Vector, encoder
 
 pytestmark = test_checkout.pytestmark
 
@@ -130,6 +134,49 @@ def test_a_changed_answer_is_found_by_its_new_sentences(db: Session) -> None:
     assert sum("laser" in text for text in texts) == 1
     # The questions of customers are not cut from an answer, so they stay.
     assert db.scalar(select(func.count()).where(KnowledgeText.question)) == before
+
+
+def about(text: str) -> Vector:
+    """A stand-in for the model: 1 for the laser, whatever the words, and 0 for the rest."""
+    vector: Vector = np.zeros(384, dtype=np.float32)
+    vector[1 if re.search(r"\b(?:laser|khắc tên|etch)\b", text) else 0] = 1
+    return vector
+
+
+def test_meaning_finds_what_shares_no_word(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = db.get(KnowledgeAnswer, "gift")
+    assert row is not None
+    row.body_vi = "Tori khắc tên lên khung bằng tia laser."
+    db.execute(delete(KnowledgeText).where(KnowledgeText.source == "answer:gift"))
+    refresh(db)
+    question = "can you etch my initials"
+    letters = [one.source for one in search(db, question, "vi", 20)]
+    monkeypatch.setattr(knowledge, "encoder", lambda: about)
+    while fill_vectors(db):
+        pass
+    assert db.scalar(select(func.count()).where(KnowledgeText.embedding.is_(None))) == 0
+    (closest, *_) = search(db, question, "vi")
+    assert closest.source == "answer:gift" and closest.source not in letters[:3]
+    # A text that has no vector yet is still found by its letters.
+    db.execute(update(KnowledgeText).values(embedding=None))
+    assert [one.source for one in search(db, question, "vi", 20)] == letters
+
+
+@pytest.mark.skipif(encoder() is None, reason="the search model is not downloaded")
+def test_the_model_knows_other_words_for_the_same_thing() -> None:
+    embed = encoder()
+    assert embed is not None
+    asked, same, other = (
+        embed(f"query: {text}")
+        for text in (
+            "bố thắng mòn rồi thay ở đâu",
+            "thay má phanh tại xưởng",
+            "trả góp qua thẻ tín dụng",
+        )
+    )
+    assert float(asked @ same) > float(asked @ other)
 
 
 def test_the_journal_answers_by_paragraph(db: Session) -> None:

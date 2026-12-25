@@ -78,6 +78,10 @@ Trên Windows, gõ mọi lệnh trong **Git Bash** (có sẵn khi cài Git), kh�
 
 4. Mở địa chỉ mà `pnpm dev` in ra, thấy danh sách xe là xong.
 
+Kéo code mới về (`git pull`) thì chạy lại bước 2. Lệnh `docker compose up` tự đổi ảnh cơ sở dữ liệu khi cần, dữ liệu trên máy giữ nguyên. Báo `extension "vector" is not available` là chưa chạy lệnh đó.
+
+Trợ lý tìm câu trả lời theo chữ. Muốn tìm cả theo nghĩa thì tải mô hình nhỏ một lần (123 MB): `uv run --locked python -m tori.vectors` trong `backend`.
+
 Đã lấy code về Windows trước ngày 22/12 thì xóa thư mục cũ và lấy lại (nhớ đẩy nhánh đang làm lên trước), để các tệp có đúng kiểu xuống dòng.
 
 Trước khi mở PR, chạy `pnpm build` trong `frontend`; phần kiểm tra trên trình duyệt để GitHub chạy. Gặp lỗi thì chụp màn hình và ghi vào issue của mình.

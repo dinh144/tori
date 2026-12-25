@@ -199,3 +199,12 @@ colour. All fetched 2026-12-22.
 - Topeak, `topeak.svg`: https://www.topeak.com/assets/front/images/common/site-logo-v2019-light.svg
 - Trek, `trek.svg`: https://www.trekbikes.com/us/en_US/ (header)
 - Wahoo, `wahoo.png`: https://www.wahoofitness.com/media/logo/default/wahoo-fitness-logo-header.png
+
+## Search in the assistant
+
+The assistant compares questions by meaning with
+[multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small)
+by intfloat, MIT license, revision `614241f`, in its 8-bit ONNX version. The file
+is downloaded, not stored in this repository. The vectors are kept and compared in
+PostgreSQL by [pgvector](https://github.com/pgvector/pgvector), PostgreSQL License,
+from its official Docker image. Added 2026-12-23.

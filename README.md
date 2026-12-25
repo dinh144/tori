@@ -117,7 +117,17 @@ An answer is made in three steps, so that the model only has to write:
 `data/assistant/answers.json` holds the written answers and `questions.txt` the ways in which
 people ask for them. `python -m tori.demo` loads both (`--answers-only` on a shop that has
 orders) and never overwrites an answer that staff have edited. The search compares letters
-(`pg_trgm`), which also finds what is misspelt or has no accents.
+(`pg_trgm`), which finds what is misspelt or has no accents, and meaning (`pgvector`), which
+finds other words for the same thing. The model for meaning is small and runs in the API
+process. Download it once (123 MB) from `backend/`; without it the search works on letters
+alone:
+
+```sh
+uv run --locked python -m tori.vectors
+```
+
+The API works out the vectors of new texts in the background. The first time takes about
+15 seconds.
 
 The assistant uses the public catalogue, current stock, recorded fit rules, and
 a minimal view of the signed-in customer's own orders. It never receives account
@@ -252,8 +262,9 @@ idle and shows as unhealthy until the next deployment; the site is not affected.
 An empty provider key leaves that feature off.
 
 Actions are pinned by commit and images by digest. When you change a version,
-change its pin in the same commit; `postgres` is pinned in `compose.yaml`,
-`compose.prod.yaml`, `ci.yml` and `frontend/e2e/start-api.sh`.
+change its pin in the same commit; the database image, PostgreSQL 18.7 with
+pgvector, is pinned in `compose.yaml`, `compose.prod.yaml`, `ci.yml` and
+`frontend/e2e/start-api.sh`.
 
 ## Withdrawn workshop fits
 

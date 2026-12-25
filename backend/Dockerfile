@@ -12,6 +12,10 @@ RUN sed -i 's/name="memory" value="256MiB"/name="memory" value="640MiB"/' /etc/I
     && grep -q 'name="memory" value="640MiB"' /etc/ImageMagick-6/policy.xml
 COPY pyproject.toml uv.lock ./
 RUN --mount=from=uv,source=/uv,target=/bin/uv uv sync --locked --no-dev --no-install-project --compile-bytecode
+# The search model of the assistant. Its revision and checksums stand in tori/vectors.py, too.
+# The mode also applies to the folder, which the API user must be able to open.
+ADD --chmod=755 --checksum=sha256:dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88 https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx/model_qint8_avx512_vnni.onnx embeddings/model.onnx
+ADD --chmod=755 --checksum=sha256:cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865 https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/sentencepiece.bpe.model embeddings/pieces.model
 COPY alembic.ini ./
 COPY data data
 COPY migrations migrations

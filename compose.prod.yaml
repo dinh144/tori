@@ -6,7 +6,7 @@ x-runtime: &runtime
       max-size: "10m"
       max-file: "3"
 
-x-postgres-image: &postgres-image postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+x-postgres-image: &postgres-image pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
 
 x-api-image: &api-image ${COMPOSE_PROJECT_NAME:-tori-prod}-api:${TORI_RELEASE:-local}
 
@@ -62,8 +62,8 @@ services:
     <<: *runtime
     image: *api-image
     build: ./backend
-    # One photo decode may take 640 MiB.
-    mem_limit: 1g
+    # One photo decode may take 640 MiB, and the search model of the assistant 320 MiB.
+    mem_limit: 1536m
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
