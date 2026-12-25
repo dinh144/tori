@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from suggestions_eval import Score, scores
+from test_abuse_limits import at, open_days
 from test_checkout import origin
 
 from tori import suggestions
@@ -659,3 +660,57 @@ def test_the_orders_are_counted_once_for_many_customers(
         assert addons(guest)
     client(owner[0]).get("/api/me/home")
     assert counted == [None, owner[0]]
+
+
+def test_a_used_or_late_first_service_is_not_offered(shop: None) -> None:
+    owner = person()
+    order_id, [unit] = bought(owner, "trek-fx-2-gen-4")
+    # More than a year ago: that bike has no free service any more.
+    with Session(database_engine()) as db:
+        long_ago = database_time(db) - timedelta(days=366)
+        store_id = db.scalars(select(Store.id).order_by(Store.id)).first()
+    bought(owner, "trek-fx-2-gen-4", at=long_ago)
+    browser = client(owner[0])
+    [service] = browser.get("/api/me/home").json()["services"]
+    assert service["order_id"] == str(order_id)
+    assert store_id is not None
+    done = browser.post(
+        f"/api/orders/{order_id}/first-service",
+        headers={**headers, "Idempotency-Key": uuid4().hex},
+        json={
+            "store_id": store_id,
+            "starts_at": at(open_days(store_id, 1)[0], 0),
+            "service_revision": 1,
+            "contact": "0901234567",
+            "unit_id": str(unit),
+        },
+    )
+    assert done.status_code == 201, done.text
+    assert browser.get("/api/me/home").json()["services"] == []
+
+
+def test_three_items_at_most_and_none_the_shop_withdrew(shop: None) -> None:
+    lock_slug, light_slug = slugs_of("lock")[0], slugs_of("light-set")[0]
+    others = [slugs_of(name)[0] for name in ("lube", "gloves", "floor-pump")]
+    for _ in range(3):
+        bought(person(), lock_slug, light_slug, *others)
+    for _ in range(4):
+        bought(person(), slugs_of("cleaner")[0])
+    guest = client()
+    add(guest, lock_slug)
+    # Four groups go with the lock, before the plain rule adds any.
+    assert len(addons(guest)) == 3
+    assert light_slug in {item["slug"] for item in addons(guest)}
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(Product)
+            .where(Product.slug == light_slug)
+            .values(lifecycle="archived")
+        )
+    assert light_slug not in {item["slug"] for item in addons(guest)}
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(Product).where(Product.slug == light_slug).values(lifecycle="active")
+        )
+        variant(db, light_slug).archived = True
+    assert light_slug not in {item["slug"] for item in addons(guest)}
