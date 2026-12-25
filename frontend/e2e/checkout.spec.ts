@@ -1,19 +1,23 @@
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { createServer } from "vite";
+import { build, preview, type InlineConfig } from "vite";
 import { painted } from "./painted";
 
-const paymentTest = test.extend({
-  baseURL: async ({ baseURL }, use, info) => {
+/** The shop built with `config`, as customers get it. A development server compiles the page while the test's time runs. */
+const builtTest = (name: string, config: InlineConfig) => test.extend<object, { outDir: string }>({
+  outDir: [async ({}, use, info) => {
+    const outDir = `node_modules/.e2e-${name}-${info.parallelIndex}`;
+    await build({ ...config, logLevel: "error", build: { outDir, reportCompressedSize: false } });
+    await use(outDir);
+  }, { scope: "worker" }],
+  baseURL: async ({ baseURL, outDir }, use) => {
     if (!baseURL || new URL(baseURL).hostname !== "127.0.0.1") throw new Error("Expected the loopback Playwright preview URL");
-    const server = await createServer({
-      // Parallel workers would otherwise rewrite one shared dependency cache under each other.
-      cacheDir: `node_modules/.vite-e2e-${info.parallelIndex}`,
-      resolve: { alias: { "./card-confirmation": resolve("e2e/payment-confirmation.fixture.tsx") } },
-      server: { host: "127.0.0.1", port: 0, proxy: { "/api": { target: baseURL, headers: { origin: baseURL } } } },
+    const server = await preview({
+      logLevel: "error",
+      build: { outDir },
+      preview: { host: "127.0.0.1", port: 0, proxy: { "/api": { target: baseURL, headers: { origin: baseURL } } } },
     });
     try {
-      await server.listen();
       await use(server.resolvedUrls!.local[0]);
     } finally {
       await server.close();
@@ -21,23 +25,8 @@ const paymentTest = test.extend({
   },
 });
 
-const stripeTest = test.extend({
-  baseURL: async ({ baseURL }, use, info) => {
-    if (!baseURL || new URL(baseURL).hostname !== "127.0.0.1") throw new Error("Expected the loopback Playwright preview URL");
-    const server = await createServer({
-      // Parallel workers would otherwise rewrite one shared dependency cache under each other.
-      cacheDir: `node_modules/.vite-e2e-${info.parallelIndex}`,
-      define: { "import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY": JSON.stringify("pk_test_browser_fixture") },
-      server: { host: "127.0.0.1", port: 0, proxy: { "/api": { target: baseURL, headers: { origin: baseURL } } } },
-    });
-    try {
-      await server.listen();
-      await use(server.resolvedUrls!.local[0]);
-    } finally {
-      await server.close();
-    }
-  },
-});
+const paymentTest = builtTest("payment", { resolve: { alias: { "./card-confirmation": resolve("e2e/payment-confirmation.fixture.tsx") } } });
+const stripeTest = builtTest("stripe", { define: { "import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY": JSON.stringify("pk_test_browser_fixture") } });
 
 async function addPickupItem(page: Page) {
   await page.goto("/gear/wahoo-rpm-cadence-sensor");
