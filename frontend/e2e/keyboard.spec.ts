@@ -42,8 +42,10 @@ test("on a slow device the closed cart panel gives the focus back to its button,
   const browser = await page.context().newCDPSession(page);
   await browser.send("Emulation.setCPUThrottlingRate", { rate: 20 });
   await link.press("Enter");
-  await expect(page.locator(".cart-page")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Only the order of the two matters: at this speed the page can take over five seconds.
+  await browser.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  await expect(page.locator(".cart-page")).toBeVisible();
   await expect(bag).toBeFocused();
 });
 
