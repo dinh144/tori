@@ -727,6 +727,27 @@ def test_a_first_switch_never_deadlocks_with_an_order(shop: Shop) -> None:
         assert switched.result(timeout=10).json() == {"enabled": True, "offer": None}
 
 
+def test_a_cancelled_order_is_not_the_last_purchase(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    old_bike(shop)
+    offer = create(admin, comeback())
+    shown = seen(buyer)
+    assert shown is not None
+    order_id = card_order(buyer, sku, stores[0])
+    capture(order_id)
+    assert used(offer) == 300 and seen(buyer) is None
+    revision = buyer.get(f"/api/orders/{order_id}").json()["revision"]
+    cancelled = buyer.post(
+        f"/api/orders/{order_id}/cancel",
+        headers=cash_headers("cancel"),
+        json={"revision": revision},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert ledger(order_id) == [] and used(offer) == 0
+    # The offer and its reason are the ones from before the order.
+    assert seen(buyer) == shown
+
+
 def test_a_planned_visit_or_another_customers_visit_is_no_reason(shop: Shop) -> None:
     buyer, admin, _, stores = shop
     create(admin, offer_terms())

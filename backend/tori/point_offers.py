@@ -199,12 +199,15 @@ def due_service(db: Session, user_id: UUID) -> tuple[datetime, str] | None:
 
 
 def last_order(db: Session, user_id: UUID) -> tuple[datetime, str] | None:
+    from tori.fulfilment import cancelled_orders
     from tori.handover import owned_orders
 
+    orders = db.scalars(owned_orders(user_id)).all()
+    cancelled = cancelled_orders(db, [order.id for order in orders])
     placed = [
         datetime.fromisoformat(order.snapshot["reserved_at"])
-        for order in db.scalars(owned_orders(user_id))
-        if "reserved_at" in order.snapshot
+        for order in orders
+        if "reserved_at" in order.snapshot and order.id not in cancelled
     ]
     return (max(placed), "order") if placed else None
 
