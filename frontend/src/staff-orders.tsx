@@ -102,7 +102,7 @@ function HeldRefund({ locale, role }: { locale: Locale; role: string }) {
     <a href="https://github.com/dinh144/tori#close-a-refund-that-staff-repay" target="_blank" rel="noreferrer">“Close a refund that staff repay”</a>{vi ? " trong README." : " in the README."}</p>;
 }
 
-export function StaffOrders({ locale }: { locale: Locale }) {
+export function StaffOrders({ locale, role }: { locale: Locale; role: string }) {
   const vi = locale === "vi";
   const [offset, setOffset] = useState(0);
   const [filters, setFilters] = useState({ q: "", state: "", store_id: "" });
@@ -114,7 +114,8 @@ export function StaffOrders({ locale }: { locale: Locale }) {
   return <>
     <h1>{vi ? "Đơn hàng" : "Orders"}</h1>
     <OpenWarrantyRequests locale={locale} />
-    {!!source?.demo_orders && <p role="note">{vi ? `Gợi ý mua thêm cho khách đang học từ ${source.orders} đơn, trong đó ${source.demo_orders} đơn là dữ liệu demo.` : `The add-ons customers see are learned from ${source.orders} orders; ${source.demo_orders} of them are demo data.`}</p>}
+    {!!source?.demo_orders && <p role="note">{role !== "admin" ? (vi ? `Gợi ý mua thêm cho khách học từ các đơn hàng. Cửa hàng của bạn góp ${source.orders} đơn, trong đó ${source.demo_orders} đơn là dữ liệu demo.` : `The add-ons customers see are learned from orders. Your store has ${source.orders} of them; ${source.demo_orders} are demo data.`)
+      : vi ? `Gợi ý mua thêm cho khách đang học từ ${source.orders} đơn, trong đó ${source.demo_orders} đơn là dữ liệu demo.` : `The add-ons customers see are learned from ${source.orders} orders; ${source.demo_orders} of them are demo data.`}</p>}
     <form className="staff-actions" role="search" onSubmit={(event) => { event.preventDefault(); filter({ q: String(new FormData(event.currentTarget).get("q")).trim() }); }}>
       <Label className="grow">{vi ? "Tìm theo mã đơn, tên, điện thoại hoặc email" : "Search by order number, name, phone or email"}<Input type="search" name="q" maxLength={320} /></Label>
       <Button type="submit">{vi ? "Tìm" : "Search"}</Button>

@@ -90,6 +90,14 @@ test("the account switch turns the block off by keyboard and is kept", async ({ 
   await expect(choice).toBeChecked();
 });
 
+test("store staff read that the count is of their store", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+  await page.route("**/api/admin/**", (route) => route.fulfill({ json: new URL(route.request().url()).pathname === "/api/admin/suggestions" ? { orders: 4, demo_orders: 3 } : [] }));
+  await page.goto("/admin/orders");
+  await expect(page.getByText("Your store has 4 of them; 3 are demo data.")).toBeVisible();
+});
+
 test("staff see demo orders marked, and how many teach the add-ons", async ({ page }) => {
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
   await page.route("**/api/admin/**", (route) => {

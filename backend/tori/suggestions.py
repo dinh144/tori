@@ -12,7 +12,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import func, select, true
+from sqlalchemy import ColumnElement, func, select, true
 from sqlalchemy.orm import Session
 
 from tori.account_mail import is_demo_activity
@@ -38,6 +38,7 @@ from tori.models import (
 from tori.order_access import customer
 from tori.rates import database_time
 from tori.spec_fit import fit_with_specification, placement
+from tori.staff_desk import order_scope
 
 router = APIRouter()
 # A category means one thing only with its kind: "road" is a bike and a helmet.
@@ -117,8 +118,12 @@ class Learned:
         return [(other, group) for other, (_, group) in ranked]
 
 
-def past_baskets(db: Session, buyer: UUID | None = None) -> dict[UUID, Basket]:
-    """The newest orders, or one buyer's, with the items not given back."""
+def past_baskets(
+    db: Session,
+    buyer: UUID | None = None,
+    scope: ColumnElement[bool] | None = None,
+) -> dict[UUID, Basket]:
+    """The newest orders, or one buyer's, without the items given or going back."""
     owner = func.coalesce(OrderClaim.user_id, Order.principal)
     newest = (
         select(
@@ -127,7 +132,11 @@ def past_baskets(db: Session, buyer: UUID | None = None) -> dict[UUID, Basket]:
             Order.snapshot["contact"]["email"].astext.label("email"),
         )
         .outerjoin(OrderClaim)
-        .where(Order.state == "kept", true() if buyer is None else owner == buyer)
+        .where(
+            Order.state == "kept",
+            true() if buyer is None else owner == buyer,
+            true() if scope is None else scope,
+        )
         .order_by(Order.deadline.desc(), Order.id)
         .limit(newest_orders)
         .subquery()
@@ -504,11 +513,13 @@ class LearnedFrom(BaseModel):
 
 @router.get("/admin/suggestions")
 def learned_from(request: Request, response: Response, db: Database) -> LearnedFrom:
-    """How much of what customers are offered comes from demonstration orders."""
+    """How many orders teach the add-ons, for store staff those of their store."""
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
-        staff_user(request, db)
-        baskets = past_baskets(db).values()
+        store = staff_user(request, db).store_id
+        baskets = past_baskets(
+            db, scope=None if store is None else order_scope(store)
+        ).values()
         return LearnedFrom(
             orders=len(baskets), demo_orders=sum(basket.demo for basket in baskets)
         )

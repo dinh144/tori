@@ -329,7 +329,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <WaitButton type="submit" busy={busy}>{vi ? "Đăng nhập" : "Sign in"}</WaitButton>
         </form> : !allowed ? <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1> : <Routes>
           <Route path="/admin" element={<Navigate to="/admin/orders" replace />} />
-          <Route path="/admin/orders" element={<StaffOrders locale={locale} />} />
+          <Route path="/admin/orders" element={<StaffOrders locale={locale} role={profile.role} />} />
           <Route path="/admin/pickup-queue" element={<StaffPickupQueue locale={locale} />} />
           <Route path="/admin/orders/:orderId" element={<StaffOrder locale={locale} role={profile.role} />} />
           <Route path="/admin/stock" element={<StaffStock locale={locale} />} />

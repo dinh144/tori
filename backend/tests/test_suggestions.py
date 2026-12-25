@@ -594,3 +594,26 @@ def test_goods_on_their_way_back_suggest_nothing(shop: None) -> None:
             )
         )
     assert browser.get("/api/me/home").json()["gear"] == []
+
+
+def test_store_staff_count_only_the_orders_of_their_store(shop: None) -> None:
+    bought(person(domain=demo_activity_domain), slugs_of("lock")[0])
+    bought(person(), slugs_of("lock")[0])
+    clerks = {}
+    with Session(database_engine()) as db, db.begin():
+        for store in db.scalars(select(Store.id).order_by(Store.id)):
+            clerk = User(
+                email=f"{uuid4().hex}@example.test", role="staff", store_id=store
+            )
+            db.add(clerk)
+            db.flush()
+            clerks[store] = clerk.id
+    here, *others = clerks
+    seen = {
+        store: client(clerks[store], "staff").get("/api/admin/suggestions").json()
+        for store in clerks
+    }
+    assert seen[here] == {"orders": 2, "demo_orders": 1}
+    assert others
+    for store in others:
+        assert seen[store] == {"orders": 0, "demo_orders": 0}
