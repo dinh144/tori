@@ -1,6 +1,6 @@
 # 2. Mô hình dữ liệu
 
-Toàn bộ bảng khai báo trong một tệp, `backend/tori/models.py`, bằng SQLAlchemy 2 kiểu `Mapped`. Có 90 bảng, chia thành 9 nhóm dưới đây. Phần nằm giữa hai dấu `er` là do script sinh ra, đừng sửa tay.
+Toàn bộ bảng khai báo trong một tệp, `backend/tori/models.py`, bằng SQLAlchemy 2 kiểu `Mapped`. Có 103 bảng, chia thành 9 nhóm dưới đây. Phần nằm giữa hai dấu `er` là do script sinh ra, đừng sửa tay.
 
 Kiểm tra sơ đồ còn khớp với model, hoặc vẽ lại, trong `backend/`:
 
@@ -23,20 +23,20 @@ Cách đọc sơ đồ:
 <!-- er:tai-khoan -->
 | Bảng | Nội dung | Số cột | Nơi khai báo |
 | --- | --- | --- | --- |
-| `stores` | Cửa hàng | 4 | `backend/tori/models.py:48` |
-| `users` | Tài khoản: khách, nhân viên, quản trị | 8 | `backend/tori/models.py:57` |
-| `identities` | Danh tính Google, Facebook gắn với tài khoản | 3 | `backend/tori/models.py:105` |
-| `sessions` | Phiên đăng nhập, chỉ lưu hàm băm của mã | 10 | `backend/tori/models.py:115` |
-| `guest_sessions` | Phiên của khách chưa đăng nhập | 4 | `backend/tori/models.py:415` |
-| `login_limits` | Bộ đếm giới hạn số lần gọi theo khóa và khung giờ | 3 | `backend/tori/models.py:407` |
-| `mail_proofs` | Bằng chứng gửi qua thư (xác minh, đặt lại mật khẩu, mở đơn...) | 7 | `backend/tori/models.py:817` |
-| `mail_proof_tokens` | Hàm băm của mã trong từng thư | 2 | `backend/tori/models.py:831` |
-| `social_signup_proofs` | Đăng ký qua mạng xã hội còn chờ xác nhận email | 4 | `backend/tori/models.py:840` |
-| `order_access_grants` | Quyền mở một đơn của khách vãng lai qua thư | 3 | `backend/tori/models.py:854` |
-| `order_claims` | Đơn của khách vãng lai đã được nhận về một tài khoản | 3 | `backend/tori/models.py:862` |
-| `account_deletions` | Yêu cầu xóa tài khoản và kết quả | 6 | `backend/tori/models.py:79` |
-| `desk_role_changes` | Lịch sử đổi vai trò, kèm lý do | 9 | `backend/tori/models.py:753` |
-| `admin_audit_events` | Nhật ký thao tác quản trị | 7 | `backend/tori/models.py:29` |
+| `stores` | Cửa hàng | 4 | `backend/tori/models.py:54` |
+| `users` | Tài khoản: khách, nhân viên, quản trị | 9 | `backend/tori/models.py:63` |
+| `identities` | Danh tính Google, Facebook gắn với tài khoản | 3 | `backend/tori/models.py:113` |
+| `sessions` | Phiên đăng nhập, chỉ lưu hàm băm của mã | 10 | `backend/tori/models.py:123` |
+| `guest_sessions` | Phiên của khách chưa đăng nhập | 4 | `backend/tori/models.py:440` |
+| `login_limits` | Bộ đếm giới hạn số lần gọi theo khóa và khung giờ | 3 | `backend/tori/models.py:432` |
+| `mail_proofs` | Bằng chứng gửi qua thư (xác minh, đặt lại mật khẩu, mở đơn...) | 7 | `backend/tori/models.py:930` |
+| `mail_proof_tokens` | Hàm băm của mã trong từng thư | 2 | `backend/tori/models.py:944` |
+| `social_signup_proofs` | Đăng ký qua mạng xã hội còn chờ xác nhận email | 4 | `backend/tori/models.py:953` |
+| `order_access_grants` | Quyền mở một đơn của khách vãng lai qua thư | 3 | `backend/tori/models.py:967` |
+| `order_claims` | Đơn của khách vãng lai đã được nhận về một tài khoản | 3 | `backend/tori/models.py:975` |
+| `account_deletions` | Yêu cầu xóa tài khoản và kết quả | 6 | `backend/tori/models.py:87` |
+| `desk_role_changes` | Lịch sử đổi vai trò, kèm lý do | 9 | `backend/tori/models.py:865` |
+| `admin_audit_events` | Nhật ký thao tác quản trị | 7 | `backend/tori/models.py:35` |
 
 ```mermaid
 erDiagram
@@ -55,6 +55,7 @@ erDiagram
         boolean active
         int store_id FK "có thể trống"
         timestamptz created_at
+        boolean personal_home
     }
     identities {
         text provider PK
@@ -160,10 +161,10 @@ erDiagram
 ```
 <!-- /er -->
 
-- Vai trò chỉ là `customer`, `staff`, `admin`. Nhân viên bắt buộc thuộc một cửa hàng, hai vai trò kia bắt buộc không (`backend/tori/models.py:60`, `backend/tori/models.py:62`).
-- Email là duy nhất không phân biệt hoa thường (`backend/tori/models.py:64`).
-- Mỗi tài khoản có nhiều nhất một yêu cầu xóa đang mở (`backend/tori/models.py:88`).
-- Nhật ký quản trị chỉ ghi thêm: trigger trong cơ sở dữ liệu chặn sửa và xóa (`backend/migrations/versions/admin_audit.py:42`). Cột `actor_id` không phải khóa ngoại (`backend/tori/models.py:41`).
+- Vai trò chỉ là `customer`, `staff`, `admin`. Nhân viên bắt buộc thuộc một cửa hàng, hai vai trò kia bắt buộc không (`backend/tori/models.py:66`, `backend/tori/models.py:68`).
+- Email là duy nhất không phân biệt hoa thường (`backend/tori/models.py:70`).
+- Mỗi tài khoản có nhiều nhất một yêu cầu xóa đang mở (`backend/tori/models.py:96`).
+- Nhật ký quản trị chỉ ghi thêm: trigger trong cơ sở dữ liệu chặn sửa và xóa (`backend/migrations/versions/admin_audit.py:42`). Cột `actor_id` không phải khóa ngoại (`backend/tori/models.py:47`).
 - Đổi vai trò hoặc khóa tài khoản thì trigger thu hồi phiên đăng nhập (`backend/migrations/versions/0002_limit_sign_in_attempts_and_revoke_stale_.py:36`).
 
 ## 2.2 Danh mục
@@ -171,18 +172,21 @@ erDiagram
 <!-- er:danh-muc -->
 | Bảng | Nội dung | Số cột | Nơi khai báo |
 | --- | --- | --- | --- |
-| `product_categories` | Loại sản phẩm | 4 | `backend/tori/models.py:154` |
-| `products` | Sản phẩm: xe, phụ kiện, phụ tùng... | 10 | `backend/tori/models.py:163` |
-| `bikes` | Phần riêng của sản phẩm là xe | 7 | `backend/tori/models.py:141` |
-| `product_translations` | Tên và mô tả theo ngôn ngữ | 4 | `backend/tori/models.py:236` |
-| `product_finishes` | Màu của sản phẩm | 3 | `backend/tori/models.py:263` |
-| `variants` | Biến thể bán được (SKU), giá và khối lượng | 13 | `backend/tori/models.py:278` |
-| `size_rules` | Bảng cỡ theo hãng, có nguồn | 8 | `backend/tori/models.py:248` |
-| `product_media` | Ảnh đại diện và mô hình 3D | 12 | `backend/tori/models.py:325` |
-| `product_photos` | Ảnh do quản trị viên tải lên | 6 | `backend/tori/models.py:358` |
-| `part_hotspots` | Điểm gắn phụ tùng trên ảnh hoặc mô hình | 6 | `backend/tori/models.py:1697` |
-| `hardware_fit_evidence` | Bằng chứng hai biến thể lắp vừa nhau | 10 | `backend/tori/models.py:1247` |
-| `journal_posts` | Bài nhật ký song ngữ | 12 | `backend/tori/models.py:204` |
+| `product_categories` | Loại sản phẩm | 4 | `backend/tori/models.py:162` |
+| `products` | Sản phẩm: xe, phụ kiện, phụ tùng... | 10 | `backend/tori/models.py:171` |
+| `bikes` | Phần riêng của sản phẩm là xe | 7 | `backend/tori/models.py:149` |
+| `product_translations` | Tên và mô tả theo ngôn ngữ | 4 | `backend/tori/models.py:244` |
+| `product_finishes` | Màu của sản phẩm | 3 | `backend/tori/models.py:286` |
+| `variants` | Biến thể bán được (SKU), giá và khối lượng | 14 | `backend/tori/models.py:301` |
+| `size_rules` | Bảng cỡ theo hãng, có nguồn | 8 | `backend/tori/models.py:271` |
+| `product_media` | Ảnh đại diện và mô hình 3D | 12 | `backend/tori/models.py:350` |
+| `product_photos` | Ảnh do quản trị viên tải lên | 6 | `backend/tori/models.py:383` |
+| `part_hotspots` | Điểm gắn phụ tùng trên ảnh hoặc mô hình | 6 | `backend/tori/models.py:2069` |
+| `hardware_fit_evidence` | Bằng chứng hai biến thể lắp vừa nhau | 10 | `backend/tori/models.py:1483` |
+| `journal_posts` | Bài nhật ký song ngữ | 12 | `backend/tori/models.py:212` |
+| `product_views` | Số lượt xem trang sản phẩm theo ngày, có dấu dữ liệu mẫu | 4 | `backend/tori/models.py:256` |
+| `launch_items` | Món cửa hàng cân nhắc nhập, để khách bỏ phiếu | 12 | `backend/tori/models.py:2014` |
+| `launch_votes` | Phiếu của khách, mỗi người một phiếu cho mỗi món | 3 | `backend/tori/models.py:2044` |
 
 ```mermaid
 erDiagram
@@ -230,6 +234,7 @@ erDiagram
         int bike_id FK "có thể trống"
         bigint bike_key FK
         text sku UK
+        text barcode UK "có thể trống"
         text size "có thể trống"
         text finish "có thể trống"
         jsonb options
@@ -305,6 +310,31 @@ erDiagram
         text cover_url "có thể trống"
         timestamptz published_at "có thể trống"
     }
+    product_views {
+        date day PK
+        int product_id PK,FK
+        boolean demo PK
+        int views
+    }
+    launch_items {
+        uuid id PK
+        text name_vi
+        text name_en
+        text intro_vi
+        text intro_en
+        uuid photo_id UK "có thể trống"
+        timestamptz opened_at "có thể trống"
+        timestamptz closes_at "có thể trống"
+        text outcome "có thể trống"
+        text reason_vi "có thể trống"
+        text reason_en "có thể trống"
+        timestamptz created_at
+    }
+    launch_votes {
+        uuid item_id PK,FK
+        uuid user_id PK,FK
+        timestamptz created_at
+    }
     bikes |o--o| products : "bike_id"
     product_categories ||--o{ products : "category"
     products ||--o{ product_translations : "product_id"
@@ -321,25 +351,30 @@ erDiagram
     variants ||--o{ hardware_fit_evidence : "attachment_variant_id"
     variants ||--o{ hardware_fit_evidence : "host_variant_id"
     products |o--o{ journal_posts : "cover_product_id"
+    products ||--o{ product_views : "product_id"
+    launch_items ||--o{ launch_votes : "item_id"
+    users ||--o{ launch_votes : "user_id"
 ```
 <!-- /er -->
 
-- Sản phẩm là xe khi và chỉ khi có `bike_id` (`backend/tori/models.py:172`). Cột tính sẵn `bike_key` không bao giờ trống, nhờ đó khóa ngoại kép kiểm được mọi biến thể (`backend/tori/models.py:190`).
-- Biến thể của xe bắt buộc có cỡ và màu khớp với `options` (`backend/tori/models.py:293`).
-- Mô hình 3D chỉ được đánh dấu đã duyệt khi có tệp và ảnh cũng đã duyệt (`backend/tori/models.py:336`).
-- Bài nhật ký chỉ được đăng khi đủ hai ngôn ngữ (`backend/tori/models.py:213`).
+- Sản phẩm là xe khi và chỉ khi có `bike_id` (`backend/tori/models.py:180`). Cột tính sẵn `bike_key` không bao giờ trống, nhờ đó khóa ngoại kép kiểm được mọi biến thể (`backend/tori/models.py:198`).
+- Biến thể của xe bắt buộc có cỡ và màu khớp với `options` (`backend/tori/models.py:316`).
+- Mô hình 3D chỉ được đánh dấu đã duyệt khi có tệp và ảnh cũng đã duyệt (`backend/tori/models.py:361`).
+- Bài nhật ký chỉ được đăng khi đủ hai ngôn ngữ (`backend/tori/models.py:221`).
+- Lượt xem trang chỉ đếm theo ngày và sản phẩm, không ghi ai xem; lượt xem của dữ liệu mẫu có dấu `demo` riêng (`backend/tori/models.py:256`).
+- Món chờ bỏ phiếu mà bị từ chối thì bắt buộc có lý do bằng hai ngôn ngữ (`backend/tori/models.py:2014`).
 
 ## 2.3 Kho
 
 <!-- er:kho -->
 | Bảng | Nội dung | Số cột | Nơi khai báo |
 | --- | --- | --- | --- |
-| `inventory` | Tồn kho theo cửa hàng, biến thể và lô | 6 | `backend/tori/models.py:375` |
-| `holds` | Giữ hàng của một đơn tại một cửa hàng | 3 | `backend/tori/models.py:680` |
-| `hold_lines` | Số lượng giữ theo biến thể và lô | 5 | `backend/tori/models.py:690` |
-| `stock_movements` | Sổ kho do đơn hàng gây ra | 7 | `backend/tori/models.py:711` |
-| `desk_stock_movements` | Sổ kho do nhân viên nhập hoặc điều chỉnh | 9 | `backend/tori/models.py:731` |
-| `stock_pair_revisions` | Số phiên bản để báo tồn kho công khai thay đổi | 3 | `backend/tori/models.py:395` |
+| `inventory` | Tồn kho theo cửa hàng, biến thể và lô | 6 | `backend/tori/models.py:400` |
+| `holds` | Giữ hàng của một đơn tại một cửa hàng | 3 | `backend/tori/models.py:792` |
+| `hold_lines` | Số lượng giữ theo biến thể và lô | 5 | `backend/tori/models.py:802` |
+| `stock_movements` | Sổ kho do đơn hàng gây ra | 7 | `backend/tori/models.py:823` |
+| `desk_stock_movements` | Sổ kho do nhân viên nhập hoặc điều chỉnh | 9 | `backend/tori/models.py:843` |
+| `stock_pair_revisions` | Số phiên bản để báo tồn kho công khai thay đổi | 3 | `backend/tori/models.py:420` |
 
 ```mermaid
 erDiagram
@@ -403,9 +438,9 @@ erDiagram
 ```
 <!-- /er -->
 
-- Số giữ không âm và không vượt số đang có, do cơ sở dữ liệu ép (`backend/tori/models.py:378`). Đây là chốt cuối chống bán quá số hàng.
-- Tồn kho tính theo ba khóa: cửa hàng, biến thể, lô (`backend/tori/models.py:375`). Lô chưa rõ mang tên `unverified` (`backend/tori/models.py:372`).
-- Mọi thay đổi do đơn hàng đi qua một hàm vừa đổi số vừa ghi sổ (`backend/tori/orders.py:197`).
+- Số giữ không âm và không vượt số đang có, do cơ sở dữ liệu ép (`backend/tori/models.py:403`). Đây là chốt cuối chống bán quá số hàng.
+- Tồn kho tính theo ba khóa: cửa hàng, biến thể, lô (`backend/tori/models.py:400`). Lô chưa rõ mang tên `unverified` (`backend/tori/models.py:397`).
+- Mọi thay đổi do đơn hàng đi qua một hàm vừa đổi số vừa ghi sổ (`backend/tori/orders.py:225`).
 - `stock_pair_revisions` do trigger tăng số, không phải do Python (`backend/migrations/versions/0023_public_stock.py:28`).
 
 ## 2.4 Giỏ hàng, báo giá, giảm giá và điểm
@@ -413,20 +448,24 @@ erDiagram
 <!-- er:gio-hang -->
 | Bảng | Nội dung | Số cột | Nơi khai báo |
 | --- | --- | --- | --- |
-| `checkouts` | Một lần mua của khách hoặc khách vãng lai | 4 | `backend/tori/models.py:427` |
-| `carts` | Giỏ hàng của lần mua | 2 | `backend/tori/models.py:453` |
-| `cart_lines` | Dòng hàng trong giỏ | 4 | `backend/tori/models.py:487` |
-| `cart_services` | Dịch vụ xưởng trong giỏ | 7 | `backend/tori/models.py:1292` |
-| `cart_proposals` | Đề nghị thêm hàng của trợ lý, chờ khách xác nhận | 14 | `backend/tori/models.py:1446` |
-| `quotes` | Báo giá đóng băng, có hạn | 6 | `backend/tori/models.py:518` |
-| `exchange_rates` | Tỷ giá USD theo ngày | 5 | `backend/tori/models.py:499` |
-| `setups` | Cấu hình xe khách đã lưu | 6 | `backend/tori/models.py:463` |
-| `setup_items` | Món trong cấu hình đã lưu | 3 | `backend/tori/models.py:477` |
-| `discount_policy` | Trần giảm giá chung (một dòng) | 3 | `backend/tori/models.py:984` |
-| `discount_codes` | Mã giảm giá | 8 | `backend/tori/models.py:996` |
-| `reward_rules` | Các phiên bản luật điểm thưởng | 9 | `backend/tori/models.py:529` |
-| `reward_accounts` | Ví điểm | 1 | `backend/tori/models.py:557` |
-| `reward_entries` | Sổ điểm chỉ ghi thêm | 9 | `backend/tori/models.py:562` |
+| `checkouts` | Một lần mua của khách hoặc khách vãng lai | 4 | `backend/tori/models.py:452` |
+| `carts` | Giỏ hàng của lần mua | 2 | `backend/tori/models.py:478` |
+| `cart_lines` | Dòng hàng trong giỏ | 4 | `backend/tori/models.py:512` |
+| `cart_services` | Dịch vụ xưởng trong giỏ | 7 | `backend/tori/models.py:1529` |
+| `cart_proposals` | Đề nghị thêm hàng của trợ lý, chờ khách xác nhận | 14 | `backend/tori/models.py:1683` |
+| `quotes` | Báo giá đóng băng, có hạn | 6 | `backend/tori/models.py:543` |
+| `exchange_rates` | Tỷ giá USD theo ngày | 5 | `backend/tori/models.py:524` |
+| `setups` | Cấu hình xe khách đã lưu | 6 | `backend/tori/models.py:488` |
+| `setup_items` | Món trong cấu hình đã lưu | 3 | `backend/tori/models.py:502` |
+| `discount_policy` | Trần giảm giá chung (một dòng) | 3 | `backend/tori/models.py:1134` |
+| `discount_codes` | Mã giảm giá | 8 | `backend/tori/models.py:1180` |
+| `reward_rules` | Các phiên bản luật điểm thưởng | 9 | `backend/tori/models.py:554` |
+| `reward_accounts` | Ví điểm | 2 | `backend/tori/models.py:582` |
+| `reward_entries` | Sổ điểm chỉ ghi thêm | 9 | `backend/tori/models.py:635` |
+| `point_offers` | Ưu đãi điểm cá nhân, có ngân sách điểm | 12 | `backend/tori/models.py:589` |
+| `point_claims` | Điểm của một ưu đãi đã dành cho một đơn | 4 | `backend/tori/models.py:620` |
+| `price_limits` | Giới hạn cho gợi ý giảm giá (một dòng) | 5 | `backend/tori/models.py:1146` |
+| `price_decisions` | Gợi ý giảm giá đã nhận hoặc bỏ qua | 5 | `backend/tori/models.py:1165` |
 
 ```mermaid
 erDiagram
@@ -527,6 +566,7 @@ erDiagram
     }
     reward_accounts {
         uuid user_id PK,FK
+        boolean offers
     }
     reward_entries {
         text key PK
@@ -538,6 +578,40 @@ erDiagram
         timestamptz usable_at "có thể trống"
         timestamptz expires_at "có thể trống"
         timestamptz created_at
+    }
+    point_offers {
+        int id PK
+        text rule
+        text service_code FK "có thể trống"
+        int after_days
+        bigint min_vnd "có thể trống"
+        int points
+        int budget_points
+        int used_points
+        timestamptz starts_at
+        timestamptz ends_at
+        boolean active
+        int revision
+    }
+    point_claims {
+        int offer_id PK,FK
+        uuid user_id PK,FK
+        uuid order_id FK,UK
+        int points
+    }
+    price_limits {
+        int id PK
+        int max_percent
+        bigint lowest_vnd
+        jsonb left_out
+        int revision
+    }
+    price_decisions {
+        bigint id PK
+        int product_id FK
+        text action
+        jsonb prices
+        timestamptz decided_at
     }
     guest_sessions |o--o{ checkouts : "guest_id"
     users |o--o{ checkouts : "user_id"
@@ -558,30 +632,37 @@ erDiagram
     orders |o--o{ reward_entries : "order_id"
     reward_entries |o--o{ reward_entries : "source"
     reward_accounts ||--o{ reward_entries : "user_id"
+    services |o--o{ point_offers : "service_code"
+    point_offers ||--o{ point_claims : "offer_id"
+    orders ||--o| point_claims : "order_id"
+    reward_accounts ||--o{ point_claims : "user_id"
+    products ||--o{ price_decisions : "product_id"
 ```
 <!-- /er -->
 
-- Một lần mua thuộc về đúng một người: tài khoản hoặc khách vãng lai (`backend/tori/models.py:431`). Mỗi người có nhiều nhất một lần mua hiện hành (`backend/tori/models.py:434`, `backend/tori/models.py:440`).
-- Báo giá giữ nguyên yêu cầu, giỏ và kết quả tính trong cột `snapshot` dạng JSONB (`backend/tori/checkout.py:910`).
-- Sổ điểm chỉ ghi thêm nhờ trigger (`backend/migrations/versions/f_rewards.py:89`). Giá trị đổi điểm không quá 10% giá trị tích (`backend/tori/models.py:540`).
+- Một lần mua thuộc về đúng một người: tài khoản hoặc khách vãng lai (`backend/tori/models.py:456`). Mỗi người có nhiều nhất một lần mua hiện hành (`backend/tori/models.py:459`, `backend/tori/models.py:465`).
+- Báo giá giữ nguyên yêu cầu, giỏ và kết quả tính trong cột `snapshot` dạng JSONB (`backend/tori/checkout.py:1105`).
+- Ưu đãi điểm không vượt được ngân sách, do cơ sở dữ liệu ép (`backend/tori/models.py:602`). Mỗi khách nhận một ưu đãi nhiều nhất một lần, mỗi đơn nhiều nhất một ưu đãi (`backend/tori/models.py:620`).
+- Sổ điểm chỉ ghi thêm nhờ trigger (`backend/migrations/versions/f_rewards.py:89`). Giá trị đổi điểm không quá 10% giá trị tích (`backend/tori/models.py:565`).
 
 ## 2.5 Đơn hàng và giao nhận
 
 <!-- er:don-hang -->
 | Bảng | Nội dung | Số cột | Nơi khai báo |
 | --- | --- | --- | --- |
-| `orders` | Đơn hàng và ảnh chụp điều khoản lúc đặt | 13 | `backend/tori/models.py:635` |
-| `order_lines` | Dòng hàng của đơn | 12 | `backend/tori/models.py:918` |
-| `order_units` | Từng chiếc hàng, có giá thực trả riêng | 12 | `backend/tori/models.py:940` |
-| `order_history` | Lịch sử thao tác trên đơn | 6 | `backend/tori/models.py:973` |
-| `order_actions` | Kết quả đã trả cho một khóa chống lặp | 4 | `backend/tori/models.py:1223` |
-| `shipments` | Kiện giao từ một cửa hàng | 11 | `backend/tori/models.py:872` |
-| `transfers` | Chuyển hàng giữa hai cửa hàng để nhận | 8 | `backend/tori/models.py:896` |
-| `pickup_slots` | Khung giờ nhận hàng | 7 | `backend/tori/models.py:621` |
-| `appointments` | Lịch nhận hàng của đơn | 3 | `backend/tori/models.py:769` |
-| `delivery_localities` | Khu vực giao hàng | 5 | `backend/tori/models.py:592` |
-| `delivery_coverage` | Cửa hàng nào giao khu vực nào, mấy ngày | 7 | `backend/tori/models.py:601` |
-| `shipping_weight_bands` | Phí giao theo khối lượng | 5 | `backend/tori/models.py:1231` |
+| `orders` | Đơn hàng và ảnh chụp điều khoản lúc đặt | 13 | `backend/tori/models.py:747` |
+| `order_lines` | Dòng hàng của đơn | 12 | `backend/tori/models.py:1068` |
+| `order_units` | Từng chiếc hàng, có giá thực trả riêng | 12 | `backend/tori/models.py:1090` |
+| `order_history` | Lịch sử thao tác trên đơn | 6 | `backend/tori/models.py:1123` |
+| `order_actions` | Kết quả đã trả cho một khóa chống lặp | 4 | `backend/tori/models.py:1459` |
+| `shipments` | Kiện giao từ một cửa hàng | 11 | `backend/tori/models.py:985` |
+| `transfers` | Chuyển hàng giữa hai cửa hàng để nhận | 8 | `backend/tori/models.py:1046` |
+| `delivery_trips` | Chuyến giao mô phỏng của một kiện, mỗi lần giao một dòng | 17 | `backend/tori/models.py:1009` |
+| `pickup_slots` | Khung giờ nhận hàng | 7 | `backend/tori/models.py:699` |
+| `appointments` | Lịch nhận hàng của đơn | 3 | `backend/tori/models.py:881` |
+| `delivery_localities` | Khu vực giao hàng | 5 | `backend/tori/models.py:670` |
+| `delivery_coverage` | Cửa hàng nào giao khu vực nào, mấy ngày | 7 | `backend/tori/models.py:679` |
+| `shipping_weight_bands` | Phí giao theo khối lượng | 5 | `backend/tori/models.py:1467` |
 
 ```mermaid
 erDiagram
@@ -665,6 +746,25 @@ erDiagram
         timestamptz received_at "có thể trống"
         uuid received_by FK "có thể trống"
     }
+    delivery_trips {
+        uuid id PK
+        uuid shipment_id FK
+        int attempt
+        text place "có thể trống"
+        text pace
+        int duration_seconds
+        timestamptz started_at
+        double precision base_seconds
+        timestamptz moved_at
+        int speed
+        boolean paused
+        timestamptz on_way_at "có thể trống"
+        timestamptz near_at "có thể trống"
+        timestamptz arrived_at "có thể trống"
+        timestamptz failed_at "có thể trống"
+        text failed_reason "có thể trống"
+        int revision
+    }
     pickup_slots {
         int id PK
         int store_id FK
@@ -720,6 +820,7 @@ erDiagram
     orders ||--o{ transfers : "order_id"
     users |o--o{ transfers : "received_by"
     stores ||--o{ transfers : "source_store_id"
+    shipments ||--o{ delivery_trips : "shipment_id"
     stores ||--o{ pickup_slots : "store_id"
     orders ||--o| appointments : "order_id"
     pickup_slots ||--o{ appointments : "slot_id"
@@ -729,23 +830,26 @@ erDiagram
 ```
 <!-- /er -->
 
-- Trạng thái đơn: `pending`, `checking`, `kept`, `closed` (`backend/tori/models.py:641`).
-- Mỗi lần mua có nhiều nhất một đơn chưa ngã ngũ và một đơn được giữ (`backend/tori/models.py:647`, `backend/tori/models.py:653`).
-- Mỗi chiếc hàng là một dòng `order_units`, đi theo đúng một đường: giao tận nơi hoặc nhận tại cửa hàng (`backend/tori/models.py:950`). Vì vậy trả hàng, bảo hành và hoàn tiền tính được từng chiếc.
-- `principal` là mã của tài khoản hoặc của phiên khách, nên không phải khóa ngoại (`backend/tori/models.py:668`).
+- Trạng thái đơn: `pending`, `checking`, `kept`, `closed` (`backend/tori/models.py:753`).
+- Mỗi lần mua có nhiều nhất một đơn chưa ngã ngũ và một đơn được giữ (`backend/tori/models.py:759`, `backend/tori/models.py:765`).
+- Mỗi chiếc hàng là một dòng `order_units`, đi theo đúng một đường: giao tận nơi hoặc nhận tại cửa hàng (`backend/tori/models.py:1100`). Vì vậy trả hàng, bảo hành và hoàn tiền tính được từng chiếc.
+- Mỗi lần giao mô phỏng là một dòng `delivery_trips`, đánh số theo kiện (`backend/tori/models.py:1014`). Bảng chỉ giữ tên phường, không giữ địa chỉ.
+- `principal` là mã của tài khoản hoặc của phiên khách, nên không phải khóa ngoại (`backend/tori/models.py:780`).
 
 ## 2.6 Thanh toán và hoàn tiền
 
 <!-- er:thanh-toan -->
 | Bảng | Nội dung | Số cột | Nơi khai báo |
 | --- | --- | --- | --- |
-| `payments` | Thanh toán của đơn | 12 | `backend/tori/models.py:1025` |
-| `capture_decisions` | Quyết định khi có tiền: giữ đơn hay trả lại | 5 | `backend/tori/models.py:787` |
-| `refunds` | Khoản hoàn tiền | 10 | `backend/tori/models.py:1071` |
-| `refund_units` | Chiếc hàng nào thuộc khoản hoàn nào | 2 | `backend/tori/models.py:1101` |
-| `refund_attempts` | Từng lần gửi lệnh hoàn tới Stripe | 6 | `backend/tori/models.py:1109` |
-| `event_inbox` | Sự kiện Stripe đã nhận, chờ xử lý | 8 | `backend/tori/models.py:1054` |
-| `outbox_jobs` | Việc gửi ra ngoài: phiên Stripe, thư | 8 | `backend/tori/models.py:803` |
+| `payments` | Thanh toán của đơn | 12 | `backend/tori/models.py:1213` |
+| `capture_decisions` | Quyết định khi có tiền: giữ đơn hay trả lại | 5 | `backend/tori/models.py:900` |
+| `refunds` | Khoản hoàn tiền | 10 | `backend/tori/models.py:1290` |
+| `refund_units` | Chiếc hàng nào thuộc khoản hoàn nào | 3 | `backend/tori/models.py:1320` |
+| `refund_attempts` | Từng lần gửi lệnh hoàn tới Stripe | 6 | `backend/tori/models.py:1333` |
+| `event_inbox` | Sự kiện Stripe đã nhận, chờ xử lý | 8 | `backend/tori/models.py:1273` |
+| `outbox_jobs` | Việc gửi ra ngoài: phiên Stripe, thư | 8 | `backend/tori/models.py:916` |
+| `bank_transfers` | Tiền chuyển khoản SePay đã báo, không xóa | 8 | `backend/tori/models.py:1242` |
+| `till_shifts` | Ca thu ngân tại quầy, có số đếm và chênh lệch | 11 | `backend/tori/models.py:713` |
 
 ```mermaid
 erDiagram
@@ -784,7 +888,8 @@ erDiagram
     }
     refund_units {
         uuid unit_id PK,FK
-        uuid refund_id FK
+        uuid refund_id PK,FK
+        bigint amount_minor "có thể trống"
     }
     refund_attempts {
         text key PK
@@ -814,36 +919,66 @@ erDiagram
         timestamptz lease_until "có thể trống"
         timestamptz next_run_at
     }
+    bank_transfers {
+        text id PK
+        text reference
+        bigint amount_minor
+        timestamptz transferred_at
+        timestamptz received_at
+        uuid order_id FK "có thể trống"
+        text content "có thể trống"
+        text outcome
+    }
+    till_shifts {
+        uuid id PK
+        int store_id FK
+        int slot_id FK,UK
+        uuid opened_by FK
+        timestamptz opened_at
+        bigint opening_vnd
+        uuid closed_by FK "có thể trống"
+        timestamptz closed_at "có thể trống"
+        bigint expected_vnd "có thể trống"
+        bigint counted_vnd "có thể trống"
+        text note "có thể trống"
+    }
     orders ||--o| payments : "order_id"
     orders ||--o{ capture_decisions : "order_id"
     bookings |o--o{ refunds : "booking_id"
     orders ||--o{ refunds : "order_id"
     capture_decisions ||--o{ refunds : "settlement_key"
     refunds ||--o{ refund_units : "refund_id"
-    order_units ||--o| refund_units : "unit_id"
+    order_units ||--o{ refund_units : "unit_id"
     refunds ||--o{ refund_attempts : "refund_id"
     orders |o--o{ outbox_jobs : "order_id"
+    orders |o--o{ bank_transfers : "order_id"
+    users |o--o{ till_shifts : "closed_by"
+    users ||--o{ till_shifts : "opened_by"
+    pickup_slots ||--o| till_shifts : "slot_id"
+    stores ||--o{ till_shifts : "store_id"
 ```
 <!-- /er -->
 
-- Cách trả: `card`, `no_charge`, `cash_pickup`, `cash_delivery`. Tiền mặt chỉ có VND và không được dính mã Stripe (`backend/tori/models.py:1016`).
-- Một lần có tiền chỉ có một quyết định: `sale` hoặc `reversal` (`backend/tori/models.py:791`).
-- Phí giao hàng chỉ được hoàn một lần cho mỗi lần thu (`backend/tori/models.py:1076`). Mỗi chiếc hàng chỉ thuộc một khoản hoàn, vì `unit_id` là khóa chính (`backend/tori/models.py:1101`).
-- `outbox_jobs` và `event_inbox` là hai hàng đợi, đều có hạn thuê và số lần thuê (`backend/tori/models.py:810`, `backend/tori/models.py:1061`).
+- Cách trả: `card`, `no_charge`, `cash_pickup`, `cash_delivery`, `bank_transfer`. Tiền mặt và chuyển khoản chỉ có VND và không được dính mã Stripe (`backend/tori/models.py:1200`). Đơn đặt cọc vẫn là `card`, nhưng `expected_minor` là tiền cọc, và chỉ có VND (`backend/tori/orders.py:744`).
+- Mỗi khoản tiền nhận được có đúng một quyết định: `sale` hoặc `reversal` (`backend/tori/models.py:904`). Đơn đặt cọc có hai khoản `sale`: cọc bằng thẻ và phần còn lại bằng tiền mặt (`backend/tori/cash.py:147`).
+- Phí giao hàng chỉ được hoàn một lần cho mỗi lần thu (`backend/tori/models.py:1295`). Một chiếc hàng của đơn đặt cọc có thể nằm trong hai khoản hoàn (một phần về thẻ, một phần tiền mặt), nên khóa chính là cặp chiếc hàng và khoản hoàn (`backend/tori/models.py:1325`). Hai lần trả cho cùng một chiếc bị chặn ở mã: chiếc hàng không còn `active` thì không quyết toán lại được (`backend/tori/aftercare.py:854`).
+- Tiền chuyển khoản đã báo thì không xóa; nội dung chuyển khoản chỉ giữ khi chưa rõ của đơn nào (`backend/tori/models.py:1242`).
+- Mỗi cửa hàng có nhiều nhất một ca thu ngân đang mở (`backend/tori/models.py:724`). Đóng ca thì phải có đủ người đóng, giờ đóng, số dự kiến và số đếm (`backend/tori/models.py:720`).
+- `outbox_jobs` và `event_inbox` là hai hàng đợi, đều có hạn thuê và số lần thuê (`backend/tori/models.py:923`, `backend/tori/models.py:1280`).
 
 ## 2.7 Sau bán hàng
 
 <!-- er:sau-ban -->
 | Bảng | Nội dung | Số cột | Nơi khai báo |
 | --- | --- | --- | --- |
-| `return_claims` | Yêu cầu trả hoặc đổi một chiếc hàng | 14 | `backend/tori/models.py:1120` |
-| `return_photos` | Ảnh của yêu cầu trả hàng và thu xe cũ | 7 | `backend/tori/models.py:1157` |
-| `trade_ins` | Yêu cầu thu xe cũ và số tiền trừ | 13 | `backend/tori/models.py:1187` |
-| `warranty_requests` | Yêu cầu bảo hành | 8 | `backend/tori/models.py:1655` |
-| `frame_serials` | Số khung đã ghi khi giao xe | 9 | `backend/tori/models.py:1621` |
-| `handover_events` | Nhật ký lắp và giao xe | 7 | `backend/tori/models.py:1683` |
-| `reviews` | Đánh giá của người đã nhận hàng | 7 | `backend/tori/models.py:1591` |
-| `review_changes` | Lịch sử ẩn, hiện đánh giá | 6 | `backend/tori/models.py:1609` |
+| `return_claims` | Yêu cầu trả hoặc đổi một chiếc hàng | 14 | `backend/tori/models.py:1344` |
+| `return_photos` | Ảnh của yêu cầu trả hàng và thu xe cũ | 7 | `backend/tori/models.py:1381` |
+| `trade_ins` | Yêu cầu thu xe cũ và số tiền trừ | 17 | `backend/tori/models.py:1411` |
+| `warranty_requests` | Yêu cầu bảo hành | 8 | `backend/tori/models.py:1986` |
+| `frame_serials` | Số khung đã ghi khi giao xe | 9 | `backend/tori/models.py:1951` |
+| `handover_events` | Nhật ký lắp và giao xe | 7 | `backend/tori/models.py:2055` |
+| `reviews` | Đánh giá của người đã nhận hàng, và đánh giá mẫu có dấu riêng | 10 | `backend/tori/models.py:1891` |
+| `review_changes` | Lịch sử ẩn, hiện đánh giá | 6 | `backend/tori/models.py:1939` |
 
 ```mermaid
 erDiagram
@@ -883,6 +1018,10 @@ erDiagram
         bigint credit_vnd "có thể trống"
         text note "có thể trống"
         uuid order_id FK,UK "có thể trống"
+        timestamptz expires_at "có thể trống"
+        bigint proposed_vnd "có thể trống"
+        text proposed_note "có thể trống"
+        uuid proposed_by FK "có thể trống"
         timestamptz requested_at
         timestamptz updated_at
         int revision
@@ -922,6 +1061,9 @@ erDiagram
         uuid author_id FK
         uuid id PK
         boolean hidden
+        boolean sample_shown "có thể trống"
+        text display_name "có thể trống"
+        timestamptz deleted_at "có thể trống"
         int rating
         text body
         timestamptz created_at
@@ -941,6 +1083,7 @@ erDiagram
     orders |o--o{ return_photos : "order_id"
     trade_ins |o--o{ return_photos : "trade_in_id"
     orders |o--o| trade_ins : "order_id"
+    users |o--o{ trade_ins : "proposed_by"
     stores ||--o{ trade_ins : "store_id"
     users ||--o{ trade_ins : "user_id"
     orders ||--o{ warranty_requests : "order_id"
@@ -959,9 +1102,10 @@ erDiagram
 ```
 <!-- /er -->
 
-- Mỗi chiếc hàng có nhiều nhất một yêu cầu trả đang sống (`backend/tori/models.py:1124`) và một yêu cầu bảo hành đang mở (`backend/tori/models.py:1665`).
-- Tiền trừ xe cũ chỉ có khi đã báo giá, và mỗi đơn dùng nhiều nhất một khoản (`backend/tori/models.py:1193`, `backend/tori/models.py:1200`).
-- Ảnh trả hàng và ảnh xe cũ lưu ngay trong bảng `return_photos` (`backend/tori/models.py:1184`).
+- Mỗi chiếc hàng có nhiều nhất một yêu cầu trả đang sống (`backend/tori/models.py:1348`) và một yêu cầu bảo hành đang mở (`backend/tori/models.py:1996`).
+- Tiền trừ xe cũ chỉ có khi đã báo giá, và mỗi đơn dùng nhiều nhất một khoản (`backend/tori/models.py:1417`, `backend/tori/models.py:1429`). Giá đang chờ quản trị viên duyệt nằm ở cột riêng, luôn kèm người đề nghị (`backend/tori/models.py:1424`).
+- Đánh giá mẫu luôn ở trạng thái ẩn đối với bản cũ, và có cột riêng để hiện kèm nhãn. Nhờ vậy bản không biết nhãn cũng không hiện nhầm (`backend/tori/models.py:1900`, `backend/tori/models.py:1907`).
+- Ảnh trả hàng và ảnh xe cũ lưu ngay trong bảng `return_photos` (`backend/tori/models.py:1408`).
 - Nhật ký giao xe không sửa, không xóa được (`backend/migrations/versions/f_handover.py:60`). Số khung giữ lịch sử, chỉ cột `holds` đổi (`backend/migrations/versions/f_frame_serials.py:61`).
 
 ## 2.8 Xưởng
@@ -969,15 +1113,15 @@ erDiagram
 <!-- er:xuong -->
 | Bảng | Nội dung | Số cột | Nơi khai báo |
 | --- | --- | --- | --- |
-| `services` | Dịch vụ của xưởng | 7 | `backend/tori/models.py:1271` |
-| `workshop_days` | Giờ mở cửa của xưởng theo ngày | 4 | `backend/tori/models.py:1283` |
-| `bookings` | Lịch hẹn xưởng | 20 | `backend/tori/models.py:1306` |
-| `booking_units` | Chiếc hàng cần lắp trong lịch hẹn | 3 | `backend/tori/models.py:1418` |
-| `assessments` | Lịch miễn phí: kiểm tra, chạy thử, bảo dưỡng năm đầu | 6 | `backend/tori/models.py:1342` |
-| `repair_quotes` | Các phiên bản báo giá sửa chữa | 10 | `backend/tori/models.py:1358` |
-| `repair_lines` | Dòng công việc trong báo giá | 4 | `backend/tori/models.py:1377` |
-| `repair_stock_movements` | Sổ kho do sửa chữa gây ra | 10 | `backend/tori/models.py:1392` |
-| `fit_notices` | Thông báo thu hồi xác nhận lắp vừa | 7 | `backend/tori/models.py:1430` |
+| `services` | Dịch vụ của xưởng | 8 | `backend/tori/models.py:1507` |
+| `workshop_days` | Giờ mở cửa của xưởng theo ngày | 4 | `backend/tori/models.py:1520` |
+| `bookings` | Lịch hẹn xưởng | 20 | `backend/tori/models.py:1543` |
+| `booking_units` | Chiếc hàng cần lắp trong lịch hẹn | 3 | `backend/tori/models.py:1655` |
+| `assessments` | Lịch miễn phí: kiểm tra, chạy thử, bảo dưỡng năm đầu | 6 | `backend/tori/models.py:1579` |
+| `repair_quotes` | Các phiên bản báo giá sửa chữa | 10 | `backend/tori/models.py:1595` |
+| `repair_lines` | Dòng công việc trong báo giá | 4 | `backend/tori/models.py:1614` |
+| `repair_stock_movements` | Sổ kho do sửa chữa gây ra | 10 | `backend/tori/models.py:1629` |
+| `fit_notices` | Thông báo thu hồi xác nhận lắp vừa | 7 | `backend/tori/models.py:1667` |
 
 ```mermaid
 erDiagram
@@ -988,6 +1132,7 @@ erDiagram
         int minutes
         bigint price_vnd
         boolean assessment
+        boolean active
         int revision
     }
     workshop_days {
@@ -1088,23 +1233,26 @@ erDiagram
 ```
 <!-- /er -->
 
-- Cột `bookings.state` là chữ tự do, không có `CHECK` liệt kê trạng thái như `orders.state` (`backend/tori/models.py:1306`, `backend/tori/models.py:1330`). Các trạng thái chiếm chỗ do Python liệt kê (`backend/tori/workshop.py:164`).
+- Cột `bookings.state` là chữ tự do, không có `CHECK` liệt kê trạng thái như `orders.state` (`backend/tori/models.py:1543`, `backend/tori/models.py:1567`). Các trạng thái chiếm chỗ do Python liệt kê (`backend/tori/workshop.py:164`).
 - Không có ràng buộc nào ở cơ sở dữ liệu cấm hai lịch chồng giờ. Việc đó do hàm `fits` kiểm tra sau khi khóa dòng ngày của xưởng (`backend/tori/workshop.py:176`, `backend/tori/workshop.py:133`).
-- `fit_pin` là chữ, chứa mã của `hardware_fit_evidence` nhưng không phải khóa ngoại. Nơi dùng phải đổi kiểu để so (`backend/tori/orders.py:251`).
+- `fit_pin` là chữ, chứa mã của `hardware_fit_evidence` nhưng không phải khóa ngoại. Nơi dùng phải đổi kiểu để so (`backend/tori/orders.py:279`).
 
 ## 2.9 Hỗ trợ và trợ lý
 
 <!-- er:ho-tro -->
 | Bảng | Nội dung | Số cột | Nơi khai báo |
 | --- | --- | --- | --- |
-| `support_threads` | Cuộc trò chuyện với nhân viên | 7 | `backend/tori/models.py:1467` |
-| `support_messages` | Tin nhắn | 7 | `backend/tori/models.py:1486` |
-| `support_hours` | Giờ hỗ trợ (một dòng) | 3 | `backend/tori/models.py:1583` |
-| `assistant_settings` | Công tắc và trần chi của trợ lý (một dòng) | 4 | `backend/tori/models.py:1503` |
-| `assistant_daily_spend` | Chi phí trợ lý theo ngày | 2 | `backend/tori/models.py:1519` |
-| `assistant_daily_turns` | Số lượt hỏi theo người và ngày | 3 | `backend/tori/models.py:1527` |
-| `assistant_turns` | Kết quả từng lượt hỏi, không có nội dung | 11 | `backend/tori/models.py:1536` |
-| `assistant_exchanges` | Các lượt gần nhất của một phiên, để hỏi tiếp | 6 | `backend/tori/models.py:1563` |
+| `support_threads` | Cuộc trò chuyện với nhân viên | 7 | `backend/tori/models.py:1704` |
+| `support_messages` | Tin nhắn | 7 | `backend/tori/models.py:1723` |
+| `support_hours` | Giờ hỗ trợ (một dòng) | 3 | `backend/tori/models.py:1883` |
+| `assistant_settings` | Công tắc và trần chi của trợ lý (một dòng) | 4 | `backend/tori/models.py:1740` |
+| `assistant_daily_spend` | Chi phí trợ lý theo ngày | 2 | `backend/tori/models.py:1760` |
+| `assistant_daily_turns` | Số lượt hỏi theo người và ngày | 4 | `backend/tori/models.py:1777` |
+| `assistant_turns` | Kết quả từng lượt hỏi, không có nội dung | 11 | `backend/tori/models.py:1789` |
+| `assistant_exchanges` | Các lượt gần nhất của một phiên, để hỏi tiếp | 6 | `backend/tori/models.py:1816` |
+| `assistant_address_keys` | Khóa của ngày để băm địa chỉ mạng | 2 | `backend/tori/models.py:1768` |
+| `knowledge_answers` | Câu trả lời nhân viên viết sẵn, hai ngôn ngữ | 7 | `backend/tori/models.py:1836` |
+| `knowledge_texts` | Các đoạn chữ để tìm câu trả lời gần đúng | 4 | `backend/tori/models.py:1862` |
 
 ```mermaid
 erDiagram
@@ -1145,6 +1293,7 @@ erDiagram
         date day PK
         uuid principal PK
         int turns
+        bigint nanodollars
     }
     assistant_turns {
         uuid id PK
@@ -1167,6 +1316,25 @@ erDiagram
         text answer
         jsonb product_ids
     }
+    assistant_address_keys {
+        date day PK
+        bytea key
+    }
+    knowledge_answers {
+        text key PK
+        text title_vi
+        text body_vi
+        text title_en
+        text body_en
+        boolean published
+        int revision
+    }
+    knowledge_texts {
+        bigint id PK
+        text source
+        text text
+        boolean question
+    }
     users |o--o{ support_threads : "claimant_id"
     users |o--o{ support_threads : "customer_id"
     orders |o--o{ support_threads : "order_id"
@@ -1176,10 +1344,11 @@ erDiagram
 ```
 <!-- /er -->
 
-- Cuộc trò chuyện thuộc về một tài khoản hoặc một đơn của khách vãng lai, không cả hai (`backend/tori/models.py:1470`).
-- Số thứ tự tin nhắn là một phần khóa chính. Mã do trình duyệt sinh chống gửi trùng (`backend/tori/models.py:1488`).
-- `assistant_turns` không giữ nội dung và không giữ tên người hỏi (`backend/tori/models.py:1537`). Câu hỏi đã lọc và câu trả lời nằm ở `assistant_exchanges`, xóa theo phiên (`backend/tori/models.py:1573`).
+- Cuộc trò chuyện thuộc về một tài khoản hoặc một đơn của khách vãng lai, không cả hai (`backend/tori/models.py:1707`).
+- Số thứ tự tin nhắn là một phần khóa chính. Mã do trình duyệt sinh chống gửi trùng (`backend/tori/models.py:1725`).
+- `assistant_turns` không giữ nội dung và không giữ tên người hỏi (`backend/tori/models.py:1790`). Câu hỏi đã lọc và câu trả lời nằm ở `assistant_exchanges`, xóa theo phiên (`backend/tori/models.py:1826`).
+- Số lượt theo địa chỉ mạng được đếm bằng mã băm, khóa băm đổi mỗi ngày và bị xóa khi hết ngày (`backend/tori/assistant_budget.py:77`, `backend/tori/assistant_budget.py:70`).
 
 ## 2.10 Migration
 
-Có 51 tệp trong `backend/migrations/versions/`. Các tệp đầu đánh số `0001` đến `0024`, các tệp sau mang tên tính năng. CI chạy đủ vòng: nâng lên, so với model, lùi về rỗng, nâng lại (`.github/workflows/ci.yml:79`, `.github/workflows/ci.yml:81`).
+Có 68 tệp trong `backend/migrations/versions/`, nối thành một chuỗi, đầu chuỗi là `f_bank_transfer`. Các tệp đầu đánh số `0001` đến `0024`, các tệp sau mang tên tính năng. CI chạy đủ vòng: nâng lên, so với model, lùi về rỗng, nâng lại (`.github/workflows/ci.yml:79`, `.github/workflows/ci.yml:81`).
