@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { ShoppingBag } from "lucide-react";
-import { changeCartLine, getCart, getProducts, priceText, removeCartService, ShopApiError } from "./api";
+import { changeCartLine, getCart, getProducts, priceText, removeCartService, shopRequest, ShopApiError } from "./api";
 import type { Cart, CartLine, Currency, Locale, ProductCard } from "./api";
 import { cutouts, finishCutout } from "./cutouts";
 import { ProductPhoto } from "./media";
@@ -16,24 +16,30 @@ import { Loading, Nothing, WaitButton } from "./states";
 
 type Display = { locale: Locale; currency: Currency };
 
+/** Reloading does not help: only a customer or a guest has a cart. */
+export const staffCart = {
+  vi: "Tài khoản nhân viên không có giỏ hàng. Hãy đăng xuất ở trang Tài khoản để mua hàng.",
+  en: "Staff accounts have no cart. Sign out on the Account page to shop.",
+};
+
 const messages = {
   vi: {
     title: "Giỏ hàng", page: "Xem giỏ hàng", close: "Đóng", empty: "Giỏ hàng đang trống.", add: "Thêm vào giỏ", addLoose: "Thêm vào giỏ (không lắp đặt)",
-    busy: "Đang cập nhật giỏ hàng…", error: "Không thể xác nhận giỏ hàng. Hãy tải lại trước khi chỉnh sửa.", retry: "Tải lại giỏ hàng", changed: "Giỏ hàng đã thay đổi. Hãy xem lại rồi thử lại.",
+    busy: "Đang cập nhật giỏ hàng…", error: "Không thể xác nhận giỏ hàng. Hãy tải lại trước khi chỉnh sửa.", staff: staffCart.vi, retry: "Tải lại giỏ hàng", changed: "Giỏ hàng đã thay đổi. Hãy xem lại rồi thử lại.",
     stockChanged: "Tồn kho đã thay đổi. Hãy xem lại số lượng.", priceUnknown: "Giá chưa xác minh.", perUnit: "mỗi sản phẩm", noHold: "Thêm vào giỏ không giữ hàng.",
     remove: "Xóa", decrease: "Giảm số lượng", increase: "Tăng số lượng", quantity: "Số lượng", stock: (count: number) => `Còn ${count} sản phẩm`,
     added: "Đã thêm vào giỏ hàng.", partial: (count: number, total: number) => `${count}/${total} món đã có trong giỏ; các món còn lại chưa thêm được.`, services: "Dịch vụ xưởng", noStock: "Không đủ hàng cho số lượng đã chọn.", full: "Giỏ đã đủ 10 món khác nhau. Hãy đặt đơn này trước.",
   },
   en: {
     title: "Cart", page: "View cart", close: "Close", empty: "Your cart is empty.", add: "Add to cart", addLoose: "Add to cart (unfitted)",
-    busy: "Updating cart…", error: "Could not confirm your cart. Refresh it before editing.", retry: "Refresh cart", changed: "Your cart changed. Review it and try again.",
+    busy: "Updating cart…", error: "Could not confirm your cart. Refresh it before editing.", staff: staffCart.en, retry: "Refresh cart", changed: "Your cart changed. Review it and try again.",
     stockChanged: "Stock changed. Review your quantity.", priceUnknown: "Price unverified.", perUnit: "per item", noHold: "Adding items to your cart does not reserve them.",
     remove: "Remove", decrease: "Decrease quantity", increase: "Increase quantity", quantity: "Quantity", stock: (count: number) => `${count} in stock`,
     added: "Added to your cart.", partial: (count: number, total: number) => `${count} of ${total} items are in your cart; the rest could not be added.`, services: "Workshop services", noStock: "Not enough stock for the selected quantity.", full: "Your cart already holds 10 different items. Order these first.",
   },
 };
 
-type CartNotice = "error" | "changed" | "stockChanged" | "full" | "priceUnknown";
+type CartNotice = "error" | "staff" | "changed" | "stockChanged" | "full" | "priceUnknown";
 
 function useCartState() {
   const [cart, setCart] = useState<Cart>();
@@ -77,7 +83,7 @@ function useCartState() {
       } else {
         publish();
       }
-      setNotice("error");
+      setNotice(error instanceof ShopApiError && error.code === "customer_session_required" ? "staff" : "error");
       return false;
     } finally {
       if (started === generation.current) {
@@ -179,6 +185,19 @@ function useCards(locale: Locale) {
   return cards;
 }
 
+/** Both names of each workshop service by its code, asked for only when the cart holds one. */
+function useServiceNames(needed: boolean) {
+  const [names, setNames] = useState<Map<string, Record<`name_${Locale}`, string>>>();
+  useEffect(() => {
+    if (!needed) return;
+    let active = true;
+    void shopRequest<{ services: ({ code: string } & Record<`name_${Locale}`, string>)[] }>("/services")
+      .then(({ services }) => { if (active) setNames(new Map(services.map((service) => [service.code, service]))); }, () => {});
+    return () => { active = false; };
+  }, [needed]);
+  return names;
+}
+
 const linePhoto = ({ product_slug: slug, options }: CartLine) => slug ? finishCutout(slug, options.finish === "standard" ? undefined : options.finish) ?? slug : "";
 
 function CartContents({ locale, currency, cards, onNavigate }: Display & { cards?: Map<string, ProductCard>; onNavigate?: () => void }) {
@@ -187,6 +206,7 @@ function CartContents({ locale, currency, cards, onNavigate }: Display & { cards
   const vi = locale === "vi";
   const list = useRef<HTMLUListElement>(null);
   useReflow(list, cart);
+  const serviceNames = useServiceNames(!!cart?.services.length);
   return <>
     {busy && cart && <p role="status" className="sr-only">{text.busy}</p>}
     {busy && !cart && <Loading locale={locale} rows={2} />}
@@ -231,7 +251,7 @@ function CartContents({ locale, currency, cards, onNavigate }: Display & { cards
     {!!cart?.services.length && <section>
       <h2>{text.services}</h2>
       <ul className="cart-lines">{cart.services.map((service) => <li className="cart-service" key={service.id}>
-        <strong>{service.service}</strong>
+        <strong>{serviceNames?.get(service.service)?.[`name_${locale}`] ?? text.services}</strong>
         <p><time dateTime={service.starts_at}>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(service.starts_at))}</time></p>
         <WaitButton variant="ghost" busy={busy} onClick={() => void run(() => removeCartService(cart.checkout_id, cart.revision, service.id))}>{text.remove}</WaitButton>
       </li>)}</ul>

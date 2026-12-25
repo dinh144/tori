@@ -41,3 +41,23 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test("the stock list groups sizes and colours under their product, in words and in pages", async ({ page }) => {
+  await page.goto("/stores");
+  const stock = page.getByRole("region", { name: "Thành phố Hồ Chí Minh" });
+  const products = stock.getByRole("heading").filter({ has: page.getByRole("button") });
+  await expect(products.first()).toBeVisible();
+  expect(await products.count()).toBe(20);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(3500);
+  const bell = stock.getByRole("button", { name: /^Bell Sidetrack II/ });
+  await expect(bell).toHaveAttribute("aria-expanded", "false");
+  await bell.focus();
+  await page.keyboard.press("Enter");
+  const versions = stock.getByRole("listitem");
+  await expect(versions.first()).toContainText(/^Một cỡ, \S.* · \d+ sản phẩm/);
+  await expect(versions.filter({ hasText: "TORI-BELL-SIDETRACK-2-1" })).toHaveCount(1);
+  await stock.getByRole("button", { name: "Trang sau" }).click();
+  await expect(bell).toHaveCount(0);
+  await expect(stock.getByRole("heading", { name: "Tồn kho có thể bán" })).toBeFocused();
+  await expect(stock.getByRole("button", { name: "Trang trước" })).toBeEnabled();
+});

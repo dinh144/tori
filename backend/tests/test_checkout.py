@@ -2211,7 +2211,25 @@ def test_stock_balances_distinguish_held_zero_low_and_unrecorded(
         assert staff.get(f"/api/admin/stock-balances/{other}").status_code == 404
         assert admin.get(f"/api/admin/stock-balances/{other}").status_code == 200
         assert staff.get(path, params={"level": "unknown"}).status_code == 422
-        assert balance("low") == {"sku": sku, "sellable": 1, "level": "low"}
+        with Session(database_engine()) as db:
+            [names] = db.execute(
+                select(Variant.options, Product.id)
+                .join(Product, Product.id == Variant.product_id)
+                .where(Variant.sku == sku)
+            )
+            named = {
+                "name": db.scalar(
+                    select(ProductTranslation.name).where(
+                        ProductTranslation.product_id == names.id,
+                        ProductTranslation.locale == "vi",
+                    )
+                ),
+                "options": names.options,
+            }
+        assert balance("low") == {"sku": sku, "sellable": 1, "level": "low", **named}
+        [lot] = staff.get(f"/api/admin/stock/{store}", params={"sku": sku}).json()
+        # Goods without a name in this language still count.
+        assert lot["name"] == named["name"] and lot["options"] == named["options"]
         monkeypatch.delenv("TORI_LOW_STOCK_THRESHOLD")
         available: list[dict[str, Any]] = []
         for offset in count(0, 50):
@@ -2222,7 +2240,12 @@ def test_stock_balances_distinguish_held_zero_low_and_unrecorded(
             if not disabled["items"]:
                 break
             available += disabled["items"]
-        assert {"sku": sku, "sellable": 1, "level": "available"} in available
+        assert {
+            "sku": sku,
+            "sellable": 1,
+            "level": "available",
+            **named,
+        } in available
         monkeypatch.setenv("TORI_LOW_STOCK_THRESHOLD", "2")
         with Session(database_engine()) as db, db.begin():
             variant = db.scalar(select(Variant).where(Variant.sku == sku))
@@ -7352,6 +7375,31 @@ def test_handover_ownership_and_scope(
     cards = client.get("/api/me/bikes").json()
     assert len(cards) == 1 and cards[0]["bike_unit_id"] == bike
     assert cards[0]["events"] == []
+
+    def poster() -> str | None:
+        media = client.get("/api/me/bikes").json()[0]["media"]
+        assert media is None or media["glb_path"] is None
+        return media and str(media["poster_path"])
+
+    # Without reviewed media: the photo it was sold with, else the one the shop has.
+    assert poster() is None
+    with Session(database_engine()) as db, db.begin():
+        line = db.scalars(select(OrderLine).where(OrderLine.order_id == order_id)).one()
+        product = db.get_one(Product, db.get_one(Variant, line.variant_id).product_id)
+        product.provenance = {
+            **product.provenance,
+            "photos": [
+                {"url": "/photos/example/1.webp", "color": "another"},
+                {"url": "/photos/example/2.webp", "color": line.finish},
+            ],
+        }
+    assert poster() == "/photos/example/2.webp"
+    with Session(database_engine()) as db, db.begin():
+        line = db.scalars(select(OrderLine).where(OrderLine.order_id == order_id)).one()
+        line.photos = [
+            {"url": "/api/catalogue/photos/sold", "alt_vi": "", "alt_en": ""}
+        ]
+    assert poster() == "/api/catalogue/photos/sold"
     parts_path = f"/api/me/bikes/{bike}/parts"
     add_path = f"/api/me/bikes/{bike}/items"
     assert client.get(parts_path).json() == []

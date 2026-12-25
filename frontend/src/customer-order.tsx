@@ -43,7 +43,7 @@ interface Order {
   shipments: { id: string; store_id: number; status: string; promised_on: string; tracking: string | null; cash_delivery_attempts?: number }[];
   transfers: { id: string; status: string }[];
   refunds: { amount_minor: number; status: string; includes_delivery_fee: boolean }[];
-  workshop: { id: string; name: string; starts_at: string; state: string; net_minor: number }[];
+  workshop: { id: string; name: string; name_en?: string; name_vi?: string; starts_at: string; state: string; net_minor: number }[];
   aftercare: Aftercare;
   workshop_management: boolean;
 }
@@ -230,7 +230,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
           </form> : slotsFailed ? <p role="alert">{locale === "vi" ? "Không tải được giờ nhận hàng. Hãy cập nhật đơn hàng để thử lại." : "Could not load the pickup times. Refresh the order to try again."}</p> : slots ? <p>{text.noSlots}</p> : <Loading locale={locale} rows={1} />)}
           {bookFailed && <p role="alert">{text.retry}</p>}
         </>}
-        {order.workshop.length > 0 && <><h2>{text.workshop}</h2><ul>{order.workshop.map((visit) => <li key={visit.id}>{visit.name} · {time(visit.starts_at)} · {status(visit.state)} · {money(visit.net_minor)}{order.workshop_management && visit.state === "booked" && <> · <Link to={`/workshop/bookings/${visit.id}`}>{locale === "vi" ? "Quản lý lịch hẹn" : "Manage visit"}</Link></>}</li>)}</ul></>}
+        {order.workshop.length > 0 && <><h2>{text.workshop}</h2><ul>{order.workshop.map((visit) => <li key={visit.id}>{visit[`name_${locale}`] || visit.name} · {time(visit.starts_at)} · {status(visit.state)} · {money(visit.net_minor)}{order.workshop_management && visit.state === "booked" && <> · <Link to={`/workshop/bookings/${visit.id}`}>{locale === "vi" ? "Quản lý lịch hẹn" : "Manage visit"}</Link></>}</li>)}</ul></>}
         {order.refunds.length > 0 && <><h2>{text.refunds}</h2><ul>{order.refunds.map((refund, index) => <li key={index}>{money(refund.amount_minor)} · {refundStatus(refund.status, locale)}{refund.includes_delivery_fee && ` · ${locale === "vi" ? "Bao gồm phí giao hàng" : "Includes delivery fee"}`}</li>)}</ul></>}
         {order.aftercare && <CustomerAftercare locale={locale} path={path} order={order} stores={stores} money={money} time={time} refreshVersion={version} reload={async () => {
           setOrder(await shopRequest<Order>(path));

@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.accents import fold, folded
+from tori.address import normalize_email
 from tori.admin_audit import AuditAction, audit_change
 from tori.auth import current_user, require_origin
 from tori.catalogue import Kind
@@ -164,6 +165,9 @@ def audit_log(
     user: Operator,
     response: Response,
     actor_id: UUID | None = None,
+    actor_email: Annotated[
+        str | None, Query(max_length=320, pattern=r"^[^\x00]*$")
+    ] = None,
     action: AuditAction | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
@@ -182,6 +186,10 @@ def audit_log(
     query = select(AdminAuditEvent).order_by(AdminAuditEvent.id.desc()).limit(limit + 1)
     if actor_id is not None:
         query = query.where(AdminAuditEvent.actor_id == actor_id)
+    if actor_email is not None:
+        query = query.join(User, User.id == AdminAuditEvent.actor_id).where(
+            User.email == normalize_email(actor_email)
+        )
     if action is not None:
         query = query.where(AdminAuditEvent.action == action)
     if since is not None:

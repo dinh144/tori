@@ -61,6 +61,23 @@ test("change log filters and pages with the keyboard", async ({ page }, info) =>
   }
 });
 
+for (const [locale, field, filter] of [["vi", "Email hoặc mã người thực hiện", "Lọc"], ["en", "Actor email or ID", "Filter"]]) test(`the change log is filtered by the email it shows in ${locale}`, async ({ page }) => {
+  const actor = "fc9aa5b0-6da9-4daf-8a83-56dace17bf45";
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  const asked: string[] = [];
+  await page.route((url) => url.pathname === "/api/admin/audit", (route) => {
+    asked.push(new URL(route.request().url()).search);
+    return route.fulfill({ json: { entries: [], next_before: null } });
+  });
+  await page.goto("/admin/audit");
+  for (const [typed, sent] of [["staff@example.test", "?actor_email=staff%40example.test"], [actor, `?actor_id=${actor}`]]) {
+    await page.getByLabel(field).fill(typed);
+    await page.getByRole("button", { name: filter }).click();
+    await expect.poll(() => asked.at(-1)).toBe(sent);
+  }
+});
+
 for (const [locale, lines] of [
   ["vi", ["Báo giá thu cũ", /^Khoản thu cũ: không có → 2\.000\.000\s₫$/, /^Khoản thu cũ: 2\.000\.000\s₫ → 1\.500\.000\s₫$/, "Từ chối thu cũ", /^Khoản thu cũ: 1\.500\.000\s₫ → không có$/]],
   ["en", ["Quote trade-in", "Trade-in credit: none → ₫2,000,000", "Trade-in credit: ₫2,000,000 → ₫1,500,000", "Decline trade-in", "Trade-in credit: ₫1,500,000 → none"]],

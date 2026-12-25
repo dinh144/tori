@@ -33,6 +33,7 @@ import { StaffCalendar, StaffStock, StaffUsers } from "./staff-operations";
 import { AdminDiscounts } from "./admin-discounts";
 import { AdminServices } from "./admin-services";
 import { request, RequestError, useAdminData } from "./staff-request";
+import { day } from "./warranty";
 import { AssessmentDesk } from "./workshop";
 import { TradeInDesk } from "./trade-in";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
@@ -147,7 +148,7 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
             </select></label>
             {data.provenance.id && <p>
               {data.provenance.price
-                ? `${new Intl.NumberFormat(locale, { style: "currency", currency: "VND" }).format(data.provenance.price.vnd)} · ${data.provenance.price.source.accessed_on}`
+                ? `${new Intl.NumberFormat(locale, { style: "currency", currency: "VND" }).format(data.provenance.price.vnd)} · ${day(data.provenance.price.source.accessed_on, locale)}`
                 : vi ? "Giá chưa xác minh" : "Price unverified"}
               {data.provenance.official_logo === null && (vi ? " · Logo chưa xác minh" : " · Logo unverified")}
             </p>}
@@ -224,7 +225,7 @@ function AssistantSettings({ locale }: { locale: Locale }) {
           <Input name="daily" type="number" min="0" max="100" step="0.01" defaultValue={data.daily_nanodollars === null ? "" : data.daily_nanodollars / 1e9} /></label>
         <label>{vi ? "Mức chi tối đa mỗi tháng (US$)" : "Monthly spending cap (US$)"}
           <Input name="monthly" type="number" min="0" max="100" step="0.01" defaultValue={data.monthly_nanodollars === null ? "" : data.monthly_nanodollars / 1e9} /></label>
-        <small>{vi ? "Để trống là không giới hạn." : "Leave empty for no cap."}</small>
+        <small className="mb-2 block">{vi ? "Để trống là không giới hạn." : "Leave empty for no cap."}</small>
         <WaitButton type="submit" busy={saving}>{vi ? "Lưu mức chi" : "Save caps"}</WaitButton>
       </form>
     </>}

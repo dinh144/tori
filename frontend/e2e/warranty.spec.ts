@@ -95,6 +95,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto("/me/bikes");
     await expect(page.getByText(vi ? "Số khung: K1234" : "Frame serial: K1234")).toBeVisible();
     await expect(page.getByText(vi ? "Số khung: chưa ghi nhận" : "Frame serial: not recorded")).toBeVisible();
+    // Two links in a row need a gap, or they read as one.
+    const card = page.locator("article, section, li").filter({ has: page.getByRole("link", { name: vi ? "Phiếu bàn giao" : "Handover Card" }) }).last();
+    await expect(card).toContainText(vi ? "yêu cầu bảo hành · Phiếu bàn giao" : "warranty requests · Handover Card");
   });
 }
 
@@ -123,6 +126,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto(`/orders/${order}`);
     await page.getByText(vi ? "Gửi yêu cầu bảo hành" : "Request warranty service").press("Enter");
     await page.getByLabel(vi ? "Mô tả lỗi" : "Describe the fault").fill("The headset creaks");
+    await expect(page.locator(".order-warranty p[role=alert]")).toHaveCount(0);
     const send = page.getByRole("button", { name: vi ? "Gửi yêu cầu" : "Send request", exact: true });
     await send.click();
     await expect(page.getByText(vi ? /Hãy bấm gửi lại/ : /Send it again/)).toBeVisible();

@@ -28,13 +28,13 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
       const level = new URL(route.request().url()).searchParams.get("level");
       const items = [
         { sku: "TEST-A", sellable: 0, level: "zero" },
-        { sku: "TEST-B", sellable: 2, level: "low" },
+        { sku: "TEST-B", sellable: 2, level: "low", name: "Fizik Kudo MIPS", options: { size: "M", finish: "White" } },
         { sku: "TEST-C", sellable: null, level: "unrecorded" },
       ];
       return route.fulfill({ json: { low_threshold: 2, items: level ? items.filter((item) => item.level === level) : items } });
     });
     await page.route((url) => url.pathname === "/api/admin/stock/1", (route) => route.fulfill({ json: [
-      { sku: "TEST-B", lot: "TEST-LOT", on_hand: 3, held: 1, revision: 2 },
+      { sku: "TEST-B", lot: "TEST-LOT", on_hand: 3, held: 1, revision: 2, name: "Fizik Kudo MIPS", options: { size: "M", finish: "White" } },
     ] }));
 
     const fitsViewport = () => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -61,11 +61,14 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     await page.getByLabel(vi ? "Mức tồn kho" : "Stock level").selectOption("low");
     await expect(page.getByText(vi ? "Sắp hết hàng · 2" : "Low stock · 2", { exact: true })).toBeVisible();
     await expect(page.getByText("TEST-A", { exact: true })).toHaveCount(0);
+    const goods = vi ? "Cỡ M, White" : "Size M, White";
+    await expect(page.getByRole("listitem").filter({ hasText: "TEST-B" })).toContainText(`Fizik Kudo MIPS · ${goods}`);
     const lot = page.getByRole("button", { name: vi ? "Xem lô TEST-B" : "View lots TEST-B" });
     await lot.focus();
     await lot.press("Enter");
     await expect(page.getByLabel(vi ? "Lọc lô theo SKU" : "Filter lots by SKU")).toBeFocused();
     await expect(page.getByRole("heading", { name: "TEST-B · TEST-LOT" })).toBeVisible();
+    await expect(page.locator(".admin-panel").filter({ hasText: "TEST-B · TEST-LOT" })).toContainText(`Fizik Kudo MIPS · ${goods}`);
   });
 }
 

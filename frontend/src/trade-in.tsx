@@ -44,7 +44,13 @@ export const handoverNote = (locale: Locale, pickup?: boolean) => {
 };
 
 async function upload(file: File) {
-  const response = await fetch("/api/trade-in-photos", { method: "POST", credentials: "same-origin", body: file, headers: { "Content-Type": "application/octet-stream" } });
+  const send = () => fetch("/api/trade-in-photos", { method: "POST", credentials: "same-origin", body: file, headers: { "Content-Type": "application/octet-stream" } });
+  let response = await send();
+  // The server processes one photo at a time and answers 503 to the others.
+  if (response.status === 503) {
+    await new Promise((done) => setTimeout(done, 1000));
+    response = await send();
+  }
   if (!response.ok) throw new ShopApiError(response.status);
   return (await response.json() as { id: string }).id;
 }

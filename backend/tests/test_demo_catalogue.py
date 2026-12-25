@@ -94,6 +94,11 @@ def test_one_command_makes_an_empty_database_sellable(empty_database: None) -> N
         "workshop_days": 56,
         "users": 4,
     }
+    with database_engine().connect() as db:
+        codes = db.scalars(
+            text("SELECT code FROM product_categories WHERE code IN (name_vi, name_en)")
+        ).all()
+    assert codes == [], "a category shows its code as its name"
 
     with TestClient(app, base_url=origin) as client:
         for email, role, _, variable in accounts:

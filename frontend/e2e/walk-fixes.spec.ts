@@ -109,3 +109,160 @@ test("the size text covers the rim line, the rate line keeps the margin and blac
   await expect(credit).toBeVisible();
   expect.soft((await credit.boundingBox())!.x).toBeGreaterThanOrEqual(16);
 });
+
+test("the pages of a Google or Facebook sign-up speak Vietnamese", async ({ page }) => {
+  await page.goto("/account/social-check");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Kiểm tra email để tiếp tục");
+  await page.goto("/account/social-confirm");
+  await expect(page.locator("main")).toContainText("Hãy mở liên kết trong email để tiếp tục.");
+  for (const [status, message] of [[409, "Hãy mở liên kết này trên chính trình duyệt bạn đã dùng để bắt đầu đăng ký."], [400, "Không thể xác nhận liên kết này. Quay lại đăng nhập"]] as const) {
+    await page.route("**/api/auth/social/confirm", (route) => route.fulfill({ status, json: {} }));
+    await page.goto("/account/social-check");
+    await page.goto("/account/social-confirm#token=fixture");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Xác nhận email của bạn");
+    await expect(page.locator("main")).toContainText("Chỉ xác nhận nếu chính bạn đã bắt đầu đăng ký tài khoản này.");
+    await page.getByRole("button", { name: "Xác nhận" }).click();
+    await expect(page.getByRole("alert")).toHaveText(message);
+  }
+});
+
+test("only an order with a bike links to a handover card", async ({ page }) => {
+  const row = { state: "kept", cancelled: false, currency: "VND", total_minor: 295000 };
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
+  await page.route("**/api/me/orders", (route) => route.fulfill({ json: [{ ...row, order_id: "bottle", has_bike: false }, { ...row, order_id: "bike", has_bike: true }] }));
+  await page.goto("/account");
+  await expect(page.getByRole("link", { name: "Phiếu bàn giao" })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Phiếu bàn giao" })).toHaveAttribute("href", "/orders/bike/handover");
+});
+
+for (const [locale, bike, visit] of [
+  ["vi", "20 thg 12, 2026 · Escape 3 · 3 sản phẩm", "24 thg 12, 2026 · Kiểm tra nhanh"],
+  ["en", "Dec 20, 2026 · Escape 3 · 3 items", "Dec 24, 2026 · Quick check"],
+]) test(`the account list names an order by its day and goods in ${locale}`, async ({ page }) => {
+  const row = { state: "kept", cancelled: false, has_bike: false, currency: "VND", total_minor: 295000 };
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
+  await page.route("**/api/me/orders", (route) => route.fulfill({ json: [
+    { ...row, order_id: "goods", placed_at: "2026-12-19T18:00:00Z", name_en: "Escape 3", name_vi: "Escape 3", item_count: 3 },
+    { ...row, order_id: "visit", placed_at: "2026-12-24T03:00:00Z", name_en: "Quick check", name_vi: "Kiểm tra nhanh", item_count: 0 },
+    { ...row, order_id: "old", placed_at: null, name_en: null, name_vi: null, item_count: 0 },
+  ] }));
+  await page.goto("/account");
+  const list = page.locator(".account-orders > li");
+  await expect(list.getByRole("link")).toHaveText([bike, visit, "old"]);
+  await expect(list.first()).toContainText("goods");
+});
+
+test("the day of the exchange rate and of a checked price reads like every other date", async ({ page }) => {
+  await dollars(page);
+  await page.goto("/bikes");
+  await expect(page.locator("main small time")).toHaveText("Dec 25, 2026");
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/products/bike?*", (route) => route.fulfill({ json: { slug: "bike", kind: "bike", category: "city", lifecycle: "active", revision: 1, translations: {}, stock: [],
+    provenance: { id: "bike", price: { vnd: 19900000, source: { accessed_on: "2026-12-15" } } } } }));
+  await page.goto("/admin/products/bike");
+  await expect(page.locator(".admin-panel p").filter({ hasText: "19,900,000" })).toContainText("Dec 15, 2026");
+});
+
+test("the cart names a workshop service, not its code", async ({ page }) => {
+  await page.route("**/api/cart", (route) => route.fulfill({ json: { checkout_id: "fixture", revision: 2, usd_rate: null, lines: [],
+    services: [{ id: "visit", service: "quick-check", store_id: 1, starts_at: "2099-06-01T03:00:00Z" }] } }));
+  await page.goto("/cart");
+  await expect(page.locator(".cart-service strong")).toHaveText("Kiểm tra nhanh");
+  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await expect(page.locator(".cart-service strong")).toHaveText("Quick Check");
+});
+
+test("choosing a workshop service brings its times into view", async ({ page }) => {
+  await page.goto("/workshop");
+  await page.getByRole("button", { name: "Chọn Lắp ráp và kiểm tra" }).click();
+  await expect(page.getByRole("region", { name: "Chọn lịch hẹn" }).getByRole("heading")).toBeInViewport();
+});
+
+test("the desk shows whole buttons in a long support queue", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+  const threads = Array.from({ length: 8 }, (_, index) => ({ id: `${index}0000000-0000-4000-8000-000000000001`, assigned: false, position: index + 1, closed: false, created_at: "2026-12-25T02:00:00Z" }));
+  await page.route("**/api/support/**", (route) => route.fulfill({ json: route.request().url().endsWith("/hours")
+    ? { revision: 0, week: Array(7).fill(null), holidays: {} } : { role: "staff", order_id: null, threads, open: false, next_open: null } }));
+  await page.goto("/admin/support");
+  const queued = page.locator(".support-layout aside button");
+  await expect(queued).toHaveCount(8);
+  for (const button of await queued.all()) expect(await button.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+test("the desk brings a chosen booking into view", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+  const booking = (index: number) => ({ id: `visit-${index}`, service_code: "test-ride", name: "Test Ride", name_vi: "Đạp thử xe", name_en: "Test Ride", state: "booked", revision: 1, starts_at: "2099-06-01T03:00:00Z", ends_at: "2099-06-01T03:30:00Z" });
+  await page.route("**/api/admin/workshop/assessments?*", (route) => route.fulfill({ json: Array.from({ length: 30 }, (_, index) => booking(index)) }));
+  await page.goto("/admin/workshop/assessments");
+  await page.getByRole("button", { name: /visit-0$/ }).click();
+  await expect(page.getByRole("heading", { level: 2, name: /^Đạp thử xe/ })).toBeInViewport();
+});
+
+test("a signed-in member of staff learns why the cart does not open", async ({ page }) => {
+  await page.route("**/api/cart", (route) => route.fulfill({ status: 401, json: { detail: { code: "customer_session_required" } } }));
+  for (const path of ["/cart", "/checkout"]) {
+    await page.goto(path);
+    await expect(page.locator("main")).toContainText("Tài khoản nhân viên không có giỏ hàng. Hãy đăng xuất ở trang Tài khoản để mua hàng.");
+    await expect(page.getByRole("button", { name: "Tải lại giỏ hàng" })).toHaveCount(0);
+  }
+});
+
+for (const [locale, wrong, broken] of [
+  ["vi", "Email hoặc mật khẩu chưa đúng. Hãy thử lại, hoặc chọn “Quên mật khẩu?” bên dưới.", "Chưa đăng nhập được. Hãy thử lại sau ít phút."],
+  ["en", "The email address or password is not right. Try again, or choose “Forgot your password?” below.", "Could not sign you in. Try again in a few minutes."],
+] as const) test(`a refused sign-in says what to do and not whether the account exists in ${locale}`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  let status = 401;
+  await page.route("**/api/auth/login", (route) => route.fulfill({ status, json: { detail: "" } }));
+  await page.goto("/account/login");
+  await page.locator("input[name=email]").fill("buyer@example.test");
+  await page.locator("input[name=password]").fill("a wrong password");
+  await page.locator("form button[type=submit]").click();
+  await expect(page.getByRole("alert")).toHaveText(wrong);
+  status = 429;
+  await page.locator("form button[type=submit]").click();
+  await expect(page.getByRole("alert")).toHaveText(broken);
+});
+
+test("rescheduling opens on the day of the visit, or today when that day is over", async ({ page }) => {
+  const visit = { id: "visit", name: "Quick Check", store_id: 1, store_name_en: "Hanoi", store_name_vi: "Hà Nội", service_code: "quick-check", revision: 1, state: "booked" };
+  const days: (string | null)[] = [];
+  await page.route("**/api/workshop/availability?*", (route) => {
+    days.push(new URL(route.request().url()).searchParams.get("day"));
+    return route.fulfill({ json: { starts_at: [], service_revision: 1 } });
+  });
+  const date = page.locator("input[type=date]");
+  // 18:00 UTC is already the next day in Vietnam.
+  await page.route("**/api/bookings/visit", (route) => route.fulfill({ json: { ...visit, starts_at: "2099-06-01T18:00:00Z", ends_at: "2099-06-01T18:30:00Z" } }));
+  await page.goto("/workshop/bookings/visit");
+  await page.getByRole("button", { name: "Đổi lịch" }).click();
+  await expect(date).toHaveValue("2099-06-02");
+  await expect.poll(() => [...new Set(days)]).toEqual(["2099-06-02"]);
+  await page.route("**/api/bookings/visit", (route) => route.fulfill({ json: { ...visit, starts_at: "2020-06-01T03:00:00Z", ends_at: "2020-06-01T03:30:00Z" } }));
+  await page.reload();
+  await page.getByRole("button", { name: "Đổi lịch" }).click();
+  await expect(date).toHaveValue((await date.getAttribute("min"))!);
+});
+
+for (const [answers, notice] of [
+  [[503, 201], "Đã gửi yêu cầu. Báo giá của cửa hàng sẽ hiện ở đây."],
+  [[503, 503], "Không thể hoàn tất yêu cầu. Chưa có gì thay đổi, hãy thử lại."],
+  [[415], "Hãy kiểm tra lại thông tin. Ảnh phải là JPEG hoặc PNG, tối đa 8 MiB và 4096 px mỗi chiều."],
+] as const) test(`a trade-in photo that gets ${answers.join(", ")} is sent ${answers.length} times`, async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
+  await page.route("**/api/me/orders", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/trade-ins", (route) => route.fulfill({ status: 201, json: {} }));
+  let sent = 0;
+  await page.route("**/api/trade-in-photos", (route) => route.fulfill({ status: answers[sent++] ?? 500, json: { id: "photo" } }));
+  await page.goto("/account");
+  const form = page.getByRole("region", { name: "Thu cũ đổi mới" });
+  await form.locator("input[name=bike]").fill("Giant Escape 2019");
+  await form.getByLabel("Tình trạng").fill("Used");
+  await form.locator("input[type=file]").setInputFiles({ name: "bike.jpg", mimeType: "image/jpeg", buffer: Buffer.from("photo") });
+  await form.getByRole("button", { name: "Gửi yêu cầu báo giá" }).click();
+  await expect(form).toContainText(notice);
+  expect(sent).toBe(answers.length);
+});

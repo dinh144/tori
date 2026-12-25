@@ -1,7 +1,7 @@
 import { defineTheme } from "@astryxdesign/core/theme";
 
 const idle = ':is([aria-disabled="true"]):not([aria-busy="true"])';
-const pressed = ':is([aria-pressed="true"])';
+const pressed = ':is([aria-pressed="true"], [role="tab"][aria-selected="true"])';
 const disabled = { opacity: "1", color: "var(--muted)", backgroundColor: "var(--panel)", borderColor: "var(--border)" };
 const chosen = { color: "var(--on-chosen)", backgroundColor: "var(--chosen)", borderColor: "var(--chosen)" };
 const plain = {

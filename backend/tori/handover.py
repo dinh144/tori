@@ -14,7 +14,13 @@ from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import audit_change
-from tori.catalogue import media_view, variant_media_id
+from tori.catalogue import (
+    catalogue_poster,
+    media_view,
+    photo_query,
+    photo_url,
+    variant_media_id,
+)
 from tori.checkout import (
     CartItem,
     CartVersion,
@@ -395,6 +401,28 @@ def owned_orders(user_id: UUID) -> Select[Order]:
     )
 
 
+def shop_photo(db: Session, line: OrderLine) -> dict[str, Any] | None:
+    """The photo a bike was sold with, else the one that the shop shows now."""
+    product = db.scalars(
+        select(Product).join(Variant).where(Variant.id == line.variant_id)
+    ).one()
+    if line.photos:
+        path: str | None = line.photos[0]["url"]
+    elif photo := db.scalar(photo_query(product.id).limit(1)):
+        path = photo_url(photo.id)
+    else:
+        path = catalogue_poster(product, line.finish)
+    if not path:
+        return None
+    return {
+        "poster_path": path,
+        "angle_paths": [],
+        "glb_path": None,
+        "usdz_path": None,
+        "reference_size": None,
+    }
+
+
 def card(
     db: Session, order: Order, bike: OrderUnit, line: OrderLine, when: datetime
 ) -> dict[str, Any]:
@@ -432,7 +460,9 @@ def card(
         "revision": revision(db, order, bike, line),
         "received_at": when,
         "active": active,
-        "media": media_view(media) if media and media.photo_reviewed_at else None,
+        "media": media_view(media)
+        if media and media.photo_reviewed_at
+        else shop_photo(db, line),
         "events": [
             dict(
                 id=e.id,

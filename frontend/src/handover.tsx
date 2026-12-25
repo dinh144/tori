@@ -132,7 +132,7 @@ export function Bikes({ locale }: { locale: Locale }) {
           {card.notices.map((n, i) => <p key={i}>{date(n.withdrawn_at)} · {vi ? "Thu hồi xác nhận độ vừa" : "Fit withdrawn"} · {n.reason}</p>)}
           {active && <AddItem bike={card.bike_unit_id} locale={locale} />}
           <Link to={"/orders/" + card.order_id}>{vi ? "Bảo hành và yêu cầu bảo hành" : "Warranty and warranty requests"}</Link>
-          {!orderId && <Link to={"/orders/" + card.order_id + "/handover"}>{vi ? "Phiếu bàn giao" : "Handover Card"}</Link>}
+          {!orderId && <> · <Link to={"/orders/" + card.order_id + "/handover"}>{vi ? "Phiếu bàn giao" : "Handover Card"}</Link></>}
         </div>
       </article>;
     })}

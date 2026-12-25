@@ -274,6 +274,8 @@ test("no-model chat falls back to the current bike filter", async ({ page }) => 
   await expect(panel.locator("[aria-live=polite]")).toContainText("Try the bike filter or ask staff");
   await expect(panel.getByRole("link", { name: /Giant Escape Disc 2/ })).toBeVisible();
   await expect(panel.getByRole("link", { name: /Talk to staff/ })).toHaveAttribute("href", "/support");
+  // The bike comes once for each colour in stock; staff read its name once.
+  await expect(panel.getByText(/^Products viewed: Giant Escape Disc 2$/)).toBeVisible();
 });
 
 for (const locale of ["vi", "en"] as const) {

@@ -69,6 +69,7 @@ test("shipping fees: create, move a boundary, reject overlap and delete", async 
   await page.getByRole("searchbox").fill(code);
   await page.getByRole("button", { name: text("View fees for Rates province", "Xem biểu phí Tỉnh biểu phí") }).press("Enter");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(text("Shipping fees", "Phí giao hàng"));
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(text("Rates province", "Tỉnh biểu phí"));
   for (const [max, fee] of [[5000, 65000], [10000, 90000]]) {
     await page.getByRole("button", { name: text("Add weight band", "Thêm khoảng phí") }).press("Enter");
     await page.getByLabel(text("Maximum weight (g)", "Khối lượng tối đa (g)")).fill(String(max));

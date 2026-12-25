@@ -49,7 +49,8 @@ def test_stock_scope_and_atomic_stream(monkeypatch: pytest.MonkeyPatch) -> None:
             first = await asyncio.wait_for(anext(stream), timeout=4)
             assert "event: snapshot" in first
             initial = json.loads(first.split("data: ", 1)[1])["entries"][0]
-            assert set(initial) == {"name", "sku", "available", "revision"}
+            assert set(initial) == {"name", "sku", "options", "available", "revision"}
+            assert set(initial["options"]) == {"size", "finish"}
             other = client.get(
                 "/api/stock", params={"store": "hanoi", "sku": sku}
             ).json()

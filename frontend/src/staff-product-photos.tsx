@@ -171,7 +171,7 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
     <h1>{vi ? "Ảnh sản phẩm" : "Product photos"}</h1>
     <p className="wrap-anywhere">{slug}</p>
     <p>{vi ? "Ảnh đầu tiên hiển thị trên danh sách. Ngừng dùng ảnh không thay đổi đơn hàng đã đặt." : "The first photo appears in listings. Retiring a photo does not change placed orders."}</p>
-    <form className="admin-panel" onSubmit={(event) => void upload(event)}>
+    <form className="admin-panel mb-3" onSubmit={(event) => void upload(event)}>
       <h2>{vi ? "Tải ảnh lên" : "Upload photos"}</h2>
       <fieldset disabled={busy || !data}>
         <FileDrop accept="image/jpeg,image/png" label={vi ? "Tệp ảnh" : "Image files"} button={vi ? "Chọn ảnh" : "Choose photos"} disabled={busy || !data} onFiles={add}>

@@ -324,6 +324,19 @@ test("the store choice is a set of tabs that the arrow keys move through", async
   await expect(page.getByRole("tabpanel")).toHaveAccessibleName((await tabs.nth(1).textContent())!);
 });
 
+for (const colorScheme of ["light", "dark"] as const) test(`the open tab looks different from the others in ${colorScheme}`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+  await page.goto("/stores");
+  const tabs = page.getByRole("tablist", { name: "Chọn cửa hàng" }).getByRole("tab");
+  const fill = (tab: number) => tabs.nth(tab).evaluate((node) => getComputedStyle(node).backgroundColor);
+  await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+  const [open, closed] = [await fill(0), await fill(1)];
+  expect(open).not.toBe(closed);
+  await tabs.nth(1).click();
+  await expect.poll(() => fill(1)).toBe(open);
+  await expect.poll(() => fill(0)).toBe(closed);
+});
+
 test("an icon button shows its name to a keyboard user", async ({ page }) => {
   await page.goto("/stores");
   const theme = page.getByRole("switch", { name: "Giao diện tối" });

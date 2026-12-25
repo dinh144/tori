@@ -40,7 +40,7 @@ const copy = {
     cancelTerms: "Cancellation applies only to the selected goods, not workshop visits.", confirm: "I want to cancel these goods", cancelTitle: "Cancel and get {amount} back?", cancelRefund: "We refund {amount} the way you paid. This cannot be undone: to get these goods again you place a new order.", cancelUnpaidTitle: "Cancel these goods?", cancelUnpaid: "No money was paid for them, so there is nothing to refund. This cannot be undone: to get these goods again you place a new order.", keepGoods: "Keep goods",
     returns: "Request a return", issue: "Return type", choose: "Choose a return type", reason: "Reason for return", send: "Send return request", unit: "Unit",
     terms: "Returns are reviewed before any refund. Delivery fees are not refunded for returns.", cutoff: "Change-of-mind cutoff (exclusive)",
-    bring: "Next, bring the item to {store}. We inspect it there.", claims: "Return and exchange requests", cancelled: "Cancellation recorded. Check Refunds for any amount due.", requested: "Return request received. Submitting a request does not issue a refund.",
+    bring: "Next, bring the item to {store}. We inspect it there.", claims: "Return and exchange requests", cancelled: "Cancellation recorded. Check Refunds for any amount due.", cancelledUnpaid: "Cancellation recorded. You have nothing to pay.", requested: "Return request received. Submitting a request does not issue a refund.",
     stale: "The order or its eligibility changed. Review the updated order and select again.", refreshError: "Could not refresh the order. Update its status before trying again.",
     uncertain: "The result could not be confirmed. Retry the same submission to check it without creating a duplicate.", retry: "Retry same submission",
     withdraw: "Withdraw request", withdrawTitle: "Withdraw this request?", withdrawTerms: "The item stays with you and the return deadline does not change. After the deadline you can no longer return it for a change of mind.", keep: "Keep request", withdrawn: "Request withdrawn.",
@@ -60,7 +60,7 @@ const copy = {
     cancelTerms: "Chỉ hủy hàng đã chọn, không hủy lịch hẹn xưởng.", confirm: "Tôi muốn hủy các món hàng này", cancelTitle: "Hủy và nhận lại {amount}?", cancelRefund: "Chúng tôi hoàn {amount} theo cách bạn đã trả. Không thể hoàn tác: muốn mua lại, bạn phải đặt đơn mới.", cancelUnpaidTitle: "Hủy các món hàng này?", cancelUnpaid: "Chưa có khoản tiền nào được trả cho hàng này nên không có gì phải hoàn. Không thể hoàn tác: muốn mua lại, bạn phải đặt đơn mới.", keepGoods: "Giữ hàng",
     returns: "Yêu cầu trả hàng", issue: "Loại yêu cầu trả hàng", choose: "Chọn loại yêu cầu", reason: "Lý do trả hàng", send: "Gửi yêu cầu trả hàng", unit: "Món",
     terms: "Yêu cầu được xem xét trước khi hoàn tiền. Phí giao hàng không được hoàn khi trả hàng.", cutoff: "Hạn đổi ý (không bao gồm thời điểm này)",
-    bring: "Bước tiếp theo: hãy mang món hàng đến {store} để kiểm tra.", claims: "Yêu cầu trả, đổi hàng đã gửi", cancelled: "Đã ghi nhận hủy hàng. Xem mục Hoàn tiền để biết số tiền chờ hoàn.", requested: "Đã nhận yêu cầu trả hàng. Việc gửi yêu cầu không đồng nghĩa với hoàn tiền.",
+    bring: "Bước tiếp theo: hãy mang món hàng đến {store} để kiểm tra.", claims: "Yêu cầu trả, đổi hàng đã gửi", cancelled: "Đã ghi nhận hủy hàng. Xem mục Hoàn tiền để biết số tiền chờ hoàn.", cancelledUnpaid: "Đã ghi nhận hủy hàng. Bạn không phải trả tiền.", requested: "Đã nhận yêu cầu trả hàng. Việc gửi yêu cầu không đồng nghĩa với hoàn tiền.",
     stale: "Đơn hàng hoặc điều kiện đã thay đổi. Hãy kiểm tra đơn đã cập nhật và chọn lại.", refreshError: "Không thể tải lại đơn hàng. Hãy cập nhật trạng thái trước khi thử lại.",
     uncertain: "Chưa thể xác nhận kết quả. Hãy gửi lại cùng yêu cầu để kiểm tra mà không tạo yêu cầu trùng lặp.", retry: "Gửi lại cùng yêu cầu",
     withdraw: "Rút yêu cầu", withdrawTitle: "Rút yêu cầu này?", withdrawTerms: "Bạn giữ lại món hàng, hạn trả hàng không thay đổi. Quá hạn đó, bạn không thể trả hàng vì đổi ý nữa.", keep: "Giữ yêu cầu", withdrawn: "Đã rút yêu cầu.",
@@ -272,7 +272,7 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
         <Button type="submit" disabled={disabled || !issue || !selectedUnits.length || selectedUnits.length > 100 || !reason.trim() || photoProblem || targetMissing}>{text.send}</Button>
       </form>
     </>}
-    {notice && <p role={successes.includes(notice) ? "status" : "alert"} className="notice" data-tone={successes.includes(notice) ? "success" : undefined}>{text[notice]}</p>}
+    {notice && <p role={successes.includes(notice) ? "status" : "alert"} className="notice" data-tone={successes.includes(notice) ? "success" : undefined}>{text[notice === "cancelled" && order.cash?.state === "void" ? "cancelledUnpaid" : notice]}</p>}
     {attempt && <WaitButton type="button" busy={busy} onClick={() => void submit(attempt)}>{text.retry}</WaitButton>}
     {aftercare.return_claims.length > 0 && <><h2>{text.claims}</h2><ul>{aftercare.return_claims.map((claim) => <li key={claim.id}>
       {unitLabel(claim.unit_id, !claim.exchange)} · {text.statuses[claim.status as keyof typeof text.statuses] ?? claim.status} · {time(claim.requested_at)}

@@ -47,7 +47,8 @@ function post<T>(path: string, data: object, key?: string): Promise<T> {
 
 const language = (locale: Locale): Text => (english, vietnamese) => locale === "en" ? english : vietnamese;
 const money = (locale: Locale, amount: number) => formatPrice(amount, locale, "VND");
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const localDay = (time: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(time);
+const today = () => localDay(new Date());
 const clock = (locale: Locale, dateStyle?: "medium") => new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { timeZone: "Asia/Ho_Chi_Minh", dateStyle, timeStyle: "short" });
 const when = (locale: Locale, date: string, dateStyle?: "medium") => clock(locale, dateStyle).format(new Date(date));
 
@@ -81,10 +82,10 @@ const scopes: Record<string, [string, string]> = {
   "build-check": ["Assembly and safety check.", "Lắp ráp và kiểm tra an toàn."],
 };
 
-export function SlotPicker({ locale, service, stores, storeId, bookingId, askContact, onPick, busy }: { locale: Locale; service: string; stores: Store[]; storeId?: number; bookingId?: string; askContact?: boolean; onPick: (store: number, start: string, revision: number, contact: string) => Promise<void>; busy: boolean }) {
+export function SlotPicker({ locale, service, stores, storeId, bookingId, from, askContact, onPick, busy }: { locale: Locale; service: string; stores: Store[]; storeId?: number; bookingId?: string; from?: string; askContact?: boolean; onPick: (store: number, start: string, revision: number, contact: string) => Promise<void>; busy: boolean }) {
   const text = language(locale);
   const [store, setStore] = useState(storeId ?? stores[0]?.id ?? 0);
-  const [day, setDay] = useState(today);
+  const [day, setDay] = useState(() => from && localDay(new Date(from)) > today() ? localDay(new Date(from)) : today());
   const [slots, setSlots] = useState<Availability>();
   const [chosen, setChosen] = useState("");
   const [contact, setContact] = useState("");
@@ -124,6 +125,9 @@ export function Workshop({ locale }: { locale: Locale }) {
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const replay = useRef<{ payload: string; key: string } | null>(null);
+  const picker = useRef<HTMLHeadingElement>(null);
+  // On a phone the times open far below the pressed button.
+  useEffect(() => { if (selected) picker.current?.focus(); }, [selected]);
   useEffect(() => { read<Catalogue>("/services").then(setCatalogue).catch(setError); }, []);
   return <section className="workshop-page">
     <p className="workshop-kicker">{text("TORI / SERVICE", "TORI / DỊCH VỤ")}</p>
@@ -138,7 +142,7 @@ export function Workshop({ locale }: { locale: Locale }) {
       <Button variant={service.assessment ? "default" : "outline"} aria-pressed={service.code === selected?.code} onClick={() => setSelected(service)}>{text("Choose", "Chọn")} {service[`name_${locale}`]}</Button>
     </article>)}</div>
     {selected && catalogue && <section aria-label={text("Select an appointment", "Chọn lịch hẹn")}>
-      <h2>{selected[`name_${locale}`]}</h2>
+      <h2 ref={picker} tabIndex={-1}>{selected[`name_${locale}`]}</h2>
       <p>{selected.assessment ? text("No payment to book. If you approve repairs, settle the quote at the store.", "Không cần thanh toán khi đặt lịch. Nếu đồng ý sửa chữa, bạn thanh toán tại cửa hàng.") : text("Prepaid at checkout. Parts and work outside the stated scope are not included. Cancel before the start for a full refund; a no-show keeps a 30% fee.", "Thanh toán trước khi đặt hàng. Không bao gồm phụ tùng và công việc ngoài phạm vi nêu trên. Hủy trước giờ hẹn được hoàn toàn bộ; nếu vắng mặt, xưởng giữ 30%.")}</p>
       <SlotPicker key={selected.code} locale={locale} service={selected.code} stores={catalogue.stores} askContact={selected.assessment} busy={busy} onPick={async (store_id, starts_at, service_revision, contact) => {
         setBusy(true);
@@ -242,7 +246,7 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
         <Button variant="outline" type="button" disabled={busy} onClick={() => setMove(!move)}>{text("Reschedule", "Đổi lịch")}</Button>
         <WaitButton variant="outline" type="button" busy={busy} onClick={() => act(async () => setBooking(await post<Booking>(`${path}/cancel`, { revision: booking.revision })))}>{text("Cancel booking", "Hủy lịch hẹn")}</WaitButton>
       </div>}
-      {move && booking.state === "booked" && <SlotPicker locale={locale} service={booking.service_code} stores={[]} storeId={booking.store_id} bookingId={booking.id} busy={busy} onPick={async (_, starts_at) => {
+      {move && booking.state === "booked" && <SlotPicker locale={locale} service={booking.service_code} stores={[]} storeId={booking.store_id} bookingId={booking.id} from={booking.starts_at} busy={busy} onPick={async (_, starts_at) => {
         setBusy(true); try { setBooking(await post<Booking>(`${path}/reschedule`, { revision: booking.revision, starts_at })); setMove(false); } finally { setBusy(false); }
       }} />}
     </article>}
@@ -308,6 +312,9 @@ function AssessmentEditor({ locale, initial, onChange }: { locale: Locale; initi
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const repair = initial.service_code === "repair-assessment";
+  const title = useRef<HTMLHeadingElement>(null);
+  // The list above can be fifty rows long, so the chosen booking would open out of view.
+  useEffect(() => { title.current?.focus(); }, []);
   useEffect(() => { if (repair) readQuote<StaffQuote>(path).then(setQuote).catch(setError); else setQuote(null); }, [path, repair]);
   const act = async (callback: () => Promise<void>) => {
     setBusy(true); setError(undefined);
@@ -316,7 +323,7 @@ function AssessmentEditor({ locale, initial, onChange }: { locale: Locale; initi
   };
   const editable = repair && booking.state === "completed" && quote !== undefined;
   return <article className="workshop-panel">
-    <h2>{repair ? text("Assessment", "Kiểm tra xe") : initial[`name_${locale}`] || initial.name} {booking.id.slice(0, 8)}</h2>
+    <h2 ref={title} tabIndex={-1}>{repair ? text("Assessment", "Kiểm tra xe") : initial[`name_${locale}`] || initial.name} {booking.id.slice(0, 8)}</h2>
     {initial.visit && <p>{[initial.visit[`name_${locale}`] ?? initial.visit.name, options(initial.visit, locale), initial.visit.sku].filter(Boolean).join(" · ")}</p>}
     <Link to={`/workshop/bookings/${booking.id}`}>{text("Customer booking link", "Liên kết lịch hẹn cho khách")}</Link>
     <p>{text("Contact", "Liên hệ")}: {initial.contact ?? text("Not recorded", "Chưa có")}</p>

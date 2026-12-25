@@ -82,6 +82,7 @@ function reviewText(reasons: string[], locale: Locale) {
 export function statusLabel(state: string, locale: Locale) {
   if (locale === "en" && state === "returning") return "going back to the store";
   if (locale === "en" && state === "returned") return "back at the store";
+  if (locale === "en" && state === "kept") return "confirmed";
   return locale === "vi" ? states[state] ?? state : state.replaceAll("_", " ");
 }
 
@@ -257,6 +258,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
             "“ineligible”, in either condition: no exchange and no refund. The new item is no longer held.",
           ]).map((line) => <li key={line}>{line}</li>)}</ul>
         </>}
+        {role !== "admin" && (claim.status === "requested" || claim.status === "received" && !claim.exchange?.reserved) && <p role="note">{vi ? "Đang chờ quản trị viên xử lý." : "Waiting for an admin."}</p>}
         {(claim.status === "approved" || claim.status === "received" && claim.exchange?.reserved || role === "admin" && ["requested", "received"].includes(claim.status)) && <form className="staff-actions" onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);

@@ -67,7 +67,7 @@ test("labels converted cart prices as estimates before checkout", async ({ page 
     lines: [{ sku: "TORI-WAHOO-RPM-CADENCE-SENSOR-1", quantity: 1, name_en: "Wahoo RPM Cadence Sensor", unit_vnd: 1100000, unit_usd_minor: 4400, options: {}, stock: [{ store_id: 1, available: 1 }] }],
   } }));
   await page.goto("/cart");
-  await expect(page.getByText(/USD prices are estimates.*Fixture.*2026-12-20/)).toBeVisible();
+  await expect(page.getByText(/USD prices are estimates.*Fixture.*Dec 20, 2026/)).toBeVisible();
 });
 
 test("finds a bike from home, filters the catalogue and compares two bikes", async ({ page, isMobile }) => {

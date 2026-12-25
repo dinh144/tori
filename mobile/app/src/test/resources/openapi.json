@@ -393,6 +393,9 @@
         "name": {
           "type": "string"
         },
+        "options": {
+          "type": "object"
+        },
         "revision": {
           "type": "integer"
         },
@@ -403,6 +406,7 @@
       "required": [
         "sku",
         "name",
+        "options",
         "available",
         "revision"
       ],

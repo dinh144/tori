@@ -1,12 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Locale } from "./api";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "./components/ui/accordion";
 import { Button } from "./components/ui/button";
+import { PageButtons } from "./staff-desk-controls";
 import { Loading, Nothing, Rows } from "./states";
+import { optionText, sortSizes } from "./variant-choices";
 import { ViewTabs } from "./view-tabs";
 
 type Store = { code: string; name: string; workshop_path: string; pickup_path: string };
-type Snapshot = { store: string; server_time: string; entries: { name: string; sku: string; available: number; revision: number }[] };
+type Entry = { name: string; sku: string; options: Record<string, string>; available: number; revision: number };
+type Snapshot = { store: string; server_time: string; entries: Entry[] };
 
 async function readJson<Data>(path: string, signal: AbortSignal): Promise<Data> {
   const response = await fetch(path, { signal, cache: "no-store" });
@@ -14,9 +18,41 @@ async function readJson<Data>(path: string, signal: AbortSignal): Promise<Data> 
   return response.json() as Promise<Data>;
 }
 
+const pageSize = 20;
+
+/** One row for each product of a store; it opens to its sizes and colours. */
+function StockList({ entries, locale, onPage }: { entries: Entry[]; locale: Locale; onPage: () => void }) {
+  const vi = locale === "vi";
+  const [offset, setOffset] = useState(0);
+  const count = (items: Entry[]) => {
+    const total = items.reduce((sum, item) => sum + item.available, 0);
+    return vi ? `${total} sản phẩm` : `${total} available`;
+  };
+  const products = [...new Set(entries.map(({ name }) => name))].map((name) => [name, entries.filter((item) => item.name === name)] as const);
+  // Live stock can shorten the list below the open page.
+  const start = offset < products.length ? offset : 0;
+  return <>
+    <Accordion key={start} multiple className="[&_h3]:m-0" defaultValue={products.length === 1 ? [products[0][0]] : []}>
+      {products.slice(start, start + pageSize).map(([name, items]) => {
+        const sizes = sortSizes([...new Set(items.map(({ options }) => options.size ?? ""))]);
+        const order = items.toSorted((a, b) => (a.options.finish ?? "").localeCompare(b.options.finish ?? "") || sizes.indexOf(a.options.size ?? "") - sizes.indexOf(b.options.size ?? ""));
+        return <AccordionItem key={name} value={name} className="border-(--line)">
+          <AccordionTrigger className="gap-3 bg-transparent px-1 py-3 text-base"><span className="grow">{name}</span><span className="shrink-0 font-normal tabular-nums">{count(items)}</span></AccordionTrigger>
+          <AccordionContent className="text-base"><ul className="m-0 grid list-none gap-2 px-1">{order.map((item) => <li key={item.sku}>
+            {[optionText(item.options, locale), count([item])].filter(Boolean).join(" · ")}<span className="block text-sm text-muted-foreground">{item.sku}</span>
+          </li>)}</ul></AccordionContent>
+        </AccordionItem>;
+      })}
+    </Accordion>
+    {products.length > pageSize && <PageButtons locale={locale} offset={start} size={pageSize} more={products.length > start + pageSize}
+      go={(next) => { setOffset(next); onPage(); }} />}
+  </>;
+}
+
 function StoreStock({ store, sku, locale }: { store: Store; sku: string; locale: Locale }) {
   // undefined until the first answer; null when the last one failed
   const [snapshot, setSnapshot] = useState<Snapshot | null>();
+  const heading = useRef<HTMLHeadingElement>(null);
   const vi = locale === "vi";
 
   useEffect(() => {
@@ -104,16 +140,14 @@ function StoreStock({ store, sku, locale }: { store: Store; sku: string; locale:
       <Button variant="outline" render={<Link to={`/test-ride?store=${encodeURIComponent(store.code)}`} />}>{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Button>
       <Button variant="outline" render={<Link to={store.pickup_path} />}>{vi ? "Chọn lịch nhận khi thanh toán" : "Choose pickup at checkout"}</Button>
     </div>
-    <h3>{vi ? "Tồn kho có thể bán" : "Sellable stock"}</h3>
+    <h3 ref={heading} tabIndex={-1}>{vi ? "Tồn kho có thể bán" : "Sellable stock"}</h3>
     <p role="status" className={snapshot === null ? "notice" : undefined} data-tone="info">{snapshot === undefined ? (vi ? "Đang tải tồn kho…" : "Loading stock…") : snapshot
       ? (vi ? "Tồn kho đã xác nhận. Lịch nhận được xác nhận khi thanh toán." : "Stock confirmed. Pickup times are confirmed at checkout.")
       : (vi ? "Tồn kho chưa xác nhận. Đang thử kết nối lại." : "Stock unconfirmed. Trying to reconnect.")}</p>
     {snapshot === undefined && <Rows count={6} />}
     {snapshot && (snapshot.entries.length === 0
       ? <Nothing next={vi ? "Chọn cửa hàng khác để xem tồn kho." : "Choose another store to see its stock."}>{vi ? "Không có mặt hàng nào được niêm yết trong lựa chọn này." : "No public items match this selection."}</Nothing>
-      : <ul>{snapshot.entries.map((item) => <li key={item.sku}>
-        <strong>{item.name}</strong> · {item.sku} · {vi ? `${item.available} sản phẩm` : `${item.available} available`}
-      </li>)}</ul>)}
+      : <StockList entries={snapshot.entries} locale={locale} onPage={() => heading.current?.focus()} />)}
   </section>;
 }
 

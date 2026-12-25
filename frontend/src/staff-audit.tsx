@@ -86,6 +86,8 @@ const steps: ["submitted" | "approved" | "rejected" | "handover", [string, strin
   ["handover", ["không giao xe mới vì xe cũ không đúng báo giá", "new bike not handed over: the old one was not as quoted"]],
 ];
 
+const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 type Entry = { id: number; occurred_at: string; actor_id: string; actor_email: string | null; action: string; subject_id: string | null; store_id: number | null; order_id?: string | null;
   refund?: { amount_minor: number; currency: Currency; reason: string | null } | null;
   details?: { old_vnd?: number | null; new_vnd?: number | null; submitted?: 1; approved?: 1; rejected?: 1; handover?: 1 } | null };
@@ -111,10 +113,10 @@ export function StaffAudit({ locale }: { locale: Locale }) {
     const until = String(form.get("until"));
     setRangeError(Boolean(since && until && since > until));
     if (since && until && since > until) return;
-    for (const name of ["actor_id", "action"]) {
-      const value = String(form.get(name)).trim();
-      if (value) params.set(name, value);
-    }
+    const actor = String(form.get("actor")).trim();
+    if (actor) params.set(uuid.test(actor) ? "actor_id" : "actor_email", actor);
+    const action = String(form.get("action"));
+    if (action) params.set("action", action);
     if (since) params.set("since", new Date(`${since}T00:00:00+07:00`).toISOString());
     if (until) params.set("until", new Date(new Date(`${until}T00:00:00+07:00`).getTime() + 86400000).toISOString());
     setFilters(params.toString());
@@ -124,7 +126,7 @@ export function StaffAudit({ locale }: { locale: Locale }) {
   return <section className="admin-panel">
     <h1>{vi ? "Nhật ký thay đổi" : "Change log"}</h1>
     <form className="grid gap-2 sm:grid-cols-2" onSubmit={apply}>
-      <label>{vi ? "Mã người thực hiện" : "Actor ID"}<Input name="actor_id" pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" /></label>
+      <label>{vi ? "Email hoặc mã người thực hiện" : "Actor email or ID"}<Input name="actor" maxLength={320} /></label>
       <label>{vi ? "Hành động" : "Action"}<NativeSelect name="action">
         <option value="">{vi ? "Tất cả" : "All"}</option>
         {Object.entries(actions).map(([key, names]) => <option key={key} value={key}>{names[vi ? 0 : 1]}</option>)}

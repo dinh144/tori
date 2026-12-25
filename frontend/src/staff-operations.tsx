@@ -4,13 +4,13 @@ import { Button } from "./components/ui/button";
 import type { Locale } from "./api";
 import { statusLabel } from "./staff-orders";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { StaffStockBalances } from "./staff-stock-balances";
+import { goodsText, StaffStockBalances } from "./staff-stock-balances";
 import { LoadStatus, PageButtons, StoreSelect, type Store } from "./staff-desk-controls";
 import { Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 import { NoNamesHint } from "./no-names-hint";
 
-type Stock = { sku: string; lot: string; on_hand: number; held: number; revision: number };
+type Stock = { sku: string; lot: string; on_hand: number; held: number; revision: number; name?: string | null; options?: Record<string, string> };
 type User = { id: string; email: string; role: string; store_id: number | null; active: boolean };
 type Slot = { id: number; starts_at: string; ends_at: string; capacity: number; revision: number; closed: boolean; appointments: { order_id: string; state: string }[] };
 type Workshop = { revision: number; intervals: number[][]; bookings: { id: string; order_id: string | null; name: string; name_en?: string; name_vi?: string; starts_at: string; ends_at: string; state: string; revision: number }[] };
@@ -55,7 +55,7 @@ export function StaffStock({ locale }: { locale: Locale }) {
   const [offset, setOffset] = useState(0);
   const mutation = useMutation(locale);
   const path = `/admin/stock/${store}`;
-  const { data, error, refreshing } = useAdminData<Stock[]>(store ? `${path}?${new URLSearchParams({ sku, offset: String(offset), v: String(mutation.version) })}` : null);
+  const { data, error, refreshing } = useAdminData<Stock[]>(store ? `${path}?${new URLSearchParams({ locale, sku, offset: String(offset), v: String(mutation.version) })}` : null);
 
   function form(place: string | number, row?: Stock) {
     return <form className="staff-actions" onSubmit={(event) => {
@@ -83,7 +83,7 @@ export function StaffStock({ locale }: { locale: Locale }) {
       </form>
       <section className="admin-panel" key={`${store}:${mutation.saves}`}><h2>{vi ? "Nhập lô mới" : "Receive a new lot"}</h2>{form("new")}</section>
       {!data ? <LoadStatus locale={locale} error={error} /> : !data.length ? <Nothing next={vi ? "Nhập lô mới ở trên hoặc đổi bộ lọc SKU." : "Receive a lot above, or change the SKU filter."}>{vi ? "Không tìm thấy lô hàng." : "No lots found."}</Nothing> : data.map((row, at) => <section className="admin-panel" key={`${store}:${row.sku}:${row.lot}:${row.revision}`}>
-        <h2>{row.sku} · {row.lot}</h2><p>{vi ? "Trong kho" : "On hand"}: {row.on_hand} · {vi ? "Đang giữ" : "Held"}: {row.held}</p>{form(at, row)}
+        <h2>{row.sku} · {row.lot}</h2><p>{goodsText(row, locale)}</p><p>{vi ? "Trong kho" : "On hand"}: {row.on_hand} · {vi ? "Đang giữ" : "Held"}: {row.held}</p>{form(at, row)}
       </section>)}
       <PageButtons locale={locale} offset={offset} go={setOffset} size={50} more={data?.length === 50} />
     </div>}

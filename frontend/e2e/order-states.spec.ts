@@ -200,3 +200,39 @@ for (const locale of locales) test(`delivery dates are in the page's format in $
   await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, shipments: [parcel] });
   await expect(page.getByText(date)).toBeVisible();
 });
+
+test("the button that refreshes an order stands apart from the button of a form above it", async ({ page }) => {
+  await open(page, "vi", `/orders/${id}`, { ...customerOrder, aftercare: { ...customerOrder.aftercare, cancel_pickup: true } });
+  // Offsets leave out the animation that moves the form in.
+  expect(await page.locator("div.checkout-fields", { has: page.getByRole("button", { name: "Hủy toàn bộ hàng nhận tại cửa hàng" }) }).evaluate((form: HTMLElement) =>
+    (form.nextElementSibling as HTMLElement).offsetTop - form.offsetTop - form.offsetHeight)).toBeGreaterThanOrEqual(8);
+});
+
+for (const locale of locales) test(`an order names its workshop visit in the page's language in ${locale}`, async ({ page }) => {
+  const visit = { id: "visit", name: "Quick Check", name_en: "Quick Check", name_vi: "Kiểm tra nhanh", starts_at: "2099-06-01T03:00:00Z", state: "booked", net_minor: 190000 };
+  await open(page, locale, `/orders/${id}`, { ...customerOrder, workshop: [visit] });
+  await expect(page.getByRole("listitem").filter({ hasText: locale === "vi" ? "Kiểm tra nhanh" : "Quick Check" })).toBeVisible();
+});
+
+for (const locale of locales) test(`the desk names a confirmed order and says who decides on a return in ${locale}`, async ({ page }) => {
+  const claim = { id: "claim", unit_id: "unit", status: "requested", reason: "Small", condition: null, verified_issue: null, inspection_reason: null };
+  await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, returns: [claim] });
+  await expect(page.locator(".staff-id")).toHaveText(`${id} · ${locale === "vi" ? "Đã xác nhận" : "confirmed"}`);
+  const waits = page.getByRole("note").filter({ hasText: locale === "vi" ? "Đang chờ quản trị viên xử lý." : "Waiting for an admin." });
+  await expect(waits).toBeVisible();
+  await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, returns: [claim] }, "admin");
+  await expect(page.getByRole("button", { name: locale === "vi" ? "Duyệt" : "Approve", exact: true })).toBeVisible();
+  await expect(waits).toHaveCount(0);
+});
+
+for (const locale of locales) test(`cancelling an unpaid cash order promises no refund in ${locale}`, async ({ page }) => {
+  const aftercare = { ...customerOrder.aftercare, cancel_pickup: true };
+  await open(page, locale, `/orders/${id}`, { ...customerOrder, cash, aftercare });
+  await page.getByRole("checkbox").check();
+  await page.route(`**/api/orders/${id}/cancel`, (route) => route.fulfill({ json: {} }));
+  await page.route(`**/api/orders/${id}`, (route) => route.fulfill({ json: { ...customerOrder, cancelled: true, cash: { ...cash, state: "void" } } }));
+  const cancel = { name: locale === "vi" ? "Hủy toàn bộ hàng nhận tại cửa hàng" : "Cancel all goods for pickup" };
+  await page.getByRole("button", cancel).click();
+  await page.getByRole("alertdialog").getByRole("button", cancel).click();
+  await expect(page.locator(".notice[data-tone=success]")).toHaveText(locale === "vi" ? "Đã ghi nhận hủy hàng. Bạn không phải trả tiền." : "Cancellation recorded. You have nothing to pay.");
+});

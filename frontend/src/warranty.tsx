@@ -107,7 +107,7 @@ function RequestForm({ path, unit, reload, locale }: { path: string; unit: Unit;
       <label>{vi ? "Mô tả lỗi" : "Describe the fault"}<Textarea name="fault" required maxLength={1000} disabled={busy} onChange={() => { key.current = ""; }} /></label>
       <p>{vi ? "Cửa hàng sẽ xem và trả lời ngay tại đây. Gửi yêu cầu chưa có nghĩa là được bảo hành." : "The store reviews it and answers here. A request is not yet an accepted warranty."}</p>
       <Button type="submit" disabled={busy}>{vi ? "Gửi yêu cầu" : "Send request"}</Button>
-      <p role="alert">{notice}</p>
+      {notice && <p role="alert">{notice}</p>}
     </form>
   </details>;
 }

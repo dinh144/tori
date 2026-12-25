@@ -1,4 +1,5 @@
 import secrets
+from collections import defaultdict
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -14,16 +15,19 @@ from tori.auth import rate_limit, require_origin, token_hash
 from tori.checkout import lock_login_user
 from tori.db import Database
 from tori.models import (
+    Booking,
     GuestSession,
     MailProof,
     Order,
     OrderAccessGrant,
     OrderClaim,
+    OrderLine,
     ReturnPhoto,
     User,
 )
 from tori.orders import locked_order
 from tori.rates import database_time
+from tori.workshop import service_names
 
 router = APIRouter()
 mutation = [Depends(require_origin)]
@@ -42,6 +46,12 @@ class OrderReference(BaseModel):
 class AccountOrder(OrderReference):
     state: str
     cancelled: bool
+    has_bike: bool
+    placed_at: datetime | None
+    # The first item, or the services of an order that has only visits.
+    name_en: str | None
+    name_vi: str | None
+    item_count: int
     currency: str
     total_minor: int
     deadline: datetime
@@ -230,12 +240,39 @@ def account_orders(request: Request, db: Database) -> list[AccountOrder]:
         )
         .order_by(Order.deadline.desc(), Order.id)
     ).all()
-    cancelled = cancelled_orders(db, [order.id for order in orders])
+    ids = [order.id for order in orders]
+    cancelled = cancelled_orders(db, ids)
+    lines = defaultdict[UUID, list[OrderLine]](list)
+    # The first item is the one the order page lists first.
+    for line in db.scalars(
+        select(OrderLine).where(OrderLine.order_id.in_(ids)).order_by(OrderLine.id)
+    ):
+        lines[line.order_id].append(line)
+    visits = defaultdict[UUID, list[dict[str, str]]](list)
+    for booking in db.scalars(
+        select(Booking)
+        .where(Booking.order_id.in_([key for key in ids if key not in lines]))
+        .order_by(Booking.starts_at, Booking.id)
+    ):
+        if booking.order_id:
+            visits[booking.order_id].append(service_names(db, booking))
+
+    def name(order_id: UUID, key: str) -> str | None:
+        if goods := lines.get(order_id):
+            return goods[0].name
+        return ", ".join(names[key] for names in visits.get(order_id, [])) or None
+
     return [
         AccountOrder(
             order_id=order.id,
             state=order.state,
             cancelled=order.id in cancelled,
+            # Only the line of a bike records a frame size.
+            has_bike=any(line.size is not None for line in lines.get(order.id, [])),
+            placed_at=order.snapshot.get("reserved_at"),
+            name_en=name(order.id, "name_en"),
+            name_vi=name(order.id, "name_vi"),
+            item_count=sum(line.quantity for line in lines.get(order.id, [])),
             currency=order.currency,
             total_minor=order.total_minor,
             deadline=order.deadline,

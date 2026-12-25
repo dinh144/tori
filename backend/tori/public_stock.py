@@ -41,6 +41,7 @@ class PublicStore(BaseModel):
 class StockEntry(BaseModel):
     sku: str
     name: str
+    options: dict[str, str]
     available: int
     revision: int
 
@@ -73,6 +74,7 @@ def snapshot(shop: StoreCode, locale: Locale, sku: str | None) -> StockSnapshot:
             select(
                 Variant.sku,
                 ProductTranslation.name,
+                Variant.options,
                 func.coalesce(func.sum(sellable_quantity()), 0).label("available"),
                 func.coalesce(StockPairRevision.revision, 1).label("revision"),
             )
@@ -100,7 +102,7 @@ def snapshot(shop: StoreCode, locale: Locale, sku: str | None) -> StockSnapshot:
                 ),
             )
             .where(sellable_variant())
-            .group_by(Variant.sku, ProductTranslation.name, StockPairRevision.revision)
+            .group_by(Variant.id, ProductTranslation.name, StockPairRevision.revision)
         )
         if sku is not None:
             quantities = quantities.where(Variant.sku == sku)
@@ -118,9 +120,13 @@ def snapshot(shop: StoreCode, locale: Locale, sku: str | None) -> StockSnapshot:
             server_time=rows[0][0],
             entries=[
                 StockEntry(
-                    sku=sku_value, name=name, available=available, revision=revision
+                    sku=sku_value,
+                    name=name,
+                    options=options,
+                    available=available,
+                    revision=revision,
                 )
-                for _, sku_value, name, available, revision in rows
+                for _, sku_value, name, options, available, revision in rows
                 if sku_value is not None
             ],
         )

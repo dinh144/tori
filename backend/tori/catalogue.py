@@ -213,12 +213,16 @@ def media_view(row: ProductMedia | None) -> MediaView | None:
     )
 
 
-def catalogue_poster(product: Product) -> str | None:
-    photos = product.provenance.get("photos")
-    if not isinstance(photos, list):
+def catalogue_poster(product: Product, finish: str | None = None) -> str | None:
+    """The first photo of the source record, one of this colour if it names colours."""
+    listed = product.provenance.get("photos")
+    if not isinstance(listed, list):
         return None
+    photos = [photo for photo in listed if isinstance(photo, dict)]
+    if finish:
+        photos.sort(key=lambda photo: photo.get("color") != finish)
     for photo in photos:
-        url = photo.get("url") if isinstance(photo, dict) else None
+        url = photo.get("url")
         if isinstance(url, str) and url.startswith("/photos/"):
             return url
     return None

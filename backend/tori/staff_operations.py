@@ -21,6 +21,7 @@ from tori.models import (
     Inventory,
     Payment,
     Product,
+    ProductTranslation,
     Refund,
     Store,
     User,
@@ -67,11 +68,19 @@ class DeskStock(BaseModel):
     revision: int
 
 
+class DeskLot(DeskStock):
+    name: str | None
+    options: dict[str, str]
+
+
+Locale = Literal["vi", "en"]
 StockLevel = Literal["zero", "low", "unrecorded", "available"]
 
 
 class StockBalance(BaseModel):
     sku: str
+    name: str | None
+    options: dict[str, str]
     sellable: int | None
     level: StockLevel
 
@@ -88,6 +97,7 @@ def stock_balances(
     response: Response,
     db: Database,
     level: StockLevel | None = None,
+    locale: Locale = "vi",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> StockBalances:
     response.headers["Cache-Control"] = "no-store"
@@ -102,6 +112,8 @@ def stock_balances(
         balances = (
             select(
                 Variant.sku.label("sku"),
+                ProductTranslation.name,
+                Variant.options,
                 sellable.label("sellable"),
                 case(
                     (sellable.is_(None), "unrecorded"),
@@ -112,13 +124,20 @@ def stock_balances(
             )
             .join(Product, Product.id == Variant.product_id)
             .outerjoin(
+                ProductTranslation,
+                and_(
+                    ProductTranslation.product_id == Variant.product_id,
+                    ProductTranslation.locale == locale,
+                ),
+            )
+            .outerjoin(
                 Inventory,
                 and_(
                     Inventory.variant_id == Variant.id, Inventory.store_id == store_id
                 ),
             )
             .where(sellable_variant())
-            .group_by(Variant.sku)
+            .group_by(Variant.id, ProductTranslation.name)
             .subquery()
         )
         query = select(balances)
@@ -127,8 +146,10 @@ def stock_balances(
         return StockBalances(
             low_threshold=threshold,
             items=[
-                StockBalance(sku=sku, sellable=count, level=label)
-                for sku, count, label in db.execute(
+                StockBalance(
+                    sku=sku, name=name, options=options, sellable=count, level=label
+                )
+                for sku, name, options, count, label in db.execute(
                     query.order_by(balances.c.sku).offset(offset).limit(50)
                 )
             ],
@@ -142,21 +163,29 @@ def stock(
     response: Response,
     db: Database,
     sku: Annotated[str | None, Query(max_length=200)] = None,
+    locale: Locale = "vi",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
-) -> list[DeskStock]:
+) -> list[DeskLot]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         require_store(staff_user(request, db), store_id)
         query = (
-            select(Inventory, Variant.sku)
+            select(Inventory, Variant.sku, ProductTranslation.name, Variant.options)
             .join(Variant, Variant.id == Inventory.variant_id)
+            .outerjoin(
+                ProductTranslation,
+                and_(
+                    ProductTranslation.product_id == Variant.product_id,
+                    ProductTranslation.locale == locale,
+                ),
+            )
             .where(Inventory.store_id == store_id)
         )
         if sku:
             query = query.where(Variant.sku == sku)
         return [
-            stock_view(row, code)
-            for row, code in db.execute(
+            DeskLot(**stock_view(row, code).model_dump(), name=name, options=options)
+            for row, code, name, options in db.execute(
                 query.order_by(Variant.sku, Inventory.lot).offset(offset).limit(50)
             )
         ]

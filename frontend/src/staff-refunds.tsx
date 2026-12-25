@@ -101,9 +101,9 @@ export function StaffRefunds({ locale }: { locale: Locale }) {
     <p>{vi ? "Cửa hàng chưa hoàn được các khoản này. Chỉ trả tiền cho khách sau khi trang này báo đã đóng khoản đó." : "The shop could not send these refunds. Pay a customer only after this page says that refund is closed."}</p>
     <div ref={status} role="status" tabIndex={-1} className={notice && "notice"} data-tone={notice?.order && "success"}>{notice && <p>{notice.text}{notice.order && <> <Link to={`/admin/orders/${notice.order}`}>{vi ? "Mở đơn hàng" : "Open the order"}</Link></>}{notice.log && <> <Link to="/admin/audit">{vi ? "Nhật ký thay đổi" : "Change log"}</Link>.</>}</p>}</div>
     {!data ? <LoadStatus locale={locale} error={error} /> : !data.length ? <p>{vi ? "Không có khoản nào bị giữ." : "No refund is held."}</p> : <div className="staff-panels">
-      {data.map((row) => { const amount = formatPrice(row.amount_minor, locale, row.currency); return <section className="admin-panel" key={row.id} aria-labelledby={row.id}>
+      {data.map((row) => { const amount = formatPrice(row.amount_minor, locale, row.currency); return <section className="admin-panel" key={row.id} aria-labelledby={`${row.id} ${row.id}-order`}>
         <h2 id={row.id}>{amount}</h2>
-        <p className="wrap-anywhere">{vi ? "Đơn hàng" : "Order"}: <Link to={`/admin/orders/${row.order_id}`}>{row.order_id}</Link></p>
+        <p className="wrap-anywhere" id={`${row.id}-order`}>{vi ? "Đơn hàng" : "Order"}: <Link to={`/admin/orders/${row.order_id}`}>{row.order_id}</Link></p>
         <p>{reviewReasons[row.reason]?.[locale] ?? statusLabel(row.reason, locale)}</p>
         {row.can_settle ? <>
           <div className="staff-actions"><ConfirmButton locale={locale} disabled={busy} label={vi ? "Gửi lại qua Stripe" : "Send again with Stripe"}

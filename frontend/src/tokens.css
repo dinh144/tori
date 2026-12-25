@@ -363,6 +363,7 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .step-dot { display: grid; place-items: center; width: 2rem; height: 2rem; border: 2px solid var(--line); border-radius: 50%; font-weight: 700; }
 .checkout-steps [aria-current="step"] { color: var(--text); font-weight: 700; }
 .checkout-steps :is([aria-current="step"], [data-done]) .step-dot { border-color: var(--inverse); background: var(--inverse); color: var(--surface); }
+.checkout-page > .checkout-fields + button { margin-top: .8rem; }
 .checkout-fields { display: grid; gap: .8rem; margin: 0; padding: 0; border: 0; min-width: 0; justify-items: start; }
 .checkout-fields > :is(label, fieldset) { width: 100%; }
 .checkout-fields label:has(> :is([type="checkbox"], [type="radio"])) { flex-wrap: nowrap; }
