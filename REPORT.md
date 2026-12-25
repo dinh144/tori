@@ -54,5 +54,10 @@ documented in README: Mailtrap accepts the mail, but its answer is lost; then it
 
 ## Runs
 - Ruff, mypy, `alembic check`, build and unit tests: clean. Browser: `walk-fixes` and `journal`, 40 passed.
-- Backend before the last two commits: 2146 passed, 1 failed, the daily cap of the assistant that N1 left to you.
-- Still running: the full backend and the browser suite on the last commit.
+- Backend, last commit, Postgres 18.7: 2150 passed, 1 failed. The failure is the daily cap of the assistant
+  (`test_spending_is_capped_unless_an_admin_chooses_otherwise`), which N1 left to you; it is not from this job.
+- Browser, last commit, without the screenshot tests: 911 passed and 5 skipped, then `shop` and `content-policy` 74 passed, 1 skipped,
+  1 failed. The failure (`shop.spec.ts:36`, desktop, a picture below the fold is not loaded yet) also fails 6 of 6 times
+  on the build of `claude/train-1`. This machine has another Chromium than CI, which may be the cause; not proven.
+- Not run: screenshot tests, and the 3D group (`bench`, `film`, `home`, `photo`). Not checked: a real preview in any
+  chat app, a real mail app, and the production image build (the real Caddy ran with the built files instead).
