@@ -333,6 +333,8 @@ class Variant(Base):
         BigInteger, Computed("coalesce(bike_id::bigint, -2147483649)")
     )
     sku: Mapped[str] = mapped_column(Text, unique=True)
+    # The maker's code on the box, as a scanner types it.
+    barcode: Mapped[str | None] = mapped_column(Text, unique=True)
     size: Mapped[str | None] = mapped_column(Text)
     finish: Mapped[str | None] = mapped_column(Text)
     options: Mapped[dict[str, str]] = mapped_column(JSONB)
@@ -706,6 +708,40 @@ class PickupSlot(Base):
     capacity: Mapped[int]
     revision: Mapped[int] = mapped_column(server_default="1")
     closed: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+class TillShift(Base):
+    """The cash of one store from one count to the next."""
+
+    __tablename__ = "till_shifts"
+    __table_args__ = (
+        CheckConstraint("opening_vnd >= 0 AND counted_vnd >= 0", name="counts"),
+        CheckConstraint(
+            "num_nulls(closed_by, closed_at, expected_vnd, counted_vnd) IN (0, 4)",
+            name="closing",
+        ),
+        Index(
+            "uq_till_shifts_open",
+            "store_id",
+            unique=True,
+            postgresql_where=text("closed_at IS NULL"),
+        ),
+        Index("ix_till_shifts_store_time", "store_id", "opened_at"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    store_id: Mapped[int] = mapped_column(ForeignKey("stores.id"))
+    # Never open to customers. The orders sold in this shift were collected in it, so
+    # every reader, also of an older release, sees an ordinary collected pickup.
+    slot_id: Mapped[int] = mapped_column(ForeignKey("pickup_slots.id"), unique=True)
+    opened_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    opening_vnd: Mapped[int] = mapped_column(BigInteger)
+    closed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Kept as it was at closing; the difference is counted_vnd - expected_vnd.
+    expected_vnd: Mapped[int | None] = mapped_column(BigInteger)
+    counted_vnd: Mapped[int | None] = mapped_column(BigInteger)
+    note: Mapped[str | None] = mapped_column(Text)
 
 
 class Order(Base):

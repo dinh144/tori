@@ -26,7 +26,7 @@ from tori.address import ideographic_stops, normalize_email
 from tori.checkout import QuoteView
 from tori.db import Database
 from tori.delivery_trips import trip_view
-from tori.fulfilment import trade_in_refusal
+from tori.fulfilment import counter_sale, trade_in_refusal
 from tori.models import (
     Appointment,
     Assessment,
@@ -281,6 +281,7 @@ def order_records(db: Database, user: User) -> list[Record]:
                 "id": order.id,
                 "placed_at": order.snapshot.get("reserved_at"),
                 "state": order.state,
+                "sold_at_counter": counter_sale(db, order.id) is not None,
                 "currency": order.currency,
                 "total_minor": order.total_minor,
                 "fee_minor": price and price.fee_minor,

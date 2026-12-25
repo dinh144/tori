@@ -446,6 +446,21 @@ that end day; "same as last month" was off by 6.3. The orders are simulated, so 
 says nothing about a real shop. Both pages carry the label "Dữ liệu demo" when they rest
 on demo activity.
 
+## Counter sales
+
+`/admin/counter` sells to a person at the desk. Staff open a shift with the cash in
+the till, scan or search for items of their own store, take the cash and print a
+receipt. The sale is an ordinary order, paid and collected at once, and the item
+leaves this store's stock. The contact is optional; without an email, staff ask for a
+return or the warranty on the order page, which also prints the receipt again.
+Closing the shift stores the counted cash and its difference from the expected sum:
+the cash at the start, counter sales, web orders paid in cash and cash deliveries of
+this store, less cash refunds. Without a connection the cart stays and no cash is
+taken. `TORI_CASH_ENABLED` turns off cash for web orders only. An administrator links
+the maker's bar code to an item by scanning it there. A scanner that ends each code
+with Enter works wherever the focus is on that page. Two tabs of one login share one
+cart.
+
 ## Browser tests
 
 With Docker, Python 3.12 and uv available, run this from `frontend/` after

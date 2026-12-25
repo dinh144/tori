@@ -11,16 +11,18 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from tori.accents import fold, folded
 from tori.account_mail import is_demo_activity
-from tori.aftercare import claim_photos
+from tori.aftercare import aftercare_view, claim_photos
 from tori.db import Database
 from tori.fulfilment import (
     BookingView,
     CashRefundView,
     ExchangeView,
     RefundView,
+    ReturnUnitView,
     ShipmentView,
     TransferView,
     cancelled_orders,
+    counter_sale,
     pickup_announced,
     require_announceable,
     require_store,
@@ -45,6 +47,7 @@ from tori.models import (
     RefundUnit,
     ReturnClaim,
     Shipment,
+    TillShift,
     TradeIn,
     Transfer,
     WorkshopDay,
@@ -172,8 +175,17 @@ class DeskTradeIn(BaseModel):
     store_id: int
 
 
+class DeskCounterSale(BaseModel):
+    """Sold to a person at the desk: staff may ask for a return in their place."""
+
+    sold_at: datetime
+    received_minor: int
+    return_units: list[ReturnUnitView]
+
+
 class DeskOrder(DeskOrderSummary):
     customer_name: str | None
+    counter: DeskCounterSale | None
     operator_store_id: int | None
     cash: CashPaymentView | None
     cash_deadline: datetime | None
@@ -186,6 +198,28 @@ class DeskOrder(DeskOrderSummary):
     pickup: DeskPickup | None
     trade_in: DeskTradeIn | None
     returns: list[DeskReturn]
+
+
+def desk_counter_sale(
+    db: Session, order: Order, now: datetime
+) -> DeskCounterSale | None:
+    sale = counter_sale(db, order.id)
+    if sale is None or sale.details is None:
+        return None
+    units = list(
+        db.scalars(
+            select(OrderUnit)
+            .join(OrderLine)
+            .where(OrderLine.order_id == order.id)
+            .order_by(OrderUnit.id)
+        )
+    )
+    care = aftercare_view(db, order, [], units, db.get(Appointment, order.id), now)
+    return DeskCounterSale(
+        sold_at=sale.recorded_at,
+        received_minor=sale.details["received_minor"],
+        return_units=care.return_units,
+    )
 
 
 def shipment_scope(store_id: int) -> ColumnElement[bool]:
@@ -432,6 +466,7 @@ def order_detail(
                 (order.snapshot.get("contact") or {}).get("email") or ""
             ),
             operator_store_id=store_id,
+            counter=desk_counter_sale(db, order, now),
             cash=cash,
             cash_deadline=order.deadline if cash is not None else None,
             cash_refunds=[
@@ -583,6 +618,7 @@ def pickup_calendar(
                     PickupSlot.store_id == store_id,
                     PickupSlot.starts_at >= start,
                     PickupSlot.starts_at < start + timedelta(days=1),
+                    PickupSlot.id.not_in(select(TillShift.slot_id)),
                 )
                 .order_by(PickupSlot.starts_at, PickupSlot.id)
             )

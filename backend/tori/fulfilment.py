@@ -45,6 +45,7 @@ from tori.models import (
     Shipment,
     ShippingWeightBand,
     Store,
+    TillShift,
     TradeIn,
     Transfer,
     User,
@@ -606,6 +607,26 @@ def offer_points(db: Session, order_id: UUID) -> int:
         )
     )
     return (given or 0) + int(taken or 0)
+
+
+def counter_sale(db: Session, order_id: UUID) -> OrderHistory | None:
+    """The hand-over of goods sold to a person at the desk; none for any other order."""
+    return db.scalar(
+        select(OrderHistory)
+        .join(Appointment, Appointment.order_id == OrderHistory.order_id)
+        .join(TillShift, TillShift.slot_id == Appointment.slot_id)
+        .where(OrderHistory.order_id == order_id, OrderHistory.operation == "collect")
+    )
+
+
+def asked_at_desk(db: Session, actor: User, order: Order) -> None:
+    """Staff ask for the buyer only where the buyer may have no way to ask."""
+    store = pickup_store(order)
+    if store is None:
+        raise HTTPException(404, detail={"code": "fulfilment_not_found"})
+    require_store(actor, store)
+    if counter_sale(db, order.id) is None:
+        raise conflict("customer_asks_online")
 
 
 def cancelled_orders(db: Session, order_ids: list[UUID]) -> set[UUID]:

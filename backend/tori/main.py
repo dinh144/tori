@@ -31,6 +31,7 @@ from tori.booking_api import router as booking_router
 from tori.cash import router as cash_router
 from tori.catalogue import router as catalogue_router
 from tori.checkout import router as checkout_router
+from tori.counter import router as counter_router
 from tori.db import database_engine
 from tori.delivery_trips import router as delivery_trips_router
 from tori.demand_forecast import router as demand_forecast_router
@@ -138,6 +139,7 @@ app.include_router(payments_router, prefix="/api")
 app.include_router(aftercare_router, prefix="/api")
 app.include_router(return_photos_router, prefix="/api")
 app.include_router(cash_router, prefix="/api")
+app.include_router(counter_router, prefix="/api")
 app.include_router(held_refunds_router, prefix="/api")
 app.include_router(delivery_trips_router, prefix="/api")
 app.include_router(repair_router, prefix="/api")

@@ -311,6 +311,12 @@ Lịch xưởng đang làm dở của đơn đã hủy khi giao xe thì chỉ ho
 
 Nếu bản trước chưa có ưu đãi điểm, lệnh cũng dừng khi đã tạo ưu đãi nào: bản đó sẽ coi điểm ưu đãi là điểm của đơn và thu lại sai, và trang nhật ký thay đổi sẽ báo lỗi. Không quay lại bản đó nữa, hãy sửa lỗi rồi đưa bản mới lên bằng `./deploy.sh`.
 
+Nếu bản trước chưa có bán hàng tại quầy (migration `f_counter_sales`), lệnh vẫn chạy. Đơn đã bán tại quầy hiện ra như đơn trả tiền mặt đã nhận tại cửa hàng, và doanh thu vẫn đúng. Trong lúc chạy bản đó:
+
+- Không bán tại quầy và không đóng ca được. Ca đang mở vẫn mở; tiền mặt của đơn web ghi trong lúc đó vẫn được tính vào ca khi đưa bản mới lên lại.
+- Khách mua tại quầy mà không để lại email thì chưa yêu cầu trả hàng hay bảo hành được. Hãy ghi lại và nhập sau.
+- Lịch nhận hàng hiện mỗi ca như một khung giờ đã đóng, sức chứa 0. Đừng sửa các khung giờ đó.
+
 ## 8. Khôi phục dữ liệu
 
 Tập dượt, không đụng tới trang đang chạy:

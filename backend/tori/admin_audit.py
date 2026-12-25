@@ -30,6 +30,7 @@ AuditAction = Literal[
     "cash.delivery",
     "cash.pickup",
     "cash.refund",
+    "counter.sale",
     "csv.import",
     "category.create",
     "category.rename",
@@ -56,6 +57,7 @@ AuditAction = Literal[
     "return.exchanged",
     "return.received",
     "return.rejected",
+    "return.requested",
     # Older entries, without the outcome.
     "return.update",
     "reward.offer",
@@ -69,6 +71,8 @@ AuditAction = Literal[
     "support.close",
     "support.hours",
     "support.reply",
+    "till.close",
+    "till.open",
     "trade_in.decline",
     "trade_in.quote",
     "transfer.update",
@@ -78,6 +82,8 @@ AuditAction = Literal[
     "trip.resume",
     "trip.speed",
     "trip.start",
+    "variant.barcode",
+    "warranty.request",
     "warranty.update",
     "workshop.day",
 ]
