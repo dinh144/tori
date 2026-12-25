@@ -29,6 +29,7 @@ import { Toaster } from "./components/ui/toast";
 import { NativeSelect } from "./components/ui/native-select";
 import { StaffPickupQueue } from "./staff-pickup-queue";
 import { StaffCalendar, StaffRevenue, StaffStock, StaffUsers } from "./staff-operations";
+import { StaffForecast } from "./staff-forecast";
 import { AdminDiscounts } from "./admin-discounts";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { AssessmentDesk } from "./workshop";
@@ -342,6 +343,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/users" element={profile.role === "admin" ? <StaffUsers locale={locale} email={profile.email} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/account-deletions" element={profile.role === "admin" ? <StaffDeletions locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/revenue" element={profile.role === "admin" ? <StaffRevenue locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/forecast" element={profile.role === "admin" ? <StaffForecast locale={locale} kinds={kinds} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/assistant" element={profile.role === "admin" ? <AssistantSettings locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/discounts" element={profile.role === "admin" ? <AdminDiscounts locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/price-suggestions" element={profile.role === "admin" ? <AdminPrices locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />

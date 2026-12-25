@@ -7,6 +7,7 @@ import { Input } from "./components/ui/input";
 import { Viewer } from "./media";
 import { request, useAdminData } from "./staff-request";
 import { Loading, Nothing, WaitButton } from "./states";
+import { NextService, type NextServiceDue } from "./next-service";
 import { optionText } from "./variant-choices";
 import "./handover.css";
 
@@ -104,6 +105,7 @@ export function Bikes({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const { orderId } = useParams();
   const { data, error, status } = useAdminData<Card[]>(orderId ? "/orders/" + encodeURIComponent(orderId) + "/handover" : "/me/bikes");
+  const service = useAdminData<NextServiceDue[]>(orderId ? null : "/me/bikes/next-service");
   const date = (value: string) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
   const states: Record<string, string> = { requested: "Đã yêu cầu", approved: "Đã duyệt", received: "Đã nhận lại", completed: "Hoàn tất", rejected: "Đã từ chối", withdrawn: "Đã rút", exchanged: "Đã đổi" };
   return <section className="bike-book">
@@ -115,6 +117,7 @@ export function Bikes({ locale }: { locale: Locale }) {
       : !data.length && <Nothing next={<Link to="/account">{vi ? "Xem đơn hàng của bạn" : "View your orders"}</Link>}>{vi ? "Chưa có xe đã nhận." : "No bikes received yet."}</Nothing>}
     {data?.map(card => {
       const active = card.active && !card.returns.some(r => r.unit_id === card.bike_unit_id && !["rejected", "withdrawn"].includes(r.status));
+      const due = active ? service.data?.find(row => row.bike_unit_id === card.bike_unit_id) : undefined;
       return <article className="detail" key={card.bike_unit_id}>
         <PartViewer media={card.media ?? undefined} name={card.name} locale={locale} bike={active ? card.bike_unit_id : undefined}
           path={active ? "/me/bikes/" + card.bike_unit_id + "/parts" : null} />
@@ -124,6 +127,8 @@ export function Bikes({ locale }: { locale: Locale }) {
           <p>{[card.sku, `#${card.ordinal}`, optionText({ size: card.size, finish: card.finish }, locale)].filter(Boolean).join(" · ")}</p>
           <p>{vi ? "Phiên bản" : "Revision"} {card.revision ?? "—"} · {vi ? "Lô" : "Lot"} {card.lot === "unverified" ? "—" : card.lot}</p>
           <p>{vi ? "Số khung" : "Frame serial"}: {card.serial ?? (vi ? "chưa ghi nhận" : "not recorded")}</p>
+          {due && <NextService due={due} locale={locale} />}
+          {active && service.error && <p role="alert">{vi ? "Không tải được ngày bảo dưỡng tới." : "Could not load the next service date."}</p>}
           <h3>{vi ? "Lịch sử bàn giao" : "Handover history"}</h3>
           {!card.events.some(e => e.kind === "installed" || e.kind === "loose") && <p>{vi ? "Chưa có xác nhận lắp đặt." : "Installation unconfirmed."}</p>}
           {card.events.map(e => <p key={e.id}><small>{date(e.recorded_at)}</small><br />

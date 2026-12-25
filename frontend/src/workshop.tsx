@@ -116,7 +116,10 @@ export function Workshop({ locale }: { locale: Locale }) {
   const text = language(locale);
   const navigate = useNavigate();
   const [catalogue, setCatalogue] = useState<Catalogue>();
-  const [selected, setSelected] = useState<Service>();
+  const [params] = useSearchParams();
+  const [picked, setSelected] = useState<Service>();
+  // A link from a bike may name the service.
+  const selected = picked ?? catalogue?.services.find((service) => service.code === params.get("service"));
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const replay = useRef<{ payload: string; key: string } | null>(null);
