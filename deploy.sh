@@ -92,7 +92,9 @@ if [[ $1 == --rollback ]]; then
     # without the rest of the price, and could not book a deposit that is still unpaid:
     # the customer would be charged without an order or a refund. One from before point
     # offers would take the points of an offer for those of the order and take part of
-    # them back, and its audit page fails on an offer.
+    # them back, and its audit page fails on an offer. One from before bank transfers
+    # refuses the report of the money, never closes such an order and cannot close its
+    # refund.
     guards=(
         f_return_exchange 'size exchanges' \
         "SELECT EXISTS (SELECT FROM return_claims WHERE exchange_lot IS NOT NULL OR status = 'exchanged')"
@@ -104,6 +106,8 @@ if [[ $1 == --rollback ]]; then
         "SELECT EXISTS (SELECT FROM payments JOIN orders ON orders.id = order_id WHERE payments.state = 'deposit_paid' OR (method = 'card' AND expected_minor <> total_minor AND orders.state IN ('pending', 'checking')))"
         f_point_offers 'point offers' \
         "SELECT EXISTS (SELECT FROM point_offers)"
+        f_bank_transfer 'open bank transfer orders, refunds or unknown transfers' \
+        "SELECT EXISTS (SELECT FROM payments JOIN orders ON orders.id = payments.order_id WHERE method = 'bank_transfer' AND orders.state IN ('pending', 'checking')) OR EXISTS (SELECT FROM refunds WHERE settlement_key LIKE 'bank:%' AND status <> 'succeeded') OR EXISTS (SELECT FROM bank_transfers WHERE outcome = 'unmatched')"
     )
     for (( i = 0; i < ${#guards[@]}; i += 3 )); do
         marker=backend/migrations/versions/${guards[i]}.py

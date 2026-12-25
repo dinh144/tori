@@ -34,6 +34,10 @@ export function PaymentConfirmation({ orderId, locale, dark, confirmation: Confi
   const resultPath = `${orderPath}/result`;
 
   useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => {
+    // An order paid by bank transfer has no card session: its own page shows the code.
+    void shopRequest<{ bank?: object | null }>(orderPath).then((order) => { if (order.bank) void navigate(resultPath, { replace: true }); }, () => undefined);
+  }, [orderPath, resultPath, navigate]);
 
   async function checkSession() {
     if (pending.current) return;

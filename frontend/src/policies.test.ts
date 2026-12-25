@@ -33,7 +33,7 @@ test("privacy page keeps five sections and names every external recipient in bot
   expect(privacyText.en.sections.length).toBe(5);
   for (const locale of ["vi", "en"] as const) {
     const recipients = privacyText[locale].sections[2][1].join(" ");
-    for (const name of ["Stripe", "Mailtrap", "Google", "Facebook", "Anthropic", "AI"]) {
+    for (const name of ["Stripe", "SePay", "Mailtrap", "Google", "Facebook", "Anthropic", "AI"]) {
       expect(recipients).toContain(name);
     }
   }

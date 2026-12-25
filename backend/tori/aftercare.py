@@ -217,7 +217,11 @@ def reserve_refund(
             operation=f"{operation}:rest" if index else operation,
             includes_delivery_fee=delivery_fee > 0 and not index,
             booking_id=booking_id,
-            status="cash_due" if source.source == "cash" else "due",
+            status={"cash": "cash_due", "bank": "needs_review"}.get(
+                source.source, "due"
+            ),
+            # Nothing sends money back to a bank account: staff do it by hand.
+            review_reason="bank_refund" if source.source == "bank" else None,
         )
         refunds.append(refund)
         db.add(refund)

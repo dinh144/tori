@@ -167,6 +167,7 @@ Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hìn
 | Tính năng | Điền vào `.env.prod` | Đăng ký ở trang dịch vụ |
 |---|---|---|
 | Thẻ Stripe | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `VITE_STRIPE_PUBLISHABLE_KEY` | Webhook `https://<SITE>/api/webhooks/stripe` |
+| Chuyển khoản VietQR (SePay chế độ thử) | `TORI_BANK_BIN`, `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER`, `SEPAY_WEBHOOK_SECRET`; không bắt buộc: `SEPAY_API_TOKEN` | Webhook `https://<SITE>/api/webhooks/sepay`, kiểu HMAC-SHA256, JSON |
 | Gửi mail | `MAILTRAP_API_TOKEN`, `MAILTRAP_SANDBOX_ID` | |
 | Đăng nhập Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://<SITE>/api/auth/google/callback` |
 | Đăng nhập Facebook | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | `https://<SITE>/api/auth/facebook/callback` |
@@ -261,6 +262,8 @@ Cần biết trước khi quay lại hoặc revert:
 - **Bản sao lưu mới hơn bản đang chạy thì cần bản mới đó để khôi phục.** Nếu bản sao lưu có migration mà bản đang chạy không có, `./restore.sh ... --live` dừng và không đổi dữ liệu. Hãy đưa bản mới lên lại rồi mới khôi phục.
 
 Nếu bản trước chưa có tính năng đổi cỡ, đổi màu, lệnh sẽ dừng và báo `Not rolled back` khi đang giữ hàng để đổi hoặc đã đổi xong ít nhất một món. Bản đó không biết trả lại hàng đang giữ và sẽ cộng điểm sai.
+
+Nếu bản trước chưa có chuyển khoản, lệnh cũng dừng khi còn đơn chuyển khoản đang chờ tiền, khoản hoàn chuyển khoản chưa trả hoặc tiền chuyển khoản chưa rõ của đơn nào. Hãy xóa `SEPAY_WEBHOOK_SECRET` rồi triển khai lại để không có đơn mới, đợi 30 phút, đóng hết các khoản ở trang "Khoản hoàn tiền bị giữ", rồi chạy lại lệnh.
 
 Để không ai duyệt đổi hàng giữa lúc kiểm tra và lúc đổi bản, lệnh dừng `api`, `mail-worker` và `payment-worker` trước khi kiểm tra, nên trang tạm ngừng phục vụ. Nếu lệnh từ chối hoặc kiểm tra bị lỗi, bản đang dùng tự chạy lại. Nếu thấy `Recovery failed`, xem nhật ký dịch vụ.
 

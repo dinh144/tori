@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { Locale } from "./api";
+import { useBankOffered } from "./bank-pay";
 import { policyLinks } from "./policy-links";
 
 export const privacyText = {
@@ -25,6 +26,7 @@ export const privacyText = {
       ["Ai nhận được dữ liệu", [
         "Nhân viên cửa hàng xem đơn hàng, lịch hẹn và tin nhắn hỗ trợ để phục vụ bạn.",
         "Stripe (ở chế độ thử) nhận email, mã đơn hàng, tên các món hàng hoặc dịch vụ và số tiền khi bạn trả bằng thẻ. Thông tin thẻ đi thẳng tới biểu mẫu của Stripe; chúng tôi không thấy hay lưu số thẻ.",
+        "SePay (ở chế độ thử, khi cửa hàng bật chuyển khoản) báo cho chúng tôi số tiền, thời điểm, mã giao dịch và nội dung của khoản chuyển. Khi nội dung nêu đúng một đơn hàng, chúng tôi không giữ nội dung đó; nếu không, nhân viên thấy nội dung cho đến khi xử lý xong. Số tiền và mã giao dịch được giữ để đối soát.",
         "Mailtrap nhận địa chỉ email người nhận, tiêu đề, nội dung thư và liên kết xác minh hoặc mở đơn hàng (thư tài khoản và thông báo đơn hàng). Trang đang chạy thử nên thư vào hộp thư thử của nhóm.",
         "Trợ lý AI (Anthropic) nhận câu hỏi bạn gửi và tối đa 6 lượt hỏi gần nhất trong phiên, cùng thông tin sản phẩm công khai; nếu bạn đã đăng nhập và hỏi về đơn hàng, AI chỉ thấy trạng thái và hạn thanh toán của các đơn gần đây, không thấy họ tên, email, số điện thoại, địa chỉ hay đánh giá. Chúng tôi lọc trước số điện thoại, email, liên kết, mã đơn, địa chỉ và số giấy tờ/thẻ, nhưng vẫn có thể sót tên riêng nên đừng nhập thông tin cá nhân.",
         "Google hoặc Facebook chỉ tham gia khi bạn chọn đăng nhập bằng dịch vụ đó. Khi bạn đồng ý, dịch vụ chuyển lại cho chúng tôi mã tài khoản và địa chỉ email của bạn để đăng nhập; chúng tôi không xin danh bạ hay bài đăng.",
@@ -67,6 +69,7 @@ export const privacyText = {
       ["Who receives it", [
         "Shop staff see orders, bookings and support messages so that they can help you.",
         "Stripe (in test mode) receives your email, order reference, item or service names, and amounts when you pay by card. Card details go straight to Stripe's form; we never see or store the card number.",
+        "SePay (in test mode, when the shop has bank transfer switched on) tells us the amount, time, bank reference and text of a transfer. When the text names one order, we do not keep the text; otherwise staff see it until they have dealt with the money. The amount and the bank reference stay for our accounts.",
         "Mailtrap receives the recipient email address, subject, message text, and verification or order links for account and order emails. This site runs in test mode, so mail goes to the team's test inbox.",
         "The AI assistant (Anthropic) receives your question and up to 6 recent turns in the session, along with public product data; if you are signed in and ask about orders, it only sees the status and payment due date of recent orders, never your name, email, phone, address, or reviews. We try to strip phone numbers, emails, links, order codes, addresses, and ID or card numbers first, but bare names can still pass, so do not enter private details.",
         "Google or Facebook are only involved if you choose to sign in with them. After you confirm, they share only your account identifier and email address with us for sign-in; we do not ask for contacts or posts.",
@@ -91,12 +94,13 @@ export const privacyText = {
 
 export function Privacy({ locale }: { locale: Locale }) {
   const copy = privacyText[locale];
+  const bank = useBankOffered();
   return <article className="account-panel privacy-page">
     <h1>{copy.title}</h1>
     <p>{copy.intro}</p>
     {copy.sections.map(([title, items]) => <section key={title}>
       <h2>{title}</h2>
-      <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>
+      <ul>{items.filter((item) => bank || !item.startsWith("SePay")).map((item) => <li key={item}>{item}</li>)}</ul>
     </section>)}
     <nav aria-label={copy.title}>
       <Link to="/account/security">{copy.actions}</Link>

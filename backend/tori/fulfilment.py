@@ -12,6 +12,7 @@ from starlette.routing import NoMatchFound
 from tori.admin_audit import audit_change
 from tori.auth import require_origin
 from tori.availability import sellable_quantity
+from tori.bank_transfer import BankPaymentView, bank_view
 from tori.checkout import (
     CartView,
     QuoteView,
@@ -223,6 +224,7 @@ class OrderDetail(BaseModel):
     cash: CashPaymentView | None
     # Agreed at checkout; until the deposit is paid `cash` is still empty.
     deposit_minor: int
+    bank: BankPaymentView | None
     fee_minor: int
     discount_minor: int
     reward_points: int
@@ -735,6 +737,7 @@ def get_order(
             total_minor=order.total_minor,
             cash=cash_view(order, db.get(Payment, order.id)),
             deposit_minor=quote.deposit_minor,
+            bank=bank_view(db, order, now),
             fee_minor=quote.fee_minor,
             discount_minor=quote.discount_minor,
             reward_points=quote.reward_points,

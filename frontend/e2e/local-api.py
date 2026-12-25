@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
@@ -65,3 +66,19 @@ def capture(order_id: UUID, request: Request, db: Database) -> dict[str, str]:
             raise HTTPException(409, "Expected card payment")
         apply_observation(db, observation(order, payment, "paid"))
         return {"state": order.state}
+
+
+bank_settings = {
+    "TORI_BANK_BIN": "970422",
+    "TORI_BANK_NAME": "Test Bank",
+    "TORI_BANK_ACCOUNT": "0123456789",
+    "TORI_BANK_HOLDER": "TORI TEST",
+    "SEPAY_WEBHOOK_SECRET": "e2e-only-webhook-secret",
+}
+
+
+@app.post("/api/e2e/bank/{state}", dependencies=[Depends(require_origin)])
+def bank(state: Literal["on", "off"]) -> None:
+    """Off is the normal state: each worker has its own API, so only its test sees it."""
+    for name, value in bank_settings.items():
+        os.environ[name] = value if state == "on" else ""

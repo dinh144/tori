@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { formatPrice, shopRequest } from "./api";
 import type { Currency, Locale } from "./api";
+import { BankPay } from "./bank-pay";
+import type { BankPayment } from "./bank-pay";
 import { useCart } from "./cart";
 import { hasLeft, TripCard, TripNotes, TripUnknown, useTrips } from "./delivery-trip";
 import { CustomerAftercare } from "./customer-aftercare";
@@ -36,6 +38,7 @@ interface Order {
   deadline?: string;
   cash?: { method: string; state: string; amount_minor: number; deposit_minor?: number } | null;
   deposit_minor?: number;
+  bank?: BankPayment | null;
   trade_in_refusal?: { problem: string; reason: string; credit_kept: boolean } | null;
   appointment: { state: string; starts_at: string | null; ready?: boolean } | null;
   pickup_store_id: number | null;
@@ -193,8 +196,9 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       {order.placed_at && <p>{locale === "vi" ? "Ngày đặt" : "Ordered on"}: <strong>{day(order.placed_at, locale)}</strong></p>}
       {order.trade_in_refusal && <RefusedHandover refusal={order.trade_in_refusal} order={order} money={money} time={time} locale={locale} />}
       {pickupStore && <p>{text.pickup}: <strong>{storeName(pickupStore, locale)}</strong></p>}
-      {order.state === "pending" && <p>{text.pendingPayment}</p>}
-      {order.state === "checking" && <p>{text.payment}</p>}
+      {order.bank && <BankPay bank={order.bank} deadline={order.deadline} path={path} locale={locale} onChange={reload} />}
+      {order.state === "pending" && !order.bank && <p>{text.pendingPayment}</p>}
+      {order.state === "checking" && !order.bank && <p>{text.payment}</p>}
       {order.cash?.state === "cash_due" && <p className="notice" data-tone="info">{order.cash.deposit_minor ? locale === "vi"
         ? `Đã đặt cọc ${money(order.cash.deposit_minor)}. Hãy trả ${money(order.cash.amount_minor)} còn lại tại cửa hàng. Nếu bạn hủy trước khi nhận hàng hoặc không đến kịp, bạn được hoàn lại toàn bộ tiền đặt cọc.`
         : `Deposit of ${money(order.cash.deposit_minor)} paid. Pay the remaining ${money(order.cash.amount_minor)} at the store. If you cancel before pickup or do not come in time, you get the whole deposit back.`
@@ -209,7 +213,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       {deposit > 0 && order.state === "closed" && order.refunds.length > 0 && <p className="notice" data-tone="info">{vi
         ? `Bạn được hoàn lại toàn bộ tiền đặt cọc ${money(deposit)} và không phải trả phần còn lại.`
         : `You get the whole deposit of ${money(deposit)} back and do not have to pay the rest.`}</p>}
-      {order.state === "pending" && order.total_minor > 0 && <p><Link to={`/checkout?payment=${encodeURIComponent(order.id)}`}>{text.resume}</Link></p>}
+      {order.state === "pending" && order.total_minor > 0 && !order.bank && <p><Link to={`/checkout?payment=${encodeURIComponent(order.id)}`}>{text.resume}</Link></p>}
       <dl className="checkout-totals">
         {!result && <><dt>{text.fee}</dt><dd>{money(order.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(order.discount_minor)}</dd>{!!order.reward_minor && <><dt>{text.rewards} ({rewardNumber(order.reward_points ?? 0, locale)})</dt><dd>{money(order.reward_minor)}</dd></>}{!!order.trade_in_minor && <><dt>{text.tradeIn}</dt><dd>{money(order.trade_in_minor)}</dd></>}</>}
         <dt>{text.total}</dt><dd>{money(order.total_minor)}</dd>

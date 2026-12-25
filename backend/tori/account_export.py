@@ -30,6 +30,7 @@ from tori.fulfilment import counter_sale, trade_in_refusal
 from tori.models import (
     Appointment,
     Assessment,
+    BankTransfer,
     Booking,
     Checkout,
     DeliveryTrip,
@@ -153,6 +154,18 @@ def order_records(db: Database, user: User) -> list[Record]:
         select(
             Payment.order_id, Payment.method, Payment.state, Payment.expected_minor
         ).where(Payment.order_id.in_(owned)),
+    )
+    banked = by_order(
+        db,
+        select(
+            BankTransfer.order_id,
+            BankTransfer.amount_minor,
+            BankTransfer.reference,
+            BankTransfer.transferred_at,
+            BankTransfer.outcome,
+        )
+        .where(BankTransfer.order_id.in_(owned))
+        .order_by(BankTransfer.received_at, BankTransfer.id),
     )
     shipments = by_order(
         db,
@@ -293,6 +306,7 @@ def order_records(db: Database, user: User) -> list[Record]:
                 "delivery_address": request.get("delivery_address"),
                 "lines": lines[order.id],
                 "payment": next(iter(payments[order.id]), None),
+                "bank_transfers": banked[order.id],
                 "shipments": shipments[order.id],
                 "pickup": next(iter(pickups[order.id]), None),
                 "refunds": refunds[order.id],
