@@ -49,6 +49,7 @@ AuditAction = Literal[
     "return.rejected",
     # Older entries, without the outcome.
     "return.update",
+    "reward.offer",
     "reward.rule",
     "review.moderate",
     "shipment.deliver",

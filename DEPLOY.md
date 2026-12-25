@@ -238,6 +238,8 @@ Nếu bản trước chưa có trang bảo mật tài khoản, lệnh cũng dừ
 
 Nếu bản trước chưa có dịch vụ sau bán hàng, lệnh cũng dừng khi đã có yêu cầu thu cũ nào: bản đó sẽ xóa ảnh xe cũ sau 24 giờ và không trả lại khoản thu cũ khi đơn bị hủy. Không quay lại bản đó nữa, hãy sửa lỗi rồi đưa bản mới lên bằng `./deploy.sh`. Lịch thử xe và lịch bảo dưỡng năm đầu không chặn lệnh này.
 
+Nếu bản trước chưa có ưu đãi điểm, lệnh cũng dừng khi đã tạo ưu đãi nào: bản đó sẽ coi điểm ưu đãi là điểm của đơn và thu lại sai, và trang nhật ký thay đổi sẽ báo lỗi. Không quay lại bản đó nữa, hãy sửa lỗi rồi đưa bản mới lên bằng `./deploy.sh`.
+
 ## 8. Khôi phục dữ liệu
 
 Tập dượt, không đụng tới trang đang chạy:

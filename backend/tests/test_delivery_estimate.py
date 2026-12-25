@@ -1,0 +1,297 @@
+from datetime import date, datetime, time, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+import test_checkout
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from test_cash import cash_headers, delivery_zone, sign_in
+from test_checkout import origin, pay_request, staff_login
+from test_rewards import capture, deliver
+
+from tori.account_mail import demo_activity_domain
+from tori.db import database_engine
+from tori.delivery_estimate import move, span, working_days_between
+from tori.main import app
+from tori.models import (
+    Checkout,
+    DeliveryCoverage,
+    Inventory,
+    Order,
+    Quote,
+    Shipment,
+    User,
+    Variant,
+)
+from tori.rates import database_time, local_time
+
+pytestmark = test_checkout.pytestmark
+checkout_data = test_checkout.checkout_data
+every_day = [0, 1, 2, 3, 4, 5, 6]
+weekdays = [0, 1, 2, 3, 4]
+friday, monday = date(2026, 12, 25), date(2026, 12, 28)
+
+
+def test_days_are_counted_on_the_days_the_shop_delivers() -> None:
+    assert working_days_between(friday, monday, weekdays) == 1
+    assert working_days_between(friday, monday, every_day) == 3
+    assert working_days_between(monday, friday, weekdays) == -1
+    # A parcel handed over on a day off counts as the next working day.
+    assert working_days_between(friday, friday + timedelta(days=1), weekdays) == 1
+    assert move(friday, 1, weekdays) == monday
+    assert move(monday, -1, weekdays) == friday
+    assert move(friday, 0, weekdays) == friday
+
+
+@pytest.mark.parametrize(
+    ("past", "expected"),
+    [
+        ([], (0, 5, "thin")),
+        # Nine deliveries are not enough, and what they show can only widen the range.
+        ([0] * 8 + [8], (0, 8, "thin")),
+        ([-2, 0, 0], (-2, 5, "thin")),
+        # One very late parcel in twenty does not stretch the range.
+        ([0] * 10 + [1] * 7 + [2] * 2 + [30], (0, 2, "history")),
+        # Always a range, never one promised day.
+        ([0] * 10, (0, 1, "history")),
+    ],
+)
+def test_few_deliveries_give_a_wide_range(
+    past: list[int], expected: tuple[int, int, str]
+) -> None:
+    assert span(past) == expected
+
+
+def today() -> date:
+    with Session(database_engine()) as db:
+        return database_time(db).astimezone(local_time).date()
+
+
+def at_noon(day: date) -> datetime:
+    return datetime.combine(day, time(12), local_time)
+
+
+def past_delivery(
+    locality: str,
+    store: int,
+    late: int = 0,
+    *,
+    ago: int = 20,
+    status: str = "delivered",
+    domain: str = "example.test",
+) -> None:
+    promised = today() - timedelta(days=ago)
+    with Session(database_engine()) as db, db.begin():
+        user = User(email=f"{uuid4().hex}@{domain}")
+        db.add(user)
+        db.flush()
+        checkout = Checkout(user_id=user.id, is_current=False)
+        db.add(checkout)
+        db.flush()
+        quote = Quote(
+            checkout_id=checkout.id,
+            cart_revision=1,
+            expires_at=at_noon(promised),
+            snapshot={},
+        )
+        db.add(quote)
+        db.flush()
+        order = Order(
+            checkout_id=checkout.id,
+            quote_id=quote.id,
+            principal=user.id,
+            request_key=uuid4().hex,
+            request_digest="test",
+            currency="VND",
+            state="kept",
+            deadline=at_noon(promised),
+            total_minor=0,
+            snapshot={"request": {"delivery_locality": locality}},
+        )
+        db.add(order)
+        db.flush()
+        db.add(
+            Shipment(
+                order_id=order.id,
+                store_id=store,
+                status=status,
+                promised_on=promised,
+                coverage_revision=1,
+                fee_vnd=0,
+                delivered_at=at_noon(promised + timedelta(days=late)),
+            )
+        )
+
+
+def ask(client: TestClient, sku: str, locality: str) -> object:
+    answer = client.get(
+        "/api/delivery-estimate", params={"sku": sku, "locality": locality}
+    )
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def dates(first: int, last: int, basis: str, demo: bool = False) -> dict[str, object]:
+    """The days from today."""
+    return {
+        "earliest": (today() + timedelta(days=first)).isoformat(),
+        "latest": (today() + timedelta(days=last)).isoformat(),
+        "basis": basis,
+        "demo": demo,
+        "overdue": False,
+    }
+
+
+def test_the_product_page_gets_a_range_from_its_store_area_and_past_deliveries(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    assert ask(client, sku, sku) is None
+    delivery_zone(sku, stores[0])
+    # Nothing delivered yet: the plan of one day, and a wide margin after it.
+    assert ask(client, sku, sku) == dates(1, 6, "thin")
+    for _ in range(10):
+        past_delivery(sku, stores[0], 2)
+    # Another store, another area, an old delivery and a parcel that came back say nothing.
+    past_delivery(sku, stores[1], 9)
+    past_delivery(uuid4().hex, stores[0], 9)
+    past_delivery(sku, stores[0], 9, ago=400)
+    past_delivery(sku, stores[0], 9, status="returned")
+    assert ask(client, sku, sku) == dates(3, 4, "history")
+    # Demo deliveries count, and say so.
+    past_delivery(sku, stores[0], 2, domain=demo_activity_domain)
+    assert ask(client, sku, sku) == dates(3, 4, "history", demo=True)
+
+
+def test_the_range_keeps_to_the_working_days_of_the_route(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    delivery_zone(sku, stores[0])
+    only = (today() + timedelta(days=3)).weekday()
+    with Session(database_engine()) as db, db.begin():
+        route = db.get(DeliveryCoverage, (sku, stores[0]))
+        assert route is not None
+        route.service_days = [only]
+    assert ask(client, sku, sku) == dates(3, 3 + 5 * 7, "thin")
+
+
+def test_the_store_that_would_send_the_item_decides(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    delivery_zone(sku, stores[0])
+    with Session(database_engine()) as db, db.begin():
+        db.add(DeliveryCoverage(locality=sku, store_id=stores[1], lead_days=4))
+    assert ask(client, sku, sku) == dates(1, 6, "thin")
+
+    def empty(store: int) -> None:
+        with Session(database_engine()) as db, db.begin():
+            stock = db.scalar(
+                select(Inventory)
+                .join(Variant)
+                .where(Variant.sku == sku, Inventory.store_id == store)
+            )
+            assert stock is not None
+            stock.on_hand = 0
+
+    empty(stores[0])
+    assert ask(client, sku, sku) == dates(4, 9, "thin")
+    empty(stores[1])
+    assert ask(client, sku, sku) is None
+
+
+@pytest.mark.parametrize("weight", [None, 50_001])
+def test_an_item_the_shop_cannot_ship_has_no_range(
+    checkout_data: tuple[TestClient, str, list[int]], weight: int | None
+) -> None:
+    client, sku, stores = checkout_data
+    delivery_zone(sku, stores[0])
+    with Session(database_engine()) as db, db.begin():
+        variant = db.scalar(select(Variant).where(Variant.sku == sku))
+        assert variant is not None
+        variant.weight_grams = weight
+    assert ask(client, sku, sku) is None
+    assert ask(client, "no-such-sku", sku) is None
+
+
+def place(client: TestClient, sku: str) -> tuple[UUID, dict[str, object]]:
+    body = pay_request(client, sku, 1, delivery_locality=sku, delivery_address="Test")
+    placed = client.post("/api/orders", headers=cash_headers(sku), json=body)
+    assert placed.status_code == 201, placed.text
+    order_id = UUID(placed.json()["order_id"])
+    with Session(database_engine()) as db:
+        quote = db.get(Quote, UUID(str(body["quote_id"])))
+        assert quote is not None
+        return order_id, quote.snapshot["quote"]
+
+
+def test_checkout_and_order_show_the_same_range(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    sign_in(client)
+    delivery_zone(sku, stores[0])
+    for _ in range(10):
+        past_delivery(sku, stores[0], 2)
+    order_id, quote = place(client, sku)
+    expected = dates(3, 4, "history")
+    assert quote["delivery_estimates"] == [{"store_id": stores[0], **expected}]
+    path = f"/api/orders/{order_id}"
+    # Unpaid: nothing is on its way.
+    assert client.get(path).json()["shipments"][0]["estimate"] is None
+    capture(order_id)
+    [shipment] = client.get(path).json()["shipments"]
+    assert shipment["estimate"] == expected
+
+    def days_later(days: int) -> dict[str, object]:
+        with Session(database_engine()) as db, db.begin():
+            row = db.get(Shipment, UUID(shipment["id"]))
+            order = db.get(Order, order_id)
+            assert row is not None and order is not None
+            row.promised_on -= timedelta(days=days)
+            moved = datetime.fromisoformat(order.snapshot["reserved_at"])
+            order.snapshot = {
+                **order.snapshot,
+                "reserved_at": (moved - timedelta(days=days)).isoformat(),
+            }
+        result = client.get(path).json()["shipments"][0]["estimate"]
+        assert isinstance(result, dict)
+        return result
+
+    # Inside the range the past days fall off; after it the page says that it is late.
+    assert days_later(4) == dates(0, 0, "history")
+    assert days_later(1) == {**dates(-2, -1, "history"), "overdue": True}
+    with TestClient(app, base_url=origin, client=(f"admin-{sku}", 5000)) as admin:
+        staff_login(admin, None)
+        deliver(admin, order_id, shipment["id"])
+    assert client.get(path).json()["shipments"][0]["estimate"] is None
+
+
+def test_a_new_delivery_between_quote_and_order_does_not_void_the_quote(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    delivery_zone(sku, stores[0])
+    body = pay_request(client, sku, 1, delivery_locality=sku, delivery_address="Test")
+    past_delivery(sku, stores[0], 9)
+    placed = client.post("/api/orders", headers=cash_headers(sku), json=body)
+    assert placed.status_code == 201, placed.text
+
+
+def test_a_pickup_quote_has_no_delivery_range(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    body = pay_request(
+        client,
+        sku,
+        1,
+        pickup_store_id=stores[0],
+        pickup_slot_id=test_checkout.pickup_slot(stores[0]),
+    )
+    with Session(database_engine()) as db:
+        quote = db.get(Quote, UUID(str(body["quote_id"])))
+        assert quote is not None
+        assert quote.snapshot["quote"]["delivery_estimates"] == []

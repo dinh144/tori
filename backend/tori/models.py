@@ -557,6 +557,54 @@ class RewardRule(Base):
 class RewardAccount(Base):
     __tablename__ = "reward_accounts"
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    # The customer wants to see personal point offers.
+    offers: Mapped[bool] = mapped_column(server_default=text("true"))
+
+
+class PointOffer(Base):
+    __tablename__ = "point_offers"
+    __table_args__ = (
+        CheckConstraint(
+            "(rule = 'service_due' AND service_code IS NOT NULL AND min_vnd IS NULL) "
+            "OR (rule = 'comeback' AND service_code IS NULL AND min_vnd IS NOT NULL "
+            "AND min_vnd > 0)",
+            name="rule",
+        ),
+        CheckConstraint(
+            "after_days > 0 AND points > 0 AND starts_at < ends_at", name="terms"
+        ),
+        CheckConstraint(
+            "used_points >= 0 AND used_points <= budget_points", name="budget"
+        ),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rule: Mapped[str] = mapped_column(Text)
+    service_code: Mapped[str | None] = mapped_column(ForeignKey("services.code"))
+    after_days: Mapped[int]
+    min_vnd: Mapped[int | None] = mapped_column(BigInteger)
+    points: Mapped[int]
+    budget_points: Mapped[int]
+    # The points of every claim: set aside for an open order, or booked.
+    used_points: Mapped[int] = mapped_column(server_default="0")
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    active: Mapped[bool]
+    revision: Mapped[int] = mapped_column(server_default="1")
+
+
+class PointClaim(Base):
+    """One order of one customer that takes an offer; its terms are in the order."""
+
+    __tablename__ = "point_claims"
+    __table_args__ = (CheckConstraint("points > 0", name="points"),)
+    offer_id: Mapped[int] = mapped_column(
+        ForeignKey("point_offers.id"), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("reward_accounts.user_id"), primary_key=True
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), unique=True)
+    points: Mapped[int]
 
 
 class RewardEntry(Base):
@@ -587,6 +635,11 @@ class RewardEntry(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+    @property
+    def offer(self) -> bool:
+        """Points of a personal offer, not of the money paid."""
+        return (self.source or self.key).startswith("offer:")
 
 
 class DeliveryLocality(Base):

@@ -18,6 +18,7 @@ const actions: Record<string, [string, string]> = {
   "delivery.fee": ["Sửa phí giao hàng", "Edit delivery fee"],
   "delivery.fee_remove": ["Xóa mức phí giao hàng", "Remove delivery fee"],
   "discount.policy": ["Sửa chính sách giảm giá", "Edit discount policy"],
+  "reward.offer": ["Sửa ưu đãi điểm", "Edit point offer"],
   "reward.rule": ["Sửa quy tắc điểm thưởng", "Edit reward rule"],
   "csv.import": ["Nhập tệp CSV", "Import CSV file"],
   "discount.code": ["Sửa mã giảm giá", "Edit discount code"],
