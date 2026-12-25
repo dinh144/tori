@@ -28,7 +28,7 @@ export function CounterReceipt({ locale }: { locale: Locale }) {
       <h1>{vi ? "Phiếu bán hàng" : "Sales receipt"}</h1>
       <p><strong>Tori</strong> · {vi ? data.store_name_vi : data.store_name_en}<br />
         <time dateTime={data.sold_at}>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(data.sold_at))}</time></p>
-      <p>{vi ? "Mã đơn hàng" : "Order number"}<br /><span className="wrap-anywhere">{data.order_id}</span></p>
+      <p>{vi ? "Mã đơn hàng" : "Order ID"}<br /><span className="wrap-anywhere">{data.order_id}</span></p>
       <ul>{data.lines.map((line) => <li key={line.sku}>
         <strong>{line.name}</strong><small>{[line.sku, optionText(line.options, locale)].filter(Boolean).join(" · ")}</small>
         <span>{line.quantity} × {money(line.unit_minor)}</span><span>{money(line.quantity * line.unit_minor)}</span>
@@ -39,7 +39,7 @@ export function CounterReceipt({ locale }: { locale: Locale }) {
         <dt>{vi ? "Tiền mặt khách đưa" : "Cash received"}</dt><dd>{money(data.received_minor)}</dd>
         <dt>{vi ? "Thối lại" : "Change"}</dt><dd>{money(data.change_minor)}</dd>
       </dl>
-      <p>{vi ? "Hãy giữ phiếu này: cửa hàng tìm đơn theo mã đơn hàng khi trả hàng hoặc bảo hành. Phiếu này không phải là hóa đơn giá trị gia tăng." : "Keep this receipt: the store finds the order by its number for a return or the warranty. This is not a VAT invoice."}</p>
+      <p>{vi ? "Hãy giữ phiếu này: cửa hàng tìm đơn theo mã đơn hàng khi trả hàng hoặc bảo hành. Phiếu này không phải là hóa đơn giá trị gia tăng." : "Keep this receipt: the store finds the order by its ID for a return or the warranty. This is not a VAT invoice."}</p>
     </article>}
   </>;
 }

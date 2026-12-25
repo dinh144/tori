@@ -215,7 +215,10 @@ test("a scan reaches the cart wherever the focus is, and never changes a quantit
   await expect(page.getByText("Không tìm thấy “96385074”.")).toBeVisible();
   await expect(quantity).toHaveValue("4");
   const received = cart.getByLabel("Khách đưa (₫)");
-  await received.fill("9000000");
+  // Typed as in the price filter of the shop.
+  await received.fill("9tr");
+  await received.blur();
+  await expect(received).toHaveValue("9.000.000");
   await received.focus();
   await scanCode(page, "96385074");
   await expect(received).toHaveValue("9.000.000");

@@ -1,3 +1,6 @@
+import type { Locale } from "./api";
+import { readPrice } from "./typed-numbers";
+
 export type CounterItem = { sku: string; name_vi: string | null; name_en: string | null; options: Record<string, string>; unit_vnd: number; available: number; exact?: boolean };
 export type CounterCart = {
   /** Names this one sale to the server, so it is recorded once however often it is sent. */
@@ -41,6 +44,12 @@ export function withItem(cart: CounterCart, { exact: _, ...item }: CounterItem):
 
 /** The digits of a typed amount, at most eleven: a bar code scanned into the field is not an amount. */
 export const cashDigits = (text: string) => {
-  const digits = text.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  const digits = readPrice(text) ?? "";
   return digits.length > 11 ? "" : digits;
 };
+
+export const groupDigits = (digits: string, locale: Locale) => digits && Number(digits).toLocaleString(locale === "vi" ? "vi-VN" : "en-US");
+
+/** What an amount field shows after a key: plain digits are grouped, "500k" and a started "1,5 triệu" stay as typed. */
+export const cashText = (text: string, shown: string, locale: Locale) =>
+  /[^\d.,]/.test(text) || text.length > shown.length && /^\d+[.,]\d{0,2}$/.test(text) ? text : groupDigits(cashDigits(text.replace(/\D/g, "")), locale);

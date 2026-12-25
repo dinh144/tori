@@ -29,8 +29,6 @@ import { CartPage, CartProvider, CartTray } from "./cart";
 import { Look } from "./look";
 import { useTheme } from "./use-theme";
 import { useKeptFocus } from "./kept-focus";
-// Not a late page: it opens from a busy 3D page, where React would leave a late one waiting for seconds.
-import { FitFinder } from "./fit";
 import { Home } from "./home";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -62,6 +60,7 @@ const WorkshopBooking = lazyPage(async () => (await import("./workshop")).Worksh
 const TestRide = lazyPage(async () => (await import("./workshop")).TestRide);
 const CheckoutPage = lazyPage(async () => (await import("./checkout")).CheckoutPage);
 const CustomerOrder = lazyPage(async () => (await import("./customer-order")).CustomerOrder);
+const FitFinder = lazyPage(async () => (await import("./fit")).FitFinder);
 const Stores = lazyPage(async () => (await import("./stores")).Stores);
 const JournalList = lazyPage(async () => (await import("./journal-list")).JournalList);
 const JournalArticle = lazyPage(async () => (await import("./journal-article")).JournalArticle);

@@ -8,7 +8,7 @@ import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { ConfirmButton } from "./confirm-button";
-import { cashDigits, emptyCart, loadCart, maxLines, maxQuantity, saveCart, withItem, type CounterCart, type CounterItem } from "./counter-cart";
+import { cashDigits, cashText, emptyCart, groupDigits, loadCart, maxLines, maxQuantity, saveCart, withItem, type CounterCart, type CounterItem } from "./counter-cart";
 import { NoNamesHint } from "./no-names-hint";
 import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -52,13 +52,18 @@ function watchNetwork(changed: () => void) {
 }
 const useOnline = () => useSyncExternalStore(watchNetwork, () => navigator.onLine);
 
-const time = (value: string, locale: Locale) => new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
+const time = (value: string, locale: Locale) => new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
 const itemName = (item: CounterItem, locale: Locale) => (locale === "vi" ? item.name_vi : item.name_en) ?? item.sku;
 
 /** An amount in dong; it shows how the digits read, for 500000 and 5000000 look alike. */
 function CashInput({ locale, label, value, setValue, name }: { locale: Locale; label: string; value: string; setValue: (value: string) => void; name: string }) {
-  return <Label>{label}<Input name={name} inputMode="numeric" autoComplete="off" required maxLength={16} value={value}
-    onChange={(event) => { const digits = cashDigits(event.target.value); setValue(digits && Number(digits).toLocaleString(locale === "vi" ? "vi-VN" : "en-US")); }} /></Label>;
+  const digits = cashDigits(value);
+  const [wrong, setWrong] = useState(false);
+  const unread = wrong && !!value && !digits;
+  return <><Label>{label}<Input name={name} inputMode="numeric" autoComplete="off" required maxLength={16} value={value} aria-invalid={unread || undefined} aria-describedby={unread ? `${name}-unread` : undefined}
+    onChange={(event) => { setWrong(false); setValue(cashText(event.target.value, value, locale)); }}
+    onBlur={() => { setWrong(!digits); if (digits) setValue(groupDigits(digits, locale)); }} /></Label>
+    {unread && <span id={`${name}-unread`} role="alert">{locale === "vi" ? "Hãy nhập số tiền bằng số, ví dụ 500.000 hoặc 500k." : "Enter the amount as a number, for example 500,000 or 500k."}</span>}</>;
 }
 
 export function CounterSales({ locale, email, admin }: { locale: Locale; email: string; admin: boolean }) {
@@ -313,7 +318,7 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
           <form onSubmit={(event) => { event.preventDefault(); setAsking(true); }}>
             <div className="staff-actions">
               <CashInput locale={locale} name="received" label={vi ? "Khách đưa (₫)" : "Cash received (₫)"} value={received} setValue={setReceived} />
-              <Button type="button" variant="outline" disabled={total === undefined} onClick={() => setReceived(total!.toLocaleString(vi ? "vi-VN" : "en-US"))}>{vi ? "Đưa đủ" : "Exact cash"}</Button>
+              <Button type="button" variant="outline" disabled={total === undefined} onClick={() => setReceived(groupDigits(String(total), locale))}>{vi ? "Đưa đủ" : "Exact cash"}</Button>
             </div>
             <p className="counter-total" aria-live="polite">{change !== undefined && change < 0 ? vi ? "Còn thiếu" : "Still missing" : vi ? "Thối lại" : "Change"} <strong>{change === undefined ? "—" : money(Math.abs(change))}</strong></p>
             <details>

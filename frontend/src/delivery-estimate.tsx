@@ -16,7 +16,7 @@ export function DeliveryRange({ estimate: { earliest, latest, basis, demo, overd
     <small className="block">
       <span>{vi ? "Đây là ước tính, không phải cam kết." : "This is an estimate, not a promise."}</span>
       {basis === "thin" && <>{" "}<span>{vi ? "Cửa hàng còn ít lần giao đến khu vực này nên khoảng ngày rộng." : "We have few deliveries to this area yet, so the range is wide."}</span></>}
-      {demo && <>{" "}<span>{vi ? "Tính cả dữ liệu giao hàng minh họa." : "Includes demonstration delivery data."}</span></>}
+      {demo && <>{" "}<span>{vi ? "Tính cả dữ liệu demo." : "Includes demo data."}</span></>}
     </small>
   </>;
 }
