@@ -62,7 +62,10 @@ bodies; what the app reads is checked as strictly as before.
 Turning during a payment and in AR (AR and 3D now turn without a restart), the photo page, a reminder arriving at its time and after
 a restart, TalkBack read aloud, the bottom bar with very large text, the dark theme of the web pages.
 
-## Checklist for the owner (beta APK `tori-beta-apk` from run 51806510262, kept 7 days; it talks to the live shop, so cancel what you book)
+## Checklist for the owner
+The APK: commit the nine pictures and start the Android workflow again; a green run uploads `tori-beta-apk`, a red one does not.
+Or run `./gradlew assembleBeta` in `mobile/`. It talks to the live shop, so cancel what you book.
+
 1. Open a bike, tap "Book a free test ride", pick a time two days ahead, confirm.
 2. Turn on "Remind me on this phone" and allow notifications.
 3. Close the app, open it, find the visit under Account; tap "Move or cancel", cancel it, go back: it says cancelled.
