@@ -33,6 +33,7 @@ from tori.models import (
     OrderUnit,
     Product,
     ProductTranslation,
+    User,
     Variant,
 )
 from tori.order_access import customer
@@ -405,6 +406,7 @@ def cart_addons(
                 raise
             return []
         owner = checkout.user_id
+        personal = owner is not None and db.get_one(User, owner).personal_home
         lines = list(
             db.execute(
                 select(Variant, Product, CartLine.bike_unit_id)
@@ -434,7 +436,8 @@ def cart_addons(
         chosen = {unit_id for *_, unit_id in lines if unit_id}
         bikes = [
             host(db, own)
-            for own in (own_bikes(db, owner) if owner else [])
+            # Switched off, only a bike the customer chose for an item in this cart.
+            for own in (own_bikes(db, owner) if owner and (personal or chosen) else [])
             if not chosen or own.unit.id in chosen
         ]
     have = {

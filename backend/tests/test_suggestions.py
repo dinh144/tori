@@ -571,6 +571,22 @@ def test_the_cart_offers_one_helmet_for_a_grown_up(shop: None) -> None:
     assert not {"adult", "road"} & {item["category"] for item in addons(guest)}
 
 
+def test_the_switch_also_keeps_the_own_bike_out_of_the_cart(shop: None) -> None:
+    lock_slug, rack_slug = slugs_of("lock")[0], "jett-alloy-rear-rack"
+    for _ in range(3):
+        bought(person(), lock_slug, rack_slug)
+    for _ in range(8):
+        bought(person(), slugs_of("cleaner")[0])
+    owner = person()
+    bought(owner, "trek-fx-2-gen-4")
+    browser = client(owner[0])
+    add(browser, lock_slug)
+    assert rack_slug in {item["slug"] for item in addons(browser)}
+    done = browser.put("/api/me/home", headers=headers, json={"on": False})
+    assert done.status_code == 204
+    assert all(item["bike"] is None for item in addons(browser))
+
+
 def test_goods_on_their_way_back_suggest_nothing(shop: None) -> None:
     lock_slug, light_slug = slugs_of("lock")[0], slugs_of("light-set")[0]
     for _ in range(3):

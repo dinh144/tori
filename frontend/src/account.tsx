@@ -166,7 +166,7 @@ function PersonalSwitch({ locale }: { locale: Locale }) {
   }
   return <section aria-labelledby="personal-title">
     <h2 id="personal-title">{vi ? "Gợi ý cho bạn" : "Suggestions for you"}</h2>
-    <p>{vi ? "Trang chủ dùng đơn hàng và xe của bạn để gợi ý đồ hợp xe và nhắc lịch bảo dưỡng. Chỉ bạn thấy phần này." : "The home page uses your orders and bikes to suggest gear that fits and to remind you of a service. Only you see it."}</p>
+    <p>{vi ? "Trang chủ dùng đơn hàng và xe của bạn để gợi ý đồ hợp xe và nhắc lịch bảo dưỡng. Giỏ hàng dùng xe của bạn để gợi ý đồ lắp vừa. Khi bạn tắt, cả hai không dùng nữa. Chỉ bạn thấy phần này." : "The home page uses your orders and bikes to suggest gear that fits and to remind you of a service. The cart uses your bikes to suggest items that fit them. When this is off, neither does. Only you see it."}</p>
     {data && <label className="account-switch"><Switch checked={data.on} loading={busy} onCheckedChange={(on) => void choose(on)} /> {vi ? "Hiện gợi ý trên trang chủ" : "Show suggestions on the home page"}</label>}
     {(failed || error) && <p role="alert">{vi ? "Không thể đọc hoặc lưu lựa chọn này. Hãy thử lại." : "Could not read or save this choice. Try again."}</p>}
   </section>;
