@@ -108,9 +108,9 @@
   .chat-panel > .chat { padding-bottom: max(.7rem, env(safe-area-inset-bottom)); }
   /* Above the buy button of a product. */
   body:has(main > .product) .chat-open { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
-  /* The home page opens with links of its own down there, so the bird comes with the scrolling. */
+  /* The home page opens with links of its own down there and a visit with its fields, so the bird comes with the scrolling. */
   @supports (animation-timeline: scroll()) {
-    body:has(main > .home) .chat-open { animation: chat-arrive linear both; animation-timeline: scroll(root); animation-range: 0 40svh; }
+    body:has(main > .home, main > .workshop-page > .workshop-form) .chat-open { animation: chat-arrive linear both; animation-timeline: scroll(root); animation-range: 0 40svh; }
     @keyframes chat-arrive { 0%, 50% { visibility: hidden; opacity: 0; } }
   }
 }

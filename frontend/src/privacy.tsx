@@ -10,7 +10,7 @@ export const privacyText = {
       ["Dữ liệu chúng tôi giữ", [
         "Tài khoản: địa chỉ email và mật khẩu ở dạng không đọc ngược lại được. Nếu bạn đăng nhập bằng Google hoặc Facebook, chúng tôi giữ mã tài khoản của bạn ở dịch vụ đó.",
         "Đơn hàng và lịch hẹn: họ tên, số điện thoại, email, địa chỉ giao hàng, món hàng, số tiền và số khung của xe đã mua.",
-        "Nội dung bạn gửi: đánh giá và tên hiển thị nếu bạn ghi, tin nhắn hỗ trợ, lý do trả hàng kèm ảnh, yêu cầu bảo hành, câu hỏi cho trợ lý, cấu hình xe đã lưu và phiếu bầu.",
+        "Nội dung bạn gửi: đánh giá và tên hiển thị nếu bạn ghi, tin nhắn hỗ trợ, lý do trả hàng kèm ảnh, mô tả và ảnh xe cũ khi hỏi thu cũ, yêu cầu bảo hành, câu hỏi cho trợ lý, cấu hình xe đã lưu và phiếu bầu.",
         "Thiết bị đang đăng nhập: tên trình duyệt, hệ điều hành, lúc đăng nhập và lúc dùng lần cuối. Danh sách này không có vị trí hay địa chỉ mạng.",
         "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần, rồi bị xóa sau khoảng nửa giờ, hoặc một ngày với lịch hẹn kiểm tra xe. Để đếm số câu hỏi cho trợ lý trong ngày, chúng tôi giữ một mã thay cho địa chỉ và xóa mã đó khi hết ngày.",
       ]],
@@ -29,8 +29,8 @@ export const privacyText = {
       ["Khi bạn xóa tài khoản", [
         "Bạn gửi yêu cầu, quản trị viên xác nhận. Bạn cần đăng nhập trong 15 phút gần đây mới gửi được yêu cầu. Bạn có thể rút yêu cầu trước khi được xác nhận.",
         "Chúng tôi chưa xác nhận khi còn đơn hàng, yêu cầu trả hàng, yêu cầu bảo hành hoặc hoàn tiền chưa xong, có lịch hẹn hoặc xe ở xưởng, hoặc điểm thưởng đang chờ.",
-        "Bị xóa: email, mật khẩu, họ tên, số điện thoại, địa chỉ, liên kết Google và Facebook, thiết bị đăng nhập, giỏ hàng, cấu hình xe, tin nhắn hỗ trợ, ảnh trả hàng, nội dung yêu cầu bảo hành và thư chưa gửi.",
-        "Được giữ nhưng không còn tên: đơn hàng, thanh toán, hoàn tiền, lịch hẹn, các bước bảo hành, số khung xe, sổ điểm, phiếu bầu và ghi chú xử lý của nhân viên. Chúng tôi cần các mục này để đối soát và để kết quả bầu không đổi. Mã tham chiếu thanh toán do nhân viên nhập được giữ nguyên để tra lại khoản tiền. Mô tả việc sửa xe và vị trí lắp phụ tùng cũng được giữ nguyên; nhân viên được nhắc không ghi tên hay số điện thoại vào đó. Điểm còn lại không dùng được nữa.",
+        "Bị xóa: email, mật khẩu, họ tên, số điện thoại, địa chỉ, liên kết Google và Facebook, thiết bị đăng nhập, giỏ hàng, cấu hình xe, tin nhắn hỗ trợ, ảnh trả hàng, mô tả và ảnh xe cũ, nội dung yêu cầu bảo hành và thư chưa gửi.",
+        "Được giữ nhưng không còn tên: đơn hàng, thanh toán, hoàn tiền, lịch hẹn, các bước bảo hành, số khung xe, khoản thu cũ, sổ điểm, phiếu bầu và ghi chú xử lý của nhân viên. Chúng tôi cần các mục này để đối soát và để kết quả bầu không đổi. Mã tham chiếu thanh toán do nhân viên nhập được giữ nguyên để tra lại khoản tiền. Mô tả việc sửa xe và vị trí lắp phụ tùng cũng được giữ nguyên; nhân viên được nhắc không ghi tên hay số điện thoại vào đó. Điểm còn lại không dùng được nữa.",
         "Tên hiển thị của đánh giá bị xóa cùng tài khoản, còn nội dung và số sao vẫn hiển thị. Nếu không muốn giữ nội dung đó, hãy tự xóa đánh giá trước ở trang sản phẩm.",
         "Đơn mua không cần tài khoản được xử lý như đơn của tài khoản khi email trong đơn là email đã xác minh của tài khoản, trừ đơn đã được thêm vào tài khoản khác. Đơn dùng email khác thì không bị xóa theo; hãy thêm đơn đó vào tài khoản trước. Lịch hẹn kiểm tra xe đặt không cần tài khoản chỉ bị xóa liên hệ khi đó là email đã xác minh của tài khoản; nếu bạn để lại số điện thoại, chúng tôi không biết lịch đó là của bạn. Stripe và các dịch vụ trên giữ hồ sơ riêng của họ.",
       ]],
@@ -44,7 +44,7 @@ export const privacyText = {
       ["What we keep", [
         "Account: your email address and your password in a form that cannot be read back. If you sign in with Google or Facebook, we keep your account number at that service.",
         "Orders and bookings: name, phone number, email, delivery address, items, amounts and the frame number of a bike you bought.",
-        "What you send us: reviews with the display name you may add, support messages, reasons and photos for returns, warranty requests, questions to the assistant, saved setups, and votes.",
+        "What you send us: reviews with the display name you may add, support messages, reasons and photos for returns, the description and photos of an old bike you want to trade in, warranty requests, questions to the assistant, saved setups, and votes.",
         "Signed-in devices: browser name, operating system, time of sign-in and last use. The list holds no location and no network address.",
         "Your network address is used only to stop too many tries. It is dropped after about half an hour, or a day for workshop assessments. To count the questions to the assistant in a day, we keep a code in place of the address and delete it when the day ends.",
       ]],
@@ -63,8 +63,8 @@ export const privacyText = {
       ["When you delete your account", [
         "You send a request and an administrator confirms it. Sending it needs a sign-in from the last 15 minutes. You can withdraw it until then.",
         "We do not confirm while an order, a return, a warranty claim or a refund is open, a visit is booked or your bike is in the workshop, or reward points are on hold.",
-        "Deleted: email, password, name, phone number, addresses, Google and Facebook links, signed-in devices, cart, saved setups, support messages, return photos, the text of warranty requests and unsent mail.",
-        "Kept without your name: orders, payments, refunds, bookings, warranty steps, frame numbers, the points ledger, votes and staff notes on how a case was handled. We need these for our accounts and to keep the results of a vote. Payment references typed by staff stay as they are, so that money can be traced. Descriptions of repair work and of where a part was fitted stay as they are too; staff are reminded not to write a name or phone number there. Points you have left can no longer be used.",
+        "Deleted: email, password, name, phone number, addresses, Google and Facebook links, signed-in devices, cart, saved setups, support messages, return photos, the description and photos of an old bike, the text of warranty requests and unsent mail.",
+        "Kept without your name: orders, payments, refunds, bookings, warranty steps, frame numbers, trade-in credits, the points ledger, votes and staff notes on how a case was handled. We need these for our accounts and to keep the results of a vote. Payment references typed by staff stay as they are, so that money can be traced. Descriptions of repair work and of where a part was fitted stay as they are too; staff are reminded not to write a name or phone number there. Points you have left can no longer be used.",
         "The display name of a review is removed with the account; its text and stars stay visible. If you do not want the text to stay, delete the review first on the product page.",
         "An order placed without an account is treated like an order of the account when its email is your account's verified email, unless another account has added it. An order under another email is not deleted with it; add it to your account first. A workshop visit booked without an account loses its contact only if that contact is your account's verified email; if you left a phone number, we cannot tell the visit is yours. Stripe and the other services keep their own records.",
       ]],

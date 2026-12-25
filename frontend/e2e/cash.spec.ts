@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
+import { underBirdToTheEnd } from "./under-bird";
 
 const password = "aftercare-fixture";
 const origin = (page: Page) => ({ Origin: new URL(page.url()).origin });
@@ -157,6 +158,29 @@ async function order(page: Page, delivered: boolean) {
   await expect(page).toHaveURL(/\/orders\/[^/]+\/result$/);
   return new URL(page.url()).pathname.split("/")[2];
 }
+
+test("the bird lies on no button of a cash order, and stays out of the desk", async ({ page, browser, isMobile }) => {
+  test.slow(); // A whole order with two people signed in.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, `cash-door-${isMobile ? "phone" : "desktop"}@example.test`);
+  await review(page, "TORI-BONTRAGER-HANDLEBAR-WATER-BOTTLE-CAGE-CLAMP-1", true);
+  await page.getByRole("radio", { name: /Trả tiền mặt cho người giao/ }).click();
+  await expect(page.getByRole("radio", { name: /Trả tiền mặt cho người giao/ })).toBeChecked();
+  expect(await underBirdToTheEnd(page), "review").toEqual([]);
+  await page.getByRole("button", { name: "Đặt hàng, trả tiền khi nhận" }).click();
+  await expect(page).toHaveURL(/\/orders\/[^/]+\/result$/);
+  const id = new URL(page.url()).pathname.split("/")[2];
+  for (const path of [`/orders/${id}/result`, `/orders/${id}`]) {
+    await page.goto(path);
+    await expect(page.getByText(/Chưa thanh toán\. Hãy trả/)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(await underBirdToTheEnd(page), path).toEqual([]);
+  }
+  const staff = await desk(browser, page, "aftercare-staff@example.test");
+  await staff.goto(`/admin/orders/${id}`);
+  await expect(staff.getByRole("region", { name: "Tiền mặt" })).toBeVisible();
+  await expect(staff.locator(".chat-open")).toHaveCount(0);
+});
 
 test("the desk takes the cash of a pickup once, and only at its own store", async ({ page, browser, isMobile }) => {
   test.slow(); // A whole order with two or three people signed in.

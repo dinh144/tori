@@ -15,16 +15,25 @@ export const policyCopy = {
         ]],
         ["Đặt hàng và thanh toán thử", [
           "Thanh toán bằng thẻ chạy qua Stripe ở chế độ thử (sandbox) và không trừ tiền thật. Vui lòng không nhập thẻ thật.",
+          "Khi cửa hàng bật trả tiền mặt khi nhận hàng, bước Kiểm tra đơn hiện lựa chọn này cho tài khoản đã xác minh email và đơn không có dịch vụ xưởng: nhận tại cửa hàng đang có sẵn hàng, hoặc giao tận nơi với đơn chỉ gồm phụ kiện dưới 1.000.000 ₫. Tính cả các đơn tiền mặt chưa trả, mỗi tài khoản và mỗi số điện thoại có tối đa 3 đơn, và mỗi tài khoản có tối đa 2 cái của cùng một biến thể (cỡ, màu).",
+          "Đơn tiền mặt giữ hàng đến hạn ghi ở trang đơn hàng: 24 giờ sau khung giờ nhận tại cửa hàng, hoặc hết ngày dự kiến giao (ít nhất 24 giờ sau khi đặt) nếu kiện chưa được gửi. Quá hạn, đơn tự đóng. Kiện giao thu tiền mặt được giao tối đa 2 lần.",
           "Báo giá có hiệu lực trong 10 phút. Khi bắt đầu thanh toán bằng thẻ, hệ thống giữ hàng và lịch hẹn trong 30 phút. Nếu xác nhận thanh toán bằng thẻ đến muộn, đơn chỉ được giữ khi hàng và lịch vẫn còn; nếu không, khoản thanh toán thử được hoàn lại toàn bộ.",
-          "Mã giảm giá (tối đa 3 mã mỗi đơn) và điểm thưởng chỉ áp dụng cho tiền hàng, không áp dụng cho dịch vụ xưởng và không dùng chung trong cùng một đơn. Điểm thưởng không đổi thành tiền mặt.",
+          "Mã giảm giá (tối đa 3 mã mỗi đơn) và điểm thưởng chỉ áp dụng cho tiền hàng, không áp dụng cho dịch vụ xưởng. Mã giảm giá, điểm thưởng và khoản thu cũ không dùng chung trong cùng một đơn. Điểm thưởng không đổi thành tiền mặt.",
+        ]],
+        ["Thu cũ đổi mới", [
+          "Khách có tài khoản gửi mô tả và 1–3 ảnh xe cũ. Cửa hàng xem ảnh rồi báo khoản thu cũ, có hiệu lực 30 ngày; hết hạn, bạn có thể gửi yêu cầu lại.",
+          "Khoản thu cũ dùng một lần, chỉ trừ vào giá xe đạp trên một đơn nhận tại cửa hàng, không vượt quá giá xe và không đổi ra tiền mặt.",
+          "Bạn mang xe cũ đến khi nhận xe mới. Nếu không mang xe cũ hoặc xe không đúng báo giá, cửa hàng không giao xe mới, hủy đơn và hoàn lại tiền bạn đã trả, trừ tiền dịch vụ xưởng đã bắt đầu hoặc đã làm xong.",
         ]],
         ["Dịch vụ xưởng và bảo hành", [
           "Lịch hẹn xưởng có thể tự đổi trực tuyến đến 24 giờ trước giờ hẹn; sau đó hãy nhờ xưởng hỗ trợ. Hủy trước giờ hẹn được hoàn toàn bộ tiền dịch vụ.",
           "Phí vắng hẹn là 30% số tiền dịch vụ đã trả và chỉ áp dụng khi nhân viên ghi nhận lý do từ 15 phút sau giờ hẹn.",
+          "Chạy thử xe, đánh giá sửa chữa và một lần bảo dưỡng trong năm đầu cho mỗi xe đã mua là miễn phí. Vắng hẹn bảo dưỡng năm đầu được tính là đã dùng lượt đó, trừ khi cửa hàng điều chỉnh.",
           "Thông tin bảo hành trên trang sản phẩm được tóm tắt từ trang chính thức của từng hãng. Tori không cam kết bảo hành vượt ngoài những gì được ghi nhận.",
         ]],
-        ["Tài khoản và trợ lý AI", [
+        ["Tài khoản, đánh giá và trợ lý AI", [
           "Bạn có thể đặt đơn không cần tài khoản, hoặc đăng ký bằng email và mật khẩu (cũng có thể đăng nhập bằng Google hoặc Facebook khi được bật).",
+          "Chỉ khách đã nhận sản phẩm mới viết được đánh giá cho sản phẩm đó. Đánh giá do nhóm làm đồ án thêm vào để trình diễn luôn có nhãn “Đánh giá mẫu” và không tính vào điểm trung bình.",
           "Trợ lý AI tra cứu danh mục, tồn kho và trạng thái đơn gần đây của bạn (khi đã đăng nhập), đồng thời có thể đề xuất món hàng vào giỏ để bạn tự xác nhận; trợ lý không thể đặt đơn hay xử lý thanh toán. Khi cần hỗ trợ, hãy nhắn nhân viên ở trang Hỗ trợ.",
         ]],
       ] as const,
@@ -41,16 +50,25 @@ export const policyCopy = {
         ]],
         ["Orders and test payments", [
           "Card payments run through Stripe in test mode (sandbox) and charge no real money. Never enter a real card.",
+          "While the shop has cash on receipt switched on, Checkout Review shows it for accounts with a verified email and orders without workshop services: pickup at a store that already has the goods, or delivery of accessories alone under ₫1,000,000. Counting unpaid cash orders, each account and each phone number can have at most 3 orders, and each account at most 2 units of the same variant (size, colour).",
+          "A cash order holds its goods until the time on the order page: 24 hours after the pickup window, or the end of the expected delivery day (at least 24 hours after ordering) if the shipment has not left. After that the order closes by itself. A cash shipment gets at most 2 delivery attempts.",
           "Quotes expire after 10 minutes. Starting a card payment holds stock and appointments for 30 minutes. If card payment confirmation arrives late, the order is kept only while everything is still available; otherwise, the test payment is refunded in full.",
-          "Discount codes (up to 3 per order) and reward points apply to goods only, not workshop services, and cannot be combined in the same order. Reward points are never paid out as money.",
+          "Discount codes (up to 3 per order) and reward points apply to goods only, not workshop services. Discount codes, reward points and a trade-in credit cannot be combined in the same order. Reward points are never paid out as money.",
+        ]],
+        ["Trade-ins", [
+          "Customers with an account send a description and 1–3 photos of the old bike. The store looks at the photos and quotes a credit, valid for 30 days; after that you can ask again.",
+          "A credit is used once, only against the price of bikes on one store pickup order, never above that price and never paid out as money.",
+          "Bring the old bike when you collect the new one. If it is missing or does not match the quote, the store does not hand over the new bike, cancels the order and refunds what you paid, except for workshop services already started or done.",
         ]],
         ["Workshop services and warranty", [
           "Workshop bookings can be rescheduled online up to 24 hours before start; after that, ask the workshop. Cancelling before start receives a full service refund.",
           "A 30% no-show fee applies only when staff record a reason at least 15 minutes after the scheduled start.",
+          "Test rides, repair assessments and one service in the first year for each bike you bought are free. A missed first-year visit uses it up unless the store corrects it.",
           "Warranty information on product pages is summarised from each brand’s official page. Tori does not grant extra warranty promises beyond what is recorded.",
         ]],
-        ["Accounts and AI assistant", [
+        ["Accounts, reviews and AI assistant", [
           "You can order without an account, or sign up with email and password (or Google or Facebook when enabled).",
+          "Only customers who received a product can review it. Reviews that the project team added for demonstration always carry the label “Sample review” and do not count in the average.",
           "The AI assistant checks the catalogue, stock, and the status of your recent orders (when signed in), and can propose a cart item for your confirmation; it cannot place orders or process payments. For help, message staff on the Support page.",
         ]],
       ] as const,
@@ -66,11 +84,13 @@ export const policyCopy = {
           "Dịch vụ giao hàng áp dụng cho các khu vực đang hoạt động tại 34 tỉnh, thành phố của Việt Nam.",
           "Phí giao hàng tính theo tỉnh, thành phố và tổng khối lượng đơn hàng (mức thử mặc định chia theo mốc tối đa 2 kg, 5 kg và 30 kg, với phí ở Hà Nội và TP.HCM thấp hơn các tỉnh khác). Phí chính xác và ngày dự kiến giao hiện ở bước Kiểm tra đơn trước khi bạn đặt đơn.",
           "Sản phẩm chưa có cân nặng chính thức hoặc đơn vượt mức khối lượng hỗ trợ không thể giao tận nơi và chỉ nhận tại cửa hàng.",
+          "Chuyến giao hiện ở trang đơn hàng là mô phỏng. Không có hãng vận chuyển nào, và điểm đến trên bản đồ chỉ là khoảng giữa phường, xã, không phải địa chỉ của bạn.",
         ]],
         ["Nhận tại 2 cửa hàng Hà Nội và TP.HCM", [
           "Nhận tại cửa hàng không mất phí tại hai cửa hàng mẫu: Hà Nội và TP.HCM (địa chỉ cụ thể và giờ mở cửa chưa được công bố).",
           "Khi hàng đã có sẵn tại cửa hàng bạn chọn, bạn chọn khung giờ nhận ngay khi thanh toán (đơn có xe đạp cần ít nhất 24 giờ chuẩn bị trước khi nhận).",
           "Khi cần chuyển hàng từ cửa hàng còn lại, thời gian chuyển dự kiến là 3–5 ngày; bạn chọn giờ nhận sau khi cửa hàng xác nhận hàng đã về.",
+          "Đơn dùng khoản thu cũ chỉ nhận tại cửa hàng; hãy mang xe cũ theo khi đến nhận.",
         ]],
         ["Hủy trước khi giao hoặc nhận", [
           "Với đơn giao hàng, bạn có thể hủy từng kiện hàng khi kiện còn đang chuẩn bị (chưa gửi đi). Phí giao hàng chỉ được hoàn khi mọi kiện trong đơn đều bị hủy trước khi gửi.",
@@ -89,11 +109,13 @@ export const policyCopy = {
           "Delivery covers active localities across Vietnam’s 34 provinces and cities.",
           "Fees depend on the province or city and total order weight (default test bands cover up to 2 kg, 5 kg, and 30 kg, with lower fees in Hanoi and Ho Chi Minh City than other provinces). The exact fee and estimated delivery date appear at Checkout Review before you place the order.",
           "Items without an official weight or orders exceeding supported weight bands cannot be delivered and are store pickup only.",
+          "The delivery trip on the order page is simulated. There is no carrier, and the destination on the map is only the middle of the ward or commune, not your address.",
         ]],
         ["Pickup at our Hanoi and Ho Chi Minh City stores", [
           "Store pickup is free at the two demo stores: Hanoi and Ho Chi Minh City (physical street addresses and opening hours have not been published).",
           "When items are already in stock at your chosen store, you pick a pickup window during checkout (orders including a bicycle require at least 24 hours of preparation before pickup).",
           "When items must transfer from the other store, transfer takes an estimated 3–5 days, and you choose a pickup window after the store confirms arrival.",
+          "Orders that use a trade-in credit are store pickup only; bring the old bike when you collect.",
         ]],
         ["Cancelling before dispatch or pickup", [
           "For delivery orders, you may cancel individual shipments while they are still preparing (before dispatch). The delivery fee is refunded only if every shipment in the order is cancelled before dispatch.",
@@ -126,6 +148,8 @@ export const policyCopy = {
           "Việc gửi yêu cầu trả hàng không tự động hoàn tiền: nhân viên cần xem xét yêu cầu và kiểm tra hàng trả về trước khi chốt. Bạn có thể rút yêu cầu khi đang chờ xem xét hoặc đã duyệt (trước khi cửa hàng nhận để kiểm tra); rút yêu cầu không kéo dài hạn đổi ý.",
           "Phí giao hàng không được hoàn khi trả hàng (chỉ hoàn khi hủy toàn bộ các kiện trước lúc gửi đi).",
           "Với đơn thanh toán bằng thẻ, tiền hoàn được xử lý qua Stripe ở chế độ thử (không hoàn tiền thẻ thật); với đơn thanh toán bằng tiền mặt, việc hoàn tiền do nhân viên cửa hàng xử lý. Điểm thưởng đã tích từ món trả hàng sẽ bị thu lại.",
+          "Nếu Stripe từ chối hoặc trả lại khoản hoàn, khoản đó chờ quản trị viên xem lại: gửi lại qua Stripe, hoặc đóng lại rồi trả cho bạn bằng cách khác. Trạng thái nằm ở mục Hoàn tiền của trang đơn hàng.",
+          "Tiền hoàn là số bạn thực trả, không gồm phần đã trừ bằng khoản thu cũ. Khi bạn không giữ xe nào đã dùng khoản thu cũ, khoản đó dùng lại được cho đơn khác đến hết hạn báo giá ban đầu.",
         ]],
       ] as const,
       support: "Hỏi chúng tôi ở trang Hỗ trợ",
@@ -150,6 +174,8 @@ export const policyCopy = {
           "Submitting a return request does not issue an automatic refund: staff review the request and inspect the returned item before settling. You can withdraw a request while it is awaiting review or approved (before receipt for inspection); withdrawing does not extend the change-of-mind deadline.",
           "Delivery fees are not refunded for returns (only when cancelling all shipments before dispatch).",
           "For card payments, approved refunds return via Stripe in test mode (no real card credit); for cash orders, store staff handle the refund. Reward points earned on returned items are taken back.",
+          "If Stripe refuses or bounces a refund, it waits for an administrator, who sends it through Stripe again or closes it and pays you another way. The status is under Refunds on the order page.",
+          "A refund is what you actually paid, without the part covered by a trade-in credit. Once you keep no bike that the credit paid for, you can use it on another order until its original quote ends.",
         ]],
       ] as const,
       support: "Ask us on the Support page",

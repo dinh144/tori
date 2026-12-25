@@ -276,9 +276,10 @@ test("a finger on the map still moves the page", async ({ page, isMobile }) => {
 test("keeps the bird and both names inside the drawn picture", async ({ page }) => {
   const now = await openOrder(page, { trip: ride({ state: "paused", step: "left", fraction: 0, rate: 0, position: line[0] }) });
   const inside = async () => {
-    const frame = (await card(page).locator(".trip-drawn").boundingBox())!;
-    for (const part of [card(page).locator(".trip-bird"), card(page).getByText("Cửa hàng Tori"), card(page).getByText("Khoảng Phường Phú Nhuận")]) {
-      const box = (await part.boundingBox())!;
+    const parts = [card(page).locator(".trip-drawn"), card(page).locator(".trip-bird"), card(page).getByText("Cửa hàng Tori"), card(page).getByText("Khoảng Phường Phú Nhuận")];
+    // All measured in one step: the answer about the warranty can arrive in between and move the picture down.
+    const [frame, ...boxes] = await page.evaluate((all) => all.map((part) => (part as Element).getBoundingClientRect().toJSON() as DOMRect), await Promise.all(parts.map((part) => part.elementHandle())));
+    for (const box of boxes) {
       expect(box.x).toBeGreaterThanOrEqual(frame.x);
       expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
       expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height);

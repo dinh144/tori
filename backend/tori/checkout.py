@@ -1003,7 +1003,6 @@ def create_quote(
             "request": data.model_dump(mode="json"),
             "cart": snapshot.model_dump(mode="json"),
             "quote": view.model_dump(mode="json"),
-            "stock_lots": [item.lot_quantities() for item in offer.allocations],
             "fit_pairs": fit_snapshot(offer.services),
             "slot_window": [slot.starts_at.isoformat(), slot.ends_at.isoformat()]
             if slot

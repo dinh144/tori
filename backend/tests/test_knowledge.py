@@ -8,6 +8,8 @@ import test_checkout
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
+from tori.assistant_rules import Rules
+from tori.checkout import max_cash_orders, max_cash_units
 from tori.db import database_engine
 from tori.demo import seed_journal
 from tori.knowledge import (
@@ -24,6 +26,7 @@ from tori.knowledge import (
     titles,
 )
 from tori.models import JournalPost, KnowledgeAnswer, KnowledgeText
+from tori.trade_in_credit import quote_validity
 
 pytestmark = test_checkout.pytestmark
 
@@ -83,6 +86,39 @@ def test_a_question_in_new_words_finds_its_answer(
     assert [one.score for one in found] == sorted(
         (one.score for one in found), reverse=True
     )
+
+
+@pytest.mark.parametrize(
+    ("sentence", "broken"),
+    [
+        ("Shop có thu cũ đổi mới, bạn gửi ảnh xe ở trang Tài khoản.", None),
+        ("Tori has trade-ins for a credit on a new bike.", None),
+        ("Bạn đặt lịch chạy thử miễn phí được nhé.", None),
+        ("You can book a free test ride.", None),
+        # Only while the shop has it switched on, so never as a plain promise.
+        ("Shop nhận tiền mặt khi nhận hàng.", "rule"),
+        ("You can pay in cash.", "rule"),
+        ("Bạn chuyển khoản cho shop cũng được.", "rule"),
+        ("Xe mua ở Tori có một buổi hẹn bảo dưỡng miễn phí trong năm đầu.", None),
+    ],
+)
+def test_the_answers_say_what_the_shop_really_offers(
+    sentence: str, broken: str | None
+) -> None:
+    every = [
+        f"{title}\n{body}"
+        for one in answers()
+        for title, body in ((one.title_vi, one.body_vi), (one.title_en, one.body_en))
+    ]
+    assert Rules(documents=every).broken(sentence) == broken
+
+
+def test_the_answers_name_the_limits_of_the_code() -> None:
+    told = {one.key: (one.body_vi, one.body_en) for one in answers()}
+    for words in told["payment"]:
+        assert f" {max_cash_units} " in words and f" {max_cash_orders} " in words
+    for words in told["trade_in"]:
+        assert f" {quote_validity.days} " in words
 
 
 def test_a_source_is_named_only_when_its_words_were_used() -> None:

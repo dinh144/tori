@@ -29,12 +29,14 @@ const words = {
     stopped: "Đã dừng câu trả lời.", complete: "AI đã trả lời.",
     fallback: "AI chưa thể trả lời. Bạn có thể dùng bộ lọc xe hoặc hỏi nhân viên.", filter: "Mở bộ lọc xe",
     cut: "Câu trả lời bị ngắt giữa chừng. Bạn có thể hỏi lại hoặc hỏi nhân viên.",
-    ready: "AI đang bận. Đây là câu trả lời có sẵn gần nhất của cửa hàng.",
+    busy: "AI đang bận.", ready: "Đây là câu trả lời có sẵn gần nhất của cửa hàng.",
     tooMany: "Đang có nhiều người hỏi cùng lúc. Hãy đợi một phút rồi hỏi lại.",
-    turnLimit: "Hôm nay bạn đã dùng hết lượt hỏi AI. Mai bạn hỏi tiếp nhé, còn bây giờ hãy dùng bộ lọc xe hoặc hỏi nhân viên.",
-    addressLimit: "Hôm nay mạng bạn đang dùng đã hết lượt hỏi AI. Mai bạn hỏi tiếp nhé, còn bây giờ hãy dùng bộ lọc xe hoặc hỏi nhân viên.",
-    budget: "AI đang tạm nghỉ vì đã dùng hết hạn mức. Bạn vẫn có thể dùng bộ lọc xe hoặc hỏi nhân viên.",
     paused: "Nhân viên đang trả lời cuộc trò chuyện này, nên AI tạm dừng.",
+    limits: {
+      turn_limit: "Hôm nay bạn đã dùng hết lượt hỏi AI. Mai bạn hỏi tiếp nhé, còn bây giờ hãy dùng bộ lọc xe hoặc hỏi nhân viên.",
+      address_limit: "Hôm nay mạng bạn đang dùng đã hết lượt hỏi AI. Mai bạn hỏi tiếp nhé, còn bây giờ hãy dùng bộ lọc xe hoặc hỏi nhân viên.",
+      budget: "AI đang tạm nghỉ vì đã dùng hết hạn mức. Bạn vẫn có thể dùng bộ lọc xe hoặc hỏi nhân viên.",
+    } as Record<string, string>,
     staff: "Trò chuyện với nhân viên", share: "Gửi kèm tóm tắt này cho nhân viên", asked: "Khách hỏi", replied: "AI đã trả lời",
     summary: "Yêu cầu nhân viên giúp qua trợ lý AI.",
     reasons: {
@@ -64,12 +66,14 @@ const words = {
     stopped: "Answer stopped.", complete: "AI replied.",
     fallback: "AI could not answer. Try the bike filter or ask staff.", filter: "Open the bike filter",
     cut: "The answer was cut off. Ask again or ask staff.",
-    ready: "The AI is busy. This is the closest answer that the shop has ready.",
+    busy: "The AI is busy.", ready: "This is the closest answer that the shop has ready.",
     tooMany: "Many people are asking right now. Wait one minute and ask again.",
-    turnLimit: "You have used all your AI questions for today. Ask again tomorrow. For now, try the bike filter or ask staff.",
-    addressLimit: "The network you are on has used all its AI questions for today. Ask again tomorrow. For now, try the bike filter or ask staff.",
-    budget: "The AI is taking a break because it has reached its usage limit. You can still use the bike filter or ask staff.",
     paused: "A team member is answering this conversation, so the AI is paused.",
+    limits: {
+      turn_limit: "You have used all your AI questions for today. Ask again tomorrow. For now, try the bike filter or ask staff.",
+      address_limit: "The network you are on has used all its AI questions for today. Ask again tomorrow. For now, try the bike filter or ask staff.",
+      budget: "The AI is taking a break because it has reached its usage limit. You can still use the bike filter or ask staff.",
+    } as Record<string, string>,
     staff: "Talk to staff", share: "Attach this summary for staff", asked: "Customer asked", replied: "AI replied",
     summary: "Customer requested help from staff via the AI assistant.",
     reasons: {
@@ -87,10 +91,12 @@ const words = {
   },
 };
 
-/** Why the shop refused a question, when it has a reason of its own. */
-const refusal = (code: string | undefined, copy: (typeof words)[Locale]) => ({
-  bot_paused: copy.paused, too_many: copy.tooMany, turn_limit: copy.turnLimit, address_limit: copy.addressLimit, budget: copy.budget,
-} as Record<string, string>)[code ?? ""];
+/** Why there is no answer of the AI. */
+function why(copy: typeof words.vi, notice = "", cut = false) {
+  if (notice === "bot_paused") return copy.paused;
+  if (notice === "too_many") return copy.tooMany;
+  return copy.limits[notice] ?? (cut ? copy.cut : copy.fallback);
+}
 
 type Turn = {
   key: number;
@@ -173,7 +179,7 @@ function useChatState() {
     announce(copy.waiting);
     const answer: string[] = [];
     let cut = false;
-    let refused: string | undefined;
+    let notice: string | undefined;
     const starts: Flow["starts"] = [];
     let free = 0; // When the words so far have all shown.
     const deadline = window.setTimeout(() => active.abort("timeout"), 30_000); // The server stops at 20 s.
@@ -207,16 +213,15 @@ function useChatState() {
         } else if (name === "proposal") {
           change(at, { proposal: data });
         } else if (name === "notice") {
-          if (data.code !== "handover") {
-            cut = !!answer.length;
-            refused = data.code;
-          }
+          if (data.code !== "handover") cut = !!answer.length;
+          if (data.code !== "handover") notice = data.code;
           change(at, data.code === "handover" ? { handover: data.reason ?? "other" } : { ...nothing, notice: data.code, cut });
         } else if (name === "done") {
           setTalk((old) => ({ ...old, recent: [...new Set([...data.product_ids, ...old.recent])].slice(0, 8) }));
           const failed = data.mode === "fallback" && (cut || !answer.length);
           change(at, { state: failed ? "failed" : "done", sources: data.sources, proof: data.turn_id, id: data.mode === "fallback" ? undefined : data.turn_id });
-          announce(failed || refused === "bot_paused" ? refusal(refused, copy) ?? (cut ? copy.cut : copy.fallback) : [copy.complete, ...answer].join(" ").trim());
+          const ready = notice && `${copy.limits[notice] ?? copy.busy} ${copy.ready}`;
+          announce(notice === "bot_paused" || failed ? why(copy, notice, cut) : [ready ?? copy.complete, ...answer].join(" ").trim());
         }
       });
       if (active.signal.aborted) throw new Error("stopped");
@@ -225,11 +230,13 @@ function useChatState() {
         change(at, { ...nothing, state: "stopped" });
         announce(copy.stopped);
       } else {
-        const notice = error instanceof Error ? error.message : "assistant_unavailable";
-        announce(refusal(notice, copy) ?? copy.fallback);
+        const code = error instanceof Error ? error.message : "assistant_unavailable";
+        setStatus(why(copy, code));
+        announce(why(copy, code));
         // This refusal comes before the stream, so the matching bikes are asked for here.
-        const bikes = notice === "too_many" && filters ? await matching(filters, active.signal) : [];
-        change(at, { ...nothing, cards: bikes, notice, text: [], state: "failed" });
+        const cards = code === "too_many" && filters ? await matching(filters, active.signal).catch(() => []) : [];
+        // Another chat may have begun while this one waited.
+        if (controller.current === active) change(at, { ...nothing, notice: code, text: [], cards, state: "failed" });
       }
     } finally {
       window.clearTimeout(deadline);
@@ -266,21 +273,16 @@ function useChatState() {
   };
 }
 
-/** The bikes that the filter of the page finds; none when the visitor stops the wait. */
 async function matching(filters: Filters, signal: AbortSignal): Promise<AssistantCard[]> {
-  try {
-    const response = await fetch("/api/recommendations", {
-      method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(filters),
-    });
-    if (!response.ok) return [];
-    const bikes = await response.json() as { slug: string; name: string; poster_path: string | null; unit_vnd: number }[];
-    // The filter answers for each size and colour; the talk shows a bike once.
-    return [...new Map(bikes.map((bike) => [bike.slug, bike])).values()].slice(0, 8).map((bike) => ({
-      slug: bike.slug, kind: "bike", category: filters.style, name: bike.name, poster_path: bike.poster_path, from_price_vnd: bike.unit_vnd, available: null,
-    }));
-  } catch {
-    return [];
-  }
+  const response = await fetch("/api/recommendations", {
+    method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(filters),
+  });
+  if (!response.ok) return [];
+  const bikes: { slug: string; name: string; poster_path: string | null; unit_vnd: number }[] = await response.json();
+  // The filter lists every colour, the cheapest first; a card stands for the bike.
+  return bikes.filter(({ slug }, at) => bikes.findIndex((bike) => bike.slug === slug) === at).slice(0, 8).map((bike) => ({
+    slug: bike.slug, kind: "bike", category: filters.style, name: bike.name, poster_path: bike.poster_path, from_price_vnd: bike.unit_vnd, available: null,
+  }));
 }
 
 const post = (path: string, body: object) => fetch("/api/chat/" + path, {
@@ -451,7 +453,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
             <BirdMark />
             <div>
               {turn.state === "asking" && !turn.text.length && <p className="chat-status">{chat.status}</p>}
-              {!!turn.text.length && turn.notice && !turn.cut && <small>{refusal(turn.notice, copy) ?? copy.ready}</small>}
+              {!!turn.text.length && turn.notice && !turn.cut && <small>{copy.limits[turn.notice] ?? copy.busy} {copy.ready}</small>}
               {!!turn.text.length && <Words text={turn.text} starts={starts} />}
               {turn.comparison.length > 1 && turn.state !== "asking" && <Comparison items={turn.comparison} locale={locale} />}
               {!!turn.cards.length && <Goods cards={turn.cards} locale={locale} />}
@@ -468,9 +470,9 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
               </div>}
               {turn.cart && <p role="status">{copy[turn.cart]} {turn.cart === "added" && <Link to="/cart">{copy.cart}</Link>}</p>}
               {turn.state === "stopped" && <p className="chat-status">{copy.stopped}</p>}
-              {turn.state === "failed" && <p role="alert">{refusal(turn.notice, copy) ?? (turn.cut ? copy.cut : copy.fallback)}</p>}
+              {turn.state === "failed" && <p role="alert">{why(copy, turn.notice, turn.cut)}</p>}
               {turn.state === "failed" && last && !paused && <div className="chat-choices">
-                <Button variant="outline" onClick={() => ask(turn.question, index)}>{copy.again}</Button>
+                {!copy.limits[turn.notice ?? ""] && <Button variant="outline" onClick={() => ask(turn.question, index)}>{copy.again}</Button>}
                 {turn.notice !== "too_many" && !getFilters && <Link className="button" to="/assistant">{copy.filter}</Link>}
               </div>}
               {turn.state === "done" && !!turn.sources.length && <small className="chat-late">{copy.read}{turn.sources.join(", ")}</small>}

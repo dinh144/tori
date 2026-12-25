@@ -24,9 +24,9 @@ const states = {
 };
 type Status = { status: keyof typeof states; eta: string | null };
 
-async function send<T>(body: object, path = "/api/chat", signal?: AbortSignal): Promise<T> {
+async function send<T>(body: object, path = "/api/chat"): Promise<T> {
   const response = await fetch(path, {
-    method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   if (response.status === 409 && (await response.json()).detail === "bot_paused") throw "bot_paused";
   if (!response.ok) throw response.status;

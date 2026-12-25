@@ -348,13 +348,10 @@ def slot_window(slot: PickupSlot) -> list[str]:
 
 
 def same_cart(previous: CartView, current: CartView) -> bool:
+    # Stock counts move with every other order; the offer compares what they allow.
     omit = {"stock", "unit_usd_minor"}
     for before, after in zip(previous.lines, current.lines, strict=False):
         if before.model_dump(exclude=omit) != after.model_dump(exclude=omit):
-            return False
-        if [(s.store_id, s.available) for s in before.stock] != [
-            (s.store_id, s.available) for s in after.stock
-        ]:
             return False
     return (
         len(previous.lines) == len(current.lines)
@@ -599,9 +596,6 @@ def start_order(
         delivery_day=offered.server_time.astimezone(local_time).date(),
         trade_in_vnd=credit.credit_vnd if credit is not None else None,
     )
-    frozen_lots = quote.snapshot.get(
-        "stock_lots", [item.lot_quantities() for item in offered.allocations]
-    )
     omit = {"server_time", "rate_stale", "fulfilment", "quote_id", "expires_at"}
     if (
         offered.model_dump(exclude=omit) != latest.model_dump(exclude=omit)
@@ -609,7 +603,6 @@ def start_order(
             route.promised_on < now.astimezone(local_time).date()
             for route in latest.delivery_routes
         )
-        or frozen_lots != [item.lot_quantities() for item in latest.allocations]
         or quote.snapshot.get("fit_pairs", {}) != fit_snapshot(services)
         or not same_cart(CartView.model_validate(quote.snapshot["cart"]), current)
     ):
