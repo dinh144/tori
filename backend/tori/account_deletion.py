@@ -13,6 +13,7 @@ from sqlalchemy import (
     func,
     or_,
     select,
+    union,
     update,
 )
 
@@ -37,6 +38,7 @@ from tori.models import (
     DeskRoleChange,
     FitNotice,
     FrameSerial,
+    GuestSession,
     HandoverEvent,
     Identity,
     MailProof,
@@ -395,6 +397,31 @@ def lock_history(db: Database, user: User) -> tuple[list[UUID], list[UUID]]:
     visit under the address can appear at any moment: only the orders and guest
     visits held here are erased.
     """
+    # Sessions, then guests, then orders, as at sign-in and in every guest request.
+    db.scalars(
+        select(LoginSession.token_hash)
+        .where(LoginSession.user_id == user.id)
+        .order_by(LoginSession.token_hash)
+        .with_for_update()
+    ).all()
+    linked = linked_orders(user)
+    visited = or_(
+        Assessment.booking_id.in_(own_bookings(user, linked)),
+        Assessment.booking_id.in_(guest_visits(user)),
+    )
+    db.scalars(
+        select(GuestSession.id)
+        .where(
+            or_(
+                GuestSession.id.in_(
+                    select(Order.principal).where(Order.id.in_(linked))
+                ),
+                GuestSession.id.in_(select(Assessment.principal).where(visited)),
+            )
+        )
+        .order_by(GuestSession.id)
+        .with_for_update()
+    ).all()
     held = [
         order_id
         for order_id in db.scalars(
@@ -679,9 +706,17 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     )
     db.execute(delete(Identity).where(Identity.user_id == user.id))
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
-    # A guest's chat outlives the visit for as long as the order names its session.
-    # After the sessions, as at sign-in; else the two can deadlock.
-    guests = select(Order.principal).where(Order.id.in_(owned))
+    # A guest's chat outlives its session for as long as an order or a visit names it.
+    guests = union(
+        select(Order.principal).where(Order.id.in_(owned)),
+        select(Assessment.principal).where(Assessment.booking_id.in_(bookings)),
+    )
+    # An answer still being written belongs to the old conversation and is not stored.
+    db.execute(
+        update(GuestSession)
+        .where(GuestSession.id.in_(guests))
+        .values(conversation=func.gen_random_uuid())
+    )
     db.execute(delete(AssistantExchange).where(AssistantExchange.guest_id.in_(guests)))
 
     # What it says about the goods stays public, without the name.

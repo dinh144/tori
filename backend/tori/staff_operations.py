@@ -28,6 +28,7 @@ from tori.models import (
     Variant,
 )
 from tori.models import Session as LoginSession
+from tori.order_access import account_deleted
 from tori.revenue import is_demo_sale
 
 router = APIRouter(prefix="/admin")
@@ -329,6 +330,8 @@ def change_role(
         row = db.get(User, user_id, with_for_update=True)
         if row is None:
             raise HTTPException(404, detail={"code": "user_not_found"})
+        if account_deleted(db, row.id):
+            raise conflict("account_deleted")
         if (row.role, row.store_id) != (data.previous_role, data.previous_store_id):
             raise conflict("role_changed")
         if row.role == data.role and row.store_id == data.store_id:
