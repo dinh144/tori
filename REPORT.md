@@ -8,7 +8,7 @@ The branch starts from `claude/ideas-joined` (`2d12750`). It is not joined with 
 | Commit | Fault | Test |
 | --- | --- | --- |
 | `c9a9553` | **A child's helmet was suggested to adults** who own a gravel, folding, city or electric bike ("often bought with CamelBak Podium"). It came from parents' orders. Now it needs a child's bike in the cart or in "My bikes". | `test_a_childs_helmet_is_only_offered_beside_a_childs_bike` |
-| `08d32f2`, last commit | **"Most popular" ranked by simulated views and orders without saying so.** The list now carries "Dữ liệu demo" / "Demo data". New `GET /api/popular-sort` answers only yes or no, no count. | `test_the_popular_sort_says_when_it_rests_on_demo_data`, `popular-sort.spec.ts` |
+| `08d32f2`, `cd568ed` | **"Most popular" ranked by simulated views and orders without saying so.** The list now carries "Dữ liệu demo" / "Demo data". New `GET /api/popular-sort` answers only yes or no, no count. | `test_the_popular_sort_says_when_it_rests_on_demo_data`, `popular-sort.spec.ts` |
 | `ca1679f` | **"My bikes" jumped on a slow phone** when the service date came after the card. Both now appear together; if the date cannot be read, the bike still shows. Layout shift 0.144 before, 0.027 after. | two tests in `predictions.spec.ts` |
 
 ## What a customer could find pushy, confusing or untrue
@@ -55,7 +55,13 @@ Slow phone (4 times slower processor, 1.6 Mbit/s, 150 ms), time until the new pa
 
 ## Runs
 
-Touched tests, ruff, mypy, tsc and build: clean. Full suites are running; this part follows.
+On the last commit, `cd568ed`:
+
+- Backend, whole suite, Postgres 18.7: 1294 passed. `ruff`, `ruff format`, `mypy`: clean. No migration was added; one head (`f_personal_home`): upgrade, check, one step down, up again, all clean.
+- Frontend: `tsc` and build clean, unit tests passed.
+- Browser, whole suite, desktop and phone: 909 passed, 16 skipped, 1 failed. `bench.spec.ts` needed a second run, because it starts its own browser and could not find it in this machine.
+- The failure is `shop.spec.ts:36` on desktop. It fails the same way on `claude/ideas-joined` without my changes; L5, L6 and N2 saw it too.
+- Node 24, pnpm 12.30.1. Chromium build 1243, not the pinned 1259. The screenshot tests run only on CI.
 
 ## Not checked
 
