@@ -1,4 +1,4 @@
-RUNNING: the code is finished and pushed; the last full test runs are still going.
+DONE. One thing is needed before a merge: redraw the two privacy pictures on CI (see Open).
 # N16: bank transfer with a VietQR code, branch `claude/vietqr`
 
 Based on `claude/train-1` 3589f63e; `main` 45e32550 is joined (one conflict, `policies.tsx`, both sides kept). One new migration, `f_bank_transfer`, after `f_review_samples`. The way is **off** until its settings are present, and nothing real was called.
@@ -46,7 +46,22 @@ I did not find the NAPAS specification itself. The field layout follows two publ
 **Do not scan the code with a real banking app.** The simulated number could belong to somebody at the real bank. Every page with the code says not to send real money.
 
 ## Run
-RESULTS
+Final code: `claude/vietqr` 79712041, with `main` 45e32550 joined.
+
+| Check | Result |
+| --- | --- |
+| Whole backend suite (Postgres 18.7) | 2251 passed |
+| Browser: bank-transfer, cash, checkout, held-refunds, policies, order-states, guest-done, staff-audit, staff-desk, content-policy; desktop and phone | 264 passed |
+| Frontend unit tests and build | 39 passed, build fine |
+| ruff, format, mypy | clean |
+| Alembic: one head, check, one step down and up, down to base and up | fine |
+| Nine faults put in on purpose (no signature check, no time window, no amount check, and so on) | each one fails a test |
+
+Before `main` was joined, `test_spending_is_capped_unless_an_admin_chooses_otherwise` failed in the full run, with and without my work (the known one of N1). It passes now.
+
+The new backend tests were written before the code, but I first ran them after it, so I did not see them fail beforehand; the nine faults stand in for that. Three older exact-answer tests got the new fields `bank_transfer` and `can_retry` (79712041).
+
+Commits: 516a330a code text, f09a03d8 webhook and settling, 0500585b pages, 27256a79 settings and guides, ed6820f5 join of `main`, 79712041 older tests.
 
 ## Open
 - **Privacy pictures.** `privacy-desktop-linux.png` and `privacy-phone-linux.png` must be redrawn on CI (CI workflow, `update_snapshots`), because the privacy page has one new line. The visual check stays red until then. Pictures cannot be drawn here: unchanged pages differ on this machine as well.
