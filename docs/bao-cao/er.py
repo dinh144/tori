@@ -14,10 +14,9 @@ from pathlib import Path
 backend = Path(__file__).resolve().parents[2] / "backend"
 sys.path.insert(0, str(backend))
 
-from sqlalchemy import ForeignKeyConstraint, Table, UniqueConstraint  # noqa: E402
+from sqlalchemy import ForeignKeyConstraint, Table, UniqueConstraint
 
-from tori.db import Base  # noqa: E402
-from tori import models  # noqa: E402
+from tori.models import Base
 
 document = Path(__file__).with_name("02-mo-hinh-du-lieu.md")
 
@@ -213,7 +212,7 @@ def main() -> int:
         print("Xếp hai lần:", sorted(repeated))
         return 1
     old = document.read_text(encoding="utf-8")
-    marked = re.findall(r"<!-- er:([\w-]+) -->\n.*?<!-- /er -->", old, flags=re.S)
+    marked = re.findall(r"<!-- er:([\w-]+) -->\n.*?<!-- /er -->", old, flags=re.DOTALL)
     if sorted(marked) != sorted(areas):
         print("Các dấu <!-- er:... --> không khớp với các nhóm:", marked)
         return 1
@@ -221,7 +220,7 @@ def main() -> int:
         r"(<!-- er:([\w-]+) -->\n).*?(<!-- /er -->)",
         lambda found: f"{found[1]}{section(areas[found[2]])}\n{found[3]}",
         old,
-        flags=re.S,
+        flags=re.DOTALL,
     )
     if "--write" in sys.argv[1:]:
         document.write_text(new, encoding="utf-8")
