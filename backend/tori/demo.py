@@ -85,7 +85,7 @@ def seed_journal(db: Session) -> int:
             copy[f"description_{locale}"] = description
             copy[f"body_{locale}"] = body.strip()
         product_id = db.scalar(select(Product.id).where(Product.slug == product))
-        cover = photos(db, product_id)[:1] if product_id is not None else []
+        cover = photos(db, {product_id})[:1] if product_id is not None else []
         created = db.scalar(
             insert(JournalPost)
             .values(

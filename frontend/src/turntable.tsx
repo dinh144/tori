@@ -3,7 +3,7 @@ import type { Ref } from "react";
 import { Link } from "react-router";
 import type { BikeDetail, Locale } from "./api";
 import { bikeParts } from "./bike-facts";
-import { bikeFieldOfView, claimStage, modelPath, models, savesData, useNear } from "./live-model";
+import { askForModel, bikeFieldOfView, claimStage, modelPath, models, savesData, useNear } from "./live-model";
 import { ProductPhoto } from "./media";
 import type { ModelSceneHandle } from "./model-scene";
 import "./turntable.css";
@@ -35,9 +35,10 @@ export function Turntable({ slug, name, price, bike, still, locale, ref }: {
     if (!wanted) return;
     let current = true;
     const release = claimStage(() => setScene(undefined));
+    askForModel(modelPath(slug));
     void import("./model-scene").then((loaded) => { if (current) setScene(loaded); }, () => { if (current) setFailed(true); });
     return () => { current = false; release(); setScene(undefined); setLoaded(false); };
-  }, [wanted]);
+  }, [wanted, slug]);
 
   // It starts as the photo stands, looks a little from above on the first quarter of the way, and goes once around.
   const [, , distance] = models[slug].split(" ");

@@ -62,3 +62,38 @@ test("offers no enlarging where there is no photo", async ({ page }) => {
   await expect(page.getByText("Chưa có ảnh sản phẩm")).toBeVisible();
   await expect(page.getByRole("button", { name: "Phóng to ảnh" })).toHaveCount(0);
 });
+
+test("says so when the enlarged photo cannot load, and opens it once it can", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  // A new release removes the old files under an open tab.
+  await page.route("**/assets/large-photo-*.js", (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto("/bikes/giant-escape-disc-2");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Phóng to ảnh" }).click();
+  await expect(page.getByText("Không mở được ảnh phóng to.")).toBeVisible();
+  await page.unroute("**/assets/large-photo-*.js");
+  await page.getByRole("button", { name: "Phóng to ảnh" }).click();
+  await expect(page.getByRole("dialog", { name: "Giant Escape Disc 2" })).toBeVisible();
+  await expect(page.getByText("Không mở được ảnh phóng to.")).toHaveCount(0);
+});
+
+for (const { path, name, ready } of [
+  // The bike turns into 3D by itself, the rack has a photo without a cut-out.
+  { path: "/bikes/giant-escape-disc-2", name: "Giant Escape Disc 2", ready: ".model.loaded" },
+  { path: "/gear/jett-alloy-rear-rack", name: "Jett Alloy Rear Rack", ready: ".product-still img.poster" },
+]) {
+  test(`enlarges the photo of ${name} without a connection once the page has loaded`, async ({ page, context }) => {
+    let open = 0;
+    let asked = false;
+    page.on("request", (request) => { open += 1; asked ||= request.url().includes("/assets/large-photo-"); });
+    page.on("requestfinished", () => { open -= 1; });
+    page.on("requestfailed", () => { open -= 1; });
+    await page.goto(path);
+    await expect(page.locator(ready)).toBeAttached({ timeout: 20_000 });
+    await expect.poll(() => asked && open === 0, { timeout: 10_000 }).toBe(true);
+    await context.setOffline(true);
+    if (ready === ".model.loaded") await page.getByRole("button", { name: "Quay lại ảnh xe" }).click();
+    await page.getByRole("button", { name: "Phóng to ảnh" }).click();
+    await expect(page.getByRole("dialog", { name })).toBeVisible();
+  });
+}

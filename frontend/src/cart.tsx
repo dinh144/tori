@@ -169,15 +169,16 @@ export function AddToCart({ sku, locale, loose = false, label, name }: { sku: st
 }
 
 /** Photo path and price source of every product, for the lines of a cart; the cart itself does not carry them. */
-function useCards(locale: Locale) {
+function useCards(locale: Locale, wanted = true) {
   const [cards, setCards] = useState<Map<string, ProductCard>>();
   useEffect(() => {
+    if (!wanted) return;
     const controller = new AbortController();
     void getProducts(locale, controller.signal).then((products) => {
       if (!controller.signal.aborted) setCards(new Map(products.map((product) => [product.slug, product])));
     }, () => {});
     return () => controller.abort();
-  }, [locale]);
+  }, [locale, wanted]);
   return cards;
 }
 
@@ -244,8 +245,9 @@ function CartContents({ locale, currency, cards, onNavigate }: Display & { cards
 
 export function CartTray({ locale, currency }: Display) {
   const { cart, refresh } = useCart();
-  const cards = useCards(locale);
   const [open, setOpen] = useState(false);
+  // The whole catalogue, so only for a tray that is open or holds something: most pages never need it.
+  const cards = useCards(locale, open || !!cart?.lines.length);
   const text = messages[locale];
   const count = cart ? cart.lines.reduce((total, line) => total + line.quantity, cart.services.length) : undefined;
   // The bag hops when something is added, not when the basket is first read.

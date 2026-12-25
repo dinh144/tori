@@ -41,16 +41,25 @@ from tori.staff_desk import order_scope
 router = APIRouter()
 
 
-def names(db: Session, product: Product) -> dict[str, str]:
-    found = dict(
-        db.execute(
-            select(ProductTranslation.locale, ProductTranslation.name).where(
-                ProductTranslation.product_id == product.id
+def names(db: Session, products: list[Product]) -> dict[int, dict[str, str]]:
+    found = {
+        (product_id, locale): name
+        for product_id, locale, name in db.execute(
+            select(
+                ProductTranslation.product_id,
+                ProductTranslation.locale,
+                ProductTranslation.name,
+            ).where(
+                ProductTranslation.product_id.in_({product.id for product in products})
             )
-        ).all()
-    )
+        )
+    }
     return {
-        f"name_{locale}": found.get(locale, product.slug) for locale in ("en", "vi")
+        product.id: {
+            f"name_{locale}": found.get((product.id, locale), product.slug)
+            for locale in ("en", "vi")
+        }
+        for product in products
     }
 
 
@@ -95,6 +104,8 @@ def test_ride_bikes(
         query = query.where(Inventory.store_id == store_id)
     if product is not None:
         query = query.where(Product.slug == product)
+    rows = db.execute(query.limit(200)).all()
+    named = names(db, [row for _, row, _, _ in rows])
     return [
         TestRideBike(
             variant_id=variant.id,
@@ -104,9 +115,9 @@ def test_ride_bikes(
             finish=variant.finish,
             store_id=store,
             available=count,
-            **names(db, row),
+            **named[row.id],
         )
-        for variant, row, store, count in db.execute(query.limit(200))
+        for variant, row, store, count in rows
     ]
 
 
@@ -137,7 +148,7 @@ def book_test_ride(
             "product": product.slug,
             "size": variant.size or "",
             "finish": variant.finish or "",
-            **names(db, product),
+            **names(db, [product])[product.id],
         }
 
     return create_visit(data, key, request, response, db, "test-ride", check)
