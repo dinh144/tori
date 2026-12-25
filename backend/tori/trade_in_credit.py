@@ -4,11 +4,12 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import DateTime, cast, or_, select
 from sqlalchemy.orm import Session
 
 from tori.models import (
     Appointment,
+    Checkout,
     Order,
     OrderLine,
     OrderUnit,
@@ -71,11 +72,28 @@ def usable_trade_in(
     return row
 
 
+def old_bike_order(db: Session, row: TradeIn) -> UUID | None:
+    """The first collected order with this credit: the store took the old bike with it."""
+    return db.scalar(
+        select(Order.id)
+        .join(Checkout, Checkout.id == Order.checkout_id)
+        .join(Appointment, Appointment.order_id == Order.id)
+        .where(
+            Checkout.user_id == row.user_id,
+            Order.snapshot["quote"]["trade_in_id"].astext == str(row.id),
+            Appointment.state == "collected",
+        )
+        .order_by(cast(Order.snapshot["reserved_at"].astext, DateTime(timezone=True)))
+        .limit(1)
+    )
+
+
 def require_old_bike(db: Session, order: Order, confirmed: bool) -> None:
     """The new bike leaves only after staff checked the old one that pays for it."""
     if confirmed:
         return
-    if db.scalar(select(TradeIn.id).where(TradeIn.order_id == order.id)) is not None:
+    row = db.scalar(select(TradeIn).where(TradeIn.order_id == order.id))
+    if row is not None and old_bike_order(db, row) is None:
         raise HTTPException(409, detail={"code": "trade_in_check_required"})
 
 
@@ -115,11 +133,11 @@ def sync_trade_in(db: Session, order: Order, *, unpaid: bool = False) -> None:
             return
     # Read before the changes: a query between them would split them into two updates,
     # and the second one locks the customer, who may wait for this order.
-    pickup = db.get(Appointment, order.id)
+    received = old_bike_order(db, row) is not None
     now = database_time(db)
     # A quote without a date counts from updated_at: the change must not extend it.
     row.expires_at = quote_ends(row)
-    if pickup is not None and pickup.state == "collected":
+    if received:
         # The store took the old bike, so the customer cannot ask for a new quote.
         row.expires_at = now + quote_validity
     row.order_id = None

@@ -687,6 +687,42 @@ def paid_back(order_id: UUID) -> None:
         )
 
 
+def test_the_order_page_follows_the_deposit_the_rest_and_both_refunds(
+    shop: tuple[TestClient, str, int], desk: TestClient
+) -> None:
+    client, sku, store = shop
+    order_id = order_bike(client, sku, store)
+
+    def shown() -> str:
+        return str(client.get(f"/api/orders/{order_id}").json()["payment_status"])
+
+    assert shown() == "unpaid"
+    capture(order_id)
+    assert shown() == "deposit_paid"
+    assert capture(order_id, intent=f"pi_second_{order_id}") == "reversal"
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(Refund)
+            .where(Refund.operation == f"reversal:pi_second_{order_id}")
+            .values(status="succeeded")
+        )
+    assert shown() == "deposit_paid"
+    assert collect(desk, order_id) == 200
+    assert shown() == "paid"
+    with Session(database_engine()) as db, db.begin():
+        order = db.get_one(Order, order_id, with_for_update=True)
+        units = db.scalars(
+            select(OrderUnit).join(OrderLine).where(OrderLine.order_id == order_id)
+        ).all()
+        first = capture_for_refund(db, order)
+        card = reserve_refund(db, order, first, f"{order_id}:return", list(units))
+        assert card is not None
+        card.status = "succeeded"
+    assert shown() == "paid"  # the cash part is still open
+    paid_back(order_id)
+    assert shown() == "refunded"
+
+
 def test_a_returned_deposit_is_in_the_report_as_a_refund_of_the_bike(
     shop: tuple[TestClient, str, int], desk: TestClient
 ) -> None:

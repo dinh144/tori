@@ -144,7 +144,7 @@ test("shows handlebar heights in Vietnamese on the visit and at the staff desk",
 });
 
 test("says on the order that the first-year service is switched off", async ({ page, baseURL }) => {
-  const order = { id: "order", state: "kept", revision: 1, currency: "VND", total_minor: 0, fee_minor: 0, discount_minor: 0, appointment: null, pickup_store_id: null, pickup_earliest_at: null, can_book: false,
+  const order = { id: "order", state: "kept", payment_status: "no_charge", revision: 1, currency: "VND", total_minor: 0, fee_minor: 0, discount_minor: 0, appointment: null, pickup_store_id: null, pickup_earliest_at: null, can_book: false,
     lines: [], units: [], shipments: [], transfers: [], refunds: [], workshop: [], aftercare: null, workshop_management: false };
   await mock(page, baseURL, (path) => {
     if (path === "/orders/order") return { json: order };
@@ -157,7 +157,7 @@ test("says on the order that the first-year service is switched off", async ({ p
 });
 
 test("books the free first-year service from the order page", async ({ page, baseURL }, testInfo) => {
-  const order = { id: "order", state: "kept", revision: 1, currency: "VND", total_minor: 0, fee_minor: 0, discount_minor: 0, trade_in_minor: 2_000_000, appointment: null, pickup_store_id: null, pickup_earliest_at: null, can_book: false,
+  const order = { id: "order", state: "kept", payment_status: "no_charge", revision: 1, currency: "VND", total_minor: 0, fee_minor: 0, discount_minor: 0, trade_in_minor: 2_000_000, appointment: null, pickup_store_id: null, pickup_earliest_at: null, can_book: false,
     lines: [], units: [], shipments: [], transfers: [], refunds: [], workshop: [], aftercare: null, workshop_management: false };
   const posted: unknown[] = [];
   await mock(page, baseURL, (path, method, body) => {
@@ -401,6 +401,40 @@ for (const locale of ["vi", "en"] as const) test(`cash for a bike with an old bi
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+for (const locale of ["vi", "en"] as const) for (const cash of [true, false]) test(`the desk does not ask again for an old bike the shop has, ${cash ? "cash due" : "paid"} (${locale})`, async ({ page, baseURL }) => {
+  const vi = locale === "vi";
+  const sent: unknown[] = [];
+  const first = "3f0e8c1a-5b7d-4a52-9c7e-2d1f6b8a9e40";
+  const order = { id: "order", state: "kept", currency: "VND", payment_reviews: [], operator_store_id: 2, cash: cash ? { state: "cash_due", amount_minor: 4_500_000 } : null, shipments: [], transfers: [], returns: [], units: [], pickup: { store_id: 2, starts_at: slot, state: "booked", trade_in_refund_minor: null, trade_in_visits: [] },
+    trade_in: { id: "t1", bike: "Old Trek", condition: "Scratched", photo_ids: [], amount_minor: 2_000_000, currency: "VND", store_id: 1, received_order_id: first } };
+  await mock(page, baseURL, (path, _method, body) => {
+    if (path === "/me") return { json: { role: "staff", email: "staff@example.test" } };
+    if (path === "/stores") return { json: stores };
+    if (path === "/admin/orders/order") return { json: order };
+    if (path === "/admin/orders/order/cash/pickup" || path === "/admin/orders/order/collect") { sent.push(body); return { json: {} }; }
+  });
+  await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
+  await page.goto("/admin/orders/order");
+  await expect(page.getByText(vi ? `Đã nhận xe cũ cùng đơn ${first}` : `Old bike already received with order ${first}`)).toHaveCount(1);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: vi ? "Không giao xe và hủy đơn" : "Do not hand over, cancel the order" })).toHaveCount(0);
+  await page.getByRole("button", { name: cash ? vi ? /^Đã thu / : /^Received / : vi ? "Xác nhận đã nhận hàng" : "Mark collected" }).click();
+  if (cash) await page.getByRole("alertdialog").getByRole("button", { name: vi ? /^Đã thu / : /^Received / }).click();
+  await expect.poll(() => sent).toEqual([cash ? { action: "collect", amount_minor: 4_500_000 } : null]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+for (const locale of ["vi", "en"] as const) test(`the terms say when a credit gets new days and what a return does to the free visit (${locale})`, async ({ page, baseURL }) => {
+  const vi = locale === "vi";
+  await mock(page, baseURL, () => undefined);
+  await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
+  await page.goto("/terms");
+  await expect(page.getByText(vi ? "khoản thu cũ có hiệu lực thêm 30 ngày kể từ ngày được trả lại" : "it is valid for 30 new days from the day it comes back")).toBeVisible();
+  await expect(page.getByText(vi ? "Khi trả xe xong, lịch bảo dưỡng năm đầu đã đặt cho xe đó bị hủy" : "Once a bike is returned, its booked first-year visit is cancelled")).toBeVisible();
+  await page.goto("/returns");
+  await expect(page.getByText(vi ? "thêm 30 ngày nếu cửa hàng đã nhận xe cũ" : "for 30 new days if the store already has the old bike")).toBeVisible();
+});
+
 const refused = {
   vi: { cancelled: "Cửa hàng đã hủy đơn hàng này khi bạn đến nhận xe.", why: "xe cũ không đúng như báo giá", absent: "bạn không mang xe cũ đến", reason: "Lý do: Khung bị nứt", refund: /Bạn được hoàn tổng cộng 4\.650\.000\s₫/, nothing: "Không có khoản tiền nào phải hoàn.", kept: "Bạn dùng lại được khoản thu cũ", ended: "Khoản thu cũ đã kết thúc", gone: /Lịch xưởng đã hủy và được hoàn tiền: Lắp phụ kiện/, stays: /Lịch xưởng đã tiếp nhận hoặc đã xong, vẫn giữ và không hoàn tiền: Kiểm tra nhanh/, state: "Xưởng đã hủy", headline: "Đã hủy" },
   en: { cancelled: "The store cancelled this order when you came to collect the bike.", why: "the old one did not match its quote", absent: "you did not bring the old one", reason: "Reason: Khung bị nứt", refund: /You get back ₫4,650,000 in total/, nothing: "There is no money to refund.", kept: "You can use the credit on another order", ended: "The trade-in credit has ended", gone: /Workshop visits cancelled and refunded: Lắp phụ kiện/, stays: /Workshop visits already checked in or done, kept and not refunded: Kiểm tra nhanh/, state: "Cancelled by shop", headline: "Cancelled" },
@@ -408,7 +442,7 @@ const refused = {
 for (const locale of ["vi", "en"] as const) for (const paid of [true, false]) test(`the customer reads that the order was cancelled at the handover, ${paid ? "with the refund and the visits" : "with nothing to refund"} (${locale})`, async ({ page, baseURL }) => {
   const words = refused[locale];
   const work = (id: string, name: string, state: string) => ({ id, name, state, starts_at: slot, net_minor: 150_000 });
-  const order = { id: "3f0e8c1a-5b7d-4a52-9c7e-2d1f6b8a9e40", state: "kept", cancelled: true, currency: "VND", total_minor: paid ? 4_800_000 : 4_500_000, cash: paid ? null : { method: "cash_pickup", state: "void", amount_minor: 4_500_000 }, fee_minor: 0, discount_minor: 0, trade_in_minor: 2_000_000,
+  const order = { id: "3f0e8c1a-5b7d-4a52-9c7e-2d1f6b8a9e40", state: "kept", payment_status: paid ? "paid" : "unpaid", cancelled: true, currency: "VND", total_minor: paid ? 4_800_000 : 4_500_000, cash: paid ? null : { method: "cash_pickup", state: "void", amount_minor: 4_500_000 }, fee_minor: 0, discount_minor: 0, trade_in_minor: 2_000_000,
     trade_in_refusal: { problem: paid ? "does_not_match" : "not_brought", reason: "Khung bị nứt", credit_kept: paid },
     refunds: paid ? [{ amount_minor: 4_500_000, status: "due", includes_delivery_fee: false }, { amount_minor: 150_000, status: "due", includes_delivery_fee: false }] : [],
     shipments: [], transfers: [], lines: [], units: [], appointment: { slot_id: 1, state: "released", starts_at: slot, ready: false }, pickup_store_id: 2, can_book: false, workshop_management: true,

@@ -27,6 +27,7 @@ interface Order {
   placed_at?: string | null;
   currency: Currency;
   total_minor: number;
+  payment_status: "unpaid" | "checking" | "deposit_paid" | "paid" | "no_charge" | "refunded";
   fee_minor: number;
   discount_minor: number;
   reward_points?: number;
@@ -54,12 +55,16 @@ interface Order {
 const copy = {
   vi: {
     resume: "Tiếp tục thanh toán bằng thẻ",
+    paymentStatus: { unpaid: ["Chưa trả", ""], checking: ["Đang kiểm tra thanh toán", "Chờ hệ thống xác nhận; không thanh toán lại."], deposit_paid: ["Đã đặt cọc bằng thẻ, phần còn lại trả tại cửa hàng", ""], paid: ["Đã trả", "Bạn không cần thanh toán thêm cho đơn này."], no_charge: ["Không cần trả", "Đơn hàng này không yêu cầu thanh toán."], refunded: ["Đã hoàn tiền", "Khoản tiền đã được hoàn."] },
+    paymentCard: "Nếu bạn chưa trả, bấm Tiếp tục thanh toán bằng thẻ. Đừng đặt lại đơn hàng.", paymentClosed: "Bạn không cần trả gì cho đơn này.",
     pendingPayment: "Chưa xác nhận đã thanh toán. Đừng đặt lại đơn hàng.",
     title: "Chi tiết đơn hàng", unavailable: "Không thể mở đơn hàng. Nếu đơn thuộc tài khoản của bạn, hãy đăng nhập. Nếu bạn mua không cần tài khoản, hãy tìm lại đơn bằng email đã đặt và mã đơn hàng trong địa chỉ trang này.", find: "Tìm đơn hàng mua không cần tài khoản", refresh: "Cập nhật trạng thái", reference: "Mã đơn hàng", details: "Xem chi tiết đơn hàng", total: "Tổng đơn hàng", fee: "Phí giao hàng", discount: "Giảm giá", rewards: "Giảm từ điểm thưởng", offerPoints: "Điểm thêm từ ưu đãi", tradeIn: "Trừ khoản thu cũ", goods: "Sản phẩm", pickup: "Nhận tại cửa hàng", shipments: "Giao hàng", transfers: "Chuyển hàng", workshop: "Lịch xưởng", refunds: "Hoàn tiền", promise: "Dự kiến", tracking: "Mã vận đơn", choose: "Chọn giờ nhận hàng", book: "Đặt giờ nhận", retry: "Không thể đặt giờ này. Hãy kiểm tra lại trạng thái và chọn giờ khác.", noSlots: "Chưa có giờ nhận hàng.", payment: "Chưa xác nhận đã thanh toán. Không thanh toán lại cho cùng đơn hàng.",
     statuses: { pending: "Đơn hàng đang chờ xác nhận", checking: "Đang kiểm tra thanh toán", kept: "Đơn hàng đã được xác nhận", closed: "Đơn hàng đã đóng", held: "Đang giữ chỗ", booked: "Đã đặt lịch", ready: "Sẵn sàng để nhận", collected: "Đã nhận hàng", released: "Đã hủy giữ chỗ", preparing: "Đang chuẩn bị", shipped: "Đã gửi", delivered: "Đã giao", cancelled: "Đã hủy", in_transit: "Đang chuyển", arrived: "Đã đến", checked_in: "Đã đến xưởng", completed: "Đã hoàn tất", expired: "Đã hết hạn", succeeded: "Đã hoàn tiền", failed: "Không thành công" },
   },
   en: {
     resume: "Resume card payment",
+    paymentStatus: { unpaid: ["Not paid", ""], checking: ["Payment being checked", "Wait for confirmation; do not pay again."], deposit_paid: ["Deposit paid by card, the rest is due at the store", ""], paid: ["Paid", "No further payment is needed for this order."], no_charge: ["No payment needed", "This order does not require payment."], refunded: ["Refunded", "The money has been refunded."] },
+    paymentCard: "If you have not paid, click Resume card payment. Do not place another order.", paymentClosed: "You do not need to pay anything for this order.",
     pendingPayment: "Payment is not confirmed. Do not place another order.",
     title: "Order details", unavailable: "Could not open this order. If it belongs to your account, sign in. If you ordered without an account, find it again with your email address and the order ID in this page's address.", find: "Find a guest order", refresh: "Refresh status", reference: "Order reference", details: "View order details", total: "Order total", fee: "Delivery fee", discount: "Discount", rewards: "Points discount", offerPoints: "Extra points from your offer", tradeIn: "Trade-in credit", goods: "Items", pickup: "Store pickup", shipments: "Shipments", transfers: "Store transfers", workshop: "Workshop appointments", refunds: "Refunds", promise: "Estimated", tracking: "Tracking number", choose: "Choose a pickup time", book: "Book pickup", retry: "Could not book this time. Check the current status and choose another time.", noSlots: "No pickup times are available.", payment: "Payment is not confirmed. Do not repay the same order.",
     statuses: { pending: "Order awaiting confirmation", checking: "Checking payment", kept: "Order confirmed", closed: "Order closed", held: "Held", booked: "Booked", ready: "Ready to collect", collected: "Collected", released: "Released", preparing: "Preparing", shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled", in_transit: "In transit", arrived: "Arrived", checked_in: "Checked in", completed: "Completed", expired: "Expired", succeeded: "Refunded", failed: "Failed" },
@@ -170,7 +175,19 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
     return text.statuses[value as keyof typeof text.statuses] ?? bookingStates[value]?.[locale === "vi" ? 1 : 0] ?? value;
   };
   const headline = order && status(order.cancelled ? "cancelled" : order.state);
+  const paymentStatusNote = order
+    ? order.payment_status === "unpaid"
+      ? order.cancelled || order.state === "closed" || order.cash?.state === "void"
+        ? text.paymentClosed
+        : order.cash ? "" : text.paymentCard
+      : text.paymentStatus[order.payment_status][1]
+    : "";
   const deliveryNote = ({ status, cash_delivery_attempts }: Order["shipments"][number]) => {
+    if (!order?.cash) {
+      if (status === "returning") return locale === "vi" ? "Không giao được hàng nên chúng tôi sẽ không giao lại. Khi hàng về cửa hàng, số tiền bạn đã trả cho các món trong kiện được hoàn lại; phí giao hàng không được hoàn." : "The parcel could not be delivered and we will not send it again. Once it is back at the store, what you paid for its items is refunded; the delivery fee is not.";
+      if (status === "returned") return locale === "vi" ? "Hàng đã về cửa hàng. Số tiền bạn đã trả cho các món trong kiện được hoàn lại; phí giao hàng không được hoàn." : "The parcel is back at the store. What you paid for its items is refunded; the delivery fee is not.";
+      if (status === "shipped" && cash_delivery_attempts) return locale === "vi" ? "Lần giao đầu không gặp bạn. Chúng tôi sẽ giao thêm một lần nữa. Nếu vẫn không gặp, kiện hàng về cửa hàng và tiền hàng được hoàn lại, trừ phí giao hàng." : "We missed you on the first visit. We will try once more. If we miss you again, the parcel goes back to the store and its items are refunded, without the delivery fee.";
+    }
     if (status === "returning" || status === "returned") return locale === "vi" ? "Không giao được hàng nên chúng tôi sẽ không giao lại. Bạn không phải trả tiền." : "The parcel could not be delivered and we will not send it again. You have nothing to pay.";
     if (status === "shipped" && cash_delivery_attempts) return locale === "vi" ? "Lần giao đầu không gặp bạn. Chúng tôi sẽ giao thêm một lần nữa. Nếu vẫn không gặp, đơn hàng bị hủy và bạn không phải trả tiền." : "We missed you on the first visit. We will try once more. If we miss you again, the order is cancelled and you have nothing to pay.";
   };
@@ -188,13 +205,14 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
     <h1 ref={heading} tabIndex={-1}>{result && order ? headline : text.title}</h1>
     {!order && (failed ? <><p role="alert">{text.unavailable}</p><p><Link to="/account/order-access">{text.find}</Link></p></> : <Loading locale={locale} rows={6} />)}
     {order && <>
-      {!result && <p role="status">{headline}</p>}
+      {!result && <><p role="status">{headline}</p>{order.state === "checking" && order.payment_status === "checking" ? <p>{paymentStatusNote}</p>
+        : <p><strong>{text.paymentStatus[order.payment_status][0]}</strong>{paymentStatusNote && ` — ${paymentStatusNote}`}</p>}</>}
       <p>{text.reference}: <strong>{order.id}</strong></p>
       {order.placed_at && <p>{locale === "vi" ? "Ngày đặt" : "Ordered on"}: <strong>{day(order.placed_at, locale)}</strong></p>}
       {order.trade_in_refusal && <RefusedHandover refusal={order.trade_in_refusal} order={order} money={money} time={time} locale={locale} />}
       {pickupStore && <p>{text.pickup}: <strong>{storeName(pickupStore, locale)}</strong></p>}
-      {order.state === "pending" && <p>{text.pendingPayment}</p>}
-      {order.state === "checking" && <p>{text.payment}</p>}
+      {result && order.state === "pending" && <p>{text.pendingPayment}</p>}
+      {result && order.state === "checking" && <p>{text.payment}</p>}
       {order.cash?.state === "cash_due" && <p className="notice" data-tone="info">{order.cash.deposit_minor ? locale === "vi"
         ? `Đã đặt cọc ${money(order.cash.deposit_minor)}. Hãy trả ${money(order.cash.amount_minor)} còn lại tại cửa hàng. Nếu bạn hủy trước khi nhận hàng hoặc không đến kịp, bạn được hoàn lại toàn bộ tiền đặt cọc.`
         : `Deposit of ${money(order.cash.deposit_minor)} paid. Pay the remaining ${money(order.cash.amount_minor)} at the store. If you cancel before pickup or do not come in time, you get the whole deposit back.`
@@ -209,7 +227,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       {deposit > 0 && order.state === "closed" && order.refunds.length > 0 && <p className="notice" data-tone="info">{vi
         ? `Bạn được hoàn lại toàn bộ tiền đặt cọc ${money(deposit)} và không phải trả phần còn lại.`
         : `You get the whole deposit of ${money(deposit)} back and do not have to pay the rest.`}</p>}
-      {order.state === "pending" && order.total_minor > 0 && <p><Link to={`/checkout?payment=${encodeURIComponent(order.id)}`}>{text.resume}</Link></p>}
+      {order.state === "pending" && order.payment_status === "unpaid" && order.total_minor > 0 && <p><Link to={`/checkout?payment=${encodeURIComponent(order.id)}`}>{text.resume}</Link></p>}
       <dl className="checkout-totals">
         {!result && <><dt>{text.fee}</dt><dd>{money(order.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(order.discount_minor)}</dd>{!!order.reward_minor && <><dt>{text.rewards} ({rewardNumber(order.reward_points ?? 0, locale)})</dt><dd>{money(order.reward_minor)}</dd></>}{!!order.trade_in_minor && <><dt>{text.tradeIn}</dt><dd>{money(order.trade_in_minor)}</dd></>}</>}
         <dt>{text.total}</dt><dd>{money(order.total_minor)}</dd>

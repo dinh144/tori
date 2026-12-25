@@ -7,7 +7,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from tori.admin_audit import audit_change
-from tori.aftercare import action_digest, refund_deposit, replay
+from tori.aftercare import (
+    action_digest,
+    capture_for_refund,
+    refund_deposit,
+    replay,
+    reserve_refund,
+)
 from tori.checkout import CashMethod, conflict
 from tori.db import Database
 from tori.fulfilment import (
@@ -27,6 +33,7 @@ from tori.models import (
     CaptureDecision,
     Order,
     OrderAction,
+    OrderUnit,
     Payment,
     PickupSlot,
     Refund,
@@ -83,6 +90,19 @@ DeliveryAction = Annotated[
     CashCollection | CashAbsence | CashRefusal | CashReturn,
     Field(discriminator="action"),
 ]
+
+
+# A parcel paid by card or in full by points: no money changes hands at the door.
+ParcelAction = Annotated[
+    CashAbsence | CashRefusal | CashReturn, Field(discriminator="action")
+]
+
+
+class ParcelView(BaseModel):
+    revision: int
+    recorded_at: datetime
+    shipment_status: Literal["shipped", "returning", "returned"]
+    failed_attempts: int
 
 
 class CashActionView(BaseModel):
@@ -210,6 +230,152 @@ def cash_pickup(
         return result
 
 
+def parcel_units(
+    db: Database, order: Order, shipment: Shipment
+) -> list[tuple[OrderUnit, int]]:
+    return [row for row in lock_units(db, order) if row[0].shipment_id == shipment.id]
+
+
+def not_accepted(
+    db: Database,
+    order: Order,
+    shipment: Shipment,
+    data: CashAbsence | CashRefusal,
+    now: datetime,
+) -> tuple[str, Literal["shipped", "returning"]]:
+    """Nobody took the parcel. After a refusal or two visits it comes back."""
+    from tori.delivery_trips import last_trip, miss, settle  # it imports this module
+
+    if (
+        isinstance(data, CashAbsence)
+        and data.failed_attempts != shipment.cash_delivery_attempts
+    ):
+        raise conflict("delivery_attempt_recorded", revision=order.revision)
+    trip = last_trip(db, shipment.id)
+    # The release before did not count the missed rides of a parcel paid by card.
+    counted = trip is None or trip.attempt <= shipment.cash_delivery_attempts
+    if (
+        isinstance(data, CashAbsence)
+        and trip is not None
+        and trip.failed_at is not None
+        and counted
+    ):
+        # Nobody has gone out again since the last missed visit.
+        raise conflict("new_trip_required", revision=order.revision)
+    shipment.cash_delivery_attempts = min(
+        2, max(shipment.cash_delivery_attempts + 1, trip.attempt if trip else 0)
+    )
+    # The simulated ride ends too, or the clock would take it to the door.
+    if trip is not None and trip.failed_at is None:
+        if isinstance(data, CashAbsence):
+            miss(trip, now, data.reason)
+        else:
+            settle(trip, now)
+            trip.paused = True
+    # The prefix "cash:" lets account deletion remove the reason, also on a card order.
+    operation = f"cash:{data.action}:{shipment.id}:{shipment.cash_delivery_attempts}"
+    if data.action == "absent" and shipment.cash_delivery_attempts < 2:
+        return operation, "shipped"
+    for unit, _ in parcel_units(db, order, shipment):
+        unit.disposition = "awaiting_receipt"
+    return operation, "returning"
+
+
+def take_back(
+    db: Database, order: Order, shipment: Shipment, data: CashReturn
+) -> tuple[str, list[OrderUnit]]:
+    """The parcel is at the store again: its goods go into stock or are set aside."""
+    operation = f"cash:return:{shipment.id}"
+    items = parcel_units(db, order, shipment)
+    if data.condition == "saleable":
+        restore_stock(
+            db,
+            order,
+            operation,
+            [(unit, variant, shipment.store_id) for unit, variant in items],
+            inspected=True,
+        )
+    else:
+        for unit, _ in items:
+            unit.disposition = "quarantined"
+    return operation, [unit for unit, _ in items]
+
+
+@router.post("/{order_id}/shipments/{shipment_id}/attempt", dependencies=mutation)
+def parcel_attempt(
+    order_id: UUID,
+    shipment_id: UUID,
+    data: ParcelAction,
+    request: Request,
+    response: Response,
+    db: Database,
+    key: IdempotencyKey,
+) -> ParcelView:
+    """A paid parcel that nobody took. Its goods are refunded once they are back."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db)
+        order = staff_order(db, order_id)
+        shipment = locked_shipment(db, order_id, shipment_id, actor)
+        capture = capture_for_refund(db, order)
+        action_key = f"parcel:{key}"
+        digest = action_digest(f"parcel:{actor.id}:{shipment_id}", data)
+        prior = replay(db, order, action_key, digest)
+        if prior is not None:
+            return ParcelView.model_validate(prior)
+        require_accepted(order)
+        if cash_view(order, db.get(Payment, order.id)) is not None:
+            raise conflict("cash_confirmation_required")
+        now = database_time(db)
+        details: dict[str, str | int] = {
+            "store_id": shipment.store_id,
+            "reason": data.reason,
+        }
+        status: Literal["shipped", "returning", "returned"]
+        if isinstance(data, CashReturn):
+            if shipment.status != "returning":
+                raise conflict("parcel_return_unavailable", revision=order.revision)
+            details["condition"] = data.condition
+            operation, units = take_back(db, order, shipment, data)
+            # Without the delivery fee: the delivery was really made.
+            reserve_refund(db, order, capture, f"{order.id}:{operation}", units)
+            status = "returned"
+            queue(
+                db,
+                order,
+                "notify_returned",
+                f":{shipment.id}",
+                shipment_id=str(shipment.id),
+            )
+        elif shipment.status != "shipped":
+            raise conflict("shipment_not_deliverable", revision=order.revision)
+        else:
+            operation, status = not_accepted(db, order, shipment, data, now)
+        shipment.status = status
+        record(db, order, operation, actor.id, now, details=details)
+        result = ParcelView(
+            revision=order.revision,
+            recorded_at=now,
+            shipment_status=status,
+            failed_attempts=shipment.cash_delivery_attempts,
+        )
+        save_action(db, order, action_key, digest, result)
+        audit_change(
+            db,
+            actor.id,
+            # The release before knows no other action for this.
+            "shipment.miss",
+            subject_id=shipment.id,
+            store_id=shipment.store_id,
+            details={
+                data.action: shipment.cash_delivery_attempts
+                if data.action == "absent"
+                else 1
+            },
+        )
+        return result
+
+
 @router.post("/{order_id}/shipments/{shipment_id}/cash", dependencies=mutation)
 def cash_delivery(
     order_id: UUID,
@@ -220,8 +386,6 @@ def cash_delivery(
     db: Database,
     key: IdempotencyKey,
 ) -> CashActionView:
-    from tori.delivery_trips import last_trip, miss, settle  # it imports this module
-
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(request, db)
@@ -240,17 +404,8 @@ def cash_delivery(
         if isinstance(data, CashReturn):
             if shipment.status != "returning" or payment.state != "void":
                 raise conflict("cash_return_unavailable")
-            operation = f"cash:return:{shipment.id}"
             details.update(reason=data.reason, condition=data.condition)
-            items = [
-                (unit, variant, shipment.store_id)
-                for unit, variant in lock_units(db, order)
-            ]
-            if data.condition == "saleable":
-                restore_stock(db, order, operation, items, inspected=True)
-            else:
-                for unit, _, _ in items:
-                    unit.disposition = "quarantined"
+            operation, _ = take_back(db, order, shipment, data)
             shipment_status = "returned"
             order.state = "closed"
         elif shipment.status != "shipped" or payment.state != "cash_due":
@@ -271,37 +426,10 @@ def cash_delivery(
                 shipment_id=str(shipment.id),
             )
         else:
-            if (
-                isinstance(data, CashAbsence)
-                and data.failed_attempts != shipment.cash_delivery_attempts
-            ):
-                raise conflict("delivery_attempt_recorded", revision=order.revision)
-            trip = last_trip(db, shipment.id)
-            if (
-                isinstance(data, CashAbsence)
-                and trip is not None
-                and trip.failed_at is not None
-            ):
-                # Nobody has gone out again since the last missed visit.
-                raise conflict("new_trip_required", revision=order.revision)
-            shipment.cash_delivery_attempts += 1
-            operation = (
-                f"cash:{data.action}:{shipment.id}:{shipment.cash_delivery_attempts}"
-            )
             details["reason"] = data.reason
-            shipment_status = "shipped"
-            # The simulated ride ends too, or the clock would take it to the door.
-            if trip is not None and trip.failed_at is None:
-                if isinstance(data, CashAbsence):
-                    miss(trip, now, data.reason)
-                else:
-                    settle(trip, now)
-                    trip.paused = True
-            if data.action == "refuse" or shipment.cash_delivery_attempts == 2:
-                shipment_status = "returning"
+            operation, shipment_status = not_accepted(db, order, shipment, data, now)
+            if shipment_status == "returning":
                 payment.state = "void"
-                for unit, _ in lock_units(db, order):
-                    unit.disposition = "awaiting_receipt"
         shipment.status = shipment_status
         record(db, order, operation, actor.id, now, details=details)
         cash = cash_view(order, payment)

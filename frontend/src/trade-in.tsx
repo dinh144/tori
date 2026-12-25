@@ -12,13 +12,14 @@ import { useStores } from "./use-stores";
 import { ViewTabs } from "./view-tabs";
 
 export type TradeIn = { id: string; store_id: number; bike: string; condition: string; status: "requested" | "quoted" | "declined"; credit_vnd: number | null; note: string | null;
-  order_id: string | null; requested_at: string; expires_at?: string | null; revision: number; photo_ids: string[]; usable: boolean; customer_email?: string; order_open?: boolean; proposed_vnd?: number | null; proposed_note?: string | null };
+  order_id: string | null; requested_at: string; expires_at?: string | null; revision: number; photo_ids: string[]; usable: boolean; received_order_id?: string | null; customer_email?: string; order_open?: boolean; proposed_vnd?: number | null; proposed_note?: string | null };
 
 const states: Record<TradeIn["status"], [string, string]> = { requested: ["Waiting for a quote", "Đang chờ báo giá"], quoted: ["Quoted", "Đã báo giá"], declined: ["Declined", "Đã từ chối"] };
 const failures: Record<string, [string, string]> = {
   trade_in_open_limit: ["You already have three requests waiting for a quote.", "Bạn đang có ba yêu cầu chờ báo giá."],
   photo_unavailable: ["A photo could not be attached. Choose the photos again.", "Không đính kèm được ảnh. Hãy chọn lại ảnh."],
   trade_in_changed: ["Someone else just handled this request. Check it again.", "Yêu cầu vừa được người khác xử lý. Hãy xem lại."],
+  trade_in_received: ["The store already has this old bike, so its credit cannot be declined.", "Cửa hàng đã nhận chiếc xe cũ này nên không thể từ chối khoản thu cũ."],
   trade_in_closed: ["This credit is already on an order or declined; it cannot change.", "Khoản thu cũ này đã gắn với đơn hàng hoặc đã từ chối, không thể thay đổi."],
   trade_in_credit_required: ["Enter the credit amount.", "Hãy nhập số tiền thu cũ."],
   trade_in_reason_required: ["Write the reason.", "Hãy ghi lý do."],
@@ -34,13 +35,14 @@ const failure = (cause: unknown, locale: Locale) => {
   return text("Could not complete this request. Nothing was changed; try again.", "Không thể hoàn tất yêu cầu. Chưa có gì thay đổi, hãy thử lại.");
 };
 // Staff check the old bike when the customer collects the new one, so the credit needs a pickup order.
-const collectNote = (locale: Locale, pickup?: boolean) => pickup
-  ? language(locale)("Bring the old bike when you come to collect the new one.", "Mang xe cũ khi đến nhận xe mới.")
+const collectNote = (locale: Locale, pickup?: boolean, received?: boolean) => received
+  ? language(locale)("The credit is only for an order you collect at a store. The store already has the old bike.", "Khoản thu cũ chỉ dùng cho đơn nhận tại cửa hàng. Cửa hàng đã nhận xe cũ.")
+  : pickup ? language(locale)("Bring the old bike when you come to collect the new one.", "Mang xe cũ khi đến nhận xe mới.")
   : language(locale)("The credit is only for an order you collect at a store. Bring the old bike.", "Khoản thu cũ chỉ dùng cho đơn nhận tại cửa hàng. Hãy mang theo xe cũ.");
-/** `pickup`: the customer is placing an order to collect at a store. */
-export const handoverNote = (locale: Locale, pickup?: boolean) => {
+/** `pickup`: the customer is placing an order to collect at a store. `received`: an earlier order brought the old bike. */
+export const handoverNote = (locale: Locale, pickup?: boolean, received?: boolean) => {
   const text = language(locale);
-  return `${collectNote(locale, pickup)} ` + text("The credit is for bikes on one order, never cash.", "Khoản thu cũ chỉ trừ vào giá xe trên một đơn hàng, không đổi ra tiền mặt.");
+  return `${collectNote(locale, pickup, received)} ` + text("The credit is for bikes on one order, never cash.", "Khoản thu cũ chỉ trừ vào giá xe trên một đơn hàng, không đổi ra tiền mặt.");
 };
 
 async function upload(file: File) {
@@ -67,7 +69,7 @@ function Details({ row, locale, photo }: { row: TradeIn; locale: Locale; photo: 
     <p><strong>{row.bike}</strong> · {text(...states[row.status])}{row.credit_vnd !== null && <> · {formatPrice(row.credit_vnd, locale, "VND")}</>}{row.order_id && <> · {row.order_open ? <Link to={`/admin/orders/${row.order_id}`}>{used}</Link> : used}</>}</p>
     {row.status === "quoted" && !row.order_id && (row.usable ? <>
       {row.expires_at && <p>{text("Valid until", "Có hiệu lực đến")} {new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium", timeStyle: "short" }).format(new Date(row.expires_at))}</p>}
-      <p>{collectNote(locale)}</p>
+      <p>{collectNote(locale, false, !!row.received_order_id)}</p>
     </> : <p>{text("This quote is over. The credit needs a new quote from the store.", "Báo giá đã hết hạn. Cần cửa hàng báo giá lại để dùng khoản thu cũ.")}</p>)}
     <p>{row.condition}</p>
     {row.note && <p>{text("Store note", "Ghi chú của cửa hàng")}: {row.note}</p>}
