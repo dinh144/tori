@@ -278,6 +278,41 @@ def test_a_cancelled_order_gives_no_point_and_a_returned_one_keeps_it(
     assert score() == 1
 
 
+def test_the_popular_sort_says_when_it_rests_on_demo_data(shop: Shop) -> None:
+    buyer, _, sku, stores = shop
+    first = datetime.now(local_time).date() - timedelta(days=popularity.recent_days - 1)
+
+    def demo() -> bool:
+        answer = buyer.get("/api/popular-sort")
+        assert answer.status_code == 200, answer.text
+        assert answer.json().keys() == {"demo"}
+        return bool(answer.json()["demo"])
+
+    with Session(database_engine()) as db, db.begin():
+        db.execute(text("DELETE FROM product_views WHERE demo"))
+    assert demo() is False
+    with Session(database_engine()) as db, db.begin():
+        product = db.scalars(select(Product.id).where(Product.slug == sku)).one()
+        old = first - timedelta(days=1)
+        db.add(ProductView(day=old, product_id=product, views=9, demo=True))
+    assert demo() is False
+    with Session(database_engine()) as db, db.begin():
+        db.add(ProductView(day=first, product_id=product, views=1, demo=True))
+    assert demo() is True
+    with Session(database_engine()) as db, db.begin():
+        db.execute(text("DELETE FROM product_views WHERE demo"))
+
+    # A paid order of a simulated customer counts in the sort as well.
+    order_id = card_order(buyer, sku, stores[0])
+    capture(order_id)
+    assert demo() is False
+    with Session(database_engine()) as db, db.begin():
+        order = db.get_one(Order, order_id)
+        contact = {**order.snapshot["contact"], "email": "a@demo-activity.test"}
+        order.snapshot = {**order.snapshot, "contact": contact}
+    assert demo() is True
+
+
 def test_no_answer_tells_customers_a_count() -> None:
     spec = app.openapi()
     assert (

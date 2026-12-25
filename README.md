@@ -98,6 +98,7 @@ settings persist in the browser.
 product page views plus the paid orders of the last 30 days, one point each; an
 order counts once per product, on the day it was placed. A returned item keeps its
 point, a cancelled one loses it. The score and its parts are never sent to customers or shown on the site.
+While simulated views or orders are part of it, the list carries the label "Dữ liệu demo".
 
 A product page sends one `POST /api/products/{slug}/view` without cookies.
 `product_views` holds only the product, the day, the count and a demo mark. An

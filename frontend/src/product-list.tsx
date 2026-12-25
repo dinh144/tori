@@ -1,13 +1,14 @@
 import { startTransition, useEffect, useOptimistic, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { formatPrice, getProducts, priceText } from "./api";
+import { formatPrice, getProducts, priceText, shopRequest } from "./api";
 import type { Display, Locale, ProductCard } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { BrandLogo } from "./brand-logo";
 import { bikeCutout, cutouts } from "./cutouts";
+import { DemoLabel } from "./demo-label";
 import { ProductPhoto } from "./media";
 import { dongBound, RateCredit, usdCents } from "./rate-credit";
 import { useReflow } from "./reflow";
@@ -60,7 +61,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const swapped = !!min && !!max && Number(min) > Number(max);
 
   const [everything, setEverything] = useState<{ locale: Locale; items: Card[] }>();
-  const [result, setResult] = useState<{ key: string; items: Card[] | null }>();
+  const [result, setResult] = useState<{ key: string; items: Card[] | null; demo?: boolean }>();
   const all = everything?.locale === locale ? everything.items : undefined;
   const sizes = filterSizes(all?.filter((card) => !group || card[groupBy] === group).flatMap((card) => card.sizes) ?? [], locale);
   // Makers write one size in more than one way ("S", "Small"); the button stands for all of them.
@@ -74,21 +75,23 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     const [, , each] = JSON.parse(key) as [string, string, (string | null)[]];
     // A list can join several kinds or size spellings; the order over the whole shop puts the joined cards in line.
     const ranking = sort === "popular" ? getProducts(locale, controller.signal, { sort }) : undefined;
-    void Promise.all([ranking, ...each.map((value) => load(group, {
+    // Without an answer the list still comes, only its mark is missing.
+    const basis = sort === "popular" ? shopRequest<{ demo: boolean }>("/popular-sort").catch(() => undefined) : undefined;
+    void Promise.all([basis, ranking, ...each.map((value) => load(group, {
       ...(value ? { size: value } : {}),
       ...(min ? { min_price_vnd: min } : {}),
       ...(max ? { max_price_vnd: max } : {}),
       ...(inStock ? { in_stock: "true" } : {}),
       ...(store ? { store } : {}),
       ...(sort !== "default" ? { sort } : {}),
-    }, controller.signal))]).then(([ranked, ...lists]) => {
+    }, controller.signal))]).then(([rests, ranked, ...lists]) => {
       const items = [...new Map((lists as Card[][]).flat().map((card) => [card.slug, card])).values()];
       if (ranked) {
         const places = new Map(ranked.map(({ slug }, place) => [slug, place]));
         const place = ({ slug }: Card) => places.get(slug) ?? ranked.length;
         items.sort((a, b) => place(a) - place(b));
       }
-      if (!controller.signal.aborted) setResult({ key, items });
+      if (!controller.signal.aborted) setResult({ key, items, demo: rests?.demo });
     }, () => {
       if (!controller.signal.aborted) setResult({ key, items: null });
     });
@@ -200,6 +203,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
         <p role="status">{swapped ? "" : items === undefined ? copy.loading : items === null ? copy.error : items.length ? count(items.length) : copy.empty}</p>
         {active.map(([name, label]) => <Button variant="outline" key={name} className="filter-chip" aria-label={`${copy.drop}: ${label}`} onClick={() => set({ [name]: "" })}>{label} <span aria-hidden="true">×</span></Button>)}
         {active.length > 0 && <Button variant="ghost" className="filter-clear" onClick={clear}>{copy.clear}</Button>}
+        {sort === "popular" && result?.key === key && result.demo && <DemoLabel locale={locale} />}
       </div>
     </div>
     {!swapped && items === undefined && !listed?.length && <CardShapes count={Math.min(result?.items?.length || 8, 12)} />}

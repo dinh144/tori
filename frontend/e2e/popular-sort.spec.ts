@@ -56,6 +56,23 @@ for (const [locale, path, slug] of [
   });
 }
 
+for (const [locale, mark] of [["vi", "Dữ liệu demo"], ["en", "Demo data"]] as const) {
+  test(`marks a popular order that rests on demo data in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    let demo = true;
+    await page.route("**/api/popular-sort", (route) => route.fulfill({ json: { demo } }));
+    await page.goto("/bikes?sort=popular");
+    const label = page.getByRole("main").getByText(mark, { exact: true });
+    await expect(label).toBeVisible();
+    await page.getByRole("button", { name: names[locale].drop }).click();
+    await expect(label).toHaveCount(0);
+    demo = false;
+    await page.goto("/bikes?sort=popular");
+    await expect(page.locator(".shop-list .shop-tile").first()).toBeVisible();
+    await expect(label).toHaveCount(0);
+  });
+}
+
 test("keeps the popular order when one size has two spellings", async ({ page, baseURL }) => {
   await views(page, baseURL!, "brompton-p-line-4-speed");
   const bikes = await (await page.request.get("/api/bikes?category=folding&limit=100")).json() as { slug: string; sizes: string[] }[];
