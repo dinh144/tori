@@ -9,6 +9,7 @@ import { ConfirmButton } from "./confirm-button";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
 import { Loading, Nothing, WaitButton } from "./states";
+import { optionText } from "./variant-choices";
 
 type Good = { slug: string; name: string };
 type Limits = { max_percent: number; lowest_vnd: number; left_out: string[]; revision: number };
@@ -70,7 +71,7 @@ function Card({ locale, row, busy, onAnswer }: { locale: Locale; row: Suggestion
   const outlook = ({ units, revenue_vnd }: Outlook) =>
     `${units[0]}–${units[1]} ${vi ? "chiếc" : "units"}, ${money(revenue_vnd[0])}–${money(revenue_vnd[1])}`;
   const size = ({ sku, options, stock, sold }: Line) =>
-    `${Object.values(options).filter(Boolean).join(", ") || sku}: ${vi ? `còn ${stock}, 90 ngày qua bán ${sold}` : `${stock} left, ${sold} sold in 90 days`}`;
+    `${optionText(options, locale) || sku}: ${vi ? `còn ${stock}, 90 ngày qua bán ${sold}` : `${stock} left, ${sold} sold in 90 days`}`;
   const kept = row.lines.filter((line) => line.new_vnd === null);
   return <section className="admin-panel" aria-labelledby={id}>
     <h3 id={id}>{row.name}</h3>
@@ -133,7 +134,7 @@ export function AdminPrices({ locale }: { locale: Locale }) {
   async function answer(row: Suggestion, action: "accept" | "dismiss") {
     await save(`/admin/price-suggestions/${encodeURIComponent(row.slug)}`, "POST", { action, fingerprint: row.fingerprint },
       action === "accept" ? vi ? `Đã áp dụng giá mới: ${row.name}.` : `New price applied: ${row.name}.` : vi ? `Đã bỏ qua: ${row.name}.` : `Dismissed: ${row.name}.`,
-      setMessage, vi ? "Đề xuất này đã thay đổi, chưa có giá nào được sửa. Hãy xem lại bản mới." : "This suggestion changed, so no price was changed. Review the new version.");
+      setMessage, vi ? "Đề xuất này đã thay đổi, lần bấm này không sửa giá nào. Hãy xem lại danh sách." : "This suggestion has changed, so this click changed no price. Review the list again.");
     // The pressed button is gone or out of date.
     list.current?.focus();
   }

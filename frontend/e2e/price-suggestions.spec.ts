@@ -106,7 +106,7 @@ test("a suggestion that changed elsewhere is loaded again, and no price is taken
     slug: "bike", name: "Xe thử", percent, age_days: 70, age_exact: false, stock: 3, sold: 1, demo: false, thin: ["few_sales", "undated_stock", "short_history"],
     kept: { units: [0, 3], revenue_vnd: [0, 30_000_000] }, lowered: { units: [0, 3], revenue_vnd: [0, 27_000_000] }, fingerprint: String(percent).padEnd(64, "0"),
     lines: [
-      { sku: "bike-m", options: { size: "M" }, stock: 3, sold: 1, age_days: 70, regular_vnd: 10_000_000, price_vnd: 10_000_000, new_vnd: 9_000_000 },
+      { sku: "bike-m", options: { size: "Mid handlebar", finish: "standard" }, stock: 3, sold: 1, age_days: 70, regular_vnd: 10_000_000, price_vnd: 10_000_000, new_vnd: 9_000_000 },
       { sku: "bike-l", options: { size: "L" }, stock: 2, sold: 0, age_days: null, regular_vnd: 10_000_000, price_vnd: 10_000_000, new_vnd: null },
     ],
   });
@@ -122,10 +122,12 @@ test("a suggestion that changed elsewhere is loaded again, and no price is taken
   const card = page.getByRole("region", { name: "Xe thử" });
   await expect(card).toContainText("Hàng đã ở kho ít nhất 70 ngày");
   await expect(card).not.toContainText("Dữ liệu demo");
+  // Sizes read as in the shop.
+  await expect(card).toContainText("Tay lái Vừa: còn 3");
   await card.getByText("1 cỡ, màu khác giữ giá").click();
-  await expect(card).toContainText("L: còn 2, 90 ngày qua bán 0, chưa rõ ngày nhập");
+  await expect(card).toContainText("Cỡ L: còn 2, 90 ngày qua bán 0, chưa rõ ngày nhập");
   await expect(page.getByText("Hàng chưa rõ", { exact: true })).toBeAttached();
   await card.getByRole("button", { name: "Bỏ qua" }).click();
-  await expect(page.getByRole("alert")).toContainText("Đề xuất này đã thay đổi");
+  await expect(page.getByRole("alert")).toContainText("Đề xuất này đã thay đổi, lần bấm này không sửa giá nào.");
   await expect(card).toContainText("Đề xuất giảm 15%");
 });
