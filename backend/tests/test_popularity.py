@@ -163,7 +163,8 @@ def test_popular_sort_adds_recent_views_and_paid_orders(
     buyer, sold, stores = checkout_data
     monkeypatch.setenv("TORI_CASH_ENABLED", "1")
     today = datetime.now(local_time).date()
-    unseen, seen, faded = (f"{name}-{uuid4().hex}" for name in ("a", "b", "c"))
+    # The sold bike's slug is hexadecimal: no first letter in common, as the database skips "-" in its order.
+    unseen, seen, faded = (f"{name}-{uuid4().hex}" for name in ("x", "y", "z"))
     with Session(database_engine()) as db, db.begin():
         bike = db.scalars(select(Product).where(Product.slug == sold)).one()
         db.add(
