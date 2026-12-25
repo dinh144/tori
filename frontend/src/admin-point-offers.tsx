@@ -11,7 +11,7 @@ type Offer = {
   id: number; revision: number; rule: "service_due" | "comeback"; service_code: string | null; min_vnd: number | null; after_days: number;
   points: number; budget_points: number; used_points: number; starts_at: string; ends_at: string; active: boolean;
 };
-type Service = { code: string; name_vi: string; name_en: string; assessment: boolean };
+type Service = { code: string; name_vi: string; name_en: string; assessment: boolean; active: boolean };
 
 // Whole days on the shop's clock: from the first minute of one to the last of the other.
 const localDay = (value: Date) => value.toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
@@ -57,7 +57,7 @@ function OfferForm({ offer, services, locale, onSave }: { offer?: Offer; service
       <NativeSelectOption value="comeback">{vi ? "Khách lâu chưa mua" : "Customer who has not bought for a while"}</NativeSelectOption>
     </NativeSelect></label>
     {rule === "service_due" ? <label>{vi ? "Dịch vụ" : "Service"}<NativeSelect name="service_code" defaultValue={offer?.service_code ?? undefined} required>
-      {services.map((service) => <NativeSelectOption key={service.code} value={service.code}>{vi ? service.name_vi : service.name_en}</NativeSelectOption>)}
+      {services.filter((service) => service.active || service.code === offer?.service_code).map((service) => <NativeSelectOption key={service.code} value={service.code}>{vi ? service.name_vi : service.name_en}</NativeSelectOption>)}
     </NativeSelect></label> : number("min_vnd", vi ? "Tiền hàng ít nhất (đồng)" : "Least amount of goods (VND)", 1_000_000)}
     {number("after_days", rule === "service_due" ? vi ? "Số ngày từ lần vào xưởng gần nhất" : "Days since the last workshop visit" : vi ? "Số ngày từ đơn gần nhất" : "Days since the last order", 180, 3650)}
     {number("points", vi ? "Điểm tặng mỗi khách" : "Points for each customer", 300)}
@@ -72,8 +72,8 @@ function OfferForm({ offer, services, locale, onSave }: { offer?: Offer; service
 export function AdminPointOffers({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const { data, error, setData } = useAdminData<Offer[]>("/admin/point-offers");
-  const catalogue = useAdminData<{ services: Service[] }>("/services");
-  const services = catalogue.data?.services.filter((service) => !service.assessment);
+  const catalogue = useAdminData<Service[]>("/admin/services");
+  const services = catalogue.data?.filter((service) => !service.assessment);
   return <section className="staff-list" aria-labelledby="point-offers">
     <h2 id="point-offers">{vi ? "Ưu đãi điểm cho từng khách" : "Personal point offers"}</h2>
     <p>{vi ? "Mỗi khách chỉ thấy nhiều nhất một ưu đãi, kèm lý do, và có thể tắt. Điểm được giữ chỗ khi khách đặt đơn và cộng khi đơn hoàn tất, nên không vượt ngân sách. Đơn bị hủy trả điểm lại ngân sách; điểm thu lại vì trả hàng thì không. Ưu đãi chỉ chạy khi điểm thưởng đang bật." : "A customer sees at most one offer, with the reason, and can turn offers off. Points are set aside when the order is placed and added when it is finished, so they never pass the budget. A cancelled order gives its points back to the budget; points taken back after a return do not go back. Offers run only while rewards are enabled."}</p>
@@ -82,6 +82,7 @@ export function AdminPointOffers({ locale }: { locale: Locale }) {
       {data.map((offer) => <article key={`${offer.id}:${offer.revision}`} className="admin-panel mt-4">
         <h3>{vi ? "Ưu đãi" : "Offer"} {offer.id} · {offer.active ? vi ? "Đang bật" : "Active" : vi ? "Đang tắt" : "Off"}</h3>
         <p>{vi ? `Đã dùng ${rewardNumber(offer.used_points, locale)} trên ${rewardNumber(offer.budget_points, locale)} điểm` : `${rewardNumber(offer.used_points, locale)} of ${rewardNumber(offer.budget_points, locale)} points used`}</p>
+        {services.some((service) => service.code === offer.service_code && !service.active) && <p>{vi ? "Dịch vụ này đang tắt nên khách không thấy ưu đãi." : "This service is switched off, so customers do not see the offer."}</p>}
         <OfferForm offer={offer} services={services} locale={locale} onSave={(next) => setData(data.map((row) => row.id === next.id ? next : row))} />
       </article>)}
     </>}

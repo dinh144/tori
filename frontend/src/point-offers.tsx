@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { formatPrice, shopRequest } from "./api";
 import type { Locale } from "./api";
-import { WaitButton } from "./states";
 import { day } from "./warranty";
 
 type Offer = {
@@ -11,32 +10,39 @@ type Offer = {
 };
 type Offers = { enabled: boolean; offer: Offer | null; free_visit_order?: string | null };
 
-/** At most one offer with its reason, and the switch that stops them. */
-export function PersonalOffer({ locale }: { locale: Locale }) {
-  const vi = locale === "vi";
+export type OffersState = ReturnType<typeof useOffers>;
+
+/** The offer and its switch stand apart on the account page, so the page holds what both show. */
+export function useOffers(customer: boolean) {
   const [offers, setOffers] = useState<Offers>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (!customer) return;
     let active = true;
-    void shopRequest<Offers>("/me/offers").then((loaded) => { if (active) setOffers(loaded); }, () => {});
+    void shopRequest<Offers>("/me/offers").then((loaded) => { if (active) setOffers(loaded); }, () => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, []);
-  if (!offers) return null;
-  const { enabled, offer, free_visit_order: free } = offers;
+  }, [customer]);
 
-  async function change() {
+  async function choose(enabled: boolean) {
     setBusy(true);
     setFailed(false);
     try {
-      setOffers(await shopRequest<Offers>("/me/offers", "PUT", { enabled: !enabled }));
+      setOffers(await shopRequest<Offers>("/me/offers", "PUT", { enabled }));
     } catch {
       setFailed(true);
     } finally {
       setBusy(false);
     }
   }
+  return { offers, busy, failed, choose };
+}
 
+/** At most one offer with its reason. */
+export function PersonalOffer({ offers, locale }: { offers?: Offers; locale: Locale }) {
+  const vi = locale === "vi";
+  if (!offers) return null;
+  const { enabled, offer, free_visit_order: free } = offers;
   const points = offer && new Intl.NumberFormat(vi ? "vi-VN" : "en-US").format(offer.points);
   const since = offer && day(offer.since, locale);
   return <section aria-labelledby="personal-offer">
@@ -55,12 +61,9 @@ export function PersonalOffer({ locale }: { locale: Locale }) {
             order: vi ? `Lý do: bạn mua hàng lần gần nhất ngày ${since}.` : `Why you see this: your last order was on ${since}.`,
           }[offer.reason]}</p>
           <p>{vi ? "Mỗi khách nhận một lần. Trả hàng thì điểm này có thể bị thu lại." : "Once for each customer. Returning the goods can take these points back."}</p>
-          {free && <p>{vi ? "Đây là dịch vụ có trả tiền. Xe của bạn còn một lượt bảo dưỡng năm đầu miễn phí: " : "This is a paid service. Your bike still has a free first-year service: "}<Link to={`/orders/${free}`}>{vi ? "đặt lượt miễn phí" : "book the free one"}</Link>.</p>}
+          {free && <p>{vi ? "Đây là dịch vụ có trả tiền. Một xe khác của bạn còn lượt bảo dưỡng năm đầu miễn phí: " : "This is a paid service. Another bike of yours still has its free first-year service: "}<Link to={`/orders/${free}`}>{vi ? "đặt lượt miễn phí" : "book the free one"}</Link>.</p>}
           <p>{offer.min_vnd === null ? <Link to="/workshop">{vi ? "Đặt lịch xưởng" : "Book the workshop"}</Link> : <Link to="/bikes">{vi ? "Xem sản phẩm" : "Shop now"}</Link>}</p>
         </>}
     </div>
-    <WaitButton type="button" variant="outline" busy={busy} error={failed ? vi ? "Chưa lưu được. Hãy thử lại." : "Could not save. Try again." : ""} onClick={() => void change()}>
-      {enabled ? vi ? "Tắt ưu đãi cá nhân" : "Turn off personal offers" : vi ? "Bật ưu đãi cá nhân" : "Turn on personal offers"}
-    </WaitButton>
   </section>;
 }

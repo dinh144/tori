@@ -16,7 +16,7 @@ export const policyCopy = {
         ["Đặt hàng và thanh toán thử", [
           "Thanh toán bằng thẻ chạy qua Stripe ở chế độ thử (sandbox) và không trừ tiền thật. Vui lòng không nhập thẻ thật.",
           "Khi cửa hàng bật trả tiền mặt khi nhận hàng, bước Kiểm tra đơn hiện lựa chọn này cho tài khoản đã xác minh email và đơn không có dịch vụ xưởng: nhận tại cửa hàng đang có sẵn hàng, hoặc giao tận nơi với đơn chỉ gồm phụ kiện dưới 1.000.000 ₫. Tính cả các đơn tiền mặt chưa trả, mỗi tài khoản và mỗi số điện thoại có tối đa 3 đơn, và mỗi tài khoản có tối đa 2 cái của cùng một biến thể (cỡ, màu).",
-          "Đơn tiền mặt giữ hàng đến hạn ghi ở trang đơn hàng: 24 giờ sau khung giờ nhận tại cửa hàng, hoặc hết ngày dự kiến giao (ít nhất 24 giờ sau khi đặt) nếu kiện chưa được gửi. Quá hạn, đơn tự đóng. Kiện giao thu tiền mặt được giao tối đa 2 lần.",
+          "Đơn tiền mặt giữ hàng đến hạn ghi ở trang đơn hàng: 24 giờ sau khung giờ nhận tại cửa hàng, hoặc hết ngày giao mà cửa hàng lên kế hoạch (ít nhất 24 giờ sau khi đặt) nếu kiện chưa được gửi. Quá hạn, đơn tự đóng. Kiện giao thu tiền mặt được giao tối đa 2 lần.",
           "Báo giá có hiệu lực trong 10 phút. Khi bắt đầu thanh toán bằng thẻ, hệ thống giữ hàng và lịch hẹn trong 30 phút. Nếu xác nhận thanh toán bằng thẻ đến muộn, đơn chỉ được giữ khi hàng và lịch vẫn còn; nếu không, khoản thanh toán thử được hoàn lại toàn bộ.",
           "Mã giảm giá (tối đa 3 mã mỗi đơn) và điểm thưởng chỉ áp dụng cho tiền hàng, không áp dụng cho dịch vụ xưởng. Mã giảm giá, điểm thưởng và khoản thu cũ không dùng chung trong cùng một đơn. Điểm thưởng không đổi thành tiền mặt.",
         ]],
@@ -51,7 +51,7 @@ export const policyCopy = {
         ["Orders and test payments", [
           "Card payments run through Stripe in test mode (sandbox) and charge no real money. Never enter a real card.",
           "While the shop has cash on receipt switched on, Checkout Review shows it for accounts with a verified email and orders without workshop services: pickup at a store that already has the goods, or delivery of accessories alone under ₫1,000,000. Counting unpaid cash orders, each account and each phone number can have at most 3 orders, and each account at most 2 units of the same variant (size, colour).",
-          "A cash order holds its goods until the time on the order page: 24 hours after the pickup window, or the end of the expected delivery day (at least 24 hours after ordering) if the shipment has not left. After that the order closes by itself. A cash shipment gets at most 2 delivery attempts.",
+          "A cash order holds its goods until the time on the order page: 24 hours after the pickup window, or the end of the delivery day the store planned (at least 24 hours after ordering) if the shipment has not left. After that the order closes by itself. A cash shipment gets at most 2 delivery attempts.",
           "Quotes expire after 10 minutes. Starting a card payment holds stock and appointments for 30 minutes. If card payment confirmation arrives late, the order is kept only while everything is still available; otherwise, the test payment is refunded in full.",
           "Discount codes (up to 3 per order) and reward points apply to goods only, not workshop services. Discount codes, reward points and a trade-in credit cannot be combined in the same order. Reward points are never paid out as money.",
         ]],

@@ -23,6 +23,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
+from test_after_sale import switched_off
 from test_cash import cash_headers, sign_in, together
 from test_checkout import (
     audit_actions,
@@ -59,6 +60,8 @@ from tori.models import (
     Booking,
     BookingUnit,
     Order,
+    OrderLine,
+    OrderUnit,
     PickupSlot,
     PointClaim,
     PointOffer,
@@ -151,8 +154,8 @@ def used(offer: dict[str, Any]) -> int:
         return row.used_points
 
 
-def old_bike(shop: Shop, days: int = 200) -> UUID:
-    """The buyer got a bike this many days ago."""
+def old_bike(shop: Shop, days: int = 400) -> UUID:
+    """The buyer got a bike this many days ago; its free service ends after a year."""
     buyer, admin, sku, stores = shop
     order_id = card_order(buyer, sku, stores[0])
     capture(order_id)
@@ -306,14 +309,14 @@ def test_a_customer_sees_one_offer_with_its_reason_and_can_turn_offers_off(
         "offer": None,
         "free_visit_order": None,
     }
-    offer = create(admin, offer_terms())
+    offer = create(admin, offer_terms(after_days=390))
     # No bike and no visit: no reason to offer a service.
     assert buyer.get(mine).json() == {
         "enabled": True,
         "offer": None,
         "free_visit_order": None,
     }
-    old_bike(shop, 170)
+    old_bike(shop, 380)
     assert seen(buyer) is None
     clear_offers()
     soon = create(admin, offer_terms(after_days=100))
@@ -325,7 +328,7 @@ def test_a_customer_sees_one_offer_with_its_reason_and_can_turn_offers_off(
     assert (shown["reason"], shown["service_code"]) == ("bike", "ride-ready")
     assert shown["service_vi"] and shown["service_en"]
     since = datetime.fromisoformat(shown["since"])
-    assert timedelta(days=169) < datetime.now(local_time) - since < timedelta(days=171)
+    assert timedelta(days=379) < datetime.now(local_time) - since < timedelta(days=381)
     assert "budget_points" not in shown and "used_points" not in shown
 
     off = buyer.put(mine, headers=headers, json={"enabled": False})
@@ -780,7 +783,7 @@ def test_a_planned_visit_or_another_customers_visit_is_no_reason(shop: Shop) -> 
 def test_an_offer_and_my_bikes_name_the_same_last_visit(shop: Shop) -> None:
     buyer, admin, sku, stores = shop
     create(admin, offer_terms(after_days=30))
-    old_bike(shop, 170)
+    old_bike(shop)
     repaired(sku, stores[0], 60)
     # A repair is found by its quote, not by an order: look a day after the assessment.
     with Session(database_engine()) as db, db.begin():
@@ -804,15 +807,92 @@ def test_an_offer_and_my_bikes_name_the_same_last_visit(shop: Shop) -> None:
     assert seen(buyer) is None
 
 
-def test_a_service_offer_names_the_free_visit_that_is_left(shop: Shop) -> None:
-    buyer, admin, _, _ = shop
-    create(admin, offer_terms(after_days=100))
+def test_a_paid_service_is_not_offered_while_the_bike_has_its_free_one(
+    shop: Shop,
+) -> None:
+    buyer, admin, _, stores = shop
+    offer = create(admin, offer_terms(after_days=100))
     order_id = old_bike(shop, 170)
-    assert buyer.get(mine).json()["free_visit_order"] == str(order_id)
-    clear_offers()
-    create(admin, comeback())
-    # Not a service: the free one is no answer to it.
+    assert seen(buyer) is None
+    # The shop stopped the free visits for a while: the bike still has its own.
+    with switched_off("first-year-service"):
+        assert seen(buyer) is None
+    # Something else to buy is no paid service.
+    other = create(admin, comeback(points=200))
+    shown = seen(buyer)
+    assert shown is not None and shown["id"] == other["id"]
     assert buyer.get(mine).json()["free_visit_order"] is None
+    # The free visit was used, and that is long ago too.
+    with Session(database_engine()) as db, db.begin():
+        unit = db.scalars(
+            select(OrderUnit).join(OrderLine).where(OrderLine.order_id == order_id)
+        ).one()
+        day = db.scalars(
+            select(WorkshopDay).where(WorkshopDay.store_id == stores[0]).limit(1)
+        ).first()
+        then = database_time(db) - timedelta(days=120)
+        if day is None:
+            day = WorkshopDay(store_id=stores[0], day=then.date(), intervals=[])
+            db.add(day)
+            db.flush()
+        db.add(
+            Booking(
+                id=uuid4(),
+                order_id=order_id,
+                service_code="first-year-service",
+                service_revision=1,
+                name="First-Year Service",
+                store_id=day.store_id,
+                day=day.day,
+                starts_at=then,
+                ends_at=then + timedelta(minutes=30),
+                completed_at=then,
+                state="completed",
+                gross_minor=0,
+                discount_minor=0,
+                net_minor=0,
+                policy={"visit": {"unit_id": str(unit.id)}},
+            )
+        )
+    shown = seen(buyer)
+    assert shown is not None and shown["id"] == offer["id"]
+    assert shown["reason"] == "service"
+
+
+def test_an_offer_for_an_older_bike_names_the_free_visit_of_the_newer(
+    shop: Shop,
+) -> None:
+    buyer, admin, _, _ = shop
+    create(admin, offer_terms(after_days=300))
+    newer = old_bike(shop, 170)
+    old_bike(shop, 400)
+    shown = seen(buyer)
+    assert shown is not None and shown["reason"] == "bike"
+    # The reason is the bike without a free visit, not the first one of the account.
+    since = datetime.fromisoformat(shown["since"])
+    assert timedelta(days=399) < datetime.now(local_time) - since < timedelta(days=401)
+    assert buyer.get(mine).json()["free_visit_order"] == str(newer)
+    with switched_off("first-year-service"):
+        assert buyer.get(mine).json()["free_visit_order"] is None
+
+
+def test_a_service_that_was_switched_off_is_not_offered(shop: Shop) -> None:
+    buyer, admin, _, stores = shop
+    offer = create(admin, offer_terms())
+    old_bike(shop)
+    quote, body = service_quote(buyer, stores[0])
+    assert quote["point_offer"]["id"] == offer["id"]
+    with switched_off("ride-ready"):
+        assert seen(buyer) is None
+        assert pay(buyer, body).status_code == 409
+        # The next offer that fits takes its place.
+        other = create(admin, comeback(points=200))
+        shown = seen(buyer)
+        assert shown is not None and shown["id"] == other["id"]
+        # An administrator can still end it.
+        ended = edit(admin, offer, active=False)
+        assert ended.status_code == 200, ended.text
+    assert used(offer) == 0
 
 
 def test_after_a_year_no_free_visit_is_named(shop: Shop) -> None:

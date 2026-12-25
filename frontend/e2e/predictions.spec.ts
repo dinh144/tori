@@ -9,7 +9,7 @@ const card = {
 };
 const service = {
   bike_unit_id: bike, order_id: order, category: "city", received_on: "2026-10-01", due_on: "2027-03-30", last_visit_on: null, visits: 0,
-  usual_days: 180, interval_days: 180, overdue: false, unmatched_visits: 0, free_service: true, free_until: "2027-10-01", booked_visit: null, demo: false,
+  usual_days: 180, interval_days: 180, overdue: false, unmatched_visits: 0, free_service: true, free_until: "2027-10-01", can_assess: true, booked_visit: null, demo: false,
 };
 const check = { periods: 15, sold: 51.2, forecast_error: 7.9, last_month_error: 8.6, inside: 14 };
 const forecast = {
@@ -110,6 +110,13 @@ test("a booked free service is linked, not a second booking, and one visit reads
   await expect(next.getByRole("link")).toHaveCount(1);
   // The other bike may be gone by now.
   await expect(next).toContainText("You had several bikes at the time, so visits that name no bike are not counted: 1.");
+});
+
+test("a bike offers no visit that the shop has switched off", async ({ page }) => {
+  await look(page, "en", "light");
+  const next = await myBikes(page, { free_service: false, free_until: null, can_assess: false });
+  await expect(next).toContainText("Around Mar 30, 2027");
+  await expect(next.getByRole("link")).toHaveCount(0);
 });
 
 test("a kind of bike without a rule gets no date, and a failed answer still leads to the workshop", async ({ page }) => {

@@ -9,7 +9,7 @@ import test_rewards
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session
-from test_after_sale import book_service, soon_day, starts
+from test_after_sale import book_service, soon_day, starts, switched_off
 from test_cash import sign_in
 from test_checkout import headers, origin
 from test_rewards import buyer_id, capture, card_order, collect, past_order
@@ -303,6 +303,22 @@ def test_a_booked_free_visit_is_shown_and_not_offered_again(shop: Shop) -> None:
     assert status == 201, visit
     [bike] = bikes(buyer)
     assert (bike["free_service"], bike["booked_visit"]) == (False, visit["id"])
+
+
+@needs_database
+@pytest.mark.parametrize("code", ["first-year-service", "repair-assessment"])
+def test_a_visit_that_was_switched_off_is_not_offered(shop: Shop, code: str) -> None:
+    buyer, _, _, _ = shop
+    buy(shop, 10)
+    [bike] = bikes(buyer)
+    assert (bike["free_service"], bike["can_assess"]) == (True, True)
+    with switched_off(code):
+        [bike] = bikes(buyer)
+    assert (bike["free_service"], bike["can_assess"]) == (
+        code != "first-year-service",
+        code != "repair-assessment",
+    )
+    assert bike["due_on"]
 
 
 @needs_database

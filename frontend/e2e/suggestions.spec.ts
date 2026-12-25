@@ -110,6 +110,38 @@ test("the account switch turns the block off by keyboard and is kept", async ({ 
   await expect(choice).toBeChecked();
 });
 
+for (const locale of ["vi", "en"] as const) test(`both personal switches stand together above the orders and work apart, in ${locale}`, async ({ page, baseURL }, testInfo) => {
+  const vi = locale === "vi";
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: `reviewer-${testInfo.project.name}@example.test`, password: "aftercare-fixture" } });
+  expect(login.status(), await login.text()).toBe(200);
+  await page.goto("/account");
+  const both = page.getByRole("region", { name: vi ? "Gợi ý và ưu đãi" : "Suggestions and offers" });
+  await expect(both.getByRole("switch")).toHaveCount(2);
+  const suggestions = both.getByRole("switch", { name: vi ? "Dùng đơn hàng và xe của tôi để gợi ý" : "Use my orders and bikes for suggestions" });
+  const offers = both.getByRole("switch", { name: vi ? "Cho tôi xem ưu đãi điểm cá nhân" : "Show me personal point offers" });
+  await expect(suggestions).toBeChecked();
+  await expect(offers).toBeChecked();
+  const orders = page.getByRole("heading", { level: 2, name: vi ? "Đơn hàng của bạn" : "Your orders" });
+  expect((await both.boundingBox())!.y).toBeLessThan((await orders.boundingBox())!.y);
+  const saved = page.waitForResponse((response) => response.url().endsWith("/api/me/offers") && response.request().method() === "PUT");
+  await offers.press("Space");
+  expect((await saved).status()).toBe(200);
+  await expect(offers).not.toBeChecked();
+  await expect(offers).toBeFocused();
+  await page.reload();
+  await expect(offers).not.toBeChecked();
+  await expect(suggestions).toBeChecked();
+  await offers.press("Space");
+  await expect(offers).toBeChecked();
+  // A choice that was not saved goes back, with a word about it.
+  await page.route("**/api/me/offers", (route) => route.request().method() === "PUT" ? route.fulfill({ status: 500, json: {} }) : route.fallback());
+  await offers.press("Space");
+  await expect(both.getByRole("alert")).toBeVisible();
+  await expect(offers).toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("store staff read that the count is of their store", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));

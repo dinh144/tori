@@ -93,7 +93,7 @@ class CustomerOffer(BaseModel):
 class CustomerOffers(BaseModel):
     enabled: bool
     offer: CustomerOffer | None
-    # Beside an offer for a paid service: the order whose bike still has a free one.
+    # Beside an offer for a paid service: the order of another bike with a free one.
     free_visit_order: UUID | None
 
 
@@ -160,10 +160,12 @@ def update_offer(
     return save_offer(db, offer, data, user)
 
 
-def due_service(db: Session, user_id: UUID) -> tuple[datetime, str] | None:
+def due_service(
+    db: Session, user_id: UUID, now: datetime
+) -> tuple[datetime, str] | None:
     """When the workshop last saw a bike of this customer, or else sold them the first."""
-    from tori.after_sale import bike_units
-    from tori.handover import handed, owned_orders
+    from tori.after_sale import bike_units, first_service
+    from tori.handover import owned_orders
 
     visits = (
         select(Booking)
@@ -193,6 +195,17 @@ def due_service(db: Session, user_id: UUID) -> tuple[datetime, str] | None:
         .limit(1)
     ):
         return None
+    bikes = [
+        bike
+        for order in db.scalars(owned_orders(user_id))
+        for unit, line in bike_units(db, order)
+        if (bike := first_service(db, order, unit, line, now)).received_at
+    ]
+    # A bike that still has its free service gets no offer to pay for one, also not
+    # while the shop has stopped the free ones for a time.
+    paying = [bike for bike in bikes if not (bike.can_book or bike.paused)]
+    if bikes and not paying:
+        return None
     last = db.scalar(
         select(func.max(func.coalesce(visits.c.completed_at, visits.c.ends_at))).where(
             visits.c.state == "completed"
@@ -200,16 +213,13 @@ def due_service(db: Session, user_id: UUID) -> tuple[datetime, str] | None:
     )
     if last is not None:
         return last, "service"
-    got = [
-        when
-        for order in db.scalars(owned_orders(user_id))
-        for unit, _ in bike_units(db, order)
-        if (when := handed(db, order, unit)) is not None
-    ]
+    got = [bike.received_at for bike in paying if bike.received_at]
     return (min(got), "bike") if got else None
 
 
-def last_order(db: Session, user_id: UUID) -> tuple[datetime, str] | None:
+def last_order(
+    db: Session, user_id: UUID, _now: datetime
+) -> tuple[datetime, str] | None:
     from tori.fulfilment import cancelled_orders
     from tori.handover import owned_orders
 
@@ -246,13 +256,15 @@ def current_offer(db: Session, user_id: UUID, now: datetime) -> CustomerOffer | 
         )
         .order_by(PointOffer.points.desc(), PointOffer.ends_at, PointOffer.id)
     ):
+        service = db.get(Service, offer.service_code) if offer.service_code else None
+        if service is not None and not service.active:
+            continue
         if offer.rule not in reasons:
             find = due_service if offer.rule == "service_due" else last_order
-            reasons[offer.rule] = find(db, user_id)
+            reasons[offer.rule] = find(db, user_id, now)
         reason = reasons[offer.rule]
         if reason is None or reason[0] > now - timedelta(days=offer.after_days):
             continue
-        service = db.get(Service, offer.service_code) if offer.service_code else None
         return CustomerOffer.model_validate(
             {
                 "id": offer.id,

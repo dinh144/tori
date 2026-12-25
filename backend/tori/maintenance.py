@@ -29,6 +29,7 @@ from tori.models import (
     Product,
     RepairQuote,
     ReturnClaim,
+    Service,
 )
 from tori.order_access import customer
 from tori.rates import database_time, local_time
@@ -75,6 +76,8 @@ class NextService(BaseModel):
     free_service: bool
     # The last day to book it.
     free_until: date | None
+    # Whether the workshop takes bookings for a free assessment now.
+    can_assess: bool
     # The free visit that is already planned.
     booked_visit: UUID | None
     demo: bool
@@ -201,6 +204,7 @@ def next_service(
             ]
             for unit_id in had:
                 (of_bike if len(had) == 1 else unclear)[unit_id].append(at)
+        can_assess = db.get_one(Service, "repair-assessment").active
         result = []
         for order, unit, line, first_handed, _ in bikes:
             if not available(db, order, unit):
@@ -228,6 +232,7 @@ def next_service(
                     free_until=local_day(free.until)
                     if free.can_book and free.until
                     else None,
+                    can_assess=can_assess,
                     booked_visit=free.booking_id
                     if free.booking_state in ("booked", "checked_in")
                     else None,

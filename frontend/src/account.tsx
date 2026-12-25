@@ -8,6 +8,7 @@ import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
+import { useOffers, type OffersState } from "./point-offers";
 import { RewardWallet } from "./rewards";
 import { request, useAdminData } from "./staff-request";
 import { TradeIns } from "./trade-in";
@@ -223,7 +224,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   </section>;
 }
 
-function PersonalSwitch({ locale }: { locale: Locale }) {
+function PersonalSwitches({ offers: { offers, busy: offersBusy, failed: offersFailed, choose: chooseOffers }, locale }: { offers: OffersState; locale: Locale }) {
   const vi = locale === "vi";
   const { data, error, setData } = useAdminData<{ on: boolean }>("/me/home");
   const [busy, setBusy] = useState(false);
@@ -241,10 +242,12 @@ function PersonalSwitch({ locale }: { locale: Locale }) {
     }
   }
   return <section aria-labelledby="personal-title">
-    <h2 id="personal-title">{vi ? "Gợi ý cho bạn" : "Suggestions for you"}</h2>
+    <h2 id="personal-title">{vi ? "Gợi ý và ưu đãi" : "Suggestions and offers"}</h2>
     <p>{vi ? "Trang chủ dùng đơn hàng và xe của bạn để gợi ý đồ hợp xe và nhắc lịch bảo dưỡng. Giỏ hàng dùng xe của bạn để gợi ý đồ lắp vừa. Khi bạn tắt, cả hai không dùng nữa. Chỉ bạn thấy phần này." : "The home page uses your orders and bikes to suggest gear that fits and to remind you of a service. The cart uses your bikes to suggest items that fit them. When this is off, neither does. Only you see it."}</p>
-    {data && <label className="account-switch"><Switch checked={data.on} loading={busy} onCheckedChange={(on) => void choose(on)} /> {vi ? "Dùng đơn hàng và xe của tôi để gợi ý" : "Use my orders and bikes for suggestions"}</label>}
-    {(failed || error) && <p role="alert">{vi ? "Không thể đọc hoặc lưu lựa chọn này. Hãy thử lại." : "Could not read or save this choice. Try again."}</p>}
+    <label className="account-switch"><Switch checked={!!data?.on} disabled={!data} loading={busy} onCheckedChange={(on) => void choose(on)} /> {vi ? "Dùng đơn hàng và xe của tôi để gợi ý" : "Use my orders and bikes for suggestions"}</label>
+    <p>{vi ? "Ưu đãi điểm dựa vào ngày bạn đặt đơn, nhận xe và đưa xe vào xưởng. Mỗi lúc có nhiều nhất một ưu đãi, ở phần Điểm thưởng bên dưới." : "Point offers go by the dates of your orders, of receiving your bike and of your workshop visits. There is at most one at a time, under Reward points below."}</p>
+    <label className="account-switch"><Switch checked={!!offers?.enabled} disabled={!offers} loading={offersBusy} onCheckedChange={(on) => void chooseOffers(on)} /> {vi ? "Cho tôi xem ưu đãi điểm cá nhân" : "Show me personal point offers"}</label>
+    {(failed || error || offersFailed) && <p role="alert">{vi ? "Không thể đọc hoặc lưu lựa chọn này. Hãy thử lại." : "Could not read or save this choice. Try again."}</p>}
   </section>;
 }
 
@@ -256,6 +259,7 @@ function AccountHome({ locale }: { locale: Locale }) {
   const [profile, setProfile] = useState<{ email: string; role: string }>();
   const [orders, setOrders] = useState<AccountOrder[]>();
   const [failed, setFailed] = useState(false);
+  const offers = useOffers(profile?.role === "customer");
 
   useEffect(() => {
     let active = true;
@@ -295,14 +299,14 @@ function AccountHome({ locale }: { locale: Locale }) {
     {profile && <><p>{profile.email}</p><p>{copy.logoutHelp}</p><Button variant="outline" onClick={() => void logout()}>{copy.logout}</Button></>}
     {profile && <Link to="/account/security">{locale === "vi" ? "Bảo mật và dữ liệu" : "Security and data"}</Link>}
     <Link to="/me/bikes">{locale === "vi" ? "Xe của tôi" : "My bikes"}</Link>
-    {orders && <><h2>{copy.orders}</h2>{orders.length ? <ul className="account-orders">
+    {orders && <><PersonalSwitches offers={offers} locale={locale} /><h2>{copy.orders}</h2>{orders.length ? <ul className="account-orders">
       {orders.map((order) => <li key={order.order_id}>
         <Link to={`/orders/${order.order_id}`}>{orderName(order, locale)}</Link>
         {order.state === "kept" && !order.cancelled && order.has_bike !== false && <span><Link to={`/orders/${order.order_id}/handover`}>{locale === "vi" ? "Phiếu bàn giao" : "Handover Card"}</Link></span>}
         <span>{copy[order.cancelled ? "cancelled" : order.state]} · {new Intl.NumberFormat(locale, { style: "currency", currency: order.currency }).format(order.total_minor / (order.currency === "USD" ? 100 : 1))}</span>
         {orderName(order, locale) !== order.order_id && <span>{copy.order}: {order.order_id}</span>}
       </li>)}
-    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><RewardWallet locale={locale} /><TradeIns locale={locale} /><PersonalSwitch locale={locale} /></>}
+    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><RewardWallet offers={offers.offers} locale={locale} /><TradeIns locale={locale} /></>}
   </section>;
 }
 

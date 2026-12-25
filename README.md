@@ -70,12 +70,13 @@ deliveries are part of it, it says that too.
 
 At `/admin/rewards` an administrator can add personal point offers: a rule (a bike due for
 service, or a customer who has not bought for a while), points, a budget and dates. A
-customer sees at most one, with the reason, in the account and can turn them off. An order
-that fits sets the points aside at once; they are booked in the points ledger when the
-order is finished and taken back after a return. Offers run only while rewards are on.
-A repair, finished or planned, counts as a workshop visit here too. While a bike of the
-customer still has its free first-year service, an offer for a paid service says so and
-links it.
+customer sees at most one, with the reason, in the account and can turn them off, beside the
+switch for suggestions. An order that fits sets the points aside at once; they are booked in
+the points ledger when the order is finished and taken back after a return. Offers run only while rewards are on.
+A repair, finished or planned, counts as a workshop visit here too. A bike that still has its
+free first-year service gets no offer for a paid one, also while the free ones are switched
+off. An offer for another bike says that the free one is left and links it. An offer for a
+service that was switched off is not shown.
 
 Checkout offers a delivery area when its code is a province code from
 `backend/data/provinces.json` and the area is active. Delivery needs a known

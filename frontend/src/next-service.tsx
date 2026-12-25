@@ -4,7 +4,7 @@ import { DemoLabel } from "./demo-label";
 
 export type NextServiceDue = {
   bike_unit_id: string; order_id: string; category: string; received_on: string; due_on: string | null; last_visit_on: string | null;
-  visits: number; usual_days: number | null; interval_days: number | null; overdue: boolean; unmatched_visits: number; free_service: boolean; free_until: string | null; booked_visit: string | null; demo: boolean;
+  visits: number; usual_days: number | null; interval_days: number | null; overdue: boolean; unmatched_visits: number; free_service: boolean; free_until: string | null; can_assess: boolean; booked_visit: string | null; demo: boolean;
 };
 
 const kinds: Record<string, Record<Locale, string>> = {
@@ -37,6 +37,6 @@ export function NextService({ due, locale }: { due: NextServiceDue; locale: Loca
       : "This is an estimate from dates, not an inspection, and no promise that the bike is safe. If something feels wrong, stop riding and bring it in."}</small></p>
     {due.booked_visit ? <Link to={`/workshop/bookings/${due.booked_visit}`}>{vi ? "Xem lịch bảo dưỡng năm đầu đã đặt" : "View your booked first-year service"}</Link>
       : due.free_service ? <Link to={`/orders/${due.order_id}`}>{vi ? "Đặt lịch bảo dưỡng năm đầu miễn phí" : "Book the free first-year service"}{due.free_until && (vi ? `, còn đến ${date(due.free_until)}` : `, free until ${date(due.free_until)}`)}</Link>
-      : <Link to="/workshop?service=repair-assessment">{vi ? "Đặt lịch kiểm tra xe miễn phí" : "Book a free assessment"}</Link>}
+      : due.can_assess && <Link to="/workshop?service=repair-assessment">{vi ? "Đặt lịch kiểm tra xe miễn phí" : "Book a free assessment"}</Link>}
   </section>;
 }

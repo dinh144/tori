@@ -217,8 +217,10 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
         {order.shipments.length > 0 && <><h2>{text.shipments}</h2><ul>{order.shipments.map((shipment, index) => {
           const name = order.shipments.length > 1 ? `${locale === "vi" ? "Kiện hàng" : "Shipment"} ${index + 1}` : undefined;
           const ride = trips.seen?.deliveries.find((row) => row.shipment_id === shipment.id);
+          // The simulated ride says when it arrives, so no range of days stands beside it.
+          const estimate = (trips.seen ? !ride : !hasLeft(shipment)) && shipment.estimate;
           const rideName = name && `${locale === "vi" ? "Giao hàng mô phỏng" : "Simulated delivery"}, ${name.toLowerCase()}`;
-          return <li key={shipment.id}>{name && `${name} · `}{status(shipment.status)}{!shipment.estimate && !["returning", "returned", "cancelled"].includes(shipment.status) && ` · ${text.promise}: ${day(shipment.promised_on, locale)}`}{shipment.tracking && <> · {text.tracking}: {shipment.tracking}</>}{shipment.estimate && <DeliveryRange estimate={shipment.estimate} locale={locale} />}{order.shipments.length > 1 && goodsIn(shipment) && <p>{goodsIn(shipment)}</p>}{deliveryNote(shipment) && <p>{deliveryNote(shipment)}</p>}
+          return <li key={shipment.id}>{name && `${name} · `}{status(shipment.status)}{!estimate && !["returning", "returned", "cancelled"].includes(shipment.status) && ` · ${text.promise}: ${day(shipment.promised_on, locale)}`}{shipment.tracking && <> · {text.tracking}: {shipment.tracking}</>}{estimate && <DeliveryRange estimate={estimate} locale={locale} />}{order.shipments.length > 1 && goodsIn(shipment) && <p>{goodsIn(shipment)}</p>}{deliveryNote(shipment) && <p>{deliveryNote(shipment)}</p>}
             {trips.seen && ride ? <TripCard locale={locale} path={path} row={ride} seen={trips.seen} name={rideName} cash={order.cash?.state === "cash_due" ? money(order.cash.amount_minor) : undefined} /> : <TripUnknown locale={locale} shipment={shipment} name={rideName} {...trips} />}</li>;
         })}</ul><TripNotes locale={locale} {...trips} /></>}
         {order.transfers.length > 0 && <><h2>{text.transfers}</h2><ul>{order.transfers.map((transfer) => <li key={transfer.id}>{status(transfer.status)}</li>)}</ul></>}

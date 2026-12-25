@@ -50,6 +50,18 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
     await check(page, "offers-admin-vi", size);
     await open("en", "/admin/rewards");
     await expect(page.getByText("0 of 900 points used", { exact: true })).toBeVisible();
+    // An offer for a service that was switched off keeps its service in the form.
+    await page.route("**/api/admin/services", async (route) => {
+      const services = await (await route.fetch()).json();
+      await route.fulfill({ json: services.map((row: { code: string }) => row.code === "ride-ready" ? { ...row, active: false } : row) });
+    });
+    await page.reload();
+    await expect(page.getByText("This service is switched off, so customers do not see the offer.")).toHaveCount(1);
+    await expect(page.getByRole("form", { name: /^Edit offer/ }).locator("select[name=service_code]")).toHaveValue("ride-ready");
+    expect(await page.getByRole("form", { name: "Add offer" }).locator("select[name=service_code] option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).not.toContain("ride-ready");
+    await page.unroute("**/api/admin/services");
+    await page.reload();
+    await expect(page.getByText("0 of 900 points used", { exact: true })).toBeVisible();
     await check(page, "offers-admin-en", size);
 
     await page.context().clearCookies();
@@ -61,14 +73,14 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
     await expect(mine.getByText(/thêm 300 điểm/)).toBeVisible();
     await check(page, "offers-account-vi", size);
     // The keyboard alone turns offers off and on again, without losing its place.
-    await mine.getByRole("button", { name: "Tắt ưu đãi cá nhân" }).focus();
-    await page.keyboard.press("Enter");
+    const choice = page.getByRole("switch", { name: "Cho tôi xem ưu đãi điểm cá nhân" });
+    await choice.press("Space");
     await expect(mine.getByText("Bạn đã tắt ưu đãi cá nhân.")).toBeVisible();
     await expect(mine.getByText(/thêm 300 điểm/)).toHaveCount(0);
-    await expect(mine.getByRole("button", { name: "Bật ưu đãi cá nhân" })).toBeFocused();
+    await expect(choice).toBeFocused();
     await page.reload();
     await expect(mine.getByText("Bạn đã tắt ưu đãi cá nhân.")).toBeVisible();
-    await mine.getByRole("button", { name: "Bật ưu đãi cá nhân" }).press("Enter");
+    await choice.press("Space");
     await expect(mine.getByText(/thêm 300 điểm/)).toBeVisible();
     await open("vi", "/privacy");
     await expect(page.getByText(/^Ưu đãi điểm cá nhân: .*ngày bạn đặt đơn, nhận xe và đưa xe vào xưởng.*nút tắt/)).toBeVisible();
@@ -127,7 +139,7 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
   }
 });
 
-for (const locale of ["vi", "en"]) test(`an offer for a paid service names the free one that is left, in ${locale}`, async ({ page, baseURL }, info) => {
+for (const locale of ["vi", "en"]) test(`an offer for a paid service names the free one of another bike, in ${locale}`, async ({ page, baseURL }, info) => {
   const vi = locale === "vi";
   const order = "e0af9251-d199-4575-b2ca-59a20ae39ab2";
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
@@ -139,7 +151,7 @@ for (const locale of ["vi", "en"]) test(`an offer for a paid service names the f
   } } }));
   await page.goto("/account");
   const offer = page.getByRole("region", { name: vi ? "Ưu đãi dành cho bạn" : "An offer for you" });
-  await expect(offer).toContainText(vi ? "Đây là dịch vụ có trả tiền." : "This is a paid service.");
+  await expect(offer).toContainText(vi ? "Đây là dịch vụ có trả tiền. Một xe khác của bạn còn lượt bảo dưỡng năm đầu miễn phí" : "This is a paid service. Another bike of yours still has its free first-year service");
   await expect(offer.getByRole("link", { name: vi ? "đặt lượt miễn phí" : "book the free one" })).toHaveAttribute("href", `/orders/${order}`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

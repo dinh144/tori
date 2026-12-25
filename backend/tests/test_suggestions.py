@@ -14,6 +14,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from suggestions_eval import Score, scores
 from test_abuse_limits import at, open_days
+from test_after_sale import switched_off
 from test_checkout import origin
 
 from tori import suggestions
@@ -687,6 +688,15 @@ def test_a_used_or_late_first_service_is_not_offered(shop: None) -> None:
     )
     assert done.status_code == 201, done.text
     assert browser.get("/api/me/home").json()["services"] == []
+
+
+def test_a_free_service_that_was_switched_off_is_not_offered(shop: None) -> None:
+    owner = person()
+    bought(owner, "trek-fx-2-gen-4")
+    browser = client(owner[0])
+    assert len(browser.get("/api/me/home").json()["services"]) == 1
+    with switched_off("first-year-service"):
+        assert browser.get("/api/me/home").json()["services"] == []
 
 
 def test_three_items_at_most_and_none_the_shop_withdrew(shop: None) -> None:
