@@ -66,6 +66,18 @@ test("keeps the popular order when one size has two spellings", async ({ page, b
   expect(await tiles.count()).toBeGreaterThan(1);
 });
 
+for (const [locale, address, count] of [
+  ["vi", /Địa chỉ mạng.*lượt xem/, /Số lần mỗi trang sản phẩm được mở/],
+  ["en", /network address.*page views/, /How often each product page is opened/],
+] as const) {
+  test(`the privacy page names the view count in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.goto("/privacy");
+    await expect(page.getByRole("listitem").filter({ hasText: address })).toHaveCount(1);
+    await expect(page.getByRole("listitem").filter({ hasText: count })).toHaveCount(1);
+  });
+}
+
 test.describe("a visitor's browser", () => {
   test.use({ userAgent: browser });
 
