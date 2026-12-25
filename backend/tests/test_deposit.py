@@ -498,6 +498,8 @@ def test_returns_use_the_card_first_and_the_reports_agree(
     total = 2 * price
     paid = deposit_for(total)
     capture(order_id, paid)
+    close_all()
+    shift = open_till(desk, store, 500_000)
     assert collect(desk, order_id, total - paid) == 200
 
     def sums() -> tuple[int, int, int]:
@@ -562,6 +564,21 @@ def test_returns_use_the_card_first_and_the_reports_agree(
         assert sorted(part or price for part in parts) == sorted(
             [paid, price - paid, price]
         )
+    # Only the cash part leaves the till; the card part is not the desk's business.
+    with TestClient(app, base_url=origin, client=(f"payer-{sku}", 5000)) as admin:
+        staff_login(admin, None)
+        page = f"/api/admin/orders/{order_id}"
+        rows = admin.get(page).json()["cash_refunds"]
+        for refund in (row for row in rows if row["status"] == "cash_due"):
+            handed = admin.post(
+                f"{page}/cash/refunds/{refund['id']}/pay",
+                headers=cash_headers(refund["id"]),
+                json={"amount_minor": refund["amount_minor"]},
+            )
+            assert handed.status_code == 200, handed.text
+    closed = close_till(desk, store, shift, 500_000)
+    assert (closed["difference_vnd"], closed["takings"]["pickups"]) == (0, total - paid)
+    assert closed["takings"]["paid_back"] == total - paid
 
 
 def test_the_till_counts_the_rest_and_a_counter_sale_needs_no_deposit(

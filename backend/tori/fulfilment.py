@@ -207,6 +207,9 @@ def customer_payment_status(
     paid_minor = (
         total_minor if payment.state == "cash_received" else payment.expected_minor
     )
+    if payment.method == "bank_transfer" and payment.state != "captured":
+        # Nothing was sold, so every transfer goes back, whatever its amount was.
+        paid_minor = sum(refund.amount_minor for refund in effective_refunds)
     succeeded_refunds = [
         refund for refund in effective_refunds if refund.status == "succeeded"
     ]
