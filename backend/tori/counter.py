@@ -465,6 +465,8 @@ class CounterQuote(BaseModel):
     total_minor: int
     discount_minor: int
     discounts: list[AppliedCode]
+    # The price of one piece now; the cart on the page may hold an older one.
+    units: dict[str, int]
 
 
 def price_cart(
@@ -538,6 +540,7 @@ def quote(
             total_minor=offer.total_minor,
             discount_minor=offer.discount_minor,
             discounts=offer.discounts,
+            units={item.sku: item.unit_minor for item in offer.allocations},
         )
 
 

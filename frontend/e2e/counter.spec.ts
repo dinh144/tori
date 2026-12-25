@@ -177,3 +177,112 @@ test("an admin links an unknown bar code to an item", async ({ page }) => {
   await expect(page.getByText(sku).first()).toBeVisible();
   await closeTill(page);
 });
+
+/** What a scanner does: the keys come faster than a hand can type, wherever the focus is. */
+async function scanCode(page: Page, code: string) {
+  await page.keyboard.type(code);
+  await page.keyboard.press("Enter");
+}
+
+test("a scan reaches the cart wherever the focus is, and never changes a quantity or an amount", async ({ page }) => {
+  test.slow();
+  await signIn(page, "aftercare-staff@example.test");
+  await closeTill(page);
+  await page.goto("/admin/counter");
+  // Before the shift is open a code is neither an amount nor the press that opens it.
+  const start = page.getByLabel("Tiền mặt đầu ca (₫)");
+  await start.focus();
+  await scanCode(page, "4006381333931");
+  await expect(start).toHaveValue("");
+  await start.fill("0");
+  await page.getByRole("button", { name: "Mở ca", exact: true }).click();
+  const cart = page.getByRole("region", { name: "Giỏ hàng" });
+  const quantity = cart.getByRole("combobox");
+  await expect(page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên")).toBeFocused();
+  await scanCode(page, sku);
+  await expect(quantity).toHaveValue("1");
+  await quantity.selectOption("3");
+  await quantity.focus();
+  await scanCode(page, sku);
+  await expect(quantity).toHaveValue("4");
+  // Digits too: a bar code nobody knows leaves the quantity alone.
+  await quantity.focus();
+  await scanCode(page, "96385074");
+  await expect(page.getByText("Không tìm thấy “96385074”.")).toBeVisible();
+  await expect(quantity).toHaveValue("4");
+  const received = cart.getByLabel("Khách đưa (₫)");
+  await received.fill("9000000");
+  await received.focus();
+  await scanCode(page, "96385074");
+  await expect(received).toHaveValue("9.000.000");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+  // One more item while the clerk is asked for the cash: the sum is another one, so the question goes.
+  await cart.getByRole("button", { name: "Thu tiền" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await scanCode(page, sku);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(quantity).toHaveValue("5");
+
+  // The eleventh piece is not in the cart, and the page does not say that it is.
+  await quantity.selectOption("10");
+  await scanCode(page, sku);
+  await expect(page.getByRole("alert").filter({ hasText: "không được thêm" })).toBeVisible();
+  await expect(page.getByText(/^Đã thêm/)).toHaveCount(0);
+
+  await quantity.selectOption("1");
+  await expect(page.getByRole("alert").filter({ hasText: "không được thêm" })).toHaveCount(0);
+  await cart.getByRole("button", { name: "Đưa đủ" }).click();
+  await cart.getByRole("button", { name: "Thu tiền" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Đã nhận tiền" }).click();
+  await expect(page.getByRole("heading", { name: "Đã bán xong" })).toBeFocused();
+  // The next customer's item, without a click first.
+  await scanCode(page, sku);
+  await expect(quantity).toHaveValue("1");
+  await closeTill(page);
+});
+
+test("two tabs of one clerk sell two carts, not one", async ({ page, context }) => {
+  test.slow();
+  await signIn(page, "aftercare-staff@example.test");
+  const store = await closeTill(page);
+  await page.request.post(`/api/admin/till/${store}`, { headers: headers(page), data: { opening_vnd: 0 } });
+  const second = await context.newPage();
+  const tabs = [page, second];
+  for (const tab of tabs) {
+    await tab.goto("/admin/counter");
+    await expect(tab.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên")).toBeVisible();
+  }
+  const orders = new Set<string>();
+  for (const tab of tabs) {
+    await tab.bringToFront();
+    const cart = tab.getByRole("region", { name: "Giỏ hàng" });
+    await tab.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên").fill(sku);
+    await tab.keyboard.press("Enter");
+    await cart.getByRole("button", { name: "Đưa đủ" }).click();
+    await cart.getByRole("button", { name: "Thu tiền" }).click();
+    await tab.getByRole("alertdialog").getByRole("button", { name: "Đã nhận tiền" }).click();
+    await expect(tab.getByRole("heading", { name: "Đã bán xong" })).toBeVisible();
+    orders.add(await tab.getByRole("link", { name: "Mở đơn hàng" }).getAttribute("href") ?? "");
+  }
+  expect(orders.size).toBe(2);
+  await closeTill(page);
+});
+
+test("after a price change each line shows the price that the total is made of", async ({ page }) => {
+  await signIn(page, "aftercare-staff@example.test");
+  const store = await closeTill(page);
+  await page.request.post(`/api/admin/till/${store}`, { headers: headers(page), data: { opening_vnd: 0 } });
+  // The search still answers with yesterday's price.
+  await page.route("**/api/admin/counter/*/items?*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: (await response.json()).map((item: object) => ({ ...item, unit_vnd: 12_345 })) });
+  });
+  await page.goto("/admin/counter");
+  await page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên").fill(sku);
+  await page.keyboard.press("Enter");
+  const cart = page.getByRole("region", { name: "Giỏ hàng" });
+  await expect(cart.getByRole("button", { name: "Đưa đủ" })).toBeEnabled();
+  await expect(cart.getByText("12.345")).toHaveCount(0);
+  await closeTill(page);
+});

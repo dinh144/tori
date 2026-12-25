@@ -14,6 +14,7 @@ import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
 import { WaitButton } from "./states";
+import { useScans } from "./use-scans";
 import { optionText } from "./variant-choices";
 import "./counter.css";
 
@@ -24,7 +25,7 @@ type Shift = {
 };
 type Till = { shift: Shift | null; past: Shift[] };
 type Sold = { order_id: string; total_minor: number; received_minor: number; change_minor: number };
-type Price = { of: string; total_minor?: number; discount_minor?: number; problem?: string; lost?: boolean };
+type Price = { of: string; total_minor?: number; discount_minor?: number; units?: Record<string, number>; problem?: string; lost?: boolean };
 
 const problems: Record<string, { vi: string; en: string }> = {
   till_closed: { vi: "Ca bán hàng đã đóng. Hãy mở ca trước khi thu tiền.", en: "The shift is closed. Open a shift before you take cash." },
@@ -38,7 +39,7 @@ const problems: Record<string, { vi: string; en: string }> = {
   discount_unavailable: { vi: "Mã giảm giá không dùng được. Hãy bỏ mã đó.", en: "The discount code cannot be used. Remove it." },
   discount_not_stackable: { vi: "Các mã giảm giá này không dùng chung được.", en: "These discount codes cannot be used together." },
   barcode_taken: { vi: "Mã vạch này đã thuộc về một món khác.", en: "This bar code already belongs to another item." },
-  session_required: { vi: "Phiên đăng nhập đã hết. Hãy đăng nhập lại; giỏ hàng vẫn được giữ.", en: "Your session has ended. Sign in again; the cart is kept." },
+  staff_access_required: { vi: "Phiên đăng nhập đã hết. Hãy đăng nhập lại; giỏ hàng vẫn được giữ.", en: "Your session has ended. Sign in again; the cart is kept." },
 };
 const other = { vi: "Chưa ghi nhận được. Hãy kiểm tra lại thông tin đã nhập.", en: "This was not recorded. Check what you entered." };
 const problemText = (code: string | undefined, locale: Locale) => (problems[code ?? ""] ?? other)[locale];
@@ -85,6 +86,8 @@ function Desk({ locale, store, place, admin }: { locale: Locale; store: number; 
   </div>;
 }
 
+const ignoreScan = () => {};
+
 /** Opens the shift with the cash in the till, or counts it at the end. */
 function TillCount({ locale, store, shift, setTill, reload }: { locale: Locale; store: number; shift: Shift | null; setTill: (till: Till) => void; reload: () => void }) {
   const vi = locale === "vi";
@@ -93,6 +96,8 @@ function TillCount({ locale, store, shift, setTill, reload }: { locale: Locale; 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const typed = cashDigits(amount);
+  // There is nothing to scan before the shift is open, and a code must not become the cash at the start.
+  useScans(shift ? undefined : ignoreScan);
 
   async function send(path: string, body: object) {
     setBusy(true);
@@ -176,11 +181,17 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
   const wanted = String(new URLSearchParams([["locale", locale], ...cart.lines.flatMap(({ sku, quantity }) => [["sku", sku], ["quantity", String(quantity)]]), ...cart.codes.map((code) => ["discount_code", code])]));
 
   useEffect(() => saveCart(place, cart), [place, cart]);
+  // Two tabs show one cart: with a key each kept from before, the sale of the second would count as the first one again.
+  useEffect(() => {
+    const changed = (event: StorageEvent) => { if (event.key === place) setCart(loadCart(place)); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [place]);
   useEffect(() => { if (sold) done.current?.focus(); }, [sold]);
   useEffect(() => {
     if (!cart.lines.length || cart.sent || !online) return;
     const controller = new AbortController();
-    void request<{ total_minor: number; discount_minor: number }>(`/admin/counter/${store}/quote?${wanted}`, { signal: controller.signal })
+    void request<{ total_minor: number; discount_minor: number; units: Record<string, number> }>(`/admin/counter/${store}/quote?${wanted}`, { signal: controller.signal })
       .then((answer) => setPrice({ of: wanted, ...answer }), (failure: unknown) => {
         if (controller.signal.aborted) return;
         setPrice(failure instanceof RequestError && failure.status < 500 ? { of: wanted, problem: problemText(failure.code, locale) } : { of: wanted, lost: true });
@@ -195,10 +206,12 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
   const cut = !online || !!now?.lost;
   const money = (value: number) => formatPrice(value, locale, "VND");
 
-  const edit = (next: CounterCart) => { setSold(undefined); setProblem(""); setCart(next); };
+  const edit = (next: CounterCart) => { setSold(undefined); setProblem(""); setCart({ ...next, full: undefined }); };
   const add = useCallback((item: CounterItem) => {
     setSold(undefined);
     setProblem("");
+    // The sum changes, so the question about the cash is an old one.
+    setAsking(false);
     setCart((old) => old.sent ? old : withItem(old, item));
   }, []);
 
@@ -220,7 +233,7 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
       if (failure instanceof RequestError && failure.code === "sale_not_found") {
         setCart((old) => ({ ...old, sent: false }));
         setProblem(vi ? "Lần bán vừa rồi chưa được ghi nhận. Giỏ hàng vẫn còn; hãy thu tiền lại trên trang này." : "The last sale was not recorded. The cart is still here; take the payment again on this page.");
-      } else setProblem(failure instanceof RequestError && failure.code === "session_required" ? problemText(failure.code, locale) : vi ? "Vẫn chưa kết nối được. Hãy thử lại." : "Still no connection. Try again.");
+      } else setProblem(failure instanceof RequestError && failure.code === "staff_access_required" ? problemText(failure.code, locale) : vi ? "Vẫn chưa kết nối được. Hãy thử lại." : "Still no connection. Try again.");
     } finally {
       setBusy(false);
     }
@@ -272,17 +285,18 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
     {unknown && <div role="alert" className="notice"><p>{vi ? "Chưa biết lần bán vừa rồi đã được ghi nhận hay chưa. Đừng bán lại giỏ này trước khi kiểm tra." : "It is not known whether the last sale was recorded. Check before you sell this cart again."}</p>
       <Button disabled={busy} onClick={() => void check()}>{vi ? "Kiểm tra" : "Check"}</Button></div>}
     <div className="counter-desk">
-      <ItemSearch locale={locale} store={store} admin={admin} add={add} input={search} locked={cart.sent} sold={!!sold} />
+      <ItemSearch locale={locale} store={store} admin={admin} add={add} input={search} locked={cart.sent} quiet={!!sold || !!cart.full} />
       <section className="admin-panel" aria-labelledby="counter-cart">
         <h2 id="counter-cart">{vi ? "Giỏ hàng" : "Cart"}</h2>
         {!cart.lines.length ? <p>{vi ? "Chưa có món nào. Quét hoặc tìm một món để thêm." : "Nothing yet. Scan or search for an item to add it."}</p> : <>
           <ul className="counter-lines">{cart.lines.map((line) => <li key={line.sku}>
-            <div><strong>{itemName(line, locale)}</strong><small>{[line.sku, optionText(line.options, locale), money(line.unit_vnd)].filter(Boolean).join(" · ")}</small></div>
+            <div><strong>{itemName(line, locale)}</strong><small>{[line.sku, optionText(line.options, locale), money(now?.units?.[line.sku] ?? line.unit_vnd)].filter(Boolean).join(" · ")}</small></div>
             <label><span className="sr-only">{vi ? "Số lượng" : "Quantity"} {line.sku}</span><NativeSelect value={line.quantity} disabled={cart.sent} onChange={(event) => edit({ ...cart, lines: cart.lines.map((row) => row === line ? { ...row, quantity: Number(event.target.value) } : row) })}>
               {Array.from({ length: maxQuantity }, (_, index) => <NativeSelectOption key={index} value={index + 1}>{index + 1}</NativeSelectOption>)}
             </NativeSelect></label>
             <Button variant="outline" disabled={cart.sent} aria-label={`${vi ? "Bỏ" : "Remove"} ${line.sku}`} onClick={() => edit({ ...cart, lines: cart.lines.filter((row) => row !== line) })}>{vi ? "Bỏ" : "Remove"}</Button>
           </li>)}</ul>
+          {cart.full && <p role="alert">{vi ? `${cart.full} không được thêm: một đơn có tối đa ${maxLines} món khác nhau, mỗi món ${maxQuantity} cái. Hãy bán phần còn lại ở đơn sau.` : `${cart.full} was not added: one order holds at most ${maxLines} different items and ${maxQuantity} of each. Sell the rest in another order.`}</p>}
           {cart.lines.length === maxLines && <p>{vi ? `Một đơn có tối đa ${maxLines} món khác nhau.` : `One order holds at most ${maxLines} different items.`}</p>}
           <Codes locale={locale} cart={cart} edit={edit} />
           {now?.problem && <p role="alert">{now.problem}</p>}
@@ -343,7 +357,7 @@ function Codes({ locale, cart, edit }: { locale: Locale; cart: CounterCart; edit
 }
 
 /** A scanner types a code and presses Enter; a whole code goes straight into the cart. */
-function ItemSearch({ locale, store, admin, add, input, locked, sold }: { locale: Locale; store: number; admin: boolean; add: (item: CounterItem) => void; input: React.RefObject<HTMLInputElement | null>; locked: boolean; sold: boolean }) {
+function ItemSearch({ locale, store, admin, add, input, locked, quiet }: { locale: Locale; store: number; admin: boolean; add: (item: CounterItem) => void; input: React.RefObject<HTMLInputElement | null>; locked: boolean; quiet: boolean }) {
   const vi = locale === "vi";
   const [found, setFound] = useState<{ term: string; items: CounterItem[] }>();
   const [message, setMessage] = useState("");
@@ -368,6 +382,11 @@ function ItemSearch({ locale, store, admin, add, input, locked, sold }: { locale
       setFailed(vi ? `Chưa tìm được “${term}”. Hãy kiểm tra kết nối rồi quét lại.` : `Could not look up “${term}”. Check the connection, then scan again.`);
     }
   }
+
+  useScans((code) => {
+    if (locked) setFailed(vi ? `“${code}” chưa được thêm. Hãy quét lại khi lần bán vừa rồi xong.` : `“${code}” was not added. Scan it again when the last sale is done.`);
+    else void look(code);
+  });
 
   async function assign(event: FormEvent<HTMLFormElement>, barcode: string) {
     event.preventDefault();
@@ -397,7 +416,7 @@ function ItemSearch({ locale, store, admin, add, input, locked, sold }: { locale
       <Label className="grow">{vi ? "Quét mã vạch, hoặc gõ mã hàng hay tên" : "Scan a bar code, or type an item code or a name"}<Input ref={input} type="search" maxLength={128} autoComplete="off" autoFocus disabled={locked} /></Label>
       <Button type="submit" disabled={locked}>{vi ? "Tìm" : "Search"}</Button>
     </form>
-    <p role="status">{!sold && message}</p>
+    <p role="status">{!quiet && message}</p>
     {failed && <p role="alert">{failed}</p>}
     {found && (found.items.length ? <ul className="counter-lines">{found.items.map((item) => <li key={item.sku}>
       <div><strong>{itemName(item, locale)}</strong><small>{[item.sku, optionText(item.options, locale), formatPrice(item.unit_vnd, locale, "VND"), item.available ? `${vi ? "còn" : "in stock"} ${item.available}` : vi ? "hết hàng ở cửa hàng này" : "out of stock at this store"].filter(Boolean).join(" · ")}</small></div>

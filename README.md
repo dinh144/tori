@@ -322,6 +322,11 @@ together with the delivery, or as a missed visit, a refusal or a returned parcel
 order ends there too, not with “Mark delivered”.
 Only an administrator can record there that a cash refund was paid back.
 
+Set `TORI_LOW_STOCK_THRESHOLD` on the API to classify a positive sellable
+balance at or below that number as low. The default `0` disables the low
+classification. Balances subtract held units across a store's lots; a SKU
+without any lot at that store is unrecorded, not zero.
+
 ## Counter sales
 
 `/admin/counter` sells to a person at the desk. Staff open a shift with the cash in
@@ -333,12 +338,9 @@ Closing the shift stores the counted cash and its difference from the expected s
 the cash at the start, counter sales, web orders paid in cash and cash deliveries of
 this store, less cash refunds. Without a connection the cart stays and no cash is
 taken. `TORI_CASH_ENABLED` turns off cash for web orders only. An administrator links
-the maker's bar code to an item by scanning it there.
-
-Set `TORI_LOW_STOCK_THRESHOLD` on the API to classify a positive sellable
-balance at or below that number as low. The default `0` disables the low
-classification. Balances subtract held units across a store's lots; a SKU
-without any lot at that store is unrecorded, not zero.
+the maker's bar code to an item by scanning it there. A scanner that ends each code
+with Enter works wherever the focus is on that page. Two tabs of one login share one
+cart.
 
 ## Browser tests
 

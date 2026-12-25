@@ -629,6 +629,7 @@ def test_discount_codes_follow_the_rules_of_the_shop(desk: Desk) -> None:
         assert quoted.status_code == 200, quoted.text
         assert quoted.json()["discount_minor"] == 500_125
         assert quoted.json()["total_minor"] == 6_000_000
+        assert quoted.json()["units"] == {sku: price}
         order_id = sold(
             client,
             store,
