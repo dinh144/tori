@@ -1,5 +1,6 @@
 """Selling at the desk: one order in the tables of all others, and the cash of a shift."""
 
+import re
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -697,7 +698,8 @@ def test_a_contact_gets_the_mail_and_the_account_the_order(desk: Desk) -> None:
     with Session(database_engine()) as db:
         order = db.get_one(Order, UUID(order_id))
         kept = str(order.snapshot)
-        assert "Counter Buyer" not in kept and "901" not in kept
+        # Any spelling of the number, but not the same digits inside a random id.
+        assert "Counter Buyer" not in kept and not re.search(r"901\W*234", kept)
         assert email.casefold() not in kept.casefold()
     # The books keep the sale, and the receipt still prints.
     assert client.get(f"/api/admin/orders/{order_id}/receipt").status_code == 200
