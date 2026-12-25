@@ -1,4 +1,6 @@
-# N15: counter sales (issue 53), branch `claude/counter-sales` (built; full browser suite still running)
+DONE
+
+# N15: counter sales (issue 53), branch `claude/counter-sales`
 
 Base: `origin/claude/train-1` (3589f63).
 
@@ -57,3 +59,24 @@ any time), and on the order page of a counter sale: return and warranty requests
 10. The receipt says that it is not a VAT invoice. It shows no staff name and no customer.
 11. Bar codes: none are filled in. An admin scans an unknown code on the page and types the item code once.
 12. The confirmation mail is the present one ("thank you for ordering"), sent only when an email was written down.
+
+## What was run
+| Check | Result |
+| --- | --- |
+| Backend suite (Postgres 18, 4 workers) | 2155 passed, 1 failed: `test_spending_is_capped_unless_an_admin_chooses_otherwise`. It fails the same way on `claude/train-1`; `claude/train-main` has a commit on it (a06c86c). |
+| ruff, format, mypy; `pnpm build`; unit tests | clean; clean; 41 passed |
+| Alembic | one head; upgrade, check, down one step, up again. Down refuses while counts or bar codes exist. |
+| Browser suite without the 3D group | 917 passed, 13 skipped, 2 failed: the count of staff menu entries, now 14 instead of 13. Test updated, file passes. |
+| 3D group | `bench` 32 passed, 2 skipped (run apart with the right browser path). `shop.spec.ts:36` (a photo of our own server) fails on desktop, also on `claude/train-1` here. The rest passed. |
+| New `counter.spec.ts` | 8 passed: both languages, 1440 px light and 390 px dark, axe, no sideways scrolling, print view. |
+| API fuzz of the desk and order routes (admin, staff, customer) | no failure |
+| Release before this one (`claude/train-1` code) on the new schema | reads a counter order in list, detail, warranty, revenue, audit log and export |
+
+Commits: 0) backend and migration, 1) pages, 2) menu count in `states.spec.ts`. The browser here was Chromium 1243, not the
+1259 that the project pins.
+
+## Open, not checked
+- No CI run was started, so the screenshot comparisons (`visual.spec.ts`) did not run. None of them shows a staff page.
+- No real scanner or receipt printer. The print page was only seen as a picture.
+- `claude/train-main` is not joined. It also edits files touched here, and the migration must stay last in the line.
+- Photos of a fault and an exchange for another size are not offered in the desk form; a return and a new sale do it.
