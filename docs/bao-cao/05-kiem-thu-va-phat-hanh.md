@@ -40,17 +40,18 @@ Stripe, SePay, Mailtrap, Google và Facebook không bao giờ được gọi th�
 | Bộ | Lệnh | Kết quả |
 | --- | --- | --- |
 | Kiểm tĩnh backend | `ruff check`, `ruff format --check`, `mypy tori tests migrations` | Không lỗi, 267 tệp |
-| Migration | lên, `alembic check`, lùi một bước, lên lại, lùi về rỗng, lên lại | @@MIG@@ |
-| Backend, có đo độ phủ | `pytest -n 4 --dist worksteal --cov=tori` | @@BACK@@ |
+| Migration | lên, `alembic check`, lùi một bước, lên lại, lùi về rỗng, lên lại | Đạt cả sáu bước |
+| Backend, có đo độ phủ | `pytest -n 4 --dist worksteal --cov=tori` | 2 724 đạt, 0 trượt, 0 bỏ qua, 11 phút 42 giây (máy còn chạy việc khác) |
 | Kiểm thử đơn vị web | `pnpm test` | 52 đạt, 16 tệp |
 
-@@COV@@
+Độ phủ backend: 96,3% số dòng (17 572 trên 18 248) và 89,2% số nhánh (4 417 trên 4 950). Thấp nhất là `tori/demo_desk.py` 0% và `tori/demo.py` 28%.
 
 Cách đọc các số này:
 
 - Fuzz bị giới hạn 240 giây mỗi vai trò. Công cụ báo hơn 100 tuyến chỉ trả 401 hoặc 403 cho khách và nhân viên, và khoảng 40 tuyến gần như chỉ nhận dữ liệu bị từ chối. "0 lỗi mới" vì vậy không có nghĩa là đã thử hết.
+- CI bỏ qua 9 ca backend về giải mã ảnh, vì máy CI không cài ImageMagick. Máy riêng có cài nên chạy đủ. Tức là CI không bảo vệ phần tải ảnh thật.
 - Trong các ca trình duyệt bị bỏ qua có những ca chỉ dành cho một khổ màn hình. So ảnh chụp chỉ chạy trên CI.
-- Android: lượt CI gần nhất của ứng dụng (commit `38798bb9`) đạt. @@AND@@ Mã có 183 hàm `@Test`. Môi trường này không có Android SDK nên không chạy lại được.
+- Android: lượt CI gần nhất của ứng dụng (commit `38798bb9`) đạt. Từ đó tới nay phần ứng dụng chỉ đổi bản sao lược đồ API dùng để kiểm thử. Mã có 183 hàm `@Test`. Môi trường này không có Android SDK nên không chạy lại được.
 - Bộ 120 câu hỏi của trợ lý với mô hình thật không chạy vì tốn tiền; chế độ giả nằm trong bộ backend (`backend/tests/test_assistant_eval.py:59`).
 - Chưa đo trên máy chủ thật, chưa gọi Stripe, SePay hay gửi thư thật.
 
