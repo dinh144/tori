@@ -70,6 +70,10 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
     await expect(mine.getByText("Bạn đã tắt ưu đãi cá nhân.")).toBeVisible();
     await mine.getByRole("button", { name: "Bật ưu đãi cá nhân" }).press("Enter");
     await expect(mine.getByText(/thêm 300 điểm/)).toBeVisible();
+    await open("vi", "/privacy");
+    await expect(page.getByText(/^Ưu đãi điểm cá nhân: .*ngày bạn đặt đơn, nhận xe và đưa xe vào xưởng.*nút tắt/)).toBeVisible();
+    await open("en", "/privacy");
+    await expect(page.getByText(/^Personal point offers: .*dates of your orders.*workshop visits.*turn offers off/)).toBeVisible();
     await open("en", "/account");
     await expect(page.getByRole("region", { name: "An offer for you" }).getByText(/^Why you see this: your bike was last in our workshop on /)).toBeVisible();
     await check(page, "offers-account-en", size);
