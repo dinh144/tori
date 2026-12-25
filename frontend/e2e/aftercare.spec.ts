@@ -391,6 +391,7 @@ test("opens and cancels a persisted prepaid visit from the order", async ({ page
   await expect(page).toHaveURL(`/workshop/bookings/${visit}`);
   await expect(page.getByRole("heading", { name: "Lịch hẹn xưởng" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Đổi lịch" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Đổi lịch" })).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: "Hủy lịch hẹn" }).click();
   await expect(page.getByRole("status").getByText("Đã hủy", { exact: true })).toBeVisible();
   expect(await (await page.request.get(`/api${path}`)).json()).toMatchObject({
