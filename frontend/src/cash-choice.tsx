@@ -4,6 +4,8 @@ import { formatPrice, ShopApiError, shopRequest } from "./api";
 import type { Locale } from "./api";
 
 export type CashMethod = "cash_pickup" | "cash_delivery";
+/** Undefined stands for a card. */
+export type PayMethod = CashMethod | "bank_transfer";
 
 const reasons = {
   cash_disabled: { vi: "Hiện cửa hàng chỉ nhận trả bằng thẻ.", en: "The shop takes card payment only at the moment." },
@@ -24,19 +26,24 @@ const reasons = {
 export const cashReason = (key: string, locale: Locale) => (reasons[key as keyof typeof reasons] ?? reasons.unknown)[locale];
 export const cashErrorKey = (caught: unknown) => caught instanceof ShopApiError ? caught.reason ?? caught.code ?? "unknown" : "unknown";
 
-/** Card or cash on receipt. The server decides whether this order can be paid in cash; its reason is shown when not. */
+const orBank = (sentence: string) => sentence.replace("bằng thẻ", "bằng thẻ hoặc chuyển khoản").replace("by card", "by card or bank transfer").replace("card payment only", "card payment and bank transfer only");
+
+/** Card, bank transfer or cash on receipt. The server decides which of them this order can use; its reason is shown when cash cannot. */
 export function CashChoice({ locale, method, body, chosen, busy, onChoose }: {
-  locale: Locale; method: CashMethod; body: object; chosen: boolean; busy: boolean; onChoose: (method?: CashMethod) => void;
+  locale: Locale; method?: CashMethod; body: object; chosen?: PayMethod | null; busy: boolean; onChoose: (method?: PayMethod) => void;
 }) {
-  const [answer, setAnswer] = useState<{ total?: number; reason?: string }>();
+  const [answer, setAnswer] = useState<{ total?: number; reason?: string; bank?: number }>();
   useEffect(() => {
     let active = true;
     void (async () => {
-      const shop = await shopRequest<{ cash_methods: CashMethod[]; cash_sign_in_required: boolean }>("/checkout/payment-methods");
-      if (!shop.cash_methods.includes(method)) return { reason: "cash_disabled" };
-      if (shop.cash_sign_in_required) return { reason: "cash_sign_in_required" };
-      return { total: (await shopRequest<{ total_minor: number }>("/quotes/preview", "POST", { ...body, payment_method: method })).total_minor };
-    })().catch((caught: unknown) => ({ reason: cashErrorKey(caught) })).then((result) => { if (active) setAnswer(result); });
+      const shop = await shopRequest<{ cash_methods: CashMethod[]; cash_sign_in_required: boolean; bank_transfer?: boolean }>("/checkout/payment-methods");
+      const total = async (payment: PayMethod) => (await shopRequest<{ total_minor: number }>("/quotes/preview", "POST", { ...body, payment_method: payment })).total_minor;
+      const bank = shop.bank_transfer ? await total("bank_transfer").catch(() => undefined) : undefined;
+      if (!method) return { bank };
+      if (!shop.cash_methods.includes(method)) return { bank, reason: "cash_disabled" };
+      if (shop.cash_sign_in_required) return { bank, reason: "cash_sign_in_required" };
+      return total(method).then((cash) => ({ bank, total: cash }), (caught: unknown) => ({ bank, reason: cashErrorKey(caught) }));
+    })().catch((caught: unknown) => ({ reason: method && cashErrorKey(caught) })).then((result) => { if (active) setAnswer(result); });
     return () => { active = false; };
     // Asked once per offer: the parent gives a new key when the offer changes.
   }, []);
@@ -44,12 +51,15 @@ export function CashChoice({ locale, method, body, chosen, busy, onChoose }: {
   const vi = locale === "vi";
   const amount = answer.total !== undefined && formatPrice(answer.total, locale, "VND");
   const cash = method === "cash_pickup" ? vi ? "Trả tiền mặt tại quầy khi nhận hàng" : "Pay cash at the counter when you collect" : vi ? "Trả tiền mặt cho người giao khi nhận hàng" : "Pay cash to the courier on delivery";
+  const bank = answer.bank !== undefined && formatPrice(answer.bank, locale, "VND");
+  const byCash = !!chosen && chosen !== "bank_transfer";
   return <>
-    {(amount || chosen) && <fieldset className="checkout-fields" disabled={busy}>
+    {(amount || bank || chosen) && <fieldset className="checkout-fields" disabled={busy}>
       <legend>{vi ? "Cách trả tiền" : "How to pay"}</legend>
       <label><input type="radio" name="pay-method" checked={!chosen} onChange={() => onChoose()} />{vi ? "Trả bằng thẻ ngay bây giờ" : "Pay by card now"}</label>
-      <label><input type="radio" name="pay-method" checked={chosen} onChange={() => onChoose(method)} /><span>{cash}{amount && <> · <strong>{amount}</strong></>}</span></label>
+      {(bank || chosen === "bank_transfer") && <label><input type="radio" name="pay-method" checked={chosen === "bank_transfer"} onChange={() => onChoose("bank_transfer")} /><span>{vi ? "Chuyển khoản bằng mã VietQR (chế độ thử)" : "Bank transfer with a VietQR code (test mode)"}{bank && <> · <strong>{bank}</strong></>}</span></label>}
+      {method && (amount || byCash) && <label><input type="radio" name="pay-method" checked={byCash} onChange={() => onChoose(method)} /><span>{cash}{amount && <> · <strong>{amount}</strong></>}</span></label>}
     </fieldset>}
-    {answer.reason && <p>{cashReason(answer.reason, locale)}{answer.reason === "cash_sign_in_required" && <> <Link to="/account/login">{vi ? "Đăng nhập" : "Sign in"}</Link></>}</p>}
+    {answer.reason && <p>{bank ? orBank(cashReason(answer.reason, locale)) : cashReason(answer.reason, locale)}{answer.reason === "cash_sign_in_required" && <> <Link to="/account/login">{vi ? "Đăng nhập" : "Sign in"}</Link></>}</p>}
   </>;
 }

@@ -65,6 +65,11 @@ export const reviewReasons: Record<string, { vi: string; en: string }> = {
   dispute_open: { vi: "Khách đang khiếu nại khoản thanh toán", en: "The payment is disputed" },
   unknown_refund: { vi: "Stripe có khoản hoàn tiền không do Tori tạo", en: "Stripe shows a refund Tori did not create" },
   exceeds_capture: { vi: "Tiền hoàn vượt quá số đã thu", en: "The refund exceeds the captured amount" },
+  bank_wrong_amount: { vi: "Chuyển khoản sai số tiền: hãy trả lại bằng tay", en: "The transfer was not the right amount: send it back by hand" },
+  bank_late: { vi: "Chuyển khoản đến khi đơn đã đóng: hãy trả lại bằng tay", en: "The transfer came after the order closed: send it back by hand" },
+  bank_second: { vi: "Khách chuyển khoản thêm lần nữa: hãy trả lại bằng tay", en: "The customer transferred once more: send it back by hand" },
+  bank_not_kept: { vi: "Đã chuyển khoản nhưng hết hàng hoặc hết chỗ: hãy trả lại bằng tay", en: "Paid by transfer, but the stock or the place was gone: send it back by hand" },
+  bank_refund: { vi: "Đơn trả bằng chuyển khoản: hãy hoàn tiền bằng tay", en: "The order was paid by bank transfer: refund it by hand" },
   capture_mismatch: { vi: "Số tiền đã thu không khớp với Stripe", en: "The captured amount does not match Stripe" },
 };
 

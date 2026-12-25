@@ -15,6 +15,7 @@ export const policyCopy = {
         ]],
         ["Đặt hàng và thanh toán thử", [
           "Thanh toán bằng thẻ chạy qua Stripe ở chế độ thử (sandbox) và không trừ tiền thật. Vui lòng không nhập thẻ thật.",
+          "Khi cửa hàng bật chuyển khoản, trang đơn hàng hiện mã VietQR có sẵn số tiền và nội dung. Đây cũng là chế độ thử: đừng chuyển tiền thật. Đơn chỉ được trả khi nhận đúng số tiền, đúng nội dung trong 30 phút giữ hàng; khoản thiếu, thừa, trễ hoặc chuyển thêm lần nữa được nhân viên trả lại.",
           "Báo giá có hiệu lực trong 10 phút. Khi bắt đầu thanh toán bằng thẻ, hệ thống giữ hàng và lịch hẹn trong 30 phút. Nếu xác nhận thanh toán bằng thẻ đến muộn, đơn chỉ được giữ khi hàng và lịch vẫn còn; nếu không, khoản thanh toán thử được hoàn lại toàn bộ.",
           "Mã giảm giá (tối đa 3 mã mỗi đơn) và điểm thưởng chỉ áp dụng cho tiền hàng, không áp dụng cho dịch vụ xưởng và không dùng chung trong cùng một đơn. Điểm thưởng không đổi thành tiền mặt.",
         ]],
@@ -41,6 +42,7 @@ export const policyCopy = {
         ]],
         ["Orders and test payments", [
           "Card payments run through Stripe in test mode (sandbox) and charge no real money. Never enter a real card.",
+          "When the shop has bank transfer switched on, the order page shows a VietQR code with the amount and the text filled in. This is test mode too: do not send real money. An order is paid only by exactly that amount and text within the 30-minute hold; staff send back a transfer that is too small, too large, late or repeated.",
           "Quotes expire after 10 minutes. Starting a card payment holds stock and appointments for 30 minutes. If card payment confirmation arrives late, the order is kept only while everything is still available; otherwise, the test payment is refunded in full.",
           "Discount codes (up to 3 per order) and reward points apply to goods only, not workshop services, and cannot be combined in the same order. Reward points are never paid out as money.",
         ]],
@@ -125,7 +127,7 @@ export const policyCopy = {
         ["Xem xét, rút yêu cầu và hoàn tiền", [
           "Việc gửi yêu cầu trả hàng không tự động hoàn tiền: nhân viên cần xem xét yêu cầu và kiểm tra hàng trả về trước khi chốt. Bạn có thể rút yêu cầu khi đang chờ xem xét hoặc đã duyệt (trước khi cửa hàng nhận để kiểm tra); rút yêu cầu không kéo dài hạn đổi ý.",
           "Phí giao hàng không được hoàn khi trả hàng (chỉ hoàn khi hủy toàn bộ các kiện trước lúc gửi đi).",
-          "Với đơn thanh toán bằng thẻ, tiền hoàn được xử lý qua Stripe ở chế độ thử (không hoàn tiền thẻ thật); với đơn thanh toán bằng tiền mặt, việc hoàn tiền do nhân viên cửa hàng xử lý. Điểm thưởng đã tích từ món trả hàng sẽ bị thu lại.",
+          "Với đơn thanh toán bằng thẻ, tiền hoàn được xử lý qua Stripe ở chế độ thử (không hoàn tiền thẻ thật); với đơn thanh toán bằng tiền mặt hoặc chuyển khoản, việc hoàn tiền do nhân viên cửa hàng xử lý. Điểm thưởng đã tích từ món trả hàng sẽ bị thu lại.",
         ]],
       ] as const,
       support: "Hỏi chúng tôi ở trang Hỗ trợ",
@@ -149,7 +151,7 @@ export const policyCopy = {
         ["Review, withdrawal, and refunds", [
           "Submitting a return request does not issue an automatic refund: staff review the request and inspect the returned item before settling. You can withdraw a request while it is awaiting review or approved (before receipt for inspection); withdrawing does not extend the change-of-mind deadline.",
           "Delivery fees are not refunded for returns (only when cancelling all shipments before dispatch).",
-          "For card payments, approved refunds return via Stripe in test mode (no real card credit); for cash orders, store staff handle the refund. Reward points earned on returned items are taken back.",
+          "For card payments, approved refunds return via Stripe in test mode (no real card credit); for orders paid in cash or by bank transfer, store staff handle the refund. Reward points earned on returned items are taken back.",
         ]],
       ] as const,
       support: "Ask us on the Support page",
