@@ -7,15 +7,21 @@ import pytest
 import test_checkout
 import test_rewards
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session
-from test_rewards import buyer_id, capture, card_order, collect
+from test_after_sale import book_service, soon_day, starts
+from test_cash import sign_in
+from test_checkout import headers, origin
+from test_rewards import buyer_id, capture, card_order, collect, past_order
+from test_size_exchange import act, add_size, asked, done, passed
 
 from tori.db import database_engine
+from tori.main import app
 from tori.maintenance import service_days, service_due
 from tori.models import (
     Assessment,
     Booking,
+    Order,
     OrderHistory,
     OrderLine,
     OrderUnit,
@@ -201,6 +207,121 @@ def test_a_repair_is_not_guessed_onto_one_of_two_bikes(shop: Shop) -> None:
     assert len(found) == 2
     assert all(bike["last_visit_on"] is None for bike in found)
     assert all(bike["unmatched_visits"] == 1 for bike in found)
+
+
+@needs_database
+def test_a_swapped_bike_and_the_repair_after_it(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    other = add_size(sku, "L", stores)
+    unit = buy(shop, 0)
+    order_id = UUID(str(bikes(buyer)[0]["order_id"]))
+    claim = asked(buyer, order_id, other)
+    done(act(admin, order_id, claim, "approve"))
+    done(act(admin, order_id, claim, "receive", **passed))
+    done(act(admin, order_id, claim, "exchange"))
+    with Session(database_engine()) as db, db.begin():
+        for operation, ago in (
+            ("collect", 100),
+            (f"return:receive:{claim}", 90),
+            (f"return:exchange:{claim}", 90),
+        ):
+            db.execute(
+                update(OrderHistory)
+                .where(
+                    OrderHistory.order_id == order_id,
+                    OrderHistory.operation == operation,
+                )
+                .values(recorded_at=database_time(db) - timedelta(days=ago))
+            )
+    [bike] = bikes(buyer)
+    assert bike["bike_unit_id"] != str(unit)
+    assert bike["received_on"] == str(today() - timedelta(days=90))
+    # While the first bike was the only one, its repair says nothing about this one.
+    repaired(sku, stores[0], 95)
+    assert bikes(buyer) == [bike]
+    # The first bike is back at the shop, so a later repair can only be of this one.
+    repaired(sku, stores[0], 30)
+    [bike] = bikes(buyer)
+    assert bike["last_visit_on"] == str(today() - timedelta(days=30))
+    assert bike["unmatched_visits"] == 0
+
+
+@needs_database
+def test_a_new_frame_starts_the_time_again(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    other = add_size(sku, "L", stores)
+    unit = buy(shop, 300)
+    [before] = bikes(buyer)
+    assert before["overdue"] is True
+    replaced = admin.post(
+        f"/api/admin/orders/{before['order_id']}/handover",
+        headers=headers,
+        json={
+            "bike_unit_id": str(unit),
+            "unit_id": str(unit),
+            "previous": 0,
+            "kind": "replacement",
+            "substitute_sku": other,
+            "substitute_lot": "B2",
+            "consent_reference": "Signed note",
+        },
+    )
+    assert replaced.status_code == 201, replaced.text
+    [bike] = bikes(buyer)
+    assert (bike["received_on"], bike["overdue"]) == (str(today()), False)
+
+
+@needs_database
+def test_a_booked_free_visit_is_shown_and_not_offered_again(shop: Shop) -> None:
+    buyer, _, _, stores = shop
+    unit = buy(shop, 10)
+    [bike] = bikes(buyer)
+    assert (bike["free_service"], bike["booked_visit"]) == (True, None)
+    day = soon_day(stores[0])
+    start, *_ = starts(buyer, stores[0], day, "first-year-service")
+    status, visit = book_service(
+        buyer, UUID(str(bike["order_id"])), str(unit), stores[0], start, uuid4().hex
+    )
+    assert status == 201, visit
+    [bike] = bikes(buyer)
+    assert (bike["free_service"], bike["booked_visit"]) == (False, visit["id"])
+
+
+@needs_database
+def test_nobody_sees_the_bike_of_someone_else(shop: Shop) -> None:
+    buyer, _, sku, _ = shop
+    buy(shop, 100)
+    assert len(bikes(buyer)) == 1
+    with TestClient(app, base_url=origin, client=(f"other-{sku}", 5000)) as other:
+        assert other.get("/api/me/bikes/next-service").status_code == 401
+        sign_in(other, email=f"other-{sku}@example.test")
+        assert bikes(other) == []
+
+
+@needs_database
+def test_many_orders_do_not_mean_many_queries(shop: Shop) -> None:
+    buyer, _, sku, _ = shop
+    buy(shop, 100)
+
+    def queries() -> int:
+        seen: list[str] = []
+
+        def note(*call: object) -> None:
+            seen.append(str(call[2]))
+
+        event.listen(database_engine(), "before_cursor_execute", note)
+        try:
+            assert len(bikes(buyer)) == 1
+        finally:
+            event.remove(database_engine(), "before_cursor_execute", note)
+        return len(seen)
+
+    before = queries()
+    for _ in range(3):
+        order_id = past_order(buyer_id(sku))
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(Order, order_id).state = "kept"
+    assert queries() == before
 
 
 @pytest.mark.parametrize("category", sorted(service_days))

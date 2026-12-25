@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session, aliased
 
 from tori.account_mail import is_demo_activity
@@ -21,15 +21,18 @@ from tori.models import (
     Assessment,
     Booking,
     BookingUnit,
+    HandoverEvent,
     Order,
+    OrderHistory,
     OrderLine,
     OrderUnit,
     Product,
     RepairQuote,
-    Variant,
+    ReturnClaim,
 )
 from tori.order_access import customer
 from tori.rates import database_time, local_time
+from tori.warranty import handed_variant
 
 router = APIRouter()
 # Rules of thumb of this shop, not a manufacturer's schedule: rough ground, a motor and
@@ -70,6 +73,8 @@ class NextService(BaseModel):
     # Visits on the account that name no bike, while there are several it could be.
     unmatched_visits: int
     free_service: bool
+    # The free visit that is already planned.
+    booked_visit: UUID | None
     demo: bool
 
 
@@ -137,6 +142,30 @@ def account_visits(db: Session, user_id: UUID) -> list[datetime]:
     return [at for query in (repairs, loose) for at in db.scalars(query) if at]
 
 
+def new_frame(db: Session, unit_id: UUID) -> datetime | None:
+    """When the shop last handed over another frame for this bike."""
+    return db.scalar(
+        select(func.max(HandoverEvent.recorded_at)).where(
+            HandoverEvent.unit_id == unit_id,
+            HandoverEvent.facts["kind"].astext == "replacement",
+        )
+    )
+
+
+def given_back(db: Session, order: Order, unit: OrderUnit) -> datetime | None:
+    """When the shop took this bike back for good."""
+    if unit.disposition == "active":
+        return None
+    return db.scalar(
+        select(func.max(OrderHistory.recorded_at))
+        .join(
+            ReturnClaim,
+            OrderHistory.operation == "return:receive:" + cast(ReturnClaim.id, String),
+        )
+        .where(OrderHistory.order_id == order.id, ReturnClaim.unit_id == unit.id)
+    )
+
+
 @router.get("/me/bikes/next-service")
 def next_service(
     request: Request, response: Response, db: Database
@@ -145,29 +174,41 @@ def next_service(
     with db.begin():
         user = customer(request, db)
         now = database_time(db)
+        orders = owned_orders(user.id).with_only_columns(Order.id).order_by(None)
         bikes = []
-        for order in db.scalars(owned_orders(user.id)):
-            for unit, line, category in db.execute(
-                select(OrderUnit, OrderLine, Product.category)
-                .join(OrderLine, OrderLine.id == OrderUnit.line_id)
-                .join(Variant, Variant.id == OrderLine.variant_id)
-                .join(Product, Product.id == Variant.product_id)
-                .where(OrderLine.order_id == order.id, OrderLine.size.is_not(None))
-                .order_by(OrderLine.id, OrderUnit.ordinal)
-            ):
-                exchange = swap(db, order, unit)
-                handed = exchange.recorded_at if exchange else received(db, order, unit)
-                if handed is not None:
-                    bikes.append((order, unit, line, category, handed))
-        account = account_visits(db, user.id)
+        for order, unit, line in db.execute(
+            select(Order, OrderUnit, OrderLine)
+            .join(OrderLine, OrderLine.order_id == Order.id)
+            .join(OrderUnit, OrderUnit.line_id == OrderLine.id)
+            .where(Order.id.in_(orders), OrderLine.size.is_not(None))
+            .order_by(Order.id, OrderLine.id, OrderUnit.ordinal)
+        ):
+            exchange = swap(db, order, unit)
+            handed = exchange.recorded_at if exchange else received(db, order, unit)
+            back = given_back(db, order, unit)
+            # Goods that left the order before the handover were never the customer's.
+            if handed is not None and (back or unit.disposition == "active"):
+                bikes.append((order, unit, line, handed, back))
+        # A visit that names no bike is of the only one the customer had that day.
+        of_bike: dict[UUID, list[datetime]] = {unit.id: [] for _, unit, *_ in bikes}
+        unclear: dict[UUID, list[datetime]] = {unit_id: [] for unit_id in of_bike}
+        for at in account_visits(db, user.id):
+            had = [
+                unit.id
+                for _, unit, _, handed, back in bikes
+                if handed < at and (back is None or at < back)
+            ]
+            for unit_id in had:
+                (of_bike if len(had) == 1 else unclear)[unit_id].append(at)
         result = []
-        for order, unit, line, category, handed in bikes:
+        for order, unit, line, first_handed, _ in bikes:
             if not available(db, order, unit):
                 continue
-            visits = bike_visits(db, unit.id)
-            # A bike that went back counts too: the repair may have been on that one.
-            if len(bikes) == 1:
-                visits += account
+            handed = new_frame(db, unit.id) or first_handed
+            product = db.get_one(Product, handed_variant(db, unit, line).product_id)
+            category = product.category
+            visits = bike_visits(db, unit.id) + of_bike[unit.id]
+            free = first_service(db, order, unit, line, now)
             due = service_due(category, handed, visits)
             result.append(
                 NextService(
@@ -181,10 +222,11 @@ def next_service(
                     usual_days=due.usual_days if due else None,
                     interval_days=due.interval_days if due else None,
                     overdue=due is not None and due.due_on < local_day(now),
-                    unmatched_visits=len([at for at in account if at > handed])
-                    if len(bikes) > 1
-                    else 0,
-                    free_service=first_service(db, order, unit, line, now).can_book,
+                    unmatched_visits=sum(at > handed for at in unclear[unit.id]),
+                    free_service=free.can_book,
+                    booked_visit=free.booking_id
+                    if free.booking_state in ("booked", "checked_in")
+                    else None,
                     demo=is_demo_activity(user.email),
                 )
             )
