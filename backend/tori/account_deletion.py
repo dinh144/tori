@@ -495,14 +495,17 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
         .where(FrameSerial.unit_id.in_(units), FrameSerial.reason.is_not(None))
         .values(reason=removed)
     )
-    # A review stays, and so does the record of who hid it; staff's words go.
+    # A review stays, and so does the record of who hid it; staff's words go. The lock
+    # comes first: an administrator may be hiding one with a reason right now.
+    reviews = db.scalars(
+        select(Review.id)
+        .where(Review.author_id == user.id)
+        .order_by(Review.id)
+        .with_for_update()
+    ).all()
     db.execute(
         update(ReviewChange)
-        .where(
-            ReviewChange.review_id.in_(
-                select(Review.id).where(Review.author_id == user.id)
-            )
-        )
+        .where(ReviewChange.review_id.in_(reviews))
         .values(reason=removed)
     )
     # Missed and refused visits, and returns, keep their steps; staff's words go.

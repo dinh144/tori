@@ -127,6 +127,21 @@ def confirm(admin: TestClient, person: Person) -> tuple[int, object]:
     return result.status_code, result.json()["detail"] if result.content else None
 
 
+def wait_until_blocking(db: Session) -> None:
+    holder = db.scalar(select(func.pg_backend_pid()))
+    blocked = text(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+        "WHERE :pid = ANY(pg_blocking_pids(pid)))"
+    )
+    with database_engine().connect() as watcher:
+        for _ in range(200):
+            if watcher.scalar(blocked, {"pid": holder}):
+                return
+            watcher.rollback()
+            time.sleep(0.05)
+    pytest.fail("Nobody waited for this transaction")
+
+
 def traces(mark: str) -> set[str]:
     """Every table that still holds the text anywhere, whatever the column."""
     with Session(database_engine()) as db:
@@ -463,6 +478,38 @@ def test_the_reason_for_hiding_a_review_goes_and_the_step_stays(shop: Shop) -> N
     assert traces(person.mark) == set()
     assert moderated(person) == [(True, "[deleted]"), (False, "[deleted]")]
     assert moderated(other) == theirs
+
+
+@accessory
+def test_a_review_hidden_while_confirming_keeps_no_reason(shop: Shop) -> None:
+    person = customer_life(shop)
+    requested(person.client)
+    with (
+        ThreadPoolExecutor(max_workers=1) as pool,
+        Session(database_engine()) as desk,
+        desk.begin(),
+    ):
+        # What the review desk does, stopped just before it commits.
+        review = desk.scalars(
+            select(Review).where(Review.author_id == person.id).with_for_update()
+        ).one()
+        review.hidden = True
+        change = ReviewChange(
+            review_id=review.id,
+            actor_id=desk.scalars(select(User.id).where(User.role == "admin")).first(),
+            hidden=True,
+            reason=f"Asked by {person.mark}",
+        )
+        desk.add(change)
+        desk.flush()
+        change_id = change.id
+        confirmed = pool.submit(confirm, shop.admin, person)
+        wait_until_blocking(desk)
+        desk.commit()
+        assert confirmed.result(timeout=30) == (204, None)
+    with Session(database_engine()) as db:
+        assert db.get_one(ReviewChange, change_id).reason == "[deleted]"
+    assert traces(person.mark) == set()
 
 
 @accessory
@@ -1575,22 +1622,10 @@ def test_a_reset_mail_cannot_bring_the_address_back(shop: Shop) -> None:
         ).one()
         erase(db, user, *lock_history(db, user))
         db.flush()
-        holder = db.scalar(select(func.pg_backend_pid()))
         asked = pool.submit(
             visitor(uuid4().hex).post, "/api/auth/email/forgot", json={"email": email}
         )
-        blocked = text(
-            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
-            "WHERE :pid = ANY(pg_blocking_pids(pid)))"
-        )
-        with database_engine().connect() as watcher:
-            for _ in range(200):
-                if watcher.scalar(blocked, {"pid": holder}):
-                    break
-                watcher.rollback()
-                time.sleep(0.05)
-            else:
-                pytest.fail("The form never waited for the deletion")
+        wait_until_blocking(db)
         db.commit()
         assert asked.result().status_code == 202
     assert traces(email) == set()

@@ -29,6 +29,7 @@ from tori.models import (
     OrderUnit,
     OutboxJob,
     Payment,
+    RefundUnit,
     Shipment,
     User,
 )
@@ -55,6 +56,7 @@ shipment_mail_status = {
     "notify_shipped": "shipped",
     "notify_shipped_simulated": "shipped",
     "notify_delivered": "delivered",
+    "notify_returned": "returned",
 }
 order_mail_kinds = (*shipment_mail_status, "invite_pickup", "notify_fit_withdrawal")
 # Accounts made by `python -m tori.demo --activity`: their mail closes unsent.
@@ -211,6 +213,23 @@ order_mail_text = {
             "One shipment of your order was delivered. Open your order for details.",
         ),
     },
+    # A paid parcel that nobody took. A cash order has nothing to refund and no mail.
+    "notify_returned": {
+        "vi": (
+            "Kiện hàng trong đơn Tori của bạn đã về cửa hàng",
+            (
+                "{ride}Một kiện hàng trong đơn không giao được và đã về cửa hàng. {money}"
+                "Mở đơn hàng để xem chi tiết."
+            ),
+        ),
+        "en": (
+            "A shipment of your Tori order is back at the store",
+            (
+                "{ride}One shipment of your order could not be delivered and is back at "
+                "the store. {money}Open your order for details."
+            ),
+        ),
+    },
     # A simulated ride: no number to look up, and nobody carries the parcel.
     "notify_shipped_simulated": {
         "vi": (
@@ -286,6 +305,17 @@ order_mail_text = {
             ),
         ),
     },
+}
+simulated_ride = {"vi": "Giao hàng mô phỏng: ", "en": "Simulated delivery: "}
+goods_refund = {
+    "vi": (
+        "Chúng tôi hoàn lại vào thẻ số tiền bạn đã trả cho các món trong kiện. "
+        "Phí giao hàng (nếu có) không được hoàn vì hàng đã được đi giao. "
+    ),
+    "en": (
+        "We refund what you paid for its items to your card. Any delivery fee is not "
+        "refunded, because the delivery was made. "
+    ),
 }
 paths = {
     "verify": "/account/verify",
@@ -698,6 +728,8 @@ def order_mail(db: Session, job: OutboxJob, order: Order) -> tuple[str, str] | N
     if job.next_run_at < now - order_mail_lifetime:
         return None
     text = job.kind
+    locale = order_locale(order)
+    ride = money = ""
     names: list[str] = []
     if job.kind == "notify_fit_withdrawal":
         evidence_id = int(job.payload["evidence_id"])
@@ -748,13 +780,29 @@ def order_mail(db: Session, job: OutboxJob, order: Order) -> tuple[str, str] | N
         shipment = db.get(Shipment, UUID(job.payload["shipment_id"]))
         if shipment is None or shipment.status != shipment_mail_status[job.kind]:
             return None
-        if job.kind == "notify_delivered" and db.scalar(
+        simulated = db.scalar(
             select(exists().where(DeliveryTrip.shipment_id == shipment.id))
-        ):
+        )
+        if job.kind == "notify_delivered" and simulated:
             text = "notify_delivered_simulated"
-    subject, body = order_mail_text[text][order_locale(order)]
+        elif job.kind == "notify_returned":
+            if simulated:
+                ride = simulated_ride[locale]
+            if db.scalar(
+                select(
+                    exists().where(
+                        RefundUnit.unit_id == OrderUnit.id,
+                        OrderUnit.shipment_id == shipment.id,
+                    )
+                )
+            ):
+                money = goods_refund[locale]
+    subject, body = order_mail_text[text][locale]
     return subject, body.format(
-        names=", ".join(dict.fromkeys(names)), reason=job.payload.get("reason", "")
+        names=", ".join(dict.fromkeys(names)),
+        reason=job.payload.get("reason", ""),
+        ride=ride,
+        money=money,
     )
 
 

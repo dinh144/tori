@@ -228,6 +228,12 @@ def main() -> None:
         help="add labelled demo orders, workshop bookings and stock receipts once",
     )
     parser.add_argument(
+        "--desk-samples",
+        action="store_true",
+        help="after --activity, on a local demo only: open returns, visits and "
+        "made-up fit evidence for the staff desk",
+    )
+    parser.add_argument(
         "--until",
         type=date.fromisoformat,
         help="with --activity: the day the history ends, YYYY-MM-DD (default today)",
@@ -244,6 +250,22 @@ def main() -> None:
         help="with --activity: the size of the history in orders",
     )
     args = parser.parse_args()
+    if args.desk_samples:
+        from tori.demo_activity import real_rows
+        from tori.demo_desk import seed_desk
+
+        with Session(database_engine()) as db, db.begin():
+            if found := real_rows(db):
+                raise SystemExit(
+                    f"This database has {found} of real customers, so nothing was "
+                    "changed."
+                )
+            pairs, bikes = seed_desk(db)
+        print(
+            f"Demonstration data only: added {pairs} fit pairs nobody measured, and "
+            f"{bikes} bikes with a workshop visit and an open return."
+        )
+        return
     if args.activity:
         from tori.demo_activity import real_rows, seed_activity
 

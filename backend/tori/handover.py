@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -13,6 +13,7 @@ from pydantic import (
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session
 
+from tori.accents import fold
 from tori.admin_audit import audit_change
 from tori.catalogue import (
     catalogue_poster,
@@ -71,6 +72,7 @@ from tori.models import (
 from tori.order_access import customer, mutation
 from tori.rates import database_time
 from tori.spec_fit import specification_fit
+from tori.workshop import service_names
 
 router = APIRouter()
 TextValue = Annotated[
@@ -490,6 +492,63 @@ def cards(db: Session, order: Order, active: bool) -> list[dict[str, Any]]:
         if when and (not active or bike.disposition == "active"):
             result.append(card(db, order, bike, line, when))
     return result
+
+
+class CompletedVisit(BaseModel):
+    id: UUID
+    name_en: str
+    name_vi: str
+    starts_at: datetime
+    customer_name: str | None
+
+
+@router.get("/admin/units/{unit_id}/completed-visits")
+def completed_visits(
+    unit_id: UUID,
+    request: Request,
+    response: Response,
+    db: SessionDep,
+    q: Annotated[str, Query(max_length=320)] = "",
+) -> list[CompletedVisit]:
+    """The visits that `append` takes as evidence for this unit."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db)
+        unit = db.get(OrderUnit, unit_id)
+        if unit is None:
+            raise missing()
+        store = handover_store(unit)
+        require_store(actor, store)
+        name = Order.snapshot["contact"]["name"].astext
+        rows = db.execute(
+            select(Booking, name)
+            .join(BookingUnit, BookingUnit.booking_id == Booking.id)
+            .join(Order, Order.id == Booking.order_id)
+            .where(
+                BookingUnit.unit_id == unit_id,
+                Booking.store_id == store,
+                Booking.completed_at.is_not(None),
+            )
+            .order_by(Booking.starts_at.desc(), Booking.id)
+        )
+        visits = [
+            CompletedVisit(
+                id=booking.id,
+                **service_names(db, booking),
+                starts_at=booking.starts_at,
+                customer_name=customer,
+            )
+            for booking, customer in rows
+        ]
+        # One unit has a handful of visits, so they are searched here.
+        return [
+            visit
+            for visit in visits
+            if fold(q.strip())
+            in fold(
+                f"{visit.id} {visit.name_vi} {visit.name_en} {visit.customer_name or ''}"
+            )
+        ]
 
 
 @router.get("/orders/{order_id}/handover")

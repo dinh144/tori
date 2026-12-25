@@ -26,7 +26,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.addInitScript((v) => localStorage.setItem("tori-locale", v ? "vi" : "en"), vi);
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.route(`**/api/orders/${order}`, (route) => route.fulfill({ json: {
-      id: order, state: "kept", revision: 4, currency: "VND", total_minor: 100, fee_minor: 0, discount_minor: 0,
+      id: order, state: "kept", payment_status: "paid", revision: 4, currency: "VND", total_minor: 100, fee_minor: 0, discount_minor: 0,
       appointment: null, pickup_store_id: null, can_book: false, lines: [], units: [], shipments: [], workshop: [], transfers: [], refunds: [],
       aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] },
     } }));
@@ -110,7 +110,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const unit = { unit_id: "one", line_id: "bike", ordinal: 1, name: "Giant Escape Disc 2", size: "M", received_at: "2026-12-20T03:00:00Z", serial: "K1234",
       saved_with_order: true, terms: [{ ...frame, ends_on: "2031-12-20" }], requests: [] as object[], can_request: true, can_record_serial: false, next_steps: [] as string[] };
     await page.route(`**/api/orders/${order}`, (route) => route.fulfill({ json: {
-      id: order, state: "kept", revision: 4, currency: "VND", total_minor: 100, fee_minor: 0, discount_minor: 0,
+      id: order, state: "kept", payment_status: "paid", revision: 4, currency: "VND", total_minor: 100, fee_minor: 0, discount_minor: 0,
       appointment: null, pickup_store_id: null, can_book: false, lines: [], units: [], shipments: [], workshop: [], transfers: [], refunds: [],
       aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] },
     } }));

@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
-import type { Locale } from "./api";
+import { formatPrice, type Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { ConfirmButton } from "./confirm-button";
 import { rewardNumber, type Wallet } from "./rewards";
 import { request, RequestError, requestError, useAdminData } from "./staff-request";
+import type { TradeIn } from "./trade-in";
 
 /** One action at a time, its result in words, and the sign-in page once the session has ended. */
 function useAction(locale: Locale) {
@@ -140,13 +141,21 @@ function DeletionSection({ locale }: { locale: Locale }) {
   const { data: wallet, error: walletError } = useAdminData<Wallet>("/me/rewards");
   const waiting = wallet?.waiting.reduce((sum, { points }) => sum + points, 0) ?? 0;
   const lost = (wallet?.balance ?? 0) + waiting;
-  const loss = lost > 0 && (vi
+  const { data: tradeIns, error: tradeInError } = useAdminData<TradeIn[]>("/me/trade-ins");
+  const credits = (tradeIns ?? []).filter((row) => row.usable && row.received_order_id).map((row) => {
+    const credit = formatPrice(row.credit_vnd ?? 0, locale, "VND");
+    return vi
+      ? `Khoản thu cũ bạn sẽ mất: ${credit}. Cửa hàng đã nhận xe cũ của bạn (${row.bike}). Nếu không muốn mất, hãy dùng khoản này trước hoặc nhắn cho cửa hàng ở trang Hỗ trợ.`
+      : `Trade-in credit you will lose: ${credit}. The store already has your old bike (${row.bike}). To keep the credit, use it first or write to us on the Support page.`;
+  });
+  const points = lost > 0 && (vi
     ? `Số điểm thưởng bạn sẽ mất: ${rewardNumber(lost, locale)}${waiting ? ` (gồm ${rewardNumber(waiting, locale)} điểm đang chờ)` : ""}.`
     : `Reward points you will lose: ${rewardNumber(lost, locale)}${waiting ? ` (including ${rewardNumber(waiting, locale)} still waiting)` : ""}.`);
+  const loss = [points, ...credits].filter(Boolean).join(" ");
   return <section aria-labelledby="deletion-title">
     <h2 id="deletion-title">{vi ? "Xóa tài khoản" : "Delete my account"}</h2>
     {message}
-    {!data || !wallet ? <LoadState locale={locale} error={error || walletError} /> : data.requested_at ? <>
+    {!data || !wallet || !tradeIns ? <LoadState locale={locale} error={error || walletError || tradeInError} /> : data.requested_at ? <>
       <p>{vi ? `Bạn đã gửi yêu cầu lúc ${moment(data.requested_at, locale)}. Yêu cầu đang chờ quản trị viên xác nhận. Khi được xác nhận, bạn sẽ bị đăng xuất và tài khoản không khôi phục được.` : `You sent a request on ${moment(data.requested_at, locale)}. It is waiting for an administrator. Once confirmed, you are signed out and the account cannot be restored.`}</p>
       {loss && <p><strong>{loss}</strong></p>}
       <Button variant="outline" disabled={busy} onClick={() => void run(async () => {

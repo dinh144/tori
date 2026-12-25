@@ -3,10 +3,12 @@ from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import aliased
 
+from tori.accents import fold, folded
 from tori.admin_audit import audit_change
 from tori.booking_api import (
     BookingDetail,
@@ -24,9 +26,11 @@ from tori.models import (
     Booking,
     HardwareFitEvidence,
     Inventory,
+    ProductTranslation,
     RepairLine,
     RepairQuote,
     RepairStockMovement,
+    Variant,
 )
 from tori.orders import lock_inventory, lock_variants
 from tori.rates import Moment, database_time
@@ -477,6 +481,93 @@ def get_staff_quote(
     booking_id: UUID, request: Request, response: Response, db: Database
 ) -> QuoteView:
     return read_quote(booking_id, request, response, db, staff=True)
+
+
+class RepairPart(BaseModel):
+    variant_id: int
+    sku: str
+    name: str
+    options: dict[str, str]
+    lot: str
+    available: int
+    fit_evidence_id: int | None
+    fits: str | None
+
+
+@router.get("/admin/repair-parts/{store_id}")
+def repair_parts(
+    store_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
+    request: Request,
+    response: Response,
+    db: Database,
+    q: Annotated[str, Query(max_length=200)] = "",
+    locale: Literal["vi", "en"] = "vi",
+) -> list[RepairPart]:
+    """Parts on the shelf of this store, once per bike or part they are known to fit."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        require_store(staff_user(request, db), store_id)
+        host = aliased(Variant)
+        query = (
+            select(
+                Inventory,
+                Variant,
+                ProductTranslation.name,
+                HardwareFitEvidence.id,
+                host.sku,
+            )
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .outerjoin(
+                ProductTranslation,
+                and_(
+                    ProductTranslation.product_id == Variant.product_id,
+                    ProductTranslation.locale == locale,
+                ),
+            )
+            .outerjoin(
+                HardwareFitEvidence,
+                and_(
+                    HardwareFitEvidence.attachment_variant_id == Variant.id,
+                    HardwareFitEvidence.attachment_lot == Inventory.lot,
+                    HardwareFitEvidence.withdrawn_at.is_(None),
+                ),
+            )
+            .outerjoin(host, host.id == HardwareFitEvidence.host_variant_id)
+            .where(
+                Inventory.store_id == store_id,
+                Variant.size.is_(None),
+                Inventory.on_hand > Inventory.held,
+            )
+        )
+        for word in fold(q).split():
+            query = query.where(
+                folded(
+                    func.concat_ws(" ", ProductTranslation.name, Variant.sku, host.sku)
+                ).contains(word, autoescape=True)
+            )
+        rows = db.execute(
+            query.order_by(
+                HardwareFitEvidence.id.is_(None),
+                ProductTranslation.name,
+                Variant.sku,
+                Inventory.lot,
+                HardwareFitEvidence.id,
+            ).limit(20)
+        ).all()
+        usable = fit_pairs(db, {str(pin) for *_, pin, _ in rows if pin is not None})
+        return [
+            RepairPart(
+                variant_id=part.id,
+                sku=part.sku,
+                name=name or part.sku,
+                options=part.options,
+                lot=stock.lot,
+                available=stock.on_hand - stock.held,
+                fit_evidence_id=pin if str(pin) in usable else None,
+                fits=fits_sku if str(pin) in usable else None,
+            )
+            for stock, part, name, pin, fits_sku in rows
+        ]
 
 
 @router.post("/bookings/{booking_id}/consent", dependencies=mutation)

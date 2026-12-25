@@ -21,6 +21,7 @@ async function open(page: Page, locale: "vi" | "en", hasPassword = true, role = 
   await page.route("**/api/me/password", (route) => route.request().method() === "GET" ? route.fulfill({ json: { set: hasPassword } }) : route.fallback());
   await page.route("**/api/me/deletion", (route) => route.request().method() === "GET" ? route.fulfill({ json: { requested_at: null } }) : route.fallback());
   await page.route("**/api/me/rewards", (route) => route.fulfill({ json: { balance: 0, terms: null, waiting: [], next_expiry: null, entries: [] } }));
+  await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/me/sessions", (route) => route.request().method() === "GET" ? route.fulfill({ json: devices }) : route.fallback());
 }
 
@@ -204,6 +205,36 @@ test("the points a deletion takes are counted before the request is sent", async
   }
   // Without the count there is no button to press.
   await page.route("**/api/me/rewards", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/account/security");
+  await expect(page.getByRole("region", { name: "Delete my account" }).getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Request deletion" })).toHaveCount(0);
+});
+
+test("a credit for an old bike the shop has is named before the deletion is asked for", async ({ page }) => {
+  const credit = { id: "t1", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "quoted", credit_vnd: 2_000_000, note: null, order_id: null, requested_at: "2026-12-01T02:00:00Z", expires_at: "2027-01-24T03:30:00Z", revision: 3, photo_ids: [], usable: true, received_order_id: "3f0e8c1a-5b7d-4a52-9c7e-2d1f6b8a9e40" };
+  for (const locale of ["vi", "en"] as const) {
+    const vi = locale === "vi";
+    const text = vi ? /Khoản thu cũ bạn sẽ mất: 2\.000\.000\s₫\. Cửa hàng đã nhận xe cũ của bạn \(Old Trek\)\./ : /Trade-in credit you will lose: ₫2,000,000\. The store already has your old bike \(Old Trek\)\./;
+    await open(page, locale);
+    let rows = [credit, { ...credit, id: "t2", bike: "Still at home", received_order_id: null }, { ...credit, id: "t3", bike: "Over", usable: false }];
+    await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: rows }));
+    await page.goto("/account/security");
+    const section = page.getByRole("region", { name: vi ? "Xóa tài khoản" : "Delete my account" });
+    await expect(section.getByText(text)).toBeVisible();
+    await section.getByRole("button", { name: vi ? "Yêu cầu xóa tài khoản" : "Request deletion" }).click();
+    const question = page.getByRole("alertdialog");
+    await expect(question).toContainText(text);
+    await expect(question).toContainText(vi ? "hãy dùng khoản này trước hoặc nhắn cho cửa hàng ở trang Hỗ trợ" : "use it first or write to us on the Support page");
+    await expect(page.getByText(/Still at home|Over/)).toHaveCount(0);
+    await noOverflow(page);
+    rows = [];
+    await page.goto("/account/security");
+    await section.getByRole("button", { name: vi ? "Yêu cầu xóa tài khoản" : "Request deletion" }).click();
+    await expect(question).toBeVisible();
+    await expect(page.getByText(/Khoản thu cũ bạn sẽ mất|credit you will lose/)).toHaveCount(0);
+  }
+  // A failed list must not hide the loss.
+  await page.route("**/api/me/trade-ins", (route) => route.fulfill({ status: 503 }));
   await page.goto("/account/security");
   await expect(page.getByRole("region", { name: "Delete my account" }).getByRole("alert")).toBeVisible();
   await expect(page.getByRole("button", { name: "Request deletion" })).toHaveCount(0);

@@ -128,9 +128,9 @@
   {
     "key": "delivery",
     "title_vi": "Giao tới đâu, mấy ngày, phí ship",
-    "body_vi": "Bạn chọn tỉnh, thành trong danh sách ở bước Nhận hàng; phí giao tính theo khu vực và tổng cân nặng. Phí và ngày dự kiến giao hiện ở bước Kiểm tra đơn trước khi trả tiền, bạn không tự chọn được ngày giao. Web không có chính sách miễn phí giao theo giá trị đơn; muốn không mất phí thì nhận tại cửa hàng.",
+    "body_vi": "Bạn chọn tỉnh, thành trong danh sách ở bước Nhận hàng; phí giao tính theo khu vực và tổng cân nặng. Phí và ngày dự kiến giao hiện ở bước Kiểm tra đơn trước khi trả tiền, bạn không tự chọn được ngày giao. Web không có chính sách miễn phí giao theo giá trị đơn; muốn không mất phí thì nhận tại cửa hàng. Mỗi kiện được giao tối đa 2 lần. Nếu không gặp bạn cả 2 lần hoặc bạn từ chối nhận, kiện về cửa hàng. Nếu bạn đã trả bằng thẻ, tiền hàng được hoàn vào thẻ sau khi hàng về, còn phí giao thì không.",
     "title_en": "Delivery area, time and fee",
-    "body_en": "You pick your province or city from the list in the Fulfilment step; the fee depends on the area and the total weight. The fee and estimated date appear in the Review step before you pay, and you cannot choose the delivery date. There is no free delivery above an order value; store pickup costs nothing."
+    "body_en": "You pick your province or city from the list in the Fulfilment step; the fee depends on the area and the total weight. The fee and estimated date appear in the Review step before you pay, and you cannot choose the delivery date. There is no free delivery above an order value; store pickup costs nothing. Each shipment gets at most 2 delivery attempts. If you are missed both times, or refuse it, it goes back to the store. If you paid by card, what you paid for its items is refunded to your card once they are back, but not the delivery fee."
   },
   {
     "key": "pickup",
@@ -170,16 +170,16 @@
   {
     "key": "cancel_order",
     "title_vi": "Hủy đơn hàng",
-    "body_vi": "Mở trang đơn hàng, ở mục Hủy hàng đánh dấu Tôi muốn hủy các món hàng này rồi bấm nút hủy. Hủy được đến khi kiện hàng gửi đi hoặc bạn đến nhận, theo cả kiện hoặc toàn bộ hàng nhận tại cửa hàng, không hủy lẻ từng món. Nếu đơn trả tiền mặt chưa được trả thì không có gì phải hoàn. Với đơn đã trả, tiền chờ hoàn hiện ở mục Hoàn tiền; lịch xưởng phải hủy riêng.",
+    "body_vi": "Mở trang đơn hàng, ở mục Hủy hàng đánh dấu Tôi muốn hủy các món hàng này rồi bấm nút hủy. Hủy được đến khi kiện hàng gửi đi hoặc bạn đến nhận, theo cả kiện hoặc toàn bộ hàng nhận tại cửa hàng, không hủy lẻ từng món. Kiện đã gửi thì không hủy được nữa, nhưng bạn có thể từ chối nhận. Khi hàng về cửa hàng, tiền hàng đã trả bằng thẻ được hoàn, trừ phí giao. Nếu đơn trả tiền mặt chưa được trả thì không có gì phải hoàn. Với đơn đã trả, tiền chờ hoàn hiện ở mục Hoàn tiền; lịch xưởng phải hủy riêng.",
     "title_en": "Cancel an order",
-    "body_en": "Open the order page, under \"Cancel goods\" tick \"I want to cancel these goods\" and press the cancel button. You can cancel until the shipment is sent or you collect, a whole shipment or all pickup goods at once, not single items. If a cash order is not paid yet, there is nothing to refund. For a paid order, the amount due back shows under \"Refunds\"; workshop visits are cancelled separately."
+    "body_en": "Open the order page, under \"Cancel goods\" tick \"I want to cancel these goods\" and press the cancel button. You can cancel until the shipment is sent or you collect, a whole shipment or all pickup goods at once, not single items. A shipment already sent cannot be cancelled, but you can refuse it at the door. Once it is back at the store, what you paid by card for its items is refunded, but not the delivery fee. If a cash order is not paid yet, there is nothing to refund. For a paid order, the amount due back shows under \"Refunds\"; workshop visits are cancelled separately."
   },
   {
     "key": "refund_time",
     "title_vi": "Khi nào nhận lại tiền",
-    "body_vi": "Tiền được hoàn sau khi hủy được ghi nhận, sau khi cửa hàng nhận và kiểm tra hàng trả, hoặc khi ghi nhận vắng hẹn. Trả bằng thẻ thì tiền về đúng thẻ bạn đã dùng, còn mất bao lâu là tùy ngân hàng; Stripe không hoàn được thì cửa hàng xem lại rồi gửi lại hoặc trả bạn bằng cách khác. Nếu đơn đã trả tiền mặt thì cửa hàng hoàn bằng tiền mặt. Bạn theo dõi ở mục Hoàn tiền trên trang đơn hàng.",
+    "body_vi": "Tiền được hoàn sau khi hủy được ghi nhận, sau khi cửa hàng nhận và kiểm tra hàng trả, sau khi kiện không giao được về tới cửa hàng, hoặc khi ghi nhận vắng hẹn. Trả bằng thẻ thì tiền về đúng thẻ bạn đã dùng, còn mất bao lâu là tùy ngân hàng; Stripe không hoàn được thì cửa hàng xem lại rồi gửi lại hoặc trả bạn bằng cách khác. Nếu đơn đã trả tiền mặt thì cửa hàng hoàn bằng tiền mặt. Bạn theo dõi ở mục Hoàn tiền trên trang đơn hàng.",
     "title_en": "When refunds arrive",
-    "body_en": "A refund is made once a cancellation is recorded, once the shop has received and inspected a return, or when a no-show is recorded. A card payment goes back to the card you used, and how long it takes depends on your bank; when Stripe cannot send it, the shop looks at it and sends it again or pays you another way. If you paid in cash the shop refunds you in cash. Follow it under \"Refunds\" on the order page."
+    "body_en": "A refund is made once a cancellation is recorded, once the shop has received and inspected a return, once a shipment that could not be delivered is back at the store, or when a no-show is recorded. A card payment goes back to the card you used, and how long it takes depends on your bank; when Stripe cannot send it, the shop looks at it and sends it again or pays you another way. If you paid in cash the shop refunds you in cash. Follow it under \"Refunds\" on the order page."
   },
   {
     "key": "return",

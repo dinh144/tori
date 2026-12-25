@@ -51,7 +51,12 @@ from tori.product_photos import read_body
 from tori.rates import database_time
 from tori.return_photos import count_upload, finish_upload, photo_response
 from tori.staff_desk import order_scope, trade_in_scope
-from tori.trade_in_credit import quote_ends, quote_validity, trade_in_photos
+from tori.trade_in_credit import (
+    old_bike_order,
+    quote_ends,
+    quote_validity,
+    trade_in_photos,
+)
 
 router = APIRouter()
 
@@ -394,6 +399,8 @@ class TradeInView(BaseModel):
     revision: int
     photo_ids: list[UUID] = Field(default_factory=list)
     usable: bool = False
+    # The order the store took the old bike with.
+    received_order_id: UUID | None = None
 
 
 class StaffTradeIn(TradeInView):
@@ -414,6 +421,7 @@ def trade_in_view(db: Session, row: TradeIn) -> TradeInView:
         and row.order_id is None
         and database_time(db) < view.expires_at
     )
+    view.received_order_id = old_bike_order(db, row)
     return view
 
 
@@ -632,6 +640,9 @@ def decide_trade_in(
             or account_deleted(db, row.user_id)
         ):
             raise conflict("trade_in_closed", revision=row.revision)
+        # Declining would cost the customer the credit for a bike the store holds.
+        if action == "decline" and old_bike_order(db, row) is not None:
+            raise conflict("trade_in_received")
         # Read first: a query between the changes would split them into two updates,
         # and the second one locks the customer, who may wait for this row.
         now = database_time(db)
@@ -725,6 +736,8 @@ def refuse_handover(
         credit = db.scalar(select(TradeIn).where(TradeIn.order_id == order.id))
         if credit is None:
             raise conflict("trade_in_unavailable")
+        if old_bike_order(db, credit) is not None:
+            raise conflict("trade_in_received")
         old = credit.credit_vnd
         result = cancel_goods(
             db,

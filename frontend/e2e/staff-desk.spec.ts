@@ -206,7 +206,7 @@ test("staff announce a pickup order and its customer sees that it is ready", asy
       await route.fulfill({ status: 409, json: { detail: { code: "pickup_not_ready" } } });
     }, { times: 1 });
     await ready.press("Enter");
-    await expect(desk.getByRole("alert")).toHaveText("Không thể xác nhận thay đổi. Hãy tải lại đơn.");
+    await expect(desk.getByRole("alert")).toHaveText("Đơn này chưa đủ hàng tại cửa hàng hoặc không còn chờ khách đến nhận. Hãy tải lại đơn để xem trạng thái mới.");
     const collect = desk.getByRole("button", { name: "Xác nhận đã nhận hàng" });
     const sent: string[] = [];
     desk.on("request", (request) => { if (request.method() === "POST") sent.push(new URL(request.url()).pathname); });
