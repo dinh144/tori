@@ -1,4 +1,4 @@
-RUNNING
+DONE
 
 # N22: desktop app for the counter (issue 54), branch `claude/desktop-app`
 
@@ -60,5 +60,15 @@ The branch is not deployed. Use HTTPS after a deploy, or `localhost` on the same
 - A legal e-invoice connection. The slip says it is not a VAT invoice.
 - A plan for outages: there are no offline sales.
 
-## Checks
-Still running.
+## Checks (code: commit 05a504cc)
+- New `desktop-app.spec.ts`, desktop and phone: 8 of 8 desktop tests failed before the change. Now 16 of 16 pass, also in the headless shell that CI uses.
+- Staff, counter, cash, order and neighbouring browser tests: 484 passed, 2 skipped by the specs themselves. Again with the worker active, 226 passed.
+- Real install in Chromium 159 on Linux, by remote control: no install errors, the browser made the offer, the app opened the counter in its own window.
+- Real Caddy 2.11.9 with the changed file: right types, 404 for a missing manifest. Build passes, 41 unit tests pass.
+- Fixed on the way: the offline page waited for the browser's "online" signal, which can come too early, and then stayed. It now asks the server.
+- The other browser tests now block the worker, because it could hide requests that they replace.
+
+## Not checked
+- Windows, macOS, Safari, Edge, Firefox, a real printer or scanner, and the browser's own install dialog.
+- Backend tests (no backend change), the home, bike and 3D browser tests, and GitHub CI (it does not run on a push without a pull request).
+- The branch merges with `main` (45e32550) without conflicts; that merge was not built or tested.
