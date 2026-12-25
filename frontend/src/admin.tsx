@@ -16,6 +16,7 @@ import type { Locale } from "./api";
 import { AdminMenu, AdminNav } from "./admin-nav";
 import { AdminCsv } from "./admin-csv";
 import { AdminPointOffers } from "./admin-point-offers";
+import { AdminPrices } from "./admin-prices";
 import { AdminRewards } from "./admin-rewards";
 import { clearDraft } from "./checkout-draft";
 import { StaffOrder, StaffOrders } from "./staff-orders";
@@ -343,6 +344,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/revenue" element={profile.role === "admin" ? <StaffRevenue locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/assistant" element={profile.role === "admin" ? <AssistantSettings locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/discounts" element={profile.role === "admin" ? <AdminDiscounts locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/price-suggestions" element={profile.role === "admin" ? <AdminPrices locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/audit" element={profile.role === "admin" ? <StaffAudit locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/products" element={<ProductList locale={locale} />} />
           <Route path="/admin/products/:slug" element={<ProductEditor locale={locale} role={profile.role} />} />
