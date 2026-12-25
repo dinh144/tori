@@ -553,7 +553,8 @@ def test_demo_views_are_marked_and_the_same_on_a_rerun(
         db.execute(delete(ProductView))
     seed_views(engine, history, until)
     assert demo_views() == first
-    # The popular order is not simply the default one.
+    # In a demo shop the popular order is not simply the default one.
+    monkeypatch.setenv("TORI_DEMO_SHOP", "1")
     popular = [
         card["slug"]
         for card in TestClient(app)

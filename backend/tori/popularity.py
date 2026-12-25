@@ -3,6 +3,7 @@
 The score stays on the server: no answer to a customer holds it or its parts.
 """
 
+import os
 import re
 import secrets
 from datetime import date, datetime, time, timedelta
@@ -23,6 +24,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import insert
 
+from tori.account_mail import by_demo_customer
 from tori.auth import client_address, require_origin
 from tori.db import Database
 from tori.models import (
@@ -114,8 +116,14 @@ def count_view(slug: str, request: Request, db: Database) -> None:
                 visits.discard(visit)
 
 
+def demo_shop() -> bool:
+    """The whole shop is a demonstration, so simulated people rank its goods too."""
+    return os.environ.get("TORI_DEMO_SHOP") == "1"
+
+
 def popularity() -> Subquery:
     """Views and paid orders of the last days, one row for each product with any."""
+    demo = demo_shop()
     first = datetime.now(local_time).date() - timedelta(days=recent_days - 1)
     returned = exists().where(ReturnClaim.unit_id == OrderUnit.id)
     ordered = (
@@ -130,13 +138,14 @@ def popularity() -> Subquery:
             >= datetime.combine(first, time(), local_time),
             # Paying and cancelling is free, so an item that never left gives no point.
             or_(OrderUnit.disposition == "active", returned),
+            literal(demo) | ~by_demo_customer(),
         )
         .distinct()
         .subquery()
     )
     parts = union_all(
         select(ProductView.product_id, ProductView.views.label("points")).where(
-            ProductView.day >= first
+            ProductView.day >= first, literal(demo) | ~ProductView.demo
         ),
         select(ordered.c.product_id, literal(1)),
     ).subquery()

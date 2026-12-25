@@ -18,10 +18,11 @@ from test_checkout import headers, origin, staff_login
 from test_rewards import capture, card_order, collect, return_unit
 
 from tori import popularity
+from tori.account_mail import demo_activity_domain
 from tori.catalogue import BikeCard, BikeDetail
 from tori.db import database_engine
 from tori.main import app
-from tori.models import Order, Product, ProductTranslation, ProductView, Variant
+from tori.models import Order, Product, ProductTranslation, ProductView, User, Variant
 from tori.rates import local_time
 
 pytestmark = test_checkout.pytestmark
@@ -162,6 +163,7 @@ def test_popular_sort_adds_recent_views_and_paid_orders(
 ) -> None:
     buyer, sold, stores = checkout_data
     monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    monkeypatch.setenv("TORI_DEMO_SHOP", "1")
     today = datetime.now(local_time).date()
     # The sold bike's slug is hexadecimal: no first letter in common, as the database skips "-" in its order.
     unseen, seen, faded = (f"{name}-{uuid4().hex}" for name in ("x", "y", "z"))
@@ -202,7 +204,7 @@ def test_popular_sort_adds_recent_views_and_paid_orders(
         db.add_all(
             [
                 ProductView(day=today, product_id=ids[seen], views=1),
-                # Demonstration views count as well.
+                # Demonstration views count as well in a demo shop.
                 ProductView(day=last_day, product_id=ids[seen], views=1, demo=True),
                 ProductView(day=today, product_id=ids[sold], views=2),
                 ProductView(
@@ -276,6 +278,47 @@ def test_a_cancelled_order_gives_no_point_and_a_returned_one_keeps_it(
     collect(admin, order_id)
     return_unit(buyer, admin, order_id, 0)
     assert score() == 1
+
+
+def test_demo_orders_and_views_count_only_in_a_demo_shop(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buyer, _, sku, stores = shop
+
+    def score() -> int:
+        popular = popularity.popularity()
+        with Session(database_engine()) as db:
+            return (
+                db.scalar(
+                    select(popular.c.score)
+                    .join(Product, Product.id == popular.c.product_id)
+                    .where(Product.slug == sku)
+                )
+                or 0
+            )
+
+    monkeypatch.delenv("TORI_DEMO_SHOP", raising=False)
+    order_id = card_order(buyer, sku, stores[0])
+    capture(order_id)
+    assert score() == 1
+    with Session(database_engine()) as db, db.begin():
+        order = db.get_one(Order, order_id)
+        person = User(email=f"{uuid4().hex}@{demo_activity_domain}", password_hash="x")
+        db.add(person)
+        db.flush()
+        buyer_id, order.principal = order.principal, person.id
+        product = db.scalars(select(Product).where(Product.slug == sku)).one()
+        today = datetime.now(local_time).date()
+        db.add(ProductView(day=today, product_id=product.id, views=4, demo=True))
+        db.add(ProductView(day=today, product_id=product.id, views=2))
+    try:
+        assert score() == 2
+        monkeypatch.setenv("TORI_DEMO_SHOP", "1")
+        assert score() == 7
+    finally:
+        # Other tests expect a shop without demo orders.
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(Order, order_id).principal = buyer_id
 
 
 def test_no_answer_tells_customers_a_count() -> None:

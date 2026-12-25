@@ -11,7 +11,7 @@ from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 import httpx
-from sqlalchemy import Engine, exists, func, or_, select
+from sqlalchemy import ColumnElement, Engine, exists, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -656,6 +656,15 @@ def main() -> None:
 
 def is_demo_activity(email: str) -> bool:
     return email.lower().endswith("@" + demo_activity_domain)
+
+
+def by_demo_customer() -> ColumnElement[bool]:
+    """Holds for an order that a customer of `python -m tori.demo --activity` placed."""
+    return Order.principal.in_(
+        select(User.id).where(
+            func.lower(User.email).endswith("@" + demo_activity_domain)
+        )
+    )
 
 
 def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
