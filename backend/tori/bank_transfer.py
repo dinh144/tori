@@ -1,6 +1,6 @@
 """Paying by bank transfer: the shop's account and what an order asks the customer for.
 
-Off unless every setting is present. `tori.sepay` hears of the money.
+Off unless every setting is present and the account is one of SePay's test mode. `tori.sepay` hears of the money.
 """
 
 import os
@@ -17,8 +17,9 @@ from sqlalchemy.orm import Session
 from tori.models import BankTransfer, Order, Payment, Refund
 from tori.vietqr import transfer_qr
 
-# One instant transfer through NAPAS stays under 500 million VND.
-max_transfer = 499_999_999
+# SePay gives virtual accounts of this form in its test mode only, never a live one:
+# https://developer.sepay.vn/en/tien-ich-khac/test-mode/tao-va
+test_account = re.compile(r"SBSEPAY[0-9A-Z]{12}")
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ def bank_account() -> BankAccount | None:
     )
     if (
         re.fullmatch(r"[0-9]{6}", found.bin)
-        and re.fullmatch(r"[0-9A-Za-z]{1,19}", found.number)
+        and test_account.fullmatch(found.number)
         and found.bank
         and found.holder
         and len(webhook_secret()) >= 16

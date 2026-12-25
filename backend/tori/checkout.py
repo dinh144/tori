@@ -21,7 +21,7 @@ from tori.auth import (
     token_hash,
 )
 from tori.availability import sellable_quantity
-from tori.bank_transfer import bank_account, max_transfer
+from tori.bank_transfer import bank_account
 from tori.catalogue import RateView
 from tori.db import Database
 from tori.delivery_estimate import StoreEstimate, estimate
@@ -1546,7 +1546,8 @@ def quote_view(
             + sum(row.net_minor > 0 for row in services),
         )
     elif data.payment_method == "bank_transfer":
-        if not 0 < total <= max_transfer:
+        # Above it an order needs a deposit, which only the card way asks for.
+        if not 0 < total <= charge_maximum:
             raise conflict("bank_transfer_ineligible", revision=cart.revision)
     elif reason := cash_refusal(cart, data, allocations, services, total, transfer):
         raise conflict("cash_ineligible", revision=cart.revision, reason=reason)

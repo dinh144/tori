@@ -175,7 +175,7 @@ Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hìn
 | Tính năng | Điền vào `.env.prod` | Đăng ký ở trang dịch vụ |
 |---|---|---|
 | Thẻ Stripe | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `VITE_STRIPE_PUBLISHABLE_KEY` | Webhook `https://<SITE>/api/webhooks/stripe` |
-| Chuyển khoản VietQR (SePay chế độ thử) | `TORI_BANK_BIN`, `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER`, `SEPAY_WEBHOOK_SECRET`; không bắt buộc: `SEPAY_API_TOKEN` | Webhook `https://<SITE>/api/webhooks/sepay`, kiểu HMAC-SHA256, JSON |
+| Chuyển khoản VietQR (SePay chế độ thử) | `TORI_BANK_BIN`, `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER`, `SEPAY_WEBHOOK_SECRET`; không bắt buộc: `SEPAY_API_TOKEN`. `TORI_BANK_ACCOUNT` phải là tài khoản ảo của chế độ thử (`SBSEPAY` và 12 ký tự) | Webhook `https://<SITE>/api/webhooks/sepay`, kiểu HMAC-SHA256, JSON |
 | Gửi mail | `MAILTRAP_API_TOKEN`, `MAILTRAP_SANDBOX_ID` | |
 | Đăng nhập Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://<SITE>/api/auth/google/callback` |
 | Đăng nhập Facebook | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | `https://<SITE>/api/auth/facebook/callback` |

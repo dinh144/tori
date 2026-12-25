@@ -18,7 +18,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from test_account_data import signed_in_ago
-from test_cash import cash_headers, delivery_zone, restock, sign_in
+from test_cash import cash_headers, delivery_zone, sign_in
 from test_checkout import (
     audit_actions,
     audit_mark,
@@ -51,7 +51,7 @@ pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
 Data = tuple[TestClient, str, list[int]]
 secret = "test-only-webhook-secret"
-account = "0123456789"
+account = "SBSEPAYTEST00000001"
 price = 6_500_125
 hook = "/api/webhooks/sepay"
 
@@ -175,6 +175,9 @@ def stock(sku: str, store: int) -> tuple[int, int]:
         ("TORI_BANK_NAME", ""),
         ("TORI_BANK_ACCOUNT", ""),
         ("TORI_BANK_ACCOUNT", "01234 5678"),
+        # Accounts that can hold real money.
+        ("TORI_BANK_ACCOUNT", "0123456789"),
+        ("TORI_BANK_ACCOUNT", "96247SEPAYVA0123456"),
         ("TORI_BANK_HOLDER", ""),
         ("SEPAY_WEBHOOK_SECRET", ""),
         ("SEPAY_WEBHOOK_SECRET", "short"),
@@ -715,12 +718,12 @@ def test_the_database_refuses_a_bank_order_in_dollars(checkout_data: Data) -> No
             db.commit()
 
 
-def test_a_total_above_one_instant_transfer_is_refused(checkout_data: Data) -> None:
+def test_a_total_above_one_card_charge_is_refused(checkout_data: Data) -> None:
     client, sku, stores = checkout_data
-    test_checkout.set_price(sku, 500_000_000)
+    test_checkout.set_price(sku, 100_000_000)
     with pytest.raises(AssertionError, match="bank_transfer_ineligible"):
         terms(client, sku, stores[0])
-    test_checkout.set_price(sku, 499_999_999)
+    test_checkout.set_price(sku, 99_999_999)
     terms(client, sku, stores[0])
 
 
@@ -741,31 +744,23 @@ def test_a_bank_order_holds_stock_half_an_hour_and_leaves_stripe_no_job(
         )
 
 
-def test_a_total_above_one_card_charge_is_transferred_in_full_without_a_deposit(
-    checkout_data: Data,
-) -> None:
+def test_a_bank_transfer_does_not_get_around_the_deposit(checkout_data: Data) -> None:
     client, sku, stores = checkout_data
-    restock(sku, 3)
-    with Session(database_engine()) as db, db.begin():
-        db.scalars(
-            select(Variant).where(Variant.sku == sku)
-        ).one().price_vnd = 120_158_574
-    body = pay_request(
-        client,
-        sku,
-        3,  # More than the two pieces of an order that is paid on receipt.
-        pickup_store_id=stores[0],
-        pickup_slot_id=pickup_slot(stores[0]),
-        payment_method="bank_transfer",
-    ) | {"payment_method": "bank_transfer"}
-    placed = client.post("/api/orders", headers=cash_headers("full"), json=body)
-    assert placed.status_code == 201, placed.text
-    order_id = UUID(placed.json()["order_id"])
-    seen = client.get(f"/api/orders/{order_id}").json()
-    assert (seen["deposit_minor"], seen["cash"]) == (0, None)
-    assert seen["bank"]["amount_minor"] == 3 * 120_158_574
-    report(client, payload(transfer_text(order_id), 3 * 120_158_574))
-    assert state(order_id) == ("kept", "captured")
+    test_checkout.set_price(sku, 120_158_574)
+    with pytest.raises(AssertionError, match="bank_transfer_ineligible"):
+        terms(client, sku, stores[0])
+    cart = client.get("/api/cart").json()
+    offered = client.post(
+        "/api/quotes/preview",
+        headers=headers,
+        json={
+            "checkout_id": cart["checkout_id"],
+            "revision": cart["revision"],
+            "locale": "vi",
+            "pickup_store_id": stores[0],
+        },
+    ).json()
+    assert offered["deposit_minor"] == 12_016_000
 
 
 def test_the_payment_status_follows_the_right_transfer_not_a_wrong_one(

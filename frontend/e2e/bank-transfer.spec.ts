@@ -21,7 +21,7 @@ async function accessible(page: Page, name: string) {
 let sent = Date.now();
 /** What SePay sends when money comes in, signed as its documentation says. */
 async function transfer(page: Page, content: string, amount: number) {
-  const body = JSON.stringify({ id: ++sent, gateway: "MBBank", transactionDate: "2026-12-25 10:30:00", accountNumber: "0123456789", subAccount: null, code: null, content, transferType: "in", description: "", transferAmount: amount, accumulated: 0, referenceCode: `SB${sent}` });
+  const body = JSON.stringify({ id: ++sent, gateway: "MBBank", transactionDate: "2026-12-25 10:30:00", accountNumber: "SBSEPAYE2E000000001", subAccount: null, code: null, content, transferType: "in", description: "", transferAmount: amount, accumulated: 0, referenceCode: `SB${sent}` });
   const stamp = String(Math.floor(Date.now() / 1000));
   const answer = await page.request.post("/api/webhooks/sepay", {
     headers: { "Content-Type": "application/json", "X-SePay-Timestamp": stamp, "X-SePay-Signature": `sha256=${createHmac("sha256", secret).update(`${stamp}.${body}`).digest("hex")}` },
@@ -65,7 +65,7 @@ for (const locale of ["vi", "en"] as const) test(`a guest pays by bank transfer 
   const pay = page.getByRole("region", { name: vi ? "Chuyển khoản để thanh toán" : "Pay by bank transfer" });
   await expect(pay.getByRole("img", { name: vi ? /Mã VietQR/ : /VietQR code/ })).toBeVisible();
   await expect(pay).toContainText(vi ? "Đừng chuyển tiền thật" : "Do not send real money");
-  for (const words of ["Test Bank", "0123456789", "TORI TEST", order.bank.content]) await expect(pay).toContainText(words);
+  for (const words of ["Test Bank", "SBSEPAYE2E000000001", "TORI TEST", order.bank.content]) await expect(pay).toContainText(words);
   await expect(page.getByRole("link", { name: vi ? "Tiếp tục thanh toán bằng thẻ" : "Resume card payment" })).toHaveCount(0);
   await accessible(page, `pay-${locale}`);
 

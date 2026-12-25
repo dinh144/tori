@@ -71,7 +71,7 @@ def capture(order_id: UUID, request: Request, db: Database) -> dict[str, str]:
 bank_settings = {
     "TORI_BANK_BIN": "970422",
     "TORI_BANK_NAME": "Test Bank",
-    "TORI_BANK_ACCOUNT": "0123456789",
+    "TORI_BANK_ACCOUNT": "SBSEPAYE2E000000001",
     "TORI_BANK_HOLDER": "TORI TEST",
     "SEPAY_WEBHOOK_SECRET": "e2e-only-webhook-secret",
 }
