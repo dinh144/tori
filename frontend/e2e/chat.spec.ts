@@ -290,3 +290,27 @@ test("scrolls to the newest question also in a long talk", async ({ page }) => {
   await hear("done", done);
   await expect(panelOf(page).getByText("Câu mới nhất")).toBeInViewport();
 });
+
+for (const [code, vi] of [["no_model", true], ["disabled", false]] as const) {
+  test(`a shop whose AI is off says so in place of busy (${code})`, async ({ page }) => {
+    await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), vi ? "vi" : "en");
+    const { hear } = await chatServer(page);
+    await page.goto("/gear");
+    await page.getByRole("button", { name: vi ? "Trò chuyện với Tori" : "Chat with Tori" }).click();
+    const panel = page.getByRole("dialog");
+    const question = panel.getByRole("textbox");
+    const off = vi ? "Trợ lý AI đang tắt, cửa hàng trả lời bằng các câu có sẵn." : "The AI assistant is off, so the shop shows its stored answers.";
+    await question.fill("?");
+    await question.press("Enter");
+    await hear("notice", { code });
+    await hear("text", "7.");
+    await hear("done", { ...done, mode: "fallback" });
+    await expect(panel.getByText(`${off} ${vi ? "Đây là câu trả lời có sẵn gần nhất của cửa hàng." : "This is the closest answer that the shop has ready."}`, { exact: true })).toBeVisible();
+    await question.fill("??");
+    await question.press("Enter");
+    await hear("notice", { code });
+    await hear("done", { ...done, mode: "fallback" });
+    await expect(panel.getByRole("alert")).toHaveText(`${off} ${vi ? "Chưa có câu nào khớp với câu hỏi này, bạn hãy dùng bộ lọc xe hoặc hỏi nhân viên." : "None matches this question yet, so try the bike filter or ask staff."}`);
+    await expect(panel.getByRole("button", { name: vi ? "Hỏi lại" : "Ask again" })).toHaveCount(0);
+  });
+}

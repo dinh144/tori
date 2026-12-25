@@ -27,6 +27,7 @@ QueueStep = Literal["pick", "dispatch", "receive", "waiting_transfer", "collect"
 
 class PickupQueueItem(BaseModel):
     order_id: UUID
+    customer_name: str | None
     step: QueueStep
     state: str
     due_at: datetime | None
@@ -93,12 +94,20 @@ def pickup_queue(
             else_=OrderUnit.disposition,
         )
         due = case((handover, PickupSlot.starts_at))
-        unpaid = Payment.state == "cash_due"
-        unpaid_vnd = case((unpaid, Payment.expected_minor))
+        unpaid = Payment.state.in_(("cash_due", "deposit_paid"))
+        unpaid_vnd = case(
+            (
+                Payment.state == "deposit_paid",
+                Order.total_minor - Payment.expected_minor,
+            ),
+            (unpaid, Payment.expected_minor),
+        )
         pay_by = case((unpaid, Order.deadline))
+        customer = Order.snapshot["contact"]["name"].astext
         rows = db.execute(
             select(
                 Order.id,
+                customer,
                 step,
                 state,
                 due,
@@ -141,6 +150,7 @@ def pickup_queue(
             items=[
                 PickupQueueItem(
                     order_id=order_id,
+                    customer_name=name,
                     step=stage,
                     state=status,
                     due_at=due_at,
@@ -149,6 +159,6 @@ def pickup_queue(
                     unpaid_vnd=amount,
                     pay_by=deadline,
                 )
-                for order_id, stage, status, due_at, sku, quantity, amount, deadline in rows
+                for order_id, name, stage, status, due_at, sku, quantity, amount, deadline in rows
             ],
         )

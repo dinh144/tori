@@ -147,9 +147,15 @@ export function Support({ locale }: { locale: Locale }) {
 
   return <section className="support">
     <h1>{vi ? "Hỗ trợ trực tuyến" : "Live support"}</h1>
-    {signedOut && <p><Link to="/account/login">{vi ? "Đăng nhập" : "Sign in"}</Link>
-      {vi ? " hoặc " : " or "}<Link to="/account/order-access">{vi ? "mở đơn hàng" : "open your guest order"}</Link>
-      {vi ? " để trò chuyện." : " to start chatting."}</p>}
+    {signedOut && <div className="support-room"><div className="support-intro"><BirdMark />
+      <h2>{vi ? "Trò chuyện với nhân viên cần đăng nhập" : "Chatting with staff needs a sign-in"}</h2>
+      <p>{vi ? "Đăng nhập, hoặc mở đơn hàng bạn đã đặt không cần tài khoản rồi quay lại trang này." : "Sign in, or open an order you placed without an account and come back to this page."}</p>
+      <div className="support-ways">
+        <Button render={<Link to="/account/login" state={{ next: "/support", threadId: state?.threadId, shoppingChat: state?.shoppingChat }} />}>{vi ? "Đăng nhập để trò chuyện" : "Sign in to chat"}</Button>
+        <Button variant="outline" render={<Link to="/account/order-access" />}>{vi ? "Mở đơn hàng đã đặt" : "Open your guest order"}</Button>
+      </div>
+      <p>{vi ? "Không cần tài khoản: " : "No account needed: "}<Link className="link" to="/test-ride">{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Link> · <Link className="link" to="/workshop">{vi ? "Kiểm tra xe miễn phí" : "Free repair assessment"}</Link></p>
+    </div></div>}
     {offline && <p role="status" className="notice" data-tone="info">{vi ? "Đang kết nối lại…" : "Reconnecting…"}</p>}
     {!inbox && !signedOut && !offline && <Loading locale={locale} />}
     {inbox && <>

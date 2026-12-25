@@ -18,6 +18,7 @@ from tori.auth import (
     account_failures,
     address_attempts,
     login_provider,
+    oauth_user,
     passwords,
     session_cookie,
     token_hash,
@@ -616,3 +617,32 @@ def test_inactive_account_cannot_login_or_use_oauth(
     assert limited.headers["location"] == "/account/login?oauth_error=rate_limited"
     assert client.cookies.get("__Host-tori-google") is None
     assert client.cookies.get("__Host-tori") is None
+
+
+def test_a_provider_identity_opens_only_its_own_account(
+    account: tuple[str, TestClient],
+) -> None:
+    one, two = f"{account[0]}-1", f"{account[0]}-2"
+    with Session(database_engine()) as db:
+        owners = {}
+        for key in (("google", one), ("google", two), ("facebook", one)):
+            user = User(email=f"{uuid4().hex}@example.test")
+            db.add(user)
+            db.flush()
+            db.add(Identity(provider=key[0], subject=key[1], user_id=user.id))
+            owners[key] = user
+        db.flush()
+        assert all(oauth_user(db, *key) is user for key, user in owners.items())
+        assert oauth_user(db, "facebook", two) is None
+
+
+def test_an_expired_session_opens_nothing(account: tuple[str, TestClient]) -> None:
+    email, client = account
+    assert sign_in(client, email, "test-password").status_code == 200
+    paths = ("/api/me", "/api/me/orders")
+    assert [client.get(path).status_code for path in paths] == [200, 200]
+    with Session(database_engine()) as db, db.begin():
+        user_id = db.scalars(select(User.id).where(User.email == email)).one()
+        mine = select(LoginSession).where(LoginSession.user_id == user_id)
+        db.scalars(mine).one().expires_at = datetime.now(UTC)
+    assert [client.get(path).status_code for path in paths] == [401, 401]

@@ -170,9 +170,12 @@ def product_warranty(slug: str, db: Database) -> list[Term]:
 
 
 def purchased(db: Session, order: Order, unit: OrderUnit) -> datetime | None:
-    """When the order was paid: cash at the hand-over, a card when it was placed."""
+    """When the order was paid in full: at the hand-over, or by card when it was placed."""
     payment = db.get(Payment, order.id)
-    if payment is not None and payment.method.startswith("cash_"):
+    if payment is not None and (
+        payment.method.startswith("cash_")
+        or payment.state in ("deposit_paid", "cash_received", "void")
+    ):
         return received(db, order, unit)
     # shortcut: no capture time is stored, so a card counts from the order (charged
     # within the 30-minute hold); store the capture time if a day's gap ever matters.

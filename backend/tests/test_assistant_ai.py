@@ -518,6 +518,33 @@ def test_without_a_model_the_closest_answer_is_shown(
     assert of(events, "text") == ["Bạn trả được trong 9 ngày."]
 
 
+def test_without_a_model_haggling_brings_no_unrelated_bikes(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sku, _ = shop
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    rename(sku, "Muc-Off Wash")
+    question, body = "Can you give me 20% off?", "I cannot haggle."
+    source = "answer:bargain"
+    with Session(database_engine()) as db, db.begin():
+        db.merge(
+            KnowledgeAnswer(key="bargain", title_vi="Giá", body_vi=body, published=True)
+        )
+        db.execute(delete(KnowledgeText).where(KnowledgeText.source == source))
+        db.add(KnowledgeText(source=source, text=question, question=True))
+    try:
+        events = ask(client, question)
+        assert of(events, "text") == [body]
+        assert of(events, "cards")[0]["items"] == []
+        # The bike whose page is open is what the price is about.
+        events = ask(client, "Can you give me 20% off this one?", viewing=sku)
+        assert [card["slug"] for card in of(events, "cards")[0]["items"]] == [sku]
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(delete(KnowledgeAnswer).where(KnowledgeAnswer.key == "bargain"))
+            db.execute(delete(KnowledgeText).where(KnowledgeText.source == source))
+
+
 def test_a_handover_ends_the_turn_when_the_answer_is_written(
     shop: Data, monkeypatch: pytest.MonkeyPatch
 ) -> None:

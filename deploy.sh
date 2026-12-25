@@ -90,6 +90,9 @@ if [[ $1 == --rollback ]]; then
     # before after-sale services would delete trade-in photos after a day and keep the
     # credit tied to closed orders. One from before point offers would take the points of
     # an offer for those of the order and take part of them back, and its audit page fails on an offer.
+    # One from before deposits would hand the goods over
+    # without the rest of the price, and could not book a deposit that is still unpaid:
+    # the customer would be charged without an order or a refund.
     guards=(
         f_return_exchange 'size exchanges' \
         "SELECT EXISTS (SELECT FROM return_claims WHERE exchange_lot IS NOT NULL OR status = 'exchanged')"
@@ -97,6 +100,8 @@ if [[ $1 == --rollback ]]; then
         "SELECT EXISTS (SELECT FROM outbox_jobs JOIN mail_proofs ON payload->>'proof_id' = mail_proofs.id::text WHERE kind = 'send_mail_proof' AND status IN ('pending', 'leased') AND purpose IN ('password_changed', 'deletion_requested') AND used_at IS NULL AND expires_at > clock_timestamp()) OR EXISTS (SELECT FROM admin_audit_events WHERE action = 'account.delete')"
         f_after_sale 'trade-ins' \
         "SELECT EXISTS (SELECT FROM trade_ins)"
+        f_deposit 'open deposit orders' \
+        "SELECT EXISTS (SELECT FROM payments JOIN orders ON orders.id = order_id WHERE payments.state = 'deposit_paid' OR (method = 'card' AND expected_minor <> total_minor AND orders.state IN ('pending', 'checking')))"
         f_point_offers 'point offers' \
         "SELECT EXISTS (SELECT FROM point_offers)"
     )

@@ -4,7 +4,7 @@ import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv6Address, ip_address, ip_network
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -464,6 +464,12 @@ def keep_signup_browser(request: Request, response: Response) -> str:
         samesite="lax",
     )
     return token
+
+
+@router.get("/auth/providers")
+def switched_on_providers() -> list[ProviderName]:
+    """The names only: whether a provider is set up, nothing of its settings."""
+    return [name for name in get_args(ProviderName) if login_provider(name)]
 
 
 @router.get("/auth/{provider}/start")

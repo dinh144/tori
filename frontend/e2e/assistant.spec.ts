@@ -271,7 +271,7 @@ test("no-model chat falls back to the current bike filter", async ({ page }) => 
   await question.fill("Show me a bike");
   await question.press("Enter");
   const panel = page.getByRole("region", { name: "Chat with Tori AI" });
-  await expect(panel.locator("[aria-live=polite]")).toContainText("Try the bike filter or ask staff");
+  await expect(panel.locator("[aria-live=polite]")).toContainText("None matches this question yet, so try the bike filter or ask staff.");
   await expect(panel.getByRole("link", { name: /Giant Escape Disc 2/ })).toBeVisible();
   await expect(panel.getByRole("link", { name: /Talk to staff/ })).toHaveAttribute("href", "/support");
   // The bike comes once for each colour in stock; staff read its name once.

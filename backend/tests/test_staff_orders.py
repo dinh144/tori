@@ -1,6 +1,6 @@
 """Search and filters of the staff order list."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from unicodedata import normalize
 from uuid import UUID, uuid4
 
@@ -31,6 +31,7 @@ from tori.models import (
     OrderUnit,
     Payment,
     Refund,
+    Service,
     Shipment,
     Variant,
     WorkshopDay,
@@ -499,3 +500,137 @@ def test_the_account_list_tells_orders_apart(
     row = rows[visit_order]
     assert (row["placed_at"], row["item_count"]) == (None, 0)
     assert (row["name_en"], row["name_vi"]) == ("Quick Check", "Kiểm tra nhanh")
+
+
+def copy_order(db: Session, order_id: UUID, **changes: object) -> UUID:
+    """The order again without its items: closed, so nothing waits for its payment."""
+    saved = db.get_one(Order, order_id)
+    values = {
+        column.key: getattr(saved, column.key) for column in inspect(Order).column_attrs
+    }
+    new = {"id": uuid4(), "request_key": uuid4().hex, "state": "closed"}
+    copy = Order(**{**values, **new, **changes})
+    db.add(copy)
+    db.flush()
+    return copy.id
+
+
+def test_the_account_list_starts_with_the_newest_order(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    sign_in(buyer)
+    order_id = create_paid_split_delivery(buyer, sku, stores)
+    with Session(database_engine()) as db, db.begin():
+        saved = db.get_one(Order, order_id)
+        placed = datetime.fromisoformat(saved.snapshot["reserved_at"])
+        # The time to pay runs the other way: a card gets minutes, cash gets days.
+        undated = {k: v for k, v in saved.snapshot.items() if k != "reserved_at"}
+        expected = [str(order_id)]
+        for days in (1, 2, None):
+            moved = timedelta(days=days or 3)
+            expected.append(
+                str(
+                    copy_order(
+                        db,
+                        order_id,
+                        deadline=saved.deadline + moved,
+                        snapshot=undated
+                        if days is None
+                        else {**undated, "reserved_at": (placed - moved).isoformat()},
+                    )
+                )
+            )
+    assert [row["order_id"] for row in buyer.get("/api/me/orders").json()] == expected
+
+
+def test_the_account_list_names_the_bike_then_the_dearest_item(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    sign_in(buyer)
+    order_id = create_paid_split_delivery(buyer, sku, stores)
+    with Session(database_engine()) as db, db.begin():
+        bike = db.scalars(select(OrderLine).where(OrderLine.order_id == order_id)).one()
+        bike.name = "Bike"
+        others = db.scalars(
+            select(Variant.id).where(Variant.id != bike.variant_id).limit(2)
+        ).all()
+        # The lowest ids: the order of the ids says nothing about the items.
+        for number, (name, price) in enumerate((("Bottle", 1), ("Trainer", 2))):
+            db.add(
+                OrderLine(
+                    id=UUID(int=uuid4().int >> 64 << 2 | number),
+                    order_id=order_id,
+                    variant_id=others[number],
+                    sku=name,
+                    name=name,
+                    options={},
+                    quantity=1,
+                    unit_minor=bike.unit_minor + price,
+                )
+            )
+    [row] = buyer.get("/api/me/orders").json()
+    assert (row["name_en"], row["name_vi"]) == ("Bike", "Bike")
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(OrderLine).where(OrderLine.order_id == order_id).values(size=None)
+        )
+    [row] = buyer.get("/api/me/orders").json()
+    assert (row["name_en"], row["name_vi"]) == ("Trainer", "Trainer")
+
+
+def test_the_account_list_reads_the_services_once(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    sign_in(buyer)
+    order_id = create_paid_split_delivery(buyer, sku, stores, workshop=True)
+    engine = database_engine()
+    with Session(engine) as db:
+        services = db.scalars(select(Service).order_by(Service.code)).all()
+    assert len(services) >= 3
+    expected: dict[str, tuple[str, str]] = {}
+
+    def add_visit(name: str, service: Service) -> str:
+        with Session(engine) as db, db.begin():
+            visit = db.scalars(
+                select(Booking).where(Booking.order_id == order_id)
+            ).one()
+            values = {
+                column.key: getattr(visit, column.key)
+                for column in inspect(Booking).column_attrs
+            }
+            alone = copy_order(db, order_id)
+            new = {"id": uuid4(), "order_id": alone, "state": "cancelled"}
+            db.add(
+                Booking(**{**values, **new, "service_code": service.code, "name": name})
+            )
+        return str(alone)
+
+    def statements() -> int:
+        seen: list[str] = []
+
+        def count(*args: object) -> None:
+            seen.append(str(args[2]))
+
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            rows = buyer.get("/api/me/orders").json()
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        names = {row["order_id"]: (row["name_en"], row["name_vi"]) for row in rows}
+        assert {key: names[key] for key in expected} == expected
+        return len(seen)
+
+    first, *others = services
+    expected[add_visit(first.name_en, first)] = (first.name_en, first.name_vi)
+    one = statements()
+    for service in others:
+        expected[add_visit(service.name_en, service)] = (
+            service.name_en,
+            service.name_vi,
+        )
+    # The visit after an accepted quote keeps its own name.
+    expected[add_visit("Repair", first)] = ("Repair", "Sửa xe")
+    assert statements() == one

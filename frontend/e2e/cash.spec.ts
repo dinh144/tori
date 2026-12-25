@@ -100,14 +100,14 @@ test("a fourth unpaid cash order is refused in the choice", async ({ page, isMob
   await page.getByRole("radio", { name: /Trả tiền mặt tại quầy khi nhận hàng/ }).click();
   await expect(page.getByRole("radio", { name: /Trả tiền mặt/ })).toBeChecked();
   await page.getByRole("button", { name: "Đặt hàng, trả tiền khi nhận" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Số điện thoại này đang có 3 đơn chưa trả tiền." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Số điện thoại này đang có 3 đơn chưa trả đủ tiền." })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Trả bằng thẻ ngay bây giờ" })).toBeEnabled();
   await accessible(page, "checkout-phone-limit");
   // The account's own limit is known before the order is sent.
   await page.route("**/api/quotes/preview", (route) => route.request().postDataJSON().payment_method
     ? route.fulfill({ status: 409, json: { detail: { code: "cash_order_limit" } } }) : route.continue());
   await page.getByRole("button", { name: "Đặt hàng, trả tiền khi nhận" }).click();
-  await expect(page.getByText("Bạn đang có 3 đơn chưa trả tiền.")).toBeVisible();
+  await expect(page.getByText("Bạn đang có 3 đơn chưa trả đủ tiền.")).toBeVisible();
   await page.getByRole("radio", { name: "Trả bằng thẻ ngay bây giờ" }).click();
   await expect(page.getByRole("button", { name: "Đặt hàng, trả tiền khi nhận" })).toHaveCount(0);
 });
@@ -125,7 +125,7 @@ for (const locale of ["vi", "en"] as const) test(`a third unit of one item is re
   if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
   refused = true;
   await page.getByRole("button", { name: vi ? "Đặt hàng, trả tiền khi nhận" : "Place order, pay on receipt" }).click();
-  const sentence = vi ? "Khi trả tiền mặt, bạn được mua tối đa 2 cái cho mỗi sản phẩm, tính cả các đơn chưa trả tiền. Muốn mua nhiều hơn, hãy trả bằng thẻ." : "With cash you can buy at most 2 of each item, counting your unpaid orders. To buy more, pay online by card.";
+  const sentence = vi ? "Khi trả tiền mặt, bạn được mua tối đa 2 cái cho mỗi cỡ hoặc màu của một sản phẩm, tính cả các đơn chưa trả đủ tiền. Muốn mua nhiều hơn, hãy trả bằng thẻ." : "With cash you can buy at most 2 of one size or colour of a product, counting your orders that are not fully paid. To buy more, pay online by card.";
   await expect(page.getByRole("alert").filter({ hasText: sentence })).toBeVisible();
   // Once above the button and once in the choice.
   await expect(page.getByText(sentence)).toHaveCount(2);

@@ -28,9 +28,11 @@ from tori.models import (
     OrderLine,
     OrderUnit,
     OutboxJob,
+    Payment,
     Shipment,
     User,
 )
+from tori.rates import local_time
 
 proof_lifetime = timedelta(minutes=30)
 # A notice opens nothing, so it may wait out a slow queue.
@@ -96,6 +98,75 @@ account_mail_text: dict[str, tuple[str, str]] = {
             "request this, you can safely ignore this email."
         ),
     ),
+    "access": (
+        "Mở đơn hàng Tori của bạn / Open your Tori order",
+        (
+            "Bạn đã yêu cầu xem một đơn hàng đặt không cần tài khoản. Mở liên kết bên "
+            "dưới để xem đơn hàng (liên kết có hiệu lực trong 30 phút). Nếu bạn không "
+            "thực hiện yêu cầu này, hãy bỏ qua email này và đừng chuyển tiếp nó.\n\n"
+            "You asked to see an order that was placed without an account. Open the "
+            "link below to see it (the link expires in 30 minutes). If you did not "
+            "request this, ignore this email and do not forward it."
+        ),
+    ),
+    "claim": (
+        "Thêm đơn hàng vào tài khoản Tori / Add an order to your Tori account",
+        (
+            "Có yêu cầu thêm đơn hàng đặt bằng email này vào một tài khoản Tori. Hãy "
+            "đăng nhập vào tài khoản đã gửi yêu cầu, rồi mở liên kết bên dưới (liên kết "
+            "có hiệu lực trong 30 phút). Nếu bạn không thực hiện yêu cầu này, hãy bỏ "
+            "qua email này và đừng chuyển tiếp nó.\n\n"
+            "Someone asked to add an order placed with this email address to a Tori "
+            "account. Sign in to the account that asked, then open the link below (the "
+            "link expires in 30 minutes). If you did not request this, ignore this "
+            "email and do not forward it."
+        ),
+    ),
+    "social_signup": (
+        "Xác nhận email để tạo tài khoản Tori / Confirm your email for Tori",
+        (
+            "Bạn đã bắt đầu tạo tài khoản Tori bằng Google hoặc Facebook. Mở liên kết "
+            "bên dưới trong chính trình duyệt đó để hoàn tất (liên kết có hiệu lực "
+            "trong 30 phút). Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email "
+            "này.\n\n"
+            "You started to create a Tori account with Google or Facebook. Open the "
+            "link below in the same browser to finish (the link expires in 30 "
+            "minutes). If you did not request this, you can safely ignore this email."
+        ),
+    ),
+    "social_existing": (
+        "Bạn đã có tài khoản Tori / You already have a Tori account",
+        (
+            "Có người vừa dùng Google hoặc Facebook để đăng ký Tori bằng email này, "
+            "nhưng email này đã có tài khoản. Hãy đăng nhập theo cách bạn vẫn dùng. "
+            "Nếu không phải bạn, hãy bỏ qua email này.\n\n"
+            "Someone just used Google or Facebook to sign up at Tori with this email "
+            "address, but it already has an account. Sign in the way you usually do. "
+            "If this was not you, you can safely ignore this email."
+        ),
+    ),
+    "password_changed": (
+        "Mật khẩu Tori của bạn đã được đổi / Your Tori password was changed",
+        (
+            "Mật khẩu tài khoản Tori của bạn vừa được đổi và các thiết bị khác đã bị "
+            "đăng xuất. Nếu không phải bạn đổi, hãy mở liên kết bên dưới để đặt lại "
+            "mật khẩu ngay.\n\n"
+            "The password of your Tori account was changed and other devices were "
+            "signed out. If this was not you, open the link below to set a new "
+            "password right away."
+        ),
+    ),
+    "deletion_requested": (
+        "Yêu cầu xóa tài khoản Tori / Request to delete your Tori account",
+        (
+            "Chúng tôi đã nhận được yêu cầu xóa tài khoản Tori của bạn. Tài khoản vẫn "
+            "còn cho đến khi cửa hàng xác nhận. Nếu không phải bạn yêu cầu, hãy mở "
+            "liên kết bên dưới để rút yêu cầu và đổi mật khẩu.\n\n"
+            "We received a request to delete your Tori account. The account stays "
+            "until the shop confirms it. If this was not you, open the link below to "
+            "withdraw the request and change your password."
+        ),
+    ),
 }
 order_mail_text = {
     "invite_pickup": {
@@ -116,7 +187,7 @@ order_mail_text = {
     },
     "notify_shipped": {
         "vi": (
-            "Đơn hàng Tori của bạn đã được gửi",
+            "Một kiện hàng trong đơn Tori đã được gửi",
             (
                 "Một kiện hàng trong đơn đã được gửi đi. "
                 "Mở đơn hàng để xem mã vận đơn và ngày dự kiến."
@@ -132,7 +203,7 @@ order_mail_text = {
     },
     "notify_delivered": {
         "vi": (
-            "Đơn hàng Tori của bạn đã được giao",
+            "Một kiện hàng trong đơn Tori đã được giao",
             "Một kiện hàng trong đơn đã được giao. Mở đơn hàng để xem chi tiết.",
         ),
         "en": (
@@ -231,21 +302,6 @@ notices = {
     "password_changed": "/account/forgot",
     "deletion_requested": "/account/security",
 }
-mail_placeholders = {
-    "verify": "Email verification",
-    "reset": "Password reset",
-    "access": "Order access",
-    "claim": "Order claim",
-    "confirm_order": "Order confirmation",
-    "social_signup": "Confirm your email to create your account",
-    "social_existing": "Use your usual sign-in",
-    "password_changed": (
-        "Your Tori password was changed. If this was not you, set a new one"
-    ),
-    "deletion_requested": (
-        "You asked us to delete your Tori account. If this was not you, withdraw it"
-    ),
-}
 
 
 @dataclass(frozen=True)
@@ -298,14 +354,31 @@ def order_locale(order: Order) -> Locale:
     return "en" if isinstance(request, dict) and request.get("locale") == "en" else "vi"
 
 
-def render_message(message: MailMessage) -> tuple[str, str]:
-    title = message.subject or mail_placeholders[message.purpose]
-    text = (
-        f"{message.body}\n\n{message.link}"
-        if message.body
-        else f"{title}: {message.link}"
+def deposit_text(order: Order, payment: Payment, locale: Locale) -> str:
+    total, paid, rest = (
+        f"{amount:,}".replace(",", "." if locale == "vi" else ",") + " ₫"
+        for amount in (
+            order.total_minor,
+            payment.expected_minor,
+            order.total_minor - payment.expected_minor,
+        )
     )
-    return title, text
+    until = order.deadline.astimezone(local_time).strftime("%H:%M %d/%m/%Y")
+    if locale == "en":
+        return (
+            f"Order total: {total}. Deposit paid: {paid}. Left to pay at the store: "
+            f"{rest}. We hold the goods until {until}. If you cancel before pickup or do "
+            "not come in time, you get the whole deposit back."
+        )
+    return (
+        f"Tổng đơn hàng: {total}. Đã đặt cọc: {paid}. Còn trả tại cửa hàng: {rest}. "
+        f"Cửa hàng giữ hàng đến {until}. Nếu bạn hủy trước khi nhận hoặc không đến kịp, "
+        "bạn được hoàn lại toàn bộ tiền đặt cọc."
+    )
+
+
+def render_message(message: MailMessage) -> tuple[str, str]:
+    return message.subject, f"{message.body}\n\n{message.link}"
 
 
 @dataclass(frozen=True)
@@ -567,7 +640,16 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
             return None
         link = f"{origin}/orders/{order.id}"
         if job.kind == "confirm_order":
-            subject, body = confirm_order_text[order_locale(order)]
+            # Imported late: fulfilment reaches this module through order_access.
+            from tori.fulfilment import cancelled_orders
+
+            if order.state != "kept" or cancelled_orders(db, [order.id]):
+                return None
+            locale = order_locale(order)
+            subject, body = confirm_order_text[locale]
+            payment = db.get(Payment, order.id)
+            if payment is not None and payment.state == "deposit_paid":
+                body = deposit_text(order, payment, locale) + "\n\n" + body
             return MailMessage(email, "confirm_order", link, subject, body)
         text = order_mail(db, job, order)
         return None if text is None else MailMessage(email, job.kind, link, *text)
@@ -591,11 +673,12 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         is not None
     ):
         purpose = "social_existing"
+    subject, body = account_mail_text[purpose]
     if purpose in notices:
-        return MailMessage(proof.email, purpose, f"{origin}{notices[purpose]}")
+        link = f"{origin}{notices[purpose]}"
+        return MailMessage(proof.email, purpose, link, subject, body)
     token = secrets.token_urlsafe(32)
     db.add(MailProofToken(token_hash=token_hash(token), proof_id=proof.id))
-    subject, body = account_mail_text.get(proof.purpose, ("", ""))
     return MailMessage(
         proof.email,
         proof.purpose,

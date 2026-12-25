@@ -28,7 +28,9 @@ from tori.account_mail import (
     is_demo_activity,
     main,
     max_mail_attempts,
+    notices,
     parse_retry_after,
+    paths,
     queue_proof,
     render_message,
     run_mail_worker,
@@ -649,6 +651,30 @@ def test_account_mail_content_is_bilingual_and_sent_to_mailtrap(
     assert vi_hint in data["subject"] and en_hint in data["subject"]
     assert "30 phút" in data["text"] and "30 minutes" in data["text"]
     assert data["text"].endswith(f"\n\n{link}")
+
+
+@pytest.mark.parametrize("purpose", [*paths, *notices])
+def test_every_account_mail_speaks_vietnamese_and_english(
+    queued_mail: tuple[Engine, str, str], sandbox: Sandbox, purpose: str
+) -> None:
+    engine, _, recipient = queued_mail
+    adapter, _, requests = sandbox
+    with Session(engine) as db, db.begin():
+        db.execute(
+            update(MailProof)
+            .where(MailProof.email == recipient)
+            .values(purpose=purpose)
+        )
+    assert deliver_mail(engine, adapter)
+    [(_, _, data)] = requests
+    vietnamese, english = data["subject"].split(" / ")
+    assert not vietnamese.isascii() and english.isascii()
+    vietnamese, english, link = data["text"].split("\n\n")
+    assert not vietnamese.isascii() and english.isascii()
+    # Only a link with a token runs out.
+    assert ("#token=" in link) == (purpose in paths)
+    assert ("30 phút" in vietnamese) == (purpose in paths)
+    assert ("30 minutes" in english) == (purpose in paths)
 
 
 @pytest.mark.parametrize(

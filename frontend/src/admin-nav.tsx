@@ -47,6 +47,12 @@ const groups: { vi: string; en: string; items: Item[] }[] = [
   ] },
 ];
 
+/** The menu name of the page at this address. */
+export function pageName(address: string, locale: Locale) {
+  const path = address.replace("/admin/", "").replace(/\?.*/, "");
+  return groups.flatMap(({ items }) => items).find(([item]) => item === path)?.[locale === "vi" ? 1 : 2];
+}
+
 type Props = { locale: Locale; role: string | undefined; counts: Record<string, number | undefined> };
 
 /** The pages this role may open. `close` runs when one is chosen. */

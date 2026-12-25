@@ -57,7 +57,9 @@ from tori.models import (
     Store,
     User,
     WorkshopDay,
+    removed,
 )
+from tori.order_access import account_deleted
 from tori.orders import IdempotencyKey, lock_variants
 from tori.rates import Day, Moment, database_time, local_time
 from tori.workshop import (
@@ -665,6 +667,15 @@ def create_visit(
         return detail
 
 
+def visit_erased(db: Database, booking_id: UUID) -> bool:
+    """A deletion cleared this visit; a guest's visit goes with the proven address."""
+    visit = db.get_one(Assessment, booking_id)
+    return account_deleted(db, visit.principal) or (
+        visit.request_data.get("contact") is None
+        and db.get(User, visit.principal) is None
+    )
+
+
 def after_deadline(booking: Booking) -> None:
     until = booking.policy.get("visit", {}).get("until")
     if until is not None and booking.starts_at >= datetime.fromisoformat(until):
@@ -846,6 +857,13 @@ def change_booking(
                 raise conflict("workshop_goods_unavailable")
         days = lock_days(db, keys)
         now = database_time(db)
+        words = data.reason.strip() if data.reason else ""
+        if (
+            order.request_digest == removed
+            if order is not None
+            else visit_erased(db, booking.id)
+        ):
+            words = ""  # Nothing would remove them later.
         entitlement = 0
         if action in ("accept-loose", "record-fit-remedy"):
             if order is None or notice is None or not unresolved:
@@ -898,7 +916,7 @@ def change_booking(
                         "kind": "fitting_halted" if fitted else "confirmed_not_fitted",
                         "actor_id": str(actor.id),
                         "recorded_at": now.isoformat(),
-                        "reason": data.reason.strip(),
+                        "reason": words,
                     }
                     resolution = None
                 else:
@@ -908,7 +926,7 @@ def change_booking(
                     "kind": resolution,
                     "actor_id": str(actor.id if actor else order.principal),
                     "recorded_at": now.isoformat(),
-                    "reason": data.reason.strip() if data.reason else "",
+                    "reason": words,
                 }
         elif action == "cancel":
             if booking.state != "booked" or now >= booking.starts_at:
@@ -1000,7 +1018,7 @@ def change_booking(
                 booking_id=booking.id,
             )
         if action != "accept-loose":
-            booking.reason = data.reason.strip() if data.reason else None
+            booking.reason = words or None
         booking.revision += 1
         if order is not None:
             record(

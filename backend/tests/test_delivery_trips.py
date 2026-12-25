@@ -390,7 +390,9 @@ def test_the_change_log_opens_with_trips_and_trade_ins(
             audit_change(db, actor, "trade_in.quote", store_id=store, details=quote)
         page = admin.get("/api/admin/audit")
         assert page.status_code == 200, page.text
-        rows = {row["action"]: row["details"] for row in page.json()["entries"]}
+        # Newest first: older entries of other tests must not replace these.
+        entries = reversed(page.json()["entries"])
+        rows = {row["action"]: row["details"] for row in entries}
         assert rows["trade_in.quote"] == quote
         assert rows["trip.start"] is None and rows["trip.speed"] == {"speed": 10}
 

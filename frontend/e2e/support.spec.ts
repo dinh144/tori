@@ -78,3 +78,25 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(message).toHaveCount(0);
   });
 }
+
+for (const locale of ["vi", "en"] as const) test(`a guest reads what works without an account and keeps the summary through the sign-in (${locale})`, async ({ page }) => {
+  const vi = locale === "vi";
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  let signedIn = false;
+  await page.route("**/api/support/threads", (route) => signedIn ? route.fulfill({ json: { role: "customer", order_id: null, threads: [], open: true, next_open: null } }) : route.fulfill({ status: 401, json: {} }));
+  await page.route("**/api/auth/login", (route) => { signedIn = true; return route.fulfill({ json: { email: "test@example.test", role: "customer" } }); });
+  await page.goto("/support");
+  // The chat hands its summary over in the state of the history, as React Router keeps it.
+  await page.evaluate(() => history.replaceState({ ...history.state, usr: { shoppingChat: ["Summary line"] } }, ""));
+  await page.reload();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: vi ? "Mở đơn hàng đã đặt" : "Open your guest order" })).toHaveAttribute("href", "/account/order-access");
+  await expect(main.getByRole("link", { name: vi ? "Đặt lịch thử xe" : "Book a test ride" })).toHaveAttribute("href", "/test-ride");
+  await expect(main.getByRole("link", { name: vi ? "Kiểm tra xe miễn phí" : "Free repair assessment" })).toHaveAttribute("href", "/workshop");
+  await main.getByRole("link", { name: vi ? "Đăng nhập để trò chuyện" : "Sign in to chat" }).click();
+  await page.getByLabel("Email").first().fill("test@example.test");
+  await page.getByLabel(vi ? "Mật khẩu" : "Password", { exact: true }).fill("a secure test password");
+  await page.getByRole("button", { name: vi ? "Đăng nhập" : "Sign in" }).click();
+  await expect(page).toHaveURL(/\/support$/);
+  await expect(main.getByRole("textbox", { name: vi ? "Tin nhắn" : "Message" })).toHaveValue("Summary line");
+});

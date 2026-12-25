@@ -63,6 +63,50 @@
 		}
 		reverse_proxy api:8000
 	}
+	# Link previews run no scripts, so the page of a product already names it, and one that is not there is a 404.
+	# Without an answer from the API it is the same page as everywhere else.
+	@product path_regexp ^/(bikes|gear)/[^/]+/?$
+	handle @product {
+		root * /srv
+		header Cache-Control no-cache
+		reverse_proxy api:8000 {
+			method GET
+			rewrite /api/share{path}?
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 2s
+			}
+			@named status 204
+			handle_response @named {
+				rewrite * /index.html
+				templates {
+					between "<!--share" "-->"
+				}
+				file_server
+			}
+			@none status 404
+			handle_response @none {
+				rewrite * /index.html
+				file_server {
+					status 404
+				}
+			}
+			handle_response {
+				rewrite * /index.html
+				file_server
+			}
+		}
+	}
+	handle_errors 502 504 {
+		@page path_regexp ^/(bikes|gear)/
+		handle @page {
+			root * /srv
+			rewrite * /index.html
+			file_server {
+				status 200
+			}
+		}
+	}
 	# Names that change with the content: a hash in the name, or in the query for cut-outs.
 	@kept `path('/assets/*', '/photos/*') || (path('/cutouts/*') && query({'v': '*'}))`
 	handle @kept {
@@ -76,7 +120,7 @@
 	}
 	# A missing file is a 404. Only page addresses fall back to the app.
 	@missing {
-		path *.png *.ico *.txt *.webmanifest *.js *.css
+		path *.png *.ico *.txt *.xml *.webmanifest *.js *.css
 		not file {
 			root /srv
 		}

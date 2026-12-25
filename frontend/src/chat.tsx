@@ -36,7 +36,10 @@ const words = {
       turn_limit: "Hôm nay bạn đã dùng hết lượt hỏi AI. Mai bạn hỏi tiếp nhé, còn bây giờ hãy dùng bộ lọc xe hoặc hỏi nhân viên.",
       address_limit: "Hôm nay mạng bạn đang dùng đã hết lượt hỏi AI. Mai bạn hỏi tiếp nhé, còn bây giờ hãy dùng bộ lọc xe hoặc hỏi nhân viên.",
       budget: "AI đang tạm nghỉ vì đã dùng hết hạn mức. Bạn vẫn có thể dùng bộ lọc xe hoặc hỏi nhân viên.",
+      no_model: "Trợ lý AI đang tắt, cửa hàng trả lời bằng các câu có sẵn.",
+      disabled: "Trợ lý AI đang tắt, cửa hàng trả lời bằng các câu có sẵn.",
     } as Record<string, string>,
+    unmatched: "Chưa có câu nào khớp với câu hỏi này, bạn hãy dùng bộ lọc xe hoặc hỏi nhân viên.",
     staff: "Trò chuyện với nhân viên", share: "Gửi kèm tóm tắt này cho nhân viên", asked: "Khách hỏi", replied: "AI đã trả lời",
     summary: "Yêu cầu nhân viên giúp qua trợ lý AI.",
     reasons: {
@@ -73,7 +76,10 @@ const words = {
       turn_limit: "You have used all your AI questions for today. Ask again tomorrow. For now, try the bike filter or ask staff.",
       address_limit: "The network you are on has used all its AI questions for today. Ask again tomorrow. For now, try the bike filter or ask staff.",
       budget: "The AI is taking a break because it has reached its usage limit. You can still use the bike filter or ask staff.",
+      no_model: "The AI assistant is off, so the shop shows its stored answers.",
+      disabled: "The AI assistant is off, so the shop shows its stored answers.",
     } as Record<string, string>,
+    unmatched: "None matches this question yet, so try the bike filter or ask staff.",
     staff: "Talk to staff", share: "Attach this summary for staff", asked: "Customer asked", replied: "AI replied",
     summary: "Customer requested help from staff via the AI assistant.",
     reasons: {
@@ -95,6 +101,7 @@ const words = {
 function why(copy: typeof words.vi, notice = "", cut = false) {
   if (notice === "bot_paused") return copy.paused;
   if (notice === "too_many") return copy.tooMany;
+  if (notice === "no_model" || notice === "disabled") return `${copy.limits[notice]} ${copy.unmatched}`;
   return copy.limits[notice] ?? (cut ? copy.cut : copy.fallback);
 }
 

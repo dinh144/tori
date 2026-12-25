@@ -10,14 +10,14 @@ depends_on = None
 
 names = (
     ("adult", "Mũ bảo hiểm người lớn", "Adult helmets"),
-    ("bag", "Túi treo xe", "Bike bags"),
+    ("bag", "Túi yên xe", "Bike bags"),
     ("bar-tape", "Dây quấn ghi đông", "Bar tape"),
     ("bib-shorts", "Quần yếm đạp xe", "Bib shorts"),
     ("bottle", "Bình nước", "Water bottles"),
     ("bottle-cage", "Gọng bình nước", "Bottle cages"),
     ("bottle-cage-mount", "Ngàm gắn gọng bình nước", "Bottle cage mounts"),
     ("brake-pads", "Má phanh", "Brake pads"),
-    ("cable", "Dây cáp phanh và đề", "Brake and gear cables"),
+    ("cable", "Dây phanh và dây đề", "Brake and gear cables"),
     ("cadence-sensor", "Cảm biến guồng chân", "Cadence sensors"),
     ("chain", "Xích xe", "Chains"),
     ("child-seat", "Ghế chở trẻ em", "Child seats"),
@@ -26,7 +26,7 @@ names = (
     ("floor-pump", "Bơm sàn", "Floor pumps"),
     ("front-light", "Đèn trước", "Front lights"),
     ("gloves", "Găng tay", "Gloves"),
-    ("gps-computer", "Đồng hồ GPS", "GPS computers"),
+    ("gps-computer", "Đồng hồ xe đạp GPS", "GPS computers"),
     ("indoor-trainer", "Bộ tập đạp xe trong nhà", "Indoor trainers"),
     ("inner-tube", "Săm xe", "Inner tubes"),
     ("jersey", "Áo đạp xe", "Jerseys"),
@@ -45,7 +45,7 @@ names = (
     ("shoes", "Giày đạp xe", "Cycling shoes"),
     ("socks", "Tất đạp xe", "Cycling socks"),
     ("tyre", "Lốp xe", "Tyres"),
-    ("tyre-lever", "Nạy lốp", "Tyre levers"),
+    ("tyre-lever", "Cây nạy lốp", "Tyre levers"),
     ("tyre-tool", "Dụng cụ lắp lốp", "Tyre fitting tools"),
 )
 

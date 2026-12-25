@@ -1161,7 +1161,8 @@ class DiscountCode(Base):
 
 
 payment_method_constraint = """
-    (method = 'card' AND expected_minor > 0 AND state NOT IN ('cash_due', 'cash_received', 'void'))
+    (method = 'card' AND expected_minor > 0 AND state <> 'cash_due'
+        AND (currency = 'VND' OR state NOT IN ('deposit_paid', 'cash_received', 'void')))
     OR (method = 'no_charge' AND state = 'no_charge')
     OR (method IN ('cash_pickup', 'cash_delivery') AND currency = 'VND'
         AND expected_minor > 0 AND state IN ('cash_due', 'cash_received', 'void')
@@ -1180,7 +1181,7 @@ class Payment(Base):
         Index(
             "ix_payments_cash_due",
             "order_id",
-            postgresql_where=text("state = 'cash_due'"),
+            postgresql_where=text("state IN ('cash_due', 'deposit_paid')"),
         ),
     )
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), primary_key=True)
@@ -1250,7 +1251,12 @@ class RefundUnit(Base):
     unit_id: Mapped[UUID] = mapped_column(
         ForeignKey("order_units.id"), primary_key=True
     )
-    refund_id: Mapped[UUID] = mapped_column(ForeignKey("refunds.id"), index=True)
+    # One item can go back in two parts: the deposit on the card, the rest in cash.
+    refund_id: Mapped[UUID] = mapped_column(
+        ForeignKey("refunds.id"), primary_key=True, index=True
+    )
+    # The part of the item in this refund; null is the whole item.
+    amount_minor: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class RefundAttempt(Base):

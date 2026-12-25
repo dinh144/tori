@@ -220,6 +220,8 @@ class OrderDetail(BaseModel):
     currency: str
     total_minor: int
     cash: CashPaymentView | None
+    # Agreed at checkout; until the deposit is paid `cash` is still empty.
+    deposit_minor: int
     fee_minor: int
     discount_minor: int
     reward_points: int
@@ -479,7 +481,7 @@ def order_unit_ids(db: Database, order: Order) -> set[UUID]:
 
 def require_open_pickup(db: Database, order: Order, now: datetime) -> None:
     """Refuse what can stop a pickup after the goods were announced."""
-    cash = cash_view(db.get(Payment, order.id))
+    cash = cash_view(order, db.get(Payment, order.id))
     if cash is not None and cash.state == "cash_due" and now >= order.deadline:
         raise conflict("cash_deadline_passed")
     require_fit_cleared(db, order_unit_ids(db, order))
@@ -710,7 +712,8 @@ def get_order(
             deadline=order.deadline,
             currency=order.currency,
             total_minor=order.total_minor,
-            cash=cash_view(db.get(Payment, order.id)),
+            cash=cash_view(order, db.get(Payment, order.id)),
+            deposit_minor=quote.deposit_minor,
             fee_minor=quote.fee_minor,
             discount_minor=quote.discount_minor,
             reward_points=quote.reward_points,
@@ -1256,7 +1259,7 @@ def send_parcel(
     db: Database, actor: User, order: Order, shipment: Shipment, tracking: str | None
 ) -> None:
     """The parcel leaves the store; a simulated ride has no tracking number."""
-    payment = cash_view(db.get(Payment, order.id))
+    payment = cash_view(order, db.get(Payment, order.id))
     if payment is not None and database_time(db) >= order.deadline:
         raise conflict("cash_deadline_passed")
     if shipment.status != "preparing":
@@ -1299,7 +1302,7 @@ def deliver(
         order = staff_order(db, order_id)
         shipment = locked_shipment(db, order_id, shipment_id, actor)
         require_accepted(order)
-        if cash_view(db.get(Payment, order.id)) is not None:
+        if cash_view(order, db.get(Payment, order.id)) is not None:
             raise conflict("cash_confirmation_required")
         if shipment.status == "delivered":
             return ShipmentView.model_validate(shipment)
@@ -1397,7 +1400,7 @@ def collect(
             raise HTTPException(404, detail={"code": "fulfilment_not_found"})
         require_store(actor, store_id)
         require_accepted(order)
-        if cash_view(db.get(Payment, order.id)) is not None:
+        if cash_view(order, db.get(Payment, order.id)) is not None:
             raise conflict("cash_confirmation_required")
         appointment = db.get(Appointment, order.id, with_for_update=True)
         if appointment is None or appointment.state not in ("booked", "collected"):

@@ -38,3 +38,10 @@ test("privacy page keeps five sections and names every external recipient in bot
     }
   }
 });
+
+test("privacy names the contact taken for a test ride, how it is counted and when it goes", () => {
+  for (const [locale, word] of [["vi", "thử xe"], ["en", "test ride"]] as const) {
+    const lines = privacyText[locale].sections.flatMap(([, items]) => [...items]).filter((line) => line.includes(word));
+    expect(lines.length, locale).toBe(3);
+  }
+});

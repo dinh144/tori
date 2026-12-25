@@ -204,6 +204,7 @@ def test_cash_pickup_exact_amount_store_and_replay(
         "state": "cash_due",
         "amount_minor": amount,
         "currency": "VND",
+        "deposit_minor": 0,
     }
     assert (
         guest.post(
@@ -2086,3 +2087,48 @@ def test_a_cash_order_needs_one_phone_number(
     }
     paid = buyer.post("/api/orders", headers=cash_headers("card"), json=card)
     assert paid.status_code == 201, paid.text
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_an_expired_cash_delivery_leaves_the_parcels_of_others_alone(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    late, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    delivery_zone(sku, stores[0])
+    set_price(sku, 200_000)
+    restock(sku, 5)
+    with TestClient(app, base_url=origin, client=(f"other-{sku}", 5000)) as other:
+        orders = []
+        for buyer in (other, late):
+            sign_in(buyer)
+            orders.append((buyer, delivery_order(buyer, sku)[0]))
+        make_overdue(orders[1][1])
+        expire_due(database_engine(), cash_only=True)
+        assert [
+            buyer.get(f"/api/orders/{order_id}").json()["shipments"][0]["status"]
+            for buyer, order_id in orders
+        ] == ["preparing", "cancelled"]
+
+
+def test_store_cash_is_refused_after_its_deadline(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    sign_in(buyer)
+    order_id, amount = pickup_order(buyer, sku, stores[0])
+    make_overdue(order_id)
+    with TestClient(app, base_url=origin) as staff:
+        staff_login(staff, stores[0])
+        late = staff.post(
+            f"/api/admin/orders/{order_id}/cash/pickup",
+            headers=cash_headers("late"),
+            json={"action": "collect", "amount_minor": amount},
+        )
+    assert late.json()["detail"]["code"] == "cash_deadline_passed", late.text
+    expire_due(database_engine(), cash_only=True)
+    after = buyer.get(f"/api/orders/{order_id}").json()
+    assert after["cash"]["state"] == "void"

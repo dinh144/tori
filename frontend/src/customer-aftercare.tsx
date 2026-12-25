@@ -27,7 +27,7 @@ type AftercareOrder = {
   units: { id: string; line_id: string; shipment_id: string | null; net_minor: number; disposition: string }[];
   shipments: { id: string; store_id: number; status: string; promised_on: string }[];
   fee_minor: number;
-  cash?: { state: string } | null;
+  cash?: { state: string; deposit_minor?: number } | null;
 };
 
 type Attempt = { endpoint: string; key: string; body?: object; done: "cancelled" | "requested" | "withdrawn" | "exchangeRequested" };
@@ -116,7 +116,7 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
   const chosenPhotos = issue === "faulty" ? photos : [];
   const photoProblem = chosenPhotos.length > 3 || chosenPhotos.length > 0 && selectedUnits.length > 1;
   // The amount cancel_order reserves: the fee comes back only when no parcel is left.
-  const refund = order.cash?.state === "cash_due" ? 0
+  const refund = order.cash?.state === "cash_due" ? order.cash.deposit_minor ?? 0
     : order.units.filter((unit) => aftercare.cancel_pickup || selectedShipments.includes(unit.shipment_id ?? "")).reduce((sum, unit) => sum + unit.net_minor, 0)
       + (order.shipments.length && order.shipments.every((shipment) => shipment.status === "cancelled" || selectedShipments.includes(shipment.id)) ? order.fee_minor : 0);
   const disabled = busy || !!attempt || failedRefresh === refreshVersion;

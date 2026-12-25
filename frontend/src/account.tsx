@@ -122,6 +122,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   const [notice, setNotice] = useState<"requested" | "changed" | "cleared" | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<"error" | "wrongLogin" | "failedLogin" | null>(null);
+  const [providers, setProviders] = useState<string[]>([]);
   const passwordProof = mode === "verify" || mode === "reset";
   const email = mode === "login" || mode === "signup" || mode === "forgot" || (!token && (mode === "order-access" || mode === "claim"));
   const order = !token && (mode === "order-access" || mode === "claim");
@@ -145,6 +146,11 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     return () => window.removeEventListener("hashchange", readMailLink);
   }, [location.pathname]);
 
+  useEffect(() => {
+    // Without an answer the page keeps the password form only: a button that cannot work helps nobody.
+    if (mode === "login") api<string[]>("/auth/providers").then(setProviders).catch(() => setProviders([]));
+  }, [mode]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || missing) return;
@@ -157,7 +163,10 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
         await api("/auth/login", body);
         forget(false); // The tab may still show the talk of somebody before them.
         invalidate();
-        navigate(location.state?.next === "/account/security" ? "/account/security" : "/account", { replace: true });
+        const { next, ...rest } = location.state ?? {};
+        // The way back to the staff chat keeps what the visitor wanted to send.
+        if (next === "/support") navigate(next, { replace: true, state: rest });
+        else navigate(next === "/account/security" ? next : "/account", { replace: true });
       } else if (mode === "reset") {
         await api("/auth/email/reset", body);
         forget(false);
@@ -206,16 +215,16 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
       </label>}
       <WaitButton type="submit" busy={busy}>{token && mode === "claim" ? copy.confirm : token && mode === "order-access" ? copy.open : mode === "login" ? copy.login : passwordProof ? copy.next : copy.send}</WaitButton>
     </form>}
-    {mode === "login" && <div className="social-login">
+    {mode === "login" && providers.length > 0 && <div className="social-login">
       <p className="social-login-heading">{copy.socialHeading}</p>
-      <a className="button social-button" href="/api/auth/google/start">
+      {providers.includes("google") && <a className="button social-button" href="/api/auth/google/start">
         <img className="social-logo social-logo-google" src="/google-g.svg" alt="" width={20} height={20} />
         <span>{copy.continueGoogle}</span>
-      </a>
-      <a className="button social-button" href="/api/auth/facebook/start">
+      </a>}
+      {providers.includes("facebook") && <a className="button social-button" href="/api/auth/facebook/start">
         <img className="social-logo" src="/facebook-f.svg" alt="" width={20} height={20} />
         <span>{copy.continueFacebook}</span>
-      </a>
+      </a>}
     </div>}
     {mode === "order-access" && !token && <WaitButton type="button" variant="outline" busy={busy} onClick={() => void revoke()}>{copy.clear}</WaitButton>}
     <nav aria-label={copy.account}>

@@ -102,6 +102,7 @@ test("social sign-in buttons load local marks and use normal links", async ({ pa
     if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") externalRequests.push(request.url());
   });
 
+  await page.route("**/api/auth/providers", (route) => route.fulfill({ json: ["google", "facebook"] }));
   await page.goto("/account/login");
   for (const [locale, theme, googleText, facebookText] of [
     ["vi", "light", "Tiếp tục với Google", "Tiếp tục với Facebook"],
@@ -124,6 +125,21 @@ test("social sign-in buttons load local marks and use normal links", async ({ pa
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   expect(externalRequests).toEqual([]);
+});
+
+test("the sign-in page shows only the providers that are switched on", async ({ page }) => {
+  let on: string[] | null = ["facebook"];
+  await page.route("**/api/auth/providers", (route) => on ? route.fulfill({ json: on }) : route.fulfill({ status: 500 }));
+  await page.goto("/account/login");
+  await expect(page.getByRole("link", { name: "Tiếp tục với Facebook" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Tiếp tục với Google" })).toHaveCount(0);
+  for (on of [[], null]) {
+    const answered = page.waitForResponse("**/api/auth/providers");
+    await page.reload();
+    await answered;
+    await expect(page.getByRole("button", { name: "Đăng nhập" })).toBeVisible();
+    await expect(page.locator(".social-login")).toHaveCount(0);
+  }
 });
 
 test("social sign-in errors are explained in Vietnamese and English", async ({ page }) => {

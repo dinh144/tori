@@ -128,20 +128,26 @@ export function TradeInDesk({ locale, admin }: { locale: Locale; admin: boolean 
   const [rows, setRows] = useState<TradeIn[]>();
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState("");
+  const [problem, setProblem] = useState("");
+  const status = useRef<HTMLParagraphElement>(null);
+  // An answered row leaves the list and takes the pressed button with it.
+  useEffect(() => { if (notice) status.current?.focus(); }, [notice]);
   const [busy, setBusy] = useState(false);
   const load = () => shopRequest<TradeIn[]>(`/admin/trade-ins?view=${view}`).then((loaded) => { setRows(loaded); setFailed(false); }, () => setFailed(true));
   useEffect(() => { setRows(undefined); void load(); }, [view]);
   async function decide(row: TradeIn, action: string, body: object) {
-    setBusy(true); setNotice("");
+    setBusy(true); setProblem(""); setNotice("");
     try {
-      const saved = await shopRequest<TradeIn>(`/admin/trade-ins/${row.id}/${action}`, "POST", { revision: row.revision, ...body });
-      setNotice(action === "quote" && saved.proposed_vnd != null ? text("Sent to an administrator. The customer sees nothing yet.", "Đã gửi quản trị viên duyệt. Khách chưa thấy gì.") : text("Saved.", "Đã lưu."));
-    } catch (cause) { setNotice(failure(cause, locale)); } finally { setBusy(false); await load(); }
+      const next = await shopRequest<TradeIn>(`/admin/trade-ins/${row.id}/${action}`, "POST", { revision: row.revision, ...body });
+      setNotice(action === "quote" && next.proposed_vnd != null ? text("Sent to an administrator. The customer sees nothing yet.", "Đã gửi quản trị viên duyệt. Khách chưa thấy gì.") : text("Saved.", "Đã lưu."));
+    } catch (cause) {
+      (cause instanceof ShopApiError && cause.code === "trade_in_changed" ? setNotice : setProblem)(failure(cause, locale));
+    } finally { setBusy(false); await load(); }
   }
   return <section className="admin-panel">
     <h1>{text("Trade-ins", "Thu cũ đổi mới")}</h1>
     <p>{text("Quote a credit from the photos. The customer can use it once, on bikes only. Check the old bike against the photos at pickup. From {amount} on, an administrator decides before the customer sees the quote.", "Báo giá thu cũ dựa trên ảnh. Khách dùng được một lần, chỉ cho xe đạp. Khi khách nhận xe, đối chiếu xe cũ với ảnh. Từ {amount} trở lên, quản trị viên phải duyệt trước khi khách thấy báo giá.").replace("{amount}", formatPrice(20_000_000, locale, "VND"))}</p>
-    <p role="status">{notice}</p>
+    <p role="status" ref={status} tabIndex={-1}>{notice}</p>
     {failed && <p role="alert">{text("Could not load the trade-ins.", "Không tải được yêu cầu thu cũ.")}</p>}
     <ViewTabs label={text("Which requests", "Nhóm yêu cầu")} value={view} choose={setView}
       views={[["requested", text("To quote", "Cần báo giá")], ["waiting", text("To approve", "Chờ duyệt")], ["quoted", text("Quoted", "Đã báo giá")], ["declined", text("Declined", "Đã từ chối")]]}>
@@ -159,8 +165,8 @@ export function TradeInDesk({ locale, admin }: { locale: Locale; admin: boolean 
           }}>
             <label>{text("Reason for the staff (required to refuse)", "Lý do cho nhân viên (bắt buộc khi không duyệt)")}<Input name="reason" maxLength={1000} /></label>
             <div className="staff-actions">
-              <Button type="submit" value="approve" disabled={busy}>{text("Approve", "Duyệt")}</Button>
-              <Button type="submit" value="reject" variant="outline" disabled={busy}>{text("Refuse", "Không duyệt")}</Button>
+              <WaitButton type="submit" value="approve" busy={busy} error={problem} place={`${row.id}:approve`}>{text("Approve", "Duyệt")}</WaitButton>
+              <WaitButton type="submit" value="reject" variant="outline" busy={busy} error={problem} place={`${row.id}:reject`}>{text("Refuse", "Không duyệt")}</WaitButton>
             </div>
           </form>}
         </> : row.proposed_note && <p className="notice" data-tone="info">{text("An administrator refused the last quote", "Quản trị viên không duyệt báo giá vừa gửi")}: {row.proposed_note}</p>}
@@ -175,8 +181,8 @@ export function TradeInDesk({ locale, admin }: { locale: Locale; admin: boolean 
           <label>{text("Credit (VND)", "Số tiền thu cũ (VND)")}<Input name="credit" type="number" min={1} max={99_999_999} defaultValue={row.credit_vnd ?? ""} /></label>
           <label>{text("Note to the customer (required to decline)", "Ghi chú cho khách (bắt buộc khi từ chối)")}<Input name="note" maxLength={1000} defaultValue={row.note ?? ""} /></label>
           <div className="staff-actions">
-            <Button type="submit" value="quote" disabled={busy}>{row.status === "quoted" ? text("Change quote", "Sửa báo giá") : text("Send quote", "Gửi báo giá")}</Button>
-            <Button type="submit" value="decline" variant="outline" disabled={busy}>{text("Decline", "Từ chối")}</Button>
+            <WaitButton type="submit" value="quote" busy={busy} error={problem} place={`${row.id}:quote`}>{row.status === "quoted" ? text("Change quote", "Sửa báo giá") : text("Send quote", "Gửi báo giá")}</WaitButton>
+            <WaitButton type="submit" value="decline" variant="outline" busy={busy} error={problem} place={`${row.id}:decline`}>{text("Decline", "Từ chối")}</WaitButton>
           </div>
         </form>}
       </article>)}

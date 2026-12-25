@@ -39,10 +39,11 @@ wrong: the mail stays pending and the worker exits with status 1. Database error
 are logged and waited out. Delivery is at-least-once: an accepted send with a lost
 response or interrupted acknowledgment can be retried.
 
-Order mails (ready to collect, shipped, delivered, withdrawn fit) go through the
-same outbox, in the language of the order. The worker checks the order again when
-it prepares each one and closes it without sending if it is no longer true or has
-waited more than 24 hours.
+Order mails (confirmed, ready to collect, shipped, delivered, withdrawn fit) go
+through the same outbox, in the language of the order. The worker checks the order
+again when it prepares each one and closes it without sending if it is no longer
+true. All but the confirmation are also closed after waiting more than 24 hours.
+Account mails carry both languages.
 
 To make a migrated database ready for orders, run
 `uv run --locked python -m tori.demo` in `backend/` with `DATABASE_URL` exported.
@@ -388,6 +389,18 @@ email links and mutation checks. Link tokens live in the URL fragment and must
 be submitted explicitly before they can be used.
 
 ## Staff pickup and stock
+
+A card order in VND above 99,999,999 VND, the most the shop takes in one card
+charge, is paid with a deposit: 10% of the total after every reduction, rounded up
+to 1,000 VND, by card now, and the rest at the store. It needs pickup at a store
+that has all the items and no workshop service in the cart. The store holds the
+goods for 7 days from the payment of the deposit, so the pickup time must end
+within 7 days. Unpaid cash orders and open deposit orders count together: at most
+3 per account and per phone number, and 2 units of one variant. Staff record the exact rest in the “Cash” section, with a payment
+reference if there is one, before handing over the items. If the customer cancels
+before pickup, staff refuse the order or nobody collects it in time, the order
+closes and the whole deposit goes back to the card. A return after pickup is
+refunded from the card payment first and the remainder in cash.
 
 The pickup queue uses Vietnam time. It puts booked handovers due today or
 earlier first, then shows undated preparation and transfers; bookings for later

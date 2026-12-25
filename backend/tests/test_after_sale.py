@@ -48,7 +48,9 @@ from test_rewards import (
 )
 from test_size_exchange import act, add_size, asked, done, passed
 
-from tori.account_deletion import erase
+from tori import return_photos
+from tori.account_deletion import blockers, erase
+from tori.account_export import account_data
 from tori.auth import token_hash
 from tori.db import database_engine
 from tori.main import app
@@ -58,6 +60,8 @@ from tori.models import (
     Assessment,
     Booking,
     Inventory,
+    MailProof,
+    MailProofToken,
     Order,
     OrderAccessGrant,
     OrderClaim,
@@ -1284,6 +1288,104 @@ def test_a_size_exchange_gives_no_second_first_year_service(shop: Shop) -> None:
     assert first_service(buyer, order_id)[0]["can_book"] is True
 
 
+def test_a_returned_bike_takes_its_free_visit_along(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    large = add_size(sku, "L", stores)
+    order_id = card_order(buyer, sku, stores[0])
+    capture(order_id)
+    collect(admin, order_id)
+    [bought] = first_service(buyer, order_id)
+    day = soon_day(stores[0])
+    first, *_ = starts(buyer, stores[0], day, "first-year-service")
+    status, visit = book_service(
+        buyer, order_id, bought["unit_id"], stores[0], first, "visit"
+    )
+    assert status == 201, visit
+    # An exchange keeps the visit: it is for the bike the customer now has.
+    exchange(buyer, admin, order_id, large)
+    [held] = first_service(buyer, order_id)
+    assert (held["booking_id"], held["booking_state"]) == (visit["id"], "booked")
+
+    mark = audit_mark()
+    claim = asked(buyer, order_id, None)
+    done(act(admin, order_id, claim, "approve"))
+    done(act(admin, order_id, claim, "receive", **passed))
+    booking = f"/api/bookings/{visit['id']}"
+    assert buyer.get(booking).json()["state"] == "booked"
+    done(act(admin, order_id, claim, "settle"))
+    # The order page no longer shows the bike, so nobody could cancel it there.
+    assert first_service(buyer, order_id) == []
+    assert buyer.get(booking).json()["state"] == "cancelled_by_shop"
+    assert "booking.action" in audit_actions(mark)
+    assert first in starts(buyer, stores[0], day, "first-year-service")
+    with Session(database_engine()) as db:
+        owner = db.get_one(User, buyer_id(sku))
+        assert "workshop" not in blockers(db, owner)
+        assert [
+            event["action"]
+            for event in db.get_one(Assessment, UUID(str(visit["id"]))).events
+        ] == ["cancel"]
+
+
+def test_no_free_visit_for_a_bike_on_its_way_back(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    order_id = card_order(buyer, sku, stores[0])
+    capture(order_id)
+    collect(admin, order_id)
+    [bike] = first_service(buyer, order_id)
+    assert bike["can_book"] is True
+    start = starts(buyer, stores[0], soon_day(stores[0]), "first-year-service")[0]
+    claim = asked(buyer, order_id, None)
+    assert first_service(buyer, order_id)[0]["can_book"] is False
+    assert book_service(
+        buyer, order_id, bike["unit_id"], stores[0], start, "returning"
+    ) == (409, {"code": "first_service_unavailable"})
+    # The bike stays after all, and so does its free visit.
+    done(act(admin, order_id, claim, "reject"))
+    assert first_service(buyer, order_id)[0]["can_book"] is True
+
+
+def test_a_credit_whose_old_bike_the_store_took_comes_back_usable(
+    shop: Shop,
+) -> None:
+    buyer, admin, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 2_000_000)
+    order_id = credit_purchase(buyer, sku, stores[0], credit)
+    capture(order_id)
+    collect_checked(admin, order_id)
+    # A fault can show long after the thirty days of the quote.
+    expire_credit(credit)
+    assert return_unit(buyer, admin, order_id, 0, "faulty") == 4_500_125
+    [mine] = buyer.get("/api/me/trade-ins").json()
+    assert (mine["order_id"], mine["usable"]) == (None, True)
+    left = datetime.fromisoformat(mine["expires_at"]) - datetime.fromisoformat(
+        mine["updated_at"]
+    )
+    assert left == timedelta(days=30)
+
+
+def test_giving_a_credit_back_does_not_wait_for_the_customer(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 2_000_000)
+    order_id = credit_purchase(buyer, sku, stores[0], credit)
+    capture(order_id)
+    collect_checked(admin, order_id)
+    claim = asked(buyer, order_id, None)
+    done(act(admin, order_id, claim, "approve"))
+    done(act(admin, order_id, claim, "receive", **passed))
+    # A customer's request holds the account and then waits for the order: if the desk,
+    # which holds the order, waited for the account, neither could go on.
+    with (
+        ThreadPoolExecutor(max_workers=1) as pool,
+        Session(database_engine()) as db,
+        db.begin(),
+    ):
+        db.get_one(User, buyer_id(sku), with_for_update=True)
+        settled = pool.submit(act, admin, order_id, claim, "settle")
+        done(settled.result(timeout=10))
+    assert credit_order(credit) is None
+
+
 def test_the_desk_order_shows_the_trade_in_it_was_paid_with(shop: Shop) -> None:
     buyer, admin, sku, stores = shop
     credit = quoted_credit(sku, stores[1], 9_000_000)
@@ -1663,6 +1765,50 @@ def test_deleting_the_account_declines_an_open_trade_in(shop: Shop) -> None:
     assert str(asked_for) not in {item["id"] for item in waiting}
 
 
+def test_no_new_words_on_the_trade_in_of_a_deleted_account(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 2_000_000)
+    assert buyer.post("/api/me/deletion", headers=headers).status_code == 200
+    with Session(database_engine()) as db:
+        request = db.scalars(
+            select(AccountDeletion.id).where(AccountDeletion.user_id == buyer_id(sku))
+        ).one()
+    confirmed = admin.post(
+        f"/api/admin/account-deletions/{request}/confirm", headers=headers
+    )
+    assert confirmed.status_code == 204, confirmed.text
+    for action in ("quote", "decline"):
+        late = admin.post(
+            f"/api/admin/trade-ins/{credit}/{action}",
+            headers=headers,
+            json={"revision": 1, "credit_vnd": 5, "note": "Called Jo"},
+        )
+        assert late.status_code == 409, late.text
+        assert late.json()["detail"]["code"] == "trade_in_closed"
+
+
+def test_the_export_tells_what_the_order_page_tells_about_the_old_bike(
+    shop: Shop,
+) -> None:
+    buyer, admin, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 2_000_000)
+    order_id = credit_purchase(buyer, sku, stores[0], credit)
+    capture(order_id)
+
+    def exported() -> dict[str, object]:
+        with Session(database_engine()) as db:
+            owner = db.get_one(User, buyer_id(sku))
+            [order] = account_data(db, owner, database_time(db))["orders"]
+            return dict(order)
+
+    assert exported()["trade_in_minor"] == 2_000_000
+    assert exported()["trade_in_refusal"] is None
+    assert refuse(admin, order_id)[0] == 200
+    page = buyer.get(f"/api/orders/{order_id}").json()["trade_in_refusal"]
+    assert page["reason"] == "The frame is cracked"
+    assert exported()["trade_in_refusal"] == page
+
+
 def test_two_orders_cannot_spend_one_credit(shop: Shop) -> None:
     buyer, _, sku, stores = shop
     credit = quoted_credit(sku, stores[0], 1_000_000)
@@ -1860,3 +2006,183 @@ if "psql" in " ".join(sys.argv):
         assert result.returncode == 1
         assert "cannot handle the trade-ins" in result.stderr
         assert active.read_text() == "new\nold\n"
+
+
+def test_an_order_link_opens_only_its_own_order_until_it_expires(shop: Shop) -> None:
+    buyer, _, sku, stores = shop
+    with TestClient(app, base_url=origin) as guest, TestClient(app) as link:
+        link.base_url = guest.base_url
+        mine, other = (card_order(who, sku, stores[0]) for who in (guest, buyer))
+        order_link(link, mine)
+        assert link.get(f"/api/orders/{mine}").status_code == 200
+        assert link.get(f"/api/orders/{other}").status_code == 404
+        with Session(database_engine()) as db, db.begin():
+            for grant in db.scalars(select(OrderAccessGrant)):
+                grant.expires_at = database_time(db)
+        assert link.get(f"/api/orders/{mine}").status_code == 404
+
+
+def test_the_contact_mailbox_cannot_claim_an_order_of_an_account(shop: Shop) -> None:
+    buyer, _, sku, stores = shop
+    order_id = card_order(buyer, sku, stores[0])
+    ask = {"email": "buyer@example.test", "order_id": str(order_id)}
+    with TestClient(app, base_url=origin, client=(sku, 5001)) as other:
+        sign_in(other)
+        for path in ("/api/order-access", "/api/order-claims/request"):
+            assert other.post(path, headers=headers, json=ask).status_code == 202
+    with Session(database_engine()) as db:
+        sent = select(MailProof.id).where(MailProof.order_id == order_id)
+        assert db.scalars(sent).all() == []
+
+
+@pytest.fixture
+def photos_as_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For tests about who may use a photo: CI has no ImageMagick to re-encode one."""
+    monkeypatch.setattr(
+        return_photos, "reencode", lambda content, output: output.write_bytes(content)
+    )
+
+
+@pytest.mark.usefixtures("photos_as_sent")
+def test_trade_ins_and_photos_stay_with_their_owner_and_store(shop: Shop) -> None:
+    from test_admin import png
+
+    ann, desk, sku, (near, far) = shop
+    ask = {"store_id": near, "bike": "Old bike", "condition": "Good"}
+    rows = []
+    with TestClient(app, base_url=origin, client=(f"ben-{sku}", 5000)) as ben:
+        sign_in(ben)
+        for who in (ann, ben, ben):
+            up = who.post("/api/trade-in-photos", headers=headers, content=png())
+            rows.append(up.json()["id"])
+        for i, who in enumerate((ann, ben)):
+            body = {**ask, "photo_ids": [rows[i]]}
+            made = who.post("/api/trade-ins", headers=cash_headers("k"), json=body)
+            assert made.json()["photo_ids"] == [rows[i]], made.text
+            rows.append(made.json()["id"])
+    a_photo, b_photo, b_spare, a_id, b_id = rows
+    assert [row["id"] for row in ann.get("/api/me/trade-ins").json()] == [a_id]
+    for trade, photo in ((b_id, b_photo), (a_id, b_photo), (b_id, a_photo)):
+        assert ann.get(f"/api/trade-ins/{trade}/photos/{photo}").status_code == 404
+    body = {**ask, "photo_ids": [b_spare]}
+    stolen = ann.post("/api/trade-ins", headers=cash_headers("s"), json=body)
+    assert stolen.status_code == 409
+    path = f"/api/admin/trade-ins/{a_id}/photos"
+    assert desk.get(f"{path}/{a_photo}").status_code == 200
+    assert desk.get(f"{path}/{b_photo}").status_code == 404
+    with TestClient(app, base_url=origin) as far_desk:
+        staff_login(far_desk, far)
+        assert far_desk.get(f"{path}/{a_photo}").status_code == 404
+
+
+@pytest.mark.parametrize("paid_with", ["reward_points", "trade_in_id"])
+def test_an_expired_cash_order_gives_back_points_and_credit(
+    shop: Shop, paid_with: str
+) -> None:
+    buyer, _, sku, stores = shop
+    test_rewards.grant(sku, 2_000)
+    credit = quoted_credit(sku, stores[0], 1_000_000)
+    cash = {"payment_method": "cash_pickup"}
+    terms: dict[str, int | str] = {
+        **cash,
+        "pickup_store_id": stores[0],
+        "pickup_slot_id": pickup_slot(stores[0]),
+        paid_with: 1_500 if paid_with == "reward_points" else str(credit),
+    }
+    body = {**pay_request(buyer, sku, 1, **terms), **cash}
+    placed = buyer.post("/api/orders", headers=cash_headers("late"), json=body)
+    order_id = UUID(placed.json()["order_id"])
+    held = (test_rewards.points(buyer), credit_order(credit))
+    assert held in ((500, None), (2_000, order_id))
+    test_checkout.make_overdue(order_id)
+    expire_due(database_engine(), limit=None)
+    # Do not call sync_rewards here: it would repair what this test checks.
+    assert (test_rewards.points(buyer), credit_order(credit)) == (2_000, None)
+
+
+def test_a_late_payment_that_goes_back_frees_the_credit(shop: Shop) -> None:
+    buyer, _, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 1_000_000)
+    order_id = credit_purchase(buyer, sku, stores[0], credit)
+    make_overdue(order_id)
+    expire_due(database_engine(), limit=None)
+    for store in stores:
+        set_stock(sku, store, 0)
+    # The payment is still unknown, so the credit stays taken.
+    assert credit_order(credit) == order_id
+    capture(order_id, "reversal")
+    assert credit_order(credit) is None
+
+
+@pytest.mark.usefixtures("photos_as_sent")
+def test_a_customer_has_three_open_trade_ins_and_a_declined_one_is_final(
+    shop: Shop,
+) -> None:
+    from test_admin import png
+
+    buyer, admin, sku, stores = shop
+    rows = [quoted_credit(sku, stores[0], 1_000_000) for _ in range(4)]
+    with Session(database_engine()) as db, db.begin():
+        for row in rows[1:]:
+            trade = db.get_one(TradeIn, row)
+            trade.status, trade.credit_vnd = "requested", None
+        email = admin.get("/api/me").json()["email"]
+        # Someone else's request does not count.
+        trade.user_id = db.scalars(select(User.id).where(User.email == email)).one()
+
+    def ask() -> HTTPResponse:
+        photo = buyer.post("/api/trade-in-photos", headers=headers, content=png())
+        body = {"store_id": stores[0], "bike": "Old bike", "condition": "Good"}
+        return buyer.post(
+            "/api/trade-ins",
+            headers=cash_headers(uuid4().hex),
+            json={**body, "photo_ids": [photo.json()["id"]]},
+        )
+
+    assert ask().status_code == 201
+    assert ask().json()["detail"]["code"] == "trade_in_open_limit"
+    path = f"/api/admin/trade-ins/{rows[1]}"
+    body = {"revision": revision_of(rows[1]), "note": "Broken frame"}
+    declined = admin.post(f"{path}/decline", headers=headers, json=body)
+    assert declined.json()["status"] == "declined", declined.text
+    body = {"revision": revision_of(rows[1]), "credit_vnd": 1_000_000}
+    again = admin.post(f"{path}/quote", headers=headers, json=body)
+    assert again.json()["detail"]["code"] == "trade_in_closed"
+
+
+def test_opening_or_leaving_an_order_link_keeps_the_links_of_other_orders(
+    shop: Shop,
+) -> None:
+    _, _, sku, stores = shop
+    with (
+        TestClient(app, base_url=origin) as guest,
+        TestClient(app, base_url=origin) as other_guest,
+        TestClient(app) as link,
+        TestClient(app, base_url=origin) as opener,
+    ):
+        link.base_url = guest.base_url
+        mine, other = (card_order(who, sku, stores[0]) for who in (guest, other_guest))
+        order_link(link, mine)
+        tokens = [secrets.token_urlsafe(32) for _ in range(2)]
+        with Session(database_engine()) as db, db.begin():
+            later = database_time(db) + timedelta(hours=1)
+            for order_id, token in zip((mine, other), tokens, strict=True):
+                proof = MailProof(purpose="access", email="buyer@example.test")
+                proof.order_id, proof.expires_at = order_id, later
+                db.add(proof)
+                db.flush()
+                hashed = token_hash(token)
+                db.add(MailProofToken(token_hash=hashed, proof_id=proof.id))
+
+        def redeem(token: str) -> int:
+            path = "/api/order-access/redeem"
+            sent = opener.post(path, headers=headers, json={"token": token})
+            return int(sent.status_code)
+
+        assert redeem(tokens[1]) == 200
+        assert opener.get(f"/api/orders/{other}").status_code == 200
+        assert link.get(f"/api/orders/{mine}").status_code == 200
+        assert opener.delete("/api/order-access", headers=headers).status_code == 204
+        assert link.get(f"/api/orders/{mine}").status_code == 200
+        # The unopened link of my own order still works.
+        assert redeem(tokens[0]) == 200

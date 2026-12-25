@@ -93,9 +93,9 @@
   {
     "key": "payment",
     "title_vi": "Trả tiền bằng cách nào: tiền mặt, COD, chuyển khoản, thẻ",
-    "body_vi": "Bạn trả được bằng thẻ, qua nút Tiếp tục thanh toán bằng thẻ ở bước Kiểm tra đơn. Khi cửa hàng đang bật trả tiền mặt khi nhận hàng, bước Kiểm tra đơn hiện thêm lựa chọn đó. Bạn cần tài khoản đã xác minh email, và đơn không có dịch vụ xưởng. Khi nhận tại cửa hàng, món hàng không phải chuyển kho; khi giao tận nơi, lựa chọn này chỉ dành cho đơn phụ kiện có tổng tiền dưới 1 triệu đồng. Nếu trả tiền mặt thì tối đa 2 cái cho mỗi cỡ hoặc màu của một sản phẩm và 3 đơn, tính cả các đơn chưa trả tiền. Chưa chọn được chuyển khoản hay ví điện tử. Đây là trang chạy chế độ thử nên không trừ tiền thật, bạn đừng nhập thẻ thật.",
+    "body_vi": "Bạn trả được bằng thẻ, qua nút Tiếp tục thanh toán bằng thẻ ở bước Kiểm tra đơn. Khi cửa hàng đang bật trả tiền mặt khi nhận hàng, bước Kiểm tra đơn hiện thêm lựa chọn đó. Bạn cần tài khoản đã xác minh email, và đơn không có dịch vụ xưởng. Khi nhận tại cửa hàng, món hàng không phải chuyển kho; khi giao tận nơi, lựa chọn này chỉ dành cho đơn phụ kiện giao từ một cửa hàng, có tổng tiền kể cả phí giao dưới 1 triệu đồng. Nếu trả tiền mặt thì tối đa 2 cái cho mỗi cỡ hoặc màu của một sản phẩm, và tối đa 3 đơn cho mỗi tài khoản và mỗi số điện thoại, tính cả các đơn chưa trả tiền. Chưa chọn được chuyển khoản hay ví điện tử. Đây là trang chạy chế độ thử nên không trừ tiền thật, bạn đừng nhập thẻ thật.",
     "title_en": "Ways to pay: cash, COD, bank transfer, card",
-    "body_en": "You can pay by card, with \"Continue to card payment\" in the Review step. While the shop has cash on receipt switched on, the Review step also shows that choice. You need an account with a confirmed email address, and the order has no workshop service. For pickup the store must already have the goods; for delivery it is only for orders of accessories with a total under 1 million VND. If you pay in cash you can have at most 2 of one size or colour of a product and 3 orders, counting the orders you have not paid yet. Bank transfer and e-wallets cannot be chosen. The site runs in test mode, so no real money is charged; do not enter a real card."
+    "body_en": "You can pay by card, with \"Continue to card payment\" in the Review step. While the shop has cash on receipt switched on, the Review step also shows that choice. You need an account with a confirmed email address, and the order has no workshop service. For pickup the store must already have the goods; for delivery it is only for orders of accessories that ship from one store, with a total under 1 million VND including the delivery fee. If you pay in cash you can have at most 2 of one size or colour of a product, and at most 3 orders for each account and each phone number, counting the orders not paid yet. Bank transfer and e-wallets cannot be chosen. The site runs in test mode, so no real money is charged; do not enter a real card."
   },
   {
     "key": "card_safety",
@@ -114,16 +114,16 @@
   {
     "key": "hold",
     "title_vi": "Đang thanh toán thì hàng giữ được bao lâu, trả tiền trễ",
-    "body_vi": "Hàng và lịch xưởng được giữ 30 phút từ khi bạn bắt đầu thanh toán bằng thẻ; thêm vào giỏ thì chưa giữ. Quá 30 phút chưa trả tiền thì hàng được bán tiếp. Nếu trả tiền mặt thì hàng được giữ đến hạn ghi ở trang đơn hàng. Nếu tiền tới muộn mà đã hết hàng hoặc hết chỗ, bạn được hoàn toàn bộ.",
+    "body_vi": "Hàng và lịch xưởng được giữ 30 phút từ khi bạn bắt đầu thanh toán bằng thẻ, hoặc đến giờ bắt đầu lịch xưởng trong đơn nếu giờ đó đến sớm hơn; thêm vào giỏ thì chưa giữ. Quá hạn đó mà chưa trả tiền thì hàng được bán tiếp. Nếu trả tiền mặt thì hàng được giữ đến hạn ghi ở trang đơn hàng. Nếu tiền tới muộn mà đã hết hàng hoặc hết chỗ, bạn được hoàn toàn bộ.",
     "title_en": "How long goods are held while you pay",
-    "body_en": "Goods and workshop times are held for 30 minutes from when you start paying by card; adding to the cart holds nothing. If you have not paid by then, the goods go back on sale. If you pay in cash, the goods are kept until the time shown on the order page. If payment arrives late and they are gone, you are refunded in full."
+    "body_en": "Goods and workshop times are held for 30 minutes from when you start paying by card, or until the workshop visit in the order starts if that is sooner; adding to the cart holds nothing. If you have not paid by then, the goods go back on sale. If you pay in cash, the goods are kept until the time shown on the order page. If payment arrives late and they are gone, you are refunded in full."
   },
   {
     "key": "deposit",
     "title_vi": "Đặt cọc, nhờ giữ xe lại",
-    "body_vi": "Trang web không nhận đặt cọc hay giữ xe lại. Hàng chỉ được giữ 30 phút từ khi bạn bắt đầu thanh toán bằng thẻ.",
+    "body_vi": "Trang web chỉ nhận đặt cọc khi tổng đơn vượt mức tối đa của một lần trả bằng thẻ và bạn nhận xe tại cửa hàng. Bạn trả trước 10%, cửa hàng giữ hàng 7 ngày, phần còn lại bạn trả tại cửa hàng. Đơn khác không đặt cọc được. Trả bằng thẻ thì hàng được giữ tối đa 30 phút từ khi bạn bắt đầu thanh toán. Khi cửa hàng đang bật trả tiền mặt khi nhận hàng và bạn chọn cách đó, hàng được giữ đến hạn ghi ở trang đơn hàng.",
     "title_en": "Paying a deposit to keep a bike",
-    "body_en": "The website does not take deposits or reserve a bike. Goods are only held for 30 minutes once you start paying by card."
+    "body_en": "The website takes a deposit only when the order in VND is above the most that one card payment allows and you pick the bike up at a store. You pay 10% now, the store keeps the goods for 7 days, and you pay the rest at the store. Other orders cannot be reserved with a deposit. If you pay by card, goods are held for at most 30 minutes from when you start paying. While the shop has cash on receipt switched on and you choose it, the goods are kept until the time shown on the order page."
   },
   {
     "key": "delivery",
@@ -240,9 +240,9 @@
   {
     "key": "emails",
     "title_vi": "Web gửi email những gì",
-    "body_vi": "Web có thư xác nhận đơn, thư báo hàng đã gửi, đã giao, hoặc đã về cửa hàng sau khi chuyển kho, thư chứa liên kết cho tài khoản hay đơn hàng, và thư báo khi mật khẩu đổi, có yêu cầu xóa tài khoản, hoặc cửa hàng thu hồi xác nhận độ vừa của món đã mua. Hủy đơn, trả hàng, hoàn tiền và lịch xưởng không có thư báo riêng, bạn xem ở trang đơn hàng hoặc trang lịch hẹn. Đây là trang chạy thử, thư đi vào hộp thư thử nghiệm nên có thể không tới bạn.",
+    "body_vi": "Web có thư xác nhận đơn, thư báo hàng đã gửi, đã giao, hoặc đã có tại cửa hàng nhận, thư chứa liên kết cho tài khoản hay đơn hàng, và thư báo khi mật khẩu đổi, có yêu cầu xóa tài khoản, hoặc cửa hàng thu hồi xác nhận độ vừa của món đã mua. Hủy đơn, trả hàng, hoàn tiền và lịch xưởng không có thư báo riêng, bạn xem ở trang đơn hàng hoặc trang lịch hẹn. Đây là trang chạy thử, thư đi vào hộp thư thử nghiệm nên có thể không tới bạn.",
     "title_en": "Which emails the shop sends",
-    "body_en": "The site has mail for order confirmation, for shipments sent or delivered, for goods that reach the pickup store after a transfer, for account or order links, and when your password changes, an account deletion is requested, or the shop withdraws a fit confirmation for something you ordered. Cancellations, returns, refunds and workshop bookings send none; check the order or booking page. This is a test site and mail goes to a test mailbox, so it may not reach you."
+    "body_en": "The site has mail for order confirmation, for shipments sent or delivered, for goods that are ready at the pickup store, for account or order links, and when your password changes, an account deletion is requested, or the shop withdraws a fit confirmation for something you ordered. Cancellations, returns, refunds and workshop bookings send none; check the order or booking page. This is a test site and mail goes to a test mailbox, so it may not reach you."
   },
   {
     "key": "password",
@@ -338,9 +338,9 @@
   {
     "key": "trade_in",
     "title_vi": "Thu cũ đổi mới, bán lại xe cũ",
-    "body_vi": "Tori có thu cũ đổi mới: đăng nhập, mở trang Tài khoản, mục Thu cũ đổi mới, chọn cửa hàng, mô tả xe cũ và gửi 1 đến 3 ảnh. Cửa hàng xem ảnh rồi báo khoản thu cũ, có hiệu lực 30 ngày. Khoản này chỉ trừ vào giá xe đạp trên một đơn nhận tại cửa hàng, không đổi ra tiền mặt và không dùng cùng mã giảm giá hay điểm thưởng. Khi nhận xe mới, bạn mang xe cũ đến để đối chiếu; thiếu xe cũ hoặc xe không đúng báo giá thì cửa hàng không giao xe mới, hủy đơn và hoàn tiền bạn đã trả.",
+    "body_vi": "Tori có thu cũ đổi mới: đăng nhập, mở trang Tài khoản, mục Thu cũ đổi mới, chọn cửa hàng, mô tả xe cũ và gửi 1 đến 3 ảnh. Cửa hàng xem ảnh rồi báo khoản thu cũ, có hiệu lực 30 ngày. Khoản này chỉ trừ vào giá xe đạp trên một đơn nhận tại cửa hàng, không đổi ra tiền mặt và không dùng cùng mã giảm giá hay điểm thưởng. Khi nhận xe mới, bạn mang xe cũ đến để đối chiếu; thiếu xe cũ hoặc xe không đúng báo giá thì cửa hàng không giao xe mới, hủy đơn và hoàn tiền bạn đã trả, trừ tiền dịch vụ xưởng đã bắt đầu hoặc đã làm xong.",
     "title_en": "Trading in a used bike",
-    "body_en": "Tori has trade-ins: sign in, open the Account page, go to \"Trade in your bike\", choose a store, describe the old bike and send 1 to 3 photos. The store looks at the photos and quotes a credit that is valid for 30 days. The credit only lowers the price of bikes on one order that you collect at a store; it is never paid out in cash and cannot be combined with discount codes or reward points. Bring the old bike when you collect the new one; if it is missing or does not match the quote, the store does not hand over the new bike, cancels the order and refunds what you have paid."
+    "body_en": "Tori has trade-ins: sign in, open the Account page, go to \"Trade in your bike\", choose a store, describe the old bike and send 1 to 3 photos. The store looks at the photos and quotes a credit that is valid for 30 days. The credit only lowers the price of bikes on one order that you collect at a store; it is never paid out in cash and cannot be combined with discount codes or reward points. Bring the old bike when you collect the new one; if it is missing or does not match the quote, the store does not hand over the new bike, cancels the order and refunds what you have paid, except for workshop services already started or done."
   },
   {
     "key": "test_ride",

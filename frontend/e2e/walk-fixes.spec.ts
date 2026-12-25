@@ -82,6 +82,11 @@ test("each page names its tab, and clothes have a plain cart button", async ({ p
   await expect.soft(page).toHaveTitle("Tori");
   await page.goto("/stores");
   await expect.soft(page).toHaveTitle("Cửa hàng | Tori");
+  for (const [path, title] of [["/terms", "Điều khoản"], ["/shipping", "Giao hàng"], ["/returns", "Đổi trả"], ["/no-such-page", "Không tìm thấy trang."]]) {
+    await page.goto(path);
+    await expect.soft(page).toHaveTitle(`${title} | Tori`);
+  }
+  await expect.soft(page.locator("main").getByRole("link", { name: "Xem tất cả xe" })).toHaveAttribute("href", "/bikes");
   await page.goto("/bikes/giant-talon-1");
   await expect.soft(page).toHaveTitle(/Talon 1.* \| Tori$/);
   await page.locator(".back-link").click();
@@ -89,6 +94,14 @@ test("each page names its tab, and clothes have a plain cart button", async ({ p
   await page.goto("/gear/giant-podium-gel-gloves");
   await expect.soft(page).toHaveTitle(/Gloves.* \| Tori$/);
   await expect.soft(page.locator(".product-buy").getByRole("button", { name: "Thêm vào giỏ", exact: true })).toBeVisible();
+});
+
+test("an unknown product leads on to both gear pages", async ({ page }) => {
+  await page.goto("/gear/no-such-gear");
+  await expect(page.getByRole("heading", { level: 1, name: "Không tìm thấy sản phẩm." })).toBeVisible();
+  const main = page.locator("main");
+  await expect(main.getByRole("link", { name: "Đồ đi xe" })).toHaveAttribute("href", "/riding-gear");
+  await expect(main.getByRole("link", { name: "Phụ tùng & dụng cụ" })).toHaveAttribute("href", "/parts-tools");
 });
 
 test("an unknown bike leads back to the list", async ({ page }) => {
@@ -230,8 +243,10 @@ test("rescheduling opens on the day of the visit, or today when that day is over
   const visit = { id: "visit", name: "Quick Check", store_id: 1, store_name_en: "Hanoi", store_name_vi: "Hà Nội", service_code: "quick-check", revision: 1, state: "booked" };
   const days: (string | null)[] = [];
   await page.route("**/api/workshop/availability?*", (route) => {
-    days.push(new URL(route.request().url()).searchParams.get("day"));
-    return route.fulfill({ json: { starts_at: [], service_revision: 1 } });
+    const day = new URL(route.request().url()).searchParams.get("day");
+    days.push(day);
+    // A free time on every day: with none the picker goes on to the next day.
+    return route.fulfill({ json: { starts_at: [`${day}T03:00:00Z`], service_revision: 1 } });
   });
   const date = page.locator("input[type=date]");
   // 18:00 UTC is already the next day in Vietnam.

@@ -26,6 +26,7 @@ from tori.address import ideographic_stops, normalize_email
 from tori.checkout import QuoteView
 from tori.db import Database
 from tori.delivery_trips import trip_view
+from tori.fulfilment import trade_in_refusal
 from tori.models import (
     Appointment,
     Assessment,
@@ -149,9 +150,9 @@ def order_records(db: Database, user: User) -> list[Record]:
     )
     payments = by_order(
         db,
-        select(Payment.order_id, Payment.method, Payment.state).where(
-            Payment.order_id.in_(owned)
-        ),
+        select(
+            Payment.order_id, Payment.method, Payment.state, Payment.expected_minor
+        ).where(Payment.order_id.in_(owned)),
     )
     shipments = by_order(
         db,
@@ -272,6 +273,9 @@ def order_records(db: Database, user: User) -> list[Record]:
         request = order.snapshot.get("request", {})
         quote = order.snapshot.get("quote")
         price = QuoteView.model_validate(quote) if quote else None
+        refusal = (
+            trade_in_refusal(db, order) if price and price.trade_in_minor else None
+        )
         result.append(
             {
                 "id": order.id,
@@ -281,6 +285,8 @@ def order_records(db: Database, user: User) -> list[Record]:
                 "total_minor": order.total_minor,
                 "fee_minor": price and price.fee_minor,
                 "discount_minor": price and price.discount_minor,
+                "trade_in_minor": price and price.trade_in_minor,
+                "trade_in_refusal": refusal and refusal.model_dump(),
                 "contact": order.snapshot.get("contact"),
                 "delivery_locality": request.get("delivery_locality"),
                 "delivery_address": request.get("delivery_address"),

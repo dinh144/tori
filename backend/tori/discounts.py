@@ -132,6 +132,16 @@ def allocate_discount(
     return [(base, quantity) for (base, _), quantity in zip(bases, extra, strict=True)]
 
 
+# Stripe's API reference: "The amount value supports up to eight digits". Its currency
+# page allows cards more, so this is the safe reading, not a measured limit.
+charge_maximum = 99_999_999
+
+
+def deposit_for(total: int) -> int:
+    """A tenth of the order, rounded up to 1,000 VND."""
+    return -(-total // 10_000) * 1_000
+
+
 def check_charge(total: int, currency: str, positive_line_count: int) -> None:
     if total == 0:
         return
@@ -139,9 +149,10 @@ def check_charge(total: int, currency: str, positive_line_count: int) -> None:
     minimum = {"USD": 50, "VND": 10_000}[currency]
     if total < minimum:
         raise discount_error("charge_below_minimum", limit=minimum, currency=currency)
-    maximum = 99_999_999
-    if total > maximum:
-        raise discount_error("charge_above_maximum", limit=maximum, currency=currency)
+    if total > charge_maximum:
+        raise discount_error(
+            "charge_above_maximum", limit=charge_maximum, currency=currency
+        )
     max_lines = 100
     if positive_line_count > max_lines:
         raise discount_error("charge_too_many_lines", limit=max_lines)

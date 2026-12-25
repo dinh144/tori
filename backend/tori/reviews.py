@@ -25,8 +25,9 @@ from tori.models import (
     ReviewChange,
     Shipment,
     Variant,
+    removed,
 )
-from tori.order_access import customer
+from tori.order_access import account_deleted, customer
 from tori.rates import database_time
 
 router = APIRouter()
@@ -380,7 +381,9 @@ def moderate(
                     review_id=review_id,
                     actor_id=actor.id,
                     hidden=data.hidden,
-                    reason=data.reason,
+                    reason=removed
+                    if account_deleted(db, review.author_id)
+                    else data.reason,
                 )
             )
     return Response(status_code=204)

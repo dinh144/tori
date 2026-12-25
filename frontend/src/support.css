@@ -13,6 +13,7 @@
 .support-intro { margin: auto; text-align: center; max-width: 26rem; }
 .support-intro .bird-mark { color: var(--inverse); width: 4rem; height: 4rem; margin: 1rem auto; }
 .support-intro h2 { font-size: 1.45rem; margin-block: 1rem; }
+.support-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; margin-block: 1.25rem; }
 .support-log { flex: 1; overflow: auto; max-height: 45vh; }
 .support-log article { width: fit-content; max-width: 88%; background: var(--surface); padding: .7rem 1rem; border-radius: var(--radius); margin-bottom: .65rem; white-space: pre-wrap; }
 .support-log [data-own=true] { background: var(--inverse); color: var(--on-inverse); margin-left: auto; }

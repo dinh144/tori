@@ -715,6 +715,51 @@ def test_staff_words_on_a_workshop_visit_go_and_the_rest_stays(shop: Shop) -> No
 
 
 @accessory
+def test_staff_words_written_after_the_deletion_are_not_kept(shop: Shop) -> None:
+    person = customer_life(shop)
+    visit = UUID(person.booking)
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(Booking, visit).state = "no_show"
+    requested(person.client)
+    assert confirm(shop.admin, person) == (204, None)
+
+    def corrected() -> None:
+        with Session(database_engine()) as db:
+            revision = db.get_one(Booking, visit).revision
+        late = shop.admin.post(
+            f"/api/admin/bookings/{visit}/correct",
+            json={"revision": revision, "reason": f"{person.mark} was here"},
+        )
+        assert late.status_code == 200, late.text
+        assert late.json()["state"] == "corrected"
+
+    corrected()
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(Booking, visit).state = "completed"
+    quoted = shop.staff.post(
+        f"/api/admin/bookings/{visit}/quotes",
+        json={"previous_version": 0, "reason": f"For {person.mark}", "lines": []},
+    )
+    assert quoted.status_code == 409, quoted.text
+    assert quoted.json()["detail"]["code"] == "account_deleted"
+    with Session(database_engine()) as db:
+        review = db.scalars(
+            select(Review.id).where(Review.author_id == person.id)
+        ).one()
+    hidden = shop.admin.patch(
+        f"/api/admin/reviews/{review}",
+        json={"hidden": True, "reason": f"{person.mark} asked for it"},
+    )
+    assert hidden.status_code == 204, hidden.text
+    assert traces(person.mark) == set()
+    with Session(database_engine()) as db:
+        change = db.scalars(
+            select(ReviewChange).where(ReviewChange.review_id == review)
+        ).one()
+        assert (change.hidden, change.reason) == (True, "[deleted]")
+
+
+@accessory
 def test_a_simulated_delivery_is_exported_and_then_loses_its_words(
     shop: Shop,
 ) -> None:

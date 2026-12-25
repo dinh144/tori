@@ -1,9 +1,11 @@
 import { useEffect } from "react";
 import type { Locale } from "./api";
+import { policyLinks } from "./policy-links";
 import { entries } from "./shop-menu";
 
 const names: Record<string, Record<Locale, string>> = {
   ...Object.fromEntries(entries),
+  ...Object.fromEntries(policyLinks),
   admin: { vi: "Quản trị", en: "Admin" },
   assistant: { vi: "Hỏi Tori", en: "Ask Tori" },
   bench: { vi: "Bàn thử phụ kiện", en: "Accessory bench" },
@@ -15,7 +17,6 @@ const names: Record<string, Record<Locale, string>> = {
   journal: { vi: "Nhật ký", en: "Journal" },
   me: { vi: "Xe của tôi", en: "My bikes" },
   orders: { vi: "Đơn hàng", en: "Order" },
-  privacy: { vi: "Quyền riêng tư", en: "Privacy" },
   support: { vi: "Hỗ trợ", en: "Support" },
   "test-ride": { vi: "Đặt lịch thử xe", en: "Book a test ride" },
 };

@@ -26,9 +26,10 @@ from tori.fulfilment import (
     staff_order,
     staff_user,
 )
-from tori.handover import received, swap
+from tori.handover import pending, received, swap
 from tori.models import (
     Appointment,
+    Assessment,
     Booking,
     Inventory,
     Order,
@@ -44,6 +45,7 @@ from tori.models import (
     User,
     Variant,
 )
+from tori.order_access import account_deleted
 from tori.orders import IdempotencyKey
 from tori.product_photos import read_body
 from tori.rates import database_time
@@ -196,31 +198,61 @@ class FirstService(BaseModel):
     needs_account: bool = False
 
 
+def first_visits(db: Session, order: Order, unit: OrderUnit) -> Select[Booking]:
+    """One free service per bike bought: a visit for the size given back counts too."""
+    owned = [str(unit.id)]
+    while (exchange := swap(db, order, unit)) is not None:
+        claim = db.get_one(ReturnClaim, UUID(exchange.operation.rsplit(":", 1)[1]))
+        unit = db.get_one(OrderUnit, claim.unit_id)
+        owned.append(str(unit.id))
+    return select(Booking).where(
+        Booking.service_code == "first-year-service",
+        Booking.policy["visit"]["unit_id"].astext.in_(owned),
+    )
+
+
+def end_first_visit(
+    db: Session, order: Order, unit: OrderUnit, actor: UUID, now: datetime
+) -> None:
+    """The bike went back, so nobody comes. The caller holds the order lock."""
+    for booking in db.scalars(
+        first_visits(db, order, unit)
+        .where(Booking.state == "booked")
+        .order_by(Booking.id)
+        .with_for_update()
+    ).all():
+        booking.state = "cancelled_by_shop"
+        booking.revision += 1
+        visit = db.get_one(Assessment, booking.id)
+        visit.events = [
+            *visit.events,
+            {
+                "action": "cancel",
+                "revision": booking.revision,
+                "actor_id": str(actor),
+                "recorded_at": now.isoformat(),
+            },
+        ]
+        audit_change(db, actor, "booking.action", subject_id=booking.id)
+
+
 def first_service(
     db: Session, order: Order, unit: OrderUnit, line: OrderLine, now: datetime
 ) -> FirstService:
     exchange = swap(db, order, unit)
     start = exchange.recorded_at if exchange else received(db, order, unit)
-    # One free service per bike bought: a visit for the size given back counts too.
-    owned = [str(unit.id)]
-    while exchange is not None:
-        claim = db.get_one(ReturnClaim, UUID(exchange.operation.rsplit(":", 1)[1]))
-        owned.append(str(claim.unit_id))
-        exchange = swap(db, order, db.get_one(OrderUnit, claim.unit_id))
     until = start + timedelta(days=first_service_days) if start else None
     booking = db.scalar(
-        select(Booking)
-        .where(
-            Booking.service_code == "first-year-service",
-            Booking.policy["visit"]["unit_id"].astext.in_(owned),
-            Booking.state.in_(used_states),
-        )
+        first_visits(db, order, unit)
+        .where(Booking.state.in_(used_states))
         .order_by(Booking.starts_at.desc())
         .limit(1)
     )
     due = (
         order.state == "kept"
         and unit.disposition == "active"
+        # A bike on its way back needs no service here.
+        and not pending(db, unit.id)
         and until is not None
         and now < until
         and booking is None
@@ -609,7 +641,12 @@ def decide_trade_in(
         if row.revision != data.revision:
             raise conflict("trade_in_changed", revision=row.revision)
         # A credit an order holds is spent: it can no longer change.
-        if row.status == "declined" or row.order_id is not None:
+        # Nobody is left to use the credit of a deleted account.
+        if (
+            row.status == "declined"
+            or row.order_id is not None
+            or account_deleted(db, row.user_id)
+        ):
             raise conflict("trade_in_closed", revision=row.revision)
         # Read first: a query between the changes would split them into two updates,
         # and the second one locks the customer, who may wait for this row.

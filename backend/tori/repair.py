@@ -13,6 +13,7 @@ from tori.booking_api import (
     assessment_principals,
     booking_access,
     booking_detail,
+    visit_erased,
 )
 from tori.checkout import conflict
 from tori.db import Database
@@ -420,6 +421,8 @@ def issue_quote(
         require_store(actor, booking.store_id)
         if booking.state != "completed":
             raise conflict("assessment_not_completed")
+        if visit_erased(db, booking.id):
+            raise conflict("account_deleted")
         quotes = history(db, booking)
         version = quotes[0].version if quotes else 0
         if version != data.previous_version:

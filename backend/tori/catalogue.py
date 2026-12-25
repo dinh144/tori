@@ -1,9 +1,13 @@
+import os
+from base64 import b64encode
 from datetime import date
 from decimal import Decimal
+from html import escape
+from textwrap import shorten
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, JsonValue
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import InstrumentedAttribute
@@ -494,3 +498,44 @@ def get_product(slug: str, db: Database, locale: Language = "vi") -> BikeDetail:
 @router.get("/bikes/{slug}")
 def bike_detail(slug: str, db: Database, locale: Language = "vi") -> BikeDetail:
     return product_detail(slug, db, locale, bikes_only=True)
+
+
+@router.get("/share/{section}/{slug}", status_code=204, include_in_schema=False)
+def share_tags(section: Literal["bikes", "gear"], slug: str, db: Database) -> Response:
+    """The head tags of a product page, which Caddy writes into the page it sends.
+
+    Link previews run no scripts and have no language setting: they get Vietnamese.
+    """
+    query = (
+        select(Product, ProductTranslation)
+        .join(ProductTranslation, ProductTranslation.product_id == Product.id)
+        .where(
+            Product.lifecycle == "active",
+            Product.slug == slug,
+            ProductTranslation.locale == "vi",
+        )
+    )
+    if section == "bikes":
+        query = query.where(Product.kind == "bike")
+    found = db.execute(query).one_or_none()
+    if found is None:
+        raise HTTPException(404, "Product not found")
+    product, translation = found
+    origin = os.environ.get("APP_ORIGIN", "http://localhost:5173").rstrip("/")
+    photo = db.scalars(photo_query(product.id)).first()
+    poster = photo_url(photo.id) if photo else catalogue_poster(product)
+    about = shorten(f"Đồ án môn học. {translation.description}", 200, placeholder="…")
+    name = escape(translation.name)
+    address = "bikes" if product.kind == "bike" else "gear"
+    tags = [
+        f"<title>{name} | Tori</title>",
+        f'<meta property="og:title" content="{name}" />',
+        f'<meta property="og:description" content="{escape(about)}" />',
+        f'<meta property="og:url" content="{origin}/{address}/{product.slug}" />',
+    ]
+    # The shop's own picture comes last, for a reader that cannot open the first.
+    for image in filter(None, (poster, "/og.png")):
+        tags.append(f'<meta property="og:image" content="{origin}{escape(image)}" />')
+    # In a header, so that one answer gives Caddy both the status and the tags.
+    encoded = b64encode("\n".join(tags).encode()).decode()
+    return Response(status_code=204, headers={"X-Share": encoded})

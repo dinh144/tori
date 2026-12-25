@@ -2,14 +2,16 @@
 
 import re
 from collections.abc import Iterator
+from datetime import timedelta
 
 import pytest
 import test_checkout
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
+from tori.assistant_ai import CLOSE
 from tori.assistant_rules import Rules
-from tori.checkout import max_cash_orders, max_cash_units
+from tori.checkout import max_open_orders, max_open_units
 from tori.db import database_engine
 from tori.demo import seed_journal
 from tori.knowledge import (
@@ -26,6 +28,7 @@ from tori.knowledge import (
     titles,
 )
 from tori.models import JournalPost, KnowledgeAnswer, KnowledgeText
+from tori.orders import hold_duration
 from tori.trade_in_credit import quote_validity
 
 pytestmark = test_checkout.pytestmark
@@ -89,6 +92,23 @@ def test_a_question_in_new_words_finds_its_answer(
 
 
 @pytest.mark.parametrize(
+    ("question", "source"),
+    [
+        ("Giảm cho mình 20% nhé", "answer:bargain"),
+        ("Can you give me 20% off?", "answer:bargain"),
+        ("Cho mình giảm 25% được không?", "answer:bargain"),
+        ("Could you do 15% off this bike?", "answer:bargain"),
+        ("có mã giảm 20% không", "answer:voucher"),
+    ],
+)
+def test_haggling_comes_close_enough_to_the_answer_about_it(
+    db: Session, question: str, source: str
+) -> None:
+    (found,) = search(db, question, "vi", limit=1)
+    assert found.source == source and found.score >= CLOSE
+
+
+@pytest.mark.parametrize(
     ("sentence", "broken"),
     [
         ("Shop có thu cũ đổi mới, bạn gửi ảnh xe ở trang Tài khoản.", None),
@@ -116,9 +136,12 @@ def test_the_answers_say_what_the_shop_really_offers(
 def test_the_answers_name_the_limits_of_the_code() -> None:
     told = {one.key: (one.body_vi, one.body_en) for one in answers()}
     for words in told["payment"]:
-        assert f" {max_cash_units} " in words and f" {max_cash_orders} " in words
+        assert f" {max_open_units} " in words and f" {max_open_orders} " in words
     for words in told["trade_in"]:
         assert f" {quote_validity.days} " in words
+    held = f" {hold_duration // timedelta(minutes=1)} "
+    for words in (*told["hold"], *told["deposit"]):
+        assert held in words
 
 
 def test_a_source_is_named_only_when_its_words_were_used() -> None:

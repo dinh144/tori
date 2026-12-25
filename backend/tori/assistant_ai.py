@@ -577,7 +577,9 @@ def without_model(turn: Turn) -> tuple[Found | None, list[Card]]:
         closest = found[0] if found and found[0].score >= CLOSE else None
         shown = [one.product_ids for one in reversed(turn.history)]
         meant = pointed_at(turn.message, shown, turn.data.viewing)
-        named_ones = named_in(turn.message, goods(db, locale))
+        # "20% off" names no product, though "Muc-Off" shares a word with it.
+        haggling = closest is not None and closest.source == "answer:bargain"
+        named_ones = [] if haggling else named_in(turn.message, goods(db, locale))
         slugs = list(dict.fromkeys([*meant, *named_ones]))[:4]
         if filters and not (closest or slugs):
             slugs = [card.slug for card in recommendations(filters, db)[:8]]

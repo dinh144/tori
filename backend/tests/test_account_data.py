@@ -358,7 +358,11 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
     order = orders[str(person.order)]
     assert order["contact"]["name"] == f"Nguyen {person.mark}"
     assert order["delivery_address"] == address
-    assert order["payment"] == {"method": "cash_delivery", "state": "cash_received"}
+    assert order["payment"] == {
+        "method": "cash_delivery",
+        "state": "cash_received",
+        "expected_minor": 300_000,
+    }
     assert [line["sku"] for line in order["lines"]] == [shop.sku]
     [shipment] = order["shipments"]
     assert (shipment["status"], shipment["tracking"]) == (

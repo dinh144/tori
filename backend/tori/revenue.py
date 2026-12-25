@@ -144,6 +144,17 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
             CaptureDecision.order_id,
             Payment.currency,
             CaptureDecision.amount_minor.label("amount"),
+            (
+                func.coalesce(
+                    cast(Order.snapshot["quote"]["deposit_minor"].astext, BigInteger),
+                    0,
+                )
+                > 0
+            ).label("split"),
+            # Of a deposit order the rest at the store pays from here on.
+            case(
+                (CaptureDecision.source == "cash", Payment.expected_minor), else_=0
+            ).label("start"),
             func.coalesce(
                 cast(Order.snapshot["quote"]["fee_minor"].astext, BigInteger), 0
             ).label("fee"),
@@ -209,6 +220,14 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
             func.coalesce(OrderUnit.pickup_store_id, Shipment.store_id).label("store"),
             Product.kind,
             OrderUnit.net_minor.label("net"),
+            func.coalesce(
+                func.sum(OrderUnit.net_minor).over(
+                    partition_by=OrderLine.order_id,
+                    order_by=OrderUnit.id,
+                    rows=(None, -1),
+                ),
+                0,
+            ).label("before"),
         )
         .join(OrderLine, OrderLine.id == OrderUnit.line_id)
         .join(Variant, Variant.id == OrderLine.variant_id)
@@ -227,18 +246,33 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
     )
     nothing = literal(0, BigInteger)
     no_store = cast(null(), OrderUnit.pickup_store_id.type)
+    # The deposit pays for the first items and the store for the rest, so that two
+    # payments of one order do not count its items twice.
+    share = case(
+        (
+            sales.c.split,
+            func.greatest(
+                func.least(units.c.before + units.c.net, sales.c.start + sales.c.amount)
+                - func.greatest(units.c.before, sales.c.start),
+                0,
+            ),
+        ),
+        else_=units.c.net,
+    )
     sold = (
-        select(units.c.order_id, func.sum(units.c.net).label("net"))
-        .group_by(units.c.order_id)
+        select(sales.c.settlement_key, func.sum(share).label("net"))
+        .join(units, units.c.order_id == sales.c.order_id)
+        .group_by(sales.c.settlement_key)
         .subquery()
     )
+    part = func.coalesce(RefundUnit.amount_minor, units.c.net)
     booked = (
         select(Booking.order_id, func.sum(Booking.net_minor).label("net"))
         .group_by(Booking.order_id)
         .subquery()
     )
     returned = (
-        select(RefundUnit.refund_id, func.sum(units.c.net).label("net"))
+        select(RefundUnit.refund_id, func.sum(part).label("net"))
         .join(units, units.c.id == RefundUnit.unit_id)
         .group_by(RefundUnit.refund_id)
         .subquery()
@@ -259,7 +293,7 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
             sales.c.order_id,
             units.c.store,
             units.c.kind,
-            units.c.net.label("sale"),
+            share.label("sale"),
             nothing.label("refund"),
         ).join(units, units.c.order_id == sales.c.order_id),
         select(
@@ -291,7 +325,7 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
             sale_rest,
             nothing,
         )
-        .outerjoin(sold, sold.c.order_id == sales.c.order_id)
+        .outerjoin(sold, sold.c.settlement_key == sales.c.settlement_key)
         .outerjoin(booked, booked.c.order_id == sales.c.order_id)
         .where(sale_rest != 0),
         select(
@@ -301,7 +335,7 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
             units.c.store,
             units.c.kind,
             nothing,
-            units.c.net,
+            part,
         )
         .join(RefundUnit, RefundUnit.refund_id == refunds.c.id)
         .join(units, units.c.id == RefundUnit.unit_id),

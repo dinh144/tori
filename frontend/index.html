@@ -8,15 +8,21 @@
     <link rel="icon" sizes="48x48" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Tori</title>
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tori" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <!-- Caddy runs the "share" comments on product pages: the API's tags take the place of these. -->
+    <!--share if placeholder "http.reverse_proxy.header.X-Share" -->
+    <!--share placeholder "http.reverse_proxy.header.X-Share" | b64dec -->
+    <!--share else -->
+    <title>Tori</title>
     <meta property="og:title" content="Tori" />
     <meta property="og:description" content="Tori, cửa hàng xe đạp: xe, đồ đi xe, phụ tùng và xưởng. Đồ án môn học." />
     <meta property="og:url" content="%SITE_ORIGIN%/" />
     <meta property="og:image" content="%SITE_ORIGIN%/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <!--share end -->
     <script src="/theme.js"></script>
   </head>
   <body>

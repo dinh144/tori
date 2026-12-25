@@ -130,11 +130,29 @@ def locked_claim(db: Session, order: Order, claim_id: UUID) -> ReturnClaim:
 
 
 def capture_for_refund(db: Session, order: Order) -> CaptureDecision | None:
+    """The payment that refunds use first: of a deposit order the one by card."""
     db.get(Payment, order.id, with_for_update=True)
     return db.scalar(
         select(CaptureDecision)
         .where(CaptureDecision.order_id == order.id, CaptureDecision.outcome == "sale")
+        .order_by(CaptureDecision.source.desc())
+        .limit(1)
         .with_for_update()
+    )
+
+
+def refund_deposit(
+    db: Session, order: Order, payment: Payment, operation: str, units: list[OrderUnit]
+) -> Refund | None:
+    """Close the payment of an order nobody collected: the whole deposit goes back."""
+    payment.state = "void"
+    return reserve_refund(
+        db,
+        order,
+        capture_for_refund(db, order),
+        f"{order.id}:{operation}",
+        units,
+        at_most=payment.expected_minor,
     )
 
 
@@ -148,39 +166,73 @@ def reserve_refund(
     *,
     service_amount: int = 0,
     booking_id: UUID | None = None,
+    at_most: int | None = None,
 ) -> Refund | None:
+    """Reserve what goes back, from the given payment first, then from the other one.
+
+    Returns the first refund; what the given payment cannot cover is a second one.
+    """
     amount = sum(unit.net_minor for unit in units) + delivery_fee + service_amount
+    if at_most is not None:
+        amount = min(amount, at_most)
     if amount == 0:
         return None
     if capture is None:
         raise conflict("payment_not_captured")
-    reserved = (
-        db.scalar(
-            select(func.sum(Refund.amount_minor)).where(
-                Refund.settlement_key == capture.settlement_key
-            )
+    parts: list[tuple[CaptureDecision, int]] = []
+    left = amount
+    others = db.scalars(
+        select(CaptureDecision)
+        .where(
+            CaptureDecision.order_id == order.id,
+            CaptureDecision.outcome == "sale",
+            CaptureDecision.settlement_key != capture.settlement_key,
         )
-        or 0
-    )
-    if reserved + amount > capture.amount_minor:
+        .with_for_update()
+    ).all()
+    for source in (capture, *others):
+        reserved = (
+            db.scalar(
+                select(func.sum(Refund.amount_minor)).where(
+                    Refund.settlement_key == source.settlement_key
+                )
+            )
+            or 0
+        )
+        part = min(left, source.amount_minor - reserved)
+        if part > 0:
+            parts.append((source, part))
+            left -= part
+    if left:
         raise conflict("refund_balance_unavailable")
-    refund = Refund(
-        order_id=order.id,
-        settlement_key=capture.settlement_key,
-        amount_minor=amount,
-        operation=operation,
-        includes_delivery_fee=delivery_fee > 0,
-        booking_id=booking_id,
-        status="cash_due" if capture.source == "cash" else "due",
-    )
-    db.add(refund)
-    db.flush()
-    db.add_all(
-        RefundUnit(unit_id=unit.id, refund_id=refund.id)
-        for unit in units
-        if unit.net_minor
-    )
-    return refund
+    refunds = []
+    owed = {unit.id: unit.net_minor for unit in units}
+    for index, (source, part) in enumerate(parts):
+        refund = Refund(
+            order_id=order.id,
+            settlement_key=source.settlement_key,
+            amount_minor=part,
+            operation=f"{operation}:rest" if index else operation,
+            includes_delivery_fee=delivery_fee > 0 and not index,
+            booking_id=booking_id,
+            status="cash_due" if source.source == "cash" else "due",
+        )
+        refunds.append(refund)
+        db.add(refund)
+        db.flush()
+        for unit in units:
+            share = min(owed[unit.id], part)
+            if share:
+                owed[unit.id] -= share
+                part -= share
+                db.add(
+                    RefundUnit(
+                        unit_id=unit.id,
+                        refund_id=refund.id,
+                        amount_minor=None if share == unit.net_minor else share,
+                    )
+                )
+    return refunds[0]
 
 
 def lock_fulfilments(
@@ -316,18 +368,15 @@ def cancel_goods(
             )
             restored.append((unit, variant, store))
     operation = f"cancel:{order.revision}"
-    refund = (
-        None
-        if unpaid_cash
-        else reserve_refund(
-            db,
-            order,
-            capture,
-            f"{order.id}:{operation}",
-            [unit for unit, _ in units],
-            fee,
+    goods = [unit for unit, _ in units]
+    refund = None
+    if payment is not None and payment.state == "deposit_paid":
+        refund = refund_deposit(db, order, payment, operation, goods)
+        order.state = "closed"
+    elif not unpaid_cash:
+        refund = reserve_refund(
+            db, order, capture, f"{order.id}:{operation}", goods, fee
         )
-    )
     restore_stock(db, order, operation, restored)
     for transfer in transfers:
         if transfer.status == "allocated":
@@ -674,6 +723,8 @@ def update_claim(
     db: Database,
     key: IdempotencyKey,
 ) -> dict[str, object]:
+    from tori.after_sale import end_first_visit  # it imports this module
+
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(
@@ -766,16 +817,16 @@ def update_claim(
         elif data.action == "settle":
             if unit.disposition != "active":
                 raise conflict("return_transition_unavailable")
-            refund = reserve_refund(
-                db, order, capture, f"{order.id}:{operation}", [unit]
-            )
-            amount = refund.amount_minor if refund else 0
+            reserve_refund(db, order, capture, f"{order.id}:{operation}", [unit])
+            amount = unit.net_minor
             if claim.condition == "saleable":
                 restore_stock(
                     db, order, operation, [(unit, variant, store)], inspected=True
                 )
             else:
                 unit.disposition = "quarantined"
+        if data.action == "settle":
+            end_first_visit(db, order, unit, actor.id, now)
         claim.status = next_status
         if data.action == "reject":
             claim.inspection_reason = data.reason

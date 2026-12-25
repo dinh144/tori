@@ -52,6 +52,38 @@ test("books a free test ride for a bike a store has on the floor", async ({ page
   expect(posted).toEqual([{ store_id: 2, starts_at: slot, service_revision: 1, variant_id: 8, contact: "0901234567" }]);
 });
 
+test("a test ride opens on the first day with a free time and with the colour of the bike page", async ({ page, baseURL }) => {
+  await page.clock.setFixedTime(new Date("2099-06-01T20:00:00+07:00"));
+  const bike = { product: "sirrus", name_en: "Sirrus", name_vi: "Sirrus", size: "M", available: 1 };
+  const days: string[] = [];
+  await mock(page, baseURL, (path) => {
+    if (path === "/stores") return { json: stores };
+    if (path === "/test-rides/bikes") return { json: [{ ...bike, variant_id: 7, sku: "SIR-M-G", finish: "Gloss", store_id: 1 }, { ...bike, variant_id: 7, sku: "SIR-M-G", finish: "Gloss", store_id: 2 }, { ...bike, variant_id: 8, sku: "SIR-M-R", finish: "Red", store_id: 2 }] };
+  });
+  await page.route("**/api/workshop/availability?*", (route) => {
+    const day = new URL(route.request().url()).searchParams.get("day")!;
+    days.push(day);
+    return route.fulfill({ json: { starts_at: day === "2099-06-03" ? [`${day}T08:00:00+07:00`] : [], service_revision: 1 } });
+  });
+  await page.goto("/test-ride?product=sirrus&sku=SIR-M-R");
+  await expect(page.getByLabel("Date", { exact: true })).toHaveValue("2099-06-03");
+  await expect(page.getByLabel("Time (Vietnam)").getByRole("option")).toHaveCount(2);
+  await expect(page.getByRole("combobox", { name: "Store", exact: true })).toHaveValue("2");
+  await expect(page.getByLabel("Bike and size")).toHaveValue("8");
+  // A date the visitor picks stays, with or without times.
+  await page.getByLabel("Date", { exact: true }).fill("2099-06-05");
+  await expect(page.getByText("No available times on this date.")).toBeVisible();
+  await expect(page.getByLabel("Date", { exact: true })).toHaveValue("2099-06-05");
+  expect([...new Set(days)]).toEqual(["2099-06-01", "2099-06-02", "2099-06-03", "2099-06-05"]);
+});
+
+test("the bike page hands its colour to the test ride", async ({ page, request }) => {
+  const { variants } = await (await request.get("/api/bikes/brompton-c-line-4-speed")).json();
+  const { sku } = variants.at(-1);
+  await page.goto(`/bikes/brompton-c-line-4-speed?sku=${encodeURIComponent(sku)}`);
+  await expect(page.locator(".product-links").getByRole("link", { name: "Đặt lịch thử xe" })).toHaveAttribute("href", `/test-ride?product=brompton-c-line-4-speed&sku=${encodeURIComponent(sku)}`);
+});
+
 test("says that test rides are switched off instead of offering a bike", async ({ page, baseURL }) => {
   await mock(page, baseURL, (path) => {
     if (path === "/stores") return { json: stores };
@@ -70,6 +102,27 @@ test("shows handlebar heights in Vietnamese in the test ride list", async ({ pag
   await page.addInitScript(() => { localStorage.setItem("tori-locale", "vi"); });
   await page.goto("/test-ride");
   await expect(page.getByLabel("Xe và cỡ").locator("option")).toHaveText("C Line · Tay lái Cao");
+});
+
+test("a test ride booking is named after the ride and asks before it is cancelled", async ({ page, baseURL }) => {
+  let state = "booked";
+  let cancelled = 0;
+  await mock(page, baseURL, (path) => {
+    if (path === "/bookings/visit/cancel") { cancelled += 1; state = "cancelled_by_customer"; }
+    if (path.startsWith("/bookings/visit")) return { json: visit("test-ride", { name: "Test Ride", state }) };
+  });
+  await page.goto("/workshop/bookings/visit");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Test ride booking");
+  await expect(page).toHaveTitle("Test ride booking | Tori");
+  await page.getByRole("button", { name: "Cancel booking" }).click();
+  const question = page.getByRole("alertdialog");
+  await question.getByRole("button", { name: "Keep booking" }).click();
+  await expect(question).toHaveCount(0);
+  expect(cancelled).toBe(0);
+  await page.getByRole("button", { name: "Cancel booking" }).click();
+  await question.getByRole("button", { name: "Cancel booking" }).click();
+  await expect(page.getByRole("status").getByText("Cancelled", { exact: true })).toBeVisible();
+  expect(cancelled).toBe(1);
 });
 
 test("shows handlebar heights in Vietnamese on the visit and at the staff desk", async ({ page, baseURL }) => {

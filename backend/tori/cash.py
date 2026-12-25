@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from tori.admin_audit import audit_change
-from tori.aftercare import action_digest, replay
+from tori.aftercare import action_digest, refund_deposit, replay
 from tori.checkout import CashMethod, conflict
 from tori.db import Database
 from tori.fulfilment import (
@@ -98,13 +98,15 @@ class CashActionView(BaseModel):
 
 def cash_payment(db: Database, order: Order, method: CashMethod) -> Payment:
     payment = db.get(Payment, order.id, with_for_update=True)
-    if payment is None or payment.method != method:
+    cash = cash_view(order, payment)
+    if payment is None or cash is None or cash.method != method:
         raise conflict("cash_method_mismatch")
     return payment
 
 
 def confirm_cash(db: Database, order: Order, payment: Payment, amount: int) -> None:
-    if payment.expected_minor != amount:
+    cash = cash_view(order, payment)
+    if cash is None or cash.amount_minor != amount:
         raise conflict("cash_amount_mismatch")
     payment.state = "cash_received"
     db.add(
@@ -159,7 +161,7 @@ def cash_pickup(
         if (
             appointment is None
             or appointment.state != "booked"
-            or payment.state != "cash_due"
+            or payment.state not in ("cash_due", "deposit_paid")
         ):
             raise conflict("pickup_not_ready")
         now = database_time(db)
@@ -178,19 +180,24 @@ def cash_pickup(
         else:
             operation = "cash:pickup_refused"
             details["reason"] = data.reason
+            units = lock_units(db, order)
             restore_stock(
                 db,
                 order,
                 operation,
-                [(unit, variant, store) for unit, variant in lock_units(db, order)],
+                [(unit, variant, store) for unit, variant in units],
             )
             db.get(PickupSlot, appointment.slot_id, with_for_update=True)
             appointment.state = "released"
             appointment_state = "released"
             order.state = "closed"
+            if payment.state == "deposit_paid":
+                refund_deposit(
+                    db, order, payment, operation, [unit for unit, _ in units]
+                )
             payment.state = "void"
         record(db, order, operation, actor.id, now, details=details)
-        cash = cash_view(payment)
+        cash = cash_view(order, payment)
         assert cash is not None
         result = CashActionView(
             cash=cash,
@@ -297,7 +304,7 @@ def cash_delivery(
                     unit.disposition = "awaiting_receipt"
         shipment.status = shipment_status
         record(db, order, operation, actor.id, now, details=details)
-        cash = cash_view(payment)
+        cash = cash_view(order, payment)
         assert cash is not None
         result = CashActionView(
             cash=cash,

@@ -181,7 +181,10 @@ def blockers(db: Database, user: User) -> list[str]:
         select(Payment.order_id)
         .where(
             Payment.order_id == Order.id,
-            or_(Payment.state == "cash_due", Payment.review_reason.is_not(None)),
+            or_(
+                Payment.state.in_(("cash_due", "deposit_paid")),
+                Payment.review_reason.is_not(None),
+            ),
         )
         .correlate(Order)
         .exists()

@@ -258,12 +258,18 @@ def reserve(
     return bookings
 
 
-def service_names(db: Session, booking: Booking) -> dict[str, str]:
+def service_names(
+    db: Session, booking: Booking, services: dict[str, Service] | None = None
+) -> dict[str, str]:
     """Both names of a booked service: the booking keeps only the one it was made with."""
     # The visit after an accepted repair quote carries the code of its assessment.
     if booking.name == "Repair":
         return {"name_en": "Repair", "name_vi": "Sửa xe"}
-    service = db.get_one(Service, booking.service_code)
+    service = (
+        services[booking.service_code]
+        if services is not None
+        else db.get_one(Service, booking.service_code)
+    )
     return {"name_en": service.name_en, "name_vi": service.name_vi}
 
 

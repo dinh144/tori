@@ -392,6 +392,7 @@ test("opens and cancels a persisted prepaid visit from the order", async ({ page
   await expect(page.getByRole("heading", { name: "Lịch hẹn xưởng" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Đổi lịch" })).toBeEnabled();
   await page.getByRole("button", { name: "Hủy lịch hẹn" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Hủy lịch hẹn" }).click();
   await expect(page.getByRole("status").getByText("Đã hủy", { exact: true })).toBeVisible();
   expect(await (await page.request.get(`/api${path}`)).json()).toMatchObject({
     workshop: [{ id: visit, state: "cancelled_by_customer" }],
