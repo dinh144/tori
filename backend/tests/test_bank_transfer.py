@@ -18,12 +18,13 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from test_account_data import signed_in_ago
-from test_cash import cash_headers, restock, sign_in
+from test_cash import cash_headers, delivery_zone, restock, sign_in
 from test_checkout import (
     audit_actions,
     audit_mark,
     headers,
     make_overdue,
+    order_mails,
     pay_request,
     pickup_slot,
     staff_login,
@@ -787,3 +788,46 @@ def test_the_payment_status_follows_the_right_transfer_not_a_wrong_one(
     assert status() == "unpaid"
     report(client, payload(transfer_text(order_id)))
     assert status() == "paid"
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_a_parcel_that_comes_back_is_refunded_by_hand_and_not_to_a_card(
+    checkout_data: Data,
+) -> None:
+    client, sku, stores = checkout_data
+    delivery_zone(sku, stores[0])
+    body = pay_request(
+        client,
+        sku,
+        1,
+        delivery_locality=sku,
+        delivery_address="Test address",
+        payment_method="bank_transfer",
+    ) | {"payment_method": "bank_transfer"}
+    placed = client.post("/api/orders", headers=cash_headers("parcel"), json=body)
+    assert placed.status_code == 201, placed.text
+    order_id = UUID(placed.json()["order_id"])
+    detail = client.get(f"/api/orders/{order_id}").json()
+    report(client, payload(transfer_text(order_id), detail["total_minor"]))
+    assert state(order_id) == ("kept", "captured")
+    path = f"/api/admin/orders/{order_id}/shipments/{detail['shipments'][0]['id']}"
+    with TestClient(app, base_url=test_checkout.origin) as staff:
+        staff_login(staff, None)
+        steps: list[tuple[str, dict[str, object]]] = [
+            ("dispatch", {"tracking": "T-1"}),
+            ("attempt", {"action": "refuse", "reason": "No"}),
+            (
+                "attempt",
+                {"action": "return", "condition": "saleable", "reason": "Whole"},
+            ),
+        ]
+        for step, sent in steps:
+            done = staff.post(
+                f"{path}/{step}", headers=cash_headers(uuid4().hex), json=sent
+            )
+            assert done.status_code == 200, done.text
+    goods = sum(unit["net_minor"] for unit in detail["units"])
+    assert detail["fee_minor"] > 0
+    assert refunds(order_id) == [(goods, "needs_review", "bank_refund")]
+    [mail] = [m for m in order_mails(order_id) if m.purpose == "notify_returned"]
+    assert "tài khoản ngân hàng" in mail.body and "vào thẻ" not in mail.body

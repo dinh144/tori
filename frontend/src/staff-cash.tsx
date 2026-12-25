@@ -12,13 +12,18 @@ type CashOrder = {
   cash?: { state: string; amount_minor: number; deposit_minor?: number } | null;
   cash_deadline?: string | null;
   /** The old bike that pays for a part of the new one. */
-  trade_in?: object | null;
+  trade_in?: { received_order_id?: string | null } | null;
   refunds?: { status: string }[];
   /** Sent to an administrator only: nobody else may pay cash back. */
   cash_refunds?: { id: string; amount_minor: number; status: string }[];
   pickup: { state: string } | null;
   shipments: { id: string; status: string; tracking?: string | null; cash_delivery_attempts?: number }[];
 };
+/** Stands where staff otherwise confirm the old bike. Plain text: the order may belong to another store. */
+export function ReceivedBike({ order, locale }: { order: string; locale: Locale }) {
+  return <p>{locale === "vi" ? "Đã nhận xe cũ cùng đơn" : "Old bike already received with order"} <span className="staff-id">{order}</span></p>;
+}
+
 type Question = { action: string; body: object; label: string; title: string; text: string; done: string };
 
 const unknown = { vi: "Chưa biết đã ghi nhận hay chưa. Hãy ghi lại lần nữa: tiền không bị ghi hai lần.", en: "It is not known whether this was recorded. Record it again: the money is not counted twice." };
@@ -122,6 +127,8 @@ export function StaffCash({ locale, path, order, missed, reload }: { locale: Loc
       done: vi ? "Đã ghi nhận khách từ chối." : "The refusal is recorded." });
   }
 
+  const receivedWith = order.trade_in?.received_order_id;
+  const checkBike = !!order.trade_in && !receivedWith;
   const owed = order.cash_refunds?.filter(({ status }) => status === "cash_due") ?? [];
   const received = vi ? `Đã thu ${amount}` : `Received ${amount}`;
   return <section className="admin-panel" aria-labelledby="staff-cash">
@@ -134,8 +141,9 @@ export function StaffCash({ locale, path, order, missed, reload }: { locale: Loc
     {text && <p ref={line} tabIndex={-1} role={note?.refused ? "alert" : "status"}>{text}</p>}
     {(atCounter || atDoor) && <div className="staff-actions">
       {!!cash.deposit_minor && <Label className="grow">{vi ? "Mã phiếu thu (không bắt buộc)" : "Payment reference (optional)"}<Input value={reference} maxLength={180} onChange={(event) => setReference(event.target.value)} /></Label>}
-      {order.trade_in && <label><input type="checkbox" checked={oldBikeChecked} onChange={(event) => setOldBikeChecked(event.target.checked)} /> {vi ? "Khách đã mang xe cũ đến và xe đúng như báo giá" : "The old bike is here and matches the quote"}</label>}
-      <Button type="button" disabled={busy || !!order.trade_in && !oldBikeChecked} onClick={() => ask({ action, body: { action: "collect", amount_minor: cash.amount_minor, ...(reference.trim() && { reference: reference.trim() }), ...(order.trade_in && { trade_in_confirmed: true }) }, label: received,
+      {receivedWith && <ReceivedBike order={receivedWith} locale={locale} />}
+      {checkBike && <label><input type="checkbox" checked={oldBikeChecked} onChange={(event) => setOldBikeChecked(event.target.checked)} /> {vi ? "Khách đã mang xe cũ đến và xe đúng như báo giá" : "The old bike is here and matches the quote"}</label>}
+      <Button type="button" disabled={busy || checkBike && !oldBikeChecked} onClick={() => ask({ action, body: { action: "collect", amount_minor: cash.amount_minor, ...(reference.trim() && { reference: reference.trim() }), ...(checkBike && { trade_in_confirmed: true }) }, label: received,
       title: vi ? `Đã nhận đủ ${amount} tiền mặt?` : `Is the full ${amount} in cash received?`,
       text: pickup ? vi ? "Đơn được ghi là đã trả tiền và khách đã nhận hàng. Không sửa lại được." : "The order is recorded as paid and collected. This cannot be undone." : vi ? "Đơn được ghi là đã trả tiền và kiện hàng được ghi là đã giao. Không sửa lại được." : "The order is recorded as paid and the parcel as delivered. This cannot be undone.",
       done: vi ? `Đã thu ${amount} tiền mặt.` : `${amount} received in cash.` })}>{received}</Button></div>}

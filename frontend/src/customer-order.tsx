@@ -186,6 +186,11 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       : text.paymentStatus[order.payment_status][1]
     : "";
   const deliveryNote = ({ status, cash_delivery_attempts }: Order["shipments"][number]) => {
+    if (!order?.cash) {
+      if (status === "returning") return locale === "vi" ? "Không giao được hàng nên chúng tôi sẽ không giao lại. Khi hàng về cửa hàng, số tiền bạn đã trả cho các món trong kiện được hoàn lại; phí giao hàng không được hoàn." : "The parcel could not be delivered and we will not send it again. Once it is back at the store, what you paid for its items is refunded; the delivery fee is not.";
+      if (status === "returned") return locale === "vi" ? "Hàng đã về cửa hàng. Số tiền bạn đã trả cho các món trong kiện được hoàn lại; phí giao hàng không được hoàn." : "The parcel is back at the store. What you paid for its items is refunded; the delivery fee is not.";
+      if (status === "shipped" && cash_delivery_attempts) return locale === "vi" ? "Lần giao đầu không gặp bạn. Chúng tôi sẽ giao thêm một lần nữa. Nếu vẫn không gặp, kiện hàng về cửa hàng và tiền hàng được hoàn lại, trừ phí giao hàng." : "We missed you on the first visit. We will try once more. If we miss you again, the parcel goes back to the store and its items are refunded, without the delivery fee.";
+    }
     if (status === "returning" || status === "returned") return locale === "vi" ? "Không giao được hàng nên chúng tôi sẽ không giao lại. Bạn không phải trả tiền." : "The parcel could not be delivered and we will not send it again. You have nothing to pay.";
     if (status === "shipped" && cash_delivery_attempts) return locale === "vi" ? "Lần giao đầu không gặp bạn. Chúng tôi sẽ giao thêm một lần nữa. Nếu vẫn không gặp, đơn hàng bị hủy và bạn không phải trả tiền." : "We missed you on the first visit. We will try once more. If we miss you again, the order is cancelled and you have nothing to pay.";
   };

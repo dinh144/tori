@@ -4,7 +4,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import String, cast, exists, func, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    String,
+    and_,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from starlette.routing import NoMatchFound
@@ -689,40 +699,39 @@ def asked_at_desk(db: Session, actor: User, order: Order) -> None:
         raise conflict("customer_asks_online")
 
 
-def cancelled_orders(db: Session, order_ids: list[UUID]) -> set[UUID]:
-    """The orders of which every item and visit was cancelled, none handed over.
+def order_cancelled() -> ColumnElement[bool]:
+    """An order of which every item and visit was cancelled, none handed over.
 
     Goods that could not be delivered are coming back, so their order is cancelled too.
     A refused handover cancels the order, also when a visit was checked in and stays.
     """
     items = select(OrderUnit.id).join(OrderLine).where(OrderLine.order_id == Order.id)
+    return and_(
+        items.exists(),
+        ~items.where(OrderUnit.disposition == "active").exists(),
+        ~exists().where(
+            Shipment.order_id == Order.id,
+            Shipment.status.not_in(("cancelled", "returning", "returned")),
+        ),
+        ~exists().where(
+            Appointment.order_id == Order.id, Appointment.state == "collected"
+        ),
+        or_(
+            ~exists().where(
+                Booking.order_id == Order.id,
+                Booking.state.not_in(("cancelled_by_customer", "cancelled_by_shop")),
+            ),
+            exists().where(
+                OrderHistory.order_id == Order.id,
+                OrderHistory.details.has_key("trade_in_problem"),
+            ),
+        ),
+    )
+
+
+def cancelled_orders(db: Session, order_ids: list[UUID]) -> set[UUID]:
     return set(
-        db.scalars(
-            select(Order.id).where(
-                Order.id.in_(order_ids),
-                items.exists(),
-                ~items.where(OrderUnit.disposition == "active").exists(),
-                ~exists().where(
-                    Shipment.order_id == Order.id,
-                    Shipment.status.not_in(("cancelled", "returning", "returned")),
-                ),
-                ~exists().where(
-                    Appointment.order_id == Order.id, Appointment.state == "collected"
-                ),
-                or_(
-                    ~exists().where(
-                        Booking.order_id == Order.id,
-                        Booking.state.not_in(
-                            ("cancelled_by_customer", "cancelled_by_shop")
-                        ),
-                    ),
-                    exists().where(
-                        OrderHistory.order_id == Order.id,
-                        OrderHistory.details.has_key("trade_in_problem"),
-                    ),
-                ),
-            )
-        )
+        db.scalars(select(Order.id).where(Order.id.in_(order_ids), order_cancelled()))
     )
 
 

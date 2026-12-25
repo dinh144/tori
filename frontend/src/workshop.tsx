@@ -5,7 +5,7 @@ import { NativeSelect, NativeSelectOption } from "./components/ui/native-select"
 import { useStores } from "./use-stores";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
-import { PageButtons } from "./staff-desk-controls";
+import { DeskPicker, PageButtons } from "./staff-desk-controls";
 import { Bars, Loading, Nothing, useNavCount, WaitButton } from "./states";
 import { ViewTabs } from "./view-tabs";
 import { saved } from "./staff-saved";
@@ -418,7 +418,7 @@ function AssessmentEditor({ locale, initial, onChange }: { locale: Locale; initi
             <NoNamesHint id={`line-${index}-hint`} locale={locale} />
           </div>
           <label>{text("Line total (VND)", "Thành tiền (VND)")}<Input type="number" min={0} max={1_000_000_000} value={line.amount_vnd} onChange={(event) => update({ amount_vnd: Number(event.target.value) })} /></label>
-          {line.part ? <PartFields locale={locale} part={line.part} fit={line.fit_evidence_id} update={update} /> : <label>{text("Minutes", "Số phút")}<Input type="number" min={15} max={240} step={15} value={line.minutes} onChange={(event) => update({ minutes: Number(event.target.value) })} /></label>}
+          {line.part ? <PartFields locale={locale} store={booking.store_id} description={line.description} part={line.part} fit={line.fit_evidence_id} update={update} /> : <label>{text("Minutes", "Số phút")}<Input type="number" min={15} max={240} step={15} value={line.minutes} onChange={(event) => update({ minutes: Number(event.target.value) })} /></label>}
           <Button type="button" variant="outline" className="self-center" onClick={() => setLines(lines.filter((_, itemIndex) => index !== itemIndex))}>{text("Remove line", "Bỏ dòng")}</Button>
         </fieldset>;
       })}
@@ -428,9 +428,16 @@ function AssessmentEditor({ locale, initial, onChange }: { locale: Locale; initi
   </article>;
 }
 
-function PartFields({ locale, part, fit, update }: { locale: Locale; part: Part; fit?: number | null; update: (patch: Partial<Line>) => void }) {
+type ShelfPart = { variant_id: number; sku: string; name: string; options: Record<string, string>; lot: string; available: number; fit_evidence_id: number | null; fits: string | null };
+
+function PartFields({ locale, store, description, part, fit, update }: { locale: Locale; store: number; description: string; part: Part; fit?: number | null; update: (patch: Partial<Line>) => void }) {
   const text = language(locale);
   return <>
+    <DeskPicker<ShelfPart> locale={locale} label={text("Find a part in this store", "Tìm phụ tùng tại cửa hàng này")} placeholder={text("Name, code or bike code", "Tên, mã hoặc mã xe")}
+      empty={text("No part in stock matches.", "Không có phụ tùng còn hàng nào khớp.")} limit={20} path={`/admin/repair-parts/${store}?locale=${locale}&`}
+      code={(item) => [item.variant_id, item.lot, item.fit_evidence_id ?? ""].join("/")} value={[part.variant_id, part.lot, fit ?? ""].join("/")}
+      name={(item) => [item.name, optionText(item.options, locale), item.sku, `${text("Lot", "Lô")} ${item.lot}`, `${text("In stock", "Còn")} ${item.available}`, item.fits ? `${text("Fits", "Lắp vừa")} ${item.fits}` : text("No fit evidence", "Chưa có bằng chứng lắp vừa")].filter(Boolean).join(" · ")}
+      onPick={(item) => update({ description: description || item.name, part: { ...part, variant_id: item.variant_id, lot: item.lot }, fit_evidence_id: item.fit_evidence_id ?? undefined })} />
     <label>{text("Exact variant ID", "Mã biến thể chính xác")}<Input type="number" min={1} value={part.variant_id || ""} required onChange={(event) => update({ part: { ...part, variant_id: Number(event.target.value) } })} /></label>
     <label>{text("Stock lot", "Lô hàng")}<Input value={part.lot} required onChange={(event) => update({ part: { ...part, lot: event.target.value } })} /></label>
     <label>{text("Quantity", "Số lượng")}<Input type="number" min={1} max={100} value={part.quantity} required onChange={(event) => update({ part: { ...part, quantity: Number(event.target.value) } })} /></label>

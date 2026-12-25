@@ -65,7 +65,7 @@ const actions: Record<string, [string, string]> = {
   "fit.withdraw": ["Thu hồi quy tắc lắp ráp", "Withdraw fit rule"],
   "pickup.slot": ["Sửa khung giờ nhận hàng", "Edit pickup slot"],
   "shipment.dispatch": ["Gửi hàng", "Dispatch shipment"],
-  "shipment.miss": ["Giao hụt (mô phỏng)", "Failed delivery (simulated)"],
+  "shipment.miss": ["Không giao được kiện hàng", "Parcel not delivered"],
   "trip.start": ["Bắt đầu giao hàng (mô phỏng)", "Start delivery (simulated)"],
   "trip.pause": ["Tạm dừng giao hàng (mô phỏng)", "Pause delivery (simulated)"],
   "trip.resume": ["Tiếp tục giao hàng (mô phỏng)", "Resume delivery (simulated)"],
@@ -101,8 +101,15 @@ const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 type Entry = { id: number; occurred_at: string; actor_id: string; actor_email: string | null; action: string; subject_id: string | null; store_id: number | null; order_id?: string | null;
   refund?: { amount_minor: number; currency: Currency; reason: string | null } | null;
-  details?: { old_vnd?: number | null; new_vnd?: number | null; submitted?: 1; approved?: 1; rejected?: 1; handover?: 1 } | null };
+  details?: { old_vnd?: number | null; new_vnd?: number | null; submitted?: 1; approved?: 1; rejected?: 1; handover?: 1; absent?: number; refuse?: 1; return?: 1 } | null };
 type AuditPage = { entries: Entry[]; next_before: number | null };
+
+/** What happened to a parcel that nobody took: each step has the same action name. */
+function parcelStep(details: Entry["details"], vi: boolean) {
+  if (details?.absent) return vi ? `Không gặp khách, lần ${details.absent}` : `Customer missed, visit ${details.absent}`;
+  if (details?.refuse) return vi ? "Khách từ chối nhận" : "Refused by the customer";
+  if (details?.return) return vi ? "Hàng đã về cửa hàng" : "Back at the store";
+}
 
 export function StaffAudit({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
@@ -157,6 +164,7 @@ export function StaffAudit({ locale }: { locale: Locale }) {
           {entry.order_id && <p>{vi ? "Đơn hàng" : "Order"}: <Link to={`/admin/orders/${entry.order_id}`}>{entry.order_id}</Link></p>}
           {entry.refund && <p>{vi ? "Hoàn tiền" : "Refund"}: {[formatPrice(entry.refund.amount_minor, locale, entry.refund.currency), entry.refund.reason].filter(Boolean).join(" · ")}</p>}
           {entry.store_id !== null && <p>{vi ? "Cửa hàng" : "Store"}: {store ? storeName(store, locale) : entry.store_id}</p>}
+          {parcelStep(entry.details, vi) && <p>{parcelStep(entry.details, vi)}</p>}
           {entry.details?.new_vnd !== undefined && <p>{entry.action === "price.accept" ? vi ? "Giá" : "Price" : vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}{steps.map(([key, names]) => entry.details?.[key] && ` · ${names[vi ? 0 : 1]}`)}</p>}
         </li>; })}
       </ul> : <Nothing next={vi ? "Đổi khoảng ngày hoặc bộ lọc rồi tìm lại." : "Change the dates or filters and search again."}>{vi ? "Không có thay đổi." : "No changes found."}</Nothing>}

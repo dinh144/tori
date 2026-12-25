@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { Button } from "./components/ui/button";
 import { formatPrice, type Currency, type Locale } from "./api";
+import { DeskPicker } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { pageName } from "./admin-nav";
 import { actions } from "./handover";
@@ -14,19 +15,19 @@ import { Input } from "./components/ui/input";
 import { optionText } from "./variant-choices";
 import { Label } from "./components/ui/label";
 import { hasLeft, TripNotes, useTrips } from "./delivery-trip";
-import { TripDesk } from "./staff-trip";
+import { ParcelBack, TripDesk } from "./staff-trip";
 import { storeName, useStores, type Store } from "./use-stores";
 import { Loading, Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 import { CounterAftercare, type CounterFacts } from "./counter-aftercare";
-import { refusals, StaffCash } from "./staff-cash";
+import { ReceivedBike, refusals, StaffCash } from "./staff-cash";
 import { BikePhotos } from "./trade-in";
 import { NoNamesHint } from "./no-names-hint";
 
 type Summary = { id: string; state: string; cancelled?: boolean; payment_reviews: string[]; demo?: boolean };
 type Row = Summary & { customer_name?: string | null; placed_at?: string | null; currency: Currency; total_minor?: number | null };
 type OwnedBike = { id: string; sku: string; last_event_id: number };
-type TradeInCredit = { id: string; bike: string; condition: string; photo_ids: string[]; amount_minor: number; currency: Currency; store_id: number };
+type TradeInCredit = { id: string; bike: string; condition: string; photo_ids: string[]; amount_minor: number; currency: Currency; store_id: number; received_order_id?: string | null };
 type Order = Summary & {
   customer_name?: string | null;
   operator_store_id: number | null;
@@ -81,11 +82,15 @@ const goneBy = { vi: "Bước này đã được ghi nhận hoặc không còn l
 
 const problems: Record<string, { vi: string; en: string }> = {
   ...Object.fromEntries(["shipment_not_dispatchable", "shipment_not_deliverable", "transfer_not_dispatchable", "transfer_not_receivable", "return_transition_unavailable", "order_changed", "handover_changed"].map((code) => [code, goneBy])),
+  pickup_not_ready: { vi: "Đơn này chưa đủ hàng tại cửa hàng hoặc không còn chờ khách đến nhận. Hãy tải lại đơn để xem trạng thái mới.", en: "The items are not all at the store, or this order no longer waits to be collected. Reload the order to see its new state." },
   goods_needed_by_booking: refusals.goods_needed_by_booking,
   fit_withdrawal_unresolved: refusals.fit_withdrawal_unresolved,
   order_refunded: { vi: "Đơn này đã được hoàn tiền. Đừng giao hàng.", en: "This order was refunded. Do not hand over the items." },
   exchange_out_of_stock: { vi: "Món mới đã hết ở cửa hàng này. Có thể duyệt như trả hàng.", en: "The new item is out of stock at this store. You can approve it as a return." },
   exchange_price_differs: { vi: "Món mới nay đã khác giá. Có thể duyệt như trả hàng.", en: "The new item now has a different price. You can approve it as a return." },
+  delivery_attempt_recorded: { vi: "Lần giao này đã được ghi nhận rồi. Hãy tải lại đơn để xem số lần giao.", en: "This visit has already been recorded. Reload the order to see the number of visits." },
+  new_trip_required: { vi: "Lần giao này đã được ghi nhận rồi. Hãy bắt đầu giao lại trước.", en: "This visit has already been recorded. Start the delivery again first." },
+  parcel_return_unavailable: { vi: "Kiện hàng này không đang trên đường về cửa hàng. Có thể một đồng nghiệp đã nhận lại rồi.", en: "This parcel is not on its way back to the store. A colleague may have taken it back already." },
   parcel_has_tracking: { vi: "Kiện hàng này đã có mã vận đơn nên không giao mô phỏng được. Hãy tải lại đơn.", en: "This parcel already has a tracking number, so its delivery cannot be simulated. Reload the order." },
   exchange_unavailable: { vi: "Món mới không còn bán. Có thể duyệt như trả hàng.", en: "The new item is no longer sold. You can approve it as a return." },
 };
@@ -110,8 +115,13 @@ function unitState(unit: Order["units"][number], order: Order) {
   return handedOver === "delivered" || handedOver === "collected" ? handedOver : "active";
 }
 
-function missedDelivery({ status, cash_delivery_attempts }: Order["shipments"][number], locale: Locale) {
+function missedDelivery({ status, cash_delivery_attempts }: Order["shipments"][number], cash: boolean, locale: Locale) {
   const vi = locale === "vi";
+  if (!cash) {
+    if (status === "returned") return vi ? "Không giao được hàng và hàng đã về cửa hàng. Tiền hàng được hoàn cho khách, không gồm phí giao hàng." : "The parcel could not be delivered and is back at the store. Its items are refunded, without the delivery fee.";
+    if (status === "returning") return vi ? "Không giao được hàng nên sẽ không giao lại. Khi hàng về cửa hàng, hãy kiểm tra hàng rồi ghi nhận ở đây. Lúc đó tiền hàng mới được hoàn." : "The parcel could not be delivered and will not be sent again. When the items are back at the store, inspect them and record it here. Only then are they refunded.";
+    if (status === "shipped" && cash_delivery_attempts) return vi ? "Lần giao đầu không gặp khách. Còn giao thêm một lần nữa. Nếu vẫn không gặp, kiện hàng phải về cửa hàng." : "The customer was missed on the first visit. One more visit is left. If they are missed again, the parcel comes back to the store.";
+  }
   if (status === "returned") return vi ? "Không giao được hàng nên sẽ không giao lại. Khách không phải trả tiền." : "The parcel could not be delivered and will not be sent again. The customer has nothing to pay.";
   if (status === "returning") return vi ? "Không giao được hàng nên sẽ không giao lại. Khách không phải trả tiền. Khi hàng về cửa hàng, hãy kiểm tra hàng rồi ghi nhận ở mục “Tiền mặt”." : "The parcel could not be delivered and will not be sent again. The customer has nothing to pay. When the items are back at the store, inspect them and record it under “Cash”.";
   if (status === "shipped" && cash_delivery_attempts) return vi ? "Lần giao đầu không gặp khách. Còn giao thêm một lần nữa. Nếu vẫn không gặp, đơn hàng bị hủy và khách không phải trả tiền." : "The customer was missed on the first visit. One more visit is left. If they are missed again, the order is cancelled and they have nothing to pay.";
@@ -187,6 +197,8 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
     return store ? storeName(store, locale) : id;
   };
   const [oldBikeChecked, setOldBikeChecked] = useState(false);
+  const receivedWith = data?.trade_in?.received_order_id;
+  const checkBike = !!data?.trade_in && !receivedWith;
   const pickupStatus = useRef<HTMLParagraphElement>(null);
 
   async function act(action: string, body?: object, key?: string) {
@@ -233,7 +245,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
         locale={locale} busy={busy} error={problem} save={body => act("/handover", body)} />)}
       {data.shipments.map((row) => <section key={row.id} className="admin-panel">
         <h2>{vi ? "Giao hàng" : "Shipment"} · {storeOf(row.store_id)}</h2><p>{statusLabel(row.status, locale)}{!["returning", "returned", "cancelled"].includes(row.status) && ` · ${day(row.promised_on, locale)}`}{row.tracking && ` · ${row.tracking}`}</p>
-        {missedDelivery(row, locale) && <p>{missedDelivery(row, locale)}</p>}
+        {missedDelivery(row, !!data.cash, locale) && <p>{missedDelivery(row, !!data.cash, locale)}</p>}
         {data.state === "kept" && row.status === "preparing" && <form className="staff-actions" onSubmit={(event) => {
           event.preventDefault();
           void act(`/shipments/${row.id}/dispatch`, { tracking: new FormData(event.currentTarget).get("tracking") });
@@ -241,6 +253,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
           <WaitButton type="submit" busy={busy} error={problem}>{vi ? "Xác nhận gửi" : "Dispatch"}</WaitButton></form>}
         {data.state === "kept" && row.status === "shipped" && data.cash?.state !== "cash_due" && <WaitButton busy={busy} error={problem} onClick={() => void act(`/shipments/${row.id}/deliver`)}>{vi ? "Xác nhận đã giao" : "Mark delivered"}</WaitButton>}
         {(data.state === "kept" || row.status === "returned") && <TripDesk locale={locale} path={path} shipment={row} {...trips} name={data.shipments.length > 1 ? `${vi ? "Giao hàng mô phỏng" : "Simulated delivery"}, ${storeOf(row.store_id)}` : undefined} cash={data.cash?.state === "cash_due" ? formatPrice(data.cash.amount_minor, locale, "VND") : undefined} busy={busy} error={problem} act={act} />}
+        {data.state === "kept" && !data.cash && ["shipped", "returning"].includes(row.status) && <ParcelBack locale={locale} shipment={row} seen={trips.seen} busy={busy} error={problem} act={act} />}
       </section>)}
       <TripNotes locale={locale} {...trips} />
       {data.transfers.map((row) => <section key={row.id} className="admin-panel">
@@ -253,11 +266,12 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
         <p ref={pickupStatus} tabIndex={-1}>{statusLabel(data.pickup.ready ? "ready_to_collect" : data.pickup.state, locale)}{!["collected", "released"].includes(data.pickup.state) && ` · ${new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(data.pickup.starts_at))}`}</p>
         {data.pickup.state === "booked" && <div className="staff-actions">
           {/* "Ready" stays last: it goes away once pressed, and a late second click must not mark the order collected. */}
-          {data.trade_in && data.cash?.state !== "cash_due" && <label><input type="checkbox" checked={oldBikeChecked} onChange={(event) => setOldBikeChecked(event.target.checked)} /> {vi ? "Khách đã mang xe cũ đến và xe đúng như báo giá" : "The old bike is here and matches the quote"}</label>}
-          {data.cash?.state !== "cash_due" && <WaitButton busy={busy} error={problem} disabled={!!data.trade_in && !oldBikeChecked} onClick={() => void act("/collect", data.trade_in ? { trade_in_confirmed: true } : undefined)}>{vi ? "Xác nhận đã nhận hàng" : "Mark collected"}</WaitButton>}
+          {receivedWith && data.cash?.state !== "cash_due" && <ReceivedBike order={receivedWith} locale={locale} />}
+          {checkBike && data.cash?.state !== "cash_due" && <label><input type="checkbox" checked={oldBikeChecked} onChange={(event) => setOldBikeChecked(event.target.checked)} /> {vi ? "Khách đã mang xe cũ đến và xe đúng như báo giá" : "The old bike is here and matches the quote"}</label>}
+          {data.cash?.state !== "cash_due" && <WaitButton busy={busy} error={problem} disabled={checkBike && !oldBikeChecked} onClick={() => void act("/collect", checkBike ? { trade_in_confirmed: true } : undefined)}>{vi ? "Xác nhận đã nhận hàng" : "Mark collected"}</WaitButton>}
           {data.pickup.can_mark_ready && <WaitButton busy={busy} error={problem} onClick={() => void act("/ready")}>{vi ? "Báo sẵn sàng" : "Mark ready"}</WaitButton>}
         </div>}
-        {data.pickup.state === "booked" && data.trade_in && data.pickup.trade_in_refund_minor != null && <RefuseHandover locale={locale} busy={busy}
+        {data.pickup.state === "booked" && checkBike && data.pickup.trade_in_refund_minor != null && <RefuseHandover locale={locale} busy={busy}
           refund={data.pickup.trade_in_refund_minor} visits={data.pickup.trade_in_visits ?? []} currency={data.currency} send={(body) => void act("/trade-in-refusal", body, crypto.randomUUID())} />}
       </section>}
       {!!data.refunds?.length && <section className="admin-panel"><h2>{vi ? "Hoàn tiền" : "Refunds"}</h2>
@@ -361,11 +375,17 @@ function RefuseHandover({ locale, busy, refund, visits, currency, send }: { loca
   </fieldset>;
 }
 
+type CompletedVisit = { id: string; name_vi: string; name_en: string; starts_at: string; customer_name: string | null };
+
 function Evidence({ units, locale, busy, error, save }: {
   units: Order["units"]; locale: Locale; busy: boolean; error: string; save: (body: object) => Promise<void>;
 }) {
   const vi = locale === "vi";
   const [kind, setKind] = useState("inspection");
+  const [chosen, setChosen] = useState("");
+  const [visit, setVisit] = useState("");
+  const supplied = units.filter(u => !u.owned_bike && (!u.size || kind === "service" || kind === "replacement"));
+  const unit = supplied.find(u => u.id === chosen) ?? supplied[0];
   const label = (unit: Order["units"][number]) => <option key={unit.id} value={unit.id}>{unit.sku} · {unit.id.slice(0, 8)}</option>;
   return <section className="admin-panel">
     <h2>{vi ? "Phiếu bàn giao" : "Handover Card"}</h2>
@@ -379,14 +399,19 @@ function Evidence({ units, locale, busy, error, save }: {
       <label>{vi ? "Thực tế bàn giao" : "Actual work"}<NativeSelect value={kind} onChange={e => setKind(e.target.value)}>
         {Object.entries(actions).map(([key, text]) => <option value={key} key={key}>{text[locale]}</option>)}
       </NativeSelect></label>
-      {kind !== "inspection" && <label>{vi ? "Sản phẩm" : "Supplied unit"}<NativeSelect name="unit_id" required>
-        {units.filter(u => !u.owned_bike && (!u.size || kind === "service" || kind === "replacement")).map(label)}
+      {kind !== "inspection" && <label>{vi ? "Sản phẩm" : "Supplied unit"}<NativeSelect name="unit_id" required value={unit?.id ?? ""} onChange={event => { setChosen(event.target.value); setVisit(""); }}>
+        {supplied.map(label)}
       </NativeSelect></label>}
       {kind === "installed" && <>
         <label>{vi ? "Vị trí lắp" : "Installed position"}<Input name="position" required aria-describedby="position-hint" /></label>
         <NoNamesHint id="position-hint" locale={locale} />
       </>}
-      {kind === "service" && <label>{vi ? "Mã lịch đã hoàn tất" : "Completed booking ID"}<Input name="booking_id" required /></label>}
+      {kind === "service" && <>
+        {unit && <DeskPicker<CompletedVisit> key={unit.id} locale={locale} label={vi ? "Tìm lịch đã hoàn tất của sản phẩm này" : "Find a completed booking of this unit"} placeholder={vi ? "Tên dịch vụ, mã lịch hoặc tên khách" : "Service, booking code or customer"}
+          empty={vi ? "Không có lịch đã hoàn tất nào khớp." : "No completed booking matches."} path={`/admin/units/${unit.id}/completed-visits?`} code={item => item.id} value={visit} onPick={item => setVisit(item.id)}
+          name={item => [item[`name_${locale}`], new Date(item.starts_at).toLocaleDateString(vi ? "vi-VN" : "en-GB", { timeZone: "Asia/Ho_Chi_Minh" }), item.customer_name, item.id.slice(0, 8)].filter(Boolean).join(" · ")} />}
+        <label>{vi ? "Mã lịch đã hoàn tất" : "Completed booking ID"}<Input name="booking_id" required value={visit} onChange={event => setVisit(event.target.value)} /></label>
+      </>}
       {kind === "replacement" && <>
         <label>{vi ? "Mã sản phẩm thay thế" : "Replacement SKU"}<Input name="substitute_sku" required /></label>
         <label>{vi ? "Lô thay thế" : "Replacement lot"}<Input name="substitute_lot" required /></label>

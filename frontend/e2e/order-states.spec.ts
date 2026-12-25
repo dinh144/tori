@@ -179,6 +179,28 @@ for (const locale of locales) test(`a missed cash delivery says what comes next 
   }
 });
 
+for (const locale of locales) test(`a card parcel nobody took says when its items are refunded in ${locale}`, async ({ page }) => {
+  const vi = locale === "vi";
+  for (const [status, attempts, customer, desk] of [
+    ["shipped", 1, vi ? "Lần giao đầu không gặp bạn. Chúng tôi sẽ giao thêm một lần nữa. Nếu vẫn không gặp, kiện hàng về cửa hàng và tiền hàng được hoàn lại, trừ phí giao hàng." : "We missed you on the first visit. We will try once more. If we miss you again, the parcel goes back to the store and its items are refunded, without the delivery fee.",
+      vi ? "Lần giao đầu không gặp khách. Còn giao thêm một lần nữa. Nếu vẫn không gặp, kiện hàng phải về cửa hàng." : "The customer was missed on the first visit. One more visit is left. If they are missed again, the parcel comes back to the store."],
+    ["returning", 2, vi ? "Khi hàng về cửa hàng, số tiền bạn đã trả cho các món trong kiện được hoàn lại; phí giao hàng không được hoàn." : "Once it is back at the store, what you paid for its items is refunded; the delivery fee is not.",
+      vi ? "Lúc đó tiền hàng mới được hoàn." : "Only then are they refunded."],
+    ["returned", 2, vi ? "Hàng đã về cửa hàng. Số tiền bạn đã trả cho các món trong kiện được hoàn lại; phí giao hàng không được hoàn." : "The parcel is back at the store. What you paid for its items is refunded; the delivery fee is not.",
+      vi ? "Tiền hàng được hoàn cho khách, không gồm phí giao hàng." : "Its items are refunded, without the delivery fee."],
+  ] as const) {
+    const shipments = [{ ...parcel, status, cash_delivery_attempts: attempts }];
+    await open(page, locale, `/orders/${id}`, { ...customerOrder, shipments });
+    await expect(page.getByText(customer)).toBeVisible();
+    // The words of an unpaid order would be false here.
+    await expect(page.getByText(vi ? "không phải trả tiền" : "nothing to pay")).toHaveCount(0);
+    await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, shipments });
+    await expect(page.getByText(desk)).toBeVisible();
+    await expect(page.getByText(vi ? "không phải trả tiền" : "nothing to pay")).toHaveCount(0);
+  }
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+});
+
 for (const locale of locales) test(`workshop services are named in the page's language in ${locale}`, async ({ page }) => {
   const booking = { id: "visit", order_id: null, name: "Repair Assessment", name_en: "Repair Assessment", name_vi: "Đánh giá sửa chữa", service_code: "quick-check", store_id: 1,
     store_name_en: "Tori Hanoi", store_name_vi: "Tori Hà Nội", revision: 1, state: "booked", starts_at: "2099-06-01T03:00:00Z", ends_at: "2099-06-01T03:30:00Z" };

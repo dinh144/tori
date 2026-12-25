@@ -491,6 +491,29 @@ paymentTest("cancels a captured pickup order and safely retries a lost response"
   expect((await (await page.request.get("/api/products/wahoo-rpm-cadence-sensor")).json()).variants[0].available).toBe(stock);
 });
 
+stripeTest("says before a card payment what happens to a parcel nobody takes, and only for a delivery", async ({ page }) => {
+  // Two ways through checkout on a development server that may have just started.
+  test.setTimeout(60_000);
+  await reviewPickup(page);
+  const notes = {
+    vi: "Mỗi kiện được giao tối đa 2 lần. Nếu không gặp bạn cả 2 lần hoặc bạn từ chối nhận, kiện về cửa hàng. Khi hàng về, số tiền bạn đã trả cho các món trong kiện được hoàn vào thẻ, còn phí giao hàng không được hoàn.",
+    en: "Each shipment gets at most 2 delivery attempts. If we miss you both times, or you refuse it, it goes back to the store. Once it is back, what you paid for its items is refunded to your card, but the delivery fee is not.",
+  };
+  await expect(page.getByRole("button", { name: "Tiếp tục thanh toán bằng thẻ" })).toBeVisible();
+  await expect(page.getByText(notes.vi)).toHaveCount(0);
+  await page.getByRole("button", { name: "Quay lại" }).click();
+  await page.getByRole("combobox", { name: "Cách nhận hàng" }).selectOption("delivery");
+  await page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" }).fill("ho chi minh");
+  await page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" }).press("Enter");
+  await page.getByRole("combobox", { name: "Phường, xã hoặc đặc khu" }).fill("sai gon");
+  await page.getByRole("option", { name: "Phường Sài Gòn", exact: true }).click();
+  await page.getByRole("textbox", { name: "Số nhà, tên đường" }).fill("12 Lê Lợi");
+  await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
+  await expect(page.getByText(notes.vi)).toBeVisible();
+  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await expect(page.getByText(notes.en)).toBeVisible();
+});
+
 test("picks a province, then one of its wards, and quotes that delivery area", async ({ page, isMobile }, testInfo) => {
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: isMobile ? "dark" : "light" });
   await addPickupItem(page);

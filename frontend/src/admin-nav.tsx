@@ -13,6 +13,7 @@ const groups: { vi: string; en: string; items: Item[] }[] = [
     ["counter", "Bán tại quầy", "Counter sales"],
     ["pickup-queue", "Hàng chờ nhận tại cửa hàng", "Pickup queue"],
     ["pickup-calendar", "Lịch nhận hàng", "Pickup calendar"],
+    ["returns", "Trả và đổi hàng", "Returns and exchanges"],
     ["support", "Hỗ trợ", "Support"],
   ] },
   { vi: "Xưởng", en: "Workshop", items: [

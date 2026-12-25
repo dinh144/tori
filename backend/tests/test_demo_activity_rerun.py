@@ -16,9 +16,12 @@ from tori.demo_activity import (
     seed_activity,
 )
 from tori.demo_history import Plan, plan_history, planned
+from tori.hardware_fit import fit_pairs
 from tori.main import expire_cash_orders
 from tori.models import (
     Booking,
+    BookingUnit,
+    HardwareFitEvidence,
     Order,
     OrderAction,
     Payment,
@@ -73,6 +76,21 @@ def test_demo_activity_rerun_finishes_an_order_a_crash_left_half_done(
             assert reached(db, order_id) == planned[plan.outcome], plan.key
             marker = db.get(OrderAction, (order_id, backdated))
             assert marker is not None, plan.key
+
+    # Something to pick on the staff desk of a local demo, once.
+    for _ in range(2):
+        status, output = run("tori.demo", "--desk-samples")
+        assert status == 0, output
+        with Session(engine) as db:
+            waiting = select(ReturnClaim.unit_id).where(
+                ReturnClaim.status != "completed"
+            )
+            units = set(db.scalars(waiting))
+            assert len(units) == 3
+            assert set(db.scalars(select(BookingUnit.unit_id))) == units
+            pins = {str(pin) for pin in db.scalars(select(HardwareFitEvidence.id))}
+            assert len(pins) == 3
+            assert fit_pairs(db, pins).keys() == pins
 
 
 def test_demo_activity_rerun_counts_a_voided_waiting_pickup_as_done(

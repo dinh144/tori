@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 
 from tori.admin_audit import AuditAction, audit_change
-from tori.cash import CashAbsence, cash_delivery
+from tori.cash import CashAbsence, cash_delivery, parcel_attempt
 from tori.checkout import conflict
 from tori.db import Database
 from tori.fulfilment import (
@@ -482,29 +482,21 @@ def fail(
     response: Response,
     db: Database,
 ) -> DeliveryView:
-    """Nobody took the parcel. It stays sent, and a new start is the next attempt."""
+    """Nobody took the parcel. Once more it may go out; then it comes back."""
     with db.begin():
         actor = staff_user(request, db)
         order = staff_order(db, order_id)
         shipment = locked_shipment(db, order_id, shipment_id, actor)
         trip = running(db, shipment, data)
         cash = db.get_one(Payment, order.id).method == "cash_delivery"
-        if not cash:
-            now = database_time(db)
-            miss(trip, now, data.reason)
-            audit_change(
-                db,
-                actor.id,
-                "shipment.miss",
-                subject_id=shipment.id,
-                store_id=shipment.store_id,
-            )
-            return delivery_view(db, shipment, trip, now)
         key = f"trip:{trip.id}"
         missed = shipment.cash_delivery_attempts
-    # Cash orders count missed visits by their own rule, which ends the ride as well.
+    # The rule for missed visits counts this one and ends the ride as well.
     absence = CashAbsence(action="absent", failed_attempts=missed, reason=data.reason)
-    cash_delivery(order_id, shipment_id, absence, request, response, db, key)
+    if cash:
+        cash_delivery(order_id, shipment_id, absence, request, response, db, key)
+    else:
+        parcel_attempt(order_id, shipment_id, absence, request, response, db, key)
     with db.begin():
         shipment = db.get_one(Shipment, shipment_id, populate_existing=True)
         trip = db.get_one(DeliveryTrip, trip.id, populate_existing=True)

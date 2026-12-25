@@ -108,3 +108,31 @@ for (const [locale, lines] of [
   await painted(page);
   await page.screenshot({ path: info.outputPath(`audit-trade-in-${locale}.png`), fullPage: true });
 });
+
+for (const [locale, names, steps] of [
+  ["vi", ["Không giao được kiện hàng", "Giao hàng xong"], ["Hàng đã về cửa hàng", "Khách từ chối nhận", "Không gặp khách, lần 2", "Không gặp khách, lần 1"]],
+  ["en", ["Parcel not delivered", "Mark delivered"], ["Back at the store", "Refused by the customer", "Customer missed, visit 2", "Customer missed, visit 1"]],
+] as const) test(`the change log names each step of a parcel that nobody took (${locale})`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  const entry = { actor_id: "fc9aa5b0-6da9-4daf-8a83-56dace17bf45", actor_email: "staff@example.test", occurred_at: "2026-12-22T06:00:00Z", subject_id: "p1", store_id: 1, action: "shipment.miss" };
+  await page.route((url) => url.pathname === "/api/admin/audit", (route) => route.fulfill({ json: { next_before: null, entries: [
+    { ...entry, id: 6, details: { return: 1 } },
+    { ...entry, id: 5, details: { refuse: 1 } },
+    { ...entry, id: 4, details: { absent: 2 } },
+    // Missed first, then the customer took it after all.
+    { ...entry, id: 3, action: "shipment.deliver", details: null },
+    { ...entry, id: 2, details: { absent: 1 } },
+    // Written by the release before, which kept no step.
+    { ...entry, id: 1, details: null },
+  ] } }));
+  await page.goto("/admin/audit");
+  const rows = page.getByRole("listitem").filter({ hasText: "staff@example.test" });
+  await expect(rows).toHaveCount(6);
+  for (const [row, step] of [[0, 0], [1, 1], [2, 2], [4, 3]] as const) {
+    await expect(rows.nth(row).getByText(names[0], { exact: true })).toBeVisible();
+    await expect(rows.nth(row).getByText(steps[step], { exact: true })).toBeVisible();
+  }
+  await expect(rows.nth(3).getByText(names[1], { exact: true })).toBeVisible();
+  for (const row of [3, 5]) for (const step of steps) await expect(rows.nth(row).getByText(step, { exact: true })).toHaveCount(0);
+});
