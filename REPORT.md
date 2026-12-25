@@ -1,4 +1,4 @@
-IN PROGRESS (everything is measured and pushed; the full backend suite runs once more)
+DONE
 
 # N6: load on the small server, branch `claude/load`
 `claude/train-1` is wholly in main (0 commits ahead), so this starts from main 65270aaa. Merges without conflict into `claude/fast-pages` and `claude/train-2`.
@@ -41,7 +41,7 @@ FastAPI runs handlers in 40 threads, the pool has 15 connections. A finished req
 | 50 | 58 | 207 | 123 | 59 + 72 | 464 |
 | 100 | 108 | 208 | 126 | 60 + 72 | 527 |
 | 200 | 200 | 221 | 126 | 59 + 72 | 655 |
-| 30 at checkout | 78 | 270 | 131 | 59 + 72 | not noted |
+| 30 at checkout | 78 | 270 | 131 | 59 + 72 | 542 |
 
 Browsing leaves room in 2 GB. The web server reached 220 of its 256 MB in a 3D run right after the run with 200 visitors: the first limit to watch with more visitors. The limits in the compose file add up to 2.75 GB, more than the server has.
 
@@ -55,11 +55,17 @@ Browsing leaves room in 2 GB. The web server reached 220 of its 256 MB in a 3D r
 
 No index was added: the slow list needs every row, and everything is in memory.
 
-## Fixed, each with a test that failed before
+## Fixed (a test failed first, except where it says otherwise)
 - 5b066351: a request waits for its database turn (10 at once) before it takes a thread, and gives it back before the answer goes out. Uploads, the Stripe webhook and CSV exports keep a session without a turn, so slow lines cannot use the turns up; a second test holds that and was seen to fail without it.
 - 757a1ad2 (taken from `claude/fast-pages`): pickup times of a store in 1 query instead of 1 per time. With the lock-up already repaired, a bike page at 50 visitors went from 4878 / 6609 to 236 / 1125.
 - cf90d7ae (taken from `claude/fast-pages`): only the stock of the opened product. No own test, no own measurement here.
-- Newest commit: the product list no longer reads the whole source record and specs. 10.2 to 6.3 ms of Python per call, same answer. No clear gain at 100 visitors in the whole run.
+- 19139054: the product list no longer reads the whole source record and specs. 10.2 to 6.3 ms of Python per call, same answer. No clear gain at 100 visitors in the whole run.
+
+## Tests
+- Backend suite, 4 workers: 2373 passed, 2 failed. ruff, format, mypy and `alembic check` are clean; no migration, one head.
+- `test_demo_activity_rerun_finishes_an_order_a_crash_left_half_done` fails on main too, at this hour (after 17:00 UTC); `claude/train-2` has a commit about that hour (438b54b5).
+- `test_login_keeps_member_payment_live_with_populated_guest_cart[checking-False]` met open orders that my earlier runs had left in the test database. On a clean database it passes 3 of 3 times, and so do `test_checkout.py` and `test_class_load.py` whole (132 passed).
+- Frontend: nothing changed, so its tests and Playwright were not run.
 
 ## Open, to be decided
 - Merge `claude/fast-pages`: the home page makes 13 API calls here, 7 of them for one bike each, and that is what makes the first visit slow. Not measured together.
