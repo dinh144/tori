@@ -37,6 +37,7 @@ from test_point_offers import (
     serve,
     service_quote,
     used,
+    visit,
 )
 from test_price_suggestions import decide, set_limits, slow_bike, suggested
 from test_rewards import (
@@ -44,7 +45,9 @@ from test_rewards import (
     capture,
     card_order,
     collect,
+    deliver,
     ledger,
+    split_delivery,
 )
 
 from tori import point_offers, suggestions
@@ -223,6 +226,63 @@ def test_a_service_that_costs_nothing_still_books_its_points(agreed: Shop) -> No
             service.price_vnd = price
             service.revision += 1
     assert ledger(order_id) == [("earn", 300)] and used(offer) == 300
+
+
+def test_an_order_cut_below_the_amount_stops_promising_the_points(
+    agreed: Shop,
+) -> None:
+    buyer, admin, sku, stores = agreed
+    old_bike(agreed)
+    offer = create(admin, comeback(min_vnd=1_500_000))
+    order_id = split_delivery(buyer, sku, stores, 0)
+    page = f"/api/orders/{order_id}"
+    detail = buyer.get(page).json()
+    assert (detail["offer_points"], used(offer)) == (300, 300)
+    first, second = (row["id"] for row in detail["shipments"])
+    done = buyer.post(
+        f"{page}/shipments/{first}/cancel",
+        headers=cash_headers("cut"),
+        json={"revision": detail["revision"]},
+    )
+    assert done.status_code == 200, done.text
+    # 1,000,000 VND are left and cannot grow again.
+    assert buyer.get(page).json()["offer_points"] == 0
+    assert used(offer) == 0
+    deliver(admin, order_id, second)
+    assert ledger(order_id) == [("earn", 1_000)]
+
+
+def test_a_cancelled_service_stops_promising_the_points_before_the_goods_leave(
+    agreed: Shop,
+) -> None:
+    buyer, admin, sku, stores = agreed
+    old_bike(agreed)
+    offer = create(admin, offer_terms())
+    _, service = service_quote(buyer, stores[0])
+    body = pay_request(
+        buyer,
+        sku,
+        1,
+        pickup_store_id=stores[0],
+        pickup_slot_id=pickup_slot(stores[0]),
+    )
+    assert body["checkout_id"] == service["checkout_id"]
+    placed = pay(buyer, body)
+    assert placed.status_code == 201, placed.text
+    order_id = UUID(placed.json()["order_id"])
+    capture(order_id)
+    page = f"/api/orders/{order_id}"
+    assert (buyer.get(page).json()["offer_points"], used(offer)) == (300, 300)
+    path, revision = visit(order_id)
+    done = admin.post(
+        f"{path}/cancel",
+        headers=headers,
+        json={"revision": revision, "reason": "Test"},
+    )
+    assert done.status_code == 200, done.text
+    assert (buyer.get(page).json()["offer_points"], used(offer)) == (0, 0)
+    collect(admin, order_id)
+    assert ledger(order_id) == [("earn", 6_500)]
 
 
 @pytest.mark.parametrize("ending", ["collect", "cancel", "refuse", "expire"])
