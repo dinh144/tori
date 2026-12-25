@@ -48,6 +48,7 @@ from tori.models import (
     Shipment,
     ShippingWeightBand,
     StockMovement,
+    Store,
     User,
     Variant,
 )
@@ -1459,6 +1460,59 @@ def test_one_failing_expiry_does_not_block_later_orders(
     assert expire_due(database_engine(), cash_only=True) == 1
     assert on_hand(sku) == [(1, 0), (1, 0)]
     assert expire_due(database_engine(), cash_only=True) == 0
+
+
+@pytest.mark.parametrize("way", ["desk", "file"])
+def test_a_count_leaves_room_for_goods_that_come_back(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+    way: str,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    sign_in(buyer)
+    order_id, _ = pickup_order(buyer, sku, stores[0])
+    with Session(database_engine()) as db:
+        lot, revision, store = db.execute(
+            select(Inventory.lot, Inventory.revision, Store.code)
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .join(Store, Store.id == Inventory.store_id)
+            .where(Variant.sku == sku, Inventory.store_id == stores[0])
+        ).one()
+    with TestClient(app, base_url=origin, client=(f"desk-{sku}", 5000)) as admin:
+        staff_login(admin, None)
+        if way == "desk":
+            counted = admin.post(
+                f"/api/admin/stock/{stores[0]}",
+                headers=headers,
+                json={
+                    "sku": sku,
+                    "lot": lot,
+                    "action": "adjust",
+                    "delta": 2_147_483_647,
+                    "revision": revision,
+                    "reason": "Typing mistake",
+                },
+            )
+            assert counted.json()["detail"]["code"] == "stock_outside_bounds"
+        else:
+            row = f"{store},{sku},{lot},2147483647,{revision}"
+            counted = admin.post(
+                "/api/admin/csv/import/stock/preview",
+                headers={**headers, "Content-Type": "text/csv"},
+                content=f"store,sku,lot,on_hand,revision\n{row}\n",
+            )
+            assert [error["code"] for error in counted.json()["errors"]] == [
+                "invalid_number"
+            ]
+    revision = buyer.get(f"/api/orders/{order_id}").json()["revision"]
+    cancelled = buyer.post(
+        f"/api/orders/{order_id}/cancel",
+        headers=cash_headers("cancel"),
+        json={"revision": revision},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert on_hand(sku) == [(1, 0), (1, 0)]
 
 
 def test_pickup_queue_shows_cash_as_unpaid_until_paid_or_expired(

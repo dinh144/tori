@@ -31,6 +31,7 @@ from tori.models import (
 )
 from tori.rates import local_time
 from tori.staff_desk import order_scope
+from tori.staff_operations import most_on_hand
 
 router = APIRouter(prefix="/admin/csv")
 Export = Literal["products", "stock", "orders", "workshop-days", "pickup-slots"]
@@ -334,7 +335,7 @@ def parse_csv(raw: bytes, kind: Import) -> tuple[list[InputRow], list[CsvError],
                 revision = integer(data["revision"], 1, max_integer)
                 weight = data.get("weight_grams", "")
                 value = (
-                    integer(data["on_hand"], 0, max_integer)
+                    integer(data["on_hand"], 0, most_on_hand)
                     if kind == "stock"
                     else integer(weight, 1, max_bigint)
                     if weight
