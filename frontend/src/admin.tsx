@@ -311,6 +311,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
 
   const allowed = profile?.role === "admin" || profile?.role === "staff";
   return <NavCount value={count}><div className="admin-shell" data-admin-theme={dark ? "dark" : "light"}>
+    <a className="skip-link" href="#main">{vi ? "Tới nội dung" : "Skip to content"}</a>
     <aside className="admin-sidebar">
       <BrandLink to="/admin" />
       <AdminNav locale={locale} role={profile?.role} counts={counts} />
@@ -320,7 +321,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
         <BirdControls locale={locale} />
       </div>
     </aside>
-    <main className="admin-main">
+    <main id="main" tabIndex={-1} className="admin-main">
       {profile && <div className="admin-account">
         <span>{profile.email}</span>
         <button disabled={busy} onClick={() => void signOut()}>{vi ? "Đăng xuất" : "Sign out"}</button>

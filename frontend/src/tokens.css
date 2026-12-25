@@ -407,7 +407,11 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 }
 
 .admin-shell { display: grid; min-height: 100dvh; grid-template-columns: 14rem minmax(0, 1fr); grid-template-rows: 1fr auto; color: var(--text); background: var(--surface); }
-@media (min-width: 761px) { .admin-sidebar { position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; } }
+@media (min-width: 761px) {
+  .admin-sidebar { grid-row: 1 / -1; position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; }
+  /* Beside the menu, which would lie over it. */
+  .admin-shell .site-footer { grid-column: 2; }
+}
 .admin-sidebar { padding: 1rem; border-inline-end: 1px solid var(--line); background: var(--panel); }
 .admin-sidebar .admin-nav { margin: 1.1rem 0; }
 .admin-sidebar .admin-menu { display: none; }

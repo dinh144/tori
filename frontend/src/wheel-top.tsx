@@ -41,7 +41,7 @@ export function WheelTop({ items, label, children }: { items: WheelItem[]; label
 
   return <header className="wheel-top" ref={top} style={{ "--crest": `${crest}px`, "--band": `${band}px` } as CSSProperties}>
     <Tyre ref={tyre} className="product-tyre" radius={radius} crest={crest} band={band} spokes />
-    {!!width && <div className="wheel-items" role={buttons ? "group" : undefined} aria-label={label}
+    {!!width && <div className="wheel-items" role={buttons ? "group" : undefined} aria-label={buttons ? label : undefined}
       style={{ height: crest, transform: `rotate(${turn}deg)`, transformOrigin: `50% ${crest + radius}px` }}>
       {shown.map(({ key, cutout, label: name, pressed, choose }, index) => {
         const style = stand(cutout);

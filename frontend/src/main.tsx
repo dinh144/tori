@@ -30,6 +30,7 @@ import { CartPage, CartProvider, CartTray } from "./cart";
 import { Stores } from "./stores";
 import { Look } from "./look";
 import { useTheme } from "./use-theme";
+import { useKeptFocus } from "./kept-focus";
 import { Home } from "./home";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -278,11 +279,19 @@ function App() {
   const { pathname } = useLocation();
   const navigation = useNavigationType();
 
+  useKeptFocus();
+
   // A link opens the next page at its top; Back and Forward keep the browser's own position.
   const page = useRef("");
   useLayoutEffect(() => {
     // A colour or filter only replaces the address of the same page.
-    if (navigation !== "POP" && !(navigation === "REPLACE" && page.current === pathname)) window.scrollTo({ top: 0, behavior: "instant" });
+    if (navigation !== "POP" && !(navigation === "REPLACE" && page.current === pathname)) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      // The next Tab starts at the new page too. The chat stays open beside it and keeps the focus; so does a field of the page that asked for it.
+      // At the staff desk the menu keeps it, or takes it back when it closes on a phone.
+      const main = document.getElementById("main");
+      if (!admin && page.current !== pathname && !document.activeElement?.closest("#main, [role=dialog]")) main?.focus({ preventScroll: true });
+    }
     page.current = pathname;
   }, [pathname, navigation]);
 
