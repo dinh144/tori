@@ -118,7 +118,7 @@ def test_nothing_personal_is_worked_out_before_the_customer_agrees(
     buyer, admin, sku, stores = shop
     old_bike(shop)
     create(admin, offer_terms())
-    create(admin, comeback(min_vnd=1))
+    create(admin, comeback(min_vnd=3_000))
 
     def forbidden(*_: object, **__: object) -> None:
         raise AssertionError("Worked out without consent")
@@ -210,6 +210,26 @@ def test_export_and_deletion_cover_what_an_offer_was_shown_for(agreed: Shop) -> 
 
 
 # What an order does with its offer -----------------------------------------
+
+
+def test_switching_off_clears_the_reason_from_a_stored_quote(agreed: Shop) -> None:
+    buyer, admin, _, stores = agreed
+    old_bike(agreed)
+    offer = create(admin, offer_terms())
+    quoted, body = service_quote(buyer, stores[0])
+    assert quoted["point_offer"]["since"]
+    off = buyer.put(mine, headers=headers, json={"enabled": False})
+    assert off.status_code == 200, off.text
+    with Session(database_engine()) as db:
+        stored = db.get_one(Quote, UUID(quoted["quote_id"])).snapshot["quote"]
+        assert "point_offer" not in stored
+        assert stored["total_minor"] == quoted["total_minor"]
+    exported = buyer.post("/api/me/export", headers=headers).json()
+    assert exported["points"]["offers"]["quoted"] == []
+    refused = pay(buyer, body)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "quote_changed"
+    assert used(offer) == 0
 
 
 def test_a_service_that_costs_nothing_still_books_its_points(agreed: Shop) -> None:

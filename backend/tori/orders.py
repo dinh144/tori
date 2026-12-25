@@ -535,8 +535,11 @@ def start_order(
     quote = db.get(Quote, data.quote_id)
     if quote is None or quote.checkout_id != checkout.id:
         raise HTTPException(404, detail={"code": "quote_not_found"})
-    if quote.cart_revision != cart.revision or quote.snapshot["principal"] != str(
-        principal
+    if (
+        quote.cart_revision != cart.revision
+        or quote.snapshot["principal"] != str(principal)
+        # Taken out when the customer switched the offers off.
+        or "point_offer" not in quote.snapshot["quote"]
     ):
         raise conflict("quote_changed", revision=cart.revision)
 

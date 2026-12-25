@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -21,10 +21,12 @@ from tori.db import Database
 from tori.models import (
     Assessment,
     Booking,
+    Checkout,
     Order,
     OrderClaim,
     PointClaim,
     PointOffer,
+    Quote,
     RepairQuote,
     RewardAccount,
     RewardRule,
@@ -351,6 +353,19 @@ def switch_offers(
             index_elements=[RewardAccount.user_id], set_={"offers": data.enabled}
         )
     )
+    if not data.enabled:
+        # The reason dates a visit or a purchase. An order with such a quote is refused.
+        db.execute(
+            update(Quote)
+            .where(
+                Quote.checkout_id.in_(
+                    select(Checkout.id).where(Checkout.user_id == user.id)
+                ),
+                Quote.snapshot["quote", "point_offer", "since"].astext.is_not(None),
+            )
+            .values(snapshot=Quote.snapshot.op("#-")(text("'{quote,point_offer}'")))
+            .execution_options(synchronize_session=False)
+        )
     result = customer_offers(db, user)
     db.commit()
     return result
