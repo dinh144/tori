@@ -73,6 +73,9 @@ service, or a customer who has not bought for a while), points, a budget and dat
 customer sees at most one, with the reason, in the account and can turn them off. An order
 that fits sets the points aside at once; they are booked in the points ledger when the
 order is finished and taken back after a return. Offers run only while rewards are on.
+A repair, finished or planned, counts as a workshop visit here too. While a bike of the
+customer still has its free first-year service, an offer for a paid service says so and
+links it.
 
 Checkout offers a delivery area when its code is a province code from
 `backend/data/provinces.json` and the area is active. Delivery needs a known
