@@ -1,0 +1,11 @@
+# Rules for every job on this branch
+- Repository: a bike-shop coursework by a student team (FastAPI, SQLAlchemy, Alembic, Postgres 18; React, Playwright; Kotlin in mobile/). Read README.md and DEPLOY.md on the code branch first.
+- Push only to the branch your job names, after every finished step. No pull request, no comments, no push to main or to a branch of somebody else, no force-push, no live site, no secrets, no real payment, mail or model calls.
+- A failing test comes first for every fix, small commits. Never loosen a test, never raise a time limit to hide a fault.
+- Alembic: exactly one head; upgrade, check, downgrade one step, upgrade again.
+- Not allowed on the site: sold counts, invented tracking numbers, sample reviews without a label on each one, demo data that looks real to a customer.
+- Migration line: f_email_stops, f_launch, f_service_active, (f_knowledge once PR 89 is in main), f_after_sale, f_delivery_trips, f_trade_in_rules, then the others in the order you join them. Look at the real state first.
+- A branch may have moved or been merged since this was written: fetch, look, adapt, and say so in the report.
+- Report: REPORT.md, at most 100 lines, pushed alone on a new branch cloud-report-<job name in small letters> made from origin/main. Push it early and update it. Say what was run with its result, what was fixed (commit), what is open, what was not checked.
+- A real security hole in code that is already on main does not go into any file, commit message or branch. Put it only in the last message.
+- Last message: at most 12 lines.
