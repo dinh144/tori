@@ -14,7 +14,9 @@ rewards) refuse any change, so they keep the time of the seed run.
 import os
 import re
 import secrets
+from collections import Counter
 from datetime import date, datetime, time, timedelta
+from random import Random
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -53,6 +55,8 @@ from tori.models import (
     OutboxJob,
     Payment,
     PickupSlot,
+    Product,
+    ProductView,
     Quote,
     Refund,
     RefundAttempt,
@@ -65,6 +69,7 @@ from tori.models import (
     User,
     Variant,
 )
+from tori.popularity import recent_days
 from tori.rates import database_time, local_time
 from tori.refunds import ChargeSnapshot, ProviderRefund, submit_refund
 
@@ -829,6 +834,50 @@ def first_mismatch(db: Session, history: History) -> str | None:
     return None
 
 
+def seed_views(
+    engine: Engine, history: History, until: date, seed: int = default_seed
+) -> int:
+    """Simulated views, marked demo, for the days the popular sort reads before `until`.
+
+    Each product draws from its own seed, so a rerun adds nothing and changes nothing.
+    """
+    ordered = Counter(sku for plan in history.orders for sku in plan.basket)
+    with Session(engine) as db, db.begin():
+        products: dict[int, str] = {}
+        orders: Counter[int] = Counter()
+        for product_id, slug, sku in db.execute(
+            select(Product.id, Product.slug, Variant.sku)
+            .join(Variant, Variant.product_id == Product.id)
+            .where(Product.lifecycle == "active", ~Variant.archived)
+        ):
+            products[product_id] = slug
+            orders[product_id] += ordered[sku]
+        rows = []
+        for product_id, slug in products.items():
+            rng = Random(f"demo-views:{seed}:{slug}")
+            # What sells is looked at more, and some goods draw looks without sales.
+            interest = rng.uniform(1, 8) + orders[product_id]
+            for ago in range(1, recent_days + 1):
+                views = round(rng.uniform(0, 2) * interest)
+                if views:
+                    rows.append(
+                        {
+                            "day": until - timedelta(days=ago),
+                            "product_id": product_id,
+                            "demo": True,
+                            "views": views,
+                        }
+                    )
+        return len(
+            db.scalars(
+                insert(ProductView)
+                .on_conflict_do_nothing()
+                .returning(ProductView.product_id),
+                rows,
+            ).all()
+        )
+
+
 def seed_activity(
     engine: Engine,
     until: date | None = None,
@@ -877,6 +926,7 @@ def seed_activity(
         "resumed": 0,
         "expired": 0,
         "bookings": 0,
+        "view_days": seed_views(engine, history, until, seed),
     }
     stuck: list[str] = []
     taken: list[str] = []

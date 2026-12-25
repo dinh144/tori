@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
-import { priceText, shopRequest } from "./api";
+import { countView, priceText, shopRequest } from "./api";
 import type { BikeDetail, Display, Locale } from "./api";
 import { BrandLogo } from "./brand-logo";
 import { bikeParts, specValue } from "./bike-facts";
@@ -133,6 +133,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   const [moved, setMoved] = useState("");
   const nearby = useNearby(variant?.sku, !gear, locale);
   const range = useSizeRanges(product.slug);
+  useEffect(() => countView(product.slug), [product.slug]);
 
   const narrow = width <= 1100;
   const radius = narrow ? Math.max(520, width * 1.2) : Math.max(1100, width * .9);

@@ -23,11 +23,13 @@ from tori.models import (
     Store,
     Variant,
 )
+from tori.popularity import popularity
 from tori.public_stock import StoreCode
 from tori.rates import charge_minor, database_time, latest_rate, local_time
 
 router = APIRouter()
 Language = Literal["vi", "en"]
+CatalogueSort = Literal["default", "popular"]
 
 
 class RateView(BaseModel):
@@ -247,6 +249,7 @@ def list_catalogue(
     limit: Annotated[int, Query(ge=1, le=100)] = 24,
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     store: StoreCode | None = None,
+    sort: CatalogueSort = "default",
 ) -> list[BikeCard]:
     if (
         min_price_vnd is not None
@@ -308,6 +311,15 @@ def list_catalogue(
         query = query.where(Variant.price_vnd <= max_price_vnd)
     if in_stock or store is not None:
         query = query.where(on_shelf > 0)
+    if sort == "popular":
+        popular = popularity()
+        score = func.coalesce(popular.c.score, 0)
+        query = (
+            query.outerjoin(popular, popular.c.product_id == Product.id)
+            .group_by(popular.c.score)
+            .order_by(None)
+            .order_by(score.desc(), Product.slug)
+        )
     rate = catalogue_rate(db, locale)
     rate_view = RateView.model_validate(rate) if rate else None
     return [
@@ -359,6 +371,7 @@ def list_bikes(
     limit: Annotated[int, Query(ge=1, le=100)] = 24,
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     store: StoreCode | None = None,
+    sort: CatalogueSort = "default",
 ) -> list[BikeCard]:
     return list_catalogue(
         db,
@@ -372,6 +385,7 @@ def list_bikes(
         limit,
         offset,
         store,
+        sort=sort,
     )
 
 

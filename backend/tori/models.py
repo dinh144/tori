@@ -245,6 +245,21 @@ class ProductTranslation(Base):
     description: Mapped[str] = mapped_column(Text)
 
 
+class ProductView(Base):
+    """Page views of a product on one day. Nothing here points to a visitor."""
+
+    __tablename__ = "product_views"
+    __table_args__ = (CheckConstraint("views > 0", name="views"),)
+
+    day: Mapped[date] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), primary_key=True
+    )
+    # True for simulated views of the demo seed, which stand apart from real ones.
+    demo: Mapped[bool] = mapped_column(primary_key=True, server_default=text("false"))
+    views: Mapped[int]
+
+
 class SizeRule(Base):
     __tablename__ = "size_rules"
 

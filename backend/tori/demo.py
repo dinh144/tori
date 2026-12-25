@@ -260,6 +260,7 @@ def main() -> None:
             f"{added['warranties']} warranty requests, {added['chats']} support chats, "
             f"{added['trade_ins']} trade-ins."
         )
+        print(f"Added {added['view_days']} days of simulated product views.")
         if added["resumed"]:
             print(f"Finished {added['resumed']} half-done orders.")
         if added["expired"]:

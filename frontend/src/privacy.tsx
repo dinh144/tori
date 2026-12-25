@@ -11,7 +11,8 @@ const text = {
         "Đơn hàng và lịch hẹn: họ tên, số điện thoại, email, địa chỉ giao hàng, món hàng, số tiền và số khung của xe đã mua.",
         "Nội dung bạn gửi: đánh giá, tin nhắn hỗ trợ, lý do trả hàng kèm ảnh, yêu cầu bảo hành, câu hỏi cho trợ lý và cấu hình xe đã lưu.",
         "Thiết bị đang đăng nhập: tên trình duyệt, hệ điều hành, lúc đăng nhập và lúc dùng lần cuối. Danh sách này không có vị trí hay địa chỉ mạng.",
-        "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần, rồi bị xóa sau khoảng nửa giờ, hoặc một ngày với lịch hẹn kiểm tra xe.",
+        "Số lần mỗi trang sản phẩm được mở trong một ngày, để sắp xếp theo độ phổ biến. Con số này không cho biết ai đã xem.",
+        "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần và để mỗi người xem một sản phẩm chỉ được tính một lần mỗi ngày. Nó bị xóa sau khoảng nửa giờ, hoặc khoảng một ngày với lịch hẹn kiểm tra xe và lượt xem.",
       ]],
       ["Ai nhận được dữ liệu", [
         "Nhân viên cửa hàng xem đơn hàng, lịch hẹn và tin nhắn hỗ trợ để phục vụ bạn.",
@@ -45,7 +46,8 @@ const text = {
         "Orders and bookings: name, phone number, email, delivery address, items, amounts and the frame number of a bike you bought.",
         "What you send us: reviews, support messages, reasons and photos for returns, warranty requests, questions to the assistant and saved setups.",
         "Signed-in devices: browser name, operating system, time of sign-in and last use. The list holds no location and no network address.",
-        "Your network address is used only to stop too many tries. It is dropped after about half an hour, or a day for workshop assessments.",
+        "How often each product page is opened in a day, to sort products by popularity. The number does not say who looked.",
+        "Your network address is used only to stop too many tries and to count each visitor once a day on a product page. It is dropped after about half an hour, or about a day for workshop assessments and page views.",
       ]],
       ["Who receives it", [
         "Shop staff see orders, bookings and support messages so that they can help you.",

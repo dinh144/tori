@@ -93,6 +93,8 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 .filter-price label { flex-wrap: nowrap; }
 .filter-price input { width: 8.6rem; }
 .filter-price p { width: 100%; margin: 0; }
+.catalogue-sort { display: flex; align-items: center; gap: .5rem; }
+.catalogue-sort select { min-height: 2.75rem; padding: .4rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--background); color: var(--foreground); font: inherit; }
 .list-state { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem; min-height: 2.75rem; }
 .list-state p { margin: 0 .6rem 0 0; font-weight: 600; }
 .filter-chip { gap: .4rem; border-color: var(--line); font-size: var(--small); }
