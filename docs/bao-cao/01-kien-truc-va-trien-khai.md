@@ -129,7 +129,7 @@ flowchart LR
 - Workflow gọi lại toàn bộ CI rồi mới triển khai (`.github/workflows/deploy.yml:15`, `.github/workflows/deploy.yml:23`). Kiểm thử fuzz API không nằm trong lần chạy này (`.github/workflows/ci.yml:262`).
 - Không lưu khóa AWS hay khóa SSH trên GitHub (`.github/workflows/deploy.yml:28`).
 - Máy chủ chỉ nhận đúng 40 ký tự hex và chỉ khi đó là đỉnh hiện tại của `main` (`deploy-ssm-document.yaml:11`, `deploy-entry.sh:18`).
-- Sao lưu và migration chỉ chạy khi mã commit khác bản đang chạy (@[deploy.sh:if [[ $target != "$current" ]]; then#1], `deploy.sh:128`, `deploy.sh:129`). Triển khai lại đúng bản đang chạy chỉ áp dụng cấu hình mới.
+- Sao lưu và migration chỉ chạy khi mã commit khác bản đang chạy (`deploy.sh:126`, `deploy.sh:128`, `deploy.sh:129`). Triển khai lại đúng bản đang chạy chỉ áp dụng cấu hình mới.
 - Không khởi động được thì bản cũ chạy lại (`deploy.sh:64`). Cơ sở dữ liệu không lùi, nên migration phải dùng được với cả bản trước (`README.md:237`).
 - `rollback.sh` từ chối quay về bản không hiểu dữ liệu đã có: đổi cỡ, thông báo tài khoản, thu xe cũ (`deploy.sh:92`, `deploy.sh:112`).
 - Sau khi triển khai, và 2 giờ một lần, workflow `Live check` đọc thử trang thật và tự mở hoặc đóng issue (`.github/workflows/live.yml:6`, `.github/workflows/live.yml:98`, `.github/workflows/live.yml:89`).

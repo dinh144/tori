@@ -22,7 +22,28 @@ Stripe, Mailtrap, Google và Facebook không bao giờ được gọi thật tro
 
 ## 5.2 Kết quả chạy thật
 
-(Đang chạy, sẽ điền sau.)
+| Bộ | Lệnh | Kết quả | Thời gian |
+| --- | --- | --- | --- |
+| Kiểm tĩnh backend | `ruff check`, `ruff format --check`, `mypy tori tests migrations` | Không lỗi, 195 tệp | không đo riêng |
+| Migration | `alembic upgrade head`, `check`, `downgrade base`, `upgrade head` | Đạt cả bốn bước | không đo riêng |
+| Backend | `pytest -n 4 --dist worksteal --cov=tori` với PostgreSQL 18.7 | 1160 đạt, 0 trượt, 0 bỏ qua, trong 58 mô-đun | 6 phút 02 giây |
+| Build web | `pnpm build` (Node 24) | Đạt | dưới 2 phút |
+| Kiểm thử đơn vị web | `pnpm test` | 35 đạt, 8 tệp | 1,6 giây |
+| Trình duyệt, phần thường | `TORI_E2E_GROUP=rest playwright test` | 667 đạt, 11 bỏ qua, 0 trượt, tổng 678 | 8,5 phút |
+| Trình duyệt, phần 3D | `TORI_E2E_GROUP=3d playwright test` | 160 đạt, 5 bỏ qua, 1 trượt, tổng 166 | 4,9 phút, cộng 1,6 phút chạy lại |
+| Fuzz, vai trò khách | như công việc `api-fuzz` trong CI | 15 966 ca, 0 lỗi mới | 4 phút (hết giờ quy định) |
+| Fuzz, vai trò nhân viên | như trên | 15 476 ca, 0 lỗi mới | 4 phút |
+| Fuzz, vai trò quản trị | như trên | 15 182 ca, 0 lỗi mới | 4 phút |
+
+Độ phủ backend: 94,7% số dòng (11 821 trên 12 478) và 84,0% số nhánh (2 889 trên 3 438). Công cụ in gộp thành 92%. Thấp nhất là lệnh nạp dữ liệu mẫu `demo.py` 31% và lệnh tải ảnh `fetch_catalogue_photos.py` 41%.
+
+Cách đọc các số này:
+
+- Môi trường không có đúng bản Chromium mà Playwright 1.66 yêu cầu, nên dùng bản 1243 có sẵn. Lần đầu, 34 ca trong `bench.spec.ts` trượt vì tìm sai đường dẫn trình duyệt. Sau khi chỉ đúng đường dẫn thì 32 ca đạt, 2 ca bỏ qua. Bảng ghi kết quả sau khi chạy lại.
+- Ca trượt còn lại là `frontend/e2e/shop.spec.ts:36` ở khổ máy tính: ảnh "Trek FX 2" chưa tải sau 5 giây. Nó trượt cả 5 lần thử ở đây, còn khổ điện thoại đạt. CI trên cùng commit thì đạt (lượt chạy 51689401919). Nguyên nhân: không rõ, có thể do khác bản trình duyệt.
+- Trong 11 ca bỏ qua có 8 ca so ảnh, vốn chỉ chạy trên CI.
+- Fuzz bị giới hạn 240 giây mỗi vai trò, và nhiều tuyến chỉ nhận mã không tồn tại, nên "0 lỗi mới" không có nghĩa là đã thử hết.
+- Chưa chạy: kiểm thử Android, vì môi trường không tải được Android SDK. Mã có 38 hàm `@Test`. Bộ 120 câu hỏi với mô hình thật cũng chưa chạy vì tốn tiền; chế độ giả nằm trong bộ backend (`backend/tests/test_assistant_eval.py:59`).
 
 ## 5.3 CI
 
