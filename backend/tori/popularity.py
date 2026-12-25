@@ -69,27 +69,36 @@ def count_view(slug: str, request: Request, db: Database) -> None:
     ).digest()
     if not first_visit(visit):
         return
-    counted = db.scalar(
-        insert(ProductView)
-        .from_select(
-            ["day", "product_id", "demo", "views"],
-            select(
-                literal(datetime.now(local_time).date()),
-                Product.id,
-                literal(False),
-                literal(1),
-            ).where(Product.slug == slug, Product.lifecycle == "active"),
+    counted = False
+    try:
+        product_id = db.scalar(
+            insert(ProductView)
+            .from_select(
+                ["day", "product_id", "demo", "views"],
+                select(
+                    literal(datetime.now(local_time).date()),
+                    Product.id,
+                    literal(False),
+                    literal(1),
+                ).where(Product.slug == slug, Product.lifecycle == "active"),
+            )
+            .on_conflict_do_update(
+                index_elements=[
+                    ProductView.day,
+                    ProductView.product_id,
+                    ProductView.demo,
+                ],
+                set_={"views": ProductView.views + 1},
+            )
+            .returning(ProductView.product_id)
         )
-        .on_conflict_do_update(
-            index_elements=[ProductView.day, ProductView.product_id, ProductView.demo],
-            set_={"views": ProductView.views + 1},
-        )
-        .returning(ProductView.product_id)
-    )
-    db.commit()
-    if counted is None:
-        with visits_lock:
-            visits.discard(visit)
+        db.commit()
+        counted = product_id is not None
+    finally:
+        # Also after an error: what did not count takes no room among the visits.
+        if not counted:
+            with visits_lock:
+                visits.discard(visit)
 
 
 def popularity() -> Subquery:

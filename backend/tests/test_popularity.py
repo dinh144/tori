@@ -117,6 +117,19 @@ def test_a_full_list_of_visits_counts_no_more(
     assert views(checkout_data[1]) == [(1, False)]
 
 
+def test_a_view_that_fails_takes_no_room_among_the_visits(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, slug, _ = checkout_data
+    # The database refuses NUL, so nothing is counted: one address could send such
+    # names without end and fill the list for every visitor.
+    failed = client.post(
+        f"/api/products/{slug}%00/view", headers={**headers, "User-Agent": browser}
+    )
+    assert failed.status_code == 422
+    assert not popularity.visits
+
+
 def test_a_view_says_nothing_about_the_visitor() -> None:
     assert set(ProductView.__table__.columns.keys()) == {
         "day",
