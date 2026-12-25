@@ -173,6 +173,7 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
   const [received, setReceived] = useState("");
   const [contact, setContact] = useState({ name: "", email: "", phone: "" });
   const [asking, setAsking] = useState(false);
+  const [looking, setLooking] = useState(0);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [sold, setSold] = useState<Sold>();
@@ -207,13 +208,19 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
   const cut = !online || !!now?.lost;
   const money = (value: number) => formatPrice(value, locale, "VND");
 
-  const edit = (next: CounterCart) => { setSold(undefined); setProblem(""); setCart({ ...next, full: undefined }); };
+  // From the newest cart: a scan may have been added since the page was drawn.
+  const edit = (change: (old: CounterCart) => CounterCart) => { setSold(undefined); setProblem(""); setCart((old) => ({ ...change(old), over: undefined })); };
   const add = useCallback((item: CounterItem) => {
     setSold(undefined);
     setProblem("");
     // The sum changes, so the question about the cash is an old one.
     setAsking(false);
     setCart((old) => old.sent ? old : withItem(old, item));
+  }, []);
+  /** A scan without an answer yet: a sale now would leave its item unpaid. */
+  const look = useCallback((change: 1 | -1) => {
+    setLooking((count) => count + change);
+    setAsking(false);
   }, []);
 
   function finish(result: Sold) {
@@ -286,18 +293,18 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
     {unknown && <div role="alert" className="notice"><p>{vi ? "Chưa biết lần bán vừa rồi đã được ghi nhận hay chưa. Đừng bán lại giỏ này trước khi kiểm tra." : "It is not known whether the last sale was recorded. Check before you sell this cart again."}</p>
       <Button disabled={busy} onClick={() => void check()}>{vi ? "Kiểm tra" : "Check"}</Button></div>}
     <div className="counter-desk">
-      <ItemSearch locale={locale} store={store} admin={admin} add={add} input={search} locked={cart.sent} quiet={!!sold || !!cart.full} />
+      <ItemSearch locale={locale} store={store} admin={admin} add={add} look={look} input={search} locked={cart.sent} quiet={!!sold || !!cart.over} />
       <section className="admin-panel" aria-labelledby="counter-cart">
         <h2 id="counter-cart">{vi ? "Giỏ hàng" : "Cart"}</h2>
         {!cart.lines.length ? <p>{vi ? "Chưa có món nào. Quét hoặc tìm một món để thêm." : "Nothing yet. Scan or search for an item to add it."}</p> : <>
           <ul className="counter-lines">{cart.lines.map((line) => <li key={line.sku}>
             <div><strong>{itemName(line, locale)}</strong><small>{[line.sku, optionText(line.options, locale), money(now?.units?.[line.sku] ?? line.unit_vnd)].filter(Boolean).join(" · ")}</small></div>
-            <label><span className="sr-only">{vi ? "Số lượng" : "Quantity"} {line.sku}</span><NativeSelect value={line.quantity} disabled={cart.sent} onChange={(event) => edit({ ...cart, lines: cart.lines.map((row) => row === line ? { ...row, quantity: Number(event.target.value) } : row) })}>
+            <label><span className="sr-only">{vi ? "Số lượng" : "Quantity"} {line.sku}</span><NativeSelect value={line.quantity} disabled={cart.sent} onChange={(event) => { const quantity = Number(event.target.value); edit((old) => ({ ...old, lines: old.lines.map((row) => row.sku === line.sku ? { ...row, quantity } : row) })); }}>
               {Array.from({ length: maxQuantity }, (_, index) => <NativeSelectOption key={index} value={index + 1}>{index + 1}</NativeSelectOption>)}
             </NativeSelect></label>
-            <Button variant="outline" disabled={cart.sent} aria-label={`${vi ? "Bỏ" : "Remove"} ${line.sku}`} onClick={() => edit({ ...cart, lines: cart.lines.filter((row) => row !== line) })}>{vi ? "Bỏ" : "Remove"}</Button>
+            <Button variant="outline" disabled={cart.sent} aria-label={`${vi ? "Bỏ" : "Remove"} ${line.sku}`} onClick={() => edit((old) => ({ ...old, lines: old.lines.filter((row) => row.sku !== line.sku) }))}>{vi ? "Bỏ" : "Remove"}</Button>
           </li>)}</ul>
-          {cart.full && <p role="alert">{vi ? `${cart.full} không được thêm: một đơn có tối đa ${maxLines} món khác nhau, mỗi món ${maxQuantity} cái. Hãy bán phần còn lại ở đơn sau.` : `${cart.full} was not added: one order holds at most ${maxLines} different items and ${maxQuantity} of each. Sell the rest in another order.`}</p>}
+          {cart.over && <p role="alert">{vi ? `${cart.over.join(", ")} không được thêm: một đơn có tối đa ${maxLines} món khác nhau, mỗi món ${maxQuantity} cái. Hãy bán phần còn lại ở đơn sau.` : `${cart.over.join(", ")} was not added: one order holds at most ${maxLines} different items and ${maxQuantity} of each. Sell the rest in another order.`}</p>}
           {cart.lines.length === maxLines && <p>{vi ? `Một đơn có tối đa ${maxLines} món khác nhau.` : `One order holds at most ${maxLines} different items.`}</p>}
           <Codes locale={locale} cart={cart} edit={edit} />
           {now?.problem && <p role="alert">{now.problem}</p>}
@@ -317,8 +324,8 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
               <Label>{vi ? "Điện thoại" : "Phone"}<Input type="tel" value={contact.phone} maxLength={40} autoComplete="off" onChange={(event) => setContact({ ...contact, phone: event.target.value })} /></Label>
             </details>
             <div className="staff-actions">
-              <WaitButton type="submit" busy={busy} disabled={cut || cart.sent || change === undefined || change < 0} error={problem}>{vi ? "Thu tiền" : "Take payment"}</WaitButton>
-              <ConfirmButton locale={locale} disabled={busy || cart.sent} label={vi ? "Xóa giỏ" : "Empty cart"} title={vi ? "Xóa giỏ hàng này?" : "Empty this cart?"} text={vi ? "Chưa có gì được bán." : "Nothing has been sold."} onConfirm={() => { edit(emptyCart()); setReceived(""); }} />
+              <WaitButton type="submit" busy={busy} disabled={cut || cart.sent || looking > 0 || change === undefined || change < 0} error={problem}>{vi ? "Thu tiền" : "Take payment"}</WaitButton>
+              <ConfirmButton locale={locale} disabled={busy || cart.sent} label={vi ? "Xóa giỏ" : "Empty cart"} title={vi ? "Xóa giỏ hàng này?" : "Empty this cart?"} text={vi ? "Chưa có gì được bán." : "Nothing has been sold."} onConfirm={() => { edit(emptyCart); setReceived(""); }} />
             </div>
           </form>
         </>}
@@ -340,53 +347,70 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
   </>;
 }
 
-function Codes({ locale, cart, edit }: { locale: Locale; cart: CounterCart; edit: (cart: CounterCart) => void }) {
+function Codes({ locale, cart, edit }: { locale: Locale; cart: CounterCart; edit: (change: (old: CounterCart) => CounterCart) => void }) {
   const vi = locale === "vi";
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const code = String(new FormData(event.currentTarget).get("code")).trim().toUpperCase();
     event.currentTarget.reset();
-    if (code && !cart.codes.includes(code)) edit({ ...cart, codes: [...cart.codes, code] });
+    if (code && !cart.codes.includes(code)) edit((old) => ({ ...old, codes: [...old.codes, code] }));
   }
   return <>
     {cart.codes.length < 3 && <form className="staff-actions" onSubmit={apply}>
       <Label>{vi ? "Mã giảm giá" : "Discount code"}<Input name="code" maxLength={80} autoComplete="off" disabled={cart.sent} /></Label>
       <Button type="submit" variant="outline" disabled={cart.sent}>{vi ? "Dùng mã" : "Apply"}</Button>
     </form>}
-    {!!cart.codes.length && <div className="staff-actions">{cart.codes.map((code) => <Button key={code} variant="outline" disabled={cart.sent} onClick={() => edit({ ...cart, codes: cart.codes.filter((row) => row !== code) })}>{code} · {vi ? "Bỏ mã" : "Remove code"}</Button>)}</div>}
+    {!!cart.codes.length && <div className="staff-actions">{cart.codes.map((code) => <Button key={code} variant="outline" disabled={cart.sent} onClick={() => edit((old) => ({ ...old, codes: old.codes.filter((row) => row !== code) }))}>{code} · {vi ? "Bỏ mã" : "Remove code"}</Button>)}</div>}
   </>;
 }
 
 /** A scanner types a code and presses Enter; a whole code goes straight into the cart. */
-function ItemSearch({ locale, store, admin, add, input, locked, quiet }: { locale: Locale; store: number; admin: boolean; add: (item: CounterItem) => void; input: React.RefObject<HTMLInputElement | null>; locked: boolean; quiet: boolean }) {
+function ItemSearch({ locale, store, admin, add, look: count, input, locked, quiet }: { locale: Locale; store: number; admin: boolean; add: (item: CounterItem) => void; look: (change: 1 | -1) => void; input: React.RefObject<HTMLInputElement | null>; locked: boolean; quiet: boolean }) {
   const vi = locale === "vi";
   const [found, setFound] = useState<{ term: string; items: CounterItem[] }>();
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState(false);
-  const latest = useRef(0);
+  /** Scans that did not reach the cart: they stay on the page until the clerk has read them. */
+  const [missed, setMissed] = useState<{ term: string; text: string }[]>([]);
+  const queue = useRef(Promise.resolve());
+  const closed = useRef(locked);
+  useEffect(() => { closed.current = locked; });
 
-  async function look(term: string) {
-    const number = ++latest.current;
+  const miss = (term: string, text: string) => setMissed((old) => [...old, { term, text }]);
+  function put(item: CounterItem, term: string) {
+    add(item);
+    setMessage(vi ? `Đã thêm ${itemName(item, locale)}.` : `${itemName(item, locale)} added.`);
+    setMissed((old) => { const index = old.findIndex((row) => row.term === term); return old.filter((_, place) => place !== index); });
+  }
+  const late = (term: string) => miss(term, vi ? `“${term}” chưa được thêm. Hãy quét lại khi lần bán vừa rồi xong.` : `“${term}” was not added. Scan it again when the last sale is done.`);
+
+  /** Asks at once, but reads the answers in the order of the scans, so a slow one is neither passed nor lost. */
+  function look(term: string, scanned = false) {
     setMessage("");
     setFailed("");
-    try {
-      const items = await request<CounterItem[]>(`/admin/counter/${store}/items?q=${encodeURIComponent(term)}`);
+    count(1);
+    const answer = request<CounterItem[]>(`/admin/counter/${store}/items?q=${encodeURIComponent(term)}`, { signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
+    return queue.current = queue.current.then(async () => {
+      const items = await answer;
+      count(-1);
+      if (!items) return miss(term, vi ? `Chưa tìm được “${term}”. Hãy kiểm tra kết nối rồi quét lại.` : `Could not look up “${term}”. Check the connection, then scan again.`);
       const [whole, second] = items.filter((item) => item.exact);
       if (whole && !second && whole.available > 0) {
-        add(whole);
-        setMessage(vi ? `Đã thêm ${itemName(whole, locale)}.` : `${itemName(whole, locale)} added.`);
-        if (number === latest.current) setFound(undefined);
-      } else if (number === latest.current) setFound({ term, items });
-    } catch {
-      // The next scan may have come already, so the lost one is named.
-      setFailed(vi ? `Chưa tìm được “${term}”. Hãy kiểm tra kết nối rồi quét lại.` : `Could not look up “${term}”. Check the connection, then scan again.`);
-    }
+        if (closed.current) return late(term);
+        put(whole, term);
+        setFound(undefined);
+        return;
+      }
+      setFound({ term, items });
+      // A typed name is a search, a code is goods on the desk.
+      if (scanned || /\d/.test(term) && (whole || !items.length)) miss(term, vi ? `“${term}” chưa được thêm. Hãy tìm lại món này.` : `“${term}” was not added. Look for this item again.`);
+    });
   }
 
   useScans((code) => {
-    if (locked) setFailed(vi ? `“${code}” chưa được thêm. Hãy quét lại khi lần bán vừa rồi xong.` : `“${code}” was not added. Scan it again when the last sale is done.`);
-    else void look(code);
+    if (locked) late(code);
+    else void look(code, true);
   });
 
   async function assign(event: FormEvent<HTMLFormElement>, barcode: string) {
@@ -405,6 +429,8 @@ function ItemSearch({ locale, store, admin, add, input, locked, quiet }: { local
     }
   }
 
+  // The answer below already tells about its own code.
+  const unread = missed.filter(({ term }) => term !== found?.term);
   return <section className="admin-panel" aria-labelledby="counter-search">
     <h2 id="counter-search">{vi ? "Tìm hàng" : "Find items"}</h2>
     <form className="staff-actions" role="search" onSubmit={(event) => {
@@ -419,9 +445,11 @@ function ItemSearch({ locale, store, admin, add, input, locked, quiet }: { local
     </form>
     <p role="status">{!quiet && message}</p>
     {failed && <p role="alert">{failed}</p>}
+    {!!unread.length && <div role="alert" className="notice">{unread.map(({ text }, index) => <p key={index}>{text}</p>)}
+      <Button variant="outline" onClick={() => { setMissed((old) => old.filter((row) => !unread.includes(row))); input.current?.focus(); }}>{vi ? "Đã xem" : "Got it"}</Button></div>}
     {found && (found.items.length ? <ul className="counter-lines">{found.items.map((item) => <li key={item.sku}>
       <div><strong>{itemName(item, locale)}</strong><small>{[item.sku, optionText(item.options, locale), formatPrice(item.unit_vnd, locale, "VND"), item.available ? `${vi ? "còn" : "in stock"} ${item.available}` : vi ? "hết hàng ở cửa hàng này" : "out of stock at this store"].filter(Boolean).join(" · ")}</small></div>
-      <Button variant="outline" disabled={locked || !item.available} aria-label={`${vi ? "Thêm" : "Add"} ${item.sku}`} onClick={() => { add(item); setMessage(vi ? `Đã thêm ${itemName(item, locale)}.` : `${itemName(item, locale)} added.`); input.current?.focus(); }}>{vi ? "Thêm" : "Add"}</Button>
+      <Button variant="outline" disabled={locked || !item.available} aria-label={`${vi ? "Thêm" : "Add"} ${item.sku}`} onClick={() => { put(item, found.term); input.current?.focus(); }}>{vi ? "Thêm" : "Add"}</Button>
     </li>)}</ul> : <>
       <p>{vi ? `Không tìm thấy “${found.term}”.` : `Nothing found for “${found.term}”.`}</p>
       {/^\d{8,14}$/.test(found.term) && (admin ? <form className="staff-actions" onSubmit={(event) => void assign(event, found.term)}>

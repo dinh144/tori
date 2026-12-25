@@ -7,10 +7,11 @@ test("scanning counts up one line and stops at the limits of an order", () => {
   let cart = emptyCart();
   for (let scan = 0; scan < maxQuantity + 2; scan++) cart = withItem(cart, item("A"));
   expect(cart.lines.map(({ sku, quantity }) => [sku, quantity])).toEqual([["A", maxQuantity]]);
-  expect(cart.full).toBe("A");
+  expect(cart.over).toEqual(["A"]);
   for (let number = 0; number < maxLines + 2; number++) cart = withItem(cart, item(`B${number}`));
   expect(cart.lines).toHaveLength(maxLines);
-  expect(cart.full).toBe(`B${maxLines + 1}`);
+  // Every item that did not fit is named, also after a later one that did.
+  expect(withItem(cart, item("B0")).over).toEqual(["A", `B${maxLines - 1}`, `B${maxLines}`, `B${maxLines + 1}`]);
 });
 
 test("an amount keeps its digits, and a scanned bar code is no amount", () => {

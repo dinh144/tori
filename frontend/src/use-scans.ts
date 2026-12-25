@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 
 // shortcut: a scanner is told from a hand by its speed, so a very slow one types into the focused field; make this a setting then.
 const gap = 50;
+// A scanner may stop for a moment inside a code (radio, busy computer): only a longer pause than this begins a new one.
+const pause = 500;
 // Shorter codes are read only in the search field.
 const shortest = 6;
 
@@ -11,23 +13,26 @@ export function useScans(read?: (code: string) => void) {
   useEffect(() => { latest.current = read; });
   useEffect(() => {
     let code = "";
+    let quick = 0;
     let last = 0;
     let field: EventTarget | null = null;
     let before = "";
     const key = (event: KeyboardEvent) => {
       if (!latest.current || event.key === "Shift") return;
-      const quick = event.timeStamp - last < gap && !event.repeat;
+      const since = event.timeStamp - last;
       last = event.timeStamp;
       if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (!quick || !code) {
+        if (!code || since >= pause) {
           code = "";
+          quick = 0;
           field = event.target;
           before = field instanceof HTMLInputElement || field instanceof HTMLSelectElement ? field.value : "";
-        }
+        } else if (since < gap && !event.repeat) quick++;
         code += event.key;
         return;
       }
-      const scanned = event.key === "Enter" && quick && code.length >= shortest ? code : "";
+      // Most keys came faster than a hand can type.
+      const scanned = event.key === "Enter" && since < pause && code.length >= shortest && quick * 2 > code.length ? code : "";
       code = "";
       if (!scanned) return;
       // Neither a submit nor a press of the focused button.

@@ -6,8 +6,8 @@ export type CounterCart = {
   codes: string[];
   /** The sale was sent and its answer has not come: nothing may change until the server is asked. */
   sent: boolean;
-  /** The item that was scanned last and did not fit any more. */
-  full?: string;
+  /** The items that were scanned and did not fit any more. */
+  over?: string[];
 };
 
 // The limits of the web cart, see checkout.py.
@@ -34,9 +34,9 @@ export function saveCart(place: string, cart: CounterCart) {
 /** One more of this item. Scanning again counts up; the server has the last word on the stock. */
 export function withItem(cart: CounterCart, { exact: _, ...item }: CounterItem): CounterCart {
   const line = cart.lines.find((row) => row.sku === item.sku);
-  if (line ? line.quantity >= maxQuantity : cart.lines.length >= maxLines) return { ...cart, full: item.sku };
+  if (line ? line.quantity >= maxQuantity : cart.lines.length >= maxLines) return { ...cart, over: [...new Set([...cart.over ?? [], item.sku])] };
   const lines = line ? cart.lines.map((row) => row === line ? { ...row, ...item, quantity: row.quantity + 1 } : row) : [...cart.lines, { ...item, quantity: 1 }];
-  return { ...cart, lines, full: undefined };
+  return { ...cart, lines };
 }
 
 /** The digits of a typed amount, at most eleven: a bar code scanned into the field is not an amount. */

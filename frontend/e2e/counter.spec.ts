@@ -178,12 +178,13 @@ test("an admin links an unknown bar code to an item", async ({ page }) => {
   await closeTill(page);
 });
 
-/** What a scanner does: the keys come faster than a hand can type, wherever the focus is. */
-async function scanCode(page: Page, code: string) {
+/** What a scanner does: the keys come faster than a hand can type, wherever the focus is. `pause`: ms it stops after the fifth key. */
+async function scanCode(page: Page, code: string, pause = 0) {
   // Sent as one burst: waiting for the page after each key would make a busy machine type like a hand.
   const keys = await page.context().newCDPSession(page);
-  await Promise.all([...code, "Enter"].flatMap((key) => (["keyDown", "keyUp"] as const).map((type) =>
-    keys.send("Input.dispatchKeyEvent", { type, key, text: type === "keyUp" ? undefined : key === "Enter" ? "\r" : key, windowsVirtualKeyCode: key === "Enter" ? 13 : undefined }))));
+  const start = Date.now();
+  await Promise.all([...code, "Enter"].flatMap((key, index) => (["keyDown", "keyUp"] as const).map((type) =>
+    keys.send("Input.dispatchKeyEvent", { type, key, timestamp: pause ? (start + index + (index < 5 ? 0 : pause)) / 1000 : undefined, text: type === "keyUp" ? undefined : key === "Enter" ? "\r" : key, windowsVirtualKeyCode: key === "Enter" ? 13 : undefined }))));
   await keys.detach();
 }
 
@@ -310,5 +311,107 @@ test("an ended login is named as such, and the cart stays", async ({ page, conte
   await expect(cart.getByText("Phiên đăng nhập đã hết").first()).toBeVisible();
   await expect(cart.getByRole("combobox")).toHaveValue("1");
   await signIn(page, "aftercare-staff@example.test");
+  await closeTill(page);
+});
+
+/** A signed-in clerk with an open shift on a slow computer, and a second item that is in stock. */
+async function slowCounter(page: Page) {
+  await signIn(page, "aftercare-staff@example.test");
+  const store = await closeTill(page);
+  await page.request.post(`/api/admin/till/${store}`, { headers: headers(page), data: { opening_vnd: 0 } });
+  const items = await (await page.request.get(`/api/admin/counter/${store}/items?q=TORI`)).json() as { sku: string; available: number }[];
+  const other = items.find((item) => item.available > 0 && item.sku !== sku)!.sku;
+  await page.goto("/admin/counter");
+  await expect(page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên")).toBeFocused();
+  await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 6 });
+  return other;
+}
+
+test("a scanner that stops for a moment inside a code still gives the whole code", async ({ page }) => {
+  test.slow();
+  await slowCounter(page);
+  const scan = page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên");
+  const cart = page.getByRole("region", { name: "Giỏ hàng" });
+  const quantity = cart.getByRole("combobox");
+  for (let count = 1; count <= 2; count++) {
+    await scanCode(page, sku.toLowerCase(), 120);
+    await expect(quantity).toHaveValue(String(count));
+    await expect(scan).toHaveValue("");
+  }
+  // Short codes too, and outside the search field.
+  const received = cart.getByLabel("Khách đưa (₫)");
+  await received.fill("9000000");
+  await received.focus();
+  await scanCode(page, "96385074", 120);
+  await expect(page.getByText("Không tìm thấy “96385074”.")).toBeVisible();
+  await expect(received).toHaveValue("9.000.000");
+  await closeTill(page);
+});
+
+test("no scan is lost while earlier answers are out: the order stays, and what was not added is named", async ({ page }) => {
+  test.slow();
+  const other = await slowCounter(page);
+  const scan = page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên");
+  const cart = page.getByRole("region", { name: "Giỏ hàng" });
+  const quantity = (code: string) => cart.getByLabel(`Số lượng ${code}`);
+  const take = cart.getByRole("button", { name: "Thu tiền" });
+  const held: (() => void)[] = [];
+  await page.route("**/api/admin/counter/*/items?*", async (route) => {
+    const place = held.length;
+    const released = new Promise<void>((resolve) => { held[place] = resolve; });
+    const response = await route.fetch();
+    await released;
+    await route.fulfill({ response });
+  });
+  /** Answers one question and waits until the page has read it. */
+  const answer = async (index: number) => {
+    const read = page.waitForResponse("**/api/admin/counter/*/items?*").then((response) => response.finished());
+    held[index]();
+    await read;
+  };
+
+  // The same item twice, a code nobody knows, another item typed by hand, and Enter once more.
+  await scanCode(page, sku);
+  await scanCode(page, sku);
+  await scanCode(page, "96385074");
+  await scan.fill(other);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(scan).toHaveValue("");
+  await expect.poll(() => held.length).toBe(4);
+  // The last answer comes first.
+  for (const index of [3, 2, 1, 0]) await answer(index);
+  await expect(quantity(sku)).toHaveValue("2");
+  await expect(quantity(other)).toHaveValue("1");
+  await expect(cart.locator("li small")).toHaveText([new RegExp(`^${sku}`), new RegExp(`^${other}`)]);
+  const missed = page.getByRole("alert").filter({ hasText: "“96385074” chưa được thêm" });
+  await expect(missed).toBeVisible();
+
+  // No payment while a scan has no answer yet: its item would leave the shop unpaid.
+  await cart.getByRole("button", { name: "Đưa đủ" }).click();
+  await take.click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await scanCode(page, sku);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(take).toBeDisabled();
+  await expect.poll(() => held.length).toBe(5);
+  await answer(4);
+  await expect(quantity(sku)).toHaveValue("3");
+  await cart.getByRole("button", { name: "Đưa đủ" }).click();
+  await expect(take).toBeEnabled();
+
+  // A lost answer holds back no other scan, and its message outlives the next good one.
+  await page.unroute("**/api/admin/counter/*/items?*");
+  await page.route("**/api/admin/counter/*/items?q=4006381333931", (route) => route.abort());
+  await scanCode(page, "4006381333931");
+  await scanCode(page, other);
+  await expect(quantity(other)).toHaveValue("2");
+  await expect(page.getByRole("alert").filter({ hasText: "Chưa tìm được “4006381333931”" })).toBeVisible();
+  // The messages stay until the clerk has read them.
+  await expect(missed).toBeVisible();
+  await accessible(page, "counter-missed");
+  await page.getByRole("button", { name: "Đã xem" }).click();
+  await expect(missed).toHaveCount(0);
+  await expect(scan).toBeFocused();
   await closeTill(page);
 });
