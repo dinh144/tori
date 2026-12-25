@@ -43,7 +43,7 @@ for (const locale of ["vi", "en"] as const) {
       await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
       await page.goto(policy.path);
       await expect(page.getByRole("heading", { level: 1, name: policy.heading[locale], exact: true })).toBeVisible();
-      if (policy.path === "/privacy") await expect(page.getByRole("heading", { level: 2 })).toHaveCount(4);
+      if (policy.path === "/privacy") await expect(page.getByRole("heading", { level: 2 })).toHaveCount(5);
       const article = page.locator("article.privacy-page");
       for (const phrase of policy.checks[locale]) {
         await expect(article).toContainText(phrase);

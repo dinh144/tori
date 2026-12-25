@@ -115,9 +115,18 @@ for (const locale of ["vi", "en"] as const) test(`both personal switches stand t
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
   const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: `reviewer-${testInfo.project.name}@example.test`, password: "aftercare-fixture" } });
   expect(login.status(), await login.text()).toBe(200);
+  // Slow answers: a choice that is not known yet is never shown as off.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/me/{home,offers}", async (route) => { await held; await route.fallback(); });
   await page.goto("/account");
   const both = page.getByRole("region", { name: vi ? "Gợi ý và ưu đãi" : "Suggestions and offers" });
+  await expect(both).toBeVisible();
+  await expect(both.getByRole("switch")).toHaveCount(0);
+  const before = await both.boundingBox();
+  answer();
   await expect(both.getByRole("switch")).toHaveCount(2);
+  expect((await both.boundingBox())!.height).toBeCloseTo(before!.height, 1);
   const suggestions = both.getByRole("switch", { name: vi ? "Dùng đơn hàng và xe của tôi để gợi ý" : "Use my orders and bikes for suggestions" });
   const offers = both.getByRole("switch", { name: vi ? "Cho tôi xem ưu đãi điểm cá nhân" : "Show me personal point offers" });
   await expect(suggestions).toBeChecked();

@@ -244,9 +244,10 @@ function PersonalSwitches({ offers: { offers, busy: offersBusy, failed: offersFa
   return <section aria-labelledby="personal-title">
     <h2 id="personal-title">{vi ? "Gợi ý và ưu đãi" : "Suggestions and offers"}</h2>
     <p>{vi ? "Trang chủ dùng đơn hàng và xe của bạn để gợi ý đồ hợp xe và nhắc lịch bảo dưỡng. Giỏ hàng dùng xe của bạn để gợi ý đồ lắp vừa. Khi bạn tắt, cả hai không dùng nữa. Chỉ bạn thấy phần này." : "The home page uses your orders and bikes to suggest gear that fits and to remind you of a service. The cart uses your bikes to suggest items that fit them. When this is off, neither does. Only you see it."}</p>
-    <label className="account-switch"><Switch checked={!!data?.on} disabled={!data} loading={busy} onCheckedChange={(on) => void choose(on)} /> {vi ? "Dùng đơn hàng và xe của tôi để gợi ý" : "Use my orders and bikes for suggestions"}</label>
+    {/* Until the answer is there the switch is hidden, not shown as off. */}
+    <label className="account-switch"><span className={data ? "contents" : "invisible"}><Switch checked={!!data?.on} loading={busy} onCheckedChange={(on) => void choose(on)} /></span> {vi ? "Dùng đơn hàng và xe của tôi để gợi ý" : "Use my orders and bikes for suggestions"}</label>
     <p>{vi ? "Ưu đãi điểm dựa vào ngày bạn đặt đơn, nhận xe và đưa xe vào xưởng. Mỗi lúc có nhiều nhất một ưu đãi, ở phần Điểm thưởng bên dưới." : "Point offers go by the dates of your orders, of receiving your bike and of your workshop visits. There is at most one at a time, under Reward points below."}</p>
-    <label className="account-switch"><Switch checked={!!offers?.enabled} disabled={!offers} loading={offersBusy} onCheckedChange={(on) => void chooseOffers(on)} /> {vi ? "Cho tôi xem ưu đãi điểm cá nhân" : "Show me personal point offers"}</label>
+    <label className="account-switch"><span className={offers ? "contents" : "invisible"}><Switch checked={!!offers?.enabled} loading={offersBusy} onCheckedChange={(on) => void chooseOffers(on)} /></span> {vi ? "Cho tôi xem ưu đãi điểm cá nhân" : "Show me personal point offers"}</label>
     {(failed || error || offersFailed) && <p role="alert">{vi ? "Không thể đọc hoặc lưu lựa chọn này. Hãy thử lại." : "Could not read or save this choice. Try again."}</p>}
   </section>;
 }

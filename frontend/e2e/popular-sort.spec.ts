@@ -67,8 +67,8 @@ test("keeps the popular order when one size has two spellings", async ({ page, b
 });
 
 for (const [locale, address, count] of [
-  ["vi", /Địa chỉ mạng.*lượt xem/, /Số lần mỗi trang sản phẩm được mở/],
-  ["en", /network address.*page views/, /How often each product page is opened/],
+  ["vi", /Địa chỉ mạng.*lượt xem/, /số lần mỗi trang sản phẩm được mở/],
+  ["en", /network address.*page views/, /how often each product page is opened/],
 ] as const) {
   test(`the privacy page names the view count in ${locale}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);

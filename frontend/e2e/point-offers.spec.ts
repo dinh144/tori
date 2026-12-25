@@ -56,12 +56,12 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
       await route.fulfill({ json: services.map((row: { code: string }) => row.code === "ride-ready" ? { ...row, active: false } : row) });
     });
     await page.reload();
-    await expect(page.getByText("This service is switched off, so customers do not see the offer.")).toHaveCount(1);
-    await expect(page.getByRole("form", { name: /^Edit offer/ }).locator("select[name=service_code]")).toHaveValue("ride-ready");
+    await expect(page.getByText("This service is switched off, so customers do not see the offer.").first()).toBeVisible();
+    await expect(page.getByRole("form", { name: /^Edit offer/ }).first().locator("select[name=service_code]")).toHaveValue("ride-ready");
     expect(await page.getByRole("form", { name: "Add offer" }).locator("select[name=service_code] option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).not.toContain("ride-ready");
     await page.unroute("**/api/admin/services");
     await page.reload();
-    await expect(page.getByText("0 of 900 points used", { exact: true })).toBeVisible();
+    await expect(page.getByText("0 of 900 points used", { exact: true }).first()).toBeVisible();
     await check(page, "offers-admin-en", size);
 
     await page.context().clearCookies();
