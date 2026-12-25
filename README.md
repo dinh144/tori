@@ -184,6 +184,16 @@ Facebook with `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. Register the exact
 callback at `<APP_ORIGIN>/api/auth/<provider>/callback`. Facebook and Google
 accounts without provider-proved email need a confirmation email before sign-up.
 
+## Bank transfer with a VietQR code (SePay test mode)
+
+Off unless `TORI_BANK_BIN` (six digits), `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER` and `SEPAY_WEBHOOK_SECRET` (16 characters or more) are all set for the API. The shop shows nothing about it while one is missing.
+
+The order page shows a code with the exact amount and the text `TORI` plus the first 12 characters of the order ID. [SePay's webhook](https://developer.sepay.vn/en/sepay-webhooks/tich-hop-webhook) calls `/api/webhooks/sepay`, signed with [HMAC-SHA256](https://developer.sepay.vn/en/sepay-webhooks/xac-thuc). Only the exact amount with that text, within the 30-minute hold, pays the order. Any other money that names an order appears under "Held refunds", and money that names none is listed on the same page: staff send both back by hand. Orders of this kind close at their deadline without the payment worker.
+
+With the optional `SEPAY_API_TOKEN` of the test mode, the API also reads the last day's transfers from `userapi-sandbox.sepay.vn` every 30 seconds, in case a webhook got lost. SePay gives one transfer different IDs in the two places, so the bank's reference tells them apart.
+
+Test mode only: nothing in a report says whether money is real, so never enter a live account or a live webhook secret.
+
 ## Stripe test payments
 
 Tori only accepts Stripe test-mode credentials. In a [Stripe sandbox](https://docs.stripe.com/keys), get the secret test key (`sk_test_…`) and test publishable key (`pk_test_…`). Set `STRIPE_SECRET_KEY` for the API and worker, and `VITE_STRIPE_PUBLISHABLE_KEY` for Vite before starting it or building the frontend. Do not put the secret or webhook signing key in a `VITE_` variable or commit them. Leave `STRIPE_LOG` unset: Stripe debug output can include response data, so the API and the worker refuse to use Stripe while it is set. Set `APP_ORIGIN` to the exact storefront origin so authentication can return customers to their order.
