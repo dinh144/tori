@@ -173,8 +173,8 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
     <p>{vi ? "Ảnh đầu tiên hiển thị trên danh sách. Ngừng dùng ảnh không thay đổi đơn hàng đã đặt." : "The first photo appears in listings. Retiring a photo does not change placed orders."}</p>
     <form className="admin-panel mb-3" onSubmit={(event) => void upload(event)}>
       <h2>{vi ? "Tải ảnh lên" : "Upload photos"}</h2>
-      <fieldset disabled={busy || !data}>
-        <FileDrop accept="image/jpeg,image/png" label={vi ? "Tệp ảnh" : "Image files"} button={vi ? "Chọn ảnh" : "Choose photos"} disabled={busy || !data} onFiles={add}>
+      <fieldset disabled={busy}>
+        <FileDrop accept="image/jpeg,image/png" label={vi ? "Tệp ảnh" : "Image files"} button={vi ? "Chọn ảnh" : "Choose photos"} disabled={busy} onFiles={add}>
           {vi ? "Kéo ảnh vào đây hoặc chọn từ máy. JPEG hoặc PNG, tối đa 8 MiB và 4096 px mỗi chiều." : "Drop photos here or choose them. JPEG or PNG, up to 8 MiB and 4096 px per side."}
         </FileDrop>
         {!!queue.length && <ul className="grid list-none gap-3 p-0" aria-label={vi ? "Ảnh chờ tải lên" : "Photos to upload"}>
@@ -192,7 +192,7 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
             </div>
           </li>)}
         </ul>}
-        <WaitButton type="submit" busy={busy} disabled={!queue.length}>{vi ? "Tải ảnh lên" : "Upload"}</WaitButton>
+        <WaitButton type="submit" busy={busy} disabled={!data || !queue.length}>{vi ? "Tải ảnh lên" : "Upload"}</WaitButton>
         <p role="status">{status}</p>
       </fieldset>
     </form>
