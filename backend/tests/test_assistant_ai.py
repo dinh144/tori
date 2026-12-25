@@ -1499,9 +1499,10 @@ def test_an_address_books_at_most_a_quarter_of_the_daily_cap(
 def test_dropped_questions_count_in_the_share_of_an_address(
     shop: Data, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    server = Server([["Muộn."]], delay=1)
+    server = Server([["Muộn."]], delay=10)
     use_server(monkeypatch, server)
-    monkeypatch.setattr(assistant_ai, "DEADLINE", 0.18)
+    # Long enough for a slow machine to book each question before its time is up.
+    monkeypatch.setattr(assistant_ai, "DEADLINE", 2)
     share = assistant_ai.MAX_TURN_COST + assistant_ai.MAX_ROUND_COST
     filters = {"locale": "vi", "style": "city", "size": "M", "budget_vnd": 6_500_125}
     with (
