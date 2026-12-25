@@ -24,8 +24,9 @@ const priceOf = async (page: Page, slug: string) =>
 
 test("an administrator sets limits, then accepts one suggestion and dismisses another", async ({ page, baseURL }, info) => {
   const phone = info.project.name === "phone";
+  // Goods of its own for each size: both can run in one shop, and what is left out stays out.
   const [lower, keep, leave] = phone
-    ? ["castelli-entrata-2-bibshort", "giant-transfer-long-sleeve-jersey", "Giant Recon TL 100"]
+    ? ["castelli-entrata-2-bibshort", "giant-transfer-long-sleeve-jersey", "Giant Rev Pro"]
     : ["rapha-womens-core-bib-shorts", "giant-ultra-light-pedals", "Giant Recon TL 100"];
   await page.addInitScript(() => { if (!localStorage.getItem("tori-locale")) localStorage.setItem("tori-locale", "vi"); });
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: phone ? "dark" : "light" });
