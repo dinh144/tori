@@ -207,21 +207,11 @@ Tori flags a payment for review when a Stripe record cannot be read or does not 
 
 ### Close a refund that staff repay
 
-An administrator does this on the page "Held refunds" (`/admin/refunds`), which asks Stripe first, closes the refund and writes the change log. The commands below do the same without the page, and without asking Stripe. Do it before any rollback. Close the refund first and pay the customer right after. Tori never sends a closed refund, and only one person can close it, so at no moment can two sides both pay.
+An administrator does this on the page "Held refunds" (`/admin/refunds`), before any rollback. Do not close a refund with SQL: that leaves no entry in the order history or the change log. Tori never sends a closed refund, and only one person can close it, so at no moment can two sides both pay.
 
-1. List the refunds of the order that may be closed. `amount_minor` is in the smallest unit of the currency: whole dong for VND, cents for USD. If the refund is not listed, do not repay it: the shop may still send it itself.
-
-```sql
-SELECT refunds.id, refunds.amount_minor, payments.currency, refunds.review_reason FROM refunds JOIN payments USING (order_id) WHERE order_id = '<order-id>' AND refunds.status = 'needs_review' AND refunds.review_reason IN ('refund_refused', 'refund_bounced');
-```
-
-2. Write down the amount, because a closed refund is no longer listed. Then close the refund at once:
-
-```sql
-UPDATE refunds SET status = 'succeeded', review_reason = NULL WHERE id = '<refund-id>' AND status = 'needs_review' AND review_reason IN ('refund_refused', 'refund_bounced');
-```
-
-3. Only after the answer `UPDATE 1`, and once it is committed, pay the customer that amount, right away. After `UPDATE 0`, do not repay: the shop may still send the refund itself, or a colleague has already closed it.
+1. Find the refund on the page. If it has no form "How you will pay, and why", do not repay it: the shop may still send it itself. "Send again with Stripe" lets the shop try once more instead.
+2. Write how you will pay and why, then choose "Close it and pay by hand" and confirm. The page asks Stripe first, closes the refund and writes the change log.
+3. Only after the page says "Closed", pay the customer the amount that it shows, once and right away. After any other answer, do not pay; follow what the page says.
 
 From step 2 on, the refund leaves the page, the customer's page shows the refund as done, and revenue counts it. Tori does not remind you of the payment, so do not leave step 3 for later.
 

@@ -252,7 +252,7 @@ Cần biết trước khi quay lại hoặc revert:
 
 - **Revert phải giữ tệp migration.** Cơ sở dữ liệu đã ghi nhận migration đó. Nếu PR revert xóa tệp trong `backend/migrations/versions/`, `alembic upgrade head` báo `Can't locate revision` và bản đó không lên được.
 - **Sau khi quay lại, chỉ gộp bản sửa lỗi vào `main`.** `main` vẫn chứa bản lỗi, nên lần đưa `main` lên tiếp theo sẽ mang bản đó trở lại, dù PR vừa gộp không liên quan.
-- **Trước khi quay lại, đóng các khoản hoàn tiền mà nhân viên trả cho khách bằng cách khác**, ở trang quản trị "Khoản hoàn tiền bị giữ" hoặc theo [README](README.md#close-a-refund-that-staff-repay).
+- **Trước khi quay lại, đóng các khoản hoàn tiền mà nhân viên trả cho khách bằng cách khác**, ở trang quản trị "Khoản hoàn tiền bị giữ" (cách làm: [README](README.md#close-a-refund-that-staff-repay)).
 - **Nhiều PR trong một lần đưa lên thì quay lại cùng nhau.** Muốn quay lại được từng PR, hãy đợi PR trước chạy trên trang rồi mới gộp PR sau.
 - **Trước khi đưa lên bản có migration, chép một bản sao lưu ra máy khác** (mục 5). Máy chỉ giữ 7 bản, tính cả bản hằng đêm và bản tạo trước mỗi lần đưa lên, nên bản cũ nhất bị xóa dần.
 - **Bản sao lưu mới hơn bản đang chạy thì cần bản mới đó để khôi phục.** Nếu bản sao lưu có migration mà bản đang chạy không có, `./restore.sh ... --live` dừng và không đổi dữ liệu. Hãy đưa bản mới lên lại rồi mới khôi phục.
