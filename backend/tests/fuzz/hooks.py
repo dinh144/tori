@@ -224,6 +224,10 @@ revisions = {
     "code": "SELECT revision FROM services WHERE code = :id UNION ALL SELECT revision FROM discount_codes WHERE code = :id",
     "locality": "SELECT revision FROM delivery_localities WHERE code = :id",
 }
+one_of_a_kind = {
+    "/api/admin/reward-rules": "SELECT coalesce(max(version), 0) FROM reward_rules",
+    "/api/admin/discount-policy": "SELECT revision FROM discount_policy",
+}
 amounts = {
     "refund_id": "SELECT amount_minor FROM refunds WHERE id = :id",
     "order_id": "SELECT total_minor FROM orders WHERE id = :id",
@@ -245,6 +249,7 @@ values = {
     "quote_id": "SELECT id FROM quotes ORDER BY expires_at DESC LIMIT 50",
     "photo_ids": "SELECT id FROM return_photos WHERE claim_id IS NULL",
     "lot": "SELECT lot FROM inventory",
+    "day": "SELECT day FROM workshop_days",
     "category": "SELECT code FROM product_categories",
 }
 
@@ -277,7 +282,7 @@ def fill_path(random: Random, path: str, ids: dict[str, Any]) -> None:
         ids.update(row)
 
 
-def fill_body(random: Random, ids: dict[str, Any], body: dict[str, Any]) -> None:
+def fill(random: Random, path: str, ids: dict[str, Any], body: dict[str, Any]) -> None:
     order = ids.get("order_id")
     # The cart of the four people of the run: whoever sends this may own it or not.
     cart = one(
@@ -297,6 +302,8 @@ def fill_body(random: Random, ids: dict[str, Any], body: dict[str, Any]) -> None
             holder = next((name for name in revisions if name in ids), None)
             if holder:
                 query, data = revisions[holder], {"id": ids[holder]}
+            else:
+                query = one_of_a_kind.get(path)
         elif key == "amount_minor":
             holder = next((name for name in amounts if name in ids), None)
             if holder:
@@ -312,12 +319,13 @@ def fill_body(random: Random, ids: dict[str, Any], body: dict[str, Any]) -> None
 
 @schemathesis.hook
 def flatmap_case(ctx: Any, case: Any) -> SearchStrategy[Any]:
-    def fill(random: Random) -> Any:
+    def realistic(random: Random) -> Any:
         if random.random() < 0.8:
-            if case.path_parameters:
-                fill_path(random, case.operation.path, case.path_parameters)
-            if isinstance(case.body, dict):
-                fill_body(random, case.path_parameters or {}, case.body)
+            path, ids = case.operation.path, case.path_parameters or {}
+            fill_path(random, path, ids)
+            for part in (case.query, case.body):
+                if isinstance(part, dict):
+                    fill(random, path, ids, part)
         return case
 
-    return st.randoms(use_true_random=False).map(fill)
+    return st.randoms(use_true_random=False).map(realistic)
