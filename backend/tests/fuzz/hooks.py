@@ -20,6 +20,7 @@ from hypothesis.strategies import SearchStrategy
 from sqlalchemy import text
 
 from tori import admin, journal
+from tori.checkout import unwritten_cart
 from tori.db import database_engine
 from tori.main import app
 
@@ -290,13 +291,13 @@ def fill(random: Random, path: str, ids: dict[str, Any], body: dict[str, Any]) -
         "SELECT c.checkout_id, c.revision FROM carts c JOIN checkouts o"
         " ON o.id = c.checkout_id JOIN users u ON u.id = o.user_id"
         " WHERE o.is_current AND u.email LIKE 'rewards-%'",
-    )
+    ) or {"checkout_id": str(unwritten_cart), "revision": 1}
     for key in body:
         if random.random() < 0.2:
             continue
         query, data = values.get(key), {}
         if key == "revision":
-            if "checkout_id" in body and cart:
+            if "checkout_id" in body:
                 body.update(cart)
                 continue
             holder = next((name for name in revisions if name in ids), None)
