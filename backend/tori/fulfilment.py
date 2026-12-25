@@ -158,6 +158,63 @@ class RefundView(BaseModel):
     includes_delivery_fee: bool
 
 
+PaymentStatus = Literal[
+    "unpaid", "checking", "deposit_paid", "paid", "no_charge", "refunded"
+]
+
+
+def customer_payment_status(
+    order_state: str,
+    total_minor: int,
+    payment: Payment | None,
+    refunds: list[Refund],
+) -> PaymentStatus:
+    """Return a customer-safe payment state without trusting the order state alone."""
+    if payment is None:
+        return "checking"
+    if payment.method == "no_charge" or payment.state == "no_charge":
+        return "no_charge"
+    # The order kept its first payment, so a reversal only sends a second one back.
+    # A bank order that still waits only sends a wrong transfer back.
+    kept = payment.state in (
+        "captured",
+        "deposit_paid",
+        "cash_received",
+        "void",
+    ) or (payment.method == "bank_transfer" and payment.state == "pending")
+    effective_refunds = [
+        refund
+        for refund in refunds
+        if not (kept and refund.operation.startswith("reversal:"))
+    ]
+    # After a deposit the rest was paid in cash: both parts have to be back.
+    paid_minor = (
+        total_minor if payment.state == "cash_received" else payment.expected_minor
+    )
+    succeeded_refunds = [
+        refund for refund in effective_refunds if refund.status == "succeeded"
+    ]
+    if (
+        succeeded_refunds
+        and sum(refund.amount_minor for refund in succeeded_refunds) >= paid_minor
+    ):
+        return "refunded"
+    if payment.state in ("captured", "cash_received"):
+        return "paid"
+    if payment.method in ("cash_pickup", "cash_delivery"):
+        return "unpaid"
+    if payment.state == "deposit_paid":
+        return "deposit_paid"
+    if (
+        order_state == "checking"
+        or payment.review_reason is not None
+        or payment.state == "reversal_due"
+        or effective_refunds
+    ):
+        return "checking"
+    return "unpaid"
+
+
 class CashRefundView(RefundView):
     id: UUID
 
@@ -221,6 +278,7 @@ class OrderDetail(BaseModel):
     deadline: datetime
     currency: str
     total_minor: int
+    payment_status: PaymentStatus
     cash: CashPaymentView | None
     # Agreed at checkout; until the deposit is paid `cash` is still empty.
     deposit_minor: int
@@ -725,9 +783,16 @@ def get_order(
             and ready_to_book(transfers, appointment)
             and pickup_units_active(db, order)
         )
+        refunds = list(
+            db.scalars(
+                select(Refund).where(Refund.order_id == order.id).order_by(Refund.id)
+            )
+        )
+        payment = db.get(Payment, order.id)
+        order_state = view(order, now).state
         return OrderDetail(
             id=order.id,
-            state=view(order, now).state,
+            state=order_state,
             cancelled=order.id in cancelled_orders(db, [order.id]),
             revision=order.revision,
             server_time=now,
@@ -735,7 +800,10 @@ def get_order(
             deadline=order.deadline,
             currency=order.currency,
             total_minor=order.total_minor,
-            cash=cash_view(order, db.get(Payment, order.id)),
+            payment_status=customer_payment_status(
+                order_state, order.total_minor, payment, refunds
+            ),
+            cash=cash_view(order, payment),
             deposit_minor=quote.deposit_minor,
             bank=bank_view(db, order, now),
             fee_minor=quote.fee_minor,
@@ -743,18 +811,11 @@ def get_order(
             reward_points=quote.reward_points,
             reward_minor=quote.reward_minor,
             offer_points=offer_points(db, order.id),
+            refunds=[RefundView.model_validate(refund) for refund in refunds],
             trade_in_minor=quote.trade_in_minor,
             trade_in_refusal=trade_in_refusal(db, order)
             if quote.trade_in_minor
             else None,
-            refunds=[
-                RefundView.model_validate(refund)
-                for refund in db.scalars(
-                    select(Refund)
-                    .where(Refund.order_id == order.id)
-                    .order_by(Refund.id)
-                )
-            ],
             shipments=[
                 OrderShipmentView(
                     **ShipmentView.model_validate(shipment).model_dump(),

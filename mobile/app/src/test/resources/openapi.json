@@ -1481,6 +1481,9 @@
         "offer_points": {
           "type": "integer"
         },
+        "payment_status": {
+          "type": "string"
+        },
         "pickup_earliest_at": {
           "anyOf": [
             {
@@ -1586,6 +1589,7 @@
         "deadline",
         "currency",
         "total_minor",
+        "payment_status",
         "cash",
         "deposit_minor",
         "bank",

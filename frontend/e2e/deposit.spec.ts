@@ -57,6 +57,7 @@ test("a bike above one card charge is paid with a deposit and the rest at the de
   await expect(page.locator(".notice")).toContainText(`Tiền đặt cọc bằng thẻ là ${vnd(deposit)}, ${vnd(total - deposit)} còn lại trả tại cửa hàng.`);
   expect((await page.request.post(`/api/e2e${path}/capture`, { headers })).ok()).toBe(true);
   await page.getByRole("button", { name: "Cập nhật trạng thái" }).click();
+  await expect(page.getByText("Đã đặt cọc bằng thẻ, phần còn lại trả tại cửa hàng", { exact: true })).toBeVisible();
   await expect(page.locator(".notice").first()).toContainText(`Đã đặt cọc ${vnd(deposit)}. Hãy trả ${vnd(total - deposit)} còn lại tại cửa hàng.`);
 
   const staff = await (await browser.newContext({ baseURL: headers.Origin, viewport: page.viewportSize() })).newPage();
@@ -155,7 +156,7 @@ const rest = total - deposit;
 const cash = { method: "cash_pickup", state: "cash_due", amount_minor: rest, currency: "VND", deposit_minor: deposit };
 const unit = { id: "unit", line_id: "line", shipment_id: null, net_minor: total, disposition: "active" };
 const order = {
-  id, state: "kept", revision: 1, currency: "VND", total_minor: total, deposit_minor: deposit, fee_minor: 0, discount_minor: 0, cash, deadline: "2027-01-01T03:00:00Z",
+  id, state: "kept", payment_status: "deposit_paid", revision: 1, currency: "VND", total_minor: total, deposit_minor: deposit, fee_minor: 0, discount_minor: 0, cash, deadline: "2027-01-01T03:00:00Z",
   appointment: { state: "booked", starts_at: "2026-12-28T03:00:00Z" }, pickup_store_id: 1, pickup_earliest_at: null, can_book: false, workshop_management: false,
   lines: [{ id: "line", name: "Brompton Electric C Line", options: {}, quantity: 1 }], units: [unit], shipments: [], transfers: [], refunds: [], workshop: [],
   aftercare: { cancel_pickup: true, cancel_shipment_ids: [], return_units: [], return_claims: [] },
@@ -163,20 +164,20 @@ const order = {
 const done = { ...order.aftercare, cancel_pickup: false };
 const back = { status: "succeeded", includes_delivery_fee: false };
 const states = {
-  pending: { order: { state: "pending", cash: null, aftercare: done, appointment: { state: "held", starts_at: order.appointment.starts_at } },
-    vi: ["Tiền đặt cọc bằng thẻ là", "Cửa hàng giữ hàng 7 ngày kể từ khi nhận được tiền cọc.", "Còn lại, trả tại cửa hàng"],
-    en: ["The deposit by card is", "The store holds the goods for 7 days from the moment the deposit is paid.", "Rest, paid at the store"] },
+  pending: { order: { state: "pending", payment_status: "unpaid", cash: null, aftercare: done, appointment: { state: "held", starts_at: order.appointment.starts_at } },
+    vi: ["Chưa trả — ", "Tiền đặt cọc bằng thẻ là", "Cửa hàng giữ hàng 7 ngày kể từ khi nhận được tiền cọc.", "Còn lại, trả tại cửa hàng"],
+    en: ["Not paid — ", "The deposit by card is", "The store holds the goods for 7 days from the moment the deposit is paid.", "Rest, paid at the store"] },
   held: { order: {},
-    vi: ["Đã đặt cọc bằng thẻ", "Còn lại, trả tại cửa hàng", "chậm nhất 10:00 1 thg 1, 2027"],
-    en: ["Deposit paid by card", "Rest, paid at the store", "at the latest Jan 1, 2027, 10:00 AM"] },
-  received: { order: { cash: { ...cash, state: "cash_received" }, aftercare: done, appointment: { state: "collected", starts_at: order.appointment.starts_at } },
-    vi: ["Đã đặt cọc bằng thẻ", "Đã trả tại cửa hàng"], en: ["Deposit paid by card", "Paid at the store"] },
-  returned: { order: { cash: { ...cash, state: "cash_received" }, aftercare: done, units: [{ ...unit, disposition: "restored" }], appointment: { state: "collected", starts_at: order.appointment.starts_at },
+    vi: ["Đã đặt cọc bằng thẻ, phần còn lại trả tại cửa hàng", "Còn lại, trả tại cửa hàng", "chậm nhất 10:00 1 thg 1, 2027"],
+    en: ["Deposit paid by card, the rest is due at the store", "Rest, paid at the store", "at the latest Jan 1, 2027, 10:00 AM"] },
+  received: { order: { payment_status: "paid", cash: { ...cash, state: "cash_received" }, aftercare: done, appointment: { state: "collected", starts_at: order.appointment.starts_at } },
+    vi: ["Đã trả — Bạn không cần thanh toán thêm", "Đã đặt cọc bằng thẻ", "Đã trả tại cửa hàng"], en: ["Paid — No further payment is needed", "Deposit paid by card", "Paid at the store"] },
+  returned: { order: { payment_status: "paid", cash: { ...cash, state: "cash_received" }, aftercare: done, units: [{ ...unit, disposition: "restored" }], appointment: { state: "collected", starts_at: order.appointment.starts_at },
     refunds: [{ ...back, amount_minor: deposit }, { ...back, amount_minor: rest, status: "cash_due" }] },
     vi: ["Đã đặt cọc bằng thẻ", "Đã trả tại cửa hàng", "Chờ trả lại tiền mặt"], en: ["Deposit paid by card", "Paid at the store", "Cash refund due"] },
-  refunded: { order: { state: "closed", cancelled: true, cash: { ...cash, state: "void" }, aftercare: done, units: [{ ...unit, disposition: "restored" }], appointment: { state: "released", starts_at: order.appointment.starts_at }, refunds: [{ ...back, amount_minor: deposit }] },
-    vi: ["Bạn được hoàn lại toàn bộ tiền đặt cọc", "không phải trả phần còn lại"], en: ["You get the whole deposit of", "do not have to pay the rest"] },
-  unpaid: { order: { state: "closed", cash: null, aftercare: done, appointment: { state: "released", starts_at: order.appointment.starts_at } }, vi: [], en: [] },
+  refunded: { order: { state: "closed", payment_status: "refunded", cancelled: true, cash: { ...cash, state: "void" }, aftercare: done, units: [{ ...unit, disposition: "restored" }], appointment: { state: "released", starts_at: order.appointment.starts_at }, refunds: [{ ...back, amount_minor: deposit }] },
+    vi: ["Đã hoàn tiền — ", "Bạn được hoàn lại toàn bộ tiền đặt cọc", "không phải trả phần còn lại"], en: ["Refunded — ", "You get the whole deposit of", "do not have to pay the rest"] },
+  unpaid: { order: { state: "closed", payment_status: "unpaid", cash: null, aftercare: done, appointment: { state: "released", starts_at: order.appointment.starts_at } }, vi: [], en: [] },
 };
 
 for (const locale of ["vi", "en"] as const) test(`the order page says in every state what is paid and what is left in ${locale}`, async ({ page }) => {

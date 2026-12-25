@@ -382,6 +382,7 @@ paymentTest("duplicate capture does not consume stock twice", async ({ page, bas
   await page.getByRole("link", { name: "Xem chi tiết đơn hàng" }).click();
   await page.evaluate(() => history.replaceState(history.state, "", "?status=paid"));
   await expect(page.getByRole("status")).toHaveText("Đơn hàng đang chờ xác nhận");
+  await expect(page.getByText("Chưa trả", { exact: true })).toBeVisible();
   const resume = page.getByRole("link", { name: "Tiếp tục thanh toán bằng thẻ" });
   await expect(resume).toBeVisible();
   await page.route(`**/api${orderPath}`, async (route) => {

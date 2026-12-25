@@ -765,3 +765,25 @@ def test_a_total_above_one_card_charge_is_transferred_in_full_without_a_deposit(
     assert seen["bank"]["amount_minor"] == 3 * 120_158_574
     report(client, payload(transfer_text(order_id), 3 * 120_158_574))
     assert state(order_id) == ("kept", "captured")
+
+
+def test_the_payment_status_follows_the_right_transfer_not_a_wrong_one(
+    checkout_data: Data,
+) -> None:
+    client, _, _ = checkout_data
+    order_id = place(checkout_data)
+
+    def status() -> str:
+        return str(client.get(f"/api/orders/{order_id}").json()["payment_status"])
+
+    assert status() == "unpaid"
+    # Too much, and it goes back: the order itself still waits for its money.
+    report(client, payload(transfer_text(order_id), price + 1))
+    assert status() == "unpaid"
+    with Session(database_engine()) as db, db.begin():
+        db.scalars(
+            select(Refund).where(Refund.order_id == order_id)
+        ).one().status = "succeeded"
+    assert status() == "unpaid"
+    report(client, payload(transfer_text(order_id)))
+    assert status() == "paid"

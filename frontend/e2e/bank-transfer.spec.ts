@@ -85,6 +85,10 @@ test("the card page sends a bank order to its code", async ({ page }) => {
   await page.getByRole("button", { name: "Đặt hàng và xem mã QR" }).click();
   await expect(page).toHaveURL(/\/result$/);
   const id = page.url().split("/").at(-2)!;
+  await page.goto(`/orders/${id}`);
+  await expect(page.getByText("Chưa trả", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Chuyển khoản để thanh toán" })).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("thanh toán bằng thẻ");
   await page.goto(`/checkout?payment=${id}`);
   await expect(page).toHaveURL(new RegExp(`/orders/${id}/result$`));
 });

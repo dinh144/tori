@@ -20,7 +20,7 @@ async function openOrder(page: Page, first: Partial<Parcel> = {}, order: object 
   const now = parcel(first);
   const parcels = [now, ...others];
   await page.route(`**/api${path}`, (route) => route.fulfill({ json: {
-    id: "trip-browser-fixture", state: "kept", revision: 1, currency: "VND", total_minor: 480_000, fee_minor: 30_000, discount_minor: 0, appointment: null, pickup_store_id: null, can_book: false,
+    id: "trip-browser-fixture", state: "kept", payment_status: "paid", revision: 1, currency: "VND", total_minor: 480_000, fee_minor: 30_000, discount_minor: 0, appointment: null, pickup_store_id: null, can_book: false,
     lines: [{ id: "line", name: "Wahoo RPM Cadence Sensor", quantity: 1, size: null, finish: null, options: {} }], units: [],
     shipments: parcels.map(({ id, status }) => ({ id, status, promised_on: "2027-01-12", tracking: null })), workshop: [], transfers: [], refunds: [],
     aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] }, ...order,
