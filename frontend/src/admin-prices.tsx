@@ -124,7 +124,9 @@ export function AdminPrices({ locale }: { locale: Locale }) {
     } catch (failure) {
       const conflict = failure instanceof RequestError && failure.status === 409;
       if (conflict) setVersion(version + 1);
-      fail(conflict ? changed : vi ? "Không lưu được thay đổi." : "Could not save changes.");
+      fail(conflict && failure.code === "price_below_floor_with_code"
+        ? vi ? "Chưa đổi giá nào: khi khách dùng mã giảm giá lớn nhất đang chạy, giá mới sẽ thấp hơn mức thấp nhất bạn đặt. Hãy tắt mã đó hoặc sửa giới hạn." : "No price was changed: with the largest discount code running now, the new price would fall below your lowest price. Switch that code off or change the limits."
+        : conflict ? changed : vi ? "Không lưu được thay đổi." : "Could not save changes.");
       return false;
     } finally {
       setBusy(false);

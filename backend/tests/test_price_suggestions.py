@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -23,6 +23,7 @@ from tori.models import (
     AdminAuditEvent,
     Checkout,
     DeskStockMovement,
+    DiscountCode,
     Inventory,
     Order,
     OrderLine,
@@ -419,6 +420,43 @@ def test_the_lowest_price_and_goods_left_out_hold(shop: Shop) -> None:
     refused = decide(admin, stale, "accept")
     assert refused.status_code == 409
     assert prices(sku)[sku] == (6_500_125, 1)
+
+
+def test_a_running_code_must_not_take_the_new_price_below_the_floor(
+    shop: Shop,
+) -> None:
+    _, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    assert found(set_limits(admin, lowest_vnd=5_000_000), sku) is not None
+    now = datetime.now(UTC)
+    code = DiscountCode(
+        code=f"FLOOR-{uuid4().hex[:8].upper()}",
+        kind="fixed",
+        value=900_000,
+        stackable=False,
+        active=True,
+        starts_at=now - timedelta(days=1),
+        ends_at=now + timedelta(days=1),
+    )
+    with Session(database_engine(), expire_on_commit=False) as db, db.begin():
+        others = db.scalars(select(DiscountCode).where(DiscountCode.active)).all()
+        for other in others:
+            other.active = False
+        db.add(code)
+    try:
+        refused = decide(admin, suggested(admin, sku), "accept")
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "price_below_floor_with_code"
+        assert prices(sku)[sku] == (6_500_125, 1)
+        # A code that is over takes nothing off.
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(DiscountCode, code.code).ends_at = now
+        assert decide(admin, suggested(admin, sku), "accept").status_code == 200
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            db.delete(db.get_one(DiscountCode, code.code))
+            for other in others:
+                db.get_one(DiscountCode, other.code).active = True
 
 
 def suggested_after(admin: TestClient, sku: str) -> dict[str, Any]:

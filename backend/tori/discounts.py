@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from tori.models import DiscountCode, DiscountPolicy, ExchangeRate
@@ -110,6 +110,27 @@ def discount_total(
         )
         for row in ordered
     ]
+
+
+def largest_saving(db: Session, now: datetime, price_vnd: int) -> int:
+    """The most that one code running now takes off a single item at this price."""
+    policy = db.get_one(DiscountPolicy, 1)
+    codes = db.scalars(
+        select(DiscountCode).where(
+            DiscountCode.active,
+            DiscountCode.starts_at <= now,
+            or_(DiscountCode.ends_at.is_(None), DiscountCode.ends_at > now),
+        )
+    )
+    return max(
+        (
+            discount_total(
+                DiscountTerms(policy, [code]), now, price_vnd, price_vnd, None
+            )[0]
+            for code in codes
+        ),
+        default=0,
+    )
 
 
 def allocate_discount(
