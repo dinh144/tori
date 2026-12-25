@@ -1,4 +1,6 @@
-# N13: the joined release on today's main, branch `claude/train-main` (runs still open)
+DONE
+
+# N13: the joined release on today's main, branch `claude/train-main` 
 
 ## State
 - Joined: origin/main bd55106 (PR 112, 131, 89, 107), after-sale-joined b3cbf95, claude/train-1 3589f63 (with N1's own join
@@ -48,10 +50,12 @@ What is given back: all of the booking except the calls that were made. A broken
   Browser: only the two privacy pictures and one delivery-trip test failed, each on both screen sizes.
 - That test measured the picture and its labels at two moments while the page still moved. 5ce527b measures both at once,
   with the same limits.
-- Local: all browser tests outside the 3D group on a320da4: 913 passed, 13 skipped. The 3D group cannot be judged here:
+- Local: all browser tests outside the 3D group on 5021f18: 913 passed, 13 skipped. The 3D group cannot be judged here:
   another browser version, 35 of its tests fail to start or load. In CI all of it passes.
 - 0e5d7fa went out with conflict markers in `privacy.tsx`, my mistake. 4793e44 removes them.
-- Final CI run on 4793e44: 51792805222, still running.
+- Final CI run on 4793e44: 51792805222: backend 2194 passed, 9 skipped; API fuzz and 3D green; browser 1077 passed,
+  3 failed: the two privacy pictures, and once "two currencies on one screen keep their ids apart" (desktop,
+  staff-revenue), where the charts did not show within 5 s. `ci-ok` is red.
 
 ## Open
 1. **Two pictures must be put in by hand.** `privacy-desktop-linux.png` and `privacy-phone-linux.png` are out of date, so
@@ -62,6 +66,8 @@ What is given back: all of the booking except the calls that were made. A broken
    edited stay as they are: check payment, trade_in and test_ride by hand.
 3. The checker lets "Xưởng lắp ráp xe miễn phí" (free assembly) pass. It did so before this join; not changed.
 4. claude/train-1 still has the US$0.048 booking and the old answers. Use this branch, not that one.
+5. That revenue test is intermittent: it passed in the CI run before and 25 of 25 times here, and neither it nor its page
+   was changed in this job. The cause is not known.
 
 ## Not checked
 Real model, Stripe, mail; deploy and rollback scripts; mobile app; Safari and Firefox (without scroll timelines the chat
