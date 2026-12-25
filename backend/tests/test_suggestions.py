@@ -440,3 +440,28 @@ def test_staff_see_which_orders_are_demo_data(shop: None) -> None:
     assert admin.get(f"/api/admin/orders/{demo}").json()["demo"] is True
     assert admin.get("/api/admin/suggestions").json() == {"orders": 2, "demo_orders": 1}
     assert client(person()[0]).get("/api/admin/suggestions").status_code in (401, 403)
+
+
+def test_goods_on_their_way_back_suggest_nothing(shop: None) -> None:
+    lock_slug, light_slug = slugs_of("lock")[0], slugs_of("light-set")[0]
+    for _ in range(3):
+        bought(person(), lock_slug, light_slug)
+    for _ in range(4):
+        bought(person(), slugs_of("cleaner")[0])
+    owner = person()
+    order_id, [unit] = bought(owner, lock_slug)
+    browser = client(owner[0])
+    assert len(browser.get("/api/me/home").json()["gear"]) == 1
+    with Session(database_engine()) as db, db.begin():
+        db.add(
+            ReturnClaim(
+                order_id=order_id,
+                unit_id=unit,
+                cutoff_at=database_time(db),
+                requested_at=database_time(db),
+                reason="test",
+                issue="change_of_mind",
+                status="requested",
+            )
+        )
+    assert browser.get("/api/me/home").json()["gear"] == []

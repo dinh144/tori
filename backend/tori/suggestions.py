@@ -22,7 +22,7 @@ from tori.catalogue import BikeCard, Language, every_card
 from tori.checkout import active_checkout, cart_full
 from tori.db import Database
 from tori.fulfilment import mutation, staff_user
-from tori.handover import available, owned_orders
+from tori.handover import available, owned_orders, returning
 from tori.hardware_fit import Check
 from tori.models import (
     CartLine,
@@ -125,7 +125,11 @@ def past_baskets(db: Session, buyer: UUID | None = None) -> dict[UUID, Basket]:
         .join(Product, Product.id == Variant.product_id)
         .where(
             select(OrderUnit.id)
-            .where(OrderUnit.line_id == OrderLine.id, OrderUnit.disposition == "active")
+            .where(
+                OrderUnit.line_id == OrderLine.id,
+                OrderUnit.disposition == "active",
+                ~returning(OrderUnit.id),
+            )
             .exists()
         )
         .distinct()
