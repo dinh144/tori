@@ -40,6 +40,7 @@ const problems: Record<string, { vi: string; en: string }> = {
   discount_not_stackable: { vi: "Các mã giảm giá này không dùng chung được.", en: "These discount codes cannot be used together." },
   barcode_taken: { vi: "Mã vạch này đã thuộc về một món khác.", en: "This bar code already belongs to another item." },
   staff_access_required: { vi: "Phiên đăng nhập đã hết. Hãy đăng nhập lại; giỏ hàng vẫn được giữ.", en: "Your session has ended. Sign in again; the cart is kept." },
+  session_required: { vi: "Phiên đăng nhập đã hết. Hãy đăng nhập lại; giỏ hàng vẫn được giữ.", en: "Your session has ended. Sign in again; the cart is kept." },
 };
 const other = { vi: "Chưa ghi nhận được. Hãy kiểm tra lại thông tin đã nhập.", en: "This was not recorded. Check what you entered." };
 const problemText = (code: string | undefined, locale: Locale) => (problems[code ?? ""] ?? other)[locale];
@@ -233,7 +234,7 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
       if (failure instanceof RequestError && failure.code === "sale_not_found") {
         setCart((old) => ({ ...old, sent: false }));
         setProblem(vi ? "Lần bán vừa rồi chưa được ghi nhận. Giỏ hàng vẫn còn; hãy thu tiền lại trên trang này." : "The last sale was not recorded. The cart is still here; take the payment again on this page.");
-      } else setProblem(failure instanceof RequestError && failure.code === "staff_access_required" ? problemText(failure.code, locale) : vi ? "Vẫn chưa kết nối được. Hãy thử lại." : "Still no connection. Try again.");
+      } else setProblem(failure instanceof RequestError && [401, 403].includes(failure.status) ? problemText(failure.code, locale) : vi ? "Vẫn chưa kết nối được. Hãy thử lại." : "Still no connection. Try again.");
     } finally {
       setBusy(false);
     }

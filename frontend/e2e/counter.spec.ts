@@ -291,3 +291,21 @@ test("after a price change each line shows the price that the total is made of",
   await expect(cart.getByText("12.345")).toHaveCount(0);
   await closeTill(page);
 });
+
+test("an ended login is named as such, and the cart stays", async ({ page, context }) => {
+  await signIn(page, "aftercare-staff@example.test");
+  const store = await closeTill(page);
+  await page.request.post(`/api/admin/till/${store}`, { headers: headers(page), data: { opening_vnd: 0 } });
+  await page.goto("/admin/counter");
+  await page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên").fill(sku);
+  await page.keyboard.press("Enter");
+  const cart = page.getByRole("region", { name: "Giỏ hàng" });
+  await cart.getByRole("button", { name: "Đưa đủ" }).click();
+  await context.clearCookies();
+  await cart.getByRole("button", { name: "Thu tiền" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Đã nhận tiền" }).click();
+  await expect(cart.getByText("Phiên đăng nhập đã hết").first()).toBeVisible();
+  await expect(cart.getByRole("combobox")).toHaveValue("1");
+  await signIn(page, "aftercare-staff@example.test");
+  await closeTill(page);
+});
