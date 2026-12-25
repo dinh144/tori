@@ -60,16 +60,15 @@ def upgrade() -> None:
     )
     op.add_column(
         "reward_accounts",
-        sa.Column("offers", sa.Boolean(), server_default=sa.true(), nullable=False),
+        sa.Column("offers", sa.Boolean(), server_default=sa.false(), nullable=False),
     )
 
 
 def downgrade() -> None:
     op.execute("""
         DO $$ BEGIN
-            LOCK TABLE point_offers, reward_accounts IN ACCESS EXCLUSIVE MODE;
-            IF EXISTS (SELECT 1 FROM point_offers)
-                OR EXISTS (SELECT 1 FROM reward_accounts WHERE NOT offers) THEN
+            LOCK TABLE point_offers IN ACCESS EXCLUSIVE MODE;
+            IF EXISTS (SELECT 1 FROM point_offers) THEN
                 RAISE EXCEPTION 'Refusing to discard point offers';
             END IF;
         END $$

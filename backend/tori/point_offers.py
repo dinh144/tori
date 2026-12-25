@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -91,7 +91,10 @@ class CustomerOffer(BaseModel):
 
 
 class CustomerOffers(BaseModel):
+    # The customer asked for them; off until then.
     enabled: bool
+    # The shop runs an offer now. It tells of the shop, not of this customer.
+    available: bool
     offer: CustomerOffer | None
     # Beside an offer for a paid service: the order of another bike with a free one.
     free_visit_order: UUID | None
@@ -233,23 +236,38 @@ def last_order(
     return (max(placed), "order") if placed else None
 
 
-def current_offer(db: Session, user_id: UUID, now: datetime) -> CustomerOffer | None:
-    """The one offer this customer is shown: the most points, then the first to end."""
-    account = db.get(RewardAccount, user_id)
-    if account is not None and not account.offers:
-        return None
+def running(db: Session, now: datetime) -> list[ColumnElement[bool]] | None:
+    """What an offer needs to be given now; nothing while the points are off."""
     if not db.scalar(
         select(RewardRule.earn_vnd).order_by(RewardRule.version.desc()).limit(1)
     ):
+        return None
+    return [
+        PointOffer.active.is_(True),
+        PointOffer.starts_at <= now,
+        PointOffer.ends_at > now,
+        PointOffer.points <= PointOffer.budget_points - PointOffer.used_points,
+    ]
+
+
+def current_offer(db: Session, user_id: UUID, now: datetime) -> CustomerOffer | None:
+    """The one offer this customer is shown: the most points, then the first to end.
+
+    Nothing is worked out for a customer who did not ask for offers.
+    """
+    account = db.get(RewardAccount, user_id)
+    if account is None or not account.offers:
+        return None
+    if db.get_one(User, user_id).role != "customer":
+        return None
+    terms = running(db, now)
+    if terms is None:
         return None
     reasons: dict[str, tuple[datetime, str] | None] = {}
     for offer in db.scalars(
         select(PointOffer)
         .where(
-            PointOffer.active,
-            PointOffer.starts_at <= now,
-            PointOffer.ends_at > now,
-            PointOffer.points <= PointOffer.budget_points - PointOffer.used_points,
+            *terms,
             ~select(PointClaim)
             .where(PointClaim.offer_id == PointOffer.id, PointClaim.user_id == user_id)
             .exists(),
@@ -300,9 +318,12 @@ def free_visit(db: Session, user_id: UUID, now: datetime) -> UUID | None:
 def customer_offers(db: Session, user: User) -> CustomerOffers:
     account = db.get(RewardAccount, user.id)
     now = database_time(db)
-    offer = current_offer(db, user.id, now) if user.role == "customer" else None
+    offer = current_offer(db, user.id, now)
+    terms = running(db, now)
     return CustomerOffers(
-        enabled=account is None or account.offers,
+        enabled=account is not None and account.offers,
+        available=terms is not None
+        and db.scalar(select(PointOffer.id).where(*terms).limit(1)) is not None,
         offer=offer,
         free_visit_order=free_visit(db, user.id, now)
         if offer and offer.rule == "service_due"

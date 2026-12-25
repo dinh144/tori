@@ -17,10 +17,10 @@ export const privacyText = {
         "Trình duyệt của bạn, không phải máy chủ, nhớ ngôn ngữ, giao diện sáng hay tối, khu vực giao bạn chọn, cuộc trò chuyện với trợ lý và những gì bạn đang điền ở bước thanh toán. Hai phần cuối mất khi bạn đóng thẻ.",
       ]],
       ["Dùng dữ liệu để gợi ý cho bạn", [
-        "Gợi ý mua thêm: chúng tôi đếm những nhóm hàng hay được mua cùng nhau trong các đơn, không cho ai xem đơn của người khác. Phần “Dành cho bạn” ở trang chủ dùng đơn hàng và xe của chính bạn, và giỏ hàng dùng xe của bạn để gợi ý đồ lắp vừa; bạn tắt được cả hai trong tài khoản.",
-        "Ưu đãi điểm cá nhân: để chọn ưu đãi, chúng tôi dùng ngày bạn đặt đơn, nhận xe và đưa xe vào xưởng. Trang tài khoản ghi lý do bạn thấy ưu đãi và có nút tắt. Chúng tôi giữ lựa chọn đó và ưu đãi bạn đã nhận.",
+        "Gợi ý mua thêm: chúng tôi đếm những nhóm hàng hay được mua cùng nhau trong các đơn, không cho ai xem đơn của người khác. Chỉ khi bạn bật trong tài khoản, phần “Dành cho bạn” ở trang chủ mới dùng đơn hàng và xe của chính bạn, và giỏ hàng mới dùng xe của bạn để gợi ý đồ lắp vừa.",
+        "Ưu đãi điểm cá nhân: chỉ khi bạn bật, chúng tôi mới dùng ngày bạn đặt đơn, nhận xe và đưa xe vào xưởng để chọn ưu đãi. Trang tài khoản ghi lý do bạn thấy ưu đãi và có nút tắt. Chúng tôi giữ lựa chọn đó, ưu đãi đi kèm báo giá của bạn và ưu đãi bạn đã nhận.",
         "Ngày bảo dưỡng tới ở trang “Xe của tôi”: chúng tôi ước tính từ ngày bạn nhận xe và các lần bảo dưỡng, sửa xe. Ngày này được tính khi bạn mở trang, không được lưu và không dùng cho việc khác.",
-        "Gợi ý và ưu đãi điểm có hai nút tắt riêng trong tài khoản. Tắt một nút không tắt nút kia. Khi bạn xóa tài khoản, hai lựa chọn này cũng bị xóa.",
+        "Gợi ý và ưu đãi điểm tắt sẵn, có hai nút bật, tắt riêng trong tài khoản. Tắt một nút không tắt nút kia. Khi bạn xóa tài khoản, hai lựa chọn này cũng bị xóa.",
         "Đếm chung, không kèm tên: chúng tôi đếm số lần mỗi trang sản phẩm được mở trong một ngày để sắp xếp theo độ phổ biến, và số món đã bán để dự báo lượng bán và để quản trị viên cân nhắc giảm giá hàng bán chậm. Mọi khách thấy cùng một giá.",
       ]],
       ["Ai nhận được dữ liệu", [
@@ -60,10 +60,10 @@ export const privacyText = {
         "Your browser, not our server, remembers your language, light or dark theme, the delivery area you chose, the chat with the assistant and what you are typing at checkout. The last two are gone when you close the tab.",
       ]],
       ["Using data to suggest things to you", [
-        "Suggestions: we count which kinds of goods are often bought together across orders, and show nobody another person's order. “For you” on the home page uses your own orders and bikes, and the cart uses your bikes to suggest items that fit them; you can turn both off in your account.",
-        "Personal point offers: to choose one, we use the dates of your orders, of receiving your bike and of your workshop visits. Your account page says why you see an offer and has a switch to turn offers off. We keep that choice and the offers you took.",
+        "Suggestions: we count which kinds of goods are often bought together across orders, and show nobody another person's order. Only when you turn it on in your account does “For you” on the home page use your own orders and bikes, and the cart use your bikes to suggest items that fit them.",
+        "Personal point offers: only when you turn them on, we use the dates of your orders, of receiving your bike and of your workshop visits to choose one. Your account page says why you see an offer and has a switch to turn offers off. We keep that choice, the offer that came with a price quote and the offers you took.",
         "The next service date on “My bikes”: we estimate it from the day you received the bike and its services and repairs. It is worked out when you open the page, not stored, and used for nothing else.",
-        "Suggestions and point offers have two separate switches in your account. Turning one off leaves the other on. When you delete your account, both choices are deleted too.",
+        "Suggestions and point offers are off at first, with two separate switches in your account. Turning one off leaves the other on. When you delete your account, both choices are deleted too.",
         "Counted for everyone, without names: we count how often each product page is opened in a day to sort products by popularity, and the items sold to forecast sales and to let an administrator consider a lower price for slow goods. Every customer sees the same price.",
       ]],
       ["Who receives it", [

@@ -1,4 +1,4 @@
-"""Let a customer switch off their own block on the home page."""
+"""Let a customer ask for their own block on the home page."""
 
 import sqlalchemy as sa
 from alembic import op
@@ -14,7 +14,7 @@ def upgrade() -> None:
     op.add_column(
         "users",
         sa.Column(
-            "personal_home", sa.Boolean(), nullable=False, server_default=sa.true()
+            "personal_home", sa.Boolean(), nullable=False, server_default=sa.false()
         ),
     )
 
