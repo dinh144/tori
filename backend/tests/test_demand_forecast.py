@@ -18,11 +18,13 @@ from tori.main import app
 from tori.models import (
     Checkout,
     Order,
+    OrderHistory,
     OrderLine,
     OrderUnit,
     Payment,
     Product,
     Quote,
+    ReturnClaim,
     Store,
     User,
     Variant,
@@ -208,6 +210,103 @@ def test_administrators_read_the_forecast_of_each_group(
             demo = seller(db, "wear")
             sell(db, demo, 3, email=f"khach@{demo_activity_domain}")
         assert admin.get(path).json()["demo"] is True
+
+
+def units_of(db: Session, variant: Variant) -> list[OrderUnit]:
+    return list(
+        db.scalars(
+            select(OrderUnit)
+            .join(OrderLine)
+            .where(OrderLine.variant_id == variant.id)
+            .order_by(OrderUnit.ordinal)
+        )
+    )
+
+
+def test_a_sale_is_counted_once_whatever_happens_to_its_items(
+    empty_database: None,
+) -> None:
+    status, output = run("alembic", "upgrade", "head")
+    assert status == 0, output
+    with TestClient(app, base_url=origin) as admin:
+        staff_login(admin, None)
+        with Session(database_engine()) as db, db.begin():
+            swapped, split, back = (
+                seller(db, "helmet"),
+                seller(db, "tool"),
+                seller(db, "wear"),
+            )
+            for variant in (swapped, split, back):
+                sell(db, variant, 7, 2)
+            now = database_time(db)
+
+            def claim(unit: OrderUnit, status: str) -> None:
+                order_id = db.get_one(OrderLine, unit.line_id).order_id
+                db.add(
+                    ReturnClaim(
+                        unit_id=unit.id,
+                        order_id=order_id,
+                        status=status,
+                        reason="Too small",
+                        requested_at=now,
+                        cutoff_at=now,
+                    )
+                )
+
+            # One of two helmets is exchanged: the shop sold two, not three.
+            old, new = units_of(db, swapped)
+            order_id = db.get_one(OrderLine, old.line_id).order_id
+            extra = OrderUnit(
+                line_id=old.line_id,
+                ordinal=3,
+                source_store_id=old.source_store_id,
+                pickup_store_id=old.pickup_store_id,
+                gross_minor=1000,
+                discount_minor=0,
+                net_minor=1000,
+            )
+            db.add(extra)
+            db.flush()
+            old.disposition = "restored"
+            claim(old, "exchanged")
+            db.add(
+                OrderHistory(
+                    order_id=order_id,
+                    operation=f"return:exchange:{uuid4()}",
+                    actor_id=new.id,
+                    recorded_at=now,
+                    details={"unit": str(extra.id)},
+                )
+            )
+            # One of two parcels is cancelled before it leaves: one tool sold.
+            units_of(db, split)[0].disposition = "restored"
+            # A jersey that came back was still wanted.
+            gone = units_of(db, back)[0]
+            gone.disposition = "restored"
+            claim(gone, "completed")
+        groups = admin.get("/api/admin/demand-forecast").json()["groups"]
+        assert {group["kind"]: group["last_month"] for group in groups} == {
+            "helmet": 2,
+            "tool": 1,
+            "wear": 2,
+        }
+
+
+def test_a_new_group_in_an_old_shop_gets_no_number_yet(empty_database: None) -> None:
+    status, output = run("alembic", "upgrade", "head")
+    assert status == 0, output
+    with TestClient(app, base_url=origin) as admin:
+        staff_login(admin, None)
+        with Session(database_engine()) as db, db.begin():
+            lock, helmet = seller(db, "accessory"), seller(db, "helmet")
+            for week in range(12):
+                sell(db, lock, 7 + 7 * week, 3)
+            # Twenty a week since two weeks: empty weeks before are not weak sales.
+            sell(db, helmet, 7, 20)
+            sell(db, helmet, 14, 20)
+        locks, helmets = admin.get("/api/admin/demand-forecast").json()["groups"]
+        assert (locks["weeks"], locks["estimate"]["expected"]) == (12, 12)
+        assert (helmets["weeks"], helmets["estimate"]) == (2, None)
 
 
 def test_store_staff_do_not_see_the_forecast(empty_database: None) -> None:

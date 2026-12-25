@@ -13,13 +13,21 @@ from typing import cast as typing_cast
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import DateTime, cast, func, select
+from sqlalchemy import DateTime, String, cast, exists, func, or_, select
 
 from tori.account_mail import is_demo_activity
 from tori.catalogue import Kind
 from tori.db import Database
-from tori.fulfilment import cancelled_orders, staff_user
-from tori.models import Order, OrderLine, OrderUnit, Product, Variant
+from tori.fulfilment import staff_user
+from tori.models import (
+    Order,
+    OrderHistory,
+    OrderLine,
+    OrderUnit,
+    Product,
+    ReturnClaim,
+    Variant,
+)
 from tori.rates import database_time, local_time
 
 router = APIRouter()
@@ -56,6 +64,8 @@ class PastCheck(BaseModel):
 
 class GroupForecast(BaseModel):
     kind: Kind
+    # The weeks from its first sale on.
+    weeks: int
     recent_units: int
     last_month: int
     # None: too few weeks or too few sales to say.
@@ -134,9 +144,13 @@ def demand_forecast(
         today = database_time(db).astimezone(local_time).date()
         placed_at = cast(Order.snapshot["reserved_at"].astext, DateTime(timezone=True))
         midnight = datetime.combine(today, datetime.min.time(), local_time)
+        swapped_in = exists().where(
+            OrderHistory.order_id == Order.id,
+            OrderHistory.operation.startswith("return:exchange:"),
+            OrderHistory.details["unit"].astext == cast(OrderUnit.id, String),
+        )
         rows = db.execute(
             select(
-                Order.id,
                 placed_at,
                 func.coalesce(Order.snapshot["contact"]["email"].astext, ""),
                 Product.kind,
@@ -150,14 +164,19 @@ def demand_forecast(
                 Order.state == "kept",
                 placed_at < midnight,
                 placed_at >= midnight - timedelta(weeks=longest),
+                # Cancelled goods have left the order without a claim; goods that came
+                # back were sold, and an exchange is not a second sale.
+                or_(
+                    OrderUnit.disposition == "active",
+                    exists().where(ReturnClaim.unit_id == OrderUnit.id),
+                ),
+                ~swapped_in,
             )
             .group_by(Order.id, Product.kind)
         ).all()
-        cancelled = cancelled_orders(db, list({row[0] for row in rows}))
     sales = [
         ((today - at.astimezone(local_time).date()).days, email, kind, units)
-        for order_id, at, email, kind, units in rows
-        if order_id not in cancelled
+        for at, email, kind, units in rows
     ]
     # Whole weeks back from yesterday; an older part of a week is left out.
     count = max((days for days, *_ in sales), default=0) // 7
@@ -167,12 +186,15 @@ def demand_forecast(
     groups = []
     periods = []
     for kind, by_week in sorted(sold.items()):
-        weeks = [by_week[week] for week in range(count)]
+        # Before its first sale a group was not on offer, which is not a weak week.
+        first = min((week for week in by_week if week >= 0), default=count)
+        weeks = [by_week[week] for week in range(first, count)]
         past = check_past(weeks)
         periods += past
         groups.append(
             GroupForecast(
                 kind=typing_cast(Kind, kind),
+                weeks=len(weeks),
                 recent_units=sum(weeks[-recent:]),
                 last_month=sum(weeks[-ahead:]),
                 estimate=predict(weeks),
