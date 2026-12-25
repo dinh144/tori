@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from threading import Barrier
+from time import sleep
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -19,6 +20,7 @@ from alembic.script import ScriptDirectory
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 from test_cash import cash_headers, sign_in, together
@@ -58,6 +60,8 @@ from tori.models import (
     PickupSlot,
     PointClaim,
     PointOffer,
+    RewardAccount,
+    User,
     WorkshopDay,
 )
 from tori.orders import close_without_capture, locked_order
@@ -692,6 +696,35 @@ def test_one_customer_with_two_orders_takes_an_offer_once(shop: Shop) -> None:
     orders = [first, *(past_order(user_id) for _ in range(3))]
     assert race([(user_id, order_id, shown) for order_id in orders]) == 1
     assert used(offer) == 300
+
+
+def test_a_first_switch_never_deadlocks_with_an_order(shop: Shop) -> None:
+    with (
+        TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as client,
+        ThreadPoolExecutor(max_workers=1) as pool,
+        Session(database_engine()) as db,
+    ):
+        email = sign_in(client)
+        # An order holds the user first, and only then the points account.
+        user_id = db.scalar(select(User.id).where(User.email == email).with_for_update())
+        switched = pool.submit(
+            client.put, mine, headers=headers, json={"enabled": True}
+        )
+        pid = db.scalar(select(func.pg_backend_pid()))
+        blocked = text("SELECT :pid = ANY(pg_blocking_pids(pid)) FROM pg_stat_activity")
+        with Session(database_engine()) as watch:
+            for _ in range(200):
+                if any(watch.scalars(blocked, {"pid": pid})):
+                    break
+                sleep(0.05)
+                watch.rollback()
+            else:
+                pytest.fail("The switch did not wait for the order")
+        db.execute(
+            insert(RewardAccount).values(user_id=user_id).on_conflict_do_nothing()
+        )
+        db.commit()
+        assert switched.result(timeout=10).json() == {"enabled": True, "offer": None}
 
 
 def test_a_planned_visit_or_another_customers_visit_is_no_reason(shop: Shop) -> None:

@@ -277,6 +277,8 @@ def my_offers(
 def switch_offers(
     data: OffersSwitch, db: Database, user: Annotated[User, Depends(current_user)]
 ) -> CustomerOffers:
+    # The user before the points account, as an order locks them.
+    db.get(User, user.id, with_for_update=True)
     db.execute(
         insert(RewardAccount)
         .values(user_id=user.id, offers=data.enabled)
