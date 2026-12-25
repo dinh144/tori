@@ -107,7 +107,13 @@ def test_the_measurement_hides_each_item_once_and_counts_hits() -> None:
 def person(role: str = "customer", domain: str = "example.test") -> tuple[UUID, str]:
     email = f"{uuid4().hex}@{domain}"
     with Session(database_engine()) as db, db.begin():
-        user = User(email=email, role=role, email_verified_at=database_time(db))
+        # Asked for suggestions from their own things, like most people here.
+        user = User(
+            email=email,
+            role=role,
+            email_verified_at=database_time(db),
+            personal_home=True,
+        )
         db.add(user)
         db.flush()
         return user.id, email

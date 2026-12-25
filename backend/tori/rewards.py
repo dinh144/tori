@@ -35,6 +35,7 @@ from tori.rates import database_time, return_cutoff
 
 router = APIRouter()
 max_integer = 2_147_483_647
+open_visits = ("held", "booked", "checked_in")
 
 
 class RuleTerms(BaseModel):
@@ -510,6 +511,8 @@ def sync_offer(
             db.get(ExchangeRate, rate_id) if rate_id is not None else None,
         )
         earned = paid >= shown["min_vnd"]
+        # What was cancelled or returned never comes back into an order.
+        lost = not earned
     else:
         # The service was done, and what it fitted stayed with the customer.
         earned = (
@@ -531,6 +534,15 @@ def sync_offer(
             )
             is not None
         )
+        lost = not earned and not db.scalar(
+            select(Booking.id)
+            .where(
+                Booking.order_id == order.id,
+                Booking.service_code == shown["service_code"],
+                Booking.state.in_(open_visits),
+            )
+            .limit(1)
+        )
     earned = earned and order.state == "kept"
     bonus = next((row for row in entries if row.kind == "earn" and row.offer), None)
     if bonus is None and earned and done:
@@ -549,7 +561,7 @@ def sync_offer(
                 expires_at=usable_at + timedelta(days=rule.expires_days),
             )
         )
-    elif bonus is None and not earned and (done or order.state == "closed"):
+    elif bonus is None and (lost or order.state == "closed"):
         release_claim(db, claim)
     elif (
         bonus is not None
@@ -566,12 +578,12 @@ def finished(db: Session, order: Order) -> bool:
     return (
         order.state == "kept"
         and payment is not None
-        and payment.state in ("captured", "cash_received")
+        and payment.state in ("captured", "cash_received", "no_charge")
         and db.scalar(
             select(Booking.id)
             .where(
                 Booking.order_id == order.id,
-                Booking.state.in_(("held", "booked", "checked_in")),
+                Booking.state.in_(open_visits),
             )
             .limit(1)
         )

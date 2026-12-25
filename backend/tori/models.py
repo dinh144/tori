@@ -80,8 +80,8 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    # The customer's own block on the home page; they can switch it off.
-    personal_home: Mapped[bool] = mapped_column(server_default=text("true"))
+    # The customer agreed to suggestions from their own orders and bikes.
+    personal_home: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class AccountDeletion(Base):
@@ -582,8 +582,8 @@ class RewardRule(Base):
 class RewardAccount(Base):
     __tablename__ = "reward_accounts"
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    # The customer wants to see personal point offers.
-    offers: Mapped[bool] = mapped_column(server_default=text("true"))
+    # The customer asked for personal point offers.
+    offers: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class PointOffer(Base):

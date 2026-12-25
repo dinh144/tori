@@ -462,7 +462,11 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     for quote in db.scalars(
         select(Quote).where(or_(Quote.checkout_id.in_(checkouts), Quote.id.in_(quotes)))
     ):
-        quote.snapshot = without_person(quote.snapshot)
+        kept = without_person(quote.snapshot)
+        if kept.get("quote", {}).get("point_offer"):
+            # It dates the last visit or purchase; an order keeps its own copy.
+            kept["quote"] = {**kept["quote"], "point_offer": None}
+        quote.snapshot = kept
     for job in db.scalars(
         select(OutboxJob).where(
             OutboxJob.order_id.in_(owned), OutboxJob.kind == "create_session"
@@ -697,9 +701,9 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     user.password_hash = None
     user.email_verified_at = None
     user.active = False
-    user.personal_home = True
+    user.personal_home = False
     db.execute(
         update(RewardAccount)
         .where(RewardAccount.user_id == user.id)
-        .values(offers=True)
+        .values(offers=False)
     )
