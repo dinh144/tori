@@ -9,7 +9,7 @@ const mine = {
   on: true,
   gear: [
     { card: card("jett-alloy-rear-rack", "Jett Alloy Rear Rack"), sku: null, reason: "fits_bike", because: null, bike: "Trek FX 2" },
-    { card: card("giant-control-tower-1", "Giant Control Tower 1"), sku: "TORI-GIANT-CONTROL-TOWER-1-1", reason: "bought_together", because: "Giant Flex Key Coil 10", bike: null },
+    { card: card("giant-control-tower-1", "Giant Control Tower 1"), sku: "TORI-GIANT-CONTROL-TOWER-1-1", reason: "bought_together", because: "Giant Flex Key Coil 10", bike: null, demo: true, pickup_only: true },
   ],
   services: [{ order_id: "11111111-1111-4111-8111-111111111111", bike: "Trek FX 2", until: "2027-08-20T08:20:00Z" }],
 };
@@ -51,7 +51,11 @@ for (const [colorScheme, locale] of [["light", "vi"], ["dark", "en"]] as const) 
       await page.goto("/");
       const block = page.getByRole("region", { name: vi ? "Dành cho bạn." : "For you." });
       await expect(block).toContainText(vi ? "Theo thông số thì hợp với Trek FX 2." : "Matches the specifications of Trek FX 2.");
-      await expect(block).toContainText(vi ? "Hay được mua cùng những món như Giant Flex Key Coil 10." : "Often bought with items like Giant Flex Key Coil 10.");
+      await expect(block).toContainText(vi ? "Hay được mua cùng những món như Giant Flex Key Coil 10 (dữ liệu demo)." : "Often bought with items like Giant Flex Key Coil 10 (demo data).");
+      // An item without a weight ends delivery for the whole cart, so its button says it first.
+      const pump = block.getByRole("listitem").filter({ hasText: "Giant Control Tower 1" });
+      await expect(pump).toContainText(vi ? "Chỉ nhận tại cửa hàng." : "Store pickup only.");
+      await expect(block.getByRole("listitem").filter({ hasText: "Jett Alloy Rear Rack" })).not.toContainText(vi ? "Chỉ nhận tại cửa hàng." : "Store pickup only.");
       await expect(block.getByRole("link", { name: vi ? "Đặt lịch: Trek FX 2" : "Book it: Trek FX 2" })).toHaveAttribute("href", `/orders/${mine.services[0].order_id}`);
       await expect(block.getByRole("link", { name: vi ? "Chọn loại: Jett Alloy Rear Rack" : "Choose options: Jett Alloy Rear Rack" })).toHaveAttribute("href", "/gear/jett-alloy-rear-rack");
       expect(await fits(page)).toBe(true);

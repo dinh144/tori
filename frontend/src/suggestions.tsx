@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { priceText, shopRequest } from "./api";
 import type { Display, Locale, ProductCard } from "./api";
-import { AddToCart, useCart } from "./cart";
+import { AddToCart, PickupOnly, useCart } from "./cart";
 import { ProductPhoto } from "./media";
 
 type Suggestion = {
@@ -10,16 +10,20 @@ type Suggestion = {
   /** Null while a size or a colour still has to be chosen on the product page. */
   sku: string | null;
   reason: "bought_together" | "fits_bike" | "basic";
+  /** Demonstration orders helped to find that these are bought together. */
+  demo?: boolean;
+  /** No recorded weight: with it in the cart nothing can be delivered. */
+  pickup_only?: boolean;
   because: string | null;
   bike: string | null;
 };
 type Personal = { on: boolean; gear: Suggestion[]; services: { order_id: string; bike: string; until: string }[] };
 
-function why({ reason, because, bike }: Suggestion, vi: boolean) {
+function why({ reason, because, bike, demo }: Suggestion, vi: boolean) {
   const fit = bike && (vi ? `Theo thông số thì hợp với ${bike}.` : `Matches the specifications of ${bike}.`);
   if (reason === "fits_bike") return fit;
   return [reason === "basic" ? (vi ? "Đồ cơ bản cho mọi chuyến đi." : "A basic for every ride.")
-    : vi ? `Hay được mua cùng những món như ${because}.` : `Often bought with items like ${because}.`, fit].filter(Boolean).join(" ");
+    : vi ? `Hay được mua cùng những món như ${because}${demo ? " (dữ liệu demo)" : ""}.` : `Often bought with items like ${because}${demo ? " (demo data)" : ""}.`, fit].filter(Boolean).join(" ");
 }
 
 function Suggestions({ items, locale, currency }: Display & { items: Suggestion[] }) {
@@ -32,6 +36,7 @@ function Suggestions({ items, locale, currency }: Display & { items: Suggestion[
       <div>
         <h3><Link to={path}>{card.name}</Link></h3>
         <p>{why(item, vi)}</p>
+        {item.pickup_only && <PickupOnly locale={locale} />}
         <strong>{priceText(card.from_price_vnd, card.from_price_usd_minor, card.price_converted, { locale, currency })}</strong>
       </div>
       {sku ? <AddToCart sku={sku} locale={locale} label={vi ? "Thêm vào giỏ" : "Add to cart"} name={card.name} />

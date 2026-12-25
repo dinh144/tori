@@ -456,6 +456,28 @@ def cheapest_first(category: str) -> list[str]:
         )
 
 
+def test_add_ons_learned_from_demo_orders_say_so(shop: None) -> None:
+    lock_slug, light_slug = slugs_of("lock")[0], slugs_of("light-set")[0]
+    guest = client()
+    add(guest, lock_slug)
+
+    def pair() -> dict[str, Any]:
+        found: list[dict[str, Any]] = guest.get("/api/cart/addons").json()
+        assert not any(item["demo"] for item in found if item["reason"] == "basic")
+        [item] = [item for item in found if item["reason"] == "bought_together"]
+        assert item["card"]["slug"] == light_slug
+        return item
+
+    for _ in range(3):
+        bought(person(), lock_slug, light_slug)
+    for _ in range(4):
+        bought(person(), slugs_of("cleaner")[0])
+    assert pair()["demo"] is False
+    # One simulated order in the count is enough to say it.
+    bought(person(domain=demo_activity_domain), lock_slug, light_slug)
+    assert pair()["demo"] is True
+
+
 def test_one_buyer_does_not_change_which_product_is_shown(shop: None) -> None:
     cheap, dear = cheapest_first("lock")[:2]
     guest = client()
@@ -489,6 +511,64 @@ def test_one_guest_in_three_browsers_is_one_buyer(shop: None) -> None:
     guest = client()
     add(guest, lock_slug)
     assert {item["reason"] for item in addons(guest)} == {"basic"}
+
+
+def test_the_customer_chooses_the_size_also_when_one_is_left(shop: None) -> None:
+    helmet = next(slug for slug in slugs_of("adult") if len(sizes_of(slug)) > 1)
+    with Session(database_engine()) as db, db.begin():
+        left = variant(db, helmet)
+        others = select(Variant.id).where(
+            Variant.product_id == left.product_id, Variant.id != left.id
+        )
+        db.execute(
+            update(Inventory).where(Inventory.variant_id.in_(others)).values(on_hand=0)
+        )
+    for slug in slugs_of("adult"):
+        if slug != helmet:
+            sold_out(slug)
+    guest = client()
+    add(guest, slugs_of("lock")[0])
+    found = {item["slug"]: item for item in addons(guest)}
+    assert found[helmet]["sku"] is None
+
+
+def sizes_of(slug: str) -> list[str | None]:
+    with Session(database_engine()) as db:
+        return list(
+            db.scalars(
+                select(Variant.sku)
+                .join(Product, Product.id == Variant.product_id)
+                .where(Product.slug == slug)
+            )
+        )
+
+
+def test_an_add_on_that_ends_delivery_says_so(shop: None) -> None:
+    with Session(database_engine()) as db, db.begin():
+        variant(db, cheapest_first("lock")[0]).weight_grams = None
+        variant(db, slugs_of("light-set")[0]).weight_grams = 300
+    guest = client()
+    add(guest, "camelbak-podium-620")
+    told = {
+        item["card"]["category"]: item["pickup_only"]
+        for item in guest.get("/api/cart/addons").json()
+    }
+    assert told["lock"] is True
+    assert told["light-set"] is False
+
+
+def test_the_cart_offers_one_helmet_for_a_grown_up(shop: None) -> None:
+    for _ in range(3):
+        bought(person(), "canyon-endurace-cf-6", slugs_of("adult")[0])
+    for _ in range(8):
+        bought(person(), slugs_of("cleaner")[0])
+    guest = client()
+    add(guest, "canyon-endurace-cf-6")
+    kinds = [item["category"] for item in addons(guest)]
+    assert kinds.count("adult") + kinds.count("road") == 1
+    # Nor a second one beside the helmet in the cart.
+    add(guest, slugs_of("road")[0])
+    assert not {"adult", "road"} & {item["category"] for item in addons(guest)}
 
 
 def test_goods_on_their_way_back_suggest_nothing(shop: None) -> None:

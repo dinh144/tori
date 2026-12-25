@@ -59,6 +59,11 @@ basics: tuple[Group | None, ...] = (
 )
 
 
+def need(group: Group) -> Group:
+    """A grown-up needs one helmet, for the road or not."""
+    return ("helmet", "adult") if group == ("helmet", "road") else group
+
+
 class Basket(NamedTuple):
     buyer: UUID
     # Each product the buyer kept, with its group.
@@ -168,6 +173,8 @@ class Good(NamedTuple):
     card: BikeCard
     # Each variant and lot that can be sold now.
     stock: list[tuple[Variant, str]]
+    # Sizes and colours on the product page, those sold out too.
+    choices: int
 
 
 class Suggestion(BaseModel):
@@ -175,6 +182,10 @@ class Suggestion(BaseModel):
     # None while the customer still has to choose a size or a colour.
     sku: str | None
     reason: Literal["bought_together", "fits_bike", "basic"]
+    # Demonstration orders helped to find that these are bought together.
+    demo: bool
+    # No recorded weight: with it in the cart nothing can be delivered.
+    pickup_only: bool
     # The customer's own item that it goes with.
     because: str | None
     # Their bike it fits, for an item that is mounted on one.
@@ -221,12 +232,25 @@ def shelf(db: Session, locale: Language) -> dict[Group, list[Good]]:
         if card.kind != "bike"
     }
     products = list(db.scalars(select(Product).where(Product.slug.in_(cards))))
-    stock = sellable(db, [product.id for product in products])
+    ids = [product.id for product in products]
+    stock = sellable(db, ids)
+    choices = Counter(
+        db.scalars(
+            select(Variant.product_id).where(
+                Variant.product_id.in_(ids), Variant.archived.is_(False)
+            )
+        )
+    )
     goods: dict[Group, list[Good]] = defaultdict(list)
     for product in products:
         if stock[product.id]:
             goods[product.kind, product.category].append(
-                Good(product, cards[product.slug], stock[product.id])
+                Good(
+                    product,
+                    cards[product.slug],
+                    stock[product.id],
+                    choices[product.id],
+                )
             )
     return goods
 
@@ -255,7 +279,11 @@ def fits(db: Session, bike: HostBike, good: Good) -> bool:
     )
 
 
-Wanted = tuple[Group, Literal["bought_together", "fits_bike", "basic"], str | None]
+class Wanted(NamedTuple):
+    group: Group
+    reason: Literal["bought_together", "fits_bike", "basic"]
+    because: str | None = None
+    demo: bool = False
 
 
 def suggest(
@@ -267,8 +295,8 @@ def suggest(
 ) -> list[Suggestion]:
     """The best-selling item of each wanted group that is in stock and fits."""
     found: dict[Group, Suggestion] = {}
-    for group, reason, because in wanted:
-        if group in found:
+    for group, reason, because, demo in wanted:
+        if need(group) in map(need, found):
             continue
         for good in sorted(
             goods.get(group, []),
@@ -283,11 +311,14 @@ def suggest(
                 bike = next((bike for bike in bikes if fits(db, bike, good)), None)
                 if bike is None:
                     continue
-            skus = {variant.sku for variant, _ in good.stock}
             found[group] = Suggestion(
                 card=good.card,
-                sku=skus.pop() if len(skus) == 1 else None,
+                sku=good.stock[0][0].sku if good.choices == 1 else None,
                 reason=reason,
+                demo=demo,
+                pickup_only=all(
+                    variant.weight_grams is None for variant, _ in good.stock
+                ),
                 because=because,
                 bike=bike.name if bike else None,
             )
@@ -298,8 +329,12 @@ def suggest(
 
 
 def together(learned: Learned, have: dict[Group, str]) -> Iterator[Wanted]:
-    for group, because in learned.bought_with(have):
-        yield group, "bought_together", have[because]
+    met = {need(group) for group in have}
+    for group, own in learned.bought_with(have):
+        if need(group) not in met:
+            yield Wanted(
+                group, "bought_together", have[own], (own, group) in learned.demo
+            )
 
 
 def plain(have: Iterable[Group], bikes: list[HostBike]) -> Iterator[Wanted]:
@@ -308,9 +343,9 @@ def plain(have: Iterable[Group], bikes: list[HostBike]) -> Iterator[Wanted]:
     taken = {("helmet", "") if kind == "helmet" else (kind, of) for kind, of in have}
     for group in basics:
         if group is None and ("helmet", "") not in taken:
-            yield ("helmet", size), "basic", None
+            yield Wanted(("helmet", size), "basic")
         elif group is not None and group not in taken:
-            yield group, "basic", None
+            yield Wanted(group, "basic")
 
 
 class OwnBike(NamedTuple):
@@ -436,7 +471,7 @@ def personal_home(
     bikes = [host(db, own) for own in owned]
     goods = shelf(db, locale)
     mounted: list[Wanted] = [
-        (group, "fits_bike", None)
+        Wanted(group, "fits_bike")
         for group in sorted(goods, key=lambda group: (-learned.groups[group], group))
         if bikes and group not in have and placement(goods[group][0].product)
     ]
