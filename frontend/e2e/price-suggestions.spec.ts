@@ -19,6 +19,20 @@ async function check(page: Page, name: string) {
   }
 }
 
+/** The shop's test code takes 100% off, so no lowest price allows a suggestion while it runs. */
+let freeCodeOff = false;
+async function runFreeCode(page: Page, baseURL: string, active: boolean) {
+  freeCodeOff = !active;
+  const { code, ...terms } = (await (await page.request.get("/api/admin/discount-codes")).json()).find((row: { code: string }) => row.code === "E2E-FREE");
+  const answer = await page.request.put(`/api/admin/discount-codes/${code}`, { headers: { origin: baseURL }, data: { ...terms, active } });
+  expect(answer.ok(), await answer.text()).toBe(true);
+}
+
+// Other tests in this shop order with the code.
+test.afterEach(async ({ page, baseURL }) => {
+  if (freeCodeOff) await runFreeCode(page, baseURL!, true);
+});
+
 const priceOf = async (page: Page, slug: string) =>
   (await (await page.request.get(`/api/products/${slug}`)).json()).variants[0].price_vnd as number;
 
@@ -31,6 +45,7 @@ test("an administrator sets limits, then accepts one suggestion and dismisses an
   await page.addInitScript(() => { if (!localStorage.getItem("tori-locale")) localStorage.setItem("tori-locale", "vi"); });
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: phone ? "dark" : "light" });
   await signIn(page, baseURL!, "delivery-admin@example.test");
+  await runFreeCode(page, baseURL!, false);
   const names = Object.fromEntries(await Promise.all([lower, keep].map(async (slug) => [slug, (await (await page.request.get(`/api/products/${slug}`)).json()).name as string])));
   const [before, kept] = [await priceOf(page, lower), await priceOf(page, keep)];
   await page.goto("/admin/price-suggestions");
@@ -95,6 +110,40 @@ test("an administrator sets limits, then accepts one suggestion and dismisses an
   await expect(page.getByRole("listitem").filter({ hasText: "Bỏ qua đề xuất giá" }).first()).toBeVisible();
 });
 
+test("a price that a running code takes below the lowest one is refused beside its button, then no longer offered", async ({ page, baseURL }, info) => {
+  await page.addInitScript(() => { if (!localStorage.getItem("tori-locale")) localStorage.setItem("tori-locale", "vi"); });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: info.project.name === "phone" ? "dark" : "light" });
+  await signIn(page, baseURL!, "delivery-admin@example.test");
+  await runFreeCode(page, baseURL!, false);
+  const { limits } = await (await page.request.get("/api/admin/price-suggestions")).json();
+  const saved = await page.request.put("/api/admin/price-limits", { headers: { origin: baseURL! }, data: { max_percent: 20, lowest_vnd: 50_000, left_out: [], revision: limits?.revision ?? 0 } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  // Not the first card: the refusal must be seen where the button is.
+  const row = (await saved.json()).suggestions.at(-1);
+  const before = await priceOf(page, row.slug);
+  await page.goto("/admin/price-suggestions");
+  const card = page.getByRole("region", { name: row.name, exact: true });
+  const accept = card.getByRole("button", { name: "Áp dụng giá mới" });
+  await expect(accept).toBeVisible();
+
+  await runFreeCode(page, baseURL!, true);
+  await accept.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Áp dụng giá mới" }).click();
+  const refusal = card.getByRole("alert");
+  await expect(refusal).toContainText("Chưa áp dụng được giá này: khi khách dùng mã giảm giá lớn nhất đang chạy");
+  await expect(accept).toHaveCount(0);
+  await expect(refusal).toBeFocused();
+  await expect(refusal).toBeInViewport();
+  expect(await priceOf(page, row.slug)).toBe(before);
+  await check(page, `price-suggestions-refused-${info.project.name}`);
+
+  await page.evaluate(() => localStorage.setItem("tori-locale", "en"));
+  await page.reload();
+  await expect(card).toContainText("This price cannot be applied now: with the largest discount code running, it would fall below your lowest price.");
+  await expect(card.getByRole("button", { name: "Apply new price" })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Dismiss" })).toBeVisible();
+});
+
 test("staff cannot open price suggestions", async ({ page, baseURL }) => {
   await signIn(page, baseURL!, "aftercare-staff@example.test");
   await page.goto("/admin/price-suggestions");
@@ -110,6 +159,7 @@ test("a suggestion that changed elsewhere is loaded again, and no price is taken
       { sku: "bike-m", options: { size: "Mid handlebar", finish: "standard" }, stock: 3, sold: 1, age_days: 70, regular_vnd: 10_000_000, price_vnd: 10_000_000, new_vnd: 9_000_000 },
       { sku: "bike-l", options: { size: "L" }, stock: 2, sold: 0, age_days: null, regular_vnd: 10_000_000, price_vnd: 10_000_000, new_vnd: null },
     ],
+    code_below_floor: false,
   });
   let percent = 10;
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));

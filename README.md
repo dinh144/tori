@@ -269,7 +269,9 @@ the lowest price and the goods left out. Looking at the page changes nothing; ea
 suggestion is applied or dismissed by an administrator, and that product then rests
 for 30 days. Discount codes cover a whole order, so an accepted suggestion writes the
 new price of the slow SKUs, the same for every customer, and the change log records
-the old and the new price of each. There is no page to raise a price again.
+the old and the new price of each. There is no page to raise a price again. While
+the largest running discount code would take a new price below the lowest one, the
+suggestion gives that reason instead of the button and cannot be applied.
 
 The rules are fixed, with no model call (`backend/tori/price_suggestions.py`). A size
 is slow when its oldest unit arrived 60 or more days ago (first in, first out) and

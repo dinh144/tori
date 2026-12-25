@@ -18,7 +18,7 @@ type Outlook = { units: Range; revenue_vnd: Range };
 type Line = { sku: string; options: Record<string, string>; stock: number; sold: number; age_days: number | null; regular_vnd: number; price_vnd: number; new_vnd: number | null };
 type Suggestion = Good & {
   percent: number; age_days: number; age_exact: boolean; stock: number; sold: number; demo: boolean;
-  thin: ("few_sales" | "undated_stock" | "short_history")[]; kept: Outlook; lowered: Outlook; lines: Line[]; fingerprint: string;
+  thin: ("few_sales" | "undated_stock" | "short_history")[]; kept: Outlook; lowered: Outlook; lines: Line[]; code_below_floor: boolean; fingerprint: string;
 };
 type Page = { limits: Limits | null; suggestions: Suggestion[]; unknown_age: Good[]; goods: Good[] };
 
@@ -27,6 +27,8 @@ const thinReasons = {
   undated_stock: ["một phần hàng không có ngày nhập", "some stock has no arrival date"],
   short_history: ["hàng về chưa đủ 90 ngày", "the stock came less than 90 days ago"],
 } as const;
+
+const focus = (node: HTMLElement | null) => node?.focus();
 
 function LimitsForm({ locale, page, busy, error, onSave }: { locale: Locale; page: Page; busy: boolean; error: string; onSave: (limits: Limits) => void }) {
   const vi = locale === "vi";
@@ -64,7 +66,7 @@ function LimitsForm({ locale, page, busy, error, onSave }: { locale: Locale; pag
   </form>;
 }
 
-function Card({ locale, row, busy, onAnswer }: { locale: Locale; row: Suggestion; busy: boolean; onAnswer: (action: "accept" | "dismiss") => void }) {
+function Card({ locale, row, busy, refused, onAnswer }: { locale: Locale; row: Suggestion; busy: boolean; refused: boolean; onAnswer: (action: "accept" | "dismiss") => void }) {
   const vi = locale === "vi";
   const id = `price-${row.slug}`;
   const money = (vnd: number) => formatPrice(vnd, locale, "VND");
@@ -93,11 +95,15 @@ function Card({ locale, row, busy, onAnswer }: { locale: Locale; row: Suggestion
       <li>{vi ? "Giảm giá" : "New price"}: {outlook(row.lowered)}</li>
     </ul>
     {row.thin.length > 0 && <p className="notice" data-tone="info">{vi ? "Dữ liệu còn ít" : "Thin data"}: {row.thin.map((reason) => thinReasons[reason][vi ? 0 : 1]).join("; ")}. {vi ? "Ước tính có thể sai nhiều." : "The estimate may be far off."}</p>}
+    {/* The press that was refused loses its button, so the focus goes to the reason. */}
+    {(refused || row.code_below_floor) && <p className="notice" data-tone={refused ? undefined : "info"} role={refused ? "alert" : undefined} tabIndex={refused ? -1 : undefined} ref={refused ? focus : undefined}>{vi
+      ? "Chưa áp dụng được giá này: khi khách dùng mã giảm giá lớn nhất đang chạy, giá mới sẽ thấp hơn mức thấp nhất bạn đặt. Hãy tắt mã đó hoặc sửa giới hạn."
+      : "This price cannot be applied now: with the largest discount code running, it would fall below your lowest price. Switch that code off or change the limits."}</p>}
     <div className="staff-actions">
-      <ConfirmButton locale={locale} disabled={busy} label={vi ? "Áp dụng giá mới" : "Apply new price"}
+      {!row.code_below_floor && <ConfirmButton locale={locale} disabled={busy} label={vi ? "Áp dụng giá mới" : "Apply new price"}
         title={vi ? `Giảm giá ${row.name}?` : `Lower the price of ${row.name}?`}
         text={vi ? "Giá mới áp dụng ngay cho mọi khách hàng. Trang quản trị chưa có chỗ để tăng giá lại." : "The new price applies to every customer at once. The admin site has no way yet to raise it again."}
-        onConfirm={() => onAnswer("accept")} />
+        onConfirm={() => onAnswer("accept")} />}
       <WaitButton type="button" variant="outline" busy={busy} onClick={() => onAnswer("dismiss")}>{vi ? "Bỏ qua" : "Dismiss"}</WaitButton>
     </div>
   </section>;
@@ -109,13 +115,15 @@ export function AdminPrices({ locale }: { locale: Locale }) {
   const { data, error, refreshing, setData } = useAdminData<Page>(`/admin/price-suggestions?locale=${locale}&v=${version}`);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [refused, setRefused] = useState("");
   const [limitsMessage, setLimitsMessage] = useState("");
   const list = useRef<HTMLHeadingElement>(null);
 
-  async function save(path: string, method: string, body: object, done: string, fail: (text: string) => void, changed: string) {
+  async function save(path: string, method: string, body: object, done: string, fail: (text: string, code?: string) => void, changed: string) {
     if (busy) return false;
     setBusy(true);
     setMessage("");
+    setRefused("");
     setLimitsMessage("");
     try {
       setData(await request<Page>(`${path}?locale=${locale}`, { method, body: JSON.stringify(body) }));
@@ -124,9 +132,7 @@ export function AdminPrices({ locale }: { locale: Locale }) {
     } catch (failure) {
       const conflict = failure instanceof RequestError && failure.status === 409;
       if (conflict) setVersion(version + 1);
-      fail(conflict && failure.code === "price_below_floor_with_code"
-        ? vi ? "Chưa đổi giá nào: khi khách dùng mã giảm giá lớn nhất đang chạy, giá mới sẽ thấp hơn mức thấp nhất bạn đặt. Hãy tắt mã đó hoặc sửa giới hạn." : "No price was changed: with the largest discount code running now, the new price would fall below your lowest price. Switch that code off or change the limits."
-        : conflict ? changed : vi ? "Không lưu được thay đổi." : "Could not save changes.");
+      fail(conflict ? changed : vi ? "Không lưu được thay đổi." : "Could not save changes.", conflict ? failure.code : undefined);
       return false;
     } finally {
       setBusy(false);
@@ -134,11 +140,16 @@ export function AdminPrices({ locale }: { locale: Locale }) {
   }
 
   async function answer(row: Suggestion, action: "accept" | "dismiss") {
+    let inCard = false;
     await save(`/admin/price-suggestions/${encodeURIComponent(row.slug)}`, "POST", { action, fingerprint: row.fingerprint },
       action === "accept" ? vi ? `Đã áp dụng giá mới: ${row.name}.` : `New price applied: ${row.name}.` : vi ? `Đã bỏ qua: ${row.name}.` : `Dismissed: ${row.name}.`,
-      setMessage, vi ? "Đề xuất này đã thay đổi, lần bấm này không sửa giá nào. Hãy xem lại danh sách." : "This suggestion has changed, so this click changed no price. Review the list again.");
+      (text, code) => {
+        inCard = code === "price_below_floor_with_code";
+        if (inCard) setRefused(row.slug);
+        else setMessage(text);
+      }, vi ? "Đề xuất này đã thay đổi, lần bấm này không sửa giá nào. Hãy xem lại danh sách." : "This suggestion has changed, so this click changed no price. Review the list again.");
     // The pressed button is gone or out of date.
-    list.current?.focus();
+    if (!inCard) list.current?.focus();
   }
 
   return <section className="staff-list">
@@ -156,7 +167,7 @@ export function AdminPrices({ locale }: { locale: Locale }) {
         {data.suggestions.length > 0 ? <p>{vi ? "Khoảng ước tính dựa vào số đã bán và giả định giảm 10% thì bán thêm 0–30%. Cửa hàng chưa kiểm chứng giả định này."
           : "The ranges come from past sales and assume that a 10% discount sells 0–30% more. The shop has not tested this assumption."}</p>
           : <Nothing>{vi ? "Không có hàng nào cần giảm giá trong giới hạn này." : "No goods need a lower price within these limits."}</Nothing>}
-        {data.suggestions.map((row) => <Card key={row.slug} locale={locale} row={row} busy={busy || refreshing} onAnswer={(action) => void answer(row, action)} />)}
+        {data.suggestions.map((row) => <Card key={row.slug} locale={locale} row={row} busy={busy || refreshing} refused={refused === row.slug} onAnswer={(action) => void answer(row, action)} />)}
         {data.unknown_age.length > 0 && <details className="admin-panel"><summary>{vi ? `Chưa đủ dữ liệu để đánh giá: ${data.unknown_age.length} món` : `Not enough data to judge: ${data.unknown_age.length} goods`}</summary>
           <p>{vi ? "Kho không có ngày nhập của các món này." : "The stock records have no arrival date for these goods."}</p>
           <ul>{data.unknown_age.map((good) => <li key={good.slug}>{good.name}</li>)}</ul>

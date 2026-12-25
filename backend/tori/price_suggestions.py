@@ -25,7 +25,7 @@ from tori.availability import sellable_quantity, sellable_variant
 from tori.catalogue import Language
 from tori.checkout import conflict
 from tori.db import Database
-from tori.discounts import largest_saving
+from tori.discounts import largest_saving, running_codes
 from tori.fulfilment import staff_user
 from tori.models import (
     Bike,
@@ -143,6 +143,8 @@ class Suggestion(Good):
     kept: Outlook
     lowered: Outlook
     lines: list[Line]
+    # The largest running discount code would take a new price below the lowest one.
+    code_below_floor: bool
     fingerprint: str
 
 
@@ -270,6 +272,7 @@ def build_page(db: Session, locale: Language) -> Page:
         if decision.action == "accept":
             regular |= decision.prices
 
+    codes = running_codes(db, now)
     suggestions = []
     unknown = []
     for product_id, sizes in products.items():
@@ -369,6 +372,10 @@ def build_page(db: Session, locale: Language) -> Page:
                     units_range(sold, days, stock, drop), [new for _, new in cheaper]
                 ),
                 lines=lines,
+                code_below_floor=any(
+                    new - largest_saving(codes, now, new) < limits.lowest_vnd
+                    for _, new in cheaper
+                ),
                 # What the administrator agrees to: these prices, from these ones.
                 fingerprint=hashlib.sha256(
                     json.dumps(
@@ -450,7 +457,7 @@ def answer_suggestion(
     with db.begin():
         actor = staff_user(request, db, admin_only=True)
         # One decision at a time, and no other price or limit under it.
-        limits = db.get(PriceLimits, 1, with_for_update=True)
+        db.get(PriceLimits, 1, with_for_update=True)
         variants = {
             row.sku: row
             for row in db.scalars(
@@ -469,14 +476,9 @@ def answer_suggestion(
             ),
             None,
         )
-        if found is None or limits is None:
+        if found is None:
             raise conflict("suggestion_changed")
-        now = database_time(db)
-        if data.action == "accept" and any(
-            line.new_vnd - largest_saving(db, now, line.new_vnd) < limits.lowest_vnd
-            for line in found.lines
-            if line.new_vnd is not None
-        ):
+        if data.action == "accept" and found.code_below_floor:
             raise conflict("price_below_floor_with_code")
         prices = {}
         for line in found.lines:

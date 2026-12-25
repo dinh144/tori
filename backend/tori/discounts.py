@@ -112,9 +112,7 @@ def discount_total(
     ]
 
 
-def largest_saving(db: Session, now: datetime, price_vnd: int) -> int:
-    """The most that one code running now takes off a single item at this price."""
-    policy = db.get_one(DiscountPolicy, 1)
+def running_codes(db: Session, now: datetime) -> DiscountTerms:
     codes = db.scalars(
         select(DiscountCode).where(
             DiscountCode.active,
@@ -122,12 +120,17 @@ def largest_saving(db: Session, now: datetime, price_vnd: int) -> int:
             or_(DiscountCode.ends_at.is_(None), DiscountCode.ends_at > now),
         )
     )
+    return DiscountTerms(db.get_one(DiscountPolicy, 1), list(codes))
+
+
+def largest_saving(running: DiscountTerms, now: datetime, price_vnd: int) -> int:
+    """The most that one of these codes takes off a single item at this price."""
     return max(
         (
             discount_total(
-                DiscountTerms(policy, [code]), now, price_vnd, price_vnd, None
+                DiscountTerms(running.policy, [code]), now, price_vnd, price_vnd, None
             )[0]
-            for code in codes
+            for code in running.codes
         ),
         default=0,
     )

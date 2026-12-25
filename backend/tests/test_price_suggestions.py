@@ -444,14 +444,18 @@ def test_a_running_code_must_not_take_the_new_price_below_the_floor(
             other.active = False
         db.add(code)
     try:
-        refused = decide(admin, suggested(admin, sku), "accept")
+        row = suggested(admin, sku)
+        assert row["code_below_floor"] is True
+        refused = decide(admin, row, "accept")
         assert refused.status_code == 409, refused.text
         assert refused.json()["detail"]["code"] == "price_below_floor_with_code"
         assert prices(sku)[sku] == (6_500_125, 1)
         # A code that is over takes nothing off.
         with Session(database_engine()) as db, db.begin():
             db.get_one(DiscountCode, code.code).ends_at = now
-        assert decide(admin, suggested(admin, sku), "accept").status_code == 200
+        row = suggested(admin, sku)
+        assert row["code_below_floor"] is False
+        assert decide(admin, row, "accept").status_code == 200
     finally:
         with Session(database_engine()) as db, db.begin():
             db.delete(db.get_one(DiscountCode, code.code))
