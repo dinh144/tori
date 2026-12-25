@@ -1,4 +1,4 @@
-RUNNING (both full suites run again after main moved to release 1227)
+DONE
 Merge: yes, from `claude/ideas-fixes` (not from `claude/ideas-main`), once the two privacy pictures are redrawn (Open 1).
 
 # N23: money review of the ideas
@@ -41,7 +41,12 @@ Merge: yes, from `claude/ideas-fixes` (not from `claude/ideas-main`), once the t
 | Partial return, refused return, fitted goods returned | Held before this review (`test_point_offers.py`), still holds |
 
 ## Runs
-RUNS
+- On 1b7fcac (final): whole backend suite 2532 passed; ruff, format and mypy clean; migrations up, check, one down, up, one head.
+- On 1b7fcac: browser suite without the 3D group 1165 passed, 13 skipped (the picture comparisons run only in CI); frontend build
+  and 42 unit tests passed.
+- On f8c7bce (before release 1227 was merged): 3D and motion group 134 passed, 3 skipped. Not run again after that merge.
+- The race tests ran 3 more times on the final code, all passed.
+- No CI run: everything above ran in this session, with the installed Chromium.
 
 ## Open
 1. **Privacy pictures:** `privacy-desktop-linux.png` and `privacy-phone-linux.png` must be redrawn in CI. The text changed again, so
