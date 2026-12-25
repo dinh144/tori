@@ -86,6 +86,12 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
     await expect(row(vi ? "Phụ kiện" : "Accessories")).toContainText(vi ? /7,9.*8,6/ : /7\.9.*8\.6/);
     // Thin data: words, no number that looks like a forecast.
     await expect(row(vi ? "Thiết bị điện tử" : "Electronics")).toContainText(vi ? "Chưa đủ dữ liệu: 5 sản phẩm trong 8 tuần qua" : "Not enough data: 5 items in the last 8 weeks");
+    // A word is never cut in two on a phone.
+    if (!vi) for (const name of ["Accessories", "Electronics", "Helmets"]) expect(await page.getByRole("rowheader", { name }).evaluate((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return range.getClientRects().length;
+    })).toBe(1);
     // A new group in an old shop: its own weeks, not the shop's.
     await expect(row(vi ? "Mũ bảo hiểm" : "Helmets")).toContainText(vi ? "Chưa đủ dữ liệu: mới có 1 tuần" : /Not enough data: only 1 week(?!s)/);
     await expect(main).toContainText(vi ? "Đây là ước tính. Số nhỏ là khoảng dự báo: khoảng 8 trên 10 lần, số bán thật nằm trong đó." : "This is an estimate. The small numbers are its range: about 8 times in 10 the real number falls inside.");
