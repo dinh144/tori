@@ -106,6 +106,8 @@ export function Bikes({ locale }: { locale: Locale }) {
   const { orderId } = useParams();
   const { data, error, status } = useAdminData<Card[]>(orderId ? "/orders/" + encodeURIComponent(orderId) + "/handover" : "/me/bikes");
   const service = useAdminData<NextServiceDue[]>(orderId ? null : "/me/bikes/next-service");
+  // Both parts of a card come together: a late date would push down what the customer reads.
+  const waiting = !data || (!orderId && data.length > 0 && !service.data && !service.error);
   const date = (value: string) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
   const states: Record<string, string> = { requested: "Đã yêu cầu", approved: "Đã duyệt", received: "Đã nhận lại", completed: "Hoàn tất", rejected: "Đã từ chối", withdrawn: "Đã rút", exchanged: "Đã đổi" };
   return <section className="bike-book">
@@ -113,9 +115,9 @@ export function Bikes({ locale }: { locale: Locale }) {
     <h1>{orderId ? vi ? "Phiếu bàn giao" : "Handover Card" : vi ? "Xe của tôi" : "My bikes"}</h1>
     {status === 401 ? <p className="notice" data-tone="info"><Link to="/account/login">{vi ? "Đăng nhập để xem xe của bạn" : "Sign in to view your bikes"}</Link></p>
       : error ? <p role="alert">{vi ? "Không tải được danh sách xe. Hãy tải lại trang." : "Could not load your bikes. Reload the page."}</p>
-      : !data ? <Loading locale={locale} rows={2} />
+      : waiting ? <Loading locale={locale} rows={2} />
       : !data.length && <Nothing next={<Link to="/account">{vi ? "Xem đơn hàng của bạn" : "View your orders"}</Link>}>{vi ? "Chưa có xe đã nhận." : "No bikes received yet."}</Nothing>}
-    {data?.map(card => {
+    {!waiting && data.map(card => {
       const active = card.active && !card.returns.some(r => r.unit_id === card.bike_unit_id && !["rejected", "withdrawn"].includes(r.status));
       const due = active ? service.data?.find(row => row.bike_unit_id === card.bike_unit_id) : undefined;
       return <article className="detail" key={card.bike_unit_id}>

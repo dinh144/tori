@@ -39,6 +39,34 @@ async function myBikes(page: Page, next: object) {
   return page.getByRole("region", { name: /^(Next service|Lần bảo dưỡng tới)$/ });
 }
 
+test("a late service date does not push a bike's card down", async ({ page }) => {
+  await look(page, "vi", "light");
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/me/bikes", (route) => route.fulfill({ json: [card] }));
+  await page.route("**/api/me/bikes/*/parts?*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/me/bikes/next-service", async (route) => { await held; await route.fulfill({ json: [service] }); });
+  const loaded = page.waitForResponse("**/api/me/bikes");
+  await page.goto("/me/bikes");
+  await (await loaded).finished();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const history = page.getByRole("heading", { name: "Lịch sử bàn giao" });
+  await expect(history).toHaveCount(0);
+  answer();
+  await expect(history).toBeVisible();
+  await expect(page.getByRole("region", { name: "Lần bảo dưỡng tới" })).toBeVisible();
+});
+
+test("a bike shows without its service date when that cannot be read", async ({ page }) => {
+  await look(page, "vi", "light");
+  await page.route("**/api/me/bikes", (route) => route.fulfill({ json: [card] }));
+  await page.route("**/api/me/bikes/*/parts?*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/me/bikes/next-service", (route) => route.fulfill({ status: 500, json: {} }));
+  await page.goto("/me/bikes");
+  await expect(page.getByRole("heading", { name: card.name })).toBeVisible();
+  await expect(page.getByText("Không tải được ngày bảo dưỡng tới.")).toBeVisible();
+});
+
 for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) {
   const vi = locale === "vi";
 
