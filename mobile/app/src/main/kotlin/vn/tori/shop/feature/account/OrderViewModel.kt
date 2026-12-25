@@ -31,6 +31,8 @@ data class OrderState(
     val refreshing: Boolean = false,
     /** Why the page still shows an older answer. */
     val problem: LoadError? = null,
+    /** Known only when the order names one. */
+    val stores: List<Store> = emptyList(),
 )
 
 /** The parcel has left, so the shop knows where it is. */
@@ -55,10 +57,11 @@ class OrderViewModel(private val api: ToriApi, private val id: String) : ViewMod
             if (order !is Load.Ready) return@launch
             val warranty = load { api.warranty(id) }
             mutableState.update { if (warranty is Load.Failed && it.warranty.data != null) it else it.copy(warranty = warranty) }
-            val storeId = order.data.pickupStoreId ?: return@launch
-            // Without the stores only the name of this one is missing.
-            val store = load { api.stores() }.data?.find { it.id == storeId }
-            mutableState.update { it.copy(pickupStore = store) }
+            val storeId = order.data.pickupStoreId
+            if (storeId == null && order.data.aftercare.claims.none { it.status == "approved" }) return@launch
+            // Without the stores only their names are missing.
+            val stores = load { api.stores() }.data ?: return@launch
+            mutableState.update { it.copy(stores = stores, pickupStore = stores.find { store -> store.id == storeId }) }
         }
     }
 

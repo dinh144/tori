@@ -1,11 +1,8 @@
 package vn.tori.shop
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -26,7 +23,6 @@ import vn.tori.shop.feature.catalogue.CatalogueViewModel
 import vn.tori.shop.feature.catalogue.Filters
 import java.util.concurrent.CopyOnWriteArrayList
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class CatalogueViewModelTest {
     private val server = MockWebServer()
     private val asked = CopyOnWriteArrayList<String>()
@@ -34,7 +30,7 @@ class CatalogueViewModelTest {
 
     @Before
     fun start() {
-        Dispatchers.setMain(Dispatchers.Unconfined)
+        startMain()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.target == "/api/stores") return reply("""[{"id":1,"code":"hcmc","name_vi":"Thành phố Hồ Chí Minh","name_en":"HCMC"}]""")
@@ -48,7 +44,6 @@ class CatalogueViewModelTest {
     @After
     fun stop() {
         server.close()
-        Dispatchers.resetMain()
     }
 
     private fun reply(body: String, code: Int = 200) = MockResponse.Builder().code(code).body(body).build()
@@ -80,6 +75,9 @@ class CatalogueViewModelTest {
     fun `too many requests, a broken answer and no connection are told apart`() {
         answer = { reply("{}", 429) }
         assertEquals(Load.Failed(LoadError.BUSY, status = 429), shown().bikes)
+        // A server that is starting again answers with a page, not with JSON.
+        answer = { MockResponse.Builder().code(503).setHeader("Retry-After", "5").body("<html>").build() }
+        assertEquals(Load.Failed(LoadError.SERVER, status = 503), shown().bikes)
         answer = { reply("""{"not":"a list"}""") }
         assertEquals(Load.Failed(LoadError.SERVER), shown().bikes)
         val unreachable = model()

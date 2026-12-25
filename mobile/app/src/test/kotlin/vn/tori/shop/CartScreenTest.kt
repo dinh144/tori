@@ -1,7 +1,12 @@
 package vn.tori.shop
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,7 +18,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import vn.tori.shop.data.api.CartService
 import vn.tori.shop.data.api.LineStock
+import vn.tori.shop.data.api.Service
 import vn.tori.shop.feature.cart.CartNotice
 import vn.tori.shop.feature.cart.CartScreen
 import vn.tori.shop.feature.cart.CartState
@@ -55,6 +63,24 @@ class CartScreenTest {
         rule.onNodeWithText("$506.00", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Continue to checkout").performScrollTo().performClick()
         assertEquals(listOf("SC3-Green-S 2", "BOTTLE 0", "checkout"), done)
+    }
+
+    // Only the native mode knows how wide words are; a narrow button centres them.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the name of a product lines up with the text below it`() {
+        show(CartState(cart))
+        val below = rule.onNodeWithText("Size S, Green").getUnclippedBoundsInRoot().left
+        rule.onNodeWithText("Sample City 3", useUnmergedTree = true).assertLeftPositionInRootIsEqualTo(below)
+    }
+
+    @Test
+    fun `a product without a photo says so once the photos are known`() {
+        val state = mutableStateOf(CartState(cart))
+        rule.setContent { ToriTheme { CartScreen(state.value, {}, { _, _ -> }, {}, {}, {}, {}, {}) } }
+        rule.onNodeWithContentDescription("No photo yet").assertDoesNotExist()
+        state.value = CartState(cart, cards = cartCards)
+        rule.onAllNodesWithContentDescription("No photo yet").assertCountEquals(2)
     }
 
     @Test
@@ -113,5 +139,31 @@ class CartScreenTest {
         rule.setContent { ToriTheme { Tabs(Tab.BIKES, inCart = 3) { chosen += it } } }
         listOf("Gear", "Cart (3)", "Account").forEach { rule.onNodeWithText(it).performClick() }
         assertEquals(listOf(Tab.GEAR, Tab.CART, Tab.ACCOUNT), chosen)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the button below a workshop service lines up with its name`() {
+        show(CartState(cart.copy(lines = emptyList(), services = listOf(CartService("v1", "quick-check", "2026-12-28T03:00:00Z")))))
+        val above = rule.onNodeWithText("Mon 28/12, 10:00").getUnclippedBoundsInRoot().left
+        rule.onNodeWithText("Remove", useUnmergedTree = true).assertLeftPositionInRootIsEqualTo(above)
+    }
+
+    @Test
+    fun `only a cart above the shop's limit names the deposit`() {
+        val state = mutableStateOf(CartState(cart.copy(cardLimitVnd = 13_300_000)))
+        rule.setContent { ToriTheme { CartScreen(state.value, {}, { _, _ -> }, {}, {}, {}, {}, {}) } }
+        rule.onNodeWithText("deposit", substring = true).assertDoesNotExist()
+        state.value = CartState(cart.copy(cardLimitVnd = 13_299_999))
+        rule.onNodeWithText("Orders above ₫13,299,999: 10% deposit online in Vietnamese dong, store pickup only, goods held 7 days.")
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a workshop service is shown by its name`() {
+        val service = CartService("v1", "quick-check", "2026-12-28T03:00:00Z")
+        show(CartState(cart.copy(services = listOf(service)), services = mapOf("quick-check" to Service("quick-check", "Kiểm tra nhanh", "Quick check"))))
+        rule.onNodeWithText("Quick check").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("quick-check").assertDoesNotExist()
     }
 }

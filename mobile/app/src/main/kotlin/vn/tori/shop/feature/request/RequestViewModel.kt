@@ -70,7 +70,7 @@ class RequestViewModel(
 
     fun refresh() {
         job?.cancel()
-        mutableState.update { it.copy(order = Load.Loading) }
+        mutableState.update { it.copy(order = Load.Loading, outcome = null) }
         job = viewModelScope.launch { reload() }
     }
 

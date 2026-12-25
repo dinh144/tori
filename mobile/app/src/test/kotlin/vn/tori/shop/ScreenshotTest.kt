@@ -67,7 +67,7 @@ class ScreenshotTest {
     fun bikeDark() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}) }
 
     @Test
-    fun cartLight() = capture { CartScreen(CartState(cart), {}, { _, _ -> }, {}, {}, {}, {}, {}) }
+    fun cartLight() = capture { CartScreen(CartState(cart, cards = cartCards), {}, { _, _ -> }, {}, {}, {}, {}, {}) }
 
     @Test
     @Config(qualifiers = "+vi")
@@ -75,7 +75,7 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = "+night")
-    fun orderDark() = capture { OrderScreen(orderState, {}, {}, {}, {}, {}, {}, {}, {}) }
+    fun orderDark() = capture { OrderScreen(orderOnItsWay, {}, {}, {}, {}, {}, {}, {}, {}) }
 
     @Test
     @Config(qualifiers = "+vi")

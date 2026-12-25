@@ -1,10 +1,13 @@
 package vn.tori.shop.ui.common
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -38,15 +41,18 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import vn.tori.shop.BuildConfig
 import vn.tori.shop.R
+import vn.tori.shop.data.api.BikeCard
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.UsdRate
 import vn.tori.shop.data.api.assetUrl
+import vn.tori.shop.data.instantOf
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Currency
 import java.util.Locale
 
@@ -138,6 +144,24 @@ fun ShopImage(path: String, description: String?, modifier: Modifier = Modifier)
     }
 }
 
+/** The photo of a product, without a description: the name beside it says what it shows. A quiet drawing when there is no photo. */
+@Composable
+fun CardPhoto(card: BikeCard, modifier: Modifier = Modifier) {
+    // The makers' photos have a white ground, in the dark theme too.
+    if (card.posterPath != null) return ShopImage(card.posterPath, description = null, modifier.background(Color.White))
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
+        Icon(
+            painterResource(if (card.kind == "bike") R.drawable.ic_bike else R.drawable.ic_gear),
+            stringResource(R.string.photo_none),
+            Modifier.size(40.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** For a text button among texts: its words, 12 dp inside the button, line up with theirs. */
+val LineUp = Modifier.offset(x = (-12).dp)
+
 @Composable
 fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onBack, modifier) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
@@ -184,14 +208,14 @@ fun formatVnd(amount: Long, vi: Boolean): String =
 /** What a customer paid or will pay, in the currency of the order. */
 fun formatMoney(minor: Long, currency: String, vi: Boolean) = if (currency == "USD") formatUsd(minor) else formatVnd(minor, vi)
 
-/** Always the shop's own clock, wherever the phone is. [time] is what the server sent. */
-fun shopTime(time: String, vi: Boolean) = shopTime(OffsetDateTime.parse(time).toInstant(), vi)
+/** Always the shop's own clock, wherever the phone is. [time] is what the server sent; what cannot be read is shown as it came. */
+fun shopTime(time: String, vi: Boolean): String = instantOf(time)?.let { shopTime(it, vi) } ?: time
 
 fun shopTime(time: Instant, vi: Boolean): String =
     DateTimeFormatter.ofPattern("EEE d/M, HH:mm", language(vi)).format(time.atZone(shopZone))
 
 /** Only the hour, by the shop's clock. */
-fun shopClock(time: String): String = clock.format(OffsetDateTime.parse(time).atZoneSameInstant(shopZone))
+fun shopClock(time: String): String = instantOf(time)?.let { shopClock(it) } ?: time
 
 fun shopClock(time: Instant): String = clock.format(time.atZone(shopZone))
 
@@ -200,9 +224,11 @@ fun shopToday(): LocalDate = LocalDate.now(shopZone)
 fun shopWeekday(day: LocalDate, vi: Boolean): String = DateTimeFormatter.ofPattern("EEE d/M", language(vi)).format(day)
 
 /** A day with its year: a date such as "2026-12-28", or a time by the shop's clock. */
-fun shopDay(value: String, vi: Boolean): String {
+fun shopDay(value: String, vi: Boolean): String = try {
     val day = if ('T' in value) OffsetDateTime.parse(value).atZoneSameInstant(shopZone).toLocalDate() else LocalDate.parse(value)
-    return DateTimeFormatter.ofPattern("d/M/yyyy", language(vi)).format(day)
+    DateTimeFormatter.ofPattern("d/M/yyyy", language(vi)).format(day)
+} catch (_: DateTimeParseException) {
+    value
 }
 
 private val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)

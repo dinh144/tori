@@ -124,6 +124,14 @@ class BikeScreenTest {
     }
 
     @Test
+    fun `a bike above the shop's limit names the deposit and promises no delivery`() {
+        val dear = bike.copy(cardLimitVnd = 12_899_999)
+        show(bikeState().copy(bike = Load.Ready(dear)))
+        rule.onNodeWithText("Orders above ₫12,899,999: 10% deposit online", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Delivery").assertDoesNotExist()
+    }
+
+    @Test
     fun `stores that did not answer are asked again`() {
         show(bikeState().copy(nearby = Load.Failed(LoadError.SERVER)))
         rule.onNodeWithText("Stock by store could not be loaded.").performScrollTo().assertIsDisplayed()

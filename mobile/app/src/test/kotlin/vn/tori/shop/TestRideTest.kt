@@ -52,6 +52,41 @@ class TestRideTest {
         assertEquals("GET /api/workshop/availability?store_id=2&day=2099-01-02&service=test-ride", shop.asked.last())
     }
 
+    private fun freeOn(vararg days: String) {
+        shop.answers["GET /api/workshop/availability"] = {
+            val day = shop.requests.last().target.substringAfter("day=").substringBefore('&')
+            shop.reply("""{"service_revision":3,"starts_at":[${if (day in days) "\"${day}T03:00:00Z\"" else ""}]}""")
+        }
+    }
+
+    @Test
+    fun `the first day with a free time is chosen, until the visitor picks one`() {
+        val model = model()
+        freeOn("2099-01-04", "2099-01-06")
+        model.chooseStore(2)
+        assertEquals(LocalDate.of(2099, 1, 4), model.settled().day)
+        assertEquals(listOf("2099-01-04T03:00:00Z"), model.settled().times.data!!.startsAt)
+
+        model.chooseDay(LocalDate.of(2099, 1, 5))
+        val state = model.settled()
+        assertEquals(LocalDate.of(2099, 1, 5), state.day)
+        assertEquals(emptyList<String>(), state.times.data!!.startsAt)
+        model.chooseStore(1)
+        assertEquals(LocalDate.of(2099, 1, 5), model.settled().day)
+    }
+
+    @Test
+    fun `without a free time on any day the first day stays`() {
+        val model = model()
+        freeOn()
+        shop.asked.clear()
+        model.chooseStore(2)
+        val state = model.settled()
+        assertEquals(LocalDate.of(2099, 1, 1), state.day)
+        assertEquals(emptyList<String>(), state.times.data!!.startsAt)
+        assertEquals(state.days.size, shop.asked.size)
+    }
+
     @Test
     fun `a booked ride is kept on the phone without the contact`() {
         val model = model()

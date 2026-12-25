@@ -50,6 +50,9 @@ class TestRideViewModel(
 
     private var timesJob: Job? = null
 
+    /** The visitor chose the day; it is then never changed for them. */
+    private var picked = false
+
     /** The last try. The same wishes keep their key, so sending them again never books twice. */
     private var sent: Pair<List<Any>, String>? = null
 
@@ -84,19 +87,29 @@ class TestRideViewModel(
     }
 
     fun chooseDay(day: LocalDate) {
+        picked = true
         mutableState.update { it.copy(day = day, problem = null) }
         loadTimes()
     }
 
     fun chooseTime(time: String) = mutableState.update { it.copy(time = time, problem = null) }
 
+    /** As on the website: until the visitor picks a day, the first one with a free time, or the first day when none has. */
     fun loadTimes() {
         val storeId = state.value.bike?.storeId ?: return
         timesJob?.cancel()
         mutableState.update { it.copy(times = Load.Loading, time = null) }
         timesJob = viewModelScope.launch {
-            val times = load { api.freeTimes(storeId, state.value.day.toString(), "test-ride") }
-            mutableState.update { it.copy(times = times) }
+            suspend fun ask(day: LocalDate) = day to load { api.freeTimes(storeId, day.toString(), "test-ride") }
+            val days = if (picked) listOf(state.value.day) else state.value.days
+            val first = ask(days.first())
+            var found = first
+            for (day in days.drop(1)) {
+                if (found.second.data?.startsAt?.isEmpty() != true) break
+                found = ask(day)
+            }
+            if (found.second.data?.startsAt?.isEmpty() == true) found = first
+            mutableState.update { it.copy(day = found.first, times = found.second) }
         }
     }
 

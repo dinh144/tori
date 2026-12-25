@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import java.time.Duration
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,8 +24,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import vn.tori.shop.data.Visit
 import vn.tori.shop.data.Visits
 import vn.tori.shop.data.api.Booking
+import vn.tori.shop.data.api.Both
 import vn.tori.shop.data.api.FreeTimes
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
@@ -33,8 +37,6 @@ import vn.tori.shop.feature.visit.TestRideScreen
 import vn.tori.shop.feature.visit.TestRideState
 import vn.tori.shop.feature.visit.VisitScreen
 import vn.tori.shop.ui.theme.ToriTheme
-import java.time.Duration
-import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = PHONE)
@@ -158,5 +160,18 @@ class VisitScreenTest {
             ToriTheme { ReminderSwitch(Visits({ null }, {}, {}), visitOf(booking.copy(startsAt = Instant.now().plus(Duration.ofHours(1)).toString()))) }
         }
         rule.onNodeWithText("Remind me on this phone").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a time moved on the shop's page moves its reminder`() {
+        val visits = Visits({ null }, {}, {})
+        val far = Visit("o1", pickup = true, Both("", ""), Both("Hà Nội", "Hanoi"), Instant.now().plus(Duration.ofDays(9)).toString())
+        val soon = far.copy(startsAt = Instant.now().plus(Duration.ofDays(3)).toString())
+        visits.remind(far, on = true)
+        val shown = mutableStateOf(far)
+        rule.setContent { ToriTheme { ReminderSwitch(visits, shown.value) } }
+        shown.value = soon
+        rule.waitForIdle()
+        assertEquals(soon.startsAt to true, visits.all.value.single().let { it.startsAt to it.remind })
     }
 }

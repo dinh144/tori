@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
@@ -46,6 +47,7 @@ import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.ui.common.Centred
 import vn.tori.shop.ui.common.ErrorWithRetry
+import vn.tori.shop.ui.common.LineUp
 import vn.tori.shop.ui.common.Loading
 import vn.tori.shop.ui.common.PageTitle
 import vn.tori.shop.ui.common.Problem
@@ -53,6 +55,7 @@ import vn.tori.shop.ui.common.Soft
 import vn.tori.shop.ui.common.formatMoney
 import vn.tori.shop.ui.common.isVietnamese
 import vn.tori.shop.ui.common.pageBar
+import vn.tori.shop.ui.common.shopDay
 import vn.tori.shop.ui.common.shopTime
 
 /** [onOpenWeb] opens a page of the website in the phone's browser; the mail with the link leads there too. */
@@ -102,7 +105,7 @@ private fun VisitList(visits: List<Visit>, onOpen: (Visit) -> Unit) {
         Card({ onOpen(visit) }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(if (visit.pickup) stringResource(R.string.pickup) else if (vi) visit.title.vi else visit.title.en, style = MaterialTheme.typography.titleMedium)
-                Text(shopTime(visit.start, vi))
+                Text(shopTime(visit.startsAt, vi))
                 Soft(if (vi) visit.store.vi else visit.store.en)
             }
         }
@@ -142,10 +145,10 @@ private fun ColumnScope.SignIn(state: AccountState, onSignIn: (String, String) -
     }
     Button(::send, Modifier.fillMaxWidth(), enabled = ready) { Text(stringResource(R.string.sign_in)) }
     if (state.busy) Loading()
-    TextButton({ onOpenWeb("account/forgot") }) { Text(stringResource(R.string.forgot)) }
-    TextButton({ onOpenWeb("account/signup") }) { Text(stringResource(R.string.sign_up)) }
+    TextButton({ onOpenWeb("account/forgot") }, LineUp) { Text(stringResource(R.string.forgot)) }
+    TextButton({ onOpenWeb("account/signup") }, LineUp) { Text(stringResource(R.string.sign_up)) }
     Soft(stringResource(R.string.sign_in_social))
-    TextButton({ onOpenWeb("account/security") }) { Text(stringResource(R.string.open_security)) }
+    TextButton({ onOpenWeb("account/security") }, LineUp) { Text(stringResource(R.string.open_security)) }
 }
 
 @Composable
@@ -163,9 +166,15 @@ private fun ColumnScope.Orders(orders: Load<List<AccountOrder>>, onRefresh: () -
             orders.data.forEach { order ->
                 Card({ onOpen(order.id) }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val name = listOfNotNull(
+                            order.placedAt?.let { shopDay(it, vi) },
+                            if (vi) order.nameVi else order.nameEn,
+                            if (order.itemCount > 0) pluralStringResource(R.plurals.items_count, order.itemCount, order.itemCount) else null,
+                        ).joinToString(" · ")
+                        if (name.isNotEmpty()) Text(name)
                         Text(orderState(order.state, order.cancelled), style = MaterialTheme.typography.titleMedium)
                         Text(formatMoney(order.totalMinor, order.currency, vi))
-                        Soft(order.id)
+                        Soft(if (name.isEmpty()) order.id else stringResource(R.string.order_id, order.id))
                     }
                 }
             }

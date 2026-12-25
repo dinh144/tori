@@ -119,4 +119,16 @@ class CartTest {
         model.loadCards("en")
         assertEquals(listOf("GET /api/products?locale=en&offset=0&limit=100", "GET /api/products?locale=en&offset=100&limit=100"), shop.asked)
     }
+
+    @Test
+    fun `a workshop service gets its name, not the shop's code`() {
+        shop.answers["GET /api/services"] = {
+            shop.reply("""{"services":[{"code":"quick-check","name_vi":"Kiểm tra nhanh","name_en":"Quick check"}],"stores":[]}""")
+        }
+        shop.answers["GET /api/cart"] = {
+            shop.reply("""{"checkout_id":"c1","revision":1,"lines":[],"services":[{"id":"v1","service":"quick-check","starts_at":"2026-12-28T03:00:00Z"}]}""")
+        }
+        val model = CartViewModel(shop.api()).apply { refresh() }
+        assertEquals("Quick check", model.state.await { it.services.isNotEmpty() }.services["quick-check"]?.nameEn)
+    }
 }

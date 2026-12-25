@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -49,6 +50,12 @@ class CatalogueScreenTest {
         rule.onNodeWithText("Out of stock").assertIsDisplayed()
         rule.onNodeWithText("Sample Road 2").performClick()
         assertEquals("sample-road", opened)
+    }
+
+    @Test
+    fun `a bike without a photo gets a quiet stand-in`() {
+        show(catalogue())
+        rule.onAllNodesWithContentDescription("No photo yet", useUnmergedTree = true).assertCountEquals(3)
     }
 
     @Test

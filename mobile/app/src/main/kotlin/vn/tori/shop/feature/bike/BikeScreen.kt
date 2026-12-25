@@ -72,6 +72,7 @@ import vn.tori.shop.ui.common.Loading
 import vn.tori.shop.ui.common.RateCredit
 import vn.tori.shop.ui.common.ShopImage
 import vn.tori.shop.ui.common.Soft
+import vn.tori.shop.ui.common.formatVnd
 import vn.tori.shop.ui.common.isVietnamese
 import vn.tori.shop.ui.common.pageBar
 import vn.tori.shop.ui.common.priceText
@@ -223,7 +224,7 @@ private fun Wheel(
                 }
                 if (variant.purchasable) {
                     buy(variant)
-                    state.nearby.data?.let { Promises(it, variant.pickupOnly) }
+                    state.nearby.data?.let { Promises(it, variant.pickupOnly, bike.cardLimitVnd?.takeIf { limit -> (variant.priceVnd ?: 0) > limit }) }
                     Promise(R.string.returns, stringResource(R.string.returns_text))
                 }
                 // Also for a size that is sold out: a store may have another one to try.
@@ -276,15 +277,17 @@ private fun Sizes(bike: BikeDetail, sizes: Question, variant: Variant, moved: Mo
     }
 }
 
+/** [passedLimit] is the sum above which the shop takes a deposit, when this price is above it. */
 @Composable
-private fun Promises(nearby: Nearby, pickupOnly: Boolean) {
+private fun Promises(nearby: Nearby, pickupOnly: Boolean, passedLimit: Long?) {
     val vi = isVietnamese()
     val soonest = nearby.soonest
     Promise(
         R.string.pickup,
         if (soonest == null) stringResource(R.string.pickup_none) else stringResource(R.string.pickup_from, shopTime(soonest.slot!!, vi), soonest.store.name(vi)),
     )
-    if (pickupOnly) Promise(R.string.pickup_only, stringResource(R.string.pickup_only_text))
+    if (passedLimit != null) Promise(R.string.pickup_only, stringResource(R.string.deposit_rule, formatVnd(passedLimit, vi)))
+    else if (pickupOnly) Promise(R.string.pickup_only, stringResource(R.string.pickup_only_text))
     else Promise(R.string.delivery, nearby.leadDays?.let { pluralStringResource(R.plurals.delivery_from, it, it) } ?: stringResource(R.string.delivery_none))
 }
 

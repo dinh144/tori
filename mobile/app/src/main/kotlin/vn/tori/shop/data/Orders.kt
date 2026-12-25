@@ -14,7 +14,8 @@ fun unitName(order: OrderDetail, unitId: String, vi: Boolean): String {
 
 /** What a parcel holds, for an order with more than one. */
 fun goodsIn(order: OrderDetail, parcel: Shipment, vi: Boolean): String = order.lines.mapNotNull { line ->
-    val count = order.units.count { it.lineId == line.id && it.shipmentId == parcel.id }
+    // Goods given back or swapped keep their parcel; a cancelled parcel lists what it held.
+    val count = order.units.count { it.lineId == line.id && it.shipmentId == parcel.id && (it.disposition == "active" || parcel.status == "cancelled") }
     if (count == 0) null else "$count × " + listOf(line.name, optionText(line.options, vi)).filter(String::isNotEmpty).joinToString(" · ")
 }.joinToString()
 

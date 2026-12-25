@@ -16,6 +16,7 @@ import vn.tori.shop.data.api.Profile
 import vn.tori.shop.data.api.ToriApi
 import vn.tori.shop.data.api.data
 import vn.tori.shop.data.api.load
+import kotlin.reflect.KMutableProperty0
 
 data class AccountState(
     /** Ready with null for a visitor who has not signed in. */
@@ -27,8 +28,17 @@ data class AccountState(
     val error: LoadError? = null,
 )
 
-/** [onSession] runs after every sign-in and sign-out, because the cart then belongs to somebody else. */
-class AccountViewModel(private val api: ToriApi, private val onSignOut: () -> Unit = {}, private val onSession: () -> Unit) : ViewModel() {
+/**
+ * [owner] is the address of who signed in last on this phone, kept when the app closes: a session can end meanwhile.
+ * [onSession] runs after every sign-in and sign-out, because the cart then belongs to somebody else.
+ */
+class AccountViewModel(
+    private val api: ToriApi,
+    owner: KMutableProperty0<String?>,
+    private val onSignOut: () -> Unit = {},
+    private val onSession: () -> Unit,
+) : ViewModel() {
+    private var owner by owner
     private val mutableState = MutableStateFlow(AccountState())
     val state: StateFlow<AccountState> = mutableState.asStateFlow()
 
@@ -43,12 +53,19 @@ class AccountViewModel(private val api: ToriApi, private val onSignOut: () -> Un
         job = viewModelScope.launch {
             val answer = load { api.me() }
             if (answer is Load.Failed && answer.error == LoadError.SIGN_IN) {
+                // The same as a sign-out, unless nobody was signed in: a visitor keeps the visits.
+                if (handOver(null)) onSession()
                 mutableState.update { AccountState(profile = Load.Ready(null), error = it.error) }
                 return@launch
             }
             if (answer is Load.Failed && state.value.profile.data != null) {
                 mutableState.update { it.copy(error = answer.error) }
                 return@launch
+            }
+            if (answer is Load.Ready && handOver(answer.data.email)) {
+                // Somebody else signed in on the shop's page inside the app.
+                mutableState.value = AccountState()
+                onSession()
             }
             mutableState.update { it.copy(profile = answer, error = null) }
             // The shop keeps no orders for its own staff.
@@ -61,6 +78,24 @@ class AccountViewModel(private val api: ToriApi, private val onSignOut: () -> Un
         }
     }
 
+    /** The shop's page inside the app signed somebody out. */
+    fun ended() {
+        job?.cancel()
+        mutableState.value = AccountState()
+        onSignOut()
+        owner = null
+        onSession()
+        refresh()
+    }
+
+    /** From now on this is the phone of [email], or of nobody. True when what the phone kept for the one before is gone. */
+    private fun handOver(email: String?): Boolean {
+        val other = owner != null && owner != email
+        if (other) onSignOut()
+        owner = email
+        return other
+    }
+
     fun signIn(email: String, password: String) = change {
         // The server trims and lowers the address itself.
         api.signIn(Credentials(email, password))
@@ -68,7 +103,6 @@ class AccountViewModel(private val api: ToriApi, private val onSignOut: () -> Un
 
     fun signOut() = change {
         api.signOut()
-        onSignOut()
         null
     }
 
@@ -82,6 +116,7 @@ class AccountViewModel(private val api: ToriApi, private val onSignOut: () -> Un
                 mutableState.update { it.copy(busy = false, error = answer.error) }
                 return@launch
             }
+            handOver(answer.data?.email)
             // First, so that no page shows the new account beside the old cart.
             onSession()
             mutableState.value = AccountState(profile = answer)

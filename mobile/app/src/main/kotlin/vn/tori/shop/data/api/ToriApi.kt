@@ -59,6 +59,10 @@ interface ToriApi {
     @GET("api/products/{slug}")
     suspend fun product(@Path("slug") slug: String, @Query("locale") locale: String): BikeDetail
 
+    /** The workshop's paid services, by name. */
+    @GET("api/services")
+    suspend fun services(): Services
+
     @GET("api/stores")
     suspend fun stores(): List<Store>
 
@@ -171,6 +175,8 @@ data class BikeDetail(
     val specs: JsonObject,
     @SerialName("usd_rate") val usdRate: UsdRate?,
     val variants: List<Variant>,
+    /** Above this sum the shop takes a deposit and does not deliver. */
+    @SerialName("card_limit_vnd") val cardLimitVnd: Long? = null,
 )
 
 /** A photo the shop's staff added; [alt] says what it shows. */
@@ -228,6 +234,8 @@ data class Cart(
     val lines: List<CartLine>,
     val services: List<CartService> = emptyList(),
     @SerialName("usd_rate") val usdRate: UsdRate? = null,
+    /** Above this sum the shop takes a deposit and does not deliver. */
+    @SerialName("card_limit_vnd") val cardLimitVnd: Long? = null,
 ) {
     val count get() = lines.sumOf { it.quantity } + services.size
 }
@@ -256,6 +264,13 @@ data class CartLine(
 data class LineStock(val available: Int)
 
 @Serializable
+data class Services(val services: List<Service>)
+
+@Serializable
+data class Service(val code: String, @SerialName("name_vi") val nameVi: String, @SerialName("name_en") val nameEn: String)
+
+/** [service] is the shop's code, not a name to show. */
+@Serializable
 data class CartService(val id: String, val service: String, @SerialName("starts_at") val startsAt: String)
 
 @Serializable
@@ -278,6 +293,11 @@ data class AccountOrder(
     val cancelled: Boolean,
     val currency: String,
     @SerialName("total_minor") val totalMinor: Long,
+    @SerialName("placed_at") val placedAt: String? = null,
+    /** The first item, and how many there are. */
+    @SerialName("name_vi") val nameVi: String? = null,
+    @SerialName("name_en") val nameEn: String? = null,
+    @SerialName("item_count") val itemCount: Int = 0,
 )
 
 @Serializable
@@ -290,6 +310,7 @@ data class OrderDetail(
     @SerialName("placed_at") val placedAt: String?,
     val currency: String,
     @SerialName("total_minor") val totalMinor: Long,
+    @SerialName("payment_status") val paymentStatus: String,
     @SerialName("fee_minor") val feeMinor: Long,
     val cash: Cash?,
     @SerialName("pickup_store_id") val pickupStoreId: Int?,
@@ -301,10 +322,28 @@ data class OrderDetail(
     val workshop: List<WorkshopVisit>,
     val refunds: List<Refund>,
     val aftercare: Aftercare,
+    /** Until when the shop waits for the money. */
+    val deadline: String? = null,
+    @SerialName("discount_minor") val discountMinor: Long = 0,
+    @SerialName("reward_minor") val rewardMinor: Long = 0,
+    @SerialName("trade_in_minor") val tradeInMinor: Long = 0,
+    /** Agreed at checkout; [cash] is empty until it is paid. */
+    @SerialName("deposit_minor") val depositMinor: Long = 0,
+    @SerialName("trade_in_refusal") val tradeInRefusal: TradeInRefusal? = null,
 )
 
+/** Why the store kept the new bike, in the words of its staff. */
 @Serializable
-data class Cash(val method: String, val state: String, @SerialName("amount_minor") val amountMinor: Long)
+data class TradeInRefusal(val reason: String, @SerialName("credit_kept") val creditKept: Boolean)
+
+/** [amountMinor] is what is left to pay after the deposit. */
+@Serializable
+data class Cash(
+    val method: String,
+    val state: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    @SerialName("deposit_minor") val depositMinor: Long = 0,
+)
 
 @Serializable
 data class Pickup(val state: String, @SerialName("starts_at") val startsAt: String?, val ready: Boolean)
@@ -317,6 +356,7 @@ data class OrderUnit(
     val id: String,
     @SerialName("line_id") val lineId: String,
     @SerialName("shipment_id") val shipmentId: String? = null,
+    val disposition: String = "active",
 )
 
 @Serializable
@@ -325,15 +365,29 @@ data class Shipment(
     val status: String,
     @SerialName("promised_on") val promisedOn: String,
     val tracking: String?,
-    /** Visits at the door where nobody took a parcel that is paid in cash. */
+    /** Visits at the door where nobody took the parcel, paid by card or in cash. */
     @SerialName("cash_delivery_attempts") val missed: Int,
+    @SerialName("store_id") val storeId: Int? = null,
 )
 
 @Serializable
-data class WorkshopVisit(val id: String, val name: String, @SerialName("starts_at") val startsAt: String, val state: String)
+data class WorkshopVisit(
+    val id: String,
+    val name: String,
+    @SerialName("starts_at") val startsAt: String,
+    val state: String,
+    @SerialName("name_vi") val nameVi: String = "",
+    @SerialName("name_en") val nameEn: String = "",
+) {
+    fun name(vi: Boolean) = (if (vi) nameVi else nameEn).ifEmpty { name }
+}
 
 @Serializable
-data class Refund(@SerialName("amount_minor") val amountMinor: Long, val status: String)
+data class Refund(
+    @SerialName("amount_minor") val amountMinor: Long,
+    val status: String,
+    @SerialName("includes_delivery_fee") val includesDeliveryFee: Boolean = false,
+)
 
 @Serializable
 data class Aftercare(
@@ -412,6 +466,8 @@ data class Trip(
     @SerialName("remaining_seconds") val remainingSeconds: Int,
     @SerialName("failed_at") val failedAt: String?,
     @SerialName("failed_reason") val failedReason: String?,
+    /** "real" has a quarter of an hour of play, "demo" is a quick show. */
+    val pace: String = "demo",
 )
 
 /** [at] is null for a step that has not begun. */

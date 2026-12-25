@@ -16,7 +16,6 @@ import vn.tori.shop.data.api.load
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
-import java.time.OffsetDateTime
 import java.util.Locale
 
 private class Part(val vi: String, val en: String, vararg names: String) {
@@ -102,7 +101,7 @@ suspend fun nearby(api: ToriApi, sku: String, now: Instant = Instant.now(), bike
                 store,
                 count = stock?.let { it.entries.find { entry -> entry.sku == sku }?.available ?: 0 },
                 slot = slots.await().orEmpty().filter { it.available > 0 }
-                    .map { OffsetDateTime.parse(it.startsAt).toInstant() }.filter { it >= ready }.minOrNull(),
+                    .mapNotNull { instantOf(it.startsAt) }.filter { it >= ready }.minOrNull(),
             )
         }
     }.awaitAll()

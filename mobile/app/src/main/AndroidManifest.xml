@@ -18,10 +18,10 @@
         android:name=".App"
         android:theme="@style/Theme.Tori">
         <meta-data android:name="com.google.ar.core" android:value="optional" />
-        <!-- Turning or folding the phone must not build the web checkout anew: a typed form or a running payment would be lost. -->
+        <!-- Turning or folding the phone, or its dark theme in the evening, must not build the web checkout anew: a typed form or a running payment would be lost. -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

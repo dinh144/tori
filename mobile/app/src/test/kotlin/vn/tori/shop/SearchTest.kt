@@ -11,7 +11,7 @@ class SearchTest {
 
     @Test
     fun `words are found without accents, in any order and in the maker's name`() {
-        assertEquals(listOf("sample-city", "sample-road"), found("xe đ")) // "Xe đô thị" and "Xe đường trường"
+        assertEquals(listOf("sample-road", "sample-gravel"), found("sample duong")) // "Đường trường" and "Đường sỏi"
         assertEquals(listOf("sample-road"), found(" ROAD  sample"))
         assertEquals(listOf("helmet"), found("fizik mu"))
         assertEquals(emptyList<String>(), found("sample fizik"))

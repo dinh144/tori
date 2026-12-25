@@ -6,6 +6,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -13,20 +15,25 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import vn.tori.shop.data.Visit
 import vn.tori.shop.data.api.AccountOrder
 import vn.tori.shop.data.api.Aftercare
 import vn.tori.shop.data.api.Cash
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
+import vn.tori.shop.data.api.OrderDetail
 import vn.tori.shop.data.api.Pickup
 import vn.tori.shop.data.api.Profile
+import vn.tori.shop.data.api.ReturnClaim
+import vn.tori.shop.data.api.TripStep
 import vn.tori.shop.data.api.WorkshopVisit
 import vn.tori.shop.data.visitOf
 import vn.tori.shop.feature.account.AccountScreen
@@ -75,6 +82,17 @@ class AccountScreenTest {
         assertEquals(listOf("an@example.test/a long password", "account/signup"), done)
     }
 
+    // Only the native mode knows how wide words are; a narrow button centres them.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the links to the website line up with the texts`() {
+        show(AccountState(Load.Ready(null)))
+        val text = rule.onNodeWithText("Do you use Google or Facebook", substring = true).getUnclippedBoundsInRoot().left
+        listOf("Forgot your password?", "Create an account on the website", "Set a password on the website").forEach {
+            rule.onNodeWithText(it, useUnmergedTree = true).assertLeftPositionInRootIsEqualTo(text)
+        }
+    }
+
     @Test
     fun `a wrong password says so`() {
         show(AccountState(Load.Ready(null), error = LoadError.SIGN_IN))
@@ -118,16 +136,32 @@ class AccountScreenTest {
     }
 
     @Test
+    fun `a refund says when the delivery fee is in it`() {
+        show(OrderState(Load.Ready(sent(""""refunds":[{"amount_minor":50000,"status":"succeeded","includes_delivery_fee":true},{"amount_minor":70000,"status":"succeeded","includes_delivery_fee":false}]"""))))
+        said("₫50,000 · Refunded · Includes delivery fee")
+        rule.onNodeWithText("₫70,000 · Refunded").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "+vi")
+    fun `a refund says so in Vietnamese too`() {
+        show(OrderState(Load.Ready(sent(""""refunds":[{"amount_minor":50000,"status":"succeeded","includes_delivery_fee":true},{"amount_minor":70000,"status":"succeeded","includes_delivery_fee":false}]"""))))
+        said("Đã hoàn tiền · Bao gồm phí giao hàng")
+    }
+
+    @Test
     fun `an unpaid order leads back to the payment page`() {
-        show(OrderState(Load.Ready(order.copy(state = "pending"))))
-        rule.onNodeWithText("Resume card payment").performClick()
+        show(OrderState(Load.Ready(order.copy(state = "pending", paymentStatus = "unpaid"))))
+        said("Not paid")
+        said("If you have not paid, click Resume card payment. Do not place another order.")
+        rule.onNode(hasText("Resume card payment") and hasClickAction()).performClick()
         assertEquals(listOf("pay"), done)
     }
 
     @Test
     fun `a pickup shows the store, its time by the shop's clock and the cash to bring`() {
         val pickup = order.copy(
-            cash = Cash("cash_pickup", "cash_due", 13_330_000), pickupStoreId = 2, shipments = emptyList(),
+            cash = Cash("cash_pickup", "cash_due", 430_000), pickupStoreId = 2, shipments = emptyList(),
             appointment = Pickup("booked", "2026-12-28T03:00:00Z", ready = true),
         )
         show(OrderState(Load.Ready(pickup), stores[1]))
@@ -226,5 +260,214 @@ class AccountScreenTest {
     fun `TalkBack can jump to the title of a page`() {
         show(AccountState(customer, Load.Ready(emptyList())))
         rule.onNode(hasText("Account") and isHeading()).assertIsDisplayed()
+    }
+
+    /** An order as the server sends it. */
+    private fun sent(more: String) = Json { ignoreUnknownKeys = true }.decodeFromString<OrderDetail>(orderJson(more))
+    private fun said(words: String) = rule.onNodeWithText(words, substring = true).performScrollTo().assertIsDisplayed()
+
+    @Test
+    fun `the total is explained by the fee, the discount, the points and the old bike`() {
+        show(OrderState(Load.Ready(sent(""""total_minor":1000000,"fee_minor":30000,"discount_minor":50000,"reward_minor":20000,"trade_in_minor":400000"""))))
+        said("Delivery fee: ₫30,000")
+        said("Discount: ₫50,000")
+        said("Points discount: ₫20,000")
+        said("Trade-in credit: ₫400,000")
+    }
+
+    @Test
+    fun `an order paid at the counter says until when the store waits`() {
+        show(OrderState(Load.Ready(sent(""""cash":{"method":"cash_pickup","state":"cash_due","amount_minor":500000},"deadline":"2026-12-28T03:00:00Z""""))))
+        said("Not paid yet. Pay ₫500,000 in cash when you receive the order.")
+        said("Pay at the counter of the pickup store by Mon 28/12, 10:00. After that the order is cancelled.")
+    }
+
+    @Test
+    fun `a paid deposit is not called unpaid, and only the rest is asked for`() {
+        show(
+            OrderState(
+                Load.Ready(
+                    sent(
+                        """"total_minor":100000000,"payment_status":"deposit_paid","deposit_minor":20000000,"deadline":"2026-12-28T03:00:00Z",
+                        "cash":{"method":"cash_pickup","state":"cash_due","amount_minor":80000000,"deposit_minor":20000000}""",
+                    ),
+                ),
+            ),
+        )
+        said("Deposit paid by card, the rest is due at the store")
+        said("Deposit of ₫20,000,000 paid. Pay the remaining ₫80,000,000 at the store.")
+        said("Deposit paid by card: ₫20,000,000")
+        said("Rest, paid at the store: ₫80,000,000")
+        rule.onNodeWithText("Not paid", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a payment that is being checked is not to be paid again`() {
+        show(OrderState(Load.Ready(sent(""""state":"checking","payment_status":"checking","total_minor":100000000,"deposit_minor":20000000"""))))
+        said("Wait for confirmation; do not pay again.")
+        // The headline has said it.
+        rule.onNodeWithText("Payment being checked").assertDoesNotExist()
+        rule.onNodeWithText("Resume card payment").assertDoesNotExist()
+        said("The deposit by card is ₫20,000,000, the remaining ₫80,000,000 is paid at the store.")
+    }
+
+    @Test
+    fun `an order says whether it is paid, in the words of the website`() {
+        val state = mutableStateOf(OrderState(Load.Ready(sent(""))))
+        rule.setContent { ToriTheme { OrderScreen(state.value, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        fun says(more: String, vararg words: String) {
+            state.value = OrderState(Load.Ready(sent(more)))
+            words.forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+        }
+        says(""""payment_status":"paid"""", "Paid", "No further payment is needed for this order.")
+        says(""""payment_status":"no_charge"""", "No payment needed", "This order does not require payment.")
+        says(""""payment_status":"partly_refunded"""", "Partly refunded", "The refunded amount is under Refunds below.")
+        says(""""payment_status":"refunded"""", "Refunded", "The money has been refunded.")
+        // The bank is asked again about an order that is already confirmed.
+        says(""""payment_status":"checking"""", "Payment being checked", "Wait for confirmation; do not pay again.")
+        val free = "You do not need to pay anything for this order."
+        says(""""payment_status":"unpaid","cancelled":true""", "Not paid", free)
+        says(""""payment_status":"unpaid","state":"closed"""", "Not paid", free)
+        says(""""payment_status":"unpaid","cash":{"method":"cash_delivery","state":"void","amount_minor":5}""", "Not paid", free)
+        // The amount to bring stands below; there is no card to pay with.
+        says(""""payment_status":"unpaid","cash":{"method":"cash_delivery","state":"cash_due","amount_minor":5}""", "Not paid")
+        rule.onNodeWithText("Resume card payment", substring = true).assertDoesNotExist()
+        rule.onNodeWithText(free).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a payment status from a newer server claims nothing`() {
+        show(OrderState(Load.Ready(sent(""""state":"pending","payment_status":"something_new""""))))
+        rule.onNodeWithText("Payment pending").assertIsDisplayed()
+        listOf("aid", "efunded", "something_new", "Resume card payment").forEach { rule.onNodeWithText(it, substring = true).assertDoesNotExist() }
+    }
+
+    @Test
+    fun `words from a newer server never break the page`() {
+        val time = "2026-12-28T03:00:00Z"
+        val state = OrderState(
+            Load.Ready(
+                sent(
+                    """"state":"new_state","payment_status":"new_status","pickup_store_id":9,"new_field":{"a":[1]},
+                    "cash":{"method":"new_method","state":"new_cash","amount_minor":5},
+                    "appointment":{"state":"new_pickup","starts_at":"$time","ready":false},
+                    "lines":[{"id":"l1","name":"Sample Bottle","options":{"new_option":"x"},"quantity":1}],
+                    "units":[{"id":"u1","line_id":"l1","shipment_id":"s1","disposition":"new_disposition"}],
+                    "shipments":[{"id":"s1","status":"new_parcel","promised_on":"2026-12-28","tracking":null,"cash_delivery_attempts":0}],
+                    "workshop":[{"id":"w1","name":"Quick check","starts_at":"$time","state":"new_visit"}],
+                    "refunds":[{"amount_minor":5,"status":"new_refund"}],
+                    "aftercare":{"return_claims":[{"unit_id":"u1","status":"new_claim","requested_at":"$time"}]}""",
+                ),
+            ),
+            deliveries = deliveries.copy(deliveries = deliveries.deliveries.map { it.copy(status = "new_ride", trip = it.trip.copy(state = "new_trip", step = "new_step", pace = "new_pace")) }),
+            warranty = Load.Ready(warranty.map { unit -> unit.copy(requests = unit.requests.map { it.copy(status = "new_request") }) }),
+        )
+        show(state)
+        listOf("new_state", "new_pickup", "new_parcel", "new_visit", "new_refund", "new_claim", "new_request").forEach(::said)
+    }
+
+    @Test
+    fun `a time the app cannot read is shown as it came`() {
+        show(
+            OrderState(
+                Load.Ready(
+                    sent(
+                        """"placed_at":"placed-raw","cash":{"method":"cash_pickup","state":"cash_due","amount_minor":5},"deadline":"until-raw",
+                        "appointment":{"state":"booked","starts_at":"pickup-raw","ready":false},
+                        "lines":[{"id":"l1","name":"Sample Bottle","options":{},"quantity":1}],
+                        "units":[{"id":"u1","line_id":"l1","shipment_id":"s1","disposition":"kept"}],
+                        "shipments":[{"id":"s1","status":"shipped","promised_on":"day-raw","tracking":null,"cash_delivery_attempts":0}],
+                        "workshop":[{"id":"w1","name":"Quick check","starts_at":"visit-raw","state":"booked"}],
+                        "aftercare":{"return_claims":[{"unit_id":"u1","status":"requested","requested_at":"Then-raw"}]}""",
+                    ),
+                ),
+                deliveries = deliveries.copy(serverTime = "now-raw", deliveries = deliveries.deliveries.map { it.copy(trip = it.trip.copy(steps = listOf(TripStep("left", "left-raw")))) }),
+            ),
+        )
+        listOf("placed-raw", "until-raw", "pickup-raw", "day-raw", "visit-raw", "Then-raw", "left-raw").forEach(::said)
+        // No arrival can be worked out from it.
+        rule.onNodeWithText("now-raw", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a kept visit with a time the app cannot read is still listed`() {
+        show(AccountState(Load.Ready(null)), visits = listOf(visitOf(booking.copy(startsAt = "visit-raw"))))
+        rule.onNodeWithText("visit-raw", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a parcel that came back says what happens to the money, by card and in cash`() {
+        fun parcel(status: String, missed: Int, cash: Boolean) = OrderState(
+            Load.Ready(order.copy(cash = Cash("cash_delivery", "cash_due", 430_000).takeIf { cash }, shipments = listOf(order.shipments[0].copy(status = status, missed = missed)))),
+        )
+        val state = mutableStateOf(parcel("returning", 2, cash = false))
+        rule.setContent { ToriTheme { OrderScreen(state.value, {}, {}, {}, {}, {}, {}, {}, {}) } }
+        said("Once it is back at the store, what you paid for its items is refunded; the delivery fee is not.")
+        state.value = parcel("returned", 2, cash = false)
+        said("The parcel is back at the store. What you paid for its items is refunded; the delivery fee is not.")
+        state.value = parcel("shipped", 1, cash = false)
+        said("the parcel goes back to the store and its items are refunded, without the delivery fee.")
+        rule.onNodeWithText("nothing to pay", substring = true).assertDoesNotExist()
+        state.value = parcel("returned", 2, cash = true)
+        said("we will not send it again. You have nothing to pay.")
+        state.value = parcel("shipped", 1, cash = true)
+        said("the order is cancelled and you have nothing to pay.")
+        rule.onNodeWithText("the delivery fee", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an order that ended because of the old bike says why`() {
+        val refusal = """"trade_in_refusal":{"problem":"not_as_quoted","reason":"The frame is cracked","credit_kept":false}"""
+        show(OrderState(Load.Ready(sent(""""cancelled":true,$refusal"""))))
+        said("Reason: The frame is cracked")
+        said("The trade-in credit has ended.")
+    }
+
+    @Test
+    fun `a parcel does not list what was given back`() {
+        show(
+            OrderState(
+                Load.Ready(
+                    sent(
+                        """"lines":[{"id":"l1","name":"Bottle","options":{},"quantity":2}],
+                        "units":[{"id":"u1","line_id":"l1","shipment_id":"s1","disposition":"active"},{"id":"u2","line_id":"l1","shipment_id":"s1","disposition":"restored"}],
+                        "shipments":[{"id":"s1","status":"delivered","promised_on":"2026-12-28","tracking":null,"cash_delivery_attempts":0},
+                        {"id":"s2","status":"preparing","promised_on":"2026-12-28","tracking":null,"cash_delivery_attempts":0}]""",
+                    ),
+                ),
+            ),
+        )
+        said("1 × Bottle")
+    }
+
+    @Test
+    fun `a real ride has a quarter of an hour of play`() {
+        val slow = deliveries.deliveries[0].let { it.copy(trip = it.trip.copy(pace = "real")) }
+        show(orderState.copy(deliveries = deliveries.copy(deliveries = listOf(slow))))
+        said("Expected at 10:40 – 10:55")
+    }
+
+    @Test
+    fun `an approved return names the store that takes it`() {
+        val approved = order.copy(
+            shipments = listOf(order.shipments[0].copy(storeId = 2)),
+            aftercare = Aftercare(claims = listOf(ReturnClaim("u1", "approved", "2026-12-24T19:00:00Z"))),
+        )
+        show(OrderState(Load.Ready(approved), stores = stores))
+        said("Approved, bring the item to Hanoi")
+    }
+
+    @Test
+    fun `a workshop visit has its name in the language of the app`() {
+        show(OrderState(Load.Ready(sent(""""workshop":[{"id":"w1","name":"Kiểm tra nhanh","name_vi":"Kiểm tra nhanh","name_en":"Quick check","starts_at":"2026-12-28T03:00:00Z","state":"completed"}]"""))))
+        said("Quick check")
+    }
+
+    @Test
+    fun `an order in the list is named by its day and its goods`() {
+        val named = AccountOrder("o1", "kept", false, "VND", 500_000, "2026-12-24T18:30:00Z", "Bình nước", "Sample Bottle", 3)
+        show(AccountState(customer, Load.Ready(listOf(named))))
+        said("25/12/2026 · Sample Bottle · 3 items")
+        said("Order reference: o1")
     }
 }

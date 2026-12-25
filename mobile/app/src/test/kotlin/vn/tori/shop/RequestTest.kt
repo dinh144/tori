@@ -129,4 +129,17 @@ class RequestTest {
         assertEquals(Outcome.REFUSED, state.outcome)
         assertEquals(emptyList<String>(), state.units(Ask.FAULTY))
     }
+
+    @Test
+    fun `opened again, the page asks anew and no longer speaks of the last request`() {
+        val model = model()
+        model.choose(Ask.WARRANTY)
+        model.send("The frame creaks")
+        assertEquals(Outcome.SENT, model.settled().outcome)
+        shop.answers["GET /api/orders/o1"] = { shop.reply(orderJson(""""revision":9""")) }
+        model.refresh()
+        val state = model.settled()
+        assertNull(state.outcome)
+        assertEquals(9, (state.order as Load.Ready).data.revision)
+    }
 }

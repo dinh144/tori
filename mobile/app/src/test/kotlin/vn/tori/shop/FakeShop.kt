@@ -5,7 +5,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
@@ -17,8 +16,13 @@ import org.junit.rules.ExternalResource
 import vn.tori.shop.data.api.toriApi
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** A server on this computer that answers each call, such as "GET /api/cart", with what the test gave it. */
 @OptIn(ExperimentalCoroutinesApi::class)
+private val main = lazy { Dispatchers.setMain(Dispatchers.Unconfined) }
+
+/** Set once for all tests: a call that one test left behind may still use it when the next begins, and a change then fails. */
+fun startMain() = main.value
+
+/** A server on this computer that answers each call, such as "GET /api/cart", with what the test gave it. */
 class FakeShop : ExternalResource() {
     private val server = MockWebServer()
     val answers = mutableMapOf<String, () -> MockResponse>()
@@ -34,7 +38,7 @@ class FakeShop : ExternalResource() {
     fun refuse(code: String, status: Int = 409) = reply("""{"detail":{"code":"$code"}}""", status)
 
     override fun before() {
-        Dispatchers.setMain(Dispatchers.Unconfined)
+        startMain()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request
@@ -47,7 +51,6 @@ class FakeShop : ExternalResource() {
 
     override fun after() {
         close()
-        Dispatchers.resetMain()
     }
 
     fun close() = server.close()

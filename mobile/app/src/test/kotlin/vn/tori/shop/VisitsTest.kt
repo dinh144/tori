@@ -116,6 +116,18 @@ class VisitsTest {
     }
 
     @Test
+    fun `a visit with an unreadable time stays, without reminders, and the others keep theirs`() {
+        val visits = visits()
+        visits.remind(visit("odd", hours(48)).copy(startsAt = "soon"), on = true, now)
+        visits.remind(visit("a", hours(48)), on = true, now)
+        assertEquals(setOf("odd", "a"), visits.all.value.map { it.id }.toSet())
+        assertEquals(hours(24), alarm)
+        bookingAnswers("a", hours(48))
+        visits.remindAt(hours(24))
+        assertEquals(listOf("a"), told)
+    }
+
+    @Test
     fun `yesterday's visits and an unreadable list are left behind`() {
         saved = "{oops"
         val visits = visits()

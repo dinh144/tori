@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -131,7 +132,12 @@ private fun Wishes(
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Heading(R.string.ride_day)
-        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val scroll = rememberScrollState()
+        // The chosen day may be far along the row. Before the first layout the row has no width.
+        LaunchedEffect(state.day, scroll.maxValue) {
+            if (scroll.maxValue != Int.MAX_VALUE) scroll.animateScrollTo(scroll.maxValue * state.days.indexOf(state.day) / (state.days.size - 1))
+        }
+        Row(Modifier.horizontalScroll(scroll).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             state.days.forEach { day -> Choice(shopWeekday(day, vi), day == state.day, { onDay(day) }) }
         }
     }

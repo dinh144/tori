@@ -62,17 +62,18 @@ private val rate = UsdRate("ExchangeRate-API", "2026-12-01")
 
 val stores = listOf(Store(1, "hcm", "Thành phố Hồ Chí Minh", "Ho Chi Minh City"), Store(2, "hn", "Hà Nội", "Hanoi"))
 
+/** The names of the types are those of the server, see product_categories in backend/migrations. */
 fun cards(vi: Boolean = false) = listOf(
     BikeCard(
-        "sample-city", "Sample City 3", "city", if (vi) "Xe đô thị" else "City", null,
+        "sample-city", "Sample City 3", "city", if (vi) "Thành phố" else "City", null,
         12_900_000, 49_000, rate, 4, sizes = listOf("S", "M", "L"),
     ),
     BikeCard(
-        "sample-road", "Sample Road 2", "road", if (vi) "Xe đường trường" else "Road", null,
+        "sample-road", "Sample Road 2", "road", if (vi) "Đường trường" else "Road", null,
         24_500_000, 93_000, rate, 0, sizes = listOf("52", "54", "56"),
     ),
     BikeCard(
-        "sample-gravel", "Sample Gravel 1", "gravel", "Gravel", null,
+        "sample-gravel", "Sample Gravel 1", "gravel", if (vi) "Đường sỏi" else "Gravel", null,
         31_000_000, null, rate, 2, priceConverted = true, sizes = listOf("M"),
     ),
 )
@@ -118,9 +119,13 @@ val cart = Cart(
     usdRate = rate,
 )
 
-/** Two bottles were bought; one was swapped, and the parcel is on its way. */
+/** The photo and the type of what is in [cart]. */
+val cartCards = (cards() + BikeCard("sample-bottle", "Sample Bottle", "bottle", "Water bottles", null, 200_000, 800, rate, 5, kind = "accessory"))
+    .associateBy { it.slug }
+
+/** Two bottles were bought and one was swapped. The parcel still says "shipped", for the tests of the ride; see [orderOnItsWay]. */
 val order = OrderDetail(
-    "0b9c", 4, "kept", false, "2026-12-24T18:30:00Z", "VND", 13_330_000, 30_000, null, null, null, false,
+    "0b9c", 4, "kept", false, "2026-12-24T18:30:00Z", "VND", 430_000, "paid", 30_000, null, null, null, false,
     listOf(OrderLine("l1", "Sample Bottle", mapOf("finish" to "Clear"), 2)),
     listOf(OrderUnit("u1", "l1", "s1"), OrderUnit("u2", "l1", "s1")),
     listOf(Shipment("s1", "shipped", "2026-12-28", "T-1", 0)),
@@ -156,6 +161,12 @@ val warranty = listOf(
 )
 
 val orderState = OrderState(Load.Ready(order), deliveries = deliveries, warranty = Load.Ready(warranty))
+
+/** The same order before it arrived: nothing is received, swapped, refunded or asked for yet. */
+val orderOnItsWay = orderState.copy(
+    order = Load.Ready(order.copy(refunds = emptyList(), aftercare = Aftercare())),
+    warranty = Load.Ready(order.units.map { warranty[0].copy(unitId = it.id, receivedAt = null, requests = emptyList(), canRequest = false) }),
+)
 
 val rideBikes = listOf(
     TestRideBike(1, "SC3-Green-S", "Sample City 3", "Xe Sample City 3", "S", "Green", 1),

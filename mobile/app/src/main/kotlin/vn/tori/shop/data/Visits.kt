@@ -20,6 +20,14 @@ import vn.tori.shop.data.api.load
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
+
+/** What the server sent as a time, or null when this app cannot read it. */
+fun instantOf(time: String): Instant? = try {
+    OffsetDateTime.parse(time).toInstant()
+} catch (_: DateTimeParseException) {
+    null
+}
 
 /**
  * A time at a store that this phone keeps: the shop has no list of a visitor's test rides, and a reminder must work offline.
@@ -37,10 +45,11 @@ data class Visit(
     /** Seconds since 1970: reminders up to here are done. */
     val told: Long = 0,
 ) {
-    val start: Instant get() = OffsetDateTime.parse(startsAt).toInstant()
+    /** Null when it cannot be read: such a visit stays in the list, without reminders. */
+    val start: Instant? get() = instantOf(startsAt)
 
     /** The reminders that are still to come, a day and two hours before. */
-    val reminders get() = listOf(Duration.ofDays(1), Duration.ofHours(2)).map(start::minus).filter { it.epochSecond > told }
+    val reminders get() = listOf(Duration.ofDays(1), Duration.ofHours(2)).mapNotNull { start?.minus(it) }.filter { it.epochSecond > told }
 }
 
 fun visitOf(booking: Booking): Visit {
@@ -86,7 +95,7 @@ class Visits(read: () -> String?, private val write: (String) -> Unit, private v
     fun clear() = edit { emptyList() }
 
     fun planNext(now: Instant = Instant.now()) =
-        plan(all.value.filter { it.remind && it.start > now }.flatMap(Visit::reminders).minOrNull())
+        plan(all.value.filter { it.remind && (it.start ?: now) > now }.flatMap(Visit::reminders).minOrNull())
 
     /** Asks the shop about every visit: one may have been moved or cancelled on the website. */
     suspend fun refresh(api: ToriApi) = all.value.forEach { ask(api, it) }
@@ -105,7 +114,7 @@ class Visits(read: () -> String?, private val write: (String) -> Unit, private v
     /** An alarm can come again while the shop is still being asked; the second must see what the first told. */
     private val telling = Mutex()
 
-    private fun Visit.due(now: Instant) = remind && start > now && reminders.any { it <= now }
+    private fun Visit.due(now: Instant) = remind && (start ?: now) > now && reminders.any { it <= now }
 
     /** Without an answer the visit stays as it was. */
     private suspend fun ask(api: ToriApi, visit: Visit) {
@@ -124,7 +133,7 @@ class Visits(read: () -> String?, private val write: (String) -> Unit, private v
     @Synchronized
     private fun edit(change: (List<Visit>) -> List<Visit>) {
         val now = Instant.now()
-        val next = change(mutableAll.value).filter { it.start > now.minus(Duration.ofDays(1)) }.sortedBy { it.start }
+        val next = change(mutableAll.value).filter { (it.start ?: now) > now.minus(Duration.ofDays(1)) }.sortedBy { it.start }
         if (next == mutableAll.value) return
         mutableAll.value = next
         write(json.encodeToString(next))

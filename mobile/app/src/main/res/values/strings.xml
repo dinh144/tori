@@ -132,8 +132,38 @@
     <string name="order_refresh">Refresh status</string>
     <string name="order_web">Change, return or cancel on the shop\'s page</string>
     <string name="order_pay">Resume card payment</string>
-    <string name="order_pending_note">Payment is not confirmed. Do not place another order.</string>
+    <string name="payment_unpaid">Not paid</string>
+    <string name="payment_card">If you have not paid, click Resume card payment. Do not place another order.</string>
+    <string name="payment_closed">You do not need to pay anything for this order.</string>
+    <string name="payment_checking">Payment being checked</string>
+    <string name="payment_checking_note">Wait for confirmation; do not pay again.</string>
+    <string name="payment_deposit_paid">Deposit paid by card, the rest is due at the store</string>
+    <string name="payment_paid">Paid</string>
+    <string name="payment_paid_note">No further payment is needed for this order.</string>
+    <string name="payment_no_charge">No payment needed</string>
+    <string name="payment_no_charge_note">This order does not require payment.</string>
+    <string name="payment_partly_refunded">Partly refunded</string>
+    <string name="payment_partly_refunded_note">The refunded amount is under Refunds below.</string>
+    <string name="payment_refunded">Refunded</string>
+    <string name="payment_refunded_note">The money has been refunded.</string>
     <string name="order_cash">Not paid yet. Pay %1$s in cash when you receive the order.</string>
+    <string name="order_discount">Discount: %1$s</string>
+    <string name="order_points">Points discount: %1$s</string>
+    <string name="order_trade_in">Trade-in credit: %1$s</string>
+    <string name="order_cash_until">Pay at the counter of the pickup store by %1$s. After that the order is cancelled.</string>
+    <string name="order_cash_courier">The courier takes the cash before handing over the parcel.</string>
+    <string name="deposit_rule">Orders above %1$s: 10%% deposit online in Vietnamese dong, store pickup only, goods held 7 days.</string>
+    <string name="deposit_paid">Deposit of %1$s paid. Pay the remaining %2$s at the store. If you cancel before pickup or do not come in time, you get the whole deposit back.</string>
+    <string name="deposit_note">The deposit by card is %1$s, the remaining %2$s is paid at the store. The store holds the goods for 7 days from the moment the deposit is paid.</string>
+    <string name="deposit_back">You get the whole deposit of %1$s back and do not have to pay the rest.</string>
+    <string name="deposit_card">Deposit by card: %1$s</string>
+    <string name="deposit_card_paid">Deposit paid by card: %1$s</string>
+    <string name="deposit_rest">Rest, paid at the store: %1$s</string>
+    <string name="deposit_rest_paid">Paid at the store: %1$s</string>
+    <string name="refused_handover">The store cancelled this order when you came to collect the bike because of your old bike. Reason: %1$s</string>
+    <string name="refused_credit_kept">You can use the trade-in credit on another order while its quote is valid.</string>
+    <string name="refused_credit_ended">The trade-in credit has ended.</string>
+    <string name="the_store">the store</string>
     <string name="order_can_book">Choose a pickup time on the shop\'s page.</string>
     <string name="shipment_promised">expected %1$s</string>
     <string name="shipment_tracking">tracking %1$s</string>
@@ -164,6 +194,7 @@
     <string name="refund_checking">Verifying refund, not yet confirmed</string>
     <string name="refund_review">Refund not confirmed, the store is checking it</string>
     <string name="refund_done">Refunded</string>
+    <string name="refund_with_fee">Includes delivery fee</string>
     <string name="ride_title">Book a free test ride</string>
     <string name="ride_note">Free, 30 minutes, at the store. You do not need an account.</string>
     <string name="ride_none">No store has this bike to ride right now.</string>
@@ -193,6 +224,9 @@
     <string name="reminder_off">Notifications are off for this app. Turn them on in the phone\'s settings.</string>
     <string name="shipment_missed">We missed you on the first visit. We will try once more. If we miss you again, the order is cancelled and you have nothing to pay.</string>
     <string name="shipment_given_up">The parcel could not be delivered and we will not send it again. You have nothing to pay.</string>
+    <string name="shipment_returning_card">The parcel could not be delivered and we will not send it again. Once it is back at the store, what you paid for its items is refunded; the delivery fee is not.</string>
+    <string name="shipment_returned_card">The parcel is back at the store. What you paid for its items is refunded; the delivery fee is not.</string>
+    <string name="shipment_missed_card">We missed you on the first visit. We will try once more. If we miss you again, the parcel goes back to the store and its items are refunded, without the delivery fee.</string>
     <string name="trip_left">Just left the store</string>
     <string name="trip_step_left">Left the store</string>
     <string name="trip_on_way">On its way</string>
@@ -224,7 +258,7 @@
     <string name="warranty_repaired">Repaired</string>
     <string name="claims">Return and exchange requests</string>
     <string name="claim_requested">Awaiting review</string>
-    <string name="claim_approved">Approved, bring the item to the store</string>
+    <string name="claim_approved">Approved, bring the item to %1$s</string>
     <string name="claim_received">Received for inspection</string>
     <string name="claim_rejected">Rejected</string>
     <string name="claim_completed">Return completed</string>
@@ -263,6 +297,10 @@
     <plurals name="bikes_count">
         <item quantity="one">%1$d bike</item>
         <item quantity="other">%1$d bikes</item>
+    </plurals>
+    <plurals name="items_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
     </plurals>
     <plurals name="products_count">
         <item quantity="one">%1$d product</item>

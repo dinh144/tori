@@ -1,6 +1,5 @@
 package vn.tori.shop.feature.cart
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +24,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -37,12 +35,15 @@ import vn.tori.shop.R
 import vn.tori.shop.data.api.BikeCard
 import vn.tori.shop.data.api.Cart
 import vn.tori.shop.data.api.CartLine
+import vn.tori.shop.data.api.Service
 import vn.tori.shop.data.optionText
+import vn.tori.shop.ui.common.CardPhoto
 import vn.tori.shop.ui.common.Centred
+import vn.tori.shop.ui.common.LineUp
 import vn.tori.shop.ui.common.Loading
 import vn.tori.shop.ui.common.RateCredit
-import vn.tori.shop.ui.common.ShopImage
 import vn.tori.shop.ui.common.Soft
+import vn.tori.shop.ui.common.formatVnd
 import vn.tori.shop.ui.common.isVietnamese
 import vn.tori.shop.ui.common.PageTitle
 import vn.tori.shop.ui.common.pageBar
@@ -108,7 +109,7 @@ fun CartScreen(
                 Line(line, state.cards[line.productSlug], !state.busy, { onQuantity(line.sku, it) }, { onOpen(line) })
                 HorizontalDivider()
             }
-            Services(cart, !state.busy, onRemoveService)
+            Services(cart, state.services, !state.busy, onRemoveService)
             Summary(cart, state, onCheckout)
         }
     }
@@ -125,13 +126,10 @@ private fun Line(line: CartLine, card: BikeCard?, enabled: Boolean, onQuantity: 
     val name = line.name(vi)
     val converted = card?.priceConverted == true
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // The makers' photos have a white ground, in the dark theme too. The name beside it says what it shows.
-        Box(Modifier.size(88.dp, 66.dp).background(Color.White), Alignment.Center) {
-            card?.posterPath?.let { ShopImage(it, description = null, Modifier.fillMaxSize()) }
-        }
+        Box(Modifier.size(88.dp, 66.dp)) { card?.let { CardPhoto(it, Modifier.fillMaxSize()) } }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (line.productSlug == null) Text(name, style = MaterialTheme.typography.titleMedium)
-            else TextButton(onOpen) { Text(name, style = MaterialTheme.typography.titleMedium) }
+            else TextButton(onOpen, LineUp) { Text(name, style = MaterialTheme.typography.titleMedium) }
             optionText(line.options, vi).takeIf { it.isNotEmpty() }?.let { Soft(it) }
             Soft(if (line.available < line.quantity) stringResource(R.string.cart_stock) else stringResource(R.string.stock_items, line.available))
             if (line.weightGrams == null) Soft(stringResource(R.string.pickup_only) + ". " + stringResource(R.string.pickup_only_text))
@@ -165,21 +163,22 @@ private fun Step(sign: String, description: String, enabled: Boolean, onClick: (
     OutlinedButton(onClick, enabled = enabled) { Text(sign, Modifier.semantics { contentDescription = description }) }
 
 @Composable
-private fun Remove(name: String, enabled: Boolean, onClick: () -> Unit) {
+private fun Remove(name: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val description = stringResource(R.string.remove_item, name)
-    TextButton(onClick, enabled = enabled) { Text(stringResource(R.string.remove), Modifier.semantics { contentDescription = description }) }
+    TextButton(onClick, modifier, enabled) { Text(stringResource(R.string.remove), Modifier.semantics { contentDescription = description }) }
 }
 
 @Composable
-private fun Services(cart: Cart, enabled: Boolean, onRemove: (String) -> Unit) {
+private fun Services(cart: Cart, names: Map<String, Service>, enabled: Boolean, onRemove: (String) -> Unit) {
     if (cart.services.isEmpty()) return
     val vi = isVietnamese()
     Heading(stringResource(R.string.workshop))
     cart.services.forEach { service ->
+        val name = names[service.service]?.let { if (vi) it.nameVi else it.nameEn } ?: stringResource(R.string.workshop)
         Column {
-            Text(service.service)
+            Text(name)
             Soft(shopTime(service.startsAt, vi))
-            Remove(service.service, enabled) { onRemove(service.id) }
+            Remove(name, enabled, LineUp) { onRemove(service.id) }
         }
     }
 }
@@ -202,6 +201,9 @@ private fun Summary(cart: Cart, state: CartState, onCheckout: () -> Unit) {
         }
     }
     Soft(stringResource(R.string.subtotal_note))
+    // The server decides by the same sum, in either language.
+    cart.cardLimitVnd?.takeIf { limit -> cart.lines.sumOf { (it.unitVnd ?: 0) * it.quantity } > limit }
+        ?.let { Text(stringResource(R.string.deposit_rule, formatVnd(it, vi))) }
     RateCredit(cart.usdRate)
     val problems = cart.lines.mapNotNull { line ->
         val name = line.name(vi)

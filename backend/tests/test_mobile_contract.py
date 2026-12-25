@@ -14,6 +14,7 @@ copy = Path(__file__).parents[2] / "mobile/app/src/test/resources/openapi.json"
 paths = (
     "/api/bikes",
     "/api/bikes/{slug}",
+    "/api/services",
     "/api/stores",
     "/api/stock",
     "/api/zones",

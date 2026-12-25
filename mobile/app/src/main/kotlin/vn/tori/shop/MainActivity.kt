@@ -1,11 +1,11 @@
 package vn.tori.shop
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
+import android.webkit.CookieManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,13 +13,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,8 +42,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import vn.tori.shop.data.Visit
 import vn.tori.shop.data.api.BikeCard
+import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.assetUrl
 import vn.tori.shop.data.api.data
+import vn.tori.shop.data.api.signedOut
 import vn.tori.shop.data.pickupOf
 import vn.tori.shop.data.visitOf
 import vn.tori.shop.feature.account.AccountScreen
@@ -60,6 +62,7 @@ import vn.tori.shop.feature.cart.CartViewModel
 import vn.tori.shop.feature.catalogue.CatalogueScreen
 import vn.tori.shop.feature.catalogue.CatalogueViewModel
 import vn.tori.shop.feature.request.MAX_PHOTOS
+import vn.tori.shop.feature.request.Outcome
 import vn.tori.shop.feature.request.RequestScreen
 import vn.tori.shop.feature.request.RequestViewModel
 import vn.tori.shop.feature.request.smallPhoto
@@ -70,6 +73,7 @@ import vn.tori.shop.feature.visit.TestRideViewModel
 import vn.tori.shop.feature.visit.VisitScreen
 import vn.tori.shop.feature.visit.VisitViewModel
 import vn.tori.shop.feature.web.WebScreen
+import vn.tori.shop.feature.web.openInBrowser
 import vn.tori.shop.ui.common.Tab
 import vn.tori.shop.ui.common.Tabs
 import vn.tori.shop.ui.common.shopToday
@@ -83,6 +87,12 @@ class MainActivity : AppCompatActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) opened = intent.getStringExtra(EXTRA_VISIT)
         setContent { ToriTheme { ToriNav(opened, onOpened = { opened = null }) } }
+    }
+
+    /** The dark theme comes without a new start, see the manifest; the icons in the phone's own bars have to follow it. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge()
     }
 
     /** The visit of a tapped reminder, until its page is open. */
@@ -131,7 +141,7 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
     val app = context.applicationContext as App
     val api = app.api
     val cart = viewModel { CartViewModel(api) }
-    val account = viewModel { AccountViewModel(api, onSignOut = app.visits::clear, onSession = cart::restart) }
+    val account = viewModel { AccountViewModel(api, app::owner, onSignOut = app::forgetVisits, onSession = cart::restart) }
     val cartState by cart.state.collectAsStateWithLifecycle()
 
     val backStack = rememberNavBackStack(Main(Tab.BIKES))
@@ -196,6 +206,11 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
                         VisitRoute(key.id, ::back, onOpenPage = { backStack.add(Web("/workshop/bookings/${Uri.encode(key.id)}", R.string.visit)) })
                     }
                     entry<Web> { key ->
+                        DisposableEffect(Unit) {
+                            fun cookies() = CookieManager.getInstance().getCookie(BuildConfig.ORIGIN)
+                            val before = cookies()
+                            onDispose { if (signedOut(before, cookies())) account.ended() }
+                        }
                         WebScreen(BuildConfig.ORIGIN, key.path, stringResource(R.string.api_locale), stringResource(key.title), ::back)
                     }
                 },
@@ -222,7 +237,7 @@ private fun CatalogueRoute(gear: Boolean, onOpen: (BikeCard) -> Unit, onOpen3dSa
         },
         onOpen = onOpen,
         // Until the shop's data has 3D models, testers need another way to reach 3D and AR.
-        onOpen3dSample = onOpen3dSample.takeIf { BuildConfig.DEBUG && !gear },
+        onOpen3dSample = onOpen3dSample.takeIf { BuildConfig.BUILD_TYPE != "release" && !gear },
     )
 }
 
@@ -325,6 +340,11 @@ private fun RequestRoute(orderId: String, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as App
     val model = viewModel(key = "request-$orderId") { RequestViewModel(app.api, orderId) { smallPhoto(app, it) } }
     val state by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        // Opened again: the order may be another one now. A request without an answer stays, to be sent again with its key.
+        val now = model.state.value
+        if (now.order !is Load.Loading && !now.busy && now.outcome != Outcome.UNSURE) model.refresh()
+    }
     // The phone's own photo page: the app sees only what is chosen there and needs no permission.
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { chosen ->
         if (chosen.isNotEmpty()) model.setPhotos(chosen.map(Uri::toString))
@@ -372,12 +392,5 @@ private fun VisitRoute(id: String, onBack: () -> Unit, onOpenPage: () -> Unit) {
     VisitScreen(state, onBack, model::refresh, onOpenPage, reminder = { state.data?.let { ReminderSwitch(app.visits, visitOf(it)) } })
 }
 
-/** In the phone's browser, where the links of the shop's mails open too. It does not share the app's sign-in. */
-private fun Context.openShopPage(path: String) {
-    val page = BuildConfig.ORIGIN.toUri().buildUpon().appendEncodedPath(path).build()
-    try {
-        CustomTabsIntent.Builder().build().launchUrl(this, page)
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(this, R.string.browser_none, Toast.LENGTH_LONG).show()
-    }
-}
+/** In the phone's browser, where the links of the shop's mails open too. */
+private fun Context.openShopPage(path: String) = openInBrowser(BuildConfig.ORIGIN.toUri().buildUpon().appendEncodedPath(path).build())

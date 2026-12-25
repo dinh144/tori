@@ -1,6 +1,5 @@
 package vn.tori.shop.feature.catalogue
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +40,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -57,11 +55,11 @@ import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.Store
 import vn.tori.shop.data.api.data
 import vn.tori.shop.data.sizeRange
+import vn.tori.shop.ui.common.CardPhoto
 import vn.tori.shop.ui.common.Choice
 import vn.tori.shop.ui.common.ErrorWithRetry
 import vn.tori.shop.ui.common.Loading
 import vn.tori.shop.ui.common.RateCredit
-import vn.tori.shop.ui.common.ShopImage
 import vn.tori.shop.ui.common.formatVnd
 import vn.tori.shop.ui.common.isVietnamese
 import vn.tori.shop.ui.common.PageTitle
@@ -215,11 +213,7 @@ private fun Active(label: String, onRemove: () -> Unit) {
 private fun BikeTile(bike: BikeCard, gear: Boolean, store: Store?, onClick: () -> Unit) {
     val vi = isVietnamese()
     Card(onClick, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        // The makers' photos have a white ground, in the dark theme too.
-        Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).background(Color.White), Alignment.Center) {
-            // The name right below already says what the picture shows.
-            bike.posterPath?.let { ShopImage(it, description = null, Modifier.fillMaxSize()) }
-        }
+        CardPhoto(bike, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Small(bike.categoryName)
             Text(bike.name, style = MaterialTheme.typography.titleMedium)

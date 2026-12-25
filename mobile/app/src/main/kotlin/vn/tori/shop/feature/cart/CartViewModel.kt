@@ -14,6 +14,7 @@ import vn.tori.shop.data.api.CartEdit
 import vn.tori.shop.data.api.CartVersion
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
+import vn.tori.shop.data.api.Service
 import vn.tori.shop.data.api.ToriApi
 import vn.tori.shop.data.api.data
 import vn.tori.shop.data.api.load
@@ -35,6 +36,8 @@ data class CartState(
     val adding: String? = null,
     /** Photo and price source of each product by its slug; the cart itself does not carry them. */
     val cards: Map<String, BikeCard> = emptyMap(),
+    /** Workshop services by their code. */
+    val services: Map<String, Service> = emptyMap(),
 )
 
 /** The rules of frontend/src/cart.tsx: one change at a time, and the server's answer is the cart. */
@@ -106,6 +109,9 @@ class CartViewModel(private val api: ToriApi) : ViewModel() {
             val notice = (after as? Load.Failed)?.let(::notice)
             val cart = if (notice?.refused == true) load { api.cart() }.data else after.data
             mutableState.update { it.copy(cart = cart, busy = false, notice = notice) }
+            if (cart?.services.isNullOrEmpty() || state.value.services.isNotEmpty()) return@launch
+            // Without an answer the page says "Workshop services" in their place.
+            load { api.services() }.data?.let { all -> mutableState.update { it.copy(services = all.services.associateBy(Service::code)) } }
         }
     }
 
