@@ -181,10 +181,10 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   const [ready, setReady] = useState(draft?.ready ?? false);
   const [chosenMethod, setMethod] = useState(draft?.method ?? "pickup");
   const [stores, setStores] = useState<Store[]>([]);
-  const [provinces, setProvinces] = useState<Province[]>([]);
+  const [provinces, setProvinces] = useState<Province[]>();
   const [store, setStore] = useState(draft?.store ?? "");
   const [provinceCode, setProvinceCode] = useState(draft?.province ?? "");
-  const province = provinces.find((place) => place.code === provinceCode) ?? null;
+  const province = provinces?.find((place) => place.code === provinceCode) ?? null;
   const [ward, setWard] = useState(draft?.ward ?? null);
   const [address, setAddress] = useState(draft?.address ?? "");
   const [codes, setCodes] = useState(draft?.codes ?? []);
@@ -565,7 +565,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
                 {slots.map((item) => <NativeSelectOption key={item.id} value={item.id}>{timestamp(item.starts_at, locale)}</NativeSelectOption>)}
               </NativeSelect></label>{hint("slot")}</> : <p role="status">{text.noSlots}</p>)}
             </> : <>
-              <PlacePicker key={locale} label={text.province} placeholder={text.placeSearch} empty={text.noPlace} field="province" places={provinces} name={provinceName}
+              <PlacePicker key={locale} label={text.province} placeholder={text.placeSearch} empty={text.noPlace} loading={text.loading} field="province" places={provinces} name={provinceName}
                 value={province} onChange={(place) => { setProvinceCode(place?.code ?? ""); setWard(null); if (place) fixed("province"); clearOffer(); }} {...mark("province")} />{hint("province")}
               {!!province?.wards.length && <PlacePicker key={province.code} label={text.ward} placeholder={text.placeSearch} empty={text.noPlace} field="ward" places={province.wards} name={String}
                 value={ward} onChange={(place) => { setWard(place); if (place) fixed("ward"); clearOffer(); }} {...mark("ward")} />}{hint("ward")}

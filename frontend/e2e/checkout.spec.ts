@@ -840,6 +840,43 @@ test("says that a bike without an official weight is pickup only before the deli
   await expect(page.getByRole("option", { name: "Giao hàng", exact: true })).toBeDisabled();
 });
 
+test("a province typed before the delivery areas have loaded is chosen when they arrive", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/zones", async (route) => { await held; await route.continue(); });
+  await addPickupItem(page);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cách nhận hàng" }).selectOption("delivery");
+  const province = page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" });
+  await province.fill("da nang");
+  await expect(page.getByText("Đang tải…", { exact: true })).toBeVisible();
+  await expect(page.getByText("Không tìm thấy", { exact: true })).toHaveCount(0);
+  await province.press("Enter");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(province).toHaveValue("da nang");
+  answer();
+  await expect(province).toHaveValue("Thành phố Đà Nẵng");
+  await expect(page.getByRole("combobox", { name: "Phường, xã hoặc đặc khu" })).toBeVisible();
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(province).toBeFocused();
+});
+
+test("text changed after Enter is not chosen when the delivery areas arrive", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/zones", async (route) => { await held; await route.continue(); });
+  await addPickupItem(page);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cách nhận hàng" }).selectOption("delivery");
+  const province = page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" });
+  await province.fill("da nang");
+  await province.press("Enter");
+  await province.fill("ho chi minh");
+  answer();
+  await expect(page.getByRole("option", { name: "Thành phố Hồ Chí Minh", exact: true })).toBeVisible();
+  await expect(province).toHaveValue("ho chi minh");
+});
+
 test("delivers a bike on the maker's weight for the model", async ({ page }) => {
   // The bike stays a photo: drawing its 3D model in software blocks the page past the wait for the cart.
   await page.emulateMedia({ reducedMotion: "reduce" });
