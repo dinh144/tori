@@ -152,6 +152,48 @@ def only_own_things(ctx: Any, response: Any, case: Any) -> None:
             )
 
 
+# The stores whose staff may change the thing that a desk route names.
+stores = {
+    "store_id": "SELECT id FROM stores WHERE id::text = :id",
+    "booking_id": "SELECT store_id FROM bookings WHERE id::text = :id",
+    "trade_in_id": "SELECT store_id FROM trade_ins WHERE id::text = :id",
+    "shipment_id": "SELECT store_id FROM shipments WHERE id::text = :id",
+    "transfer_id": "SELECT unnest(ARRAY[source_store_id, destination_store_id])"
+    " FROM transfers WHERE id::text = :id",
+    "claim_id": "SELECT coalesce(u.pickup_store_id, u.source_store_id)"
+    " FROM return_claims c JOIN order_units u ON u.id = c.unit_id"
+    " WHERE c.id::text = :id",
+    "order_id": "SELECT coalesce(u.pickup_store_id, u.source_store_id)"
+    " FROM order_units u JOIN order_lines l ON l.id = u.line_id"
+    " WHERE l.order_id::text = :id",
+}
+
+
+@schemathesis.check
+def staff_changes_only_own_store(ctx: Any, response: Any, case: Any) -> None:
+    if (
+        case.auth_identity != "staff"
+        or response.status_code >= 300
+        or case.operation.method.upper() == "GET"
+        or case.operation.label not in staff_only
+    ):
+        return
+    ids = case.path_parameters or {}
+    if (key := next((key for key in stores if key in ids), None)) is None:
+        return
+    with database_engine().connect() as db:
+        theirs = set(db.scalars(text(stores[key]), {"id": str(ids[key])}))
+        mine = db.scalar(
+            text("SELECT store_id FROM users WHERE email = :email"),
+            {"email": "aftercare-staff@example.test"},
+        )
+    if theirs and mine not in theirs:
+        raise AssertionError(
+            f"staff of store {mine} got {response.status_code} on "
+            f"{case.operation.label} of {key} {ids[key]}, which is of {theirs}"
+        )
+
+
 # Random ids only ever meet "not found", so the work behind a route stays untested. From
 # here on most requests of the fuzzing phase get ids, revisions and amounts that the
 # database holds now and that fit together. The rest of a request stays random.

@@ -292,7 +292,7 @@ jobs:
             config: schemathesis.toml
             flags: >-
               --auth-wfc-user staff
-              --checks not_a_server_error,response_schema_conformance,staff_refused_on_admin_operation
+              --checks not_a_server_error,response_schema_conformance,staff_refused_on_admin_operation,staff_changes_only_own_store
     services:
       postgres:
         image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
