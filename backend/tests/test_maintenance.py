@@ -73,6 +73,18 @@ def test_a_bike_that_comes_in_often_is_due_sooner_but_not_at_once() -> None:
     assert rare is not None and rare.interval_days == usual
 
 
+def test_days_are_those_of_vietnam() -> None:
+    # 18:30 in UTC is already the next day at the shop.
+    evening = datetime(2026, 1, 1, 18, 30, tzinfo=UTC)
+    handed, visited = (
+        service_due("city", evening, []),
+        service_due("city", bought, [evening]),
+    )
+    assert handed is not None and visited is not None
+    assert handed.due_on == date(2026, 1, 2) + timedelta(days=service_days["city"])
+    assert visited.last_visit_on == date(2026, 1, 2)
+
+
 def test_an_unknown_kind_of_bike_gets_no_date() -> None:
     assert service_due("cargo", bought, []) is None
 

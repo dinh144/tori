@@ -4,7 +4,7 @@ import { DemoLabel } from "./demo-label";
 
 export type NextServiceDue = {
   bike_unit_id: string; order_id: string; category: string; received_on: string; due_on: string | null; last_visit_on: string | null;
-  visits: number; usual_days: number | null; interval_days: number | null; overdue: boolean; unmatched_visits: number; free_service: boolean; demo: boolean;
+  visits: number; usual_days: number | null; interval_days: number | null; overdue: boolean; unmatched_visits: number; free_service: boolean; booked_visit: string | null; demo: boolean;
 };
 
 const kinds: Record<string, Record<Locale, string>> = {
@@ -31,11 +31,12 @@ export function NextService({ due, locale }: { due: NextServiceDue; locale: Loca
         {due.interval_days !== due.usual_days && (vi ? ` Xe đã vào xưởng ${due.visits} lần, dày hơn mức đó, nên lần này tính ${due.interval_days} ngày.`
           : ` This bike came in ${due.visits} times, more often than that, so we count ${due.interval_days} days.`)}</p>
     </> : <p>{vi ? "Xưởng chưa có mức thời gian cho loại xe này nên không đoán ngày." : "We have no service interval for this kind of bike, so we don’t guess a date."}</p>}
-    {due.unmatched_visits > 0 && <p>{vi ? `Tài khoản của bạn có nhiều xe. ${due.unmatched_visits} lần vào xưởng không ghi là xe nào nên chưa được tính.`
-      : `You have several bikes. Workshop visits that name no bike are not counted: ${due.unmatched_visits}.`}</p>}
+    {due.unmatched_visits > 0 && <p>{vi ? `Khi đó tài khoản của bạn có nhiều xe. ${due.unmatched_visits} lần vào xưởng không ghi là xe nào nên chưa được tính.`
+      : `You had several bikes at the time, so visits that name no bike are not counted: ${due.unmatched_visits}.`}</p>}
     <p><small>{vi ? "Đây là ước tính theo ngày, không phải kết quả kiểm tra xe và không bảo đảm xe an toàn. Thấy xe có gì lạ thì ngừng đi và mang xe tới xưởng."
       : "This is an estimate from dates, not an inspection, and no promise that the bike is safe. If something feels wrong, stop riding and bring it in."}</small></p>
-    {due.free_service ? <Link to={`/orders/${due.order_id}`}>{vi ? "Đặt lịch bảo dưỡng năm đầu miễn phí" : "Book the free first-year service"}</Link>
+    {due.booked_visit ? <Link to={`/workshop/bookings/${due.booked_visit}`}>{vi ? "Xem lịch bảo dưỡng năm đầu đã đặt" : "View your booked first-year service"}</Link>
+      : due.free_service ? <Link to={`/orders/${due.order_id}`}>{vi ? "Đặt lịch bảo dưỡng năm đầu miễn phí" : "Book the free first-year service"}</Link>
       : <Link to="/workshop?service=repair-assessment">{vi ? "Đặt lịch kiểm tra xe miễn phí" : "Book a free assessment"}</Link>}
   </section>;
 }

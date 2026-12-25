@@ -9,14 +9,15 @@ const card = {
 };
 const service = {
   bike_unit_id: bike, order_id: order, category: "city", received_on: "2026-10-01", due_on: "2027-03-30", last_visit_on: null, visits: 0,
-  usual_days: 180, interval_days: 180, overdue: false, unmatched_visits: 0, free_service: true, demo: false,
+  usual_days: 180, interval_days: 180, overdue: false, unmatched_visits: 0, free_service: true, booked_visit: null, demo: false,
 };
 const check = { periods: 15, sold: 51.2, forecast_error: 7.9, last_month_error: 8.6, inside: 14 };
 const forecast = {
   first_day: "2026-12-25", last_day: "2027-01-21", weeks: 26, demo: true, check: { ...check, periods: 30, forecast_error: 5.1, last_month_error: 5.5, inside: 26 },
   groups: [
-    { kind: "accessory", recent_units: 109, last_month: 63, estimate: { expected: 54, low: 36, high: 73, last_month: 63 }, check },
-    { kind: "electronics", recent_units: 5, last_month: 2, estimate: null, check: { periods: 0, sold: 0, forecast_error: 0, last_month_error: 0, inside: 0 } },
+    { kind: "accessory", weeks: 26, recent_units: 109, last_month: 63, estimate: { expected: 54, low: 36, high: 73, last_month: 63 }, check },
+    { kind: "electronics", weeks: 26, recent_units: 5, last_month: 2, estimate: null, check: { periods: 0, sold: 0, forecast_error: 0, last_month_error: 0, inside: 0 } },
+    { kind: "helmet", weeks: 1, recent_units: 12, last_month: 12, estimate: null, check: { periods: 0, sold: 0, forecast_error: 0, last_month_error: 0, inside: 0 } },
   ],
 };
 
@@ -85,12 +86,25 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
     await expect(row(vi ? "Phụ kiện" : "Accessories")).toContainText(vi ? /7,9.*8,6/ : /7\.9.*8\.6/);
     // Thin data: words, no number that looks like a forecast.
     await expect(row(vi ? "Thiết bị điện tử" : "Electronics")).toContainText(vi ? "Chưa đủ dữ liệu: 5 sản phẩm trong 8 tuần qua" : "Not enough data: 5 items in the last 8 weeks");
+    // A new group in an old shop: its own weeks, not the shop's.
+    await expect(row(vi ? "Mũ bảo hiểm" : "Helmets")).toContainText(vi ? "Chưa đủ dữ liệu: mới có 1 tuần" : /Not enough data: only 1 week(?!s)/);
+    await expect(main).toContainText(vi ? "Đây là ước tính. Số nhỏ là khoảng dự báo: khoảng 8 trên 10 lần, số bán thật nằm trong đó." : "This is an estimate. The small numbers are its range: about 8 times in 10 the real number falls inside.");
     await expect(main).toContainText(vi ? "lệch trung bình 5,1 sản phẩm mỗi nhóm; cách “như tháng trước” lệch 5,5" : "off by 5.1 items per group on average; “same as last month” was off by 5.5");
     await expect(main).toContainText(vi ? "26 trên 30 lần" : "26 of 30 times");
     await expect(main).toContainText(vi ? "Các đơn hàng này là mô phỏng" : "These orders are simulated");
     await sound(page, ".admin-main");
   });
 }
+
+test("a booked free service is linked, not a second booking, and one visit reads as one", async ({ page }) => {
+  await look(page, "en", "light");
+  const visit = "3b0c8a86-6a37-4d1c-8f0e-0a5a3a0b7c11";
+  const next = await myBikes(page, { free_service: false, booked_visit: visit, unmatched_visits: 1 });
+  await expect(next.getByRole("link", { name: "View your booked first-year service" })).toHaveAttribute("href", `/workshop/bookings/${visit}`);
+  await expect(next.getByRole("link")).toHaveCount(1);
+  // The other bike may be gone by now.
+  await expect(next).toContainText("You had several bikes at the time, so visits that name no bike are not counted: 1.");
+});
 
 test("a kind of bike without a rule gets no date, and a failed answer still leads to the workshop", async ({ page }) => {
   await look(page, "en", "light");
