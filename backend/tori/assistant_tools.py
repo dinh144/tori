@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request, Response
 from pydantic import Field, JsonValue, ValidationError
-from sqlalchemy import Text, cast, func, or_, select
+from sqlalchemy import Select, Text, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from tori.accents import fold, folded
@@ -22,21 +22,19 @@ from tori.catalogue import (
     quantity,
     visible_variants,
 )
-from tori.fit import ChartKey, find_fit
 from tori.hardware_fit import Check, check_hardware
+from tori.knowledge import Found, read
 from tori.models import (
     Bike,
     Order,
     OrderClaim,
+    Payment,
     Product,
     ProductPhoto,
     ProductTranslation,
     Variant,
 )
-from tori.public_stock import StoreCode, snapshot, store_codes, stores
-from tori.rates import database_time, local_time
-from tori.support import availability as staff_availability
-from tori.support import schedule
+from tori.rates import local_time
 
 Slug = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[a-z0-9-]+$")]
 Sku = Annotated[str, Field(min_length=1, max_length=128)]
@@ -61,16 +59,6 @@ class Details(Input):
     product_ids: list[Slug] = Field(min_length=1, max_length=3)
 
 
-class StoreStock(Input):
-    sku: Sku
-    store: StoreCode | None = None
-
-
-class Size(Input):
-    chart: ChartKey
-    height_cm: float = Field(strict=True, gt=0, le=300)
-
-
 class HardwareCheck(Input, Check):
     pass
 
@@ -80,6 +68,12 @@ class CartItem(Input):
     quantity: int = Field(1, strict=True, ge=1, le=5)
 
 
+class Answers(Input):
+    keys: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(
+        min_length=1, max_length=3
+    )
+
+
 class Handover(Input):
     reason: Literal["product", "fit", "order", "complaint", "other"]
 
@@ -87,27 +81,19 @@ class Handover(Input):
 TOOLS: dict[str, tuple[type[Input], str]] = {
     "search_products": (
         Search,
-        "Search all seven departments. Categories use exact slugs: e.g. folding, city, road, mtb, gravel and e-bike for bikes; adult and kids for helmets; rear-light, lock and bottle for accessories; mini-pump and floor-pump for tools; jersey for wear. Prefer a category to Vietnamese keywords for item types. Keywords are optional AND terms for brand, model or specification.",
+        "Find products by words in their recorded specifications or descriptions, such as a part, a material or a feature. Not for prices, sizes, colours or stock: THE SHOP lists those for every product. Keywords are AND terms and may be Vietnamese or English. Categories are the second half of the type in THE SHOP.",
     ),
     "get_products": (
         Details,
-        "Get recorded facts and variant SKUs for one to three product slugs. Use for comparisons. Null means not recorded.",
+        "All recorded specifications and the exact variant SKUs of one to three products, by slug. Use it for comparisons and before propose_cart_item. Null means not recorded.",
     ),
-    "get_store_stock": (
-        StoreStock,
-        "Check actual sellable stock for a specific variant SKU, in hcmc and/or hanoi.",
-    ),
-    "find_size": (
-        Size,
-        "Manufacturer reference for Giant Escape Disc 2 (city), Defy Advanced 2 (road), Talon 1 (mountain) or Revolt 2 (gravel). A guide only; never apply it to a different model.",
+    "read_answers": (
+        Answers,
+        "Open one to three of the shop's own answers by key from LIST OF ANSWERS, when shop_answers has none that fits the question.",
     ),
     "check_part_fit": (
         HardwareCheck,
         "Check exact SKUs and lots using workshop fit rules. Missing or unverified evidence means unknown; never infer fit from a product name.",
-    ),
-    "get_shop_facts": (
-        Input,
-        "Published store names, pickup/workshop links and staff availability. Store street addresses and opening hours have not been published.",
     ),
     "get_my_orders": (
         Input,
@@ -145,22 +131,26 @@ class Card(Input):
         )
 
 
-def search(db: Session, data: Search, locale: Language) -> list[Card]:
-    if (
-        data.min_price_vnd is not None
-        and data.max_price_vnd is not None
-        and data.min_price_vnd > data.max_price_vnd
-    ):
-        return []
-    price = func.min(Variant.price_vnd)
+# The product, its name, its lowest price, its stock and its first photo.
+type OnSale = Select[Product, str, int | None, int, UUID]
+
+
+def on_sale(locale: Language) -> OnSale:
+    """Every product on sale with its lowest price and its stock, a row for each card."""
     poster = (
         photo_query(Product.id)
         .with_only_columns(ProductPhoto.id)
         .limit(1)
         .scalar_subquery()
     )
-    query = (
-        select(Product, ProductTranslation.name, price, func.sum(quantity), poster)
+    return (
+        select(
+            Product,
+            ProductTranslation.name,
+            func.min(Variant.price_vnd),
+            func.sum(quantity),
+            poster,
+        )
         .outerjoin(Bike, Product.bike_id == Bike.id)
         .join(ProductTranslation, ProductTranslation.product_id == Product.id)
         .join(Variant, Variant.product_id == Product.id)
@@ -172,6 +162,25 @@ def search(db: Session, data: Search, locale: Language) -> list[Card]:
             visible_variants,
         )
         .group_by(Product.id, ProductTranslation.name)
+    )
+
+
+def named(db: Session, slugs: list[str], locale: Language) -> list[Card]:
+    """Cards of these products, in this order."""
+    found = as_cards(db, on_sale(locale).where(Product.slug.in_(slugs)))
+    return sorted(found, key=lambda card: slugs.index(card.slug))
+
+
+def search(db: Session, data: Search, locale: Language) -> list[Card]:
+    if (
+        data.min_price_vnd is not None
+        and data.max_price_vnd is not None
+        and data.min_price_vnd > data.max_price_vnd
+    ):
+        return []
+    price = func.min(Variant.price_vnd)
+    query = (
+        on_sale(locale)
         .order_by(
             (price.asc() if data.order == "price_asc" else price.desc()).nulls_last(),
             Product.slug,
@@ -205,6 +214,10 @@ def search(db: Session, data: Search, locale: Language) -> list[Card]:
         )
         for word in words:
             query = query.where(haystack.contains(word, autoescape=True))
+    return as_cards(db, query)
+
+
+def as_cards(db: Session, query: OnSale) -> list[Card]:
     return [
         Card(
             slug=product.slug,
@@ -226,6 +239,14 @@ class ToolResult:
     proposal: Proposal | None = None
     handover: str | None = None
     comparison: bool = False
+    documents: list[Found] = field(default_factory=list)
+
+
+def told(found: list[Found]) -> list[JsonValue]:
+    """Answers of the shop as the model reads them."""
+    return [
+        {"key": one.source, "about": one.title, "answer": one.text} for one in found
+    ]
 
 
 def recorded_weight(provenance: Mapping[str, JsonValue] | None) -> str | None:
@@ -318,8 +339,9 @@ def own_orders(db: Session, customer_id: UUID | None) -> ToolResult:
     if customer_id is None:
         return ToolResult({"error": "sign_in_to_view_orders"})
     rows = db.execute(
-        select(Order.state, Order.deadline)
+        select(Order.state, Order.deadline, Payment.state)
         .outerjoin(OrderClaim)
+        .outerjoin(Payment, Payment.order_id == Order.id)
         .where(or_(Order.principal == customer_id, OrderClaim.user_id == customer_id))
         .order_by(Order.deadline.desc(), Order.id)
         .limit(5)
@@ -331,8 +353,14 @@ def own_orders(db: Session, customer_id: UUID | None) -> ToolResult:
                 "payment_due_on": deadline.astimezone(local_time).date().isoformat()
                 if state == "pending"
                 else None,
+                # Only the deposit is paid; the rest is paid at the store on pickup.
+                **(
+                    {"rest_due_on": deadline.astimezone(local_time).date().isoformat()}
+                    if payment == "deposit_paid"
+                    else {}
+                ),
             }
-            for state, deadline in rows
+            for state, deadline, payment in rows
         ]
     )
 
@@ -361,24 +389,9 @@ def run_tool(
         return ToolResult([card.facts() for card in hits], hits)
     if isinstance(args, Details):
         return details(db, args, locale)
-    if isinstance(args, StoreStock):
-        counts: dict[str, JsonValue] = {}
-        for code in (args.store,) if args.store else store_codes:
-            try:
-                result = snapshot(code, locale, args.sku)
-            except HTTPException as error:
-                if error.status_code != 404:
-                    raise
-                continue
-            if result.entries:
-                counts[code] = result.entries[0].available
-        return ToolResult(
-            {"sku": args.sku, "available_by_store": counts}
-            if counts
-            else {"error": "unknown_sku_or_store"}
-        )
-    if isinstance(args, Size):
-        return ToolResult(find_fit(args.chart, args.height_cm).model_dump(mode="json"))
+    if isinstance(args, Answers):
+        found = read(db, args.keys, locale)
+        return ToolResult({"shop_answers": told(found)}, documents=found)
     if isinstance(args, HardwareCheck):
         decision = check_hardware(db, args)
         return ToolResult(
@@ -406,15 +419,4 @@ def run_tool(
         )
     if isinstance(args, Handover):
         return ToolResult({"state": "staff_link_shown"}, handover=args.reason)
-    if name == "get_my_orders":
-        return own_orders(db, customer_id)
-    now = database_time(db).astimezone(local_time)
-    opened, next_open = staff_availability(schedule(db), now)
-    return ToolResult(
-        {
-            "stores": [item.model_dump() for item in stores(db, response, locale)],
-            "store_address_and_hours": "unpublished",
-            "staff_available": opened,
-            "next_staff_open": next_open.isoformat() if next_open else None,
-        }
-    )
+    return own_orders(db, customer_id)

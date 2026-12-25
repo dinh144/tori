@@ -32,7 +32,9 @@ if [[ -z "${TORI_E2E_DATABASE_URL:-}" ]]; then
 fi
 
 cd "$(dirname "$0")/../../backend"
+mkdir -p ../frontend/e2e-logs
 export DATABASE_URL="$TORI_E2E_DATABASE_URL"
+export TORI_CASH_ENABLED=1
 export TORI_REFRESH_RATES=0
 # Placement needs a configured key; local-api.py replaces every Stripe call.
 export STRIPE_SECRET_KEY=sk_test_browser_fixture
@@ -47,6 +49,9 @@ with database_engine().begin() as connection:
     connection.exec_driver_sql(Path("../frontend/e2e/checkout-fixture.sql").read_text())
     connection.exec_driver_sql(Path("../frontend/e2e/journal-fixture.sql").read_text())
 PY
-uv run --locked python -m uvicorn local-api:app --app-dir ../frontend/e2e --host 127.0.0.1 --port "${TORI_E2E_API_PORT:-18080}" &
+# CI keeps this log after a failure: no query strings and no database parameters, they can hold tokens.
+# sed ignores the signal that stops the stack and ends with the API, so the last lines are kept.
+uv run --locked python -m uvicorn local-api:app --app-dir ../frontend/e2e --host 127.0.0.1 --port "${TORI_E2E_API_PORT:-18080}" \
+  > >(trap '' INT TERM; exec sed -u -e 's/?[^ "]*/?…/' -e '/^\[parameters: /d' >"../frontend/e2e-logs/api-${TORI_E2E_API_PORT:-18080}.log") 2>&1 &
 api_pid=$!
 wait "$api_pid"

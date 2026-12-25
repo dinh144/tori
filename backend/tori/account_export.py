@@ -25,24 +25,32 @@ from tori.account_security import limit_account, mutation, require_recent_sign_i
 from tori.address import ideographic_stops, normalize_email
 from tori.checkout import QuoteView
 from tori.db import Database
+from tori.delivery_trips import trip_view
+from tori.fulfilment import counter_sale, trade_in_refusal
 from tori.models import (
     Appointment,
     Assessment,
+    BankTransfer,
     Booking,
     Checkout,
+    DeliveryTrip,
     FrameSerial,
     Identity,
+    LaunchItem,
+    LaunchVote,
     Order,
     OrderClaim,
     OrderLine,
     OrderUnit,
     Payment,
     PickupSlot,
+    PointClaim,
     Quote,
     Refund,
     ReturnClaim,
     ReturnPhoto,
     Review,
+    RewardAccount,
     RewardEntry,
     Setup,
     SetupItem,
@@ -143,14 +151,27 @@ def order_records(db: Database, user: User) -> list[Record]:
     )
     payments = by_order(
         db,
-        select(Payment.order_id, Payment.method, Payment.state).where(
-            Payment.order_id.in_(owned)
-        ),
+        select(
+            Payment.order_id, Payment.method, Payment.state, Payment.expected_minor
+        ).where(Payment.order_id.in_(owned)),
+    )
+    banked = by_order(
+        db,
+        select(
+            BankTransfer.order_id,
+            BankTransfer.amount_minor,
+            BankTransfer.reference,
+            BankTransfer.transferred_at,
+            BankTransfer.outcome,
+        )
+        .where(BankTransfer.order_id.in_(owned))
+        .order_by(BankTransfer.received_at, BankTransfer.id),
     )
     shipments = by_order(
         db,
         select(
             Shipment.order_id,
+            Shipment.id,
             Shipment.status,
             Shipment.tracking,
             Shipment.promised_on,
@@ -160,6 +181,29 @@ def order_records(db: Database, user: User) -> list[Record]:
         .where(Shipment.order_id.in_(owned))
         .order_by(Shipment.id),
     )
+    # What the tracker showed for each ride; a missed one stays missed.
+    trips = defaultdict(list)
+    now = database_time(db)
+    for trip, shipment, store in db.execute(
+        select(DeliveryTrip, Shipment, Store.code)
+        .join(Shipment, Shipment.id == DeliveryTrip.shipment_id)
+        .join(Store, Store.id == Shipment.store_id)
+        .where(Shipment.order_id.in_(owned))
+        .order_by(DeliveryTrip.attempt)
+    ):
+        view = trip_view(trip, shipment, store, now)
+        trips[shipment.id].append(
+            {
+                "attempt": view.attempt,
+                "state": "failed" if view.failed_at else view.state,
+                "steps": [step.model_dump() for step in view.steps],
+                "failed_at": view.failed_at,
+                "failed_reason": view.failed_reason,
+            }
+        )
+    for rows in shipments.values():
+        for row in rows:
+            row["simulated_trips"] = trips[row.pop("id")]
     pickups = by_order(
         db,
         select(
@@ -242,20 +286,27 @@ def order_records(db: Database, user: User) -> list[Record]:
         request = order.snapshot.get("request", {})
         quote = order.snapshot.get("quote")
         price = QuoteView.model_validate(quote) if quote else None
+        refusal = (
+            trade_in_refusal(db, order) if price and price.trade_in_minor else None
+        )
         result.append(
             {
                 "id": order.id,
                 "placed_at": order.snapshot.get("reserved_at"),
                 "state": order.state,
+                "sold_at_counter": counter_sale(db, order.id) is not None,
                 "currency": order.currency,
                 "total_minor": order.total_minor,
                 "fee_minor": price and price.fee_minor,
                 "discount_minor": price and price.discount_minor,
+                "trade_in_minor": price and price.trade_in_minor,
+                "trade_in_refusal": refusal and refusal.model_dump(),
                 "contact": order.snapshot.get("contact"),
                 "delivery_locality": request.get("delivery_locality"),
                 "delivery_address": request.get("delivery_address"),
                 "lines": lines[order.id],
                 "payment": next(iter(payments[order.id]), None),
+                "bank_transfers": banked[order.id],
                 "shipments": shipments[order.id],
                 "pickup": next(iter(pickups[order.id]), None),
                 "refunds": refunds[order.id],
@@ -345,9 +396,8 @@ def support_records(db: Database, user: User) -> list[Record]:
     ]
 
 
-def address_records(db: Database, user: User) -> list[Record]:
-    """Addresses live in orders and in prices asked for at checkout."""
-    typed = (
+def quoted_prices(user: User) -> Select[dict[str, Any]]:
+    return (
         select(Quote.snapshot)
         .join(Checkout)
         .where(
@@ -356,10 +406,27 @@ def address_records(db: Database, user: User) -> list[Record]:
             Quote.snapshot["principal"].astext == str(user.id),
         )
     )
+
+
+def offer_records(db: Database, user: User) -> list[Record]:
+    """The offers that were kept with a price, each with its reason, once."""
+    found = {
+        (offer["since"], offer["reason"], offer["points"])
+        for snapshot in db.scalars(quoted_prices(user))
+        if (offer := snapshot.get("quote", {}).get("point_offer"))
+    }
+    return [
+        {"since": since, "reason": reason, "points": points}
+        for since, reason, points in sorted(found)
+    ]
+
+
+def address_records(db: Database, user: User) -> list[Record]:
+    """Addresses live in orders and in prices asked for at checkout."""
     ordered = select(Order.snapshot).where(Order.id.in_(linked_orders(user)))
     found = {
         (request.get("delivery_locality"), request["delivery_address"])
-        for query in (typed, ordered)
+        for query in (quoted_prices(user), ordered)
         for snapshot in db.scalars(query)
         if (request := snapshot.get("request", {})).get("delivery_address")
     }
@@ -370,6 +437,7 @@ def address_records(db: Database, user: User) -> list[Record]:
 
 
 def account_data(db: Database, user: User, now: datetime) -> Record:
+    account = db.get(RewardAccount, user.id)
     providers = db.scalars(
         select(Identity.provider)
         .where(Identity.user_id == user.id)
@@ -399,6 +467,7 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             "email_verified_at": user.email_verified_at,
             "created_at": user.created_at,
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
+            "personal_home": user.personal_home,
         },
         "addresses": address_records(db, user),
         "orders": order_records(db, user),
@@ -410,10 +479,13 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
                 OrderLine.name,
                 Review.rating,
                 Review.body,
+                Review.display_name,
+                (~Review.shown).label("hidden"),
+                Review.sample.label("sample"),
                 Review.created_at,
             )
             .join(OrderLine, OrderLine.id == Review.line_id)
-            .where(Review.author_id == user.id)
+            .where(Review.author_id == user.id, Review.deleted_at.is_(None))
             .order_by(Review.created_at, Review.id),
         ),
         "support": support_records(db, user),
@@ -432,9 +504,26 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
                 .where(RewardEntry.user_id == user.id)
                 .order_by(RewardEntry.created_at, RewardEntry.key),
             ),
+            "offers": {
+                "enabled": account is not None and account.offers,
+                "taken": records(
+                    db,
+                    select(PointClaim.order_id, PointClaim.points)
+                    .where(PointClaim.user_id == user.id)
+                    .order_by(PointClaim.offer_id),
+                ),
+                "quoted": offer_records(db, user),
+            },
         },
         "setups": setups,
         "trade_ins": trade_in_records(db, user),
+        "votes": records(
+            db,
+            select(LaunchItem.name_vi.label("name"), LaunchVote.created_at)
+            .join(LaunchVote)
+            .where(LaunchVote.user_id == user.id)
+            .order_by(LaunchVote.created_at, LaunchItem.id),
+        ),
     }
 
 

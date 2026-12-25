@@ -7,7 +7,7 @@ test("offers only available pickup times at or after the arrived order's cutoff"
   const path = "/orders/arrived-bike";
   const cutoff = "2027-01-12T09:00:00+07:00";
   await page.route(`**/api${path}`, (route) => route.fulfill({ json: {
-    id: "arrived-bike", state: "kept", revision: 3, currency: "VND", total_minor: 250_000, fee_minor: 0, discount_minor: 0,
+    id: "arrived-bike", state: "kept", payment_status: "paid", revision: 3, currency: "VND", total_minor: 250_000, fee_minor: 0, discount_minor: 0,
     appointment: null, pickup_store_id: 7, can_book: true, pickup_earliest_at: cutoff,
     lines: [], units: [], shipments: [], workshop: [], transfers: [{ id: "bike", status: "arrived" }], refunds: [],
     aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] },
@@ -33,7 +33,7 @@ for (const { locale, held } of [
     const path = "/orders/held-refund";
     await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
     await page.route(`**/api${path}`, (route) => route.fulfill({ json: {
-      id: "held-refund", state: "kept", cancelled: false, revision: 3, currency: "VND", total_minor: 250_000, fee_minor: 0, discount_minor: 0,
+      id: "held-refund", state: "kept", payment_status: "paid", cancelled: false, revision: 3, currency: "VND", total_minor: 250_000, fee_minor: 0, discount_minor: 0,
       appointment: null, pickup_store_id: null, can_book: false, lines: [], units: [], shipments: [], workshop: [], transfers: [],
       refunds: ["needs_review", "blocked"].map((status) => ({ amount_minor: 100_000, status, includes_delivery_fee: false })),
       aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] },
@@ -47,7 +47,7 @@ test("selects only eligible shipment and received unit, reviewing the order afte
   const path = "/orders/aftercare-browser-fixture";
   const returnedUnit = { unit_id: "bike-one", cutoff_at: "2027-01-20T17:00:00Z", change_of_mind: true };
   const order = {
-    id: "aftercare-browser-fixture", state: "kept", revision: 4, currency: "VND", total_minor: 29_630_000, fee_minor: 50_000, discount_minor: 0,
+    id: "aftercare-browser-fixture", state: "kept", payment_status: "paid", revision: 4, currency: "VND", total_minor: 29_630_000, fee_minor: 50_000, discount_minor: 0,
     appointment: null, pickup_store_id: null, can_book: false,
     lines: [{ id: "bike", name: "Giant Escape Disc 2", quantity: 2, size: "M", finish: "Asphalt Green", options: { size: "M", finish: "Asphalt Green" } }],
     units: [
@@ -98,11 +98,27 @@ test("selects only eligible shipment and received unit, reviewing the order afte
   await shipment.check();
   await confirm.check();
   await cancel.click();
+  const question = page.getByRole("alertdialog", { name: "Hủy và nhận lại 14.790.000", exact: false });
+  await expect(question).toHaveAccessibleDescription(/14\.790\.000.*Không thể hoàn tác/);
+  await question.getByRole("button", { name: "Giữ hàng" }).click();
+  await expect(question).toHaveCount(0);
+  expect(cancelKeys).toHaveLength(0);
+  // By keyboard alone: open, step back, open again, confirm.
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(question).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(cancel).toBeFocused();
+  expect(cancelKeys).toHaveLength(0);
+  await page.keyboard.press("Enter");
+  await question.getByRole("button", { name: "Hủy các kiện hàng đã chọn" }).focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("alert")).toContainText("Đơn hàng hoặc điều kiện đã thay đổi");
   await expect(cancel).toBeDisabled();
   await shipment.check();
   await confirm.check();
   await cancel.click();
+  await question.getByRole("button", { name: "Hủy các kiện hàng đã chọn" }).click();
   await expect(page.getByText(/Chờ hoàn tiền — chưa hoàn/)).toBeVisible();
   expect(cancelKeys[0]).not.toEqual(cancelKeys[1]);
   await page.getByRole("combobox", { name: "Loại yêu cầu trả hàng" }).selectOption("change_of_mind");
@@ -196,6 +212,10 @@ test("cancels an unsent shipment from a persisted order", async ({ page, baseURL
   await page.getByRole("checkbox", { name: /Kiện hàng 1.*Món 1/ }).check();
   await page.getByRole("checkbox", { name: "Tôi muốn hủy các món hàng này" }).check();
   await page.getByRole("button", { name: "Hủy các kiện hàng đã chọn" }).click();
+  // The last parcel takes the delivery fee back with it.
+  const question = page.getByRole("alertdialog");
+  await expect(question).toContainText(`${before.total_minor.toLocaleString("vi-VN")}`);
+  await question.getByRole("button", { name: "Hủy các kiện hàng đã chọn" }).click();
   await expect(page.getByRole("status").getByText(/Đã ghi nhận hủy hàng/)).toBeVisible();
   await page.reload();
   await expect(page.getByRole("status").getByText("Đã hủy", { exact: true })).toBeVisible();
@@ -371,7 +391,9 @@ test("opens and cancels a persisted prepaid visit from the order", async ({ page
   await expect(page).toHaveURL(`/workshop/bookings/${visit}`);
   await expect(page.getByRole("heading", { name: "Lịch hẹn xưởng" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Đổi lịch" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Đổi lịch" })).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: "Hủy lịch hẹn" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Hủy lịch hẹn" }).click();
   await expect(page.getByRole("status").getByText("Đã hủy", { exact: true })).toBeVisible();
   expect(await (await page.request.get(`/api${path}`)).json()).toMatchObject({
     workshop: [{ id: visit, state: "cancelled_by_customer" }],

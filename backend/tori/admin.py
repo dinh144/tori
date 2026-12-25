@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.accents import fold, folded
+from tori.address import normalize_email
 from tori.admin_audit import AuditAction, audit_change
 from tori.auth import current_user, require_origin
 from tori.catalogue import Kind
@@ -16,8 +17,11 @@ from tori.db import Database
 from tori.models import (
     AdminAuditEvent,
     Inventory,
+    OrderHistory,
+    Payment,
     ProductCategory,
     ProductTranslation,
+    Refund,
     ReturnClaim,
     Store,
     User,
@@ -126,6 +130,13 @@ def retire_category(code: str, db: Database, user: Administrator) -> CategoryVie
     return result
 
 
+class AuditRefund(BaseModel):
+    amount_minor: int
+    currency: str
+    # Why staff paid it another way.
+    reason: str | None
+
+
 class AuditEntry(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -138,8 +149,9 @@ class AuditEntry(BaseModel):
     subject_id: str | None
     store_id: int | None
     details: dict[str, int | None] | None
-    # The order of a return, whose subject is only the return itself.
+    # The order of a return or refund, whose subject is only that itself.
     order_id: UUID | None = None
+    refund: AuditRefund | None = None
 
 
 class AuditPage(BaseModel):
@@ -153,6 +165,9 @@ def audit_log(
     user: Operator,
     response: Response,
     actor_id: UUID | None = None,
+    actor_email: Annotated[
+        str | None, Query(max_length=320, pattern=r"^[^\x00]*$")
+    ] = None,
     action: AuditAction | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
@@ -171,6 +186,10 @@ def audit_log(
     query = select(AdminAuditEvent).order_by(AdminAuditEvent.id.desc()).limit(limit + 1)
     if actor_id is not None:
         query = query.where(AdminAuditEvent.actor_id == actor_id)
+    if actor_email is not None:
+        query = query.join(User, User.id == AdminAuditEvent.actor_id).where(
+            User.email == normalize_email(actor_email)
+        )
     if action is not None:
         query = query.where(AdminAuditEvent.action == action)
     if since is not None:
@@ -202,12 +221,38 @@ def audit_log(
             )
         )
     }
+    refunds: dict[str, AuditRefund] = {}
+    for refund, currency, details in db.execute(
+        select(Refund, Payment.currency, OrderHistory.details)
+        .join(Payment, Payment.order_id == Refund.order_id)
+        .outerjoin(
+            OrderHistory,
+            (OrderHistory.order_id == Refund.order_id)
+            & (OrderHistory.operation == func.concat("cash:by_hand:", Refund.id)),
+        )
+        .where(
+            Refund.id.in_(
+                [
+                    UUID(row.subject_id)
+                    for row in rows
+                    if row.subject_id and row.action.startswith("refund.")
+                ]
+            )
+        )
+    ):
+        orders[str(refund.id)] = refund.order_id
+        refunds[str(refund.id)] = AuditRefund(
+            amount_minor=refund.amount_minor,
+            currency=currency,
+            reason=(details or {}).get("reason"),
+        )
     return AuditPage(
         entries=[
             AuditEntry.model_validate(row).model_copy(
                 update={
                     "actor_email": emails.get(row.actor_id),
                     "order_id": orders.get(row.subject_id or ""),
+                    "refund": refunds.get(row.subject_id or ""),
                 }
             )
             for row in rows[:limit]

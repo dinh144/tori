@@ -83,6 +83,7 @@ for (const { locale, headline, refunds, reason } of [
     await expect(page.getByText(`${orderId} · ${headline}`)).toBeVisible();
     await expect(page.getByRole("alert")).toContainText(reason);
     await expect(page.getByRole("main").getByRole("listitem")).toHaveText(refunds);
+    await expect(page.getByRole("note").getByRole("link")).toHaveAttribute("href", "/admin/refunds");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   });
 }
@@ -205,7 +206,7 @@ test("staff announce a pickup order and its customer sees that it is ready", asy
       await route.fulfill({ status: 409, json: { detail: { code: "pickup_not_ready" } } });
     }, { times: 1 });
     await ready.press("Enter");
-    await expect(desk.getByRole("alert")).toHaveText("Không thể xác nhận thay đổi. Hãy tải lại đơn.");
+    await expect(desk.getByRole("alert")).toHaveText("Đơn này chưa đủ hàng tại cửa hàng hoặc không còn chờ khách đến nhận. Hãy tải lại đơn để xem trạng thái mới.");
     const collect = desk.getByRole("button", { name: "Xác nhận đã nhận hàng" });
     const sent: string[] = [];
     desk.on("request", (request) => { if (request.method() === "POST") sent.push(new URL(request.url()).pathname); });
@@ -257,4 +258,33 @@ test("a refused role grant says what to do next", async ({ page }) => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
     }
   }
+});
+
+test("the order list shows the day in Vietnam, and the total where the server gives it", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
+  const row = { state: "kept", payment_reviews: [], customer_name: "Bình", currency: "VND" };
+  await page.route((url) => url.pathname === "/api/admin/orders", (route) => route.fulfill({ json: [
+    { ...row, id: "full", placed_at: "2026-12-24T17:30:00Z", total_minor: 1234000 },
+    { ...row, id: "staff", placed_at: "2026-12-24T16:30:00Z", total_minor: null },
+    { ...row, id: "old", placed_at: null, total_minor: null },
+  ] }));
+  await page.goto("/admin/orders");
+  const rows = page.locator(".staff-list li");
+  await expect(rows.nth(0)).toContainText("25 thg 12, 2026 · 1.234.000");
+  await expect(rows.nth(1)).toContainText("24 thg 12, 2026");
+  await expect(rows.nth(1)).not.toContainText("·");
+  await expect(rows.nth(2)).not.toContainText(/Invalid|null|·/);
+});
+
+test("the buttons of a full support queue show all of their text", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  const threads = Array.from({ length: 6 }, (_, index) => ({ id: `${index}0000000-0000-4000-8000-000000000000`, created_at: "2026-12-24T03:05:00Z", assigned: false, closed: false, position: index + 1 }));
+  await page.route("**/api/support/**", (route) => route.fulfill({ json: route.request().url().endsWith("/hours")
+    ? { revision: 0, week: Array(7).fill(null), holidays: {} }
+    : { role: "admin", order_id: null, threads, open: false, next_open: null } }));
+  await page.goto("/admin/support");
+  const buttons = page.locator(".support-layout aside button");
+  await expect(buttons).toHaveCount(6);
+  expect(await buttons.evaluateAll((all) => all.filter((button) => button.scrollHeight > button.clientHeight).length)).toBe(0);
 });

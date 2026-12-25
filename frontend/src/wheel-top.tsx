@@ -41,12 +41,12 @@ export function WheelTop({ items, label, children }: { items: WheelItem[]; label
 
   return <header className="wheel-top" ref={top} style={{ "--crest": `${crest}px`, "--band": `${band}px` } as CSSProperties}>
     <Tyre ref={tyre} className="product-tyre" radius={radius} crest={crest} band={band} spokes />
-    {!!width && <div className="wheel-items" role={buttons ? "group" : undefined} aria-label={label}
+    {!!width && <div className="wheel-items" role={buttons ? "group" : undefined} aria-label={buttons ? label : undefined}
       style={{ height: crest, transform: `rotate(${turn}deg)`, transformOrigin: `50% ${crest + radius}px` }}>
       {shown.map(({ key, cutout, label: name, pressed, choose }, index) => {
         const style = stand(cutout);
         // The wheel is decoration: the photos of the list go first.
-        const photo = <img {...bikeCutout(cutout) ? { src: cutoutFile(cutout, 600), srcSet: `${cutoutFile(cutout, 280)} 280w, ${cutoutFile(cutout, 600)} 600w`, sizes: `${Math.round(Number(style.width))}px` } : { src: cutoutFile(cutout) }}
+        const photo = <img {...bikeCutout(cutout) ? { src: cutoutFile(cutout, 600), srcSet: `${cutoutFile(cutout, 280)} 280w, ${cutoutFile(cutout, 440)} 440w, ${cutoutFile(cutout, 600)} 600w`, sizes: `${Math.round(Number(style.width))}px` } : { src: cutoutFile(cutout) }}
           alt="" fetchPriority="low" style={choose ? { ...style, bottom: Number(style.bottom) + band } : style} />;
         return <div key={key} style={{ transform: `rotate(${angles[index]}deg)`, transformOrigin: `50% ${crest + radius}px` }}>
           {choose ? <button type="button" aria-pressed={pressed} onClick={choose}

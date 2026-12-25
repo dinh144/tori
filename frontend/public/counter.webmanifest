@@ -1,0 +1,23 @@
+{
+  "id": "/admin/counter",
+  "name": "Tori Counter",
+  "name_localized": { "vi": "Tori tại quầy" },
+  "short_name": "Tori Counter",
+  "short_name_localized": { "vi": "Tori tại quầy" },
+  "lang": "en",
+  "start_url": "/admin/counter",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#f6f8f9",
+  "theme_color": "#f6f8f9",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Counter sales", "name_localized": { "vi": "Bán tại quầy" }, "url": "/admin/counter" },
+    { "name": "Orders", "name_localized": { "vi": "Đơn hàng" }, "url": "/admin/orders" },
+    { "name": "Pickup queue", "name_localized": { "vi": "Hàng chờ nhận tại cửa hàng" }, "url": "/admin/pickup-queue" }
+  ]
+}

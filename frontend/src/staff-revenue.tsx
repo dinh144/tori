@@ -1,0 +1,134 @@
+import { Suspense, useState } from "react";
+import type { Locale } from "./api";
+import { Badge } from "./components/ui/badge";
+import { Button } from "./components/ui/button";
+import { Skeleton } from "./components/ui/skeleton";
+import { Switch } from "./components/ui/switch";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "./components/ui/table";
+import { lazyPage } from "./lazy-page";
+import { kinds, LoadStatus } from "./staff-desk-controls";
+import { useAdminData } from "./staff-request";
+import { Loading, Nothing } from "./states";
+import { ViewTabs } from "./view-tabs";
+import "./staff-revenue.css";
+
+type Takings = { captured_sales_minor: number; settled_sale_refunds_minor: number; net_minor: number };
+type Totals = Takings & { orders: number; average_order_minor: number | null };
+type CurrencyReport = {
+  currency: string; current: Totals; previous: Totals;
+  points: (Takings & { first_day: string; last_day: string })[];
+  stores: (Takings & { store_id: number | null; kind: string | null; name_vi: string | null; name_en: string | null })[];
+  kinds: (Takings & { kind: string })[];
+};
+type Report = {
+  first_day: string; last_day: string; previous_first_day: string; previous_last_day: string;
+  step_days: number; has_demo: boolean; currencies: CurrencyReport[];
+};
+type Period = "30d" | "12w" | "6m";
+
+// Its own file, so that the chart library loads here and nowhere else.
+const RevenueChart = lazyPage(async () => (await import("./revenue-chart")).RevenueChart);
+
+const kindNames: Record<string, string[]> = { ...kinds, service: ["Dịch vụ sửa xe", "Workshop services"], delivery: ["Phí giao hàng", "Delivery fees"], unexplained: ["Chưa rõ nguồn", "Unexplained"] };
+const moneyIn = (currency: string, locale: Locale) => {
+  const format = new Intl.NumberFormat(locale, { style: "currency", currency });
+  return (minor: number) => format.format(minor / (currency === "VND" ? 1 : 100));
+};
+/** Shop days come as dates without a time, so UTC keeps the day. */
+const dayRange = (first: string, last: string, locale: Locale, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).formatRange(new Date(first), new Date(last));
+
+/** The same three columns for the days, the stores and the kinds of goods, with their sum. */
+function MoneyTable({ locale, title, first, rows, total, currency, shares }: {
+  locale: Locale; title: string; first: string; rows: (Takings & { key: string; name: string })[]; total: Takings; currency: string; shares?: boolean;
+}) {
+  const vi = locale === "vi";
+  const money = moneyIn(currency, locale);
+  const id = `revenue-${currency}-${rows[0]?.key}`;
+  const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
+  return <section><h3 id={id}>{title}</h3>
+    <Table className="revenue-table" aria-labelledby={id}>
+      <TableHeader><TableRow><TableHead>{first}</TableHead><TableHead>{vi ? "Đã thu" : "Taken"}</TableHead><TableHead>{vi ? "Đã hoàn" : "Refunded"}</TableHead></TableRow></TableHeader>
+      <TableBody>{rows.map((row) => {
+        const share = shares && total.captured_sales_minor > 0 ? row.captured_sales_minor / total.captured_sales_minor : undefined;
+        return <TableRow key={row.key}>
+          <TableHead scope="row">{row.name}{share !== undefined && <> <small>{percent.format(share)}</small><span className="revenue-share" style={{ width: `${share * 100}%` }} /></>}</TableHead>
+          <TableCell>{money(row.captured_sales_minor)}</TableCell><TableCell>{money(row.settled_sale_refunds_minor)}</TableCell>
+        </TableRow>;
+      })}</TableBody>
+      <TableFooter><TableRow><TableHead scope="row">{vi ? "Tổng" : "Total"}</TableHead><TableCell>{money(total.captured_sales_minor)}</TableCell><TableCell>{money(total.settled_sale_refunds_minor)}</TableCell></TableRow></TableFooter>
+    </Table>
+  </section>;
+}
+
+function Figures({ locale, current, previous, money }: { locale: Locale; current: Totals; previous: Totals; money: (minor: number) => string }) {
+  const vi = locale === "vi";
+  const count = new Intl.NumberFormat(locale).format;
+  const change = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0, signDisplay: "exceptZero" });
+  const figure = (name: string, now: number | null, before: number | null, format: (value: number) => string) => <div>
+    <dt>{name}</dt><dd>{now === null ? "—" : format(now)}</dd>
+    <dd>{now !== null && before !== null && before > 0 && <><strong>{change.format((now - before) / before)}</strong> · </>}{vi ? "kỳ trước" : "before"} {before === null ? "—" : format(before)}</dd>
+  </div>;
+  return <dl className="revenue-figures">
+    {figure(vi ? "Doanh thu ròng" : "Net revenue", current.net_minor, previous.net_minor, money)}
+    {figure(vi ? "Đã thu" : "Taken", current.captured_sales_minor, previous.captured_sales_minor, money)}
+    {figure(vi ? "Đã hoàn" : "Refunded", current.settled_sale_refunds_minor, previous.settled_sale_refunds_minor, money)}
+    {figure(vi ? "Đơn đã thanh toán" : "Paid orders", current.orders, previous.orders, count)}
+    {figure(vi ? "Trung bình mỗi đơn" : "Average order", current.average_order_minor, previous.average_order_minor, money)}
+  </dl>;
+}
+
+function CurrencyPanel({ locale, row, weekly, heading }: { locale: Locale; row: CurrencyReport; weekly: boolean; heading?: string }) {
+  const vi = locale === "vi";
+  const money = moneyIn(row.currency, locale);
+  const { current } = row;
+  const points = row.points.map((point) => ({ ...point, key: point.first_day, name: dayRange(point.first_day, point.last_day, locale, { day: "numeric", month: vi ? "numeric" : "short" }) }));
+  return <section className="admin-panel revenue-report" aria-label={heading}>
+    {heading && <h3>{heading}</h3>}
+    <Figures locale={locale} current={current} previous={row.previous} money={money} />
+    {current.captured_sales_minor || current.settled_sale_refunds_minor ? <>
+      <Suspense fallback={<Loading locale={locale}><Skeleton className="revenue-chart" /></Loading>}><RevenueChart locale={locale} currency={row.currency} money={money} points={points} /></Suspense>
+      <div className="revenue-splits">
+        <MoneyTable locale={locale} shares title={vi ? "Theo cửa hàng" : "By store"} first={vi ? "Cửa hàng" : "Store"} total={current} currency={row.currency}
+          rows={row.stores.map((part) => ({ ...part, key: `store-${part.store_id ?? part.kind}`, name: (vi ? part.name_vi : part.name_en) ?? kindNames[part.kind ?? "unexplained"][vi ? 0 : 1] }))} />
+        <MoneyTable locale={locale} shares title={vi ? "Theo loại hàng" : "By kind of goods"} first={vi ? "Loại hàng" : "Kind"} total={current} currency={row.currency}
+          rows={row.kinds.map((part) => ({ ...part, key: part.kind, name: kindNames[part.kind]?.[vi ? 0 : 1] ?? part.kind }))} />
+      </div>
+      <MoneyTable locale={locale} title={weekly ? (vi ? "Từng tuần" : "Week by week") : (vi ? "Từng ngày" : "Day by day")} first={weekly ? (vi ? "Tuần" : "Week") : (vi ? "Ngày" : "Day")} rows={points} total={current} currency={row.currency} />
+    </> : <Nothing>{vi ? "Kỳ này chưa có khoản thu." : "No money was taken in this period."}</Nothing>}
+  </section>;
+}
+
+export function StaffRevenue({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [period, setPeriod] = useState<Period>("30d");
+  const [demo, setDemo] = useState(true);
+  const [hasDemo, setHasDemo] = useState(false);
+  const [tries, setTries] = useState(0);
+  const { data, error, refreshing } = useAdminData<Report>(`/admin/revenue/report?period=${period}&demo=${demo}&v=${tries}`);
+  const all = useAdminData<(Takings & { currency: string })[]>(demo ? "/admin/revenue" : "/admin/revenue?demo=false");
+  // Kept while another period loads, so that the switch stays where it is.
+  if (data && data.has_demo !== hasDemo) setHasDemo(data.has_demo);
+  const full = (first: string, last: string) => dayRange(first, last, locale, { dateStyle: "medium" });
+  return <><h1>{vi ? "Doanh thu" : "Revenue"}</h1>
+    <p>{vi ? "Tiền mặt tính vào ngày trao hàng, thẻ vào ngày đặt hàng, tiền hoàn vào ngày trả lại khách." : "Cash counts on the day of handover, a card on the day of the order, a refund on the day it was paid back."}</p>
+    {hasDemo && <div className="toolbar revenue-demo"><label><Switch checked={demo} onCheckedChange={setDemo} /> {vi ? "Tính cả đơn mẫu" : "Include demo orders"}</label>{demo && <Badge variant="warning">{vi ? "Có dữ liệu mẫu" : "Includes demo data"}</Badge>}</div>}
+    <ViewTabs label={vi ? "Kỳ" : "Period"} value={period} choose={setPeriod} views={[["30d", vi ? "30 ngày" : "30 days"], ["12w", vi ? "12 tuần" : "12 weeks"], ["6m", vi ? "6 tháng" : "6 months"]]}>
+      {!data ? <><LoadStatus locale={locale} error={error} />{error && <Button variant="outline" disabled={refreshing} onClick={() => setTries(tries + 1)}>{vi ? "Thử lại" : "Try again"}</Button>}</> : <>
+        <h2>{full(data.first_day, data.last_day)}</h2>
+        <p>{vi ? "Tính đến lúc này, hôm nay chưa hết ngày. So với kỳ trước, đủ ngày:" : "Up to now, so today is not a full day yet. Compared with the period before, all full days:"} {full(data.previous_first_day, data.previous_last_day)}</p>
+        {data.currencies.length ? <div className="staff-panels">{data.currencies.map((row) => <CurrencyPanel key={row.currency} locale={locale} row={row} weekly={data.step_days > 1} heading={data.currencies.length > 1 ? row.currency : undefined} />)}</div>
+          : <Nothing>{vi ? "Kỳ này chưa có khoản thu." : "No money was taken in this period."}</Nothing>}
+      </>}
+    </ViewTabs>
+    <h2 className="revenue-all">{vi ? "Từ trước đến nay" : "All time"}</h2>
+    {!all.data ? <LoadStatus locale={locale} error={all.error} /> : !all.data.length ? <Nothing next={vi ? "Doanh thu hiện ở đây sau đơn đầu tiên đã thanh toán." : "Revenue appears here after the first paid order."}>{vi ? "Chưa có khoản thu." : "No captured sales."}</Nothing> : <div className="staff-panels">{all.data.map((row) => {
+      const money = moneyIn(row.currency, locale);
+      return <section className="admin-panel" key={row.currency}><h3>{row.currency}</h3><dl>
+        <dt>{vi ? "Đã thu" : "Captured"}</dt><dd>{money(row.captured_sales_minor)}</dd>
+        <dt>{vi ? "Đã hoàn tiền" : "Refunded"}</dt><dd>{money(row.settled_sale_refunds_minor)}</dd>
+        <dt>{vi ? "Doanh thu ròng" : "Net"}</dt><dd>{money(row.net_minor)}</dd>
+      </dl></section>;
+    })}</div>}
+  </>;
+}

@@ -146,6 +146,27 @@ test("a bike turns from photo to 3D by itself and back by a button", async ({ pa
   await expect(page.locator(".model")).toHaveCount(0);
 });
 
+test("a bike does not start its 3D while the cart is changing", async ({ page }) => {
+  test.slow();
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  let asked = () => {};
+  const changing = new Promise<void>((resolve) => { asked = resolve; });
+  await page.route("**/api/cart/lines/*", async (route) => { asked(); await answered; await route.continue(); });
+  // The model arrives after the click, while the cart still waits for its answer.
+  await page.route("**/*.glb", async (route) => { await changing; await route.continue(); });
+  await page.goto("/bikes/brompton-t-line-explore-12-speed");
+  const model = page.waitForResponse(/\.glb/);
+  await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
+  await (await model).finished();
+  await page.waitForTimeout(1500);
+  await expect(page.locator(".model-canvas")).toBeAttached();
+  await expect(page.locator(".model-canvas canvas")).toHaveCount(0);
+  answer();
+  await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+  await expect(page.locator(".model.loaded")).toBeVisible({ timeout: 30_000 });
+});
+
 test("the button of a part stands on that part of the drawn bike, also after the view is turned", async ({ page }) => {
   test.slow();
   // Without motion the view jumps to where the visitor turns it.

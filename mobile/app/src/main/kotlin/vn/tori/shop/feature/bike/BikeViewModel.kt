@@ -27,10 +27,11 @@ data class BikeState(
     val variant: Variant? = null,
     val moved: Moved? = null,
     val nearby: Load<Nearby> = Load.Loading,
+    val gear: Boolean = false,
 )
 
-class BikeViewModel(private val api: ToriApi, private val slug: String) : ViewModel() {
-    private val mutableState = MutableStateFlow(BikeState())
+class BikeViewModel(private val api: ToriApi, private val slug: String, private val gear: Boolean = false) : ViewModel() {
+    private val mutableState = MutableStateFlow(BikeState(gear = gear))
     val state: StateFlow<BikeState> = mutableState.asStateFlow()
 
     private var locale: String? = null
@@ -43,7 +44,7 @@ class BikeViewModel(private val api: ToriApi, private val slug: String) : ViewMo
         this.locale = locale
         bikeJob?.cancel()
         bikeJob = viewModelScope.launch {
-            val bike = load { api.bike(slug, locale) }
+            val bike = load { if (gear) api.product(slug, locale) else api.bike(slug, locale) }
             mutableState.update { old ->
                 val variants = bike.data?.variants.orEmpty()
                 old.copy(bike = bike, variant = variants.find { it.sku == old.variant?.sku } ?: bike.data?.let(::firstVariant))
@@ -66,7 +67,7 @@ class BikeViewModel(private val api: ToriApi, private val slug: String) : ViewMo
         nearbyJob?.cancel()
         mutableState.update { it.copy(nearby = Load.Loading) }
         nearbyJob = viewModelScope.launch {
-            val nearby = load { nearby(api, sku) }
+            val nearby = load { nearby(api, sku, bike = !gear) }
             mutableState.update { it.copy(nearby = nearby) }
         }
     }

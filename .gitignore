@@ -12,6 +12,7 @@ dist/
 frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/
+frontend/e2e-logs/
 backend/assistant-eval/
 .testmondata*
 coverage.xml

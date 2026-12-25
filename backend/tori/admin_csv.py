@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from tori.admin import Operator
 from tori.admin_audit import audit_change
 from tori.auth import require_origin
-from tori.db import Database
+from tori.db import Database, LongDatabase
 from tori.fulfilment import require_store, staff_user
 from tori.models import (
     DeskStockMovement,
@@ -25,12 +25,14 @@ from tori.models import (
     PickupSlot,
     Product,
     Store,
+    TillShift,
     User,
     Variant,
     WorkshopDay,
 )
 from tori.rates import local_time
 from tori.staff_desk import order_scope
+from tori.staff_operations import most_on_hand
 
 router = APIRouter(prefix="/admin/csv")
 Export = Literal["products", "stock", "orders", "workshop-days", "pickup-slots"]
@@ -99,7 +101,7 @@ def csv_response(
 @router.get("/export/{kind}")
 def export_csv(
     kind: Export,
-    db: Database,
+    db: LongDatabase,
     actor: Operator,
     store_id: Annotated[int | None, Query(gt=0, le=max_integer)] = None,
     start: date | None = None,
@@ -222,6 +224,7 @@ def export_csv(
             PickupSlot.revision,
         )
         .join(Store, Store.id == PickupSlot.store_id)
+        .where(PickupSlot.id.not_in(select(TillShift.slot_id)))
         .order_by(Store.code, PickupSlot.starts_at, PickupSlot.id)
     )
     if store_id is not None:
@@ -334,7 +337,7 @@ def parse_csv(raw: bytes, kind: Import) -> tuple[list[InputRow], list[CsvError],
                 revision = integer(data["revision"], 1, max_integer)
                 weight = data.get("weight_grams", "")
                 value = (
-                    integer(data["on_hand"], 0, max_integer)
+                    integer(data["on_hand"], 0, most_on_hand)
                     if kind == "stock"
                     else integer(weight, 1, max_bigint)
                     if weight

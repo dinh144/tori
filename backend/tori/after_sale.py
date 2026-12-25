@@ -11,13 +11,25 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from tori.admin_audit import audit_change
+from tori.aftercare import action_digest, cancel_goods, replay
 from tori.availability import sellable_quantity, sellable_variant
 from tori.booking_api import AssessmentRequest, BookingDetail, create_visit
 from tori.checkout import conflict, lock_login_user
-from tori.db import Database
-from tori.fulfilment import mutation, owner_order, require_store, staff_user
-from tori.handover import received, swap
+from tori.db import Database, LongDatabase
+from tori.fulfilment import (
+    mutation,
+    owned_by_account,
+    owner_order,
+    pickup_store,
+    require_accepted,
+    require_store,
+    staff_order,
+    staff_user,
+)
+from tori.handover import pending, received, swap
 from tori.models import (
+    Appointment,
+    Assessment,
     Booking,
     Inventory,
     Order,
@@ -27,30 +39,47 @@ from tori.models import (
     ProductTranslation,
     ReturnClaim,
     ReturnPhoto,
+    Service,
     Store,
     TradeIn,
     User,
     Variant,
 )
+from tori.order_access import account_deleted
 from tori.orders import IdempotencyKey
 from tori.product_photos import read_body
 from tori.rates import database_time
 from tori.return_photos import count_upload, finish_upload, photo_response
-from tori.staff_desk import order_scope
+from tori.staff_desk import order_scope, trade_in_scope
+from tori.trade_in_credit import (
+    old_bike_order,
+    quote_ends,
+    quote_validity,
+    trade_in_photos,
+)
 
 router = APIRouter()
 
 
-def names(db: Session, product: Product) -> dict[str, str]:
-    found = dict(
-        db.execute(
-            select(ProductTranslation.locale, ProductTranslation.name).where(
-                ProductTranslation.product_id == product.id
+def names(db: Session, products: list[Product]) -> dict[int, dict[str, str]]:
+    found = {
+        (product_id, locale): name
+        for product_id, locale, name in db.execute(
+            select(
+                ProductTranslation.product_id,
+                ProductTranslation.locale,
+                ProductTranslation.name,
+            ).where(
+                ProductTranslation.product_id.in_({product.id for product in products})
             )
-        ).all()
-    )
+        )
+    }
     return {
-        f"name_{locale}": found.get(locale, product.slug) for locale in ("en", "vi")
+        product.id: {
+            f"name_{locale}": found.get((product.id, locale), product.slug)
+            for locale in ("en", "vi")
+        }
+        for product in products
     }
 
 
@@ -90,11 +119,20 @@ def test_ride_bikes(
 ) -> list[TestRideBike]:
     """Bikes a store has on the floor today, so there is one to ride."""
     response.headers["Cache-Control"] = "no-store"
-    query = bike_stock().order_by(Product.slug, Variant.size, Inventory.store_id)
+    offered = select(Service.active).where(Service.code == "test-ride")
+    query = (
+        bike_stock()
+        .where(offered.scalar_subquery())
+        .order_by(Product.slug, Variant.size, Inventory.store_id)
+    )
     if store_id is not None:
         query = query.where(Inventory.store_id == store_id)
     if product is not None:
         query = query.where(Product.slug == product)
+    rows = db.execute(query.limit(200)).all()
+    if not rows and not db.scalar(offered):
+        raise HTTPException(404, detail={"code": "service_unavailable"})
+    named = names(db, [row for _, row, _, _ in rows])
     return [
         TestRideBike(
             variant_id=variant.id,
@@ -104,9 +142,9 @@ def test_ride_bikes(
             finish=variant.finish,
             store_id=store,
             available=count,
-            **names(db, row),
+            **named[row.id],
         )
-        for variant, row, store, count in db.execute(query.limit(200))
+        for variant, row, store, count in rows
     ]
 
 
@@ -137,7 +175,7 @@ def book_test_ride(
             "product": product.slug,
             "size": variant.size or "",
             "finish": variant.finish or "",
-            **names(db, product),
+            **names(db, [product])[product.id],
         }
 
     return create_visit(data, key, request, response, db, "test-ride", check)
@@ -159,6 +197,48 @@ class FirstService(BaseModel):
     booking_id: UUID | None
     booking_state: str | None
     can_book: bool
+    # The bike still has its visit, but the shop has switched the service off.
+    paused: bool
+    # Only the signed-in owner of the order books, opens and cancels the visit.
+    needs_account: bool = False
+
+
+def first_visits(db: Session, order: Order, unit: OrderUnit) -> Select[Booking]:
+    """One free service per bike bought: a visit for the size given back counts too."""
+    owned = [str(unit.id)]
+    while (exchange := swap(db, order, unit)) is not None:
+        claim = db.get_one(ReturnClaim, UUID(exchange.operation.rsplit(":", 1)[1]))
+        unit = db.get_one(OrderUnit, claim.unit_id)
+        owned.append(str(unit.id))
+    return select(Booking).where(
+        Booking.service_code == "first-year-service",
+        Booking.policy["visit"]["unit_id"].astext.in_(owned),
+    )
+
+
+def end_first_visit(
+    db: Session, order: Order, unit: OrderUnit, actor: UUID, now: datetime
+) -> None:
+    """The bike went back, so nobody comes. The caller holds the order lock."""
+    for booking in db.scalars(
+        first_visits(db, order, unit)
+        .where(Booking.state == "booked")
+        .order_by(Booking.id)
+        .with_for_update()
+    ).all():
+        booking.state = "cancelled_by_shop"
+        booking.revision += 1
+        visit = db.get_one(Assessment, booking.id)
+        visit.events = [
+            *visit.events,
+            {
+                "action": "cancel",
+                "revision": booking.revision,
+                "actor_id": str(actor),
+                "recorded_at": now.isoformat(),
+            },
+        ]
+        audit_change(db, actor, "booking.action", subject_id=booking.id)
 
 
 def first_service(
@@ -166,23 +246,23 @@ def first_service(
 ) -> FirstService:
     exchange = swap(db, order, unit)
     start = exchange.recorded_at if exchange else received(db, order, unit)
-    # One free service per bike bought: a visit for the size given back counts too.
-    owned = [str(unit.id)]
-    while exchange is not None:
-        claim = db.get_one(ReturnClaim, UUID(exchange.operation.rsplit(":", 1)[1]))
-        owned.append(str(claim.unit_id))
-        exchange = swap(db, order, db.get_one(OrderUnit, claim.unit_id))
     until = start + timedelta(days=first_service_days) if start else None
     booking = db.scalar(
-        select(Booking)
-        .where(
-            Booking.service_code == "first-year-service",
-            Booking.policy["visit"]["unit_id"].astext.in_(owned),
-            Booking.state.in_(used_states),
-        )
+        first_visits(db, order, unit)
+        .where(Booking.state.in_(used_states))
         .order_by(Booking.starts_at.desc())
         .limit(1)
     )
+    due = (
+        order.state == "kept"
+        and unit.disposition == "active"
+        # A bike on its way back needs no service here.
+        and not pending(db, unit.id)
+        and until is not None
+        and now < until
+        and booking is None
+    )
+    active = db.get_one(Service, "first-year-service").active
     return FirstService(
         unit_id=unit.id,
         name=line.name,
@@ -191,11 +271,8 @@ def first_service(
         until=until,
         booking_id=booking.id if booking else None,
         booking_state=booking.state if booking else None,
-        can_book=order.state == "kept"
-        and unit.disposition == "active"
-        and until is not None
-        and now < until
-        and booking is None,
+        can_book=due and active,
+        paused=due and not active,
     )
 
 
@@ -224,10 +301,17 @@ def order_first_service(
     with db.begin():
         order = owner_order(db, order_id, request, allow_grant=True)
         now = database_time(db)
-        return [
+        found = [
             first_service(db, order, unit, line, now)
             for unit, line in bike_units(db, order)
         ]
+        if not owned_by_account(db, order, request):
+            for service in found:
+                service.needs_account = (
+                    service.can_book or service.booking_state == "booked"
+                )
+                service.can_book = False
+        return found
 
 
 class FirstServiceRequest(AssessmentRequest):
@@ -245,7 +329,7 @@ def book_first_service(
 ) -> BookingDetail:
     def check(db: Database, request: Request) -> dict[str, str]:
         # The order lock keeps a second booking for the same bike out.
-        order = owner_order(db, order_id, request, allow_grant=True)
+        order = owner_order(db, order_id, request)
         now = database_time(db)
         found = next(
             (
@@ -300,7 +384,7 @@ class PhotoReference(BaseModel):
 
 
 @router.post("/trade-in-photos", status_code=201, dependencies=mutation)
-async def upload_trade_in_photo(request: Request, db: Database) -> PhotoReference:
+async def upload_trade_in_photo(request: Request, db: LongDatabase) -> PhotoReference:
     # The row comes first, so that every attempt counts towards the limit.
     photo_id = await run_in_threadpool(start_trade_in_photo, db, request)
     content = await read_body(request)
@@ -327,27 +411,33 @@ class TradeInView(BaseModel):
     order_id: UUID | None
     requested_at: datetime
     updated_at: datetime
+    expires_at: datetime | None
     revision: int
     photo_ids: list[UUID] = Field(default_factory=list)
     usable: bool = False
+    # The order the store took the old bike with.
+    received_order_id: UUID | None = None
 
 
 class StaffTradeIn(TradeInView):
     customer_email: str
     # Whether this person may open the order that holds the credit.
     order_open: bool
+    # A large quote that waits for an administrator, or why one was refused.
+    proposed_vnd: int | None
+    proposed_note: str | None
 
 
 def trade_in_view(db: Session, row: TradeIn) -> TradeInView:
     view = TradeInView.model_validate(row)
-    view.photo_ids = list(
-        db.scalars(
-            select(ReturnPhoto.id)
-            .where(ReturnPhoto.trade_in_id == row.id)
-            .order_by(ReturnPhoto.created_at, ReturnPhoto.id)
-        )
+    view.photo_ids = trade_in_photos(db, row.id)
+    view.expires_at = quote_ends(row)
+    view.usable = (
+        view.expires_at is not None
+        and row.order_id is None
+        and database_time(db) < view.expires_at
     )
-    view.usable = row.status == "quoted" and row.order_id is None
+    view.received_order_id = old_bike_order(db, row)
     return view
 
 
@@ -359,6 +449,8 @@ def staff_view(db: Session, actor: User, row: TradeIn, email: str) -> StaffTrade
         **trade_in_view(db, row).model_dump(),
         customer_email=email,
         order_open=db.scalar(seen) is not None,
+        proposed_vnd=row.proposed_vnd,
+        proposed_note=row.proposed_note,
     )
 
 
@@ -465,7 +557,7 @@ def customer_trade_in_photo(
         )
 
 
-TradeInGroup = Literal["requested", "quoted", "declined"]
+TradeInGroup = Literal["requested", "waiting", "quoted", "declined"]
 
 
 @router.get("/admin/trade-ins")
@@ -482,11 +574,16 @@ def staff_trade_ins(
         query = (
             select(TradeIn, User.email)
             .join(User, User.id == TradeIn.user_id)
-            .where(TradeIn.status == view)
+            .where(
+                # Nobody can decide while an order holds the credit.
+                TradeIn.proposed_vnd.is_not(None) & TradeIn.order_id.is_(None)
+                if view == "waiting"
+                else TradeIn.status == view
+            )
             # Oldest request first: it has waited longest for an answer.
             .order_by(
                 TradeIn.requested_at
-                if view == "requested"
+                if view in ("requested", "waiting")
                 else TradeIn.updated_at.desc(),
                 TradeIn.id,
             )
@@ -499,9 +596,9 @@ def staff_trade_ins(
 
 
 def staff_trade_in(
-    db: Session, request: Request, trade_in_id: UUID
+    db: Session, request: Request, trade_in_id: UUID, *, admin_only: bool = False
 ) -> tuple[User, TradeIn]:
-    actor = staff_user(request, db)
+    actor = staff_user(request, db, admin_only=admin_only)
     row = db.get(TradeIn, trade_in_id, with_for_update=True)
     if row is None:
         raise HTTPException(404, detail={"code": "trade_in_not_found"})
@@ -514,14 +611,20 @@ def staff_trade_in_photo(
     trade_in_id: UUID, photo_id: UUID, request: Request, db: Database
 ) -> Response:
     with db.begin():
-        staff_trade_in(db, request, trade_in_id)
-        return photo_response(
-            db.scalar(
-                select(ReturnPhoto.content).where(
-                    ReturnPhoto.id == photo_id, ReturnPhoto.trade_in_id == trade_in_id
-                )
-            )
+        actor = staff_user(request, db)
+        photo = (
+            select(ReturnPhoto.content)
+            .join(TradeIn, TradeIn.id == ReturnPhoto.trade_in_id)
+            .where(ReturnPhoto.id == photo_id, TradeIn.id == trade_in_id)
         )
+        if actor.role != "admin":
+            # A staff account always has a store.
+            photo = photo.where(trade_in_scope(actor.store_id or 0))
+        return photo_response(db.scalar(photo))
+
+
+# From this amount on, staff submit a quote and an administrator decides on it.
+approval_from_vnd = 20_000_000
 
 
 class TradeInDecision(BaseModel):
@@ -533,7 +636,7 @@ class TradeInDecision(BaseModel):
 @router.post("/admin/trade-ins/{trade_in_id}/{action}", dependencies=mutation)
 def decide_trade_in(
     trade_in_id: UUID,
-    action: Literal["quote", "decline"],
+    action: Literal["quote", "decline", "approve", "reject"],
     data: TradeInDecision,
     request: Request,
     response: Response,
@@ -541,33 +644,152 @@ def decide_trade_in(
 ) -> StaffTradeIn:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
-        actor, row = staff_trade_in(db, request, trade_in_id)
+        judging = action in ("approve", "reject")
+        actor, row = staff_trade_in(db, request, trade_in_id, admin_only=judging)
         if row.revision != data.revision:
             raise conflict("trade_in_changed", revision=row.revision)
         # A credit an order holds is spent: it can no longer change.
-        if row.status == "declined" or row.order_id is not None:
+        # Nobody is left to use the credit of a deleted account.
+        if (
+            row.status == "declined"
+            or row.order_id is not None
+            or account_deleted(db, row.user_id)
+        ):
             raise conflict("trade_in_closed", revision=row.revision)
+        # Declining would cost the customer the credit for a bike the store holds.
+        if action == "decline" and old_bike_order(db, row) is not None:
+            raise conflict("trade_in_received")
+        # Read first: a query between the changes would split them into two updates,
+        # and the second one locks the customer, who may wait for this row.
+        now = database_time(db)
         old = row.credit_vnd
-        if action == "quote":
-            if data.credit_vnd is None:
-                raise HTTPException(422, detail={"code": "trade_in_credit_required"})
-            row.status = "quoted"
-            row.credit_vnd = data.credit_vnd
-            row.note = data.note
+        flags: dict[str, int | None] = {}
+        if judging and row.proposed_vnd is None:
+            raise conflict("trade_in_changed", revision=row.revision)
+        if action in ("decline", "reject") and data.note is None:
+            raise HTTPException(422, detail={"code": "trade_in_reason_required"})
+        credit, note = data.credit_vnd, data.note
+        if action == "approve":
+            credit, note = row.proposed_vnd, row.proposed_note
+            flags = {"approved": 1}
+        if action == "quote" and credit is None:
+            raise HTTPException(422, detail={"code": "trade_in_credit_required"})
+        # Nor may a new quote take part of that credit away.
+        if (
+            action in ("quote", "approve")
+            and credit is not None
+            and old is not None
+            and credit < old
+            and old_bike_order(db, row) is not None
+        ):
+            raise conflict("trade_in_received_lower")
+        # updated_at stays while the customer's side stays: it dates the quote.
+        if action == "reject":
+            old, new = row.proposed_vnd, row.credit_vnd
+            flags = {"rejected": 1}
+            row.proposed_vnd = row.proposed_by = None
+            row.proposed_note = note
+        elif (
+            action == "quote"
+            and actor.role != "admin"
+            and credit is not None
+            and credit >= approval_from_vnd
+        ):
+            new = credit
+            flags = {"submitted": 1}
+            row.proposed_vnd, row.proposed_note = credit, note
+            row.proposed_by = actor.id
         else:
-            if data.note is None:
-                raise HTTPException(422, detail={"code": "trade_in_reason_required"})
-            row.status = "declined"
-            row.credit_vnd = None
-            row.note = data.note
-        row.updated_at = database_time(db)
+            new = None if action == "decline" else credit
+            row.status = "declined" if action == "decline" else "quoted"
+            row.credit_vnd, row.note = new, note
+            row.proposed_vnd = row.proposed_note = row.proposed_by = None
+            row.updated_at = now
+            row.expires_at = now + quote_validity if row.status == "quoted" else None
         row.revision += 1
         audit_change(
             db,
             actor.id,
-            "trade_in.quote" if action == "quote" else "trade_in.decline",
+            # The release before knows these two actions only.
+            "trade_in.decline" if action in ("decline", "reject") else "trade_in.quote",
             subject_id=row.id,
             store_id=row.store_id,
-            details={"old_vnd": old, "new_vnd": row.credit_vnd},
+            details={"old_vnd": old, "new_vnd": new, **flags},
         )
         return staff_view(db, actor, row, db.get_one(User, row.user_id).email)
+
+
+class HandoverRefusal(BaseModel):
+    problem: Literal["not_brought", "does_not_match"]
+    reason: Annotated[Words, StringConstraints(max_length=500)]
+    # Without the old bike the quote is worth nothing on another order.
+    customer_has_bike: bool
+
+
+class HandoverRefusalView(BaseModel):
+    refund_minor: int
+    refund_pending: bool
+
+
+@router.post("/admin/orders/{order_id}/trade-in-refusal", dependencies=mutation)
+def refuse_handover(
+    order_id: UUID,
+    data: HandoverRefusal,
+    key: IdempotencyKey,
+    request: Request,
+    response: Response,
+    db: Database,
+) -> HandoverRefusalView:
+    """The old bike is missing or not as quoted: no handover, everything goes back."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db)
+        order = staff_order(db, order_id)
+        store = pickup_store(order)
+        if store is None:
+            raise HTTPException(404, detail={"code": "fulfilment_not_found"})
+        require_store(actor, store)
+        key = f"desk:{key}"
+        digest = action_digest(f"trade-in-refusal:{actor.id}", data)
+        prior = replay(db, order, key, digest)
+        if prior is not None:
+            return HandoverRefusalView.model_validate(prior)
+        require_accepted(order)
+        appointment = db.get(Appointment, order.id, with_for_update=True)
+        if appointment is None or appointment.state != "booked":
+            raise conflict("pickup_not_ready")
+        credit = db.scalar(select(TradeIn).where(TradeIn.order_id == order.id))
+        if credit is None:
+            raise conflict("trade_in_unavailable")
+        if old_bike_order(db, credit) is not None:
+            raise conflict("trade_in_received")
+        old = credit.credit_vnd
+        result = cancel_goods(
+            db,
+            order,
+            [],
+            actor.id,
+            key,
+            digest,
+            details={
+                "store_id": store,
+                "trade_in_problem": data.problem,
+                "reason": data.reason,
+                "credit_kept": int(data.customer_has_bike),
+            },
+            ended_credit=None if data.customer_has_bike else credit,
+            end_visits=True,
+        )
+        audit_change(
+            db,
+            actor.id,
+            "trade_in.decline",
+            subject_id=credit.id,
+            store_id=store,
+            details={
+                "old_vnd": old,
+                "new_vnd": old if data.customer_has_bike else None,
+                "handover": 1,
+            },
+        )
+        return HandoverRefusalView.model_validate(result)

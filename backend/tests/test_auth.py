@@ -3,12 +3,14 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, tzinfo
+from threading import Lock
 from typing import Self
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,6 +20,7 @@ from tori.auth import (
     account_failures,
     address_attempts,
     login_provider,
+    oauth_user,
     passwords,
     session_cookie,
     token_hash,
@@ -108,6 +111,44 @@ def test_password_login_rotation_logout_and_origin(
     )
     assert client.post("/api/logout", headers={"Origin": origin}).status_code == 204
     assert client.get("/api/me").status_code == 401
+
+
+def test_two_password_checks_run_at_once_and_the_rest_wait(
+    account: tuple[str, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    email, client = account
+    lock = Lock()
+    running = most = checks = 0
+    verify = Argon2Hasher.verify
+
+    def counted(self: Argon2Hasher, password: str | bytes, hash: str | bytes) -> bool:
+        nonlocal running, most, checks
+        with lock:
+            running += 1
+            checks += 1
+            most = max(most, running)
+        try:
+            time.sleep(0.05)
+            return verify(self, password, hash)
+        finally:
+            with lock:
+                running -= 1
+
+    monkeypatch.setattr(Argon2Hasher, "verify", counted)
+
+    def sign_in(address: str) -> int:
+        return client.post(
+            "/api/auth/login",
+            json={"email": address, "password": "test-password"},
+            headers={"Origin": origin},
+        ).status_code
+
+    # More than there are database turns, and most without an account.
+    unknown = [f"{number}-{email}" for number in range(23)]
+    with ThreadPoolExecutor(max_workers=24) as pool:
+        answers = list(pool.map(sign_in, [email, *unknown]))
+    assert answers == [200] + [401] * 23
+    assert (checks, most) == (24, 2)
 
 
 @pytest.mark.parametrize("path", ["/api/logout", "/api/auth/login"])
@@ -616,3 +657,32 @@ def test_inactive_account_cannot_login_or_use_oauth(
     assert limited.headers["location"] == "/account/login?oauth_error=rate_limited"
     assert client.cookies.get("__Host-tori-google") is None
     assert client.cookies.get("__Host-tori") is None
+
+
+def test_a_provider_identity_opens_only_its_own_account(
+    account: tuple[str, TestClient],
+) -> None:
+    one, two = f"{account[0]}-1", f"{account[0]}-2"
+    with Session(database_engine()) as db:
+        owners = {}
+        for key in (("google", one), ("google", two), ("facebook", one)):
+            user = User(email=f"{uuid4().hex}@example.test")
+            db.add(user)
+            db.flush()
+            db.add(Identity(provider=key[0], subject=key[1], user_id=user.id))
+            owners[key] = user
+        db.flush()
+        assert all(oauth_user(db, *key) is user for key, user in owners.items())
+        assert oauth_user(db, "facebook", two) is None
+
+
+def test_an_expired_session_opens_nothing(account: tuple[str, TestClient]) -> None:
+    email, client = account
+    assert sign_in(client, email, "test-password").status_code == 200
+    paths = ("/api/me", "/api/me/orders")
+    assert [client.get(path).status_code for path in paths] == [200, 200]
+    with Session(database_engine()) as db, db.begin():
+        user_id = db.scalars(select(User.id).where(User.email == email)).one()
+        mine = select(LoginSession).where(LoginSession.user_id == user_id)
+        db.scalars(mine).one().expires_at = datetime.now(UTC)
+    assert [client.get(path).status_code for path in paths] == [401, 401]

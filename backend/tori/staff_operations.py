@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import and_, case, delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
 from tori.account_security import require_recent_sign_in
 from tori.admin_audit import audit_change
@@ -20,12 +21,15 @@ from tori.models import (
     Inventory,
     Payment,
     Product,
+    ProductTranslation,
     Refund,
     Store,
     User,
     Variant,
 )
 from tori.models import Session as LoginSession
+from tori.order_access import account_deleted
+from tori.revenue import is_demo_sale
 
 router = APIRouter(prefix="/admin")
 Reason = Annotated[
@@ -41,6 +45,10 @@ class DeskStore(BaseModel):
     id: int
     name_vi: str
     name_en: str
+
+
+# Below what the column holds: goods sold before can always come back.
+most_on_hand = 2_000_000_000
 
 
 @router.get("/desk-stores")
@@ -65,11 +73,19 @@ class DeskStock(BaseModel):
     revision: int
 
 
+class DeskLot(DeskStock):
+    name: str | None
+    options: dict[str, str]
+
+
+Locale = Literal["vi", "en"]
 StockLevel = Literal["zero", "low", "unrecorded", "available"]
 
 
 class StockBalance(BaseModel):
     sku: str
+    name: str | None
+    options: dict[str, str]
     sellable: int | None
     level: StockLevel
 
@@ -86,6 +102,7 @@ def stock_balances(
     response: Response,
     db: Database,
     level: StockLevel | None = None,
+    locale: Locale = "vi",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> StockBalances:
     response.headers["Cache-Control"] = "no-store"
@@ -100,6 +117,8 @@ def stock_balances(
         balances = (
             select(
                 Variant.sku.label("sku"),
+                ProductTranslation.name,
+                Variant.options,
                 sellable.label("sellable"),
                 case(
                     (sellable.is_(None), "unrecorded"),
@@ -110,13 +129,20 @@ def stock_balances(
             )
             .join(Product, Product.id == Variant.product_id)
             .outerjoin(
+                ProductTranslation,
+                and_(
+                    ProductTranslation.product_id == Variant.product_id,
+                    ProductTranslation.locale == locale,
+                ),
+            )
+            .outerjoin(
                 Inventory,
                 and_(
                     Inventory.variant_id == Variant.id, Inventory.store_id == store_id
                 ),
             )
             .where(sellable_variant())
-            .group_by(Variant.sku)
+            .group_by(Variant.id, ProductTranslation.name)
             .subquery()
         )
         query = select(balances)
@@ -125,8 +151,10 @@ def stock_balances(
         return StockBalances(
             low_threshold=threshold,
             items=[
-                StockBalance(sku=sku, sellable=count, level=label)
-                for sku, count, label in db.execute(
+                StockBalance(
+                    sku=sku, name=name, options=options, sellable=count, level=label
+                )
+                for sku, name, options, count, label in db.execute(
                     query.order_by(balances.c.sku).offset(offset).limit(50)
                 )
             ],
@@ -140,21 +168,29 @@ def stock(
     response: Response,
     db: Database,
     sku: Annotated[str | None, Query(max_length=200)] = None,
+    locale: Locale = "vi",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
-) -> list[DeskStock]:
+) -> list[DeskLot]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         require_store(staff_user(request, db), store_id)
         query = (
-            select(Inventory, Variant.sku)
+            select(Inventory, Variant.sku, ProductTranslation.name, Variant.options)
             .join(Variant, Variant.id == Inventory.variant_id)
+            .outerjoin(
+                ProductTranslation,
+                and_(
+                    ProductTranslation.product_id == Variant.product_id,
+                    ProductTranslation.locale == locale,
+                ),
+            )
             .where(Inventory.store_id == store_id)
         )
         if sku:
             query = query.where(Variant.sku == sku)
         return [
-            stock_view(row, code)
-            for row, code in db.execute(
+            DeskLot(**stock_view(row, code).model_dump(), name=name, options=options)
+            for row, code, name, options in db.execute(
                 query.order_by(Variant.sku, Inventory.lot).offset(offset).limit(50)
             )
         ]
@@ -211,7 +247,7 @@ def change_stock(
         if data.revision == 0 and data.action != "receive":
             raise conflict("stock_changed")
         next_count = row.on_hand + data.delta
-        if not row.held <= next_count <= 2_147_483_647:
+        if not row.held <= next_count <= most_on_hand:
             raise conflict("stock_outside_bounds")
         row.on_hand = next_count
         row.revision += 1
@@ -294,6 +330,8 @@ def change_role(
         row = db.get(User, user_id, with_for_update=True)
         if row is None:
             raise HTTPException(404, detail={"code": "user_not_found"})
+        if account_deleted(db, row.id):
+            raise conflict("account_deleted")
         if (row.role, row.store_id) != (data.previous_role, data.previous_store_id):
             raise conflict("role_changed")
         if row.role == data.role and row.store_id == data.store_id:
@@ -336,37 +374,43 @@ class Revenue(BaseModel):
     net_minor: int
 
 
+def all_time_revenue(db: Session, demo: bool) -> list[Revenue]:
+    refunds = (
+        select(Refund.settlement_key, func.sum(Refund.amount_minor).label("amount"))
+        .where(Refund.status == "succeeded")
+        .group_by(Refund.settlement_key)
+        .subquery()
+    )
+    totals = (
+        select(
+            Payment.currency,
+            func.sum(CaptureDecision.amount_minor),
+            func.coalesce(func.sum(refunds.c.amount), 0),
+        )
+        .join(CaptureDecision, CaptureDecision.order_id == Payment.order_id)
+        .outerjoin(refunds, refunds.c.settlement_key == CaptureDecision.settlement_key)
+        .where(CaptureDecision.outcome == "sale")
+        .group_by(Payment.currency)
+        .order_by(Payment.currency)
+    )
+    if not demo:
+        totals = totals.where(~is_demo_sale())
+    return [
+        Revenue(
+            currency=currency,
+            captured_sales_minor=int(sales),
+            settled_sale_refunds_minor=int(credits),
+            net_minor=int(sales) - int(credits),
+        )
+        for currency, sales, credits in db.execute(totals)
+    ]
+
+
 @router.get("/revenue")
-def revenue(request: Request, response: Response, db: Database) -> list[Revenue]:
+def revenue(
+    request: Request, response: Response, db: Database, demo: bool = True
+) -> list[Revenue]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         staff_user(request, db, admin_only=True)
-        refunds = (
-            select(Refund.settlement_key, func.sum(Refund.amount_minor).label("amount"))
-            .where(Refund.status == "succeeded")
-            .group_by(Refund.settlement_key)
-            .subquery()
-        )
-        totals = (
-            select(
-                Payment.currency,
-                func.sum(CaptureDecision.amount_minor),
-                func.coalesce(func.sum(refunds.c.amount), 0),
-            )
-            .join(CaptureDecision, CaptureDecision.order_id == Payment.order_id)
-            .outerjoin(
-                refunds, refunds.c.settlement_key == CaptureDecision.settlement_key
-            )
-            .where(CaptureDecision.outcome == "sale")
-            .group_by(Payment.currency)
-            .order_by(Payment.currency)
-        )
-        return [
-            Revenue(
-                currency=currency,
-                captured_sales_minor=int(sales),
-                settled_sale_refunds_minor=int(credits),
-                net_minor=int(sales) - int(credits),
-            )
-            for currency, sales, credits in db.execute(totals)
-        ]
+        return all_time_revenue(db, demo)

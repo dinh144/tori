@@ -18,7 +18,7 @@ from sqlalchemy.exc import (
 )
 from sqlalchemy.orm import Session
 
-from tori.db import Database
+from tori.db import Database, LongDatabase
 from tori.fulfilment import owner_order
 from tori.models import Booking, EventInbox, Hold, Order, OutboxJob, Payment
 from tori.orders import (
@@ -92,7 +92,9 @@ Adapter = Annotated[PaymentAdapter, Depends(payment_adapter)]
 
 
 @router.post("/webhooks/stripe", status_code=204)
-async def stripe_webhook(request: Request, db: Database, adapter: Adapter) -> Response:
+async def stripe_webhook(
+    request: Request, db: LongDatabase, adapter: Adapter
+) -> Response:
     signature = request.headers.get("stripe-signature", "")
     if not signature or len(signature) > 4096:
         raise HTTPException(400, detail={"code": "invalid_webhook"})

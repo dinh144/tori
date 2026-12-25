@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
-import type { Locale } from "./api";
+import { formatPrice, type Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { ConfirmButton } from "./confirm-button";
 import { rewardNumber, type Wallet } from "./rewards";
 import { request, RequestError, requestError, useAdminData } from "./staff-request";
+import type { TradeIn } from "./trade-in";
 
 /** One action at a time, its result in words, and the sign-in page once the session has ended. */
 function useAction(locale: Locale) {
@@ -124,7 +125,7 @@ function DataSection({ locale }: { locale: Locale }) {
   const { busy, run, message } = useAction(locale);
   return <section aria-labelledby="data-title">
     <h2 id="data-title">{vi ? "Tải dữ liệu của tôi" : "Download my data"}</h2>
-    <p>{vi ? "Một tệp JSON gồm hồ sơ, địa chỉ, đơn hàng, lịch hẹn, đánh giá, tin nhắn hỗ trợ, điểm thưởng và cấu hình xe đã lưu. Tệp được tạo khi bạn bấm và chúng tôi không giữ bản sao." : "One JSON file with your profile, addresses, orders, bookings, reviews, support messages, reward points and saved setups. It is made when you ask, and we keep no copy."}</p>
+    <p>{vi ? "Một tệp JSON gồm hồ sơ, địa chỉ, đơn hàng, lịch hẹn, đánh giá, tin nhắn hỗ trợ, điểm thưởng, cấu hình xe đã lưu và phiếu bầu. Tệp được tạo khi bạn bấm và chúng tôi không giữ bản sao." : "One JSON file with your profile, addresses, orders, bookings, reviews, support messages, reward points, saved setups, and votes. It is made when you ask, and we keep no copy."}</p>
     {message}
     <Button disabled={busy} onClick={() => void run(async () => {
       await download();
@@ -140,13 +141,22 @@ function DeletionSection({ locale }: { locale: Locale }) {
   const { data: wallet, error: walletError } = useAdminData<Wallet>("/me/rewards");
   const waiting = wallet?.waiting.reduce((sum, { points }) => sum + points, 0) ?? 0;
   const lost = (wallet?.balance ?? 0) + waiting;
-  const loss = lost > 0 && (vi
+  const { data: tradeIns, error: tradeInError, setData: setTradeIns } = useAdminData<TradeIn[]>("/me/trade-ins");
+  const received = (tradeIns ?? []).filter((row) => row.usable && row.received_order_id);
+  const credits = received.map((row) => {
+    const credit = formatPrice(row.credit_vnd ?? 0, locale, "VND");
+    return vi
+      ? `Khoản thu cũ bạn sẽ mất: ${credit}. Cửa hàng đã nhận xe cũ của bạn (${row.bike}). Nếu không muốn mất, hãy dùng khoản này trước hoặc nhắn cho cửa hàng ở trang Hỗ trợ.`
+      : `Trade-in credit you will lose: ${credit}. The store already has your old bike (${row.bike}). To keep the credit, use it first or write to us on the Support page.`;
+  });
+  const points = lost > 0 && (vi
     ? `Số điểm thưởng bạn sẽ mất: ${rewardNumber(lost, locale)}${waiting ? ` (gồm ${rewardNumber(waiting, locale)} điểm đang chờ)` : ""}.`
     : `Reward points you will lose: ${rewardNumber(lost, locale)}${waiting ? ` (including ${rewardNumber(waiting, locale)} still waiting)` : ""}.`);
+  const loss = [points, ...credits].filter(Boolean).join(" ");
   return <section aria-labelledby="deletion-title">
     <h2 id="deletion-title">{vi ? "Xóa tài khoản" : "Delete my account"}</h2>
     {message}
-    {!data || !wallet ? <LoadState locale={locale} error={error || walletError} /> : data.requested_at ? <>
+    {!data || !wallet || !tradeIns ? <LoadState locale={locale} error={error || walletError || tradeInError} /> : data.requested_at ? <>
       <p>{vi ? `Bạn đã gửi yêu cầu lúc ${moment(data.requested_at, locale)}. Yêu cầu đang chờ quản trị viên xác nhận. Khi được xác nhận, bạn sẽ bị đăng xuất và tài khoản không khôi phục được.` : `You sent a request on ${moment(data.requested_at, locale)}. It is waiting for an administrator. Once confirmed, you are signed out and the account cannot be restored.`}</p>
       {loss && <p><strong>{loss}</strong></p>}
       <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
@@ -157,13 +167,21 @@ function DeletionSection({ locale }: { locale: Locale }) {
     </> : <>
       <p>{vi ? "Chúng tôi xóa email, họ tên, số điện thoại, địa chỉ, tin nhắn và thiết bị đăng nhập của bạn. Đơn hàng và thanh toán được giữ lại nhưng không còn tên." : "We delete your email, name, phone number, addresses, messages and signed-in devices. Orders and payments stay without your name."} <Link to="/privacy">{vi ? "Xem chi tiết" : "Read the details"}</Link></p>
       {loss && <p><strong>{loss}</strong></p>}
-      <p>{vi ? "Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, yêu cầu bảo hành, hoàn tiền, lịch xưởng hoặc điểm đang chờ." : "A request is confirmed only when no order, return, warranty claim, refund, workshop visit or waiting points are open."}</p>
+      <p>{vi ? "Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, yêu cầu bảo hành, hoàn tiền, lịch xưởng hoặc điểm đang chờ, và không có khoản thu cũ nào quay lại sau khi bạn gửi yêu cầu." : "A request is confirmed only when no order, return, warranty claim, refund, workshop visit or waiting points are open, and no trade-in credit has come back since you asked."}</p>
       <ConfirmButton locale={locale} disabled={busy} label={vi ? "Yêu cầu xóa tài khoản" : "Request deletion"} title={vi ? "Gửi yêu cầu xóa tài khoản?" : "Ask us to delete your account?"}
         text={`${loss ? `${loss} ` : ""}${vi ? "Bạn có thể rút yêu cầu cho đến khi quản trị viên xác nhận. Hãy tải dữ liệu trước nếu bạn cần giữ lại." : "You can withdraw it until an administrator confirms. Download your data first if you want to keep it."}`}
         onConfirm={() => void run(async () => {
-          setData(await request<{ requested_at: string }>("/me/deletion", { method: "POST" }));
+          try {
+            setData(await request<{ requested_at: string }>("/me/deletion", { method: "POST", body: JSON.stringify({ seen_credits: Object.fromEntries(received.map(({ id, credit_vnd }) => [id, credit_vnd])) }) }));
+          } catch (failure) {
+            if (failure instanceof RequestError && failure.status === 409) setTradeIns(await request<TradeIn[]>("/me/trade-ins"));
+            throw failure;
+          }
           return vi ? "Đã gửi yêu cầu." : "Request sent.";
-        }, { 429: vi ? "Bạn vừa gửi yêu cầu nhiều lần. Hãy thử lại sau 30 phút." : "You have sent several requests just now. Try again in 30 minutes." })} />
+        }, {
+          409: vi ? "Chưa gửi yêu cầu: bạn có khoản thu cũ mà trang này chưa hiển thị. Hãy xem lại những gì bạn sẽ mất rồi gửi lại." : "Request not sent: you have a trade-in credit that this page had not shown. Check what you will lose, then ask again.",
+          429: vi ? "Bạn vừa gửi yêu cầu nhiều lần. Hãy thử lại sau 30 phút." : "You have sent several requests just now. Try again in 30 minutes.",
+        })} />
     </>}
   </section>;
 }

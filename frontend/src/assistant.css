@@ -6,36 +6,22 @@
   gap: clamp(1.5rem, 6vw, 6rem);
   overflow-wrap: anywhere;
 }
-.assistant-main { grid-area: chat; min-width: 0; }
+.assistant-main { grid-area: chat; display: flex; flex-direction: column; gap: 1rem; min-width: 0; height: clamp(30rem, calc(100dvh - 9rem), 50rem); padding: clamp(1rem, 3vw, 2rem); background: var(--panel); border-radius: var(--radius); }
+.assistant-main > header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.assistant-main h2 { margin: 0; font: 750 clamp(1.45rem, 3vw, 2.4rem)/1.15 "Manrope Variable", sans-serif; }
+.assistant-main > .chat { flex: 1; }
 .assistant-filter { grid-area: filters; }
 .assistant > .bike-answers { grid-area: results; }
-.assistant-chat { display: grid; gap: 1rem; padding: clamp(1rem, 3vw, 2rem); background: var(--panel); border-radius: var(--radius); }
-.assistant-chat :is(h2, p, caption) { margin: 0; }
-.assistant-chat h2 { font: 750 clamp(1.45rem, 3vw, 2.4rem)/1.15 "Manrope Variable", sans-serif; }
-.assistant-chat .handoff { margin-top: 0; }
-.handoff blockquote { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-.detail + .assistant-chat { margin-block: 1.5rem; }
-.assistant-suggestions { display: flex; flex-wrap: wrap; gap: .55rem; }
-.assistant-chat button { white-space: normal; height: auto; min-height: 2.75rem; text-align: left; }
-.assistant-exchange { display: grid; gap: .65rem; margin-bottom: .65rem; }
-.assistant-exchange [data-slot="message-content"] { width: fit-content; max-width: 100%; padding: .65rem .85rem; background: var(--stage); border-radius: var(--radius); }
-.assistant-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem; list-style: none; margin: 0; padding: 0; }
-.assistant-cards li, .assistant-proposal { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.assistant-cards li > div, .assistant-proposal { display: grid; gap: .4rem; padding: .85rem; }
-.assistant-cards .poster { display: block; width: 100%; max-height: 11rem; object-fit: contain; }
-.assistant-comparison { max-width: 100%; overflow-x: auto; }
-.assistant-comparison table { width: 100%; text-align: left; }
-.assistant-comparison caption { font-weight: 700; padding: .5rem; }
-.assistant-comparison :is(th, td) { padding: .5rem; border-bottom: 1px solid var(--line); }
 .assistant h1 { font-size: clamp(2.5rem, 4vw, 4.2rem); line-height: 1.13; margin: 1rem 0 1.75rem; }
-.guide-label, .handoff label { display: flex; gap: .65rem; align-items: center; }
+.guide-label { display: flex; gap: .65rem; align-items: center; }
 .guide-label { font-weight: 700; color: var(--inverse); }
-.assistant form, .assistant form label, .assistant-compose, .assistant-compose label, .handoff, .bike-answer { display: grid; gap: .85rem; }
-.assistant form label, .assistant-compose label { gap: .35rem; font-weight: 600; min-width: 0; }
-.assistant small, .assistant-chat small { color: var(--muted); line-height: 1.55; }
-.assistant details, .handoff { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }
+.assistant-filter form, .assistant-filter form label, .bike-answer { display: grid; gap: .85rem; }
+.assistant-filter form label { gap: .35rem; font-weight: 600; min-width: 0; }
+.assistant-filter small { color: var(--muted); line-height: 1.55; }
+.assistant details { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }
 .assistant summary { cursor: pointer; font-weight: 600; }
 .assistant details form { padding-top: 1rem; }
+.assistant-filter > .chat-handover { margin-top: 1.25rem; }
 .bike-answers { min-width: 0; }
 .bike-answers article { background: var(--panel); border-radius: var(--radius); overflow: hidden; margin-bottom: 1rem; }
 .bike-answer { padding: clamp(1rem, 3vw, 2rem); }

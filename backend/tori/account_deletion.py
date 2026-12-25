@@ -1,9 +1,10 @@
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import (
     Select,
     and_,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     func,
     or_,
     select,
+    union,
     update,
 )
 
@@ -26,12 +28,18 @@ from tori.models import (
     Appointment,
     Assessment,
     AssistantDailyTurn,
+    AssistantExchange,
     Booking,
     CartLine,
     CartProposal,
     CartService,
     Checkout,
+    DeliveryTrip,
+    DeskRoleChange,
     FitNotice,
+    FrameSerial,
+    GuestSession,
+    HandoverEvent,
     Identity,
     MailProof,
     Order,
@@ -46,6 +54,9 @@ from tori.models import (
     RepairQuote,
     ReturnClaim,
     ReturnPhoto,
+    Review,
+    ReviewChange,
+    RewardAccount,
     Setup,
     Shipment,
     SocialSignupProof,
@@ -54,21 +65,27 @@ from tori.models import (
     TradeIn,
     User,
     WarrantyRequest,
+    removed,
 )
 from tori.models import Session as LoginSession
 from tori.order_access import customer
 from tori.orders import locked_order
 from tori.rates import database_time
 from tori.rewards import lots
+from tori.trade_in_credit import old_bike_order, quote_ends
 
 router = APIRouter()
 # What the desk can confirm comes first, then the rest, oldest first.
 page_size = 50
-removed = "[deleted]"
 
 
 class DeletionState(BaseModel):
     requested_at: datetime | None
+
+
+class DeletionAsk(BaseModel):
+    # The trade-in credits the page said would be lost, each with its amount in VND.
+    seen_credits: dict[UUID, int] = Field(default_factory=dict, max_length=100)
 
 
 class DeletionRequest(BaseModel):
@@ -98,11 +115,24 @@ def deletion_state(request: Request, db: Database) -> DeletionState:
 
 
 @router.post("/me/deletion", dependencies=mutation)
-def request_deletion(request: Request, db: Database) -> DeletionState:
+def request_deletion(
+    request: Request, db: Database, data: DeletionAsk | None = None
+) -> DeletionState:
     user = customer(request, db)
     require_recent_sign_in(request, db)
     found = db.scalar(open_request(user))
     if found is None:
+        # The locks wait for a return that is giving a credit back right now.
+        rows = db.scalars(
+            select(TradeIn)
+            .where(TradeIn.user_id == user.id)
+            .order_by(TradeIn.id)
+            .with_for_update()
+        ).all()
+        # A page from before this check sends nothing: it has to be loaded again.
+        seen = data.seen_credits if data else {}
+        if received_credits(db, rows).items() - seen.items():
+            raise HTTPException(409, detail={"code": "trade_in_credit_unseen"})
         limit_account(db, user, "deletion")
         found = AccountDeletion(user_id=user.id)
         db.add(found)
@@ -122,6 +152,19 @@ def withdraw_deletion(request: Request, db: Database) -> Response:
             raise HTTPException(404, detail={"code": "deletion_not_found"})
         found.withdrawn_at = database_time(db)
     return Response(status_code=204)
+
+
+def received_credits(db: Database, rows: Iterable[TradeIn]) -> dict[UUID, int | None]:
+    """The usable credits among these whose old bike the store already has, in VND."""
+    now = database_time(db)
+    return {
+        row.id: row.credit_vnd
+        for row in rows
+        if row.order_id is None
+        and (ends := quote_ends(row)) is not None
+        and ends > now
+        and old_bike_order(db, row) is not None
+    }
 
 
 def own_bookings(user: User, orders: Select[UUID] | list[UUID]) -> Select[UUID]:
@@ -175,7 +218,10 @@ def blockers(db: Database, user: User) -> list[str]:
         select(Payment.order_id)
         .where(
             Payment.order_id == Order.id,
-            or_(Payment.state == "cash_due", Payment.review_reason.is_not(None)),
+            or_(
+                Payment.state.in_(("cash_due", "deposit_paid")),
+                Payment.review_reason.is_not(None),
+            ),
         )
         .correlate(Order)
         .exists()
@@ -260,6 +306,19 @@ def blockers(db: Database, user: User) -> list[str]:
         for lot in lots(db, user.id)
     ):
         found.add("waiting_points")
+    # The warning before the request could not name a credit that came back later.
+    # Asking again gives it up, so this never blocks for good.
+    credits = db.scalars(
+        select(TradeIn)
+        .join(AccountDeletion, AccountDeletion.user_id == TradeIn.user_id)
+        .where(
+            TradeIn.user_id == user.id,
+            *still_open,
+            TradeIn.updated_at > AccountDeletion.requested_at,
+        )
+    ).all()
+    if received_credits(db, credits):
+        found.add("trade_in_credit")
     if user.role != "customer":
         found.add("staff_account")
     return sorted(found)
@@ -338,6 +397,31 @@ def lock_history(db: Database, user: User) -> tuple[list[UUID], list[UUID]]:
     visit under the address can appear at any moment: only the orders and guest
     visits held here are erased.
     """
+    # Sessions, then guests, then orders, as at sign-in and in every guest request.
+    db.scalars(
+        select(LoginSession.token_hash)
+        .where(LoginSession.user_id == user.id)
+        .order_by(LoginSession.token_hash)
+        .with_for_update()
+    ).all()
+    linked = linked_orders(user)
+    visited = or_(
+        Assessment.booking_id.in_(own_bookings(user, linked)),
+        Assessment.booking_id.in_(guest_visits(user)),
+    )
+    db.scalars(
+        select(GuestSession.id)
+        .where(
+            or_(
+                GuestSession.id.in_(
+                    select(Order.principal).where(Order.id.in_(linked))
+                ),
+                GuestSession.id.in_(select(Assessment.principal).where(visited)),
+            )
+        )
+        .order_by(GuestSession.id)
+        .with_for_update()
+    ).all()
     held = [
         order_id
         for order_id in db.scalars(
@@ -405,7 +489,11 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     for quote in db.scalars(
         select(Quote).where(or_(Quote.checkout_id.in_(checkouts), Quote.id.in_(quotes)))
     ):
-        quote.snapshot = without_person(quote.snapshot)
+        kept = without_person(quote.snapshot)
+        if kept.get("quote", {}).get("point_offer"):
+            # It dates the last visit or purchase; an order keeps its own copy.
+            kept["quote"] = {**kept["quote"], "point_offer": None}
+        quote.snapshot = kept
     for job in db.scalars(
         select(OutboxJob).where(
             OutboxJob.order_id.in_(owned), OutboxJob.kind == "create_session"
@@ -420,6 +508,21 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     # The carrier's page for this number shows who received the parcel.
     db.execute(
         update(Shipment).where(Shipment.order_id.in_(owned)).values(tracking=None)
+    )
+    # The ward comes from the address; a missed visit's reason is staff's own words.
+    db.execute(
+        update(DeliveryTrip)
+        .where(
+            DeliveryTrip.shipment_id.in_(
+                select(Shipment.id).where(Shipment.order_id.in_(owned))
+            )
+        )
+        .values(
+            place=None,
+            failed_reason=case(
+                (DeliveryTrip.failed_reason.is_(None), None), else_=removed
+            ),
+        )
     )
     db.execute(
         update(ReturnClaim)
@@ -438,7 +541,6 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     )
     db.execute(delete(OrderAccessGrant).where(OrderAccessGrant.order_id.in_(owned)))
     # Warranty claims keep their steps for the brand; the words of both sides go.
-    # Frame serials stay: they name the bike, not its rider.
     db.execute(
         update(WarrantyRequest)
         .where(WarrantyRequest.order_id.in_(owned))
@@ -456,12 +558,47 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
         )
         .values(details={"note": removed})
     )
+    # Handovers and frame serials stay, for they name the bike, not its rider; staff's
+    # words go. The database lets these two histories change in no other way.
+    units = select(OrderUnit.id).join(OrderLine).where(OrderLine.order_id.in_(owned))
+    db.execute(
+        update(HandoverEvent)
+        .where(
+            HandoverEvent.unit_id.in_(units),
+            # The key stays: warranty.handed_variant looks for it.
+            HandoverEvent.facts.has_key("consent_reference"),
+        )
+        .values(facts=HandoverEvent.facts.op("||")({"consent_reference": removed}))
+    )
+    db.execute(
+        update(FrameSerial)
+        .where(FrameSerial.unit_id.in_(units), FrameSerial.reason.is_not(None))
+        .values(reason=removed)
+    )
+    # A review stays, and so does the record of who hid it; staff's words go. The lock
+    # comes first: an administrator may be hiding one with a reason right now.
+    reviews = db.scalars(
+        select(Review.id)
+        .where(Review.author_id == user.id)
+        .order_by(Review.id)
+        .with_for_update()
+    ).all()
+    db.execute(
+        update(ReviewChange)
+        .where(ReviewChange.review_id.in_(reviews))
+        .values(reason=removed)
+    )
     # Missed and refused visits, and returns, keep their steps; staff's words go.
+    # The payment `reference` beside them stays, so that the money can be traced.
     db.execute(
         update(OrderHistory)
         .where(
             OrderHistory.order_id.in_(owned),
-            OrderHistory.operation.startswith("cash:"),
+            or_(
+                OrderHistory.operation.startswith("cash:"),
+                # A handover refused because of the old bike.
+                OrderHistory.operation.startswith("cancel:"),
+            ),
             OrderHistory.details.has_key("reason"),
         )
         .values(details=OrderHistory.details.op("||")({"reason": removed}))
@@ -486,6 +623,9 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
             bike=removed,
             condition=removed,
             note=case((TradeIn.note.is_(None), None), else_=removed),
+            proposed_vnd=None,
+            proposed_note=None,
+            proposed_by=None,
         )
     )
 
@@ -566,9 +706,39 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     )
     db.execute(delete(Identity).where(Identity.user_id == user.id))
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    # A guest's chat outlives its session for as long as an order or a visit names it.
+    guests = union(
+        select(Order.principal).where(Order.id.in_(owned)),
+        select(Assessment.principal).where(Assessment.booking_id.in_(bookings)),
+    )
+    # An answer still being written belongs to the old conversation and is not stored.
+    db.execute(
+        update(GuestSession)
+        .where(GuestSession.id.in_(guests))
+        .values(conversation=func.gen_random_uuid())
+    )
+    db.execute(delete(AssistantExchange).where(AssistantExchange.guest_id.in_(guests)))
 
-    # The row stays: orders, reviews and points refer to it.
+    # What it says about the goods stays public, without the name.
+    db.execute(
+        update(Review).where(Review.author_id == user.id).values(display_name=None)
+    )
+
+    # Role changes keep their steps; staff's words go.
+    db.execute(
+        update(DeskRoleChange)
+        .where(DeskRoleChange.user_id == user.id)
+        .values(reason=removed)
+    )
+
+    # The row stays: orders, reviews, points and votes refer to it.
     user.email = f"deleted-{user.id}@deleted.invalid"
     user.password_hash = None
     user.email_verified_at = None
     user.active = False
+    user.personal_home = False
+    db.execute(
+        update(RewardAccount)
+        .where(RewardAccount.user_id == user.id)
+        .values(offers=False)
+    )

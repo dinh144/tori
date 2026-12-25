@@ -201,6 +201,7 @@ def test_goods_waiting_for_the_workshop_are_refused_until_it_is_cancelled(
         assert decide_capture(db, order_id, uuid4().hex, amount, "VND") == "sale"
     assert_refused(order_id, stores[0], "goods_needed_by_booking")
     booking = client.get(f"/api/orders/{order_id}").json()["workshop"][0]
+    assert (booking["name_en"], booking["name_vi"]) == ("Quick Check", "Kiểm tra nhanh")
     path = f"/api/bookings/{booking['id']}"
     cancelled = client.post(
         f"{path}/cancel",

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import type { Locale } from "./api";
 import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
 import { statusLabel } from "./staff-orders";
@@ -14,13 +14,15 @@ const steps = {
   collect: ["Xác nhận đã nhận hàng", "Mark collected"],
 };
 
-type Item = { order_id: string; step: keyof typeof steps; state: string; due_at: string | null; sku: string; quantity: number; unpaid_vnd: number | null; pay_by: string | null };
+type Item = { order_id: string; customer_name?: string | null; step: keyof typeof steps; state: string; due_at: string | null; sku: string; quantity: number; unpaid_vnd: number | null; pay_by: string | null };
 type Queue = { day: string; items: Item[] };
 
 export function StaffPickupQueue({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const stores = useAdminData<Store[]>("/admin/desk-stores");
-  const [selected, setSelected] = useState(0);
+  const { pathname, search } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const selected = Number(params.get("store")) || 0;
   const [version, setVersion] = useState(0);
   const store = selected || stores.data?.[0]?.id;
   const queue = useAdminData<Queue>(store ? `/admin/pickup-queue/${store}?v=${version}` : null);
@@ -40,7 +42,7 @@ export function StaffPickupQueue({ locale }: { locale: Locale }) {
     <h1>{vi ? "Hàng chờ nhận tại cửa hàng" : "Pickup queue"}</h1>
     {!stores.data ? <LoadStatus locale={locale} error={stores.error} /> : !store ? <p>{vi ? "Không có cửa hàng." : "No stores available."}</p> : <>
       <div className="staff-actions">
-        <StoreSelect stores={stores.data} locale={locale} value={store} setValue={setSelected} />
+        <StoreSelect stores={stores.data} locale={locale} value={store} setValue={(id) => setParams({ store: String(id) }, { replace: true })} />
         <WaitButton variant="outline" busy={queue.refreshing} onClick={() => setVersion((value) => value + 1)}>{vi ? "Tải lại" : "Refresh"}</WaitButton>
       </div>
       {!queue.data ? <LoadStatus locale={locale} error={queue.error} /> : <div className="staff-panels">
@@ -50,14 +52,14 @@ export function StaffPickupQueue({ locale }: { locale: Locale }) {
           const first = items[0];
           return <section className="admin-panel" key={key}>
             <h2>{first.step === "collect" && first.unpaid_vnd !== null ? (vi ? "Thu tiền rồi giao hàng" : "Take payment, then hand over") : steps[first.step][vi ? 0 : 1]}</h2>
+            {first.customer_name?.trim() && <p><strong>{first.customer_name}</strong></p>}
             <p>{first.due_at ? <time dateTime={first.due_at}>{format.format(new Date(first.due_at))}</time> : (vi ? "Chưa có giờ hẹn" : "No appointment time")}</p>
             {first.unpaid_vnd !== null && first.pay_by && <div className="notice">
               <p><strong>{vi ? "Chưa thanh toán" : "Unpaid"}</strong> · {vi ? "Cần thu" : "Collect"} {vnd.format(first.unpaid_vnd)} · {vi ? "Hạn" : "Deadline"} <time dateTime={first.pay_by}>{format.format(new Date(first.pay_by))}</time></p>
               <p>{vi ? "Phải thu tiền trước khi giao hàng." : "Take payment before handing over the items."}</p>
-              {/* Issue #11: the button that records the cash goes here. */}
             </div>}
             <ul className="staff-list">{items.map((item) => <li key={`${item.sku}:${item.state}`}><strong>{item.sku}</strong> × {item.quantity} · {statusLabel(item.state, locale)}</li>)}</ul>
-            <Link to={`/admin/orders/${first.order_id}`}>{vi ? "Mở đơn hàng" : "Open order"} <span className="staff-id">{first.order_id}</span></Link>
+            <Link to={`/admin/orders/${first.order_id}`} state={{ from: pathname + search }}>{vi ? "Mở đơn hàng" : "Open order"} <span className="staff-id">{first.order_id}</span></Link>
           </section>;
         })}
       </div>}

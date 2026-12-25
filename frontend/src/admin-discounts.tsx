@@ -62,7 +62,7 @@ function fromLocalInput(raw: string): string | null {
 function formatTime(iso: string | null, locale: Locale): string {
   if (!iso) return locale === "vi" ? "Không giới hạn" : "No end date";
   return new Intl.DateTimeFormat(locale, {
-    dateStyle: "short",
+    dateStyle: "medium",
     timeStyle: "short",
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date(iso));

@@ -1,8 +1,10 @@
 import re
+from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import JsonValue
 
+from tori.assistant_ai import own_turn
 from tori.assistant_tools import Details, Slug, details
 from tori.catalogue import Language
 from tori.db import Database
@@ -96,3 +98,9 @@ def suggested_questions(slug: Slug, db: Database, locale: Language = "vi") -> li
         if isinstance(facts, dict):
             return answerable(facts, locale)
     return []
+
+
+@router.get("/chat/turns/{turn_id}", status_code=204)
+def still_theirs(turn_id: UUID, request: Request, db: Database) -> None:
+    """Whether a talk that a tab has kept belongs to who uses the tab now."""
+    own_turn(turn_id, request, db)

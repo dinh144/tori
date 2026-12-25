@@ -1,46 +1,88 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import type { Locale } from "./api";
+import { Badge } from "./components/ui/badge";
+import { Button } from "./components/ui/button";
+import { NativeSelect } from "./components/ui/native-select";
 import { Textarea } from "./components/ui/textarea";
 import { Entry, type Review } from "./reviews";
 import { request, useAdminData } from "./staff-request";
 import { Loading, Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 
-type Managed = Review & { id: string; hidden: boolean };
+type Managed = Review & { hidden: boolean; slug: string; product: string };
+const pageSize = 20;
 
-export function ReviewDesk({ slug, locale }: { slug: string; locale: Locale }) {
+type ListProps = { data: Managed[] | undefined; setData: (rows: Managed[]) => void; error: boolean; locale: Locale; link?: boolean };
+
+function ReviewList({ data, setData, error, locale, link }: ListProps) {
   const vi = locale === "vi";
-  const { data, setData, error } = useAdminData<Managed[]>("/admin/products/" + encodeURIComponent(slug) + "/reviews");
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string>();
   async function change(event: FormEvent<HTMLFormElement>, item: Managed) {
     event.preventDefault();
     if (!data || saving) return;
     const reason = String(new FormData(event.currentTarget).get("reason")).trim();
     const hidden = !item.hidden;
     setSaving(true);
-    setFailed(false);
+    setFailed(undefined);
     try {
       await request("/admin/reviews/" + item.id, { method: "PATCH", body: JSON.stringify({ hidden, reason }) });
       setData(data.map(row => row.id === item.id ? { ...row, hidden } : row));
       saved(vi ? "Đã lưu thay đổi." : "Change saved.");
     } catch {
-      setFailed(true);
+      setFailed(item.id);
     } finally {
       setSaving(false);
     }
   }
-  return <section className="reviews admin-panel">
-    <h2>{vi ? "Đánh giá từ người mua" : "Buyer reviews"}</h2>
-    <div>
+  return <div>
       {error && <p role="alert">{vi ? "Không thể tải đánh giá." : "Could not load reviews."}</p>}
       {!data && !error && <Loading locale={locale} rows={2} />}
       {data?.length === 0 && <Nothing next={vi ? "Đánh giá hiện ở đây khi khách đã nhận hàng viết đánh giá." : "Reviews appear here once customers who received the product write them."}>{vi ? "Chưa có đánh giá." : "No reviews yet."}</Nothing>}
       {data?.map(item => <form key={item.id + item.hidden} onSubmit={event => change(event, item)}>
+        {link && <Link to={"/admin/products/" + item.slug}>{item.product}</Link>}
         <Entry review={item} vi={vi} />
+        {item.hidden && <p><Badge variant="secondary">{vi ? "Đang ẩn" : "Hidden"}</Badge></p>}
         <label>{vi ? "Lý do thay đổi" : "Reason for change"}<Textarea name="reason" required maxLength={500} disabled={saving} /></label>
-        <WaitButton type="submit" busy={saving} error={failed ? vi ? "Không thể cập nhật đánh giá." : "Could not update reviews." : ""}>{item.hidden ? (vi ? "Hiện lại đánh giá" : "Restore review") : (vi ? "Ẩn đánh giá" : "Hide review")}</WaitButton>
+        <WaitButton type="submit" busy={saving} error={failed === item.id ? vi ? "Không thể cập nhật đánh giá." : "Could not update reviews." : ""}>{item.hidden ? (vi ? "Hiện lại đánh giá" : "Restore review") : (vi ? "Ẩn đánh giá" : "Hide review")}</WaitButton>
       </form>)}
+  </div>;
+}
+
+export function ReviewDesk({ slug, locale }: { slug: string; locale: Locale }) {
+  const list = useAdminData<Managed[]>("/admin/products/" + encodeURIComponent(slug) + "/reviews");
+  return <section className="reviews admin-panel">
+    <h2>{locale === "vi" ? "Đánh giá" : "Reviews"}</h2>
+    <ReviewList {...list} locale={locale} />
+  </section>;
+}
+
+export function AllReviews({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [sample, setSample] = useState("");
+  const [hidden, setHidden] = useState("");
+  const [offset, setOffset] = useState(0);
+  const query = new URLSearchParams({ limit: String(pageSize), offset: String(offset), ...(sample && { sample }), ...(hidden && { hidden }) });
+  const { data, setData, error } = useAdminData<{ items: Managed[]; more: boolean }>(`/admin/reviews?${query}`);
+  return <section className="admin-panel">
+    <h1>{vi ? "Đánh giá" : "Reviews"}</h1>
+    <div className="mb-4 grid gap-2 sm:grid-cols-2">
+      <label>{vi ? "Loại" : "Kind"}<NativeSelect value={sample} onChange={event => { setSample(event.target.value); setOffset(0); }}>
+        <option value="">{vi ? "Tất cả" : "All"}</option>
+        <option value="false">{vi ? "Của người mua" : "From buyers"}</option>
+        <option value="true">{vi ? "Đánh giá mẫu" : "Sample reviews"}</option>
+      </NativeSelect></label>
+      <label>{vi ? "Trạng thái" : "Status"}<NativeSelect value={hidden} onChange={event => { setHidden(event.target.value); setOffset(0); }}>
+        <option value="">{vi ? "Tất cả" : "All"}</option>
+        <option value="false">{vi ? "Đang hiện" : "Shown"}</option>
+        <option value="true">{vi ? "Đang ẩn" : "Hidden"}</option>
+      </NativeSelect></label>
+    </div>
+    <div className="reviews review-all"><ReviewList link data={data?.items} setData={items => data && setData({ ...data, items })} error={error} locale={locale} /></div>
+    <div className="review-actions">
+      <Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - pageSize)}>{vi ? "Trang trước" : "Previous"}</Button>
+      <Button variant="outline" disabled={!data?.more} onClick={() => setOffset(offset + pageSize)}>{vi ? "Trang sau" : "Next"}</Button>
     </div>
   </section>;
 }

@@ -40,3 +40,20 @@ export const bikeParts = parts.map(({ names, ...label }) => ({
     }
   },
 }));
+
+const gearSpecs: Record<string, [string, string, string?]> = {
+  vents: ["Lỗ thông gió", "Vents"], shell: ["Vỏ", "Shell"], adjustment: ["Chỉnh cỡ", "Adjustment"], material: ["Chất liệu", "Material"],
+  capacity_ml: ["Dung tích", "Capacity", "ml"], capacity_l: ["Dung tích", "Capacity", "l"], quantity: ["Số lượng", "Quantity"], functions: ["Chức năng", "Functions"],
+  display: ["Màn hình", "Display"], storage_gb: ["Bộ nhớ", "Storage", "GB"], battery_life_hours_max: ["Pin dùng tối đa", "Battery life up to", "h"], battery: ["Pin", "Battery"], connectivity: ["Kết nối", "Connection"],
+};
+
+/** What buyers look at first, as names and values. */
+export function mainFacts(specs: Record<string, unknown> | null | undefined, gear: boolean, locale: Locale): [string, string][] {
+  const facts = gear
+    ? Object.entries(gearSpecs).map(([key, [vi, en, unit]]) => {
+      const value = specValue(specs?.[key], locale);
+      return [locale === "vi" ? vi : en, value && unit ? `${value} ${unit}` : value];
+    })
+    : bikeParts.map(({ label, value }) => [label[locale], value(specs, locale)]);
+  return facts.filter((fact): fact is [string, string] => !!fact[1]);
+}

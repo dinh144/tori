@@ -14,7 +14,7 @@ from tori.account_security import require_recent_sign_in
 from tori.aftercare import lock_fulfilments, received_units
 from tori.auth import count_attempt
 from tori.checkout import conflict, lock_login_user
-from tori.db import Database
+from tori.db import Database, LongDatabase
 from tori.fulfilment import mutation, owner_order, staff_user
 from tori.models import Order, OrderClaim, OrderUnit, ReturnClaim, ReturnPhoto
 from tori.order_access import lock_photo_limit
@@ -96,7 +96,7 @@ def finish_upload(db: Session, photo_id: UUID, content: bytes) -> None:
 
 
 @router.post("/orders/{order_id}/return-photos", status_code=201, dependencies=mutation)
-async def upload(order_id: UUID, request: Request, db: Database) -> PhotoReference:
+async def upload(order_id: UUID, request: Request, db: LongDatabase) -> PhotoReference:
     # The row comes first, so that every attempt counts towards the limit.
     photo_id = await run_in_threadpool(start_upload, db, order_id, request)
     content = await read_body(request)

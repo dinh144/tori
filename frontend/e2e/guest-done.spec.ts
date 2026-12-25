@@ -58,7 +58,16 @@ test("a guest ends access from the workshop visit page", async ({ page }) => {
   await expect(page).toHaveURL(/\/workshop\/bookings\//);
   const visit = new URL(page.url()).pathname;
 
+  // The chat may hold their questions, so it goes too.
+  const talk = () => page.evaluate(() => sessionStorage.getItem("tori-talk"));
+  await page.evaluate(() => sessionStorage.setItem("tori-talk", JSON.stringify({ recent: [], turns: [
+    { key: 1, question: "Lịch hẹn của mình", text: ["Hẹn gặp bạn."], sources: [], cards: [], comparison: [], state: "done" },
+  ] })));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Xong trên máy này" })).toBeVisible();
+  expect(await talk()).toContain("Lịch hẹn của mình");
   await done(page);
+  expect(await talk()).not.toContain("Lịch hẹn của mình");
 
   await page.goto(visit);
   await expect(page.getByRole("alert")).toBeVisible();

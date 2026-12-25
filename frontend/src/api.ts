@@ -55,6 +55,8 @@ export interface BikeDetail {
   media: BikeMedia | null;
   demo: boolean;
   usd_rate: UsdRate | null;
+  /** The most one card payment takes; an order above it needs a deposit. */
+  card_limit_vnd: number;
   variants: {
     sku: string;
     options: Record<string, string>;
@@ -99,11 +101,11 @@ export const getGear = (kind: GearKind, locale: Locale, signal: AbortSignal, fil
   request<GearCard[]>("/products", locale, signal, { kind, limit: "100", ...filters });
 
 /** Every product of every kind, page by page. */
-export async function getProducts(locale: Locale, signal: AbortSignal) {
+export async function getProducts(locale: Locale, signal: AbortSignal, filters?: Record<string, string>) {
   const products: ProductCard[] = [];
   let page: ProductCard[];
   do {
-    page = await request<ProductCard[]>("/products", locale, signal, { limit: "100", offset: String(products.length) });
+    page = await request<ProductCard[]>("/products", locale, signal, { ...filters, limit: "100", offset: String(products.length) });
     products.push(...page);
   } while (page.length === 100);
   return products;
@@ -111,6 +113,10 @@ export async function getProducts(locale: Locale, signal: AbortSignal) {
 
 export const getGearDetail = (slug: string, locale: Locale, signal: AbortSignal) =>
   request<GearDetail>(`/products/${encodeURIComponent(slug)}`, locale, signal);
+
+/** Tells the shop that a product page was opened, for the popular sort. No cookie goes along. */
+export const countView = (slug: string) =>
+  void fetch(`/api/products/${encodeURIComponent(slug)}/view`, { method: "POST", credentials: "omit" }).catch(() => {});
 
 export interface CartLine {
   bike_unit_id: string | null;
@@ -132,12 +138,13 @@ export interface Cart {
   checkout_id: string;
   revision: number;
   usd_rate: UsdRate | null;
+  card_limit_vnd: number;
   lines: CartLine[];
   services: { id: string; service: string; store_id: number; starts_at: string }[];
 }
 
 export class ShopApiError extends Error {
-  constructor(readonly status: number, readonly code?: string, readonly order?: { id: string; state: string }, readonly sku?: string, readonly fields: string[] = [], readonly limit?: { value: number; currency?: Currency }) {
+  constructor(readonly status: number, readonly code?: string, readonly order?: { id: string; state: string }, readonly sku?: string, readonly fields: string[] = [], readonly limit?: { value: number; currency?: Currency }, readonly reason?: string) {
     super(code ?? `HTTP ${status}`);
   }
 }
@@ -156,7 +163,8 @@ export async function shopRequest<T>(path: string, method = "GET", body?: unknow
       typeof detail?.order_id === "string" && typeof detail?.state === "string" ? { id: detail.order_id, state: detail.state } : undefined,
       typeof detail?.sku === "string" ? detail.sku : undefined,
       Array.isArray(detail) ? detail.map((item) => String(item?.loc?.[1])) : [],
-      typeof detail?.limit === "number" ? { value: detail.limit, currency: detail.currency } : undefined);
+      typeof detail?.limit === "number" ? { value: detail.limit, currency: detail.currency } : undefined,
+      typeof detail?.reason === "string" ? detail.reason : undefined);
   }
   return response.json() as Promise<T>;
 }

@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import type { Locale } from "./api";
 import { PointerControl } from "./bird-controls";
 import { BrandLink } from "./bird-mark";
+import { policyLinks } from "./policy-links";
 
 const links = [
   ["bench", { vi: "Ráp thử", en: "Ride Bench" }],
@@ -10,7 +11,8 @@ const links = [
   ["launch", { vi: "Bình chọn", en: "Vote" }],
   ["me/bikes", { vi: "Xe của tôi", en: "My bikes" }],
   ["journal", { vi: "Nhật ký", en: "Journal" }],
-  ["privacy", { vi: "Quyền riêng tư", en: "Privacy" }],
+  ["faq", { vi: "Câu hỏi thường gặp", en: "FAQ" }],
+  ...policyLinks,
 ] as const;
 
 export function SiteFooter({ admin = false, locale = "vi" }: { admin?: boolean; locale?: Locale }) {

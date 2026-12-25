@@ -45,7 +45,8 @@ test("an administrator turns rewards on, a customer spends and earns points", as
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Bật điểm thưởng" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Đang bật", { exact: true })).toBeVisible();
+  // The status line: the point offers below have a check box with the same words.
+  await expect(page.getByRole("paragraph").filter({ hasText: /^Đang bật$/ })).toBeVisible();
   await check(page, "rewards-admin-vi", size);
   await english("/admin/rewards");
   await expect(page.getByText("Enabled", { exact: true })).toBeVisible();

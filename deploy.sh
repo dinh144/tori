@@ -82,13 +82,27 @@ if [[ $1 == --rollback ]]; then
         echo 'No previous release is recorded.' >&2
         exit 1
     fi
+    # After a rollback the recorded release is the newer one. A restore can have put the
+    # database back to before its migrations, and only a deployment runs those.
+    for path in "$state/releases/$target"/backend/migrations/versions/*.py; do
+        if [[ -e $path && ! -e $state/releases/$current/backend/migrations/versions/${path##*/} ]]; then
+            echo "Not rolled back: $target is newer than the active release. Go forward with ./deploy.sh $target" >&2
+            exit 1
+        fi
+    done
     docker image inspect "$COMPOSE_PROJECT_NAME-api:$target" "$COMPOSE_PROJECT_NAME-web:$target" >/dev/null
     # Data an older release would misread: the migration that brought it, its name and
     # the question. A release from before size exchanges would keep their stock held for
     # ever and give spent points back. One from before account security would stop all
     # mail on an unsent account notice, and its audit page fails on a deletion. One from
     # before after-sale services would delete trade-in photos after a day and keep the
-    # credit tied to closed orders.
+    # credit tied to closed orders. One from before deposits would hand the goods over
+    # without the rest of the price, and could not book a deposit that is still unpaid:
+    # the customer would be charged without an order or a refund. One from before point
+    # offers would take the points of an offer for those of the order and take part of
+    # them back, and its audit page fails on an offer. One from before bank transfers
+    # refuses the report of the money, never closes such an order and cannot close its
+    # refund.
     guards=(
         f_return_exchange 'size exchanges' \
         "SELECT EXISTS (SELECT FROM return_claims WHERE exchange_lot IS NOT NULL OR status = 'exchanged')"
@@ -96,6 +110,12 @@ if [[ $1 == --rollback ]]; then
         "SELECT EXISTS (SELECT FROM outbox_jobs JOIN mail_proofs ON payload->>'proof_id' = mail_proofs.id::text WHERE kind = 'send_mail_proof' AND status IN ('pending', 'leased') AND purpose IN ('password_changed', 'deletion_requested') AND used_at IS NULL AND expires_at > clock_timestamp()) OR EXISTS (SELECT FROM admin_audit_events WHERE action = 'account.delete')"
         f_after_sale 'trade-ins' \
         "SELECT EXISTS (SELECT FROM trade_ins)"
+        f_deposit 'open deposit orders' \
+        "SELECT EXISTS (SELECT FROM payments JOIN orders ON orders.id = order_id WHERE payments.state = 'deposit_paid' OR (method = 'card' AND expected_minor <> total_minor AND orders.state IN ('pending', 'checking')))"
+        f_point_offers 'point offers' \
+        "SELECT EXISTS (SELECT FROM point_offers)"
+        f_bank_transfer 'open bank transfer orders, refunds or unknown transfers' \
+        "SELECT EXISTS (SELECT FROM payments JOIN orders ON orders.id = payments.order_id WHERE method = 'bank_transfer' AND orders.state IN ('pending', 'checking')) OR EXISTS (SELECT FROM refunds WHERE settlement_key LIKE 'bank:%' AND status <> 'succeeded') OR EXISTS (SELECT FROM bank_transfers WHERE outcome = 'unmatched')"
     )
     for (( i = 0; i < ${#guards[@]}; i += 3 )); do
         marker=backend/migrations/versions/${guards[i]}.py

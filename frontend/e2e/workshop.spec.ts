@@ -82,6 +82,7 @@ test("store staff creates a new repair quote version", async ({ page, baseURL })
   await page.getByLabel("Reason for scope or changes").fill("Inspection complete");
   await page.getByLabel("Proposed repair start (Vietnam)").fill("2099-06-01T09:00");
   await page.getByRole("button", { name: "Add labour" }).click();
+  await expect(page.getByLabel("Description")).toHaveAccessibleDescription("Do not write the customer's name or phone number.");
   await page.getByLabel("Description").fill(line.description);
   await page.getByLabel("Line total (VND)").fill("150000");
   await page.getByRole("button", { name: "Send new version" }).click();

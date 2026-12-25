@@ -3,16 +3,16 @@ export type AssistantCard = {
   from_price_vnd: number | null; available: number | null; specs?: Record<string, unknown> | null;
 };
 export type AssistantProposal = {
-  id: string; sku: string; options: Record<string, string>; unit_vnd: number;
+  id: string; sku: string; name: string; options: Record<string, string>; unit_vnd: number;
   quantity: number; previous_quantity: number; expires_at: string;
 };
 export type AssistantEvent =
-  | { name: "status"; data: { stage?: string; tool?: string } }
+  | { name: "status"; data: { stage?: string; sources?: string[]; tool?: string } }
   | { name: "text"; data: string }
   | { name: "cards"; data: { items: AssistantCard[]; comparison: boolean } }
   | { name: "proposal"; data: AssistantProposal }
   | { name: "notice"; data: { code: string; reason?: string } }
-  | { name: "done"; data: { mode: "model" | "fallback" | "handover"; product_ids: string[]; turn_id: string } };
+  | { name: "done"; data: { mode: "model" | "fallback" | "handover"; product_ids: string[]; sources: string[]; turn_id: string } };
 
 const eventNames = new Set(["status", "text", "cards", "proposal", "notice", "done"]);
 

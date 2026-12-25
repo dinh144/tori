@@ -1,12 +1,12 @@
 /* The product page: the product stands on the wheel, its sizes sit on the rim. Shared parts are in tokens.css. */
 main:has(> .product) { max-width: none; padding: 0 0 var(--s-5); }
-main:has(> .product) > :not(.product, .reviews), .product .bike-parts > section, .product-facts {
+main:has(> .product) > :not(.product, .reviews, .chat-about), .product .bike-parts > section, .product-facts {
   width: 100%;
   max-width: var(--page);
   margin-inline: auto;
   padding-inline: var(--edge);
 }
-main:has(> .product) > .reviews { width: calc(100% - 2 * var(--edge)); max-width: calc(var(--page) - 2 * var(--edge)); margin-inline: auto; }
+main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(--edge)); max-width: calc(var(--page) - 2 * var(--edge)); margin-inline: auto; }
 .product { min-width: 0; overflow-wrap: break-word; }
 .product-top { position: relative; overflow: clip; background: var(--sky); }
 .product-head { position: absolute; left: max(var(--edge), 50vw - var(--page) / 2 + var(--edge)); top: .5rem; z-index: 3; display: grid; justify-items: start; gap: .6rem; width: clamp(13rem, 21vw, 20rem); }
@@ -128,7 +128,7 @@ main:has(> .product) > .reviews { width: calc(100% - 2 * var(--edge)); max-width
 @media (max-width: 1100px) {
   .product-head { position: static; grid-template-columns: minmax(0, 1fr) auto; width: auto; padding: 0 var(--edge) .6rem; gap: .35rem .6rem; }
   .product-head > :not(.back-link, .product-links) { grid-column: 1 / -1; }
-  .product-head > .product-links { grid-area: 1 / 2; align-self: center; justify-items: end; }
+  .product-head > .product-links { grid-area: 1 / 2; align-self: center; grid-auto-flow: column; gap: 1rem; }
   .product-head h1 { font-size: clamp(1.9rem, 7vw, 2.8rem); }
   .finishes:not([data-many]) { flex-wrap: nowrap; margin: -.3rem calc(-1 * var(--edge)); padding: .3rem var(--edge); overflow-x: auto; scrollbar-width: none; }
   .finishes:not([data-many]) label { flex: none; }

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { ShopApiError, shopRequest } from "./api";
 import type { Locale } from "./api";
 import { useCart } from "./cart";
+import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
 import { ConfirmButton } from "./confirm-button";
 
@@ -10,6 +11,7 @@ import { ConfirmButton } from "./confirm-button";
 export function GuestDone({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const { invalidate } = useCart();
+  const { forget } = useChat();
   const navigate = useNavigate();
   const [guest, setGuest] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -30,6 +32,7 @@ export function GuestDone({ locale }: { locale: Locale }) {
       if (!(await fetch("/api/logout", { method: "POST" })).ok) throw new Error();
       clearDraft();
       invalidate();
+      forget(false); // The server has ended its part of the talk.
       navigate("/", { replace: true, state: { guestDone: true } });
     } catch {
       setFailed(true);

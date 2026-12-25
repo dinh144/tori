@@ -1,13 +1,14 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useLocation } from "react-router";
 import { ShopApiError, shopRequest } from "./api";
 import type { Locale } from "./api";
-import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { useAdminData } from "./staff-request";
+import { WaitButton } from "./states";
 import { optionText } from "./variant-choices";
 import { day, RequestList, WarrantyDates, warrantyStates } from "./warranty";
 import type { Unit, WarrantyRequest } from "./warranty";
+import { NoNamesHint } from "./no-names-hint";
 
 type Status = WarrantyRequest["status"];
 type StaffUnit = Unit & { can_record_serial: boolean; next_steps: Status[] };
@@ -33,6 +34,10 @@ export function StaffWarranty({ path, order, locale }: { path: string; order: ob
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [problem, setProblem] = useState("");
+  const status = useRef<HTMLParagraphElement>(null);
+  // The answered step and its button are gone, and this line can be a screen further up.
+  useEffect(() => { if (notice && version) status.current?.focus(); }, [notice]);
   useEffect(() => {
     let active = true;
     void shopRequest<StaffUnit[]>(`${path}/warranty`).then((loaded) => { if (active) setUnits(loaded); },
@@ -40,15 +45,25 @@ export function StaffWarranty({ path, order, locale }: { path: string; order: ob
     return () => { active = false; };
   }, [path, order, version, vi]);
 
+  // From the list of open requests: the request stands far down the page of its order.
+  const { hash } = useLocation();
+  const request = useRef<HTMLHeadingElement>(null);
+  const loaded = units.length > 0;
+  useEffect(() => { if (loaded && hash === "#warranty") request.current?.focus(); }, [loaded, hash]);
+
   async function send(action: string, method: string, body: object) {
     setBusy(true);
     setNotice("");
+    setProblem("");
     try {
       await shopRequest(`${path}${action}`, method, body);
       setNotice(vi ? "Đã lưu." : "Saved.");
     } catch (error) {
-      const text = error instanceof ShopApiError ? failures[error.code ?? ""] ?? (error.status === 422 ? ["Hãy kiểm tra lại nội dung đã nhập.", "Check what you entered."] : undefined) : undefined;
-      setNotice(text ? text[vi ? 0 : 1] : vi ? "Không thể xác nhận thay đổi. Hãy tải lại đơn." : "Could not confirm the change. Reload the order.");
+      const code = error instanceof ShopApiError ? error.code : undefined;
+      const known = error instanceof ShopApiError ? failures[error.code ?? ""] ?? (error.status === 422 ? ["Hãy kiểm tra lại nội dung đã nhập.", "Check what you entered."] : undefined) : undefined;
+      const text = known ? known[vi ? 0 : 1] : vi ? "Không thể xác nhận thay đổi. Hãy tải lại đơn." : "Could not confirm the change. Reload the order.";
+      // The buttons can go away with the answer of a colleague.
+      (code === "warranty_changed" ? setNotice : setProblem)(text);
     } finally {
       setVersion((current) => current + 1);
       setBusy(false);
@@ -66,17 +81,20 @@ export function StaffWarranty({ path, order, locale }: { path: string; order: ob
   if (!bikes.length && !claimed.length && !notice) return null;
   return <section className="admin-panel">
     <h2>{vi ? "Số khung và bảo hành" : "Frame serial and warranty"}</h2>
-    <p role="status">{notice}</p>
+    <p role="status" ref={status} tabIndex={-1}>{notice}</p>
     {bikes.map((unit) => <div key={unit.unit_id}>
       <p><strong>{unit.name}</strong> · {optionText({ size: unit.size ?? "" }, locale)} · #{unit.ordinal} · {unit.serial ?? (vi ? "chưa ghi nhận" : "not recorded")}</p>
       {unit.can_record_serial && <form key={unit.serial} className="bike-item" onSubmit={(event) => saveSerial(event, unit)}>
         <label>{vi ? "Số khung trên xe" : "Serial on the frame"}<Input name="serial" required minLength={3} maxLength={60} autoComplete="off" autoCapitalize="characters" /></label>
-        {unit.serial && <label>{vi ? "Lý do sửa" : "Reason for the correction"}<Input name="reason" required maxLength={500} /></label>}
-        <Button type="submit" disabled={busy}>{unit.serial ? vi ? "Sửa số khung" : "Correct serial" : vi ? "Lưu số khung" : "Save serial"}</Button>
+        {unit.serial && <>
+          <label>{vi ? "Lý do sửa" : "Reason for the correction"}<Input name="reason" required maxLength={500} aria-describedby={`${unit.unit_id}-reason-hint`} /></label>
+          <NoNamesHint id={`${unit.unit_id}-reason-hint`} locale={locale} />
+        </>}
+        <WaitButton type="submit" busy={busy} error={problem} place={`${unit.unit_id}:serial`}>{unit.serial ? vi ? "Sửa số khung" : "Correct serial" : vi ? "Lưu số khung" : "Save serial"}</WaitButton>
       </form>}
     </div>)}
     {claimed.map((unit) => <div key={unit.unit_id}>
-      <h3>{vi ? "Yêu cầu bảo hành" : "Warranty request"} · {[unit.name, optionText({ size: unit.size ?? "" }, locale), `#${unit.ordinal}`].filter(Boolean).join(" · ")}</h3>
+      <h3 ref={unit === claimed.find((item) => item.next_steps.length) ? request : undefined} tabIndex={-1}>{vi ? "Yêu cầu bảo hành" : "Warranty request"} · {[unit.name, optionText({ size: unit.size ?? "" }, locale), `#${unit.ordinal}`].filter(Boolean).join(" · ")}</h3>
       <WarrantyDates unit={unit} locale={locale} />
       {!unit.terms.length && <p>{vi ? "Chưa ghi nhận điều kiện bảo hành của hãng này." : "No recorded warranty terms for this brand."}</p>}
       <RequestList requests={unit.requests} locale={locale} />
@@ -88,7 +106,7 @@ export function StaffWarranty({ path, order, locale }: { path: string; order: ob
         void send(`/warranty-requests/${request.id}`, "POST", { previous: request.status, status, note: note || null });
       }}>
         <label>{vi ? "Lời nhắn cho khách (bắt buộc khi từ chối)" : "Message to the customer (required to refuse)"}<Input name="note" maxLength={1000} /></label>
-        <div className="staff-actions">{unit.next_steps.map((step) => <Button key={step} type="submit" value={step} variant={step === "refused" ? "outline" : undefined} disabled={busy}>{steps[step]?.[locale]}</Button>)}</div>
+        <div className="staff-actions">{unit.next_steps.map((step) => <WaitButton key={step} type="submit" value={step} variant={step === "refused" ? "outline" : undefined} busy={busy} error={problem} place={`${unit.unit_id}:${step}`}>{steps[step]?.[locale]}</WaitButton>)}</div>
       </form>}
     </div>)}
   </section>;
@@ -100,6 +118,6 @@ export function OpenWarrantyRequests({ locale }: { locale: Locale }) {
   if (!data?.length) return null;
   return <section className="admin-panel">
     <h2>{vi ? "Yêu cầu bảo hành đang mở" : "Open warranty requests"}</h2>
-    <ul>{data.map((row) => <li key={row.id}><Link to={`/admin/orders/${row.order_id}`}>{row.name}</Link> · {warrantyStates[row.status][locale]} · {day(row.requested_at, locale)}</li>)}</ul>
+    <ul>{data.map((row) => <li key={row.id}><Link to={`/admin/orders/${row.order_id}#warranty`}>{row.name}</Link> · {warrantyStates[row.status][locale]} · {day(row.requested_at, locale)}</li>)}</ul>
   </section>;
 }

@@ -4,7 +4,6 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
-from pathlib import Path
 from threading import Barrier
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -35,6 +34,7 @@ from test_checkout import (
 from tori.account_deletion import blockers
 from tori.aftercare import capture_for_refund, reserve_refund
 from tori.db import database_engine
+from tori.held_refunds import refund_provider
 from tori.main import app
 from tori.models import (
     CaptureDecision,
@@ -54,6 +54,7 @@ from tori.orders import close_without_capture, decide_capture
 from tori.payments import (
     SessionObservation,
     apply_observation,
+    claim_work,
     payment_tick,
     record_check,
     run_one,
@@ -591,31 +592,44 @@ def test_refund_that_fails_after_success_is_held_until_staff_close_it(
         provider.disputed.add(intent)
         event("charge.dispute.created")
         expect("blocked", "dispute_open")
-        assert close_by_hand(refund_id) == 0
+        assert close_by_hand(refund_id, provider) == 0
         provider.disputed.clear()
         event("charge.dispute.closed")
         pass_time(refund_id, timedelta(days=1))
         refund_tick(engine, provider)
         expect("needs_review", "refund_bounced")
 
-        assert close_by_hand(refund_id) == 1
+        assert close_by_hand(refund_id, provider) == 1
         expect("succeeded", None)
         event("refund.failed")
         expect("succeeded", None)
 
 
-def close_by_hand(refund_id: UUID) -> int:
+def close_by_hand(refund_id: UUID, provider: RefundProvider) -> int:
     """Follow the README before staff pay the customer: how many refunds it closed."""
-    readme = (Path(__file__).parents[2] / "README.md").read_text().splitlines()
-    [listing] = [row for row in readme if row.startswith("SELECT refunds.id")]
-    [step] = [row for row in readme if row.startswith("UPDATE refunds ")]
-    with Session(database_engine()) as db, db.begin():
-        refund, run = db.get_one(Refund, refund_id), db.connection().exec_driver_sql
-        listed = run(listing.replace("<order-id>", str(refund.order_id))).all()
-        may_close = [(refund_id, refund.amount_minor, "VND", refund.review_reason)]
-        closed = run(step.replace("<refund-id>", str(refund_id))).rowcount
-    assert [tuple(row) for row in listed] == may_close * closed
-    return closed
+    page = "/api/admin/refunds"
+    app.dependency_overrides[refund_provider] = lambda: provider
+    try:
+        with TestClient(app, base_url=origin) as admin:
+            staff_login(admin, None)
+            rows = admin.get(page).json()
+            may_close = [
+                row["amount_minor"]
+                for row in rows
+                if row["id"] == str(refund_id) and row["can_settle"]
+            ]
+            answer = admin.post(
+                f"{page}/{refund_id}/paid-by-hand",
+                headers=cash_headers(uuid4().hex),
+                json={"amount_minor": price, "reason": "Bank transfer"},
+            )
+    finally:
+        app.dependency_overrides.pop(refund_provider)
+    if may_close:
+        assert may_close == [price] and answer.status_code == 200, answer.text
+    else:
+        assert answer.json()["detail"]["code"] == "refund_not_held"
+    return len(may_close)
 
 
 def test_refund_that_tori_may_still_send_cannot_be_closed_by_hand(
@@ -624,10 +638,10 @@ def test_refund_that_tori_may_still_send_cannot_be_closed_by_hand(
     provider, engine = RefundProvider(), database_engine()
     intent, [refund_id] = refund_for(checkout_data, price)
     provider.disputed.add(intent)
-    assert close_by_hand(refund_id) == 0
+    assert close_by_hand(refund_id, provider) == 0
     assert refund_state(refund_id) == ("due", None)
     refund_tick(engine, provider)
-    assert close_by_hand(refund_id) == 0
+    assert close_by_hand(refund_id, provider) == 0
     assert refund_state(refund_id) == ("blocked", "dispute_open")
     provider.disputed.clear()
     pass_time(refund_id, timedelta(days=1))
@@ -646,9 +660,9 @@ def test_refund_repaid_by_hand_after_three_refusals_stays_closed(
         refund_tick(engine, provider)
         pass_time(refund_id, timedelta(days=1))
     assert refund_state(refund_id) == ("needs_review", "refund_refused")
-    assert close_by_hand(refund_id) == 1
+    assert close_by_hand(refund_id, provider) == 1
     # A second person who runs the same steps gets no permission to pay.
-    assert close_by_hand(refund_id) == 0
+    assert close_by_hand(refund_id, provider) == 0
     for _ in range(3):
         with Session(engine) as db, db.begin():
             observe_charge(db, provider.check_charge(intent))
@@ -1546,3 +1560,110 @@ def test_decide_capture_rejects_mismatched_amount_currency_or_reused_intent(
             ).all()
             == []
         )
+
+
+def test_a_killed_refund_worker_loses_its_lease_and_may_not_send(
+    checkout_data: Data,
+) -> None:
+    provider, engine = RefundProvider(), database_engine()
+    intent, [refund_id] = refund_for(checkout_data, price)
+    charge = provider.check_charge(intent)
+    killed = lease_refund(engine, refund_id)
+    assert killed is not None and lease_refund(engine, refund_id) is None
+    with Session(engine) as db, db.begin():
+        db.get_one(Payment, killed.order_id).refund_lease_until = database_time(db)
+    assert prepare_submission(engine, killed, charge) is None
+    second = lease_refund(engine, refund_id)
+    assert second is not None
+    assert prepare_submission(engine, killed, charge) is None
+    assert prepare_submission(engine, second, charge) is not None
+
+
+def test_a_dispute_blocks_only_the_refunds_of_its_own_payment(
+    checkout_data: Data,
+) -> None:
+    disputed, [stopped] = refund_for(checkout_data, 1)
+    _, [free] = refund_for(checkout_data, 1)
+    with Session(database_engine()) as db, db.begin():
+        observe_charge(db, ChargeSnapshot(disputed, "VND", price, True, ()))
+    assert refund_state(stopped) == ("blocked", "dispute_open")
+    assert refund_state(free) == ("due", None)
+
+
+@pytest.mark.parametrize(
+    "wrong", [{"complete": False}, {"currency": "USD"}, {"captured_minor": price - 1}]
+)
+def test_a_charge_that_does_not_match_settles_no_refund(
+    checkout_data: Data, wrong: dict[str, Any]
+) -> None:
+    provider, engine = RefundProvider(), database_engine()
+    provider.status = "pending"
+    intent, [refund_id] = refund_for(checkout_data, price)
+    submit_refund(engine, provider, refund_id)
+    [sent] = provider.refunds.values()
+    paid = replace(sent, status="succeeded")
+    charge = ChargeSnapshot(intent, "VND", price, False, (paid,))
+    with (
+        pytest.raises(ValueError, match="capture mismatch"),
+        Session(engine) as db,
+        db.begin(),
+    ):
+        observe_charge(db, replace(charge, **wrong))
+    assert refund_state(refund_id) == ("checking", None)
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [("succeeded", ("blocked", "unknown_refund")), ("failed", ("due", None))],
+)
+def test_a_refund_made_outside_tori_blocks_unless_it_failed(
+    checkout_data: Data, status: RefundStatus, expected: tuple[str, str | None]
+) -> None:
+    intent, [refund_id] = refund_for(checkout_data, price)
+    foreign = ProviderRefund(f"re_{uuid4().hex}", None, 1, status)
+    with Session(database_engine()) as db, db.begin():
+        observe_charge(db, ChargeSnapshot(intent, "VND", price, False, (foreign,)))
+    assert refund_state(refund_id) == expected
+
+
+@pytest.mark.parametrize(
+    ("meanwhile", "expected"),
+    [
+        (None, ("blocked", "invalid_provider_record")),
+        ("settled", ("succeeded", None)),
+        ("replaced", ("checking", None)),
+    ],
+)
+def test_an_unreadable_refund_answer_is_shown_to_staff(
+    checkout_data: Data, meanwhile: str | None, expected: tuple[str, str | None]
+) -> None:
+    provider, engine = RefundProvider(), database_engine()
+    _, [refund_id] = refund_for(checkout_data, price)
+
+    def unreadable() -> None:
+        with Session(engine) as db, db.begin():
+            refund = db.get_one(Refund, refund_id)
+            if meanwhile == "settled":
+                refund.status = "succeeded"
+            elif meanwhile == "replaced":
+                db.get_one(Payment, refund.order_id).refund_generation += 1
+        raise ValueError("Invalid Stripe refund")
+
+    provider.after_submit = unreadable
+    submit_refund(engine, provider, refund_id)
+    assert refund_state(refund_id) == expected
+
+
+def test_an_event_of_a_killed_worker_is_taken_up_again(checkout_data: Data) -> None:
+    engine, event_id = database_engine(), f"evt_{uuid4().hex}"
+    receive(event_id, "checkout.session.completed", "cs_lost")
+    killed = claim_work(engine, inbox=True)
+    assert killed is not None and claim_work(engine, inbox=True) is None
+    with Session(engine) as db, db.begin():
+        event, now = db.get_one(EventInbox, event_id), database_time(db)
+        assert event.lease_until is not None and event.lease_until > now
+        event.lease_until = now
+    second = claim_work(engine, inbox=True)
+    assert second is not None and second.event == killed.event
+    with Session(engine) as db, db.begin():
+        db.get_one(EventInbox, event_id).status = "done"

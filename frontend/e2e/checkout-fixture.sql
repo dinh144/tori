@@ -6,7 +6,8 @@ FROM stores WHERE code = 'hcmc';
 UPDATE inventory SET on_hand = 60
 WHERE variant_id IN (SELECT id FROM variants WHERE sku IN
         ('TORI-WAHOO-RPM-CADENCE-SENSOR-1', 'TORI-GIANT-PATH-MIPS-1', 'TORI-GIANT-PATH-MIPS-2',
-        'TORI-BROMPTON-C-LINE-4-SPEED-1'))
+        'TORI-BROMPTON-C-LINE-4-SPEED-1', 'TORI-BROMPTON-ELECTRIC-C-LINE-4-SPEED-8',
+        'TORI-BONTRAGER-HANDLEBAR-WATER-BOTTLE-CAGE-CLAMP-1'))
     AND store_id = (SELECT id FROM stores WHERE code = 'hcmc');
 
 INSERT INTO delivery_localities (code) VALUES ('e2e-aftercare');
@@ -14,6 +15,13 @@ INSERT INTO delivery_coverage (locality, store_id, lead_days)
 SELECT 'e2e-aftercare', id, 1 FROM stores WHERE code = 'hcmc';
 INSERT INTO shipping_weight_bands (locality, max_weight_grams, fee_vnd)
 VALUES ('e2e-aftercare', 10000, 50000);
+
+-- A parcel inside the city, for the map of the simulated delivery.
+INSERT INTO delivery_localities (code) VALUES ('ho-chi-minh') ON CONFLICT DO NOTHING;
+INSERT INTO delivery_coverage (locality, store_id, lead_days)
+SELECT 'ho-chi-minh', id, 1 FROM stores WHERE code = 'hcmc' ON CONFLICT DO NOTHING;
+INSERT INTO shipping_weight_bands (locality, max_weight_grams, fee_vnd)
+VALUES ('ho-chi-minh', 10000, 30000) ON CONFLICT DO NOTHING;
 
 INSERT INTO users (id, email, password_hash, role, store_id)
 SELECT gen_random_uuid(), 'aftercare-staff@example.test',
@@ -24,9 +32,24 @@ INSERT INTO users (id, email, password_hash, role)
 SELECT gen_random_uuid(), 'delivery-admin@example.test', password_hash, 'admin'
 FROM users WHERE email = 'aftercare-staff@example.test';
 
+-- Buyers per browser size who pay at the counter and at the door (a cart each), and a colleague of the other store.
+INSERT INTO users (id, email, password_hash, role, email_verified_at)
+SELECT gen_random_uuid(), 'cash-' || size || '@example.test', password_hash, 'customer', now()
+FROM users CROSS JOIN (VALUES ('desktop'), ('phone'), ('door-desktop'), ('door-phone')) AS sizes(size)
+WHERE email = 'aftercare-staff@example.test';
+INSERT INTO users (id, email, password_hash, role, store_id)
+SELECT gen_random_uuid(), 'cash-other-store@example.test', password_hash, 'staff', stores.id
+FROM users CROSS JOIN stores WHERE email = 'aftercare-staff@example.test' AND stores.code <> 'hcmc' LIMIT 1;
+
 -- One buyer per browser size for the accessory review test.
 INSERT INTO users (id, email, password_hash, role)
 SELECT gen_random_uuid(), 'reviewer-' || size || '@example.test', password_hash, 'customer'
+FROM users CROSS JOIN (VALUES ('desktop'), ('phone')) AS sizes(size)
+WHERE email = 'aftercare-staff@example.test';
+
+-- One buyer per browser size who may vote.
+INSERT INTO users (id, email, password_hash, role, email_verified_at)
+SELECT gen_random_uuid(), 'voter-' || size || '@example.test', password_hash, 'customer', clock_timestamp()
 FROM users CROSS JOIN (VALUES ('desktop'), ('phone')) AS sizes(size)
 WHERE email = 'aftercare-staff@example.test';
 
@@ -68,3 +91,31 @@ CROSS JOIN (VALUES
     ('', 20000, interval '-1 day', interval '200 days'),
     (':waiting', 12990, interval '5 days', interval '370 days')
 ) AS lot(name, points, usable, expires);
+
+-- One customer per browser size whose bike was last in the workshop 300 days ago.
+WITH customer AS (
+    INSERT INTO users (id, email, password_hash, role, email_verified_at)
+    SELECT gen_random_uuid(), 'offers-' || size || '@example.test', password_hash, 'customer', now()
+    FROM users CROSS JOIN (VALUES ('desktop'), ('phone')) AS sizes(size)
+    WHERE email = 'aftercare-staff@example.test'
+    RETURNING id
+), visit AS (
+    INSERT INTO bookings (id, service_code, service_revision, name, store_id, day, starts_at, ends_at, completed_at, state, gross_minor, discount_minor, net_minor, policy)
+    SELECT customer.id, 'ride-ready', 1, 'Fixture', day.store_id, day.day, now() - interval '300 days', now() - interval '300 days' + interval '1 hour', now() - interval '300 days', 'completed', 0, 0, 0, '{}'
+    FROM customer CROSS JOIN (SELECT store_id, day FROM workshop_days ORDER BY store_id, day LIMIT 1) AS day
+    RETURNING id
+)
+INSERT INTO assessments (booking_id, principal, request_key, request_data, response_data)
+SELECT id, id, 'offers-fixture', '{}', '{}' FROM visit;
+
+-- Two slow goods per browser size for the price suggestions: all their stock came 200 days ago, from the demo history.
+INSERT INTO users (id, email, password_hash, role)
+SELECT gen_random_uuid(), 'e2e-kho@demo-activity.test', password_hash, 'customer'
+FROM users WHERE email = 'aftercare-staff@example.test';
+INSERT INTO desk_stock_movements (store_id, variant_id, lot, revision, actor_id, action, delta, reason, recorded_at)
+SELECT inventory.store_id, variants.id, inventory.lot, inventory.revision, users.id, 'receive', inventory.on_hand, 'Dữ liệu demo: nhập hàng mẫu', now() - interval '200 days'
+FROM inventory JOIN variants ON variants.id = inventory.variant_id JOIN users ON users.email = 'e2e-kho@demo-activity.test'
+WHERE variants.sku IN (
+    'TORI-RAPHA-WOMENS-CORE-BIB-SHORTS-1', 'TORI-GIANT-ULTRA-LIGHT-PEDALS-1',
+    'TORI-CASTELLI-ENTRATA-2-BIBSHORT-1', 'TORI-GIANT-TRANSFER-LONG-SLEEVE-JERSEY-1'
+);

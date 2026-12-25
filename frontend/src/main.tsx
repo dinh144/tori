@@ -1,7 +1,7 @@
 import { startTransition, StrictMode, useCallback, useEffect, useLayoutEffect, useOptimistic, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
 
 import { getBike, getBikeCategories, getBikes, priceText } from "./api";
 import type { BikeCard, BikeDetail, Currency, Locale } from "./api";
@@ -12,23 +12,25 @@ import { pathTitle, tabTitle, usePageTitle } from "./page-title";
 import { ProductList } from "./product-list";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { sizeName, sortSizes } from "./variant-choices";
+import { Ownership } from "./ownership";
 import { ProductWarranty } from "./warranty";
 import { Loading, Nothing, ProductShape } from "./states";
 import { WheelTop } from "./wheel-top";
-import { FitFinder } from "./fit";
-import { Assistant, ProductQuestions } from "./assistant";
+import { Assistant } from "./assistant";
+import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
 import { ProductReviews } from "./reviews";
 import { Bikes, PartViewer } from "./handover";
-import { ChatButton } from "./bird-controls";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
 import { lazyPage, PageBoundary } from "./lazy-page";
 import { PhoneMenu, ShopMenu, gearEntries } from "./shop-menu";
 import { GearCatalogue, GearPage } from "./gear";
 import { CartPage, CartProvider, CartTray } from "./cart";
-import { Stores } from "./stores";
 import { Look } from "./look";
 import { useTheme } from "./use-theme";
+import { useKeptFocus } from "./kept-focus";
+// Not a late page: it opens from a busy 3D page, where React would leave a late one waiting for seconds.
+import { FitFinder } from "./fit";
 import { Home } from "./home";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -49,12 +51,17 @@ import "./bench.css";
 const Admin = lazyPage(async () => (await import("./admin")).Admin);
 const Account = lazyPage(async () => (await import("./account")).Account);
 const Privacy = lazyPage(async () => (await import("./privacy")).Privacy);
+const Terms = lazyPage(async () => (await import("./policies")).Terms);
+const Shipping = lazyPage(async () => (await import("./policies")).Shipping);
+const Returns = lazyPage(async () => (await import("./policies")).Returns);
+const Faq = lazyPage(async () => (await import("./faq")).Faq);
 const Support = lazyPage(async () => (await import("./support")).Support);
 const Workshop = lazyPage(async () => (await import("./workshop")).Workshop);
 const WorkshopBooking = lazyPage(async () => (await import("./workshop")).WorkshopBooking);
 const TestRide = lazyPage(async () => (await import("./workshop")).TestRide);
 const CheckoutPage = lazyPage(async () => (await import("./checkout")).CheckoutPage);
 const CustomerOrder = lazyPage(async () => (await import("./customer-order")).CustomerOrder);
+const Stores = lazyPage(async () => (await import("./stores")).Stores);
 const JournalList = lazyPage(async () => (await import("./journal-list")).JournalList);
 const JournalArticle = lazyPage(async () => (await import("./journal-article")).JournalArticle);
 const Launch = lazyPage(async () => (await import("./launch")).Launch);
@@ -131,12 +138,17 @@ function Catalogue({ locale, currency }: Display) {
 
 const transitionName = (slug: string) => "bike-" + encodeURIComponent(slug).replace(/%/g, "_");
 
+function Missing({ locale, children }: { locale: Locale; children: string }) {
+  usePageTitle(children);
+  return <><h1>{children}</h1><p><Link className="button" to="/bikes">{messages[locale].all}</Link></p></>;
+}
+
 function BikePage({ locale, currency }: Display) {
   const { slug = "" } = useParams();
   const copy = messages[locale];
   const vi = locale === "vi";
   const result = useResource(useCallback((signal) => getBike(slug, locale, signal), [slug, locale]));
-  usePageTitle(result.status === "ready" ? result.data.name : result.status === "error" && result.missing ? copy.missing : undefined);
+  usePageTitle(result.status === "ready" ? result.data.name : undefined);
   const [address, setAddress] = useSearchParams();
   const [sku, showSku] = useOptimistic(address.get("sku") ?? "");
   // In the address like the filters of the list, so a reload, a link and the back button keep the colour and size.
@@ -145,7 +157,7 @@ function BikePage({ locale, currency }: Display) {
     setAddress({ sku: next }, { replace: true });
   });
   if (result.status === "loading") return <ProductShape locale={locale} />;
-  if (result.status === "error" && result.missing) return <><h1>{copy.missing}</h1><p><Link className="button" to="/bikes">{copy.all}</Link></p></>;
+  if (result.status === "error" && result.missing) return <Missing locale={locale}>{copy.missing}</Missing>;
   if (result.status === "error") return <p role="alert">{copy.error}</p>;
   const bike = result.data;
   const variant = bike.variants.find((item) => item.sku === sku) ?? firstVariant(bike);
@@ -156,12 +168,13 @@ function BikePage({ locale, currency }: Display) {
         stage={(viewer) => <>
           <ProductStage product={bike} variant={variant} choose={choose} shown={shown} locale={locale} currency={currency} photos={viewer}
             back={<Link className="back-link" to={`/bikes?category=${encodeURIComponent(bike.category)}`}>← {bike.category_name ?? bike.category}{bike.demo && ` · ${copy.demo}`}</Link>}
-            extra={<div className="product-links"><Link className="link" to={`/compare?bike=${encodeURIComponent(bike.slug)}`}>{vi ? "So với xe khác" : "Compare with another"}</Link><Link className="link" to={`/test-ride?product=${encodeURIComponent(bike.slug)}`}>{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Link></div>} />
+            extra={<div className="product-links"><Link className="link" to={`/compare?bike=${encodeURIComponent(bike.slug)}`}>{vi ? "So với xe khác" : "Compare"}</Link><Link className="link" to={`/test-ride?product=${encodeURIComponent(bike.slug)}${variant ? `&sku=${encodeURIComponent(variant.sku)}` : ""}`}>{vi ? "Đặt lịch thử xe" : "Test ride"}</Link></div>} />
           <ProductFacts product={bike} locale={locale} />
           <ProductWarranty slug={bike.slug} locale={locale} />
+          <Ownership locale={locale} />
         </>} />
     </article>
-    <ProductQuestions key={`${locale}:${bike.slug}`} locale={locale} slug={bike.slug} name={bike.name} />
+    <ProductQuestions locale={locale} slug={bike.slug} />
     <ProductReviews key={slug} slug={slug} locale={locale} />
   </>;
 }
@@ -268,11 +281,20 @@ function App() {
   const { pathname } = useLocation();
   const navigation = useNavigationType();
 
+  useKeptFocus();
+
   // A link opens the next page at its top; Back and Forward keep the browser's own position.
   const page = useRef("");
   useLayoutEffect(() => {
     // A colour or filter only replaces the address of the same page.
-    if (navigation !== "POP" && !(navigation === "REPLACE" && page.current === pathname)) window.scrollTo({ top: 0, behavior: "instant" });
+    if (navigation !== "POP" && !(navigation === "REPLACE" && page.current === pathname)) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      // The next Tab starts at the new page too. The chat stays open beside it and keeps the focus; so does a field of the page that asked for it.
+      // At the staff desk the menu keeps it, or takes it back when it closes on a phone.
+      const main = document.getElementById("main");
+      // On a slow device a panel whose link was followed is gone before this page is drawn; its button, which opened it, keeps the focus then too.
+      if (!admin && page.current !== pathname && !document.activeElement?.closest("#main, [role=dialog], [aria-haspopup=dialog]")) main?.focus({ preventScroll: true });
+    }
     page.current = pathname;
   }, [pathname, navigation]);
 
@@ -303,7 +325,6 @@ function App() {
             <Switch className="hint" aria-label={copy.dark} checked={dark} onCheckedChange={setDark} />
             <span className="sr-only">{copy.dark}</span>
           </label>
-          <ChatButton locale={locale} />
           <NavLink to="/account">{locale === "vi" ? "Tài khoản" : "Account"}</NavLink>
           <CartTray locale={locale} currency={currency} />
           <PhoneMenu locale={locale} />
@@ -318,10 +339,15 @@ function App() {
           <Route path="/compare" element={<Comparison locale={locale} currency={currency} />} />
           <Route path="/fit" element={<FitFinder locale={locale} />} />
           <Route path="/account/*" element={<Account locale={locale} />} />
+          <Route path="/terms" element={<Terms locale={locale} />} />
+          <Route path="/shipping" element={<Shipping locale={locale} />} />
+          <Route path="/returns" element={<Returns locale={locale} />} />
           <Route path="/privacy" element={<Privacy locale={locale} />} />
+          <Route path="/faq" element={<Faq locale={locale} />} />
           <Route path="/assistant" element={<Assistant key={locale} locale={locale} />} />
           <Route path="/support" element={<Support locale={locale} />} />
-          <Route path="/workshop" element={<Workshop locale={locale} />} />
+          <Route path="/trade-in" element={<Navigate to="/account/trade-in" replace />} />
+          <Route path="/workshop" element={<Workshop locale={locale} currency={currency} />} />
           <Route path="/test-ride" element={<TestRide locale={locale} />} />
           <Route path="/workshop/bookings/:id" element={<WorkshopBooking locale={locale} />} />
           {gearEntries.map(([path, name]) => <Route key={path} path={path} element={<GearCatalogue key={path} section={path} title={name[locale]} locale={locale} currency={currency} />} />)}
@@ -336,10 +362,11 @@ function App() {
           <Route path="/launch" element={<Launch locale={locale} />} />
           <Route path="/me/bikes" element={<Bikes locale={locale} />} />
           <Route path="/orders/:orderId/handover" element={<Bikes locale={locale} />} />
-          <Route path="*" element={<h1>{copy.unknown}</h1>} />
+          <Route path="*" element={<Missing locale={locale}>{copy.unknown}</Missing>} />
         </Routes></PageBoundary>
       </main>
       <SiteFooter locale={locale} />
+      <ChatDock locale={locale} />
     </Look>
   );
 }
@@ -349,6 +376,6 @@ if (!root) throw new Error("Missing app root");
 
 createRoot(root).render(
   <StrictMode>
-    <BrowserRouter><CartProvider><App /></CartProvider></BrowserRouter>
+    <BrowserRouter><CartProvider><ChatProvider><App /></ChatProvider></CartProvider></BrowserRouter>
   </StrictMode>,
 );

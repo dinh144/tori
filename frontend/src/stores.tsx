@@ -1,12 +1,27 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import type { FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Locale } from "./api";
+import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
-import { Loading, Nothing, Rows } from "./states";
-import { ViewTabs } from "./view-tabs";
+import { Input } from "./components/ui/input";
+import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
+import { MapBoundary, onTheme } from "./delivery-trip";
+import { entries } from "./shop-menu";
+import { PageButtons } from "./staff-desk-controls";
+import { Loading, Nothing } from "./states";
+import { dayHours, dayName, openText, type StoreDay } from "./store-hours";
+import type { Point, Road } from "./trip-road";
+import { filterSizes, isRealSize, sizeName, sortSizes } from "./variant-choices";
+import "./stores.css";
 
-type Store = { code: string; name: string; workshop_path: string; pickup_path: string };
-type Snapshot = { store: string; server_time: string; entries: { name: string; sku: string; available: number; revision: number }[] };
+const TripMap = lazy(() => import("./trip-map"));
+
+type Store = { code: Road["store"]; name: string; workshop_path: string; pickup_path: string; place: Point; bounds: Road["bounds"]; area: string; days: StoreDay[] };
+type Level = "in_stock" | "few" | "none";
+type Found = { slug: string; kind: string; name: string; finish: string | null; sizes: { size: string; stores: Record<string, Level> }[] };
+type Answer = { total: number; sizes: string[]; products: Found[] };
 
 async function readJson<Data>(path: string, signal: AbortSignal): Promise<Data> {
   const response = await fetch(path, { signal, cache: "no-store" });
@@ -14,118 +29,140 @@ async function readJson<Data>(path: string, signal: AbortSignal): Promise<Data> 
   return response.json() as Promise<Data>;
 }
 
-function StoreStock({ store, sku, locale }: { store: Store; sku: string; locale: Locale }) {
-  // undefined until the first answer; null when the last one failed
-  const [snapshot, setSnapshot] = useState<Snapshot | null>();
+const pageSize = 10;
+const levels = {
+  in_stock: { look: "success", vi: "Còn hàng", en: "In stock" },
+  few: { look: "warning", vi: "Sắp hết", en: "Few left" },
+  none: { look: "secondary", vi: "Không có", en: "Not here" },
+} as const;
+const shelves = entries.filter(([path]) => ["bikes", "riding-gear", "parts-tools"].includes(path));
+const noShare = () => 0;
+
+function StoreCard({ store, locale }: { store: Store; locale: Locale }) {
   const vi = locale === "vi";
-
-  useEffect(() => {
-    const params = new URLSearchParams({ store: store.code, locale });
-    if (sku) params.set("sku", sku);
-    const path = `/api/stock?${params}`;
-    let source: EventSource | undefined;
-    let pollRequest: AbortController | undefined;
-    let heartbeat: number | undefined;
-    let reconnect: number | undefined;
-    let live = false;
-    let disposed = false;
-
-    async function poll() {
-      if (live || disposed || pollRequest) return;
-      const controller = new AbortController();
-      pollRequest = controller;
-      const deadline = window.setTimeout(() => controller.abort(), 4500);
-      try {
-        const current = await readJson<Snapshot>(path, controller.signal);
-        if (!live && !disposed && current.store === store.code) setSnapshot(current);
-      } catch {
-        if (!live && !disposed) setSnapshot(null);
-      } finally {
-        window.clearTimeout(deadline);
-        if (pollRequest === controller) pollRequest = undefined;
-      }
-    }
-
-    function offline() {
-      if (disposed) return;
-      if (live) setSnapshot(null);
-      live = false;
-      window.clearTimeout(heartbeat);
-      void poll();
-    }
-
-    function watch() {
-      window.clearTimeout(heartbeat);
-      heartbeat = window.setTimeout(restart, 35000);
-    }
-
-    function restart() {
-      offline();
-      source?.close();
-      window.clearTimeout(reconnect);
-      reconnect = window.setTimeout(connect, 5000);
-    }
-
-    function connect() {
-      if (typeof EventSource === "undefined") return;
-      source = new EventSource(`/api/stock/events?${params}`);
-      source.addEventListener("snapshot", (event: MessageEvent<string>) => {
-        const current = JSON.parse(event.data) as Snapshot;
-        if (current.store !== store.code) return;
-        live = true;
-        pollRequest?.abort();
-        setSnapshot(current);
-        watch();
-      });
-      source.addEventListener("heartbeat", watch);
-      source.addEventListener("unconfirmed", restart);
-      source.onerror = restart;
-      watch();
-    }
-
-    const polling = window.setInterval(poll, 5000);
-    connect();
-    if (!source) void poll();
-    return () => {
-      disposed = true;
-      pollRequest?.abort();
-      source?.close();
-      window.clearInterval(polling);
-      window.clearTimeout(heartbeat);
-      window.clearTimeout(reconnect);
-    };
-  }, [store.code, sku, locale]);
-
-  return <section aria-label={store.name}>
-    <h2>{store.name}</h2>
-    <p>{vi ? "Địa chỉ và giờ mở cửa chưa được công bố." : "Address and opening hours have not been published."}</p>
+  const title = useId();
+  const [map, setMap] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const theme = useSyncExternalStore(onTheme, () => document.documentElement.dataset.theme);
+  const fail = useCallback(() => { setMap(false); setBroken(true); }, []);
+  const now = openText(store.days, new Date(), locale);
+  // One point: the map of the simulated delivery without a ride.
+  const [road] = useState<Road>({ store: store.code, bounds: store.bounds, line: [store.place, store.place] });
+  const [lng, lat] = store.place;
+  return <article className="store-card" aria-labelledby={title}>
+    <h2 id={title}>{store.name}</h2>
+    <p><strong>{now}</strong></p>
+    <h3>{vi ? "Địa điểm" : "Place"}</h3>
+    <p>{vi ? `Khoảng ${store.area}. Đây là vị trí gần đúng, chưa có địa chỉ đường.` : `Around ${store.area}. The place is approximate; there is no street address.`}</p>
+    {map && <div className="trip"><div className="trip-view" data-map><MapBoundary onFail={fail}><Suspense fallback={<p role="status">{vi ? "Đang mở bản đồ…" : "Opening the map…"}</p>}>
+      <TripMap key={`${locale}:${theme}`} locale={locale} road={road} share={noShare} stand={0} tilted={false} store={store.name} onFail={fail} />
+    </Suspense></MapBoundary></div></div>}
+    {broken && <p role="status">{vi ? "Không mở được bản đồ." : "The map could not open."}</p>}
     <div className="toolbar">
-      <Button variant="outline" render={<Link to={store.workshop_path} />}>{vi ? "Đặt lịch xưởng" : "Workshop appointments"}</Button>
-      <Button variant="outline" render={<Link to={`/test-ride?store=${encodeURIComponent(store.code)}`} />}>{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Button>
-      <Button variant="outline" render={<Link to={store.pickup_path} />}>{vi ? "Chọn lịch nhận khi thanh toán" : "Choose pickup at checkout"}</Button>
+      <Button variant="outline" aria-expanded={map} onClick={() => { setBroken(false); setMap(!map); }}>{map ? (vi ? "Đóng bản đồ" : "Close map") : vi ? "Xem bản đồ" : "View map"}</Button>
+      <Button variant="outline" render={<a href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noreferrer" />}>{vi ? "Chỉ đường tới khu vực này" : "Directions to this area"}</Button>
     </div>
-    <h3>{vi ? "Tồn kho có thể bán" : "Sellable stock"}</h3>
-    <p role="status" className={snapshot === null ? "notice" : undefined} data-tone="info">{snapshot === undefined ? (vi ? "Đang tải tồn kho…" : "Loading stock…") : snapshot
-      ? (vi ? "Tồn kho đã xác nhận. Lịch nhận được xác nhận khi thanh toán." : "Stock confirmed. Pickup times are confirmed at checkout.")
-      : (vi ? "Tồn kho chưa xác nhận. Đang thử kết nối lại." : "Stock unconfirmed. Trying to reconnect.")}</p>
-    {snapshot === undefined && <Rows count={6} />}
-    {snapshot && (snapshot.entries.length === 0
-      ? <Nothing next={vi ? "Chọn cửa hàng khác để xem tồn kho." : "Choose another store to see its stock."}>{vi ? "Không có mặt hàng nào được niêm yết trong lựa chọn này." : "No public items match this selection."}</Nothing>
-      : <ul>{snapshot.entries.map((item) => <li key={item.sku}>
-        <strong>{item.name}</strong> · {item.sku} · {vi ? `${item.available} sản phẩm` : `${item.available} available`}
-      </li>)}</ul>)}
+    <h3>{vi ? "Giờ mở cửa" : "Opening hours"}</h3>
+    <dl className="store-hours">{store.days.map((day) => <div key={day.day}><dt>{dayName(day.day, locale)}</dt><dd>{dayHours(day, locale)}</dd></div>)}</dl>
+    <h3>{vi ? "Bạn làm được gì ở đây" : "What you can do here"}</h3>
+    <ul className="store-links">
+      <li><Link to={`/test-ride?store=${store.code}`}>{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Link></li>
+      <li><Link to={store.workshop_path}>{vi ? "Đặt lịch xưởng" : "Workshop appointments"}</Link></li>
+      <li><Link to={store.pickup_path}>{vi ? "Nhận đơn hàng: chọn khi thanh toán" : "Collect an order: choose it at checkout"}</Link></li>
+      <li><Link to="/account">{vi ? "Thu cũ đổi mới: gửi từ tài khoản" : "Trade in your bike: ask from your account"}</Link></li>
+    </ul>
+    <h3>{vi ? "Hàng còn ở đây" : "In stock here"}</h3>
+    <ul className="store-links">{shelves.map(([path, name]) => <li key={path}><Link to={`/${path}?store=${store.code}`}>{name[locale]}</Link></li>)}</ul>
+    <h3>{vi ? "Liên hệ" : "Contact"}</h3>
+    <ul className="store-links">
+      <li><Link to="/support">{vi ? "Trò chuyện với nhân viên" : "Chat with staff"}</Link></li>
+      <li><Link to="/assistant">{vi ? "Hỏi trợ lý Tori" : "Ask the Tori assistant"}</Link></li>
+    </ul>
+  </article>;
+}
+
+function StockSearch({ stores, locale }: { stores: Store[]; locale: Locale }) {
+  const vi = locale === "vi";
+  const [params, setParams] = useSearchParams();
+  const q = (params.get("q") ?? "").trim().slice(0, 80);
+  const sku = q ? "" : params.get("sku") ?? "";
+  const size = params.get("size") ?? "";
+  const [text, setText] = useState(q);
+  const [offset, setOffset] = useState(0);
+  // null when the last question failed
+  const [result, setResult] = useState<{ key: string; answer: Answer | null }>();
+  const [known, setKnown] = useState<{ of: string; sizes: string[] }>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const options = filterSizes(known?.of === q ? known.sizes : [], locale);
+  const chosen = options.find(({ values }) => values.includes(size));
+  const query = new URLSearchParams({ locale, offset: String(offset), ...(q ? { q } : { sku }) });
+  for (const value of chosen?.values ?? (size && q ? [size] : [])) query.append("size", value);
+  const key = query.toString();
+  const asked = !!q || !!sku;
+
+  useEffect(() => { setText(q); }, [q]);
+  useEffect(() => { setOffset(0); }, [q, size, sku]);
+  useEffect(() => {
+    if (!asked) return;
+    const controller = new AbortController();
+    const ask = () => {
+      if (document.hidden) return;
+      void readJson<Answer>(`/api/stock/search?${key}`, controller.signal).then((answer) => {
+        if (controller.signal.aborted) return;
+        setResult({ key, answer });
+        setKnown((old) => old?.of === q && old.sizes.join() === answer.sizes.join() ? old : { of: q, sizes: answer.sizes });
+      }, () => { if (!controller.signal.aborted) setResult({ key, answer: null }); });
+    };
+    ask();
+    // Stock moves while somebody reads.
+    const timer = window.setInterval(ask, 10_000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [asked, key, q]);
+
+  const go = (next: Record<string, string>) => setParams((current) => {
+    const store = current.get("store");
+    return { ...(store ? { store } : {}), ...Object.fromEntries(Object.entries(next).filter(([, value]) => value)) };
+  });
+  const submit = (event: FormEvent) => { event.preventDefault(); go({ q: text.trim() }); };
+  const answer = asked && result?.key === key ? result.answer : undefined;
+  return <section className="store-stock" aria-labelledby="stock-heading">
+    <h2 id="stock-heading" ref={heading} tabIndex={-1}>{vi ? "Tìm hàng ở cửa hàng" : "Find it in a store"}</h2>
+    <form role="search" className="store-search" onSubmit={submit}>
+      <label>{vi ? "Tên xe hoặc phụ kiện" : "Bike or gear name"}<Input type="search" value={text} maxLength={80} placeholder={vi ? "Ví dụ: Giant Talon, mũ bảo hiểm" : "For example: Giant Talon, helmet"} onChange={(event) => setText(event.target.value)} /></label>
+      {options.length > 0 && !sku && <label>{vi ? "Cỡ" : "Size"}<NativeSelect value={chosen?.values[0] ?? ""} onChange={(event) => go({ q, size: event.target.value })}>
+        <NativeSelectOption value="">{vi ? "Mọi cỡ" : "Any size"}</NativeSelectOption>
+        {options.map(({ label, values }) => <NativeSelectOption key={label} value={values[0]}>{label}</NativeSelectOption>)}
+      </NativeSelect></label>}
+      <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
+    </form>
+    {asked && <p role="status" className={answer === null ? "notice" : undefined} data-tone="info">{answer === undefined ? (vi ? "Đang tìm…" : "Searching…")
+      : answer === null ? (vi ? "Tồn kho chưa xác nhận. Đang thử lại." : "Stock unconfirmed. Trying again.")
+      : vi ? `Tìm thấy ${answer.total} sản phẩm.` : `${answer.total} ${answer.total === 1 ? "product" : "products"} found.`}</p>}
+    {answer?.total === 0 && <Nothing next={vi ? "Thử tên ngắn hơn, hoặc mở mục hàng của từng cửa hàng ở trên." : "Try a shorter name, or open what each store has above."}>{vi ? "Không có sản phẩm nào khớp." : "No product matches."}</Nothing>}
+    {answer?.products.map((product) => <article key={product.slug} className="store-found">
+      <h3><Link to={`/${product.kind === "bike" ? "bikes" : "gear"}/${product.slug}`}>{product.name}</Link></h3>
+      {product.finish && <p>{product.finish}</p>}
+      <Table>
+        <TableHeader><TableRow><TableHead>{vi ? "Cỡ" : "Size"}</TableHead>{stores.map((store) => <TableHead key={store.code}>{store.name.replace(/^Thành phố /, "TP. ")}</TableHead>)}</TableRow></TableHeader>
+        <TableBody>{sortSizes(product.sizes.map((row) => row.size)).map((value) => <TableRow key={value}>
+          <TableCell>{isRealSize(value) ? sizeName(value, locale) : vi ? "Một cỡ" : "One size"}</TableCell>
+          {stores.map(({ code }) => { const level = levels[product.sizes.find((row) => row.size === value)?.stores[code] ?? "none"]; return <TableCell key={code}><Badge variant={level.look}>{level[locale]}</Badge></TableCell>; })}
+        </TableRow>)}</TableBody>
+      </Table>
+    </article>)}
+    {!!answer?.products.length && <p>{sku ? null : vi ? "Tính chung mọi màu. Chọn màu ở trang sản phẩm. " : "All colours together. Choose a colour on the product page. "}{vi ? "Giờ nhận hàng được xác nhận khi thanh toán." : "Pickup times are confirmed at checkout."}</p>}
+    {answer && answer.total > pageSize && <PageButtons locale={locale} offset={offset} size={pageSize} more={answer.total > offset + pageSize} go={(next) => { setOffset(next); heading.current?.focus(); }} />}
   </section>;
 }
 
 export function Stores({ locale }: { locale: Locale }) {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const [storeList, setStoreList] = useState<{ locale: Locale; stores: Store[] }>();
   const [retry, setRetry] = useState(0);
   const vi = locale === "vi";
-  const sku = params.get("sku") ?? "";
   const loading = storeList?.locale !== locale;
-  const stores = loading ? [] : storeList.stores;
-  const selected = stores.find((store) => store.code === params.get("store")) ?? stores[0];
+  // The store a link asks for comes first.
+  const stores = loading ? [] : storeList.stores.toSorted((a, b) => Number(b.code === params.get("store")) - Number(a.code === params.get("store")));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -135,22 +172,17 @@ export function Stores({ locale }: { locale: Locale }) {
     return () => controller.abort();
   }, [locale, retry]);
 
+  const search = stores.length > 0 && <StockSearch stores={stores} locale={locale} />;
   return <>
     <h1>{vi ? "Cửa hàng" : "Stores"}</h1>
+    <p>{vi ? "Đây là cửa hàng mô phỏng cho đồ án môn học, các địa điểm chỉ mang tính gần đúng." : "This is a simulated shop for coursework, and the places are approximate."}</p>
     {loading ? <Loading locale={locale} rows={6} /> : stores.length === 0 && <>
       <p role="alert">{vi ? "Thông tin cửa hàng và tồn kho chưa xác nhận." : "Store information and stock are unconfirmed."}</p>
       <Button variant="outline" onClick={() => { setStoreList(undefined); setRetry(retry + 1); }}>{vi ? "Thử lại" : "Try again"}</Button>
     </>}
-    {selected && <>
-      <ViewTabs label={vi ? "Chọn cửa hàng" : "Choose a store"} value={selected.code} views={stores.map((store) => [store.code, store.name] as const)}
-        choose={(code) => setParams((current) => {
-          const next = new URLSearchParams(current);
-          next.set("store", code);
-          return next;
-        })}>
-        {sku && <Button variant="outline" onClick={() => setParams({ store: selected.code })}>{vi ? "Xem tất cả mặt hàng" : "Show all items"}</Button>}
-        <StoreStock key={JSON.stringify([selected.code, sku, locale])} store={selected} sku={sku} locale={locale} />
-      </ViewTabs>
-    </>}
+    {/* A link from a product asks about its stock, so the answer stands first. */}
+    {params.has("sku") && search}
+    {stores.length > 0 && <div className="store-cards">{stores.map((store) => <StoreCard key={store.code} store={store} locale={locale} />)}</div>}
+    {!params.has("sku") && search}
   </>;
 }

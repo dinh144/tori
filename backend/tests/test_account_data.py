@@ -135,8 +135,10 @@ def place(buyer: TestClient, shop: Shop, mark: str, method: str | None) -> UUID:
         **terms,
         "email": f"{mark}@example.test",
         "name": f"Nguyen {mark}",
-        "phone": f"0901 {mark}"[:40],
     }
+    # A cash order takes nothing but a number; the text of a card order carries the mark.
+    if method is None:
+        body["phone"] = f"0901 {mark}"[:40]
     placed = buyer.post("/api/orders", headers=cash_headers(uuid4().hex), json=body)
     assert placed.status_code == 201, placed.text
     return UUID(placed.json()["order_id"])
@@ -185,7 +187,12 @@ def customer_life(shop: Shop) -> Person:
     review = f"Rides well {uuid4().hex}"
     reviewed = buyer.post(
         f"/api/products/{shop.sku}/reviews",
-        json={"line_id": detail["lines"][0]["id"], "rating": 5, "body": review},
+        json={
+            "line_id": detail["lines"][0]["id"],
+            "rating": 5,
+            "body": review,
+            "display_name": "Reviewer name",
+        },
     )
     assert reviewed.status_code == 201, reviewed.text
 
@@ -338,9 +345,11 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
         "points",
         "setups",
         "trade_ins",
+        "votes",
     }
     assert data["profile"]["email"] == person.email
     assert data["profile"]["sign_in_with"] == ["password", "google"]
+    assert data["profile"]["personal_home"] is False
     address = f"12 Hidden Street {person.mark}"
     assert data["addresses"] == [{"locality": shop.sku, "address": address}]
 
@@ -349,7 +358,11 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
     order = orders[str(person.order)]
     assert order["contact"]["name"] == f"Nguyen {person.mark}"
     assert order["delivery_address"] == address
-    assert order["payment"] == {"method": "cash_delivery", "state": "cash_received"}
+    assert order["payment"] == {
+        "method": "cash_delivery",
+        "state": "cash_received",
+        "expected_minor": 300_000,
+    }
     assert [line["sku"] for line in order["lines"]] == [shop.sku]
     [shipment] = order["shipments"]
     assert (shipment["status"], shipment["tracking"]) == (
@@ -378,6 +391,7 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
     assert booking["contact"] == f"zalo-{person.mark}@example.test"
     [review] = data["reviews"]
     assert (review["rating"], review["body"]) == (5, person.review)
+    assert (review["display_name"], review["hidden"]) == ("Reviewer name", False)
     [thread] = data["support"]
     assert [(row["from"], row["body"]) for row in thread["messages"]] == [
         ("you", f"I am {person.mark}"),
@@ -585,7 +599,11 @@ def test_export_of_a_new_account_is_empty_but_complete(
     data = client.post(export_url, headers=headers).json()
     assert data["profile"]["email"] == email
     assert [data[name] for name in ("addresses", "orders", "support")] == [[], [], []]
-    assert data["points"] == {"balance": 0, "entries": []}
+    assert data["points"] == {
+        "balance": 0,
+        "entries": [],
+        "offers": {"enabled": False, "taken": [], "quoted": []},
+    }
 
 
 def test_claimed_guest_order_belongs_to_the_account_that_claimed_it(

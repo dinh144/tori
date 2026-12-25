@@ -94,3 +94,122 @@ test("account lists owned orders and claiming uses separate confirmation", async
   await expect(page).toHaveURL(new RegExp(`/orders/${order}$`));
   expect(confirmed).toBe(1);
 });
+
+test("social sign-in buttons load local marks and use normal links", async ({ page }) => {
+  const externalRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") externalRequests.push(request.url());
+  });
+
+  await page.route("**/api/auth/providers", (route) => route.fulfill({ json: ["google", "facebook"] }));
+  await page.goto("/account/login");
+  for (const [locale, theme, googleText, facebookText] of [
+    ["vi", "light", "Tiếp tục với Google", "Tiếp tục với Facebook"],
+    ["en", "dark", "Continue with Google", "Continue with Facebook"],
+  ] as const) {
+    await page.evaluate((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await page.goto("/account/login");
+
+    const google = page.getByRole("link", { name: googleText });
+    const facebook = page.getByRole("link", { name: facebookText });
+    await expect(google).toHaveAttribute("href", "/api/auth/google/start");
+    await expect(facebook).toHaveAttribute("href", "/api/auth/facebook/start");
+
+    for (const [button, src] of [[google, "/google-g.svg"], [facebook, "/facebook-f.svg"]] as const) {
+      const image = button.locator("img");
+      await expect(image).toHaveAttribute("src", src);
+      expect(await image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  expect(externalRequests).toEqual([]);
+});
+
+test("the sign-in page shows only the providers that are switched on", async ({ page }) => {
+  let on: string[] | null = ["facebook"];
+  await page.route("**/api/auth/providers", (route) => on ? route.fulfill({ json: on }) : route.fulfill({ status: 500 }));
+  await page.goto("/account/login");
+  await expect(page.getByRole("link", { name: "Tiếp tục với Facebook" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Tiếp tục với Google" })).toHaveCount(0);
+  for (on of [[], null]) {
+    const answered = page.waitForResponse("**/api/auth/providers");
+    await page.reload();
+    await answered;
+    await expect(page.getByRole("button", { name: "Đăng nhập" })).toBeVisible();
+    await expect(page.locator(".social-login")).toHaveCount(0);
+  }
+});
+
+test("social sign-in errors are explained in Vietnamese and English", async ({ page }) => {
+  const cases = [
+    ["declined", "Bạn đã hủy đăng nhập.", "You cancelled sign-in."],
+    ["provider_unavailable", "Cửa hàng chưa bật cách đăng nhập này.", "This sign-in method is not enabled right now."],
+    ["provider_error", "Google hoặc Facebook vừa trả lỗi. Vui lòng thử lại.", "Google or Facebook returned an error. Please try again."],
+    ["invalid_token", "Google hoặc Facebook trả về thông tin đăng nhập không hợp lệ. Vui lòng thử lại.", "Google or Facebook returned an invalid sign-in response. Please try again."],
+    ["invalid_state", "Phiên đăng nhập đã hết hạn hoặc không khớp. Vui lòng thử lại.", "Your sign-in session expired or did not match. Please try again."],
+    ["rate_limited", "Bạn đã thử quá nhiều lần. Vui lòng chờ một lúc rồi thử lại.", "Too many attempts. Please wait a moment and try again."],
+    ["email_missing", "Tài khoản này chưa cung cấp địa chỉ email nên không thể đăng nhập.", "This account did not share an email address, so sign-in could not continue."],
+    ["account_unavailable", "Tài khoản này hiện đã bị khóa hoặc không khả dụng.", "This account is unavailable or has been disabled."],
+    ["__proto__", "Không thể hoàn tất yêu cầu. Hãy kiểm tra thông tin hoặc yêu cầu liên kết mới.", "Could not complete this request. Check your details or request a new link."],
+    ["constructor", "Không thể hoàn tất yêu cầu. Hãy kiểm tra thông tin hoặc yêu cầu liên kết mới.", "Could not complete this request. Check your details or request a new link."],
+    ["unknown_code", "Không thể hoàn tất yêu cầu. Hãy kiểm tra thông tin hoặc yêu cầu liên kết mới.", "Could not complete this request. Check your details or request a new link."],
+  ] as const;
+
+  await page.goto("/account/login");
+  for (const [locale, idx] of [["vi", 1], ["en", 2]] as const) {
+    await page.evaluate((value) => localStorage.setItem("tori-locale", value), locale);
+    for (const row of cases) {
+      await page.goto(`/account/login?oauth_error=${row[0]}`);
+      await expect(page.getByRole("alert")).toHaveText(row[idx]);
+    }
+  }
+});
+
+test("social check and confirmation work in both languages", async ({ page }) => {
+  await page.goto("/account/social-check");
+  for (const [locale, checkHeading, confirmHeading, missingText, backText] of [
+    ["vi", "Kiểm tra email để tiếp tục", "Xác nhận email của bạn", "Hãy mở liên kết trong email để tiếp tục.", "Quay lại đăng nhập"],
+    ["en", "Check your email to continue", "Confirm your email", "Open the link from your email to continue.", "Go to sign-in"],
+  ] as const) {
+    await page.evaluate((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.goto("/account/social-check");
+    await expect(page.getByRole("heading", { name: checkHeading })).toBeVisible();
+    await expect(page.getByRole("link", { name: backText })).toHaveAttribute("href", "/account/login");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    await page.goto("/account/social-confirm");
+    await expect(page.getByRole("heading", { name: confirmHeading })).toBeVisible();
+    await expect(page.getByText(missingText)).toBeVisible();
+    await expect(page.locator("main").getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: backText })).toHaveAttribute("href", "/account/login");
+  }
+
+  let submitted = 0;
+  await page.route("**/api/auth/social/confirm", async (route) => {
+    submitted += 1;
+    expect(route.request().postDataJSON()).toEqual({ token });
+    if (submitted === 1) return route.fulfill({ status: 409 });
+    if (submitted === 2) return route.fulfill({ status: 400 });
+    return route.fulfill({ json: { signed_in: true } });
+  });
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "fb@example.test", role: "customer" } }));
+  await page.route("**/api/me/orders", (route) => route.fulfill({ json: [] }));
+
+  await page.evaluate(() => localStorage.setItem("tori-locale", "vi"));
+  await page.goto("/account/login");
+  await page.goto(`/account/social-confirm#token=${token}`);
+  await expect(page).toHaveURL(/\/account\/social-confirm$/);
+  expect(submitted).toBe(0);
+
+  const submitButton = page.getByRole("button", { name: "Xác nhận" });
+  await submitButton.click();
+  await expect(page.getByRole("alert")).toContainText("trình duyệt bạn đã dùng");
+  await submitButton.click();
+  await expect(page.getByRole("alert")).toContainText("Không thể xác nhận liên kết này");
+  await expect(page.getByRole("alert").getByRole("link", { name: "Quay lại đăng nhập" })).toHaveAttribute("href", "/account/login");
+  await submitButton.click();
+  await expect(page).toHaveURL(/\/account$/);
+  expect(submitted).toBe(3);
+});

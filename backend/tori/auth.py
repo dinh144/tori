@@ -4,12 +4,14 @@ import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv6Address, ip_address, ip_network
-from typing import Annotated, Literal
+from threading import Semaphore
+from typing import Annotated, Literal, get_args
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -39,7 +41,22 @@ from tori.models import (
 from tori.models import Session as LoginSession
 
 router = APIRouter()
-passwords = PasswordHash.recommended()
+password_turns = Semaphore(2)
+
+
+class TwoAtOnce(Argon2Hasher):
+    """The rest wait. Whoever has a turn only computes, so no turn waits for a lock."""
+
+    def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
+        with password_turns:
+            return super().hash(password, salt=salt)
+
+    def verify(self, password: str | bytes, hash: str | bytes) -> bool:
+        with password_turns:
+            return super().verify(password, hash)
+
+
+passwords = PasswordHash((TwoAtOnce(),))
 dummy_hash = passwords.hash(secrets.token_urlsafe())
 session_cookie = "__Host-tori"
 social_signup_cookie = "__Host-tori-social-signup"
@@ -464,6 +481,12 @@ def keep_signup_browser(request: Request, response: Response) -> str:
         samesite="lax",
     )
     return token
+
+
+@router.get("/auth/providers")
+def switched_on_providers() -> list[ProviderName]:
+    """The names only: whether a provider is set up, nothing of its settings."""
+    return [name for name in get_args(ProviderName) if login_provider(name)]
 
 
 @router.get("/auth/{provider}/start")

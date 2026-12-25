@@ -23,6 +23,7 @@ from tori.demo import (
 from tori.main import app
 from tori.models import (
     Product,
+    Variant,
 )
 from tori.orders import decide_capture
 from tori.real_catalogue import (
@@ -45,6 +46,7 @@ def counts() -> dict[str, int]:
         "pickup_slots",
         "workshop_days",
         "users",
+        "knowledge_answers",
     )
     with database_engine().connect() as db:
         return {
@@ -93,6 +95,11 @@ def test_one_command_makes_an_empty_database_sellable(empty_database: None) -> N
         "workshop_days": 56,
         "users": 4,
     }
+    with database_engine().connect() as db:
+        codes = db.scalars(
+            text("SELECT code FROM product_categories WHERE code IN (name_vi, name_en)")
+        ).all()
+    assert codes == [], "a category shows its code as its name"
 
     with TestClient(app, base_url=origin) as client:
         for email, role, _, variable in accounts:
@@ -167,6 +174,54 @@ def test_a_shop_seeded_from_an_older_snapshot_gets_the_new_products(
         assert product.specs == {} and product.provenance["specs"] is None
 
 
+def test_no_option_of_the_catalogue_is_cut_short() -> None:
+    sizes: dict[str, list[str]] = {}
+    for record in json.loads(catalogue_path.read_bytes()):
+        named = record["sizes"] if isinstance(record["sizes"], list) else []
+        sizes[f"TORI-{record['id'].upper()}"] = named
+        for option in [*named, *(record["colors"] or [])]:
+            assert option == option.strip(" -/,;") != "", (record["id"], option)
+            assert option.count("(") == option.count(")"), (record["id"], option)
+    with weights_path.open(newline="") as source:
+        for row in csv.DictReader(source):
+            if row["status"] in ("exact", "model_figure"):
+                known = sizes[row["sku"].rsplit("-", 1)[0]] or [""]
+                assert row["variant_size"] in known, row["sku"]
+
+
+def test_a_seeded_shop_gets_the_whole_name_of_a_cut_size(
+    empty_database: None, tmp_path: Path
+) -> None:
+    assert run("alembic", "upgrade", "head")[0] == 0
+    whole, helmet = "UY (50 - 57cm)", "TORI-BELL-SIDETRACK-2-"
+    cut = tmp_path / "catalogue.json"
+    cut.write_text(catalogue_path.read_text().replace(whole, "UY (50"))
+    cut_weights = tmp_path / "weights.csv"
+    cut_weights.write_text(weights_path.read_text().replace(whole, "UY (50"))
+    with Session(database_engine()) as db, db.begin():
+        seed_real_catalogue(db, cut, cut_weights)
+
+    def options() -> dict[str, tuple[int, dict[str, str]]]:
+        with Session(database_engine()) as db:
+            return {
+                sku: (key, value)
+                for sku, key, value in db.execute(
+                    select(Variant.sku, Variant.id, Variant.options)
+                )
+            }
+
+    before = options()
+    assert before[f"{helmet}1"][1] == {"size": "UY (50", "finish": "Black"}
+    expected = {
+        sku: (key, {**value, "size": whole} if sku.startswith(helmet) else value)
+        for sku, (key, value) in before.items()
+    }
+    for _ in range(2):
+        status, output = run("tori.demo")
+        assert status == 0, output
+        assert options() == expected
+
+
 def test_every_weighed_bike_fits_the_seeded_delivery_bands() -> None:
     weights = read_variant_weights(weights_path)
     slugs = {
@@ -237,6 +292,18 @@ def test_checkout_provinces_match_the_delivery_areas() -> None:
         [row[field] for field in fields] for row in areas
     ]
     assert sum(len(row["wards"]) for row in picker) == 3321
+
+
+def test_the_assistant_answers_can_be_loaded_alone(empty_database: None) -> None:
+    assert run("alembic", "upgrade", "head")[0] == 0
+    code, output = run("tori.demo", "--answers-only")
+    assert code == 0 and "Loaded 62 answers for the assistant." in output, output
+    assert counts()["products"] == 0 and counts()["knowledge_answers"] == 62
+    code, output = run("tori.demo")
+    assert code == 0 and "Loaded 0 answers for the assistant." in output, output
+    with database_engine().connect() as db:
+        sources = db.scalar(text("SELECT count(DISTINCT source) FROM knowledge_texts"))
+    assert sources == 62 + 4  # With the journal, once it is there.
 
 
 def test_journal_is_added_once_and_keeps_edits(empty_database: None) -> None:

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import InterfaceError, OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from tori.models import CaptureDecision, Payment, Refund, RefundAttempt
 from tori.orders import locked_order
@@ -111,13 +111,29 @@ class RefundLease:
 
 # "bounced" is Tori's own mark: it succeeded, then failed or was canceled.
 negative = {"failed", "canceled", "bounced"}
+# Tori never sends these again by itself: staff retry them or pay another way.
+settled_by_staff = ("refund_refused", "refund_bounced")
+# Staff allow one more send; the older release ignores this and holds the refund.
+retry_requested = "retry_requested"
 
 
 def final_refusal(attempt: RefundAttempt) -> str | None:
     """Why staff must repay the customer another way, if no new send may follow."""
     if attempt.status == "bounced":
         return "refund_bounced"
-    if attempt.status in negative and attempt.generation > len(retry_waits):
+    if attempt.status not in negative:
+        return None
+    db = object_session(attempt)
+    assert db is not None
+    # After a bounce only staff ask for a new send, so its refusal is theirs to answer.
+    if attempt.generation > len(retry_waits) or db.scalar(
+        select(RefundAttempt.key)
+        .where(
+            RefundAttempt.refund_id == attempt.refund_id,
+            RefundAttempt.status == "bounced",
+        )
+        .limit(1)
+    ):
         return "refund_refused"
     return None
 
@@ -158,7 +174,7 @@ def lease_refund(engine: Engine, refund_id: UUID) -> RefundLease | None:
             return None
         if payment.refund_lease_until is not None and payment.refund_lease_until > now:
             return None
-        if refund.status == "due":
+        if refund.status == "due" and refund.review_reason != retry_requested:
             latest = db.scalar(
                 select(RefundAttempt)
                 .where(RefundAttempt.refund_id == refund.id)
@@ -221,6 +237,8 @@ def apply_remote(
     if remote.status == "succeeded":
         refund.status = "succeeded"
         refund.review_reason = None
+    elif refund.review_reason == retry_requested:
+        return  # Old news about an earlier refusal: staff already answered it.
     elif newest and refund.status != "succeeded" and (reason := final_refusal(attempt)):
         hold_refund(refund, "needs_review", reason)
     elif newest and refund.status != "succeeded":
@@ -252,7 +270,9 @@ def prepare_submission(
             or observed.captured_minor != lease.captured_minor
             or sum(row.amount_minor for row in refunds.values()) > lease.captured_minor
         ):
-            hold_refund(refund, "blocked", "capture_mismatch")
+            # Staff can close the refund while the provider is still being asked.
+            if refund.status != "succeeded":
+                hold_refund(refund, "blocked", "capture_mismatch")
             return None
         attempts = list(
             db.scalars(
@@ -339,7 +359,7 @@ def prepare_submission(
         if latest is not None and latest.provider_refund_id not in seen:
             hold_refund(refund, "needs_review", "provider_refund_missing")
             return None
-        if latest is not None:
+        if latest is not None and refund.review_reason != retry_requested:
             if reason := final_refusal(latest):
                 hold_refund(refund, "needs_review", reason)
                 return None

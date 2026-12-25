@@ -15,3 +15,6 @@
 .workshop-shape { min-height: 16.4rem; }
 @media (max-width: 700px) { .workshop-shape { min-height: 11.8rem; } }
 .workshop-shape > * { margin-block: 0; }
+/* The page has its own gutters. */
+.workshop-page > .product-facts { width: 100%; max-width: none; margin-inline: 0; padding-inline: 0; }
+.workshop-page > .product-facts p + p { margin-top: 1rem; }

@@ -209,6 +209,12 @@ jobs:
           name: playwright-traces-${{ matrix.part }}
           path: frontend/test-results/**/trace.zip
           retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() && (failure() || cancelled()) }}
+        with:
+          name: e2e-logs-${{ matrix.part }}
+          path: frontend/e2e-logs
+          retention-days: 3
 
   # Not a required check: one HTML report and a summary of all shards.
   merge-reports:

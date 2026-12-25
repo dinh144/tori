@@ -2,19 +2,63 @@
 
 Tori is a bilingual bicycle shop built with FastAPI, PostgreSQL and React.
 
-Use Python 3.12, uv, Node.js 24, pnpm 12 and Docker Compose.
+Use Python 3.12 (uv downloads it), [uv](https://docs.astral.sh/uv/getting-started/installation/),
+Node.js 24 or newer, pnpm 12 (`npm install -g pnpm@12.30.1`) and Docker Compose, with
+Docker running. On Windows, type the commands in Git Bash. The same steps in Vietnamese
+are in [CONTRIBUTING.md](CONTRIBUTING.md#cài-lần-đầu).
 
-```sh
-cp .env.example .env
-docker compose up -d --wait
-set -a
-. ./.env
-set +a
-(cd backend && uv run --locked alembic upgrade head)
-(cd backend && uv run --locked uvicorn tori.main:app --reload --no-access-log)
-```
+1. In the folder of the repository, copy the settings:
 
-In another terminal, run `cd frontend && pnpm install --frozen-lockfile && pnpm dev`.
+   ```sh
+   cp .env.example .env
+   ```
+
+2. Open `.env` and choose the three `TORI_DEMO_…_PASSWORD` values: 12 or more letters and
+   digits, no spaces or signs, because the shell reads this file. They become the
+   passwords of the [demo accounts](#demo-data-and-accounts). Every key of an outside
+   service can stay empty.
+
+3. Start the database, create its tables, fill the shop and start the API. Keep this
+   terminal open:
+
+   ```sh
+   docker compose up -d --wait
+   set -a
+   . ./.env
+   set +a
+   (cd backend && uv run --locked alembic upgrade head)
+   (cd backend && uv run --locked python -m tori.demo)
+   (cd backend && uv run --locked uvicorn tori.main:app --reload --no-access-log)
+   ```
+
+4. In another terminal, in the folder of the repository, start the storefront. Vite reads
+   the Stripe key from the environment, so the settings are loaded here too:
+
+   ```sh
+   set -a
+   . ./.env
+   set +a
+   cd frontend
+   pnpm install --frozen-lockfile
+   pnpm dev
+   ```
+
+5. Open <http://localhost:5173>, not `127.0.0.1`: sign-in accepts only the address in
+   `APP_ORIGIN`. Staff pages are at `/admin` after signing in with a staff or admin account.
+
+If port 5432 is taken by another PostgreSQL, stop that one first. After a change to `.env`,
+load it again and restart both programs. `docker compose down` stops the database and keeps
+its data; `docker compose down --volumes` deletes the data for a fresh start.
+
+What works without any key: the catalogue, sign-in with the demo accounts, orders paid in
+cash on receipt (`TORI_CASH_ENABLED=1`, only for signed-in customers), the staff desk and
+written answers in place of the assistant. Not without keys: card payments, emails (so no new
+account can confirm its address), model answers, Google and Facebook sign-in. Uploading product
+photos needs ImageMagick and a folder, see [Uploaded product photos](#uploaded-product-photos).
+
+A script for showing the shop to an audience is in
+[docs/kich-ban-demo.md](docs/kich-ban-demo.md) (Vietnamese).
+
 Vite proxies `/api` to FastAPI. The health endpoint is `/api/health`.
 Keep Uvicorn access logging off and omit OAuth callback query strings from
 reverse-proxy access logs. They can contain authorization codes and state.
@@ -39,10 +83,13 @@ wrong: the mail stays pending and the worker exits with status 1. Database error
 are logged and waited out. Delivery is at-least-once: an accepted send with a lost
 response or interrupted acknowledgment can be retried.
 
-Order mails (ready to collect, shipped, delivered, withdrawn fit) go through the
-same outbox, in the language of the order. The worker checks the order again when
-it prepares each one and closes it without sending if it is no longer true or has
-waited more than 24 hours.
+Order mails (confirmed, ready to collect, shipped, delivered, withdrawn fit) go
+through the same outbox, in the language of the order. The worker checks the order
+again when it prepares each one and closes it without sending if it is no longer
+true. All but the confirmation are also closed after waiting more than 24 hours.
+Account mails carry both languages.
+
+## Demo data and accounts
 
 To make a migrated database ready for orders, run
 `uv run --locked python -m tori.demo` in `backend/` with `DATABASE_URL` exported.
@@ -53,6 +100,15 @@ customer or store data. Running it again keeps existing rows and fills the
 following weeks. It stops without changes when the database has orders;
 `--allow-orders` adds the missing data anyway.
 
+For a staff desk with something to pick in a local demo, run it with `--activity` and
+then with `--desk-samples --local-only`: open returns, workshop visits and fit evidence
+that nobody measured. Never use the last one on a public shop, because it would tell
+customers that those parts fit; without `--local-only` it stops and changes nothing.
+`--activity` takes about a minute and prints many lines "Order confirmation dropped by
+the inbox cap"; they are expected. Run both before you place an order of your own: they
+stop when somebody else than the demo people has made an order, booking, chat or
+trade-in.
+
 The same command creates the demo accounts whose passwords (12 to 256
 characters) are in its environment. An existing account keeps its password.
 
@@ -61,6 +117,23 @@ characters) are in its environment. An existing account keeps its password.
 | `TORI_DEMO_ADMIN_PASSWORD` | `demo-admin@example.test` |
 | `TORI_DEMO_STAFF_PASSWORD` | `demo-staff-hcmc@example.test`, `demo-staff-hanoi@example.test` |
 | `TORI_DEMO_CUSTOMER_PASSWORD` | `demo-customer@example.test` |
+
+The product page, checkout and the order page show a delivery range, always as an
+estimate. It starts from the planned day (lead time and working days of the store for the
+area) and moves by how early or late the last 180 days of deliveries from that store to
+that area were. With fewer than 10 of them the range is wide and says so; when demo
+deliveries are part of it, it says that too.
+
+At `/admin/rewards` an administrator can add personal point offers: a rule (a bike due for
+service, or a customer who has not bought for a while), points, a budget and dates. A
+customer who turned offers on in the account sees at most one there, with the reason. The switch
+stands beside the one for suggestions; both are off until the customer turns them on, and the
+one for offers appears only while the shop runs an offer. Without it no offer is worked out or stored. An order that fits sets the points aside at once; they are booked in
+the points ledger when the order is finished and taken back after a return. Offers run only while rewards are on.
+A repair, finished or planned, counts as a workshop visit here too. A bike that still has its
+free first-year service gets no offer for a paid one, also while the free ones are switched
+off. An offer for another bike says that the free one is left and links it. An offer for a
+service that was switched off is not shown.
 
 Checkout offers a delivery area when its code is a province code from
 `backend/data/provinces.json` and the area is active. Delivery needs a known
@@ -77,14 +150,60 @@ during an outage. The storefront shows the rate date and displays USD as
 unavailable before the first successful refresh. The theme and language
 settings persist in the browser.
 
+## Popular sort
+
+`GET /api/bikes` and `GET /api/products` take `sort=popular`. The score is the
+product page views plus the paid orders of the last 30 days, one point each; an
+order counts once per product, on the day it was placed. A returned item keeps its
+point, a cancelled one loses it. The score and its parts are never sent to customers or shown on the site.
+
+A product page sends one `POST /api/products/{slug}/view` without cookies.
+`product_views` holds only the product, the day, the count and a demo mark. An
+address counts once per product and day; known bots do not count. For that limit
+the API keeps keyed digests in memory, drops them with the first view of the next
+day, and never stores them. The limit is per API process and starts again with it.
+
 ## Shopping assistant
 
-Set `ANTHROPIC_API_KEY` in the backend process to enable Claude Haiku 5.5.
-Without a key, the same panel offers the existing catalogue filter and staff
-chat. The admin assistant switch (`GET`/`PATCH /api/admin/assistant`) pauses
-new model requests without disabling the filter or staff inbox. Product pages
-offer up to three questions whose answers are recorded for that product, and a
-question box.
+Customers ask the assistant from the bird on every shop page, from the question box on a
+product page, or at `/assistant`. Set `ANTHROPIC_API_KEY` in the backend process to enable
+Claude Haiku 5.5. Without a key, or when a limit is reached, the chat shows the closest
+answer that the shop has written and the products that the question names; the catalogue
+filter and staff chat keep working. The admin assistant switch
+(`GET`/`PATCH /api/admin/assistant`) pauses new model requests.
+
+An answer is made in three steps, so that the model only has to write:
+
+1. **Look up** (`assistant_shop.py`, `knowledge.py`). Code finds the products that a
+   question names or points at ("this one", "the second one"), the goods of the kind it asks
+   for, what a budget buys, the sizes for a height and the difference of two prices. A search
+   finds the written answers that fit.
+2. **Write** (`assistant_ai.py`). The instructions hold one page with every product, price
+   and stock level, read anew for each question. The provider caches it, so the first words
+   come after about a second.
+3. **Check**. Each sentence is compared with the records before the visitor sees it. Of the
+   goods (`assistant_grounding.py`, `assistant_specs.py`): prices, totals and differences,
+   stock per store, sizes, colours, how many of them and of the models there are, weights and
+   other measures, frame, brakes, gears and fitted parts, which of two costs or weighs more,
+   and which is the cheapest or lightest. Of the shop (`assistant_rules.py`): delivery,
+   deadlines and fees, what is free, ways to pay, services, offers and gifts, warranties,
+   address, hours and telephone, and promises that the assistant cannot keep. A sentence that
+   names no product is about the goods of the question, and a bare "yes" says what the
+   question has asked. When an answer begins wrong the model writes it anew, once; a wrong
+   sentence later on is left out.
+   Mobile and account numbers, email addresses and links to other sites never pass, even when
+   staff have written them down.
+
+   The check is a net and no proof. It knows wordings, so a rule that is told wrongly in new
+   words ("you can cancel after it was sent") can pass, and a true but unclear sentence can
+   go. Of 240 sentences that a second reader wrote without seeing the code, it let 41 of the
+   120 false ones pass and held 8 of the 120 true ones. Taste and general advice are not
+   checked.
+
+`data/assistant/answers.json` holds the written answers and `questions.txt` the ways in which
+people ask for them. `python -m tori.demo` loads both (`--answers-only` on a shop that has
+orders) and never overwrites an answer that staff have edited. The search compares letters
+(`pg_trgm`), which also finds what is misspelt or has no accents.
 
 The assistant uses the public catalogue, current stock, recorded fit rules, and
 a minimal view of the signed-in customer's own orders. It never receives account
@@ -94,42 +213,37 @@ street addresses, labelled or long identity, card and account numbers, and
 announced names by pattern, and writes shop shorthand as clear values ("1tr5"
 becomes 1.500.000 VND, "1m7" becomes 170 cm). Every other word reaches the
 model, so a bare personal name can pass, and an unlabelled round number is read
-as an amount; the panel asks people not to type private details. Conversation
-text is not logged. The last six answered turns (filtered question, checked
+as an amount; the panel asks people not to type private details.
+
+Conversation text is not logged. The last six answered turns (filtered question, checked
 answer, product slugs) are stored with the login or guest session, are filtered
-again on every read, and are deleted with that session. A guest conversation
+again on every read, and are deleted with that session or by "New chat". A guest conversation
 ends at sign-in and at sign-out: an answer that arrives later is dropped.
-Follow-up requests re-read the recent products; neither the browser nor an old
-turn can supply price evidence. The model can propose only an SKU that was read
-in this turn, after a message that asks to add or buy; the proposal still needs
-the customer's cart confirmation; there are no payment or order action tools.
+
+The model can propose only an SKU that was read in this turn, after a message that asks to
+add or buy; the proposal still needs the customer's cart confirmation; there are no payment or
+order action tools. A cart proposal needs a request that names the cart, or a size, colour or
+SKU.
 
 The model makes at most four calls per turn within 20 seconds. PostgreSQL
-reserves a conservative upper bound (US$0.024) for each turn and records the
-spend per shop day and month. There is no spending cap by default; an admin can
-set or remove a daily and a monthly cap, and switch the assistant off, at
-`/admin/assistant`. Each account or guest session gets 30 admitted turns a day,
-including timed-out and interrupted turns, and each network address can send 12
-questions a minute (`TORI_CHAT_PER_MINUTE`; raise it when a class shares one address). Complete calls settle from reported input, cache and output
-usage; interrupted calls without final usage are charged their reservation.
-Set a provider spending limit too if the same key is used outside Tori.
-
-The cards are authoritative, and the model is told to leave numbers to them. A
-streamed sentence that still states a price, a stock level or a size must match
-the record, read in this turn, of the product it is said about; counts are checked
-per store. Spelled-out prices, advice on a size without a size-chart result,
-offers and percentages off, warranty periods (the assistant does not read the
-recorded terms), and a price or stock level next to a product that was not read
-never pass. Such a sentence is
-replaced by a note that fits the kind of claim, once per kind in an answer. The
-check is strict, so a true but unclear sentence can be replaced too. The visitor's
-own budget passes as a limit ("no bike under 10 million") or as an opening ("with
-16 million, you can ..."), never as a price or a discount. Other facts, such as
-weight or material, are not checked. A cart proposal needs a request that names
-the cart, or a size, colour or SKU.
+reserves a conservative upper bound (US$0.036) for each turn, also for the calls after the
+first one, and records the spend per shop day and month. An answer costs about US$0.001. The
+caps are US$2 a day and US$20 a month until an admin changes them at `/admin/assistant`; an
+empty field there means no cap, and the same page switches the assistant off. Each account or
+guest session gets 30 admitted turns a day, including timed-out and interrupted turns. Each
+network address (an IPv6 /64 counts as one) can send 12 questions a minute
+(`TORI_CHAT_PER_MINUTE`) and gets 200 admitted turns a day (`TORI_CHAT_PER_DAY`); raise both
+when a class shares one address. One address can also book at most a quarter of the daily cap,
+so that it cannot use up the day for everyone else; only its first question is let in when a
+quarter is less than one reservation. The daily count holds a keyed hash of the address, never
+the address. Its key is random for each day, stays out of the backups, and is deleted with the
+counts when the day ends. Complete calls settle from reported input, cache and output usage;
+an interrupted call without final usage is charged the most that one call can cost (US$0.012),
+and the rest of the reservation is given back. Set a provider spending limit too if the same key
+is used outside Tori.
 
 Each turn records its result, tools, stop reasons, time, cost and thumbs up or
-down, and the kind of each replaced sentence, without the text or the person;
+down, and the kind of each held sentence, without the text or the person;
 admins see the newest 50 turns and how many answers were corrected this month.
 The first admitted turn of a day deletes turns older than 90 days, turn counts of
 past days, and expired guest sessions without a checkout, order or booking. A hash of
@@ -145,7 +259,57 @@ checks, that unbacked sentences are not shown, and that correct ones are kept,
 without a key (it needs Docker, or `DATABASE_URL` for a server where it
 may create databases). `--live` uses `ANTHROPIC_API_KEY` from the process,
 costs real money, and stops before US$1. Its report counts the answers with a
-replaced sentence and prints each one, so a person can judge if it was wrong.
+held sentence and prints each one, so a person can judge if it was wrong.
+
+## Price suggestions
+
+`/admin/price-suggestions` (administrators only) proposes lower prices for slow
+goods. It is off until an administrator saves the limits: the largest percentage,
+the lowest price and the goods left out. Looking at the page changes nothing; each
+suggestion is applied or dismissed by an administrator, and that product then rests
+for 30 days. Discount codes cover a whole order, so an accepted suggestion writes the
+new price of the slow SKUs, the same for every customer, and the change log records
+the old and the new price of each. There is no page to raise a price again. While
+the largest running discount code would take a new price below the lowest one, the
+suggestion gives that reason instead of the button and cannot be applied.
+
+The rules are fixed, with no model call (`backend/tori/price_suggestions.py`). A size
+is slow when its oldest unit arrived 60 or more days ago (first in, first out) and
+its stock would last over 180 days at the pace of the last 90. The discount is 10%,
+or 15% without a sale or with stock for over 365 days, plus 5 points from 180 days of
+age and 10 from 365, cut to the limits and rounded up to 1,000 dong. A cut under 1% is
+not suggested. A positive count correction is not an arrival. The largest
+percentage counts from the price before the first accepted suggestion. Sales are kept
+orders without returns, and parts fitted in repairs.
+
+The expected effect is a range: 80% bounds on past sales, and the untested assumption
+that a 10% discount sells 0 to 30% more. The page says when fewer than five were sold,
+when stock has no arrival date or when it is newer than 90 days. Goods without any
+recorded arrival or sale are listed, not judged. A suggestion that rests on
+`--activity` data is labelled as demo data.
+
+## Suggestions
+
+The cart page offers up to three items to add. The shop counts which groups of
+goods are in the same order, over the newest 2,000 accepted orders without returned
+items, and keeps the count for five minutes. A pair counts from three different
+buyers, one order in ten and more than chance, and a product ranks by its buyers only
+from three on, so no answer tells of one person's order. A pair that demo orders
+helped to find is marked "demo data". Until then a plain rule offers a helmet, a lock, a light set and a floor
+pump. Every item is in stock and from another group than those in the cart. An item
+that is mounted on a bike is offered only when the fit rules match it to the bike in
+the cart or, without one, to a bike the customer owns. No model is called.
+
+A signed-in customer who asks for it in the account also gets a block on the home page: gear that fits their bikes,
+items that go with what they bought, and the free first-year service they have not
+used. It is off at first, and the cart then leaves their own bikes out
+too. Demo orders teach the add-ons like real ones; the staff order list marks them and
+says how many of the orders are demo, to store staff for their own store.
+
+`backend/tests/suggestions_eval.py` measures the add-ons against a best-seller list
+on held-out demo orders. Those orders are simulated from fixed sets of goods that
+belong together, so the result shows that the rule finds such sets, not that real
+customers would buy more.
 
 ## Social sign-in
 
@@ -153,6 +317,18 @@ Enable Google sign-in with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or
 Facebook with `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. Register the exact
 callback at `<APP_ORIGIN>/api/auth/<provider>/callback`. Facebook and Google
 accounts without provider-proved email need a confirmation email before sign-up.
+
+## Bank transfer with a VietQR code (SePay test mode)
+
+Off unless `TORI_BANK_BIN` (six digits), `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER` and `SEPAY_WEBHOOK_SECRET` (16 characters or more) are all set for the API, and the account is a virtual account of SePay's test mode (`SBSEPAY` and 12 characters). An order above 99,999,999 VND cannot use it. The shop shows nothing about it while one is missing; money that still waits for staff stays on their page.
+
+The order page shows a code with the exact amount and the text `TORI` plus the first 12 characters of the order ID. [SePay's webhook](https://developer.sepay.vn/en/sepay-webhooks/tich-hop-webhook) calls `/api/webhooks/sepay`, signed with [HMAC-SHA256](https://developer.sepay.vn/en/sepay-webhooks/xac-thuc). Only the exact amount with that text, within the 30-minute hold, pays the order. Any other money that names an order appears under "Held refunds", and money that names none is listed on the same page: staff send both back by hand. Orders of this kind close at their deadline without the payment worker.
+
+With the optional `SEPAY_API_TOKEN` of the test mode, the API also reads the last day's transfers from `userapi-sandbox.sepay.vn` every 30 seconds, in case a webhook got lost. SePay gives one transfer different IDs in the two places, so the bank's reference tells them apart.
+
+In SePay, switch on the retry on server errors, leave the payment-code filter off, and test with a simulated transaction: "Test send" uses the ID 0, which the shop refuses. Reports are refused while this is off, so let open orders pass their 30 minutes first. The written answer "Ways to pay" of the assistant says that bank transfer cannot be chosen: edit it when you switch this on.
+
+Test mode only: nothing in a report says whether money is real, so the API refuses every account without the `SBSEPAY` form of the test mode. Never enter a live webhook secret.
 
 ## Stripe test payments
 
@@ -179,23 +355,13 @@ Tori flags a payment for review when a Stripe record cannot be read or does not 
 
 ### Close a refund that staff repay
 
-Tori has no button for this. Do it before any rollback. Close the refund first and pay the customer right after. Tori never sends a closed refund, and only one person can close it, so at no moment can two sides both pay.
+An administrator does this on the page "Held refunds" (`/admin/refunds`), before any rollback. Do not close a refund with SQL: that leaves no entry in the order history or the change log. Tori never sends a closed refund, and only one person can close it, so at no moment can two sides both pay.
 
-1. List the refunds of the order that may be closed. `amount_minor` is in the smallest unit of the currency: whole dong for VND, cents for USD. If the refund is not listed, do not repay it: the shop may still send it itself.
+1. Find the refund on the page. If it has no form "How you will pay, and why", do not repay it: the shop may still send it itself. "Send again with Stripe" lets the shop try once more instead.
+2. Write how you will pay and why, then choose "Close it and pay by hand" and confirm. The page asks Stripe first, closes the refund and writes the change log.
+3. Only after the page says "Closed", pay the customer the amount that it shows, once and right away. After any other answer, do not pay; follow what the page says.
 
-```sql
-SELECT refunds.id, refunds.amount_minor, payments.currency, refunds.review_reason FROM refunds JOIN payments USING (order_id) WHERE order_id = '<order-id>' AND refunds.status = 'needs_review' AND refunds.review_reason IN ('refund_refused', 'refund_bounced');
-```
-
-2. Write down the amount, because a closed refund is no longer listed. Then close the refund at once:
-
-```sql
-UPDATE refunds SET status = 'succeeded', review_reason = NULL WHERE id = '<refund-id>' AND status = 'needs_review' AND review_reason IN ('refund_refused', 'refund_bounced');
-```
-
-3. Only after the answer `UPDATE 1`, and once it is committed, pay the customer that amount, right away. After `UPDATE 0`, do not repay: the shop may still send the refund itself, or a colleague has already closed it.
-
-From step 2 on, the flag is gone, the customer's page shows the refund as done, and revenue counts it. Tori does not remind you of the payment, so do not leave step 3 for later.
+From step 2 on, the refund leaves the page, the customer's page shows the refund as done, and revenue counts it. Tori does not remind you of the payment, so do not leave step 3 for later.
 
 ### Recover a record that stays missing or wrong
 
@@ -234,13 +400,15 @@ a running site, with keys, backups and restores.
 switches the API and storefront. If activation fails, it restarts the old images.
 Deploying the active commit again only applies a changed `.env.prod`. The server
 keeps the active and the previous release; `./rollback.sh` returns to the previous
-one and does not downgrade the database. Keep migrations compatible with the
+one and does not downgrade the database. To go forward again use
+`./deploy.sh`, which makes the backup and runs the migrations. Keep migrations compatible with the
 running and prior releases. Schedule maintenance for incompatible changes
 (including the populated database upgrade to `0018` below). Handle PostgreSQL
 image upgrades separately.
 
 `./backup.sh` writes the database and the uploaded photos into one file under
-`.tori-deploy/backups/` and keeps seven. `./restore.sh <backup> <new-database>`
+`.tori-deploy/backups/`. It keeps the seven newest and the last one of each of the
+seven newest days. `./restore.sh <backup> <new-database>`
 rehearses a restore beside the live database. `./restore.sh <backup> --live`
 replaces the live data and keeps the old database under a new name.
 
@@ -294,16 +462,95 @@ be submitted explicitly before they can be used.
 
 ## Staff pickup and stock
 
+A card order above 99,999,999 VND, the most the shop takes in one card charge, is
+paid with a deposit: 10% of the total after every reduction, rounded up to 1,000 VND,
+by card now, and the rest at the store. It needs pickup at a store
+that has all the items and no workshop service in the cart. The store holds the
+goods for 7 days from the payment of the deposit, so the pickup time must end
+within 7 days. An English order whose goods are above the limit is in VND too, not in
+USD, so the same rule holds. Unpaid cash orders and open deposit orders count together: at most
+3 per account and per phone number, and 2 units of one variant. Staff record the exact rest in the “Cash” section, with a payment
+reference if there is one, before handing over the items. If the customer cancels
+before pickup, staff refuse the order or nobody collects it in time, the order
+closes and the whole deposit goes back to the card. A return after pickup is
+refunded from the card payment first and the remainder in cash.
+
 The pickup queue uses Vietnam time. It puts booked handovers due today or
 earlier first, then shows undated preparation and transfers; bookings for later
 days are not listed until their day. Open the order to
 use its existing fulfillment actions. An unpaid cash order shows the amount
 and deadline, and is not offered as collected until the cash is recorded.
+Record the cash in the “Cash” section of the order page: at pickup, at the door
+together with the delivery, or as a missed visit, a refusal or a returned parcel. A simulated ride of a cash
+order ends there too, not with “Mark delivered”.
+Only an administrator can record there that a cash refund was paid back.
 
 Set `TORI_LOW_STOCK_THRESHOLD` on the API to classify a positive sellable
 balance at or below that number as low. The default `0` disables the low
 classification. Balances subtract held units across a store's lots; a SKU
 without any lot at that store is unrecorded, not zero.
+
+## Next service and sales forecast
+
+Both are plain arithmetic on the shop's own rows, without a model call.
+
+"My bikes" shows when the next service is due. The time starts at the handover, or at
+the last finished workshop visit since. `service_days` in `backend/tori/maintenance.py`
+holds the shop's usual interval for each kind of bike: rules of thumb to review, not a
+manufacturer's schedule. From the second visit on, a bike that comes in more often gets
+the average time between its visits, but at least half the usual interval. A repair
+booking names no bike, so it counts only when the account had one bike that day; a bike
+given back stops counting when the shop receives it. A replaced frame starts the time
+again. The date is an estimate, never a statement that the bike is safe.
+
+`/admin/forecast` (administrators only) shows the units each product group may sell in
+the next four weeks: the weekly average of the last eight whole weeks, times four, with
+a range of about 80 percent. A group with under eight weeks since its first sale or
+under eight units in them gets no number. A cancelled item is no sale, a returned one
+is, and an exchange is not a second sale. The page runs the same rule on past periods,
+each time only from the weeks before, and shows its error next to that of "same as last
+month".
+
+On the 26 weeks of `python -m tori.demo --activity` that end on 2026-12-25, the rule was
+off by 5.1 units per group in four weeks and "same as last month" by 5.5, with 20.8 sold
+on average; 70 of 80 overlapping periods fell inside the range. The average of all
+earlier weeks was off by 4.6 there, but by 6.7 against 5.9 on average over 41 seeds with
+that end day; "same as last month" was off by 6.3. The orders are simulated, so this
+says nothing about a real shop. Both pages carry the label "Dữ liệu demo" when they rest
+on demo activity.
+
+## Counter sales
+
+`/admin/counter` sells to a person at the desk. Staff open a shift with the cash in
+the till, scan or search for items of their own store, take the cash and print a
+receipt. The sale is an ordinary order, paid and collected at once, and the item
+leaves this store's stock. The contact is optional; without an email, staff ask for a
+return or the warranty on the order page, which also prints the receipt again.
+Closing the shift stores the counted cash and its difference from the expected sum:
+the cash at the start, counter sales, web orders paid in cash and cash deliveries of
+this store, less cash refunds. Without a connection the cart stays and no cash is
+taken. `TORI_CASH_ENABLED` turns off cash for web orders only. An administrator links
+the maker's bar code to an item by scanning it there. A scanner that ends each code
+with Enter works wherever the focus is on that page. Two tabs of one login share one
+cart.
+
+### Desktop app for the counter
+
+The staff pages install as an app of their own on Windows, macOS and Linux. It opens the
+counter in its own window and is always the version on the server, so nothing is packaged,
+signed or updated by hand. Sign in at `/admin/counter` over HTTPS (or on `localhost`), then:
+
+- Chrome or Edge: "Install app" beside the email address, or the install icon in the
+  address bar.
+- Safari on macOS 14 or later: File > Add to Dock.
+
+The app prints through the browser's print window. For a receipt printer choose its 80 mm
+paper once; the slip sets its own margins. A managed computer can print without the window
+with the browser policy `SilentPrintingEnabled` (Chrome and Edge 144 or later).
+
+There are no offline sales. A small service worker (`frontend/public/counter-sw.js`) covers
+`/admin` only, stores nothing, and shows a page that says so when the server cannot be
+reached; the page opens again by itself.
 
 ## Browser tests
 

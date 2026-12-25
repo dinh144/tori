@@ -14,6 +14,7 @@ from tori.aftercare import action_digest, replay
 from tori.checkout import conflict
 from tori.db import Database
 from tori.fulfilment import (
+    asked_at_desk,
     mutation,
     owner_order,
     record,
@@ -42,6 +43,7 @@ from tori.models import (
     Shipment,
     Variant,
     WarrantyRequest,
+    removed,
 )
 from tori.orders import IdempotencyKey
 from tori.rates import database_time, local_time
@@ -169,9 +171,12 @@ def product_warranty(slug: str, db: Database) -> list[Term]:
 
 
 def purchased(db: Session, order: Order, unit: OrderUnit) -> datetime | None:
-    """When the order was paid: cash at the hand-over, a card when it was placed."""
+    """When the order was paid in full: at the hand-over, or by card when it was placed."""
     payment = db.get(Payment, order.id)
-    if payment is not None and payment.method.startswith("cash_"):
+    if payment is not None and (
+        payment.method.startswith("cash_")
+        or payment.state in ("deposit_paid", "cash_received", "void")
+    ):
         return received(db, order, unit)
     # shortcut: no capture time is stored, so a card counts from the order (charged
     # within the 30-minute hold); store the capture time if a day's gap ever matters.
@@ -288,6 +293,43 @@ def order_warranty(
         return views
 
 
+def open_warranty(
+    db: Session, order: Order, data: WarrantyAsk, key: str, digest: str, actor: UUID
+) -> dict[str, object]:
+    """The caller holds the order and knows that `actor` may ask for it."""
+    prior = replay(db, order, key, digest)
+    if prior is not None:
+        return prior
+    unit = next(
+        (unit for unit, _ in order_pairs(db, order) if unit.id == data.unit_id),
+        None,
+    )
+    if unit is None or order.state != "kept" or not available(db, order, unit):
+        raise conflict("warranty_unavailable")
+    # The order is locked, so no second request can slip in.
+    if db.scalar(
+        select(WarrantyRequest.id).where(
+            WarrantyRequest.unit_id == unit.id, WarrantyRequest.status.in_(steps)
+        )
+    ):
+        raise conflict("warranty_already_requested")
+    now = database_time(db)
+    row = WarrantyRequest(
+        order_id=order.id,
+        unit_id=unit.id,
+        status="requested",
+        fault=data.fault,
+        requested_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    db.flush()
+    result: dict[str, object] = {"request_id": str(row.id)}
+    db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
+    record(db, order, f"warranty:{row.id}:requested", actor, now)
+    return result
+
+
 @router.post(
     "/orders/{order_id}/warranty-requests", status_code=201, dependencies=mutation
 )
@@ -301,37 +343,35 @@ def request_warranty(
     with db.begin():
         order = owner_order(db, order_id, request, allow_grant=True)
         digest = action_digest("warranty", data)
-        key = f"customer:{key}"
-        prior = replay(db, order, key, digest)
+        return open_warranty(
+            db, order, data, f"customer:{key}", digest, order.principal
+        )
+
+
+@router.post(
+    "/admin/orders/{order_id}/warranty-requests", status_code=201, dependencies=mutation
+)
+def request_warranty_at_desk(
+    order_id: UUID,
+    data: WarrantyAsk,
+    request: Request,
+    response: Response,
+    db: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db)
+        order = staff_order(db, order_id)
+        asked_at_desk(db, actor, order)
+        digest = action_digest(f"warranty:{actor.id}", data)
+        prior = replay(db, order, f"desk:{key}", digest)
         if prior is not None:
             return prior
-        unit = next(
-            (unit for unit, _ in order_pairs(db, order) if unit.id == data.unit_id),
-            None,
+        result = open_warranty(db, order, data, f"desk:{key}", digest, actor.id)
+        audit_change(
+            db, actor.id, "warranty.request", subject_id=str(result["request_id"])
         )
-        if unit is None or order.state != "kept" or not available(db, order, unit):
-            raise conflict("warranty_unavailable")
-        # The order is locked, so no second request can slip in.
-        if db.scalar(
-            select(WarrantyRequest.id).where(
-                WarrantyRequest.unit_id == unit.id, WarrantyRequest.status.in_(steps)
-            )
-        ):
-            raise conflict("warranty_already_requested")
-        now = database_time(db)
-        row = WarrantyRequest(
-            order_id=order.id,
-            unit_id=unit.id,
-            status="requested",
-            fault=data.fault,
-            requested_at=now,
-            updated_at=now,
-        )
-        db.add(row)
-        db.flush()
-        result: dict[str, object] = {"request_id": str(row.id)}
-        db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
-        record(db, order, f"warranty:{row.id}:requested", order.principal, now)
         return result
 
 
@@ -511,13 +551,17 @@ def record_serial(
             raise conflict("serial_taken")
         if current:
             current.holds = False
+        # A deletion has already cleared this order: nothing would remove the words later.
+        reason = data.reason
+        if reason is not None and order.request_digest == removed:
+            reason = removed
         db.flush()
         db.add(
             FrameSerial(
                 unit_id=unit.id,
                 brand=brand,
                 serial=data.serial,
-                reason=data.reason,
+                reason=reason,
                 actor_id=actor.id,
                 store_id=store,
             )

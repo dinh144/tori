@@ -21,6 +21,7 @@ async function open(page: Page, locale: "vi" | "en", hasPassword = true, role = 
   await page.route("**/api/me/password", (route) => route.request().method() === "GET" ? route.fulfill({ json: { set: hasPassword } }) : route.fallback());
   await page.route("**/api/me/deletion", (route) => route.request().method() === "GET" ? route.fulfill({ json: { requested_at: null } }) : route.fallback());
   await page.route("**/api/me/rewards", (route) => route.fulfill({ json: { balance: 0, terms: null, waiting: [], next_expiry: null, entries: [] } }));
+  await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/me/sessions", (route) => route.request().method() === "GET" ? route.fulfill({ json: devices }) : route.fallback());
 }
 
@@ -130,6 +131,33 @@ test("deletion is asked for twice and can be withdrawn", async ({ page }) => {
   expect(sent).toEqual(["POST", "DELETE", "POST"]);
 });
 
+test("a credit the page had not shown is shown before deletion is asked for again", async ({ page }) => {
+  await open(page, "en");
+  const credit = { id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c4444", store_id: 1, bike: "Old city bike", condition: "Rides well", status: "quoted", credit_vnd: 2_000_000, note: null, order_id: null, requested_at: "2026-12-20T02:00:00Z", expires_at: "2027-01-20T02:00:00Z", revision: 2, photo_ids: [], usable: true, received_order_id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c5555" };
+  const sent: unknown[] = [];
+  await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: sent.length ? [credit] : [] }));
+  await page.route("**/api/me/deletion", (route) => {
+    if (route.request().method() === "GET") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    return route.fulfill(sent.length === 1 ? { status: 409, json: { detail: { code: "trade_in_credit_unseen" } } } : { json: { requested_at: "2026-12-23T03:10:00Z" } });
+  });
+  await page.goto("/account/security");
+  const section = page.getByRole("region", { name: "Delete my account" });
+  const ask = section.getByRole("button", { name: "Request deletion" });
+  const dialog = page.getByRole("alertdialog");
+  await expect(section).toContainText("no trade-in credit has come back since you asked");
+  await expect(section).not.toContainText("Trade-in credit you will lose");
+  await ask.click();
+  await dialog.getByRole("button", { name: "Request deletion" }).click();
+  await expect(section.getByRole("alert")).toContainText("Request not sent: you have a trade-in credit that this page had not shown.");
+  await expect(section).toContainText("Trade-in credit you will lose");
+  await ask.click();
+  await expect(dialog).toContainText("Old city bike");
+  await dialog.getByRole("button", { name: "Request deletion" }).click();
+  await expect(section.getByRole("status")).toHaveText("Request sent.");
+  expect(sent).toEqual([{ seen_credits: {} }, { seen_credits: { [credit.id]: 2_000_000 } }]);
+});
+
 test("an old sign-in is sent to sign in again and comes back here", async ({ page }) => {
   for (const locale of ["vi", "en"] as const) {
     const vi = locale === "vi";
@@ -204,6 +232,36 @@ test("the points a deletion takes are counted before the request is sent", async
   }
   // Without the count there is no button to press.
   await page.route("**/api/me/rewards", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/account/security");
+  await expect(page.getByRole("region", { name: "Delete my account" }).getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Request deletion" })).toHaveCount(0);
+});
+
+test("a credit for an old bike the shop has is named before the deletion is asked for", async ({ page }) => {
+  const credit = { id: "t1", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "quoted", credit_vnd: 2_000_000, note: null, order_id: null, requested_at: "2026-12-01T02:00:00Z", expires_at: "2027-01-24T03:30:00Z", revision: 3, photo_ids: [], usable: true, received_order_id: "3f0e8c1a-5b7d-4a52-9c7e-2d1f6b8a9e40" };
+  for (const locale of ["vi", "en"] as const) {
+    const vi = locale === "vi";
+    const text = vi ? /Khoản thu cũ bạn sẽ mất: 2\.000\.000\s₫\. Cửa hàng đã nhận xe cũ của bạn \(Old Trek\)\./ : /Trade-in credit you will lose: ₫2,000,000\. The store already has your old bike \(Old Trek\)\./;
+    await open(page, locale);
+    let rows = [credit, { ...credit, id: "t2", bike: "Still at home", received_order_id: null }, { ...credit, id: "t3", bike: "Over", usable: false }];
+    await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: rows }));
+    await page.goto("/account/security");
+    const section = page.getByRole("region", { name: vi ? "Xóa tài khoản" : "Delete my account" });
+    await expect(section.getByText(text)).toBeVisible();
+    await section.getByRole("button", { name: vi ? "Yêu cầu xóa tài khoản" : "Request deletion" }).click();
+    const question = page.getByRole("alertdialog");
+    await expect(question).toContainText(text);
+    await expect(question).toContainText(vi ? "hãy dùng khoản này trước hoặc nhắn cho cửa hàng ở trang Hỗ trợ" : "use it first or write to us on the Support page");
+    await expect(page.getByText(/Still at home|Over/)).toHaveCount(0);
+    await noOverflow(page);
+    rows = [];
+    await page.goto("/account/security");
+    await section.getByRole("button", { name: vi ? "Yêu cầu xóa tài khoản" : "Request deletion" }).click();
+    await expect(question).toBeVisible();
+    await expect(page.getByText(/Khoản thu cũ bạn sẽ mất|credit you will lose/)).toHaveCount(0);
+  }
+  // A failed list must not hide the loss.
+  await page.route("**/api/me/trade-ins", (route) => route.fulfill({ status: 503 }));
   await page.goto("/account/security");
   await expect(page.getByRole("region", { name: "Delete my account" }).getByRole("alert")).toBeVisible();
   await expect(page.getByRole("button", { name: "Request deletion" })).toHaveCount(0);
@@ -289,7 +347,17 @@ test("the privacy page is reached from every page and fits", async ({ page }, in
     await page.goto("/support");
     await page.getByRole("contentinfo").getByRole("link", { name: locale === "vi" ? "Quyền riêng tư" : "Privacy" }).click();
     await expect(page.getByRole("heading", { level: 1, name: locale === "vi" ? "Quyền riêng tư" : "Privacy" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(4);
+    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(5);
+    // Every use of a customer's own data to suggest something stands in one place.
+    const personal = page.getByRole("heading", { level: 2, name: locale === "vi" ? "Dùng dữ liệu để gợi ý cho bạn" : "Using data to suggest things to you" }).locator("..");
+    for (const use of locale === "vi" ? ["Gợi ý mua thêm:", "Ưu đãi điểm cá nhân:", "Ngày bảo dưỡng tới", "tắt sẵn, có hai nút bật, tắt riêng", "chỉ khi bạn bật"] : ["Suggestions:", "Personal point offers:", "next service date", "off at first, with two separate switches", "only when you turn them on"]) await expect(personal).toContainText(use);
+    await expect(page.getByRole("article")).toContainText(locale === "vi" ? "mô tả và ảnh xe cũ khi hỏi thu cũ" : "the description and photos of an old bike you want to trade in");
+    await expect(page.getByText(locale === "vi" ? "Mã tham chiếu thanh toán do nhân viên nhập được giữ nguyên để tra lại khoản tiền." : "Payment references typed by staff stay as they are, so that money can be traced.")).toBeVisible();
+    // A review can carry a name its author chose: say what happens to it.
+    await expect(page.getByRole("listitem").filter({ hasText: locale === "vi" ? "Tên hiển thị của đánh giá bị xóa cùng tài khoản" : "The display name of a review is removed with the account" }))
+      .toContainText(locale === "vi" ? "xóa đánh giá trước" : "delete the review first");
+    await expect(page.getByText(locale === "vi" ? "vốn không kèm tên" : "never showed a name")).toHaveCount(0);
+    await expect(page.getByText(locale === "vi" ? "Mô tả việc sửa xe và vị trí lắp phụ tùng cũng được giữ nguyên; nhân viên được nhắc không ghi tên hay số điện thoại vào đó." : "Descriptions of repair work and of where a part was fitted stay as they are too; staff are reminded not to write a name or phone number there.")).toBeVisible();
     for (const theme of ["light", "dark"]) {
       const dark = page.getByRole("switch", { name: locale === "vi" ? "Giao diện tối" : "Dark theme" });
       if (await dark.isChecked() !== (theme === "dark")) await dark.click();

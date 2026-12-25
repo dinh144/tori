@@ -26,7 +26,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.addInitScript((v) => localStorage.setItem("tori-locale", v ? "vi" : "en"), vi);
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.route(`**/api/orders/${order}`, (route) => route.fulfill({ json: {
-      id: order, state: "kept", revision: 4, currency: "VND", total_minor: 100, fee_minor: 0, discount_minor: 0,
+      id: order, state: "kept", payment_status: "paid", revision: 4, currency: "VND", total_minor: 100, fee_minor: 0, discount_minor: 0,
       appointment: null, pickup_store_id: null, can_book: false, lines: [], units: [], shipments: [], workshop: [], transfers: [], refunds: [],
       aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] },
     } }));
@@ -74,7 +74,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await field.press("Enter");
     await expect(page.getByText(vi ? "Đã lưu." : "Saved.")).toBeVisible();
     await field.fill("K1235");
-    await page.getByLabel(vi ? "Lý do sửa" : "Reason for the correction").fill("Typo");
+    const reason = page.getByLabel(vi ? "Lý do sửa" : "Reason for the correction");
+    await expect(reason).toHaveAccessibleDescription(vi ? "Đừng ghi tên hay số điện thoại của khách." : "Do not write the customer's name or phone number.");
+    await reason.fill("Typo");
     await page.getByRole("button", { name: vi ? "Sửa số khung" : "Correct serial" }).click();
     await expect(page.getByText(vi ? /đã thuộc về một xe khác/ : /already belongs to another bike/)).toBeVisible();
     expect(sent).toEqual([{ serial: "K1234", previous: null, reason: null }, { serial: "K1235", previous: "K1234", reason: "Typo" }]);
@@ -93,6 +95,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto("/me/bikes");
     await expect(page.getByText(vi ? "Số khung: K1234" : "Frame serial: K1234")).toBeVisible();
     await expect(page.getByText(vi ? "Số khung: chưa ghi nhận" : "Frame serial: not recorded")).toBeVisible();
+    // Two links in a row need a gap, or they read as one.
+    const card = page.locator("article, section, li").filter({ has: page.getByRole("link", { name: vi ? "Phiếu bàn giao" : "Handover Card" }) }).last();
+    await expect(card).toContainText(vi ? "yêu cầu bảo hành · Phiếu bàn giao" : "warranty requests · Handover Card");
   });
 }
 
@@ -105,7 +110,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const unit = { unit_id: "one", line_id: "bike", ordinal: 1, name: "Giant Escape Disc 2", size: "M", received_at: "2026-12-20T03:00:00Z", serial: "K1234",
       saved_with_order: true, terms: [{ ...frame, ends_on: "2031-12-20" }], requests: [] as object[], can_request: true, can_record_serial: false, next_steps: [] as string[] };
     await page.route(`**/api/orders/${order}`, (route) => route.fulfill({ json: {
-      id: order, state: "kept", revision: 4, currency: "VND", total_minor: 100, fee_minor: 0, discount_minor: 0,
+      id: order, state: "kept", payment_status: "paid", revision: 4, currency: "VND", total_minor: 100, fee_minor: 0, discount_minor: 0,
       appointment: null, pickup_store_id: null, can_book: false, lines: [], units: [], shipments: [], workshop: [], transfers: [], refunds: [],
       aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] },
     } }));
@@ -121,6 +126,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto(`/orders/${order}`);
     await page.getByText(vi ? "Gửi yêu cầu bảo hành" : "Request warranty service").press("Enter");
     await page.getByLabel(vi ? "Mô tả lỗi" : "Describe the fault").fill("The headset creaks");
+    await expect(page.locator(".order-warranty p[role=alert]")).toHaveCount(0);
     const send = page.getByRole("button", { name: vi ? "Gửi yêu cầu" : "Send request", exact: true });
     await send.click();
     await expect(page.getByText(vi ? /Hãy bấm gửi lại/ : /Send it again/)).toBeVisible();

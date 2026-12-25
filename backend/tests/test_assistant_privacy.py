@@ -14,6 +14,8 @@ ORDINARY: dict[str, str | None] = {
     "Tìm xe 10-15 triệu cho nữ": "Tìm xe 10.000.000 VND - 15.000.000 VND cho nữ",
     "ngân sách 15000000 thì mua xe nào": "ngân sách 15.000.000 VND thì mua xe nào",
     "cao 1m7 đi size nào": "cao 170 cm đi size nào",
+    "em 1.73m thì mua size S hay M": "em 173 cm thì mua size S hay M",
+    "vợ mình cao 1,6 m": "vợ mình cao 160 cm",
     "Mình cao 1m65 nặng 60kg, chọn khung nào?": "Mình cao 165 cm nặng 60kg, chọn khung nào?",
     "2 triệu rưỡi mua được khóa nào": "2.500.000 VND mua được khóa nào",
     "tam 20 trieu co xe dua ko": "tam 20.000.000 VND co xe dua ko",
@@ -22,6 +24,7 @@ ORDINARY: dict[str, str | None] = {
     "lốp 700c x 28 còn hàng không?": None,
     "Có xe nào dưới 15 triệu không?": None,
     "Xe này 14.790.000đ có giảm giá không?": None,
+    "Specialized Sirrus X 2.0 (24.439.032 ₫) có size M": None,
     "xe size 54 đường trường còn không": None,
     "So sánh Trek Domane AL 2 Gen 4 với Giant Defy Advanced 2": None,
     "size 54 Trek Domane còn ở Hà Nội không?": None,
@@ -65,7 +68,7 @@ PRIVATE = {
 
 
 def test_ordinary_questions_keep_every_word_and_amount() -> None:
-    assert len(ORDINARY) == 30
+    assert len(ORDINARY) == 33
     assert {question: model_text(question) for question in ORDINARY} == {
         question: expected or question for question, expected in ORDINARY.items()
     }

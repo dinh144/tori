@@ -7,7 +7,7 @@ import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { gearEntries } from "./shop-menu";
-import { ProductQuestions } from "./assistant";
+import { ProductQuestions } from "./chat";
 import { ProductWarranty } from "./warranty";
 import { ProductReviews } from "./reviews";
 import { ProductShape } from "./states";
@@ -69,7 +69,7 @@ export function GearPage({ locale, currency }: Display) {
   usePageTitle(typeof product === "object" ? product.name : product === "missing" ? text.missing : undefined);
   if (product === undefined) return <ProductShape locale={locale} />;
   if (product === "error") return <p role="alert">{text.error}</p>;
-  if (product === "missing" || product.kind === "bike") return <h1>{text.missing}</h1>;
+  if (product === "missing" || product.kind === "bike") return <><h1>{text.missing}</h1><p><Link className="button" to="/riding-gear">{gearEntries[0][1][locale]}</Link> <Link className="button" to="/parts-tools">{gearEntries[1][1][locale]}</Link></p></>;
 
   const variant = (selection?.slug === slug && product.variants.find((item) => item.sku === selection.sku))
     || firstVariant(product);
@@ -83,7 +83,7 @@ export function GearPage({ locale, currency }: Display) {
       <ProductFacts product={product} gear locale={locale} />
       <ProductWarranty slug={product.slug} locale={locale} />
     </article>
-    <ProductQuestions key={`${locale}:${product.slug}`} locale={locale} slug={product.slug} name={product.name} />
+    <ProductQuestions locale={locale} slug={product.slug} />
     <ProductReviews key={slug} slug={slug} locale={locale} />
   </>;
 }

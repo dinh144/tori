@@ -157,3 +157,14 @@ test("a cart photo that does not load is not replaced by one of another colour",
   await page.waitForLoadState("networkidle");
   await expect(row.locator("img")).toHaveCount(0);
 });
+
+test("the cart tray marks a converted price from the moment it opens", async ({ page }) => {
+  await page.goto("/bikes/canyon-grizl-6");
+  await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
+  await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  // From here the catalogue, which knows that the maker gave the price in another currency, never answers.
+  await page.route("**/api/products?*", () => {});
+  await page.getByRole("button", { name: "Giỏ hàng (1)", exact: true }).click();
+  await expect(page.getByRole("dialog").locator(".cart-deal strong")).toHaveText(/^≈\s52\.413\.780\s*₫$/);
+});

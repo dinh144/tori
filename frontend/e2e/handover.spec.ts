@@ -76,6 +76,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       return r.fulfill({status:201,json:{id:8}});
     });
     await page.goto("/admin/orders/" + order);
+    await expect(page.getByLabel("Vị trí lắp")).toHaveAccessibleDescription("Đừng ghi tên hay số điện thoại của khách.");
     await page.getByLabel("Vị trí lắp").fill("pedal");
     await page.getByRole("button",{name:"Ghi nhận lắp đặt"}).press("Enter");
     await expect(page.getByRole("region", { name: "Thông báo" }).getByText("Đã lưu thay đổi.")).toBeVisible();
@@ -96,6 +97,10 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
     await page.goto("/admin/orders/" + order);
     await expect(page.getByText("TORI-GIANT-ESCAPE-DISC-2-3 · Cỡ M · ")).toBeVisible();
+    for (const [work, field] of [["installed", "Vị trí lắp"], ["replacement", "Mã xác nhận đồng ý"]]) {
+      await page.getByLabel("Thực tế bàn giao").selectOption(work);
+      await expect(page.getByLabel(field)).toHaveAccessibleDescription("Đừng ghi tên hay số điện thoại của khách.");
+    }
     await page.getByLabel("Thực tế bàn giao").selectOption("loose");
     await page.getByRole("button",{name:"Ghi nhận bàn giao"}).press("Enter");
     await expect(page.getByRole("region", { name: "Thông báo" }).getByText("Đã lưu thay đổi.")).toBeVisible();

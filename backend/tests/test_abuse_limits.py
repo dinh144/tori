@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+from test_rewards import past_order
 
 from tori.assistant_budget import prune
 from tori.auth import passwords, session_cookie, token_hash
@@ -16,11 +17,14 @@ from tori.checkout import guest_cookie
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    AssistantTurn,
     Booking,
     Cart,
+    CartService,
     Checkout,
     GuestSession,
     LoginLimit,
+    Order,
     User,
     WorkshopDay,
 )
@@ -358,6 +362,70 @@ def test_daily_purge_removes_empty_carts_of_ended_guests(
             prune(db, date(2000, 1, 1))
             # A cart with goods in it stays, as before.
             assert list(db.scalars(guests)) == [tokens[1]]
+
+
+def test_daily_purge_keeps_guests_with_a_visit_or_an_order(stores: list[int]) -> None:
+    day = open_days(stores[0], 1)[0]
+    with visitor(uuid4().hex) as client:
+        assert book(client, stores[0], at(day, 0)).status_code == 201
+        visit = token_hash(client.cookies[guest_cookie])
+    with Session(database_engine()) as db, db.begin():
+        ended = database_time(db) - timedelta(hours=1)
+        guests = {
+            name: GuestSession(token_hash=token_hash(uuid4().hex), expires_at=ended)
+            for name in ("ordered", "gone", "planned")
+        }
+        user = User(email=f"{uuid4().hex}@example.test")
+        db.add_all([*guests.values(), user])
+        db.flush()
+        user_id = user.id
+        ids = {name: guest.id for name, guest in guests.items()}
+        # Only a workshop visit in the cart: goods are not what makes a cart worth keeping.
+        checkout = Checkout(guest_id=ids["planned"])
+        db.add(checkout)
+        db.flush()
+        db.add(Cart(checkout_id=checkout.id))
+        db.flush()
+        db.add(
+            CartService(
+                id=uuid4(),
+                checkout_id=checkout.id,
+                service_code="quick-check",
+                store_id=stores[0],
+                starts_at=datetime.fromisoformat(at(day, 4)),
+            )
+        )
+        turns = [
+            AssistantTurn(
+                at=ended - timedelta(days=days),
+                mode="model",
+                tools=[],
+                stops=[],
+                milliseconds=1,
+                nanodollars=1,
+            )
+            for days in (89, 90)
+        ]
+        db.add_all(turns)
+        db.flush()
+        turn_ids = [turn.id for turn in turns]
+    order_id = past_order(user_id)
+    with Session(database_engine()) as db, db.begin():
+        # The cart moved to the account, the order kept the name of the guest.
+        db.get_one(Order, order_id).principal = ids["ordered"]
+        booked = db.scalars(
+            select(GuestSession).where(GuestSession.token_hash == visit)
+        ).one()
+        booked.expires_at = ended
+        db.flush()
+        prune(db, date(2000, 1, 1))
+        db.expire_all()
+        kept = {name for name, key in ids.items() if db.get(GuestSession, key)}
+        assert kept == {"ordered", "planned"}
+        assert db.get(GuestSession, booked.id) is not None
+        # The month report of the administrator needs the turns of ninety days.
+        found = [db.get(AssistantTurn, turn) is not None for turn in turn_ids]
+        assert found == [True, False]
 
 
 def test_refused_requests_never_repeat_what_the_customer_sent(

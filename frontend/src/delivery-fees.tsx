@@ -39,6 +39,8 @@ function WeightBands({ code, locale, canWrite }: { code: string; locale: Locale;
   const encoded = encodeURIComponent(code);
   const path = `/zones/${encoded}/weight-bands`;
   const { data, error, setData } = useAdminData<Band[]>(path);
+  const named = useAdminData<{ items: { code: string; name_vi: string | null; name_en: string | null }[] }>(`/admin/zones?q=${encoded}`);
+  const place = named.data?.items.find((row) => row.code === code);
   const integer = new Intl.NumberFormat(vi ? "vi-VN" : "en-US");
   const vnd = new Intl.NumberFormat(vi ? "vi-VN" : "en-US", { currency: "VND", style: "currency" });
 
@@ -81,7 +83,7 @@ function WeightBands({ code, locale, canWrite }: { code: string; locale: Locale;
 
   return <>
     <section className="admin-panel min-w-0" aria-label={vi ? "Biểu phí theo khối lượng" : "Weight bands"}>
-      <h2 tabIndex={-1} ref={focusPanel} className="wrap-break-word">{code}</h2>
+      <h2 tabIndex={-1} ref={focusPanel} className="wrap-break-word">{place?.[vi ? "name_vi" : "name_en"] ?? code}</h2>
       <p>{vi ? "Các khoảng liền nhau, bắt đầu từ 1 g và tự điều chỉnh khi thay đổi ngưỡng. Đơn nặng hơn ngưỡng cuối không được giao hàng." : "Ranges start at 1 g with no gaps. Changing a boundary adjusts the adjacent range. Orders above the last boundary cannot be delivered."}</p>
       {error ? <p role="alert">{vi ? "Không tải được biểu phí." : "Could not load fees."}</p>
         : !data ? <Loading locale={locale} />

@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
-import { priceText, shopRequest } from "./api";
+import { countView, priceText, shopRequest } from "./api";
 import type { BikeDetail, Display, Locale } from "./api";
 import { BrandLogo } from "./brand-logo";
-import { bikeParts, specValue } from "./bike-facts";
-import { AddToCart, PickupOnly } from "./cart";
+import { mainFacts, specValue } from "./bike-facts";
+import { AddToCart, DepositRule, PickupOnly } from "./cart";
 import { bikeCutout, cutoutFile, cutouts, finishCutout } from "./cutouts";
 import type { BikeCutout, Cutout } from "./cutouts";
 import { useBox, useReducedMotion } from "./home";
+import { ProductDelivery, type Zone } from "./delivery-estimate";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, type Store } from "./use-stores";
@@ -60,9 +61,9 @@ export function firstVariant({ slug, variants }: BikeDetail): Variant | undefine
 const photoHeight = (width: number) => Math.min(400, Math.max(240, Math.min(width * .62, innerHeight * .34)));
 
 type Slot = { starts_at: string; available: number };
-type Nearby = { stores: { name: string; count?: number; slot?: string }[]; lead?: number };
+type Nearby = { stores: { name: string; count?: number; slot?: string }[]; zones?: Zone[] };
 
-/** Stock and pickup times per store, and how soon a delivery is ready. Every part may be missing; none is guessed. */
+/** Stock and pickup times per store, and the areas the shop delivers to. Every part may be missing; none is guessed. */
 function useNearby(sku: string | undefined, bike: boolean, locale: Locale) {
   const [nearby, setNearby] = useState<{ key: string } & Nearby>();
   const key = `${sku}:${locale}`;
@@ -72,7 +73,7 @@ function useNearby(sku: string | undefined, bike: boolean, locale: Locale) {
     // The shop needs a day to build up a bike, as checkout does.
     const ready = Date.now() + (bike ? 24 * 3600_000 : 0);
     const orNothing = <T,>(work: Promise<T>) => work.catch(() => undefined);
-    void Promise.all([shopRequest<Store[]>("/stores"), orNothing(shopRequest<{ lead_days: number }[]>("/zones"))]).then(async ([stores, zones]) => {
+    void Promise.all([shopRequest<Store[]>("/stores"), orNothing(shopRequest<Zone[]>("/zones"))]).then(async ([stores, zones]) => {
       const rows = await Promise.all(stores.map(async (store) => {
         const [stock, slots] = await Promise.all([
           orNothing(shopRequest<{ entries: { sku: string; available: number }[] }>(`/stock?${new URLSearchParams({ store: store.code, sku, locale })}`)),
@@ -84,7 +85,7 @@ function useNearby(sku: string | undefined, bike: boolean, locale: Locale) {
           slot: slots?.find(({ starts_at, available }) => available > 0 && Date.parse(starts_at) >= ready)?.starts_at,
         };
       }));
-      if (active) setNearby({ key, stores: rows, lead: zones?.length ? Math.min(...zones.map(({ lead_days }) => lead_days)) : undefined });
+      if (active) setNearby({ key, stores: rows, zones });
     }, () => {});
     return () => { active = false; };
   }, [key, sku, bike, locale]);
@@ -133,6 +134,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   const [moved, setMoved] = useState("");
   const nearby = useNearby(variant?.sku, !gear, locale);
   const range = useSizeRanges(product.slug);
+  useEffect(() => countView(product.slug), [product.slug]);
 
   const narrow = width <= 1100;
   const radius = narrow ? Math.max(520, width * 1.2) : Math.max(1100, width * .9);
@@ -236,7 +238,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
       {variant && <div className="product-deal on-wheel">
         {variant.purchasable ? <ul className="promises">
           <li><b>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</b> {!nearby ? null : soon ? (vi ? `sớm nhất ${day(soon.slot!)}, ${soon.name}` : `from ${day(soon.slot!)}, ${soon.name}`) : (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet")}{" "}{stock}</li>
-          {variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> {nearby.lead === undefined ? (vi ? "chưa mở khu vực giao" : "no delivery area open yet") : vi ? `chuẩn bị từ ${nearby.lead} ngày, phí tính theo khu vực khi thanh toán` : `ready from ${nearby.lead} ${nearby.lead === 1 ? "day" : "days"}, the fee depends on your area at checkout`}</li>}
+          {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> <ProductDelivery sku={variant.sku} zones={nearby.zones ?? []} locale={locale} /></li>}
           {/* The terms stand here because /support asks for a sign-in; link the public policy page when it exists. */}
           <li><b>{vi ? "Đổi ý" : "Changed your mind"}</b> {vi ? "trả hàng trong 7 ngày sau ngày nhận, trừ món xưởng đã lắp theo yêu cầu" : "return it within 7 days of receipt, except items the workshop fitted for you"}</li>
         </ul> : stock}
@@ -245,19 +247,11 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   </div>;
 }
 
-const gearSpecs: Record<string, [string, string, string?]> = {
-  vents: ["Lỗ thông gió", "Vents"], shell: ["Vỏ", "Shell"], adjustment: ["Chỉnh cỡ", "Adjustment"], material: ["Chất liệu", "Material"],
-  capacity_ml: ["Dung tích", "Capacity", "ml"], capacity_l: ["Dung tích", "Capacity", "l"], quantity: ["Số lượng", "Quantity"], functions: ["Chức năng", "Functions"],
-  display: ["Màn hình", "Display"], storage_gb: ["Bộ nhớ", "Storage", "GB"], battery_life_hours_max: ["Pin dùng tối đa", "Battery life up to", "h"], battery: ["Pin", "Battery"], connectivity: ["Kết nối", "Connection"],
-};
-
 /** What the maker says about the product: the usual parts first, every raw line on request. */
 export function ProductFacts({ product, gear = false, locale }: { product: BikeDetail; gear?: boolean; locale: Locale }) {
   const vi = locale === "vi";
   const specs = product.specs ?? {};
-  const facts = gear
-    ? Object.entries(gearSpecs).flatMap(([key, [viName, enName, unit]]) => { const value = specValue(specs[key], locale); return value ? [[vi ? viName : enName, unit ? `${value} ${unit}` : value]] : []; })
-    : bikeParts.flatMap(({ label, value }) => { const text = value(specs, locale); return text ? [[label[locale], text]] : []; });
+  const facts = mainFacts(specs, gear, locale);
   const all = gear ? [] : Object.entries(specs).flatMap(([key, raw]) => { const value = specValue(raw, locale); return value ? [[key, value]] : []; });
   if (!product.description && !facts.length) return null;
   return <section className="product-facts" aria-labelledby="facts-heading">

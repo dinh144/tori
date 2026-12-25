@@ -7,6 +7,7 @@ from pydantic import JsonValue
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    ColumnElement,
     Computed,
     DateTime,
     ForeignKey,
@@ -21,9 +22,14 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from tori.db import Base
+
+# Account deletion writes this in place of personal text, and as the `request_digest`
+# of the orders it has cleared.
+removed = "[deleted]"
 
 
 class AdminAuditEvent(Base):
@@ -74,6 +80,8 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # The customer agreed to suggestions from their own orders and bikes.
+    personal_home: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class AccountDeletion(Base):
@@ -245,6 +253,21 @@ class ProductTranslation(Base):
     description: Mapped[str] = mapped_column(Text)
 
 
+class ProductView(Base):
+    """Page views of a product on one day. Nothing here points to a visitor."""
+
+    __tablename__ = "product_views"
+    __table_args__ = (CheckConstraint("views > 0", name="views"),)
+
+    day: Mapped[date] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), primary_key=True
+    )
+    # True for simulated views of the demo seed, which stand apart from real ones.
+    demo: Mapped[bool] = mapped_column(primary_key=True, server_default=text("false"))
+    views: Mapped[int]
+
+
 class SizeRule(Base):
     __tablename__ = "size_rules"
 
@@ -310,6 +333,8 @@ class Variant(Base):
         BigInteger, Computed("coalesce(bike_id::bigint, -2147483649)")
     )
     sku: Mapped[str] = mapped_column(Text, unique=True)
+    # The maker's code on the box, as a scanner types it.
+    barcode: Mapped[str | None] = mapped_column(Text, unique=True)
     size: Mapped[str | None] = mapped_column(Text)
     finish: Mapped[str | None] = mapped_column(Text)
     options: Mapped[dict[str, str]] = mapped_column(JSONB)
@@ -557,6 +582,54 @@ class RewardRule(Base):
 class RewardAccount(Base):
     __tablename__ = "reward_accounts"
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    # The customer asked for personal point offers.
+    offers: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+class PointOffer(Base):
+    __tablename__ = "point_offers"
+    __table_args__ = (
+        CheckConstraint(
+            "(rule = 'service_due' AND service_code IS NOT NULL AND min_vnd IS NULL) "
+            "OR (rule = 'comeback' AND service_code IS NULL AND min_vnd IS NOT NULL "
+            "AND min_vnd > 0)",
+            name="rule",
+        ),
+        CheckConstraint(
+            "after_days > 0 AND points > 0 AND starts_at < ends_at", name="terms"
+        ),
+        CheckConstraint(
+            "used_points >= 0 AND used_points <= budget_points", name="budget"
+        ),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rule: Mapped[str] = mapped_column(Text)
+    service_code: Mapped[str | None] = mapped_column(ForeignKey("services.code"))
+    after_days: Mapped[int]
+    min_vnd: Mapped[int | None] = mapped_column(BigInteger)
+    points: Mapped[int]
+    budget_points: Mapped[int]
+    # The points of every claim: set aside for an open order, or booked.
+    used_points: Mapped[int] = mapped_column(server_default="0")
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    active: Mapped[bool]
+    revision: Mapped[int] = mapped_column(server_default="1")
+
+
+class PointClaim(Base):
+    """One order of one customer that takes an offer; its terms are in the order."""
+
+    __tablename__ = "point_claims"
+    __table_args__ = (CheckConstraint("points > 0", name="points"),)
+    offer_id: Mapped[int] = mapped_column(
+        ForeignKey("point_offers.id"), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("reward_accounts.user_id"), primary_key=True
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), unique=True)
+    points: Mapped[int]
 
 
 class RewardEntry(Base):
@@ -587,6 +660,11 @@ class RewardEntry(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+    @property
+    def offer(self) -> bool:
+        """Points of a personal offer, not of the money paid."""
+        return (self.source or self.key).startswith("offer:")
 
 
 class DeliveryLocality(Base):
@@ -630,6 +708,40 @@ class PickupSlot(Base):
     capacity: Mapped[int]
     revision: Mapped[int] = mapped_column(server_default="1")
     closed: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+class TillShift(Base):
+    """The cash of one store from one count to the next."""
+
+    __tablename__ = "till_shifts"
+    __table_args__ = (
+        CheckConstraint("opening_vnd >= 0 AND counted_vnd >= 0", name="counts"),
+        CheckConstraint(
+            "num_nulls(closed_by, closed_at, expected_vnd, counted_vnd) IN (0, 4)",
+            name="closing",
+        ),
+        Index(
+            "uq_till_shifts_open",
+            "store_id",
+            unique=True,
+            postgresql_where=text("closed_at IS NULL"),
+        ),
+        Index("ix_till_shifts_store_time", "store_id", "opened_at"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    store_id: Mapped[int] = mapped_column(ForeignKey("stores.id"))
+    # Never open to customers. The orders sold in this shift were collected in it, so
+    # every reader, also of an older release, sees an ordinary collected pickup.
+    slot_id: Mapped[int] = mapped_column(ForeignKey("pickup_slots.id"), unique=True)
+    opened_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    opening_vnd: Mapped[int] = mapped_column(BigInteger)
+    closed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Kept as it was at closing; the difference is counted_vnd - expected_vnd.
+    expected_vnd: Mapped[int | None] = mapped_column(BigInteger)
+    counted_vnd: Mapped[int | None] = mapped_column(BigInteger)
+    note: Mapped[str | None] = mapped_column(Text)
 
 
 class Order(Base):
@@ -779,8 +891,9 @@ class Appointment(Base):
 
 
 settlement_source_constraint = """
-    (source = 'stripe' AND settlement_key NOT LIKE 'cash:%')
+    (source = 'stripe' AND settlement_key NOT LIKE 'cash:%' AND settlement_key NOT LIKE 'bank:%')
     OR (source = 'cash' AND outcome = 'sale' AND settlement_key LIKE 'cash:%')
+    OR (source = 'bank' AND settlement_key LIKE 'bank:%')
 """
 
 
@@ -893,6 +1006,43 @@ class Shipment(Base):
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class DeliveryTrip(Base):
+    """One simulated ride of a shipment. Nothing is really on the road."""
+
+    __tablename__ = "delivery_trips"
+    __table_args__ = (
+        UniqueConstraint("shipment_id", "attempt"),
+        CheckConstraint("pace IN ('demo', 'real')", name="pace"),
+        CheckConstraint(
+            "duration_seconds > 0 AND base_seconds BETWEEN 0 AND duration_seconds "
+            "AND speed BETWEEN 1 AND 30",
+            name="clock",
+        ),
+        CheckConstraint(
+            "(failed_at IS NULL) = (failed_reason IS NULL)", name="failure"
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    shipment_id: Mapped[UUID] = mapped_column(ForeignKey("shipments.id"))
+    attempt: Mapped[int]
+    # Ward whose centre ends the ride; none when there is no road on file for it.
+    place: Mapped[str | None] = mapped_column(Text)
+    pace: Mapped[str] = mapped_column(Text)
+    duration_seconds: Mapped[int]
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Seconds of the ride covered at moved_at. The rest follows from the clock.
+    base_seconds: Mapped[float]
+    moved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    speed: Mapped[int] = mapped_column(server_default="1")
+    paused: Mapped[bool] = mapped_column(server_default=text("false"))
+    on_way_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    near_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    arrived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_reason: Mapped[str | None] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(server_default="1")
+
+
 class Transfer(Base):
     __tablename__ = "transfers"
     __table_args__ = (
@@ -993,6 +1143,40 @@ class DiscountPolicy(Base):
     revision: Mapped[int] = mapped_column(server_default="1")
 
 
+class PriceLimits(Base):
+    """What price suggestions may do; no row means they are off."""
+
+    __tablename__ = "price_limits"
+    __table_args__ = (
+        CheckConstraint(
+            "id = 1 AND max_percent BETWEEN 1 AND 90 AND lowest_vnd > 0 "
+            "AND revision > 0",
+            name="singleton",
+        ),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    max_percent: Mapped[int]
+    lowest_vnd: Mapped[int] = mapped_column(BigInteger)
+    # Slugs of the goods that never get a suggestion.
+    left_out: Mapped[list[str]] = mapped_column(JSONB)
+    revision: Mapped[int]
+
+
+class PriceDecision(Base):
+    __tablename__ = "price_decisions"
+    __table_args__ = (
+        CheckConstraint("action IN ('accept', 'dismiss')", name="action"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    action: Mapped[str] = mapped_column(Text)
+    # For each SKU the regular price and the suggested one, in dong.
+    prices: Mapped[dict[str, dict[str, int]]] = mapped_column(JSONB)
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
 class DiscountCode(Base):
     __tablename__ = "discount_codes"
     __table_args__ = (
@@ -1014,10 +1198,14 @@ class DiscountCode(Base):
 
 
 payment_method_constraint = """
-    (method = 'card' AND expected_minor > 0 AND state NOT IN ('cash_due', 'cash_received', 'void'))
+    (method = 'card' AND expected_minor > 0 AND state <> 'cash_due'
+        AND (currency = 'VND' OR state NOT IN ('deposit_paid', 'cash_received', 'void')))
     OR (method = 'no_charge' AND state = 'no_charge')
     OR (method IN ('cash_pickup', 'cash_delivery') AND currency = 'VND'
         AND expected_minor > 0 AND state IN ('cash_due', 'cash_received', 'void')
+        AND provider_session_id IS NULL AND provider_intent_id IS NULL)
+    OR (method = 'bank_transfer' AND currency = 'VND'
+        AND expected_minor > 0 AND state IN ('pending', 'captured', 'closed', 'reversal_due')
         AND provider_session_id IS NULL AND provider_intent_id IS NULL)
 """
 
@@ -1033,7 +1221,7 @@ class Payment(Base):
         Index(
             "ix_payments_cash_due",
             "order_id",
-            postgresql_where=text("state = 'cash_due'"),
+            postgresql_where=text("state IN ('cash_due', 'deposit_paid')"),
         ),
     )
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), primary_key=True)
@@ -1049,6 +1237,37 @@ class Payment(Base):
     refund_generation: Mapped[int] = mapped_column(server_default="0")
     refund_lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class BankTransfer(Base):
+    """Money that came in, as the payment service reported it. Never deleted."""
+
+    __tablename__ = "bank_transfers"
+    __table_args__ = (
+        CheckConstraint("amount_minor > 0", name="positive_amount"),
+        CheckConstraint(
+            """
+            (order_id IS NOT NULL AND content IS NULL
+                AND outcome IN ('paid', 'wrong_amount', 'late', 'second', 'not_kept'))
+            OR (order_id IS NULL AND content IS NOT NULL AND outcome = 'unmatched')
+            OR (order_id IS NULL AND content IS NULL
+                AND outcome IN ('returned', 'not_an_order'))
+            """,
+            name="outcome",
+        ),
+    )
+    # "webhook:" or "api:" and the id that SePay uses there.
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    reference: Mapped[str] = mapped_column(Text, index=True)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    transferred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey("orders.id"), index=True)
+    # The payer's words, only while staff must find out what the money is for.
+    content: Mapped[str | None] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(Text)
 
 
 class EventInbox(Base):
@@ -1103,7 +1322,12 @@ class RefundUnit(Base):
     unit_id: Mapped[UUID] = mapped_column(
         ForeignKey("order_units.id"), primary_key=True
     )
-    refund_id: Mapped[UUID] = mapped_column(ForeignKey("refunds.id"), index=True)
+    # One item can go back in two parts: the deposit on the card, the rest in cash.
+    refund_id: Mapped[UUID] = mapped_column(
+        ForeignKey("refunds.id"), primary_key=True, index=True
+    )
+    # The part of the item in this refund; null is the whole item.
+    amount_minor: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class RefundAttempt(Base):
@@ -1196,6 +1420,11 @@ class TradeIn(Base):
         ),
         CheckConstraint("status <> 'declined' OR note IS NOT NULL", name="refusal"),
         CheckConstraint("order_id IS NULL OR status = 'quoted'", name="spent"),
+        CheckConstraint(
+            "(proposed_vnd IS NULL) = (proposed_by IS NULL) AND "
+            "(proposed_vnd IS NULL OR proposed_vnd BETWEEN 1 AND 99999999)",
+            name="proposal",
+        ),
         Index(
             "uq_trade_ins_order_id",
             "order_id",
@@ -1215,6 +1444,13 @@ class TradeIn(Base):
     note: Mapped[str | None] = mapped_column(Text)
     # The order that holds the credit; cleared again if that order never goes through.
     order_id: Mapped[UUID | None] = mapped_column(ForeignKey("orders.id"))
+    # The last moment a quote can go into a new order; see trade_in_credit.quote_ends.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A large quote that waits for an administrator. After a refusal only the note
+    # stays, with the administrator's reason for the staff.
+    proposed_vnd: Mapped[int | None] = mapped_column(BigInteger)
+    proposed_note: Mapped[str | None] = mapped_column(Text)
+    proposed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revision: Mapped[int] = mapped_column(server_default="1")
@@ -1277,6 +1513,7 @@ class Service(Base):
     minutes: Mapped[int]
     price_vnd: Mapped[int] = mapped_column(BigInteger)
     assessment: Mapped[bool]
+    active: Mapped[bool] = mapped_column(server_default=text("true"))
     revision: Mapped[int] = mapped_column(server_default="1")
 
 
@@ -1511,9 +1748,13 @@ class AssistantSetting(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     enabled: Mapped[bool] = mapped_column(server_default=text("true"))
-    # NULL means no cap.
-    daily_nanodollars: Mapped[int | None] = mapped_column(BigInteger)
-    monthly_nanodollars: Mapped[int | None] = mapped_column(BigInteger)
+    # NULL means that an admin chose no cap.
+    daily_nanodollars: Mapped[int | None] = mapped_column(
+        BigInteger, server_default="2000000000"
+    )
+    monthly_nanodollars: Mapped[int | None] = mapped_column(
+        BigInteger, server_default="20000000000"
+    )
 
 
 class AssistantDailySpend(Base):
@@ -1524,13 +1765,25 @@ class AssistantDailySpend(Base):
     nanodollars: Mapped[int] = mapped_column(BigInteger, server_default="0")
 
 
+class AssistantAddressKey(Base):
+    """The secret of one day that hides the network addresses in that day's turns."""
+
+    __tablename__ = "assistant_address_keys"
+
+    day: Mapped[date] = mapped_column(primary_key=True)
+    key: Mapped[bytes]
+
+
 class AssistantDailyTurn(Base):
     __tablename__ = "assistant_daily_turns"
     __table_args__ = (CheckConstraint("turns > 0", name="positive"),)
 
     day: Mapped[date] = mapped_column(primary_key=True)
+    # An account, a guest session, or the keyed hash of a network address.
     principal: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     turns: Mapped[int]
+    # Booked by a network address; stays 0 for an account or a guest session.
+    nanodollars: Mapped[int] = mapped_column(BigInteger, server_default="0")
 
 
 class AssistantTurn(Base):
@@ -1580,6 +1833,53 @@ class AssistantExchange(Base):
     product_ids: Mapped[list[str]] = mapped_column(JSONB)
 
 
+class KnowledgeAnswer(Base):
+    """What staff have written about one topic. The assistant reads it to answer."""
+
+    __tablename__ = "knowledge_answers"
+    __table_args__ = (
+        CheckConstraint(
+            "char_length(title_vi) BETWEEN 1 AND 200 AND char_length(title_en) <= 200",
+            name="title",
+        ),
+        CheckConstraint(
+            "char_length(body_vi) BETWEEN 1 AND 2000 AND char_length(body_en) <= 2000",
+            name="body",
+        ),
+        CheckConstraint("revision > 0", name="revision"),
+    )
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    title_vi: Mapped[str] = mapped_column(Text)
+    body_vi: Mapped[str] = mapped_column(Text)
+    # Empty until somebody translates it: the assistant can tell it in English anyway.
+    title_en: Mapped[str] = mapped_column(Text, server_default="")
+    body_en: Mapped[str] = mapped_column(Text, server_default="")
+    published: Mapped[bool] = mapped_column(server_default=text("false"))
+    revision: Mapped[int] = mapped_column(server_default="1")
+
+
+class KnowledgeText(Base):
+    """A question of customers, or a sentence, that leads to what it is about."""
+
+    __tablename__ = "knowledge_texts"
+    __table_args__ = (
+        UniqueConstraint("source", "text"),
+        Index(
+            None,
+            "text",
+            postgresql_using="gist",
+            postgresql_ops={"text": "gist_trgm_ops"},
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    source: Mapped[str] = mapped_column(Text)  # "answer:delivery", "journal:chon-co-xe"
+    text: Mapped[str] = mapped_column(Text)
+    # Written by a person. The sentences are cut from their source again when it changes.
+    question: Mapped[bool]
+
+
 class SupportHours(Base):
     __tablename__ = "support_hours"
 
@@ -1594,16 +1894,46 @@ class Review(Base):
         UniqueConstraint("line_id", "author_id"),
         CheckConstraint("rating BETWEEN 1 AND 5", name="rating"),
         CheckConstraint("char_length(body) BETWEEN 1 AND 2000", name="body"),
+        CheckConstraint(
+            "char_length(display_name) BETWEEN 1 AND 40", name="display_name"
+        ),
+        CheckConstraint("sample_shown IS NULL OR hidden", name="sample_hidden"),
+        CheckConstraint("deleted_at IS NULL OR hidden", name="deleted"),
     )
     line_id: Mapped[UUID] = mapped_column(ForeignKey("order_lines.id"))
     author_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     hidden: Mapped[bool] = mapped_column(server_default=text("false"))
+    # NULL for what a buyer wrote. A sample of the demo seed is always `hidden`, so a
+    # release that can't label it never shows it; this says whether it is on show here.
+    sample_shown: Mapped[bool | None]
+    # Only what the author typed for the public; never taken from the account.
+    display_name: Mapped[str | None] = mapped_column(Text)
+    # Taken back by the author after moderation: the row keeps its change log.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rating: Mapped[int]
     body: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+    @hybrid_property
+    def sample(self) -> bool:
+        return self.sample_shown is not None
+
+    @sample.inplace.expression
+    @classmethod
+    def _sample(cls) -> ColumnElement[bool]:
+        return cls.sample_shown.is_not(None)
+
+    @hybrid_property
+    def shown(self) -> bool:
+        return not self.hidden if self.sample_shown is None else self.sample_shown
+
+    @shown.inplace.expression
+    @classmethod
+    def _shown(cls) -> ColumnElement[bool]:
+        return func.coalesce(cls.sample_shown, ~cls.hidden)
 
 
 class ReviewChange(Base):
@@ -1619,7 +1949,8 @@ class ReviewChange(Base):
 
 
 class FrameSerial(Base):
-    """One row per entry. A correction adds a row; only `holds` ever changes."""
+    """One row per entry. A correction adds a row; only `holds` ever changes,
+    and account deletion clears `reason`."""
 
     __tablename__ = "frame_serials"
     __table_args__ = (
@@ -1678,6 +2009,47 @@ class WarrantyRequest(Base):
     note: Mapped[str | None] = mapped_column(Text)
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LaunchItem(Base):
+    """Something the shop might stock, when enough buyers vote for it."""
+
+    __tablename__ = "launch_items"
+    __table_args__ = (
+        CheckConstraint("(opened_at IS NULL) = (closes_at IS NULL)", name="opening"),
+        CheckConstraint("outcome IN ('stocked', 'declined')", name="outcome"),
+        CheckConstraint("outcome IS NULL OR closes_at IS NOT NULL", name="closing"),
+        CheckConstraint(
+            "(reason_vi IS NOT NULL) = (outcome IS NOT DISTINCT FROM 'declined')"
+            " AND (reason_en IS NOT NULL) = (reason_vi IS NOT NULL)",
+            name="reason",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    name_vi: Mapped[str] = mapped_column(Text)
+    name_en: Mapped[str] = mapped_column(Text)
+    intro_vi: Mapped[str] = mapped_column(Text)
+    intro_en: Mapped[str] = mapped_column(Text)
+    photo_id: Mapped[UUID | None] = mapped_column(Uuid, unique=True)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closes_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[str | None] = mapped_column(Text)
+    reason_vi: Mapped[str | None] = mapped_column(Text)
+    reason_en: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class LaunchVote(Base):
+    __tablename__ = "launch_votes"
+    item_id: Mapped[UUID] = mapped_column(
+        ForeignKey("launch_items.id"), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class HandoverEvent(Base):

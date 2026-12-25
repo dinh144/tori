@@ -38,6 +38,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from tori import assistant_ai
+from tori.assistant_rules import Kind
 from tori.assistant_tools import ToolResult
 from tori.auth import passwords
 from tori.db import database_engine
@@ -216,15 +217,17 @@ class Recorder:
         self.first_words: float | None = None
         self.rounds = assistant_ai.rounds
         self.execute = assistant_ai.execute_tool
-        self.checked = assistant_ai.checked
+        self.doubt = assistant_ai.doubt
         self.replaced: list[Row] = []
 
-    def record_check(self, turn: assistant_ai.Turn, sentence: str) -> str:
-        """The shop never stores a replaced sentence, so a person reads it here."""
-        shown = self.checked(turn, sentence)
-        if shown != sentence:
-            self.replaced.append({"kind": turn.corrections[-1], "sentence": sentence})
-        return shown
+    def record_doubt(
+        self, turn: assistant_ai.Turn, sentence: str, *, first: bool = False
+    ) -> Kind | None:
+        """The shop never stores a sentence it held back, so a person reads it here."""
+        kind = self.doubt(turn, sentence, first=first)
+        if kind:
+            self.replaced.append({"kind": kind, "sentence": sentence})
+        return kind
 
     async def record_rounds(
         self, client: anthropic.AsyncAnthropic, turn: assistant_ai.Turn
@@ -454,7 +457,7 @@ def run(rows: list[Row], args: argparse.Namespace, fake: str | None) -> list[Row
     recorder = Recorder()
     assistant_ai.rounds = recorder.record_rounds
     assistant_ai.execute_tool = recorder.record_tool
-    assistant_ai.checked = recorder.record_check
+    assistant_ai.doubt = recorder.record_doubt
     results: list[Row] = []
     spent, dead = 0.0, 0
     total = args.repeat * len(rows)
@@ -508,7 +511,7 @@ def run(rows: list[Row], args: argparse.Namespace, fake: str | None) -> list[Row
             recorder.rounds,
             recorder.execute,
         )
-        assistant_ai.checked = recorder.checked
+        assistant_ai.doubt = recorder.doubt
     print(f"{args.out / name}: {len(results)} answers, US${spent:.4f}")
     return results
 
@@ -542,7 +545,10 @@ def main() -> int:
         good = run(rows, args, "good")
         reference = {row["id"]: row["say"][-1] for row in rows}
         for result in good:
-            if reference[result["id"]] not in result["turns"][-1]["answer"]:
+            said, shown = reference[result["id"]], result["turns"][-1]["answer"]
+            # Nobody is sent to the staff who did not ask for them.
+            kept = map(assistant_ai.without_staff, re.split(r"(?<=[.!?])\s+", said))
+            if said not in shown and " ".join(filter(None, kept)) != shown:
                 result["failed"].append("reference answer was replaced")
             if result["failed"]:
                 print(f"  {result['id']} {result['failed']}")

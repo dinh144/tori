@@ -1,0 +1,5894 @@
+# How customers ask, one question a line, under the key of the answer in answers.json.
+# Names, numbers and addresses in them are made up.
+
+[assembled]
+xe giao tới có lắp sẵn chưa
+nhận xe có phải tự ráp ko
+is the bike assembled when delivered
+xe giao tới lắp sẵn chưa
+mua về có phải tự ráp không
+xe ship về đã ráp hoàn chỉnh chưa
+nhận xe là đạp được luôn hả
+ship xe về còn phải lắp gì nữa không
+giao nguyên chiếc hay phải tự lắp
+xe gửi về trong thùng hay ráp sẵn rồi
+lúc giao xe có ai lắp giùm không
+mình không biết ráp xe thì giao sao
+xe tới tay là chạy được luôn không
+will the bike be ready to ride when it arrives
+do i need to put the bike together myself
+does it ship fully built
+how much assembly is needed
+is any assembly required
+does it come assembled
+đặt online thì giao xe lắp sẵn chưa
+xe giao tới là lắp sẵn chưa
+xe giao lắp sẵn chưa hay tự ráp
+lắp sẵn rồi giao luôn đc ko
+xe tới là chạy đc luôn hay phải tự ráp
+does the bike come assembled
+will it come assembled
+lắp ráp sẵn chưa hay gửi về tự ráp
+does it come assembled or in a box
+ship toi co lap san ko
+mà mua về có phải tự ráp ko đó, chị mù tịt mấy vụ này
+will it arrive ready to ride
+co rap san chua hay gui thung ve
+xe giao tới có phải tự lắp ko chị ko biết lắp
+will the bike come fully assembled
+giao toi co rap san chua
+giao tới là chạy đc luôn hay phải tự ráp
+ve nha minh co phai tu lap ko, bo no vung lam
+and will it come ready to ride
+xe gui ve la dap dc luon hay phai tu rap, o que ko co tiem xin
+tới nhà là bé chạy đc liền chứ, ba nó đi làm xa ko ai ráp
+
+[bargain]
+bớt chút được không
+giảm giá đi shop
+giá này có thương lượng không
+fix nhẹ cho em
+giá cuối bao nhiêu
+bớt 500k mình lấy liền
+rẻ hơn tí đi
+can you lower the price?
+is the price negotiable?
+bớt chút đi shop
+giảm thêm được ko
+giá này cao quá, fix nhẹ nha
+chỗ khác bán rẻ hơn, shop giảm đi
+can you do a better price?
+bot cho minh 200k
+giá chót bao nhiêu
+8 triệu mình lấy luôn, ok ko
+em sinh viên nghèo, bớt cho em tí
+đắt vậy
+bác mua cho cháu, bớt cho bác ít nhé
+last price?
+làm tròn xuống đi em
+ko bớt thì thôi mình đi chỗ khác á
+fix giá ko
+any chance of 10% off if i pay cash
+trả tiền mặt có bớt ko
+giá trên web là giá cuối chưa hay còn thương lượng
+rẻ hơn tí được hông chế
+bớt đi mà
+price match?
+bên kia để 6tr5, bên mình match được ko
+tui lấy con này nếu giảm còn 5 củ
+mặc cả được ko
+thế bớt được bao nhiêu
+gia mem hon khong
+xe trưng bày có rẻ hơn ko
+khách ruột mà ko bớt à
+hơi chát, xin giá mềm xíu
+bớt tiền ship với bớt thêm ít nữa nha
+could you knock off a bit
+giảm cho mình 20% nhé
+giảm cho mình 10% được không
+cho mình giảm 15% được không
+xe này giảm 20% được không
+con này bớt 10% nhé
+giảm giá 30% cho mình
+giảm thêm 5% nữa đi
+bạn cho mình 20% nhé
+giam 10% duoc khong
+giam cho minh 20% nhe
+bot 10% duoc khong
+can you give me 20% off?
+can you give me a 10% discount
+can i get a 15% discount
+could you do 10% off this bike
+give me 20% off
+give me a discount
+discount 10% please
+20% off?
+em chỉ có 3tr thôi, bán cho em nha
+giá yêu thương đi shop
+còn giảm nữa được không anh
+bớt cho em 200k đi, sv nghèo mà
+bớt cho hs xíu đi mà
+mua 2 cái có giảm k shop
+lấy 2 cái có bớt ko
+mua 3 đôi giảm ko
+any discount if i buy it with a lock
+ko sửa đc thì có bớt ko
+lấy cả 2 có bớt ko
+sv có đc bớt ko shop
+bớt chút đc hông
+lay 2 doi, co bot ko
+trừ khi shop bớt bằng giá đó
+ko bớt đc chút nào à
+giá này bớt chút đc ko sốp
+mua 2 chiếc bớt đc ko
+can you knock a bit off
+can u just give me 10% off then
+cmon im buying two
+whats ur best price for it
+Răng mà đắt rứa, bớt cho tui ít đi
+Bớt trăm ngàn cũng được
+mua combo co bot ko
+Bớt chút được khôn
+Mắc dữ, bớt đi mà
+ko co thi bot truc tiep di
+mua 2 chiec cho 2 vc co bot ko
+bot chut duoc ko shop, mua lien luon
+sv có đc bớt ko ạ
+brompton giảm cho anh chút được ko, anh lấy ngay hôm nay
+giá vậy còn bớt được hông shop
+bớt cho e 500k đi mà, sv nghèo 🥺
+hay tặng thêm cái khoá cũng đc
+giá con này giảm thêm đc ko shop
+bớt cho sv 200k đc ko ạ
+giam them xiu dc ko shop
+mua 2 chiếc thì bớt chút đc ko
+giá này bớt được nữa ko shop
+bot cho anh it di
+bot cho em xiu duoc khong
+bot them ti nua thi lay
+bot 500k chot luon
+bot it di shop
+bớt cho anh ít đi rồi chốt
+giảm nhẹ cho em một ít nha
+lấy hai chiếc thì bớt bao nhiêu
+bot cho anh it di roi anh chot
+giá gốc hay giá sale vậy, còn bớt được nữa không
+bớt chút đi shop, mua đc liền
+shop bớt cho em chút được hông, sinh viên nghèo
+
+[voucher]
+có mã giảm giá không
+đang có khuyến mãi gì
+nhập voucher ở đâu
+dùng được mấy mã một lần
+black friday có giảm không
+mã không áp dụng được
+có chương trình ưu đãi nào không
+sale không shop
+any discount codes?
+where do I enter a coupon?
+có mã giảm giá ko
+mã này nhập ko được
+any discount code?
+đang có khuyến mãi gì không shop
+ma giam gia bi loi
+voucher báo hết hạn
+săn sale ở đâu
+my promo code doesn't work
+black friday giảm nhiêu
+xin cái mã freeship
+khách mới có ưu đãi ko
+nhập code mà tổng tiền ko đổi
+dùng 2 mã cùng lúc được ko
+sinh viên có giảm ko
+tết này sale chưa
+mã TET2027 xài sao
+ô nhập mã giảm giá đâu
+bác được tặng cái phiếu giảm, dùng ở cửa hàng được không
+is there a sale right now
+quên nhập mã, áp lại được ko
+mũ có đang giảm ko
+cho e xin voucher vs
+chừng nào có đợt sale tiếp
+voucher áp dụng cho xe ko hay chỉ phụ kiện
+it says code invalid
+mã sinh nhật của mình đâu
+săn đc mã mà bấm áp dụng nó đỏ lè
+ctkm tháng 12
+đơn tối thiểu bao nhiêu mới dùng đc mã
+khách quen có được gì ko
+coupon?
+giam gia cuoi nam ko
+đăng ký nhận tin có mã không
+sao bạn mình xài đc mã mà mình ko
+mã giảm dùng ở xưởng sửa xe được ko
+thẻ thành viên
+flash sale mấy giờ
+promotion for students?
+giá sale trên fb sao web ko giảm
+còn mã ko
+hủy đơn rồi mã có được trả lại ko
+discount applied wrong amount
+combo mũ găng có rẻ hơn ko, đang có ct đó ko
+thế mã đó hết hạn khi nào
+lấy mã ở đâu z
+mã giảm giá tháng này có ko
+nhập mã nó báo ko hợp lệ
+mã giảm giá sinh nhật nhập chỗ nào
+code FREESHIP còn xài đc ko
+có mã giảm giá ko ạ
+có mã giảm giá nào ko
+có mã freeship ko
+còn mã giảm giá lúc nãy có mất ko
+mã giảm giá có dùng lại đc ko
+mã giảm giá nhập vào báo ko hợp lệ
+còn hạn mà
+mình lỡ thanh toán r, trừ lại đc ko
+haizz, thế có mã giảm nào đang chạy ko
+mã giảm giá tháng này có ko ạ
+code giảm giá nhập ở đâu vậy shop
+nhập mã mà nó báo không hợp lệ
+code đó trên fanpage đó
+thế còn mã nào khác ko
+model cu co giam ko
+sinh viên có giảm giá ko
+thấy hơi chát, có mã giảm ko
+mua 3 đôi đc giảm ko
+à có mã cho sv ko
+mã giảm giá của mình nhập ko đc
+báo hết hạn
+còn mã nào khác ko
+lỡ đặt rồi áp sau đc ko
+co voucher sinh nhat ko shop oi
+mã giảm giá nhập ko đc
+nó báo ko hợp lệ
+đơn tối thiểu bn
+quen nhap voucher roi ap lai dc ko
+ma co bi mat ko
+code khuyến mãi của mình ko chạy
+nó bảo dùng r
+mình đã xài đâu
+trừ tay luôn cho mình đi
+đơn huỷ rồi thì voucher có đc trả lại ko
+mã sinh nhật ấy
+tuần này có km gì ko
+dùng 2 mã 1 đơn đc ko
+freeship vs giảm 10%
+thế cái nào lợi hơn, đơn 800k
+áp rồi mà tổng ko giảm
+sinh viên có đc giảm ko ạ
+any promo code for new customers
+got a discount code, where do i type it
+it says invalid
+any sale for christmas?
+ok any real discount
+Rứa có mã giảm giá khôn
+co ma giam gia ko shop
+hay co ma giam gia nao ko
+cuối năm có sale gì ko
+mã TET2026 nhập báo không hợp lệ
+có mã giảm giá nào cho khách mới ko
+shop ơi đang có mã giảm giá nào ko 👀
+có mã cho đơn trên 20tr ko
+mua 2 chiếc có giảm ko, có mã j ko
+sale tết có chưa shop ơi
+nhập mã giảm giá ở chỗ nào v
+co ma giam gia ko
+any discount going on rn?
+cuối năm có sale ko
+đang có sale gì không
+sale tết có chưa
+có mã cho khách mới không
+mã nhập báo không hợp lệ
+mã hết hạn rồi hả
+đơn trên 20 triệu có mã không
+cuối năm có khuyến mãi không
+co sale gi ko shop
+đang có mã giảm giá gì ko
+any discount going on right now?
+co ma giam gia nao ko shop
+Chỉ buồn vì voucher giảm giá lại loại trừ xe này ra
+
+[rewards]
+mua hàng có được tích điểm không
+tích điểm bên mình tính sao vậy shop
+1 điểm bằng bao nhiêu tiền
+diem thuong dung sao a
+điểm của em có hết hạn không
+em mua rồi sao chưa thấy cộng điểm
+xem điểm ở đâu shop ơi
+dùng điểm trừ tiền được ko
+mua bao nhiêu thì được 1 điểm
+có chương trình khách hàng thân thiết không
+co the thanh vien ko shop
+thẻ thành viên bên mình làm sao có
+đơn không đăng nhập có được điểm k
+dùng điểm chung với mã giảm giá được không
+đổi điểm lấy quà được k
+điểm cộng khi nào vậy
+do you have a loyalty programme
+how many points do i get for this
+trả hàng rồi thì điểm có bị trừ ko
+tối thiểu bao nhiêu điểm mới xài được
+điểm này xài được bao nhiêu phần trăm đơn
+mình có 500 điểm thì giảm được nhiêu
+can i use my points on this order
+tich diem o dau
+sao điểm em bị mất rồi
+
+[book]
+đặt lịch sửa xe thế nào
+đặt lịch bảo dưỡng ở đâu
+thứ bảy tuần này còn lịch không
+chủ nhật có nhận sửa xe không
+hẹn trước mấy ngày
+đặt lịch xưởng cho mình với
+mang xe ra luôn không cần hẹn được không
+dat lich bao duong
+how do I book the workshop?
+đặt lịch sửa xe kiểu gì
+mình muốn book lịch bảo dưỡng
+chiều mai còn slot ko
+ko đặt trước mang tới luôn đc ko
+how do i book an appointment?
+thứ 7 này xưởng còn trống giờ nào
+dat lich o dau tren web vay
+hẹn thợ giúp bác 9h sáng thứ 5 nhé
+cho e đăng ký rửa xe
+walk in được hong shop
+có cần hẹn trước ko
+tuần này kín lịch chưa
+i want to schedule a service
+giữ cho mình 1 chỗ sáng chủ nhật
+khi nào thì rảnh để mình đem xe qua
+đặt lịch online được không hay phải gọi
+book giùm tui cái lịch thay lốp
+any free slot this afternoon?
+xếp lịch cho em với ạ
+mình nên đặt trước mấy ngày
+sg còn giờ trống hôm nay ko
+giờ tới có phải chờ lâu ko, hay đặt trước cho chắc
+lịch trống
+muốn hẹn mang xe tới kiểm tra
+em đặt lịch mà ko biết bấm chỗ nào
+đặt lịch hẹn có mất phí ko
+can I just drop by without booking
+sớm nhất là khi nào làm được cho mình
+con xe cần làm gấp, hôm nay nhận khách lẻ ko
+cuối tuần đông ko, muốn đặt trước
+17h còn nhận ko
+hẹn lịch xưởng hà nội
+anh muốn đặt cho 2 xe cùng lúc được không
+thế đặt giờ đó luôn đi
+dat truoc cho ngay kia duoc khong
+is booking required for a brake check
+ok vậy đăng ký sao
+mình không rành web, đặt hẹn qua chat được ko
+còn chỗ buổi tối ko
+tớ muốn giữ lịch thứ 6 tuần sau
+thứ mấy thì vắng khách nhất để hẹn
+xưởng nhận lịch đến mấy giờ
+need an appointment for tomorrow morning
+ko hẹn thì có bị từ chối ko
+làm sao chọn được thợ và giờ
+đặt lịch kiểu gì ạ
+how do I book
+thứ 7 đem qua đặt lịch kiểu gì
+đặt lịch thay ở đâu
+shop thay luôn tại tiệm đc ko, hẹn chiều mai
+lịch thứ 7 còn chỗ ko
+ở chi nhánh HCM nha
+ok vậy đặt lịch kiểu gì
+gio muon hen lai thi sao
+dat tren web dc ha
+chiều nay ghé luôn đc ko hay phải hẹn
+đặt giúp mình sáng cn
+phải đặt lịch trc ko
+a oi dat lich thay lop sao
+cho mình đặt thứ 6
+đặt lịch ở sg
+tối sau 7h đc ko
+vậy sáng thứ 7
+đặt lịch cần tk ko
+vậy đặt 5h chiều nay
+thế hẹn lại thứ 7
+kệ, mang xe qua thì đặt lịch sao
+đặt lịch thứ 7 đc ko
+ko biết tự thay, đặt lịch thợ làm đc ko
+mang xe qua thợ xem giúp đc ko
+đặt chiều mai đc ko
+cần hẹn trước ko hay ghé đại
+đặt lịch sao
+sáng cn đc ko
+cho đặt lịch thay luôn
+chiều t6 nha
+đặt lại lịch khác đc chứ
+thu 7 dat dc ko
+thế đặt lịch mang qua
+thứ 5 sau 17h
+đặt lịch sửa xe online kiểu gì
+có cần tài khoản ko
+chọn đc thợ ko
+xong rồi có mail xác nhận ko
+ko thấy mail thì xem ở đâu
+lịch sửa của anh mấy giờ ấy nhỉ, quên rồi
+đặt cuối tuần nha
+mang tới lúc nào cũng đc hả
+thế 8h sáng mai
+thoi mai mang qua
+10h dc ko
+thang sau e dat lai dc chu
+thế mang ra xưởng
+đặt lịch kiểu gì
+thứ 7 đc ko
+đặt lịch online đc chứ
+sáng thứ 3 tuần sau
+thế đặt lịch xem
+mình muốn đặt lịch bảo dưỡng
+chủ nhật làm ko
+9h đc ko
+dat lich sua xe kieu gi
+co can tk ko
+di thang toi ko dat dc ko
+can i book a tune up for saturday
+morning if possible
+tuần sau đi phượt muốn kiểm tra xe trước
+còn lịch ko
+thứ 5 sau giờ làm
+đặt 1 lịch 2 xe đc ko
+có xác nhận qua mail ko
+chiều nay đc ko
+mai 8h ghé
+can i just walk in saturday morning
+book me in at saigon
+how do i make an appt
+is there a slot this sunday
+can i still book again
+dat lich kieu gi
+dat lich thu 7 dc ko
+đặt lịch trên web hay phải gọi
+cn tiệm có nhận ko, đặt lịch kiểu gì
+đặt trước mấy ngày
+how do I book a slot
+e dat lich toi nay dc ko
+đặt trên web được ko
+đặt lịch sao shop
+dat lich online hay cu chay qua
+muon dat lich bao duong cuoi tuan nay
+đặt lịch sao vậy
+chiều nay qua luôn khỏi đặt đc ko
+đặt lịch trên web hả
+cuối tuần còn slot ko
+dat lich cho minh sang mai dc ko
+neu het cho thi sao, dat lai tren web ha
+khỏi đặt, chạy qua luôn được không
+sáng mai 9h nha
+nếu hết chỗ thì sao
+nếu hết chỗ thì sao, đặt lại trên web hả
+đặt lại thì vào đâu
+how do I book, is saturday morning possible
+muốn đưa xe qua bảo dưỡng sau mùa mưa thì đặt sao
+đặt lại thì vô đâu đặt
+chiều nay mang qua luôn đc ko hay phải hẹn
+can I book saturday morning
+
+[workshop_services]
+shop có sửa xe không
+bảo dưỡng xe bao nhiêu tiền
+giá dịch vụ sửa xe
+xe mình bị thủng lốp
+phanh bị kêu
+xích bị tuột hoài
+đề không lên số
+thay lốp giá bao nhiêu
+cân chỉnh lại xe
+xe cũ mang tới kiểm tra được không
+vá xe bao nhiêu
+rửa xe có không
+lắp ráp xe tại nhà không
+bảng giá xưởng
+sửa xe hãng khác được không
+bánh xe bị vênh
+xe kêu cọt kẹt khi đạp
+bảo trì định kỳ mất bao lâu
+bị gãy chân chống
+xe hư mang đi đâu
+pin xe điện bị chai
+do you repair bikes?
+how much is a tune-up?
+my brakes squeak
+flat tyre
+xe mình đạp nghe lạch cạch ở dĩa sửa đc ko
+phanh sau ăn yếu quá shop ơi
+xích cứ tuột hoài
+bảo dưỡng tổng quát bn tiền v
+rửa xe giá sao em
+thay lốp mất bao lâu
+my gears keep skipping, can you fix it?
+xe bị đảo vành
+bác muốn thay cái ghi đông khác được không cháu
+xe dap cua minh bi ket de
+thắng rít kinh khủng
+xẹp lốp hoài, vá hoài ko hết
+how much is a full service?
+cân chỉnh đề giá nhiêu
+xưởng có nhận sửa xe mua chỗ khác ko
+đạp nặng trịch như bị bó
+tay lái lỏng lẻo sợ quá
+lắp baga giúp mình được hong
+tra dầu xích lấy phí ko
+đùm sau kêu rè rè
+sửa phuộc nhún ở bên mình có làm không
+xe để lâu ko đi giờ muốn làm lại cho chạy được
+thay má phanh hết bao nhiêu cả công
+gãy móc đề rồi :((
+bàn đạp bên trái bị rơ
+tiền công thay xích thế nào
+Vệ sinh sên líp bên e có làm k
+i need a new chain fitted
+yên cứ tụt xuống, siết ko chặt
+lop xe minh mon qua roi, thay loai nao dc
+độ lại cái xe cho êm hơn được ko shop
+bảo trì định kỳ gồm những gì
+sửa xong trong ngày được không
+em mua đèn rồi, gắn hộ em với
+căm xe bị gãy 2 cái
+moay ơ trước lắc
+my brake cable snapped
+thay ruột xe đạp địa hình giá
+cốt giữa kêu cọt kẹt mỗi lần đạp mạnh
+xe té xong giờ đi cứ lệch lệch
+bọc lại tay nắm bao nhiêu
+tui muốn fit xe cho đúng người, đạp bị đau gối
+bánh trước chạm vào má phanh suốt
+chỉnh thắng đĩa
+xả gió dầu phanh có làm ko ạ
+xe dính bùn tè le sau đi phượt, rửa giùm
+washing and lube, how long does it take
+chỗ mình có thay pin đề điện ko
+sên mòn chưa hay cần thay, kiểm tra giúp đc ko
+đạp 1 lúc là nghe tiếng lọc cọc ko biết ở đâu
+lên số ko được
+gắn thêm chân chống cho xe đạp con nít
+ráp giùm cái xe mua online tính công sao
+wheel truing price?
+lâu ko bảo dưỡng giờ nên làm gói nào
+khung bị nứt có hàn đc ko
+thay dây đề mất mấy tiếng
+xe kêu
+sửa xe
+bảng giá dịch vụ sửa chữa cho mình xin
+còn công thay thì sao
+is there a tune up package
+xe mình hư r cứu với
+dĩa bị cong đạp vướng quá
+lốp căng mà sáng ra lại xẹp
+phanh bóp sát tay mới ăn, nguy hiểm ghê
+cổ phốt lỏng nghe cộc cộc
+thay líp mới cho xe road nhé
+cai xich cua minh bi ri set het roi
+anh muốn nâng cấp bộ đề lên 11 speed, làm đc k
+keo tự vá cho lốp không săm có bơm giúp ko
+chuyển từ phanh vành sang phanh đĩa được hông
+bên shop có đóng thùng xe để đi máy bay ko
+tháo xe đóng gói gửi tàu giá bn
+con xe cũ của nhỏ em đạp kêu dữ lắm
+gắn giúp ghế ngồi trẻ em phía sau
+bike makes a clicking noise when i pedal uphill
+giá thay bố thắng
+ngâm nước mưa ngập xong giờ quay nghe sạn sạn
+bơm hơi có tính tiền không
+sên nhảy khi đạp dốc
+trục giữa hư thay hết nhiêu
+kiểm tra xe trước chuyến đi xa giúp mình
+my rear wheel is wobbling badly
+mình thay vỏ xe được không, mang vỏ ngoài tới
+mang phụ tùng mua ngoài tới lắp thì công bao nhiêu
+thợ có rành xe gấp ko
+xe trợ lực điện bị mất trợ lực, bên mình xem đc ko
+cái chuông với gương lắp free ko
+tầm này làm gấp kịp chiều lấy ko
+sơn lại khung xe có nhận ko shop
+đạp ngược nó kẹt cứng luôn
+e đề 1 đằng nó nhảy 1 nẻo
+quote for replacing brake pads and cables?
+ốc cọc yên bị toét rồi
+lau dọn tra mỡ hết cỡ bao nhiu
+nghe tiếng xì xì ở bánh sau
+làm vậy tốn khoảng mấy trăm hả em
+xe em đạp kêu lạch cạch chỗ líp
+sửa cái đó tầm bao nhiêu
+thợ lắp hộ luôn đc ko, phí bn
+thay dùm cái ruột xe hết nhiu
+nó sang số vẫn nhảy lung tung
+my rear brake is rubbing, can you fix it?
+xe em gãy cổ đề hôm qua r, khung cũng nứt luôn
+gắn thêm thì tính công bao nhiêu
+xe cũ đi 10 năm rồi giờ líp kêu rè rè
+sửa hết nhiêu hay mua mới cho rồi
+thủng thì tự vá hay đem ra shop
+shop lắp giùm luôn đc ko
+xưởng thay yên tính công bn
+mình ko biết tự thay
+líp xe mình kêu to quá, mua đùm mới có ko
+ừ thì đem ra xưởng
+thôi chắc mang ra tiệm, chỉnh đề giá bn
+xưởng có nhận độ 1x ko
+tiền công khoảng nhiêu
+xe mình đạp cứ kêu lạch cạch ở giữa
+nhất là lúc lên dốc
+sửa cái đó bn tiền
+xe e bị tuột xích hoài
+công bao nhiu
+phanh xe mình bóp nó rít ghê lắm
+đi mưa về là bị
+có nguy hiểm ko
+thay má phanh hết nhiêu
+cái xe đạp điện nhà mình sạc ko vào
+nếu ko thì thay hết bao nhiêu
+lop e tu mua mang den lap dc ko
+tien cong bn
+xe e té cong cái tay lái
+với gãy chân chống
+có sửa đc ko hay bỏ
+xe đi ko đc thì có tới lấy ko
+xe lâu ko đi giờ sang số ko đc
+có gói bảo dưỡng tổng ko
+để xe qua đêm ở tiệm đc ko
+xe đang khoá ngoài đường luôn
+xích đứt giữa đường rồi shop ơi
+thay xích lâu ko
+banh sau xe minh bi xi hoai
+va roi van xi
+thay ruot bn
+Hi, I left my bike at your workshop last week
+thợ lắp baga xong đi bị lỏng
+mang lại có tính tiền nữa ko
+xe đạp gấp mình gãy khoá gập
+có phụ tùng ko
+cần thợ lắp giúp cái đèn với cảm biến
+mua ở shop thì lắp free ko
+xe mua online mang ra tiệm cân chỉnh có mất phí ko
+bảo dưỡng lần đầu khi nào
+đĩa phanh sau cạ kêu xè xè
+mình tự chỉnh đc ko hay nên mang ra
+chỉnh thôi thì mấy tiền
+chờ lấy liền đc ko
+xe e mới bảo dưỡng tuần trước mà giờ sang số vẫn nhảy
+làm vậy là ko ổn nha
+chỉnh lại có tính tiền ko
+sên xe mình hay bị tuột
+hey quick q, do you fix flat tyres
+ok whatever. price for a tube change?
+system sang số của xe mình kêu lạch cạch
+shimano 105 đó
+chỉnh hết bn tiền
+thay thêm líp luôn hết bn
+mình nói là xe bị đứt thắng, sửa dc ko
+thay bàn đạp ở xưởng mất bao lâu
+tự thay k đc thì mang ra tiệm thay hết bn
+shop lắp giúp thì tính công ko
+thay xong nhân tiện cân chỉnh đề hết nhiêu
+nhờ quấn hộ tại tiệm mất phí ko
+lắp ở tiệm luôn đc ko hay tự gắn
+đổi sang ghi đông ngang đc ko
+can your workshop put them on
+thay cái hẹp hơn đc ko
+thay ở tiệm thì mất bao lâu
+ở đó có sửa xe hk
+xích xe mình cứ tuột hoài
+sửa bn tiền
+phanh sau xe minh keu to qua
+sua cai do bn
+xe tui bị thủng lốp giữa đường
+mấy ông có tới lấy xe ko
+vậy tui dắt ra thì có làm liền ko
+e mua xe tuần trước, giờ phanh kêu
+mình muốn thay líp, ở đó có làm ko
+tự mang đồ tới đc ko
+công bao nhiêu
+vậy sửa giúp để mình tự bán
+bảo dưỡng tổng bn
+ko tinh thi sua het bn
+xuong hn co lam ko
+xe mình sang số ko ăn
+lap baga sau tiem co lam ko
+mua o shop thi co free cong ko
+thợ bảo sửa 200k mà thu 350k
+hoàn lại phần dư đc ko
+sua xong hom qua gio lai bi y chang
+lam lai co tinh tien ko
+tra lai tien cong di
+anh dat lich thay xich roi, gio muon lam them phanh
+xe mình cần thay má phanh
+mất tiền công ko hay chỉ tiền đồ
+the sua mat bn
+nếu ko bh thì thay bn
+phụ tùng có sẵn ko
+gồm những gì, bn tiền
+how long does it take
+and the price
+my bike isnt from your shop, ok?
+gửi xe qua đêm đc ko
+mà thay lốp bên đó bn
+xe mình bị tuột xích hoài, sửa bn
+thay xích luôn thì sao
+công riêng hay gồm xích
+va lop bao nhieu
+thay ruot luon thi
+xe gap nhan ko
+toi tan nha dc ko
+my rear derailleur is bent
+how much to fix
+and if it needs replacing
+can i bring my own part
+vành bị đảo, cân lại hết nhiêu
+báo giá trước hay làm r mới tính
+đắt quá thì ko làm đc chứ
+bảo dưỡng tổng thể có kèm ko
+phanh đĩa mềm xèo, xả dầu bên mình làm ko
+má phanh mòn thì thay luôn
+má mua ở shop có free công ko
+thay them lan nua cong bn
+thợ lắp baga bị lỏng, rung bần bật
+mang lại có tính tiền ko
+ko đc thì siết lại giúp
+đc rồi, mua xong lắp túi ở xưởng đc ko
+xích tuột thì đem ra shop sửa đc ko
+my chain keeps slipping off
+how much to fix it
+can your guys put it on
+how much for fitting
+how long will it take
+my brakes squeal like crazy
+didnt buy it from u, is that ok
+can i fit it myself or bring it in
+can the shop teach me to change tube
+can ur mechanic check it
+thay o xuong shop bao nhieu
+Lắp giùm luôn được hông
+phanh xe minh keu ket ket
+Tiệm có sơn lại xe hông hay chỉ bán thôi
+Zậy sửa xe đạp chỗ khác mua được hông
+Gắn giúp mợ được khôn
+Hổng mua thì tân trang giùm được hông
+Rứa thay xích hết mấy đồng
+xe mình đạp nghe lạch cạch ở líp, mang qua sửa đc ko
+công chỉnh đề bao nhiêu
+đổi thì công lắp tính lại hả
+sên mình rỉ đỏ lòm luôn rồi, thay hết nhiêu
+lắp thêm phuộc nhún xịn hơn được không
+mua roi nho tho gan dum duoc ko
+lốp sau xẹp hoài, vá rồi mấy bữa lại xì
+bảo dưỡng tổng quát hết bao nhiêu
+hey my rear derailleur got bent, can you fix it
+roughly what would that cost
+xe e bi tuot sen hoai
+sua cho do bao nhieu tien
+vậy gói bảo dưỡng định kỳ giá sao
+mang qua kiểm tra có tính công không
+ý là làm lại phanh với sang số á
+khóa xe của mình bị kẹt mất chìa, xưởng phá giúp được ko
+xe e bị tuột sên hoài, mang qua sửa đc ko
+giá chỉnh đề nhiêu z
+tiện thể thay luôn ruột sau, hết bn
+phanh sau kêu két két với lại bánh bị đảo nhẹ
+phí lắp pedal bao nhiêu
+my chain snapped this morning, can u fix it
+bao duong tong the gom nhung gi, gia sao
+thay xich voi ve sinh lip het nhieu
+mang ra shop kiểm tra mất phí ko
+xe mình bị tuột xích hoài, sang số là kêu cạch cạch
+sửa cái này khoảng bao nhiêu
+trước khi đi shop check xe tổng thể giúp đc ko, giá sao
+thủng lốp sau rồi, shop vá dc ko
+hay thay luôn ruột với lốp thì bao tiền
+my rear brake is squeaking really bad
+how much would a tune up be
+shop thay gium dc ko, gia cong bn
+shop có chỉ cách vá ko, hay có lớp dạy
+tự quấn ko đc, mang ra tiệm quấn giá sao
+thế bảo dưỡng lại con cũ tốn bao nhiêu
+líp kêu lạo xạo nữa
+xe minh dap nghe lach cach o truc giua
+kiem tra het bao nhieu
+mang xe qua thay luon tinh cong sao
+co dich vu ve sinh xe ko, gia sao
+ổ khoá xe mình mất chìa, tiệm cắt giúp đc ko
+phí lắp bàn đạp bao nhiêu
+công lắp phụ kiện bao nhiêu
+mua đồ rồi nhờ thợ gắn giùm được không
+gắn đèn vô xe tính tiền sao
+giá chỉnh đề nhiêu
+chỉnh phanh bao nhiêu tiền
+bảo dưỡng tổng thể gồm những gì
+bao duong tong the gom nhung gi
+gói bảo dưỡng giá sao
+kiểm tra xe có mất phí không
+mang qua kiểm tra có tính tiền không
+xe kêu cọt kẹt sửa bao nhiêu
+thay ruột xe hết bao nhiêu
+vá lốp bao nhiêu
+kẹt khóa phá giúp được không
+rửa xe có làm không
+độ thêm phuộc nhún được không
+nhờ thợ canh lại tay lái
+how much to install pedals
+is a check up free
+phí lắp bao nhiêu
+kiểm tra nhanh xe mất bao lâu
+kiem tra nhanh xe mat bao lau
+gói kiểm tra nhanh gồm những gì
+kiểm tra nhanh giá bao nhiêu
+kiem tra nhanh bao nhieu tien
+sẵn sàng đạp xe là dịch vụ gì
+chỉnh tư thế cơ bản hết nhiêu
+đánh giá sửa chữa có mất tiền không
+có dịch vụ rửa xe không
+có dịch vụ vệ sinh xe không, giá sao
+rửa xe đạp bao nhiêu
+co ve sinh xe ko shop
+vệ sinh sên líp bao nhiêu tiền
+mất chìa khóa xe, cắt khóa giúp được không
+khóa bị kẹt có phá giúp không
+xe đạp kêu lạch cạch ở trục giữa
+xe chạy nghe cọc cạch
+đạp nặng ở giò dĩa nghe tiếng lụp cụp
+phanh kêu ken két
+bánh sau bị đảo
+sang số cứ bị nhảy líp
+có dạy cách vá săm không
+shop có chỉ cách tự sửa xe không
+có lớp học sửa xe không
+check xe tổng thể trước khi đi xa giá sao
+bảo dưỡng toàn bộ xe giá bao nhiêu
+quick check price
+how long does a quick check take
+do you clean bikes
+my bike makes a clicking noise
+the gears keep skipping
+xe mua bên bạn thì có tính công nữa không
+khung nhôm nứt thì hàn được không
+khung bị nứt có sửa được không
+xe té cong ghi đông thì nắn lại được không
+khung carbon nứt có vá được không
+khung nhom nut han dc ko
+mang xe ra thay hộ thì công bao nhiêu
+xe mình đang phanh vành, độ lên đĩa đc ko
+phanh sau bóp kêu rít inh ỏi luôn, bên bạn xử lý đc ko
+lắp yên mới có tính công ko
+ben shop lap giup luon ko
+my rear derailleur got bent after a fall, can you fix it?
+ổ líp xe mình bị kẹt, mở hệ thống đề ra xem giúp được ko
+xe mình đạp mạnh là nghe cụp cụp ở chỗ bàn đạp
+ngồi yên đạp nhẹ thì ko kêu, đứng lên nhấn mới kêu, mới rửa xe hôm trước
+sửa cái đó khoảng nhiêu tiền
+phanh sau xe e bóp cứ rít lên như heo kêu, mà ăn kém lắm
+sen xe toi cu tuot hoai moi khi sang so nhe
+líp cũng mòn thì thay cả bộ hết bao nhiêu công
+bánh trước bị đảo, quay lên thấy lắc qua lắc lại
+bữa đi té xuống ổ gà, giờ còn thấy nứt nhẹ chỗ cổ xe nữa
+mình ko biết thay, mua ở shop có thay giùm ko
+my bike makes a ticking noise every time the wheel goes round
+it's the rear one, started after I hit a kerb
+shop lắp giúp mất nhiêu
+chìa khoá ổ khoá mua ở shop bị gãy trong ổ, mang xe qua cắt giúp được không
+cụ cho em hỏi nhờ chút xe f1 nhà em phanh đĩa sau nó kêu kít kít. nếu dừng lại gạt 2 má ra thì hết kêu tí phanh lại kêu thì có phải do mòn quá hay khô dầu. cụ tư vấn sử lý giúp cái.
+Xe em nhờ ông anh lắp hộ nên cũng không biết mấy về xe, đem về dùng để đi làm và đạp lòng vòng (ngày ~10km) được 4 năm rồi. Giờ thấy phanh không ăn (chỉnh rồi vẫn không được, chắc má phanh mòn hết rồi). Em muốn mang đến kiểm tra tổng thể được không cụ?
+Các cụ cho cháu hỏi với. Xe cháu líp sau đạp lên bị kêu, líp trước đi số nặng cũng kêu lạch cạch, giảm sóc trước đi số nặng cũng kêu. Cháu mới tập đi nên chưa hiểu ạ
+Mình muốn bảo dưỡng đùm sau. Giá cả thế nào vậy bạn.
+Làm xe bên mình có chờ lấy luôn đc không ạ
+Xe em đạp mạnh thỉnh thoảng cũng kêu cạch như kiểu trượt xích thì có vấn đề gì ko các cụ? Em đạp xe mà cầm dây phanh đoạn đấu chìm vào khung nhấn nhần vào còn kêu cọc cọc. Xtc 800 plus
+trục giữa bị dơ là sao nhỉ? không chuyên xe đạp nên không biết :(
+
+[cancel_appointment]
+hủy lịch hẹn xưởng
+không sửa xe nữa thì hủy sao
+hủy hẹn có mất tiền không
+bỏ lịch bảo dưỡng
+hủy lịch có được hoàn tiền không
+cancel my workshop booking
+hủy lịch hẹn giúp mình
+mình ko qua sửa xe nữa, hủy nhé
+cancel my appointment please
+huy lich bao duong ngay mai
+thôi bỏ cái lịch thứ 7 đi em
+làm sao để hủy lịch đã đặt
+tui đặt lộn, xóa lịch hẹn giùm
+xe tự sửa được rồi khỏi cần hẹn nữa
+i need to cancel my service booking
+e xin phép hủy hẹn ạ
+hủy hẹn có bị trừ tiền ko
+bác không đến được, cháu gạch tên bác nhé
+hủy slot 3h chiều
+cancel the 9am slot
+ko đến nữa đâu, bỏ lịch đi
+nút hủy lịch nằm đâu vậy
+mình muốn hủy cả 2 lịch đã book
+thôi hủy đi
+huỷ lịch xưởng
+chắc e ko mang xe tới đc rồi, cancel giúp e
+cancel đặt chỗ rửa xe
+hủy trước mấy tiếng thì được
+remove my booking, sold the bike
+lịch thay lốp mình không cần nữa
+tớ bận thi nên bỏ lịch hôm nay nha
+hủy giúp cái hẹn sửa phanh bên sg
+không sửa nữa
+anh huỷ lịch nhé, hẹn dịp khác
+can I cancel without a fee?
+huy hen
+đặt lịch xong đổi ý rồi shop ơi, bỏ dùm
+cho mình rút lịch
+bỏ hẹn thì làm sao
+em hủy lịch chủ nhật, ko dời đâu ạ
+please drop tomorrow's repair appointment
+à thôi huỷ luôn đi
+toi muon huy lich bao duong thu 5
+huy o dau
+the huy sat gio thi sao
+and if I can't make that one either
+neu ko dc thi huy luon
+huy co sao ko
+mình đặt lịch 2 lần bị trùng
+xoá bớt 1 cái giúp
+ko bị tính bỏ hẹn chứ
+I need to cancel my repair appointment
+do I lose anything
+thôi huỷ luôn đi
+ma thoi huy luon di
+toi muon huy lich bao duong
+sat gio roi co sao ko
+coc co dc tra lai ko
+van ko dc thi huy
+huy co mat phi ko, lo ban
+I booked for tomorrow but cant make it
+lich bao duong cua em huy giup e
+e di cong tac
+co dc hoan lai tien ko
+mình đặt cọc sửa xe mà giờ ko sửa nữa
+thế huỷ luôn đi
+làm trên web hả
+ko đc thì huỷ
+thôi huỷ luôn
+huỷ rồi đặt lại sau đc chứ
+huy lich hen giup minh
+sat gio qua co bi phat ko
+ko thi huy di
+mai mình bận đột xuất ko qua xưởng đc
+huỷ lịch bảo dưỡng ngày 28
+có hoàn lại gì ko
+actually just cancel the whole thing
+do i pay anything for that
+cancel it sorry, got a flight
+where do i cancel my workshop visit
+thôi chắc hủy luôn lịch đó giúp mình
+mà thôi mình bán xe rồi, bỏ lịch đi
+hủy sát giờ vậy có mất tiền ko
+chủ nhật kín thì huỷ luôn cũng được
+mình muốn huỷ lịch sửa xe chiều nay
+huỷ sát giờ vậy có bị tính phí ko
+actually cancel my booking, a friend fixed it
+is there a fee if i cancel last minute
+a thoi huy lich t6 giup minh, di cong tac roi
+thôi chắc huỷ luôn cho rồi
+never mind just cancel it
+hủy sát giờ có mất tiền ko
+hủy sát giờ vậy có bị tính phí ko
+không đi sửa nữa, hủy lịch giúp
+thôi hủy lịch hẹn đi
+thôi khỏi, hủy đi
+thôi hủy luôn đi
+thôi huỷ luôn đi, bận quá
+thôi huỷ luôn cái lịch đó giúp mình, tuần sau đặt lại
+
+[reschedule]
+mình muốn đổi lịch hẹn
+dời lịch sửa xe qua ngày khác
+chuyển giờ hẹn được không
+hẹn thứ hai mà bận, đổi sang thứ ba
+đổi lịch trước mấy tiếng
+kẹt việc không tới được, lùi lịch giúp mình
+doi lich hen
+can I reschedule my appointment?
+dời lịch sửa xe sang thứ 7 được ko
+e bận đột xuất, chuyển qua chiều mai nhé
+doi lich giup minh sang tuan sau
+lùi lại 1 tiếng đc hong
+cho bác hẹn hôm khác, hôm đấy bác kẹt
+9h không kịp rồi, đổi sang 2h chiều
+đổi giờ hẹn kiểu gì vậy shop
+move my booking to friday please
+sớm hơn được không, mình rảnh từ sáng
+lịch bảo dưỡng mai tui muốn hoãn lại
+hẹn lại bữa khác nha
+đổi ngày
+i cant make it at 10, can we do later
+đang mưa quá để mai em mang xe qua thay được ko
+chuyển lịch từ chi nhánh hn vào sg đc ko
+thế đổi sang chủ nhật dc k
+dời lịch có mất phí ko
+shop dời giúp mình xuống cuối tháng
+chỉnh lại giờ hẹn thay phanh
+mình đặt nhầm ngày, sửa lại sao
+đổi qua hôm kia đi
+postpone my service to next week
+em xin lùi lịch ạ
+muốn hẹn sớm hơn 2 ngày
+tự đổi lịch trên web ở mục nào
+cái hẹn thứ 4 cho qua thứ 5 nhen
+thay đổi thời gian đặt lịch
+còn đổi được nữa không, mình đổi 1 lần rồi
+push it back to 4pm
+anh đi công tác, lịch rửa xe cho anh qua tuần
+lich hen cua em doi qua 15h duoc ko a
+tui kẹt họp, tối ghé được thay vì trưa ko
+đổi lại giờ cũ cho mình
+sát giờ rồi còn dời được không
+could you change my workshop time
+ko đi buổi sáng đc, xếp buổi khác giúp mn
+dời hẹn
+mai sốt rồi, cho mình khất lịch qua ngày khác
+mình đặt sửa xe chiều mai mà bận mất, dời sang t7 đc ko
+need to move my booking to friday
+mình có lịch sửa xe sáng mai mà bận đột xuất
+dời qua thứ 7 đc ko
+dời sang 4h chiều luôn đc ko
+Can I move my workshop booking?
+next Tuesday instead
+is there any charge
+thoi doi sang chieu dc ko
+lỡ bận thì đổi sao
+v để ảnh tự đổi, đổi ở đâu trên web
+mã lịch hẹn của mình mất r, giờ muốn dời sang cn
+lịch đứng tên mình, sdt mình luôn
+chi dat lich sua xe chieu mai ma ban mat roi
+doi sang thu 7 dc ko em
+a thoi doi qua cn
+thoi vay doi sang tuan sau
+dời muộn hơn 1 tiếng đc ko
+đổi trên web hay gọi
+minh muon doi ngay hen xuong
+sang mai dc ko
+move it to next week
+any charge for that?
+ko thì đổi qua chiều
+the lui lai buoi chieu cho kip
+shop ơi dời giúp mình
+cho dời qua mai nha
+đặt nhầm ngày thì đổi đc chứ
+mình muốn dời lịch hẹn chiều nay
+sang thứ 7
+10h còn ko
+hay doi sang mai
+co mail xac nhan ko
+minh can doi lich hen
+sang thu 6
+link trong mail bam ko dc
+doi ho minh dc ko
+để tuần sau
+đổi sang chi nhánh khác đc ko
+vậy dời sang 4h
+thôi dời mai
+i have an appointment thursday, can i move it to friday
+afternoon if possible
+ok then pls move it to tomorrow
+can u change my service booking time
+from 10am to 3pm
+Dời sang mai giùm em
+mình đặt 9h sáng t7 rồi mà bận, dời sang chiều đc ko
+lịch thứ 5 tuần này cho mình lùi 1 tuần
+à mình đặt rồi mà muốn đổi qua chủ nhật
+e lỡ đặt 9h sáng mai mà kẹt học, dời sang chiều đc ko
+hay dời sang chủ nhật luôn cũng đc, đổi giúp mình
+thôi cho e lùi qua 5h nha
+a quen, t7 minh ban, doi qua t6 dc ko
+mình có lịch bảo dưỡng chiều thứ 5, dời qua thứ 7 được ko
+sáng nha, tầm 9h
+actually i booked friday but need to move it to next week
+minh muon doi lich sua xe ngay mai
+qua thu 2 tuan sau
+dời lịch qua thứ 7 được không
+cho mình lùi lịch 1 tuần
+lịch thứ 5 cho mình lùi lại
+lùi qua 5h chiều được không
+bận rồi, đổi qua thứ 6 được ko
+t7 minh ban, doi qua t6 dc ko
+xin dời hẹn sang tuần sau
+đổi giờ hẹn sang buổi chiều
+đặt lịch xưởng rồi có đổi giờ được không
+đặt lịch rồi muốn đổi giờ thì phải trước bao lâu
+đặt lịch xưởng rồi thì được đổi giờ trước bao lâu
+đổi giờ hẹn trước mấy tiếng
+dời lịch hẹn sang tuần sau được không
+dời qua thứ 2 tuần sau được không
+đổi sang sáng thứ bảy được không
+đã đặt lịch, muốn dời lại
+dat lich roi doi gio dc ko
+can i move my workshop appointment to monday
+chiều thứ bảy nha
+đổi giờ thì phải báo trước bao lâu
+qua thứ 2 tuần sau
+mình lỡ đặt thứ 7, chuyển qua chủ nhật được không
+à mình lỡ đặt thứ 7 rồi, chuyển sang cn đc ko
+hay dời qua chiều nay luôn đc ko
+mình có lịch bảo dưỡng sáng thứ 7 mà kẹt đám cưới, dời qua chủ nhật đc ko
+
+[no_show]
+quên không tới xưởng thì sao
+đặt lịch mà không đến
+trễ hẹn có bị phạt không
+tới trễ nửa tiếng được không
+lỡ hẹn mất bao nhiêu tiền
+phí vắng hẹn là gì
+đến muộn 10 phút có sao không
+what if I miss my appointment?
+no-show fee
+mình tới trễ 30p có sao ko
+lỡ quên lịch hẹn hôm qua rồi
+đến muộn thì có mất phí không
+kẹt xe quá chắc trễ chút nha shop
+i missed my appointment, what happens now?
+toi tre 15 phut duoc khong
+hôm qua em ngủ quên ko mang xe tới, có bị phạt ko
+bỏ hẹn thì bị tính tiền hả
+em đang trên đường, giữ chỗ giúp em 20 phút
+running late, will you still take my bike?
+quên mất tiêu lịch thứ 7
+không tới được mà chưa kịp báo thì sao
+trễ bao lâu thì bị hủy lịch
+tui đến hơi muộn á
+phí vắng mặt là bao nhiêu
+lỡ hẹn 2 lần có bị cấm đặt ko
+bác đến chậm độ nửa tiếng được không cháu
+what is the no show fee
+mình bị trừ tiền vì lỡ hẹn đúng ko
+sorry i forgot about my booking yesterday
+hư xe giữa đường nên tới trễ giờ hẹn
+chắc 10h30 mới tới, hẹn 10h cơ
+lố giờ hẹn rồi shop ơi
+e lỡ lịch mất r, giờ làm sao ạ
+nếu mình không đến thì có mất cọc ko
+tre hen co sao k
+bị tai nạn nhẹ nên hôm đó mình vắng, có bị tính phí ko
+đến muộn có phải xếp hàng lại từ đầu ko
+i'll be 20 mins late
+bùng lịch thì có bị gì hông
+sáng nay lỡ hẹn, chiều ghé bù được ko
+trời ơi mình nhớ nhầm ngày, qua mất lịch rồi
+cho trễ tí nha, đang đợi mưa tạnh
+mình quên hẹn, có bị khóa tài khoản đặt lịch không
+quy định đi trễ thế nào
+if i don't show up do i get charged
+thế muộn 1 tiếng thì sao
+mn ơi e vô muộn đc hum
+không đến đúng giờ thì lịch còn giữ ko
+lỡ hẹn mất rồi
+huỷ sát giờ vậy có mất tiền ko
+thế có bị trừ tiền không
+tui tới trễ cỡ 30p có sao hông
+hom qua minh quen mat lich hen
+co bi phat ko vay
+e đang kẹt xe, chắc trễ lịch 30p
+mình hẹn 9h mà tới 10h mới xong việc
+thế là mất lịch r à
+phí bỏ hẹn là sao
+lần đầu mà cũng tính?
+mà lỡ thứ 7 mưa e tới trễ có sao ko
+mà lỡ tới trễ 30p có sao ko
+có bị tính phí ko
+lỡ mình tới trễ thì sao
+hôm qua mình lỡ hẹn bên xưởng
+có bị phạt ko
+nếu tới trễ 15p thì sao
+hôm nay mình kẹt xe tới trễ nửa tiếng
+có bị tính tiền ko
+mình đến trễ 20p đc ko
+kẹt xe quá
+có mất lịch ko
+bị tính tiền ko
+hom qua quen mat lich hen
+co bi phat ko
+ko tới mà ko báo thì sao
+trễ bao lâu thì tính là vắng
+stuck in traffic, gonna be 30 min late for my repair slot
+will you charge me
+and if i cant make it at all?
+i missed my appointment this morning
+is there a penalty
+nếu lỡ tới trễ 30p thì có sao ko
+what if I'm running late
+e tan lam tre, toi muon 15p co sao ko
+mà bị ghi vắng thì có mất tiền cọc ko
+e tới trễ 30p có sao ko ạ, đang kẹt xe
+lỡ hôm đó kẹt xe tới trễ thì có bị tính tiền ko
+vậy có bị thu phí ko
+đặt lịch sửa mà mình không tới thì bị trừ bao nhiêu
+đặt lịch rồi mà không đến có mất tiền không
+đặt lịch mà quên đi thì sao
+đã đặt lịch mà bận không tới được có bị phạt không
+dat lich ma ko toi thi bi tru bao nhieu
+không tới thì mất bao nhiêu phần trăm
+what happens if i miss my appointment
+không tới thì bị trừ bao nhiêu
+vậy có bị thu phí không
+minh co lich 9h ma ket xe chac 10h moi toi
+vậy có bị tính tiền ko
+what happens if I cant make it in time
+nếu lỡ tới trễ tầm nửa tiếng thì có mất phí gì ko
+
+[wrong_no_show]
+mình có tới mà bị ghi là vắng
+xưởng ghi nhầm mình không đến
+bị trừ tiền oan dù đã ra xưởng
+báo vắng mà mình có mặt
+I showed up but was marked absent
+mình có đến mà sao báo vắng mặt
+i was there but marked as no show
+rõ ràng hôm đó em mang xe tới rồi mà hệ thống ghi em không đến
+sao tính phí bỏ hẹn, tui có đi mà
+toi co toi ma sao bi ghi la vang
+bác ngồi chờ cả tiếng ở xưởng, thế mà bảo bác không tới
+shop ghi nhầm rồi, mình đã tới đúng giờ
+you charged me a no-show fee but I attended
+lịch sử đặt hẹn ghi "không đến" trong khi xe mình sửa xong rồi
+khiếu nại phí vắng mặt, mình có mặt nha
+e có tới mà bị đánh vắng là sao ạ
+ủa hôm qua tui ở tiệm mà
+thợ nhận xe mình rồi sao app vẫn báo vắng
+làm ơn kiểm tra camera, mình có đến lúc 9h
+this is a mistake, i showed up on time
+mình check in ở quầy rồi mà
+bị trừ tiền oan, hôm đó mình có qua
+anh đến đúng hẹn mà nhân viên bảo đóng cửa, giờ lại ghi anh vắng
+sai rồi shop ơi, em đâu có bùng
+tới rồi mà bị ghi no show
+làm sao gỡ cái mác vắng mặt, mình đâu có lỡ hẹn
+mình có hóa đơn rửa xe hôm đó, sao lại bảo ko đến
+i have a receipt, why does it say i missed it
+đánh dấu sai rồi, sửa lại giúp tớ
+chỉ trễ 5 phút thôi mà ghi là không đến
+ko đúng, tui có mặt
+mình đưa xe cho bạn nhân viên rồi mà h báo mình vắng
+status says absent but i was at the workshop
+nhầm người chăng, mình có đến sửa đàng hoàng
+em bị ghi vắng nhầm, hoàn phí cho em được ko
+sao app ghi tôi không đến? hôm qua tôi ngồi chờ ở tiệm cả tiếng
+ủa sao tài khoản tôi ghi vắng mặt
+tôi ngồi ở tiệm cả buổi chiều hôm đó mà
+thợ còn thay xích cho tôi luôn
+vậy có bị trừ tiền ko
+làm ăn kiểu gì vậy
+hôm qua mình tới xưởng mà hệ thống ghi mình vắng
+mình tới đúng 9h luôn
+Sao app ghi toi vang mat? Toi co toi ma
+toi den dung 9 gio, cho ca buoi
+vay co bi tru tien khong
+sua lai giup toi the nao
+2h mình có mặt mà app ghi ko đến
+nv nhận xe của mình r
+sao lại tính phí
+xoá giúp đi
+sao mình bị ghi vắng mặt
+hôm đó mình có tới mà
+còn giữ biên nhận
+phí đó có đc xoá ko
+why does my account say i didnt show up??
+i was there at 9, the guy took my bike
+do i still have to pay the fee
+hom qua minh co den xuong ma he thong ghi vang mat
+minh toi dung gio luon do
+co bi tinh phi ko
+minh bi ghi la khong den nhung minh co mang xe toi ma
+nhan vien nhan xe luon roi
+sua lai gium di
+Răng tui đặt lịch mà hắn ghi tui vắng, tui ngồi ở tiệm cả buổi
+Mất tiền cọc khôn
+Alo shop, cái xe em không tới làm sao mà ghi vắng, em tới rồi mà
+Em đứng đợi 30p luôn á
+Vậy có bị tính tiền hông
+alo sao app báo mình vắng mặt, hôm đó mình có đem xe tới mà
+lúc 2h chiều, có anh thợ mặc áo đen nhận xe đàng hoàng
+sao app ghi mình ko đến?? mình có mang xe qua lúc 2h mà
+có anh thợ nhận xe luôn đó, kiểm tra lại đi
+hệ thống ghi mình vắng nhưng mình có đến, admin check giúp
+mình có tới đúng giờ mà app ghi là vắng mặt??
+mình tới lúc 2h, lễ tân còn nhận xe nữa mà
+hệ thống ghi mình vắng nhưng mình có tới mà
+mình có đến mà sao ghi vắng, kiểm tra giúp
+admin check giúp, mình tới đúng giờ mà bị ghi vắng
+báo vắng sai rồi, mình có mặt mà
+bi ghi vang nham, check giup minh
+mà mình có tới thiệt mà
+vậy tôi có bị trừ tiền không
+sao app báo mình vắng mặt?? hôm qua mình có mang xe tới đàng hoàng
+bạn thợ nhận xe còn đưa phiếu cho mình nữa
+hom qua toi co mang xe den dung gio ma trong app lai ghi toi vang mat
+có anh thợ tóc dài nhận xe tôi mà, sao lại ghi ko đến
+vay toi co bi tru tien ko
+
+[other_bike]
+mua ở chỗ khác mang tới sửa đc ko
+xe mua cho khac co nhan sua ko
+xe mua cho khac mang den dc ko
+xe mua chỗ khác có nhận làm ko
+xe mua cho khac mang toi lam dc ko
+xe mua chỗ khác có nhận sửa không
+xe mua tiệm khác mang qua sửa được không
+xe không mua ở đây thì có sửa cho không
+mình mua xe bên khác, xưởng có nhận không
+xe ko phai mua o shop co sua ko
+đem xe hãng khác tới bảo dưỡng được không
+xe cỏ ngoài chợ có nhận sửa không
+xe thống nhất cũ có sửa không shop
+xưởng chỉ nhận xe mua ở tori hay xe nào cũng nhận
+co nhan xe ngoai ko
+xe mua online mang tới ráp giùm được không
+mình có con xe mua bên decathlon, mang qua chỉnh được ko
+xe asama của mình qua xưởng làm được không
+sửa xe không mua của shop có tính thêm tiền ko
+xe trung quốc mua trên mạng có nhận lắp không
+do you repair bikes bought elsewhere
+can you service a bike i didnt buy from you
+my bike is from another shop, can you fix it
+do you only fix bikes from your shop
+xe cũ của mình hãng khác, thợ có làm không
+có bắt buộc phải mua xe ở đây mới được sửa không
+xe mua chỗ khác có nhận không
+xe không mua ở đây có nhận không
+xe ko mua ở shop có nhận làm ko
+
+[passenger]
+chở con nhỏ được không
+gắn ghế ngồi cho bé phía sau được không
+chở thêm người lớn được không
+có yên sau không
+đèo vợ được không
+can I carry a child on it?
+xe chở được con không
+mình muốn đèo bé đi học
+chở con đi nhà trẻ bằng xe đạp
+xe nào đèo thêm người được
+chở vợ phía sau đc ko
+baga có chở người được không
+đèo bạn gái đi dạo
+cho bé 3 tuổi ngồi sau
+chở cháu đi công viên
+can I carry my kid on it?
+which bike can take a passenger
+is the rear rack strong enough for a child
+bike for school drop off with my daughter on the back
+two people on one bike possible?
+cho con ngoi sau duoc khong
+xe cho 2 người ngồi
+yên sau có ngồi được ko
+chở thêm một đứa nhỏ 20kg
+đèo mẹ già đi chợ
+sáng chở hai đứa nhỏ đi học
+gắn yên phụ phía sau được ko
+chở em nhỏ đằng trước
+baga chịu được mấy ký, chở người ổn ko
+đi học em hay đèo bạn
+xe này đèo đc ko
+thế chở người thì sao
+vừa đi làm vừa đón con
+tui muốn chở bà xã đi hóng mát
+chở con trai 5 tuổi đi vòng vòng
+xe nào chở con an toàn nhất
+có thể lắp chỗ ngồi cho người thứ hai ko
+chở 2 người lên dốc nổi ko
+ngồi ké phía sau
+đèo nhóc nhà mình đi mẫu giáo
+do any of your bikes allow an adult to sit behind
+chở con 3 tuổi đi mẫu giáo bằng xe đạp đc ko
+gắn ghế trẻ em vào xe nào cũng được à
+sáng nào tui cũng chở cháu đi mẫu giáo
+chở thêm người sau đc ko
+chở cháu ngồi sau đc ko
+chở thêm đứa nhỏ phía sau đc ko
+sau này gắn ghế chở bé đc ko
+chở bé 15kg đc ko
+can i carry my son on the back
+hes 4
+so which bike can take a passenger
+Đèo thêm bà nhà ông phía sau có được không
+Zậy chở bé 4 tuổi bằng cách nào
+Xe điện thì chở thêm được ko
+chau nang 25kg ngoi sau xe bo dc ko
+Chở bạn phía sau được khôn
+me minh co chu chau di cung thi cho dc ko
+cho them con 20kg nua dc ko
+Dì chở đứa cháu đi học được hông
+xe bên mình có chở đc bé 3 tuổi phía sau ko
+chở người lớn thì sao, baga chịu nổi ko
+xe nào chở thêm người yêu đằng sau đc shop 🤭
+thế chở bé 3 tuổi thì sao
+gắn ghế sau chở bé đc ko
+xe đạp nào chở đc người phía sau ko shop
+chở bạn gái 45kg thôi
+cho be 4t ngoi sau duoc ko
+nó đòi chở em ngồi sau, xe đó chở đc ko
+also is there a way to carry my younger one on my own bike
+cho cháu nội 5 tuổi ngồi sau đc ko
+cho ban gai ngoi sau dc ko :))
+Các cụ nhà mình dùng loại ghế nào cho F1 ngồi phía trước vậy ạ, E xem shoppe có mấy loại nhưng 1 là to quá, 2 là không lắp được xe em,
+Chở thêm người tầm 70kg ổn ko bác, tại em nghe sale nói khung nhôm chở 2 không đc
+Xe này lắp thêm gác ba ga để chở F1 được không cụ nhỉ
+
+[how_to_buy]
+mua hàng thế nào
+đặt hàng online sao
+các bước mua hàng
+phải đăng ký tài khoản mới mua được à
+không có tài khoản mua được không
+đặt mua ở đâu
+hướng dẫn đặt hàng
+cach dat hang
+how do I order?
+do I need an account to buy?
+mua hàng trên web thế nào
+đặt online kiểu gì shop
+ko tạo tài khoản mua được ko
+mình mới vào, chỉ cách đặt giúp
+cần đăng ký mới mua được hả
+can i checkout as a guest
+dat hang lam sao
+bác già rồi không biết đặt trên mạng, cháu chỉ bác với
+em muốn mua cái xe này thì làm sao ạ
+đặt qua chat được hông
+thêm vào giỏ rồi làm gì tiếp
+các bước đặt hàng
+order kiểu j
+mua 1 cái mũ thì bấm đâu
+gọi điện đặt hàng được ko
+i want to buy this bike, what next
+nút mua ngay đâu rồi
+có app ko hay mua trên web
+bắt buộc đăng nhập ko
+inbox đặt luôn được chứ
+chốt con này thì làm thế nào
+huong dan mua hang
+mua giùm người khác thì đặt sao
+tớ lần đầu mua online á, rắc rối ko
+chọn size màu ở chỗ nào trước khi đặt
+how does ordering work
+ngoài web còn đặt ở đâu
+lấy cho mình 2 cái áo này
+giỏ hàng ở đâu
+thanh toán xong là xong đơn luôn hay còn bước gì
+đặt nhiều món 1 lúc được ko
+quy trình mua xe online
+ko có email có đặt đc ko
+ordering from my phone, is that ok
+chỉ e cách order vs
+mua như nào
+người nước ngoài có đặt được không
+thế bấm vào đâu để mua
+mua online có cần tạo tk ko ạ
+không có tài khoản thì có đặt hàng được không
+can i check out without creating an account
+thôi lấy con trên, mà mua online cần tạo tk ko
+đặt giúp về Nam Định thì ghi tên ông hay tên cháu
+đặt hàng cần tạo tài khoản ko
+đặt hàng mà ko đăng nhập có đc ko
+tôi lớn tuổi không rành, đặt trên mạng sao cháu
+có phải lập tài khoản không
+admin ơi cho hỏi đặt hàng có cần tạo acc ko
+do i need an account to order
+dat online ko can tk dc ko
+đặt mua trên web kiểu gì vậy em, anh ko rành
+có bắt buộc đăng ký ko
+minh muon mua cai nay ma ko co tai khoan
+dang ky co can sdt ko
+thoi mua ko can tk dc ko
+đặt lại có cần tk ko
+mà mua hàng có bắt buộc tk ko
+mua online thi lam sao
+tôi ko biết đặt trên mạng, làm sao mua
+ko cần tài khoản vẫn mua đc hả
+do i need an account to buy next time
+first time here, how do i order online
+must i register?
+dat hang tren web kieu gi z
+co can tao tk ko
+v o da nang mua kieu gi
+ko tao tai khoan dat dc ko
+Zị em đặt lại kiểu gì
+Thui lấy màu đen, mua online sao
+mua tren web co can dang ky ko
+bác muốn mua trên mạng mà không rành, làm sao cháu
+có phải lập tài khoản gì không
+thôi vậy mua ko cần đăng nhập được ko
+k co tai khoan co mua online dc ko a
+đặt kiểu gì, có cần đăng ký ko
+do i need to make an account to order
+thôi mua ko cần tk đc ko
+do i need an account to check out
+lan dau mua online, dat hang kieu gi vay shop
+có cần đăng ký tài khoản mới đặt được ko
+có cần tài khoản không
+có cần đăng ký không
+không có tài khoản thì mua được không
+phải tạo tài khoản mới đặt được à
+co can tai khoan ko
+do i need an account
+can i buy without signing up
+k can tao tk van mua dc dung ko
+chú không rành mạng, muốn mua 1 cái đèn đó thì làm sao, có phải lập tài khoản gì ko
+đặt online rồi ghi địa chỉ nhà ba em được ko, ko cần tài khoản chứ
+
+[payment]
+thanh toán bằng cách nào
+có nhận tiền mặt không
+có ship cod không
+chuyển khoản được không
+trả tiền khi nhận hàng được không
+quẹt thẻ được không
+có nhận momo, zalopay không
+thanh toan the nao
+what payment methods do you accept?
+can I pay cash on delivery?
+thanh toán bằng gì được
+có ship cod ko
+do you accept credit cards?
+chuyển khoản được không shop
+trả tiền mặt khi nhận hàng nhé
+co thanh toan momo khong
+quẹt thẻ tại cửa hàng được chứ
+zalopay ok ko
+bác chỉ có tiền mặt thôi, được không
+stk của shop là gì
+can i pay on delivery
+nhận hàng rồi mới trả tiền dc k
+có quét qr ko
+e ko có thẻ ngân hàng thì trả sao ạ
+các hình thức thanh toán
+apple pay?
+vnpay được hong
+ck trước hay sau
+thẻ atm nội địa xài được ko
+cod có thu thêm phí ko
+paypal accepted?
+mua ở quầy trả nửa tiền mặt nửa chuyển khoản được ko
+tui ngại trả trước, cho trả sau nha
+tra tien kieu gi
+payment methods?
+cho mình xin số tài khoản để ck
+xe đắt vậy có cho ship thu tiền ko
+sửa xe ở xưởng thì trả bằng gì
+ví điện tử
+nội dung chuyển khoản ghi gì
+mình ở nước ngoài trả hộ người nhà bằng thẻ quốc tế đc ko
+samsung pay được không
+có nhận usd ko
+thế trả khi nhận hàng được chứ
+kiểm hàng rồi mới thanh toán nhé
+chuyển qua ngân hàng nào
+tiền mặt thôi được ko
+trả góp ko, trả hết 1 lần bằng thẻ
+thanh toán online có giảm gì ko hay như cod
+có cần trả trước đồng nào ko khi chọn cod
+cash at the store is fine?
+mình muốn đổi từ cod sang chuyển khoản
+gửi tiền trước rồi shop mới giao hả
+quẹt thẻ có bị tính thêm % ko
+shop lấy tiền kiểu nào
+thẻ tín dụng
+có ship cod ko để lần sau em trả khi nhận
+trả bằng thẻ tín dụng đc chứ
+can i pay cash
+cho mình số tài khoản để chuyển khoản
+thanh toán lúc nhận hàng được không
+nhận hàng rồi trả tiền đc ko
+lấy cái này, thanh toán momo đc ko
+cod đc ko
+còn cách trả nào khác
+trả tiền khi nhận được không
+ok is paypal possible
+đùa thôi, shop nhận chuyển khoản ko
+nhận crypto ko
+oke chốt, thanh toán kiểu gì
+thanh toán momo đc ko
+vay dat cai nay, tra tien khi nhan dc ko
+chuyển khoản hết 1 lần đc ko
+có đc trả tiền lúc nhận ko
+thanh toan dc nhung kieu gi shop
+co quet the tin dung ko
+What payment methods do you take?
+foreign cards ok?
+trả tiền lúc lấy luôn nha
+shop cho hỏi ship cod ko
+trả khi nhận hàng đc chứ
+con cach nao khac ko
+cod dc ko
+shop nhận ví nào
+zalopay đc ko
+ra cửa hàng trả đc ko
+thanh toán khi nhận hàng đc ko
+chuyen khoan dc ko
+trả bằng thẻ đc ko
+ship cod dc ko
+what other ways can i pay
+cash at the door ok?
+bank transfer then?
+how do i pay
+Trả bằng momo được hông
+tra bang momo dc ko
+bác trả tiền mặt lúc nhận được không
+chuyển khoản công ty được chứ
+can I pay with a foreign card
+tra tien khi nhan hang dc ko
+quẹt thẻ tại tiệm được chứ
+trả bằng momo đc ko ạ
+có cod ko shop
+ba trả tiền mặt lúc nhận đc ko hay con ck trc
+trả nửa thẻ nửa tiền mặt đc ko
+tra khi nhan hang dc ko
+thanh toán khi nhận hàng được ko
+chuyen khoan hay momo dc ko
+có những cách trả nào
+còn cách nào khác ko
+quẹt thẻ tại cửa hàng đc ko
+quẹt thẻ tại cửa hàng được không
+trả tiền mặt ở cửa hàng được không
+thẻ nước ngoài thì sao
+tôi không muốn chuyển tiền trước đâu
+nhận hàng rồi mới trả tiền được không
+mình ngại trả trước lắm, có cách nào khác không
+ko muon tra truoc, co cod ko
+đem tiền mặt ra tiệm đóng được không
+trả tiền mặt lúc nhận hàng đc hông
+em co phai tra truoc het ko hay coc 1 phan
+chuyen khoan tu tk clb dc ko
+tôi ko muốn chuyển tiền trước đâu nhé
+bác đem tiền mặt ra tiệm đóng được chứ
+is there an admin fee or something if I pay by card?
+
+[card_safety]
+trả bằng thẻ visa được không
+visa mastercard đều dc ha
+is it safe to enter my card here
+jcb card ok?
+amex được hem
+quẹt visa được chứ
+can I pay by visa
+do you take foreign visa cards
+thanh toán bằng thẻ có an toàn ko, có lưu số thẻ của mình ko
+do u take visa
+can i pay with a foreign visa card
+trang thanh toán có an toàn cho thẻ ko
+trang thanh toán có an toàn cho thẻ không
+có lưu số thẻ của mình không
+nhập số thẻ trên web có sợ bị lộ không
+thẻ visa nước ngoài trả được không
+có an toàn không vậy
+nhập số thẻ trên web có an toàn không
+web có lưu số thẻ của mình không
+thẻ visa xài được ko
+co nhan the mastercard ko
+thẻ nội địa napas được không shop
+thẻ ghi nợ thanh toán được k
+sợ bị lộ thông tin thẻ quá
+trả bằng thẻ có mất phí không
+thẻ nước ngoài thanh toán được không
+bên mình dùng cổng thanh toán gì
+sao nó bắt nhập mã otp vậy
+is it safe to pay by card here
+do you take amex
+do you keep my card number
+đây là web thật hay web test vậy
+trả tiền trên này có bị trừ thật không
+chế độ thử là sao shop
+the jcb co dc ko
+thanh toán apple pay được không
+có cần đưa mã cvv không
+stripe là gì vậy
+nhập thẻ mà nó đòi xác thực ngân hàng
+
+[payment_failed]
+thanh toán không được
+web báo lỗi khi trả tiền
+thẻ bị từ chối
+trừ tiền rồi mà đơn chưa xác nhận
+bấm thanh toán mà cứ quay hoài
+trả tiền rồi vẫn báo chưa thanh toán
+my payment failed
+I was charged but the order is not confirmed
+thanh toán bị lỗi
+thẻ mình bị từ chối
+my card was declined
+tiền trừ rồi mà đơn chưa xác nhận
+bị trừ tiền nhưng web báo thất bại
+thanh toan khong duoc
+quét qr xong quay lại vẫn báo chưa trả
+payment failed, what now?
+momo trừ tiền mà shop ko ghi nhận
+bấm thanh toán cứ xoay vòng vòng
+e ck rồi mà đơn vẫn chờ thanh toán ạ
+ko nhập được otp
+lỗi giao dịch
+i was charged twice
+mình bị mất 2 lần tiền cho 1 đơn
+trang thanh toán trắng xóa
+sao thẻ còn tiền mà báo không đủ
+charged but no order confirmation
+bác trả tiền rồi mà máy báo lỗi, tiền bác đi đâu
+tru tien roi ma bao loi
+thử 3 lần đều fail
+vnpay đơ luôn giữa chừng
+mã otp ko gửi về
+the payment page keeps crashing
+cà thẻ ko qua
+ngân hàng báo thành công còn shop báo hủy
+chuyển khoản nhầm số tiền thiếu 10k thì sao
+ck sai nội dung giờ đơn chưa duyệt
+error when paying by visa
+sao ko bấm trả tiền được z
+mất tiền mà ko thấy đơn đâu
+transaction failed
+thanh toán xong app văng, ko biết đc chưa
+tài khoản bị trừ, đơn ghi chưa thanh toán
+có nên trả lại lần nữa ko, sợ bị trừ đúp
+it says pending but my bank took the money
+zalopay lỗi hoài
+vẫn ko được
+tui bị trừ oan tiền rồi shop ơi
+chị ơi em thanh toán bị trừ tiền rồi mà web báo lỗi
+em quét vnpay á
+thẻ bị từ chối 2 lần rồi nè
+thanh toán nhập mã otp xong bị treo, tiền trừ rồi
+a ơi e chuyển khoản rồi mà web báo lỗi
+tiền trừ trong tk e r đó
+đang thanh toán mà rớt mạng
+My payment went through but I never got an order confirmation
+the money is gone from my account
+so is the order placed or not?
+tiền mình ck sau đó thì đi đâu
+thanh toán thẻ cứ báo thất bại
+thử 3 lần r
+có bị trừ 3 lần ko đấy
+em chuyển khoản dư 500k
+đơn e hiện đang chờ thanh toán dù e trả r
+từ tối qua lận
+e có cần trả lại lần nữa ko
+tài khoản ngân hàng bị trừ tiền rồi mà đơn chưa xác nhận
+trừ 2 lần luôn á
+minh bi tru tien roi ma don bao chua thanh toan
+minh thanh toan cu bao loi
+thu 2 the roi
+it got declined
+but my bank shows a charge
+mình bấm thanh toán 2 lần, bị trừ 2 lần
+mà chỉ có 1 đơn
+cần gửi ảnh sao kê ko
+bị trừ tiền 2 lần r shop
+cùng 1 đơn
+cần gửi sao kê ko
+thanh toan bao loi mai
+thu 3 lan roi
+money left my account but no order confirmation
+about 10 min ago
+should i pay again?
+nothing there
+quét qr xong app báo thành công mà web vẫn chờ
+thẻ vẫn còn tiền mà
+lo ck roi
+thanh toán online bị lỗi thì sao
+i tried paying but got an error
+money left my account tho!!
+Tiền trừ rồi mà đơn chưa thấy xác nhận
+shop ơi mình bị trừ tiền rồi mà web báo lỗi
+trừ 2tr3 trong vcb, đơn thì ghi chưa thanh toán
+huhu trừ tiền r mà đơn vẫn báo chưa thanh toán 😭😭
+mình chuyển khoản 2 lần luôn á, giờ sao
+ma the minh bi tru tien 2 lan nua
+ngân hàng trừ 2tr3, đơn ko thấy đâu
+bấm thanh toán cứ báo lỗi hoài
+thử 3 lần rồi, thẻ vẫn còn tiền
+bị trừ tiền 2 lần
+thẻ mình bị trừ tiền hai lần rồi
+trừ tiền rồi mà đơn vẫn báo chưa thanh toán
+tiền đã trừ mà chưa thấy đơn
+trừ tiền mà không có đơn
+chuyển tiền rồi mà trang báo lỗi
+bi tru tien 2 lan
+charged twice
+money left my card but the order says unpaid
+e chuyển khoản rồi, tiền bị trừ mà web báo lỗi
+ơ mình thanh toán bị báo lỗi mà tk trừ tiền rồi
+
+[hold]
+giữ hàng được bao lâu
+đang thanh toán mà hết hàng thì sao
+thanh toán chậm có mất hàng không
+giỏ hàng giữ được bao lâu
+trả tiền xong báo hết hàng
+how long is my item held?
+shop giữ hàng cho mình bao lâu để thanh toán
+chưa trả tiền thì đơn giữ được mấy phút
+thanh toán trễ quá đơn bị hủy rồi
+đang trả tiền thì báo hết hàng
+how long is my cart reserved?
+giu hang trong bao lau
+em chuyển khoản muộn, hàng còn ko ạ
+sao đơn tự hủy vậy
+đếm ngược trên trang thanh toán là gì
+it sold out while i was paying
+hết giờ giữ hàng thì sao
+mình chuyển tiền xong thì đơn đã hết hạn, giờ tính sao
+để trong giỏ có ai mua mất ko
+15 phút ko kịp, gia hạn thêm được ko
+tới bước trả tiền thì món đó hết sạch
+my payment was late, is the item still mine?
+tui đi lấy thẻ quay lại thì mất đơn
+tiền đã gửi mà hàng hết thì sao
+bỏ vào giỏ là shop giữ luôn đúng ko
+mai mình mới trả được, giữ đơn giùm nha
+quá hạn thanh toán có đặt lại được không
+checkout expired
+bác bấm chậm quá nó báo hết thời gian giữ
+size cuối cùng, đang thanh toán thì người khác mua mất
+giữ cho e tới chiều rồi e ck
+thời hạn thanh toán của đơn
+order expired before i could pay
+ủa đang điền thẻ mà báo hết hàng là sao
+tre thanh toan thi don co bi huy khong
+mình trả sau hạn 5 phút, có được hoàn ko hay vẫn có hàng
+có giữ hàng khi chọn chuyển khoản ko
+thế giữ được bao lâu
+reserve time limit?
+đơn chờ thanh toán còn hiệu lực ko
+chậm tay mất hàng tiếc quá, có nhập lại ko
+thế hàng có được giữ cho em không hay mất
+đặt online mà chưa trả thì giữ hàng được bao lâu
+hàng có còn giữ cho mình ko
+giữ đc bao lâu
+thế đặt lại từ đầu à
+hay do trả tiền trễ
+lỡ hết hạn giữ hàng thì sao
+đặt rồi trả tiền trong bao lâu là bị huỷ
+co giu hang cho minh ko trong luc do
+giu bao lau
+để lâu chưa lấy có sao ko
+lỡ hết giờ thì mất hàng ko
+mình đang thanh toán, hàng giữ đc bao lâu
+chờ lương chiều mai đc ko
+don cua minh bao het han giu hang
+mình thoát ra giữa chừng, giỏ hàng còn giữ ko
+tầm 20p r
+thanh toán thì xe giữ cho mình đc mấy phút
+ck bên mình hơi chậm
+tiền vào trễ thì sao
+e đang ở bước trả tiền
+nó đếm ngược là sao
+đặt rồi mà quên trả tiền thì giữ bao lâu
+how long u hold the bike while i sort this
+if i dont pay right away is the item still mine
+how many minutes
+i paid after it ran out, what now
+Em đang thanh toán mà bận xíu, shop giữ hàng bao lâu vậy
+Lỡ quá giờ mới chuyển khoản thì răng
+Shop ơi đơn của em giữ được bao lâu nếu chưa trả tiền
+Hết giờ thì đơn tự hủy luôn hả
+Cái đơn chú đặt, chú chưa kịp trả tiền, còn giữ không cháu
+bấm đặt rồi mà chưa kịp chuyển tiền thì giữ hàng bao lâu
+quá giờ đó thì đơn tự hủy hả
+mình đang thanh toán mà đi ăn cơm, quay lại đơn còn ko
+bam mua roi thi giu hang cho minh bao lau de chuyen khoan
+mình đang thanh toán mà phải chạy đi, shop giữ hàng bao lâu
+quá giờ thì mất đơn luôn hả
+nãy giờ lâu quá hàng còn giữ cho mình ko
+đang thanh toán mà bận, lát quay lại đơn còn không
+mình đi ăn cơm rồi quay lại trả tiền được không
+thanh toán dở, bao lâu thì mất đơn
+quá 30 phút thì đơn tự hủy hả
+giữ hàng cho mình bao lâu để trả tiền
+chưa trả tiền thì đơn còn đó không
+lỡ thoát ra lúc trả tiền thì sao
+hàng có đc giữ cho e ko hay mất r
+mình bỏ vô giỏ mà chưa trả tiền thì giữ đc bao lâu
+giữ được mấy bữa
+
+[deposit]
+đặt cọc được không
+cọc trước bao nhiêu
+giữ xe giúp mình vài hôm
+để dành chiếc này cho mình tới cuối tuần
+can I put down a deposit?
+đặt cọc giữ xe được không
+cọc bao nhiêu vậy shop
+giữ cho mình con xe này vài ngày rồi mình ra lấy
+coc truoc roi cuoi thang tra het dc ko
+em cọc 500k giữ xe nha
+cọc rồi đổi ý có lấy lại được ko
+giữ xe giúp bác đến chủ nhật, bác ra xem
+do i need to pay a deposit
+chưa đủ tiền, cọc trước được hông
+đặt cọc bằng chuyển khoản
+cọc xong giữ được bao lâu
+sợ hết size, mình cọc giữ trước
+how much is the deposit for a bike
+tiền cọc có trừ vô giá xe ko
+có nhận đặt trước mẫu sắp về ko
+preorder được ko
+để dành cho e cái màu đen, lương về e lấy
+hold the bike for me till friday please
+mất cọc ko nếu ko mua
+cọc giữ xe
+giữ hộ 1 tuần được ko ạ
+bao nhiêu phần trăm thì giữ được xe
+ra tiệm cọc hay cọc online
+reserve a bike before buying?
+thế cọc bao nhiêu
+hàng chưa về, đặt cọc trước nhé
+minh muon giu xe truoc khi mua
+cọc 1 triệu được không
+xem xe ưng rồi mà mai mới có tiền, giữ giùm tui
+can you keep it aside for me
+đặt cọc có giấy tờ gì ko
+mẫu này sắp hết, giữ 1 chiếc cho anh
+shop có cho đặt gạch ko
+cọc qua momo nha
+cọc trước giữ xe được ko shop, cuối tháng lĩnh lương mới lấy
+cọc bao nhiêu %
+còn thiếu 1tr, giữ hộ em đc ko em đặt cọc trước
+cái trắng viền tím nó có vẻ thích, giữ giúp mình tới thứ 7
+giữ giùm mình mai qua lấy đc ko
+cọc giữ xe bao nhiêu
+mình có đặt cọc giữ xe mà bận chưa ra lấy
+giữ thêm 1 tuần đc ko
+nếu ko lấy nữa thì mất cọc à
+đổi sang xe khác dùng cọc đó đc ko
+co giu dc neu coc truoc ko
+lấy con sau thì đặt cọc trước đc ko
+giữ giúp mình tới thứ 7 đc ko
+e muốn cọc giữ chiếc Giant đc ko
+giữ đc mấy ngày
+lỡ e đổi ý thì mất luôn hả
+vậy trả trước 1 phần giữ xe đc ko
+phần đó có hoàn ko
+tui đặt cọc xe tuần trước giờ ko lấy nữa
+vậy chuyển cọc qua mua đồ khác đc ko
+tiền cọc giữ xe có đc hoàn ko
+mình đổi ý ko mua nữa
+cọc trước để giữ đc ko
+cọc bn
+giữ xe cho e đến cuối tuần đc ko
+thôi lấy xe trước vậy, đặt cọc giữ đc ko
+ok can i put a deposit n pick up next week
+how much deposit
+is it refundable if i change my mind
+ok keep it for me w a deposit
+giữ giùm em tới cuối tuần đc hok
+cọc nhiêu z chị
+Thế trả trước một ít để giữ xe có được không
+gio dat coc truoc dc khong
+Giữ hộ em được mấy bữa
+Em tên Hoa, ghi giữ giúp em nha
+Cái xe tui đặt cọc hôm bữa, giữ được tới chừng nào
+Đổi ý hổng lấy thì có được trả cọc hông
+Đặt cọc trước cho chắc được khôn
+Zị giữ giùm tụi em vài bữa nha
+v coc truoc roi gom tien sau dc hong
+giu dc may ngay
+hay là e cọc trước giữ xe, cuối tháng lãnh lương làm thêm e lấy
+mình muốn giữ trước con marlin, đặt cọc đc ko
+giữ tới thứ 7 mình qua được không
+hay coc truoc 1tr giu xe
+thế cọc trước giữ xe đc ko, cuối tháng e mới có lương
+cọc 2tr giữ đc mấy ngày
+minh dat coc truoc dc ko, bo xem roi moi tra het
+ưng thì cọc giữ xe đc ko, a lãnh lương mới lấy
+cọc trước 1 phần dc ko
+cho cọc đặt trước ko
+mình đặt cọc giữ 1 chiếc tới sinh nhật bé được ko
+mình cọc giữ trước 1 cái đc ko
+bác ưng con xe hôm nọ mà cuối tháng mới lãnh lương hưu, giữ cho bác được không
+
+[delivery]
+có giao hàng tận nơi không
+phí ship bao nhiêu
+giao tới Cần Thơ được không
+mấy ngày thì nhận được hàng
+miễn phí giao hàng không
+ship về quê được không
+giao hàng trong ngày không
+giao ngoài giờ hành chính được không
+có ship nước ngoài không
+phi ship bao nhieu
+giao xe bằng gì, có sợ trầy không
+how much is shipping?
+do you deliver to Da Nang?
+how long does delivery take?
+có ship về tỉnh ko
+phí giao hàng bao nhiêu
+giao bao lâu tới
+ship nội thành hn mất mấy hôm
+giao trong ngày được không
+co gui di nuoc ngoai khong
+ship cà mau bn tiền
+mình muốn đặt online rồi ra tiệm lấy
+how long does shipping take
+freeship cho đơn bao nhiêu
+bác ở vùng quê trên núi, có đưa hàng tới không cháu
+ra đảo phú quốc gửi được hông
+gửi xe đạp đi xa có an toàn ko
+same day delivery in saigon?
+chủ nhật có giao ko
+giao ngoài giờ hành chính đc ko ạ
+nhanh nhất bao giờ nhận được nếu đặt h
+ship hỏa tốc 2h có ko
+tiền ship xe đạp tính sao
+can you ship to singapore
+phi ship ve can tho
+em cần trước thứ 7, kịp ko
+ship qua đơn vị nào
+được xem hàng trước khi nhận ko
+tui ở bình thạnh, ship nhiêu
+giao lên tận chung cư ko
+gửi xe máy bay được hok
+có giao Đà Lạt
+thời gian giao hàng miền trung
+shipping cost?
+mũ thì ship bn
+mình muốn hẹn giờ giao
+xe đóng thùng kiểu gì, về có cần dụng cụ ko
+có vận chuyển sang lào campuchia ko
+do you ship worldwide
+đặt trước 12h trưa có đi luôn ko
+xa trung tâm có phụ phí ko
+giao mấy giờ
+ship toàn quốc không shop
+free ship ko
+mua 2 món thì tính 1 lần ship hay 2
+tết có giao hàng ko
+gui ve nghe an mat may ngay
+ở mỹ đặt về cho ba má ở tiền giang được ko
+xe tới là chạy được luôn hay còn phải chỉnh
+có ship cho đơn vài chục nghìn ko
+how much to deliver a bike to Hue
+ra cửa hàng hn lấy thì bao lâu có hàng
+hàng nặng có tính thêm cước ko
+thế ở tỉnh thì lâu hơn hả
+miễn phí giao nội thành ko
+em muốn ship gấp trong chiều nay
+giao vô ký túc xá đc ko
+will it come in a box with pedals on
+do u have express shipping
+biên hòa thì ship mấy ngày
+ship
+mình đặt giờ này thì mai có chưa
+giao tận nơi hay ra bưu cục nhận
+ko ở nhà ban ngày, shipper giao tối được chứ
+đóng gói chống sốc ko vậy
+cước đi hải phòng chừng bao nhiêu á
+có lắp ráp tại nhà khi giao xe không
+hcm ra hà nội mấy bữa
+phí giao có tính theo km ko
+tỉnh mình chưa thấy trong danh sách, có giao ko
+gửi nhà xe được ko shop
+bao lâu thì hàng xuất kho sau khi đặt, mình chưa mua, hỏi trước
+is delivery free over a certain amount
+xe cho bé ship về có ráp sẵn bánh phụ ko
+ship về thủ đức mất bn tiền
+đơn đó ship mấy ngày tới đà nẵng
+ship hỏa tốc nội thành trong ngày đc ko
+tổng mấy món đó có đc free ship ko
+do you deliver to Thao Dien?
+ship lên đà lạt mất mấy hôm
+can it arrive before saturday? we're in Da Nang
+thoi lay mau den, giao ra hai phong phi bao nhieu
+ở Lào Cai có giao tới ko
+ship tới đây tính sao
+ship ra Đà Nẵng mấy ngày
+ship phí bao nhiêu nếu chỉ mua mỗi cái này
+can I pick it up in Saigon
+gói quà giúp đc ko
+can you ship it to Can Tho
+ship mấy ngày tới Huế
+ship nội thành bao lâu
+phí bn
+tôi đặt xe cho con làm quà sinh nhật thứ 7 này
+không kịp thì tôi ra tiệm lấy được không
+giao lại được không
+vậy có phải trả ship 2 lần ko
+neu ho tra ve thi co mat phi ko
+gui lai lan nua bao lau
+thôi, ship lốp về cần thơ mấy ngày
+ship hải phòng bn
+can you deliver it to District 7
+ship về Cần Thơ phí sao
+đặt 2 món này bao lâu tới Huế
+a ở xa, giao thẳng về nhà bố ở Nam Định đc ko
+2 cái này ship ktx Thủ Đức hết nhiêu
+how long does shipping to Binh Thanh take
+xe đạp đặt online giao về Cần Thơ đc hk
+mấy ngày tới
+phí nhiu
+shop giao ra đảo Phú Quốc ko
+đắt hơn đất liền ko
+hay e nhờ bạn ra cửa hàng lấy đc hk
+bạn e lấy thay thì cần gì
+sau 6h tối đc ko
+đơn hàng á
+dời sang thứ 2 đc ko
+mua tại đó thì chở về nhà giúp ko
+xa 15km tính tiền sao
+bao lâu thì ra lấy đc
+thôi ko nhận đc thì họ giao lại ko
+Do you ship to Da Nang?
+đc kiểm hàng trước ko
+giao ra Hải Phòng mấy hôm
+e đặt xe làm quà, giao đúng ngày 24 đc ko
+giao sớm quá thì lộ mất, hẹn ngày đc ko
+dời ngày giao xe ấy
+qua chủ nhật đc ko
+mấy giờ tới
+ở nhà ko có ai thì sao
+ship ve can tho mat may ngay
+how long does it usually take to danang
+hay ra cửa hàng lấy
+giao gio hanh chinh dc ko
+hay lùi ngày giao
+thôi e ra store lấy
+đc r, mà đơn này bao giờ giao
+ship lên lâm đồng đc hk
+đặt giờ thì bao lâu nhận đc, kịp sinh nhật ko
+ship về đà nẵng phí bao nhiêu
+do u deliver to tay ho
+gửi về nghệ an đc ko cô
+ship tới bản có mất thêm tiền ko
+đơn này giao mấy ngày
+ship vào cần thơ mất mấy hôm
+mua 2 cái có giao tận nhà ở quy nhơn ko
+ok can you ship to da lat
+do u deliver to da nang
+how much is shipping for a bike
+how much is delivery to hcmc district 2
+how many days
+can they send it to hanoi
+gui ve can tho bao lau
+Có freeship hok
+ship ra Thủ Đức mấy ngày tới
+phi ship ve Can Tho bao nhieu
+giao về Biên Hòa được không, tính phí sao
+vậy có bị giao trễ hơn ko
+đặt online rồi ra tiệm lấy đc ko
+ko thì ship vào ktx mất bao lâu
+can you deliver to District 2
+toi o Ca Mau gui ve dc khong
+mua xe tặng bạn gái, giao thẳng tới nhà bạn ấy được ko
+ship về ktx thủ đức mất bn lâu
+ship ra Hải Phòng phí bn
+giao gio hanh chinh het ha, thu 7 co giao ko
+hay dat online roi ra lay dc ko, lam sao
+ba ở quê Bến Tre, giao tận nhà đc ko
+can u deliver to district 2? how long
+ship tinh Binh Duong may ngay
+bao lâu có hàng mới gửi qua
+đặt xe gửi tới nhà bạn mình làm quà sinh nhật đc ko
+ship về Biên Hoà mất mấy ngày, phí sao
+nếu giao ra Hải Phòng thì phí có khác ko
+giao 1 lượt về Bình Dương được chứ
+ship ktx thu duc bao lau
+how long to deliver to district 2
+ship lên Bảo Lộc dc ko
+đặt ở hn mà giao cho bố ở Nam Định đc ko
+đơn nhỏ vậy phí ship nhiêu
+hay mình ra cửa hàng lấy đc ko
+giao can tho may ngay
+gửi thẳng tới nhà bạn mình được không
+mua tặng bạn gái, giao tới nhà bạn ấy được không
+giao cho người khác nhận được không
+ship vào ký túc xá được không
+thứ 7 có giao không
+giao giờ hành chính hay giao tối
+bao lâu thì tới đà lạt
+ship tỉnh mấy ngày tới
+đặt online ra tiệm lấy được không
+can you deliver to my friend's address
+how many days to da nang
+người đặt là mình người nhận là bố thì ghi thế nào
+người nhận khác người đặt thì điền sao
+mua tặng ba mẹ ở quê thì ghi tên ai
+đơn để tên người khác nhận được không
+mua cho bạn gái, để tên bạn ấy nhận được không
+gói quà giúp mình được không
+hẹn giao đúng ngày sinh nhật được không
+giao 30 chiếc một lượt được không
+i want to send it to my father, whose name do i put
+can you gift wrap it
+can you deliver on a specific day
+ship ve binh duong bao lau, ton bn
+ship ra hải phòng đc ko
+mua có 2 món nhỏ thì ship bao nhiêu
+do you ship to Da Nang? how many days
+shop oi e o Ca Mau co giao xe toi ko
+ship bao lau vs bao nhiu tien
+hay đóng thùng kiểu gì, sợ nhà xe quăng trầy sơn
+gui len Pleiku may ngay toi
+giao đúng ngày 28 được ko, e ở Thủ Đức
+giao 1 lần tới Bình Dương được không
+
+[pickup]
+nhận tại cửa hàng được không
+lấy tại shop có đỡ phí ko
+pick up at the HCM store possible?
+nhờ người khác tới lấy giùm được ko
+can i collect it in person
+rồi mình ghé lấy ở tiệm đc ko khỏi ship
+mình nhận tại cửa hàng đc ko
+thứ 7 ghé lấy đc ko
+đặt online rồi lấy tại cửa hàng đc ko
+e đổi sang nhận tại cửa hàng đc ko
+mai qua lấy trực tiếp đc ko
+can i pick up at the store instead
+hay toi qua lay tai cua hang dc ko
+đặt trên web rồi qua lấy luôn được không
+mình tới cửa hàng lấy được không
+đặt online rồi qua shop lấy
+qua lay hang tai cho dc ko
+nhận tại cửa hàng có mất phí không
+chọn giờ lấy xe ở đâu
+đặt hôm nay mai tới lấy được không
+em đặt xong bao lâu thì qua lấy được
+nhờ người khác lấy hộ được không
+lấy ở chi nhánh hà nội nhé
+xe ở hcm mà em muốn lấy ở hà nội thì sao
+hàng chuyển từ kho kia về mất mấy ngày
+can i collect it from the store
+how soon can i pick it up
+đặt giờ nhận hàng như nào
+tự đến lấy thì khỏi trả ship đúng không
+mấy giờ thì qua lấy được
+lỡ không tới lấy kịp thì sao
+lay xe ngay trong ngay dc k
+muốn đổi giờ tới lấy hàng
+nhận ở cửa hàng cần mang gì theo
+store pickup possible?
+ghé shop lấy luôn cho nhanh
+
+[pickup_only]
+sao món này không giao được vậy
+sao web không cho chọn giao hàng
+sao nó ghi chỉ nhận tại cửa hàng
+xe này có ship không hay phải tới lấy
+món nào thì không ship được
+sao xe này chỉ được nhận ở cửa hàng
+ko ship duoc la sao shop
+em ở tỉnh mà nó bắt tới cửa hàng lấy
+why can't this be delivered
+it says pickup only, why
+không thấy nút giao hàng tận nơi
+đơn nặng quá có giao không
+đặt 3 chiếc xe giao một lần được không
+giao tận nhà không được hả
+găng tay mà cũng không ship được sao
+sao trek fx 2 ship được mà escape không ship
+xe giant có ship không
+sao mục giao hàng bị mờ
+
+[store_location]
+shop ở đâu
+địa chỉ cửa hàng
+có chi nhánh ở Hà Nội không
+cửa hàng ở Đà Nẵng không
+mấy giờ mở cửa
+chủ nhật có mở không
+shop ở quận mấy
+đến xem xe trực tiếp ở đâu
+gần đây có cửa hàng không
+mình muốn ghé xem xe
+bán online hay có cửa hàng
+hôm nay đóng cửa lúc mấy giờ
+có showroom không
+shop o dau vay
+where are your stores?
+what are your opening hours?
+do you have a shop in Hanoi?
+shop ở đâu vậy
+địa chỉ cửa hàng hà nội
+chủ nhật có làm ko
+where is your store in saigon?
+ở đà nẵng có chi nhánh ko
+quận 7 có shop nào ko
+tối nay mấy giờ đóng cửa z
+mình ghé xem xe trực tiếp được không
+cho xin địa chỉ
+shop o sai gon nam o dau
+Cầu Giấy có cửa hàng ko em
+tết có nghỉ ko shop
+opening hours?
+bác ở hải phòng, gần đấy có tiệm mình không
+tui chạy qua giờ còn mở hông
+trưa có nghỉ trưa ko
+gửi mình cái định vị với
+chỗ mình có bãi gửi xe ô tô ko
+tp hcm
+cuối tuần qua coi xe được ko
+bên bạn có mấy chi nhánh
+ở thủ đức thì đi chỗ nào gần nhất
+đường nào á
+e đang ở ba đình, ra shop đi sao
+can i visit and test ride a bike
+shop còn mở cửa không
+cần thơ có ko
+ngày lễ 2/9 vẫn bán chứ
+mở cửa từ mấy h tới mấy h
+cua hang lam viec thu may
+có showroom ko
+chi nhánh trong nam ở quận mấy
+đến trực tiếp mua được ko hay chỉ bán online
+i'm in district 1, how far is your shop
+huế có cửa hàng ko ạ
+còn ngoài bắc thì sao
+8h tối em qua kịp ko
+tiệm nằm chỗ nào dzậy
+xin bản đồ tới shop hn
+ngoài hn vs sg còn đâu nữa ko
+mình muốn qua thử size mũ tại quầy
+what time do you close on saturday
+gần hồ tây có tiệm ko
+shop có xưởng ở cả 2 nơi ko, địa chỉ xưởng đâu
+sáng sớm 7h đã mở chưa
+bình dương có cửa hàng nào hong
+address please
+nha trang thì sao shop
+mai mình ghé, shop ở số mấy
+hôm nay có mở ko, trời mưa to quá
+thứ 2 tiệm có làm việc k
+tớ đi ngang gò vấp, có chỗ nào của shop ko
+is the store open on sunday
+q7 có tiệm ko hay chỉ có ở q1
+ở sg chỗ nào, mở tới mấy giờ
+where's your shop in Hanoi
+hệ thống cửa hàng gồm những chi nhánh nào
+cửa hàng ở sg chỗ nào để dẫn bố qua xem
+cuối tuần chị ghé thử, mấy giờ đóng cửa
+chi nhánh HN mở tới mấy giờ
+địa chỉ ở sg đâu
+tiệm ở hà nội chỗ nào
+tiệm ở hn mở tới mấy giờ
+cuoi tuan co lam ko
+tiệm gần nhất ở đâu
+giờ này còn mở ko
+may gio dong cua
+tiệm hcm ở đâu nhỉ
+ok thế cửa hàng HN mở tới mấy h
+mai mình ra shop HCM xem xe đc ko
+sai rồi, mình hỏi giờ mở cửa mà
+chi nhánh sg ấy
+cn có mở ko
+lol ok where is the store exactly
+cuối tuần mấy h mở cửa
+ghé coi ở đâu
+tiệm ở HN chỗ nào
+may gio mo cua vay
+tiệm ở hà nội nằm đâu z
+chủ nhật mở hk
+cua hang sg o quan may
+co cho dau o to ko
+toi mo toi may h
+ba mình muốn ra tiệm ngắm xe
+ổng ở hcm, địa chỉ đâu
+trưa có nghỉ ko
+Where's your workshop?
+are you open sundays
+cửa hàng ở hn chỗ nào
+where is your saigon shop
+store hcm mở tới mấy h
+ch hà nội cn mở ko
+o hcm dia chi nao
+để mình chở mẹ ra cửa hàng xem, shop ở đâu hn
+chỗ sài gòn mở tới mấy giờ
+ghé xem ở cầu giấy đc ko
+ok tôi sẽ ghé cửa hàng xem, mở chủ nhật ko
+where r ur shops
+saigon one open sunday?
+what time u close
+address pls
+ở sg chỗ nào z
+tiem minh co may chi nhanh
+da nang co ko
+Mấy giờ tiệm đóng cửa
+dia chi cho nao de ghe
+mo cua toi may gio
+mấy giờ đóng cửa
+địa chỉ chỗ đó ở đâu
+chi nhánh sài gòn mở cả chủ nhật hả
+which store is in Hanoi and when does it open
+may gio tiem dong
+shop ở quận mấy, gửi xe máy được ko
+đem tới chi nhánh nào cũng được hả
+tiem o sai gon nam o dau vay
+toi nay 8h toi con mo ko
+cửa hàng HN ở đâu, mấy h đóng cửa
+chi nhánh sg nằm quận mấy ạ
+cn ha noi may gio mo cua
+whats ur hanoi address
+chu nhat co mo cua ko
+may gio tiem dong cua vay
+tiệm ở HN nằm đâu thế
+chủ nhật có mở ko
+có cửa hàng thật để tới xem ko
+ở sg địa chỉ đâu
+cửa hàng mở tới mấy giờ
+cho sua o dau vay
+tối nay mấy giờ đóng cửa
+giờ này còn mở không
+chủ nhật có mở cửa không
+địa chỉ shop ở đâu
+tới đó có chỗ gửi xe máy không
+có chỗ đậu ô tô không
+toi nay 8h con mo ko
+mang tới chi nhánh nào cũng được hả
+gần quận 7 có cửa hàng không
+ghé trực tiếp xem xe được không
+is there parking
+what time do you close
+hệ thống có mấy cửa hàng
+hệ thống cửa hàng ở đâu
+hệ thống có chi nhánh ở đâu
+he thong co may chi nhanh
+hệ thống có ở đà nẵng không
+có cửa hàng thật để tới xem không
+có địa chỉ thật để ghé không
+có showroom để coi xe trực tiếp không
+mua trực tiếp ở đâu
+ở sài gòn mua chỗ nào
+quận mấy có cửa hàng
+chi nhánh sg ở đâu, mấy h đóng cửa
+cửa hàng ở Hà Nội ở đâu vậy
+o sai gon thi cho nao may gio mo
+chỗ HN nằm ở đâu á
+co cua hang that de toi ra xem ko, o dau
+what time do you close on sunday
+cho xem lại hệ thống cửa hàng gồm mấy chi nhánh
+Mua ở đâu?
+Side 16 dạng xe touring ở SG mua chổ nào vậy các bác?
+Em muốn hỏi thêm các cụ có biết địa chỉ nào mua xe đạp uy tín, cả cũ và mới ạ?
+cho xin địa chỉ cửa hàng
+dia chi shop o dau a
+có cửa hàng ở sài gòn không
+chi nhánh hà nội nằm ở quận nào
+mấy giờ mở cửa vậy shop
+tối nay shop đóng cửa lúc mấy giờ
+có chi nhánh ở đà nẵng không
+where is your store
+what time do you open on sunday
+bên mình có showroom xem xe không
+em muốn tới xem xe trực tiếp
+gửi định vị cửa hàng cho mình
+shop có mấy cửa hàng
+co cua hang o can tho k
+tết shop có mở cửa không
+are you open today
+gần quận 7 có cửa hàng nào không
+
+[late]
+sao chưa thấy giao hàng
+đặt 3 ngày rồi mà chưa nhận được
+đơn hàng của em sao lâu quá chưa thấy giao
+xe mình đặt tuần trước chưa thấy tăm hơi gì
+shop giao trễ quá vậy, hẹn thứ 6 mà giờ thứ 2 rồi
+đơn mn đặt hôm black friday vẫn chưa nhúc nhích
+hàng mình báo đã giao nhưng mình chưa nhận được gì
+vẫn chưa thấy j hết
+dat tu hom thu 2 ma chua thay gi
+sao 4 ngày chưa thấy ai gọi
+shop ơi ghi giao thành công mà em chưa nhận gì
+3 hôm r chưa thấy gì
+sao lâu vậy
+hàng báo đã giao mà e chưa nhận
+hang giao tre 3 ngay roi do
+chua thay gi het
+hẹn 3 ngày mà nay 6 ngày r chưa thấy xe đâu
+sao lâu thế
+giao hang tre qua shop oi
+order says delivered but i got nothing
+đơn của mình đặt hôm thứ 2 sao giờ chưa thấy gì
+đơn DH của mình 5 ngày rồi chưa thấy shipper gọi
+có mã vận đơn ko, sao 4 ngày chưa thấy gì 😤
+ship bảo giao r mà mình chưa nhận, kiểm tra mã đơn của mình giúp
+shop ơi đơn mình đặt hôm thứ 2 tới giờ chưa thấy giao
+4 ngày rồi chưa thấy giao
+sao chưa thấy hàng
+đơn trễ hẹn rồi mà chưa thấy giao
+quá ngày dự kiến mà chưa có hàng
+quá hẹn 2 ngày rồi chưa thấy ai giao
+hẹn hôm qua giao mà tới giờ chưa thấy
+đợi cả tuần rồi chưa nhận được hàng
+mua mấy hôm rồi chưa thấy giao
+sao giao lâu vậy shop
+giao hàng gì mà lâu quá trời
+chờ dài cổ chưa thấy xe đâu
+đơn giao chậm quá
+hàng của mình bị kẹt ở đâu rồi
+đơn báo giao thành công mà mình chưa nhận được gì
+báo đã giao mà nhà mình không ai nhận hết
+trên web ghi đã giao nhưng mình đâu có nhận
+shipper ghi đã giao mà không gọi mình
+hàng bị thất lạc thì sao
+lỡ đơn vị giao hàng làm mất xe thì shop tính sao
+hàng thất lạc có được đền không
+nếu mất hàng thì bao lâu được hoàn tiền
+don tre may ngay roi
+qua hen roi ma chua giao
+cho ca tuan roi chua thay hang
+giao gi ma lau du vay
+bao da giao ma minh chua nhan dc gi
+hang that lac thi sao
+sao mai chua thay giao toi
+don cua minh giao tre qua
+đã 5 ngày rồi mà đơn vẫn chưa tới
+nói thứ 6 giao mà nay chủ nhật rồi
+đơn mình đặt tuần trước sao tới nay chưa thấy
+my order is late
+my parcel hasn't arrived yet
+it was supposed to come yesterday
+still waiting for my bike, it's been a week
+the delivery is three days late
+tracking says delivered but nothing came
+it says delivered but i never received it
+what if my parcel gets lost
+the courier lost my package
+nobody delivered anything and the order says delivered
+where is my parcel, it's overdue
+how long until i get my money back if the parcel is lost
+mà trễ mấy ngày rồi
+quá hẹn rồi đó
+báo đã giao mà có nhận đâu
+kiểm tra giúp mình với
+nếu mất thật thì sao
+its already late
+đơn mình đặt hôm thứ 2 sao giờ chưa thấy tới
+my parcel was supposed to arrive friday and still nothing
+tracking says delivered but I never got it
+if it's lost how fast do I get my money
+Đơn hàng của a sao lâu quá chưa giao vậy e gần nửa tháng chưa giao vậy
+
+[change_address]
+đổi địa chỉ giao hàng
+ghi sai địa chỉ rồi
+đổi người nhận hàng
+nhập nhầm số điện thoại nhận hàng
+chuyển nhà rồi, giao chỗ khác được không
+change my delivery address
+đổi địa chỉ giao hàng giúp mình
+mình ghi sai số nhà rồi
+change the delivery address please
+sdt nhận hàng nhập nhầm, sửa được ko
+doi nguoi nhan hang duoc khong
+giao về công ty thay vì nhà được ko shop
+em chuyển trọ rồi, gửi qua chỗ mới nha
+thêm số điện thoại thứ 2 vô đơn
+i typed the wrong phone number
+cho vợ anh nhận thay, sửa tên giúp
+đơn đặt rồi mà muốn gửi ra hà nội
+bác ghi thiếu tên ngõ, cháu bổ sung cho bác
+can i change the recipient
+hàng đang đi rồi đổi địa chỉ kịp ko
+sửa thông tin nhận hàng ở đâu
+mai tui về quê, ship về quê được ko, đơn đặt hôm qua á
+update my shipping address
+nhầm phường rồi
+đổi sang lấy tại cửa hàng thay vì giao được ko
+số đt cũ mất rồi, shipper gọi số này nhé
+dia chi sai r shop
+đổi địa chỉ
+i moved, send it to my new place
+để tên người khác nhận được không
+quên ghi số tầng với tên tòa nhà
+mã đơn này cho em đổi sang quận 3
+shipper giao nhầm chỗ cũ mất, sửa lại liền giúp mình
+địa chỉ mình để mặc định cũ, đơn này khác
+need it delivered to my office instead
+đổi giờ nhận sang buổi tối, chỗ nhận khác nha
+thế sửa sđt được không
+gửi tặng bạn, đổi địa chỉ sang nhà bạn
+lỡ chọn nhầm tỉnh
+giao chỗ khác được ko
+pls correct the house number on my order
+nhầm địa chỉ rồi shop ơi, đổi giúp e với
+sđt người nhận cũng sai luôn á
+em đặt cho mẹ, giờ muốn đổi sđt người nhận thành sđt của mẹ
+cho đổi địa chỉ giao với
+mình chuyển sang công ty nhận cho tiện
+đơn đang giao r thì còn đổi đc ko
+đổi có tính thêm ship ko
+mình muốn đổi người nhận sang chồng mình
+số đt cũng đổi luôn
+ko có tk thì sao
+đổi giao sau 6h tối nhé
+minh dat nham dia chi cu
+sua giup minh vs
+shipper dang di giao roi
+can i change the address to my office
+and put my name as receiver
+ba mình đổi chỗ ở r, sửa địa chỉ đc ko
+sdt người nhận cũng đổi luôn
+can I change the address for it
+bác muốn đổi số điện thoại người nhận trong đơn
+số cũ bác gõ sai
+nếu hàng đi rồi thì sao
+đổi giờ giao hàng đc ko shop, ban ngày mình đi làm
+hoặc giao tới công ty mình
+đổi địa chỉ nhận giúp mình, mình chuyển trọ
+từ Thủ Đức qua Gò Vấp
+có trễ hơn ko
+shipper đang giao rồi thì sao
+mình nhập sai tên người nhận
+sửa giúp đc ko
+người nhận đổi thành e nha
+vậy đổi người nhận là hàng xóm
+mà sđt trên đơn sai 1 số
+sửa giúp e vs
+chết mình ghi nhầm địa chỉ r
+số nhà 25 chứ ko phải 52
+sửa đc ko
+doi dia chi nhan hang
+chuyen sang cty
+minh ghi sai dia chi tren don roi
+sua giup dc ko
+ma ban minh se nhan thay
+gui sdt ban ay o dau
+mình đang đi công tác, cho người khác nhận thay đc ko
+đổi sđt người nhận giúp
+e chuyển trọ r mà đơn vẫn ghi chỗ cũ
+ship tính lại ko
+can i change the address, im at my hotel now
+and use my wifes number as contact
+can i change the phone number on my order
+typed it wrong
+em đặt nhầm địa chỉ rồi ạ, đổi qua chỗ làm đc ko
+đổi luôn sđt người nhận qua số chồng e nha
+actually can you send it to my office instead
+nếu chưa đi thì đổi sang địa chỉ nhà mẹ mình
+đổi số điện thoại người nhận trong đơn của mình thành số em trai được không
+à e đặt lại r mà ghi nhầm sđt người nhận, sửa đc ko
+don toi gui nham dia chi cu roi, doi sang cty dc ko
+can i change the delivery address still
+oi minh ghi nham dia chi, sua lai dc ko
+đổi giúp sđt nhận hàng trên đơn của tôi sang số mới
+đặt nhầm địa chỉ rồi shop ơi
+đổi luôn sđt người nhận đc ko
+đổi giao qua chỗ làm đc ko
+lo dat xong roi muon doi nguoi nhan co dc ko
+đổi số điện thoại nhận hàng của đơn mình đặt
+gửi nhầm địa chỉ cũ rồi, đổi sang công ty được không
+đơn đang gửi về nhà cũ, đổi địa chỉ giúp
+don gui nham dia chi roi doi giup
+ghi nhầm số nhà rồi sửa sao
+đổi người nhận cho đơn vừa đặt
+mình ghi nhầm số nhà, sửa giúp đc ko
+đơn đó đổi luôn người nhận thành chồng mình nhé
+à sẵn đổi giúp mình sang giao ở cty được không, ban ngày nhà ko có ai
+mình đặt hộ mẹ, đổi số điện thoại người nhận sang số của mẹ được ko
+
+[cancel_order]
+muốn hủy đơn hàng
+đặt nhầm rồi hủy sao
+không muốn mua nữa hủy đơn giúp
+lỡ bấm đặt hàng
+hủy đơn được không
+huy don hang
+cancel my order
+hủy đơn giúp mình
+mình ko muốn mua nữa
+cancel my order please
+huy don hang vua dat
+đặt nhầm rồi hủy được ko shop
+đơn đã gửi đi còn hủy được không
+e đổi ý, bỏ đơn đó nha
+how can i cancel an order?
+tui đặt trùng 2 đơn, xóa bớt 1 cái
+thôi khỏi giao nữa
+bác không lấy cái xe đấy nữa, cháu hủy cho bác
+hủy 1 món trong đơn được ko
+nút hủy đơn ở đâu
+i ordered by mistake
+lâu quá ko giao thì hủy luôn đi
+đã trả tiền rồi hủy có được hoàn ko
+hủy đơn
+chỗ khác rẻ hơn nên mình hủy nhé
+cancel the helmet, keep the rest
+đừng gửi hàng nữa shop ơi
+quá hạn nào thì ko hủy được
+mình ko nhận hàng đâu, hủy dùm
+stop my order before it ships
+đơn mới đặt 5p trước, cancel kịp ko
+muốn rút đơn
+con mình bấm lung tung đặt cái xe, hủy gấp
+em hủy đơn COD được ko ạ
+ko mua nữa
+i no longer want it, cancel
+hủy đơn có mất phí hông
+hủy rồi đặt lại size khác được chứ
+huỷ giùm mã TR1180
+shipper gọi mà tớ muốn từ chối luôn
+thế hủy đi vậy
+can't find the cancel button for my purchase
+thoi huy don di
+huỷ giúp mình đơn mà con trai mình lỡ đặt bằng tk của mình
+thôi huỷ đc ko, e cần gấp mà
+mình lỡ đặt 2 lần 1 cái đèn
+huỷ bớt 1 cái sao
+cái đó mình trả bằng thẻ r
+huỷ nó đi dc ko
+mình đặt nhầm màu rồi
+đổi màu trong đơn đc ko
+ko đổi đc thì huỷ đặt lại à
+cancel it
+trả góp thì có huỷ đơn đc ko
+đơn mình đặt hôm qua ấy
+chưa giao thì huỷ đc chứ
+ko thấy nút huỷ
+hay huỷ đặt lại
+sao web ko cho mình huỷ đơn
+đơn đã gửi đi r thì làm sao
+từ chối nhận đc ko
+mình đổi ý ko muốn lấy xe nữa, đơn chưa giao
+có bị trừ tiền gì ko
+còn đồ phụ kiện trong đơn vẫn lấy đc ko
+vậy huỷ cả đơn rồi đặt lại phụ kiện nha
+mình muốn huỷ đơn, đặt nhầm size
+đơn thanh toán rồi
+shop ơi e lỡ đặt nhầm cái mũ, giờ huỷ sao ạ
+ok để e huỷ luôn
+thế thôi huỷ đặt lại đc ko
+ko giao trong tuần thì huỷ đc ko
+ko them dc thi huy dat lai ha
+I need to cancel my order
+is there a fee
+what if its already shipped
+đơn e đặt hôm qua huỷ giúp e
+e ko có nút huỷ
+nhanh giúp e kẻo họ giao
+lâu quá thì hoàn tiền cho mình
+ừ huỷ đi
+e đặt hộ mẹ, giờ mẹ đổi ý
+hàng chưa giao
+huỷ luôn đi
+ko kip thi tui huy
+huy luc dang giao dc ko
+ko giao kịp thứ 7 thì mình huỷ
+the thoi huy
+huỷ luôn đc ko
+thế thôi huỷ
+mình muốn huỷ đơn vừa đặt
+bấm ở đâu
+ko thấy nút
+đơn đang giao thì sao
+huy don giup e
+e dat nham mau
+hay doi mau cung dc
+thoi huy cho nhanh
+huỷ đơn giúp mình
+chỗ khác bán rẻ hơn
+vậy huỷ
+đặt 2 cái khoá mà chỉ cần 1, bỏ bớt đc ko
+huỷ cả đơn đặt lại à
+có huỷ đc đơn ko hay muộn r
+đặt từ tối qua
+gửi rồi thì từ chối nhận đc ko
+huy dat lai dc ko
+có đơn lạ thì huỷ giúp
+đặt nhầm size thì huỷ đơn đc ko
+i ordered yesterday n want to cancel
+already paid by card tho
+if its shipped already, can i cancel
+how do i cancel exactly
+huy don giup minh voi, lo dat nham size
+don moi dat sang nay thoi
+ko đổi được thì hủy luôn đi
+shop huỷ giúp e đơn vừa đặt 10p trước, e chọn nhầm màu
+nvm just cancel it
+neu ko sua dc thi huy luon nha
+mình muốn huỷ đơn mới đặt sáng nay
+đã ck rồi thì sao
+if it hasnt shipped just cancel it
+hoac huy di dat lai cho nhanh
+đặt nhầm rồi, hủy đơn giúp
+hủy luôn đơn đó đi
+thôi không lấy nữa, hủy đơn được không
+đơn mới đặt sáng nay còn hủy được không
+neu ko doi dc thi huy don luon
+đã chuyển tiền rồi thì sao
+đơn cái mũ chưa giao thì huỷ đc ko
+thoi neu ko doi dc thi huy luon di
+
+[refund_time]
+bao giờ được hoàn tiền
+tiền hoàn về chưa
+hoàn tiền mất mấy ngày
+hủy đơn rồi tiền đâu
+tiền có được trả lại không
+chưa thấy tiền về thẻ
+khi nào nhận lại tiền
+how long does a refund take?
+where is my refund?
+bao giờ mình nhận được tiền hoàn
+tiền về chưa shop
+when will i get my money back?
+tra hang 1 tuan roi ma chua thay tien
+đã hủy đơn mà chưa thấy trả lại tiền
+refund bao lâu z
+tiền hoàn vào thẻ hay ví vậy, chừng nào có
+how long do refunds take
+bác gửi trả cái mũ rồi, bao giờ được tiền lại
+chờ hoài ko thấy refund
+shop hứa hoàn tiền mà sao chưa thấy
+khi nào tiền về tài khoản
+em trả hàng hôm thứ 3, mấy hôm nữa có tiền ạ
+thẻ tín dụng thì bao lâu mới thấy hoàn
+still no refund after 2 weeks
+thế còn tiền thì bao giờ
+hoàn tiền qua chuyển khoản có lâu ko
+chừng nào trả tiền lại cho tui
+bao lau thi duoc hoan
+tiền cọc hoàn lại mất bao lâu
+ngân hàng mình chưa thấy gì hết
+kiểm tra giúp lệnh hoàn tiền của em
+i returned it last week, where's my refund
+nhận hàng trả xong thì mấy ngày chuyển tiền
+refund status?
+hoàn vô momo chưa
+sao lâu vậy, tiền của mình mà
+tiền bị trừ 2 lần bữa trước khi nào trả lại
+mình trả COD thì hoàn tiền kiểu gì, bao lâu
+cuối tuần có xử lý hoàn tiền ko
+is the refund processed already
+đợi dài cổ rồi chưa thấy đồng nào
+mấy hôm thì money về
+tiền hoàn
+em cần tiền gấp, hoàn sớm được không
+nhận được hàng trả chưa, khi nào hoàn
+bn ngày làm việc thì có tiền lại
+sao kê chưa có khoản hoàn nào cả
+will the refund show up before new year
+the bao gio tien ve lai tk
+bao giờ hoàn tiền
+and when do i get my money if you don't have black
+nếu hoàn thì mấy ngày
+bao giờ tiền về
+mình trả lại cái túi gửi bưu điện 1 tuần r
+sao chưa thấy tiền
+shop nhận đc hàng chưa
+hoàn vào đâu, thẻ hay ví
+lâu vậy trời
+bao lâu hoàn
+huỷ thì tiền hoàn luôn ko
+mấy hôm thì nhận tiền
+tiền trả trước lấy lại sao
+huỷ thì bao lâu hoàn
+tôi hỏi về tiền hoàn 2 tuần nay
+Hello, I returned a jersey two weeks ago
+still no refund
+how long does it usually take?
+I paid by bank transfer, where does it go
+bao giờ tiền về lại
+mấy ngày thì tiền về tk
+e ck rồi thì bao giờ về lại
+the tien kia bao lau thi ve
+tiền trả rồi có lấy lại đc ko
+nếu trả tiền thì bao lâu
+and the money, how long
+huy roi tien ve dau
+chung nao
+mình trả hàng 1 tuần rồi chưa thấy tiền
+chuyển khoản nha
+bao lâu mới đúng
+quá hạn rồi thì sao
+when do I get it back
+về momo nhanh ko
+trả = thẻ thì bao giờ về
+nhận đc rồi mấy hôm hoàn
+huy thi hoan tien kieu gi
+tiền cọc trả lại ko
+bao lau nhan lai tien
+mình trả bằng thẻ r
+r bao giờ có tiền
+mình trả hàng tuần trước mà chưa thấy tiền
+ck vào tk nào
+hoan tien mat bao lau
+tra bang the thi sao
+co tru phi gi ko
+i cancelled yesterday, when's the money back
+paid with momo
+still nothing in my app
+so should i wait or what
+mấy hôm tiền về
+shop hoàn thiếu tiền cho mình
+thiếu đúng 30k
+tien ck roi thi sao
+có đc trả đủ ko
+còn tiền đã ck
+het thi hoan tien chu
+when do i get the money back
+to the same card?
+and refund takes how long
+how long for the refund
+Bao giờ hoàn lại cho em
+may ngay thi hoan tien
+vậy tiền phí bị trừ bao giờ trả lại
+giờ trả lại thì bao lâu tiền về
+nếu ko khớp đc thì bao lâu hoàn lại
+huy thi tien ve luc nao
+and if there's no bigger one, when do I get my money
+neu ko con mau den thi bao lau hoan tien
+chuyển khoản rồi đó, mấy hôm thì nhận lại
+bao lâu thì nhận lại tiền
+lần dư bao giờ hoàn
+e trả bằng thẻ, tiền về lúc nào
+and if i just want money back, how long
+neu dc thi bao gio hoan tien
+nếu ko còn size L thì hoàn tiền, bao lâu mới về tk
+đổi ko đc thì bao giờ hoàn tiền
+chừng nào tiền về
+bao lau thi tien ve momo
+nếu được thì bao giờ hoàn tiền
+trả hàng rồi mấy hôm có tiền
+tiền bị trừ bao giờ trả lại
+bao lâu nhận lại tiền
+mấy ngày tiền về thẻ
+khi nào hoàn lần trừ dư
+vậy tiền bị trừ bao giờ trả lại
+bao lâu có hàng mới
+hoan tien mat may ngay
+vậy cái phí bị trừ có đc trả lại ko
+huỷ xong bao lâu nhận lại tiền
+chuyển khoản rồi thì bao giờ tiền về
+trả thì mấy hôm có tiền lại
+
+[return]
+trả lại đc ko
+trả đc ko
+chính sách đổi trả
+mua rồi không thích có trả được không
+đổi hàng trong bao lâu
+trả hàng được mấy ngày
+mua nhầm size thì đổi sao
+vợ không ưng thì trả lại được không
+đổi sang mẫu khác được không
+tra hang the nao
+mua về không vừa
+what is your return policy?
+can I return it if I don't like it?
+mũ bị chật quá đổi cái to hơn đc ko
+chính sách đổi trả thế nào shop
+trả hàng trong bao nhiêu ngày
+can i return this jersey?
+doi tra ra sao
+quần mặc rộng quá
+găng tay ko vừa
+xe size M đạp ko hợp, đổi sang S được không
+what's your return policy
+mua về con mình không chịu đội, trả lại được ko
+đổi ý rồi muốn trả
+giày đi chật chân quá trời
+mất hộp rồi còn đổi được không
+đã cắt tag thì có cho đổi ko
+tặng bạn mà bạn có rồi, đem trả được chứ
+hàng sale có được đổi trả hông
+i want to exchange for a bigger size
+bác mua nhầm loại, cháu cho bác đổi nhé
+quá 7 ngày rồi còn trả được ko
+trả hàng ở cửa hàng được không hay phải gửi
+làm sao để đổi
+sz L rộng quá đổi M
+it doesn't fit
+đổi sang món khác giá cao hơn thì bù tiền ko
+không ưng, hoàn hàng
+mở seal rồi có trả được ko
+thủ tục trả đồ cần giấy tờ gì
+mua online mang ra shop đổi đc k
+áo mưa dài quá mình muốn trả
+thế đổi được mấy lần
+minh muon tra lai cai balo
+return window?
+đồ lót đi xe có đổi trả ko
+đèn xài ko hợp, mình gửi lại được chứ
+cho tớ đổi mẫu khác nha
+kính đeo ko hợp mặt, đổi được hong
+i changed my mind, how do i send it back
+đổi trả có mất phí gì không
+mình đặt 2 size để thử, trả lại 1 cái được ko
+nón nhìn ngoài ko đẹp như mình nghĩ, muốn đổi kiểu
+tui muốn trả lại cái bơm, chưa xài
+lỡ mặc đi đạp 1 lần rồi đổi được không
+mua xe đạp rồi có trả lại được ko
+refund or exchange only?
+em chọn sai size, giúp em với
+khóa xe mua dư 1 cái, hoàn lại được ko
+gửi yêu cầu đổi hàng ở đâu
+can my wife return it without me
+hàng nguyên tem nguyên hộp, muốn trả
+can i swap these shoes, too tight
+thời hạn đổi hàng tính từ ngày đặt hay ngày nhận
+phụ kiện chưa dùng trả được ko ạ
+size guide sai làm mình mua ko vừa, đổi dc chứ
+quà được tặng kèm đơn thì trả hàng có phải trả quà ko
+mua hồi tuần trước, giờ muốn trả lại
+ko vừa
+được đổi không
+ko vừa thì đổi dc k
+nhỡ vợ ko ưng màu thì đổi được không
+can i just exchange it
+tặng mà bạn ấy đi ko vừa thì đổi đc ko
+mua rồi ảnh ko thích trả lại đc hông
+ko hợp thì đổi lại đc ko
+ko vừa đem ra tiệm đổi đc ko
+mình mua cái mũ hôm trước đội bị chật
+mình cắt tag r thì sao
+hết hạn đổi chưa nhỉ
+lỡ ko vừa thì đổi đc ko
+đạp thử vài vòng r có đổi đc ko
+mình muốn gửi trả cái đồng hồ gps
+ko lỗi gì, chỉ là ko hợp
+bóc hộp r có đc ko
+thôi cứ nhận r trả vậy
+hỏi nè, đổi trả trong mấy ngày
+đổi hàng sao shop
+mac ko vua thi doi dc chu
+neu ko vua thi tra lai dc ko
+mua về ko hợp đổi mẫu khác đc ko
+Cai ao minh nhan hom qua mac chat qua
+minh o gan cua hang thi mang qua luon dc chu
+Hi, can I return a jersey if it doesnt fit?
+how many days do I have
+can I just bring it to the Saigon store instead
+ok so how do I send it back then
+giày xe đạp mua rồi ko vừa
+à nhầm, găng tay
+xé tag r có đổi đc ko
+ko ưng tại chỗ thì trả shipper luôn đc ko
+mới nhận cái bơm mà ko ưng, trả đc ko
+còn nguyên hộp
+gửi về đâu
+nó ko thích màu thì đổi đc ko
+thoi cu nhan roi doi cung dc ha
+mình nhận áo rồi mà mặc ko hợp, trả đc ko
+còn nguyên tag
+mấy ngày thì hết hạn
+nhan hom qua chua di
+găng tay chật quá trả đc ko
+hay đổi đôi to hơn
+e mua xe cho con mà bé ko thích, trả lại đc ko ạ
+bé mới đi thử 1 vòng trong nhà
+hay đổi xe khác to hơn
+bù thêm tiền đúng ko
+yên mới mua ngồi đau quá, trả đc ko
+dùng 2 hôm r
+có đc đổi trả nếu ko mang lên bus đc ko
+to quá thì trả lại đc ko
+the saddle i bought doesnt feel right, can i send it back
+used it twice only
+could i swap for another one instead
+what if it doesnt fit, can i exchange
+how many days do i have to return
+the pedal chua lap thi tra dc ko
+ko vua doi dc ko
+Đội rộng quá thì đổi được khôn
+chị mua cái áo đạp xe hôm trước mặc bị chật, đổi đc ko
+mấy ngày thì hết hạn đổi vậy
+cái găng tay trong đơn đó còn đổi đc ko
+mặc ko vừa trả lại được chứ
+the helmet I bought is too tight, can I swap it
+quá mấy ngày thì hết đổi ạ
+lỡ đi vài ngày ko ưng thì trả đc ko
+chua dung may ma
+tặng mà ko vừa thì người nhận đổi đc ko
+mình cắt mác rồi thì sao
+i got the gloves and they dont fit, can i exchange them
+mình muốn trả cái túi mua hôm trước
+quá 7 ngày chưa nhỉ, mình nhận hôm 10
+minh doi y ko muon lay cai mu nua, tra dc ko
+moi mo hop thoi chua doi
+quá 7 ngày còn trả được không
+mua tháng trước giờ đổi được không
+đồ mua năm ngoái đổi được không
+chưa dùng mấy, trả lại được không
+mình đổi ý không muốn lấy cái mũ nữa, trả được không
+mua áo về không vừa trả được không
+mua găng tay chật quá trả lại được không
+đèn mua về không ưng trả được không
+mới mở hộp thôi chưa dùng
+mới bóc ra xem chứ chưa xài
+còn nguyên tem mác
+cắt mác rồi còn trả được không
+nhận hôm mùng 10 thì hạn trả tới ngày nào
+quá 7 ngày rồi có trả được không
+xe đi thử vài vòng rồi có trả được không
+doi y ko muon lay nua, tra dc ko
+i changed my mind about the helmet, can i return it
+i opened the box but never used it
+vậy cắt mác rồi có sao không
+mới mở hộp thôi chưa đội
+cắt mác rồi thì sao
+quá 7 ngày chưa nhỉ
+đổi sang đúng cái mình đặt chứ không lấy tiền lại
+đổi cho mình cái đúng đi, không cần trả tiền
+mua tháng trước giờ trả được không
+yên mua tháng trước ngồi đau quá muốn trả
+nón chật quá đội không vừa
+áo mua về rộng quá
+got a helmet from you and its too tight
+mang ra cửa hàng trả luôn được không
+the jersey i bought is too big
+đổi đúng cái mình đặt chứ không lấy tiền lại
+mua cái áo đạp xe mặc bị chật, đổi đc ko
+quá mấy ngày thì hết đc đổi
+if the size is wrong can we exchange it
+chính sách đổi trả của shop quy định thế nào vậy, gửi mình đọc với
+đổi sang đúng cái mình đặt chứ ko lấy tiền lại
+em cắt tag mất rồi
+lo anh deo ko vua thi sao
+nhận về thấy ko ưng thì trả đc trong mấy ngày
+cai yen mua thang truoc ngoi dau qua muon tra
+lắp ko kết nối đc đt thì trả lại đc ko
+Nhân viên tư vấn mà không có rành về xe, mua về form không phù hợp chiều cao, đổi trả thì mất 20% lại còn cộng thêm tiền bơm xe mặc dù ghi quà tặng :))) chuỗi lớn mà phục vụ tệ
+Nón đội vô nhức đầu lắm có được đổi trả gì k
+
+[exchange]
+đổi size áo
+mình muốn đổi size áo
+em ko thích màu này lắm, đổi màu khác được ko ạ
+đổi cái khác cho vừa đầu
+đổi size đc ko nếu chật
+đổi size khác đc ko
+ko, ý là mình muốn đổi size cái áo, ko phải trả
+doi size L dc khong
+mk mua online ma muon doi sang size khac
+doi mau xe dc k
+nếu ảnh chê thì đổi màu khác đc ko
+ảnh đi ko vừa thì đổi size đc ko
+mua đôi găng hôm qua bị chật, đổi size đc ko
+áo đạp xe mình mua chật quá, đổi size đc ko
+mặc không vừa thì đổi size được không
+đổi sang cỡ lớn hơn thì làm sao
+mình muốn đổi cái khác chứ không cần hoàn tiền
+lo chau di ko vua thi doi size khac dc chu
+gang tay mua tuan truoc deo chat qua, doi size dc ko a
+muốn đổi sang size lớn hơn thì làm sao
+đổi màu khác được không shop
+em mua size m mà chật, đổi l được ko
+doi size co mat phi khong
+đổi sang màu đen được không ạ
+mua rồi mới thấy hơi nhỏ, đổi cỡ được k
+đổi cỡ thì bao lâu có xe mới
+can i swap it for a size s
+exchange for another colour please
+đổi sang mẫu khác đắt hơn có được không
+đổi ngang được không shop
+doi mau trong bao nhieu ngay
+đổi size găng tay thế nào
+mũ chật quá đổi cỡ được không
+shop hết size đó thì có đổi được không
+đã đi thử một vòng rồi có đổi size được không
+đổi cỡ thì phải gửi xe cũ về trước hả
+mua ở hcm đổi ở hà nội được không
+i ordered the wrong size
+đổi qua con khác bù tiền được ko
+
+[withdraw_return]
+lỡ gửi yêu cầu trả hàng rồi giờ không muốn trả nữa
+rút lại yêu cầu trả hàng được không
+huy yeu cau tra hang di
+em đổi ý, em giữ lại xe
+thôi không trả nữa đâu shop
+cancel my return request
+i want to keep it after all
+rút yêu cầu đổi size kiểu gì
+bấm nhầm trả hàng rồi
+yêu cầu trả đã duyệt rồi thì còn hủy được không
+không đổi nữa thì bấm vào đâu
+lỡ bấm gửi yêu cầu trả hàng
+muốn thu hồi yêu cầu trả
+can i take back my return
+rút xong mai mốt trả lại được không
+
+[return_shipping]
+trả hàng có được hoàn phí ship không
+ai trả tiền ship khi đổi hàng
+phí giao hàng có hoàn lại không
+gửi trả thì mất phí không
+do you refund shipping?
+trả hàng ai chịu phí ship
+đổi size thì phí gửi mình trả hả
+who pays for return shipping?
+tiền ship có được hoàn lại ko
+phi gui tra hang ai tra
+mình gửi trả thì shop có thanh toán cước ko
+ship về shop tốn bn
+do i get the delivery fee back
+trả đồ mà còn mất tiền ship thì kỳ vậy
+shop có cho người tới lấy hàng trả free ko
+hoàn tiền có gồm phí vận chuyển lúc mua ko
+đổi hàng phải đóng ship 2 chiều à
+bác phải trả cước bưu điện gửi lại à cháu
+free return ko
+lỗi do shop thì ship trả ai chịu
+is there a return label
+em gửi GHTK trả về, shop hoàn lại tiền gửi ko ạ
+30k ship lúc đặt có trả lại em ko
+phí đổi hàng
+mình ở tỉnh xa, gửi về tốn lắm, shop đỡ phần nào ko
+return postage cost?
+gửi cod về cho shop đc ko
+thế tiền gửi ai lo
+khỏi mất phí ship khi đổi chứ
+will you refund shipping if i return everything
+mang ra tiệm trả thì đỡ ship, còn phí ship cũ sao
+trả 1 món trong đơn thì ship tính lại thế nào
+ship đổi trả mn hay shop chịu v
+cuoc gui lai co duoc hoan ko
+if I send it back is it on me or you
+phí gửi trả ai chịu
+who pays for sending it back
+do I have to pay to send it back?
+ship đổi ai trả
+đổi thì ai chịu ship
+ai trả ship
+ảnh ở tỉnh thì gửi về sao, ai trả phí
+phí gửi về ai lo
+từ chối thì ai chịu ship
+ko có ở gần tiệm thì gửi sao, ai trả
+gửi lại thì ai chịu phí ship
+ko phải ship đi, ship trả hàng ấy
+tóm lại ai trả
+ship tra ai chiu
+phi gui lai ai chiu
+ai chịu tiền ship
+ship tra ai lo
+phí gửi ai trả
+who covers the return cost then
+thế mất tiền ship ko
+tự trả phí ship hả
+cái vụ phí trả hàng á
+tức là mình trả hay shop trả
+còn hàng lỗi thì sao
+do I have to pay postage
+ship gửi lại ai chịu
+who pays to send it back
+ai chịu ship
+ship mình trả hả
+ship luc gui tra ai chiu
+hay là trừ ship
+hàng lỗi mà cũng trừ á
+vậy ship 2 chiều ai trả
+ship ai chịu
+who pays for sending it
+do i pay to ship it back
+and is return shipping free
+gui tra thi ai chiu phi ship
+ship tra ai tra tien
+gửi lại thì ai chịu tiền ship
+lỗi của shop thì anh ko trả ship đâu nhé, đúng ko
+gui tra thi phi ai tra
+gửi trả lại ai chịu tiền ship
+em ở Cần Thơ gửi lên thì ai trả ship
+đổi thì mình có tốn phí ko
+gửi lại thì ai trả ship
+phải gửi lại cả xe hả, phí ai chịu
+who pays for shipping them back
+ship trả về mình chịu hả
+phi gui ve ai tra
+mình ở tỉnh, gửi về tốn ai chịu
+đổi trả thì ai chịu tiền ship
+trả hàng có tốn phí không
+đổi thì mình có tốn phí không
+lỗi của shop thì mình có phải trả ship không
+gửi trả thì phí ai trả
+phải gửi lại cả hộp hả
+gui tra lai thi ai chiu phi
+gửi trả lại thì ai chịu tiền ship
+ở Đà Nẵng gửi ra thì phí ai trả ạ
+
+[faulty]
+hàng nhận bị lỗi
+giao nhầm hàng
+giao sai màu
+giao thiếu đồ
+xe bị trầy khi nhận
+mở hộp ra bị móp
+mới nhận mà hư rồi
+hàng không giống hình
+đặt cái này mà giao cái khác
+the item arrived damaged
+you sent the wrong item
+hàng nhận được bị trầy
+mũ giao tới bị nứt một đường
+the bike arrived damaged
+thiếu cái bàn đạp trong thùng
+giao nhầm màu rồi shop
+hang bi loi
+đèn sạc ko vô
+my order is missing an item
+áo bị rách chỗ đường may
+xe mới mua mà khung bị móp
+ảnh trên web màu xanh đậm sao giao màu nhạt hoắc
+bơm mới bơm 1 lần đã xì
+nhận đc hàng khác hoàn toàn với đơn
+đặt sz M mà gửi L
+wrong item delivered
+hộp móp méo, đồ bên trong bể luôn
+tui mở ra thấy có 1 chiếc găng tay, chiếc kia đâu
+khoá số ko mở được, hàng mới cứng
+sơn tróc từng mảng
+cái đồng hồ tốc độ ko lên nguồn
+bác nhận cái xe mà phanh đứt dây, thế là sao
+san pham khac voi hinh
+kính bị xước tròng
+thiếu ốc nên ko lắp được
+dây khóa kéo balo hư ngay lần đầu
+helmet strap broke after two days
+gửi thiếu quà với sạc pin
+xài được 3 hôm thì hỏng
+chất lượng ko giống mô tả, vải mỏng dính
+vành xe cong từ lúc nhận
+em đặt 2 cái mà có 1
+đồ cũ à, có vết bẩn với dấu sử dụng
+it's not the model i ordered
+hàng lỗi thì đổi sao shop
+vỡ rồi
+bị lỗi
+chuông gãy lẫy
+gửi hình cho shop ở đâu, đồ mình nhận bị hỏng
+bàn đạp giao cả 2 cái bên trái
+lốp mới có vết cắt
+the light doesn't turn on at all
+mua mũ mà xốp bên trong lõm
+xe giao tới xích bị gỉ
+thùng bị ướt, quần áo mốc hết
+shop gửi lộn đơn của ai cho mình rồi
+tem bảo hành ko có, nghi hàng giả quá
+yên rách da ngay góc
+got only half of the parts in the kit
+đơn thiếu 1 món mà vẫn tính đủ tiền
+nhận hàng thấy bể nát, chán thiệt
+cái này có được bảo hành ko, mới mua đã hư
+ko giống hình j hết
+đề sau xe mới bị kẹt ngay khi khui thùng
+mn mới khui hàng thì bình nước bị thủng
+size in trên tag khác size mặc thực tế, chắc dán nhầm
+bent wheel out of the box
+tay phanh lỏng, hàng mới mà vậy á
+minh nhan hang bi be, gio sao
+hàng tới tay thì đã đứt chỉ rồi
+món kia thì ok nhưng cái đèn bị chết
+tôi nhận xe mà khung bị xước một đường dài, làm ăn kiểu gì vậy
+còn thiếu luôn cái bàn đạp
+hey I ordered a helmet and got the wrong colour
+chuyển khoản trước hết hả, lỡ hàng móp thì sao
+lỡ giao sai màu thì sao
+I ordered a helmet but got gloves instead
+and how long till I get the right one
+xe mới giao mà vành bị méo r shop
+thùng cũng móp 1 góc
+e có chụp hình, gửi đâu
+đổi xe khác đc ko hay chỉ sửa
+đơn mình thiếu mất cái bình nước
+đặt cả gọng cả bình mà chỉ có gọng
+gửi bù hay hoàn tiền
+gửi bù thì có tính ship nữa ko
+nếu trầy lúc vận chuyển ai chịu
+shop giao nhầm size r, mình đặt M mà ra L
+ko chấp nhận đc nha
+bao lâu có cái M
+cái bơm mua tuần trc ko lên hơi
+thử 2 xe r vẫn vậy
+đổi cái mới đc ko
+rồi mang tới hay gửi
+hàng về mà hộp bị rách, găng tay dính bẩn
+cái khoá mới mua bị kẹt chìa
+hỏi bảo vệ cũng ko có
+giờ ai chịu
+có gửi lại cho em ko
+đơn 2 món mà mới nhận 1
+gửi bù cho mình dc ko
+ghé tiệm lấy cũng đc
+cái áo mặc 1 lần bung chỉ
+giặt đúng như nhãn luôn á
+đổi hay sửa
+giao thiếu cái bình
+hàng mình nhận bị móp mà nãy h bạn cứ nói chính sách đổi ý
+móp ở khung, mới khui thùng
+mình nhận đc hàng rồi mà thiếu cái bình nước
+đơn có 2 cái mà hộp có 1
+gửi bù hay trả tiền vậy
+xe giao rồi mà tay lái bị trầy sâu
+mới khui thùng
+đổi cái khác đc ko
+dat xe mau do ma giao mau den
+gio tui muon tra lay lai tien
+hỏi cả nhà ko ai nhận
+mất luôn thì có hoàn tiền ko
+if something is damaged on arrival?
+I received the wrong size gloves
+I ordered M, got S
+can you swap them
+shop giao nhầm size mũ r
+đặt M mà gửi L
+có đổi tận nơi ko
+mở thùng ra thấy khung xe bị móp
+mới nhận chiều nay
+đổi cái mới đc k
+the light i got doesnt turn on
+charged it all night
+can you replace it
+or can i drop it at the store
+don hang thieu 1 cai binh nuoc
+co gong ma ko co binh
+gui bu cho minh dc ko
+xe mới nhận mà phanh sau kêu ken két
+lỗi hay bt v
+what if one is defective
+it clicks every time i push
+my parcel arrived and the helmet is cracked
+also the bottle cage is missing
+received wrong colour
+do i get money back or exchange
+xe toi noi bi tray thi sao
+moi nhan hom qua da nut
+em ơi anh nhận hàng mà cái đèn bị nứt kính
+với thiếu luôn cái dây sạc
+shop giao nham mau roi, minh dat mau den ma nhan mau do
+don hang hom qua do
+nó kêu cọt kẹt, chảy dầu nữa
+shop ơi mình nhận nón bảo hiểm bị nứt 1 đường 😡
+hey my order arrived and theres only 1 glove in the box??
+giao nhầm màu r shop ơi, đặt đen mà ra trắng 😑
+nhận xe mà bị trầy một đường dài ở khung
+có hình nè, giờ sao
+shop giao thiếu cho mình 1 cái gọng bình
+trong đơn ghi 2 mà hộp có 1
+đèn mới nhận bấm ko lên
+sạc cả đêm rồi vẫn vậy
+hàng giao bị bể rồi
+mở ra thấy trầy hết khung
+xe mới về phuộc bị chảy dầu
+giao sai màu rồi
+giao thiếu cái đèn
+đèn mới nhận bấm không lên
+đèn mới mua sạc cả đêm không vào điện
+đồng hồ mới nhận không lên màn hình
+sạc hoài không lên
+mũ mới giao bị nứt
+xe mới giao bị trầy khung
+đặt 2 món mà giao có 1
+hộp thiếu ốc
+giao thiếu phụ kiện
+trong hộp thiếu pin
+bơm mới mua dùng 1 lần là hư
+mới nhận hôm qua mà xì lốp
+den moi nhan bam ko len
+the light i received does not turn on
+one item is missing from my parcel
+thử hoài không được
+mở thùng ra thiếu mất cái bàn đạp
+shop giao thiếu đồ
+trong thùng thiếu 1 món
+giao thiếu phụ kiện rồi shop ơi
+mo thung ra thieu mat cai ban dap
+giao thieu do roi
+đèn mới nhận bật không lên
+there's a part missing from the box
+tôi nói là shop giao thiếu
+shop giao thiếu chứ không phải mua mới
+minh vua nhan xe, cai vanh bi mop mot cho
+voi dat mau den ma giao mau xam
+lỡ tới nơi mà móp vành thì tính sao
+shop giao nhầm r, mình đặt mũ trắng size M mà nhận cái đen size L
+toi mo thung ra thieu mat cai ban dap
+thung con nguyen bang keo, toi co quay video luc mo
+Ghi đông lắp ngược. Bánh trc lắp lỏng đề nghị qua ráp lại cho tôi
+Xe đề có 7 nất chỉ sử dụng 3 nất . Yên xe bên trong có 2 3 đầu nhọn nhô lên , gây rách yên .
+Xe tốt nhưng lắp ráp xe ko tốt lắm. Phải nhờ thợ ngoài chỉnh xe chạy mới ổn
+tổng thể thì ok nhưng mà bàn đạp mới nhưng đạp bị kêu như là hư ổ bi
+Xe mới mua nhưng phanh trước khi bóp phát ra tiếng kêu kẹt hơi khó chịu, bộ đĩa đang đi bình thường tự nhiên ko sang được đĩa lớn nhất, mang ra quán sửa nhưng sang đĩa vẫn khó hơn lúc mới mua xe về. Định ra dmx bảo hành mà phải gửi đi lâu nên ra quán sửa cho Nhanh
+Xe vừa lấy được 30p tối ko kiểm tra kỹ được bóc ra thì thấy vết xước đạp thì bàn đạp kêu kẹt kẹt mong nhân viên giải quyết giúp
+Xe đẹp, đi êm cơ mà mới đi đc 1 tuần đã han gỉ ốc với phuộc rồi. Đmx k tra dầu vào những chỗ này hay sao
+Xe chạy okay, đèn led tặng kèm ko chạy
+ủa cho mình hỏi xe đạp này là phuộc lò xo mà mang về nhúng mãi không được mở ra xem bên trong có lò xo đâu đâu
+Xên đứt bà lần rùi.xe máy triệu bạc mà giống như đồ mũ vậy.ko dám mua lần nữa.
+Xe đẹp, mà sài vừa 3 tháng thôi thì dây xích đã đứt lìa. Không biết liệu các bộ phận khác có độ bền giống dây xích không. Cảm thấy tiếc và lo lắng.
+mới nhận xe hôm qua hôm nay đi thử kêu lạch cạnh do bi trục giữa . hôm trc mua con 26inh ok ngon không lỗi hôm sau mua con 24inh lỗi
+Nhân viên lắp ráp rất tệ Xe lỏng lẻo tôi phải mang ra quán nhờ xiết lại. Bàn đạp của xe đi kêu lọc xọc. Giờ không biết bảo hành kiểu gì.
+Chất lượng thì tốt nhưng phụ kiện theo xe không đúng
+Xe quá kém, ngã cái là gãy phanh, bàn đạp không đúng ren đạp dc mấy cái là rớt
+
+[fitted_parts]
+phụ kiện gắn rồi có trả được không
+đồ xưởng lắp rồi muốn trả
+đèn đã lắp vào xe thì đổi được không
+lắp rồi mà không ưng có tháo ra trả lại được không
+can I return a part that is already fitted?
+cái yên xưởng gắn rồi có trả lại được ko
+lắp xong đèn mà ko ưng, hoàn được không
+can i return a part after your mechanic installed it?
+phuộc thay rồi đạp ko thích, đổi lại đồ cũ đc ko
+ghi đông shop ráp vô rồi giờ muốn đổi
+baga đã lắp lên xe có trả dc ko
+phu tung lap roi co tra duoc khong
+thợ thay bộ đề xong em thấy ko hợp, trả ạ
+already fitted pedals, can i send them back
+lốp mới thay hôm qua muốn đổi loại khác
+gắn chắn bùn rồi nhìn xấu quá, tháo ra trả được ko
+đồ đã lắp vào xe thì có được đổi ko shop
+bác thay chuông mới ở xưởng rồi, giờ không thích trả được không
+the rack is on my bike now, is it still returnable?
+tay nắm dán vào rồi có hoàn ko
+tháo ra còn mới nguyên thì nhận lại ko
+pô tăng ráp xong mới thấy dài, đổi ngắn hơn đc hok
+xích thay rồi trả lại hoàn tiền được chứ
+phụ kiện gắn tại tiệm muốn trả thì sao
+chân chống lắp rồi nhưng con ko cần nữa
+return policy for installed parts
+yên xe lắp chạy thử 2 hôm đau mông, đổi được ko
+tiền công lắp có hoàn khi trả linh kiện ko
+thế lắp rồi thì sao
+mình tự lắp ở nhà rồi giờ trả được ko
+bình nước với gọng đã bắt vít lên khung, còn đổi ko
+khóa gắn khung rồi mà ko vừa, hoàn lại nha
+i had a new saddle put on and want a refund
+đã gắn lên xe
+mới ráp giỏ xe xong đổi ý
+hôm trước thợ gắn cho cái đề sau mới, giờ tui muốn trả lại
+vậy là ko hoàn tiền à??
+thợ lắp cái yên mới cho mình rồi mà ngồi đau quá
+mới đi có 2 hôm
+thế đổi cái khác thì tính thêm tiền lắp à
+trả lại luôn cái baga đc ko
+yên xe mình thợ lắp hôm trước ngồi đau quá, trả lại đc ko
+mới đi có 2 lần
+thế tiền công lắp có đc hoàn ko
+không trả đc thì đổi cái khác đc ko
+lap xong ko ung tra dc ko
+ke ca chua di lan nao?
+xưởng mình lắp luôn á
+pedal xưởng lắp rồi mình trả lại đc ko
+mới đi 1 lần
+tháo ra còn mới nguyên
+nếu nó lỗi thì sao
+công lắp có hoàn ko
+lop moi thay o xuong muon tra
+ko hop mau
+doi loai khac dc ko
+xưởng thay yên mới cho mình mà ngồi ko thích
+hoàn tiền đc ko
+mới có 1 ngày thôi mà
+nếu mua online r xưởng chỉ lắp thì sao
+mua ghi đông nhờ xưởng gắn, gắn xong thấy ko hợp
+thế mua về tự lắp thì trả đc?
+ko muốn lắp nữa, trả baga đc ko
+ur workshop put new pedals on my bike last week, i want to return them
+but they're basically new
+workshop already installed the fenders tho
+so no return at all?
+Thợ lắp cái yên mới cho tui rồi mà ngồi đau quá, trả lại được hông
+Mới lắp hôm qua hà
+Vậy đổi cái khác được hông
+yen moi lap o xuong minh, muon tra lai
+bo vua lap o xuong bi long, muon tra lai tien
+ghi dong do tho bao hop ma ko hop
+Mà pedal thợ gắn rồi em trả được hông
+bữa mình nhờ xưởng gắn cái yên mới, đi đau mông quá trả lại được không
+thợ lắp rồi nhưng mới đi có 2 hôm à
+cái phuộc xưởng thay cho tui tuần trước, giờ tui không ưng, hoàn lại được không
+yên mà nhờ shop lắp rồi thấy ko hợp thì trả đc ko
+nếu thợ lắp pedal r mà e đổi ý thì trả đc ko
+tuan truoc tho lap cho cai baga, ve thay vuong got chan, tra lai dc ko
+mua rồi nhờ thợ shop gắn luôn đc ko
+lỡ gắn xong ko ưng thì trả lại đc ko
+lỡ gắn xong không ưng thì trả lại được không
+nhờ gắn xong không ưng thì trả được không
+còn cái yên thợ bên shop lắp lên xe rồi, ngồi đau quá muốn trả
+nho tho lap luon ma van keu thi tra ma phanh lai dc ko
+
+[warranty]
+bảo hành bao lâu
+xe có bảo hành không
+hư trong thời gian bảo hành thì sao
+bảo hành ở đâu
+bảo hành khung mấy năm
+bao hanh may nam
+how long is the warranty?
+con này bảo hành mấy năm
+chính sách bảo hành sao shop
+khung bảo hành trọn đời hả
+pin bảo hành bao nhiêu tháng
+mũ có được bảo hành ko
+đèn hư thì đổi được không
+bị lỗi thì làm sao
+nứt khung có được đền ko
+mua ở sg đem ra hn bảo hành được không
+cần giữ hóa đơn để bảo hành ko
+mất phiếu bảo hành thì sao
+những gì không được bảo hành
+tự độ thêm đồ thì còn bảo hành không
+ngã xe móp khung có tính không
+sơn tróc có bảo hành ko
+bh bao lâu vậy
+bh ntn
+cái đầu tiên bảo hành sao
+con đó bh mấy tháng
+chiếc thứ hai có bảo hành động cơ ko
+đồng hồ gps chết nguồn thì gửi đâu
+1 đổi 1 trong bao ngày
+hàng lỗi có đổi trả bảo hành không
+thời gian sửa bảo hành lâu ko
+sang tay cho người khác còn bảo hành chứ
+phuộc chảy dầu có được lo không
+bao hanh the nao
+xe bi loi co duoc sua mien phi ko
+what's the warranty
+how long is the guarantee on the frame
+does warranty cover the battery
+what happens if it breaks after a month
+is crash damage covered
+bác mua về lỡ trục trặc thì ai chịu
+em hỏi bảo hành của Canyon mua bên shop với ạ
+có gói bảo hành mở rộng không
+hết hạn bảo hành rồi sửa có tốn nhiều ko
+pin chai thì bảo hành ko sh
+xe mới thì xích với phanh kêu suốt, mang qua bảo dưỡng free ko
+mua khoá số mà quên mã thì bảo hành đc ko
+bảo hành mấy năm vậy em
+dọc đường hỏng thì bảo hành ở đâu
+is the frame warranty lifetime
+bảo hành mấy tháng
+lỡ té móp thì bảo hành ko
+bảo hành pin mấy năm
+xe mua bên shop 3 tháng mà líp kêu
+còn bảo hành ko
+mất hoá đơn r thì sao
+mang ra chi nhánh nào cũng đc à
+mua đc 5 tháng
+pin có đc bảo hành ko
+còn bảo hành thì ai trả tiền
+ai chịu, e trả r mà
+cho minh hoi bao hanh khung bao lau
+ủa vậy bánh xe có đc bảo hành ko
+pin hư thì bảo hành sao
+khung bảo hành mấy năm
+hư dọc đường thì bảo hành ở đâu
+2 mon nay bh may thang
+xe mua bên shop bị nứt khung thì có bảo hành ko
+mình mua 8 tháng r
+cái đó đc bảo hành ko
+có cần mang hoá đơn ko
+cái đèn đó bảo hành bao lâu
+đèn mua 2 tuần đã ko sạc đc
+gửi bưu điện hay mang qua
+shop co bao hanh do dien cua xe tro luc ko
+pin thi may nam
+dinh nuoc mua hu co tinh ko
+mua bên shop mới 1 tháng
+vậy có tốn tiền ko
+có đc bảo hành ko
+xe mua 8 tháng bị nứt chỗ hàn, còn bảo hành ko
+khung bh mấy năm
+mất hoá đơn r
+dong ho gps bao hanh bao lau
+vo nuoc co dc bh ko
+pin xe trợ lực có bảo hành ko
+mua từ năm ngoái
+giờ đi đc có 20km là hết
+kiểm tra có tốn tiền ko
+líp xe kêu lạch cạch, bảo hành chứ
+mình có tự tra dầu
+tự sửa thì mất bh ko
+xích đứt sau 2 tuần, ai chịu
+xe mua ở shop luôn
+nếu gãy khung thì bảo hành ko
+battery warranty?
+warranty how many years
+does it cover if i crash
+Bảo hành mấy năm dợ
+minh hoi bao hanh khung xe
+the con phu tung
+mu bao hiem vo roi co bao hanh ko
+bao hanh may thang
+gay thi co bao hanh ko
+pin bao hanh bao lau
+Bảo hành của shop tính từ ngày mô
+Mất phiếu rồi thì răng
+Đứt xích có được bảo hành khôn
+Bảo hành có tính rỉ sét khôn
+khung gãy thì đc bảo hành mấy năm
+pin với motor bảo hành riêng hay chung
+does the warranty still apply if I move back to Australia with it
+hư pin thì bảo hành sao
+vậy có được bảo hành không
+pin bảo hành bao lâu
+does the battery have warranty
+đi xa vậy hỏng dọc đường có bảo hành ko
+pin bảo hành bao lâu vậy
+whats the warranty on the frame
+có bảo hành chính hãng ko
+cái này đc bảo hành ko hay đổi mới
+mất phiếu bảo hành thì có còn đc bảo hành ko
+có bảo hành chính hãng không
+bảo hành chính hãng mấy năm
+đèn này bảo hành bao lâu
+hư thì bảo hành ở đâu
+pin bảo hành riêng hay chung vs xe
+bảo hành thế nào
+tiền công thì có bảo hành ko
+bảo hành đứng tên ai
+khung gãy thì ai bảo hành, bảo hành mấy năm
+how long is the battery covered
+Xe cụ mua năm nào còn bh không ạ
+
+[see_order]
+xem lại đơn hàng ở đâu
+mua không có tài khoản thì xem đơn sao
+tìm mã đơn hàng ở đâu
+lịch sử mua hàng xem chỗ nào
+không nhận được email xác nhận đơn
+how do I find my order without an account?
+xem đơn đã mua ở đâu
+where can i see my past orders?
+ko có tài khoản thì xem lại đơn kiểu gì
+đặt xong không thấy mail xác nhận
+quên mã đơn rồi
+xem lich su mua hang
+mã đơn hàng tìm ở đâu
+mua ko đăng nhập giờ tra đơn sao
+i didn't get a confirmation email
+bác muốn xem lại hồi trước mua những gì
+mất mã đơn, chỉ còn sđt có tìm được ko
+mục đơn hàng nằm chỗ nào trên web
+đặt hàng rồi mà hộp thư trống trơn
+lost my order number
+cho mình coi lại cái xe mua năm ngoái giá bn
+đăng nhập vào ko thấy đơn cũ đâu
+em đặt bằng khách vãng lai, giờ xem ở đâu ạ
+how to view order history
+shop gửi lại email xác nhận được ko
+đơn cũ
+tìm lại biên nhận đơn hàng
+guest checkout, how do i find my order
+sao trong tài khoản trống không, mình có mua mà
+xác nhận đơn gửi qua sms hay mail
+tui lỡ tắt trang, ko biết mã đơn là gì
+làm sao biết mình đặt thành công chưa
+chua nhan duoc mail xac nhan
+tra cứu đơn không cần đăng nhập
+xem chi tiết đơn đã đặt ở đâu
+nhập sai email nên ko nhận đc xác nhận, xem đơn sao
+where's the order lookup page
+muốn mua lại đúng món lần trước, xem ở đâu
+check lịch sử đơn
+mail xác nhận bao lâu thì tới
+is there a way to see what size i ordered before
+ko nhan dc mail xac nhan luon
+vậy sao xem đơn cũ của tui
+tk mình xem lại đơn cũ ở mục nào
+mình đặt không đăng nhập thì xem đơn ở đâu
+cũng ko nhận đc email xác nhận luôn
+liệu đơn có vào chưa
+mã đơn mình ko nhớ
+có đơn lạ mà mình ko đặt
+vậy sau này tra đơn kiểu gì
+lich hen cua minh may gio nhi
+minh ko nhan dc mail xac nhan
+xem lai o dau
+ý là đơn mình đặt giùm á
+mail xác nhận gửi vào mail ai
+mình ko thấy mail nào hết
+rồi muốn xem lại lịch thì vào đâu
+đơn đặt bằng mail đó thì sao
+có mất đơn ko ạ
+mình xem data đơn cũ của mình ở đâu
+hôm đó đặt ko đăng ký
+cũng ko thấy mail xác nhận
+ko tạo thì theo dõi đơn kiểu gì
+hello, I ordered a helmet two days ago and got no email
+checked spam already, nothing
+I didnt make an account, can I still find it?
+ko đăng ký thì sau xem đơn ở đâu
+mấy đơn cũ có mất ko
+mình cần xem lại đơn tháng trước để bảo hành
+dat hang xong khong thay mail xac nhan
+hay la go sai mail
+sua lai dc ko
+vay don co bi huy ko
+tra kiểu gì
+ko nhớ mã đơn
+xem ở đâu
+mà mình ko đăng ký tk
+cũng ko thấy mail nào
+i didnt make an account tho
+where can i check
+thế đơn cũ xem đâu
+vậy xem đơn kiểu gì
+nên ko có mail xác nhận đơn
+đơn có bị mất ko
+i didnt get any confirmation email
+i ordered without an account
+where do i see my old orders
+then how does SHE check it
+minh dat roi ma ko thay mail xac nhan
+ko co tk thi xem don o dau
+roi theo doi don o dau
+Mua xong coi lại đơn chỗ nào
+Đơn đó tui coi ở đâu
+Hổng thấy gì hết trơn
+xem lai don do o dau
+Đơn cũ tìm lại được khôn
+Thế mất đơn thì xem lại ở đâu
+Chú không có tài khoản
+mình đặt ko đăng ký tài khoản thì xem lại ở đâu
+mà mail xác nhận cũng ko nhận đc luôn á
+vào đc rồi, muốn xem mấy đơn hồi năm ngoái thì bấm đâu
+mà đơn hồi trước mua ko đăng nhập có hiện trong đó ko
+xem lại mấy đơn cũ của mình ở chỗ nào
+xem lại đơn ở đâu, mình ko thấy mail xác nhận
+the sau nay xem don kieu gi
+i checked out as guest, where can i see it
+minh chi muon xem cai don hom truoc thoi
+hoa don cu cua minh xem o dau
+mình đặt ko có tài khoản thì xem đơn ở đâu
+cũng ko thấy mail xác nhận luôn
+xem lại đơn cũ ở đâu để lấy mã
+mình đặt bằng sđt của mình thì xem lại đơn kiểu gì
+xem lại đơn hôm trước ở đâu
+mình chỉ muốn xem cái đơn hôm trước thôi
+minh chi muon xem lai cai don hom truoc
+lịch sử mua hàng coi ở đâu
+không thấy mail xác nhận đơn
+mua không tạo tài khoản thì xem đơn ở đâu
+không thấy email xác nhận đơn
+mà mình mua không đăng nhập thì xem lại đơn ở đâu
+vào đc rồi, xem lịch sử mua ở mục nào
+can I see the data of my past orders somewhere?
+mà mình ko có nhận đc mail nào hết, cũng ko đăng ký tk
+vào đc rồi, xem đơn cũ ở chỗ nào
+
+[emails]
+đặt xong có mail xác nhận không
+sao mình không nhận được mail nào
+khi nào giao thì shop có báo mail không
+web sẽ gửi email những gì
+có nhắn tin báo khi hàng về không
+hủy đơn có gửi mail không
+hoàn tiền xong có báo cho mình biết không
+co gui mail nhac lich hen ko
+will i get an email when it ships
+did you send me a confirmation
+gửi mail cho em xin cái bill
+mail vào hộp thư rác hả shop
+sao chưa có thư báo đã gửi hàng
+nhận thông báo qua điện thoại được không
+đăng ký nhận tin khuyến mãi ở đâu
+
+[password]
+quên mật khẩu
+không đăng nhập được
+đổi mật khẩu ở đâu
+mất tài khoản
+không nhận được email đặt lại mật khẩu
+đổi email tài khoản
+I forgot my password
+can't log in
+quên mật khẩu rồi
+mình ko đăng nhập được
+mail đặt lại mk ko thấy gửi
+dang nhap ko vao
+em muốn đổi email đăng nhập
+reset link doesnt work
+tài khoản báo sai pass hoài
+link đổi pass hết hạn rồi shop
+how do i create an account
+bác muốn lập tài khoản mà không biết làm
+acc mình bị khóa
+log in ko đc
+ko nhận được mã xác nhận
+can i change my email address on my account
+chờ mãi ko thấy thư khôi phục
+tui nghĩ có người xài ké tài khoản tui
+xóa tài khoản giúp mình
+email cũ mất rồi làm sao lấy lại nick
+password reset please
+tạo acc
+mình nhập đúng mk mà nó cứ đá ra
+i never got the reset email
+quen mat khau va khong nho email
+đổi tên hiển thị trong tài khoản
+em check spam rồi vẫn ko có mail reset
+cho xin lại mật khẩu
+mật khẩu cần mấy ký tự v
+can't sign in on my phone
+đăng xuất khỏi mấy máy khác được ko
+nick mình đâu mất tiêu
+thế bấm quên mật khẩu rồi làm gì nữa
+vô tài khoản không được, cứu
+bấm gửi lại mà ko thấy gì hết trơn á
+mình đổi mật khẩu tài khoản ở đâu vậy
+quên pass nick web rồi, lấy lại sao
+đăng nhập báo sai mật khẩu hoài à
+e quên mật khẩu r
+bấm quên mk mà ko thấy mail
+xem spam cũng ko có
+mk tài khoản đổi ở đâu z
+mình nghi có ng vào tk của mình
+nó có lấy đc thẻ của mình ko
+sao mình ko đăng nhập đc
+nó bảo sai mật khẩu mà mình nhớ đúng
+giờ ko nhận đc gì hết
+mình quên password tài khoản r
+ko thấy mail gửi về luôn
+đổi đc email đăng nhập ko
+it says wrong password when i try the old one
+reset email never came
+quên mật khẩu r shop
+cháu ơi cô đổi mật khẩu không được
+nó báo sai mật khẩu cũ
+cô quên mất cái cũ rồi
+tk của mình ko đăng nhập đc
+email đúng r mà
+ma xac nhan ko ve mail
+how do I reset my password
+the link has expired
+quên mật khẩu r làm sao
+ko nhận đc mail
+xem cả spam r
+hay mình đổi mail khác
+mail cũ mất luôn r
+ko dang nhap dc
+bao sai mk
+link het han roi
+gui lai cai moi
+mình ko vào đc tài khoản
+quên luôn dùng mail nào
+sửa mail đc ko
+tk mình bị ai vào đổi mk
+lấy lại kiểu gì
+cant log in
+forgot my pw
+the reset email never came
+quên mật khẩu rồi shop
+bấm lấy lại mà ko thấy mail đâu
+sao đăng nhập ko được, cứ báo sai
+mình quên mật khẩu tài khoản của mình, lấy lại sao
+how do I change my password
+minh co tk r ma quen mat khau
+bam quen mk ma ko thay mail ve
+dang nhap ko dc, bao sai mat khau hoai
+can i reset my password from my phone
+mk quên mật khẩu đăng nhập rồi
+bấm quên mk mà ko thấy mail gửi về
+quên mật khẩu tài khoản của mình rồi, cấp lại sao
+how do i change the password on my account
+tài khoản mình bị khoá, mở lại giúp
+bấm quên mật khẩu mà không thấy mail
+quên mk mà mail không về
+email đặt lại mật khẩu không tới
+tài khoản mình bị khóa, mở lại giúp
+quên mật khẩu đăng nhập rồi làm sao
+ko thấy mail gửi về
+mat khau tai khoan cua minh bi sai hoai, doi lai o dau
+quên mật khẩu rồi sao vào đc
+ko thấy mail gửi về, check spam rồi
+mình quên mật khẩu tài khoản của mình, lấy lại kiểu gì
+
+[social_login]
+tạo tài khoản thế nào
+làm sao tạo tài khoản
+đăng ký mà báo email đã tồn tại
+đăng nhập bằng google được ko
+sign up not working
+sđt đăng ký đổi rồi, cập nhật tài khoản sao
+hay e đăng ký nhầm mail nhỉ
+e lỡ đăng ký sai email
+tra bằng sđt giúp đc ko
+mình đăng ký gõ nhầm mail
+đăng nhập bằng sđt đc ko hay phải email
+đăng nhập bằng số điện thoại được không
+đăng nhập bằng google được không
+dang nhap bang facebook dc ko
+có đăng nhập bằng số điện thoại không
+sao không thấy nút google
+login with google
+sign in with facebook possible?
+tạo tài khoản kiểu gì
+đăng ký tài khoản ở đâu shop
+tao tai khoan moi sao a
+đăng nhập bằng zalo được không
+em chưa có tài khoản
+how do i sign up
+dùng tài khoản apple đăng nhập được không
+đăng ký có mất phí không
+đăng nhập ở chỗ nào vậy
+
+[account_change]
+đổi email tài khoản được không
+xóa tài khoản giúp em
+xoa tai khoan cua toi di
+đổi số điện thoại trong tài khoản
+đổi tên hiển thị ở đâu
+em muốn đổi mail khác
+delete my account
+change my email address
+muốn đổi mật khẩu
+doi pass o dau
+sửa thông tin cá nhân chỗ nào
+xóa hết dữ liệu của mình trên web
+em đổi email rồi mà vẫn thấy email cũ
+đăng xuất chỗ nào
+
+[phone]
+cho xin số điện thoại
+số hotline là bao nhiêu
+shop có zalo không
+facebook của shop là gì
+gọi cho shop bằng số nào
+inbox ở đâu
+what's your phone number?
+shop có zalo ko
+fb của shop là gì
+xin mail liên hệ
+so hotline
+mình muốn gọi nói chuyện trực tiếp
+ib zalo được ko, sđt nào
+bác khó gõ chữ, cho bác số để gọi
+do you have a facebook page
+tổng đài
+sđt chi nhánh sg
+email address for support?
+kết bạn zalo sao
+fanpage tên gì vậy
+số đt cửa hàng hà nội nè
+gửi ảnh qua zalo nào
+can i contact you on whatsapp
+liên hệ kiểu gì
+có người thật nghe máy ko, cho số
+xin info liên lạc
+mail shop
+hotline mấy h trực
+insta hay tiktok của shop có ko
+alo cho ai được
+so zalo shop bao nhieu
+cho e cái số vs ạ
+how can i reach a human by phone
+số của xưởng
+shop có tổng đài miễn phí không
+số hotline là gì
+cho mình xin zalo người phụ trách
+gửi số zalo mình hỏi thêm
+vậy liên hệ số nào
+số tiệm sg bn e gọi báo
+thôi để mình gọi shop, số nào
+số đt đâu
+what's the phone number
+em gửi ảnh ck qua zalo đc ko
+cho so dien thoai shop
+thoi cho sdt cua hang
+ok vậy zalo shop là gì
+gọi ai đc ko
+cho số zalo đi
+thôi anh gọi điện đc ko, số nào
+có zalo ko gửi đây
+cho sdt cua hang
+số nào
+gọi số nào
+gửi sđt người phụ trách
+số shop là gì
+để mình gọi, số mấy
+ur phone number pls
+u have zalo or whatsapp?
+whats the hotline
+Cho ông xin số điện thoại để ông gọi
+Cho em xin cái zalo của shop với ạ
+Rứa có phây búc không
+cho sdt ng phu trach di
+so dt cua xuong la gi
+v goi so nao
+Đưa số điện thoại đây
+cho xin facebook coi thu
+Cháu đọc cho chú số điện thoại cửa hàng
+có số zalo ko để mình nhắn
+cho xin sđt gọi cho nhanh
+có fb ko mình inbox hỏi trước
+is there someone I can message on whatsapp or zalo
+cho số điện thoại xưởng đi
+gửi mình hotline với
+có zalo ko gửi mình số
+shop có sđt gọi báo ko
+shop co fb page ko gui minh link
+cho sđt cửa hàng đi mình gọi cho lẹ
+is there a number i can call
+shop có fb không
+có fb ko
+cho xin link fb
+shop co fb page ko
+fanpage của shop là gì
+có zalo ko add mình với
+có nhóm zalo không
+có instagram không
+gọi điện cho shop số nào
+có messenger không để mình nhắn
+có số điện thoại để gọi không
+co zalo ko
+cho xin sđt để trao đổi thêm
+cho xin zalo mình gửi hình qua
+cho mình số người phụ trách báo giá
+
+[store_stock]
+cửa hàng nào còn hàng
+cửa hàng Hà Nội còn chiếc này không
+xem tồn kho ở đâu
+chi nhánh Sài Gòn có mẫu này không
+ra cửa hàng có xe để xem không
+which store has it in stock?
+chi nhánh Hà Nội còn hàng không
+ở Sài Gòn có con này ko
+cửa hàng nào còn
+bên HCM còn size M ko
+ngoài hà nội có sẵn để xem không
+quận 7 có chỗ nào xem xe ko
+tiệm gần Cầu Giấy có không
+store nào có chiếc này
+con đó đang nằm ở shop nào
+mình ở Thủ Đức, ghé đâu xem được
+tới cửa hàng là có sẵn mang về luôn hả
+cái màu đen ấy còn ở kho Hà Nội ko
+chiếc thứ hai bên sg còn không
+cái đầu tiên chi nhánh nào có
+nhà ở Đống Đa thì qua đâu coi
+hàng này trưng ở đâu
+muốn ra tận nơi ngó thì đến chỗ nào còn
+bên trong Nam có bán tại tiệm ko
+ngoài Bắc còn cái nào không
+2 cơ sở đều có hay chỉ 1
+shop Gò Vấp có ko
+Bình Thạnh có chi nhánh nào còn mũ này không
+hn còn k
+sg co khong
+tphcm con may cai
+cua hang ha noi con xe nay khong
+chi nhanh nao con size S
+o dau co san de xem
+ra shop xem truc tiep duoc khong, shop nao con
+bác ở Long Biên, muốn biết tiệm Hà Nội có con đó chưa
+chị qua lấy tại tiệm Sài Gòn trong chiều nay được không, còn hàng chứ
+xưởng có sẵn lốp này không
+mình đến thẳng showroom có áo này ko
+thanh xuân có ko em
+quận 1 còn hàng hông
+is it available at the Hanoi store
+can i see it in Ho Chi Minh City
+do you have this in your Saigon shop
+is there one on display in Hanoi
+can I pick it up in store today
+đà nẵng không có shop thì hàng nằm ở đâu
+vô Sài Gòn chơi tiện ghé, ở đó còn mẫu này khum
+kho nào còn hàng vậy ạ
+tiệm nào gần Tân Bình có sẵn
+q10 còn ko hay phải đặt online
+tiệm cầu giấy có sẵn hàng ko
+còn hàng ở cửa hàng hà nội ko
+con này còn ở chi nhánh q.mấy á
+cn Thủ Đức còn ko
+sz đó ở Hà Nội có xe ko
+Q7 có sẵn ko để ghé lấy
+cn cầu giấy còn hàng ko
+sz 54 còn ở sg ko
+is it in stock in Hanoi
+còn hàng ở hcm ko hay hn mới có
+thôi cửa hàng HN có đèn sẵn ko
+cái đầu tiên còn hàng ở hcm ko
+ở cửa hàng Hà Nội có sẵn để coi ko
+is it in stock in Saigon
+cai do con o kho hcm ko
+2 tiệm tiệm nào có
+còn hàng ở đó ko
+cửa hàng sài gòn còn size đó ko
+chi nhánh hcm có sẵn ko để chiều chị ghé
+cua hang hn con hang ko
+is it in stock at the saigon store
+cn tphcm còn hàng ko
+any of those at the hanoi shop now?
+do u have it in saigon maybe
+which store has the bike now
+is the marlin 5 in stock in hanoi
+saigon?
+con marlin ở đó còn hàng ko ạ
+Cái nớ còn hàng ở Hà Nội khôn, mũ bảo hiểm màu trắng
+Rứa còn Sài Gòn
+Shop còn hàng cái bình nước 750ml ở chi nhánh SG khum
+Còn gọng bình thì sao
+Còn đủ 12 cái size M ở HN hông
+chi nhanh nao co con do de e ra coi
+Tui hỏi xe có hàng ở tiệm Hà Nội khôn
+Con Trek FX màu xám nớ
+chi nhánh HN có sẵn để qua lấy luôn ko
+tiệm ở Sài Gòn còn hàng hông để tui chở nó qua
+ghé tiệm HN mua được hết luôn chứ
+bên đó còn size S ko
+does the Hanoi shop have a large one
+cơ sở Hà Nội còn không ạ
+chi nhánh sg còn size đó k shop
+store nào còn size L v
+cn q nao o sg con hang
+does the saigon store have them
+còn ở HN hay SG
+con đầu tiên ở hcm còn hàng k
+hà nội có sẵn con contend ko
+chi nhánh q mấy ở sg còn
+size S cửa hàng nào còn
+sài gòn có sẵn để ngồi thử ko
+hcm co san ko hay phai cho
+sài gòn có sẵn để xem không
+hà nội còn con này không
+chi nhánh nào còn hàng
+ở hà nội còn hàng để qua xem luôn ko
+quận mấy ở sg còn hàng
+e có đứa bạn đang ở HN, ngoài đó còn hàng ko để nó lấy giùm
+is the cheap one available at the hanoi shop
+
+[restock]
+khi nào có hàng lại
+hết size rồi, bao giờ về
+bao giờ hàng về
+báo mình khi có hàng nhé
+sắp có mẫu mới chưa
+đặt trước mẫu chưa về được không
+when will it be back in stock?
+bao giờ có hàng lại
+khi nào về hàng vậy
+hết rồi thì chừng nào có
+size M bao giờ về
+màu đen có nhập thêm không
+con đó hết hàng hả, đợi được không
+có hàng thì báo mình nha
+nhắn em khi nào về
+đăng ký nhận tin khi có lại được ko
+để lại số, có hàng gọi anh
+mẫu mới bao giờ ra
+bên mình sắp có đời 2027 chưa
+có lô mới chưa shop
+đợt hàng sau khoảng tháng mấy
+cái đầu tiên chừng nào restock
+chiếc thứ hai hết thì có về nữa không
+tết này có về thêm ko
+chờ bao lâu nữa mới có
+ngưng bán luôn hay sẽ nhập lại
+còn về không hay hết vĩnh viễn
+đặt trước được không khi hàng chưa về
+hàng mới có gì chưa
+dạo này có xe nào mới về ko
+khi nao co hang lai
+bao gio ve them vay shop
+het roi a, chung nao co
+co hang bao minh voi
+mau moi ve chua
+khi nào trek ra mẫu mới ở shop mình
+can you notify me when it arrives
+any new models coming soon
+will you restock the small size
+rứa khi mô có lại
+hóng con này quá, bao lâu nữa vậy
+túi treo khung còn hàng ko, khi nào về
+model 2026 bao giờ về
+het thi bao gio ve
+đời mới bao giờ về
+hết hàng thì khi nào có lại
+ko có thì đặt bao lâu về
+xe trek nay co model 2027 chua
+còn đời mới hơn sắp về ko
+hết hàng màu be rồi hả, bao giờ về
+het a, bao h co lai
+chừng nào có lại
+ơ mà nó báo hết size
+nhắn mình khi về nhé
+hết size thì bao giờ có lại
+hết màu đó thì khi nào về
+that bike in size S is sold out, when is it back
+can u tell me when it arrives
+new 2027 models coming?
+con brompton mau den het hang roi ha shop
+bao gio co lai
+co mau moi nam sau chua
+co hang ve thi bao minh qua zalo dc ko
+Con Giant Escape chừng mô có lại rứa
+Khi nào về thêm màu xanh z
+Anh ơi mẫu mới năm ni về chưa
+Trek có con chi mới khôn
+Chừng mô về tới Vinh
+Hết thì khi mô có
+size L hết rồi à, bao giờ có lại
+à mà size đó hết hàng, bao giờ về
+bên mình chừng nào có mẫu 2027
+size XS khi nào có lại
+màu xanh rêu hết hàng r, bao giờ có lại
+mẫu brompton mới khi nào về
+con trek fx hết size M rồi, khi nào có lại shop
+con domane al 2 size 54 hết hàng rồi, bao giờ có lại
+có báo mình khi hàng về ko
+size L hết thì khi nào về
+khi nào có mẫu 2027
+size XS khi nào về
+bao giờ có màu đen lại
+hết màu tím r à, bao giờ có lại
+hết size rồi thì bao lâu mới về
+hết hàng rồi à bao giờ về
+
+[reviews]
+đánh giá sản phẩm ở đâu
+viết review cho xe đã mua kiểu gì
+danh gia san pham sao shop
+xe này có ai đánh giá chưa
+sao mình không viết đánh giá được
+khách mua rồi nhận xét thế nào
+con này được mấy sao
+how do i leave a review
+any reviews for this bike
+xóa đánh giá của mình được không
+sửa lại nhận xét được không
+đánh giá trên web có thật không
+chưa mua có đánh giá được không
+mình muốn chê con này
+đánh giá có đăng ảnh được không
+
+[voting]
+trang bình chọn là gì vậy
+bình chọn sản phẩm mới ở đâu
+vote cho mẫu xe sắp về
+binh chon sao ko bam duoc
+sao nút bình chọn bị mờ
+khi nào mở bình chọn
+what is the launch page
+how can i vote
+đăng xe mình tự ráp lên web được không
+bầu cho mẫu này kiểu gì
+xe khách tự ráp đăng ở đâu
+sắp mở là khi nào
+bình chọn có được quà không
+sản phẩm sắp ra mắt xem ở đâu
+
+[usd_prices]
+giá này bằng đô là bao nhiêu
+xem giá usd ở đâu
+gia do la dc ko
+sao giá có dấu ngã ngã đằng trước
+dấu ≈ trước giá là sao
+trả bằng đô được không
+price in dollars please
+can i pay in usd
+what exchange rate do you use
+tỷ giá hôm nay bao nhiêu
+giá này gồm thuế chưa
+giá có VAT chưa shop
+giá quy đổi là sao vậy
+sao giá web hãng khác giá shop
+đổi web sang tiếng anh chỗ nào
+switch to english
+chuyển giá sang usd
+is tax included
+
+[genuine]
+hàng có chính hãng không
+xe sản xuất ở nước nào
+có giấy tờ xuất xứ không
+có phải hàng nhái không
+xe này nhập từ đâu
+hàng trung quốc hay đài loan
+có uy tín không
+sợ mua phải hàng giả
+are these genuine?
+where is it made?
+hàng chính hãng không
+có phải đồ fake ko
+hàng thật hay nhái
+xe này xuất xứ ở đâu
+sản xuất ở nước nào vậy
+made in china hả
+trek này lắp ráp ở đâu
+có giấy tờ không
+có hóa đơn đỏ chứng minh ko
+có CO CQ không shop
+sao biết là hàng auth
+shop có uy tín không
+tin được không đây
+mua ở đây có bị lừa ko
+bên mình là đại lý ủy quyền của giant à
+nhập khẩu chính ngạch hay xách tay
+hàng xách tay hay hàng công ty
+số khung có tra được không
+kiểm tra thật giả kiểu gì
+sao giá rẻ hơn chỗ khác, có phải hàng dỏm ko
+mũ này có đạt chuẩn kiểm định thật không
+áo này hàng hiệu thật hay gia công
+shop bán lâu chưa mà tin được
+hàng có tem chính hãng ko
+con này new 100% hay hàng trưng bày
+có phải hàng cũ tân trang lại không
+hang chinh hang khong
+co phai hang nhai ko
+xuat xu o dau vay
+shop uy tin ko day
+co giay to day du khong
+made o dau the
+is this genuine
+are your bikes authentic
+do you provide papers or proof of origin
+can I trust this shop
+bác sợ mua trúng đồ giả lắm, có gì bảo đảm không
+brompton này có phải của Anh thiệt không
+garmin này bản quốc tế chính hãng hay hàng trôi nổi
+cái màu trắng ấy, hàng auth ko hay fake
+số seri khung dùng để check hàng chính hãng ở đâu
+canyon mua ở shop có chính hãng ko hay xách tay
+ảnh thật có ko hay chỉ ảnh mạng
+mấy cái này chính hãng ko hay hàng nhái
+hàng chính hãng ko đó
+hàng chính hãng hết chứ
+hàng chính hãng chứ ạ
+are your specialized bikes real
+where are they made
+how do i know this shop is legit, ive been scammed b4
+hang chinh hang het dung ko
+xe ben shop co phai hang that ko
+nhap tu dau ve
+co giay to gi chung minh ko
+Hàng có tem chính hãng chớ
+Hàng auth hông đó
+nguoi ta co gia mao hang nay ko, shop dam bao chu
+xe ni noi la hang my ma san xuat o dau
+co so khung de check ko
+shop ban lau chua, co uy tin ko
+O ơi cái nón bảo hiểm ni bảo đảm thiệt hàng hãng khôn
+xe shop co giay chung nhan chinh hang ko
+mà hàng bên mình có chính hãng ko, sợ mua phải đồ dựng
+xuất xứ ở đâu, có giấy tờ gì ko
+shop làm ăn lâu chưa, có đáng tin ko
+có phải hàng chính hãng ko đó, giá trên mạng rẻ hơn nhiều
+ad oi shop uy tin ko, lan dau mua online hoi so
+xe trek nhap tu dau, co giay to ko
+co dam bao hang that ko
+xe có số khung với tem chính hãng ko
+hàng chính hãng ko hay xách tay
+trang này uy tín ko vậy, chưa nghe bao giờ
+xe nhập từ đâu
+specialized bên shop là chính hãng hả
+làm sao biết hàng ko phải đồ dựng
+shop làm ăn lâu chưa
+mua ở đây có đáng tin không
+shop mở được mấy năm rồi
+sợ mua nhầm hàng giả
+bên mình có lừa đảo không vậy
+specialized ở đây là chính hãng hả
+trek bên shop có chính hãng không
+giant này hàng chính hãng không
+canyon này xách tay hay chính hãng
+xe brompton này real hay fake
+hàng hệ thống bán có chính hãng không
+mấy hãng này có phải hàng thật không
+liv chính hãng không shop
+nhập chính ngạch hay xách tay vậy
+is the trek here genuine
+are these specialized bikes authentic
+bên shop là chính hãng hả
+shop này có thật không vậy
+web này có lừa đảo không
+trang này có đáng tin không
+thấy giá trên mạng mỗi nơi một kiểu, hàng bên này có thật không
+shop nay co that ko
+web nay co lua dao ko
+is this shop legit
+is this a real shop
+hàng chính hãng hết chứ shop
+shop lấy hàng từ đâu, có phải đại lý chính thức ko
+shop này có thật ko vậy, thấy giá trên mạng mỗi nơi 1 kiểu
+xe trek bên bạn là hàng chính hãng hay hàng dựng
+mũ specialized giá vậy có phải fake ko đó
+
+[gift]
+mua xe tặng gì
+có tặng kèm mũ không
+mua xe có quà không
+được tặng phụ kiện không
+combo có rẻ hơn không
+do I get a free helmet with a bike?
+mua xe có tặng gì ko
+tặng kèm mũ không shop
+any free gifts with a bike?
+xe này được quà gì
+mua xe đạp có khóa đi kèm miễn phí ko
+co qua tang khong
+cho xin thêm cái bình nước nha
+em mua xe thì có đc tặng đèn hông
+quà tặng kèm gồm những j
+do bikes come with a free helmet
+bác mua cho cháu nội cái xe, có quà cho thằng bé không
+mua 2 xe quà nhân đôi ko
+mình ko thấy quà trong thùng nhưng muốn hỏi trước là xe đó có quà ko
+quà đổi sang món khác được ko
+tặng gói bảo dưỡng ko
+freebies?
+mua online có quà như mua tại tiệm ko
+chừng nào hết chương trình tặng quà
+con road này khuyến mãi phụ kiện gì kèm theo
+xe trẻ em có tặng chuông giỏ ko
+quà
+tặng bơm ko ạ
+is there a free service with a new bike
+mua phụ tùng nhiều có được tặng gì hông
+ko giảm giá thì tặng cái gì đi shop
+nghe nói mua xe được free rửa xe 1 năm đúng ko
+what do i get for free if i buy the mtb
+thế có kèm quà ko
+mua xe tầm 5 củ thì được tặng gì
+tặng baga free ko
+mua xe có tặng gì ko hay phải mua thêm mũ
+có gói quà hay tặng kèm gì ko
+có tặng kèm gì không em
+mua kèm có tặng gì ko
+mình nhận xe r mà ko thấy quà tặng kèm
+web ghi có bình nước vs khoá
+thế tặng kèm gì khi mua xe
+mình muốn tặng bả, có quà gì kèm ko
+có tặng nón ko
+gói quà giùm hoặc tặng kèm gì ko
+mua xe thi co tang gi ko
+dat online cung dc tang chu
+thieu qua thi sao
+có tặng kèm gì ko
+mua tặng thì có gói quà ko
+lấy con rẻ, có tặng khoá ko
+do kids bikes come with any free stuff
+do u give any free gift with bikes
+can i choose the gift
+wrap it as a present? any freebie
+Mua xe có được cho kèm cái đèn khôn
+mua xe co dc tang bom k
+Không bớt thì có tặng chi không
+Mua về có quà hông
+tang kem gi ko
+Dạ cho em hỏi quà tặng khi mua xe gồm những gì ạ
+Đổi quà sang giảm tiền được khum
+Xe đang sale cũng có quà hả
+Mua trả góp còn được tặng khum
+Có được tặng cái bơm hông
+mua xe có tặng kèm gì ko em
+mua tặng thì có gói quà hay tặng thêm gì ko
+does the bike come with anything free
+không giảm thì tặng kèm cái gì đi
+mua xe có tặng kèm gì ko
+mua cả bộ vậy có quà gì ko em
+mua nhiều vậy có tặng gì hông 😆
+mua xe đó có tặng gì ko
+can you wrap it or deliver on a specific day, its a birthday present
+mua xe trẻ em có tặng mũ ko
+mua xe có được tặng gì ko shop
+mình mua tặng bạn gái, đơn để tên bạn ấy được ko
+mua xe thi co dc tang kem gi ko
+mua ca bo co dc tang them gi ko
+mua tặng bạn gái thì shop có gói quà hay tặng kèm gì ko
+mua xe có tặng kèm gì cho bé ko
+
+[instalments]
+có trả góp không
+mua góp lãi suất bao nhiêu
+trả góp qua thẻ tín dụng
+trả trước bao nhiêu thì lấy được xe
+tra gop 0%
+can I pay in instalments?
+mua xe trả góp thế nào
+do you offer installment plans?
+góp 0% được ko
+trả góp cần giấy tờ gì
+tra gop qua the tin dung dc khong
+trả trước bn phần trăm
+chia 6 tháng thì mỗi tháng nhiêu
+em chưa đi làm có góp được ko ạ
+ko có thẻ tín dụng góp kiểu gì
+can i pay monthly
+góp qua home credit ko
+lãi suất sao
+trả góp online hay phải ra tiệm
+bác về hưu có được mua góp không
+góp 12 tháng
+xe 20tr góp nổi ko, thủ tục sao
+installment with 0 interest?
+cccd thôi có góp đc hông
+kỳ hạn mấy tháng
+trả từng đợt được không chứ 1 cục thì mệt
+phụ tùng có cho góp ko hay chỉ xe
+sinh viên mua góp
+thẻ nào đc góp
+hỗ trợ trả góp ko shop
+thế góp thì tổng tiền đội lên bao nhiêu
+pay in parts?
+duyệt hồ sơ góp mất bao lâu
+trả chậm được ko
+tui muốn trả dần
+kredivo fundiin xài đc ko
+mua trước trả sau có hỗ trợ ko
+đơn từ bao nhiêu mới được góp
+monthly payment for that road bike?
+tất toán sớm có phạt ko
+trả góp đc ko, e ko đủ tiền 1 cục
+có cần đưa data cá nhân như cccd để mua trả góp ko
+trả góp đc ko shop, vốn mỏng
+tra gop 0% co khong
+chia 3 tháng trả đc ko
+trả góp đc ko shop
+trả góp 0% đc ko
+thế trả góp dc ko
+trả góp 0% ko
+can I pay in monthly bits
+the tra gop dc ko
+can giay to gi
+trả góp 0% có ko
+xe 15tr góp mấy tháng đc
+ko có thẻ tín dụng thì sao
+tra gop thi sao
+vậy trả góp kịp ko
+thế trả góp đc ko
+mua trả góp đc chứ
+giá nhiêu, có trả góp 0% ko
+trả góp qua thẻ đc hk
+can i pay the rest in 3 installments
+0% installment available?
+i dont have vietnamese credit card
+tra gop theo cong ty dc ko
+Bác hỏi mua trả góp được không hả cháu
+Bác không có thẻ tín dụng thì làm sao
+ko thu thi thoi, tra gop dc ko
+lai suat bao nhieu
+Trả góp món này được hông
+Rứa trả góp được khôn, em sinh viên
+minh hoi la co tra gop 0% ko
+ky han may thang
+co xe nao tra gop 0 dong dc ko
+e 17 tuoi co dk dc ko
+e sv thì có trả góp đc ko
+trả góp qua thẻ tín dụng 0% có ko
+any chance of paying monthly
+tra gop dc ko, can giay to gi
+co tra gop 0% ko shop
+góp 12 tháng thì mỗi tháng tầm bn
+e sv ko có thẻ tín dụng thì góp đc ko
+tra gop qua the tin dung dc ko
+chia 3 tháng đc ko ạ
+can i pay in installments
+trả góp qua thẻ tín dụng đc ko
+giá vậy góp 6 tháng đc ko
+the tra gop dc ko, e chua co the tin dung
+chia 6 tháng đc ko
+co tra gop ko a, em moi di lam
+góp 0% đc ko
+
+[invoice]
+xuất hóa đơn được không
+lấy hóa đơn đỏ
+cần hóa đơn cho công ty
+có hóa đơn VAT không
+can I get a VAT invoice?
+xuất hóa đơn đỏ được ko
+mình cần hóa đơn VAT
+can you issue a company invoice?
+xuat hoa don cong ty
+quên lấy hóa đơn, xuất bù được không
+gửi mst công ty ở đâu
+bác cần hóa đơn để thanh toán với cơ quan
+hóa đơn điện tử gửi về mail nào
+i need a VAT invoice for my order
+sai tên công ty trên hóa đơn, sửa giúp em
+sửa xe ở xưởng có xuất vat ko
+xin hđ
+kế toán bên mình đòi hóa đơn gấp
+mua hôm qua giờ xuất đc ko
+hóa đơn
+lấy hóa đơn có tính thêm thuế ko
+chưa thấy gửi hóa đơn điện tử shop ơi
+tax invoice please
+xuất theo tên cá nhân được chứ
+mấy ngày thì có hóa đơn
+em cần hđ đỏ cho đơn TR551
+điền thông tin xuất vat lúc nào
+invoice with company tax code possible?
+tách 2 hóa đơn được ko
+phiếu bán hàng thôi hay có hóa đơn tài chính
+hđ vat cho 2 cái mũ
+công ty hoàn tiền cho mình nên cần chứng từ
+thế xuất hđ được ko
+where do i download my invoice
+xuất vat đầy đủ chứ
+xuất hóa đơn đỏ về cty đc chứ
+xuất hoá đơn đỏ đc ko
+mình muốn xuất hoá đơn vat cho đơn hôm qua
+lúc đặt quên tick
+giờ bổ sung đc ko
+gửi thông tin cty cho ai
+cần hoá đơn vat nữa
+có xuất vat đc chứ
+công ty mình cần hoá đơn đỏ
+đặt online thì ghi ở đâu
+lỡ quên ghi thì sao
+xuất vat đc chứ
+xuat hoa don cty luon nhe
+xuất hóa đơn vat cho công ty đc ko
+need a VAT invoice with our company name
+can the invoice be in english
+can i get a red invoice
+i bought last week, is it too late
+xuat hoa don do dc ko
+co xuat vat cho cong ty ko
+Có hóa đơn đầy đủ khôn
+minh can hoa don cong ty cho don hom truoc
+quen ghi ma so thue, bo sung dc ko
+xuat hoa don vat co tinh them tien ko
+mua cho công ty thì xuất hóa đơn đỏ đc chứ
+có xuất vat ko bạn
+xuất hóa đơn ghi mã số thuế công ty được ko
+minh mua cho cong ty, co xuat hoa don vat dc ko
+cần hoá đơn đỏ nha shop
+cho mình xin hoá đơn có mã số thuế công ty
+có xuất hoá đơn đỏ ko
+mình cần hoá đơn VAT cho đơn vừa đặt
+ghi tên công ty, mst được ko
+xuất hoá đơn công ty cần thông tin gì
+với lại xuất hoá đơn công ty đc ko, sếp bảo cty hỗ trợ 1 phần
+có xuất vat ko
+xuất hoá đơn đỏ cho công ty được chứ
+có hoá đơn chứng từ gì ko
+giá niêm yết đã gồm VAT chưa, công ty cần xuất hoá đơn
+
+[trade_in]
+có thu xe cũ không
+đổi xe cũ lấy xe mới
+bán lại xe cho shop được không
+thu mua xe đạp cũ
+lên đời xe có bù tiền không
+do you take trade-ins?
+có thu xe cũ ko
+đổi xe cũ lấy xe mới được ko
+do you buy used bikes?
+mình muốn bán lại con xe đang đi
+thu cu doi moi
+xe cũ của tui định giá được nhiêu
+bác có cái xe cũ, cửa hàng mua lại không
+trade in my old mtb?
+em lên đời xe, bù tiền được ko ạ
+con giant mua 2 năm bán lại cho shop đc hok
+ký gửi xe cũ được ko
+shop bán xe cũ hay chỉ thu thôi, mình muốn thanh lý
+xe mua ở đây sau 1 năm có thu lại ko
+pass lại xe cho shop
+thu mua khung cũ ko
+can i trade in for credit
+đem xe cũ qua đổi
+định giá xe cũ cần mang gì
+xe con nít hết vừa rồi, shop thu lại ko
+gui anh xe cu de bao gia dc khong
+mũ cũ đổi mũ mới có ko
+bán xe đạp cũ
+how much would you give for a 3 year old road bike
+có chương trình lên đời ko shop
+mình đổi xe, bên bạn nhận xe cũ trừ vào giá nhé
+thế xe cũ thì sao
+thu linh kiện cũ ko
+i want to sell my bike to you
+xe hư nặng có mua xác ko
+lấy con cũ bù thêm ra con mới
+m có con xe cũ muốn bán lại cho shop
+đổi cũ lấy mới bù tiền cũng đc
+can i sell it back to you when i leave
+xe cũ của anh bán lại cho shop đc ko
+cái xe cũ thu lại được đồng nào ko
+nhà mình có 2 xe cũ muốn đổi xe mới
+1 cái của vợ, vợ mình đồng ý bán r
+xe cũ tui đổi lại đc ko
+mình muốn bán lại xe cũ cho shop
+ko mua thì thôi, đổi lên đời đc ko
+shop thu xe cũ ko
+xe cũ bán lại cho shop đc ko
+can i sell you my old bike
+or trade it for a new one
+its a 2 year old giant, good condition
+Em có cái xe cũ muốn đổi xe mới được khôn
+Rứa bán lại cho shop cũng khôn được à
+shop co nhan thu xe cu doi moi ko
+xe giant cua minh di 2 nam roi
+Tui có chiếc mtb cũ muốn bán, tiệm mua hông
+Còn xài tốt lắm
+cty muon doi xe cu lay xe moi dc ko
+mình có con xe cũ muốn đổi lấy xe mới, shop thu ko
+tui có chiếc Giant cũ xài 3 năm muốn bán lại
+shop có thu xe cũ ko, mình đang có con asama
+e muốn lên đời, đổi xe cũ bù tiền đc ko
+shop có thu xe cũ ko
+mình có con xe cũ muốn đổi lấy xe mới, bù tiền
+vậy shop có giới thiệu chỗ mua lại ko
+shop định giá xe cũ của mình được ko
+shop có giới thiệu chỗ mua lại xe cũ không
+bán lại xe cũ cho shop được không
+vậy shop có giới thiệu chỗ mua lại không
+minh co con martin 107 cu, doi bu len xe moi dc ko
+do you take my old bike as part payment
+thoi neu hu qua thi shop co thu lai xe cu ko
+ok and if I buy, will you buy it back when I leave
+
+[test_ride]
+có được chạy thử không
+đi thử xe trước khi mua
+cho lái thử không
+ra cửa hàng đạp thử được không
+can I test ride it?
+thử xe trước khi mua được ko
+mình ghé đạp thử con này nha
+cho lái thử không shop
+đến tiệm có được cưỡi thử ko
+muốn test con đó
+đặt lịch chạy thử sao
+chạy thử có mất phí không
+thử xe cần mang theo cccd không
+cuối tuần qua thử được chứ
+cái đầu tiên có xe mẫu để thử ko
+chiếc thứ hai cho đạp vòng vòng xíu được hông
+xe trợ lực điện cho thử ko
+thử được bao lâu
+sài gòn có chỗ đạp thử không
+ra hà nội thử rồi mới mua được ko
+mua online mà muốn thử trước thì làm sao
+ngồi lên thử size được không
+cho em ướm thử cái mũ
+đội thử nón trước được không
+co cho chay thu ko
+dap thu duoc khong shop
+thu xe truoc khi mua nha
+hen lich lai thu
+can i test ride it first
+do you offer test rides
+could i try the folding bike this saturday
+i'd like to sit on it before deciding
+bác đi thử một vòng xem êm không rồi mới tính được chứ
+tớ chưa đi xe road bao giờ, cho chạy thử trước nha
+dắt ra chạy thử một đoạn được hem
+thế bác ra cửa hàng ở Hà Nội đi thử được không
+can I try it before paying
+thế có được đi thử không hay mua luôn
+qua tiệm đạp thử rồi quyết
+can I try it at the Hanoi shop first
+người nhà tui qua lái thử đc ko
+cho xem thử trước khi mua đc ko
+cuối tuần qua chạy thử đc ko
+can i test ride there
+ra đó chạy thử đc ko
+is there one in the Hanoi shop I could try
+cuối tuần dẫn nó ra thử ở sg đc ko
+ghe do chay thu xe dc ko
+can hen ko
+đạp thử đc chứ
+cho đạp thử đc ko
+can he try it at the store first
+thử trước đc ko rồi mới mua
+can i try it in the shop before
+can i test ride a road bike
+at the hanoi store?
+need to bring passport or deposit?
+Thế ông ra cửa hàng đạp thử trước được chứ cháu
+Chị ơi e muốn chạy thử xe trước khi múc đc hông
+chay thu dc ko
+the cho chay thu 1 vong thoi
+can dat lich truoc ko
+co can coc cmnd ko
+Ghé thử được khôn anh
+cho bo toi chay thu truoc nhe
+cho chay thu o hn dc ko
+cho chạy thử trước đc ko
+cho mình qua chạy thử con escape được không
+could I try it first
+cuối tuần em qua thử được không
+qua do co duoc dap thu ko
+mẹ mình chạy thử trc đc ko
+qua test thu dc ko
+can i try it before buying
+cho e đạp thử ở cửa hàng q nào đó đc ko
+để e qua thử
+qua cửa hàng chạy thử đc ko
+can i try both in the hanoi store
+mình ghé chạy thử cuối tuần nha
+đc đạp thử ko hay chỉ ngồi
+cho dap thu truoc khi mua ko
+can I try it at the saigon shop before deciding
+bác phải ngồi thử mới tin, ghé thử đc ko
+
+[bulk]
+mua nhiều có giảm không
+mua sỉ giá sao
+mua 10 chiếc cho công ty
+làm đại lý thì chiết khấu bao nhiêu
+muốn nhập hàng về bán lại
+giá cho trường học đặt số lượng lớn
+do you offer bulk pricing?
+mua số lượng lớn có giảm ko
+bên mình có bán sỉ ko
+we want to order 30 bikes for our company
+trường mình cần 50 mũ bảo hiểm
+lam dai ly duoc khong
+lấy 20 cái thì giá bao nhiêu
+công ty anh muốn đặt xe làm quà cuối năm cho nhân viên
+chính sách đại lý
+clb tụi mình 15 người đặt áo đồng phục
+wholesale price list?
+in logo lên mũ cho đoàn được ko
+e muốn nhập hàng về bán lại ạ
+mua 10 chiếc xe trẻ em tặng trường vùng cao, bớt ko
+báo giá sỉ phụ tùng cho tiệm sửa xe
+do you do corporate orders
+mua nhiều
+tour du lịch cần 25 xe, có đủ hàng ko
+giá buôn
+nhận phân phối ở tỉnh ko
+school order for helmets, any discount?
+hội xe đạp phường muốn mua chung
+số lượng bao nhiêu thì tính sỉ
+tui mở shop nhỏ muốn lấy mối
+cần báo giá 100 bộ đèn
+đặt 40 áo in tên từng người được hông
+có hợp đồng cho đơn vị nhà nước ko
+bulk discount for 12 jerseys?
+anh cần gấp 30 cái nón cho giải đua cuối tuần
+mua cho cả đội thì sao
+thế lấy 5 cái có giảm chưa
+resell your products, how?
+gửi mình bảng giá cho doanh nghiệp
+thuê mở đại lý vốn bao nhiêu
+dat so luong lon lien he ai
+mua 3 xe cho cả nhà có ưu đãi ko
+công ty mình cần mua 20 xe phát cho nhân viên
+có giá sỉ không
+cty em muốn mua xe phát thưởng cuối năm
+khoảng 20 chiếc thì giá sao
+mua 5 cái cho đoàn thì bớt đc nhiêu
+bên mình đặt đồng phục 30 cái đc giá tốt ko
+mình mua 20 chiếc thì có giá sỉ ko
+công ty mình cần mua 15 xe cho team building
+kèm 15 cái nón luôn thì giá tốt hơn ko
+mua 20 cái mũ cho nhân viên có giá sỉ ko
+giao 2 đợt đc ko
+mua 10 xe cho đội của cty có bớt ko
+trả theo đợt đc ko
+cơ quan mua 5 chiếc thì sao
+we're a hostel and want 12 bikes for guests
+any discount for that many
+do u do wholesale for a dealer in cambodia
+cty minh muon mua 20 chiec co gia si ko
+giam dc bao nhieu %
+Xe đạp mua nhiều chiếc cho đại lý thì răng shop
+Lấy từ mấy chiếc mới được giá sỉ
+thang sau cty mua them 15 cai non, co gia si ko
+ai lam bao gia
+Tụi em 12 đứa trong clb muốn đặt áo với nón đồng loạt á
+Hông in cũng đc, bớt nhiêu
+mua 5 chiec cho nhan vien thi sao
+bên mình là CLB, muốn lấy 15 cái áo đồng phục thì giá sỉ sao
+nếu lấy thêm 15 nón nữa
+đại lý muốn lấy sỉ thì giá thế nào
+neu lay 15 chiec thi co gia rieng ko
+bên e là clb ở trường muốn đặt 20 cái áo với bình nước
+muốn làm đại lý thì chính sách sao shop
+công ty mình muốn mua 30 xe làm quà cho nhân viên
+mua số lượng vậy giảm đc bao nhiêu
+lấy 20 chiếc thì giá sỉ sao
+mua 2 chiếc có giảm không
+lấy 2 cái có bớt không
+mua 3 chiếc được giá sỉ không
+mua cho cả công ty thì giá sao
+xin gặp người phụ trách đơn số lượng lớn
+in logo câu lạc bộ lên áo được không
+đặt 15 áo in tên đội được không
+in logo clb len ao dc ko
+clb minh can 15 cai ao voi mu, lay si dc gia ko
+in logo clb lên áo đc ko shop
+Công ty mình định mua 25 xe làm phần thưởng cuối năm, có giá sỉ không
+lay 15 cai thi giam dc bn %
+mua 10 cái thì giá mỗi cái còn bao nhiêu
+
+[e_bike_care]
+Loại điện nớ đi mưa có chập khôn
+đi mưa có bị chập điện ko
+pin xài đc mấy năm thì chai
+xe điện kiểu đó đi mưa to có chập ko
+xe điện đi mưa có sao không
+xe điện đi mưa có bị chập không
+đi mưa to pin có bị chập điện ko
+xe trợ lực lội nước được không
+nước vào motor thì sao
+pin xe điện dùng được mấy năm
+pin bao lâu thì chai
+pin xài mấy năm phải thay
+thay pin tốn bao nhiêu
+xe dien di mua co sao ko
+pin dung may nam thi hu
+sạc qua đêm có hại pin không
+để pin lâu không xài có hư không
+rửa xe điện bằng vòi xịt được không
+xe trợ lực ngập nước có hư không
+can i ride the e-bike in the rain
+how long does the battery last before replacing
+is the ebike waterproof
+how many years will the battery last
+pin có bền ko shop
+xe điện để ngoài mưa có sao ko
+chống nước không, sợ chập
+mưa lớn chạy xe trợ lực có an toàn không
+xe kiểu đó đi mưa to có sao ko
+pin mấy năm thì phải thay
+hết pin thì đạp như xe thường được không
+hết pin giữa đường thì sao
+trời mưa đi có sao không
+
+[brakes]
+phanh dầu với phanh cơ khác gì
+phanh đĩa tốt hơn phanh vành không
+nên chọn phanh nào
+thắng dầu có bền không
+hydraulic or mechanical brakes?
+phanh đĩa với phanh v cái nào tốt
+thắng đĩa dầu là sao
+phanh cơ khác phanh dầu chỗ nào
+có mấy loại phanh
+có cần phanh đĩa ko
+thắng đĩa có khó bảo dưỡng không
+phanh vành đi mưa có ăn không
+phanh dầu bao lâu thay dầu
+phanh đĩa kêu rít là bị gì
+má phanh bao lâu thì mòn
+loại thắng nào an toàn nhất
+đổ đèo nên dùng phanh gì
+phanh caliper là gì
+thắng v có lỗi thời chưa
+người mới đi phố phanh cơ đủ chưa
+phanh dầu xì thì tự sửa được không
+bóp phanh trước hay sau
+phanh chữ V dễ thay má ko
+thắng đùm là cái chi
+phanh dia co tot khong
+thang dau voi thang co khac gi
+ma phanh bao lau thay
+co may loai thang xe dap
+phanh v co an toan ko
+are disc brakes better than rim brakes
+hydraulic or mechanical, which is better
+how often should brake pads be replaced
+why do disc brakes squeal
+what kinds of brakes are there
+con gái tay yếu thì loại phanh nào bóp nhẹ
+bác thấy xe giờ toàn phanh đĩa, nó hơn chỗ gì
+thắng dĩa hay thắng niềng ngon hơn
+phanh đùm với phanh đĩa
+phanh bóp nặng tay là do đâu
+thắng kiểu nào ít phải chỉnh nhất
+phanh đĩa dầu vs đĩa cơ khác j
+phanh đĩa với phanh v khác gì
+phanh đĩa dầu vs phanh cơ khác gì
+phanh dầu vs phanh cơ khác chỗ nào
+2 loại đó khác gì
+and disc vs rim brakes?
+which brakes are easier to look after
+and v brake is what
+are disc brakes safer when its wet
+Rứa còn phanh đĩa với phanh vành
+Trời mưa thì loại mô ăn hơn
+Phanh loại nào an toàn cho cháu
+phanh dau voi phanh co khac sao
+cai nao de sua hon
+phanh gi an toan khi do deo
+phanh no la loai gi
+phanh đĩa dầu với đĩa cơ khác gì nhau vậy a
+xe nặng vậy thì thắng loại nào ăn
+thắng đĩa hay thắng vành vậy
+xe này dùng hệ thống phanh gì là tốt nhất nhỉ
+phanh đĩa vs phanh vành cái nào đỡ kêu hơn v
+hệ thống phanh trên xe đạp hoạt động sao v
+phanh đĩa dầu với đĩa cơ khác gì
+phanh v với phanh đĩa cái nào an toàn hơn cho người già
+phanh đĩa dầu vs phanh cơ khác gì nhau, đi mưa cái nào ăn hơn
+phanh đĩa với phanh v cái nào hơn
+
+[durable]
+xe có bền không
+dùng được mấy năm
+bao lâu thì phải bảo dưỡng
+tuổi thọ của xe đạp
+có dễ hư không
+tự bảo dưỡng ở nhà thế nào
+how long will the bike last?
+xe đạp dùng được bao lâu
+con này xài bền không
+tuổi thọ khoảng mấy năm
+bao lâu phải bảo dưỡng một lần
+mấy tháng mang đi kiểm tra
+bảo dưỡng xe gồm những gì
+chăm xe sao cho bền
+bao lâu tra dầu xích
+tra dầu gì cho sên
+khi nào phải thay xích
+lốp đi được bao nhiêu cây thì thay
+pin xe điện xài mấy năm thì chai
+sạc sao cho pin lâu hư
+lâu không đi cất xe thế nào
+đi 20km mỗi ngày thì mấy năm hỏng
+xưởng có bảo dưỡng định kỳ không, bao lâu nên ghé
+cần tự làm gì ở nhà để giữ xe
+mũ bảo hiểm bao lâu nên thay
+áo đạp xe giặt sao cho lâu hư
+xe có hay hư vặt không
+mua một lần đi được chục năm không
+độ bền thế nào
+dây đề dây thắng bao lâu thay
+mới mua về bao lâu thì cân chỉnh lại
+yên với tay nắm có mau mòn ko
+bao lau bao duong 1 lan
+xe nay di ben khong
+cham soc xe sao day
+pin xai dc may nam
+khi nao thay nhot xich
+how often should i service it
+how long will a bike last
+how do i maintain the chain
+when should i replace tyres
+does the e-bike battery degrade fast
+bác muốn mua để đi tới già, giữ gìn ra sao
+lịch bảo trì khuyến nghị là gì
+xe nằm kho cả năm giờ lôi ra cần làm gì
+con đó nghe nói mau xuống cấp đúng ko
+bảo trì có tốn kém không
+đi được mấy năm thì hỏng
+ra biển về nước mặn có làm gỉ ko
+xích với líp bao lâu thay 1 lần
+nên bảo dưỡng bao lâu 1 lần
+bảo dưỡng bao lâu 1 lần
+how long should a bike last
+how often i need to oil the chain
+what should i check after
+Đi về dơ hầy thì rửa sao cho bền
+xich bi gi thi lam sao
+xe dap dung duoc may nam vay
+bao lau thi phai bao duong
+xich bao lau thay
+Tra dầu chỗ mô
+Xe gấp có bền như xe thường khôn
+Mà bảo dưỡng bao lâu 1 lần cho bền
+Rứa mấy lâu đem đi bảo dưỡng
+làm sao giữ cho đỡ rỉ
+bao lâu thì nên thay sên
+xe đạp đi đc mấy năm thì tã v shop
+bao lâu phải bôi dầu sên 1 lần
+xe mua 2 năm r giờ đạp nặng với kêu cọt kẹt
+đi xa về thì bảo dưỡng sao cho bền
+yen da voi yen gel cai nao ben
+xe de ban cong nang mua co sao ko
+bao lâu tra dầu sên 1 lần
+yên da với yên gel cái nào bền hơn
+xe để ban công nắng chiếu có mau hư không
+đạp hàng ngày thì được mấy năm
+xe này đi bền không, có dễ gỉ không
+bao lâu nên thay sên một lần
+khi nào thì phải thay xích
+đạp hàng ngày thì đc mấy năm, có dễ gỉ ko
+bao lau nen thay sen 1 lan
+
+[fit_advice]
+sải chân đo thế nào vậy
+sải chân đo sao cho đúng
+đo chiều dài chân kiểu gì
+đo inseam thế nào
+inseam là đo từ đâu tới đâu
+inseam đo chân trần hay mang giày
+đo sải chân thì bàn chân để phẳng hay kiễng lên
+cách đo chiều dài đùi để mua xe
+đo người thế nào để chọn khung cho đúng
+đo ở nhà để chọn size được không
+hướng dẫn mình đo để lấy size với
+do inseam nhu the nao
+do sai chan sao cho dung
+cach do chan de mua xe
+do nguoi the nao de chon khung
+size xe ghi ở đâu trên xe
+size xe có ghi trên khung không
+xem size khung ở chỗ nào
+làm sao biết xe mình đang đi size gì
+xe cũ của mình không biết size bao nhiêu, coi ở đâu
+size ghi o dau tren xe
+lam sao biet xe minh size may
+khung nhỏ hơn size của mình thì đi có sao không
+đi xe nhỏ hơn size một chút có ảnh hưởng gì không
+lỡ mua khung nhỏ quá thì có cách nào không
+lỡ mua khung to quá rồi thì sao
+khung to hơn người thì chạy có mệt không
+khung lớn quá thì có hại gì
+khung bé quá có bị đau lưng không
+xe nhỏ quá thì nâng yên lên được không
+size thấp thì tăng cốt yên có được không
+nâng cao yên có bù được size nhỏ không
+đổi pô tăng ngắn lại thì có vừa hơn không
+khung nho qua di co sao ko
+lo mua size to qua roi lam sao
+xe hoi nho nang yen len dc ko
+nam giua 2 size thi lay size nao
+mình nằm giữa hai size thì nên lấy lớn hay nhỏ
+phân vân giữa S với M thì chọn lên hay xuống
+đạp xe bị mỏi lưng là do size hay do tư thế
+đạp xa hay đau lưng là do khung không hợp hả
+đạp một lúc là đau gối, có phải do yên không
+đau đầu gối khi đạp xe là do đâu
+bị tê tay khi đạp xe có phải do khung dài quá
+đi xe mà mỏi vai gáy có phải do sai size
+dap xe bi moi lung la do dau
+dau goi khi dap xe co phai do size ko
+size khung có ảnh hưởng tới tốc độ không
+size chỉ là khung to nhỏ thôi hay còn ảnh hưởng gì
+chọn sai size thì hậu quả gì
+yên chỉnh cao bao nhiêu là đúng
+chỉnh yên thế nào cho đúng
+how do i measure my inseam
+how should i measure myself for a bike
+do i measure my inseam with shoes on
+where is the size written on the frame
+how do i find out what size my bike is
+what happens if the frame is too small
+is it bad to ride a frame that's too big
+can i just raise the saddle if the frame is small
+i'm between two sizes, should i go up or down
+my back hurts when i ride, is the frame the wrong size
+my knees hurt after riding, is it the size
+how high should my saddle be
+khung nhỏ hơn cỡ của mình thì đi có sao không
+đi xe nhỏ hơn một size có sao không
+khung to hơn cỡ một chút có sao không
+yên để cao bao nhiêu là chuẩn
+chỉnh yên cao cỡ nào thì đúng
+yen de cao bao nhieu la dung
+đạp một lúc là đau đầu gối
+đạp 2 tuần mà đau đầu gối quá
+đi xe lâu bị đau lưng tê tay
+đo chiều cao cho bé thế nào
+đo cho nó thế nào để chọn xe
+đo vòng đầu kiểu nào để chọn mũ
+đo từ đâu tới đâu
+my knees hurt after riding
+how do i measure my head for a helmet
+đo sải chân kiểu gì
+nhỏ hơn một size có sao không
+lấy size lớn hơn có sao không
+nằm giữa 2 size thì sao
+khung nhỏ thì nâng yên lên được không
+size này ghi ở đâu trên xe
+"sải chân" đo thế nào vậy cụ ?
+Em thấy nếu size thấp thì tăng cốt yên xe có được không ạ.
+Và cái Inseam thì tính là bàn chân bằng hay bàn chân kiễng ?
+nhân tiện nói về size xe, các bác cho em hỏi là size xe có ghi ở trên xe không?
+em tưởng mấy cái size này chỉ là khung to hay nhỏ thôi chứ làm gì ảnh hưởng đến tốc độ nhỉ.
+các cụ cho em hỏi ngu 1 tí nếu MTB nhỏ hơn so với size trong bảng của cụ ở trên hướng dẫn thì đi có vấn đề gì ạ?
+đạp đau mông thì làm sao
+đạp xe bị đau mông
+đau mông quá
+ngồi lâu ê mông quá
+đi được 20 phút là ê mông
+yên cứng quá ngồi đau
+tê tay khi đạp xe
+đạp xa bị tê tay
+hay bị tê ngón tay khi chạy đường dài
+mỏi vai gáy khi đạp
+đạp về mỏi lưng
+đau lưng khi đạp xe
+đau đầu gối khi đạp
+đạp xong nhức đầu gối
+my bum hurts after riding
+saddle hurts
+my hands go numb when i ride
+my back hurts after cycling
+knee pain when cycling
+
+[locks]
+sợ mất trộm quá, khóa nào chắc
+tìm giúp khóa xe loại chắc, sợ mất lắm
+cai day voi cai chu u cai nao chac hon
+khóa nào chắc nhất
+khóa nào khó cắt nhất
+khóa chữ u với khóa dây cái nào chắc hơn
+khóa dây có dễ bị cắt không
+sợ mất trộm thì nên mua khóa gì
+khu mình hay mất xe, lấy khóa loại nào
+khóa nào chống trộm tốt
+khoa nao chac nhat
+khoa day voi khoa chu u loai nao tot hon
+khóa số với khóa chìa cái nào an toàn hơn
+loại nào khó phá hơn
+nên khóa xe thế nào cho khỏi mất
+để xe ngoài đường khóa kiểu gì cho yên tâm
+which lock is the strongest
+is a cable lock enough
+u-lock or cable, which is safer
+how do i keep my bike from being stolen
+khóa cỡ nào mới giữ được xe xịn
+khóa này kìm cắt có đứt không
+có loại khóa nào trộm chịu thua không
+loại nào khó cắt hơn
+cái nào chắc hơn
+loại dây có dễ bị cắt ko
+cái nào khó cắt nhất
+khóa dây với khóa chữ U cái nào khó cắt hơn
+
+[materials]
+khung nhôm với khung carbon khác gì
+carbon có tốt hơn nhôm không
+khung thép có nặng không
+titan có đáng tiền không
+nên chọn khung chất liệu nào
+khung carbon có dễ gãy không
+aluminium or carbon frame?
+khung nhôm với carbon khác gì
+carbon có bền không
+nhôm có bị gỉ ko
+khung thép đi có nặng lắm không
+nên chơi khung gì
+khung carbon dễ nứt không
+thép cromoly là gì
+vật liệu nào êm nhất
+chất liệu khung nào nhẹ nhất
+nhôm đi có xóc ko
+carbon té có gãy không
+sao titan mắc dữ vậy
+người mới có cần carbon không
+khung hợp kim là sao
+nhôm 6061 có tốt ko
+các loại khung xe đạp
+đi phượt thì khung thép hay nhôm
+người nặng đi khung carbon được không
+tuổi thọ khung nhôm so với thép
+phuộc carbon khung nhôm có ổn ko
+khung sắt với khung nhôm cái nào hơn
+carbon sửa được không nếu bị nứt
+khung nhom hay carbon tot hon
+carbon co ben ko
+khung thep co nang khong
+titan la gi ma dat the
+nhom co bi oxy hoa ko
+is carbon worth it over aluminium
+are steel frames heavy
+does aluminium crack easily
+what's good about titanium
+which frame material is best for touring
+bác nghe nói carbon giòn lắm có đúng không
+giải thích giúp tớ sợi carbon là cái gì
+khung carbon có giòn dễ gãy ko
+khung thép hay nhôm thì ok hơn
+nhôm có bị gỉ ko, chỗ tui nước phèn
+carbon hay nhôm thì loại nào bền hơn
+y la khung nhom hay khung carbon ben hon a
+vay di mua thi nen lay nhom ha
+thế giải thích giùm carbon với nhôm khác gì
+nhôm xài có bền k
+alu or carbon, whats the diff
+is steel any good these days
+carbon frame worth it for a beginner?
+what about titanium
+is aluminium gonna crack after some years
+Khung nhôm mí khung cạc bon khác chi nhau rứa
+Cái mô bền hơn
+Khung thép có nặng lắm không shop
+Đi phượt nhiều ngày thì nên lấy khung chi
+khung carbon co de gay ko
+khung nhom chiu noi ko
+Khung titan có khôn shop
+Sắt với nhôm cái mô lâu hư
+carbon với nhôm khác nhau nhiều không em
+sườn nhôm có bền hông
+khung xe làm từ vật liệu gì thì bền
+khung nhôm vs carbon khác j nhau, e nặng 80kg sợ gãy 😂
+khung thép có dễ rỉ hơn nhôm k
+khung carbon làm ra sao mà đắt vậy
+khung carbon với nhôm khác nhau nhiều ko
+khung thép có tốt ko
+khung nhom thi nang hon nhieu ko
+khung thép, nhôm, carbon cái nào đáng tiền nhất
+carbon có dễ nứt ko
+khung nhôm nứt thì hàn đc ko hay khung carbon mới hàn
+khung thep vs khung nhom cai nao ben
+
+[rain]
+đi mưa được không
+xe dính nước có sao không
+để ngoài trời có bị rỉ không
+trời mưa đạp xe cần chú ý gì
+rửa xe bằng vòi nước được không
+can I ride it in the rain?
+xe này đi mưa được không
+trời mưa đạp có sao ko
+mưa to thì xe điện có chết ko
+pin dính nước có hư không
+để xe ngoài trời mưa được chứ
+rửa xe đạp sao cho đúng
+xịt vòi nước mạnh rửa được ko
+đi qua chỗ ngập nước được không
+lội nước ngập nửa bánh có sao ko
+xe bị gỉ thì làm sao
+xích rỉ sét xử lý thế nào
+dầm mưa về phải lau chỗ nào
+sống gần biển xe có mau rỉ không
+mưa phùn hà nội đi hằng ngày ổn ko
+sài gòn mùa mưa đạp xe đi làm có hư xe ko
+đường ướt có trơn không, đi sao
+con đó ngâm nước được ko
+cái màu đen ấy đi mưa ổn hông
+phơi mưa cả đêm xe có sao
+nước vô ổ trục thì sao
+sau khi rửa có cần tra dầu lại ko
+rua xe bang xa phong duoc khong
+di mua co sao ko shop
+xe dien di mua co chet khong
+de ngoai mua co bi ri ko
+xich bi set roi
+will it rust if left outside
+how do i wash my bike
+is it ok to ride through puddles
+can the motor get wet
+ướt nhẹp hết rồi giờ làm gì cho xe khỏi sét
+mùa này mưa miết, đạp được khum
+bác để xe ngoài hiên hay bị hắt nước, có đáng lo không
+nước mưa làm hỏng đề không
+đi mưa bùn thế có sợ rỉ ko
+hn mưa suốt, xe để ngoài trời có sao k
+mưa miền trung dữ lắm, xe nào đi mưa bền
+đi mưa về xe có cần lau ko
+nước ngập nửa bánh chạy có chết ko
+vẫn chưa đúng ý, đi mưa có sao ko ấy
+lỡ dính mưa có sao ko
+còn xe để ngoài mưa hoài có bị gỉ ko
+xe đua khung carbon đi mưa gió có hư ko
+mưa thì sao
+xe đi mưa về có cần rửa ko
+để ngoài mưa có rỉ ko
+is it ok to ride in heavy rain
+i have to leave it outside, will it rust
+rainy season coming, can ebike get wet?
+can i wash it with a hose
+and riding thru flooded streets, bad for bike?
+Vậy chớ xe đạp của tiệm dầm mưa được hông
+v troi mua di xe co sao ko
+di mua xe co hong ko
+Để ngoài trời mưa gió có rỉ sét hông
+khoa do de ngoai mua co ri ko
+Cậu ơi mợ hỏi, xe ni đi mưa về có phải lau khôn
+troi mua ngap nua banh di dc ko
+Để ngoài hiên mưa tạt hoài có răng khôn
+xe để ngoài sân mưa nắng suốt có sao ko bạn
+shop có đồ đi mưa ko, hay áo đó chống nước
+túi treo xe có chống nước ko
+đi mưa về có cần lau ko hay kệ đc
+nhà ko có chỗ cất, để ngoài ban công mưa hắt có rỉ ko
+để ngoài sân mưa nắng có sao ko
+trời mưa đi có sao ko
+đi mưa về có cần lau xích ko
+is it ok to leave it outside when it rains
+baga sắt để mưa có gỉ ko
+ý là mưa vậy đạp xe có hại xe ko
+co chong nuoc ko
+mua tat hoai thi may bua di dau mo lai
+để ngoài ban công mưa hắt có rỉ ko
+đèn đi mưa có sao không
+baga sắt để mưa có gỉ không
+mưa tạt vào xích thì mấy bữa phải tra dầu lại
+để ngoài ban công nắng mưa có sao không
+để ngoài sân mưa nắng suốt được không
+để xe ngoài trời hoài có sao không
+để xe ngoài ban công mưa tạt có gỉ không
+de xe ngoai san mua nang suot dc ko
+đi mưa có sao ko, sợ chập điện
+để ngoài sân mưa nắng suốt đc ko
+thôi hỏi thật, đạp xe trời mưa cần chú ý gì
+lỡ mắc mưa thì có sao ko con
+đi mưa có chết đèn ko
+it rains like crazy here, will the motor survive
+
+[starter_kit]
+mua xe rồi cần mua thêm gì
+người mới cần sắm phụ kiện gì
+phụ kiện nào cần thiết nhất
+đi xa cần mang theo gì
+đồ nghề cơ bản cho xe đạp
+what accessories do I need?
+mua xe rồi thì cần thêm gì
+người mới nên sắm những gì
+phụ kiện cần thiết cho newbie
+đi đường dài nên mang theo gì
+combo đồ cho người mới bắt đầu
+ngoài cái xe ra còn phải mua gì nữa ko
+shop gợi ý phụ kiện đi kèm đi
+what else should i buy with the bike
+essentials for a beginner?
+what to carry on a long ride
+starter kit for cycling
+moi mua xe thi can gi
+đạp 80km thì bỏ gì trong túi
+lỡ thủng lốp giữa đường thì cần mang đồ gì
+đồ bảo hộ tối thiểu là gì
+đạp đêm cần trang bị gì
+cần sắm gì để đi an toàn
+mua kèm gì cho đủ bộ
+có nên mua thêm gì ko
+tui có 1 triệu mua phụ kiện thì ưu tiên cái nào
+list đồ cần cho chuyến đạp đầu tiên
+chuẩn bị gì trước khi đi tour
+thế phụ kiện thì sao
+còn thiếu gì nữa ko
+lấy xe đó thì nên mua thêm gì
+must have accessories?
+xe có kèm đèn khóa sẵn chưa hay phải mua riêng những gì
+mình chưa có đồ chơi gì cả, bắt đầu từ đâu
+bác mới tập đạp, cần mua thêm gì hả cháu
+đi mưa đi nắng cần đồ gì theo xe
+bộ đồ nghề mang theo khi đi xa gồm những gì
+gợi ý quà phụ kiện cho người mới chơi xe
+em mới tậu xe hôm qua, giờ sắm gì tiếp
+what do I need besides a helmet
+tư vấn phụ kiện cơ bản
+cần sắm thêm gì nữa để đi đường dài
+cần mang theo đồ gì sửa xe dọc đường
+cần sắm gì thêm cho đỡ quê
+nên mua thêm gì mang theo
+nên mua kèm gì nữa
+đi xa thì cần mang theo gì nữa
+đi trail thì mang thêm đồ bảo hộ gì
+tổng cộng thêm nón với găng nữa thì nên lấy loại nào
+còn mũ với găng tay thì nên lấy loại nào
+thủng lốp giữa rừng thì mang theo gì
+nên mang theo đồ sửa gì
+and what should i carry with me for a trip like that
+just bought a bike, what else do i need
+picking up my first road bike tmr, what should i get with it
+what to carry if i get a flat
+mua xe thi can mua them gi nua ko
+nguoi moi thi nen mua may mon nao truoc
+Cần sắm thêm chi nữa cho chuyến đi
+Em mới tập đạp đường trường, cần mang theo chi khôn anh
+Lỡ thủng lốp giữa đường thì răng
+lan dau mua xe dap, can sam do gi
+gang tay co can thiet ko
+vậy mua thêm gì cho cháu đi an toàn
+đi xa vậy thì nên mang theo mấy món gì phòng hờ
+tôi cần mua thêm cái gì nữa không
+mình mới mua xe hôm qua, giờ nên sắm thêm gì
+mua xe xong cần sắm thêm gì nữa ko
+what else do i need besides the bike lol
+cần mang theo đồ gì phòng thân
+mua xe thì nên sắm thêm gì nữa
+what else do i need to get with it
+đi xa thủng lốp thì cần mang gì
+vay can mua them khoa gi ko
+mới mua con xe đua, chắc còn thiếu nhiều đồ
+mới tậu xe, giờ cần sắm gì nữa
+vừa mua xe xong, còn thiếu những gì
+moi mua xe can mua them gi
+đi mấy ngày vậy thì cần mang theo đồ gì nữa
+ảnh mới mua con xe đua, chắc còn thiếu nhiều đồ
+
+[tyre_pressure]
+bơm lốp bao nhiêu
+bơm mấy kí
+lốp non hay căng thì tốt
+psi bao nhiêu là đúng
+bao lâu bơm lốp một lần
+what tyre pressure should I use?
+bơm lốp bao nhiêu psi
+bơm căng cỡ nào là vừa
+áp suất lốp road bao nhiêu
+lốp mtb bơm mấy bar
+bao lâu bơm lại một lần
+sao lốp mau xẹp vậy, mấy ngày phải bơm
+bơm căng quá có nổ ko
+lốp non đi có hại không
+người nặng 80kg bơm bao nhiêu
+xe gấp bánh 16 bơm mấy cân
+con này bơm mấy kg hơi
+đi đường xấu nên bơm mềm hay cứng
+trời nóng có nên bơm bớt không
+bóp tay thấy cứng là được chưa
+xem thông số áp suất ở đâu trên lốp
+bánh trước với sau bơm khác nhau không
+tuần bơm mấy lần
+bom lop bao nhieu la du
+may psi vay shop
+lop xe dap bom sao
+bao lau bom 1 lan
+what tyre pressure should I run
+how often do i need to pump the tyres
+how hard should the tires be
+can overinflating damage the tube
+lốp gravel chạy tubeless để hơi nhiêu
+bác không có đồng hồ đo thì bơm sao cho đúng
+bánh xe con nít bơm căng cỡ mô
+để lâu không đi lốp xì hết có sao ko
+hơi bao nhiêu thì đỡ bị cán đinh, đỡ dập ruột
+lốp 700x25c bơm bao nhiêu psi
+bơm lốp bao nhiêu là chuẩn
+xe road của mình thì bơm mấy kg là vừa
+cho minh hoi la lop minh bom bao nhieu can
+lốp xe mtb bơm bn
+xe road cơ, nãy nói nhầm
+bơm bao nhiêu psi là vừa
+xe road thì cần bơm mấy
+bơm bao nhiêu kg là vừa
+how hard do i pump the tyres with all that weight
+what psi for road tyres
+and for mountain ones
+lop xe road bom bao nhieu can v
+con xe mtb thi sao
+Bà hỏi cái này, bơm bánh xe bao nhiêu là vừa hả con
+Bơm căng quá có nổ không
+Xe đạp đi chợ của bà thôi mà
+banh bom cang hay xep
+Bơm mấy bar là đủ
+Trời mưa đường trơn có nên xả bớt hơi
+lop to vay bom bao nhieu
+Bánh xe bơm sao cho đúng con
+lốp 40c bơm nhiêu psi là vừa
+bơm căng cỡ nào cho khỏi thủng
+xe địa hình bơm mấy kg là vừa vậy shop
+đường xấu thì nên để lốp mềm hơn hả
+lốp 700x28 bơm bao nhiêu psi
+lop xe minh bom cang bao nhieu la vua
+lốp xe địa hình bơm bao nhiêu là vừa
+thay xong bơm mấy psi
+lốp đó nên bơm mấy kg khi đi đường đá
+mà lốp 700x28 thì bơm nhiêu psi
+
+[women]
+xe nào dành cho nữ
+phụ nữ đi xe này được không
+con gái thì chọn xe gì
+xe nữ khác xe nam chỗ nào
+bike for women
+xe cho nữ
+có xe đạp dành cho phụ nữ ko
+nữ đi xe road được không
+mình là con gái đi xe nam đc ko
+xe nam với xe nữ khác nhau chỗ nào
+khung nữ khác khung nam ra sao
+chị em đi mtb được ko shop
+em là nữ cao 1m55, xe nào hợp dáng nữ
+xe nữ màu pastel
+mẫu nào cho chị em
+con gái chơi xe địa hình có kỳ ko
+mẫu này nữ đi đc ko
+cái đó con gái đạp được ko
+thế nữ thì sao
+is this one ok for women?
+do you have women's bikes
+difference between mens and womens frames?
+can a girl ride a gravel bike
+bikes for ladies
+xe nu co khac xe nam khong
+vợ mình đi xe này được chứ
+bạn gái mình muốn xe nữ tính chút
+có cần mua xe riêng cho nữ ko hay xe nào cũng như nhau
+yên xe nữ khác yên nam ko
+nữ tay ngắn thì có với tới ghi đông xe đua ko
+khung thấp cho chị mặc váy
+xe đầm
+tui là gái mà thích xe thể thao, có được hông
+bà chị 50 tuổi đi xe gióng ngang nổi ko
+unisex không hay phân nam nữ vậy
+women specific geometry, worth it?
+my wife is petite, can she ride the men's one
+phái nữ nên chọn khung gì
+xe cho mấy bạn nữ nhỏ người
+mẹ bỉm đi xe nào xinh xinh
+e là nữ cao 1m50 chân ngắn, có xe nào hợp ko ạ
+xe nữ với xe nam khác gì ko hay chỉ khác màu
+xe nữ ông đi đc ko, thấy lên xuống dễ hơn
+vậy thôi gợi ý con nào cho nữ đi
+do you have bikes made for women
+do i really need a womens frame, im 160
+co xe cho nu ko shop
+xe nu voi xe nam khac gi nhau
+Cháu nó là con gái
+Cho nữ á
+Em nữ cao 1m6 muốn tập thể dục, shop có xe cho nữ khôn
+Con gái đi xe nam có sao khôn
+nu mac dc ko
+xe nu co gio truoc ko
+Dì muốn mua xe đạp cho phụ nữ lớn tuổi á con
+con gai di hop ko
+có mẫu cho nữ khung thấp ko
+bạn gái mình muốn tập xe, có dòng Liv ko
+loại dành cho nữ càng tốt
+có mẫu nào cho nữ ko, mình thấp 1m52
+chị em mình muốn mua 2 con xe nữ đi làm cho giống nhau
+có dòng nữ khung thấp ko ạ
+có xe nào dành cho nữ ko shop
+nu 45 tuoi, co mau nao khung thap de leo len ko
+thôi cô tự đi, loại nào khung thấp cho phụ nữ mặc váy dễ leo lên
+xe nữ
+xe đạp nữ
+xe đạp cho nữ
+women's bike
+bikes for women
+
+[kids_size]
+xe cho bé 7 tuổi
+mua xe cho con gái
+con trai mình học lớp 3
+bé 4 tuổi đi xe nào
+cháu cao 1m2 đi xe gì
+xe đạp cho trẻ con
+con mình 10 tuổi muốn có xe đạp
+mua quà sinh nhật cho cháu trai 8 tuổi
+bé nhà mình mới tập đi xe
+có xe có bánh phụ không
+xe cho bé mẫu giáo
+bé 6 tuổi nặng 20 ký
+mua xe cho em gái học cấp 1
+xe cho be 5 tuoi
+a bike for a 6-year-old
+bike for my daughter
+which bike suits an 8-year-old?
+xe cho bé 5 tuổi
+con trai mình 7 tuổi cao 1m2 đi xe nào
+mua xe cho con gái lớp 3
+cháu nhà bác sắp vào lớp 1
+quà sinh nhật cho đứa cháu trai
+bé 3 tuổi tập đi xe có loại nào
+xe có bánh phụ cho bé
+bé nhà em cao 95cm
+con 10 tuổi, chân dài, nên lấy bánh mấy
+xe cho cháu gái màu hồng công chúa
+thằng cu nhà tui đòi xe siêu nhân
+trẻ 4 tuổi bánh bao nhiêu inch
+mua xe cho nhỏ em đang học cấp 2
+my son is 6, which size?
+a bike for my daughter's birthday
+gift for my nephew, he's 8
+kids bike with training wheels?
+what wheel size for a 110cm child
+first bike for a toddler
+xe cho be hoc di
+chau 9 tuoi cao 1m35
+bé lớp 5 đạp đi học
+con sắp lên lớp 6, muốn thưởng cái xe
+tặng cháu nhân dịp trung thu
+Noel này mua xe cho con
+xe cân bằng cho bé 2 tuổi
+bé hơn 1m3 đi bánh 20 đc chưa
+con mình cao 140cm
+xe cho thiếu nhi
+con nít 5 tuổi chưa biết đạp
+cho bé nhà mình tập xe
+con gái 12 tuổi nặng 40kg
+cu cậu 8 tuổi quậy lắm, xe phải bền
+size nào cho bé 6 tuổi
+cho tụi nhỏ ở nhà, một đứa 5 một đứa 9
+em muốn tặng xe cho bé ở mái ấm, tầm 8-10 tuổi
+con đang đi bánh 16 chật rồi
+đổi xe lớn hơn cho con
+xe đạp cho học sinh tiểu học
+lớp 4 thì đi xe nào vừa
+mua cho cháu ngoại
+con anh mới tròn 4 tuổi hôm qua
+bé gái nhút nhát, xe thấp chống chân đc
+3y old
+7 tuổi
+bé 1m1
+cháu nó 11 tuổi
+tập xe cho trẻ nên bắt đầu từ đâu
+is the 16 inch ok for a five year old
+my kid keeps outgrowing bikes, what next
+tụi nhỏ xóm tui đứa nào cũng có, con tui đòi quá
+xe cho bé trai màu xanh
+quà thôi nôi thì sớm quá, mà bé 2 tuổi có xe ko
+con học mẫu giáo lớn
+đứa lớn nhà mình 13 tuổi mà nhỏ con
+phanh xe trẻ em bóp có nhẹ ko, bé nhà mình tay yếu
+bé cao bao nhiêu thì đi được bánh 18
+mua xe cho em trai 9 tuổi
+dì muốn tặng cháu chiếc xe đầu đời
+bé nhà chị sợ ngã, có loại nào an toàn
+nhóc nhà mình
+cho con nít đó
+con 6t
+quà cho cháu gái học lớp 2
+tìm xe cho con trai 6 tuổi
+do you have anything for kids, my daughter is 9
+mình muốn mua xe cho thằng cu nhà mình
+con trai chị lớp 7 đòi xe giống bạn
+Good morning, my daughter turns 9 next week
+tôi mua xe cho 2 đứa nhỏ, đứa 4 tuổi đứa 8 tuổi
+đứa bé thì loại nào
+thế còn đứa lớn
+a mun mua xe cho bé gái 5t, loại có chuông vs giỏ
+lớn lên đi đc mấy năm
+hi shop e hỏi xe đi học cho bé lớp 4
+từ nhà tới trường có 1 cây, đường làng
+cho hoi co ban xe tre em ko
+thoi, be 6 tuoi di co nao
+đã bảo là cho con trai 8 tuổi
+thôi, nó 10 tuổi, đi xe bánh mấy inch
+tìm xe cho bé nhà chị, cháu 7 tuổi
+vậy thôi mua xe riêng cho nó, bé 10t
+xe tre em 4 tuoi co ko
+xe cho con trai 13 tuổi cao 1m55
+nó thích kiểu leo núi
+con gái mình sinh nhật 6 tuổi tháng sau, bé đòi xe màu hồng
+thằng cu nhà chị 9 tuổi, cao nhanh lắm, xe cũ ngồi co cả chân rồi
+bé nhà mình mới 3 tuổi rưỡi, muốn tập cho con đạp
+cháu nội tôi lên lớp 1, tôi muốn mua cho nó cái xe tập đi quanh sân
+con mình 12 tuổi bắt đầu tự đạp đi học, đường có xe tải nên mình hơi lo
+ưu tiên phanh tốt
+2 đứa nhà mình 5t và 8t, muốn mua mỗi đứa 1 chiếc
+bé nhà mình 4 tuổi đang đi xe 3 bánh, giờ muốn lên 2 bánh
+con bé nhà em 10 tuổi muốn cùng ba đạp cuối tuần ở công viên
+may dua hang xom co xe het roi, con minh doi, chau 7 tuoi
+thằng nhỏ 13t nhà tui đòi cái xe đi leo trèo ngoài bãi đất với tụi bạn
+con trai mình sắp 8 tuổi, đòi chiếc xe đàng hoàng đầu tiên
+looking for a bike for my daughter
+son wants a bike for tet
+Hay mua cho bé 1 chiếc riêng luôn
+xe tre em 6 tuoi co ko
+xe kids be gai mau hong
+con gái anh 6 tuổi, cao chừng 1m15, có xe nào hợp ko
+thằng cu nhà tui 10 tuổi cao 1m38, kiếm chiếc xe cho nó đi học
+my son is turning 8, looking for his first proper bike
+chau noi toi 4 tuoi, muon mua cho no chiec xe nho
+dan be nha minh theo, be 8 tuoi, co xe cho be thu ko
+bé nhà chị 5 tuổi muốn mua xe đạp, có ko em
+hay mua luôn cho bé con xe riêng, bé 3 tuổi
+con trai anh 9t cao 1m30, chọn giúp anh con nào chạy trong khu
+chau nha minh sinh nhat 7 tuoi, muon tang xe
+mua tặng bé nhà bạn mình, 6 tuổi thì chọn xe nào
+shop có xe cho bé 6 tuổi ko ạ
+looking for a bike for my son, he turns 9 next month
+tìm xe thăng bằng cho bé 3t
+ko có thì loại nhỏ nhất là bao nhiêu inch
+Which bike suits a 7-year-old?
+xe cho con 5 tuổi
+bé cao 115cm thì bánh mấy inch
+bé cao 1m2 đi xe bánh bao nhiêu
+bé 95cm đi xe nào
+loại nhỏ nhất là bao nhiêu inch
+xe trẻ em nhỏ nhất bao nhiêu inch
+con mình 4 tuổi rưỡi đi xe gì
+my son is 130 cm tall
+không có thì loại nhỏ nhất là bao nhiêu inch
+bé nhà mình 6 tuổi cao khoảng 1m15, chọn xe cỡ nào hả shop
+Mua xe cho con trai 10 tuổi, cháu cao 1m38
+con gái mình 4 tuổi thì có xe ko shop
+my daughter is turning 8 next month, shes about 125cm, which bike?
+mua xe cho con gái 6 tuổi làm quà tết
+xe trẻ em
+xe đạp trẻ em
+xe em bé
+xe cho bé
+xe đạp cho bé
+xe thiếu nhi
+kids bike
+kids bikes
+bike for kids
+có xe trẻ em ko
+Thế hả cụ? Em muốn mua cho F1 nhà em chưa đến 4 tuổi 1 cái giá loanh quoanh 1M thôi. Nhờ cụ tư vấn với
+em cũng đang nhu cầu mua xe đạp cho thằng cu lớn 5 tuổi- cao 105cm, cụ nào có để lai cho em..
+E xin tư vấn xe đạp cho gái lớp 6 với. Trước em quất 1 con thống nhất về dùng quá thất vọng, đi mấy ngày lại hết hơi. Con chị đi con momentum của giant quá ok nhưng mẫu bọn này cao so với gái nhà em nên muốn tìm loại khác
+bé 6 tuổi đi xe bánh bao nhiêu
+bé nhà em cao 1m2 thì đi xe nào
+con gái lớp 6 đi xe cỡ gì
+be 8 tuoi di banh 20 dc ko
+xe cho bé cao 125cm
+bé 4 tuổi có xe nào không
+con trai 10 tuổi nên đi xe 24 hay 26 inch
+xe bánh 20 cho bé mấy tuổi
+bé nặng 33 kg đi xe này có bị cao không
+chọn xe cho trẻ em theo tuổi hay chiều cao
+bike for a 7 year old
+what wheel size for my daughter, she is 120 cm
+bé 3 tuổi đi xe thăng bằng được không
+con em học lớp 1 thì đi loại nào
+bé cao 1m35 đi bánh 20 được không
+trẻ 12 tuổi đi xe người lớn được chưa
+xe trẻ em có mấy cỡ

@@ -199,3 +199,23 @@ colour. All fetched 2026-12-22.
 - Topeak, `topeak.svg`: https://www.topeak.com/assets/front/images/common/site-logo-v2019-light.svg
 - Trek, `trek.svg`: https://www.trekbikes.com/us/en_US/ (header)
 - Wahoo, `wahoo.png`: https://www.wahoofitness.com/media/logo/default/wahoo-fitness-logo-header.png
+
+## Map of the simulated delivery
+
+The map runs without any outside service. `frontend/map/build.sh` makes its files again.
+
+| Part | Version | Origin | License |
+| --- | --- | --- | --- |
+| MapLibre GL JS | 6.23.1 | https://github.com/maplibre/maplibre-gl-js | BSD-3-Clause |
+| pmtiles | 4.5.0 | https://github.com/protomaps/PMTiles | BSD-3-Clause |
+| Map tiles, `frontend/public/map` | Protomaps basemap build 2026-12-22 | https://build.protomaps.com | ODbL 1.0, © OpenStreetMap contributors |
+| Ward centres and streets | Geofabrik extract of Vietnam, 2026-12 | https://download.geofabrik.de/asia/vietnam.html | ODbL 1.0, © OpenStreetMap contributors |
+| Routes, `backend/data/delivery-routes.json` | made once with Valhalla 3.9.3 | https://github.com/valhalla/valhalla | tool MIT, data ODbL 1.0 |
+
+Tools used only to make the files: go-pmtiles 1.31.2 (BSD-3-Clause), tippecanoe 2.79.0
+(BSD-2-Clause), osmium-tool 1.18.0 (GPL-3.0). None of them is part of the site.
+
+## Sign-in provider marks
+
+- Google, `frontend/public/google-g.svg`: multicolor "G" mark per Google Identity branding guidelines, https://developers.google.com/identity/branding-guidelines
+- Facebook, `frontend/public/facebook-f.svg`: official 2023 Facebook icon fetched 2026-12-24 from Wikimedia Commons, https://commons.wikimedia.org/wiki/File:2023_Facebook_icon.svg

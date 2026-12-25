@@ -1,10 +1,11 @@
 import secrets
+from collections import defaultdict
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import DateTime, cast, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from tori.account import Mailbox, TokenBody, invalid_proof, lock_proof, proof_query
@@ -14,16 +15,20 @@ from tori.auth import rate_limit, require_origin, token_hash
 from tori.checkout import lock_login_user
 from tori.db import Database
 from tori.models import (
+    AccountDeletion,
+    Booking,
     GuestSession,
     MailProof,
     Order,
     OrderAccessGrant,
     OrderClaim,
+    OrderLine,
     ReturnPhoto,
     User,
 )
 from tori.orders import locked_order
 from tori.rates import database_time
+from tori.workshop import service_names, services_by_code
 
 router = APIRouter()
 mutation = [Depends(require_origin)]
@@ -42,6 +47,12 @@ class OrderReference(BaseModel):
 class AccountOrder(OrderReference):
     state: str
     cancelled: bool
+    has_bike: bool
+    placed_at: datetime | None
+    # The first item, or the services of an order that has only visits.
+    name_en: str | None
+    name_vi: str | None
+    item_count: int
     currency: str
     total_minor: int
     deadline: datetime
@@ -52,6 +63,19 @@ def customer(request: Request, db: Database) -> User:
     if user is None or user.role != "customer":
         raise HTTPException(401, detail={"code": "customer_session_required"})
     return user
+
+
+def account_deleted(db: Session, user_id: UUID) -> bool:
+    """Its words are gone for good: new ones about it would stay for ever."""
+    return (
+        db.scalar(
+            select(AccountDeletion.id).where(
+                AccountDeletion.user_id == user_id,
+                AccountDeletion.confirmed_at.is_not(None),
+            )
+        )
+        is not None
+    )
 
 
 def lock_photo_limit(db: Session, owner_id: UUID) -> None:
@@ -95,22 +119,18 @@ def clear_grant(db: Database, request: Request) -> None:
         )
 
 
-def has_grant(db: Database, request: Request, order_id: UUID) -> bool:
+def has_grant(
+    db: Database, request: Request, order_id: UUID, *, lock: bool = True
+) -> bool:
     token = request.cookies.get(grant_cookie)
     if not token:
         return False
-    return (
-        db.scalar(
-            select(OrderAccessGrant.token_hash)
-            .where(
-                OrderAccessGrant.token_hash == token_hash(token),
-                OrderAccessGrant.order_id == order_id,
-                OrderAccessGrant.expires_at > func.clock_timestamp(),
-            )
-            .with_for_update()
-        )
-        is not None
+    found = select(OrderAccessGrant.token_hash).where(
+        OrderAccessGrant.token_hash == token_hash(token),
+        OrderAccessGrant.order_id == order_id,
+        OrderAccessGrant.expires_at > func.clock_timestamp(),
     )
+    return db.scalar(found.with_for_update() if lock else found) is not None
 
 
 @router.post("/order-access/redeem", dependencies=mutation)
@@ -232,14 +252,50 @@ def account_orders(request: Request, db: Database) -> list[AccountOrder]:
         .where(
             or_(Order.principal == user.id, OrderClaim.user_id == user.id),
         )
-        .order_by(Order.deadline.desc(), Order.id)
+        .order_by(
+            cast(Order.snapshot["reserved_at"].astext, DateTime(timezone=True))
+            .desc()
+            .nulls_last(),
+            Order.id,
+        )
     ).all()
-    cancelled = cancelled_orders(db, [order.id for order in orders])
+    ids = [order.id for order in orders]
+    cancelled = cancelled_orders(db, ids)
+    lines = defaultdict[UUID, list[OrderLine]](list)
+    # The first item names the order: a bike, which alone has a size, then the dearest.
+    for line in db.scalars(
+        select(OrderLine)
+        .where(OrderLine.order_id.in_(ids))
+        .order_by(OrderLine.size.is_(None), OrderLine.unit_minor.desc(), OrderLine.id)
+    ):
+        lines[line.order_id].append(line)
+    visits = defaultdict[UUID, list[dict[str, str]]](list)
+    bookings = db.scalars(
+        select(Booking)
+        .where(Booking.order_id.in_([key for key in ids if key not in lines]))
+        .order_by(Booking.starts_at, Booking.id)
+    ).all()
+    services = services_by_code(db, {booking.service_code for booking in bookings})
+    for booking in bookings:
+        if booking.order_id:
+            visits[booking.order_id].append(service_names(db, booking, services))
+
+    def name(order_id: UUID, key: str) -> str | None:
+        if goods := lines.get(order_id):
+            return goods[0].name
+        return ", ".join(names[key] for names in visits.get(order_id, [])) or None
+
     return [
         AccountOrder(
             order_id=order.id,
             state=order.state,
             cancelled=order.id in cancelled,
+            # Only the line of a bike records a frame size.
+            has_bike=any(line.size is not None for line in lines.get(order.id, [])),
+            placed_at=order.snapshot.get("reserved_at"),
+            name_en=name(order.id, "name_en"),
+            name_vi=name(order.id, "name_vi"),
+            item_count=sum(line.quantity for line in lines.get(order.id, [])),
             currency=order.currency,
             total_minor=order.total_minor,
             deadline=order.deadline,

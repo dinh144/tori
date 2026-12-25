@@ -1,4 +1,4 @@
-// Cut-out product photos in public/cutouts. Bikes also have 280 and 600 px copies.
+// Cut-out product photos in public/cutouts. Bikes also have 280, 440 and 600 px copies.
 // ground, rear and front are shares of the photo: where the tyres touch the floor and where each axle is.
 // finish is the colour on the photo; "slug--colour" is the same product in another colour.
 export type Cutout = { w: number; h: number; ground?: number; rear?: number; front?: number; finish?: string };
