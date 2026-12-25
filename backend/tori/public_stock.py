@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import and_, func, select, true
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DataError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -284,6 +284,8 @@ def stock(
     response.headers["Cache-Control"] = "no-store"
     try:
         return snapshot(store, locale, sku)
+    except DataError:
+        raise  # Bad input: main.nul_text answers it.
     except SQLAlchemyError as error:
         raise HTTPException(
             503,

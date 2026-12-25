@@ -27,6 +27,7 @@ from tori.models import (
     ReturnClaim,
     Service,
     SupportThread,
+    Transfer,
     WorkshopDay,
 )
 from tori.rates import database_time, local_time
@@ -161,6 +162,37 @@ def test_open_returns_are_listed_for_the_store_that_takes_them(shop: Shop) -> No
         with Session(database_engine()) as db, db.begin():
             db.get_one(ReturnClaim, claim.id).status = "withdrawn"
         assert listed(clerk) == []
+
+
+def test_a_store_that_only_sent_the_goods_sees_no_visit_and_no_return(
+    shop: Shop,
+) -> None:
+    buyer, _, _, (here, sender) = shop
+    order_id = bought(shop)
+    with Session(database_engine()) as db, db.begin():
+        moved = Transfer(
+            order_id=order_id,
+            source_store_id=sender,
+            destination_store_id=here,
+            status="arrived",
+        )
+        db.add(moved)
+        db.flush()
+        unit = db.scalars(
+            select(OrderUnit).join(OrderLine).where(OrderLine.order_id == order_id)
+        ).one()
+        unit.source_store_id, unit.transfer_id = sender, moved.id
+    asked = ask_with_photos(buyer, order_id, [], issue="change_of_mind")
+    assert asked.status_code == 201, asked.text
+    seen = {}
+    for store in (here, sender):
+        with visitor(uuid4().hex) as clerk:
+            staff_login(clerk, store)
+            page = clerk.get(f"/api/admin/orders/{order_id}").json()
+            assert len(page["transfers"]) == 1
+            seen[store] = (page["pickup"] is not None, len(page["returns"]))
+    # The reason of a return and the hour of a pickup are for the store that needs them.
+    assert seen == {here: (True, 1), sender: (False, 0)}
 
 
 def test_support_threads_name_the_customer_to_the_store_of_the_order(

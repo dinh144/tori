@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -121,6 +122,8 @@ def test_a_review_shows_only_the_name_its_author_chose(shop: Shop) -> None:
         assert shop.write(line, display_name=name)[0] == 422, name
     # Nobody marks a review as a sample, or takes the mark away, over the API.
     assert shop.write(line, sample=True)[0] == 422
+    # One purchase does not open the purchases of others.
+    assert shop.write(str(uuid4()))[0] == 404
     status, saved = shop.write(line, display_name="  Lan ")
     assert status == 201
     assert (saved["display_name"], saved["sample"]) == ("Lan", False)
@@ -235,9 +238,13 @@ def test_samples_never_count_as_real_reviews(shop: Shop) -> None:
     assert [item["sample"] for item in page["items"]] == [True, True]
 
     shop.write(lines[2], rating=2)
+    with Session(database_engine()) as db, db.begin():
+        later = Review.created_at + timedelta(hours=1)
+        mine = Review.author_id == shop.author
+        db.execute(update(Review).where(mine, Review.sample).values(created_at=later))
     page = shop.buyer.get(shop.path).json()
     assert (page["real"], page["samples"]) == ({"count": 1, "average": 2.0}, 2)
-    # What buyers wrote comes before the samples.
+    # What buyers wrote comes before the samples, also before newer ones.
     assert [item["sample"] for item in page["items"]] == [False, True, True]
 
     # A sample belongs to the shop: its account can't rewrite it.

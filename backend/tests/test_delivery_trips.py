@@ -25,6 +25,7 @@ from test_checkout import (
     set_price,
     staff_login,
 )
+from test_rewards import past_order
 
 from tori.account_export import order_records
 from tori.account_mail import MailMessage
@@ -32,7 +33,7 @@ from tori.admin_audit import audit_change
 from tori.auth import token_hash
 from tori.cash import cash_delivery
 from tori.db import database_engine
-from tori.delivery_trips import last_trip
+from tori.delivery_trips import last_trip, ward
 from tori.main import app
 from tori.models import (
     AdminAuditEvent,
@@ -190,7 +191,7 @@ def test_only_the_buyer_and_the_store_in_charge_see_and_steer_a_trip(
         staff_login(here, store)
         staff_login(there, elsewhere)
         staff_login(admin, None)
-        sign_in(other)
+        email = sign_in(other)
         assert (
             there.post(f"{path}/trip", headers=headers, json=start).status_code == 404
         )
@@ -235,6 +236,12 @@ def test_only_the_buyer_and_the_store_in_charge_see_and_steer_a_trip(
         assert there.get(f"{desk}/{trip}/road").status_code == 404
         assert there.get(desk).json()["deliveries"] == []
         assert buyer.get(f"{seen}/{uuid4()}/road").status_code == 404
+        # An order of their own does not open the road to someone else's address.
+        with Session(database_engine()) as db:
+            user_id = db.scalars(select(User.id).where(User.email == email)).one()
+        own = past_order(user_id)
+        assert other.get(f"/api/orders/{own}/trips").json()["deliveries"] == []
+        assert other.get(f"/api/orders/{own}/trips/{trip}/road").status_code == 404
 
 
 @pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
@@ -680,6 +687,43 @@ def test_a_refused_parcel_keeps_its_ride_as_it_was(
                 assert state == "returning"
                 reached = {step["step"] for step in steps if step["at"] is not None}
                 assert reached == {"left", "on_way"}
+            for button in ({"action": "resume"}, {"action": "speed", "speed": 30}):
+                shown = row["trip"]["revision"]
+                over = steer(staff, path, 409, revision=shown, **button)
+                assert over["code"] == "trip_not_running"
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_the_ride_of_a_delivered_parcel_stops_at_the_hour_it_was_delivered(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_id, path, store, _ = hanoi_order(buyer, sku, stores)
+    with client("staff") as staff:
+        staff_login(staff, store)
+        steer(staff, path, action="start", pace="demo")
+        rewind(60)
+        assert staff.post(f"{path}/deliver", headers=headers).status_code == 200
+    gone = timedelta(hours=1)
+    rewind(gone.total_seconds())
+    with Session(database_engine()) as db, db.begin():
+        shipment = db.get_one(Shipment, UUID(path[-36:]))
+        assert shipment.delivered_at is not None
+        shipment.delivered_at -= gone
+    [row] = buyer.get(f"/api/orders/{order_id}/trips").json()["deliveries"]
+    assert (row["trip"]["state"], row["trip"]["fraction"]) == ("delivered", 1.0)
+    # No step gets a time after the parcel was handed over.
+    reached = {step["step"] for step in row["trip"]["steps"] if step["at"] is not None}
+    assert reached == {"left", "on_way"}
+
+
+def test_a_ward_of_another_province_has_no_road() -> None:
+    def going_to(province: str) -> str | None:
+        request = {"delivery_locality": province, "delivery_address": address}
+        return ward(Order(snapshot={"request": request}), "hanoi")
+
+    assert going_to("ha-noi") == "Phường Cầu Giấy"
+    assert going_to("da-nang") is None
 
 
 # What the mail worker of the release before this one takes from the queue.

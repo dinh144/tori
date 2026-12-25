@@ -10,9 +10,18 @@ import test_rewards
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
-from test_cash import cash_headers, delivery_zone, history, on_hand, together
+from test_cash import (
+    cash_headers,
+    delivery_order,
+    delivery_zone,
+    history,
+    on_hand,
+    sign_in,
+    together,
+)
 from test_checkout import (
     add_code,
+    create_paid_split_delivery,
     headers,
     order_mails,
     pay_mixed_workshop,
@@ -162,6 +171,47 @@ def test_two_missed_visits_bring_the_parcel_back_and_refund_the_goods_once(
     mails = [m for m in order_mails(order_id) if m.purpose == "notify_returned"]
     assert len(mails) == 1 and "hoàn lại vào thẻ" in mails[0].body
     assert "Phí giao hàng" in mails[0].body and "{" not in mails[0].body
+
+
+def test_one_key_speaks_of_one_parcel(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_id = create_paid_split_delivery(buyer, sku, stores)
+    one, two = parcel_paths(buyer, order_id)
+    with client("admin") as admin, client("peer") as peer:
+        staff_login(admin, None)
+        staff_login(peer, None)
+        for path in (one, two):
+            dispatch(admin, path)
+        send(admin, one, "same", refuse)
+        # Else the answer of the first parcel comes back and the second stays on the road.
+        for person, path in ((admin, two), (peer, one)):
+            taken = send(person, path, "same", refuse, 409)
+            assert taken["detail"]["code"] == "idempotency_conflict"
+        assert send(admin, two, "next", refuse)["shipment_status"] == "returning"
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_a_cash_parcel_is_not_taken_back_as_a_paid_one(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    sign_in(buyer)
+    delivery_zone(sku, stores[0])
+    set_price(sku, 200_000)
+    with client("staff") as staff:
+        staff_login(staff, stores[0])
+        order_id, path, _ = delivery_order(buyer, sku, staff)
+        for body in (absent, refuse, back):
+            wrong = send(staff, path, uuid4().hex, body, 409)
+            assert wrong["detail"]["code"] == "cash_confirmation_required"
+    # The cash is still due at the door, so the parcel stays on its way.
+    detail = buyer.get(f"/api/orders/{order_id}").json()
+    assert detail["shipments"][0]["status"] == "shipped"
+    assert detail["cash"]["state"] == "cash_due"
 
 
 @pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)

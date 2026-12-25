@@ -47,6 +47,9 @@ def test_stock_scope_and_atomic_stream(monkeypatch: pytest.MonkeyPatch) -> None:
         "hanoi",
     ]
     assert client.get("/api/stock", params={"store": "private"}).status_code == 422
+    # Text that no database holds is bad input, not a stock that cannot be read.
+    nul = client.get("/api/stock", params={"store": "hcmc", "sku": "0\0"})
+    assert nul.status_code == 422
 
     async def verify_stream() -> None:
         async with aclosing(stock_events("hcmc", "en", sku)) as stream:

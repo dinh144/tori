@@ -82,6 +82,14 @@ if [[ $1 == --rollback ]]; then
         echo 'No previous release is recorded.' >&2
         exit 1
     fi
+    # After a rollback the recorded release is the newer one. A restore can have put the
+    # database back to before its migrations, and only a deployment runs those.
+    for path in "$state/releases/$target"/backend/migrations/versions/*.py; do
+        if [[ -e $path && ! -e $state/releases/$current/backend/migrations/versions/${path##*/} ]]; then
+            echo "Not rolled back: $target is newer than the active release. Go forward with ./deploy.sh $target" >&2
+            exit 1
+        fi
+    done
     docker image inspect "$COMPOSE_PROJECT_NAME-api:$target" "$COMPOSE_PROJECT_NAME-web:$target" >/dev/null
     # Data an older release would misread: the migration that brought it, its name and
     # the question. A release from before size exchanges would keep their stock held for

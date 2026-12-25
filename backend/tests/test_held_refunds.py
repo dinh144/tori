@@ -130,6 +130,23 @@ def test_only_administrators_see_and_settle_held_refunds(
     assert client.get(f"{page}?offset=100000").json() == []
 
 
+@pytest.mark.parametrize("reason", ["provider_refund_missing", None])
+def test_nobody_pays_a_refund_that_stripe_may_have_paid(
+    checkout_data: Data, provider: RefundProvider, reason: str | None
+) -> None:
+    client = checkout_data[0]
+    _, refund_id = refused(checkout_data, provider)
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(Refund, refund_id).review_reason = reason
+    staff_login(client, None)
+    shown = row(client, refund_id)
+    assert shown is not None and shown["can_settle"] is False
+    assert code(by_hand(client, refund_id)) == (409, "refund_not_held")
+    assert code(retry(client, refund_id)) == (409, "refund_not_held")
+    assert refund_state(refund_id) == ("needs_review", reason)
+    assert provider.sent == []
+
+
 def test_a_refund_paid_by_hand_is_closed_once_and_logged(
     checkout_data: Data, provider: RefundProvider
 ) -> None:

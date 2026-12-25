@@ -127,15 +127,14 @@ def confirm(admin: TestClient, person: Person) -> tuple[int, object]:
     return result.status_code, result.json()["detail"] if result.content else None
 
 
-def wait_until_blocking(db: Session) -> None:
+def wait_until_blocking(db: Session, waiting: int = 1) -> None:
     holder = db.scalar(select(func.pg_backend_pid()))
     blocked = text(
-        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
-        "WHERE :pid = ANY(pg_blocking_pids(pid)))"
+        "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))"
     )
     with database_engine().connect() as watcher:
         for _ in range(200):
-            if watcher.scalar(blocked, {"pid": holder}):
+            if watcher.scalars(blocked, {"pid": holder}).one() >= waiting:
                 return
             watcher.rollback()
             time.sleep(0.05)

@@ -1852,6 +1852,8 @@ def test_two_admissions_around_midnight_cannot_pass_the_monthly_cap(
         return spent
 
     monkeypatch.setattr(assistant_budget, "month_spend", slow_month_spend)
+    # Both would clear the same old rows, and that wait would hide a missing lock.
+    monkeypatch.setattr(assistant_budget, "prune", lambda db, day: None)
     cap = assistant_ai.MAX_TURN_COST
     days = AssistantDailySpend.day.between(date(2031, 1, 1), date(2031, 2, 28))
     try:
@@ -2222,6 +2224,30 @@ def test_provider_error_is_logged_without_key_or_text(
         f"assistant provider error turn={done['turn_id']} type={kind} status={status}"
     )
     assert line.exc_info is None
+
+
+def test_what_one_question_gives_back_stays_with_its_address(
+    checkout_data: Data,
+) -> None:
+    cost = assistant_ai.MAX_TURN_COST
+    with caps(daily_nanodollars=100 * cost, monthly_nanodollars=None):
+        mine, other = (
+            assistant_budget.reserve(uuid4(), f"198.51.100.{last}", cost)
+            for last in (201, 202)
+        )
+        assert isinstance(mine, Reservation) and isinstance(other, Reservation)
+
+        def booked() -> list[int]:
+            with Session(database_engine()) as db:
+                return [
+                    db.get_one(AssistantDailyTurn, (one.day, one.network)).nanodollars
+                    for one in (mine, other)
+                ]
+
+        assert booked() == [cost, cost]
+        assistant_budget.settle(mine, 1)
+    # Else every answer would lower the share that all the others have used.
+    assert booked() == [1, cost]
 
 
 def test_the_first_turn_of_a_day_prunes_old_rows(

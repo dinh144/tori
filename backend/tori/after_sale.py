@@ -15,7 +15,7 @@ from tori.aftercare import action_digest, cancel_goods, replay
 from tori.availability import sellable_quantity, sellable_variant
 from tori.booking_api import AssessmentRequest, BookingDetail, create_visit
 from tori.checkout import conflict, lock_login_user
-from tori.db import Database
+from tori.db import Database, LongDatabase
 from tori.fulfilment import (
     mutation,
     owned_by_account,
@@ -368,7 +368,7 @@ class PhotoReference(BaseModel):
 
 
 @router.post("/trade-in-photos", status_code=201, dependencies=mutation)
-async def upload_trade_in_photo(request: Request, db: Database) -> PhotoReference:
+async def upload_trade_in_photo(request: Request, db: LongDatabase) -> PhotoReference:
     # The row comes first, so that every attempt counts towards the limit.
     photo_id = await run_in_threadpool(start_trade_in_photo, db, request)
     content = await read_body(request)

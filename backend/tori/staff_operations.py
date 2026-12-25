@@ -46,6 +46,10 @@ class DeskStore(BaseModel):
     name_en: str
 
 
+# Below what the column holds: goods sold before can always come back.
+most_on_hand = 2_000_000_000
+
+
 @router.get("/desk-stores")
 def stores(request: Request, response: Response, db: Database) -> list[DeskStore]:
     response.headers["Cache-Control"] = "no-store"
@@ -242,7 +246,7 @@ def change_stock(
         if data.revision == 0 and data.action != "receive":
             raise conflict("stock_changed")
         next_count = row.on_hand + data.delta
-        if not row.held <= next_count <= 2_147_483_647:
+        if not row.held <= next_count <= most_on_hand:
             raise conflict("stock_outside_bounds")
         row.on_hand = next_count
         row.revision += 1

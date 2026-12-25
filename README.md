@@ -308,13 +308,15 @@ a running site, with keys, backups and restores.
 switches the API and storefront. If activation fails, it restarts the old images.
 Deploying the active commit again only applies a changed `.env.prod`. The server
 keeps the active and the previous release; `./rollback.sh` returns to the previous
-one and does not downgrade the database. Keep migrations compatible with the
+one and does not downgrade the database. To go forward again use
+`./deploy.sh`, which makes the backup and runs the migrations. Keep migrations compatible with the
 running and prior releases. Schedule maintenance for incompatible changes
 (including the populated database upgrade to `0018` below). Handle PostgreSQL
 image upgrades separately.
 
 `./backup.sh` writes the database and the uploaded photos into one file under
-`.tori-deploy/backups/` and keeps seven. `./restore.sh <backup> <new-database>`
+`.tori-deploy/backups/`. It keeps the seven newest and the last one of each of the
+seven newest days. `./restore.sh <backup> <new-database>`
 rehearses a restore beside the live database. `./restore.sh <backup> --live`
 replaces the live data and keeps the old database under a new name.
 

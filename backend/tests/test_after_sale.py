@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response as HTTPResponse
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
+from test_account_deletion import wait_until_blocking
 from test_cash import cash_headers, sign_in
 from test_checkout import (
     add_code,
@@ -1221,6 +1222,28 @@ def test_the_credit_stays_while_a_bike_bought_with_it_is_kept(shop: Shop) -> Non
     assert credit_order(credit) is None
 
 
+def test_an_accessory_that_is_kept_does_not_keep_the_credit(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    _, part = test_checkout.measured_fit(sku, stores[0])
+    pay_request(
+        buyer,
+        part,
+        1,
+        pickup_store_id=stores[0],
+        pickup_slot_id=pickup_slot(stores[0]),
+    )
+    credit = quoted_credit(sku, stores[0], 2_000_000)
+    order_id = credit_purchase(buyer, sku, stores[0], credit)
+    capture(order_id)
+    collect_checked(admin, order_id)
+    units = buyer.get(f"/api/orders/{order_id}").json()["units"]
+    assert sorted(unit["net_minor"] for unit in units) == [100_000, 4_500_125]
+    bike = next(i for i, unit in enumerate(units) if unit["net_minor"] > 100_000)
+    assert return_unit(buyer, admin, order_id, bike) == 4_500_125
+    # The accessory was paid in full, so nothing the credit paid for is left.
+    assert credit_order(credit) is None
+
+
 def revision_of(trade_in_id: UUID) -> int:
     with Session(database_engine()) as db:
         return db.get_one(TradeIn, trade_in_id).revision
@@ -2122,6 +2145,32 @@ def test_two_orders_cannot_spend_one_credit(shop: Shop) -> None:
         results = [pool.submit(hold), pool.submit(place)]
         assert sorted(result.result(timeout=30) for result in results) == [201, 409]
     assert credit_order(credit) is not None
+
+
+def test_an_order_waits_for_a_change_of_the_credit_it_wants(shop: Shop) -> None:
+    buyer, _, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 1_000_000)
+    body = pay_request(
+        buyer,
+        sku,
+        1,
+        pickup_store_id=stores[0],
+        pickup_slot_id=pickup_slot(stores[0]),
+        trade_in_id=str(credit),
+    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with Session(database_engine()) as db, db.begin():
+            row = db.get_one(TradeIn, credit, with_for_update=True)
+            placed = pool.submit(
+                buyer.post, "/api/orders", headers=cash_headers("waits"), json=body
+            )
+            wait_until_blocking(db)
+            row.credit_vnd = 900_000
+            row.revision += 1
+        answer = placed.result(timeout=30)
+    # Without the lock the order pays with an amount the store has just lowered.
+    assert answer.status_code == 409, answer.text
+    assert credit_order(credit) is None
 
 
 @needs_decoder

@@ -47,6 +47,7 @@ from tori.aftercare import capture_for_refund, reserve_refund
 from tori.assistant_tools import own_orders
 from tori.db import database_engine
 from tori.discounts import deposit_for
+from tori.handover import received
 from tori.main import app
 from tori.models import (
     Appointment,
@@ -67,6 +68,7 @@ from tori.models import (
 from tori.orders import close_without_capture, decide_capture, expire_due
 from tori.rates import database_time, local_time
 from tori.revenue import money
+from tori.warranty import purchased
 
 price = 120_158_574
 deposit = 12_016_000
@@ -412,6 +414,14 @@ def test_deposit_then_rest_at_the_desk(
     assert collect(desk, order_id) == 200  # the same key again
     assert state(order_id) == ("kept", "cash_received")
     assert history(order_id, "collect")[0][1]["reference"] == "slip 7"
+    # The bike is paid in full at the desk: the warranty counts from there.
+    with Session(database_engine()) as db:
+        order = db.get_one(Order, order_id)
+        unit = db.scalars(
+            select(OrderUnit).join(OrderLine).where(OrderLine.order_id == order_id)
+        ).one()
+        paid_at = received(db, order, unit)
+        assert paid_at is not None and purchased(db, order, unit) == paid_at
     # A second card payment goes back whole and changes nothing else.
     assert capture(order_id, intent=f"pi_second_{order_id}") == "reversal"
     assert state(order_id) == ("kept", "cash_received")

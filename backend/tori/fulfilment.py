@@ -987,8 +987,17 @@ def stores(db: Database) -> list[StoreView]:
 def pickup_slots(store_id: int, db: Database) -> list[SlotView]:
     if store_id < 1 or store_id > 2_147_483_647:
         raise HTTPException(422, detail={"code": "unknown_store"})
-    rows = db.scalars(
-        select(PickupSlot)
+    taken = (
+        select(func.count())
+        .select_from(Appointment)
+        .where(
+            Appointment.slot_id == PickupSlot.id,
+            Appointment.state.in_(("held", "booked")),
+        )
+        .scalar_subquery()
+    )
+    rows = db.execute(
+        select(PickupSlot, taken)
         .where(
             PickupSlot.store_id == store_id,
             PickupSlot.starts_at > func.clock_timestamp(),
@@ -1005,9 +1014,9 @@ def pickup_slots(store_id: int, db: Database) -> list[SlotView]:
             ends_at=slot.ends_at,
             closed=slot.closed,
             capacity=slot.capacity,
-            available=max(0, slot.capacity - occupied(db, slot.id)),
+            available=max(0, slot.capacity - count),
         )
-        for slot in rows
+        for slot, count in rows
     ]
 
 
