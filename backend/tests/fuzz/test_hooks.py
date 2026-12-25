@@ -29,6 +29,7 @@ def test_operations_open_to_store_staff() -> None:
         "GET /api/admin/products/{slug}/photos",
         "GET /api/admin/stock-balances/{store_id}",
         "GET /api/admin/stock/{store_id}",
+        "GET /api/admin/suggestions",
         "GET /api/admin/trade-ins",
         "GET /api/admin/trade-ins/{trade_in_id}/photos/{photo_id}",
         "GET /api/admin/warranty-requests",
