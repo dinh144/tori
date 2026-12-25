@@ -126,7 +126,7 @@ def photo_url_allowed(url: str) -> bool:
         return False
 
 
-def photos(db: Session, product_id: int | None = None) -> list[Photo]:
+def photos(db: Session, product_ids: set[int] | None = None) -> list[Photo]:
     products = (
         select(Product).where(Product.lifecycle == "active").order_by(Product.slug)
     )
@@ -138,9 +138,9 @@ def photos(db: Session, product_id: int | None = None) -> list[Photo]:
         )
         .order_by(ProductMedia.id)
     )
-    if product_id is not None:
-        products = products.where(Product.id == product_id)
-        posters = posters.where(ProductMedia.product_id == product_id)
+    if product_ids is not None:
+        products = products.where(Product.id.in_(product_ids))
+        posters = posters.where(ProductMedia.product_id.in_(product_ids))
     by_product: dict[int, list[str]] = {}
     for key, path in db.execute(posters):
         by_product.setdefault(key, []).append(path)
@@ -159,7 +159,7 @@ def photos(db: Session, product_id: int | None = None) -> list[Photo]:
 
 
 def cover_available(db: Session, cover: Cover) -> bool:
-    return any(photo.url == cover.url for photo in photos(db, cover.product_id))
+    return any(photo.url == cover.url for photo in photos(db, {cover.product_id}))
 
 
 def stored_cover(post: JournalPost) -> Cover | None:
@@ -333,9 +333,12 @@ def articles(
         select(JournalPost)
         .where(JournalPost.state == "published")
         .order_by(JournalPost.published_at.desc(), JournalPost.slug)
-    )
+    ).all()
+    covers = [stored_cover(post) for post in posts]
+    offered = photos(db, {cover.product_id for cover in covers if cover})
+    shown = {(photo.product_id, photo.url) for photo in offered}
     found = []
-    for post in posts:
+    for post, cover in zip(posts, covers, strict=True):
         if post.published_at is None:
             continue
         copy = copy_for(post, locale)
@@ -345,8 +348,9 @@ def articles(
                 title=copy.title,
                 description=copy.description,
                 published_at=post.published_at,
-                # shortcut: one photo lookup per article; batch it past a few dozen.
-                cover_url=shown_cover(db, post),
+                cover_url=cover.url
+                if cover and (cover.product_id, cover.url) in shown
+                else None,
             )
         )
     return found

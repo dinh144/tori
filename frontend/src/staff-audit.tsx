@@ -22,6 +22,10 @@ const actions: Record<string, [string, string]> = {
   "launch.photo": ["Đổi ảnh mục bình chọn", "Change the photo of a voting item"],
   "launch.open": ["Mở bình chọn", "Open voting"],
   "launch.close": ["Đóng bình chọn", "Close voting"],
+  "reward.offer": ["Sửa ưu đãi điểm", "Edit point offer"],
+  "price.accept": ["Áp dụng giá đề xuất", "Accept suggested price"],
+  "price.dismiss": ["Bỏ qua đề xuất giá", "Dismiss price suggestion"],
+  "price.limits": ["Sửa giới hạn gợi ý giá", "Edit price suggestion limits"],
   "reward.rule": ["Sửa quy tắc điểm thưởng", "Edit reward rule"],
   "csv.import": ["Nhập tệp CSV", "Import CSV file"],
   "discount.code": ["Sửa mã giảm giá", "Edit discount code"],
@@ -38,11 +42,17 @@ const actions: Record<string, [string, string]> = {
   "photo.alt": ["Sửa mô tả ảnh", "Edit photo alt text"],
   "photo.retire": ["Ngừng dùng ảnh", "Retire photo"],
   "assistant.setting": ["Sửa cài đặt trợ lý AI", "Edit AI assistant settings"],
+  "bank_transfer.close": ["Đóng khoản chuyển khoản chưa rõ", "Close unknown bank transfer"],
   "cash.pickup": ["Thu tiền khi nhận tại cửa hàng", "Cash at pickup"],
   "cash.delivery": ["Thu tiền khi giao hàng", "Cash on delivery"],
   "cash.refund": ["Hoàn tiền mặt", "Cash refund"],
+  "counter.sale": ["Bán tại quầy", "Counter sale"],
+  "till.open": ["Mở ca bán hàng", "Open a shift"],
+  "till.close": ["Đóng ca bán hàng", "Close a shift"],
+  "variant.barcode": ["Gắn mã vạch", "Link a bar code"],
   "refund.retry": ["Gửi lại khoản hoàn tiền", "Send refund again"],
   "refund.paid_by_hand": ["Đóng khoản hoàn tiền để tự trả", "Close refund paid by hand"],
+  "return.requested": ["Ghi yêu cầu trả hàng tại quầy", "Record a return request at the desk"],
   "return.approved": ["Duyệt yêu cầu trả, đổi hàng", "Approve return or exchange"],
   "return.rejected": ["Từ chối yêu cầu trả, đổi hàng", "Refuse return or exchange"],
   "return.received": ["Nhận lại hàng để kiểm tra", "Receive returned item"],
@@ -63,6 +73,7 @@ const actions: Record<string, [string, string]> = {
   "trip.speed": ["Đổi tốc độ giao hàng (mô phỏng)", "Change delivery speed (simulated)"],
   "shipment.deliver": ["Giao hàng xong", "Mark delivered"],
   "transfer.update": ["Chuyển kho", "Stock transfer"],
+  "warranty.request": ["Ghi yêu cầu bảo hành tại quầy", "Record a warranty request at the desk"],
   "warranty.update": ["Xử lý yêu cầu bảo hành", "Update warranty request"],
   "order.ready": ["Báo hàng sẵn sàng", "Order marked ready"],
   "order.collect": ["Khách nhận hàng", "Order collected"],
@@ -154,7 +165,7 @@ export function StaffAudit({ locale }: { locale: Locale }) {
           {entry.refund && <p>{vi ? "Hoàn tiền" : "Refund"}: {[formatPrice(entry.refund.amount_minor, locale, entry.refund.currency), entry.refund.reason].filter(Boolean).join(" · ")}</p>}
           {entry.store_id !== null && <p>{vi ? "Cửa hàng" : "Store"}: {store ? storeName(store, locale) : entry.store_id}</p>}
           {parcelStep(entry.details, vi) && <p>{parcelStep(entry.details, vi)}</p>}
-          {entry.details?.new_vnd !== undefined && <p>{vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}{steps.map(([key, names]) => entry.details?.[key] && ` · ${names[vi ? 0 : 1]}`)}</p>}
+          {entry.details?.new_vnd !== undefined && <p>{entry.action === "price.accept" ? vi ? "Giá" : "Price" : vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}{steps.map(([key, names]) => entry.details?.[key] && ` · ${names[vi ? 0 : 1]}`)}</p>}
         </li>; })}
       </ul> : <Nothing next={vi ? "Đổi khoảng ngày hoặc bộ lọc rồi tìm lại." : "Change the dates or filters and search again."}>{vi ? "Không có thay đổi." : "No changes found."}</Nothing>}
     <div className="flex flex-wrap gap-2">

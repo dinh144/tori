@@ -26,10 +26,11 @@ from tori.address import ideographic_stops, normalize_email
 from tori.checkout import QuoteView
 from tori.db import Database
 from tori.delivery_trips import trip_view
-from tori.fulfilment import trade_in_refusal
+from tori.fulfilment import counter_sale, trade_in_refusal
 from tori.models import (
     Appointment,
     Assessment,
+    BankTransfer,
     Booking,
     Checkout,
     DeliveryTrip,
@@ -43,11 +44,13 @@ from tori.models import (
     OrderUnit,
     Payment,
     PickupSlot,
+    PointClaim,
     Quote,
     Refund,
     ReturnClaim,
     ReturnPhoto,
     Review,
+    RewardAccount,
     RewardEntry,
     Setup,
     SetupItem,
@@ -151,6 +154,18 @@ def order_records(db: Database, user: User) -> list[Record]:
         select(
             Payment.order_id, Payment.method, Payment.state, Payment.expected_minor
         ).where(Payment.order_id.in_(owned)),
+    )
+    banked = by_order(
+        db,
+        select(
+            BankTransfer.order_id,
+            BankTransfer.amount_minor,
+            BankTransfer.reference,
+            BankTransfer.transferred_at,
+            BankTransfer.outcome,
+        )
+        .where(BankTransfer.order_id.in_(owned))
+        .order_by(BankTransfer.received_at, BankTransfer.id),
     )
     shipments = by_order(
         db,
@@ -279,6 +294,7 @@ def order_records(db: Database, user: User) -> list[Record]:
                 "id": order.id,
                 "placed_at": order.snapshot.get("reserved_at"),
                 "state": order.state,
+                "sold_at_counter": counter_sale(db, order.id) is not None,
                 "currency": order.currency,
                 "total_minor": order.total_minor,
                 "fee_minor": price and price.fee_minor,
@@ -290,6 +306,7 @@ def order_records(db: Database, user: User) -> list[Record]:
                 "delivery_address": request.get("delivery_address"),
                 "lines": lines[order.id],
                 "payment": next(iter(payments[order.id]), None),
+                "bank_transfers": banked[order.id],
                 "shipments": shipments[order.id],
                 "pickup": next(iter(pickups[order.id]), None),
                 "refunds": refunds[order.id],
@@ -404,6 +421,7 @@ def address_records(db: Database, user: User) -> list[Record]:
 
 
 def account_data(db: Database, user: User, now: datetime) -> Record:
+    account = db.get(RewardAccount, user.id)
     providers = db.scalars(
         select(Identity.provider)
         .where(Identity.user_id == user.id)
@@ -433,6 +451,7 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             "email_verified_at": user.email_verified_at,
             "created_at": user.created_at,
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
+            "personal_home": user.personal_home,
         },
         "addresses": address_records(db, user),
         "orders": order_records(db, user),
@@ -469,6 +488,15 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
                 .where(RewardEntry.user_id == user.id)
                 .order_by(RewardEntry.created_at, RewardEntry.key),
             ),
+            "offers": {
+                "enabled": account is None or account.offers,
+                "taken": records(
+                    db,
+                    select(PointClaim.order_id, PointClaim.points)
+                    .where(PointClaim.user_id == user.id)
+                    .order_by(PointClaim.offer_id),
+                ),
+            },
         },
         "setups": setups,
         "trade_ins": trade_in_records(db, user),

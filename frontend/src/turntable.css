@@ -29,4 +29,7 @@
   .turntable[data-still] .turntable-stage { display: grid; gap: var(--s-3); height: auto; padding: var(--s-4) var(--edge); }
   .turntable[data-still] :is(h2, dl, .turntable-deal, .turntable-bike) { position: relative; inset: auto; width: auto; translate: none; }
   .turntable[data-still] dl > div { grid-area: auto; }
+  /* The facts stand below the bike here: the light stays behind the bike, or white words would lie on it. */
+  .turntable[data-still] .turntable-stage::before { content: none; }
+  .turntable[data-still] .turntable-bike { background: radial-gradient(closest-side, #b4c4cd, #71879466 58%, #0000); }
 }

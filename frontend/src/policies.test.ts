@@ -28,12 +28,12 @@ test("terms, shipping, and returns copy match between Vietnamese and English", (
   }
 });
 
-test("privacy page keeps four sections and names every external recipient in both languages", () => {
-  expect(privacyText.vi.sections.length).toBe(4);
-  expect(privacyText.en.sections.length).toBe(4);
+test("privacy page keeps five sections and names every external recipient in both languages", () => {
+  expect(privacyText.vi.sections.length).toBe(5);
+  expect(privacyText.en.sections.length).toBe(5);
   for (const locale of ["vi", "en"] as const) {
-    const recipients = privacyText[locale].sections[1][1].join(" ");
-    for (const name of ["Stripe", "Mailtrap", "Google", "Facebook", "Anthropic", "AI"]) {
+    const recipients = privacyText[locale].sections[2][1].join(" ");
+    for (const name of ["Stripe", "SePay", "Mailtrap", "Google", "Facebook", "Anthropic", "AI"]) {
       expect(recipients).toContain(name);
     }
   }

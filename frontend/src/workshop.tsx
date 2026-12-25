@@ -138,7 +138,10 @@ export function Workshop({ locale, currency }: Display) {
   const text = language(locale);
   const navigate = useNavigate();
   const [catalogue, setCatalogue] = useState<Catalogue>();
-  const [selected, setSelected] = useState<Service>();
+  const [params] = useSearchParams();
+  const [picked, setSelected] = useState<Service>();
+  // A link from a bike may name the service.
+  const selected = picked ?? catalogue?.services.find((service) => service.code === params.get("service"));
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const replay = useRef<{ payload: string; key: string } | null>(null);
@@ -264,7 +267,7 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
       <p>{clock(locale, "medium").formatRange(new Date(booking.starts_at), new Date(booking.ends_at))} · {text("Vietnam time", "Giờ Việt Nam")}</p>
       <p role="status">{bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")}</p>
       {booking.state === "booked" && <div className="workshop-actions">
-        <Button variant="outline" type="button" disabled={busy} onClick={() => setMove(!move)}>{text("Reschedule", "Đổi lịch")}</Button>
+        <Button variant="outline" type="button" disabled={busy} aria-expanded={move} onClick={() => setMove(!move)}>{text("Reschedule", "Đổi lịch")}</Button>
         <ConfirmButton locale={locale} disabled={busy} label={text("Cancel booking", "Hủy lịch hẹn")} keep={text("Keep booking", "Giữ lịch hẹn")}
           title={text("Cancel this booking?", "Hủy lịch hẹn này?")}
           text={text("This time opens up for others. To come after all, you need a new booking.", "Khung giờ này sẽ mở lại cho người khác. Nếu vẫn muốn đến, bạn cần đặt lịch mới.")}

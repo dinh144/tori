@@ -103,6 +103,7 @@ docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api p
 - Lệnh tạo 400 đơn trả tiền mặt của 60 khách trong 26 tuần (nhận tại cửa hàng và giao hàng thu tiền), mỗi đơn đi tới một kết quả: đã nhận, đã giao đúng hẹn hay trễ hẹn, vắng nhà lần đầu, đang chờ, khách hủy, khách không nhận, trả hàng và hoàn tiền. Thêm 30 lịch kiểm tra xe miễn phí ở xưởng và các lần nhập kho đủ cho số đơn đó, nên không sản phẩm nào hết hàng vì các đơn này.
 - `--until 2026-12-25` đặt ngày cuối của lịch sử (mặc định là hôm nay), `--seed` đổi bộ số ngẫu nhiên, `--orders` đổi số đơn. Cùng ba giá trị này thì ra cùng một lịch sử. Khi chạy lại, hãy ghi đúng ba giá trị của lần đầu. Nếu `--seed`, `--orders` hay danh mục hàng đang bán làm lịch sử khác với các đơn và lần nhập kho demo đã có, lệnh dừng trước khi ghi và không đổi gì.
 - Khách và nhân viên đều là người giả, email `@demo-activity.test`. Mật khẩu được tạo ngẫu nhiên mỗi lần chạy và không được in ra, nên không ai đăng nhập bằng các tài khoản này. Không có lượt bán nào được thêm ngoài các đơn này. Lệnh thêm khoảng 80 đánh giá mẫu của các khách đã nhận hàng; mỗi đánh giá mang nhãn “Đánh giá mẫu” và không tính vào điểm số sao.
+- Lệnh cũng thêm lượt xem trang giả cho 30 ngày trước ngày cuối, để cách sắp xếp "Phổ biến nhất" có dữ liệu. Các dòng này có `demo = true` trong bảng `product_views`, tách khỏi lượt xem thật; chạy lại không thêm gì. Khách không bao giờ thấy số lượt xem hay số đã bán. Muốn bỏ: `DELETE FROM product_views WHERE demo`.
 - Không gửi thư nào: thư tới `@demo-activity.test` được đánh dấu xong mà không gửi. Không gọi Stripe hay cổng thanh toán nào.
 - Đơn được tạo bằng tiền mặt ngay cả khi máy chủ đặt `TORI_CASH_ENABLED=0`; lệnh chỉ bật tiền mặt bên trong chính nó, khách vẫn không thấy lựa chọn tiền mặt.
 - Sau các đơn là đời sống của những xe đã bán: số khung `DEMO-…`, lần kiểm tra khi giao xe, 25 lần sửa (chỉ có tiền công, vì phụ tùng cần bằng chứng lắp vừa đã được duyệt), 6 yêu cầu bảo hành, 10 cuộc trò chuyện hỗ trợ và 5 xe cũ đổi mới, ở nhiều trạng thái khác nhau.
@@ -174,6 +175,7 @@ Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hìn
 | Tính năng | Điền vào `.env.prod` | Đăng ký ở trang dịch vụ |
 |---|---|---|
 | Thẻ Stripe | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `VITE_STRIPE_PUBLISHABLE_KEY` | Webhook `https://<SITE>/api/webhooks/stripe` |
+| Chuyển khoản VietQR (SePay chế độ thử) | `TORI_BANK_BIN`, `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER`, `SEPAY_WEBHOOK_SECRET`; không bắt buộc: `SEPAY_API_TOKEN` | Webhook `https://<SITE>/api/webhooks/sepay`, kiểu HMAC-SHA256, JSON |
 | Gửi mail | `MAILTRAP_API_TOKEN`, `MAILTRAP_SANDBOX_ID` | |
 | Đăng nhập Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://<SITE>/api/auth/google/callback` |
 | Đăng nhập Facebook | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | `https://<SITE>/api/auth/facebook/callback` |
@@ -280,6 +282,8 @@ Cần biết trước khi quay lại hoặc revert:
 
 Nếu bản trước chưa có tính năng đổi cỡ, đổi màu, lệnh sẽ dừng và báo `Not rolled back` khi đang giữ hàng để đổi hoặc đã đổi xong ít nhất một món. Bản đó không biết trả lại hàng đang giữ và sẽ cộng điểm sai.
 
+Nếu bản trước chưa có chuyển khoản, lệnh cũng dừng khi còn đơn chuyển khoản đang chờ tiền, khoản hoàn chuyển khoản chưa trả hoặc tiền chuyển khoản chưa rõ của đơn nào. Hãy xóa `SEPAY_WEBHOOK_SECRET` rồi triển khai lại để không có đơn mới, đợi 30 phút, đóng hết các khoản ở trang "Khoản hoàn tiền bị giữ", rồi chạy lại lệnh.
+
 Để không ai duyệt đổi hàng giữa lúc kiểm tra và lúc đổi bản, lệnh dừng `api`, `mail-worker` và `payment-worker` trước khi kiểm tra, nên trang tạm ngừng phục vụ. Nếu lệnh từ chối hoặc kiểm tra bị lỗi, bản đang dùng tự chạy lại. Nếu thấy `Recovery failed`, xem nhật ký dịch vụ.
 
 Khi lệnh từ chối:
@@ -326,6 +330,14 @@ Lịch xưởng đang làm dở của đơn đã hủy khi giao xe thì chỉ ho
   ```
 
 - Báo giá lại cho khách có báo giá đã hết hạn mà được báo lại trong lúc chạy bản trước: báo giá đó vẫn mang hạn cũ.
+
+Nếu bản trước chưa có ưu đãi điểm, lệnh cũng dừng khi đã tạo ưu đãi nào: bản đó sẽ coi điểm ưu đãi là điểm của đơn và thu lại sai, và trang nhật ký thay đổi sẽ báo lỗi. Không quay lại bản đó nữa, hãy sửa lỗi rồi đưa bản mới lên bằng `./deploy.sh`.
+
+Nếu bản trước chưa có bán hàng tại quầy (migration `f_counter_sales`), lệnh vẫn chạy. Đơn đã bán tại quầy hiện ra như đơn trả tiền mặt đã nhận tại cửa hàng, và doanh thu vẫn đúng. Trong lúc chạy bản đó:
+
+- Không bán tại quầy và không đóng ca được. Ca đang mở vẫn mở; tiền mặt của đơn web ghi trong lúc đó vẫn được tính vào ca khi đưa bản mới lên lại.
+- Khách mua tại quầy mà không để lại email thì chưa yêu cầu trả hàng hay bảo hành được. Hãy ghi lại và nhập sau.
+- Lịch nhận hàng hiện mỗi ca như một khung giờ đã đóng, sức chứa 0. Đừng sửa các khung giờ đó.
 
 ## 8. Khôi phục dữ liệu
 

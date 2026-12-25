@@ -117,6 +117,7 @@ def test_only_administrators_see_and_settle_held_refunds(
         "currency": "VND",
         "reason": "refund_refused",
         "can_settle": True,
+        "can_retry": True,
     }
     assert row(client, waiting) is None
     for action in ("retry", "paid-by-hand"):

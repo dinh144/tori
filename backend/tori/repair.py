@@ -30,6 +30,8 @@ from tori.models import (
     RepairLine,
     RepairQuote,
     RepairStockMovement,
+    Service,
+    Store,
     Variant,
 )
 from tori.orders import lock_inventory, lock_variants
@@ -156,6 +158,8 @@ def assessments(
         )
         if actor.role != "admin":
             query = query.where(Booking.store_id == actor.store_id)
+        # Kept in the session, so booking_detail does not read them again for each row.
+        _kept = [*db.scalars(select(Store)), *db.scalars(select(Service))]
         return [
             StaffAssessment(
                 **booking_detail(db, booking, staff=True).model_dump(), contact=contact

@@ -165,6 +165,10 @@ test("invalid minutes not divisible by 15 is rejected without sending PUT", asyn
   await createForm.getByRole("button", { name: "Tạo dịch vụ" }).click();
 
   await expect(createForm.getByRole("alert")).toContainText("bội số của 15 phút");
+  const minutes = createForm.getByLabel("Thời lượng (phút)");
+  await expect(minutes).toBeFocused();
+  await expect(minutes).toHaveAttribute("aria-invalid", "true");
+  await expect(minutes).toHaveAccessibleDescription(/bội số của 15 phút/);
   expect(putCalls).toBe(0);
 });
 

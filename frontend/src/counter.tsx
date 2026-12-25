@@ -1,0 +1,433 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { FormEvent } from "react";
+import { Link } from "react-router";
+import { formatPrice, type Locale } from "./api";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./components/ui/alert-dialog";
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { Label } from "./components/ui/label";
+import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { ConfirmButton } from "./confirm-button";
+import { cashDigits, emptyCart, loadCart, maxLines, maxQuantity, saveCart, withItem, type CounterCart, type CounterItem } from "./counter-cart";
+import { NoNamesHint } from "./no-names-hint";
+import { LoadStatus, StoreSelect, type Store } from "./staff-desk-controls";
+import { request, RequestError, useAdminData } from "./staff-request";
+import { saved } from "./staff-saved";
+import { WaitButton } from "./states";
+import { useScans } from "./use-scans";
+import { optionText } from "./variant-choices";
+import "./counter.css";
+
+type Shift = {
+  id: string; opened_at: string; opened_by: string; opening_vnd: number; closed_at: string | null; closed_by: string | null;
+  counted_vnd: number | null; expected_vnd: number | null; difference_vnd: number | null; note: string | null;
+  takings: { counter: number; pickups: number; deliveries: number; paid_back: number } | null;
+};
+type Till = { shift: Shift | null; past: Shift[] };
+type Sold = { order_id: string; total_minor: number; received_minor: number; change_minor: number };
+type Price = { of: string; total_minor?: number; discount_minor?: number; units?: Record<string, number>; problem?: string; lost?: boolean };
+
+const problems: Record<string, { vi: string; en: string }> = {
+  till_closed: { vi: "Ca bán hàng đã đóng. Hãy mở ca trước khi thu tiền.", en: "The shift is closed. Open a shift before you take cash." },
+  till_open: { vi: "Một đồng nghiệp vừa mở ca cho cửa hàng này.", en: "A colleague has just opened the shift of this store." },
+  stock_unavailable: { vi: "Cửa hàng này không còn đủ hàng cho giỏ. Hãy giảm số lượng hoặc bỏ món đó.", en: "This store no longer has enough stock for the cart. Lower the quantity or remove the item." },
+  price_unverified: { vi: "Một món trong giỏ chưa có giá bán.", en: "An item in the cart has no price yet." },
+  unknown_sku: { vi: "Không tìm thấy một món trong giỏ. Hãy bỏ món đó.", en: "An item in the cart was not found. Remove it." },
+  counter_price_changed: { vi: "Giá vừa thay đổi. Hãy xem lại tổng tiền và nói với khách trước khi thu.", en: "The price has just changed. Check the total and tell the customer before you take the cash." },
+  cash_short: { vi: "Khách đưa chưa đủ tiền.", en: "The cash received is less than the total." },
+  cash_ineligible: { vi: "Giỏ này không còn khoản nào phải thu, nên không bán tại quầy được.", en: "Nothing is left to pay for this cart, so it cannot be sold at the desk." },
+  discount_unavailable: { vi: "Mã giảm giá không dùng được. Hãy bỏ mã đó.", en: "The discount code cannot be used. Remove it." },
+  discount_not_stackable: { vi: "Các mã giảm giá này không dùng chung được.", en: "These discount codes cannot be used together." },
+  barcode_taken: { vi: "Mã vạch này đã thuộc về một món khác.", en: "This bar code already belongs to another item." },
+  staff_access_required: { vi: "Phiên đăng nhập đã hết. Hãy đăng nhập lại; giỏ hàng vẫn được giữ.", en: "Your session has ended. Sign in again; the cart is kept." },
+  session_required: { vi: "Phiên đăng nhập đã hết. Hãy đăng nhập lại; giỏ hàng vẫn được giữ.", en: "Your session has ended. Sign in again; the cart is kept." },
+};
+const other = { vi: "Chưa ghi nhận được. Hãy kiểm tra lại thông tin đã nhập.", en: "This was not recorded. Check what you entered." };
+const problemText = (code: string | undefined, locale: Locale) => (problems[code ?? ""] ?? other)[locale];
+
+function watchNetwork(changed: () => void) {
+  window.addEventListener("online", changed);
+  window.addEventListener("offline", changed);
+  return () => { window.removeEventListener("online", changed); window.removeEventListener("offline", changed); };
+}
+const useOnline = () => useSyncExternalStore(watchNetwork, () => navigator.onLine);
+
+const time = (value: string, locale: Locale) => new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
+const itemName = (item: CounterItem, locale: Locale) => (locale === "vi" ? item.name_vi : item.name_en) ?? item.sku;
+
+/** An amount in dong; it shows how the digits read, for 500000 and 5000000 look alike. */
+function CashInput({ locale, label, value, setValue, name }: { locale: Locale; label: string; value: string; setValue: (value: string) => void; name: string }) {
+  return <Label>{label}<Input name={name} inputMode="numeric" autoComplete="off" required maxLength={16} value={value}
+    onChange={(event) => { const digits = cashDigits(event.target.value); setValue(digits && Number(digits).toLocaleString(locale === "vi" ? "vi-VN" : "en-US")); }} /></Label>;
+}
+
+export function CounterSales({ locale, email, admin }: { locale: Locale; email: string; admin: boolean }) {
+  const vi = locale === "vi";
+  const { data: stores, error } = useAdminData<Store[]>("/admin/desk-stores");
+  const [chosen, setChosen] = useState<number>();
+  const store = chosen ?? stores?.[0]?.id;
+  return <>
+    <h1>{vi ? "Bán tại quầy" : "Counter sales"}</h1>
+    {!stores || store === undefined ? <LoadStatus locale={locale} error={error} /> : <>
+      {stores.length > 1 && <div className="staff-actions"><StoreSelect stores={stores} value={store} setValue={setChosen} locale={locale} /></div>}
+      <Desk key={`${email} ${store}`} locale={locale} store={store} place={`tori-counter ${email} ${store}`} admin={admin} />
+    </>}
+  </>;
+}
+
+function Desk({ locale, store, place, admin }: { locale: Locale; store: number; place: string; admin: boolean }) {
+  const [version, setVersion] = useState(0);
+  const { data, error, setData } = useAdminData<Till>(`/admin/till/${store}?v=${version}`);
+  const reload = useCallback(() => setVersion((value) => value + 1), []);
+  if (!data) return <LoadStatus locale={locale} error={error} />;
+  return <div className="staff-panels counter">
+    {data.shift && <Sale locale={locale} store={store} place={place} admin={admin} reload={reload} />}
+    <TillCount key={data.shift?.id ?? "closed"} locale={locale} store={store} shift={data.shift} setTill={setData} reload={reload} />
+    <PastShifts locale={locale} shifts={data.past} />
+  </div>;
+}
+
+const ignoreScan = () => {};
+
+/** Opens the shift with the cash in the till, or counts it at the end. */
+function TillCount({ locale, store, shift, setTill, reload }: { locale: Locale; store: number; shift: Shift | null; setTill: (till: Till) => void; reload: () => void }) {
+  const vi = locale === "vi";
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const typed = cashDigits(amount);
+  // There is nothing to scan before the shift is open, and a code must not become the cash at the start.
+  useScans(shift ? undefined : ignoreScan);
+
+  async function send(path: string, body: object) {
+    setBusy(true);
+    setProblem("");
+    try {
+      setTill(await request<Till>(path, { method: "POST", body: JSON.stringify(body) }));
+    } catch (failure) {
+      // A lost answer or a colleague's count: the page shows what the server holds.
+      reload();
+      setProblem(failure instanceof RequestError ? problemText(failure.code, locale) : vi ? "Không nhận được trả lời. Hãy xem lại ca trên trang này rồi thử lại." : "No answer. Check the shift on this page, then try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!shift) return <section className="admin-panel" aria-labelledby="till-open">
+    <h2 id="till-open">{vi ? "Mở ca" : "Open a shift"}</h2>
+    <p>{vi ? "Đếm tiền mặt trong két trước khi bán." : "Count the cash in the till before you sell."}</p>
+    <form className="staff-actions" onSubmit={(event) => { event.preventDefault(); void send(`/admin/till/${store}`, { opening_vnd: Number(typed) }); }}>
+      <CashInput locale={locale} name="opening" label={vi ? "Tiền mặt đầu ca (₫)" : "Cash at the start (₫)"} value={amount} setValue={setAmount} />
+      <WaitButton type="submit" busy={busy} disabled={!typed} error={problem}>{vi ? "Mở ca" : "Open shift"}</WaitButton>
+    </form>
+  </section>;
+  const counted = formatPrice(Number(typed), locale, "VND");
+  return <section className="admin-panel" aria-labelledby="till-close">
+    <h2 id="till-close">{vi ? "Đếm tiền cuối ca" : "Count the till"}</h2>
+    <p>{vi ? "Mở lúc" : "Opened"} {time(shift.opened_at, locale)} · {shift.opened_by} · {vi ? "đầu ca" : "at the start"} {formatPrice(shift.opening_vnd, locale, "VND")}</p>
+    {shift.expected_vnd !== null && shift.takings && <p>{vi ? "Hiện phải có" : "Expected now"}: <strong>{formatPrice(shift.expected_vnd, locale, "VND")}</strong></p>}
+    <div className="staff-actions">
+      <CashInput locale={locale} name="counted" label={vi ? "Tiền mặt đếm được (₫)" : "Cash counted (₫)"} value={amount} setValue={setAmount} />
+      <Label className="grow">{vi ? "Ghi chú" : "Note"}<Input value={note} maxLength={500} aria-describedby="till-note-hint" onChange={(event) => setNote(event.target.value)} /></Label>
+      <ConfirmButton locale={locale} disabled={busy || !typed} label={vi ? "Đóng ca" : "Close shift"}
+        title={vi ? `Đóng ca với ${counted}?` : `Close the shift with ${counted}?`}
+        text={vi ? "Số tiền và chênh lệch được ghi lại. Không sửa lại được." : "The amount and the difference are recorded. This cannot be undone."}
+        onConfirm={() => void send(`/admin/till/${store}/${shift.id}/close`, { counted_vnd: Number(typed), note })} />
+    </div>
+    <NoNamesHint id="till-note-hint" locale={locale} />
+    {problem && <p role="alert">{problem}</p>}
+  </section>;
+}
+
+function PastShifts({ locale, shifts }: { locale: Locale; shifts: Shift[] }) {
+  const vi = locale === "vi";
+  const heading = useRef<HTMLHeadingElement>(null);
+  const newest = shifts[0]?.id;
+  const seen = useRef(newest);
+  // The form that closed the shift is gone, so the reader goes on at its result.
+  useEffect(() => { if (seen.current !== newest) heading.current?.focus(); seen.current = newest; }, [newest]);
+  if (!shifts.length) return null;
+  const amount = (value: number | null | undefined) => value == null ? "—" : formatPrice(value, locale, "VND");
+  return <section className="admin-panel" aria-labelledby="till-past">
+    <h2 id="till-past" ref={heading} tabIndex={-1}>{vi ? "Ca đã đóng" : "Closed shifts"}</h2>
+    <ul className="counter-shifts">{shifts.map((row) => <li key={row.id}>
+      <p><strong>{time(row.opened_at, locale)} – {row.closed_at && time(row.closed_at, locale)}</strong><br />{vi ? "mở" : "opened by"} {row.opened_by} · {vi ? "đóng" : "closed by"} {row.closed_by}</p>
+      <dl>{([
+        [vi ? "Đầu ca" : "Start", row.opening_vnd], [vi ? "Bán tại quầy" : "Counter sales", row.takings?.counter],
+        [vi ? "Khách nhận đơn web" : "Web pickups", row.takings?.pickups], [vi ? "Tiền giao hàng" : "Deliveries", row.takings?.deliveries],
+        [vi ? "Đã trả lại khách" : "Paid back", row.takings?.paid_back], [vi ? "Phải có" : "Expected", row.expected_vnd],
+        [vi ? "Đếm được" : "Counted", row.counted_vnd], [vi ? "Chênh lệch" : "Difference", row.difference_vnd],
+      ] as [string, number | null | undefined][]).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{amount(value)}</dd></div>)}</dl>
+      {row.note && <p>{row.note}</p>}
+    </li>)}</ul>
+  </section>;
+}
+
+function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: number; place: string; admin: boolean; reload: () => void }) {
+  const vi = locale === "vi";
+  const online = useOnline();
+  const [cart, setCart] = useState<CounterCart>(() => loadCart(place));
+  const [price, setPrice] = useState<Price>();
+  const [tries, setTries] = useState(0);
+  const [received, setReceived] = useState("");
+  const [contact, setContact] = useState({ name: "", email: "", phone: "" });
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [sold, setSold] = useState<Sold>();
+  const search = useRef<HTMLInputElement>(null);
+  const done = useRef<HTMLHeadingElement>(null);
+  const sending = useRef(false);
+  const wanted = String(new URLSearchParams([["locale", locale], ...cart.lines.flatMap(({ sku, quantity }) => [["sku", sku], ["quantity", String(quantity)]]), ...cart.codes.map((code) => ["discount_code", code])]));
+
+  useEffect(() => saveCart(place, cart), [place, cart]);
+  // Two tabs show one cart: with a key each kept from before, the sale of the second would count as the first one again.
+  useEffect(() => {
+    const changed = (event: StorageEvent) => { if (event.key === place) setCart(loadCart(place)); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [place]);
+  useEffect(() => { if (sold) done.current?.focus(); }, [sold]);
+  useEffect(() => {
+    if (!cart.lines.length || cart.sent || !online) return;
+    const controller = new AbortController();
+    void request<{ total_minor: number; discount_minor: number; units: Record<string, number> }>(`/admin/counter/${store}/quote?${wanted}`, { signal: controller.signal })
+      .then((answer) => setPrice({ of: wanted, ...answer }), (failure: unknown) => {
+        if (controller.signal.aborted) return;
+        setPrice(failure instanceof RequestError && failure.status < 500 ? { of: wanted, problem: problemText(failure.code, locale) } : { of: wanted, lost: true });
+      });
+    return () => controller.abort();
+  }, [wanted, store, online, cart.sent, cart.lines.length, tries, locale]);
+
+  const now = price?.of === wanted ? price : undefined;
+  const total = now?.total_minor;
+  const paid = Number(cashDigits(received));
+  const change = total === undefined || !received ? undefined : paid - total;
+  const cut = !online || !!now?.lost;
+  const money = (value: number) => formatPrice(value, locale, "VND");
+
+  const edit = (next: CounterCart) => { setSold(undefined); setProblem(""); setCart({ ...next, full: undefined }); };
+  const add = useCallback((item: CounterItem) => {
+    setSold(undefined);
+    setProblem("");
+    // The sum changes, so the question about the cash is an old one.
+    setAsking(false);
+    setCart((old) => old.sent ? old : withItem(old, item));
+  }, []);
+
+  function finish(result: Sold) {
+    setSold(result);
+    setCart(emptyCart());
+    setReceived("");
+    setContact({ name: "", email: "", phone: "" });
+    setProblem("");
+    reload();
+  }
+
+  /** After a lost answer only the server knows whether the sale was recorded. */
+  async function check() {
+    setBusy(true);
+    try {
+      finish(await request<Sold>(`/admin/counter/${store}/sales/${cart.key}`));
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.code === "sale_not_found") {
+        setCart((old) => ({ ...old, sent: false }));
+        setProblem(vi ? "Lần bán vừa rồi chưa được ghi nhận. Giỏ hàng vẫn còn; hãy thu tiền lại trên trang này." : "The last sale was not recorded. The cart is still here; take the payment again on this page.");
+      } else setProblem(failure instanceof RequestError && [401, 403].includes(failure.status) ? problemText(failure.code, locale) : vi ? "Vẫn chưa kết nối được. Hãy thử lại." : "Still no connection. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pay() {
+    if (sending.current || total === undefined) return;
+    sending.current = true;
+    setAsking(false);
+    setBusy(true);
+    setProblem("");
+    const sent = { ...cart, sent: true };
+    // Before the request: a page closed now must still ask what became of it.
+    saveCart(place, sent);
+    setCart(sent);
+    try {
+      finish(await request<Sold>(`/admin/counter/${store}/sales`, {
+        method: "POST", headers: { "Idempotency-Key": cart.key },
+        body: JSON.stringify({ locale, lines: cart.lines.map(({ sku, quantity }) => ({ sku, quantity })), discount_codes: cart.codes, total_minor: total, received_minor: paid, ...contact }),
+      }));
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.code === "counter_sale_recorded") await check();
+      else if (failure instanceof RequestError && failure.status < 500) {
+        setCart({ ...cart, sent: false });
+        setProblem(problemText(failure.code, locale));
+        setTries((value) => value + 1);
+        if (failure.code === "till_closed") reload();
+      }
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  const unknown = cart.sent && !busy;
+  return <>
+    {sold && <section className="admin-panel counter-done" aria-labelledby="counter-done">
+      <h2 id="counter-done" ref={done} tabIndex={-1}>{vi ? "Đã bán xong" : "Sale recorded"}</h2>
+      <p className="counter-total">{vi ? "Tiền thối lại" : "Change"} <strong>{money(sold.change_minor)}</strong></p>
+      <p>{vi ? "Tổng" : "Total"} {money(sold.total_minor)} · {vi ? "khách đưa" : "received"} {money(sold.received_minor)}</p>
+      <div className="staff-actions">
+        <Button render={<Link to={`/admin/orders/${sold.order_id}/receipt`} />}>{vi ? "In phiếu" : "Print receipt"}</Button>
+        <Button variant="outline" render={<Link to={`/admin/orders/${sold.order_id}`} />}>{vi ? "Mở đơn hàng" : "Open the order"}</Button>
+        <Button variant="outline" onClick={() => { setSold(undefined); search.current?.focus(); }}>{vi ? "Khách tiếp theo" : "Next customer"}</Button>
+      </div>
+    </section>}
+    {cut && !unknown && <div role="alert" className="notice"><p>{vi ? "Mất kết nối. Giỏ hàng được giữ trên máy này; chưa thu tiền được. Đừng nhận tiền của khách." : "No connection. The cart is kept on this device; payment is off. Do not take the customer's cash."}</p>
+      <Button variant="outline" onClick={() => setTries((value) => value + 1)}>{vi ? "Thử lại" : "Try again"}</Button></div>}
+    {unknown && <div role="alert" className="notice"><p>{vi ? "Chưa biết lần bán vừa rồi đã được ghi nhận hay chưa. Đừng bán lại giỏ này trước khi kiểm tra." : "It is not known whether the last sale was recorded. Check before you sell this cart again."}</p>
+      <Button disabled={busy} onClick={() => void check()}>{vi ? "Kiểm tra" : "Check"}</Button></div>}
+    <div className="counter-desk">
+      <ItemSearch locale={locale} store={store} admin={admin} add={add} input={search} locked={cart.sent} quiet={!!sold || !!cart.full} />
+      <section className="admin-panel" aria-labelledby="counter-cart">
+        <h2 id="counter-cart">{vi ? "Giỏ hàng" : "Cart"}</h2>
+        {!cart.lines.length ? <p>{vi ? "Chưa có món nào. Quét hoặc tìm một món để thêm." : "Nothing yet. Scan or search for an item to add it."}</p> : <>
+          <ul className="counter-lines">{cart.lines.map((line) => <li key={line.sku}>
+            <div><strong>{itemName(line, locale)}</strong><small>{[line.sku, optionText(line.options, locale), money(now?.units?.[line.sku] ?? line.unit_vnd)].filter(Boolean).join(" · ")}</small></div>
+            <label><span className="sr-only">{vi ? "Số lượng" : "Quantity"} {line.sku}</span><NativeSelect value={line.quantity} disabled={cart.sent} onChange={(event) => edit({ ...cart, lines: cart.lines.map((row) => row === line ? { ...row, quantity: Number(event.target.value) } : row) })}>
+              {Array.from({ length: maxQuantity }, (_, index) => <NativeSelectOption key={index} value={index + 1}>{index + 1}</NativeSelectOption>)}
+            </NativeSelect></label>
+            <Button variant="outline" disabled={cart.sent} aria-label={`${vi ? "Bỏ" : "Remove"} ${line.sku}`} onClick={() => edit({ ...cart, lines: cart.lines.filter((row) => row !== line) })}>{vi ? "Bỏ" : "Remove"}</Button>
+          </li>)}</ul>
+          {cart.full && <p role="alert">{vi ? `${cart.full} không được thêm: một đơn có tối đa ${maxLines} món khác nhau, mỗi món ${maxQuantity} cái. Hãy bán phần còn lại ở đơn sau.` : `${cart.full} was not added: one order holds at most ${maxLines} different items and ${maxQuantity} of each. Sell the rest in another order.`}</p>}
+          {cart.lines.length === maxLines && <p>{vi ? `Một đơn có tối đa ${maxLines} món khác nhau.` : `One order holds at most ${maxLines} different items.`}</p>}
+          <Codes locale={locale} cart={cart} edit={edit} />
+          {now?.problem && <p role="alert">{now.problem}</p>}
+          {!!now?.discount_minor && <p>{vi ? "Giảm giá" : "Discount"} −{money(now.discount_minor)}</p>}
+          <p className="counter-total" aria-live="polite">{vi ? "Tổng" : "Total"} <strong>{total === undefined ? "…" : money(total)}</strong></p>
+          <form onSubmit={(event) => { event.preventDefault(); setAsking(true); }}>
+            <div className="staff-actions">
+              <CashInput locale={locale} name="received" label={vi ? "Khách đưa (₫)" : "Cash received (₫)"} value={received} setValue={setReceived} />
+              <Button type="button" variant="outline" disabled={total === undefined} onClick={() => setReceived(total!.toLocaleString(vi ? "vi-VN" : "en-US"))}>{vi ? "Đưa đủ" : "Exact cash"}</Button>
+            </div>
+            <p className="counter-total" aria-live="polite">{change !== undefined && change < 0 ? vi ? "Còn thiếu" : "Still missing" : vi ? "Thối lại" : "Change"} <strong>{change === undefined ? "—" : money(Math.abs(change))}</strong></p>
+            <details>
+              <summary>{vi ? "Liên hệ của khách (không bắt buộc)" : "Customer contact (optional)"}</summary>
+              <p>{vi ? "Có email thì khách nhận được liên kết để xem đơn, trả hàng và bảo hành. Chỉ ghi khi khách đồng ý." : "With an email the customer gets a link to the order, returns and warranty. Write it only if the customer agrees."}</p>
+              <Label>{vi ? "Tên" : "Name"}<Input value={contact.name} maxLength={150} autoComplete="off" onChange={(event) => setContact({ ...contact, name: event.target.value })} /></Label>
+              <Label>Email<Input type="email" value={contact.email} maxLength={254} autoComplete="off" onChange={(event) => setContact({ ...contact, email: event.target.value })} /></Label>
+              <Label>{vi ? "Điện thoại" : "Phone"}<Input type="tel" value={contact.phone} maxLength={40} autoComplete="off" onChange={(event) => setContact({ ...contact, phone: event.target.value })} /></Label>
+            </details>
+            <div className="staff-actions">
+              <WaitButton type="submit" busy={busy} disabled={cut || cart.sent || change === undefined || change < 0} error={problem}>{vi ? "Thu tiền" : "Take payment"}</WaitButton>
+              <ConfirmButton locale={locale} disabled={busy || cart.sent} label={vi ? "Xóa giỏ" : "Empty cart"} title={vi ? "Xóa giỏ hàng này?" : "Empty this cart?"} text={vi ? "Chưa có gì được bán." : "Nothing has been sold."} onConfirm={() => { edit(emptyCart()); setReceived(""); }} />
+            </div>
+          </form>
+        </>}
+        {problem && !busy && <p role="alert">{problem}</p>}
+      </section>
+    </div>
+    <AlertDialog open={asking} onOpenChange={setAsking}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{vi ? `Đã nhận ${money(paid)} tiền mặt?` : `Is ${money(paid)} in cash received?`}</AlertDialogTitle>
+          <AlertDialogDescription>{vi ? `Tổng ${money(total ?? 0)}, thối lại ${money(change ?? 0)}. Đơn được ghi là đã trả tiền và khách đã nhận hàng.` : `Total ${money(total ?? 0)}, change ${money(change ?? 0)}. The order is recorded as paid and handed over.`}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{vi ? "Hủy" : "Cancel"}</AlertDialogCancel>
+          <AlertDialogAction type="button" onClick={() => void pay()}>{vi ? "Đã nhận tiền" : "Cash received"}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  </>;
+}
+
+function Codes({ locale, cart, edit }: { locale: Locale; cart: CounterCart; edit: (cart: CounterCart) => void }) {
+  const vi = locale === "vi";
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get("code")).trim().toUpperCase();
+    event.currentTarget.reset();
+    if (code && !cart.codes.includes(code)) edit({ ...cart, codes: [...cart.codes, code] });
+  }
+  return <>
+    {cart.codes.length < 3 && <form className="staff-actions" onSubmit={apply}>
+      <Label>{vi ? "Mã giảm giá" : "Discount code"}<Input name="code" maxLength={80} autoComplete="off" disabled={cart.sent} /></Label>
+      <Button type="submit" variant="outline" disabled={cart.sent}>{vi ? "Dùng mã" : "Apply"}</Button>
+    </form>}
+    {!!cart.codes.length && <div className="staff-actions">{cart.codes.map((code) => <Button key={code} variant="outline" disabled={cart.sent} onClick={() => edit({ ...cart, codes: cart.codes.filter((row) => row !== code) })}>{code} · {vi ? "Bỏ mã" : "Remove code"}</Button>)}</div>}
+  </>;
+}
+
+/** A scanner types a code and presses Enter; a whole code goes straight into the cart. */
+function ItemSearch({ locale, store, admin, add, input, locked, quiet }: { locale: Locale; store: number; admin: boolean; add: (item: CounterItem) => void; input: React.RefObject<HTMLInputElement | null>; locked: boolean; quiet: boolean }) {
+  const vi = locale === "vi";
+  const [found, setFound] = useState<{ term: string; items: CounterItem[] }>();
+  const [message, setMessage] = useState("");
+  const [failed, setFailed] = useState("");
+  const [busy, setBusy] = useState(false);
+  const latest = useRef(0);
+
+  async function look(term: string) {
+    const number = ++latest.current;
+    setMessage("");
+    setFailed("");
+    try {
+      const items = await request<CounterItem[]>(`/admin/counter/${store}/items?q=${encodeURIComponent(term)}`);
+      const [whole, second] = items.filter((item) => item.exact);
+      if (whole && !second && whole.available > 0) {
+        add(whole);
+        setMessage(vi ? `Đã thêm ${itemName(whole, locale)}.` : `${itemName(whole, locale)} added.`);
+        if (number === latest.current) setFound(undefined);
+      } else if (number === latest.current) setFound({ term, items });
+    } catch {
+      // The next scan may have come already, so the lost one is named.
+      setFailed(vi ? `Chưa tìm được “${term}”. Hãy kiểm tra kết nối rồi quét lại.` : `Could not look up “${term}”. Check the connection, then scan again.`);
+    }
+  }
+
+  useScans((code) => {
+    if (locked) setFailed(vi ? `“${code}” chưa được thêm. Hãy quét lại khi lần bán vừa rồi xong.` : `“${code}” was not added. Scan it again when the last sale is done.`);
+    else void look(code);
+  });
+
+  async function assign(event: FormEvent<HTMLFormElement>, barcode: string) {
+    event.preventDefault();
+    const sku = String(new FormData(event.currentTarget).get("sku")).trim();
+    setBusy(true);
+    setFailed("");
+    try {
+      await request("/admin/barcodes", { method: "PUT", body: JSON.stringify({ sku, barcode }) });
+      saved(vi ? "Đã lưu mã vạch." : "Bar code saved.");
+      await look(barcode);
+    } catch (failure) {
+      setFailed(failure instanceof RequestError && failure.code === "unknown_sku" ? vi ? "Không có món nào mang mã hàng này." : "No item has this item code." : problemText(failure instanceof RequestError ? failure.code : undefined, locale));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="admin-panel" aria-labelledby="counter-search">
+    <h2 id="counter-search">{vi ? "Tìm hàng" : "Find items"}</h2>
+    <form className="staff-actions" role="search" onSubmit={(event) => {
+      event.preventDefault();
+      const term = input.current!.value.trim();
+      // Emptied at once: the next scan must not be typed behind this one.
+      input.current!.value = "";
+      if (term) void look(term);
+    }}>
+      <Label className="grow">{vi ? "Quét mã vạch, hoặc gõ mã hàng hay tên" : "Scan a bar code, or type an item code or a name"}<Input ref={input} type="search" maxLength={128} autoComplete="off" autoFocus disabled={locked} /></Label>
+      <Button type="submit" disabled={locked}>{vi ? "Tìm" : "Search"}</Button>
+    </form>
+    <p role="status">{!quiet && message}</p>
+    {failed && <p role="alert">{failed}</p>}
+    {found && (found.items.length ? <ul className="counter-lines">{found.items.map((item) => <li key={item.sku}>
+      <div><strong>{itemName(item, locale)}</strong><small>{[item.sku, optionText(item.options, locale), formatPrice(item.unit_vnd, locale, "VND"), item.available ? `${vi ? "còn" : "in stock"} ${item.available}` : vi ? "hết hàng ở cửa hàng này" : "out of stock at this store"].filter(Boolean).join(" · ")}</small></div>
+      <Button variant="outline" disabled={locked || !item.available} aria-label={`${vi ? "Thêm" : "Add"} ${item.sku}`} onClick={() => { add(item); setMessage(vi ? `Đã thêm ${itemName(item, locale)}.` : `${itemName(item, locale)} added.`); input.current?.focus(); }}>{vi ? "Thêm" : "Add"}</Button>
+    </li>)}</ul> : <>
+      <p>{vi ? `Không tìm thấy “${found.term}”.` : `Nothing found for “${found.term}”.`}</p>
+      {/^\d{8,14}$/.test(found.term) && (admin ? <form className="staff-actions" onSubmit={(event) => void assign(event, found.term)}>
+        <Label className="grow">{vi ? `Mã hàng của mã vạch ${found.term}` : `Item code for bar code ${found.term}`}<Input name="sku" required maxLength={128} autoComplete="off" /></Label>
+        <WaitButton type="submit" busy={busy}>{vi ? "Lưu mã vạch" : "Save bar code"}</WaitButton>
+      </form> : <p>{vi ? "Mã vạch này chưa gắn với món nào. Hãy tìm theo tên, và nhờ quản trị viên gắn mã." : "This bar code is not linked to an item yet. Search by name, and ask an admin to link it."}</p>)}
+    </>)}
+  </section>;
+}

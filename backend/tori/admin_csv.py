@@ -25,6 +25,7 @@ from tori.models import (
     PickupSlot,
     Product,
     Store,
+    TillShift,
     User,
     Variant,
     WorkshopDay,
@@ -223,6 +224,7 @@ def export_csv(
             PickupSlot.revision,
         )
         .join(Store, Store.id == PickupSlot.store_id)
+        .where(PickupSlot.id.not_in(select(TillShift.slot_id)))
         .order_by(Store.code, PickupSlot.starts_at, PickupSlot.id)
     )
     if store_id is not None:

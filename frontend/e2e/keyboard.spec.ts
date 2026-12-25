@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
+async function signIn(page: Page, origin: string, email: string) {
+  const login = await page.request.post("/api/auth/login", { headers: { origin }, data: { email, password: "aftercare-fixture" } });
+  expect(login.status(), await login.text()).toBe(200);
+}
+
 async function addSensor(page: Page) {
   await page.goto("/gear/wahoo-rpm-cadence-sensor");
   await page.getByRole("button", { name: "Thêm vào giỏ (không lắp đặt)" }).click();
@@ -67,4 +72,28 @@ test("the pickup times that appear in the checkout get the focus", async ({ page
   await page.getByRole("combobox", { name: "Cửa hàng" }).selectOption({ label: "Thành phố Hồ Chí Minh" });
   await page.getByRole("button", { name: "Kiểm tra đơn" }).press("Enter");
   await expect(page.getByRole("combobox", { name: "Giờ nhận hàng" })).toBeFocused();
+});
+
+test("the staff desk: a way past the menu, a switch that keeps the focus, and a footer in view", async ({ page, baseURL, isMobile }) => {
+  await signIn(page, baseURL!, "delivery-admin@example.test");
+  await page.goto("/admin/assistant");
+  const pause = page.getByRole("switch", { name: "Cho phép trợ lý AI" });
+  await expect(pause).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Tới nội dung" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
+  await pause.press("Space");
+  await expect(pause).toHaveAttribute("aria-checked", "false");
+  await expect(pause).toBeFocused();
+  await pause.press("Space");
+  await expect(pause).toHaveAttribute("aria-checked", "true");
+  if (isMobile) return;
+  // The sticky menu used to lie over it.
+  const home = page.getByRole("contentinfo").getByRole("link", { name: "Tori" });
+  await home.focus();
+  await expect.poll(() => home.evaluate((link) => {
+    const { x, y, width, height } = link.getBoundingClientRect();
+    return link.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
 });

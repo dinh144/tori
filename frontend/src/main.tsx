@@ -16,7 +16,6 @@ import { Ownership } from "./ownership";
 import { ProductWarranty } from "./warranty";
 import { Loading, Nothing, ProductShape } from "./states";
 import { WheelTop } from "./wheel-top";
-import { FitFinder } from "./fit";
 import { Assistant } from "./assistant";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
 import { ProductReviews } from "./reviews";
@@ -27,10 +26,11 @@ import { lazyPage, PageBoundary } from "./lazy-page";
 import { PhoneMenu, ShopMenu, gearEntries } from "./shop-menu";
 import { GearCatalogue, GearPage } from "./gear";
 import { CartPage, CartProvider, CartTray } from "./cart";
-import { Stores } from "./stores";
 import { Look } from "./look";
 import { useTheme } from "./use-theme";
 import { useKeptFocus } from "./kept-focus";
+// Not a late page: it opens from a busy 3D page, where React would leave a late one waiting for seconds.
+import { FitFinder } from "./fit";
 import { Home } from "./home";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -61,6 +61,7 @@ const WorkshopBooking = lazyPage(async () => (await import("./workshop")).Worksh
 const TestRide = lazyPage(async () => (await import("./workshop")).TestRide);
 const CheckoutPage = lazyPage(async () => (await import("./checkout")).CheckoutPage);
 const CustomerOrder = lazyPage(async () => (await import("./customer-order")).CustomerOrder);
+const Stores = lazyPage(async () => (await import("./stores")).Stores);
 const JournalList = lazyPage(async () => (await import("./journal-list")).JournalList);
 const JournalArticle = lazyPage(async () => (await import("./journal-article")).JournalArticle);
 const Launch = lazyPage(async () => (await import("./launch")).Launch);
@@ -289,9 +290,10 @@ function App() {
     if (navigation !== "POP" && !(navigation === "REPLACE" && page.current === pathname)) {
       window.scrollTo({ top: 0, behavior: "instant" });
       // The next Tab starts at the new page too. The chat stays open beside it and keeps the focus; so does a field of the page that asked for it.
+      // At the staff desk the menu keeps it, or takes it back when it closes on a phone.
       const main = document.getElementById("main");
       // On a slow device a panel whose link was followed is gone before this page is drawn; its button, which opened it, keeps the focus then too.
-      if (page.current !== pathname && !document.activeElement?.closest("#main, [role=dialog], [aria-haspopup=dialog]")) main?.focus({ preventScroll: true });
+      if (!admin && page.current !== pathname && !document.activeElement?.closest("#main, [role=dialog], [aria-haspopup=dialog]")) main?.focus({ preventScroll: true });
     }
     page.current = pathname;
   }, [pathname, navigation]);

@@ -797,6 +797,10 @@ def order_mail(db: Session, job: OutboxJob, order: Order) -> tuple[str, str] | N
                 )
             ):
                 money = goods_refund[locale]
+                payment = db.get(Payment, order.id)
+                if payment is not None and payment.method == "bank_transfer":
+                    money = money.replace("vào thẻ", "vào tài khoản ngân hàng")
+                    money = money.replace("your card", "your bank account")
     subject, body = order_mail_text[text][locale]
     return subject, body.format(
         names=", ".join(dict.fromkeys(names)),

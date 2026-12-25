@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { painted } from "./painted";
 
 const refund = (id: string, order: string, amount: number, reason: string, can_settle: boolean) =>
-  ({ id: `${id}0000000-0000-4000-8000-000000000001`, order_id: `${order}0000000-0000-4000-8000-000000000002`, amount_minor: amount, currency: "VND", reason, can_settle });
+  ({ id: `${id}0000000-0000-4000-8000-000000000001`, order_id: `${order}0000000-0000-4000-8000-000000000002`, amount_minor: amount, currency: "VND", reason, can_settle, can_retry: can_settle });
 const refused = refund("a", "b", 14_790_000, "refund_refused", true);
 const disputed = refund("c", "d", 350_000, "dispute_open", false);
 

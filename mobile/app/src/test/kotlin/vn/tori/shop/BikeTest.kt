@@ -148,7 +148,7 @@ class BikeTest {
     @Test
     fun `a bike that is gone is not a connection problem`() {
         val state: BikeState = BikeViewModel(api, "gone").apply { show("vi") }.settled()
-        assertEquals(Load.Failed(LoadError.MISSING), state.bike)
+        assertEquals(Load.Failed(LoadError.MISSING, status = 404), state.bike)
         assertNull(state.bike.data)
     }
 }

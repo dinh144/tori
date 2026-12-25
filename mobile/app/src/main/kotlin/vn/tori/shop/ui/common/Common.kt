@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +42,11 @@ import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.UsdRate
 import vn.tori.shop.data.api.assetUrl
 import java.text.NumberFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Currency
 import java.util.Locale
 
@@ -53,6 +59,10 @@ fun isVietnamese() = stringResource(R.string.api_locale) == "vi"
 @Composable
 fun pageBar() = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
 
+/** The title in the bar, a heading for TalkBack. */
+@Composable
+fun PageTitle(text: String) = Text(text, Modifier.semantics { heading() })
+
 @Composable
 fun Loading(modifier: Modifier = Modifier) {
     val loading = stringResource(R.string.loading)
@@ -60,14 +70,44 @@ fun Loading(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ErrorWithRetry(error: LoadError, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun Problem(error: LoadError) = Problem(if (error == LoadError.OFFLINE) R.string.error_offline else R.string.error_server)
+
+@Composable
+fun Problem(text: Int) =
+    Text(stringResource(text), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+
+/** The words of frontend/src/customer-order.tsx; a state this version does not know is shown as it came. */
+@Composable
+fun stateText(state: String): String = when (state) {
+    "held", "reserved" -> R.string.state_held
+    "booked" -> R.string.state_booked
+    "ready" -> R.string.state_ready
+    "collected" -> R.string.state_collected
+    "released" -> R.string.state_released
+    "preparing", "allocated" -> R.string.state_preparing
+    "shipped" -> R.string.state_shipped
+    "delivered" -> R.string.state_delivered
+    "returning" -> R.string.state_returning
+    "returned" -> R.string.state_returned
+    "cancelled", "cancelled_by_customer" -> R.string.state_cancelled
+    "cancelled_by_shop" -> R.string.state_cancelled_by_shop
+    "checked_in" -> R.string.state_checked_in
+    "completed" -> R.string.state_completed
+    "no_show" -> R.string.state_no_show
+    "corrected" -> R.string.state_corrected
+    else -> null
+}?.let { stringResource(it) } ?: state
+
+@Composable
+fun ErrorWithRetry(error: LoadError, onRetry: () -> Unit, modifier: Modifier = Modifier, missing: Int = R.string.error_missing) {
     Centred(modifier) {
         Text(
             stringResource(
                 when (error) {
                     LoadError.OFFLINE -> R.string.error_offline
                     LoadError.BUSY -> R.string.error_busy
-                    LoadError.MISSING -> R.string.error_missing
+                    LoadError.MISSING -> missing
+                    LoadError.SIGN_IN -> R.string.error_sign_in
                     LoadError.SERVER -> R.string.error_server
                 },
             ),
@@ -140,6 +180,38 @@ fun formatVnd(amount: Long, vi: Boolean): String =
         currency = Currency.getInstance("VND")
         maximumFractionDigits = 0
     }.format(amount)
+
+/** What a customer paid or will pay, in the currency of the order. */
+fun formatMoney(minor: Long, currency: String, vi: Boolean) = if (currency == "USD") formatUsd(minor) else formatVnd(minor, vi)
+
+/** Always the shop's own clock, wherever the phone is. [time] is what the server sent. */
+fun shopTime(time: String, vi: Boolean) = shopTime(OffsetDateTime.parse(time).toInstant(), vi)
+
+fun shopTime(time: Instant, vi: Boolean): String =
+    DateTimeFormatter.ofPattern("EEE d/M, HH:mm", language(vi)).format(time.atZone(shopZone))
+
+/** Only the hour, by the shop's clock. */
+fun shopClock(time: String): String = clock.format(OffsetDateTime.parse(time).atZoneSameInstant(shopZone))
+
+fun shopClock(time: Instant): String = clock.format(time.atZone(shopZone))
+
+fun shopToday(): LocalDate = LocalDate.now(shopZone)
+
+fun shopWeekday(day: LocalDate, vi: Boolean): String = DateTimeFormatter.ofPattern("EEE d/M", language(vi)).format(day)
+
+/** A day with its year: a date such as "2026-12-28", or a time by the shop's clock. */
+fun shopDay(value: String, vi: Boolean): String {
+    val day = if ('T' in value) OffsetDateTime.parse(value).atZoneSameInstant(shopZone).toLocalDate() else LocalDate.parse(value)
+    return DateTimeFormatter.ofPattern("d/M/yyyy", language(vi)).format(day)
+}
+
+private val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+private val shopZone = ZoneId.of("Asia/Ho_Chi_Minh")
+private fun language(vi: Boolean) = if (vi) Locale.forLanguageTag("vi-VN") else Locale.UK
+
+@Composable
+fun Soft(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 private fun formatUsd(minor: Long): String = NumberFormat.getCurrencyInstance(Locale.US).format(minor.toBigDecimal().movePointLeft(2))
 

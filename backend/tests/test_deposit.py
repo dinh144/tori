@@ -39,6 +39,7 @@ from test_checkout import (
     pickup_slot,
     staff_login,
 )
+from test_counter import close_all, close_till, open_till, sell
 from test_rewards import card_order, grant, ledger, points
 from test_rewards import shop as shop_with_points
 
@@ -561,6 +562,35 @@ def test_returns_use_the_card_first_and_the_reports_agree(
         assert sorted(part or price for part in parts) == sorted(
             [paid, price - paid, price]
         )
+
+
+def test_the_till_counts_the_rest_and_a_counter_sale_needs_no_deposit(
+    shop: tuple[TestClient, str, int], desk: TestClient
+) -> None:
+    client, sku, store = shop
+    restock(sku, 2)
+    sign_in(client)
+    order_id = order_bike(client, sku, store)
+    capture(order_id)
+    close_all()
+    shift = open_till(desk, store, 500_000)
+    assert collect(desk, order_id) == 200
+    sale = {
+        "locale": "vi",
+        "lines": [{"sku": sku, "quantity": 1}],
+        "total_minor": price,
+        "received_minor": price,
+    }
+    assert sell(desk, store, sale).status_code == 201
+    # The deposit went to the card; only the rest is in the till.
+    closed = close_till(desk, store, shift, 500_000 + rest + price)
+    assert closed["difference_vnd"] == 0
+    assert closed["takings"] == {
+        "counter": price,
+        "pickups": rest,
+        "deliveries": 0,
+        "paid_back": 0,
+    }
 
 
 @pytest.mark.parametrize(

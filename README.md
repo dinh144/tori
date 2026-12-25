@@ -118,6 +118,22 @@ characters) are in its environment. An existing account keeps its password.
 | `TORI_DEMO_STAFF_PASSWORD` | `demo-staff-hcmc@example.test`, `demo-staff-hanoi@example.test` |
 | `TORI_DEMO_CUSTOMER_PASSWORD` | `demo-customer@example.test` |
 
+The product page, checkout and the order page show a delivery range, always as an
+estimate. It starts from the planned day (lead time and working days of the store for the
+area) and moves by how early or late the last 180 days of deliveries from that store to
+that area were. With fewer than 10 of them the range is wide and says so; when demo
+deliveries are part of it, it says that too.
+
+At `/admin/rewards` an administrator can add personal point offers: a rule (a bike due for
+service, or a customer who has not bought for a while), points, a budget and dates. A
+customer sees at most one, with the reason, in the account and can turn them off, beside the
+switch for suggestions. An order that fits sets the points aside at once; they are booked in
+the points ledger when the order is finished and taken back after a return. Offers run only while rewards are on.
+A repair, finished or planned, counts as a workshop visit here too. A bike that still has its
+free first-year service gets no offer for a paid one, also while the free ones are switched
+off. An offer for another bike says that the free one is left and links it. An offer for a
+service that was switched off is not shown.
+
 Checkout offers a delivery area when its code is a province code from
 `backend/data/provinces.json` and the area is active. Delivery needs a known
 weight: products without one can only be collected.
@@ -132,6 +148,19 @@ checkout read the same PostgreSQL rates and keep using the last stored rate
 during an outage. The storefront shows the rate date and displays USD as
 unavailable before the first successful refresh. The theme and language
 settings persist in the browser.
+
+## Popular sort
+
+`GET /api/bikes` and `GET /api/products` take `sort=popular`. The score is the
+product page views plus the paid orders of the last 30 days, one point each; an
+order counts once per product, on the day it was placed. A returned item keeps its
+point, a cancelled one loses it. The score and its parts are never sent to customers or shown on the site.
+
+A product page sends one `POST /api/products/{slug}/view` without cookies.
+`product_views` holds only the product, the day, the count and a demo mark. An
+address counts once per product and day; known bots do not count. For that limit
+the API keeps keyed digests in memory, drops them with the first view of the next
+day, and never stores them. The limit is per API process and starts again with it.
 
 ## Shopping assistant
 
@@ -231,12 +260,72 @@ may create databases). `--live` uses `ANTHROPIC_API_KEY` from the process,
 costs real money, and stops before US$1. Its report counts the answers with a
 held sentence and prints each one, so a person can judge if it was wrong.
 
+## Price suggestions
+
+`/admin/price-suggestions` (administrators only) proposes lower prices for slow
+goods. It is off until an administrator saves the limits: the largest percentage,
+the lowest price and the goods left out. Looking at the page changes nothing; each
+suggestion is applied or dismissed by an administrator, and that product then rests
+for 30 days. Discount codes cover a whole order, so an accepted suggestion writes the
+new price of the slow SKUs, the same for every customer, and the change log records
+the old and the new price of each. There is no page to raise a price again.
+
+The rules are fixed, with no model call (`backend/tori/price_suggestions.py`). A size
+is slow when its oldest unit arrived 60 or more days ago (first in, first out) and
+its stock would last over 180 days at the pace of the last 90. The discount is 10%,
+or 15% without a sale or with stock for over 365 days, plus 5 points from 180 days of
+age and 10 from 365, cut to the limits and rounded up to 1,000 dong. A cut under 1% is
+not suggested. A positive count correction is not an arrival. The largest
+percentage counts from the price before the first accepted suggestion. Sales are kept
+orders without returns, and parts fitted in repairs.
+
+The expected effect is a range: 80% bounds on past sales, and the untested assumption
+that a 10% discount sells 0 to 30% more. The page says when fewer than five were sold,
+when stock has no arrival date or when it is newer than 90 days. Goods without any
+recorded arrival or sale are listed, not judged. A suggestion that rests on
+`--activity` data is labelled as demo data.
+
+## Suggestions
+
+The cart page offers up to three items to add. The shop counts which groups of
+goods are in the same order, over the newest 2,000 accepted orders without returned
+items, and keeps the count for five minutes. A pair counts from three different
+buyers, one order in ten and more than chance, and a product ranks by its buyers only
+from three on, so no answer tells of one person's order. A pair that demo orders
+helped to find is marked "demo data". Until then a plain rule offers a helmet, a lock, a light set and a floor
+pump. Every item is in stock and from another group than those in the cart. An item
+that is mounted on a bike is offered only when the fit rules match it to the bike in
+the cart or, without one, to a bike the customer owns. No model is called.
+
+A signed-in customer also gets a block on the home page: gear that fits their bikes,
+items that go with what they bought, and the free first-year service they have not
+used. They can switch it off in their account; the cart then leaves their own bikes out
+too. Demo orders teach the add-ons like real ones; the staff order list marks them and
+says how many of the orders are demo, to store staff for their own store.
+
+`backend/tests/suggestions_eval.py` measures the add-ons against a best-seller list
+on held-out demo orders. Those orders are simulated from fixed sets of goods that
+belong together, so the result shows that the rule finds such sets, not that real
+customers would buy more.
+
 ## Social sign-in
 
 Enable Google sign-in with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or
 Facebook with `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. Register the exact
 callback at `<APP_ORIGIN>/api/auth/<provider>/callback`. Facebook and Google
 accounts without provider-proved email need a confirmation email before sign-up.
+
+## Bank transfer with a VietQR code (SePay test mode)
+
+Off unless `TORI_BANK_BIN` (six digits), `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER` and `SEPAY_WEBHOOK_SECRET` (16 characters or more) are all set for the API. The shop shows nothing about it while one is missing; money that still waits for staff stays on their page.
+
+The order page shows a code with the exact amount and the text `TORI` plus the first 12 characters of the order ID. [SePay's webhook](https://developer.sepay.vn/en/sepay-webhooks/tich-hop-webhook) calls `/api/webhooks/sepay`, signed with [HMAC-SHA256](https://developer.sepay.vn/en/sepay-webhooks/xac-thuc). Only the exact amount with that text, within the 30-minute hold, pays the order. Any other money that names an order appears under "Held refunds", and money that names none is listed on the same page: staff send both back by hand. Orders of this kind close at their deadline without the payment worker.
+
+With the optional `SEPAY_API_TOKEN` of the test mode, the API also reads the last day's transfers from `userapi-sandbox.sepay.vn` every 30 seconds, in case a webhook got lost. SePay gives one transfer different IDs in the two places, so the bank's reference tells them apart.
+
+In SePay, switch on the retry on server errors, leave the payment-code filter off, and test with a simulated transaction: "Test send" uses the ID 0, which the shop refuses. Reports are refused while this is off, so let open orders pass their 30 minutes first. The written answer "Ways to pay" of the assistant says that bank transfer cannot be chosen: edit it when you switch this on.
+
+Test mode only: nothing in a report says whether money is real, so never enter a live account or a live webhook secret.
 
 ## Stripe test payments
 
@@ -397,6 +486,68 @@ Set `TORI_LOW_STOCK_THRESHOLD` on the API to classify a positive sellable
 balance at or below that number as low. The default `0` disables the low
 classification. Balances subtract held units across a store's lots; a SKU
 without any lot at that store is unrecorded, not zero.
+
+## Next service and sales forecast
+
+Both are plain arithmetic on the shop's own rows, without a model call.
+
+"My bikes" shows when the next service is due. The time starts at the handover, or at
+the last finished workshop visit since. `service_days` in `backend/tori/maintenance.py`
+holds the shop's usual interval for each kind of bike: rules of thumb to review, not a
+manufacturer's schedule. From the second visit on, a bike that comes in more often gets
+the average time between its visits, but at least half the usual interval. A repair
+booking names no bike, so it counts only when the account had one bike that day; a bike
+given back stops counting when the shop receives it. A replaced frame starts the time
+again. The date is an estimate, never a statement that the bike is safe.
+
+`/admin/forecast` (administrators only) shows the units each product group may sell in
+the next four weeks: the weekly average of the last eight whole weeks, times four, with
+a range of about 80 percent. A group with under eight weeks since its first sale or
+under eight units in them gets no number. A cancelled item is no sale, a returned one
+is, and an exchange is not a second sale. The page runs the same rule on past periods,
+each time only from the weeks before, and shows its error next to that of "same as last
+month".
+
+On the 26 weeks of `python -m tori.demo --activity` that end on 2026-12-25, the rule was
+off by 5.1 units per group in four weeks and "same as last month" by 5.5, with 20.8 sold
+on average; 70 of 80 overlapping periods fell inside the range. The average of all
+earlier weeks was off by 4.6 there, but by 6.7 against 5.9 on average over 41 seeds with
+that end day; "same as last month" was off by 6.3. The orders are simulated, so this
+says nothing about a real shop. Both pages carry the label "Dữ liệu demo" when they rest
+on demo activity.
+
+## Counter sales
+
+`/admin/counter` sells to a person at the desk. Staff open a shift with the cash in
+the till, scan or search for items of their own store, take the cash and print a
+receipt. The sale is an ordinary order, paid and collected at once, and the item
+leaves this store's stock. The contact is optional; without an email, staff ask for a
+return or the warranty on the order page, which also prints the receipt again.
+Closing the shift stores the counted cash and its difference from the expected sum:
+the cash at the start, counter sales, web orders paid in cash and cash deliveries of
+this store, less cash refunds. Without a connection the cart stays and no cash is
+taken. `TORI_CASH_ENABLED` turns off cash for web orders only. An administrator links
+the maker's bar code to an item by scanning it there. A scanner that ends each code
+with Enter works wherever the focus is on that page. Two tabs of one login share one
+cart.
+
+### Desktop app for the counter
+
+The staff pages install as an app of their own on Windows, macOS and Linux. It opens the
+counter in its own window and is always the version on the server, so nothing is packaged,
+signed or updated by hand. Sign in at `/admin/counter` over HTTPS (or on `localhost`), then:
+
+- Chrome or Edge: "Install app" beside the email address, or the install icon in the
+  address bar.
+- Safari on macOS 14 or later: File > Add to Dock.
+
+The app prints through the browser's print window. For a receipt printer choose its 80 mm
+paper once; the slip sets its own margins. A managed computer can print without the window
+with the browser policy `SilentPrintingEnabled` (Chrome and Edge 144 or later).
+
+There are no offline sales. A small service worker (`frontend/public/counter-sw.js`) covers
+`/admin` only, stores nothing, and shows a page that says so when the server cannot be
+reached; the page opens again by itself.
 
 ## Browser tests
 

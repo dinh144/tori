@@ -24,6 +24,7 @@ from tori.checkout import (
     CartView,
     CashMethod,
     CheckoutOffer,
+    ChosenMethod,
     QuoteRequest,
     QuoteView,
     active_checkout,
@@ -38,6 +39,7 @@ from tori.checkout import (
     fit_snapshot,
     limit_open_orders,
     locked_cart,
+    pays_cash,
     quote_view,
     require_cash_customer,
     service_offers,
@@ -78,6 +80,7 @@ from tori.models import (
     Variant,
     WorkshopDay,
 )
+from tori.point_offers import reserve_offer
 from tori.rates import database_time, local_time
 from tori.rewards import reserve_rewards, sync_rewards
 from tori.stripe_request import session_request, stripe_ready
@@ -104,7 +107,7 @@ IdempotencyKey = Annotated[
 class PayRequest(CartRevision):
     checkout_id: UUID
     quote_id: UUID
-    payment_method: CashMethod | None = None
+    payment_method: ChosenMethod | None = None
     email: str = Field(
         min_length=3,
         max_length=254,
@@ -125,7 +128,7 @@ class PayRequest(CartRevision):
     @classmethod
     def reachable(cls, value: str, info: ValidationInfo) -> str:
         # Open cash orders are counted per number, and the store calls it.
-        if info.data.get("payment_method") is not None and cash_phone(value) is None:
+        if pays_cash(info.data.get("payment_method")) and cash_phone(value) is None:
             raise ValueError("Enter one phone number")
         return value
 
@@ -541,7 +544,7 @@ def start_order(
     if terms.payment_method != data.payment_method:
         raise conflict("payment_method_changed", revision=cart.revision)
     offered = QuoteView.model_validate(quote.snapshot["quote"])
-    if data.payment_method is not None or offered.deposit_minor:
+    if pays_cash(data.payment_method) or offered.deposit_minor:
         limit_open_orders(
             db,
             principal,
@@ -618,7 +621,15 @@ def start_order(
         delivery_day=offered.server_time.astimezone(local_time).date(),
         trade_in_vnd=credit.credit_vnd if credit is not None else None,
     )
-    omit = {"server_time", "rate_stale", "fulfilment", "quote_id", "expires_at"}
+    omit = {
+        "server_time",
+        "rate_stale",
+        "fulfilment",
+        "quote_id",
+        "expires_at",
+        "delivery_estimates",
+        "point_offer",
+    }
     if (
         offered.model_dump(exclude=omit) != latest.model_dump(exclude=omit)
         or any(
@@ -697,6 +708,8 @@ def start_order(
     if version is not None:
         assert checkout.user_id is not None
         reserve_rewards(db, checkout.user_id, order, offered.reward_points)
+        if offered.point_offer is not None:
+            reserve_offer(db, checkout.user_id, order, offered.point_offer)
     if credit is not None:
         credit.order_id = order.id
         credit.revision += 1
@@ -721,7 +734,7 @@ def start_order(
             )
         )
     no_charge = latest.total_minor == 0
-    cash = data.payment_method is not None
+    cash = pays_cash(data.payment_method)
     payment = Payment(
         order_id=order.id,
         currency=latest.currency,
@@ -787,7 +800,7 @@ def start_order(
         )
         accept_fulfilment(order, shipments, transfers)
         queue_confirmation(db, order)
-    else:
+    elif data.payment_method is None:
         db.add(
             OutboxJob(
                 operation_key=f"create_session:{order.id}",
@@ -817,7 +830,7 @@ def pay(
     for retry in (True, False):
         try:
             with db.begin():
-                if data.payment_method is not None:
+                if pays_cash(data.payment_method):
                     require_cash_customer(request, db)
                 checkout = active_checkout(
                     request, response, db, pay_checkout_id=data.checkout_id
@@ -1012,6 +1025,7 @@ def expire_due(
     limit: int | None = 100,
     cash_only: bool = False,
 ) -> int:
+    """`cash_only` leaves card orders to the payment worker."""
     engine = bind.engine
     with Session(engine) as db:
         cash_due = (
@@ -1031,11 +1045,18 @@ def expire_due(
             )
             .exists()
         )
+        by_bank = select(Payment.order_id).where(
+            Payment.order_id == Order.id, Payment.method == "bank_transfer"
+        )
         cash_candidate = and_(Order.state == "kept", cash_due)
+        # Only a release from before bank transfers leaves one "checking".
+        bank_candidate = and_(
+            Order.state.in_(("pending", "checking")), by_bank.exists()
+        )
         query = select(Order.id).where(
-            cash_candidate
+            or_(cash_candidate, bank_candidate)
             if cash_only
-            else or_(Order.state == "pending", cash_candidate),
+            else or_(Order.state == "pending", cash_candidate, bank_candidate),
             Order.deadline <= func.clock_timestamp(),
             # The provider outcome is unknown under review, so keep the stock held.
             Order.id.not_in(
@@ -1104,9 +1125,17 @@ def expire_due(
 
 def expire_order(db: Session, order_id: UUID) -> bool:
     order = locked_order(db, order_id)
-    if order is not None and order.state == "pending":
+    if order is not None and order.state in ("pending", "checking"):
         payment = db.get(Payment, order.id)
         if payment is not None and payment.review_reason is not None:
+            return False
+        if payment is not None and payment.method == "bank_transfer":
+            if database_time(db) < order.deadline:
+                return False
+            # No session is left open anywhere: money that still comes goes back.
+            close_without_capture(db, order.id)
+            return True
+        if order.state == "checking":
             return False
         locked = lock_reservations(db, order)
         if database_time(db) >= order.deadline:
@@ -1191,8 +1220,8 @@ def close_without_capture(
     payment = db.get(Payment, order.id, with_for_update=True)
     locked = lock_reservations(db, order)
     release(db, order, locked)
-    if abandon:
-        order.abandoned = True
+    order.abandoned = order.abandoned or abandon
+    if abandon and (payment is None or payment.method != "bank_transfer"):
         if order.state == "pending":
             queue(db, order, "expire_session")
         order.state = "checking"
@@ -1206,7 +1235,13 @@ def close_without_capture(
 
 
 def decide_capture(
-    db: Session, order_id: UUID, intent_id: str, amount_minor: int, currency: str
+    db: Session,
+    order_id: UUID,
+    intent_id: str,
+    amount_minor: int,
+    currency: str,
+    *,
+    source: Literal["stripe", "bank"] = "stripe",
 ) -> str:
     """Apply a trusted capture observation in the caller's transaction."""
     order = locked_order(db, order_id)
@@ -1221,6 +1256,10 @@ def decide_capture(
         raise ValueError("Capture does not match order")
     if payment is not None and payment.method.startswith("cash_"):
         raise ValueError("Cash order cannot receive a Stripe capture")
+    if payment is not None and (payment.method == "bank_transfer") != (
+        source == "bank"
+    ):
+        raise ValueError("The money came another way than the order asks for")
     previous = db.get(CaptureDecision, intent_id)
     if previous is not None:
         if previous.order_id != order.id:
@@ -1329,29 +1368,61 @@ def decide_capture(
                 payment.state = "reversal_due"
             sync_rewards(db, order)
             sync_trade_in(db, order, unpaid=True)
-    outcome = "sale" if keep else "reversal"
+    if not keep:
+        reverse_capture(
+            db,
+            order,
+            intent_id,
+            amount_minor,
+            source=source,
+            reason="bank_not_kept" if source == "bank" else None,
+        )
+        return "reversal"
     db.add(
         CaptureDecision(
             intent_id=intent_id,
+            source=source,
             order_id=order.id,
-            outcome=outcome,
+            outcome="sale",
             amount_minor=amount_minor,
         )
     )
-    if not keep:
-        db.flush()
-        db.add(
-            Refund(
-                order_id=order.id,
-                intent_id=intent_id,
-                operation=f"reversal:{intent_id}",
-                amount_minor=amount_minor,
-                includes_delivery_fee=QuoteView.model_validate(
-                    order.snapshot["quote"]
-                ).fee_minor
-                > 0,
-            )
+    return "sale"
+
+
+def reverse_capture(
+    db: Session,
+    order: Order,
+    intent_id: str,
+    amount_minor: int,
+    *,
+    source: Literal["stripe", "bank"] = "stripe",
+    reason: str | None = None,
+) -> None:
+    """Record money that pays for nothing. With a reason staff give it back by hand."""
+    db.add(
+        CaptureDecision(
+            intent_id=intent_id,
+            source=source,
+            order_id=order.id,
+            outcome="reversal",
+            amount_minor=amount_minor,
         )
+    )
+    db.flush()
+    fee = QuoteView.model_validate(order.snapshot["quote"]).fee_minor
+    db.add(
+        Refund(
+            order_id=order.id,
+            intent_id=intent_id,
+            operation=f"reversal:{intent_id}",
+            amount_minor=amount_minor,
+            includes_delivery_fee=fee > 0 and amount_minor == order.total_minor,
+            status="due" if reason is None else "needs_review",
+            review_reason=reason,
+        )
+    )
+    if source == "stripe":
         queue(
             db,
             order,
@@ -1360,4 +1431,3 @@ def decide_capture(
             intent_id=intent_id,
             amount_minor=amount_minor,
         )
-    return outcome

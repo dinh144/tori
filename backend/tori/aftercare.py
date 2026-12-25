@@ -15,11 +15,13 @@ from tori.fulfilment import (
     AftercareView,
     ReturnClaimView,
     ReturnUnitView,
+    asked_at_desk,
     mutation,
     owner_order,
     pickup_store,
     record,
     require_store,
+    staff_order,
     staff_user,
 )
 from tori.models import (
@@ -215,7 +217,11 @@ def reserve_refund(
             operation=f"{operation}:rest" if index else operation,
             includes_delivery_fee=delivery_fee > 0 and not index,
             booking_id=booking_id,
-            status="cash_due" if source.source == "cash" else "due",
+            status={"cash": "cash_due", "bank": "needs_review"}.get(
+                source.source, "due"
+            ),
+            # Nothing sends money back to a bank account: staff do it by hand.
+            review_reason="bank_refund" if source.source == "bank" else None,
         )
         refunds.append(refund)
         db.add(refund)
@@ -586,6 +592,92 @@ def aftercare_view(
     )
 
 
+def open_returns(
+    db: Session, order: Order, data: ReturnRequest, key: str, digest: str, actor: UUID
+) -> dict[str, object]:
+    """The caller holds the order and knows that `actor` may ask for it."""
+    prior = replay(db, order, key, digest)
+    if prior is not None:
+        return prior
+    if data.revision is not None and order.revision != data.revision:
+        raise conflict("order_changed", revision=order.revision)
+    shipments, _ = lock_fulfilments(db, order)
+    ids = set(data.unit_ids)
+    units = [unit for unit, _ in lock_units(db, order) if unit.id in ids]
+    if order.state != "kept" or len(units) != len(data.unit_ids):
+        raise conflict("units_not_returnable")
+    existing = db.scalar(
+        select(ReturnClaim.id)
+        .where(
+            ReturnClaim.unit_id.in_(ids),
+            ReturnClaim.status.in_(active_claim_statuses),
+        )
+        .limit(1)
+    )
+    if existing is not None:
+        raise conflict("return_already_requested")
+    photos: list[ReturnPhoto] = []
+    if data.photo_ids:
+        if data.issue != "faulty" or len(units) != 1:
+            raise HTTPException(422, detail={"code": "photos_need_one_faulty_unit"})
+        photos = list(
+            db.scalars(
+                select(ReturnPhoto)
+                .where(
+                    ReturnPhoto.id.in_(data.photo_ids),
+                    ReturnPhoto.order_id == order.id,
+                    ReturnPhoto.claim_id.is_(None),
+                    ReturnPhoto.content.is_not(None),
+                )
+                .order_by(ReturnPhoto.id)
+                .with_for_update()
+            )
+        )
+        if len(photos) != len(data.photo_ids):
+            raise conflict("photos_unavailable")
+    if data.exchange_sku is not None and (
+        data.issue != "change_of_mind" or len(units) != 1
+    ):
+        raise HTTPException(422, detail={"code": "exchange_needs_one_unit"})
+    now = database_time(db)
+    claims = []
+    voluntary = data.issue in (None, "change_of_mind")
+    if data.issue == "change_of_mind" and fitted_with_terms(db, ids):
+        raise conflict("fitted_change_of_mind_unavailable")
+    receipts = received_units(db, order, shipments, units)
+    for unit in units:
+        received = receipts.get(unit.id)
+        if (
+            unit.disposition != "active"
+            or received is None
+            or (voluntary and now >= return_cutoff(received))
+        ):
+            raise conflict("return_window_unavailable")
+        claims.append(
+            ReturnClaim(
+                unit_id=unit.id,
+                order_id=order.id,
+                status="requested",
+                reason=data.reason,
+                issue=data.issue,
+                requested_at=now,
+                cutoff_at=return_cutoff(received),
+            )
+        )
+    if data.exchange_sku is not None:
+        claims[0].exchange_variant_id = chosen_variant(
+            db, order, units[0], data.exchange_sku
+        )
+    db.add_all(claims)
+    db.flush()
+    for photo in photos:
+        photo.claim_id = claims[0].id
+    result: dict[str, object] = {"claim_ids": [str(claim.id) for claim in claims]}
+    db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
+    record(db, order, f"returns:{claims[0].id}", actor, now)
+    return result
+
+
 @router.post("/orders/{order_id}/returns", status_code=201, dependencies=mutation)
 def request_returns(
     order_id: UUID,
@@ -599,86 +691,30 @@ def request_returns(
     with db.begin():
         order = owner_order(db, order_id, request, allow_grant=True)
         digest = action_digest("return", data)
-        key = f"customer:{key}"
-        prior = replay(db, order, key, digest)
+        return open_returns(db, order, data, f"customer:{key}", digest, order.principal)
+
+
+@router.post("/admin/orders/{order_id}/returns", status_code=201, dependencies=mutation)
+def request_returns_at_desk(
+    order_id: UUID,
+    data: ReturnRequest,
+    request: Request,
+    response: Response,
+    db: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db)
+        order = staff_order(db, order_id)
+        asked_at_desk(db, actor, order)
+        digest = action_digest(f"return:{actor.id}", data)
+        prior = replay(db, order, f"desk:{key}", digest)
         if prior is not None:
             return prior
-        if data.revision is not None and order.revision != data.revision:
-            raise conflict("order_changed", revision=order.revision)
-        shipments, _ = lock_fulfilments(db, order)
-        ids = set(data.unit_ids)
-        units = [unit for unit, _ in lock_units(db, order) if unit.id in ids]
-        if order.state != "kept" or len(units) != len(data.unit_ids):
-            raise conflict("units_not_returnable")
-        existing = db.scalar(
-            select(ReturnClaim.id)
-            .where(
-                ReturnClaim.unit_id.in_(ids),
-                ReturnClaim.status.in_(active_claim_statuses),
-            )
-            .limit(1)
-        )
-        if existing is not None:
-            raise conflict("return_already_requested")
-        photos: list[ReturnPhoto] = []
-        if data.photo_ids:
-            if data.issue != "faulty" or len(units) != 1:
-                raise HTTPException(422, detail={"code": "photos_need_one_faulty_unit"})
-            photos = list(
-                db.scalars(
-                    select(ReturnPhoto)
-                    .where(
-                        ReturnPhoto.id.in_(data.photo_ids),
-                        ReturnPhoto.order_id == order.id,
-                        ReturnPhoto.claim_id.is_(None),
-                        ReturnPhoto.content.is_not(None),
-                    )
-                    .order_by(ReturnPhoto.id)
-                    .with_for_update()
-                )
-            )
-            if len(photos) != len(data.photo_ids):
-                raise conflict("photos_unavailable")
-        if data.exchange_sku is not None and (
-            data.issue != "change_of_mind" or len(units) != 1
-        ):
-            raise HTTPException(422, detail={"code": "exchange_needs_one_unit"})
-        now = database_time(db)
-        claims = []
-        voluntary = data.issue in (None, "change_of_mind")
-        if data.issue == "change_of_mind" and fitted_with_terms(db, ids):
-            raise conflict("fitted_change_of_mind_unavailable")
-        receipts = received_units(db, order, shipments, units)
-        for unit in units:
-            received = receipts.get(unit.id)
-            if (
-                unit.disposition != "active"
-                or received is None
-                or (voluntary and now >= return_cutoff(received))
-            ):
-                raise conflict("return_window_unavailable")
-            claims.append(
-                ReturnClaim(
-                    unit_id=unit.id,
-                    order_id=order.id,
-                    status="requested",
-                    reason=data.reason,
-                    issue=data.issue,
-                    requested_at=now,
-                    cutoff_at=return_cutoff(received),
-                )
-            )
-        if data.exchange_sku is not None:
-            claims[0].exchange_variant_id = chosen_variant(
-                db, order, units[0], data.exchange_sku
-            )
-        db.add_all(claims)
-        db.flush()
-        for photo in photos:
-            photo.claim_id = claims[0].id
-        result: dict[str, object] = {"claim_ids": [str(claim.id) for claim in claims]}
-        db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
-        record(db, order, f"returns:{claims[0].id}", order.principal, now)
+        result = open_returns(db, order, data, f"desk:{key}", digest, actor.id)
+        for claim_id in cast(list[str], result["claim_ids"]):
+            audit_change(db, actor.id, "return.requested", subject_id=claim_id)
         return result
 
 

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -27,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +49,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import vn.tori.shop.R
 import vn.tori.shop.data.api.BikeCard
@@ -61,6 +64,7 @@ import vn.tori.shop.ui.common.RateCredit
 import vn.tori.shop.ui.common.ShopImage
 import vn.tori.shop.ui.common.formatVnd
 import vn.tori.shop.ui.common.isVietnamese
+import vn.tori.shop.ui.common.PageTitle
 import vn.tori.shop.ui.common.pageBar
 import vn.tori.shop.ui.common.priceText
 
@@ -78,7 +82,7 @@ fun CatalogueScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.bikes)) },
+                title = { PageTitle(stringResource(if (state.gear) R.string.gear else R.string.bikes)) },
                 actions = {
                     TextButton(onSwitchLanguage) { Text(stringResource(R.string.other_language)) }
                 },
@@ -86,7 +90,7 @@ fun CatalogueScreen(
             )
         },
     ) { padding ->
-        when (val bikes = state.bikes) {
+        when (val bikes = state.shown) {
             is Load.Failed -> ErrorWithRetry(bikes.error, onRetry, Modifier.padding(padding))
             else -> LazyVerticalGrid(
                 // Two in a row on a phone; one when the reader asks for much larger text.
@@ -101,7 +105,7 @@ fun CatalogueScreen(
                     item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(48.dp), Alignment.Center) { Loading() } }
                 }
                 items(bikes.data.orEmpty(), key = { it.slug }) { bike ->
-                    BikeTile(bike, state.stores.find { it.code == state.filters.store }) { onOpen(bike) }
+                    BikeTile(bike, state.gear, state.stores.find { it.code == state.filters.store }) { onOpen(bike) }
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) { RateCredit(bikes.data?.firstOrNull()?.usdRate) }
             }
@@ -135,7 +139,21 @@ private fun FilterBar(
     val filters = state.filters
     val vi = isVietnamese()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // Keyword search (issue #8) belongs above this row and the price sort (issue #2) beside the filter button.
+        val query = filters.query
+        val clear = stringResource(R.string.search_clear)
+        OutlinedTextField(
+            value = query,
+            onValueChange = { onFilter(filters.copy(query = it.take(100))) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.search)) },
+            trailingIcon = if (query.isEmpty()) null else ({
+                TextButton({ onFilter(filters.copy(query = "")) }) { Text("×", Modifier.semantics { contentDescription = clear }) }
+            }),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            singleLine = true,
+            shape = MaterialTheme.shapes.extraLarge,
+        )
+        // The price sort (issue #2) belongs beside the filter button.
         Row(
             Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -151,11 +169,11 @@ private fun FilterBar(
             OutlinedButton(onOpenSheet) {
                 Text(stringResource(R.string.filters) + if (filters.count > 0) " (${filters.count})" else "")
             }
-            val status = when (val bikes = state.bikes) {
+            val status = when (val bikes = state.shown) {
                 is Load.Ready -> if (bikes.data.isEmpty()) {
                     stringResource(R.string.bikes_none_match)
                 } else {
-                    pluralStringResource(R.plurals.bikes_count, bikes.data.size, bikes.data.size)
+                    pluralStringResource(if (state.gear) R.plurals.products_count else R.plurals.bikes_count, bikes.data.size, bikes.data.size)
                 }
                 else -> if (filters.swapped) stringResource(R.string.price_swapped) else ""
             }
@@ -175,7 +193,7 @@ private fun FilterBar(
                 state.stores.find { it.code == filters.store }?.let { store ->
                     Active(stringResource(R.string.in_stock_at, store.name(vi))) { onFilter(filters.copy(store = null)) }
                 }
-                TextButton({ onFilter(Filters()) }) { Text(stringResource(R.string.filters_clear)) }
+                TextButton({ onFilter(Filters(query = filters.query)) }) { Text(stringResource(R.string.filters_clear)) }
             }
         }
     }
@@ -194,7 +212,7 @@ private fun Active(label: String, onRemove: () -> Unit) {
 }
 
 @Composable
-private fun BikeTile(bike: BikeCard, store: Store?, onClick: () -> Unit) {
+private fun BikeTile(bike: BikeCard, gear: Boolean, store: Store?, onClick: () -> Unit) {
     val vi = isVietnamese()
     Card(onClick, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         // The makers' photos have a white ground, in the dark theme too.
@@ -207,7 +225,7 @@ private fun BikeTile(bike: BikeCard, store: Store?, onClick: () -> Unit) {
             Text(bike.name, style = MaterialTheme.typography.titleMedium)
             Text(priceText(bike.fromPriceVnd, bike.fromPriceUsdMinor, bike.priceConverted), style = MaterialTheme.typography.labelLarge)
             if (!bike.sizes.isNullOrEmpty()) Small(sizeRange(bike.sizes, vi))
-            val stock = if (bike.available > 0) stringResource(R.string.stock_bikes, bike.available) else stringResource(R.string.out_of_stock)
+            val stock = if (bike.available > 0) stringResource(if (gear) R.string.stock_items else R.string.stock_bikes, bike.available) else stringResource(R.string.out_of_stock)
             Small(if (store == null) stock else stringResource(R.string.stock_at, stock, store.name(vi)))
         }
     }

@@ -49,7 +49,8 @@ jobs:
           retention-days: 7
       # verifyRoborazziDebug runs testDebugUnitTest once, with the screenshots compared.
       - if: ${{ !inputs.record }}
-        run: ./gradlew testDebugUnitTest verifyRoborazziDebug lintDebug assembleDebug assembleBeta
+        # A changed picture still fails the run, but does not hide what lint and the build say.
+        run: ./gradlew --continue testDebugUnitTest verifyRoborazziDebug lintDebug assembleDebug assembleBeta
       - if: ${{ failure() && !inputs.record }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

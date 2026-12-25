@@ -6,18 +6,45 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import vn.tori.shop.data.Nearby
 import vn.tori.shop.data.StoreStock
+import vn.tori.shop.data.api.Aftercare
 import vn.tori.shop.data.api.BikeCard
 import vn.tori.shop.data.api.BikeDetail
+import vn.tori.shop.data.api.Booking
+import vn.tori.shop.data.api.Both
+import vn.tori.shop.data.api.Cart
+import vn.tori.shop.data.api.CartLine
+import vn.tori.shop.data.api.Deliveries
+import vn.tori.shop.data.api.Delivery
+import vn.tori.shop.data.api.FreeTimes
+import vn.tori.shop.data.api.LineStock
 import vn.tori.shop.data.api.Load
+import vn.tori.shop.data.api.OrderDetail
+import vn.tori.shop.data.api.OrderLine
+import vn.tori.shop.data.api.OrderUnit
+import vn.tori.shop.data.api.Refund
+import vn.tori.shop.data.api.ReturnClaim
+import vn.tori.shop.data.api.ReturnUnit
+import vn.tori.shop.data.api.Shipment
 import vn.tori.shop.data.api.Store
+import vn.tori.shop.data.api.TestRideBike
+import vn.tori.shop.data.api.Trip
+import vn.tori.shop.data.api.TripStep
+import vn.tori.shop.data.api.UnitWarranty
 import vn.tori.shop.data.api.UsdRate
 import vn.tori.shop.data.api.Variant
+import vn.tori.shop.data.api.WarrantyRequest
+import vn.tori.shop.data.api.WarrantyTerm
+import vn.tori.shop.feature.account.OrderState
 import vn.tori.shop.feature.bike.BikeState
 import vn.tori.shop.feature.catalogue.CatalogueState
+import vn.tori.shop.feature.request.RequestState
+import vn.tori.shop.feature.visit.TestRideState
 import java.time.Instant
+import java.time.LocalDate
 
 // Fixed sample data for the screen tests. No photos, so nothing waits on the network.
 
@@ -78,3 +105,72 @@ val nearby = Nearby(
 )
 
 fun bikeState() = BikeState(Load.Ready(bike), bike.variants[0], nearby = Load.Ready(nearby))
+
+val cart = Cart(
+    "c1", 3,
+    listOf(
+        CartLine(
+            "SC3-Green-S", mapOf("finish" to "Green", "size" to "S"), 1, 12_900_000, listOf(LineStock(2), LineStock(0)), 49_000,
+            "sample-city", "Xe Sample City 3", "Sample City 3", 13_200,
+        ),
+        CartLine("BOTTLE", emptyMap(), 2, 200_000, listOf(LineStock(5)), 800, "sample-bottle", "Bình nước", "Sample Bottle", null, false),
+    ),
+    usdRate = rate,
+)
+
+/** Two bottles were bought; one was swapped, and the parcel is on its way. */
+val order = OrderDetail(
+    "0b9c", 4, "kept", false, "2026-12-24T18:30:00Z", "VND", 13_330_000, 30_000, null, null, null, false,
+    listOf(OrderLine("l1", "Sample Bottle", mapOf("finish" to "Clear"), 2)),
+    listOf(OrderUnit("u1", "l1", "s1"), OrderUnit("u2", "l1", "s1")),
+    listOf(Shipment("s1", "shipped", "2026-12-28", "T-1", 0)),
+    emptyList(),
+    listOf(Refund(200_000, "due")),
+    Aftercare(
+        listOf(ReturnUnit("u1", "2026-12-31T17:00:00Z", changeOfMind = true)),
+        listOf(ReturnClaim("u2", "exchanged", "2026-12-24T19:00:00Z")),
+    ),
+)
+
+/** The parcel left at 10:00 by the shop's clock and has ten minutes to go. */
+val deliveries = Deliveries(
+    "2026-12-28T03:30:00Z",
+    listOf(
+        Delivery(
+            "s1", "shipped", null,
+            Trip(1, "moving", "on_way", listOf(TripStep("left", "2026-12-28T03:00:00Z"), TripStep("on_way", "2026-12-28T03:04:00Z"), TripStep("near", null), TripStep("arrived", null)), 600, null, null),
+        ),
+    ),
+)
+
+val warranty = listOf(
+    UnitWarranty(
+        "u1", "Sample Bottle", null, "2026-12-28T04:00:00Z", savedWithOrder = true,
+        terms = listOf(
+            WarrantyTerm(Both("Thân bình", "Body"), JsonPrimitive(24), "2028-12-28"),
+            WarrantyTerm(Both("Nắp", "Lid"), JsonPrimitive("lifetime"), null),
+        ),
+        requests = listOf(WarrantyRequest("refused", "It leaks", "The lid was open", "2026-12-29T03:00:00Z")),
+        canRequest = true,
+    ),
+)
+
+val orderState = OrderState(Load.Ready(order), deliveries = deliveries, warranty = Load.Ready(warranty))
+
+val rideBikes = listOf(
+    TestRideBike(1, "SC3-Green-S", "Sample City 3", "Xe Sample City 3", "S", "Green", 1),
+    TestRideBike(2, "SC3-Grey-L", "Sample City 3", "Xe Sample City 3", "L", "Grey", 1),
+    TestRideBike(2, "SC3-Grey-L", "Sample City 3", "Xe Sample City 3", "L", "Grey", 2),
+)
+
+val ride = TestRideState(
+    days = List(14) { LocalDate.of(2026, 12, 28).plusDays(it.toLong()) }, bikes = Load.Ready(rideBikes), stores = stores, bike = rideBikes[0],
+    times = Load.Ready(FreeTimes(1, listOf("2026-12-28T02:00:00Z", "2026-12-28T03:15:00Z"))),
+)
+
+val booking = Booking(
+    "v1", "test-ride", "Test ride", "Thử xe", "Hanoi", "Hà Nội", "2026-12-28T03:00:00Z", "booked",
+    mapOf("name_en" to "Sample City 3", "name_vi" to "Xe Sample City 3", "size" to "M", "finish" to "Grey", "variant_id" to "2"),
+)
+
+val request = RequestState(Load.Ready(order), warranty)

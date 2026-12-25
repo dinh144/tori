@@ -15,12 +15,14 @@ from tori.db import Database
 from tori.models import (
     Appointment,
     Booking,
+    BookingUnit,
     ExchangeRate,
     Order,
     OrderHistory,
     OrderLine,
     OrderUnit,
     Payment,
+    PointClaim,
     ReturnClaim,
     RewardAccount,
     RewardEntry,
@@ -28,6 +30,7 @@ from tori.models import (
     Shipment,
     User,
 )
+from tori.point_offers import release_claim
 from tori.rates import database_time, return_cutoff
 
 router = APIRouter()
@@ -60,6 +63,7 @@ class WalletEntry(BaseModel):
     points: int
     order_id: UUID | None
     created_at: datetime
+    offer: bool
 
 
 class WaitingPoints(BaseModel):
@@ -408,15 +412,17 @@ def sync_rewards(db: Session, order: Order) -> None:
         sum(unit.net_minor for unit in kept),
         db.get(ExchangeRate, rate_id) if rate_id is not None else None,
     )
-    earn = next((row for row in entries if row.kind == "earn"), None)
-    taken = sum(-row.points for row in entries if row.kind == "reverse")
+    earn = next((row for row in entries if row.kind == "earn" and not row.offer), None)
+    taken = sum(
+        -row.points for row in entries if row.kind == "reverse" and not row.offer
+    )
     excess = earn.points - taken - target if earn is not None else 0
     received = [receipt for receipt in receipts if receipt is not None]
-    fresh = (
-        target
-        if earn is None and len(received) == len(receipts) and finished(db, order)
-        else 0
-    )
+    done = len(received) == len(receipts) and finished(db, order)
+    # The last item received decides; a workshop job can finish even later.
+    usable_from = return_cutoff(max(received)) if received else None
+    sync_offer(db, order, rule, kept, returned, entries, done, usable_from)
+    fresh = target if earn is None and done else 0
     if due <= 0 and excess <= 0 and fresh <= 0:
         return
 
@@ -425,8 +431,8 @@ def sync_rewards(db: Session, order: Order) -> None:
     now = database_time(db)
     expire(db, user_id, now)
     if fresh > 0:
-        # The last item received decides; a workshop job can finish even later.
-        usable_at = max(return_cutoff(max(received)), now)
+        assert usable_from is not None
+        usable_at = max(usable_from, now)
         db.add(
             RewardEntry(
                 key=f"earn:{order.id}",
@@ -440,17 +446,7 @@ def sync_rewards(db: Session, order: Order) -> None:
         )
     if excess > 0:
         assert earn is not None
-        # Points that already expired cannot be taken a second time.
-        excess += int(
-            db.scalar(
-                select(func.coalesce(func.sum(RewardEntry.points), 0)).where(
-                    RewardEntry.source == earn.key, RewardEntry.kind == "expire"
-                )
-            )
-            or 0
-        )
-        if excess > 0:
-            entry(db, earn, order.id, "reverse", -excess, taken + excess)
+        take_back(db, earn, order.id, taken, excess)
     if due > 0:
         for source in db.scalars(
             select(RewardEntry)
@@ -469,6 +465,100 @@ def sync_rewards(db: Session, order: Order) -> None:
                 due -= restored
         # Points restored to a lapsed lot do not become spendable again.
         expire(db, user_id, now)
+
+
+def take_back(
+    db: Session, earn: RewardEntry, order_id: UUID, taken: int, excess: int
+) -> None:
+    # Points that already expired cannot be taken a second time.
+    excess += int(
+        db.scalar(
+            select(func.coalesce(func.sum(RewardEntry.points), 0)).where(
+                RewardEntry.source == earn.key, RewardEntry.kind == "expire"
+            )
+        )
+        or 0
+    )
+    if excess > 0:
+        entry(db, earn, order_id, "reverse", -excess, taken + excess)
+
+
+def sync_offer(
+    db: Session,
+    order: Order,
+    rule: RewardRule,
+    kept: list[OrderUnit],
+    returned: list[OrderUnit],
+    entries: list[RewardEntry],
+    done: bool,
+    usable_from: datetime | None,
+) -> None:
+    """Book the points of the offer this order took, or take them back."""
+    shown = order.snapshot["quote"].get("point_offer")
+    claim = (
+        db.scalar(select(PointClaim).where(PointClaim.order_id == order.id))
+        if shown
+        else None
+    )
+    if claim is None:
+        return
+    if shown["min_vnd"] is not None:
+        rate_id = order.snapshot["quote"].get("rate_id")
+        paid = earned_points(
+            1,
+            sum(unit.net_minor for unit in kept),
+            db.get(ExchangeRate, rate_id) if rate_id is not None else None,
+        )
+        earned = paid >= shown["min_vnd"]
+    else:
+        # The service was done, and what it fitted stayed with the customer.
+        earned = (
+            db.scalar(
+                select(Booking.id)
+                .where(
+                    Booking.order_id == order.id,
+                    Booking.service_code == shown["service_code"],
+                    Booking.state == "completed",
+                    ~select(BookingUnit)
+                    .where(
+                        BookingUnit.booking_id == Booking.id,
+                        BookingUnit.fitted,
+                        BookingUnit.unit_id.in_([unit.id for unit in returned]),
+                    )
+                    .exists(),
+                )
+                .limit(1)
+            )
+            is not None
+        )
+    earned = earned and order.state == "kept"
+    bonus = next((row for row in entries if row.kind == "earn" and row.offer), None)
+    if bonus is None and earned and done:
+        assert rule.expires_days is not None
+        db.get(RewardAccount, claim.user_id, with_for_update=True)
+        now = database_time(db)
+        usable_at = max(usable_from or now, now)
+        db.add(
+            RewardEntry(
+                key=f"offer:{claim.offer_id}:{order.id}",
+                order_id=order.id,
+                user_id=claim.user_id,
+                kind="earn",
+                points=claim.points,
+                usable_at=usable_at,
+                expires_at=usable_at + timedelta(days=rule.expires_days),
+            )
+        )
+    elif bonus is None and not earned and (done or order.state == "closed"):
+        release_claim(db, claim)
+    elif (
+        bonus is not None
+        and not earned
+        and not any(row.kind == "reverse" and row.offer for row in entries)
+    ):
+        db.get(RewardAccount, claim.user_id, with_for_update=True)
+        expire(db, claim.user_id, database_time(db))
+        take_back(db, bonus, order.id, 0, bonus.points)
 
 
 def finished(db: Session, order: Order) -> bool:

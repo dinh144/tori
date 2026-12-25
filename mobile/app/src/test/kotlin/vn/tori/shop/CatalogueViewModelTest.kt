@@ -79,7 +79,7 @@ class CatalogueViewModelTest {
     @Test
     fun `too many requests, a broken answer and no connection are told apart`() {
         answer = { reply("{}", 429) }
-        assertEquals(Load.Failed(LoadError.BUSY), shown().bikes)
+        assertEquals(Load.Failed(LoadError.BUSY, status = 429), shown().bikes)
         answer = { reply("""{"not":"a list"}""") }
         assertEquals(Load.Failed(LoadError.SERVER), shown().bikes)
         val unreachable = model()
