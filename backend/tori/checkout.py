@@ -5,7 +5,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
@@ -21,6 +21,7 @@ from tori.auth import (
     token_hash,
 )
 from tori.availability import sellable_quantity
+from tori.bank_transfer import bank_account, max_transfer
 from tori.catalogue import RateView
 from tori.db import Database
 from tori.discounts import (
@@ -86,12 +87,21 @@ max_cash_orders = 3
 max_cash_units = 2
 unwritten_cart = UUID(int=0)
 CashMethod = Literal["cash_pickup", "cash_delivery"]
-PaymentMethod = Literal["card", "no_charge", "cash_pickup", "cash_delivery"]
+# None stands for a card.
+ChosenMethod = CashMethod | Literal["bank_transfer"]
+PaymentMethod = Literal[
+    "card", "no_charge", "cash_pickup", "cash_delivery", "bank_transfer"
+]
 
 
 class PaymentMethods(BaseModel):
     cash_methods: list[CashMethod]
     cash_sign_in_required: bool
+    bank_transfer: bool
+
+
+def pays_cash(method: str | None) -> bool:
+    return method in get_args(CashMethod)
 
 
 def cash_enabled() -> bool:
@@ -111,6 +121,7 @@ def payment_methods(
     return PaymentMethods(
         cash_methods=["cash_pickup", "cash_delivery"] if cash_enabled() else [],
         cash_sign_in_required=user is None or user.role != "customer",
+        bank_transfer=bank_account() is not None,
     )
 
 
@@ -165,7 +176,7 @@ class CartEdit(CartVersion):
 class QuoteRequest(CartRevision):
     checkout_id: UUID
     locale: Literal["vi", "en"]
-    payment_method: CashMethod | None = None
+    payment_method: ChosenMethod | None = None
     pickup_store_id: int | None = Field(default=None, gt=0, le=2_147_483_647)
     pickup_slot_id: int | None = Field(default=None, gt=0, le=2_147_483_647)
     delivery_locality: str | None = Field(default=None, min_length=1, max_length=128)
@@ -865,7 +876,7 @@ def project_checkout(
 ) -> tuple[Checkout, CartView, CheckoutOffer, PickupSlot | None, datetime | None]:
     # A preview leaves a guest's checkout with the guest, so ask the session who it is.
     payer = (
-        require_cash_customer(request, db) if data.payment_method is not None else None
+        require_cash_customer(request, db) if pays_cash(data.payment_method) else None
     )
     checkout = active_checkout(request, response, db, create=not preview)
     if checkout.id != data.checkout_id:
@@ -1063,6 +1074,10 @@ def quote_rate(db: Database, locale: str, now: datetime) -> ExchangeRate | None:
 def checkout_rate(
     db: Database, data: QuoteRequest, now: datetime
 ) -> ExchangeRate | None:
+    if data.payment_method == "bank_transfer":
+        if bank_account() is None:
+            raise conflict("bank_transfer_disabled")
+        return None
     if data.payment_method is not None:
         if not cash_enabled():
             raise conflict("cash_disabled")
@@ -1420,6 +1435,9 @@ def quote_view(
             + int(fee_minor > 0)
             + sum(row.net_minor > 0 for row in services),
         )
+    elif data.payment_method == "bank_transfer":
+        if not 0 < total <= max_transfer:
+            raise conflict("bank_transfer_ineligible", revision=cart.revision)
     elif reason := cash_refusal(cart, data, allocations, services, total, transfer):
         raise conflict("cash_ineligible", revision=cart.revision, reason=reason)
     return CheckoutOffer(

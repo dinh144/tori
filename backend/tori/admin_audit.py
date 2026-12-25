@@ -26,6 +26,7 @@ AuditAction = Literal[
     "launch.open",
     "launch.close",
     "assistant.setting",
+    "bank_transfer.close",
     "booking.action",
     "cash.delivery",
     "cash.pickup",

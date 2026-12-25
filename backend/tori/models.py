@@ -785,8 +785,9 @@ class Appointment(Base):
 
 
 settlement_source_constraint = """
-    (source = 'stripe' AND settlement_key NOT LIKE 'cash:%')
+    (source = 'stripe' AND settlement_key NOT LIKE 'cash:%' AND settlement_key NOT LIKE 'bank:%')
     OR (source = 'cash' AND outcome = 'sale' AND settlement_key LIKE 'cash:%')
+    OR (source = 'bank' AND settlement_key LIKE 'bank:%')
 """
 
 
@@ -1062,6 +1063,9 @@ payment_method_constraint = """
     OR (method IN ('cash_pickup', 'cash_delivery') AND currency = 'VND'
         AND expected_minor > 0 AND state IN ('cash_due', 'cash_received', 'void')
         AND provider_session_id IS NULL AND provider_intent_id IS NULL)
+    OR (method = 'bank_transfer' AND currency = 'VND'
+        AND expected_minor > 0 AND state IN ('pending', 'captured', 'closed', 'reversal_due')
+        AND provider_session_id IS NULL AND provider_intent_id IS NULL)
 """
 
 
@@ -1092,6 +1096,37 @@ class Payment(Base):
     refund_generation: Mapped[int] = mapped_column(server_default="0")
     refund_lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class BankTransfer(Base):
+    """Money that came in, as the payment service reported it. Never deleted."""
+
+    __tablename__ = "bank_transfers"
+    __table_args__ = (
+        CheckConstraint("amount_minor > 0", name="positive_amount"),
+        CheckConstraint(
+            """
+            (order_id IS NOT NULL AND content IS NULL
+                AND outcome IN ('paid', 'wrong_amount', 'late', 'second', 'not_kept'))
+            OR (order_id IS NULL AND content IS NOT NULL AND outcome = 'unmatched')
+            OR (order_id IS NULL AND content IS NULL
+                AND outcome IN ('returned', 'not_an_order'))
+            """,
+            name="outcome",
+        ),
+    )
+    # "webhook:" or "api:" and the id that SePay uses there.
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    reference: Mapped[str] = mapped_column(Text, index=True)
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    transferred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey("orders.id"), index=True)
+    # The payer's words, only while staff must find out what the money is for.
+    content: Mapped[str | None] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(Text)
 
 
 class EventInbox(Base):

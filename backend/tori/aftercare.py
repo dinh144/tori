@@ -171,7 +171,9 @@ def reserve_refund(
         operation=operation,
         includes_delivery_fee=delivery_fee > 0,
         booking_id=booking_id,
-        status="cash_due" if capture.source == "cash" else "due",
+        status={"cash": "cash_due", "bank": "needs_review"}.get(capture.source, "due"),
+        # Nothing sends money back to a bank account: staff do it by hand.
+        review_reason="bank_refund" if capture.source == "bank" else None,
     )
     db.add(refund)
     db.flush()

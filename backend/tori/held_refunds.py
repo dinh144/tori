@@ -27,8 +27,22 @@ from tori.refunds import (
 router = APIRouter(prefix="/admin/refunds")
 
 
-def refund_provider() -> RefundAdapter:
-    return cast(RefundAdapter, payment_adapter())
+# Money that came by bank transfer goes back by hand: nothing here can send it.
+bank_reasons = (
+    "bank_wrong_amount",
+    "bank_late",
+    "bank_second",
+    "bank_not_kept",
+    "bank_refund",
+)
+
+
+def refund_provider() -> RefundAdapter | None:
+    """None without Stripe: a refund of a bank transfer does not need it."""
+    try:
+        return cast(RefundAdapter, payment_adapter())
+    except HTTPException:
+        return None
 
 
 class HeldRefund(BaseModel):
@@ -39,6 +53,7 @@ class HeldRefund(BaseModel):
     reason: str
     # False while the shop may still send it itself: then nobody else may pay.
     can_settle: bool
+    can_retry: bool
 
 
 class Repayment(BaseModel):
@@ -64,8 +79,14 @@ class Retry(BaseModel):
     pass
 
 
-def can_settle(refund: Refund) -> bool:
+def can_retry(refund: Refund) -> bool:
     return refund.status == "needs_review" and refund.review_reason in settled_by_staff
+
+
+def can_settle(refund: Refund) -> bool:
+    return can_retry(refund) or (
+        refund.status == "needs_review" and refund.review_reason in bank_reasons
+    )
 
 
 @router.get("")
@@ -84,13 +105,17 @@ def held_refunds(
             currency=currency,
             reason=refund.review_reason or refund.status,
             can_settle=can_settle(refund),
+            can_retry=can_retry(refund),
         )
         for refund, currency in db.execute(
             select(Refund, Payment.currency)
             .join(Payment, Payment.order_id == Refund.order_id)
             .where(Refund.status.in_(("blocked", "needs_review")))
             # Those that wait for a person come first.
-            .order_by(Refund.review_reason.in_(settled_by_staff).desc(), Refund.id)
+            .order_by(
+                Refund.review_reason.in_(settled_by_staff + bank_reasons).desc(),
+                Refund.id,
+            )
             .offset(offset)
             .limit(50)
         )
@@ -124,7 +149,7 @@ def settle(
     prior = replay(db, order, action_key, digest)
     if prior is not None:
         return Settled.model_validate(prior)
-    if not can_settle(refund):
+    if not (can_settle(refund) if action == "paid_by_hand" else can_retry(refund)):
         raise conflict("refund_not_held")
     result = Settled(amount_minor=refund.amount_minor, currency=payment.currency)
     if isinstance(data, Repayment) and data.amount_minor != refund.amount_minor:
@@ -177,7 +202,7 @@ def paid_by_hand(
     response: Response,
     db: Database,
     key: IdempotencyKey,
-    provider: Annotated[RefundAdapter, Depends(refund_provider)],
+    provider: Annotated[RefundAdapter | None, Depends(refund_provider)],
 ) -> Settled:
     """Close the refund for good; only the caller that hears yes may pay."""
     response.headers["Cache-Control"] = "no-store"
@@ -190,6 +215,10 @@ def paid_by_hand(
         refund = db.get_one(Refund, refund_id)
         if refund.status == "succeeded":
             return result
+        if refund.review_reason in bank_reasons:
+            return settle(db, actor, order, refund_id, "paid_by_hand", key, data)
+        if provider is None:
+            raise HTTPException(503, detail={"code": "payment_adapter_unavailable"})
         intent_id = refund.intent_id
     # A dispute or a refund made in the dashboard also pays, and its event can be late.
     try:

@@ -11,6 +11,7 @@ from starlette.routing import NoMatchFound
 
 from tori.admin_audit import audit_change
 from tori.auth import require_origin
+from tori.bank_transfer import BankPaymentView, bank_view
 from tori.checkout import CartView, QuoteView, conflict, lock_guest, lock_login_user
 from tori.db import Database
 from tori.models import (
@@ -194,6 +195,7 @@ class OrderDetail(BaseModel):
     currency: str
     total_minor: int
     cash: CashPaymentView | None
+    bank: BankPaymentView | None
     fee_minor: int
     discount_minor: int
     reward_points: int
@@ -671,6 +673,7 @@ def get_order(
             currency=order.currency,
             total_minor=order.total_minor,
             cash=cash_view(db.get(Payment, order.id)),
+            bank=bank_view(db, order, now),
             fee_minor=quote.fee_minor,
             discount_minor=quote.discount_minor,
             reward_points=quote.reward_points,

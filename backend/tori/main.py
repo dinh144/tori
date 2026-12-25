@@ -57,6 +57,8 @@ from tori.return_photos import router as return_photos_router
 from tori.revenue import router as revenue_router
 from tori.reviews import router as reviews_router
 from tori.rewards import router as rewards_router
+from tori.sepay import fetch_missed
+from tori.sepay import router as sepay_router
 from tori.setups import router as setups_router
 from tori.size_exchange import expire_exchanges
 from tori.staff_desk import router as staff_desk_router
@@ -74,6 +76,7 @@ async def sweep() -> None:
     while True:
         await asyncio.sleep(30)
         for job in (
+            fetch_missed,
             expire_cash_orders,
             expire_exchanges,
             drop_left_photos,
@@ -127,6 +130,7 @@ app.include_router(orders_router, prefix="/api")
 app.include_router(fulfilment_router, prefix="/api")
 app.include_router(pricing_router, prefix="/api")
 app.include_router(payments_router, prefix="/api")
+app.include_router(sepay_router, prefix="/api")
 app.include_router(aftercare_router, prefix="/api")
 app.include_router(return_photos_router, prefix="/api")
 app.include_router(cash_router, prefix="/api")
