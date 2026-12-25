@@ -19,7 +19,7 @@ export function useScans(read?: (code: string) => void) {
       const quick = event.timeStamp - last < gap && !event.repeat;
       last = event.timeStamp;
       if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (!quick) {
+        if (!quick || !code) {
           code = "";
           field = event.target;
           before = field instanceof HTMLInputElement || field instanceof HTMLSelectElement ? field.value : "";

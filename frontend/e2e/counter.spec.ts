@@ -215,6 +215,11 @@ test("a scan reaches the cart wherever the focus is, and never changes a quantit
   await received.focus();
   await scanCode(page, "96385074");
   await expect(received).toHaveValue("9.000.000");
+  // Also behind another key: some scanners send one before each code.
+  await received.fill("8000000");
+  await received.press("End");
+  await scanCode(page, "96385074");
+  await expect(received).toHaveValue("8.000.000");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
   // One more item while the clerk is asked for the cash: the sum is another one, so the question goes.
