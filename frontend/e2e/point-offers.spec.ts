@@ -69,17 +69,22 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
     await page.context().addCookies(await customer.cookies());
     await open("vi", "/account");
     const mine = page.getByRole("region", { name: "Ưu đãi dành cho bạn" });
+    // Off until the customer asks, and then the keyboard alone turns it on.
+    const choice = page.getByRole("switch", { name: "Cho tôi xem ưu đãi điểm cá nhân" });
+    await expect(choice).not.toBeChecked();
+    await expect(mine).toHaveCount(0);
+    await choice.press("Space");
     await expect(mine.getByText(/^Lý do: xe của bạn vào xưởng lần gần nhất ngày /)).toBeVisible();
     await expect(mine.getByText(/thêm 300 điểm/)).toBeVisible();
     await check(page, "offers-account-vi", size);
     // The keyboard alone turns offers off and on again, without losing its place.
-    const choice = page.getByRole("switch", { name: "Cho tôi xem ưu đãi điểm cá nhân" });
     await choice.press("Space");
-    await expect(mine.getByText("Bạn đã tắt ưu đãi cá nhân.")).toBeVisible();
-    await expect(mine.getByText(/thêm 300 điểm/)).toHaveCount(0);
+    await expect(choice).not.toBeChecked();
+    await expect(mine).toHaveCount(0);
     await expect(choice).toBeFocused();
     await page.reload();
-    await expect(mine.getByText("Bạn đã tắt ưu đãi cá nhân.")).toBeVisible();
+    await expect(choice).not.toBeChecked();
+    await expect(mine).toHaveCount(0);
     await choice.press("Space");
     await expect(mine.getByText(/thêm 300 điểm/)).toBeVisible();
     await open("vi", "/privacy");
@@ -146,7 +151,7 @@ for (const locale of ["vi", "en"]) test(`an offer for a paid service names the f
   const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: `rewards-${info.project.name}@example.test`, password: "aftercare-fixture" } });
   expect(login.ok(), await login.text()).toBe(true);
   await page.route("**/api/me/rewards", (route) => route.fulfill({ json: { balance: 0, waiting: [], next_expiry: null, entries: [], terms: { earn_vnd: 1000, redeem_vnd: 10, min_points: 500, max_percent: 10, max_vnd: 500000, expires_days: 365 } } }));
-  await page.route("**/api/me/offers", (route) => route.fulfill({ json: { enabled: true, free_visit_order: order, offer: {
+  await page.route("**/api/me/offers", (route) => route.fulfill({ json: { enabled: true, available: true, free_visit_order: order, offer: {
     id: 1, points: 300, rule: "service_due", reason: "service", since: "2026-10-13T05:00:00Z", ends_at: "2027-01-31T16:59:59Z", service_code: "ride-ready", service_vi: "Sẵn sàng đạp xe", service_en: "Ride ready", min_vnd: null,
   } } }));
   await page.goto("/account");

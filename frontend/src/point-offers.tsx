@@ -8,7 +8,7 @@ type Offer = {
   id: number; points: number; reason: "bike" | "service" | "order"; since: string; ends_at: string;
   service_vi: string | null; service_en: string | null; min_vnd: number | null;
 };
-type Offers = { enabled: boolean; offer: Offer | null; free_visit_order?: string | null };
+type Offers = { enabled: boolean; available: boolean; offer: Offer | null; free_visit_order?: string | null };
 
 export type OffersState = ReturnType<typeof useOffers>;
 
@@ -38,18 +38,17 @@ export function useOffers(customer: boolean) {
   return { offers, busy, failed, choose };
 }
 
-/** At most one offer with its reason. */
+/** At most one offer with its reason; nothing for a customer who did not ask, or while the shop runs none. */
 export function PersonalOffer({ offers, locale }: { offers?: Offers; locale: Locale }) {
   const vi = locale === "vi";
-  if (!offers) return null;
-  const { enabled, offer, free_visit_order: free } = offers;
+  if (!offers?.enabled || !(offers.available || offers.offer)) return null;
+  const { offer, free_visit_order: free } = offers;
   const points = offer && new Intl.NumberFormat(vi ? "vi-VN" : "en-US").format(offer.points);
   const since = offer && day(offer.since, locale);
   return <section aria-labelledby="personal-offer">
     <h3 id="personal-offer">{vi ? "Ưu đãi dành cho bạn" : "An offer for you"}</h3>
     <div role="status" className="grid gap-2">
-      {!enabled ? <p>{vi ? "Bạn đã tắt ưu đãi cá nhân." : "You turned personal offers off."}</p>
-        : !offer ? <p>{vi ? "Hiện chưa có ưu đãi nào cho bạn." : "There is no offer for you right now."}</p> : <>
+      {!offer ? <p>{vi ? "Hiện chưa có ưu đãi nào cho bạn." : "There is no offer for you right now."}</p> : <>
           <p>{offer.min_vnd === null
             ? vi ? `Đặt dịch vụ “${offer.service_vi}” đến hết ${day(offer.ends_at, locale)}: thêm ${points} điểm khi xưởng làm xong.`
               : `Book “${offer.service_en}” by ${day(offer.ends_at, locale)}: ${points} extra points when the work is done.`

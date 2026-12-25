@@ -93,21 +93,21 @@ test("a visitor who is not signed in sees the home page as before", async ({ pag
   await expect(page.locator(".home-personal")).toHaveCount(0);
 });
 
-test("the account switch turns the block off by keyboard and is kept", async ({ page, baseURL }, testInfo) => {
+test("the account switch is off at first, turns the block on by keyboard and is kept", async ({ page, baseURL }, testInfo) => {
   const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: `reviewer-${testInfo.project.name}@example.test`, password: "aftercare-fixture" } });
   expect(login.status(), await login.text()).toBe(200);
   await page.goto("/account");
   const choice = page.getByRole("switch", { name: "Dùng đơn hàng và xe của tôi để gợi ý" });
-  await expect(choice).toBeChecked();
+  await expect(choice).not.toBeChecked();
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/me/home") && response.request().method() === "PUT");
   await choice.focus();
   await page.keyboard.press("Space");
   expect((await saved).status()).toBe(204);
-  await expect(choice).not.toBeChecked();
-  await page.reload();
-  await expect(choice).not.toBeChecked();
-  await choice.press("Space");
   await expect(choice).toBeChecked();
+  await page.reload();
+  await expect(choice).toBeChecked();
+  await choice.press("Space");
+  await expect(choice).not.toBeChecked();
 });
 
 for (const locale of ["vi", "en"] as const) test(`both personal switches stand together above the orders and work apart, in ${locale}`, async ({ page, baseURL }, testInfo) => {
@@ -118,7 +118,13 @@ for (const locale of ["vi", "en"] as const) test(`both personal switches stand t
   // Slow answers: a choice that is not known yet is never shown as off.
   let answer = () => {};
   const held = new Promise<void>((resolve) => { answer = resolve; });
-  await page.route("**/api/me/{home,offers}", async (route) => { await held; await route.fallback(); });
+  await page.route("**/api/me/home", async (route) => { await held; await route.fallback(); });
+  // The shop of these tests runs no offer: say that it does.
+  await page.route("**/api/me/offers", async (route) => {
+    await held;
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...await answer.json(), available: true } });
+  });
   await page.goto("/account");
   const both = page.getByRole("region", { name: vi ? "Gợi ý và ưu đãi" : "Suggestions and offers" });
   await expect(both).toBeVisible();
@@ -129,26 +135,41 @@ for (const locale of ["vi", "en"] as const) test(`both personal switches stand t
   expect((await both.boundingBox())!.height).toBeCloseTo(before!.height, 1);
   const suggestions = both.getByRole("switch", { name: vi ? "Dùng đơn hàng và xe của tôi để gợi ý" : "Use my orders and bikes for suggestions" });
   const offers = both.getByRole("switch", { name: vi ? "Cho tôi xem ưu đãi điểm cá nhân" : "Show me personal point offers" });
-  await expect(suggestions).toBeChecked();
-  await expect(offers).toBeChecked();
+  await expect(suggestions).not.toBeChecked();
+  await expect(offers).not.toBeChecked();
+  await expect(page.getByRole("region", { name: vi ? "Ưu đãi dành cho bạn" : "An offer for you" })).toHaveCount(0);
   const orders = page.getByRole("heading", { level: 2, name: vi ? "Đơn hàng của bạn" : "Your orders" });
   expect((await both.boundingBox())!.y).toBeLessThan((await orders.boundingBox())!.y);
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/me/offers") && response.request().method() === "PUT");
   await offers.press("Space");
   expect((await saved).status()).toBe(200);
-  await expect(offers).not.toBeChecked();
+  await expect(offers).toBeChecked();
   await expect(offers).toBeFocused();
   await page.reload();
-  await expect(offers).not.toBeChecked();
-  await expect(suggestions).toBeChecked();
-  await offers.press("Space");
   await expect(offers).toBeChecked();
+  await expect(suggestions).not.toBeChecked();
+  await offers.press("Space");
+  await expect(offers).not.toBeChecked();
   // A choice that was not saved goes back, with a word about it.
   await page.route("**/api/me/offers", (route) => route.request().method() === "PUT" ? route.fulfill({ status: 500, json: {} }) : route.fallback());
   await offers.press("Space");
   await expect(both.getByRole("alert")).toBeVisible();
-  await expect(offers).toBeChecked();
+  await expect(offers).not.toBeChecked();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("the account says nothing about offers while the shop runs none", async ({ page, baseURL }, testInfo) => {
+  const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: `reviewer-${testInfo.project.name}@example.test`, password: "aftercare-fixture" } });
+  expect(login.status(), await login.text()).toBe(200);
+  await page.route("**/api/me/offers", (route) => route.fulfill({ json: { enabled: false, available: false, offer: null, free_visit_order: null } }));
+  await page.goto("/account");
+  await expect(page.getByRole("switch", { name: "Dùng đơn hàng và xe của tôi để gợi ý" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Gợi ý", exact: true }).getByRole("switch")).toHaveCount(1);
+  await expect(page.getByText(/ưu đãi/i)).toHaveCount(0);
+  // A choice from before can always be taken back.
+  await page.route("**/api/me/offers", (route) => route.fulfill({ json: { enabled: true, available: false, offer: null, free_visit_order: null } }));
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Gợi ý và ưu đãi" }).getByRole("switch")).toHaveCount(2);
 });
 
 test("store staff read that the count is of their store", async ({ page }) => {

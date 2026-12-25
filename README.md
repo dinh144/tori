@@ -71,8 +71,9 @@ deliveries are part of it, it says that too.
 
 At `/admin/rewards` an administrator can add personal point offers: a rule (a bike due for
 service, or a customer who has not bought for a while), points, a budget and dates. A
-customer sees at most one, with the reason, in the account and can turn them off, beside the
-switch for suggestions. An order that fits sets the points aside at once; they are booked in
+customer who turned offers on in the account sees at most one there, with the reason. The switch
+stands beside the one for suggestions; both are off until the customer turns them on, and the
+one for offers appears only while the shop runs an offer. Without it no offer is worked out or stored. An order that fits sets the points aside at once; they are booked in
 the points ledger when the order is finished and taken back after a return. Offers run only while rewards are on.
 A repair, finished or planned, counts as a workshop visit here too. A bike that still has its
 free first-year service gets no offer for a paid one, also while the free ones are switched
@@ -242,9 +243,9 @@ pump. Every item is in stock and from another group than those in the cart. An i
 that is mounted on a bike is offered only when the fit rules match it to the bike in
 the cart or, without one, to a bike the customer owns. No model is called.
 
-A signed-in customer also gets a block on the home page: gear that fits their bikes,
+A signed-in customer who asks for it in the account also gets a block on the home page: gear that fits their bikes,
 items that go with what they bought, and the free first-year service they have not
-used. They can switch it off in their account; the cart then leaves their own bikes out
+used. It is off at first, and the cart then leaves their own bikes out
 too. Demo orders teach the add-ons like real ones; the staff order list marks them and
 says how many of the orders are demo, to store staff for their own store.
 
