@@ -1,4 +1,6 @@
-# N14: the ideas on the joined release (final CI run still open)
+DONE
+
+# N14: the ideas on the joined release
 
 ## State
 - `claude/train-main-2`: train-main 4793e44, then screen-walk-joined 615d414, then `main` 45e3255. quote-stock cf9f9dd and
@@ -54,7 +56,8 @@ together above the orders (822c1f9). A switch is hidden until its choice is know
   The other, "shipping fees: create, move a boundary" (desktop), ran out of time once and passed in 9 later runs. Cause not known.
 - `train-main-2`: whole backend suite before the merge of `main` (2206 passed); 11 touched browser files (317 passed, 2 fixed after).
   After that merge only `test_payment_recovery.py` and `delivery-trip.spec.ts`, both passed.
-- CI_LINE
+- **Final CI run 51801887486 on ef5f915:** backend 2330 passed, 9 skipped; API fuzz and 3D green; browser 1218 passed, 2 failed: only
+  the two privacy pictures. `ci-ok` is red because of them.
 
 ## Open
 1. **Two pictures must be put in by hand:** `privacy-desktop-linux.png`, `privacy-phone-linux.png`. They are redrawn in CI run
