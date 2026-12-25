@@ -5,7 +5,7 @@ The score stays on the server: no answer to a customer holds it or its parts.
 
 import re
 import secrets
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from hashlib import blake2b
 from threading import Lock
 
@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import DateTime, Subquery, cast, func, literal, select, union_all
 from sqlalchemy.dialects.postgresql import insert
 
-from tori.auth import client_address, half_hour, require_origin
+from tori.auth import client_address, require_origin
 from tori.db import Database
 from tori.models import (
     CaptureDecision,
@@ -33,23 +33,23 @@ bots = re.compile(
     re.IGNORECASE,
 )
 
-# Who saw what in this half hour: digests under a key that never leaves the memory.
+# Who saw what today: digests under a key that never leaves the memory.
 # shortcut: counted per API process, use a shared store once the API runs more than one.
 visit_key = secrets.token_bytes(32)
 visits: set[bytes] = set()
-visits_since = half_hour()
+visits_day = date.min
 visits_lock = Lock()
-# Past this the half hour counts no new views, so a flood can't fill the memory.
+# Past this the day counts no new views, so a flood can't fill the memory.
 max_visits = 100_000
 
 
-def first_visit(visit: bytes) -> bool:
-    global visits_since
-    window = half_hour()
+def first_visit(visit: bytes, today: date) -> bool:
+    global visits_day
     with visits_lock:
-        if window != visits_since:
+        # Not !=: a request from just before midnight must not bring the old day back.
+        if today > visits_day:
             visits.clear()
-            visits_since = window
+            visits_day = today
         if visit in visits or len(visits) >= max_visits:
             return False
         visits.add(visit)
@@ -60,14 +60,15 @@ def first_visit(visit: bytes) -> bool:
     "/products/{slug}/view", status_code=204, dependencies=[Depends(require_origin)]
 )
 def count_view(slug: str, request: Request, db: Database) -> None:
-    """One view for each address, product and half hour. The answer never tells."""
+    """One view for each address, product and day. The answer never tells."""
     agent = request.headers.get("user-agent", "")
     if not agent or bots.search(agent):
         return
     visit = blake2b(
         f"{client_address(request)} {slug}".encode(), key=visit_key, digest_size=16
     ).digest()
-    if not first_visit(visit):
+    today = datetime.now(local_time).date()
+    if not first_visit(visit, today):
         return
     counted = False
     try:
@@ -76,7 +77,7 @@ def count_view(slug: str, request: Request, db: Database) -> None:
             .from_select(
                 ["day", "product_id", "demo", "views"],
                 select(
-                    literal(datetime.now(local_time).date()),
+                    literal(today),
                     Product.id,
                     literal(False),
                     literal(1),

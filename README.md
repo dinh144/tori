@@ -86,9 +86,9 @@ later. The score and its parts are never sent to customers or shown on the site.
 
 A product page sends one `POST /api/products/{slug}/view` without cookies.
 `product_views` holds only the product, the day, the count and a demo mark. An
-address counts once per product and half hour; known bots do not count. For that
-limit the API keeps keyed digests in memory, drops them with the first view of the
-next half hour, and never stores them. The limit is per API process.
+address counts once per product and day; known bots do not count. For that limit
+the API keeps keyed digests in memory, drops them with the first view of the next
+day, and never stores them. The limit is per API process and starts again with it.
 
 ## Shopping assistant
 

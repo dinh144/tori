@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from uuid import uuid4
 
 import pytest
@@ -15,7 +15,6 @@ from test_cash import cash_headers, pickup_order, sign_in
 from test_checkout import headers, origin, staff_login
 
 from tori import popularity
-from tori.auth import half_hour
 from tori.catalogue import BikeCard, BikeDetail
 from tori.db import database_engine
 from tori.main import app
@@ -32,8 +31,10 @@ browser = (
 @pytest.fixture(autouse=True)
 def forget_visits() -> Iterator[None]:
     popularity.visits.clear()
+    popularity.visits_day = date.min
     yield
     popularity.visits.clear()
+    popularity.visits_day = date.min
 
 
 def look(slug: str, address: str = "192.0.2.1", agent: str = browser) -> None:
@@ -56,10 +57,19 @@ def views(slug: str) -> list[tuple[int, bool]]:
         ]
 
 
-def test_views_count_once_per_visitor_and_half_hour(
+def test_views_count_once_per_visitor_and_day(
     checkout_data: tuple[TestClient, str, list[int]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, slug, _ = checkout_data
+    # From the first to the last minute of one day in the shop, and into the next.
+    now = datetime(2026, 12, 24, 0, 1, tzinfo=local_time)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> "Clock":
+            return cls.fromtimestamp(now.timestamp(), tz)
+
+    monkeypatch.setattr(popularity, "datetime", Clock)
     look(slug)
     look(slug)
     assert views(slug) == [(1, False)]
@@ -68,10 +78,14 @@ def test_views_count_once_per_visitor_and_half_hour(
     look(slug, "2001:db8::1")
     look(slug, "2001:db8::2")
     assert views(slug) == [(3, False)]
-    later = half_hour() + timedelta(minutes=30)
-    monkeypatch.setattr(popularity, "half_hour", lambda: later)
+    # A page left on reload all day gains nothing.
+    for hour in range(1, 24):
+        now = now.replace(hour=hour, minute=59)
+        look(slug)
+    assert views(slug) == [(3, False)]
+    now += timedelta(minutes=2)
     look(slug)
-    assert views(slug) == [(4, False)]
+    assert sorted(views(slug)) == [(1, False), (3, False)]
 
 
 @pytest.mark.parametrize(
