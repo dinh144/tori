@@ -6,6 +6,8 @@ const gap = 50;
 const pause = 500;
 // Shorter codes are read only in the search field.
 const shortest = 6;
+// shortcut: a scanner may also stop after its first or second key, so one or two letters typed by hand right before a scan are read with it; tell them apart by the check digit if that happens.
+const start = 2;
 
 /** Hands every scanned code to `read`, wherever the focus is, and takes back what the scanner typed into a field. */
 export function useScans(read?: (code: string) => void) {
@@ -15,6 +17,8 @@ export function useScans(read?: (code: string) => void) {
     let code = "";
     let quick = 0;
     let last = 0;
+    // The code began after a rest, not behind a word typed by hand.
+    let fresh = true;
     let field: EventTarget | null = null;
     let before = "";
     // Most keys came faster than a hand can type.
@@ -25,7 +29,8 @@ export function useScans(read?: (code: string) => void) {
       last = event.timeStamp;
       if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
         // A scan may follow a word typed by hand at once: that word is no part of the code.
-        if (!code || since >= pause || since >= gap && !machine()) {
+        if (!code || since >= pause || since >= gap && !machine() && !(fresh && code.length <= start)) {
+          fresh = !code || since >= pause;
           code = "";
           quick = 0;
           field = event.target;

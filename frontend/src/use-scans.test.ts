@@ -47,3 +47,12 @@ test("a scanner that stops for a moment inside a code gives the whole code", () 
 test("a name typed by hand is no scan", () => {
   expect(type(["Nguyen Van An\n", 120])).toEqual({ codes: [], left: "Nguyen Van An", submitted: true });
 });
+
+test("a scanner that stops after its first or second key gives the whole code", () => {
+  for (const wait of [50, 120, 499]) {
+    expect(type(["4", 5], ["006381333931\n", wait, 5])).toEqual({ codes: ["4006381333931"], left: "", submitted: false });
+    expect(type(["40", 5], ["06381333931\n", wait, 5])).toEqual({ codes: ["4006381333931"], left: "", submitted: false });
+  }
+  // Long after a word typed by hand too.
+  expect(type(["Nguyen Van An", 120], ["4", 900], ["006381333931\n", 120, 5])).toEqual({ codes: ["4006381333931"], left: "Nguyen Van An", submitted: false });
+});
