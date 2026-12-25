@@ -59,6 +59,7 @@ from tori.models import (
     Quote,
     Refund,
     RewardAccount,
+    Service,
     User,
 )
 from tori.orders import close_without_capture, decide_capture, expire_due
@@ -201,6 +202,27 @@ def test_export_and_deletion_cover_what_an_offer_was_shown_for(agreed: Shop) -> 
 
 
 # What an order does with its offer -----------------------------------------
+
+
+def test_a_service_that_costs_nothing_still_books_its_points(agreed: Shop) -> None:
+    buyer, admin, _, stores = agreed
+    old_bike(agreed)
+    offer = create(admin, offer_terms())
+    with Session(database_engine()) as db, db.begin():
+        service = db.get_one(Service, "ride-ready")
+        price, service.price_vnd = service.price_vnd, 0
+        service.revision += 1
+    try:
+        quoted, body = service_quote(buyer, stores[0])
+        assert quoted["total_minor"] == 0 and quoted["point_offer"]
+        order_id = UUID(pay(buyer, body).json()["order_id"])
+        serve(admin, order_id)
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            service = db.get_one(Service, "ride-ready")
+            service.price_vnd = price
+            service.revision += 1
+    assert ledger(order_id) == [("earn", 300)] and used(offer) == 300
 
 
 @pytest.mark.parametrize("ending", ["collect", "cancel", "refuse", "expire"])

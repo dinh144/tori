@@ -566,7 +566,7 @@ def finished(db: Session, order: Order) -> bool:
     return (
         order.state == "kept"
         and payment is not None
-        and payment.state in ("captured", "cash_received")
+        and payment.state in ("captured", "cash_received", "no_charge")
         and db.scalar(
             select(Booking.id)
             .where(
