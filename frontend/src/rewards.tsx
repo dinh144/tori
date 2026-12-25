@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { formatPrice, shopRequest } from "./api";
 import type { Locale } from "./api";
+import { PersonalOffer } from "./point-offers";
 
 export type RewardTerms = { earn_vnd: number; redeem_vnd: number; min_points: number; max_percent: number; max_vnd: number; expires_days: number };
 export type Wallet = {
@@ -9,7 +10,7 @@ export type Wallet = {
   terms: RewardTerms | null;
   waiting: { points: number; usable_at: string | null }[];
   next_expiry: { points: number; expires_at: string } | null;
-  entries: { kind: "earn" | "redeem" | "restore" | "reverse" | "expire"; points: number; order_id: string | null; created_at: string }[];
+  entries: { kind: "earn" | "redeem" | "restore" | "reverse" | "expire"; points: number; order_id: string | null; created_at: string; offer: boolean }[];
 };
 
 const kinds = {
@@ -18,6 +19,11 @@ const kinds = {
   restore: ["Trả lại điểm đã dùng", "Used points given back"],
   reverse: ["Thu lại điểm do trả hàng", "Taken back after a return"],
   expire: ["Hết hạn", "Expired"],
+};
+
+const offerKinds: Partial<typeof kinds> = {
+  earn: ["Điểm từ ưu đãi cá nhân", "Points from a personal offer"],
+  reverse: ["Thu lại điểm ưu đãi do trả hàng", "Offer points taken back after a return"],
 };
 
 export function rewardNumber(value: number, locale: Locale) {
@@ -63,9 +69,10 @@ export function RewardWallet({ locale }: { locale: Locale }) {
     {wallet.balance < 0 && <p>{vi ? "Số dư âm vì bạn đã dùng điểm của món hàng đã trả. Điểm tích sau này sẽ bù vào phần này." : "The balance is negative because points from a returned item were already used. Points you earn next cover it first."}</p>}
     {wallet.next_expiry && <p>{vi ? `${rewardNumber(wallet.next_expiry.points, locale)} điểm hết hạn ngày ${day(wallet.next_expiry.expires_at, locale)}` : `${rewardNumber(wallet.next_expiry.points, locale)} points expire on ${day(wallet.next_expiry.expires_at, locale)}`}</p>}
     {wallet.terms ? <RewardRules terms={wallet.terms} locale={locale} /> : <p>{vi ? "Cửa hàng đang tạm dừng tích và dùng điểm." : "Earning and using points is paused."}</p>}
+    {wallet.terms && <PersonalOffer locale={locale} />}
     {wallet.entries.length > 0 && <><h3>{vi ? "Lịch sử điểm" : "Points history"}</h3><ul className="account-orders">
       {wallet.entries.map((row, index) => <li key={index}>
-        {kinds[row.kind][vi ? 0 : 1]}: <strong>{row.points > 0 ? "+" : "−"}{rewardNumber(Math.abs(row.points), locale)}</strong>
+        {((row.offer && offerKinds[row.kind]) || kinds[row.kind])[vi ? 0 : 1]}: <strong>{row.points > 0 ? "+" : "−"}{rewardNumber(Math.abs(row.points), locale)}</strong>
         <span>{day(row.created_at, locale)}{row.order_id && <> · <Link to={`/orders/${row.order_id}`}>{vi ? "Xem đơn hàng" : "View order"}</Link></>}</span>
       </li>)}
     </ul></>}

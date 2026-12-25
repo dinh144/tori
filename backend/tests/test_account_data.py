@@ -585,7 +585,11 @@ def test_export_of_a_new_account_is_empty_but_complete(
     data = client.post(export_url, headers=headers).json()
     assert data["profile"]["email"] == email
     assert [data[name] for name in ("addresses", "orders", "support")] == [[], [], []]
-    assert data["points"] == {"balance": 0, "entries": []}
+    assert data["points"] == {
+        "balance": 0,
+        "entries": [],
+        "offers": {"enabled": True, "taken": []},
+    }
 
 
 def test_claimed_guest_order_belongs_to_the_account_that_claimed_it(

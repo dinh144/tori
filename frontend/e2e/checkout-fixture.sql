@@ -68,3 +68,19 @@ CROSS JOIN (VALUES
     ('', 20000, interval '-1 day', interval '200 days'),
     (':waiting', 12990, interval '5 days', interval '370 days')
 ) AS lot(name, points, usable, expires);
+
+-- One customer per browser size whose bike was last in the workshop 300 days ago.
+WITH customer AS (
+    INSERT INTO users (id, email, password_hash, role, email_verified_at)
+    SELECT gen_random_uuid(), 'offers-' || size || '@example.test', password_hash, 'customer', now()
+    FROM users CROSS JOIN (VALUES ('desktop'), ('phone')) AS sizes(size)
+    WHERE email = 'aftercare-staff@example.test'
+    RETURNING id
+), visit AS (
+    INSERT INTO bookings (id, service_code, service_revision, name, store_id, day, starts_at, ends_at, completed_at, state, gross_minor, discount_minor, net_minor, policy)
+    SELECT customer.id, 'ride-ready', 1, 'Fixture', day.store_id, day.day, now() - interval '300 days', now() - interval '300 days' + interval '1 hour', now() - interval '300 days', 'completed', 0, 0, 0, '{}'
+    FROM customer CROSS JOIN (SELECT store_id, day FROM workshop_days ORDER BY store_id, day LIMIT 1) AS day
+    RETURNING id
+)
+INSERT INTO assessments (booking_id, principal, request_key, request_data, response_data)
+SELECT id, id, 'offers-fixture', '{}', '{}' FROM visit;

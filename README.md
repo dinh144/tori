@@ -62,6 +62,18 @@ characters) are in its environment. An existing account keeps its password.
 | `TORI_DEMO_STAFF_PASSWORD` | `demo-staff-hcmc@example.test`, `demo-staff-hanoi@example.test` |
 | `TORI_DEMO_CUSTOMER_PASSWORD` | `demo-customer@example.test` |
 
+The product page, checkout and the order page show a delivery range, always as an
+estimate. It starts from the planned day (lead time and working days of the store for the
+area) and moves by how early or late the last 180 days of deliveries from that store to
+that area were. With fewer than 10 of them the range is wide and says so; when demo
+deliveries are part of it, it says that too.
+
+At `/admin/rewards` an administrator can add personal point offers: a rule (a bike due for
+service, or a customer who has not bought for a while), points, a budget and dates. A
+customer sees at most one, with the reason, in the account and can turn them off. An order
+that fits sets the points aside at once; they are booked in the points ledger when the
+order is finished and taken back after a return. Offers run only while rewards are on.
+
 Checkout offers a delivery area when its code is a province code from
 `backend/data/provinces.json` and the area is active. Delivery needs a known
 weight: products without one can only be collected.
