@@ -706,7 +706,9 @@ def test_a_first_switch_never_deadlocks_with_an_order(shop: Shop) -> None:
     ):
         email = sign_in(client)
         # An order holds the user first, and only then the points account.
-        user_id = db.scalar(select(User.id).where(User.email == email).with_for_update())
+        user_id = db.scalar(
+            select(User.id).where(User.email == email).with_for_update()
+        )
         switched = pool.submit(
             client.put, mine, headers=headers, json={"enabled": True}
         )
