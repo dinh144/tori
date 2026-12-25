@@ -261,9 +261,9 @@
   {
     "key": "account_change",
     "title_vi": "Đổi email, đổi mật khẩu, xóa tài khoản",
-    "body_vi": "Muốn xóa tài khoản, bạn đăng nhập, mở trang Tài khoản, vào Bảo mật và dữ liệu rồi bấm Yêu cầu xóa tài khoản. Quản trị viên xác nhận thì tài khoản mới bị xóa, trước đó bạn vẫn rút yêu cầu được. Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, bảo hành, hoàn tiền, lịch xưởng hay điểm đang chờ. Cũng ở trang đó bạn đổi được mật khẩu và tải dữ liệu của mình. Trang web chưa có chức năng đổi email.",
+    "body_vi": "Muốn xóa tài khoản, bạn đăng nhập, mở trang Tài khoản, vào Bảo mật và dữ liệu rồi bấm Yêu cầu xóa tài khoản. Quản trị viên xác nhận thì tài khoản mới bị xóa, trước đó bạn vẫn rút yêu cầu được. Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, bảo hành, hoàn tiền, lịch xưởng hay điểm đang chờ, và không có khoản thu cũ nào quay lại sau khi bạn gửi yêu cầu. Cũng ở trang đó bạn đổi được mật khẩu và tải dữ liệu của mình. Trang web chưa có chức năng đổi email.",
     "title_en": "Changing your email or password, deleting the account",
-    "body_en": "To delete your account, sign in, open the Account page, go to \"Security and data\" and press \"Request deletion\". The account is deleted only after an administrator confirms, and until then you can withdraw the request. It is confirmed only when no order, return, warranty claim, refund, workshop visit or waiting points are open. On the same page you can change your password and download your data. The website has no way to change your email."
+    "body_en": "To delete your account, sign in, open the Account page, go to \"Security and data\" and press \"Request deletion\". The account is deleted only after an administrator confirms, and until then you can withdraw the request. It is confirmed only when no order, return, warranty claim, refund, workshop visit or waiting points are open, and no trade-in credit has come back since you asked. On the same page you can change your password and download your data. The website has no way to change your email."
   },
   {
     "key": "phone",

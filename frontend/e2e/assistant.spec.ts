@@ -165,9 +165,11 @@ for (const ending of ["error event", "lost connection", "failure notice", "silen
     await expect(proposed).toBeVisible();
     await expect(card).toBeVisible();
     if (ending === "silence") {
-      await page.clock.runFor(29_000);
+      // The fake clock also moves with real time: stop it, so that a slow machine cannot pass the 30 seconds early.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+      await page.clock.runFor(25_000);
       await expect(proposed).toBeVisible();
-      await page.clock.runFor(2_000);
+      await page.clock.runFor(5_000);
     } else if (ending === "error event") await hear("error", { code: "broken" });
     else if (ending === "lost connection") await hear(null);
     else {

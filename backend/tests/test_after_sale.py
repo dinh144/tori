@@ -2079,15 +2079,87 @@ def test_a_credit_that_comes_back_after_the_request_blocks_the_deletion(
     with Session(database_engine()) as db, db.begin():
         db.get_one(TradeIn, credit).expires_at = kept
     assert reasons() == ["trade_in_credit"]
-    # Asking again is done with the credit in sight, so it gives the credit up.
+    # Asking again with the credit in sight gives the credit up.
     withdrawn = buyer.delete("/api/me/deletion", headers=headers)
     assert withdrawn.status_code == 204, withdrawn.text
     [mine] = [
         row for row in buyer.get("/api/me/trade-ins").json() if row["received_order_id"]
     ]
     assert mine["usable"] is True
-    ask()
+    # Neither an older page, which sends no list, nor one from before the return does.
+    other = str(uuid4())
+    older: list[dict[str, dict[str, int]] | None] = [
+        None,
+        {"seen_credits": {}},
+        {"seen_credits": {other: 2_000_000}},
+    ]
+    for body in older:
+        unseen = buyer.post("/api/me/deletion", headers=headers, json=body)
+        assert unseen.status_code == 409, unseen.text
+        assert unseen.json()["detail"] == {"code": "trade_in_credit_unseen"}
+        state = buyer.get("/api/me/deletion", headers=headers).json()
+        assert state == {"requested_at": None}
+    seen = buyer.post(
+        "/api/me/deletion",
+        headers=headers,
+        json={"seen_credits": {mine["id"]: mine["credit_vnd"]}},
+    )
+    assert seen.status_code == 200, seen.text
     assert confirm() == (204, None)
+
+
+def test_a_deletion_request_waits_for_a_credit_that_is_coming_back(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 2_000_000)
+    order_id = credit_purchase(buyer, sku, stores[0], credit)
+    capture(order_id)
+    collect_checked(admin, order_id)
+    with (
+        ThreadPoolExecutor(max_workers=1) as pool,
+        Session(database_engine()) as db,
+    ):
+        # The return has given the credit back, but nobody else can see that yet.
+        row = db.get_one(TradeIn, credit, with_for_update=True)
+        row.order_id, row.updated_at = None, database_time(db)
+        db.flush()
+        asked_for = pool.submit(
+            buyer.post, "/api/me/deletion", headers=headers, json={"seen_credits": {}}
+        )
+        wait_until_blocking(db)
+        db.commit()
+        answer = asked_for.result()
+    assert answer.status_code == 409, answer.text
+    assert answer.json()["detail"] == {"code": "trade_in_credit_unseen"}
+
+
+def test_a_deletion_request_needs_the_credit_amount_of_now(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 2_000_000)
+    order_id = credit_purchase(buyer, sku, stores[0], credit)
+    capture(order_id)
+    collect_checked(admin, order_id)
+    return_unit(buyer, admin, order_id, 0, "faulty")
+    [shown] = buyer.get("/api/me/trade-ins").json()
+    assert (shown["usable"], shown["credit_vnd"]) == (True, 2_000_000)
+    raised = admin.post(
+        f"/api/admin/trade-ins/{credit}/quote",
+        headers=headers,
+        json={"revision": shown["revision"], "credit_vnd": 9_000_000},
+    )
+    assert raised.status_code == 200, raised.text
+
+    def ask(amount: int) -> HTTPResponse:
+        return buyer.post(
+            "/api/me/deletion",
+            headers=headers,
+            json={"seen_credits": {str(credit): amount}},
+        )
+
+    unseen = ask(2_000_000)
+    assert unseen.status_code == 409, unseen.text
+    assert unseen.json()["detail"] == {"code": "trade_in_credit_unseen"}
+    seen = ask(9_000_000)
+    assert seen.status_code == 200, seen.text
 
 
 def test_the_export_tells_what_the_order_page_tells_about_the_old_bike(

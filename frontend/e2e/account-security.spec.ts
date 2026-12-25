@@ -131,6 +131,33 @@ test("deletion is asked for twice and can be withdrawn", async ({ page }) => {
   expect(sent).toEqual(["POST", "DELETE", "POST"]);
 });
 
+test("a credit the page had not shown is shown before deletion is asked for again", async ({ page }) => {
+  await open(page, "en");
+  const credit = { id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c4444", store_id: 1, bike: "Old city bike", condition: "Rides well", status: "quoted", credit_vnd: 2_000_000, note: null, order_id: null, requested_at: "2026-12-20T02:00:00Z", expires_at: "2027-01-20T02:00:00Z", revision: 2, photo_ids: [], usable: true, received_order_id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c5555" };
+  const sent: unknown[] = [];
+  await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: sent.length ? [credit] : [] }));
+  await page.route("**/api/me/deletion", (route) => {
+    if (route.request().method() === "GET") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    return route.fulfill(sent.length === 1 ? { status: 409, json: { detail: { code: "trade_in_credit_unseen" } } } : { json: { requested_at: "2026-12-23T03:10:00Z" } });
+  });
+  await page.goto("/account/security");
+  const section = page.getByRole("region", { name: "Delete my account" });
+  const ask = section.getByRole("button", { name: "Request deletion" });
+  const dialog = page.getByRole("alertdialog");
+  await expect(section).toContainText("no trade-in credit has come back since you asked");
+  await expect(section).not.toContainText("Trade-in credit you will lose");
+  await ask.click();
+  await dialog.getByRole("button", { name: "Request deletion" }).click();
+  await expect(section.getByRole("alert")).toContainText("Request not sent: you have a trade-in credit that this page had not shown.");
+  await expect(section).toContainText("Trade-in credit you will lose");
+  await ask.click();
+  await expect(dialog).toContainText("Old city bike");
+  await dialog.getByRole("button", { name: "Request deletion" }).click();
+  await expect(section.getByRole("status")).toHaveText("Request sent.");
+  expect(sent).toEqual([{ seen_credits: {} }, { seen_credits: { [credit.id]: 2_000_000 } }]);
+});
+
 test("an old sign-in is sent to sign in again and comes back here", async ({ page }) => {
   for (const locale of ["vi", "en"] as const) {
     const vi = locale === "vi";

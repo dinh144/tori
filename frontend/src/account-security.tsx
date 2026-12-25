@@ -141,8 +141,9 @@ function DeletionSection({ locale }: { locale: Locale }) {
   const { data: wallet, error: walletError } = useAdminData<Wallet>("/me/rewards");
   const waiting = wallet?.waiting.reduce((sum, { points }) => sum + points, 0) ?? 0;
   const lost = (wallet?.balance ?? 0) + waiting;
-  const { data: tradeIns, error: tradeInError } = useAdminData<TradeIn[]>("/me/trade-ins");
-  const credits = (tradeIns ?? []).filter((row) => row.usable && row.received_order_id).map((row) => {
+  const { data: tradeIns, error: tradeInError, setData: setTradeIns } = useAdminData<TradeIn[]>("/me/trade-ins");
+  const received = (tradeIns ?? []).filter((row) => row.usable && row.received_order_id);
+  const credits = received.map((row) => {
     const credit = formatPrice(row.credit_vnd ?? 0, locale, "VND");
     return vi
       ? `Khoản thu cũ bạn sẽ mất: ${credit}. Cửa hàng đã nhận xe cũ của bạn (${row.bike}). Nếu không muốn mất, hãy dùng khoản này trước hoặc nhắn cho cửa hàng ở trang Hỗ trợ.`
@@ -166,13 +167,21 @@ function DeletionSection({ locale }: { locale: Locale }) {
     </> : <>
       <p>{vi ? "Chúng tôi xóa email, họ tên, số điện thoại, địa chỉ, tin nhắn và thiết bị đăng nhập của bạn. Đơn hàng và thanh toán được giữ lại nhưng không còn tên." : "We delete your email, name, phone number, addresses, messages and signed-in devices. Orders and payments stay without your name."} <Link to="/privacy">{vi ? "Xem chi tiết" : "Read the details"}</Link></p>
       {loss && <p><strong>{loss}</strong></p>}
-      <p>{vi ? "Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, yêu cầu bảo hành, hoàn tiền, lịch xưởng hoặc điểm đang chờ." : "A request is confirmed only when no order, return, warranty claim, refund, workshop visit or waiting points are open."}</p>
+      <p>{vi ? "Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, yêu cầu bảo hành, hoàn tiền, lịch xưởng hoặc điểm đang chờ, và không có khoản thu cũ nào quay lại sau khi bạn gửi yêu cầu." : "A request is confirmed only when no order, return, warranty claim, refund, workshop visit or waiting points are open, and no trade-in credit has come back since you asked."}</p>
       <ConfirmButton locale={locale} disabled={busy} label={vi ? "Yêu cầu xóa tài khoản" : "Request deletion"} title={vi ? "Gửi yêu cầu xóa tài khoản?" : "Ask us to delete your account?"}
         text={`${loss ? `${loss} ` : ""}${vi ? "Bạn có thể rút yêu cầu cho đến khi quản trị viên xác nhận. Hãy tải dữ liệu trước nếu bạn cần giữ lại." : "You can withdraw it until an administrator confirms. Download your data first if you want to keep it."}`}
         onConfirm={() => void run(async () => {
-          setData(await request<{ requested_at: string }>("/me/deletion", { method: "POST" }));
+          try {
+            setData(await request<{ requested_at: string }>("/me/deletion", { method: "POST", body: JSON.stringify({ seen_credits: Object.fromEntries(received.map(({ id, credit_vnd }) => [id, credit_vnd])) }) }));
+          } catch (failure) {
+            if (failure instanceof RequestError && failure.status === 409) setTradeIns(await request<TradeIn[]>("/me/trade-ins"));
+            throw failure;
+          }
           return vi ? "Đã gửi yêu cầu." : "Request sent.";
-        }, { 429: vi ? "Bạn vừa gửi yêu cầu nhiều lần. Hãy thử lại sau 30 phút." : "You have sent several requests just now. Try again in 30 minutes." })} />
+        }, {
+          409: vi ? "Chưa gửi yêu cầu: bạn có khoản thu cũ mà trang này chưa hiển thị. Hãy xem lại những gì bạn sẽ mất rồi gửi lại." : "Request not sent: you have a trade-in credit that this page had not shown. Check what you will lose, then ask again.",
+          429: vi ? "Bạn vừa gửi yêu cầu nhiều lần. Hãy thử lại sau 30 phút." : "You have sent several requests just now. Try again in 30 minutes.",
+        })} />
     </>}
   </section>;
 }

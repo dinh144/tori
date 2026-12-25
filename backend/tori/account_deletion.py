@@ -1,9 +1,10 @@
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import (
     Select,
     and_,
@@ -26,12 +27,14 @@ from tori.models import (
     Appointment,
     Assessment,
     AssistantDailyTurn,
+    AssistantExchange,
     Booking,
     CartLine,
     CartProposal,
     CartService,
     Checkout,
     DeliveryTrip,
+    DeskRoleChange,
     FitNotice,
     FrameSerial,
     HandoverEvent,
@@ -77,6 +80,11 @@ class DeletionState(BaseModel):
     requested_at: datetime | None
 
 
+class DeletionAsk(BaseModel):
+    # The trade-in credits the page said would be lost, each with its amount in VND.
+    seen_credits: dict[UUID, int] = Field(default_factory=dict, max_length=100)
+
+
 class DeletionRequest(BaseModel):
     id: UUID
     email: str
@@ -104,11 +112,24 @@ def deletion_state(request: Request, db: Database) -> DeletionState:
 
 
 @router.post("/me/deletion", dependencies=mutation)
-def request_deletion(request: Request, db: Database) -> DeletionState:
+def request_deletion(
+    request: Request, db: Database, data: DeletionAsk | None = None
+) -> DeletionState:
     user = customer(request, db)
     require_recent_sign_in(request, db)
     found = db.scalar(open_request(user))
     if found is None:
+        # The locks wait for a return that is giving a credit back right now.
+        rows = db.scalars(
+            select(TradeIn)
+            .where(TradeIn.user_id == user.id)
+            .order_by(TradeIn.id)
+            .with_for_update()
+        ).all()
+        # A page from before this check sends nothing: it has to be loaded again.
+        seen = data.seen_credits if data else {}
+        if received_credits(db, rows).items() - seen.items():
+            raise HTTPException(409, detail={"code": "trade_in_credit_unseen"})
         limit_account(db, user, "deletion")
         found = AccountDeletion(user_id=user.id)
         db.add(found)
@@ -128,6 +149,19 @@ def withdraw_deletion(request: Request, db: Database) -> Response:
             raise HTTPException(404, detail={"code": "deletion_not_found"})
         found.withdrawn_at = database_time(db)
     return Response(status_code=204)
+
+
+def received_credits(db: Database, rows: Iterable[TradeIn]) -> dict[UUID, int | None]:
+    """The usable credits among these whose old bike the store already has, in VND."""
+    now = database_time(db)
+    return {
+        row.id: row.credit_vnd
+        for row in rows
+        if row.order_id is None
+        and (ends := quote_ends(row)) is not None
+        and ends > now
+        and old_bike_order(db, row) is not None
+    }
 
 
 def own_bookings(user: User, orders: Select[UUID] | list[UUID]) -> Select[UUID]:
@@ -277,17 +311,10 @@ def blockers(db: Database, user: User) -> list[str]:
         .where(
             TradeIn.user_id == user.id,
             *still_open,
-            TradeIn.status == "quoted",
-            TradeIn.order_id.is_(None),
             TradeIn.updated_at > AccountDeletion.requested_at,
         )
     ).all()
-    if any(
-        (ends := quote_ends(row)) is not None
-        and ends > now
-        and old_bike_order(db, row) is not None
-        for row in credits
-    ):
+    if received_credits(db, credits):
         found.add("trade_in_credit")
     if user.role != "customer":
         found.add("staff_account")
@@ -647,10 +674,21 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     )
     db.execute(delete(Identity).where(Identity.user_id == user.id))
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    # A guest's chat outlives the visit for as long as the order names its session.
+    # After the sessions, as at sign-in; else the two can deadlock.
+    guests = select(Order.principal).where(Order.id.in_(owned))
+    db.execute(delete(AssistantExchange).where(AssistantExchange.guest_id.in_(guests)))
 
     # What it says about the goods stays public, without the name.
     db.execute(
         update(Review).where(Review.author_id == user.id).values(display_name=None)
+    )
+
+    # Role changes keep their steps; staff's words go.
+    db.execute(
+        update(DeskRoleChange)
+        .where(DeskRoleChange.user_id == user.id)
+        .values(reason=removed)
     )
 
     # The row stays: orders, reviews, points and votes refer to it.
