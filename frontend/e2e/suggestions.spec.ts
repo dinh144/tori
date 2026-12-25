@@ -97,7 +97,7 @@ test("the account switch turns the block off by keyboard and is kept", async ({ 
   const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: `reviewer-${testInfo.project.name}@example.test`, password: "aftercare-fixture" } });
   expect(login.status(), await login.text()).toBe(200);
   await page.goto("/account");
-  const choice = page.getByRole("switch", { name: "Hiện gợi ý trên trang chủ" });
+  const choice = page.getByRole("switch", { name: "Dùng đơn hàng và xe của tôi để gợi ý" });
   await expect(choice).toBeChecked();
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/me/home") && response.request().method() === "PUT");
   await choice.focus();

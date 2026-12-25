@@ -67,6 +67,7 @@ from tori.models import (
     RepairQuote,
     ReturnClaim,
     ReturnPhoto,
+    RewardAccount,
     RewardEntry,
     SupportMessage,
     SupportThread,
@@ -154,6 +155,7 @@ def test_confirmed_deletion_removes_the_person_and_keeps_the_accounts(
 
     with Session(database_engine()) as db, db.begin():
         db.get_one(User, person.id).personal_home = False
+        db.get_one(RewardAccount, person.id).offers = False
     requested(person.client)
     row = waiting(shop.admin, person)
     assert row is not None and row["blockers"] == []
@@ -175,8 +177,9 @@ def test_confirmed_deletion_removes_the_person_and_keeps_the_accounts(
         user = db.get(User, person.id)
         assert user is not None and not user.active and user.password_hash is None
         assert user.email == f"deleted-{person.id}@deleted.invalid"
-        # Nor the choice the person made for their home page.
+        # Nor the choices the person made for suggestions and point offers.
         assert user.personal_home is True
+        assert db.get_one(RewardAccount, person.id).offers is True
         [event] = db.scalars(select(AdminAuditEvent).where(AdminAuditEvent.id > mark))
         assert (event.actor_id, event.action, event.subject_id, event.store_id) == (
             shop.admin_id,

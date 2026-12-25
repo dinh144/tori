@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, aliased
 from tori.account_mail import is_demo_activity
 from tori.after_sale import first_service
 from tori.db import Database
-from tori.handover import available, owned_orders, received, swap
+from tori.handover import available, handed, owned_orders
 from tori.models import (
     Assessment,
     Booking,
@@ -73,6 +73,8 @@ class NextService(BaseModel):
     # Visits on the account that name no bike, while there are several it could be.
     unmatched_visits: int
     free_service: bool
+    # The last day to book it.
+    free_until: date | None
     # The free visit that is already planned.
     booked_visit: UUID | None
     demo: bool
@@ -183,20 +185,19 @@ def next_service(
             .where(Order.id.in_(orders), OrderLine.size.is_not(None))
             .order_by(Order.id, OrderLine.id, OrderUnit.ordinal)
         ):
-            exchange = swap(db, order, unit)
-            handed = exchange.recorded_at if exchange else received(db, order, unit)
+            got = handed(db, order, unit)
             back = given_back(db, order, unit)
             # Goods that left the order before the handover were never the customer's.
-            if handed is not None and (back or unit.disposition == "active"):
-                bikes.append((order, unit, line, handed, back))
+            if got is not None and (back or unit.disposition == "active"):
+                bikes.append((order, unit, line, got, back))
         # A visit that names no bike is of the only one the customer had that day.
         of_bike: dict[UUID, list[datetime]] = {unit.id: [] for _, unit, *_ in bikes}
         unclear: dict[UUID, list[datetime]] = {unit_id: [] for unit_id in of_bike}
         for at in account_visits(db, user.id):
             had = [
                 unit.id
-                for _, unit, _, handed, back in bikes
-                if handed < at and (back is None or at < back)
+                for _, unit, _, got, back in bikes
+                if got < at and (back is None or at < back)
             ]
             for unit_id in had:
                 (of_bike if len(had) == 1 else unclear)[unit_id].append(at)
@@ -204,26 +205,29 @@ def next_service(
         for order, unit, line, first_handed, _ in bikes:
             if not available(db, order, unit):
                 continue
-            handed = new_frame(db, unit.id) or first_handed
+            start = new_frame(db, unit.id) or first_handed
             product = db.get_one(Product, handed_variant(db, unit, line).product_id)
             category = product.category
             visits = bike_visits(db, unit.id) + of_bike[unit.id]
             free = first_service(db, order, unit, line, now)
-            due = service_due(category, handed, visits)
+            due = service_due(category, start, visits)
             result.append(
                 NextService(
                     bike_unit_id=unit.id,
                     order_id=order.id,
                     category=category,
-                    received_on=local_day(handed),
+                    received_on=local_day(start),
                     due_on=due.due_on if due else None,
                     last_visit_on=due.last_visit_on if due else None,
                     visits=due.visits if due else 0,
                     usual_days=due.usual_days if due else None,
                     interval_days=due.interval_days if due else None,
                     overdue=due is not None and due.due_on < local_day(now),
-                    unmatched_visits=sum(at > handed for at in unclear[unit.id]),
+                    unmatched_visits=sum(at > start for at in unclear[unit.id]),
                     free_service=free.can_book,
+                    free_until=local_day(free.until)
+                    if free.can_book and free.until
+                    else None,
                     booked_visit=free.booking_id
                     if free.booking_state in ("booked", "checked_in")
                     else None,

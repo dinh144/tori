@@ -9,7 +9,7 @@ type Offer = {
   id: number; points: number; reason: "bike" | "service" | "order"; since: string; ends_at: string;
   service_vi: string | null; service_en: string | null; min_vnd: number | null;
 };
-type Offers = { enabled: boolean; offer: Offer | null };
+type Offers = { enabled: boolean; offer: Offer | null; free_visit_order?: string | null };
 
 /** At most one offer with its reason, and the switch that stops them. */
 export function PersonalOffer({ locale }: { locale: Locale }) {
@@ -23,7 +23,7 @@ export function PersonalOffer({ locale }: { locale: Locale }) {
     return () => { active = false; };
   }, []);
   if (!offers) return null;
-  const { enabled, offer } = offers;
+  const { enabled, offer, free_visit_order: free } = offers;
 
   async function change() {
     setBusy(true);
@@ -55,6 +55,7 @@ export function PersonalOffer({ locale }: { locale: Locale }) {
             order: vi ? `Lý do: bạn mua hàng lần gần nhất ngày ${since}.` : `Why you see this: your last order was on ${since}.`,
           }[offer.reason]}</p>
           <p>{vi ? "Mỗi khách nhận một lần. Trả hàng thì điểm này có thể bị thu lại." : "Once for each customer. Returning the goods can take these points back."}</p>
+          {free && <p>{vi ? "Đây là dịch vụ có trả tiền. Xe của bạn còn một lượt bảo dưỡng năm đầu miễn phí: " : "This is a paid service. Your bike still has a free first-year service: "}<Link to={`/orders/${free}`}>{vi ? "đặt lượt miễn phí" : "book the free one"}</Link>.</p>}
           <p>{offer.min_vnd === null ? <Link to="/workshop">{vi ? "Đặt lịch xưởng" : "Book the workshop"}</Link> : <Link to="/bikes">{vi ? "Xem sản phẩm" : "Shop now"}</Link>}</p>
         </>}
     </div>

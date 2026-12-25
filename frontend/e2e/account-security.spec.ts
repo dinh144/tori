@@ -289,7 +289,11 @@ test("the privacy page is reached from every page and fits", async ({ page }, in
     await page.goto("/support");
     await page.getByRole("contentinfo").getByRole("link", { name: locale === "vi" ? "Quyền riêng tư" : "Privacy" }).click();
     await expect(page.getByRole("heading", { level: 1, name: locale === "vi" ? "Quyền riêng tư" : "Privacy" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(4);
+    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(5);
+    // Every use of a customer's own data to suggest something stands in one place.
+    const personal = page.getByRole("heading", { level: 2, name: locale === "vi" ? "Dùng dữ liệu để gợi ý cho bạn" : "Using data to suggest things to you" }).locator("..");
+    for (const use of locale === "vi" ? ["Gợi ý mua thêm:", "Ưu đãi điểm cá nhân:", "Ngày bảo dưỡng tới", "hai nút tắt riêng"] : ["Suggestions:", "Personal point offers:", "next service date", "two separate switches"]) await expect(personal).toContainText(use);
+    await expect(page.getByRole("article")).toContainText(locale === "vi" ? "Thu cũ đổi mới:" : "Trade-ins:");
     for (const theme of ["light", "dark"]) {
       const dark = page.getByRole("switch", { name: locale === "vi" ? "Giao diện tối" : "Dark theme" });
       if (await dark.isChecked() !== (theme === "dark")) await dark.click();

@@ -188,6 +188,7 @@ def test_the_owner_sees_the_date_and_what_it_rests_on(shop: Shop) -> None:
     assert bike["last_visit_on"] is None
     assert bike["due_on"] == str(today() + timedelta(days=usual - 100))
     assert (bike["overdue"], bike["free_service"]) == (False, True)
+    assert bike["free_until"] == str(today() + timedelta(days=265))
     assert (bike["demo"], bike["unmatched_visits"]) == (False, 0)
 
     # A paused repair is not done, so it moves nothing.
@@ -206,6 +207,7 @@ def test_a_late_bike_and_one_without_an_owner(shop: Shop) -> None:
     [bike] = bikes(buyer)
     # The free service ended after a year.
     assert (bike["overdue"], bike["free_service"]) == (True, False)
+    assert bike["free_until"] is None
     assert admin.get("/api/me/bikes/next-service").status_code == 401
 
 
@@ -248,6 +250,10 @@ def test_a_swapped_bike_and_the_repair_after_it(shop: Shop) -> None:
     [bike] = bikes(buyer)
     assert bike["bike_unit_id"] != str(unit)
     assert bike["received_on"] == str(today() - timedelta(days=90))
+    # The bike's card names the same day, not that of the bike given back.
+    [card] = buyer.get("/api/me/bikes").json()
+    got = datetime.fromisoformat(card["received_at"]).astimezone(local_time).date()
+    assert str(got) == bike["received_on"]
     # While the first bike was the only one, its repair says nothing about this one.
     repaired(sku, stores[0], 95)
     assert bikes(buyer) == [bike]

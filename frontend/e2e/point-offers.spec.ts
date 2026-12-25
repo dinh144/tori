@@ -126,3 +126,20 @@ test("an administrator sets a point offer, one customer sees why, turns it off a
     await admin.close();
   }
 });
+
+for (const locale of ["vi", "en"]) test(`an offer for a paid service names the free one that is left, in ${locale}`, async ({ page, baseURL }, info) => {
+  const vi = locale === "vi";
+  const order = "e0af9251-d199-4575-b2ca-59a20ae39ab2";
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: `rewards-${info.project.name}@example.test`, password: "aftercare-fixture" } });
+  expect(login.ok(), await login.text()).toBe(true);
+  await page.route("**/api/me/rewards", (route) => route.fulfill({ json: { balance: 0, waiting: [], next_expiry: null, entries: [], terms: { earn_vnd: 1000, redeem_vnd: 10, min_points: 500, max_percent: 10, max_vnd: 500000, expires_days: 365 } } }));
+  await page.route("**/api/me/offers", (route) => route.fulfill({ json: { enabled: true, free_visit_order: order, offer: {
+    id: 1, points: 300, rule: "service_due", reason: "service", since: "2026-10-13T05:00:00Z", ends_at: "2027-01-31T16:59:59Z", service_code: "ride-ready", service_vi: "Sẵn sàng đạp xe", service_en: "Ride ready", min_vnd: null,
+  } } }));
+  await page.goto("/account");
+  const offer = page.getByRole("region", { name: vi ? "Ưu đãi dành cho bạn" : "An offer for you" });
+  await expect(offer).toContainText(vi ? "Đây là dịch vụ có trả tiền." : "This is a paid service.");
+  await expect(offer.getByRole("link", { name: vi ? "đặt lượt miễn phí" : "book the free one" })).toHaveAttribute("href", `/orders/${order}`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

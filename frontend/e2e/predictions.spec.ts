@@ -9,7 +9,7 @@ const card = {
 };
 const service = {
   bike_unit_id: bike, order_id: order, category: "city", received_on: "2026-10-01", due_on: "2027-03-30", last_visit_on: null, visits: 0,
-  usual_days: 180, interval_days: 180, overdue: false, unmatched_visits: 0, free_service: true, booked_visit: null, demo: false,
+  usual_days: 180, interval_days: 180, overdue: false, unmatched_visits: 0, free_service: true, free_until: "2027-10-01", booked_visit: null, demo: false,
 };
 const check = { periods: 15, sold: 51.2, forecast_error: 7.9, last_month_error: 8.6, inside: 14 };
 const forecast = {
@@ -50,7 +50,7 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
     await expect(next).toContainText(vi ? "không phải kết quả kiểm tra xe" : "not an inspection");
     await expect(next.getByText(vi ? "Dữ liệu demo" : "Demo data")).toHaveCount(0);
     await sound(page, ".bike-book");
-    const book = next.getByRole("link", { name: vi ? "Đặt lịch bảo dưỡng năm đầu miễn phí" : "Book the free first-year service" });
+    const book = next.getByRole("link", { name: vi ? "Đặt lịch bảo dưỡng năm đầu miễn phí, còn đến 1 thg 10, 2027" : "Book the free first-year service, free until Oct 1, 2027" });
     await expect(book).toHaveAttribute("href", `/orders/${order}`);
     await book.focus();
     await expect(book).toBeFocused();
@@ -58,10 +58,10 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
 
   test(`a late bike leads to the workshop with the check chosen in ${locale}, ${colorScheme}`, async ({ page }) => {
     await look(page, locale, colorScheme);
-    const next = await myBikes(page, { overdue: true, free_service: false, demo: true, last_visit_on: "2026-11-20", due_on: "2026-12-10", visits: 2, interval_days: 90, unmatched_visits: 1 });
+    const next = await myBikes(page, { overdue: true, free_service: false, free_until: null, demo: true, last_visit_on: "2026-11-20", due_on: "2026-12-10", visits: 2, interval_days: 90, unmatched_visits: 1 });
     await expect(next).toContainText(vi ? "Đã tới hạn từ khoảng 10 thg 12, 2026" : "Was due around Dec 10, 2026");
-    await expect(next).toContainText(vi ? "Lần vào xưởng gần nhất là 20 thg 11, 2026." : "The last workshop visit was on Nov 20, 2026.");
-    await expect(next).toContainText(vi ? "Xe đã vào xưởng 2 lần, dày hơn mức đó, nên lần này tính 90 ngày." : "This bike came in 2 times, more often than that, so we count 90 days.");
+    await expect(next).toContainText(vi ? "Lần bảo dưỡng hoặc sửa gần nhất là 20 thg 11, 2026." : "The last service or repair was on Nov 20, 2026.");
+    await expect(next).toContainText(vi ? "Xe đã bảo dưỡng hoặc sửa 2 lần, dày hơn mức đó, nên lần này tính 90 ngày." : "This bike was serviced or repaired 2 times, more often than that, so we count 90 days.");
     await expect(next.getByText(vi ? "Dữ liệu demo" : "Demo data", { exact: true })).toBeVisible();
     await sound(page, ".bike-book");
     await next.getByRole("link", { name: vi ? "Đặt lịch kiểm tra xe miễn phí" : "Book a free assessment" }).press("Enter");
@@ -105,7 +105,7 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
 test("a booked free service is linked, not a second booking, and one visit reads as one", async ({ page }) => {
   await look(page, "en", "light");
   const visit = "3b0c8a86-6a37-4d1c-8f0e-0a5a3a0b7c11";
-  const next = await myBikes(page, { free_service: false, booked_visit: visit, unmatched_visits: 1 });
+  const next = await myBikes(page, { free_service: false, free_until: null, booked_visit: visit, unmatched_visits: 1 });
   await expect(next.getByRole("link", { name: "View your booked first-year service" })).toHaveAttribute("href", `/workshop/bookings/${visit}`);
   await expect(next.getByRole("link")).toHaveCount(1);
   // The other bike may be gone by now.
@@ -114,7 +114,7 @@ test("a booked free service is linked, not a second booking, and one visit reads
 
 test("a kind of bike without a rule gets no date, and a failed answer still leads to the workshop", async ({ page }) => {
   await look(page, "en", "light");
-  const next = await myBikes(page, { category: "cargo", due_on: null, usual_days: null, interval_days: null, free_service: false });
+  const next = await myBikes(page, { category: "cargo", due_on: null, usual_days: null, interval_days: null, free_service: false, free_until: null });
   await expect(next).toContainText("We have no service interval for this kind of bike, so we don’t guess a date.");
   await expect(next.getByRole("link", { name: "Book a free assessment" })).toBeVisible();
   await page.route("**/api/me/bikes/next-service", (route) => route.fulfill({ status: 500, json: {} }));

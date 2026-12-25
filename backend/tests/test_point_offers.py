@@ -34,6 +34,7 @@ from test_checkout import (
     set_price,
     staff_login,
 )
+from test_maintenance import bikes, repaired
 from test_rewards import (
     ask_return,
     buyer_id,
@@ -54,12 +55,14 @@ from test_rewards import (
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    Assessment,
     Booking,
     BookingUnit,
     Order,
     PickupSlot,
     PointClaim,
     PointOffer,
+    RepairQuote,
     RewardAccount,
     User,
     WorkshopDay,
@@ -298,10 +301,18 @@ def test_a_customer_sees_one_offer_with_its_reason_and_can_turn_offers_off(
         assert (
             guest.put(mine, headers=headers, json={"enabled": False}).status_code == 401
         )
-    assert admin.get(mine).json() == {"enabled": True, "offer": None}
+    assert admin.get(mine).json() == {
+        "enabled": True,
+        "offer": None,
+        "free_visit_order": None,
+    }
     offer = create(admin, offer_terms())
     # No bike and no visit: no reason to offer a service.
-    assert buyer.get(mine).json() == {"enabled": True, "offer": None}
+    assert buyer.get(mine).json() == {
+        "enabled": True,
+        "offer": None,
+        "free_visit_order": None,
+    }
     old_bike(shop, 170)
     assert seen(buyer) is None
     clear_offers()
@@ -318,7 +329,7 @@ def test_a_customer_sees_one_offer_with_its_reason_and_can_turn_offers_off(
     assert "budget_points" not in shown and "used_points" not in shown
 
     off = buyer.put(mine, headers=headers, json={"enabled": False})
-    assert off.json() == {"enabled": False, "offer": None}
+    assert off.json() == {"enabled": False, "offer": None, "free_visit_order": None}
     assert buyer.put(mine, json={"enabled": True}).status_code == 403
     assert seen(buyer) is None
     on = buyer.put(mine, headers=headers, json={"enabled": True}).json()
@@ -726,7 +737,11 @@ def test_a_first_switch_never_deadlocks_with_an_order(shop: Shop) -> None:
             insert(RewardAccount).values(user_id=user_id).on_conflict_do_nothing()
         )
         db.commit()
-        assert switched.result(timeout=10).json() == {"enabled": True, "offer": None}
+        assert switched.result(timeout=10).json() == {
+            "enabled": True,
+            "offer": None,
+            "free_visit_order": None,
+        }
 
 
 def test_a_cancelled_order_is_not_the_last_purchase(shop: Shop) -> None:
@@ -760,6 +775,52 @@ def test_a_planned_visit_or_another_customers_visit_is_no_reason(shop: Shop) -> 
     book_service(buyer, stores[0], "quick-check")
     create(admin, offer_terms())
     assert seen(buyer) is None
+
+
+def test_an_offer_and_my_bikes_name_the_same_last_visit(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    create(admin, offer_terms(after_days=30))
+    old_bike(shop, 170)
+    repaired(sku, stores[0], 60)
+    # A repair is found by its quote, not by an order: look a day after the assessment.
+    with Session(database_engine()) as db, db.begin():
+        work = db.scalars(
+            select(Booking)
+            .join(RepairQuote, RepairQuote.work_booking_id == Booking.id)
+            .join(Assessment, Assessment.booking_id == RepairQuote.assessment_id)
+            .where(Assessment.principal == buyer_id(sku))
+        ).one()
+        assert work.completed_at is not None
+        work.completed_at += timedelta(days=1)
+        work_id = work.id
+    shown, [bike] = seen(buyer), bikes(buyer)
+    assert shown is not None and shown["reason"] == "service"
+    since = datetime.fromisoformat(shown["since"]).astimezone(local_time).date()
+    assert str(since) == bike["last_visit_on"]
+    # A repair that is still planned is a visit too.
+    with Session(database_engine()) as db, db.begin():
+        planned = db.get_one(Booking, work_id)
+        planned.state, planned.reason, planned.completed_at = "booked", None, None
+    assert seen(buyer) is None
+
+
+def test_a_service_offer_names_the_free_visit_that_is_left(shop: Shop) -> None:
+    buyer, admin, _, _ = shop
+    create(admin, offer_terms(after_days=100))
+    order_id = old_bike(shop, 170)
+    assert buyer.get(mine).json()["free_visit_order"] == str(order_id)
+    clear_offers()
+    create(admin, comeback())
+    # Not a service: the free one is no answer to it.
+    assert buyer.get(mine).json()["free_visit_order"] is None
+
+
+def test_after_a_year_no_free_visit_is_named(shop: Shop) -> None:
+    buyer, admin, _, _ = shop
+    create(admin, offer_terms())
+    old_bike(shop, 400)
+    shown = buyer.get(mine).json()
+    assert shown["offer"] and shown["free_visit_order"] is None
 
 
 def test_offers_leave_a_plain_order_as_it_was(shop: Shop) -> None:

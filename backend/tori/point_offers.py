@@ -25,6 +25,7 @@ from tori.models import (
     OrderClaim,
     PointClaim,
     PointOffer,
+    RepairQuote,
     RewardAccount,
     RewardRule,
     Service,
@@ -92,6 +93,8 @@ class CustomerOffer(BaseModel):
 class CustomerOffers(BaseModel):
     enabled: bool
     offer: CustomerOffer | None
+    # Beside an offer for a paid service: the order whose bike still has a free one.
+    free_visit_order: UUID | None
 
 
 class OffersSwitch(BaseModel):
@@ -160,7 +163,7 @@ def update_offer(
 def due_service(db: Session, user_id: UUID) -> tuple[datetime, str] | None:
     """When the workshop last saw a bike of this customer, or else sold them the first."""
     from tori.after_sale import bike_units
-    from tori.handover import owned_orders, received
+    from tori.handover import handed, owned_orders
 
     visits = (
         select(Booking)
@@ -172,6 +175,14 @@ def due_service(db: Session, user_id: UUID) -> tuple[datetime, str] | None:
             or_(
                 func.coalesce(OrderClaim.user_id, Order.principal) == user_id,
                 Assessment.principal == user_id,
+                # The repair after an assessment has no order either.
+                Booking.id.in_(
+                    select(RepairQuote.work_booking_id)
+                    .join(
+                        Assessment, Assessment.booking_id == RepairQuote.assessment_id
+                    )
+                    .where(Assessment.principal == user_id)
+                ),
             ),
         )
         .subquery()
@@ -193,7 +204,7 @@ def due_service(db: Session, user_id: UUID) -> tuple[datetime, str] | None:
         when
         for order in db.scalars(owned_orders(user_id))
         for unit, _ in bike_units(db, order)
-        if (when := received(db, order, unit)) is not None
+        if (when := handed(db, order, unit)) is not None
     ]
     return (min(got), "bike") if got else None
 
@@ -259,12 +270,30 @@ def current_offer(db: Session, user_id: UUID, now: datetime) -> CustomerOffer | 
     return None
 
 
+def free_visit(db: Session, user_id: UUID, now: datetime) -> UUID | None:
+    from tori.after_sale import bike_units, first_service
+    from tori.handover import owned_orders
+
+    return next(
+        (
+            order.id
+            for order in db.scalars(owned_orders(user_id))
+            for unit, line in bike_units(db, order)
+            if first_service(db, order, unit, line, now).can_book
+        ),
+        None,
+    )
+
+
 def customer_offers(db: Session, user: User) -> CustomerOffers:
     account = db.get(RewardAccount, user.id)
+    now = database_time(db)
+    offer = current_offer(db, user.id, now) if user.role == "customer" else None
     return CustomerOffers(
         enabled=account is None or account.offers,
-        offer=current_offer(db, user.id, database_time(db))
-        if user.role == "customer"
+        offer=offer,
+        free_visit_order=free_visit(db, user.id, now)
+        if offer and offer.rule == "service_due"
         else None,
     )
 
