@@ -147,6 +147,30 @@ may create databases). `--live` uses `ANTHROPIC_API_KEY` from the process,
 costs real money, and stops before US$1. Its report counts the answers with a
 replaced sentence and prints each one, so a person can judge if it was wrong.
 
+## Price suggestions
+
+`/admin/price-suggestions` (administrators only) proposes lower prices for slow
+goods. It is off until an administrator saves the limits: the largest percentage,
+the lowest price and the goods left out. Looking at the page changes nothing; each
+suggestion is applied or dismissed by an administrator, and that product then rests
+for 30 days. Discount codes cover a whole order, so an accepted suggestion writes the
+new price of the slow SKUs, the same for every customer, and the change log records
+the old and the new price of each. There is no page to raise a price again.
+
+The rules are fixed, with no model call (`backend/tori/price_suggestions.py`). A size
+is slow when its oldest unit arrived 60 or more days ago (first in, first out) and
+its stock would last over 180 days at the pace of the last 90. The discount is 10%,
+or 15% without a sale or with stock for over 365 days, plus 5 points from 180 days of
+age and 10 from 365, cut to the limits and rounded up to 1,000 dong. The largest
+percentage counts from the price before the first accepted suggestion. Sales are kept
+orders without returns, and parts fitted in repairs.
+
+The expected effect is a range: 80% bounds on past sales, and the untested assumption
+that a 10% discount sells 0 to 30% more. The page says when fewer than five were sold,
+when stock has no arrival date or when it is newer than 90 days. Goods without any
+recorded arrival or sale are listed, not judged. A suggestion that rests on
+`--activity` data is labelled as demo data.
+
 ## Social sign-in
 
 Enable Google sign-in with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or

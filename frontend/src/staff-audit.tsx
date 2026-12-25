@@ -18,6 +18,9 @@ const actions: Record<string, [string, string]> = {
   "delivery.fee": ["Sửa phí giao hàng", "Edit delivery fee"],
   "delivery.fee_remove": ["Xóa mức phí giao hàng", "Remove delivery fee"],
   "discount.policy": ["Sửa chính sách giảm giá", "Edit discount policy"],
+  "price.accept": ["Áp dụng giá đề xuất", "Accept suggested price"],
+  "price.dismiss": ["Bỏ qua đề xuất giá", "Dismiss price suggestion"],
+  "price.limits": ["Sửa giới hạn gợi ý giá", "Edit price suggestion limits"],
   "reward.rule": ["Sửa quy tắc điểm thưởng", "Edit reward rule"],
   "csv.import": ["Nhập tệp CSV", "Import CSV file"],
   "discount.code": ["Sửa mã giảm giá", "Edit discount code"],
@@ -122,7 +125,7 @@ export function StaffAudit({ locale }: { locale: Locale }) {
           {entry.subject_id && <p>{vi ? "Mã đối tượng" : "Subject ID"}: {entry.subject_id}</p>}
           {entry.order_id && <p>{vi ? "Đơn hàng" : "Order"}: <Link to={`/admin/orders/${entry.order_id}`}>{entry.order_id}</Link></p>}
           {entry.store_id !== null && <p>{vi ? "Cửa hàng" : "Store"}: {store ? storeName(store, locale) : entry.store_id}</p>}
-          {entry.details?.new_vnd !== undefined && <p>{vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}</p>}
+          {entry.details?.new_vnd !== undefined && <p>{entry.action === "price.accept" ? vi ? "Giá" : "Price" : vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}</p>}
         </li>; })}
       </ul> : <Nothing next={vi ? "Đổi khoảng ngày hoặc bộ lọc rồi tìm lại." : "Change the dates or filters and search again."}>{vi ? "Không có thay đổi." : "No changes found."}</Nothing>}
     <div className="flex flex-wrap gap-2">

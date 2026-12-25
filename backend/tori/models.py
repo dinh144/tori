@@ -993,6 +993,40 @@ class DiscountPolicy(Base):
     revision: Mapped[int] = mapped_column(server_default="1")
 
 
+class PriceLimits(Base):
+    """What price suggestions may do; no row means they are off."""
+
+    __tablename__ = "price_limits"
+    __table_args__ = (
+        CheckConstraint(
+            "id = 1 AND max_percent BETWEEN 1 AND 90 AND lowest_vnd > 0 "
+            "AND revision > 0",
+            name="singleton",
+        ),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    max_percent: Mapped[int]
+    lowest_vnd: Mapped[int] = mapped_column(BigInteger)
+    # Slugs of the goods that never get a suggestion.
+    left_out: Mapped[list[str]] = mapped_column(JSONB)
+    revision: Mapped[int]
+
+
+class PriceDecision(Base):
+    __tablename__ = "price_decisions"
+    __table_args__ = (
+        CheckConstraint("action IN ('accept', 'dismiss')", name="action"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    action: Mapped[str] = mapped_column(Text)
+    # For each SKU the regular price and the suggested one, in dong.
+    prices: Mapped[dict[str, dict[str, int]]] = mapped_column(JSONB)
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
 class DiscountCode(Base):
     __tablename__ = "discount_codes"
     __table_args__ = (

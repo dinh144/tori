@@ -68,3 +68,15 @@ CROSS JOIN (VALUES
     ('', 20000, interval '-1 day', interval '200 days'),
     (':waiting', 12990, interval '5 days', interval '370 days')
 ) AS lot(name, points, usable, expires);
+
+-- Two slow goods per browser size for the price suggestions: all their stock came 200 days ago, from the demo history.
+INSERT INTO users (id, email, password_hash, role)
+SELECT gen_random_uuid(), 'e2e-kho@demo-activity.test', password_hash, 'customer'
+FROM users WHERE email = 'aftercare-staff@example.test';
+INSERT INTO desk_stock_movements (store_id, variant_id, lot, revision, actor_id, action, delta, reason, recorded_at)
+SELECT inventory.store_id, variants.id, inventory.lot, inventory.revision, users.id, 'receive', inventory.on_hand, 'Dữ liệu demo: nhập hàng mẫu', now() - interval '200 days'
+FROM inventory JOIN variants ON variants.id = inventory.variant_id JOIN users ON users.email = 'e2e-kho@demo-activity.test'
+WHERE variants.sku IN (
+    'TORI-RAPHA-WOMENS-CORE-BIB-SHORTS-1', 'TORI-GIANT-ULTRA-LIGHT-PEDALS-1',
+    'TORI-CASTELLI-ENTRATA-2-BIBSHORT-1', 'TORI-GIANT-TRANSFER-LONG-SLEEVE-JERSEY-1'
+);
