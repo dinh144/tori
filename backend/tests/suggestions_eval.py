@@ -119,7 +119,7 @@ def measure(db: Session) -> dict[str, dict[str, Score]]:
         slugs = {item.card.slug for item in suggest(db, goods, learned, bikes, wanted)}
         return [item for item, product in on_sale.items() if product.slug in slugs]
 
-    ranking = sorted(on_sale, key=lambda item: (-learned.sold[item], item))
+    ranking = sorted(on_sale, key=lambda item: (-learned.rank(item), item))
 
     def best_sellers(have: dict[int, Group], _: Basket) -> list[int]:
         return list(islice((item for item in ranking if item not in have), shown))

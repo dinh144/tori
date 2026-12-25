@@ -67,22 +67,32 @@ class Basket(NamedTuple):
 
 
 class Learned:
-    """Which groups are bought together, and how many orders hold each product."""
+    """Which groups are bought together, and which products sell best."""
 
     def __init__(self, baskets: Iterable[Basket]) -> None:
         self.orders = 0
-        self.sold: Counter[int] = Counter()
+        self.product_buyers: defaultdict[int, set[UUID]] = defaultdict(set)
         self.groups: Counter[Group] = Counter()
         self.pairs: Counter[tuple[Group, Group]] = Counter()
         self.buyers: defaultdict[tuple[Group, Group], set[UUID]] = defaultdict(set)
+        # Pairs that demonstration orders helped to find.
+        self.demo: set[tuple[Group, Group]] = set()
         for basket in baskets:
             self.orders += 1
-            self.sold.update(basket.goods.keys())
+            for product in basket.goods:
+                self.product_buyers[product].add(basket.buyer)
             groups = set(basket.goods.values())
             self.groups.update(groups)
             for pair in ((a, b) for a in groups for b in groups if a != b):
                 self.pairs[pair] += 1
                 self.buyers[pair].add(basket.buyer)
+                if basket.demo:
+                    self.demo.add(pair)
+
+    def rank(self, product: int) -> int:
+        """How many people bought it; 0 while that would tell of one or two of them."""
+        buyers = len(self.product_buyers.get(product, ()))
+        return buyers if buyers >= enough_buyers else 0
 
     def bought_with(self, have: Iterable[Group]) -> list[tuple[Group, Group]]:
         """Groups to add to these, the likeliest first, each with the one it goes with."""
@@ -118,6 +128,8 @@ def past_baskets(db: Session, buyer: UUID | None = None) -> dict[UUID, Basket]:
         .subquery()
     )
     baskets: dict[UUID, Basket] = {}
+    # A guest is somebody new in each browser, but writes the same address.
+    people: dict[str, UUID] = {}
     for order_id, who, email, product_id, kind, category in db.execute(
         select(newest, Product.id, Product.kind, Product.category)
         .join(OrderLine, OrderLine.order_id == newest.c.id)
@@ -134,8 +146,10 @@ def past_baskets(db: Session, buyer: UUID | None = None) -> dict[UUID, Basket]:
         )
         .distinct()
     ):
+        address = (email or "").lower()
+        person = people.setdefault(address, who) if address else who
         basket = baskets.setdefault(
-            order_id, Basket(who, {}, is_demo_activity(email or ""))
+            order_id, Basket(person, {}, is_demo_activity(address))
         )
         basket.goods[product_id] = (kind, category)
     return baskets
@@ -259,7 +273,7 @@ def suggest(
         for good in sorted(
             goods.get(group, []),
             key=lambda good: (
-                -learned.sold[good.product.id],
+                -learned.rank(good.product.id),
                 good.card.from_price_vnd or 0,
                 good.card.slug,
             ),

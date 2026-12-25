@@ -10,7 +10,7 @@ import demo_helpers
 import pytest
 from demo_helpers import run
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from suggestions_eval import Score, scores
 from test_checkout import origin
@@ -440,6 +440,55 @@ def test_staff_see_which_orders_are_demo_data(shop: None) -> None:
     assert admin.get(f"/api/admin/orders/{demo}").json()["demo"] is True
     assert admin.get("/api/admin/suggestions").json() == {"orders": 2, "demo_orders": 1}
     assert client(person()[0]).get("/api/admin/suggestions").status_code in (401, 403)
+
+
+def cheapest_first(category: str) -> list[str]:
+    """The order of a group's products while nothing has been sold."""
+    with Session(database_engine()) as db:
+        return list(
+            db.scalars(
+                select(Product.slug)
+                .join(Variant, Variant.product_id == Product.id)
+                .where(Product.category == category, Product.kind != "bike")
+                .group_by(Product.id)
+                .order_by(func.min(Variant.price_vnd), Product.slug)
+            )
+        )
+
+
+def test_one_buyer_does_not_change_which_product_is_shown(shop: None) -> None:
+    cheap, dear = cheapest_first("lock")[:2]
+    guest = client()
+    add(guest, slugs_of("light-set")[0])
+
+    def offered() -> str:
+        return next(
+            str(item["slug"]) for item in addons(guest) if item["category"] == "lock"
+        )
+
+    assert offered() == cheap
+    # A rare item must not come up because one other person bought it, however often.
+    regular = person()
+    for _ in range(5):
+        bought(regular, dear)
+    assert offered() == cheap
+    for _ in range(2):
+        bought(person(), dear)
+    assert offered() == dear
+
+
+def test_one_guest_in_three_browsers_is_one_buyer(shop: None) -> None:
+    lock_slug, light_slug = slugs_of("lock")[0], slugs_of("light-set")[0]
+    email = f"{uuid4().hex}@example.test"
+    for spelling in (email, email.upper(), email):
+        order_id, _ = bought((person()[0], spelling), lock_slug, light_slug)
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(Order, order_id).principal = uuid4()  # a guest session
+    for _ in range(4):
+        bought(person(), slugs_of("cleaner")[0])
+    guest = client()
+    add(guest, lock_slug)
+    assert {item["reason"] for item in addons(guest)} == {"basic"}
 
 
 def test_goods_on_their_way_back_suggest_nothing(shop: None) -> None:
