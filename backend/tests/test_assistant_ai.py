@@ -20,7 +20,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fake_claude import Block, Server, events_of
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.types import Message
@@ -1489,6 +1489,123 @@ def test_dropped_questions_count_in_the_share_of_an_address(
     assert len(server.requests) == 2
 
 
+class WatchedServer(Server):
+    """Looks at each call for what is booked, and breaks off from the call "broken" on."""
+
+    def __init__(self, script: list[list[Block]], broken: int, how: str) -> None:
+        super().__init__(script)
+        self.broken, self.how = broken, how
+        self.booked: list[tuple[int, int]] = []
+
+    async def handle(self, request: httpx2.Request) -> httpx2.Response:
+        self.booked.append(booked())
+        if len(self.booked) == self.broken:
+            self.status = 529 if self.how == "error" else 200
+            self.delay = 10 if self.how == "timeout" else 0
+        return await super().handle(request)
+
+
+def booked() -> tuple[int, int]:
+    """What the empty day and its only address have booked."""
+    day = date(2031, 5, 1)
+    with Session(database_engine()) as db:
+        spent = db.get(AssistantDailySpend, day)
+        address = db.scalar(
+            select(func.max(AssistantDailyTurn.nanodollars)).where(
+                AssistantDailyTurn.day == day
+            )
+        )
+        return spent.nanodollars if spent else 0, address or 0
+
+
+look_up: Block = ("search_products", {"kind": "bike"})
+wrong: Block = "Giá là 1.000đ."
+paths: dict[str, tuple[list[list[Block]], int]] = {
+    "one call": ([["Xin chào."]], 1),
+    "a call after a tool": ([[look_up], ["Xin chào."]], 2),
+    "an answer written anew": ([[wrong], ["Xin chào."]], 2),
+    "an empty answer asked for again": ([[], ["Xin chào."]], 2),
+    "a sentence, a tool, and the rest": ([["Xin chào.", look_up], ["Mời bạn."]], 2),
+    "all four calls": ([[look_up], [look_up], [look_up], ["Xin chào."]], 4),
+    "a handover that nobody needs": (
+        [["Xin lỗi.", ("handover_to_staff", {"reason": "other"})]],
+        1,
+    ),
+}
+
+
+@pytest.mark.parametrize("ending", ["whole", "error", "timeout"])
+@pytest.mark.parametrize("path", paths)
+def test_every_call_is_booked_and_the_unused_part_given_back(
+    shop: Data, monkeypatch: pytest.MonkeyPatch, path: str, ending: str
+) -> None:
+    client, _, _ = shop
+    script, calls = paths[path]
+    server = WatchedServer(script, 0 if ending == "whole" else calls, ending)
+    use_server(monkeypatch, server)
+    if ending == "timeout":
+        monkeypatch.setattr(assistant_ai, "DEADLINE", 3)
+    most = assistant_ai.MAX_TURN_COST
+    with empty_day(monkeypatch), caps(daily_nanodollars=most, monthly_nanodollars=most):
+        answer = ask(client, "Chào shop")
+        # Each call was made while the most that the turn may cost was booked, for the
+        # caps and for the address, and nothing of it was given back too early.
+        assert server.booked == [(most, most)] * calls
+        paid = calls * 250_000
+        if ending != "whole":  # Nobody knows what the broken call cost.
+            paid += assistant_ai.MAX_ROUND_COST - 250_000
+        assert booked() == (paid, paid)
+        # The next question does not fit any more, so no call is made for it.
+        again = ask(client, "Chào shop")
+        assert of(again, "notice") == [{"code": "budget"}]
+        assert len(server.requests) == calls
+    codes = [note["code"] for note in of(answer, "notice")]
+    assert (
+        codes
+        == {
+            "whole": [],
+            "error": ["unavailable"],
+            "timeout": ["timeout"],
+        }[ending]
+    )
+
+
+@pytest.mark.parametrize("limit", ["budget", "turn_limit", "address_limit"])
+@pytest.mark.parametrize("path", paths)
+def test_no_limit_lets_a_call_through_on_any_path(
+    shop: Data, monkeypatch: pytest.MonkeyPatch, path: str, limit: str
+) -> None:
+    client, _, _ = shop
+    server = Server(paths[path][0])
+    use_server(monkeypatch, server)
+    if limit == "turn_limit":
+        monkeypatch.setattr(assistant_budget, "DAILY_TURNS", 0)
+    if limit == "address_limit":
+        monkeypatch.setenv("TORI_CHAT_PER_DAY", "0")
+    cap = assistant_ai.MAX_TURN_COST - (limit == "budget")
+    with empty_day(monkeypatch), caps(daily_nanodollars=cap, monthly_nanodollars=None):
+        assert of(ask(client, "Chào shop"), "notice") == [{"code": limit}]
+        assert booked() == (0, 0)
+    assert server.requests == []
+
+
+def test_a_call_that_no_longer_fits_the_reservation_is_not_made(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = shop
+    server = Server([[look_up]])
+    use_server(monkeypatch, server)
+    # Two such calls leave less than the most that a third one may cost.
+    dear = assistant_ai.MAX_ROUND_COST
+    monkeypatch.setattr(assistant_ai, "round_cost", lambda usage: dear)
+    before = spend()
+    # Three of the dearest calls leave nothing for a fourth.
+    assert of(ask(client, "Tìm xe"), "notice") == [{"code": "unavailable"}]
+    assert spend() - before == dear * len(server.requests)
+    assert spend() - before <= assistant_ai.MAX_TURN_COST
+    assert len(server.requests) == 3
+
+
 def test_questions_at_once_cannot_pass_the_share_of_an_address(
     shop: Data, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1932,6 +2049,70 @@ def test_disconnect_cancels_model_and_counts_turn(
     with Session(database_engine()) as db:
         newest = db.scalars(select(AssistantTurn).order_by(AssistantTurn.at.desc()))
         assert next(iter(newest)).mode == "stopped"
+
+
+def test_the_deadline_is_told_also_to_a_slow_connection(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = shop
+    start_guest(client)
+    token = client.cookies.get(guest_cookie)
+    server = Server([["Xin chào.\n" * 40, look_up], ["Mời bạn."]])
+    use_server(monkeypatch, server)
+    monkeypatch.setattr(assistant_ai, "DEADLINE", 1.5)
+    before = spend()
+    told: list[bytes] = []
+    question = iter(
+        [
+            {
+                "type": "http.request",
+                "body": '{"locale":"vi","message":"Chào shop"}'.encode(),
+                "more_body": False,
+            }
+        ]
+    )
+
+    async def receive() -> Message:
+        for message in question:
+            return message
+        return await asyncio.Future[Message]()
+
+    async def send(message: Message) -> None:
+        body = message.get("body", b"")
+        if b"event: text" in body and not any(b"event: text" in one for one in told):
+            await asyncio.sleep(2)  # The deadline passes while the answer waits.
+        told.append(body)
+
+    asyncio.run(
+        asyncio.wait_for(
+            app(
+                {
+                    "type": "http",
+                    "asgi": {"version": "3.0", "spec_version": "2.3"},
+                    "http_version": "1.1",
+                    "method": "POST",
+                    "path": "/api/chat/stream",
+                    "root_path": "",
+                    "scheme": "https",
+                    "query_string": b"",
+                    "server": ("tori.test", 443),
+                    "headers": [
+                        (b"origin", origin.encode()),
+                        (b"content-type", b"application/json"),
+                        (b"cookie", f"{guest_cookie}={token}".encode()),
+                    ],
+                },
+                receive,
+                send,
+            ),
+            timeout=8,
+        )
+    )
+    events = events_of(b"".join(told).decode())
+    assert of(events, "notice") == [{"code": "timeout"}]
+    assert of(events, "done")[0]["mode"] == "fallback"
+    # The second call was never made, so it costs nothing.
+    assert len(server.requests) == 1 and spend() - before == 250_000
 
 
 def test_every_wrong_sentence_is_counted_without_its_text(

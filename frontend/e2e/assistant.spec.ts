@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { painted } from "./painted";
 import { chatServer, done } from "./chat-stream";
+import { painted } from "./painted";
 
 for (const locale of ["vi", "en"] as const) {
   for (const theme of ["light", "dark"] as const) {
@@ -222,11 +222,11 @@ for (const [code, vi, en] of [
   for (const locale of ["vi", "en"] as const) {
     test(`the ${code} notice says why and keeps the matching bikes in ${locale}`, async ({ page }) => {
       await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
-      const events = [
+      const events: [string, unknown][] = [
         ["notice", { code }],
         ["cards", { items: [{ slug: "giant-escape-disc-2", name: "Giant Escape Disc 2", kind: "bike", category: "city", poster_path: null, from_price_vnd: 14790000, available: null }], comparison: false }],
         ["done", { mode: "fallback", product_ids: [], sources: [], turn_id: "t" }],
-      ] as const;
+      ];
       await page.route("**/api/chat/stream", (route) => route.fulfill({
         contentType: "text/event-stream", body: events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(""),
       }));
@@ -239,6 +239,17 @@ for (const [code, vi, en] of [
       await expect(panel.locator("p:not(.sr-only)", { hasText: line })).toBeVisible();
       await expect(panel.locator("[aria-live=polite]")).toContainText(line);
       await expect(panel.getByRole("link", { name: "Giant Escape Disc 2" })).toBeVisible();
+      await expect(panel.getByRole("button", { name: locale === "vi" ? "Hỏi lại" : "Ask again" })).toHaveCount(0);
+
+      // The same limit, when the shop has an answer of its own.
+      const answer = locale === "vi" ? "Phí giao tính theo cân nặng." : "Delivery is charged by weight.";
+      events.splice(1, 0, ["text", answer]);
+      await question.fill("Ship?");
+      await question.press("Enter");
+      await expect(panel.locator(".chat-turn").last().getByText(answer, { exact: true })).toBeVisible();
+      await expect(panel.locator(".chat-turn").last().locator("small", { hasText: line })).toBeVisible();
+      await expect(panel.locator("[aria-live=polite]")).toContainText(line);
+      await expect(panel.locator("[aria-live=polite]")).toContainText(answer);
     });
   }
 }

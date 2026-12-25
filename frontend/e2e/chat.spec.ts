@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chatServer, done } from "./chat-stream";
+import { underBird, underBirdToTheEnd } from "./under-bird";
 
 const escape = { slug: "giant-escape-disc-2", kind: "bike", category: "city", name: "Giant Escape Disc 2", poster_path: null, from_price_vnd: 14790000, available: 4 };
 const open = (page: Page) => page.getByRole("button", { name: "Trò chuyện với Tori" });
@@ -200,14 +201,13 @@ test("the bird lies on no button of a page that opens", async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole("heading").first()).toBeVisible();
     await page.waitForLoadState("networkidle");
-    expect(await page.locator(".chat-open").evaluate((bird) => {
-      const seen = (one: Element) => one.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-      const at = bird.getBoundingClientRect();
-      return seen(bird) ? [...document.querySelectorAll("a, button, input, select")].filter((other) => {
-        const box = other.getBoundingClientRect();
-        return other !== bird && seen(other) && box.left < at.right && box.right > at.left && box.top < at.bottom && box.bottom > at.top;
-      }).map((other) => other.textContent) : [];
-    }), path).toEqual([]);
+    expect(await underBird(page), path).toEqual([]);
+  }
+  for (const [path, ready] of [["/test-ride", page.getByRole("combobox", { name: "Xe và cỡ" })], ["/checkout", page.getByRole("button", { name: "Tiếp tục", exact: true })]] as const) {
+    await page.goto(path);
+    await expect(ready).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(await underBirdToTheEnd(page), path).toEqual([]);
   }
   // It is there as soon as somebody reads on.
   await page.goto("/");
