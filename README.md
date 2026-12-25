@@ -161,7 +161,8 @@ The rules are fixed, with no model call (`backend/tori/price_suggestions.py`). A
 is slow when its oldest unit arrived 60 or more days ago (first in, first out) and
 its stock would last over 180 days at the pace of the last 90. The discount is 10%,
 or 15% without a sale or with stock for over 365 days, plus 5 points from 180 days of
-age and 10 from 365, cut to the limits and rounded up to 1,000 dong. The largest
+age and 10 from 365, cut to the limits and rounded up to 1,000 dong. A cut under 1% is
+not suggested. A positive count correction is not an arrival. The largest
 percentage counts from the price before the first accepted suggestion. Sales are kept
 orders without returns, and parts fitted in repairs.
 
