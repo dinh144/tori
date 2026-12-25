@@ -475,7 +475,10 @@ def page(db: Session, locale: Language) -> Page:
         "STORES": [
             f"{names[store.id]} (code {store.code}), with a workshop" for store in shops
         ]
-        + ["Street addresses, opening hours and phone numbers are not published."],
+        + [
+            "Street addresses and phone numbers are not published.",
+            "The opening hours of each day are on /stores, not here.",
+        ],
         "AT A GLANCE, worked out from the products below": at_a_glance(every),
         "PRODUCTS: everything the shop sells. slug | name | type | price | weight | "
         f"how to get it | sizes, colours and stock ({'+'.join(names.values())}) | "

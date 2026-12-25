@@ -519,6 +519,14 @@ def test_warranty_request_runs_from_fault_to_closed(
 
     assert move(owner, "requested", "accepted")[0] == 403
     assert move(wrong_desk, "requested", "accepted")[0] == 404
+    with Session(database_engine()) as db:
+        user_id = db.get_one(OrderClaim, order_id).user_id
+    # The step would stand in the history of an order it does not belong to.
+    foreign = decide.replace(str(order_id), str(test_rewards.past_order(user_id)))
+    wrong_order = desk.post(
+        foreign, headers=headers, json={"previous": "requested", "status": "accepted"}
+    )
+    assert wrong_order.status_code == 404
     assert move(desk, "requested", "refused") == (409, "reason_required")
     assert move(desk, "requested", "repaired") == (409, "warranty_step_unavailable")
     mark = audit_mark()
@@ -638,6 +646,22 @@ def request_service(client: TestClient, order_id: UUID, unit: OrderUnit) -> Any:
 def set_disposition(unit: OrderUnit, value: str) -> None:
     with Session(database_engine()) as db, db.begin():
         db.get_one(OrderUnit, unit.id).disposition = value
+
+
+def test_a_request_goes_to_the_store_that_handed_the_bike_over(shop: Shop) -> None:
+    buyer, _, _, stores = shop
+    order_id = bought(shop)
+    (unit,) = order_units(order_id)
+    with Session(database_engine()) as db, db.begin():
+        # The other store had sent this bike over for the pickup.
+        db.get_one(OrderUnit, unit.id).source_store_id = stores[1]
+    asked = request_service(buyer, order_id, unit)
+    assert asked.status_code == 201, asked.text
+    queues = [
+        {row["id"] for row in staff(store).get("/api/admin/warranty-requests").json()}
+        for store in stores
+    ]
+    assert [asked.json()["request_id"] in queue for queue in queues] == [True, False]
 
 
 def test_a_return_pauses_the_warranty_work_and_a_withdrawal_resumes_it(

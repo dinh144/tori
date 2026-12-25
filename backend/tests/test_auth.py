@@ -3,12 +3,14 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, tzinfo
+from threading import Lock
 from typing import Self
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -109,6 +111,44 @@ def test_password_login_rotation_logout_and_origin(
     )
     assert client.post("/api/logout", headers={"Origin": origin}).status_code == 204
     assert client.get("/api/me").status_code == 401
+
+
+def test_two_password_checks_run_at_once_and_the_rest_wait(
+    account: tuple[str, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    email, client = account
+    lock = Lock()
+    running = most = checks = 0
+    verify = Argon2Hasher.verify
+
+    def counted(self: Argon2Hasher, password: str | bytes, hash: str | bytes) -> bool:
+        nonlocal running, most, checks
+        with lock:
+            running += 1
+            checks += 1
+            most = max(most, running)
+        try:
+            time.sleep(0.05)
+            return verify(self, password, hash)
+        finally:
+            with lock:
+                running -= 1
+
+    monkeypatch.setattr(Argon2Hasher, "verify", counted)
+
+    def sign_in(address: str) -> int:
+        return client.post(
+            "/api/auth/login",
+            json={"email": address, "password": "test-password"},
+            headers={"Origin": origin},
+        ).status_code
+
+    # More than there are database turns, and most without an account.
+    unknown = [f"{number}-{email}" for number in range(23)]
+    with ThreadPoolExecutor(max_workers=24) as pool:
+        answers = list(pool.map(sign_in, [email, *unknown]))
+    assert answers == [200] + [401] * 23
+    assert (checks, most) == (24, 2)
 
 
 @pytest.mark.parametrize("path", ["/api/logout", "/api/auth/login"])

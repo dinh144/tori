@@ -111,6 +111,12 @@ for (const locale of locales) test(`an order whose payment is checked says so on
   await expect(page.getByText(locale === "vi" ? "Đang kiểm tra thanh toán" : /Checking payment|Payment being checked/)).toHaveCount(1);
 });
 
+for (const locale of locales) test(`an order whose goods were refunded without the delivery fee says so in ${locale}`, async ({ page }) => {
+  await open(page, locale, `/orders/${id}`, { ...customerOrder, payment_status: "partly_refunded", fee_minor: 30000, refunds: [{ amount_minor: 820000, status: "succeeded", includes_delivery_fee: false }] });
+  await expect(page.getByText(locale === "vi" ? "Đã hoàn một phần" : "Partly refunded", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Bạn không cần thanh toán thêm|No further payment/)).toHaveCount(0);
+});
+
 for (const locale of locales) test(`a cancelled parcel has no expected date in ${locale}`, async ({ page }) => {
   const shipments = [{ ...parcel, status: "cancelled", tracking: null }];
   await open(page, locale, `/orders/${id}`, { ...customerOrder, cancelled: true, shipments });

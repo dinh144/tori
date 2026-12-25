@@ -67,6 +67,7 @@ from tori.order_access import customer
 from tori.orders import locked_order
 from tori.rates import database_time
 from tori.rewards import lots
+from tori.trade_in_credit import old_bike_order, quote_ends
 
 router = APIRouter()
 # What the desk can confirm comes first, then the rest, oldest first.
@@ -269,6 +270,26 @@ def blockers(db: Database, user: User) -> list[str]:
         for lot in lots(db, user.id)
     ):
         found.add("waiting_points")
+    # The warning before the request could not name a credit that came back later.
+    # Asking again gives it up, so this never blocks for good.
+    credits = db.scalars(
+        select(TradeIn)
+        .join(AccountDeletion, AccountDeletion.user_id == TradeIn.user_id)
+        .where(
+            TradeIn.user_id == user.id,
+            *still_open,
+            TradeIn.status == "quoted",
+            TradeIn.order_id.is_(None),
+            TradeIn.updated_at > AccountDeletion.requested_at,
+        )
+    ).all()
+    if any(
+        (ends := quote_ends(row)) is not None
+        and ends > now
+        and old_bike_order(db, row) is not None
+        for row in credits
+    ):
+        found.add("trade_in_credit")
     if user.role != "customer":
         found.add("staff_account")
     return sorted(found)

@@ -77,9 +77,13 @@ def test_demo_activity_rerun_finishes_an_order_a_crash_left_half_done(
             marker = db.get(OrderAction, (order_id, backdated))
             assert marker is not None, plan.key
 
-    # Something to pick on the staff desk of a local demo, once.
+    # Something to pick on the staff desk of a local demo, once and only when asked.
+    status, output = run("tori.demo", "--desk-samples")
+    assert status == 2, output
+    with Session(engine) as db:
+        assert db.scalar(select(HardwareFitEvidence.id)) is None
     for _ in range(2):
-        status, output = run("tori.demo", "--desk-samples")
+        status, output = run("tori.demo", "--desk-samples", "--local-only")
         assert status == 0, output
         with Session(engine) as db:
             waiting = select(ReturnClaim.unit_id).where(

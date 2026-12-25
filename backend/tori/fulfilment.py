@@ -169,7 +169,13 @@ class RefundView(BaseModel):
 
 
 PaymentStatus = Literal[
-    "unpaid", "checking", "deposit_paid", "paid", "no_charge", "refunded"
+    "unpaid",
+    "checking",
+    "deposit_paid",
+    "paid",
+    "no_charge",
+    "partly_refunded",
+    "refunded",
 ]
 
 
@@ -210,6 +216,12 @@ def customer_payment_status(
     ):
         return "refunded"
     if payment.state in ("captured", "cash_received"):
+        # The shop keeps the rest, for example the delivery fee; none of it is on its way.
+        if (
+            succeeded_refunds
+            and sum(refund.amount_minor for refund in effective_refunds) < paid_minor
+        ):
+            return "partly_refunded"
         return "paid"
     if payment.method in ("cash_pickup", "cash_delivery"):
         return "unpaid"

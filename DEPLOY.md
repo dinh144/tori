@@ -148,10 +148,18 @@ Phải in `UPDATE 1`. Quản trị viên và nhân viên nên đăng nhập bằ
 0 3 * * 0 docker builder prune -f --filter until=168h
 ```
 
-Mỗi bản sao lưu là một tệp `.tar` trong `.tori-deploy/backups/`, gồm cơ sở dữ liệu và ảnh sản phẩm. Máy giữ 7 bản mới nhất. Mỗi lần đưa bản mới lên cũng tự sao lưu trước, và tính chung vào 7 bản đó. Các tệp này nằm cùng ổ đĩa với trang, nên hãy chép một bản ra máy khác:
+Mỗi bản sao lưu là một tệp `.tar` trong `.tori-deploy/backups/`, gồm cơ sở dữ liệu và ảnh sản phẩm. Mỗi lần đưa bản mới lên cũng tự sao lưu trước. Máy giữ 7 bản mới nhất, và bản cuối cùng của mỗi ngày trong 7 ngày gần nhất có sao lưu. Các tệp này nằm cùng ổ đĩa với trang, nên hãy chép một bản ra máy khác:
 
 ```sh
 scp ubuntu@<ip-tĩnh>:/srv/tori/.tori-deploy/backups/<tệp>.tar .
+```
+
+Bản sao lưu **không** có tệp `.env.prod`. Trưởng nhóm giữ riêng một bản của tệp đó trong trình quản lý mật khẩu; mất nó là phải tạo lại mọi khóa dịch vụ.
+
+Không ai được báo khi bản sao lưu hằng đêm bị lỗi. Mỗi tuần xem một lần, tệp đầu tiên phải là của đêm qua (giờ UTC trong tên tệp):
+
+```sh
+ls -t .tori-deploy/backups | head -n 3
 ```
 
 ## 6. Bật từng tính năng
@@ -194,7 +202,15 @@ Tiến trình mail và thanh toán luôn chạy, thiếu khóa thì nằm chờ.
 cd /srv/tori && git pull --ff-only && ./deploy.sh origin/main
 ```
 
-Lệnh này build, sao lưu, cập nhật cơ sở dữ liệu rồi mới đổi phiên bản. Nếu bản mới không khởi động được, bản cũ tự chạy lại. Máy chỉ giữ bản đang chạy và bản ngay trước.
+Lệnh này build, sao lưu, cập nhật cơ sở dữ liệu rồi mới đổi phiên bản. Trang ngừng khoảng 10 giây lúc đổi. Nếu bản mới không khởi động được, bản cũ tự chạy lại. Máy chỉ giữ bản đang chạy và bản ngay trước.
+
+Lệnh báo lỗi thì xem bản nào đang chạy trước khi làm gì khác:
+
+```sh
+head -n 1 .tori-deploy/active
+```
+
+Nếu vẫn là bản cũ thì **đừng** chạy `./rollback.sh`: không có gì để quay lại, và lệnh đó sẽ lùi thêm một bản nữa. Cũng đừng dùng `./deploy.sh <commit cũ>` để quay lại: khi bản mới có migration, lệnh dừng với `Can't locate revision`.
 
 Trước lần đầu đưa lên bản có quy định thu cũ (migration `f_trade_in_rules`), xem hai danh sách sau. Các lệnh này chỉ đọc dữ liệu:
 
@@ -236,7 +252,7 @@ aws ssm update-document --region ap-southeast-1 --name ToriDeploy --document-for
 aws ssm update-document-default-version --region ap-southeast-1 --name ToriDeploy --document-version <số-phiên-bản-vừa-in>
 ```
 
-Dựng lại máy mới: tạo một hybrid activation trong Systems Manager (giới hạn 1 máy, hết hạn sau 1 giờ, dùng vai trò `ToriSSMHybridNode`), đăng ký SSM Agent (bản snap có sẵn trên Ubuntu của Lightsail), xóa activation, rồi đặt biến `TORI_SSM_NODE_ID` của environment `production` thành mã `mi-...` mới và sửa mã máy trong chính sách của vai trò deploy.
+Dựng lại máy mới: tạo một hybrid activation trong Systems Manager (giới hạn 1 máy, hết hạn sau 1 giờ, dùng vai trò `ToriSSMHybridNode`), đăng ký SSM Agent (bản snap có sẵn trên Ubuntu của Lightsail), xóa activation, cài `tori-deploy-entry` bằng lệnh `sudo install` ở trên, rồi đặt biến `TORI_SSM_NODE_ID` của environment `production` thành mã `mi-...` mới và sửa mã máy trong chính sách của vai trò deploy.
 
 ```sh
 sudo snap stop amazon-ssm-agent
@@ -248,7 +264,9 @@ sudo snap start amazon-ssm-agent
 ./rollback.sh
 ```
 
-Quay lại bản ngay trước. Lệnh này không lùi cơ sở dữ liệu.
+Quay lại bản ngay trước. Lệnh này không lùi cơ sở dữ liệu. Trang ngừng khoảng 10 giây.
+
+Chỉ chạy lệnh này **một lần**. Chạy lần nữa không lùi thêm mà đưa lại chính bản vừa bỏ; nếu bản đó có migration thì lệnh từ chối với `Not rolled back: ... is newer`. Muốn đưa bản mới lên lại thì dùng `./deploy.sh origin/main`, vì chỉ lệnh đó mới sao lưu và cập nhật cơ sở dữ liệu.
 
 Cần biết trước khi quay lại hoặc revert:
 
@@ -259,8 +277,8 @@ Cần biết trước khi quay lại hoặc revert:
 - **Sau khi quay lại bản chưa có đặt cọc, chưa hoàn tiền được khi khách trả lại xe của đơn đã đặt cọc và đã nhận.** Lệnh quay lại không dừng vì các đơn này. Bản cũ chỉ hoàn từ một khoản thu (tiền cọc hoặc phần trả tại cửa hàng), mà khoản nào cũng nhỏ hơn giá xe, nên bước "Hoàn tất trả hàng" báo `refund_balance_unavailable` và không lưu gì. Cách xử lý: vẫn nhận xe, kiểm tra và để yêu cầu ở trạng thái đã nhận lại; hẹn khách chờ tiền; khi bản có đặt cọc đã chạy lại, bấm "Hoàn tất trả hàng" lần nữa, tiền sẽ về thẻ trước, phần còn lại trả bằng tiền mặt. **Không** tự hoàn trong Stripe hoặc đưa tiền mặt trong lúc chờ: hệ thống không ghi nhận khoản đó và sẽ hoàn thêm lần nữa. Xem các đơn này bằng: `SELECT p.order_id FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.method = 'card' AND p.state = 'cash_received' AND p.expected_minor <> o.total_minor;`.
 - **Sau khi quay lại bản chưa biết nhận lại kiện hàng đã trả bằng thẻ, kiện đang chuyển về cửa hàng phải chờ.** Lệnh quay lại không dừng vì các kiện này. Bản cũ không có nút nhận lại kiện, nên hàng chưa vào kho và tiền chưa hoàn, nhưng không mất gì. Trang của bản cũ ghi "không phải trả tiền" và chỉ sang mục "Tiền mặt" vốn không có ở đơn này: hãy báo khách là tiền hàng được hoàn sau. Cách xử lý: để riêng kiện hàng; khi bản mới chạy lại, bấm "Đã nhận lại, hoàn tiền hàng" như thường. **Không** tự hoàn trong Stripe hoặc đưa tiền mặt trong lúc chờ: hệ thống không ghi nhận khoản đó và sẽ hoàn thêm lần nữa. Kiện đã nhận lại trước khi quay lại vẫn được hoàn tiền; riêng mail báo hàng về cửa hàng chờ tới khi bản mới chạy lại. Xem các đơn này bằng: `SELECT s.order_id FROM shipments s JOIN payments p ON p.order_id = s.order_id WHERE s.status = 'returning' AND p.method NOT LIKE 'cash%';`.
 - **Nhiều PR trong một lần đưa lên thì quay lại cùng nhau.** Muốn quay lại được từng PR, hãy đợi PR trước chạy trên trang rồi mới gộp PR sau.
-- **Trước khi đưa lên bản có migration, chép một bản sao lưu ra máy khác** (mục 5). Máy chỉ giữ 7 bản, tính cả bản hằng đêm và bản tạo trước mỗi lần đưa lên, nên bản cũ nhất bị xóa dần.
-- **Bản sao lưu mới hơn bản đang chạy thì cần bản mới đó để khôi phục.** Nếu bản sao lưu có migration mà bản đang chạy không có, `./restore.sh ... --live` dừng và không đổi dữ liệu. Hãy đưa bản mới lên lại rồi mới khôi phục.
+- **Trước khi đưa lên bản có migration, chép một bản sao lưu ra máy khác** (mục 5). Máy chỉ giữ 7 bản mới nhất và bản cuối của mỗi ngày trong 7 ngày, nên bản tạo ngay trước lần đưa lên bị xóa sau vài lần đưa lên nữa.
+- **Bản sao lưu mới hơn bản đang chạy thì cần bản mới đó để khôi phục.** Nếu bản sao lưu có migration mà bản đang chạy không có, `./restore.sh ... --live` dừng với `Can't locate revision` và không đổi dữ liệu. Sau khi quay lại bản cũ, các bản sao lưu tạo trong lúc đó cũng vậy, vì cơ sở dữ liệu không lùi theo. Hãy đưa bản mới lên lại rồi mới khôi phục.
 
 Nếu bản trước chưa có tính năng đổi cỡ, đổi màu, lệnh sẽ dừng và báo `Not rolled back` khi đang giữ hàng để đổi hoặc đã đổi xong ít nhất một món. Bản đó không biết trả lại hàng đang giữ và sẽ cộng điểm sai.
 
@@ -329,19 +347,43 @@ Tập dượt, không đụng tới trang đang chạy:
 ./restore.sh .tori-deploy/backups/<tệp>.tar tap_duot
 ```
 
+`tap_duot` là một bản đầy đủ dữ liệu của khách. Xem xong thì xóa ngay, nếu không lần tập dượt sau sẽ báo `already exists`:
+
+```sh
+docker exec tori-prod-postgres-1 sh -c 'dropdb -U "$POSTGRES_USER" tap_duot'
+```
+
 Khôi phục thật, thay toàn bộ dữ liệu đang chạy và chép lại ảnh còn thiếu:
 
 ```sh
 ./restore.sh .tori-deploy/backups/<tệp>.tar --live
 ```
 
-Trang ngừng vài giây lúc đổi. Cơ sở dữ liệu cũ được giữ lại với tên `before_restore_...` mà lệnh in ra. Kiểm tra trang xong thì xóa nó:
+Trang ngừng khoảng 10 giây lúc đổi. Lệnh in `Restored` khi trang đã trả lời lại; nếu in `Not restored` thì dữ liệu đang chạy còn nguyên.
+
+**Mọi thứ khách và nhân viên làm sau giờ sao lưu biến mất khỏi trang**: đơn hàng, tiền mặt đã ghi, trả hàng, thu cũ, đánh giá, tài khoản mới. Stripe không lùi theo. Cơ sở dữ liệu cũ được giữ lại với tên `before_restore_...` mà lệnh in ra. Trước khi xóa nó, xem các đơn đã mất (thay số và giờ UTC trong tên tệp sao lưu):
+
+```sh
+docker exec -i tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d before_restore_<số>' <<'SQL'
+SELECT h.order_id AS don_hang, min(h.recorded_at) AS dat_luc, o.state, p.method, p.state AS thanh_toan, o.total_minor
+FROM order_history h
+JOIN orders o ON o.id = h.order_id
+LEFT JOIN payments p ON p.order_id = h.order_id
+GROUP BY h.order_id, o.id, p.order_id
+HAVING min(h.recorded_at) > '2026-12-25 16:42:01 UTC'
+ORDER BY dat_luc;
+SQL
+```
+
+Báo cho từng khách và đối chiếu các khoản thu, hoàn trong Stripe từ giờ đó. Thư đang chờ gửi lúc sao lưu có thể được gửi thêm một lần.
+
+Xong thì xóa cơ sở dữ liệu cũ:
 
 ```sh
 docker exec tori-prod-postgres-1 sh -c 'dropdb -U "$POSTGRES_USER" before_restore_<số>'
 ```
 
-Mất cả máy chủ: làm lại bước 1 đến 4 trên máy mới (bỏ qua lệnh nạp danh mục), chép tệp sao lưu vào, rồi chạy `--live`. Chuyển IP tĩnh sang máy mới thì địa chỉ trang không đổi.
+Mất cả máy chủ: làm lại bước 1 đến 4 trên máy mới (bỏ qua mọi lệnh nạp dữ liệu và lệnh tạo quản trị viên), chép tệp sao lưu vào, rồi chạy `--live`. Điền lại các khóa từ bản `.env.prod` đã cất. Bản đưa lên phải mới bằng hoặc mới hơn bản đã tạo tệp sao lưu. Chuyển IP tĩnh sang máy mới thì địa chỉ trang không đổi.
 
 ## 9. Khi khởi động lại máy
 

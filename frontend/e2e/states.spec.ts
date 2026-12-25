@@ -315,9 +315,9 @@ test("clearing the filters of an empty list brings the products back", async ({ 
   await expect(page.locator(".shop-list .shop-tile").first()).toBeVisible();
 });
 
-test("the store choice is a set of tabs that the arrow keys move through", async ({ page }) => {
-  await page.goto("/stores");
-  const tabs = page.getByRole("tablist", { name: "Chọn cửa hàng" }).getByRole("tab");
+test("the vote choice is a set of tabs that the arrow keys move through", async ({ page }) => {
+  await page.goto("/launch");
+  const tabs = page.getByRole("tablist").getByRole("tab");
   await tabs.first().focus();
   await page.keyboard.press("ArrowRight");
   await expect(tabs.nth(1)).toBeFocused();
@@ -328,8 +328,8 @@ test("the store choice is a set of tabs that the arrow keys move through", async
 
 for (const colorScheme of ["light", "dark"] as const) test(`the open tab looks different from the others in ${colorScheme}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-  await page.goto("/stores");
-  const tabs = page.getByRole("tablist", { name: "Chọn cửa hàng" }).getByRole("tab");
+  await page.goto("/launch");
+  const tabs = page.getByRole("tablist").getByRole("tab");
   const fill = (tab: number) => tabs.nth(tab).evaluate((node) => getComputedStyle(node).backgroundColor);
   await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
   const [open, closed] = [await fill(0), await fill(1)];

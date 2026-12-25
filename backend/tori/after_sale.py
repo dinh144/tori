@@ -15,7 +15,7 @@ from tori.aftercare import action_digest, cancel_goods, replay
 from tori.availability import sellable_quantity, sellable_variant
 from tori.booking_api import AssessmentRequest, BookingDetail, create_visit
 from tori.checkout import conflict, lock_login_user
-from tori.db import Database
+from tori.db import Database, LongDatabase
 from tori.fulfilment import (
     mutation,
     owned_by_account,
@@ -384,7 +384,7 @@ class PhotoReference(BaseModel):
 
 
 @router.post("/trade-in-photos", status_code=201, dependencies=mutation)
-async def upload_trade_in_photo(request: Request, db: Database) -> PhotoReference:
+async def upload_trade_in_photo(request: Request, db: LongDatabase) -> PhotoReference:
     # The row comes first, so that every attempt counts towards the limit.
     photo_id = await run_in_threadpool(start_trade_in_photo, db, request)
     content = await read_body(request)
@@ -674,6 +674,15 @@ def decide_trade_in(
             flags = {"approved": 1}
         if action == "quote" and credit is None:
             raise HTTPException(422, detail={"code": "trade_in_credit_required"})
+        # Nor may a new quote take part of that credit away.
+        if (
+            action in ("quote", "approve")
+            and credit is not None
+            and old is not None
+            and credit < old
+            and old_bike_order(db, row) is not None
+        ):
+            raise conflict("trade_in_received_lower")
         # updated_at stays while the customer's side stays: it dates the quote.
         if action == "reject":
             old, new = row.proposed_vnd, row.credit_vnd

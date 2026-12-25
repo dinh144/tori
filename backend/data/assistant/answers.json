@@ -123,7 +123,7 @@
     "title_vi": "Đặt cọc, nhờ giữ xe lại",
     "body_vi": "Trang web chỉ nhận đặt cọc khi tổng đơn vượt mức tối đa của một lần trả bằng thẻ và bạn nhận xe tại cửa hàng. Bạn trả trước 10%, cửa hàng giữ hàng 7 ngày, phần còn lại bạn trả tại cửa hàng. Đơn khác không đặt cọc được. Trả bằng thẻ thì hàng được giữ tối đa 30 phút từ khi bạn bắt đầu thanh toán. Khi cửa hàng đang bật trả tiền mặt khi nhận hàng và bạn chọn cách đó, hàng được giữ đến hạn ghi ở trang đơn hàng.",
     "title_en": "Paying a deposit to keep a bike",
-    "body_en": "The website takes a deposit only when the order in VND is above the most that one card payment allows and you pick the bike up at a store. You pay 10% now, the store keeps the goods for 7 days, and you pay the rest at the store. Other orders cannot be reserved with a deposit. If you pay by card, goods are held for at most 30 minutes from when you start paying. While the shop has cash on receipt switched on and you choose it, the goods are kept until the time shown on the order page."
+    "body_en": "The website takes a deposit only when the order is above the most that one card payment allows and you pick the bike up at a store. You pay 10% now in VND, the store keeps the goods for 7 days, and you pay the rest at the store. Other orders cannot be reserved with a deposit. If you pay by card, goods are held for at most 30 minutes from when you start paying. While the shop has cash on receipt switched on and you choose it, the goods are kept until the time shown on the order page."
   },
   {
     "key": "delivery",
@@ -149,9 +149,9 @@
   {
     "key": "store_location",
     "title_vi": "Cửa hàng ở đâu, mấy giờ mở cửa",
-    "body_vi": "Tori có cửa hàng tại Hà Nội và Thành phố Hồ Chí Minh, nhưng địa chỉ và giờ mở cửa chưa được công bố trên web. Trang Cửa hàng cho xem hàng còn ở từng nơi.",
+    "body_vi": "Tori có cửa hàng tại Hà Nội và Thành phố Hồ Chí Minh, nhưng địa chỉ chưa được công bố trên web. Trang Cửa hàng cho xem giờ mở cửa từng ngày, vị trí gần đúng và hàng còn ở từng nơi.",
     "title_en": "Store addresses and opening hours",
-    "body_en": "Tori has stores in Hanoi and Ho Chi Minh City, but their addresses and opening hours have not been published on the website. The Stores page shows what each one has in stock."
+    "body_en": "Tori has stores in Hanoi and Ho Chi Minh City, but their addresses have not been published on the website. The Stores page shows the approximate place of each store, its opening hours and its stock."
   },
   {
     "key": "late",

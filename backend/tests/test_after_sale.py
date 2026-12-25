@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 from itertools import count
 from pathlib import Path
 from threading import Barrier
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -23,6 +24,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response as HTTPResponse
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
+from test_account_deletion import wait_until_blocking
 from test_cash import cash_headers, sign_in
 from test_checkout import (
     add_code,
@@ -68,6 +70,7 @@ from tori.models import (
     OrderHistory,
     OrderLine,
     OrderUnit,
+    Refund,
     ReturnPhoto,
     Service,
     TradeIn,
@@ -1219,6 +1222,28 @@ def test_the_credit_stays_while_a_bike_bought_with_it_is_kept(shop: Shop) -> Non
     assert credit_order(credit) is None
 
 
+def test_an_accessory_that_is_kept_does_not_keep_the_credit(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    _, part = test_checkout.measured_fit(sku, stores[0])
+    pay_request(
+        buyer,
+        part,
+        1,
+        pickup_store_id=stores[0],
+        pickup_slot_id=pickup_slot(stores[0]),
+    )
+    credit = quoted_credit(sku, stores[0], 2_000_000)
+    order_id = credit_purchase(buyer, sku, stores[0], credit)
+    capture(order_id)
+    collect_checked(admin, order_id)
+    units = buyer.get(f"/api/orders/{order_id}").json()["units"]
+    assert sorted(unit["net_minor"] for unit in units) == [100_000, 4_500_125]
+    bike = next(i for i, unit in enumerate(units) if unit["net_minor"] > 100_000)
+    assert return_unit(buyer, admin, order_id, bike) == 4_500_125
+    # The accessory was paid in full, so nothing the credit paid for is left.
+    assert credit_order(credit) is None
+
+
 def revision_of(trade_in_id: UUID) -> int:
     with Session(database_engine()) as db:
         return db.get_one(TradeIn, trade_in_id).revision
@@ -1468,6 +1493,52 @@ def test_a_credit_whose_old_bike_the_store_has_cannot_be_declined(shop: Shop) ->
         {"code": "trade_in_received"},
     )
     assert mine() == before
+
+
+def test_a_credit_whose_old_bike_the_store_has_is_never_quoted_lower(
+    shop: Shop,
+) -> None:
+    buyer, admin, sku, stores = shop
+    credit, _, second = bought_again(shop)
+    cancel(buyer, second)
+    # Without the old bike a quote still moves both ways.
+    at_home = quoted_credit(sku, stores[0], 2_000_000)
+
+    def decide(
+        client: TestClient, row: UUID, action: str, credit_vnd: int | None = None
+    ) -> tuple[int, dict[str, Any]]:
+        answer = client.post(
+            f"/api/admin/trade-ins/{row}/{action}",
+            headers=headers,
+            json={"revision": revision_of(row), "credit_vnd": credit_vnd},
+        )
+        return answer.status_code, answer.json()
+
+    def credit_vnd() -> int | None:
+        with Session(database_engine()) as db:
+            return db.get_one(TradeIn, credit).credit_vnd
+
+    with TestClient(app, base_url=origin, client=(f"low-{sku}", 5000)) as desk:
+        staff_login(desk, stores[0])
+        for client in (desk, admin):
+            for lower in (1, 1_999_999):
+                status, body = decide(client, credit, "quote", lower)
+                assert (status, body.get("detail")) == (
+                    409,
+                    {"code": "trade_in_received_lower"},
+                )
+        assert credit_vnd() == 2_000_000
+        assert decide(admin, at_home, "quote", 1)[0] == 200
+        assert decide(desk, credit, "quote", 2_000_000)[0] == 200
+        assert decide(desk, credit, "quote", 3_000_000)[0] == 200
+        assert credit_vnd() == 3_000_000
+        # From the limit on, the higher amount still waits for an administrator.
+        assert decide(desk, credit, "quote", 30_000_000)[0] == 200
+        assert credit_vnd() == 3_000_000
+        assert decide(admin, credit, "approve")[0] == 200
+        assert credit_vnd() == 30_000_000
+        # Neither may a lower amount be sent up for approval.
+        assert decide(desk, credit, "quote", 20_000_000)[0] == 409
 
 
 def test_an_order_that_ended_before_pickup_did_not_bring_the_old_bike(
@@ -1958,6 +2029,67 @@ def test_no_new_words_on_the_trade_in_of_a_deleted_account(shop: Shop) -> None:
         assert late.json()["detail"]["code"] == "trade_in_closed"
 
 
+def test_a_credit_that_comes_back_after_the_request_blocks_the_deletion(
+    shop: Shop,
+) -> None:
+    buyer, admin, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 2_000_000)
+    # Not one of these: the old bike is still at home.
+    quoted_credit(sku, stores[0], 1_000_000)
+    order_id = credit_purchase(buyer, sku, stores[0], credit)
+    capture(order_id)
+    collect_checked(admin, order_id)
+
+    def ask() -> None:
+        assert buyer.post("/api/me/deletion", headers=headers).status_code == 200
+
+    def reasons() -> list[str]:
+        with Session(database_engine()) as db:
+            return blockers(db, db.get_one(User, buyer_id(sku)))
+
+    def confirm() -> tuple[int, object]:
+        with Session(database_engine()) as db:
+            request = db.scalars(
+                select(AccountDeletion.id).where(
+                    AccountDeletion.user_id == buyer_id(sku),
+                    AccountDeletion.withdrawn_at.is_(None),
+                )
+            ).one()
+        answer = admin.post(
+            f"/api/admin/account-deletions/{request}/confirm", headers=headers
+        )
+        return answer.status_code, answer.json()["detail"] if answer.content else None
+
+    ask()
+    assert reasons() == ["waiting_points"]
+    assert return_unit(buyer, admin, order_id, 0, "faulty") == 4_500_125
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(Refund).where(Refund.order_id == order_id).values(status="succeeded")
+        )
+    assert confirm() == (
+        409,
+        {"code": "deletion_blocked", "reasons": ["trade_in_credit"]},
+    )
+    # A credit nobody can use any more holds nothing up.
+    with Session(database_engine()) as db, db.begin():
+        row = db.get_one(TradeIn, credit)
+        kept, row.expires_at = row.expires_at, database_time(db)
+    assert reasons() == []
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(TradeIn, credit).expires_at = kept
+    assert reasons() == ["trade_in_credit"]
+    # Asking again is done with the credit in sight, so it gives the credit up.
+    withdrawn = buyer.delete("/api/me/deletion", headers=headers)
+    assert withdrawn.status_code == 204, withdrawn.text
+    [mine] = [
+        row for row in buyer.get("/api/me/trade-ins").json() if row["received_order_id"]
+    ]
+    assert mine["usable"] is True
+    ask()
+    assert confirm() == (204, None)
+
+
 def test_the_export_tells_what_the_order_page_tells_about_the_old_bike(
     shop: Shop,
 ) -> None:
@@ -2013,6 +2145,32 @@ def test_two_orders_cannot_spend_one_credit(shop: Shop) -> None:
         results = [pool.submit(hold), pool.submit(place)]
         assert sorted(result.result(timeout=30) for result in results) == [201, 409]
     assert credit_order(credit) is not None
+
+
+def test_an_order_waits_for_a_change_of_the_credit_it_wants(shop: Shop) -> None:
+    buyer, _, sku, stores = shop
+    credit = quoted_credit(sku, stores[0], 1_000_000)
+    body = pay_request(
+        buyer,
+        sku,
+        1,
+        pickup_store_id=stores[0],
+        pickup_slot_id=pickup_slot(stores[0]),
+        trade_in_id=str(credit),
+    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with Session(database_engine()) as db, db.begin():
+            row = db.get_one(TradeIn, credit, with_for_update=True)
+            placed = pool.submit(
+                buyer.post, "/api/orders", headers=cash_headers("waits"), json=body
+            )
+            wait_until_blocking(db)
+            row.credit_vnd = 900_000
+            row.revision += 1
+        answer = placed.result(timeout=30)
+    # Without the lock the order pays with an amount the store has just lowered.
+    assert answer.status_code == 409, answer.text
+    assert credit_order(credit) is None
 
 
 @needs_decoder

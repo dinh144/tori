@@ -165,6 +165,7 @@ class CartView(BaseModel):
     revision: int
     server_time: datetime
     usd_rate: RateView | None = None
+    card_limit_vnd: int = charge_maximum
     lines: list[CartItem]
     services: list[CartServiceView] = Field(default_factory=list)
 
@@ -941,7 +942,7 @@ def project_checkout(
     validate_targets(db, checkout, cart)
     snapshot = cart_view(db, cart)
     now = snapshot.server_time
-    rate = checkout_rate(db, data, now)
+    rate = checkout_rate(db, data, snapshot, now)
     if payer is not None:
         limit_open_orders(db, payer, cart)
     services = service_offers(db, snapshot, data, rate)
@@ -1163,7 +1164,7 @@ def quote_rate(db: Database, locale: str, now: datetime) -> ExchangeRate | None:
 
 
 def checkout_rate(
-    db: Database, data: QuoteRequest, now: datetime
+    db: Database, data: QuoteRequest, cart: CartView, now: datetime
 ) -> ExchangeRate | None:
     if data.payment_method == "bank_transfer":
         if bank_account() is None:
@@ -1172,6 +1173,12 @@ def checkout_rate(
     if data.payment_method is not None:
         if not cash_enabled():
             raise conflict("cash_disabled")
+        return None
+    # Deposits and the cash that follows them are only in VND, in either language.
+    # shortcut: a fee or service that alone lifts the total past the limit stays in USD.
+    if sum(item.quantity * (item.unit_vnd or 0) for item in cart.lines) > (
+        charge_maximum
+    ):
         return None
     return quote_rate(db, data.locale, now)
 
@@ -1515,9 +1522,7 @@ def quote_view(
         + fee_minor
         + sum(row.net_minor for row in services)
     )
-    currency: Literal["VND", "USD"] = (
-        "USD" if data.locale == "en" and data.payment_method is None else "VND"
-    )
+    currency: Literal["VND", "USD"] = "VND" if rate is None else "USD"
     deposit_minor = 0
     if data.payment_method is None:
         if currency == "VND" and deposit_for(total) > charge_maximum:

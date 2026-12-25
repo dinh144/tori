@@ -29,7 +29,7 @@ interface Order {
   placed_at?: string | null;
   currency: Currency;
   total_minor: number;
-  payment_status: "unpaid" | "checking" | "deposit_paid" | "paid" | "no_charge" | "refunded";
+  payment_status: "unpaid" | "checking" | "deposit_paid" | "paid" | "no_charge" | "partly_refunded" | "refunded";
   fee_minor: number;
   discount_minor: number;
   reward_points?: number;
@@ -58,7 +58,7 @@ interface Order {
 const copy = {
   vi: {
     resume: "Tiếp tục thanh toán bằng thẻ",
-    paymentStatus: { unpaid: ["Chưa trả", ""], checking: ["Đang kiểm tra thanh toán", "Chờ hệ thống xác nhận; không thanh toán lại."], deposit_paid: ["Đã đặt cọc bằng thẻ, phần còn lại trả tại cửa hàng", ""], paid: ["Đã trả", "Bạn không cần thanh toán thêm cho đơn này."], no_charge: ["Không cần trả", "Đơn hàng này không yêu cầu thanh toán."], refunded: ["Đã hoàn tiền", "Khoản tiền đã được hoàn."] },
+    paymentStatus: { unpaid: ["Chưa trả", ""], checking: ["Đang kiểm tra thanh toán", "Chờ hệ thống xác nhận; không thanh toán lại."], deposit_paid: ["Đã đặt cọc bằng thẻ, phần còn lại trả tại cửa hàng", ""], paid: ["Đã trả", "Bạn không cần thanh toán thêm cho đơn này."], no_charge: ["Không cần trả", "Đơn hàng này không yêu cầu thanh toán."], partly_refunded: ["Đã hoàn một phần", "Số tiền đã hoàn nằm ở mục Hoàn tiền bên dưới."], refunded: ["Đã hoàn tiền", "Khoản tiền đã được hoàn."] },
     paymentCard: "Nếu bạn chưa trả, bấm Tiếp tục thanh toán bằng thẻ. Đừng đặt lại đơn hàng.", paymentClosed: "Bạn không cần trả gì cho đơn này.",
     pendingPayment: "Chưa xác nhận đã thanh toán. Đừng đặt lại đơn hàng.",
     title: "Chi tiết đơn hàng", unavailable: "Không thể mở đơn hàng. Nếu đơn thuộc tài khoản của bạn, hãy đăng nhập. Nếu bạn mua không cần tài khoản, hãy tìm lại đơn bằng email đã đặt và mã đơn hàng trong địa chỉ trang này.", find: "Tìm đơn hàng mua không cần tài khoản", refresh: "Cập nhật trạng thái", reference: "Mã đơn hàng", details: "Xem chi tiết đơn hàng", total: "Tổng đơn hàng", fee: "Phí giao hàng", discount: "Giảm giá", rewards: "Giảm từ điểm thưởng", offerPoints: "Điểm thêm từ ưu đãi", tradeIn: "Trừ khoản thu cũ", goods: "Sản phẩm", pickup: "Nhận tại cửa hàng", shipments: "Giao hàng", transfers: "Chuyển hàng", workshop: "Lịch xưởng", refunds: "Hoàn tiền", promise: "Dự kiến", tracking: "Mã vận đơn", choose: "Chọn giờ nhận hàng", book: "Đặt giờ nhận", retry: "Không thể đặt giờ này. Hãy kiểm tra lại trạng thái và chọn giờ khác.", noSlots: "Chưa có giờ nhận hàng.", payment: "Chưa xác nhận đã thanh toán. Không thanh toán lại cho cùng đơn hàng.",
@@ -66,7 +66,7 @@ const copy = {
   },
   en: {
     resume: "Resume card payment",
-    paymentStatus: { unpaid: ["Not paid", ""], checking: ["Payment being checked", "Wait for confirmation; do not pay again."], deposit_paid: ["Deposit paid by card, the rest is due at the store", ""], paid: ["Paid", "No further payment is needed for this order."], no_charge: ["No payment needed", "This order does not require payment."], refunded: ["Refunded", "The money has been refunded."] },
+    paymentStatus: { unpaid: ["Not paid", ""], checking: ["Payment being checked", "Wait for confirmation; do not pay again."], deposit_paid: ["Deposit paid by card, the rest is due at the store", ""], paid: ["Paid", "No further payment is needed for this order."], no_charge: ["No payment needed", "This order does not require payment."], partly_refunded: ["Partly refunded", "The refunded amount is under Refunds below."], refunded: ["Refunded", "The money has been refunded."] },
     paymentCard: "If you have not paid, click Resume card payment. Do not place another order.", paymentClosed: "You do not need to pay anything for this order.",
     pendingPayment: "Payment is not confirmed. Do not place another order.",
     title: "Order details", unavailable: "Could not open this order. If it belongs to your account, sign in. If you ordered without an account, find it again with your email address and the order ID in this page's address.", find: "Find a guest order", refresh: "Refresh status", reference: "Order reference", details: "View order details", total: "Order total", fee: "Delivery fee", discount: "Discount", rewards: "Points discount", offerPoints: "Extra points from your offer", tradeIn: "Trade-in credit", goods: "Items", pickup: "Store pickup", shipments: "Shipments", transfers: "Store transfers", workshop: "Workshop appointments", refunds: "Refunds", promise: "Estimated", tracking: "Tracking number", choose: "Choose a pickup time", book: "Book pickup", retry: "Could not book this time. Check the current status and choose another time.", noSlots: "No pickup times are available.", payment: "Payment is not confirmed. Do not repay the same order.",

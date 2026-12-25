@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 from uuid import uuid4
 
 import httpx
@@ -79,6 +79,19 @@ def test_a_product_names_itself_in_a_link_preview(
             assert "<script>" not in tags(f"bikes/{bike}")
         finally:
             db.execute(update(ProductTranslation).where(vietnamese).values(name=before))
+            db.commit()
+
+        named = update(Product).where(Product.slug == bike)
+        odd = 'a"><b>&'
+        try:
+            db.execute(named.values(slug=odd))
+            db.commit()
+            address = "https://tori.test/bikes/a&quot;&gt;&lt;b&gt;&amp;"
+            assert f'property="og:url" content="{address}"' in tags(
+                f"bikes/{quote(odd)}"
+            )
+        finally:
+            db.execute(update(Product).where(Product.slug == odd).values(slug=bike))
             db.commit()
 
 

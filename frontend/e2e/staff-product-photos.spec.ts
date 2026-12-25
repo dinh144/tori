@@ -39,7 +39,10 @@ test("product photos upload, reorder, edit alt text, and retire by keyboard", as
   await page.getByLabel("Tệp ảnh").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: png });
   await page.getByLabel("Mô tả ảnh tiếng Việt").first().fill("Khung xe");
   await page.getByLabel("Mô tả ảnh tiếng Anh").first().fill("Bike frame");
-  await page.getByRole("button", { name: "Tải ảnh lên" }).press("Enter");
+  const send = page.getByRole("button", { name: "Tải ảnh lên" });
+  // A key on a button that is still switched off does nothing, and `press` does not wait for it.
+  await expect(send).toBeEnabled();
+  await send.press("Enter");
   const second = page.getByRole("form", { name: "Ảnh 2" });
   await expect(second.getByRole("img", { name: "Khung xe" })).toBeVisible();
   await second.getByRole("button", { name: "Đưa lên" }).press("Enter");
@@ -66,6 +69,21 @@ test("product photos upload, reorder, edit alt text, and retire by keyboard", as
     await painted(page);
     await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
   }
+});
+
+test("a photo picked before the gallery has loaded is kept", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/products/road-bike/photos", async (route) => { await held; await route.fulfill({ json: [] }); });
+  await page.goto("/admin/products/road-bike/photos");
+  await page.getByLabel("Tệp ảnh").setInputFiles({ name: "early.png", mimeType: "image/png", buffer: Buffer.from("early") });
+  await expect(page.getByRole("group", { name: "early.png" })).toBeVisible();
+  const send = page.getByRole("button", { name: "Tải ảnh lên" });
+  await expect(send).toBeDisabled();
+  answer();
+  await expect(send).toBeEnabled();
+  await expect(page.getByRole("group", { name: "early.png" })).toBeVisible();
 });
 
 test("several photos go one after another, wait for a busy server and keep a failed file", async ({ page }, info) => {

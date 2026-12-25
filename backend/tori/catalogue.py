@@ -10,10 +10,12 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, JsonValue
 from sqlalchemy import Select, func, or_, select
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import InstrumentedAttribute, defer
 
-from tori.availability import sellable_quantity
+from tori.availability import StoreCode, sellable_quantity
 from tori.db import Database
+from tori.discounts import charge_maximum
 from tori.models import (
     Bike,
     ExchangeRate,
@@ -28,7 +30,6 @@ from tori.models import (
     Variant,
 )
 from tori.popularity import popularity
-from tori.public_stock import StoreCode
 from tori.rates import charge_minor, database_time, latest_rate, local_time
 
 router = APIRouter()
@@ -109,6 +110,7 @@ class BikeDetail(BaseModel):
     revision: int
     specs: dict[str, Any]
     usd_rate: RateView | None
+    card_limit_vnd: int = charge_maximum
     variants: list[VariantView]
     media: MediaView | None
     photos: list["PublicPhoto"]
@@ -221,7 +223,13 @@ def media_view(row: ProductMedia | None) -> MediaView | None:
 
 def catalogue_poster(product: Product, finish: str | None = None) -> str | None:
     """The first photo of the source record, one of this colour if it names colours."""
-    listed = product.provenance.get("photos")
+    return source_poster(product.provenance, finish)
+
+
+def source_poster(
+    provenance: dict[str, JsonValue], finish: str | None = None
+) -> str | None:
+    listed = provenance.get("photos")
     if not isinstance(listed, list):
         return None
     photos = [photo for photo in listed if isinstance(photo, dict)]
@@ -234,8 +242,8 @@ def catalogue_poster(product: Product, finish: str | None = None) -> str | None:
     return None
 
 
-def price_converted(product: Product) -> bool:
-    price = product.provenance.get("price")
+def price_converted(provenance: dict[str, JsonValue]) -> bool:
+    price = provenance.get("price")
     return isinstance(price, dict) and price.get("converted") is True
 
 
@@ -281,9 +289,20 @@ def list_catalogue(
         .limit(1)
         .scalar_subquery()
     )
+    # Not the whole source record and specs: they are four times what the cards need.
+    source = func.jsonb_build_object(
+        "brand",
+        Product.provenance["brand"],
+        "photos",
+        Product.provenance["photos"],
+        "price",
+        Product.provenance["price"],
+        type_=JSONB,
+    )
     query = (
         select(
             Product,
+            source,
             Bike.demo,
             ProductTranslation.name,
             label,
@@ -292,6 +311,7 @@ def list_catalogue(
             func.sum(on_shelf),
             func.array_agg(size_option.distinct()).filter(size_option != ""),
         )
+        .options(defer(Product.provenance), defer(Product.specs))
         .outerjoin(Bike, Product.bike_id == Bike.id)
         .join(ProductCategory, Product.category == ProductCategory.code)
         .join(ProductTranslation, ProductTranslation.product_id == Product.id)
@@ -337,25 +357,24 @@ def list_catalogue(
             category=product.category,
             category_name=category_name,
             name=name,
-            brand=brand
-            if isinstance(brand := product.provenance.get("brand"), str)
-            else None,
+            brand=brand if isinstance(brand := provenance.get("brand"), str) else None,
             demo=bool(demo),
             revision=product.revision,
             poster_path=photo_url(photo_id)
             if photo_id is not None
-            else catalogue_poster(product),
+            else source_poster(provenance),
             from_price_vnd=price,
             from_price_usd_minor=charge_minor(price, rate)
             if rate and price is not None
             else None,
-            price_converted=price_converted(product),
+            price_converted=price_converted(provenance),
             sizes=list(sizes or []),
             usd_rate=rate_view,
             available=stock,
         )
         for (
             product,
+            provenance,
             demo,
             name,
             category_name,
@@ -531,7 +550,7 @@ def share_tags(section: Literal["bikes", "gear"], slug: str, db: Database) -> Re
         f"<title>{name} | Tori</title>",
         f'<meta property="og:title" content="{name}" />',
         f'<meta property="og:description" content="{escape(about)}" />',
-        f'<meta property="og:url" content="{origin}/{address}/{product.slug}" />',
+        f'<meta property="og:url" content="{origin}/{address}/{escape(product.slug)}" />',
     ]
     # The shop's own picture comes last, for a reader that cannot open the first.
     for image in filter(None, (poster, "/og.png")):

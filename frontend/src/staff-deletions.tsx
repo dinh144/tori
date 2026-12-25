@@ -16,6 +16,7 @@ const reasons: Record<string, [string, string]> = {
   pending_refund: ["Còn khoản hoàn tiền chưa hoàn tất", "A refund is not finished"],
   workshop: ["Có lịch hẹn hoặc xe đang ở xưởng", "A workshop visit is booked or the bike is in the workshop"],
   waiting_points: ["Có điểm thưởng đang chờ, chưa dùng được", "Reward points are on hold and not usable yet"],
+  trade_in_credit: ["Khoản thu cũ quay lại sau khi khách gửi yêu cầu và vẫn dùng được, còn xe cũ thì cửa hàng đã nhận. Hãy báo khách dùng khoản này, hoặc rút yêu cầu rồi gửi lại để bỏ nó", "A trade-in credit came back after the request and is still usable, and the store has the old bike. Tell the customer to use it, or to withdraw the request and ask again to give it up"],
   staff_account: ["Đây là tài khoản nhân viên. Hãy đổi vai trò về khách hàng trước", "This is a staff account. Change its role to customer first"],
 };
 

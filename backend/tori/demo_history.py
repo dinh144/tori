@@ -255,13 +255,10 @@ def plan_history(
     riders: set[int] = set()
     plans: list[Plan] = []
     for method, wants, outcome in drafts:
-        free = [
-            number
-            for number in tastes
-            if bought[number] < orders_per_customer
-            # One bike each, so that its repairs and warranty tell one story.
-            and not (wants and number in riders)
-        ]
+        # One bike each, so that its repairs and warranty tell one story.
+        new = [number for number in tastes if not (wants and number in riders)]
+        # In a large history a bike may be the tenth order, which the shop still takes.
+        free = [number for number in new if bought[number] < orders_per_customer] or new
         customer = rng.choices(free, [keen[number] for number in free])[0]
         bought[customer] += 1
         taste = tastes[customer]

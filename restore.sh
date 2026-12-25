@@ -32,22 +32,35 @@ database=$2
 if [[ $2 == --live ]]; then database=restore_$stamp; fi
 
 unpacked=$(mktemp -d -- "$state/.restore.XXXXXX")
+created=
 stopped=()
 cleanup() {
     local status=$?
     if (( ${#stopped[@]} )); then
         compose start "${stopped[@]}" || echo 'Could not start the site again; check service logs.' >&2
     fi
+    # Before any message: after a lost line, writing one fails and ends this function.
     rm -rf -- "$unpacked"
+    if (( status != 0 )) && [[ -n $created ]]; then
+        # A copy of every customer must not stay behind unnoticed.
+        compose exec -T postgres sh -ec 'PGPASSWORD="$POSTGRES_PASSWORD" dropdb -h 127.0.0.1 -U "$POSTGRES_USER" --if-exists --force -- "$1"' \
+            sh "$created" </dev/null || echo "Could not remove the unfinished copy $created." >&2
+        echo 'Not restored; the live database was not changed.' >&2
+    fi
     exit "$status"
 }
 trap cleanup EXIT
+# Without these an interrupted restore ends with status 0 and keeps its copy.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 tar -C "$unpacked" -xf "$backup" database.dump photos.tar
 
+compose exec -T postgres sh -ec 'PGPASSWORD="$POSTGRES_PASSWORD" createdb -h 127.0.0.1 -U "$POSTGRES_USER" --template=template0 -- "$1"' \
+    sh "$database" </dev/null
+created=$database
 compose exec -T postgres sh -ec '
-    export PGPASSWORD="$POSTGRES_PASSWORD" PGHOST=127.0.0.1 PGUSER="$POSTGRES_USER"
-    createdb --template=template0 -- "$1"
-    pg_restore --single-transaction --exit-on-error --dbname="$1"
+    PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" --single-transaction --exit-on-error --dbname="$1"
 ' sh "$database" < "$unpacked/database.dump"
 if [[ $2 != --live ]]; then
     echo "Restored into $2; the live database and the photos were not changed."
@@ -67,6 +80,7 @@ compose exec -T postgres sh -ec '
 ALTER DATABASE :"live" RENAME TO :"old";
 ALTER DATABASE :"new" RENAME TO :"live";
 SQL
+created=
 # The old database outlives the day too, so it must not name addresses either. The
 # release that used it can be older than one of these tables.
 compose exec -T postgres sh -ec '
@@ -76,4 +90,10 @@ SELECT format('TRUNCATE %I', name)
 FROM unnest(ARRAY['assistant_address_keys', 'assistant_daily_turns', 'login_limits']) AS name
 WHERE to_regclass(name) IS NOT NULL \gexec
 SQL
+if (( ${#stopped[@]} )); then compose start "${stopped[@]}"; fi
+stopped=()
+if ! compose up -d --no-deps --no-build --pull never --no-recreate --wait --wait-timeout 90 api; then
+    echo "The data was replaced, but the site does not answer; check docker logs. The replaced database is kept as before_$database." >&2
+    exit 1
+fi
 echo "Restored. The replaced database is kept as before_$database."
