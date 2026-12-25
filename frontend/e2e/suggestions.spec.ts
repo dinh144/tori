@@ -64,6 +64,26 @@ for (const [colorScheme, locale] of [["light", "vi"], ["dark", "en"]] as const) 
   });
 }
 
+test("late add-ons do not move the total or the way to pay", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/gear/fizik-kudo-mips");
+  await page.getByRole("button", { name: "Thêm vào giỏ (không lắp đặt)" }).click();
+  await expect(page.getByRole("button", { name: "Giỏ hàng (1)", exact: true })).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/cart/addons?*", async (route) => { await held; await route.fulfill({ json: mine.gear }); });
+  await page.goto("/cart");
+  const summary = page.getByRole("region", { name: "Tóm tắt" });
+  await expect(summary).toContainText("Tiếp tục thanh toán");
+  await page.waitForLoadState("load");
+  await page.evaluate(() => document.fonts.ready);
+  const place = () => page.evaluate(() => { const { x, y } = document.querySelector(".cart-summary")!.getBoundingClientRect(); return [x, y + scrollY].map(Math.round); });
+  const before = await place();
+  answer();
+  await expect(page.locator(".cart-addons").getByRole("listitem")).toHaveCount(2);
+  expect(await place()).toEqual(before);
+});
+
 test("a visitor who is not signed in sees the home page as before", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const answer = page.waitForResponse(/\/api\/me\/home/);

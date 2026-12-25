@@ -293,7 +293,7 @@ export function CartPage({ locale, currency }: Display) {
       <p>{text.noHold}</p>
     </WheelTop>
     <div className="cart-body">
-      <div><CartContents locale={locale} currency={currency} cards={cards} /><CartAddons locale={locale} currency={currency} /></div>
+      <div><CartContents locale={locale} currency={currency} cards={cards} /></div>
       {cart && (lines.length > 0 || cart.services.length > 0) && <section className="cart-summary" aria-labelledby="summary-heading">
         <h2 id="summary-heading">{vi ? "Tóm tắt" : "Summary"}</h2>
         <dl>
@@ -310,6 +310,8 @@ export function CartPage({ locale, currency }: Display) {
         </div>}
         <small>{vi ? "Tổng cuối cùng hiện ra trước khi bạn trả tiền." : "You see the final total before you pay."}</small>
       </section>}
+      {/* Last: it arrives after the cart, and must not push the total away. */}
+      <CartAddons locale={locale} currency={currency} />
     </div>
   </section>;
 }
