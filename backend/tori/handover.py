@@ -10,8 +10,8 @@ from pydantic import (
     StringConstraints,
     ValidationError,
 )
-from sqlalchemy import Select, func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import Exists, Select, func, select, update
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from tori.admin_audit import audit_change
 from tori.catalogue import (
@@ -122,6 +122,12 @@ def swap(db: Session, order: Order, unit: OrderUnit) -> OrderHistory | None:
     )
 
 
+def handed(db: Session, order: Order, unit: OrderUnit) -> datetime | None:
+    """When the customer got this very item: by the exchange, or with the order."""
+    exchange = swap(db, order, unit)
+    return exchange.recorded_at if exchange else received(db, order, unit)
+
+
 def revision(db: Session, order: Order, unit: OrderUnit, line: OrderLine) -> int | None:
     swapped_in = swap(db, order, unit)
     if swapped_in is not None and swapped_in.details:
@@ -155,18 +161,19 @@ def last_serial(db: Session, unit_id: UUID) -> FrameSerial | None:
     )
 
 
-def pending(db: Session, unit_id: UUID) -> bool:
+def returning(unit_id: UUID | InstrumentedAttribute[UUID]) -> Exists:
     return (
-        db.scalar(
-            select(ReturnClaim.id).where(
-                ReturnClaim.unit_id == unit_id,
-                ReturnClaim.status.in_(
-                    ["requested", "approved", "received", "completed"]
-                ),
-            )
+        select(ReturnClaim.id)
+        .where(
+            ReturnClaim.unit_id == unit_id,
+            ReturnClaim.status.in_(["requested", "approved", "received", "completed"]),
         )
-        is not None
+        .exists()
     )
+
+
+def pending(db: Session, unit_id: UUID) -> bool:
+    return bool(db.scalar(select(returning(unit_id))))
 
 
 def available(db: Session, order: Order, unit: OrderUnit) -> bool:
@@ -486,7 +493,7 @@ def cards(db: Session, order: Order, active: bool) -> list[dict[str, Any]]:
         .where(OrderLine.order_id == order.id, OrderLine.size.is_not(None))
         .order_by(OrderLine.id, OrderUnit.ordinal)
     ):
-        when = received(db, order, bike)
+        when = handed(db, order, bike)
         if when and (not active or bike.disposition == "active"):
             result.append(card(db, order, bike, line, when))
     return result

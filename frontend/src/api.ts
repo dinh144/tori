@@ -99,11 +99,11 @@ export const getGear = (kind: GearKind, locale: Locale, signal: AbortSignal, fil
   request<GearCard[]>("/products", locale, signal, { kind, limit: "100", ...filters });
 
 /** Every product of every kind, page by page. */
-export async function getProducts(locale: Locale, signal: AbortSignal) {
+export async function getProducts(locale: Locale, signal: AbortSignal, filters?: Record<string, string>) {
   const products: ProductCard[] = [];
   let page: ProductCard[];
   do {
-    page = await request<ProductCard[]>("/products", locale, signal, { limit: "100", offset: String(products.length) });
+    page = await request<ProductCard[]>("/products", locale, signal, { ...filters, limit: "100", offset: String(products.length) });
     products.push(...page);
   } while (page.length === 100);
   return products;
@@ -111,6 +111,10 @@ export async function getProducts(locale: Locale, signal: AbortSignal) {
 
 export const getGearDetail = (slug: string, locale: Locale, signal: AbortSignal) =>
   request<GearDetail>(`/products/${encodeURIComponent(slug)}`, locale, signal);
+
+/** Tells the shop that a product page was opened, for the popular sort. No cookie goes along. */
+export const countView = (slug: string) =>
+  void fetch(`/api/products/${encodeURIComponent(slug)}/view`, { method: "POST", credentials: "omit" }).catch(() => {});
 
 export interface CartLine {
   bike_unit_id: string | null;

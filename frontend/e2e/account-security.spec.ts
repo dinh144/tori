@@ -289,7 +289,11 @@ test("the privacy page is reached from every page and fits", async ({ page }, in
     await page.goto("/support");
     await page.getByRole("contentinfo").getByRole("link", { name: locale === "vi" ? "Quyền riêng tư" : "Privacy" }).click();
     await expect(page.getByRole("heading", { level: 1, name: locale === "vi" ? "Quyền riêng tư" : "Privacy" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(4);
+    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(5);
+    // Every use of a customer's own data to suggest something stands in one place.
+    const personal = page.getByRole("heading", { level: 2, name: locale === "vi" ? "Dùng dữ liệu để gợi ý cho bạn" : "Using data to suggest things to you" }).locator("..");
+    for (const use of locale === "vi" ? ["Gợi ý mua thêm:", "Ưu đãi điểm cá nhân:", "Ngày bảo dưỡng tới", "hai nút tắt riêng"] : ["Suggestions:", "Personal point offers:", "next service date", "two separate switches"]) await expect(personal).toContainText(use);
+    await expect(page.getByRole("article")).toContainText(locale === "vi" ? "mô tả và ảnh xe cũ khi hỏi thu cũ" : "the description and photos of an old bike you want to trade in");
     await expect(page.getByText(locale === "vi" ? "Mã tham chiếu thanh toán do nhân viên nhập được giữ nguyên để tra lại khoản tiền." : "Payment references typed by staff stay as they are, so that money can be traced.")).toBeVisible();
     // A review can carry a name its author chose: say what happens to it.
     await expect(page.getByRole("listitem").filter({ hasText: locale === "vi" ? "Tên hiển thị của đánh giá bị xóa cùng tài khoản" : "The display name of a review is removed with the account" }))

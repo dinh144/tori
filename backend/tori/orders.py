@@ -77,6 +77,7 @@ from tori.models import (
     Variant,
     WorkshopDay,
 )
+from tori.point_offers import reserve_offer
 from tori.rates import database_time, local_time
 from tori.rewards import reserve_rewards, sync_rewards
 from tori.stripe_request import session_request, stripe_ready
@@ -596,7 +597,15 @@ def start_order(
         delivery_day=offered.server_time.astimezone(local_time).date(),
         trade_in_vnd=credit.credit_vnd if credit is not None else None,
     )
-    omit = {"server_time", "rate_stale", "fulfilment", "quote_id", "expires_at"}
+    omit = {
+        "server_time",
+        "rate_stale",
+        "fulfilment",
+        "quote_id",
+        "expires_at",
+        "delivery_estimates",
+        "point_offer",
+    }
     if (
         offered.model_dump(exclude=omit) != latest.model_dump(exclude=omit)
         or any(
@@ -675,6 +684,8 @@ def start_order(
     if version is not None:
         assert checkout.user_id is not None
         reserve_rewards(db, checkout.user_id, order, offered.reward_points)
+        if offered.point_offer is not None:
+            reserve_offer(db, checkout.user_id, order, offered.point_offer)
     if credit is not None:
         credit.order_id = order.id
         credit.revision += 1

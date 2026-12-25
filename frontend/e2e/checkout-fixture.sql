@@ -90,3 +90,31 @@ CROSS JOIN (VALUES
     ('', 20000, interval '-1 day', interval '200 days'),
     (':waiting', 12990, interval '5 days', interval '370 days')
 ) AS lot(name, points, usable, expires);
+
+-- One customer per browser size whose bike was last in the workshop 300 days ago.
+WITH customer AS (
+    INSERT INTO users (id, email, password_hash, role, email_verified_at)
+    SELECT gen_random_uuid(), 'offers-' || size || '@example.test', password_hash, 'customer', now()
+    FROM users CROSS JOIN (VALUES ('desktop'), ('phone')) AS sizes(size)
+    WHERE email = 'aftercare-staff@example.test'
+    RETURNING id
+), visit AS (
+    INSERT INTO bookings (id, service_code, service_revision, name, store_id, day, starts_at, ends_at, completed_at, state, gross_minor, discount_minor, net_minor, policy)
+    SELECT customer.id, 'ride-ready', 1, 'Fixture', day.store_id, day.day, now() - interval '300 days', now() - interval '300 days' + interval '1 hour', now() - interval '300 days', 'completed', 0, 0, 0, '{}'
+    FROM customer CROSS JOIN (SELECT store_id, day FROM workshop_days ORDER BY store_id, day LIMIT 1) AS day
+    RETURNING id
+)
+INSERT INTO assessments (booking_id, principal, request_key, request_data, response_data)
+SELECT id, id, 'offers-fixture', '{}', '{}' FROM visit;
+
+-- Two slow goods per browser size for the price suggestions: all their stock came 200 days ago, from the demo history.
+INSERT INTO users (id, email, password_hash, role)
+SELECT gen_random_uuid(), 'e2e-kho@demo-activity.test', password_hash, 'customer'
+FROM users WHERE email = 'aftercare-staff@example.test';
+INSERT INTO desk_stock_movements (store_id, variant_id, lot, revision, actor_id, action, delta, reason, recorded_at)
+SELECT inventory.store_id, variants.id, inventory.lot, inventory.revision, users.id, 'receive', inventory.on_hand, 'Dữ liệu demo: nhập hàng mẫu', now() - interval '200 days'
+FROM inventory JOIN variants ON variants.id = inventory.variant_id JOIN users ON users.email = 'e2e-kho@demo-activity.test'
+WHERE variants.sku IN (
+    'TORI-RAPHA-WOMENS-CORE-BIB-SHORTS-1', 'TORI-GIANT-ULTRA-LIGHT-PEDALS-1',
+    'TORI-CASTELLI-ENTRATA-2-BIBSHORT-1', 'TORI-GIANT-TRANSFER-LONG-SLEEVE-JERSEY-1'
+);

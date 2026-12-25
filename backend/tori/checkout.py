@@ -23,6 +23,7 @@ from tori.auth import (
 from tori.availability import sellable_quantity
 from tori.catalogue import RateView
 from tori.db import Database
+from tori.delivery_estimate import StoreEstimate, estimate
 from tori.discounts import (
     AppliedCode,
     DiscountTerms,
@@ -60,6 +61,7 @@ from tori.models import (
     unverified_lot,
 )
 from tori.models import Session as LoginSession
+from tori.point_offers import CustomerOffer, fitting_offer
 from tori.rates import charge_minor, database_time, latest_rate, local_time
 from tori.rewards import active_rule, balance, earned_points, reward_value
 from tori.trade_in_credit import usable_trade_in
@@ -266,6 +268,10 @@ class CheckoutOffer(BaseModel):
 class QuoteView(CheckoutOffer):
     quote_id: UUID
     expires_at: datetime
+    # What the customer was shown. Later deliveries change it, never the quote.
+    delivery_estimates: list[StoreEstimate] = Field(default_factory=list)
+    # Extra points this order takes; placing it fails when the offer is gone.
+    point_offer: CustomerOffer | None = None
 
 
 class PreviewView(CheckoutOffer):
@@ -995,8 +1001,38 @@ def create_quote(
         )
         db.add(quote)
         db.flush()
+        now = snapshot.server_time
+        today = now.astimezone(local_time).date()
+        planned = {row.store_id: row.promised_on for row in offer.delivery_routes}
         view = QuoteView(
-            **offer.model_dump(), quote_id=quote.id, expires_at=quote.expires_at
+            **offer.model_dump(),
+            quote_id=quote.id,
+            expires_at=quote.expires_at,
+            delivery_estimates=[
+                StoreEstimate(
+                    store_id=route.store_id,
+                    **estimate(
+                        db, route, planned[route.store_id], today, now
+                    ).model_dump(),
+                )
+                for route in delivery_routes(db, data.delivery_locality)
+                if route.store_id in planned
+            ],
+            point_offer=fitting_offer(
+                db,
+                checkout.user_id,
+                {service.service for service in offer.services},
+                earned_points(
+                    1,
+                    offer.total_minor
+                    - offer.fee_minor
+                    - sum(service.net_minor for service in offer.services),
+                    db.get(ExchangeRate, offer.rate_id) if offer.rate_id else None,
+                ),
+                now,
+            )
+            if checkout.user_id is not None and offer.reward_rule_version is not None
+            else None,
         )
         quote.snapshot = {
             "principal": str(checkout.user_id or checkout.guest_id),

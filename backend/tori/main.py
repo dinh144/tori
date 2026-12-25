@@ -33,6 +33,7 @@ from tori.catalogue import router as catalogue_router
 from tori.checkout import router as checkout_router
 from tori.db import database_engine
 from tori.delivery_trips import router as delivery_trips_router
+from tori.demand_forecast import router as demand_forecast_router
 from tori.errors import unprocessable
 from tori.exchange import ExchangeRateApi
 from tori.fit import router as fit_router
@@ -43,10 +44,14 @@ from tori.hardware_fit import router as hardware_fit_router
 from tori.held_refunds import router as held_refunds_router
 from tori.journal import router as journal_router
 from tori.launch import router as launch_router
+from tori.maintenance import router as maintenance_router
 from tori.order_access import router as order_access_router
 from tori.orders import expire_due
 from tori.orders import router as orders_router
 from tori.payments import router as payments_router
+from tori.point_offers import router as point_offers_router
+from tori.popularity import router as popularity_router
+from tori.price_suggestions import router as price_suggestions_router
 from tori.pricing_api import router as pricing_router
 from tori.product_photos import router as photo_router
 from tori.public_stock import router as public_stock_router
@@ -61,6 +66,7 @@ from tori.setups import router as setups_router
 from tori.size_exchange import expire_exchanges
 from tori.staff_desk import router as staff_desk_router
 from tori.staff_operations import router as staff_operations_router
+from tori.suggestions import router as suggestions_router
 from tori.support import router as support_router
 from tori.warranty import router as warranty_router
 
@@ -116,6 +122,7 @@ app.include_router(admin_router, prefix="/api")
 app.include_router(photo_router, prefix="/api")
 app.include_router(admin_csv_router, prefix="/api")
 app.include_router(catalogue_router, prefix="/api")
+app.include_router(popularity_router, prefix="/api")
 app.include_router(public_stock_router, prefix="/api")
 app.include_router(fit_router, prefix="/api")
 app.include_router(hardware_fit_router, prefix="/api")
@@ -126,6 +133,7 @@ app.include_router(setups_router, prefix="/api")
 app.include_router(orders_router, prefix="/api")
 app.include_router(fulfilment_router, prefix="/api")
 app.include_router(pricing_router, prefix="/api")
+app.include_router(price_suggestions_router, prefix="/api")
 app.include_router(payments_router, prefix="/api")
 app.include_router(aftercare_router, prefix="/api")
 app.include_router(return_photos_router, prefix="/api")
@@ -147,8 +155,12 @@ app.include_router(handover_router, prefix="/api")
 app.include_router(journal_router, prefix="/api")
 app.include_router(launch_router, prefix="/api")
 app.include_router(rewards_router, prefix="/api")
+app.include_router(point_offers_router, prefix="/api")
 app.include_router(warranty_router, prefix="/api")
 app.include_router(after_sale_router, prefix="/api")
+app.include_router(maintenance_router, prefix="/api")
+app.include_router(demand_forecast_router, prefix="/api")
+app.include_router(suggestions_router, prefix="/api")
 
 
 @app.middleware("http")

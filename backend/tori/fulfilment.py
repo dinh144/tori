@@ -11,8 +11,17 @@ from starlette.routing import NoMatchFound
 
 from tori.admin_audit import audit_change
 from tori.auth import require_origin
-from tori.checkout import CartView, QuoteView, conflict, lock_guest, lock_login_user
+from tori.availability import sellable_quantity
+from tori.checkout import (
+    CartView,
+    QuoteView,
+    conflict,
+    lock_guest,
+    lock_login_user,
+    promised_date,
+)
 from tori.db import Database
+from tori.delivery_estimate import DeliveryEstimate, estimate, shipment_estimate
 from tori.models import (
     Appointment,
     Booking,
@@ -21,6 +30,7 @@ from tori.models import (
     DeliveryLocality,
     FitNotice,
     HardwareFitEvidence,
+    Inventory,
     Order,
     OrderClaim,
     OrderHistory,
@@ -28,13 +38,17 @@ from tori.models import (
     OrderUnit,
     Payment,
     PickupSlot,
+    PointClaim,
+    Product,
     Refund,
+    RewardEntry,
     Shipment,
     ShippingWeightBand,
     Store,
     TradeIn,
     Transfer,
     User,
+    Variant,
 )
 from tori.order_access import grant_cookie, has_grant
 from tori.orders import (
@@ -47,7 +61,7 @@ from tori.orders import (
     restore_stock,
     view,
 )
-from tori.rates import calendar_date, database_time
+from tori.rates import calendar_date, database_time, local_time
 from tori.rewards import sync_rewards
 from tori.trade_in_credit import require_old_bike, sync_trade_in
 from tori.workshop import (
@@ -72,6 +86,10 @@ class ShipmentView(BaseModel):
     shipped_at: datetime | None
     delivered_at: datetime | None
     cash_delivery_attempts: int
+
+
+class OrderShipmentView(ShipmentView):
+    estimate: DeliveryEstimate | None
 
 
 class TransferView(BaseModel):
@@ -206,10 +224,11 @@ class OrderDetail(BaseModel):
     discount_minor: int
     reward_points: int
     reward_minor: int
+    offer_points: int
     trade_in_minor: int
     trade_in_refusal: TradeInRefusal | None
     refunds: list["RefundView"]
-    shipments: list[ShipmentView]
+    shipments: list[OrderShipmentView]
     transfers: list[TransferView]
     lines: list[LineView]
     units: list[UnitView]
@@ -574,6 +593,19 @@ def record(
     sync_trade_in(db, order)
 
 
+def offer_points(db: Session, order_id: UUID) -> int:
+    """What a personal offer gives for this order, less what a return took back."""
+    given = db.scalar(select(PointClaim.points).where(PointClaim.order_id == order_id))
+    taken = db.scalar(
+        select(func.sum(RewardEntry.points)).where(
+            RewardEntry.order_id == order_id,
+            RewardEntry.kind == "reverse",
+            RewardEntry.source.startswith("offer:"),
+        )
+    )
+    return (given or 0) + int(taken or 0)
+
+
 def cancelled_orders(db: Session, order_ids: list[UUID]) -> set[UUID]:
     """The orders of which every item and visit was cancelled, none handed over.
 
@@ -683,6 +715,7 @@ def get_order(
             discount_minor=quote.discount_minor,
             reward_points=quote.reward_points,
             reward_minor=quote.reward_minor,
+            offer_points=offer_points(db, order.id),
             trade_in_minor=quote.trade_in_minor,
             trade_in_refusal=trade_in_refusal(db, order)
             if quote.trade_in_minor
@@ -695,7 +728,13 @@ def get_order(
                     .order_by(Refund.id)
                 )
             ],
-            shipments=[ShipmentView.model_validate(shipment) for shipment in shipments],
+            shipments=[
+                OrderShipmentView(
+                    **ShipmentView.model_validate(shipment).model_dump(),
+                    estimate=shipment_estimate(db, order, shipment, now),
+                )
+                for shipment in shipments
+            ],
             transfers=[TransferView.model_validate(transfer) for transfer in transfers],
             appointment=PickupView(
                 slot_id=appointment.slot_id,
@@ -787,6 +826,46 @@ def zones(db: Database) -> list[ZoneView]:
         )
         for route, name_vi, name_en in rows
     ]
+
+
+@router.get("/delivery-estimate")
+def product_estimate(sku: str, locality: str, db: Database) -> DeliveryEstimate | None:
+    """For one item ordered now; nothing when the shop cannot send it to this area."""
+    stocked = (
+        select(func.sum(sellable_quantity()))
+        .where(
+            Inventory.variant_id == Variant.id,
+            Inventory.store_id == DeliveryCoverage.store_id,
+        )
+        .correlate(Variant, Product, DeliveryCoverage)
+        .scalar_subquery()
+    )
+    routes = db.scalars(
+        select(DeliveryCoverage)
+        .join(DeliveryLocality)
+        .join(Variant, Variant.sku == sku)
+        .join(Product, Product.id == Variant.product_id)
+        .where(
+            DeliveryCoverage.locality == locality,
+            DeliveryCoverage.active,
+            DeliveryLocality.active,
+            stocked > 0,
+            select(ShippingWeightBand)
+            .where(
+                ShippingWeightBand.locality == locality,
+                ShippingWeightBand.active,
+                ShippingWeightBand.max_weight_grams >= Variant.weight_grams,
+            )
+            .exists(),
+        )
+    ).all()
+    if not routes:
+        return None
+    now = database_time(db)
+    today = now.astimezone(local_time).date()
+    # Checkout sends the item from the same store: the soonest one that has it.
+    route = min(routes, key=lambda row: (promised_date(today, row), row.store_id))
+    return estimate(db, route, promised_date(today, route), today, now)
 
 
 def locality_views(db: Database, rows: list[DeliveryLocality]) -> list[LocalityView]:
@@ -908,8 +987,17 @@ def stores(db: Database) -> list[StoreView]:
 def pickup_slots(store_id: int, db: Database) -> list[SlotView]:
     if store_id < 1 or store_id > 2_147_483_647:
         raise HTTPException(422, detail={"code": "unknown_store"})
-    rows = db.scalars(
-        select(PickupSlot)
+    taken = (
+        select(func.count())
+        .select_from(Appointment)
+        .where(
+            Appointment.slot_id == PickupSlot.id,
+            Appointment.state.in_(("held", "booked")),
+        )
+        .scalar_subquery()
+    )
+    rows = db.execute(
+        select(PickupSlot, taken)
         .where(
             PickupSlot.store_id == store_id,
             PickupSlot.starts_at > func.clock_timestamp(),
@@ -926,9 +1014,9 @@ def pickup_slots(store_id: int, db: Database) -> list[SlotView]:
             ends_at=slot.ends_at,
             closed=slot.closed,
             capacity=slot.capacity,
-            available=max(0, slot.capacity - occupied(db, slot.id)),
+            available=max(0, slot.capacity - count),
         )
-        for slot in rows
+        for slot, count in rows
     ]
 
 

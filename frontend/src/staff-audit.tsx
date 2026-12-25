@@ -22,6 +22,10 @@ const actions: Record<string, [string, string]> = {
   "launch.photo": ["Đổi ảnh mục bình chọn", "Change the photo of a voting item"],
   "launch.open": ["Mở bình chọn", "Open voting"],
   "launch.close": ["Đóng bình chọn", "Close voting"],
+  "reward.offer": ["Sửa ưu đãi điểm", "Edit point offer"],
+  "price.accept": ["Áp dụng giá đề xuất", "Accept suggested price"],
+  "price.dismiss": ["Bỏ qua đề xuất giá", "Dismiss price suggestion"],
+  "price.limits": ["Sửa giới hạn gợi ý giá", "Edit price suggestion limits"],
   "reward.rule": ["Sửa quy tắc điểm thưởng", "Edit reward rule"],
   "csv.import": ["Nhập tệp CSV", "Import CSV file"],
   "discount.code": ["Sửa mã giảm giá", "Edit discount code"],
@@ -146,7 +150,7 @@ export function StaffAudit({ locale }: { locale: Locale }) {
           {entry.order_id && <p>{vi ? "Đơn hàng" : "Order"}: <Link to={`/admin/orders/${entry.order_id}`}>{entry.order_id}</Link></p>}
           {entry.refund && <p>{vi ? "Hoàn tiền" : "Refund"}: {[formatPrice(entry.refund.amount_minor, locale, entry.refund.currency), entry.refund.reason].filter(Boolean).join(" · ")}</p>}
           {entry.store_id !== null && <p>{vi ? "Cửa hàng" : "Store"}: {store ? storeName(store, locale) : entry.store_id}</p>}
-          {entry.details?.new_vnd !== undefined && <p>{vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}{steps.map(([key, names]) => entry.details?.[key] && ` · ${names[vi ? 0 : 1]}`)}</p>}
+          {entry.details?.new_vnd !== undefined && <p>{entry.action === "price.accept" ? vi ? "Giá" : "Price" : vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}{steps.map(([key, names]) => entry.details?.[key] && ` · ${names[vi ? 0 : 1]}`)}</p>}
         </li>; })}
       </ul> : <Nothing next={vi ? "Đổi khoảng ngày hoặc bộ lọc rồi tìm lại." : "Change the dates or filters and search again."}>{vi ? "Không có thay đổi." : "No changes found."}</Nothing>}
     <div className="flex flex-wrap gap-2">

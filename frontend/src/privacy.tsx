@@ -12,7 +12,15 @@ export const privacyText = {
         "Đơn hàng và lịch hẹn: họ tên, số điện thoại, email, địa chỉ giao hàng, món hàng, số tiền và số khung của xe đã mua.",
         "Nội dung bạn gửi: đánh giá và tên hiển thị nếu bạn ghi, tin nhắn hỗ trợ, lý do trả hàng kèm ảnh, mô tả và ảnh xe cũ khi hỏi thu cũ, yêu cầu bảo hành, câu hỏi cho trợ lý, cấu hình xe đã lưu và phiếu bầu.",
         "Thiết bị đang đăng nhập: tên trình duyệt, hệ điều hành, lúc đăng nhập và lúc dùng lần cuối. Danh sách này không có vị trí hay địa chỉ mạng.",
-        "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần, rồi bị xóa sau khoảng nửa giờ, hoặc một ngày với lịch hẹn kiểm tra xe. Để đếm số câu hỏi cho trợ lý trong ngày, chúng tôi giữ một mã thay cho địa chỉ và xóa mã đó khi hết ngày.",
+        "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần và để mỗi người xem một sản phẩm chỉ được tính một lần mỗi ngày, rồi bị xóa sau khoảng nửa giờ, hoặc khoảng một ngày với lịch hẹn kiểm tra xe và lượt xem. Để đếm số câu hỏi cho trợ lý trong ngày, chúng tôi giữ một mã thay cho địa chỉ và xóa mã đó khi hết ngày.",
+        "Trình duyệt của bạn, không phải máy chủ, nhớ ngôn ngữ, giao diện sáng hay tối, khu vực giao bạn chọn, cuộc trò chuyện với trợ lý và những gì bạn đang điền ở bước thanh toán. Hai phần cuối mất khi bạn đóng thẻ.",
+      ]],
+      ["Dùng dữ liệu để gợi ý cho bạn", [
+        "Gợi ý mua thêm: chúng tôi đếm những nhóm hàng hay được mua cùng nhau trong các đơn, không cho ai xem đơn của người khác. Phần “Dành cho bạn” ở trang chủ dùng đơn hàng và xe của chính bạn, và giỏ hàng dùng xe của bạn để gợi ý đồ lắp vừa; bạn tắt được cả hai trong tài khoản.",
+        "Ưu đãi điểm cá nhân: để chọn ưu đãi, chúng tôi dùng ngày bạn đặt đơn, nhận xe và đưa xe vào xưởng. Trang tài khoản ghi lý do bạn thấy ưu đãi và có nút tắt. Chúng tôi giữ lựa chọn đó và ưu đãi bạn đã nhận.",
+        "Ngày bảo dưỡng tới ở trang “Xe của tôi”: chúng tôi ước tính từ ngày bạn nhận xe và các lần bảo dưỡng, sửa xe. Ngày này được tính khi bạn mở trang, không được lưu và không dùng cho việc khác.",
+        "Gợi ý và ưu đãi điểm có hai nút tắt riêng trong tài khoản. Tắt một nút không tắt nút kia. Khi bạn xóa tài khoản, hai lựa chọn này cũng bị xóa.",
+        "Đếm chung, không kèm tên: chúng tôi đếm số lần mỗi trang sản phẩm được mở trong một ngày để sắp xếp theo độ phổ biến, và số món đã bán để dự báo lượng bán và để quản trị viên cân nhắc giảm giá hàng bán chậm. Mọi khách thấy cùng một giá.",
       ]],
       ["Ai nhận được dữ liệu", [
         "Nhân viên cửa hàng xem đơn hàng, lịch hẹn và tin nhắn hỗ trợ để phục vụ bạn.",
@@ -46,7 +54,15 @@ export const privacyText = {
         "Orders and bookings: name, phone number, email, delivery address, items, amounts and the frame number of a bike you bought.",
         "What you send us: reviews with the display name you may add, support messages, reasons and photos for returns, the description and photos of an old bike you want to trade in, warranty requests, questions to the assistant, saved setups, and votes.",
         "Signed-in devices: browser name, operating system, time of sign-in and last use. The list holds no location and no network address.",
-        "Your network address is used only to stop too many tries. It is dropped after about half an hour, or a day for workshop assessments. To count the questions to the assistant in a day, we keep a code in place of the address and delete it when the day ends.",
+        "Your network address is used only to stop too many tries and to count each visitor once a day on a product page. It is dropped after about half an hour, or about a day for workshop assessments and page views. To count the questions to the assistant in a day, we keep a code in place of the address and delete it when the day ends.",
+        "Your browser, not our server, remembers your language, light or dark theme, the delivery area you chose, the chat with the assistant and what you are typing at checkout. The last two are gone when you close the tab.",
+      ]],
+      ["Using data to suggest things to you", [
+        "Suggestions: we count which kinds of goods are often bought together across orders, and show nobody another person's order. “For you” on the home page uses your own orders and bikes, and the cart uses your bikes to suggest items that fit them; you can turn both off in your account.",
+        "Personal point offers: to choose one, we use the dates of your orders, of receiving your bike and of your workshop visits. Your account page says why you see an offer and has a switch to turn offers off. We keep that choice and the offers you took.",
+        "The next service date on “My bikes”: we estimate it from the day you received the bike and its services and repairs. It is worked out when you open the page, not stored, and used for nothing else.",
+        "Suggestions and point offers have two separate switches in your account. Turning one off leaves the other on. When you delete your account, both choices are deleted too.",
+        "Counted for everyone, without names: we count how often each product page is opened in a day to sort products by popularity, and the items sold to forecast sales and to let an administrator consider a lower price for slow goods. Every customer sees the same price.",
       ]],
       ["Who receives it", [
         "Shop staff see orders, bookings and support messages so that they can help you.",

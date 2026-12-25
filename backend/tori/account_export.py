@@ -42,11 +42,13 @@ from tori.models import (
     OrderUnit,
     Payment,
     PickupSlot,
+    PointClaim,
     Quote,
     Refund,
     ReturnClaim,
     ReturnPhoto,
     Review,
+    RewardAccount,
     RewardEntry,
     Setup,
     SetupItem,
@@ -398,6 +400,7 @@ def address_records(db: Database, user: User) -> list[Record]:
 
 
 def account_data(db: Database, user: User, now: datetime) -> Record:
+    account = db.get(RewardAccount, user.id)
     providers = db.scalars(
         select(Identity.provider)
         .where(Identity.user_id == user.id)
@@ -427,6 +430,7 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             "email_verified_at": user.email_verified_at,
             "created_at": user.created_at,
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
+            "personal_home": user.personal_home,
         },
         "addresses": address_records(db, user),
         "orders": order_records(db, user),
@@ -463,6 +467,15 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
                 .where(RewardEntry.user_id == user.id)
                 .order_by(RewardEntry.created_at, RewardEntry.key),
             ),
+            "offers": {
+                "enabled": account is None or account.offers,
+                "taken": records(
+                    db,
+                    select(PointClaim.order_id, PointClaim.points)
+                    .where(PointClaim.user_id == user.id)
+                    .order_by(PointClaim.offer_id),
+                ),
+            },
         },
         "setups": setups,
         "trade_ins": trade_in_records(db, user),

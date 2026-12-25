@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
+import { preload } from "react-dom";
 
 /** How far each bike's camera stands, so that a viewer 1.6 times the photo shows the bike as large as the photo does. */
 export const bikeFieldOfView = 24;
@@ -67,6 +68,12 @@ export const models: Record<string, string> = {
 };
 
 export const modelPath = (name: string) => `/models/${name}.glb`;
+
+/** Asks for a model beside the 3D code: otherwise the code, the model and its decoder wait for each other. Our own models need the decoder. */
+export function askForModel(src: string) {
+  for (const path of [src, ...src.startsWith("/models/") ? ["/draco/draco_wasm_wrapper.js", "/draco/draco_decoder.wasm"] : []])
+    preload(path, { as: "fetch", crossOrigin: "anonymous" });
+}
 
 /** The visitor asked the browser to save data (Chromium only; the others never say so). */
 export const savesData = () => !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
