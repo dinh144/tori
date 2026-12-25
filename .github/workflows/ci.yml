@@ -272,17 +272,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - role: guest
+            config: guest.toml
+            flags: >-
+              --checks not_a_server_error,response_schema_conformance,only_own_things,guest_refused_on_staff_operation
           # alice and bob are customers: peers for object-level checks, refused on every staff operation.
           - role: customer
+            config: schemathesis.toml
             flags: >-
-              --checks not_a_server_error,response_schema_conformance,object_level_authorization,customer_refused_on_staff_operation
+              --checks not_a_server_error,response_schema_conformance,object_level_authorization,only_own_things,customer_refused_on_staff_operation
           # An admin passes every staff check.
           - role: admin
+            config: schemathesis.toml
             flags: >-
               --auth-wfc-user admin
               --checks not_a_server_error,response_schema_conformance
           # A store clerk reaches the staff branches an admin and a customer never do, and no admin-only operation.
           - role: staff
+            config: schemathesis.toml
             flags: >-
               --auth-wfc-user staff
               --checks not_a_server_error,response_schema_conformance,staff_refused_on_admin_operation
@@ -333,7 +340,7 @@ jobs:
         env:
           TORI_PRODUCT_PHOTO_DIR: ${{ runner.temp }}/product-photos
         run: >-
-          uv run --locked schemathesis --config-file tests/fuzz/schemathesis.toml run /openapi.json
+          uv run --locked schemathesis --config-file tests/fuzz/${{ matrix.config }} run /openapi.json
           --app tests.fuzz.st_app:app
           --header "Origin: http://localhost:5173"
           ${{ matrix.flags }}
