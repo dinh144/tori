@@ -594,6 +594,45 @@ def test_a_count_correction_is_not_an_arrival(shop: Shop) -> None:
     assert (row["age_days"], row["age_exact"], row["stock"]) == (200, True, 4)
 
 
+def test_an_order_at_the_old_price_is_not_taken_after_an_accept(shop: Shop) -> None:
+    visitor, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    set_limits(admin)
+    body = test_checkout.pay_request(
+        visitor,
+        sku,
+        1,
+        pickup_store_id=stores[0],
+        pickup_slot_id=test_checkout.pickup_slot(stores[0]),
+    )
+    assert decide(admin, suggested(admin, sku), "accept").status_code == 200
+    placed = visitor.post(
+        "/api/orders", headers={**headers, "Idempotency-Key": "old-price"}, json=body
+    )
+    assert placed.status_code == 409
+    assert placed.json()["detail"]["code"] == "quote_changed"
+
+
+def test_goods_sold_out_since_the_page_loaded_keep_their_price(shop: Shop) -> None:
+    _, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    set_limits(admin)
+    row = suggested(admin, sku)
+    empty(sku, stores[0])
+    assert decide(admin, row, "accept").status_code == 409
+    assert prices(sku)[sku] == (6_500_125, 1)
+
+
+def test_an_accepted_price_rests_even_when_the_limits_grow(shop: Shop) -> None:
+    _, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    set_limits(admin, max_percent=10)
+    assert decide(admin, suggested(admin, sku), "accept").status_code == 200
+    assert found(set_limits(admin, max_percent=20), sku) is None
+    rest(sku, 31)
+    assert found(admin.get(page_path).json(), sku) is not None
+
+
 def test_downgrade_refuses_to_discard_price_decisions(shop: Shop) -> None:
     _, admin, sku, stores = shop
     slow_bike(sku, stores)
