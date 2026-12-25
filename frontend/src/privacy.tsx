@@ -11,6 +11,7 @@ const text = {
         "Đơn hàng và lịch hẹn: họ tên, số điện thoại, email, địa chỉ giao hàng, món hàng, số tiền và số khung của xe đã mua.",
         "Nội dung bạn gửi: đánh giá, tin nhắn hỗ trợ, lý do trả hàng kèm ảnh, yêu cầu bảo hành, câu hỏi cho trợ lý và cấu hình xe đã lưu.",
         "Thiết bị đang đăng nhập: tên trình duyệt, hệ điều hành, lúc đăng nhập và lúc dùng lần cuối. Danh sách này không có vị trí hay địa chỉ mạng.",
+        "Gợi ý mua thêm: chúng tôi đếm những nhóm hàng hay được mua cùng nhau trong các đơn, không cho ai xem đơn của người khác. Phần “Dành cho bạn” ở trang chủ dùng đơn hàng và xe của chính bạn; bạn tắt được trong tài khoản.",
         "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần, rồi bị xóa sau khoảng nửa giờ, hoặc một ngày với lịch hẹn kiểm tra xe.",
       ]],
       ["Ai nhận được dữ liệu", [
@@ -45,6 +46,7 @@ const text = {
         "Orders and bookings: name, phone number, email, delivery address, items, amounts and the frame number of a bike you bought.",
         "What you send us: reviews, support messages, reasons and photos for returns, warranty requests, questions to the assistant and saved setups.",
         "Signed-in devices: browser name, operating system, time of sign-in and last use. The list holds no location and no network address.",
+        "Suggestions: we count which kinds of goods are often bought together across orders, and show nobody another person's order. “For you” on the home page uses your own orders and bikes; you can turn it off in your account.",
         "Your network address is used only to stop too many tries. It is dropped after about half an hour, or a day for workshop assessments.",
       ]],
       ["Who receives it", [

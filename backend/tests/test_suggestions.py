@@ -1,0 +1,442 @@
+"""Add-ons beside the cart and the customer's own block on the home page."""
+
+import secrets
+from collections.abc import Iterator
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import demo_helpers
+import pytest
+from demo_helpers import run
+from fastapi.testclient import TestClient
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+from suggestions_eval import Score, scores
+from test_checkout import origin
+
+from tori.account_mail import demo_activity_domain
+from tori.auth import session_cookie, token_hash
+from tori.db import database_engine
+from tori.main import app
+from tori.models import (
+    Checkout,
+    HardwareFitEvidence,
+    Inventory,
+    Order,
+    OrderHistory,
+    OrderLine,
+    OrderUnit,
+    Product,
+    Quote,
+    ReturnClaim,
+    Store,
+    User,
+    Variant,
+)
+from tori.models import Session as LoginSession
+from tori.rates import database_time
+from tori.suggestions import Basket, Learned
+
+empty_database = demo_helpers.empty_database
+headers = {"Origin": origin}
+lock, lights, rack, bag = (
+    ("accessory", name) for name in ("lock", "light-set", "rear-rack", "bag")
+)
+
+
+@pytest.fixture
+def shop(empty_database: None) -> Iterator[None]:
+    for command in (("alembic", "upgrade", "head"), ("tori.demo",)):
+        code, output = run(*command)
+        assert code == 0, output
+    yield
+
+
+def basket(*groups: tuple[str, str], buyer: UUID | None = None) -> Basket:
+    return Basket(buyer or uuid4(), {hash(g): g for g in groups}, False)
+
+
+# The rule ------------------------------------------------------------------
+
+
+def test_a_pair_needs_three_buyers_a_fair_share_and_more_than_chance() -> None:
+    regular = uuid4()
+    learned = Learned(
+        [basket(lock, lights) for _ in range(3)]
+        # One person's habit is not a pattern, and must not show to others.
+        + [basket(lock, rack, buyer=regular) for _ in range(9)]
+        + [basket(bag) for _ in range(20)]
+    )
+    assert learned.bought_with([lock]) == [(lights, lock)]
+    # Known in both directions, and never a group that is there already.
+    assert learned.bought_with([lights]) == [(lock, lights)]
+    assert learned.bought_with([lock, lights]) == []
+    assert learned.bought_with([bag]) == []
+    # In every order either way: buying one says nothing about the other.
+    assert Learned([basket(lock, lights) for _ in range(5)]).bought_with([lock]) == []
+
+
+def test_the_measurement_hides_each_item_once_and_counts_hits() -> None:
+    train = [basket(lock, lights) for _ in range(5)] + [basket(bag) for _ in range(9)]
+    held_out = [basket(lock, lights), basket(bag)]
+    result = scores(
+        held_out,
+        {
+            "pairs": lambda have, _: [
+                hash(wanted)
+                for wanted, _ in Learned(train).bought_with(list(have.values()))
+            ],
+            "nothing": lambda have, _: [],
+        },
+        {hash(group): group for group in (lock, lights, bag)},
+    )
+    # A single-item order has nothing to hide.
+    assert result == {"pairs": Score(2, 2, 2), "nothing": Score(2, 0, 0)}
+
+
+# The shop ------------------------------------------------------------------
+
+
+def person(role: str = "customer", domain: str = "example.test") -> tuple[UUID, str]:
+    email = f"{uuid4().hex}@{domain}"
+    with Session(database_engine()) as db, db.begin():
+        user = User(email=email, role=role, email_verified_at=database_time(db))
+        db.add(user)
+        db.flush()
+        return user.id, email
+
+
+def client(user: UUID | None = None, role: str = "customer") -> TestClient:
+    browser = TestClient(app, base_url=origin)
+    if user is not None:
+        token = secrets.token_urlsafe(32)
+        with Session(database_engine()) as db, db.begin():
+            db.add(
+                LoginSession(
+                    token_hash=token_hash(token),
+                    user_id=user,
+                    role=role,
+                    expires_at=database_time(db) + timedelta(days=1),
+                )
+            )
+        browser.cookies.set(session_cookie, token)
+    return browser
+
+
+def variant(db: Session, slug: str) -> Variant:
+    return db.scalars(
+        select(Variant)
+        .join(Product, Product.id == Variant.product_id)
+        .where(Product.slug == slug, Variant.price_vnd.is_not(None))
+        .order_by(Variant.sku)
+    ).first() or pytest.fail(slug)
+
+
+def bought(
+    buyer: tuple[UUID, str], *slugs: str, at: datetime | None = None
+) -> tuple[UUID, list[UUID]]:
+    """An order the buyer has collected, as the shop records one."""
+    with Session(database_engine()) as db, db.begin():
+        at = at or database_time(db) - timedelta(days=30)
+        store = db.scalars(select(Store.id).order_by(Store.id)).first()
+        checkout = Checkout(user_id=buyer[0], is_current=False)
+        db.add(checkout)
+        db.flush()
+        quote = Quote(
+            checkout_id=checkout.id, cart_revision=1, expires_at=at, snapshot={}
+        )
+        db.add(quote)
+        db.flush()
+        order = Order(
+            checkout_id=checkout.id,
+            quote_id=quote.id,
+            principal=buyer[0],
+            request_key=uuid4().hex,
+            request_digest="",
+            state="kept",
+            deadline=at,
+            currency="VND",
+            total_minor=0,
+            snapshot={
+                "contact": {"email": buyer[1], "name": "Người Mua Khác"},
+                "reserved_at": at.isoformat(),
+            },
+        )
+        db.add(order)
+        db.flush()
+        units = []
+        for slug in slugs:
+            item = variant(db, slug)
+            line = OrderLine(
+                order_id=order.id,
+                variant_id=item.id,
+                sku=item.sku,
+                name=slug,
+                size=item.size,
+                finish=item.finish,
+                options=item.options,
+                quantity=1,
+                unit_minor=0,
+            )
+            db.add(line)
+            db.flush()
+            unit = OrderUnit(
+                line_id=line.id,
+                ordinal=1,
+                source_store_id=store,
+                pickup_store_id=store,
+                gross_minor=0,
+                discount_minor=0,
+                net_minor=0,
+            )
+            db.add(unit)
+            db.flush()
+            units.append(unit.id)
+        db.add(
+            OrderHistory(
+                order_id=order.id,
+                operation="collect",
+                actor_id=buyer[0],
+                recorded_at=at,
+            )
+        )
+        return order.id, units
+
+
+def add(browser: TestClient, *slugs: str) -> None:
+    cart = browser.get("/api/cart").json()
+    for slug in slugs:
+        with Session(database_engine()) as db:
+            sku = variant(db, slug).sku
+        done = browser.put(
+            f"/api/cart/lines/{sku}",
+            headers=headers,
+            json={
+                "checkout_id": cart["checkout_id"],
+                "revision": cart["revision"],
+                "quantity": 1,
+            },
+        )
+        assert done.status_code == 200, done.text
+        cart = done.json()
+
+
+def addons(browser: TestClient, locale: str = "vi") -> list[dict[str, object]]:
+    answer = browser.get(f"/api/cart/addons?locale={locale}")
+    assert answer.status_code == 200, answer.text
+    assert answer.headers["cache-control"] == "no-store"
+    return [
+        {
+            **{key: item[key] for key in ("sku", "reason", "because", "bike")},
+            "slug": item["card"]["slug"],
+            "category": item["card"]["category"],
+        }
+        for item in answer.json()
+    ]
+
+
+def sold_out(slug: str) -> None:
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(Inventory)
+            .where(
+                Inventory.variant_id.in_(
+                    select(Variant.id)
+                    .join(Product, Product.id == Variant.product_id)
+                    .where(Product.slug == slug)
+                )
+            )
+            .values(on_hand=0)
+        )
+
+
+def slugs_of(category: str) -> list[str]:
+    with Session(database_engine()) as db:
+        return list(
+            db.scalars(
+                select(Product.slug)
+                .where(Product.category == category, Product.kind != "bike")
+                .order_by(Product.slug)
+            )
+        )
+
+
+def test_cart_addons_learn_from_orders_and_keep_to_stock_and_fit(shop: None) -> None:
+    lock_slug, light_slug = slugs_of("lock")[0], slugs_of("light-set")[0]
+    # Without a cart there is nothing to add to.
+    assert addons(client()) == []
+
+    guest = client()
+    add(guest, lock_slug)
+    basics = addons(guest)
+    assert 1 <= len(basics) <= 3
+    assert {item["reason"] for item in basics} == {"basic"}
+    assert "lock" not in {item["category"] for item in basics}
+
+    buyers = [person() for _ in range(3)]
+    for buyer in buyers:
+        bought(buyer, lock_slug, light_slug)
+    for _ in range(4):
+        bought(buyers[0], slugs_of("cleaner")[0])
+    first, *rest = addons(guest)
+    assert (first["slug"], first["reason"]) == (light_slug, "bought_together")
+    assert first["because"] and first["bike"] is None
+    # The one variant on sale goes straight into the cart.
+    assert first["sku"]
+    assert len(rest) <= 2 and all(item["reason"] == "basic" for item in rest)
+    text = guest.get("/api/cart/addons").text
+    assert not any(str(value) in text for buyer in buyers for value in buyer)
+    assert "Người Mua Khác" not in text
+
+    sold_out(light_slug)
+    assert light_slug not in {item["slug"] for item in addons(guest)}
+
+
+def test_an_item_that_mounts_on_a_bike_needs_a_bike_it_fits(shop: None) -> None:
+    lock_slug, rack_slug = slugs_of("lock")[0], "jett-alloy-rear-rack"
+    pads = "jett-triple-compound-72mm-brake-pads"
+    for _ in range(3):
+        bought(person(), lock_slug, rack_slug, pads)
+    other = person()
+    for _ in range(12):
+        bought(other, slugs_of("cleaner")[0])
+
+    # No bike is known, so nobody can say the rack fits.
+    guest = client()
+    add(guest, lock_slug)
+    assert rack_slug not in {item["slug"] for item in addons(guest)}
+
+    add(guest, "trek-fx-2-gen-4")
+    found = {item["slug"]: item for item in addons(guest, "en")}
+    assert "Trek FX" in str(found[rack_slug]["bike"])
+    assert pads not in found  # rim pads, disc brakes
+
+    # A signed-in customer's own bike counts too.
+    owner = person()
+    bought(owner, "trek-fx-2-gen-4")
+    browser = client(owner[0])
+    add(browser, lock_slug)
+    assert rack_slug in {item["slug"] for item in addons(browser)}
+
+    # What staff measured on the stock wins over the published specs.
+    with Session(database_engine()) as db, db.begin():
+        host, item = variant(db, "trek-fx-2-gen-4"), variant(db, rack_slug)
+        for row in db.scalars(
+            select(Inventory)
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .where(Variant.product_id.in_([host.product_id, item.product_id]))
+        ):
+            row.lot = "checked"
+        source = {
+            "kind": "measurement",
+            "reference": "test",
+            "recorded_on": "2026-12-01",
+        }
+        for attachment in db.scalars(
+            select(Variant).where(Variant.product_id == item.product_id)
+        ):
+            db.add(
+                HardwareFitEvidence(
+                    host_variant_id=host.id,
+                    attachment_variant_id=attachment.id,
+                    host_revision=host.revision,
+                    attachment_revision=attachment.revision,
+                    interface="rack_mount",
+                    host_lot="checked",
+                    attachment_lot="checked",
+                    evidence={
+                        "dimensions": {"kind": "inspected"},
+                        "curated_conflict": "eyelets_blocked",
+                        "host_source": source,
+                        "attachment_source": source,
+                        "installation_source": source,
+                    },
+                )
+            )
+    assert rack_slug not in {item["slug"] for item in addons(guest)}
+
+
+def test_the_home_block_shows_only_the_customers_own_things(shop: None) -> None:
+    def home(browser: TestClient) -> dict[str, Any]:
+        answer = browser.get("/api/me/home?locale=en")
+        assert answer.status_code == 200, answer.text
+        assert answer.headers["cache-control"] == "no-store"
+        found: dict[str, Any] = answer.json()
+        return found
+
+    nothing = {"on": False, "gear": [], "services": []}
+    assert home(client()) == nothing
+    stale = client()
+    stale.cookies.set(session_cookie, "ended")
+    assert home(stale) == nothing
+    newcomer = client(person()[0])
+    assert home(newcomer) == {**nothing, "on": True}
+
+    owner = person()
+    order_id, (unit, _) = bought(owner, "trek-fx-2-gen-4", slugs_of("lock")[0])
+    browser = client(owner[0])
+    mine = home(browser)
+    assert 1 <= len(mine["gear"]) <= 3
+    assert all(item["reason"] == "fits_bike" and item["bike"] for item in mine["gear"])
+    [service] = mine["services"]
+    assert (service["order_id"], service["bike"]) == (str(order_id), "trek-fx-2-gen-4")
+    with Session(database_engine()) as db:
+        left = datetime.fromisoformat(service["until"]) - database_time(db)
+    assert timedelta(days=334) < left <= timedelta(days=335)
+    # Nobody else's block changes.
+    assert home(newcomer) == {**nothing, "on": True}
+
+    # Without a bike, what others bought with the customer's own goods.
+    light_slug = slugs_of("light-set")[0]
+    for _ in range(3):
+        bought(person(), slugs_of("lock")[0], light_slug)
+    walker = person()
+    for _ in range(4):
+        bought(walker, slugs_of("lock")[1])
+        bought(person(), slugs_of("cleaner")[0])
+    [gear] = home(client(walker[0]))["gear"]
+    assert (gear["card"]["slug"], gear["reason"]) == (
+        light_slug,
+        "bought_together",
+    )
+
+    mine = home(browser)  # what others buy has changed since
+    # The switch: signed in, from the shop's own pages, for this account only.
+    assert client().put("/api/me/home", json={"on": False}).status_code == 403
+    refused = client().put("/api/me/home", headers=headers, json={"on": False})
+    assert refused.status_code == 401
+    done = browser.put("/api/me/home", headers=headers, json={"on": False})
+    assert done.status_code == 204, done.text
+    assert home(browser) == nothing
+    assert home(newcomer)["on"] is True
+    browser.put("/api/me/home", headers=headers, json={"on": True})
+    assert home(browser) == mine
+
+    # A bike on its way back is no longer theirs to equip or service.
+    with Session(database_engine()) as db, db.begin():
+        db.add(
+            ReturnClaim(
+                order_id=order_id,
+                unit_id=unit,
+                cutoff_at=database_time(db),
+                requested_at=database_time(db),
+                reason="test",
+                issue="change_of_mind",
+                status="requested",
+            )
+        )
+    after = home(browser)
+    assert after["services"] == []
+    assert all(item["reason"] != "fits_bike" for item in after["gear"])
+
+
+def test_staff_see_which_orders_are_demo_data(shop: None) -> None:
+    real, _ = bought(person(), slugs_of("lock")[0])
+    demo, _ = bought(person(domain=demo_activity_domain), slugs_of("lock")[0])
+    admin = client(person("admin")[0], "admin")
+    rows = {row["id"]: row["demo"] for row in admin.get("/api/admin/orders").json()}
+    assert rows == {str(real): False, str(demo): True}
+    assert admin.get(f"/api/admin/orders/{demo}").json()["demo"] is True
+    assert admin.get("/api/admin/suggestions").json() == {"orders": 2, "demo_orders": 1}
+    assert client(person()[0]).get("/api/admin/suggestions").status_code in (401, 403)

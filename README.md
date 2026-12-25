@@ -147,6 +147,26 @@ may create databases). `--live` uses `ANTHROPIC_API_KEY` from the process,
 costs real money, and stops before US$1. Its report counts the answers with a
 replaced sentence and prints each one, so a person can judge if it was wrong.
 
+## Suggestions
+
+The cart page offers up to three items to add. The shop counts which groups of
+goods are in the same order, over the newest 2,000 accepted orders without returned
+items. A pair counts from three different buyers, one order in ten and more than
+chance; until then a plain rule offers a helmet, a lock, a light set and a floor
+pump. Every item is in stock and from another group than those in the cart. An item
+that is mounted on a bike is offered only when the fit rules match it to the bike in
+the cart or, without one, to a bike the customer owns. No model is called.
+
+A signed-in customer also gets a block on the home page: gear that fits their bikes,
+items that go with what they bought, and the free first-year service they have not
+used. They can switch it off in their account. Demo orders teach the add-ons like
+real ones; the staff order list marks them and says how many of the orders are demo.
+
+`backend/tests/suggestions_eval.py` measures the add-ons against a best-seller list
+on held-out demo orders. Those orders are simulated from fixed sets of goods that
+belong together, so the result shows that the rule finds such sets, not that real
+customers would buy more.
+
 ## Social sign-in
 
 Enable Google sign-in with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or

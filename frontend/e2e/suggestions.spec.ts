@@ -1,0 +1,100 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const card = (slug: string, name: string) => ({
+  kind: "accessory", slug, name, category: "rear-rack", category_name: "rear-rack", brand: null, demo: false, revision: 1, poster_path: null,
+  from_price_vnd: 450000, from_price_usd_minor: 1800, price_converted: false, sizes: [], usd_rate: null, available: 3,
+});
+const mine = {
+  on: true,
+  gear: [
+    { card: card("jett-alloy-rear-rack", "Jett Alloy Rear Rack"), sku: null, reason: "fits_bike", because: null, bike: "Trek FX 2" },
+    { card: card("giant-control-tower-1", "Giant Control Tower 1"), sku: "TORI-GIANT-CONTROL-TOWER-1-1", reason: "bought_together", because: "Giant Flex Key Coil 10", bike: null },
+  ],
+  services: [{ order_id: "11111111-1111-4111-8111-111111111111", bike: "Trek FX 2", until: "2027-08-20T08:20:00Z" }],
+};
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+for (const [colorScheme, locale] of [["light", "vi"], ["dark", "en"]] as const) {
+  const vi = locale === "vi";
+  test.describe(`${colorScheme} ${locale}`, () => {
+    test.use({ colorScheme });
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    });
+
+    test("adds a suggested item beside the cart by keyboard", async ({ page }) => {
+      await page.goto("/gear/fizik-kudo-mips");
+      await page.getByRole("button", { name: vi ? "Thêm vào giỏ (không lắp đặt)" : "Add to cart (unfitted)" }).click();
+      await expect(page.getByRole("button", { name: vi ? "Giỏ hàng (1)" : "Cart (1)", exact: true })).toBeVisible();
+      await page.goto("/cart");
+      // No order has taught the shop anything here, so the plain rule answers.
+      const addons = page.getByRole("region", { name: vi ? "Có thể bạn cần thêm" : "You may also need" });
+      await expect(addons.getByRole("listitem")).toHaveCount(3);
+      await expect(addons.getByRole("listitem").first()).toContainText(vi ? "Đồ cơ bản cho mọi chuyến đi." : "A basic for every ride.");
+      await expect(addons).not.toContainText("Fizik Kudo MIPS");
+      expect(await fits(page)).toBe(true);
+      expect((await new AxeBuilder({ page }).include(".cart-addons").analyze()).violations).toEqual([]);
+
+      const add = addons.getByRole("button", { name: /^(Thêm vào giỏ|Add to cart): / }).first();
+      const name = (await add.getAttribute("aria-label"))!.replace(/^[^:]+: /, "");
+      await add.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("list", { name: vi ? "Giỏ hàng" : "Cart", exact: true })).toContainText(name);
+      await expect(addons).not.toContainText(name);
+      await expect(addons.getByRole("heading", { level: 2 })).toBeFocused();
+    });
+
+    test("shows the customer's own block on the home page", async ({ page }) => {
+      await page.route("**/api/me/home?*", (route) => route.fulfill({ json: mine }));
+      await page.goto("/");
+      const block = page.getByRole("region", { name: vi ? "Dành cho bạn." : "For you." });
+      await expect(block).toContainText(vi ? "Theo thông số thì hợp với Trek FX 2." : "Matches the specifications of Trek FX 2.");
+      await expect(block).toContainText(vi ? "Hay được mua cùng những món như Giant Flex Key Coil 10." : "Often bought with items like Giant Flex Key Coil 10.");
+      await expect(block.getByRole("link", { name: vi ? "Đặt lịch: Trek FX 2" : "Book it: Trek FX 2" })).toHaveAttribute("href", `/orders/${mine.services[0].order_id}`);
+      await expect(block.getByRole("link", { name: vi ? "Chọn loại: Jett Alloy Rear Rack" : "Choose options: Jett Alloy Rear Rack" })).toHaveAttribute("href", "/gear/jett-alloy-rear-rack");
+      expect(await fits(page)).toBe(true);
+      expect((await new AxeBuilder({ page }).include(".home-personal").analyze()).violations).toEqual([]);
+    });
+  });
+}
+
+test("a visitor who is not signed in sees the home page as before", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const answer = page.waitForResponse(/\/api\/me\/home/);
+  await page.goto("/");
+  expect(await (await answer).json()).toEqual({ on: false, gear: [], services: [] });
+  await expect(page.getByRole("heading", { name: "Đủ đồ rồi hẵng đi." })).toBeVisible();
+  await expect(page.locator(".home-personal")).toHaveCount(0);
+});
+
+test("the account switch turns the block off by keyboard and is kept", async ({ page, baseURL }, testInfo) => {
+  const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: `reviewer-${testInfo.project.name}@example.test`, password: "aftercare-fixture" } });
+  expect(login.status(), await login.text()).toBe(200);
+  await page.goto("/account");
+  const choice = page.getByRole("switch", { name: "Hiện gợi ý trên trang chủ" });
+  await expect(choice).toBeChecked();
+  const saved = page.waitForResponse((response) => response.url().endsWith("/api/me/home") && response.request().method() === "PUT");
+  await choice.focus();
+  await page.keyboard.press("Space");
+  expect((await saved).status()).toBe(204);
+  await expect(choice).not.toBeChecked();
+  await page.reload();
+  await expect(choice).not.toBeChecked();
+  await choice.press("Space");
+  await expect(choice).toBeChecked();
+});
+
+test("staff see demo orders marked, and how many teach the add-ons", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    return route.fulfill({ json: path === "/api/admin/suggestions" ? { orders: 12, demo_orders: 9 }
+      : path === "/api/admin/orders" ? [{ id: "a", state: "kept", payment_reviews: [], customer_name: "An", demo: false }, { id: "b", state: "kept", payment_reviews: [], customer_name: "Khách demo 01", demo: true }] : [] });
+  });
+  await page.goto("/admin/orders");
+  await expect(page.getByText("Gợi ý mua thêm cho khách đang học từ 12 đơn, trong đó 9 đơn là dữ liệu demo.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Khách demo 01/ })).toContainText("Dữ liệu demo");
+  await expect(page.getByRole("link", { name: /An/ })).not.toContainText("Dữ liệu demo");
+});

@@ -347,6 +347,19 @@ def list_catalogue(
     ]
 
 
+def every_card(
+    db: Database, locale: Language, *, in_stock: bool = False
+) -> list[BikeCard]:
+    cards: list[BikeCard] = []
+    while page := list_catalogue(
+        db, locale, in_stock=in_stock, limit=100, offset=len(cards)
+    ):
+        cards += page
+        if len(page) < 100:
+            break
+    return cards
+
+
 @router.get("/bikes")
 def list_bikes(
     db: Database,

@@ -55,6 +55,7 @@ from tori.setups import router as setups_router
 from tori.size_exchange import expire_exchanges
 from tori.staff_desk import router as staff_desk_router
 from tori.staff_operations import router as staff_operations_router
+from tori.suggestions import router as suggestions_router
 from tori.support import router as support_router
 from tori.warranty import router as warranty_router
 
@@ -134,6 +135,7 @@ app.include_router(journal_router, prefix="/api")
 app.include_router(rewards_router, prefix="/api")
 app.include_router(warranty_router, prefix="/api")
 app.include_router(after_sale_router, prefix="/api")
+app.include_router(suggestions_router, prefix="/api")
 
 
 @app.middleware("http")

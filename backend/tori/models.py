@@ -74,6 +74,8 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # The customer's own block on the home page; they can switch it off.
+    personal_home: Mapped[bool] = mapped_column(server_default=text("true"))
 
 
 class AccountDeletion(Base):
