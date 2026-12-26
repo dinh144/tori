@@ -134,3 +134,20 @@ test("the order review repeats the warning and takes the order", async ({ page }
   await expect(page.locator(".checkout-review button[type=submit]")).toBeVisible();
   await noOverflow(page);
 });
+
+for (const [locale, gone, all] of [["vi", "Bộ lọc theo hãng “Trekk” không còn nữa.", "Xem tất cả"], ["en", "The brand filter “Trekk” no longer exists.", "Show all"]] as const)
+  test(`the old name of a brand leads to the new one, and a lost one says so, in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    let now: string | null = "Trek";
+    await page.route("**/api/catalogue/brand-name?*", (route) => route.fulfill({ json: now }));
+    await page.goto("/bikes?brand=Trekk&sort=price_asc");
+    await expect(page).toHaveURL(/\/bikes\?brand=Trek&sort=price_asc$/);
+    await expect(count(page)).toHaveText(/^5 /);
+
+    now = null;
+    await page.goto("/bikes?brand=Trekk");
+    await expect(page.locator(".catalogue-empty").getByRole("status")).toContainText(gone);
+    await noOverflow(page);
+    await page.getByRole("button", { name: all }).click();
+    await expect(count(page)).toHaveText(/^25 /);
+  });

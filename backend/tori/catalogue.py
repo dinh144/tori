@@ -30,6 +30,7 @@ from tori.colours import Colour, in_colour, plain_colours
 from tori.db import Database
 from tori.discounts import charge_maximum
 from tori.models import (
+    AdminAuditEvent,
     Bike,
     Brand,
     ExchangeRate,
@@ -224,6 +225,28 @@ def public_brands(db: Database) -> list[str]:
         )
         if name is not None
     ]
+
+
+@router.get("/catalogue/brand-name")
+def current_brand_name(
+    db: Database, name: Annotated[str, Query(max_length=180)]
+) -> str | None:
+    """The brand behind a filter address that may hold a name from before a rename."""
+    shown = public_brands(db)
+    if name in shown:
+        return name
+    # Only the change log remembers the old names.
+    renamed = db.scalar(
+        select(Brand.name)
+        .join(AdminAuditEvent, AdminAuditEvent.subject_id == Brand.code)
+        .where(
+            AdminAuditEvent.action == "brand.update",
+            AdminAuditEvent.changes["name"][0].astext == name,
+        )
+        .order_by(AdminAuditEvent.id.desc())
+        .limit(1)
+    )
+    return renamed if renamed in shown else None
 
 
 @router.get("/catalogue/tags")

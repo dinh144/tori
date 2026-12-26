@@ -1,7 +1,7 @@
 import { startTransition, useEffect, useOptimistic, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { formatPrice, priceText } from "./api";
+import { formatPrice, priceText, shopRequest } from "./api";
 import type { Display, Locale, ProductCard } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -30,7 +30,7 @@ const text = {
     clear: "Xóa bộ lọc", drop: "Bỏ lọc", soldOut: "Hết hàng", at: "Còn hàng tại", where: "tại", above: "Từ", below: "Đến",
     sort: "Sắp xếp", defaultSort: "Mặc định", ascending: "Giá thấp đến cao", descending: "Giá cao đến thấp",
     noBikes: "Không có xe phù hợp.", filtering: "Đang lọc theo", noFilters: "Hiện không có xe trong danh mục.",
-    brand: "Hãng", colour: "Màu", search: "Từ khóa", other: "Thử ít chữ hơn, tên hãng, loại hàng hoặc mã hàng (SKU).",
+    brand: "Hãng", colour: "Màu", search: "Từ khóa", other: "Thử ít chữ hơn, tên hãng, loại hàng hoặc mã hàng (SKU).", lostBrand: (name: string) => `Bộ lọc theo hãng “${name}” không còn nữa.`,
   },
   en: {
     loading: "Loading…", error: "Could not load products. Stock is unconfirmed.", empty: "No matching products.", hint: "Pick a type on the wheel.",
@@ -38,7 +38,7 @@ const text = {
     clear: "Clear filters", drop: "Remove filter", soldOut: "Out of stock", at: "In stock in", where: "in", above: "From", below: "Up to",
     sort: "Sort by", defaultSort: "Default", ascending: "Price: low to high", descending: "Price: high to low",
     noBikes: "No matching bikes.", filtering: "Current filters", noFilters: "There are currently no bikes in the catalogue.",
-    brand: "Brand", colour: "Colour", search: "Keywords", other: "Try fewer words, a brand, a type of product or a SKU.",
+    brand: "Brand", colour: "Colour", search: "Keywords", other: "Try fewer words, a brand, a type of product or a SKU.", lostBrand: (name: string) => `The brand filter “${name}” no longer exists.`,
   },
 };
 
@@ -161,6 +161,23 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       setAddress(next, { replace: true });
     });
   }
+
+  // No product here carries the brand of the address: it may have another name now, or be gone from the shop.
+  const lost = !!brand && !!all && !all.some((card) => card.brand === brand);
+  const [now, setNow] = useState<{ asked: string; name: string | null }>();
+  useEffect(() => {
+    if (!lost) return;
+    let active = true;
+    const answer = (name: string | null) => {
+      if (!active) return;
+      setNow({ asked: brand, name });
+      if (name && name !== brand) set({ brand: name });
+    };
+    // Without an answer the list only says that nothing fits.
+    void shopRequest<string | null>(`/catalogue/brand-name?name=${encodeURIComponent(brand)}`).then(answer, () => answer(brand));
+    return () => { active = false; };
+  }, [brand, lost]);
+  const known = now?.asked === brand ? now : undefined;
 
   const items = swapped ? undefined : result?.key === key ? result.items : undefined;
   // The last answer stays on the page until the next one is here, so its products can glide to their new places.
@@ -292,7 +309,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     </div>
     {items === null && !swapped && <ReloadOrHome locale={locale} />}
     {!swapped && items === undefined && !listed?.length && <CardShapes count={Math.min(result?.items?.length || 8, 12)} />}
-    {empty && <section className="catalogue-empty" aria-label={groupBy === "category" ? copy.noBikes : copy.empty}>
+    {empty && (!lost || known) && <section className="catalogue-empty" aria-label={groupBy === "category" ? copy.noBikes : copy.empty}>
       <Nothing next={<>
         {filters.length > 0 && <p>{copy.filtering} {filters.map(([, label]) => label).join(" · ")}</p>}
         {filters.some(([name]) => name !== "q") && <p>{locale === "vi" ? "Bỏ bớt bộ lọc để thấy thêm sản phẩm." : "Remove a filter to see more products."}</p>}
@@ -304,7 +321,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
           <Link className="link" to="/faq">{locale === "vi" ? "Câu hỏi thường gặp" : "Frequently asked questions"}</Link>
         </div>}
       </>}>
-        <span role="status">{groupBy === "category" ? (filters.length ? copy.noBikes : copy.noFilters) : copy.empty}</span>
+        <span role="status">{groupBy === "category" ? (filters.length ? copy.noBikes : copy.noFilters) : copy.empty}{lost && known?.name === null && ` ${copy.lostBrand(brand)}`}</span>
       </Nothing>
     </section>}
     {!!listed?.length && <ul className="shop-list" aria-label={title} aria-busy={items === undefined || undefined} ref={list}>
