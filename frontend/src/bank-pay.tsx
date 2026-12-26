@@ -3,6 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { formatPrice, shopRequest } from "./api";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
+import type { PaymentMethods } from "./sign-in-to-buy";
 
 export interface BankPayment {
   state: "pending" | "captured" | "closed" | "reversal_due";
@@ -24,7 +25,7 @@ export function useBankOffered() {
   const [offered, setOffered] = useState(false);
   useEffect(() => {
     let active = true;
-    void shopRequest<{ bank_transfer?: boolean }>("/checkout/payment-methods").then((shop) => { if (active) setOffered(!!shop.bank_transfer); }, () => undefined);
+    void shopRequest<PaymentMethods>("/checkout/payment-methods").then((shop) => { if (active) setOffered(shop.bank_transfer); }, () => undefined);
     return () => { active = false; };
   }, []);
   return offered;
