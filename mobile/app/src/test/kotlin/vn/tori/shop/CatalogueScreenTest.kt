@@ -18,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
@@ -126,6 +127,13 @@ class CatalogueScreenTest {
         show(catalogue().copy(filters = Filters(query = "helmet"), bikes = Load.Ready(emptyList())))
         rule.onNodeWithText("Search in Gear").performClick()
         assertTrue(searchedOther)
+    }
+
+    @Test
+    fun `with very large text the filters, the order and the assistant are still in view`() {
+        RuntimeEnvironment.setFontScale(2f)
+        show(catalogue())
+        listOf("Filters", "Sort", "Ask AI").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
     }
 
     @Test

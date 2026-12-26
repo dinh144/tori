@@ -89,7 +89,6 @@ fun CatalogueScreen(
             TopAppBar(
                 title = { PageTitle(stringResource(if (state.gear) R.string.gear else R.string.bikes)) },
                 actions = {
-                    TextButton(onAsk) { Text(stringResource(R.string.chat_ask)) }
                     TextButton(onSwitchLanguage) { Text(stringResource(R.string.other_language)) }
                 },
                 colors = pageBar(),
@@ -106,7 +105,7 @@ fun CatalogueScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(span = { GridItemSpan(maxLineSpan) }) { FilterBar(state, onFilter, onOpenSheet = { sheet = true }, onOpen3dSample) }
+                item(span = { GridItemSpan(maxLineSpan) }) { FilterBar(state, onFilter, onOpenSheet = { sheet = true }, onAsk, onOpen3dSample) }
                 if (bikes is Load.Loading && !state.filters.swapped) {
                     item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(48.dp), Alignment.Center) { Loading() } }
                 }
@@ -147,6 +146,7 @@ private fun FilterBar(
     state: CatalogueState,
     onFilter: (Filters) -> Unit,
     onOpenSheet: () -> Unit,
+    onAsk: () -> Unit,
     onOpen3dSample: ((model: String, name: String) -> Unit)?,
 ) {
     val filters = state.filters
@@ -191,6 +191,7 @@ private fun FilterBar(
                 else -> if (filters.swapped) stringResource(R.string.price_swapped) else ""
             }
             Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            TextButton(onAsk) { Text(stringResource(R.string.chat_ask)) }
             onOpen3dSample?.let { Samples(state.categories, it) }
         }
         if (filters.count > 0) {

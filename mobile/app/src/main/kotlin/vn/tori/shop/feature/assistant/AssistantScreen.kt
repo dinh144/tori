@@ -45,6 +45,7 @@ import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.Offer
 import vn.tori.shop.data.optionText
 import vn.tori.shop.ui.common.BackButton
+import vn.tori.shop.ui.common.LineUp
 import vn.tori.shop.ui.common.PageTitle
 import vn.tori.shop.ui.common.Soft
 import vn.tori.shop.ui.common.formatVnd
@@ -71,7 +72,6 @@ fun AssistantScreen(
             TopAppBar(
                 title = { PageTitle(stringResource(R.string.chat_title)) },
                 navigationIcon = { BackButton(onBack) },
-                actions = { if (state.turns.isNotEmpty()) TextButton(onRestart) { Text(stringResource(R.string.chat_new)) } },
                 colors = pageBar(),
             )
         },
@@ -99,6 +99,7 @@ fun AssistantScreen(
                         }
                         if (last && turn.failed && limitText(turn.notice) == null) OutlinedButton({ onAsk(turn.question) }) { Text(stringResource(R.string.chat_again)) }
                         if (last && !turn.asking && (turn.failed || turn.staff)) OutlinedButton(onStaff) { Text(stringResource(R.string.chat_staff)) }
+                        if (last && !turn.asking) TextButton(onRestart, LineUp) { Text(stringResource(R.string.chat_new)) }
                     }
                 }
             }

@@ -18,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.feature.assistant.AssistantScreen
@@ -67,8 +68,18 @@ class AssistantScreenTest {
         show(answered)
         find("Sample City 3").performClick()
         find("Sample Bottle").performClick()
-        rule.onNodeWithText("New chat").performClick()
+        find("New chat").performClick()
         assertEquals(listOf("sample-city false", "sample-bottle true", "new"), done)
+    }
+
+    @Test
+    fun `with very large text the question can still be typed and sent and the answer read`() {
+        RuntimeEnvironment.setFontScale(2f)
+        show(answered)
+        find("Sample Bottle").assertIsDisplayed()
+        rule.onNodeWithText("Question for AI").performTextInput("Which size?")
+        rule.onNodeWithText("Send").assertIsDisplayed().performClick()
+        assertEquals(listOf("ask Which size?"), done)
     }
 
     @Test
