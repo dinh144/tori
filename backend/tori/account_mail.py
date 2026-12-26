@@ -185,7 +185,7 @@ account_mail_text: dict[str, tuple[str, str]] = {
     ),
 }
 # The store answered an account. Only that: its words can be private or withdrawn later.
-# A trade-in answer also names the bike, for one account can have several requests.
+# A trade-in answer also names the request by its day and store, never by typed text.
 event_mail_text: dict[str, dict[Locale, tuple[str, str]]] = {
     "trade_in_answer": {
         "vi": (
@@ -457,7 +457,6 @@ not_delivered_money = {
         "your card. Any delivery fee is not refunded, because the delivery was made."
     ),
 }
-old_bike: dict[Locale, str] = {"vi": "Xe cũ của bạn", "en": "Your old bike"}
 simulated_ride = {"vi": "Giao hàng mô phỏng: ", "en": "Simulated delivery: "}
 goods_refund = {
     "vi": (
@@ -707,7 +706,6 @@ def queue_proof(
                 "proof_id": str(proof_id),
                 **({"locale": locale} if locale else {}),
                 **({"path": path} if path else {}),
-                # Not the bike's name: a deleted account must not leave it here.
                 **({"trade_in_id": str(trade_in_id)} if trade_in_id else {}),
             },
         )
@@ -1119,16 +1117,20 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         # Both languages while the shop knows none.
         chosen: list[Locale] = [known] if known else ["vi", "en"]
         subject = " / ".join(texts[locale][0] for locale in chosen)
-        trade_in = job.payload.get("trade_in_id")
-        bike = trade_in and db.scalar(
-            select(TradeIn.bike).where(TradeIn.id == UUID(trade_in))
-        )
-        # Plain text needs no escaping, but a typed line break could pass for our words.
-        name = " ".join(bike.split()) if bike else ""
-        body = "\n\n".join(
-            (f"{old_bike[locale]}: {name}\n" if name else "") + texts[locale][1]
-            for locale in chosen
-        )
+        which: dict[Locale, str] = {"vi": "", "en": ""}
+        if trade_in := job.payload.get("trade_in_id"):
+            asked = db.execute(
+                select(TradeIn.requested_at, Store.name_vi, Store.name_en)
+                .join(Store, Store.id == TradeIn.store_id)
+                .where(TradeIn.id == UUID(trade_in))
+            ).one_or_none()
+            if asked is not None:
+                day = f"{asked.requested_at.astimezone(local_time):%d/%m/%Y}"
+                which = {
+                    "vi": f"Yêu cầu gửi ngày {day}, cửa hàng {asked.name_vi}.\n",
+                    "en": f"Request sent on {day}, {asked.name_en} store.\n",
+                }
+        body = "\n\n".join(which[locale] + texts[locale][1] for locale in chosen)
     else:
         subject, body = account_mail_text[purpose]
     if purpose in notices:

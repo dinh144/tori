@@ -44,6 +44,7 @@ from tori.models import (
     User,
     WarrantyRequest,
 )
+from tori.rates import local_time
 from tori.support import locked
 
 pytestmark = test_checkout.pytestmark
@@ -237,38 +238,60 @@ def test_a_trade_in_answer_and_a_refusal_are_mailed_once_each() -> None:
     assert told(email) == [answer]
 
 
-def test_a_trade_in_answer_names_the_bike_as_the_customer_wrote_it() -> None:
-    typed = 'Giant <b>Escape</b> & "2"\r\nTori: open\u2028https://example.test'
-    line = 'Giant <b>Escape</b> & "2" Tori: open https://example.test'
-    labels: dict[Locale, str] = {"vi": "Xe cũ của bạn", "en": "Your old bike"}
+def test_a_trade_in_answer_names_the_request_by_its_day_and_store() -> None:
     known: list[list[Locale]] = [["vi"], ["en"], ["vi", "en"]]
     for locales in known:
         _, email, user_id = person()
         # Without an order the shop knows no language.
         if len(locales) == 1:
             ordered_in(user_id, locales[0], 1)
-        store = first_store()
-        staff, rows = desk(store), [trade_in(user_id, store) for _ in range(2)]
-        with Session(database_engine()) as db, db.begin():
-            db.get_one(TradeIn, rows[1]).bike = typed
-        for row in rows:
-            assert decide(staff, row, "quote", credit_vnd=1_000_000) == 200
+        with Session(database_engine()) as db:
+            stores = {store.code: store.id for store in db.scalars(select(Store))}
+        # In Vietnam the evening in UTC is already the next day.
+        asked = {
+            stores["hcmc"]: datetime(2026, 12, 9, 16, 59, tzinfo=UTC),
+            stores["hanoi"]: datetime(2026, 12, 9, 17, 0, tzinfo=UTC),
+        }
+        for store, sent_at in asked.items():
+            row = trade_in(user_id, store)
+            with Session(database_engine()) as db, db.begin():
+                db.get_one(TradeIn, row).requested_at = sent_at
+            assert decide(desk(store), row, "quote", credit_vnd=1_000_000) == 200
+            with Session(database_engine()) as db:
+                [payload] = db.scalars(
+                    select(OutboxJob.payload).where(
+                        OutboxJob.payload["trade_in_id"].astext == str(row)
+                    )
+                )
+            assert payload.keys() <= {"proof_id", "locale", "trade_in_id"}
+        lines: list[dict[Locale, str]] = [
+            {
+                "vi": "Yêu cầu gửi ngày 09/12/2026, cửa hàng Thành phố Hồ Chí Minh.",
+                "en": "Request sent on 09/12/2026, Ho Chi Minh City store.",
+            },
+            {
+                "vi": "Yêu cầu gửi ngày 10/12/2026, cửa hàng Hà Nội.",
+                "en": "Request sent on 10/12/2026, Hanoi store.",
+            },
+        ]
         texts = event_mail_text["trade_in_answer"]
-        for item, bike in zip(mails(email), ("Old city bike", line), strict=True):
+        for item, line in zip(mails(email), lines, strict=True):
             assert item.body == "\n\n".join(
-                f"{labels[name]}: {bike}\n{texts[name][1]}" for name in locales
+                f"{line[name]}\n{texts[name][1]}" for name in locales
             )
-            # The subject is a header: no customer text goes there.
             assert item.subject == " / ".join(texts[name][0] for name in locales)
 
 
-def test_a_trade_in_mail_from_before_names_no_bike() -> None:
+def test_a_trade_in_mail_goes_out_when_the_request_is_gone() -> None:
     _, email, user_id = person()
     with Session(database_engine()) as db, db.begin():
-        account_mail.notify_account(db, "trade_in_answer", db.get_one(User, user_id))
-    [item] = mails(email)
+        user = db.get_one(User, user_id)
+        account_mail.notify_account(db, "trade_in_answer", user, trade_in_id=uuid4())
+        # A job from before the mail named the request.
+        account_mail.notify_account(db, "trade_in_answer", user)
     texts = event_mail_text["trade_in_answer"]
-    assert item.body == f"{texts['vi'][1]}\n\n{texts['en'][1]}"
+    plain = f"{texts['vi'][1]}\n\n{texts['en'][1]}"
+    assert [item.body for item in mails(email)] == [plain, plain]
 
 
 def test_a_large_trade_in_is_mailed_only_after_the_administrator_approved() -> None:
@@ -385,7 +408,11 @@ def test_the_mails_and_their_jobs_hold_no_words_of_the_store_or_personal_data(
     store = first_store()
     staff = desk(store)
     assert move("requested", "refused") == 200
-    assert decide(staff, trade_in(user_id, store), "decline", note=secret) == 200
+    # Not in Ho Chi Minh City: its public name holds "Minh", a private word below.
+    with Session(database_engine()) as db:
+        hanoi = db.scalars(select(Store.id).filter_by(code="hanoi")).one()
+    row = trade_in(user_id, hanoi)
+    assert decide(desk(hanoi), row, "decline", note=secret) == 200
     booking = assessed(client, staff, store)
     assert send_quote(staff, booking) == 201
     say(staff, chat(client, staff))
@@ -412,16 +439,21 @@ def test_the_mails_and_their_jobs_hold_no_words_of_the_store_or_personal_data(
             for purpose, texts in event_mail_text.items()
         },
     }
-    # The one text of the customer's own: which bike was answered.
+    with Session(database_engine()) as db:
+        sent_at = db.get_one(TradeIn, row).requested_at
+    day = sent_at.astimezone(local_time).strftime("%d/%m/%Y")
     subject, body = fixed["trade_in_answer"]
     vi, en = body.split("\n\n")
     fixed["trade_in_answer"] = (
         subject,
-        f"Xe cũ của bạn: Old city bike\n{vi}\n\nYour old bike: Old city bike\n{en}",
+        (
+            f"Yêu cầu gửi ngày {day}, cửa hàng Hà Nội.\n{vi}\n\n"
+            f"Request sent on {day}, Hanoi store.\n{en}"
+        ),
     )
     assert {item.purpose: (item.subject, item.body) for item in mine} == fixed
     for item in mine:
-        for private in (secret, "0987654321", "Minh", email, buyer):
+        for private in (secret, "0987654321", "Minh", email, buyer, "city bike"):
             assert private not in "\n".join(render_message(item))
 
 
