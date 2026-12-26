@@ -19,7 +19,9 @@ from tori.account_mail import (
     MailMessage,
     MailRejected,
     MailThrottled,
+    MailUnavailable,
     deliver_mail,
+    max_mail_attempts,
     queue_stock_mail,
     stock_mail_kind,
 )
@@ -303,6 +305,61 @@ def test_a_mail_that_did_not_leave_is_sent_later(checkout_data: Shop) -> None:
     assert not queue_stock_mail(database_engine())
     due_again()
     assert len(run_worker()) == 1
+
+
+@pytest.mark.parametrize("answer", [MailUnavailable, OSError])
+def test_an_outage_of_minutes_does_not_end_the_request(
+    checkout_data: Shop, answer: type[OSError]
+) -> None:
+    """Without a connection, and with one that never answers."""
+
+    class Down:
+        def send(self, message: MailMessage) -> None:
+            raise answer
+
+    def pass_minutes(minutes: int) -> None:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(
+                update(OutboxJob)
+                .where(OutboxJob.status == "pending")
+                .values(next_run_at=OutboxJob.next_run_at - timedelta(minutes=minutes))
+            )
+
+    buyer = visitor()
+    sign_in(buyer)
+    ask(buyer, checkout_data[1])
+    stock(checkout_data[1], 1)
+    assert queue_stock_mail(database_engine())
+    for _ in range(30):
+        deliver_mail(database_engine(), Down())
+        pass_minutes(1)
+    assert open_alerts() == 1
+    pass_minutes(150)
+    assert len(run_worker()) == 1
+    # That one is known to be sent, so nothing follows.
+    pass_minutes(150)
+    assert (open_alerts(), proofs()) == (0, 0)
+    assert run_worker() == []
+
+
+def test_a_mail_without_any_answer_is_tried_a_few_times(checkout_data: Shop) -> None:
+    tries = []
+
+    class Silent:
+        def send(self, message: MailMessage) -> None:
+            tries.append(message)
+            raise OSError
+
+    buyer = visitor()
+    sign_in(buyer)
+    ask(buyer, checkout_data[1])
+    stock(checkout_data[1], 1)
+    while deliver_mail(database_engine(), Silent()) or queue_stock_mail(
+        database_engine()
+    ):
+        due_again()
+    assert len(tries) == max_mail_attempts
+    assert open_alerts() == 0
 
 
 def test_other_mail_goes_first_and_the_inbox_cap_spreads_the_rest(
@@ -620,7 +677,11 @@ def test_an_uncertain_mail_is_not_sent_again_after_a_sell_out(
 
     _, sku, _ = checkout_data
     # Refused for sure: the request may wait. No answer: that mail may have arrived.
-    for error, left in ((MailThrottled(None), 1), (OSError(), 0)):
+    for error, left in (
+        (MailThrottled(None), 1),
+        (MailUnavailable(), 1),
+        (OSError(), 0),
+    ):
         buyer = visitor()
         sign_in(buyer)
         ask(buyer, sku)

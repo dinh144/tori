@@ -580,6 +580,12 @@ class MailThrottled(Exception):
         super().__init__("Mailtrap is limiting requests")
 
 
+class MailUnavailable(OSError):
+    """The provider took nothing: no connection, or its own failure as the answer."""
+
+    retry_after: timedelta | None = None
+
+
 def parse_retry_after(value: str | None) -> timedelta | None:
     if value is None:
         return None
@@ -673,6 +679,8 @@ class MailtrapSandbox:
         loop = asyncio.new_event_loop()
         try:
             status, retry_after = loop.run_until_complete(self._send(message))
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise MailUnavailable("Mailtrap cannot be reached") from None
         except (httpx.RequestError, TimeoutError):
             raise OSError("Mailtrap request failed") from None
         finally:
@@ -685,7 +693,7 @@ class MailtrapSandbox:
         if status == 429:
             raise MailThrottled(parse_retry_after(retry_after))
         if status >= 500:
-            raise OSError("Mailtrap is temporarily unavailable")
+            raise MailUnavailable("Mailtrap is temporarily unavailable")
         if not 200 <= status < 300:
             raise MailRejected("Mailtrap rejected the email")
 
@@ -1185,7 +1193,10 @@ def record_send(
     if isinstance(error, MailAccessDenied):
         job.payload = {**job.payload, "uncounted_sends": uncounted + 1}
         job.status = "pending"
-    elif isinstance(error, MailThrottled):
+    elif isinstance(error, MailThrottled) or (
+        # An outage does not end a request; order mail keeps to its few attempts.
+        job.kind == stock_mail_kind and isinstance(error, MailUnavailable)
+    ):
         job.next_run_at = now + (error.retry_after or backoff(uncounted))
         payload = {**job.payload, "uncounted_sends": uncounted + 1}
         if job.kind == mail_kind:
@@ -1201,7 +1212,11 @@ def record_send(
         job.status = "pending" if job.next_run_at < give_up_at else "failed"
     else:
         attempts = generation - uncounted
-        job.next_run_at = now + backoff(attempts - 1)
+        if job.kind == stock_mail_kind:
+            # Each of these may have arrived, so few of them, but over two hours.
+            job.next_run_at = now + first_backoff * 8 ** (attempts - 1)
+        else:
+            job.next_run_at = now + backoff(attempts - 1)
         job.status = "pending" if attempts < max_mail_attempts else "failed"
     close_stock_alert(db, job)
 
