@@ -109,14 +109,14 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       const items = [...cards.values()];
       // A list can combine several kinds or size spellings; order the combined cards too.
       if (q || sort !== "default") items.sort((a, b) => {
-        const better = (a.search_rank ?? 0) - (b.search_rank ?? 0);
-        if (better) return better;
         if (sort !== "default") {
           const x = a.from_price_vnd, y = b.from_price_vnd;
           if (x === null && y !== null) return 1;
           if (y === null && x !== null) return -1;
           if (x !== null && y !== null && x !== y) return sort === "price_asc" ? x - y : y - x;
         }
+        const better = (a.search_rank ?? 0) - (b.search_rank ?? 0);
+        if (better) return better;
         return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
       });
       setResult({ key, items });

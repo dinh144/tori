@@ -409,14 +409,15 @@ def list_catalogue(
         .limit(limit)
         .offset(offset)
     )
+    # A price order the customer chose comes before how good a match is.
+    if sort != "default":
+        query = query.order_by(ordering)
     if matches is not None:
         query = (
             query.join(matches, matches.c.id == Product.id)
             .group_by(rank)
             .order_by(rank)
         )
-    if sort != "default":
-        query = query.order_by(ordering)
     query = query.order_by(Product.slug)
     if kind is not None:
         query = query.where(Product.kind == kind)

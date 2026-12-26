@@ -248,9 +248,9 @@ def test_search(monkeypatch: pytest.MonkeyPatch) -> None:
                 ).json()
                 return [row["slug"][-1] for row in rows]
 
-            # The start of a name, a name, the brand, a SKU; the sort orders equal matches.
+            # The start of a name, a name, the brand, a SKU; a chosen price order wins.
             assert find("wombat") == ["c", "d", "b", "a"]
-            assert find("wombat", sort="price_asc") == ["c", "d", "b", "a"]
+            assert find("wombat", sort="price_asc") == ["a", "b", "d", "c"]
             assert find("zubat") == ["a", "b", "c", "d"]
             assert find("zubat", sort="price_desc") == ["c", "d", "b", "a"]
             for page in range(5):

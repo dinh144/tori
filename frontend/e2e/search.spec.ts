@@ -59,6 +59,12 @@ test("finds bikes and gear from any page and keeps the search in the address", a
 
 test("a search works together with the filters and the sort order", async ({ page, isMobile }) => {
   const prices = async () => (await page.locator(".shop-tile strong").allTextContents()).map((text) => Number(text.replace(/\D/g, "")));
+  // "mu" is in the name of some and only in the kind of others. The price order holds for all.
+  await page.goto("/search?q=mu&sort=price_asc");
+  await expect(count(page)).toHaveText(/^\d+ sản phẩm$/);
+  const cheapest = await prices();
+  expect(new Set(cheapest).size).toBeGreaterThan(3);
+  expect(cheapest).toEqual(cheapest.toSorted((a, b) => a - b));
   await page.goto("/search?q=giant");
   await expect(count(page)).toHaveText(/^\d+ sản phẩm$/);
   const all = await names(page).count();
@@ -98,6 +104,13 @@ for (const [locale, hint, none] of [["vi", "Thử ít chữ hơn", "Không có s
       await expect(page.getByText(hint)).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport!.width);
     }
+    // The list of bikes says it once too, with a price order.
+    await page.goto("/bikes?q=zzzz&sort=price_desc");
+    await expect(page.locator(".catalogue-empty").getByRole("status")).toHaveText(locale === "vi" ? "Không có xe phù hợp." : "No matching bikes.");
+    await expect(count(page)).toBeEmpty();
+    await expect(page.getByText(none)).toHaveCount(0);
+    await page.goto("/search?q=zzzz&sort=price_desc");
+    await expect(count(page)).toBeEmpty();
     await page.getByRole("button", { name: locale === "vi" ? "Xem tất cả" : "Show all" }).click();
     await expect(page).toHaveURL("/search");
     await expect(page.locator(".shop-tile").first()).toBeVisible();
