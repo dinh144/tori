@@ -1,3 +1,4 @@
+import { useBankOffered } from "./sign-in-to-buy";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { formatPrice, type Currency, type Locale } from "./api";
@@ -11,7 +12,7 @@ import { reviewReasons } from "./staff-orders";
 import { statusLabel } from "./staff-status";
 import { request, RequestError, useAdminData } from "./staff-request";
 
-type Held = { id: string; order_id: string; amount_minor: number; currency: Currency; reason: string; can_settle: boolean };
+type Held = { id: string; order_id: string; amount_minor: number; currency: Currency; reason: string; can_settle: boolean; can_retry: boolean };
 type Sent = { path: "retry" | "paid-by-hand"; body?: object; key: string };
 
 // The server's page size: refunds that wait for a person come first.
@@ -49,6 +50,49 @@ function PaidByHand({ row, amount, locale, busy, onConfirm }: { row: Held; amoun
       </AlertDialogContent>
     </AlertDialog>
   </form>;
+}
+
+interface Unmatched { id: string; amount_minor: number; reference: string; content: string; transferred_at: string }
+
+/** Money that came in by bank transfer and names no order. Staff send it back, or say that it was never for one. */
+function UnmatchedTransfers({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const { data, error } = useAdminData<Unmatched[]>(`/admin/bank-transfers?v=${version}`);
+  async function close(row: Unmatched, outcome: "returned" | "not_an_order") {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await request(`/admin/bank-transfers/${encodeURIComponent(row.id)}/close`, { method: "POST", body: JSON.stringify({ outcome }) });
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+      setVersion((value) => value + 1);
+    }
+  }
+  const offered = useBankOffered();
+  // While the shop takes no transfers, only money that still waits is shown.
+  if (!offered && !data?.length && !version) return null;
+  return <section aria-labelledby="unmatched" className="mt-8">
+    <h2 id="unmatched">{vi ? "Tiền chuyển khoản chưa rõ của đơn nào" : "Bank transfers that name no order"}</h2>
+    {failed && <p role="alert">{vi ? "Chưa đóng được khoản này. Hãy xem lại danh sách rồi thử lại." : "This transfer was not closed. Check the list and try again."}</p>}
+    {!data ? <LoadStatus locale={locale} error={error} /> : !data.length ? <p>{vi ? "Không có khoản nào chưa rõ." : "Every transfer is accounted for."}</p> : <div className="staff-panels">
+      {data.map((row) => { const amount = formatPrice(row.amount_minor, locale, "VND"); return <div className="admin-panel" key={row.id}>
+        <h3>{amount}</h3>
+        <p className="wrap-anywhere">{vi ? "Nội dung" : "Text"}: {row.content || "—"}</p>
+        <p className="wrap-anywhere">{vi ? "Mã giao dịch" : "Bank reference"}: {row.reference || "—"} · <time dateTime={row.transferred_at}>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(row.transferred_at))}</time></p>
+        <div className="staff-actions">
+          <ConfirmButton locale={locale} disabled={busy} label={vi ? "Đã trả lại người chuyển" : "Sent back to the payer"} title={vi ? `Đã trả lại ${amount} cho người chuyển?` : `Did you send ${amount} back to the payer?`}
+            text={vi ? "Hãy chuyển trả ở ngân hàng trước, rồi mới bấm. Nội dung chuyển khoản sẽ bị xóa khỏi trang này. Không thể hoàn tác." : "Send it back at the bank first, then press this. The text of the transfer is removed from this page. This cannot be undone."} onConfirm={() => void close(row, "returned")} />
+          <ConfirmButton locale={locale} disabled={busy} label={vi ? "Không phải tiền đơn hàng" : "Not for an order"} title={vi ? `${amount} không phải tiền của đơn hàng?` : `Is ${amount} not for an order?`}
+            text={vi ? "Khoản này rời khỏi danh sách và nội dung bị xóa. Không thể hoàn tác." : "It leaves this list and its text is removed. This cannot be undone."} onConfirm={() => void close(row, "not_an_order")} />
+        </div>
+      </div>; })}
+    </div>}
+  </section>;
 }
 
 export function StaffRefunds({ locale }: { locale: Locale }) {
@@ -107,15 +151,16 @@ export function StaffRefunds({ locale }: { locale: Locale }) {
         <p className="wrap-anywhere" id={`${row.id}-order`}>{vi ? "Đơn hàng" : "Order"}: <Link to={`/admin/orders/${row.order_id}`}>{row.order_id}</Link></p>
         <p>{reviewReasons[row.reason]?.[locale] ?? statusLabel(row.reason, locale)}</p>
         {row.can_settle ? <>
-          <div className="staff-actions"><ConfirmButton locale={locale} disabled={busy} label={vi ? "Gửi lại qua Stripe" : "Send again with Stripe"}
+          {row.can_retry && <div className="staff-actions"><ConfirmButton locale={locale} disabled={busy} label={vi ? "Gửi lại qua Stripe" : "Send again with Stripe"}
             title={vi ? `Gửi lại ${amount} qua Stripe?` : `Send ${amount} again with Stripe?`}
             text={vi ? "Tiền về cách khách đã thanh toán. Trong lúc chờ Stripe trả lời, đừng trả tiền cho khách bằng cách khác." : "The money goes back the way the customer paid. While Stripe has not answered, do not pay the customer another way."}
-            onConfirm={() => void send(row, { path: "retry" }, vi ? "Sẽ gửi lại trong ít phút. Nếu Stripe lại từ chối, khoản này trở lại danh sách. Đừng tự trả tiền cho khách." : "It will be sent within minutes. If Stripe refuses again, it comes back to this list. Do not pay the customer yourself.")} /></div>
+            onConfirm={() => void send(row, { path: "retry" }, vi ? "Sẽ gửi lại trong ít phút. Nếu Stripe lại từ chối, khoản này trở lại danh sách. Đừng tự trả tiền cho khách." : "It will be sent within minutes. If Stripe refuses again, it comes back to this list. Do not pay the customer yourself.")} /></div>}
           <PaidByHand row={row} amount={amount} locale={locale} busy={busy}
             onConfirm={(reason) => void send(row, { path: "paid-by-hand", body: { amount_minor: row.amount_minor, reason } }, vi ? `Đã đóng. Hãy trả khách ${amount} ngay, đúng một lần.` : `Closed. Pay the customer ${amount} now, once.`)} />
         </> : <p>{vi ? "Cửa hàng tự kiểm tra lại mỗi 10 phút và có thể vẫn gửi khoản này. Đừng tự trả tiền cho khách." : "The shop checks again every 10 minutes and may still send it. Do not pay the customer yourself."}</p>}
       </section>; })}
     </div>}
     {(offset > 0 || data?.length === pageSize) && <PageButtons locale={locale} offset={offset} go={setOffset} size={pageSize} more={data?.length === pageSize} />}
+    <UnmatchedTransfers locale={locale} />
   </>;
 }

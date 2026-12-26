@@ -38,6 +38,7 @@ from tori.models import (
     PickupSlot,
     Refund,
     Shipment,
+    TillShift,
 )
 from tori.orders import (
     CashPaymentView,
@@ -116,6 +117,18 @@ class CashActionView(BaseModel):
     failed_attempts: int | None = None
 
 
+def hold_till(db: Database, store_id: int) -> TillShift | None:
+    """The store's open shift, which nobody can count until this transaction ends.
+
+    Taken before the time of the cash is read, so the cash belongs to this shift.
+    """
+    return db.scalar(
+        select(TillShift)
+        .where(TillShift.store_id == store_id, TillShift.closed_at.is_(None))
+        .with_for_update(read=True)
+    )
+
+
 def cash_payment(db: Database, order: Order, method: CashMethod) -> Payment:
     payment = db.get(Payment, order.id, with_for_update=True)
     cash = cash_view(order, payment)
@@ -184,6 +197,8 @@ def cash_pickup(
             or payment.state not in ("cash_due", "deposit_paid")
         ):
             raise conflict("pickup_not_ready")
+        if isinstance(data, CashPickup):
+            hold_till(db, store)
         now = database_time(db)
         if now >= order.deadline:
             raise conflict("cash_deadline_passed")
@@ -434,6 +449,8 @@ def cash_delivery(
         if prior is not None:
             return CashActionView.model_validate(prior)
         require_accepted(order)
+        if isinstance(data, CashCollection):
+            hold_till(db, shipment.store_id)
         now = database_time(db)
         details: dict[str, str | int] = {"store_id": shipment.store_id}
         shipment_status: Literal["shipped", "delivered", "returning", "returned"]
@@ -534,6 +551,7 @@ def cash_refund(
             select(Shipment.store_id).where(Shipment.order_id == order.id)
         )
         assert store is not None
+        hold_till(db, store)
         details: dict[str, str | int] = {
             "store_id": store,
             "amount_minor": data.amount_minor,

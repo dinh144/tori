@@ -1,22 +1,24 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
-import { priceText, shopRequest } from "./api";
+import { countView, priceText, shopRequest } from "./api";
 import type { BikeDetail, Display, Locale } from "./api";
 import { BrandLogo } from "./brand-logo";
-import { mainFacts, namedSpecs } from "./bike-facts";
+import { mainFacts, namedSpecs, sameSizeName, sizeTable } from "./bike-facts";
 import { AddToCart, DepositRule, PickupOnly } from "./cart";
 import { bikeCutout, cutoutFile, cutouts, finishCutout } from "./cutouts";
 import type { BikeCutout, Cutout } from "./cutouts";
 import { useBox, useReducedMotion } from "./home";
-import { lazyPage } from "./lazy-page";
+import type { Zone } from "./delivery-estimate";
+import { extraPart } from "./lazy-page";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, type Store } from "./use-stores";
 import { choiceName, chooseVariant, isRealSize, pairedVariant, sizeName, variantChoices } from "./variant-choices";
 import "./product.css";
 
-const StockAlert = lazyPage(async () => (await import("./stock-alert")).StockAlert);
+const StockAlert = extraPart(async () => (await import("./stock-alert")).StockAlert);
+const ProductDelivery = extraPart(async () => (await import("./delivery-estimate")).ProductDelivery);
 
 type Variant = BikeDetail["variants"][number];
 
@@ -63,9 +65,9 @@ export function firstVariant({ slug, variants }: BikeDetail): Variant | undefine
 const photoHeight = (width: number) => Math.min(400, Math.max(240, Math.min(width * .62, innerHeight * .34)));
 
 type Slot = { starts_at: string; available: number };
-type Nearby = { stores: { name: string; count?: number; slot?: string }[]; lead?: number };
+type Nearby = { stores: { name: string; count?: number; slot?: string }[]; zones?: Zone[] };
 
-/** Stock and pickup times per store, and how soon a delivery is ready. Every part may be missing; none is guessed. */
+/** Stock and pickup times per store, and the areas the shop delivers to. Every part may be missing; none is guessed. */
 function useNearby(sku: string | undefined, bike: boolean, locale: Locale) {
   const [nearby, setNearby] = useState<{ key: string } & Nearby>();
   const key = `${sku}:${locale}`;
@@ -75,7 +77,7 @@ function useNearby(sku: string | undefined, bike: boolean, locale: Locale) {
     // The shop needs a day to build up a bike, as checkout does.
     const ready = Date.now() + (bike ? 24 * 3600_000 : 0);
     const orNothing = <T,>(work: Promise<T>) => work.catch(() => undefined);
-    void Promise.all([shopRequest<Store[]>("/stores"), orNothing(shopRequest<{ lead_days: number }[]>("/zones"))]).then(async ([stores, zones]) => {
+    void Promise.all([shopRequest<Store[]>("/stores"), orNothing(shopRequest<Zone[]>("/zones"))]).then(async ([stores, zones]) => {
       const rows = await Promise.all(stores.map(async (store) => {
         const [stock, slots] = await Promise.all([
           orNothing(shopRequest<{ entries: { sku: string; available: number }[] }>(`/stock?${new URLSearchParams({ store: store.code, sku, locale })}`)),
@@ -87,7 +89,7 @@ function useNearby(sku: string | undefined, bike: boolean, locale: Locale) {
           slot: slots?.find(({ starts_at, available }) => available > 0 && Date.parse(starts_at) >= ready)?.starts_at,
         };
       }));
-      if (active) setNearby({ key, stores: rows, lead: zones?.length ? Math.min(...zones.map(({ lead_days }) => lead_days)) : undefined });
+      if (active) setNearby({ key, stores: rows, zones });
     }, () => {});
     return () => { active = false; };
   }, [key, sku, bike, locale]);
@@ -146,6 +148,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   const [moved, setMoved] = useState("");
   const nearby = useNearby(variant?.sku, !gear, locale);
   const range = useSizeRanges(product.slug, gear);
+  useEffect(() => countView(product.slug), [product.slug]);
 
   const narrow = width <= 1100;
   const radius = narrow ? Math.max(520, width * 1.2) : Math.max(1100, width * .9);
@@ -246,11 +249,11 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
         </> : <p role="status">{vi ? "Chưa có phiên bản để chọn." : "No options available."}</p>}
       </div>
       {variant?.purchasable && <div className="product-buy on-wheel"><AddToCart key={variant.sku} sku={variant.sku} locale={locale} loose={gear && !worn} /></div>}
-      {variant && variant.price_vnd !== null && variant.available < 1 && <div className="product-deal on-wheel"><Suspense><StockAlert key={variant.sku} sku={variant.sku} locale={locale} /></Suspense></div>}
+      {variant && variant.price_vnd !== null && variant.available < 1 && <div className="product-deal on-wheel"><StockAlert key={variant.sku} sku={variant.sku} locale={locale} /></div>}
       {variant && <div className="product-deal on-wheel">
         {variant.purchasable ? <ul className="promises">
           <li><b>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</b> {!nearby ? null : soon ? (vi ? `sớm nhất ${day(soon.slot!)}, ${soon.name}` : `from ${day(soon.slot!)}, ${soon.name}`) : (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet")}{" "}{stock}</li>
-          {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> {nearby.lead === undefined ? (vi ? "chưa mở khu vực giao" : "no delivery area open yet") : vi ? `chuẩn bị từ ${nearby.lead} ngày, phí tính theo khu vực khi thanh toán` : `ready from ${nearby.lead} ${nearby.lead === 1 ? "day" : "days"}, the fee depends on your area at checkout`}</li>}
+          {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> <ProductDelivery variant={variant} limit={product.card_limit_vnd} zones={nearby.zones ?? []} locale={locale} currency={currency} /></li>}
           {/* The terms stand here because /support asks for a sign-in; link the public policy page when it exists. */}
           <li><b>{vi ? "Đổi ý" : "Changed your mind"}</b> {vi ? "trả hàng trong 7 ngày sau ngày nhận, trừ món xưởng đã lắp theo yêu cầu" : "return it within 7 days of receipt, except items the workshop fitted for you"}</li>
         </ul> : stock}
@@ -260,7 +263,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
 }
 
 /** What the maker says about the product: the usual parts first, every raw line on request. */
-export function ProductFacts({ product, gear = false, locale }: { product: BikeDetail; gear?: boolean; locale: Locale }) {
+export function ProductFacts({ product, size, gear = false, locale }: { product: BikeDetail; size?: string | null; gear?: boolean; locale: Locale }) {
   const vi = locale === "vi";
   const specs = product.specs ?? {};
   const facts = mainFacts(specs, gear, locale);
@@ -275,6 +278,28 @@ export function ProductFacts({ product, gear = false, locale }: { product: BikeD
         <summary>{vi ? `Mọi thông số của hãng (${all.length})` : `Every specification from the maker (${all.length})`}</summary>
         <dl>{all.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
       </details>}
+      <SizeTable product={product} size={size} locale={locale} />
     </div>
   </section>;
+}
+
+/** The maker's measurements of each size, with the chosen size marked. */
+function SizeTable({ product, size, locale }: { product: BikeDetail; size?: string | null; locale: Locale }) {
+  const vi = locale === "vi";
+  const table = sizeTable(product.provenance, locale);
+  if (!table) return null;
+  const { sizes, rows, source } = table;
+  const several = sizes.length > 1;
+  const chosen = (index: number) => several && !!size && sameSizeName(sizes[index], size);
+  const title = sizes.length ? (vi ? "Bảng kích thước" : "Size table") : (vi ? "Kích thước" : "Dimensions");
+  return <div className="size-table">
+    <h3 id="size-table">{title}</h3>
+    <div tabIndex={0} role="region" aria-labelledby="size-table">
+      <table>
+        {several && <thead><tr><th scope="col">{vi ? "Cỡ" : "Size"}</th>{sizes.map((name, index) => <th scope="col" key={name} data-chosen={chosen(index) || undefined}>{sizeName(name, locale)}{chosen(index) && <small>{vi ? "đang chọn" : "chosen"}</small>}</th>)}</tr></thead>}
+        <tbody>{rows.map(([name, values]) => <tr key={name}><th scope="row">{name}</th>{values.map((value, index) => <td key={index} data-chosen={chosen(index) || undefined}>{value}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+    {source && <a className="link" href={source} target="_blank" rel="noopener noreferrer">{vi ? "Nguồn số đo" : "Source of the measurements"}: {new URL(source).hostname.replace(/^www\./, "")} ↗</a>}
+  </div>;
 }

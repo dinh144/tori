@@ -75,6 +75,14 @@ def latest_rate(db: Session, today: date) -> ExchangeRate | None:
     )
 
 
+def charge_rate(db: Session, today: date) -> ExchangeRate | None:
+    """The latest rate, or none after 3 missed days of refresh_daily: nobody pays by it."""
+    rate = latest_rate(db, today)
+    if rate is None or rate.effective_on < today - timedelta(days=3):
+        return None
+    return rate
+
+
 def refresh_rate(engine: Engine, adapter: RateProvider) -> bool:
     """Daily worker entry point. A failed refresh keeps the previous rate."""
     try:

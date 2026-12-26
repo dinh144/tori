@@ -26,16 +26,19 @@ from tori.address import ideographic_stops, normalize_email
 from tori.checkout import QuoteView
 from tori.db import Database
 from tori.delivery_trips import trip_view
-from tori.fulfilment import trade_in_refusal
+from tori.fulfilment import counter_sale, trade_in_refusal
 from tori.models import (
     Appointment,
     Assessment,
+    AssistantTurn,
+    BankTransfer,
     Booking,
     Checkout,
     CustomerAddress,
     DeliveryTrip,
     FrameSerial,
     Identity,
+    KnowledgeGap,
     LaunchItem,
     LaunchVote,
     MailProof,
@@ -45,12 +48,14 @@ from tori.models import (
     OrderUnit,
     Payment,
     PickupSlot,
+    PointClaim,
     ProductTranslation,
     Quote,
     Refund,
     ReturnClaim,
     ReturnPhoto,
     Review,
+    RewardAccount,
     RewardEntry,
     Setup,
     SetupItem,
@@ -165,6 +170,18 @@ def order_records(db: Database, user: User) -> list[Record]:
         select(
             Payment.order_id, Payment.method, Payment.state, Payment.expected_minor
         ).where(Payment.order_id.in_(owned)),
+    )
+    banked = by_order(
+        db,
+        select(
+            BankTransfer.order_id,
+            BankTransfer.amount_minor,
+            BankTransfer.reference,
+            BankTransfer.transferred_at,
+            BankTransfer.outcome,
+        )
+        .where(BankTransfer.order_id.in_(owned))
+        .order_by(BankTransfer.received_at, BankTransfer.id),
     )
     shipments = by_order(
         db,
@@ -300,6 +317,7 @@ def order_records(db: Database, user: User) -> list[Record]:
                 "id": order.id,
                 "placed_at": order.snapshot.get("reserved_at"),
                 "state": order.state,
+                "sold_at_counter": counter_sale(db, order.id) is not None,
                 "currency": order.currency,
                 "total_minor": order.total_minor,
                 "fee_minor": price and price.fee_minor,
@@ -311,6 +329,7 @@ def order_records(db: Database, user: User) -> list[Record]:
                 "delivery_address": request.get("delivery_address"),
                 "lines": lines[order.id],
                 "payment": next(iter(payments[order.id]), None),
+                "bank_transfers": banked[order.id],
                 "shipments": shipments[order.id],
                 "pickup": next(iter(pickups[order.id]), None),
                 "refunds": refunds[order.id],
@@ -401,9 +420,8 @@ def support_records(db: Database, user: User) -> list[Record]:
     ]
 
 
-def address_records(db: Database, user: User) -> list[Record]:
-    """Addresses live in orders and in prices asked for at checkout."""
-    typed = (
+def quoted_prices(user: User) -> Select[dict[str, Any]]:
+    return (
         select(Quote.snapshot)
         .join(Checkout)
         .where(
@@ -412,10 +430,27 @@ def address_records(db: Database, user: User) -> list[Record]:
             Quote.snapshot["principal"].astext == str(user.id),
         )
     )
+
+
+def offer_records(db: Database, user: User) -> list[Record]:
+    """The offers that were kept with a price, each with its reason, once."""
+    found = {
+        (offer["since"], offer["reason"], offer["points"])
+        for snapshot in db.scalars(quoted_prices(user))
+        if (offer := snapshot.get("quote", {}).get("point_offer"))
+    }
+    return [
+        {"since": since, "reason": reason, "points": points}
+        for since, reason, points in sorted(found)
+    ]
+
+
+def address_records(db: Database, user: User) -> list[Record]:
+    """Addresses live in orders and in prices asked for at checkout."""
     ordered = select(Order.snapshot).where(Order.id.in_(linked_orders(user)))
     found = {
         (request.get("delivery_locality"), request["delivery_address"])
-        for query in (typed, ordered)
+        for query in (quoted_prices(user), ordered)
         for snapshot in db.scalars(query)
         if (request := snapshot.get("request", {})).get("delivery_address")
     }
@@ -428,6 +463,7 @@ def address_records(db: Database, user: User) -> list[Record]:
 
 
 def account_data(db: Database, user: User, now: datetime) -> Record:
+    account = db.get(RewardAccount, user.id)
     providers = db.scalars(
         select(Identity.provider)
         .where(Identity.user_id == user.id)
@@ -457,6 +493,7 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             "email_verified_at": user.email_verified_at,
             "created_at": user.created_at,
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
+            "personal_home": user.personal_home,
         },
         "staff_invitations": records(
             db,
@@ -537,6 +574,16 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
                 .where(RewardEntry.user_id == user.id)
                 .order_by(RewardEntry.created_at, RewardEntry.key),
             ),
+            "offers": {
+                "enabled": account is not None and account.offers,
+                "taken": records(
+                    db,
+                    select(PointClaim.order_id, PointClaim.points)
+                    .where(PointClaim.user_id == user.id)
+                    .order_by(PointClaim.offer_id),
+                ),
+                "quoted": offer_records(db, user),
+            },
         },
         "setups": setups,
         "trade_ins": trade_in_records(db, user),
@@ -546,6 +593,19 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             .join(LaunchVote)
             .where(LaunchVote.user_id == user.id)
             .order_by(LaunchVote.created_at, LaunchItem.id),
+        ),
+        # What the assistant could not answer well, as the shop sees it.
+        "assistant_questions": records(
+            db,
+            select(
+                AssistantTurn.at.label("asked_at"),
+                KnowledgeGap.question,
+                KnowledgeGap.before.label("question_before"),
+                KnowledgeGap.answer,
+            )
+            .join(AssistantTurn, AssistantTurn.id == KnowledgeGap.turn_id)
+            .where(KnowledgeGap.user_id == user.id)
+            .order_by(AssistantTurn.at, KnowledgeGap.id),
         ),
     }
 

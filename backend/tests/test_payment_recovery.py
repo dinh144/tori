@@ -85,14 +85,8 @@ price = 6_500_125
 
 
 @pytest.fixture(autouse=True)
-def only_this_tests_work(checkout_data: Data) -> None:
-    """Park rows left by other tests; every test shares one database."""
+def more_stock(checkout_data: Data) -> None:
     with Session(database_engine()) as db, db.begin():
-        later = database_time(db) + timedelta(days=1)
-        db.execute(update(Refund).values(next_attempt_at=later))
-        db.execute(update(OutboxJob).values(next_run_at=later))
-        db.execute(update(EventInbox).values(next_run_at=later))
-        db.execute(update(Payment).values(last_checked_at=later))
         variant = select(Variant.id).where(Variant.sku == checkout_data[1])
         db.execute(
             update(Inventory).where(Inventory.variant_id.in_(variant)).values(on_hand=5)

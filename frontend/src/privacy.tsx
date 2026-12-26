@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import type { Locale } from "./api";
+import { useBankOffered } from "./sign-in-to-buy";
 import { policyLinks } from "./policy-links";
 
 export const privacyText = {
@@ -14,19 +15,28 @@ export const privacyText = {
         "Báo khi có hàng lại: email của bạn và phiên bản bạn chờ. Chúng tôi xóa cả hai khi email báo tin đã gửi đi hoặc không gửi được, khi bạn hủy, khi đã 180 ngày kể từ lúc bạn xác nhận, hoặc khi tài khoản dùng email đó bị xóa. Có tài khoản thì tính từ lúc bạn bấm nút. Không có tài khoản thì bạn hủy bằng liên kết trong email xác nhận. Nếu bạn không xác nhận, chúng tôi xóa sau khoảng 30 phút. Để không ai gửi quá nhiều email xác nhận tới một địa chỉ, chúng tôi giữ một mã thay cho địa chỉ đó và xóa mã sau khi hết ngày.",
         "Nội dung bạn gửi: đánh giá và tên hiển thị nếu bạn ghi, tin nhắn hỗ trợ, lý do trả hàng kèm ảnh, mô tả và ảnh xe cũ khi hỏi thu cũ, yêu cầu bảo hành kèm ảnh, câu hỏi cho trợ lý, cấu hình xe đã lưu và phiếu bầu.",
         "Thiết bị đang đăng nhập: tên trình duyệt, hệ điều hành, lúc đăng nhập và lúc dùng lần cuối. Danh sách này không có vị trí hay địa chỉ mạng.",
-        "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần, rồi bị xóa sau khoảng nửa giờ, hoặc một ngày với lịch hẹn miễn phí tại cửa hàng (kiểm tra xe, thử xe, bảo dưỡng năm đầu). Để đếm số câu hỏi cho trợ lý trong ngày, chúng tôi giữ một mã thay cho địa chỉ và xóa mã đó khi hết ngày.",
+        "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần và để mỗi người xem một sản phẩm chỉ được tính một lần mỗi ngày, rồi bị xóa sau khoảng nửa giờ, hoặc khoảng một ngày với lượt xem và lịch hẹn miễn phí tại cửa hàng (kiểm tra xe, thử xe, bảo dưỡng năm đầu). Để đếm số câu hỏi cho trợ lý trong ngày, chúng tôi giữ một mã thay cho địa chỉ và xóa mã đó khi hết ngày.",
+        "Trình duyệt của bạn, không phải máy chủ, nhớ ngôn ngữ, giao diện sáng hay tối, khu vực giao bạn chọn, cuộc trò chuyện với trợ lý và những gì bạn đang điền ở bước thanh toán. Hai phần cuối mất khi bạn đóng thẻ.",
         "Mục vừa xem: tối đa 8 sản phẩm bạn vừa mở được lưu ngay trên trình duyệt (không gửi lên máy chủ). Bạn có thể xóa từng mục hoặc xóa tất cả; danh sách cũng tự xóa khi bạn đăng xuất hoặc yêu cầu xóa tài khoản.",
+      ]],
+      ["Dùng dữ liệu để gợi ý cho bạn", [
+        "Gợi ý mua thêm: chúng tôi đếm những nhóm hàng hay được mua cùng nhau trong các đơn, không cho ai xem đơn của người khác. Chỉ khi bạn bật trong tài khoản, phần “Dành cho bạn” ở trang chủ mới dùng đơn hàng và xe của chính bạn, và giỏ hàng mới dùng xe của bạn để gợi ý đồ lắp vừa.",
+        "Ưu đãi điểm cá nhân: chỉ khi bạn bật, chúng tôi mới dùng ngày bạn đặt đơn, nhận xe và đưa xe vào xưởng để chọn ưu đãi. Trang tài khoản ghi lý do bạn thấy ưu đãi và có nút tắt. Chúng tôi giữ lựa chọn đó, ưu đãi đi kèm báo giá của bạn cho đến khi bạn tắt, và ưu đãi bạn đã nhận.",
+        "Ngày bảo dưỡng tới ở trang “Xe của tôi”: chỉ khi bạn bật gợi ý trong tài khoản, chúng tôi mới ước tính từ ngày bạn nhận xe và các lần bảo dưỡng, sửa xe. Ngày này được tính khi bạn mở trang, không được lưu và không dùng cho việc khác.",
+        "Gợi ý và ưu đãi điểm tắt sẵn, có hai nút bật, tắt riêng trong tài khoản. Tắt một nút không tắt nút kia. Khi bạn xóa tài khoản, hai lựa chọn này cũng bị xóa.",
+        "Đếm chung, không kèm tên: chúng tôi đếm số lần mỗi trang sản phẩm được mở trong một ngày và số đơn đã trả tiền có sản phẩm đó để sắp xếp theo độ phổ biến, và số món đã bán để dự báo lượng bán và để quản trị viên cân nhắc giảm giá hàng bán chậm. Khoảng ngày giao dự kiến dựa vào ngày giao của các đơn trước từ cùng cửa hàng tới cùng khu vực. Mọi khách thấy cùng một giá.",
       ]],
       ["Ai nhận được dữ liệu", [
         "Nhân viên cửa hàng xem đơn hàng, lịch hẹn và tin nhắn hỗ trợ để phục vụ bạn.",
         "Stripe (ở chế độ thử) nhận email, mã đơn hàng, tên các món hàng hoặc dịch vụ và số tiền khi bạn trả bằng thẻ. Thông tin thẻ đi thẳng tới biểu mẫu của Stripe; chúng tôi không thấy hay lưu số thẻ.",
+        "SePay (ở chế độ thử, khi cửa hàng bật chuyển khoản) báo cho chúng tôi số tiền, thời điểm, mã giao dịch và nội dung của khoản chuyển. Khi nội dung nêu đúng một đơn hàng, chúng tôi không giữ nội dung đó; nếu không, nhân viên thấy nội dung cho đến khi xử lý xong. Số tiền và mã giao dịch được giữ để đối soát.",
         "Mailtrap nhận địa chỉ email người nhận, tiêu đề, nội dung thư và liên kết xác minh hoặc mở đơn hàng (thư tài khoản và thông báo đơn hàng). Trang đang chạy thử nên thư vào hộp thư thử của nhóm.",
         "Trợ lý AI (Anthropic) nhận câu hỏi bạn gửi và tối đa 6 lượt hỏi gần nhất trong phiên, cùng thông tin sản phẩm công khai; nếu bạn đã đăng nhập và hỏi về đơn hàng, AI chỉ thấy trạng thái và hạn thanh toán của các đơn gần đây, không thấy họ tên, email, số điện thoại, địa chỉ hay đánh giá. Chúng tôi lọc trước số điện thoại, email, liên kết, mã đơn, địa chỉ và số giấy tờ/thẻ, nhưng vẫn có thể sót tên riêng nên đừng nhập thông tin cá nhân.",
         "Google hoặc Facebook chỉ tham gia khi bạn chọn đăng nhập bằng dịch vụ đó. Khi bạn đồng ý, dịch vụ chuyển lại cho chúng tôi mã tài khoản và địa chỉ email của bạn để đăng nhập; chúng tôi không xin danh bạ hay bài đăng.",
         "YouTube và Vimeo chỉ nhận yêu cầu từ trình duyệt khi bạn bấm xem video chính hãng trên trang sản phẩm; chúng tôi dùng đường dẫn nhúng bảo mật riêng tư (youtube-nocookie.com, Vimeo DNT) và không tải sẵn video khi mở trang.",
       ]],
       ["Thời gian giữ", [
-        "Phiên đăng nhập hết hạn sau 7 ngày. Khi phiên kết thúc và bị xóa, câu hỏi cho trợ lý trong phiên đó cũng bị xóa.",
+        "Phiên đăng nhập hết hạn sau 7 ngày. Khi phiên kết thúc và bị xóa, câu hỏi cho trợ lý trong phiên đó cũng bị xóa. Câu trợ lý trả lời chưa tốt được giữ thêm tối đa 90 ngày để cửa hàng xem lại, hoặc tới khi bạn xóa tài khoản, hay bấm Chat mới trước khi đăng xuất hoặc trước khi phiên truy cập hết hạn. Cửa hàng dạy trợ lý bằng câu tự viết, không chép lại câu của bạn.",
         "Đơn hàng, lịch hẹn, đánh giá và tin nhắn hỗ trợ chưa có hạn xóa. Mục dưới cho biết phần nào mất và phần nào ở lại khi bạn xóa tài khoản.",
         "Máy chủ giữ 7 bản sao lưu mới nhất. Dữ liệu đã xóa còn trong các bản cũ đến khi chúng bị thay.",
       ]],
@@ -36,7 +46,7 @@ export const privacyText = {
         "Bị xóa: email, mật khẩu, họ tên, số điện thoại, địa chỉ, liên kết Google và Facebook, thiết bị đăng nhập, giỏ hàng, cấu hình xe, tin nhắn hỗ trợ, ảnh trả hàng, mô tả và ảnh xe cũ, nội dung và ảnh của yêu cầu bảo hành và thư chưa gửi.",
         "Được giữ nhưng không còn tên: đơn hàng, thanh toán, hoàn tiền, lịch hẹn, các bước bảo hành, số khung xe, khoản thu cũ, sổ điểm và phiếu bầu. Chúng tôi cần các mục này để đối soát và để kết quả bầu không đổi. Lý do và ghi chú nhân viên viết khi xử lý bị xóa. Mã tham chiếu thanh toán do nhân viên nhập được giữ nguyên để tra lại khoản tiền. Mô tả việc sửa xe và vị trí lắp phụ tùng cũng được giữ nguyên; nhân viên được nhắc không ghi tên hay số điện thoại vào đó. Điểm còn lại không dùng được nữa.",
         "Tên hiển thị của đánh giá bị xóa cùng tài khoản, còn nội dung và số sao vẫn hiển thị. Nếu không muốn giữ nội dung đó, hãy tự xóa đánh giá trước ở trang sản phẩm.",
-        "Đơn mua không cần tài khoản được xử lý như đơn của tài khoản khi email trong đơn là email đã xác minh của tài khoản, trừ đơn đã được thêm vào tài khoản khác. Đơn dùng email khác thì không bị xóa theo; hãy thêm đơn đó vào tài khoản trước. Lịch hẹn kiểm tra xe hoặc thử xe đặt không cần tài khoản chỉ bị xóa liên hệ khi đó là email đã xác minh của tài khoản; nếu bạn để lại số điện thoại, chúng tôi không biết lịch đó là của bạn. Stripe và các dịch vụ trên giữ hồ sơ riêng của họ.",
+        "Đơn mua không cần tài khoản được xử lý như đơn của tài khoản khi email trong đơn là email đã xác minh của tài khoản, trừ đơn đã được thêm vào tài khoản khác. Đơn dùng email khác thì không bị xóa theo; hãy thêm đơn đó vào tài khoản trước. Lịch hẹn kiểm tra xe hoặc thử xe đặt không cần tài khoản chỉ bị xóa liên hệ khi đó là email đã xác minh của tài khoản; nếu bạn để lại số điện thoại, chúng tôi không biết lịch đó là của bạn. Đơn mua tại quầy chỉ ghi tên hoặc số điện thoại cũng không được tìm thấy khi bạn xóa tài khoản hoặc tải dữ liệu; hãy nhắn cho nhân viên ở trang Hỗ trợ, kèm cửa hàng và ngày mua, để yêu cầu xem hoặc xóa. Stripe và các dịch vụ trên giữ hồ sơ riêng của họ.",
       ]],
     ] as const,
     actions: "Tải hoặc xóa dữ liệu của bạn", support: "Hỏi chúng tôi ở trang Hỗ trợ",
@@ -52,19 +62,28 @@ export const privacyText = {
         "Back-in-stock emails: your email address and the version you wait for. We delete both when that one email is sent or cannot be sent, when you cancel, 180 days after you confirmed, or when the account with that address is deleted. With an account, the days count from when you pressed the button. Without an account, you cancel with the link in the confirmation email. If you do not confirm, we delete them after about 30 minutes. So that nobody can send too many confirmation emails to one address, we keep a code in place of that address and delete the code after the day ends.",
         "What you send us: reviews with the display name you may add, support messages, reasons and photos for returns, the description and photos of an old bike you want to trade in, warranty requests and their photos, questions to the assistant, saved setups, and votes.",
         "Signed-in devices: browser name, operating system, time of sign-in and last use. The list holds no location and no network address.",
-        "Your network address is used only to stop too many tries. It is dropped after about half an hour, or a day for free visits to a store (repair assessment, test ride, first-year service). To count the questions to the assistant in a day, we keep a code in place of the address and delete it when the day ends.",
+        "Your network address is used only to stop too many tries and to count each visitor once a day on a product page. It is dropped after about half an hour, or about a day for page views and free visits to a store (repair assessment, test ride, first-year service). To count the questions to the assistant in a day, we keep a code in place of the address and delete it when the day ends.",
+        "Your browser, not our server, remembers your language, light or dark theme, the delivery area you chose, the chat with the assistant and what you are typing at checkout. The last two are gone when you close the tab.",
         "Recently viewed: up to 8 products you opened are stored only in your browser (never sent to our server). You can remove items or clear the list at any time; it is also cleared when you sign out or request account deletion.",
+      ]],
+      ["Using data to suggest things to you", [
+        "Suggestions: we count which kinds of goods are often bought together across orders, and show nobody another person's order. Only when you turn it on in your account does “For you” on the home page use your own orders and bikes, and the cart use your bikes to suggest items that fit them.",
+        "Personal point offers: only when you turn them on, we use the dates of your orders, of receiving your bike and of your workshop visits to choose one. Your account page says why you see an offer and has a switch to turn offers off. We keep that choice, the offer that came with a price quote until you turn offers off, and the offers you took.",
+        "The next service date on “My bikes”: only when you turn suggestions on in your account, we estimate it from the day you received the bike and its services and repairs. It is worked out when you open the page, not stored, and used for nothing else.",
+        "Suggestions and point offers are off at first, with two separate switches in your account. Turning one off leaves the other on. When you delete your account, both choices are deleted too.",
+        "Counted for everyone, without names: we count how often each product page is opened in a day and the paid orders with that product to sort products by popularity, and the items sold to forecast sales and to let an administrator consider a lower price for slow goods. The expected delivery dates come from the delivery dates of past orders from the same store to the same area. Every customer sees the same price.",
       ]],
       ["Who receives it", [
         "Shop staff see orders, bookings and support messages so that they can help you.",
         "Stripe (in test mode) receives your email, order ID, item or service names, and amounts when you pay by card. Card details go straight to Stripe's form; we never see or store the card number.",
+        "SePay (in test mode, when the shop has bank transfer switched on) tells us the amount, time, bank reference and text of a transfer. When the text names one order, we do not keep the text; otherwise staff see it until they have dealt with the money. The amount and the bank reference stay for our accounts.",
         "Mailtrap receives the recipient email address, subject, message text, and verification or order links for account and order emails. This site runs in test mode, so mail goes to the team's test inbox.",
         "The AI assistant (Anthropic) receives your question and up to 6 recent turns in the session, along with public product data; if you are signed in and ask about orders, it only sees the status and payment due date of recent orders, never your name, email, phone, address, or reviews. We try to strip phone numbers, emails, links, order codes, addresses, and ID or card numbers first, but bare names can still pass, so do not enter private details.",
         "Google or Facebook are only involved if you choose to sign in with them. After you confirm, they share only your account identifier and email address with us for sign-in; we do not ask for contacts or posts.",
         "YouTube and Vimeo receive a request from your browser only when you click to play an official product video; we use privacy-enhanced embeds (youtube-nocookie.com, Vimeo DNT) and do not load them beforehand.",
       ]],
       ["How long we keep it", [
-        "A sign-in ends after 7 days. When it is ended and removed, the questions you asked the assistant in it go too.",
+        "A sign-in ends after 7 days. When it is ended and removed, the questions you asked the assistant in it go too. One it did not answer well is kept for the shop to review for up to 90 days, or until you delete your account, or press New chat before you sign out or your visit expires. The shop teaches the assistant in its own words and does not copy yours.",
         "Orders, bookings, reviews and support messages have no end date. The next section says what goes and what stays when you delete your account.",
         "The server keeps the 7 newest backups. Deleted data stays in older ones until they are replaced.",
       ]],
@@ -74,7 +93,7 @@ export const privacyText = {
         "Deleted: email, password, name, phone number, addresses, Google and Facebook links, signed-in devices, cart, saved setups, support messages, return photos, the description and photos of an old bike, the text and photos of warranty requests and unsent mail.",
         "Kept without your name: orders, payments, refunds, bookings, warranty steps, frame numbers, trade-in credits, the points ledger and votes. We need these for our accounts and to keep the results of a vote. The reasons and notes staff wrote while handling a case are deleted. Payment references typed by staff stay as they are, so that money can be traced. Descriptions of repair work and of where a part was fitted stay as they are too; staff are reminded not to write a name or phone number there. Points you have left can no longer be used.",
         "The display name of a review is removed with the account; its text and stars stay visible. If you do not want the text to stay, delete the review first on the product page.",
-        "An order placed without an account is treated like an order of the account when its email is your account's verified email, unless another account has added it. An order under another email is not deleted with it; add it to your account first. A repair assessment or test ride booked without an account loses its contact only if that contact is your account's verified email; if you left a phone number, we cannot tell the visit is yours. Stripe and the other services keep their own records.",
+        "An order placed without an account is treated like an order of the account when its email is your account's verified email, unless another account has added it. An order under another email is not deleted with it; add it to your account first. A repair assessment or test ride booked without an account loses its contact only if that contact is your account's verified email; if you left a phone number, we cannot tell the visit is yours. A purchase at the counter with only a name or phone number is not found either when you delete your account or download your data; message staff on the Support page with the store and the date to ask for a copy or deletion. Stripe and the other services keep their own records.",
       ]],
     ] as const,
     actions: "Download or delete your data", support: "Ask us on the Support page",
@@ -83,12 +102,13 @@ export const privacyText = {
 
 export function Privacy({ locale }: { locale: Locale }) {
   const copy = privacyText[locale];
+  const bank = useBankOffered();
   return <article className="account-panel privacy-page">
     <h1>{copy.title}</h1>
     <p>{copy.intro}</p>
     {copy.sections.map(([title, items]) => <section key={title}>
       <h2>{title}</h2>
-      <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>
+      <ul>{items.filter((item) => bank || !item.startsWith("SePay")).map((item) => <li key={item}>{item}</li>)}</ul>
     </section>)}
     <nav aria-label={copy.title}>
       <Link to="/account/security">{copy.actions}</Link>
