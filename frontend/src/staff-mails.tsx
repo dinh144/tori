@@ -19,6 +19,7 @@ const reasons: Record<string, [string, string]> = {
   unreachable: ["Không liên lạc được với dịch vụ gửi mail.", "The mail service could not be reached."],
   throttled: ["Dịch vụ gửi mail báo cửa hàng gửi quá nhiều trong một lúc.", "The mail service said the shop sent too many at once."],
   refused_key: ["Dịch vụ gửi mail không cho cửa hàng đăng nhập. Hãy kiểm tra cài đặt gửi mail.", "The mail service refused the shop's sign-in. Check the mail settings."],
+  interrupted: ["Tiến trình gửi mail dừng giữa lần gửi cuối. Mail có thể đã tới khách.", "The mail program stopped during the last try. The mail may have reached the customer."],
 };
 
 const refusals: Record<string, [string, string]> = {

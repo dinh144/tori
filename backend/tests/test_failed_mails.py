@@ -477,6 +477,43 @@ def test_a_retried_order_confirmation_counts_for_the_inbox(
     assert code(retry(admin, key, 1)) == (409, "mail_limit")
 
 
+def test_a_try_that_never_answered_is_not_called_unreachable(
+    admin: TestClient, mailed_order: Mailed
+) -> None:
+    key = queue_job(
+        mailed_order[0],
+        "notify_shipped",
+        timedelta(minutes=20),
+        shipment_id=str(mailed_order[1]),
+    )
+
+    class Down:
+        def send(self, message: MailMessage) -> None:
+            raise OSError("down")
+
+    class Killed(BaseException):
+        pass
+
+    class Dying:
+        def send(self, message: MailMessage) -> None:
+            raise Killed
+
+    for _ in range(max_mail_attempts - 1):
+        assert deliver_mail(database_engine(), Down())
+        change(key, next_run_at=func.clock_timestamp())
+    with pytest.raises(Killed):
+        deliver_mail(database_engine(), Dying())
+    assert code(retry(admin, key)) == (409, "mail_not_failed")
+    change(key, lease_until=func.clock_timestamp())
+    assert deliver_mail(database_engine(), Down())
+    row = listed(admin)[key]
+    assert (row["state"], row["reason"], row["tries"]) == (
+        "failed",
+        "interrupted",
+        max_mail_attempts,
+    )
+
+
 def test_every_mail_has_a_name_in_both_languages() -> None:
     known = {
         "confirm_order",

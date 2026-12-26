@@ -977,6 +977,14 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         if job.lease_generation - uncounted_sends(job) >= max_mail_attempts:
             job.status = "failed"
             job.lease_until = None
+            # The last try has no answer: an older reason would hide that it may have
+            # arrived.
+            ended = db.scalars(select(now)).one().isoformat()
+            job.payload = {
+                **job.payload,
+                "failed_at": ended,
+                "failure": "interrupted",
+            }
             return True
         message = prepare_message(db, job)
         if message is None:
