@@ -45,6 +45,7 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 .cart-line h2 a { text-decoration: none; }
 .cart-line h2 a:hover { text-decoration: underline; }
 .cart-line p { margin: 0; color: var(--muted); font-size: var(--small); }
+.cart-lines .cart-misfit { margin-top: .5rem; color: var(--foreground); }
 .cart-line p[data-short] { color: var(--text); font-weight: 600; }
 .cart-deal { display: grid; grid-template-columns: auto auto; justify-content: end; gap: .5rem .8rem; }
 .cart-deal > button { padding-inline: .7rem; overflow-wrap: normal; white-space: nowrap; }
