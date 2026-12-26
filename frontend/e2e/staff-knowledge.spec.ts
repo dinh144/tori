@@ -52,6 +52,9 @@ test("staff teach the assistant, and the next visitor is answered", async ({ pag
   await gap.getByLabel("Tên câu trả lời", { exact: true }).fill(`Mượn xe chụp ảnh ${word}`);
   await gap.getByRole("button", { name: "Cho trợ lý dùng" }).click();
   await expect(gap).toHaveCount(0);
+  // The form is gone with its question, so the page says elsewhere that it was saved.
+  const told = page.getByText("Đã lưu.", { exact: true });
+  await expect(told).toHaveCount(1);
 
   const second = about(odd);
   await second.getByLabel("Câu này hỏi về").selectOption({ label: `Mượn xe chụp ảnh ${word}` });
@@ -61,6 +64,7 @@ test("staff teach the assistant, and the next visitor is answered", async ({ pag
   await second.getByLabel("Viết lại câu hỏi bằng lời của bạn").fill(other);
   await second.getByRole("button", { name: "Dạy trợ lý" }).press("Enter");
   await expect(second).toHaveCount(0);
+  await expect(told).toHaveCount(2);
 
   await visitor.getByRole("button", { name: "Chat mới" }).click();
   await ask(question);

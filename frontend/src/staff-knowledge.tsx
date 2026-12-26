@@ -5,6 +5,7 @@ import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Textarea } from "./components/ui/textarea";
 import { request, RequestError, useAdminData } from "./staff-request";
+import { saved as confirm } from "./staff-saved";
 
 type Gap = { id: number; question: string; before: string | null; answer: string; reason: string; at: string; closest: string | null };
 type Summary = { key: string; title_vi: string; published: boolean };
@@ -152,7 +153,7 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
   const used = all.map(({ key }) => key);
   const found = all.filter(({ title_vi }) => plain(wanted).split(/\s+/).every((word) => plain(title_vi).includes(word)));
 
-  // Older questions move up when some leave the page.
+  // Older questions move up when some leave the page. A taught one takes its form along, so the answer stands in the corner.
   const done = () => setVersion(version + 1);
   const saved = ({ key, title_vi, published }: Answer) => answers.setData([...all.filter((one) => one.key !== key), { key, title_vi, published }]
     .sort((left, right) => left.title_vi.localeCompare(right.title_vi, "vi")));
@@ -164,6 +165,7 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
     try {
       await request(`${root}/gaps${id === undefined ? "" : `/${id}`}`, { method: "POST", body: JSON.stringify(body) });
       done();
+      if ("answer" in body) confirm(text.saved);
     } catch (error) {
       setFailed({ id, why: problem(error) });
     } finally {
@@ -203,7 +205,7 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
         <small id={`own-${gap.id}`}>{text.ownHelp}</small>
         {failed?.id === gap.id && <p role="alert">{text[failed.why]}</p>}
         <details><summary>{text.write}</summary>
-          <AnswerForm locale={locale} used={used} gap={gap.id} onSaved={(answer) => { saved(answer); if (answer.published) done(); }} />
+          <AnswerForm locale={locale} used={used} gap={gap.id} onSaved={(answer) => { saved(answer); if (answer.published) { done(); confirm(text.saved); } }} />
         </details>
       </article>)}
       {gaps.data && (before || gaps.data.length === 50) && <div className="staff-actions">
