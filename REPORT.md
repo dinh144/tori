@@ -32,5 +32,6 @@ PR: #173 (claude/staff-0102 into main). Not merged, not deployed.
 
 ## Open
 
+- The branch name cloud-report-n13 was already used by an older report, so this one is on cloud-report-n13-staff.
 - CI result, then the owner's review and merge.
 - Display names for staff, if wanted, need a new field.
