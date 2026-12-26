@@ -131,7 +131,8 @@ def test_stores_tell_their_place_and_the_hours_of_a_week(shop: TestClient) -> No
     with Session(database_engine()) as db:
         today = database_time(db).astimezone(local_time).date()
         store_id = db.scalars(select(Store.id).where(Store.code == "hanoi")).one()
-        days = [today + timedelta(days=ahead) for ahead in range(3)]
+        # Not today: other tests leave bookings on it, so it cannot be removed.
+        days = [today + timedelta(days=ahead) for ahead in range(1, 4)]
         kept = [
             (row.day, row.intervals, row.revision)
             for row in db.scalars(
@@ -156,11 +157,11 @@ def test_stores_tell_their_place_and_the_hours_of_a_week(shop: TestClient) -> No
             west, south, east, north = hanoi["bounds"]
             assert west < hanoi["place"][0] < east and south < hanoi["place"][1] < north
             assert len(hanoi["days"]) == 7
-            assert [day["day"] for day in hanoi["days"][:3]] == [
-                day.isoformat() for day in days
+            assert [day["day"] for day in hanoi["days"][:4]] == [
+                day.isoformat() for day in [today, *days]
             ]
             # Open in two parts, closed, and a day nobody has planned.
-            assert [day["intervals"] for day in hanoi["days"][:3]] == [split, [], None]
+            assert [day["intervals"] for day in hanoi["days"][1:4]] == [split, [], None]
         finally:
             db.execute(remove)
             db.add_all(

@@ -5,6 +5,7 @@ import type { Locale } from "./api";
 import { useCart } from "./cart";
 import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
+import { clearRecentlyViewed } from "./recently-viewed";
 import { ConfirmButton } from "./confirm-button";
 
 /** For a guest on a shared computer: the sign-out call also ends guest access. */
@@ -31,6 +32,7 @@ export function GuestDone({ locale }: { locale: Locale }) {
     try {
       if (!(await fetch("/api/logout", { method: "POST" })).ok) throw new Error();
       clearDraft();
+      clearRecentlyViewed();
       invalidate();
       forget(false); // The server has ended its part of the talk.
       navigate("/", { replace: true, state: { guestDone: true } });

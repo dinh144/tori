@@ -53,6 +53,22 @@ const lean3d: Plugin = {
   },
 };
 
+// Astryx has all its texts in one list per language, for every component there is. A text stays only if the code that ships names it.
+const leanWords: Plugin = {
+  name: "tori-lean-words",
+  apply: "build",
+  // Before the files get their names, so a list with other texts is a file with another name.
+  renderChunk(code, chunk, _, { chunks }) {
+    const isList = (id: string) => id.includes("/i18n/generated-locales/");
+    if (!chunk.moduleIds.some(isList)) return;
+    const shipped = Object.values(chunks).flatMap(({ modules }) => Object.entries(modules).flatMap(([id, { code }]) => isList(id) || !code ? [] : code));
+    const names = new Set(shipped.flatMap((text) => text.match(/@astryx\.[\w.]+/g) ?? []));
+    const lean = code.replace(/^\s*"(@astryx\.[\w.]+)": (["'`]).*\2,?\n/gm, (line, name) => names.has(name) ? line : "");
+    if (!names.size || lean === code) this.error("tori-lean-words no longer finds the texts of Astryx");
+    return { code: lean, map: null };
+  },
+};
+
 // Astryx brings the styles of every component it has, and Tailwind those of every file in src, used or not.
 // A rule in their layers stays only if the finished code names its class; both need whole class names in the code.
 const leanCss: Plugin = {
@@ -120,7 +136,7 @@ export default defineConfig(({ mode, isPreview }) => {
   return {
     // Part of every address of a cut-out, see src/cutouts.ts.
     define: { "import.meta.env.VITE_CUTOUTS": JSON.stringify(cutouts.digest("hex").slice(0, 12)) },
-    plugins: [react(), tailwindcss(), themeCss, lean3d, leanCss, earlyPages, {
+    plugins: [react(), tailwindcss(), themeCss, lean3d, leanWords, leanCss, earlyPages, {
       name: "site-origin",
       transformIndexHtml: (html) => html.replaceAll("%SITE_ORIGIN%", siteOrigin),
     }],
