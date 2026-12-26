@@ -15,6 +15,7 @@ from pydantic import (
     model_validator,
 )
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import AuditField, audit_change, changed, fields
@@ -352,6 +353,11 @@ def write_answer(
     for name in ("title_vi", "body_vi", "title_en", "body_en", "published"):
         setattr(row, name, getattr(data, name))
     row.revision += 1
+    try:
+        db.flush()
+    except IntegrityError as error:  # Somebody else took the key at the same time.
+        db.rollback()
+        raise HTTPException(409, "Answer changed; reload it first") from error
     if data.gaps:
         in_use(row)
     for gap_id in data.gaps:

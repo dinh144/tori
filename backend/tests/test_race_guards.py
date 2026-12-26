@@ -37,6 +37,7 @@ from tori.models import (
     DiscountPolicy,
     EventInbox,
     Inventory,
+    KnowledgeAnswer,
     LaunchItem,
     LaunchVote,
     OutboxJob,
@@ -424,3 +425,30 @@ def test_an_order_waits_for_the_area_that_is_being_closed(shop: Shop) -> None:
         close,
     )
     assert late[0] == 409, late
+
+
+def test_two_new_answers_with_one_key_have_one_winner(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, _, _ = checkout_data
+    staff_login(client, None)
+    key = f"race-{uuid4().hex}"
+    path = f"/api/admin/knowledge/answers/{key}"
+    mine = {"title_vi": "Mua xe", "body_vi": "Câu sau.", "published": True}
+    with ThreadPoolExecutor() as pool:
+        with Session(database_engine()) as db, db.begin():
+            first = {"title_vi": "Mua xe", "body_vi": "Câu trước.", "published": True}
+            db.add(KnowledgeAnswer(key=key, revision=1, **first))
+            db.flush()
+            second = pool.submit(
+                client.put, path, headers=headers, json={**mine, "questions": []}
+            )
+            wait_until_blocking(db)
+        late = second.result()
+    assert (late.status_code, late.json()) == (
+        409,
+        {"detail": "Answer changed; reload it first"},
+    )
+    assert client.get(path).json()["body_vi"] == "Câu trước."
+    with Session(database_engine()) as db, db.begin():
+        db.delete(db.get_one(KnowledgeAnswer, key))
