@@ -1,0 +1,16 @@
+.store-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: var(--s-3); margin-block: var(--s-3); }
+.store-card { min-width: 0; padding: var(--s-3); border-radius: var(--radius); background: var(--panel); }
+.store-card h2 { margin: 0 0 var(--s-1); }
+.store-card h3 { margin: var(--s-3) 0 var(--s-1); font-size: var(--h-3); }
+.store-card p { margin: 0 0 var(--s-1); }
+.store-hours { margin: 0; }
+.store-hours > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-2); padding-block: .2rem; }
+.store-hours dd { margin: 0; font-variant-numeric: tabular-nums; }
+.store-links { display: flex; flex-wrap: wrap; gap: .3rem var(--s-3); margin: 0; padding: 0; list-style: none; }
+.store-links a { display: inline-block; padding-block: .35rem; }
+.store-stock { margin-block: var(--s-4); }
+.store-search { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2); margin-block: var(--s-2); }
+.store-search label { display: grid; gap: .3rem; }
+.store-search label:first-child { flex: 1 1 16rem; max-width: 32rem; }
+.store-found { margin-block: var(--s-3); }
+.store-found h3 { margin: 0 0 var(--s-1); font-size: var(--h-3); }

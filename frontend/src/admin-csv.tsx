@@ -10,7 +10,7 @@ type Import = "stock" | "weights";
 type Review = {
   rows: number;
   changes: { row: number; sku: string; store: string | null; lot: string | null; before: string | null; after: string | null }[];
-  errors: { row: number; code: string }[];
+  errors: { row: number; code: string; expected?: string[]; missing?: string[] }[];
   fingerprint: string | null;
 };
 type Store = { id: number; name_en: string; name_vi: string };
@@ -130,6 +130,8 @@ export function AdminCsv({ locale, canImport }: { locale: Locale; canImport: boo
         <p role="status">{vi ? `${review.rows} dòng · ${review.changes.length} thay đổi · ${review.errors.length} lỗi` : `${review.rows} rows · ${review.changes.length} changes · ${review.errors.length} errors`}</p>
         {review.errors.length > 0 && <ul>{review.errors.map((error) => <li key={`${error.row}-${error.code}`}>
           {vi ? "Dòng" : "Row"} {error.row}: {errors[error.code]?.[vi ? 0 : 1] ?? (vi ? "Dữ liệu không hợp lệ." : "Invalid data.")}
+          {error.expected && ` ${vi ? "Cần đúng các cột" : "Expected columns"}: ${error.expected.join(", ")}.`}
+          {!!error.missing?.length && ` ${vi ? "Còn thiếu" : "Missing"}: ${error.missing.join(", ")}.`}
         </li>)}</ul>}
         {review.changes.length > 0 && <ul>{review.changes.map((change) => <li key={change.row}>
           {vi ? "Dòng" : "Row"} {change.row}: {[change.store, change.sku, change.lot].filter(Boolean).join(" / ")}: {change.before ?? "–"} → {change.after ?? "–"}

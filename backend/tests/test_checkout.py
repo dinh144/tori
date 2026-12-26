@@ -5,7 +5,7 @@ import json
 import os
 import secrets
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -26,7 +26,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from httpx2 import Client
 from httpx2 import Response as HTTPResponse
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import ColumnElement, delete, func, select, text, update
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -50,6 +50,7 @@ from tori.models import (
     Appointment,
     Bike,
     Booking,
+    BookingUnit,
     CaptureDecision,
     Cart,
     Checkout,
@@ -62,6 +63,7 @@ from tori.models import (
     EventInbox,
     ExchangeRate,
     FitNotice,
+    GuestSession,
     HandoverEvent,
     HardwareFitEvidence,
     Hold,
@@ -96,6 +98,7 @@ from tori.models import (
     Variant,
     WorkshopDay,
 )
+from tori.models import Session as LoginSession
 from tori.order_access import grant_cookie, lock_photo_limit
 from tori.orders import close_without_capture, decide_capture, expire_due
 from tori.payments import (
@@ -179,8 +182,10 @@ def checkout_data(
             Inventory(store_id=store, variant_id=variant.id, on_hand=1)
             for store in stores
         )
-        # Most tests mail buyer@example.test: earlier tests must not use up its cap.
-        db.execute(delete(LoginLimit).where(LoginLimit.client.like("order_mail:%")))
+        # Most tests mail buyer@example.test or rider@example.test: earlier tests must
+        # not use up their caps.
+        for kind in ("order_mail", "test_ride"):
+            db.execute(delete(LoginLimit).where(LoginLimit.client.like(f"{kind}:%")))
         db.commit()
     with TestClient(app, base_url=origin, client=(sku, 5000)) as client:
         yield client, sku, stores
@@ -201,7 +206,9 @@ def test_guest_cart_revision_stock_csrf_and_isolation(
         "revision": cart["revision"],
         "quantity": 2,
     }
-    assert client.put(path, json=data).status_code == 403
+    refused = client.put(path, json=data)
+    assert refused.status_code == 403
+    assert refused.headers["cache-control"] == "no-store"
     assert (
         client.put(path, headers=headers, json={**data, "quantity": 3}).json()[
             "detail"
@@ -718,9 +725,10 @@ def test_pickup_quote_rate_outage_and_immutable_rounding(
     assert detail["usd_rate"] == {
         "source": source,
         "effective_on": (today - timedelta(days=1)).isoformat(),
+        "vnd_per_usd": "25000",
     }
 
-    adapter.current = RateObservation(source, today, Decimal(26000))
+    adapter.current = RateObservation(source, today, Decimal("26000.0000004"))
     assert refresh_rate(engine, adapter)
     newer = client.post("/api/quotes", headers=headers, json=request).json()
     assert newer["rate_id"] != frozen["rate_id"]
@@ -736,6 +744,9 @@ def test_pickup_quote_rate_outage_and_immutable_rounding(
     cards = client.get("/api/bikes?locale=en&limit=100").json()
     card = next(item for item in cards if item["slug"] == sku)
     assert card["from_price_usd_minor"] == 25_000
+    assert card["usd_rate"]["vnd_per_usd"] == "26000.0000004"
+    cart = client.get("/api/cart", headers=headers).json()
+    assert cart["usd_rate"] == card["usd_rate"]
     local = client.post(
         "/api/quotes", headers=headers, json={**request, "locale": "vi"}
     ).json()
@@ -766,6 +777,29 @@ def age_rates(days: int) -> None:
                 effective_on=ExchangeRate.effective_on - timedelta(days=days)
             )
         )
+
+
+def test_services_come_with_the_rate_that_checkout_charges_them_by(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, _ = checkout_data
+    with Session(database_engine()) as db, db.begin():
+        today = database_time(db).astimezone(local_time).date()
+        db.add(
+            ExchangeRate(
+                source=f"fake-{sku}", effective_on=today, vnd_per_usd=Decimal(25000)
+            )
+        )
+    try:
+        rate = client.get("/api/services").json()["usd_rate"]
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(delete(ExchangeRate).where(ExchangeRate.source == f"fake-{sku}"))
+    assert rate == {
+        "source": f"fake-{sku}",
+        "effective_on": today.isoformat(),
+        "vnd_per_usd": "25000",
+    }
 
 
 def test_card_checkout_refuses_a_usd_rate_past_its_age_limit(
@@ -886,7 +920,8 @@ def pay_request(
         "quote_id": str(response.json()["quote_id"]),
         "email": "buyer@example.test",
         "name": "Buyer",
-        "phone": "000123",
+        # Its own number: open cash orders are counted per phone.
+        "phone": f"+1000123{uuid4().int % 10**8:08d}",
     }
 
 
@@ -1130,7 +1165,9 @@ def test_two_buyers_race_real_inventory(
             pool.submit(pay_in_tab, client, body)
             for client, body in [(first, first_body), (second, second_body)]
         ]
-        assert sorted(result.result() for result in results) == [201, 409]
+        assert sorted(result.result() for result in results) == (
+            [201, 201] if quantity == 1 else [201, 409]
+        )
     with Session(database_engine()) as db:
         stocks = list(
             db.scalars(
@@ -1143,15 +1180,167 @@ def test_two_buyers_race_real_inventory(
         if quantity == 1:
             assert [(stock.lot, stock.held) for stock in stocks] == [
                 ("older-lot", 1),
-                ("replacement-lot", 0),
+                ("replacement-lot", 1),
                 ("unverified", 0),
             ]
-            lot = db.scalar(
-                select(OrderUnit.lot).join(OrderLine).where(OrderLine.sku == sku)
+            # In the order they got the stock: the second takes the next lot.
+            lots = db.scalars(
+                select(OrderUnit.lot)
+                .join(OrderLine)
+                .join(Order, Order.id == OrderLine.order_id)
+                .where(OrderLine.sku == sku)
+                .order_by(Order.snapshot["reserved_at"].astext)
             )
-            assert lot == "older-lot"
+            assert list(lots) == ["older-lot", "replacement-lot"]
         else:
             assert [(stock.on_hand, stock.held) for stock in stocks] == [(1, 1), (1, 1)]
+
+
+def set_stock(sku: str, on_hand: dict[int, int]) -> None:
+    with Session(database_engine()) as db, db.begin():
+        variant_id = db.scalar(select(Variant.id).where(Variant.sku == sku))
+        for store, pieces in on_hand.items():
+            stock = db.get(Inventory, (store, variant_id, "unverified"))
+            assert stock is not None
+            stock.on_hand = pieces
+
+
+@pytest.mark.parametrize("way", ["pickup", "transfer", "delivery"])
+def test_another_order_leaves_a_quote_alone_while_stock_is_enough(
+    checkout_data: tuple[TestClient, str, list[int]], way: str
+) -> None:
+    first, sku, stores = checkout_data
+    set_stock(sku, {stores[0]: 62, stores[1]: 0})
+    if way == "delivery":
+        with Session(database_engine()) as db, db.begin():
+            db.add(DeliveryLocality(code=sku))
+            db.flush()
+            db.add(
+                ShippingWeightBand(locality=sku, max_weight_grams=10_000, fee_vnd=1000)
+            )
+            db.add(DeliveryCoverage(locality=sku, store_id=stores[0], lead_days=2))
+
+    def quoted(client: TestClient) -> dict[str, str | int]:
+        if way == "delivery":
+            return pay_request(
+                client, sku, 1, delivery_locality=sku, delivery_address="Example"
+            )
+        if way == "transfer":
+            return pay_request(client, sku, 1, pickup_store_id=stores[1])
+        return pay_request(
+            client,
+            sku,
+            1,
+            pickup_store_id=stores[0],
+            pickup_slot_id=pickup_slot(stores[0]),
+        )
+
+    with TestClient(app, base_url=origin) as second:
+        for client, body in [(tab, quoted(tab)) for tab in (first, second)]:
+            placed = client.post(
+                "/api/orders", headers={**headers, "Idempotency-Key": "pay"}, json=body
+            )
+            assert placed.status_code == 201, placed.text
+    with Session(database_engine()) as db:
+        held = db.scalars(
+            select(Inventory.held)
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .where(Variant.sku == sku)
+            .order_by(Inventory.store_id)
+        )
+        assert list(held) == [2, 0]
+
+
+@pytest.mark.parametrize("lots", [1, 2])
+def test_buyers_race_for_the_last_piece(
+    checkout_data: tuple[TestClient, str, list[int]], lots: int
+) -> None:
+    first, sku, stores = checkout_data
+    set_stock(sku, {stores[0]: 1, stores[1]: 0})
+    if lots == 2:
+        with Session(database_engine()) as db, db.begin():
+            variant_id = db.scalar(select(Variant.id).where(Variant.sku == sku))
+            db.add(
+                Inventory(
+                    store_id=stores[0],
+                    variant_id=variant_id,
+                    lot="older-lot",
+                    on_hand=1,
+                )
+            )
+    together = Barrier(lots + 1)
+
+    def pay(client: TestClient, body: dict[str, str | int]) -> tuple[int, str | None]:
+        together.wait(timeout=5)
+        answer = client.post(
+            "/api/orders", headers={**headers, "Idempotency-Key": "last"}, json=body
+        )
+        return answer.status_code, answer.json().get("detail", {}).get("code")
+
+    with (
+        TestClient(app, base_url=origin) as second,
+        TestClient(app, base_url=origin) as third,
+        ThreadPoolExecutor(max_workers=3) as pool,
+    ):
+        ready = [
+            (
+                client,
+                pay_request(
+                    client,
+                    sku,
+                    1,
+                    pickup_store_id=stores[0],
+                    pickup_slot_id=pickup_slot(stores[0]),
+                ),
+            )
+            for client in (first, second, third)[: lots + 1]
+        ]
+        results = [pool.submit(pay, client, body) for client, body in ready]
+        assert sorted(result.result(timeout=10) for result in results) == [
+            *[(201, None)] * lots,
+            (409, "stock_unavailable"),
+        ]
+    with Session(database_engine()) as db:
+        held = db.scalars(
+            select(Inventory.held)
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .where(Variant.sku == sku, Inventory.store_id == stores[0])
+        )
+        assert list(held) == [1] * lots
+
+
+@pytest.mark.parametrize(
+    ("quoted", "left", "local", "code"),
+    [
+        # Fewer pieces than the customer asked for.
+        ((62, 0), (1, 0), True, "stock_unavailable"),
+        # In stock at the store, now only by transfer.
+        ((62, 62), (1, 62), True, "transfer_slot_unavailable"),
+        # By transfer, now in stock at the store.
+        ((1, 62), (62, 62), False, "quote_changed"),
+        # Still by transfer, but one more piece has to travel.
+        ((1, 62), (0, 62), False, "quote_changed"),
+    ],
+)
+def test_stock_change_that_alters_the_offer_refuses_the_quote(
+    checkout_data: tuple[TestClient, str, list[int]],
+    quoted: tuple[int, int],
+    left: tuple[int, int],
+    local: bool,
+    code: str,
+) -> None:
+    client, sku, stores = checkout_data
+    set_stock(sku, dict(zip(stores, quoted, strict=True)))
+    destination = {"pickup_store_id": stores[0]}
+    if local:
+        destination["pickup_slot_id"] = pickup_slot(stores[0])
+    body = pay_request(client, sku, 2, **destination)
+    set_stock(sku, dict(zip(stores, left, strict=True)))
+    refused = client.post(
+        "/api/orders", headers={**headers, "Idempotency-Key": "changed"}, json=body
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == code
 
 
 def test_expiry_races_confirmation_and_kept_fence(
@@ -1926,6 +2115,16 @@ def test_transfer_invites_once_and_reserves_booking_only_after_arrival(
         assert client.get(queue_path).status_code == 403
         assert steps(source, stores[1]) == {"dispatch": 1}
         assert steps(destination, stores[0]) == {"pick": 1, "waiting_transfer": 1}
+        # The queue, the order and the order list give this store the same name.
+        listed = destination.get(f"/api/admin/orders?q={order_id}").json()[0]
+        detail = destination.get(f"/api/admin/orders/{order_id}").json()
+        queued = [
+            row["customer_name"]
+            for row in destination.get(queue_path).json()["items"]
+            if row["order_id"] == str(order_id)
+        ]
+        assert listed["customer_name"]
+        assert {*queued, detail["customer_name"]} == {listed["customer_name"]}
         assert (
             destination.post(f"{action}/dispatch", headers=headers).status_code == 404
         )
@@ -1987,6 +2186,22 @@ def test_transfer_invites_once_and_reserves_booking_only_after_arrival(
             == "collected"
         )
         assert steps(destination, stores[0]) == {}
+        [moved] = [unit["id"] for unit in detail["units"] if unit["transfer_id"]]
+        for desk, allowed in ((source, False), (destination, True)):
+            units = desk.get(f"/api/admin/orders/{order_id}").json()["units"]
+            shown = {unit["id"]: unit["can_hand_over"] for unit in units}
+            assert shown[moved] is allowed
+            saved = desk.post(
+                f"/api/admin/orders/{order_id}/handover",
+                headers=headers,
+                json={
+                    "bike_unit_id": moved,
+                    "unit_id": moved,
+                    "kind": "inspection",
+                    "previous": 0,
+                },
+            )
+            assert saved.status_code == (201 if allowed else 404), saved.text
     with Session(engine) as db:
         invites = db.scalars(
             select(OutboxJob.operation_key).where(
@@ -2035,7 +2250,25 @@ def test_stock_balances_distinguish_held_zero_low_and_unrecorded(
         assert staff.get(f"/api/admin/stock-balances/{other}").status_code == 404
         assert admin.get(f"/api/admin/stock-balances/{other}").status_code == 200
         assert staff.get(path, params={"level": "unknown"}).status_code == 422
-        assert balance("low") == {"sku": sku, "sellable": 1, "level": "low"}
+        with Session(database_engine()) as db:
+            [names] = db.execute(
+                select(Variant.options, Product.id)
+                .join(Product, Product.id == Variant.product_id)
+                .where(Variant.sku == sku)
+            )
+            named = {
+                "name": db.scalar(
+                    select(ProductTranslation.name).where(
+                        ProductTranslation.product_id == names.id,
+                        ProductTranslation.locale == "vi",
+                    )
+                ),
+                "options": names.options,
+            }
+        assert balance("low") == {"sku": sku, "sellable": 1, "level": "low", **named}
+        [lot] = staff.get(f"/api/admin/stock/{store}", params={"sku": sku}).json()
+        # Goods without a name in this language still count.
+        assert lot["name"] == named["name"] and lot["options"] == named["options"]
         monkeypatch.delenv("TORI_LOW_STOCK_THRESHOLD")
         available: list[dict[str, Any]] = []
         for offset in count(0, 50):
@@ -2046,7 +2279,12 @@ def test_stock_balances_distinguish_held_zero_low_and_unrecorded(
             if not disabled["items"]:
                 break
             available += disabled["items"]
-        assert {"sku": sku, "sellable": 1, "level": "available"} in available
+        assert {
+            "sku": sku,
+            "sellable": 1,
+            "level": "available",
+            **named,
+        } in available
         monkeypatch.setenv("TORI_LOW_STOCK_THRESHOLD", "2")
         with Session(database_engine()) as db, db.begin():
             variant = db.scalar(select(Variant).where(Variant.sku == sku))
@@ -2679,14 +2917,25 @@ def test_discount_rounding_and_stable_unit_ties() -> None:
         unavailable_detail: object = unavailable.value.detail
         assert unavailable_detail == {"code": "discount_unavailable"}
     for total, currency, line_count, expected in (
-        (100_000_000, "USD", 1, "charge_above_maximum"),
-        (10_000, "VND", 101, "charge_too_many_lines"),
+        (
+            100_000_000,
+            "USD",
+            1,
+            {"code": "charge_above_maximum", "limit": 99_999_999, "currency": "USD"},
+        ),
+        (
+            9_999,
+            "VND",
+            1,
+            {"code": "charge_below_minimum", "limit": 10_000, "currency": "VND"},
+        ),
+        (10_000, "VND", 101, {"code": "charge_too_many_lines", "limit": 100}),
     ):
         with pytest.raises(HTTPException) as limit_err:
             check_charge(total, currency, line_count)
         assert limit_err.value.status_code == 409
         limit_detail: object = limit_err.value.detail
-        assert limit_detail == {"code": expected}
+        assert limit_detail == expected
 
 
 def test_discount_stack_and_version_revalidated_on_pay(
@@ -3352,6 +3601,257 @@ def test_sign_out_ends_guest_rights_and_new_link_ends_old_grants(
         assert second.get(order_path).status_code == 200
 
 
+@pytest.mark.parametrize("session", ["live", "expired", "unknown", "none"])
+def test_guest_access_ends_with_the_signed_in_time(
+    checkout_data: tuple[TestClient, str, list[int]], session: str
+) -> None:
+    buyer, _, _ = checkout_data
+    emails = [f"{uuid4().hex}@example.test" for _ in range(2)]
+    engine = database_engine()
+    start_guest(buyer)
+    token = buyer.cookies.get(guest_cookie)
+    assert token
+    row = select(GuestSession).where(GuestSession.token_hash == token_hash(token))
+    with Session(engine) as db, db.begin():
+        for email in emails:
+            db.add(User(email=email, password_hash=passwords.hash("member password")))
+        # As a booked assessment does.
+        db.scalars(row).one().expires_at += timedelta(days=60)
+
+    def sign_in(email: str) -> None:
+        answer = buyer.post(
+            "/api/auth/login",
+            headers=headers,
+            json={"email": email, "password": "member password"},
+        )
+        assert answer.status_code == 200, answer.text
+
+    def its_sessions() -> ColumnElement[bool]:
+        user = select(User.id).where(User.email == emails[0]).scalar_subquery()
+        return LoginSession.user_id == user
+
+    if session != "none":
+        sign_in(emails[0])
+        with Session(engine) as db, db.begin():
+            until = db.scalars(select(LoginSession.expires_at).where(its_sessions()))
+            assert db.scalars(row).one().expires_at == until.one()
+            if session == "expired":
+                past = database_time(db) - timedelta(minutes=1)
+                db.execute(
+                    update(LoginSession).where(its_sessions()).values(expires_at=past)
+                )
+            elif session == "unknown":
+                db.execute(delete(LoginSession).where(its_sessions()))
+    sign_in(emails[1])
+    with Session(engine) as db:
+        kept = db.scalars(row).one_or_none()
+        assert (kept is not None) == (session in ("live", "none"))
+
+
+def guest_order_by_mail(
+    client: TestClient, sku: str, store_id: int
+) -> tuple[str, Callable[[], None]]:
+    """A guest's order, and a call that opens a new mailed link to it."""
+    data = pay_request(
+        client,
+        sku,
+        1,
+        discount_codes=[add_code(sku)],
+        pickup_store_id=store_id,
+        pickup_slot_id=pickup_slot(store_id),
+    )
+    email = f"{uuid4().hex}@example.test"
+    data["email"] = email
+    placed = client.post(
+        "/api/orders", headers={**headers, "Idempotency-Key": uuid4().hex}, json=data
+    )
+    assert placed.status_code == 201, placed.text
+    order_id = placed.json()["order_id"]
+
+    def open_link() -> None:
+        with Session(database_engine()) as db, db.begin():
+            # The limit of mails per inbox is not under test here.
+            db.execute(delete(LoginLimit).where(LoginLimit.client.like("mail:%")))
+        request = {"email": email, "order_id": order_id}
+        sent = client.post("/api/order-access", headers=headers, json=request)
+        assert sent.status_code == 202
+        mail = FakeMailtrap()
+        while deliver_mail(database_engine(), mail):
+            pass
+        (link,) = [
+            item.link
+            for item in mail.messages
+            if item.purpose == "access" and item.recipient == email
+        ]
+        token = parse_qs(urlsplit(link).fragment)["token"][0]
+        opened = client.post(
+            "/api/order-access/redeem", headers=headers, json={"token": token}
+        )
+        assert opened.json() == {"order_id": order_id}
+
+    return f"/api/orders/{order_id}", open_link
+
+
+def member_login() -> dict[str, str]:
+    email = f"{uuid4().hex}@example.test"
+    with Session(database_engine()) as db, db.begin():
+        db.add(User(email=email, password_hash=passwords.hash("member password")))
+    return {"email": email, "password": "member password"}
+
+
+def end_sessions(email: str) -> None:
+    """As ending them from another device does."""
+    with Session(database_engine()) as db, db.begin():
+        user = select(User.id).where(User.email == email).scalar_subquery()
+        db.execute(delete(LoginSession).where(LoginSession.user_id == user))
+
+
+def test_a_link_opened_after_the_session_ended_outlives_the_next_sign_in(
+    checkout_data: tuple[TestClient, str, list[int]], full_cap: None
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_path, open_link = guest_order_by_mail(buyer, sku, stores[0])
+    member = member_login()
+
+    def sign_in() -> None:
+        answer = buyer.post("/api/auth/login", headers=headers, json=member)
+        assert answer.status_code == 200, answer.text
+
+    open_link()
+    guest = buyer.cookies.get(guest_cookie)
+    sign_in()
+    end_sessions(member["email"])
+    assert buyer.get(order_path).status_code == 401
+    open_link()
+    assert buyer.get(order_path).status_code == 200
+    # What the browser held before the end is over; only the new link counts.
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as replay:
+        stale = replay.get(order_path, headers={"Cookie": f"{guest_cookie}={guest}"})
+        assert stale.status_code in (401, 404)
+    sign_in()
+    assert buyer.get(order_path).status_code == 200
+    # A link opened before the end still ends with it.
+    end_sessions(member["email"])
+    sign_in()
+    assert buyer.get(order_path).status_code == 404
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_a_link_opened_near_the_end_of_a_sign_in_ends_with_it(
+    checkout_data: tuple[TestClient, str, list[int]], full_cap: None, replaced: bool
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_path, open_link = guest_order_by_mail(buyer, sku, stores[0])
+    order_id = UUID(order_path.rpartition("/")[2])
+    grant = select(OrderAccessGrant).where(OrderAccessGrant.order_id == order_id)
+    member = member_login()
+    login = "/api/auth/login"
+    assert buyer.post(login, headers=headers, json=member).is_success
+    if replaced:
+        # A sign-in was sent again, and this browser never got the answer.
+        held = "; ".join(f"{name}={value}" for name, value in buyer.cookies.items())
+        with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as lost:
+            sent = lost.post(login, headers={**headers, "Cookie": held}, json=member)
+            assert sent.is_success
+    user = select(User.id).where(User.email == member["email"]).scalar_subquery()
+    with Session(database_engine()) as db, db.begin():
+        ends = database_time(db) + timedelta(minutes=10)
+        db.execute(
+            update(LoginSession)
+            .where(LoginSession.user_id == user)
+            .values(expires_at=ends)
+        )
+    open_link()
+    with Session(database_engine()) as db:
+        assert db.scalars(grant).one().expires_at == ends
+    # An earlier session leaves the usual time to a link opened after it.
+    assert buyer.post("/api/logout", headers=headers).status_code == 204
+    open_link()
+    with Session(database_engine()) as db:
+        assert db.scalars(grant).one().expires_at > ends + timedelta(minutes=60)
+    assert buyer.get(order_path).status_code == 200
+
+
+@pytest.mark.parametrize("newer", ["live", "ended"])
+def test_a_repeated_sign_in_keeps_the_guest_order(
+    checkout_data: tuple[TestClient, str, list[int]], full_cap: None, newer: str
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_path, _ = guest_order_by_mail(buyer, sku, stores[0])
+    member = member_login()
+    login = "/api/auth/login"
+    assert buyer.post(login, headers=headers, json=member).is_success
+    held = "; ".join(f"{name}={value}" for name, value in buyer.cookies.items())
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as lost:
+        # The server answers twice, and the buyer's browser gets neither answer.
+        for _ in range(2):
+            sent = lost.post(login, headers={**headers, "Cookie": held}, json=member)
+            assert sent.is_success
+            lost.cookies.clear()
+    assert buyer.get(order_path).status_code == 401
+    if newer == "ended":
+        end_sessions(member["email"])
+    assert buyer.post(login, headers=headers, json=member).is_success
+    kept = buyer.get(order_path).status_code
+    assert kept == (200 if newer == "live" else 404)
+
+
+def test_photos_of_a_guest_order_end_with_the_session(
+    checkout_data: tuple[TestClient, str, list[int]],
+    full_cap: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_PRODUCT_PHOTO_DIR", str(tmp_path))
+    with Session(database_engine()) as db, db.begin():
+        product_id = db.scalars(select(Product.id).where(Product.slug == sku)).one()
+        shown = ProductPhoto(
+            product_id=product_id, position=0, alt_vi="Ảnh", alt_en="Photo"
+        )
+        db.add(shown)
+        db.flush()
+        photo_id = shown.id
+    (tmp_path / f"{photo_id}.jpg").write_bytes(b"fixture")
+    photo = f"/api/catalogue/photos/{photo_id}"
+    order_path, open_link = guest_order_by_mail(buyer, sku, stores[0])
+    open_link()
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(ProductPhoto, photo_id).retired = True
+    member = member_login()
+    login = buyer.post("/api/auth/login", headers=headers, json=member)
+    assert login.status_code == 200, login.text
+    assert buyer.get(photo).status_code == 200
+    end_sessions(member["email"])
+    assert buyer.get(order_path).status_code == 401
+    assert buyer.get(photo).status_code == 404
+
+
+def test_a_new_password_keeps_the_guest_of_this_browser(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, _, _ = checkout_data
+    start_guest(buyer)
+    token = buyer.cookies.get(guest_cookie)
+    assert token
+    email = f"{uuid4().hex}@example.test"
+    with Session(database_engine()) as db, db.begin():
+        db.add(User(email=email, password_hash=passwords.hash("member password")))
+    login = {"email": email, "password": "member password"}
+    assert buyer.post("/api/auth/login", headers=headers, json=login).is_success
+    changed = buyer.post(
+        "/api/me/password",
+        headers=headers,
+        json={"current_password": "member password", "password": "another password"},
+    )
+    assert changed.status_code == 204, changed.text
+    with Session(database_engine()) as db:
+        found = select(GuestSession.id).where(
+            GuestSession.token_hash == token_hash(token)
+        )
+        assert db.scalar(found) is not None
+
+
 def test_fee_only_quote_respects_charge_minimum(
     checkout_data: tuple[TestClient, str, list[int]],
     full_cap: None,
@@ -3951,6 +4451,9 @@ def test_repair_quote_requires_fresh_exact_consent_and_releases_future_work(
         calendar = staff.get(calendar_path)
         assert calendar.status_code == 200, calendar.text
         assessment, repair = calendar.json()["bookings"]
+        assert assessment["name_vi"] == "Đánh giá sửa chữa"
+        assert (repair["name_en"], repair["name_vi"]) == ("Repair", "Sửa xe")
+        assert buyer.get(public).json()["name_vi"] == "Đánh giá sửa chữa"
         assert assessment["id"] == booking_id
         assert assessment["order_id"] is None
         assert repair["order_id"] is None and repair["name"] == "Repair"
@@ -4102,7 +4605,7 @@ def test_repair_quote_requires_fresh_exact_consent_and_releases_future_work(
             resumed_work.ends_at = resumed_work.starts_at + timedelta(minutes=45)
         report = {**record_work, "version": 5, "minutes_worked": 15}
         duplicate = staff.post(f"{private}/repair-work", headers=headers, json=report)
-        assert duplicate.json()["detail"]["code"] == "repair_work_invalid"
+        assert duplicate.json()["detail"]["code"] == "repair_work_parts_not_held"
         elapsed = staff.post(
             f"{private}/repair-work", headers=headers, json={**report, "used_parts": []}
         )
@@ -4326,6 +4829,12 @@ def test_split_cancellation_refunds_delivery_once_and_checks_first_and_retried_s
     submit_refund(engine, fake, refund_id)
     fake.dispute = False
     fake.fail = False
+    with Session(engine) as db, db.begin():
+        db.execute(
+            update(RefundAttempt)
+            .where(RefundAttempt.refund_id == refund_id)
+            .values(first_sent_at=RefundAttempt.first_sent_at - timedelta(minutes=10))
+        )
     submit_refund(engine, fake, refund_id)
     assert fake.calls == [
         "check",
@@ -4457,6 +4966,17 @@ def test_return_one_unit_uses_original_net_without_shipping(
     with Session(database_engine()) as db:
         refund = db.scalar(select(Refund).where(Refund.order_id == order_id))
         assert refund is not None and not refund.includes_delivery_fee
+    rest = client.post(
+        f"{path}/cancel",
+        headers={**headers, "Idempotency-Key": "rest"},
+        json={
+            "revision": client.get(path).json()["revision"],
+            "shipment_ids": [detail["shipments"][1]["id"]],
+        },
+    )
+    assert rest.status_code == 200, rest.text
+    # Nothing is left with the customer, but one parcel was delivered.
+    assert not client.get(path).json()["cancelled"]
 
 
 def test_cancelled_transfer_credits_destination_only_after_receipt(
@@ -5217,6 +5737,75 @@ def test_fitted_buyers_race_for_last_compatible_lot(
             UUID(winner.json()["order_id"]): "tested-attachment",
             UUID(loose.json()["order_id"]): "replacement",
         }
+
+
+def test_pinned_order_keeps_its_lot_when_another_buyer_takes_from_it(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    pin, host_sku = measured_fit(sku, stores[0])
+    with Session(database_engine()) as db, db.begin():
+        variant_id = db.scalar(select(Variant.id).where(Variant.sku == sku))
+        for lot, pieces in {"replacement": 1, "tested-attachment": 2}.items():
+            stock = db.get(Inventory, (stores[0], variant_id, lot))
+            assert stock is not None
+            stock.on_hand = pieces
+    # One piece for the workshop from the pinned lot, one loose from "replacement".
+    cart, quote, _ = quote_mixed_workshop(
+        checkout_data, pin=pin, host_sku=host_sku, quantity=2
+    )
+    assert quote.status_code == 201, quote.text
+    with TestClient(app, base_url=origin) as other:
+        loose_body = pay_request(
+            other,
+            sku,
+            2,
+            pickup_store_id=stores[0],
+            pickup_slot_id=pickup_slot(stores[0]),
+        )
+        loose = other.post(
+            "/api/orders",
+            headers={**headers, "Idempotency-Key": "loose"},
+            json=loose_body,
+        )
+    assert loose.status_code == 201, loose.text
+    pinned = client.post(
+        "/api/orders",
+        headers={**headers, "Idempotency-Key": "pinned"},
+        json={
+            "checkout_id": cart["checkout_id"],
+            "revision": cart["revision"],
+            "quote_id": quote.json()["quote_id"],
+            "email": "service@example.test",
+            "name": "Buyer",
+            "phone": "000123",
+        },
+    )
+    assert pinned.status_code == 201, pinned.text
+
+    with Session(database_engine()) as db:
+
+        def lots(order: HTTPResponse) -> list[str]:
+            return sorted(
+                db.scalars(
+                    select(OrderUnit.lot)
+                    .join(OrderLine)
+                    .where(
+                        OrderLine.order_id == UUID(order.json()["order_id"]),
+                        OrderLine.sku == sku,
+                    )
+                )
+            )
+
+        assert lots(loose) == ["replacement", "tested-attachment"]
+        assert lots(pinned) == ["tested-attachment", "unverified"]
+        fitted = db.scalars(
+            select(OrderUnit.lot)
+            .join(BookingUnit, BookingUnit.unit_id == OrderUnit.id)
+            .join(OrderLine, OrderLine.id == OrderUnit.line_id)
+            .where(OrderLine.sku == sku)
+        )
+        assert list(fitted) == ["tested-attachment"]
 
 
 @pytest.mark.parametrize(
@@ -6068,7 +6657,9 @@ def test_booking_move_cancel_and_dependent_pickup(
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["state"] == "cancelled_by_customer"
     assert cancelled.json()["refund_minor"] == 190000
+    assert not client.get(f"/api/orders/{order_id}").json()["cancelled"]
     assert cancel_goods("after-booking").status_code == 200
+    assert client.get(f"/api/orders/{order_id}").json()["cancelled"]
 
 
 def test_no_show_correction_reserves_only_delta_during_refund_send(
@@ -6815,7 +7406,7 @@ def test_verified_reviews(checkout_data: tuple[TestClient, str, list[int]]) -> N
     buyer = TestClient(app, base_url=origin, client=(sku, 5000))
     path = f"/api/products/{sku}/reviews"
     eligible = f"/api/me/products/{sku}/review-lines"
-    assert buyer.get(path).json() == []
+    assert buyer.get(path).json()["items"] == []
     email = f"{sku}@example.test"
     with Session(database_engine()) as db, db.begin():
         db.add(User(email=email, password_hash=passwords.hash("local-test")))
@@ -6916,7 +7507,11 @@ def test_verified_reviews(checkout_data: tuple[TestClient, str, list[int]]) -> N
     with ThreadPoolExecutor(max_workers=2) as pool:
         attempts = [pool.submit(submit) for _ in range(2)]
         assert sorted(f.result() for f in attempts) == [201, 409]
-    assert buyer.get(path).json() == [review]
+    shown = buyer.get(path).json()
+    assert [(row["rating"], row["body"]) for row in shown["items"]] == [
+        (4, data["body"])
+    ]
+    assert shown["real"] == {"count": 1, "average": 4.0}
     assert buyer.get(eligible).json() == []
     buyer.close()
 
@@ -6980,7 +7575,8 @@ def test_verified_reviews_claim_and_collection(
         for clerk in (staff, other):
             assert clerk.get(eligible).json() == []
             assert clerk.post(path, headers=headers, json=data).status_code == 401
-            assert clerk.get(path).json() == [{"rating": 5, "body": "Test"}]
+            [row] = clerk.get(path).json()["items"]
+            assert (row["rating"], row["body"]) == (5, "Test")
         desk = f"/api/admin/products/{sku}/reviews"
         with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as admin:
             staff_login(admin, None)
@@ -7000,7 +7596,7 @@ def test_verified_reviews_claim_and_collection(
                 == 422
             )
             assert admin.patch(action, headers=headers, json=change).status_code == 204
-            assert guest.get(path).json() == []
+            assert guest.get(path).json()["items"] == []
             assert buyer.post(path, headers=headers, json=data).status_code == 409
             assert (
                 admin.patch(
@@ -7008,7 +7604,8 @@ def test_verified_reviews_claim_and_collection(
                 ).status_code
                 == 204
             )
-            assert guest.get(path).json() == [{"rating": 5, "body": "Test"}]
+            [shown] = guest.get(path).json()["items"]
+            assert (shown["rating"], shown["body"]) == (5, "Test")
             with Session(database_engine()) as db:
                 audit = db.scalars(
                     select(ReviewChange)
@@ -7068,6 +7665,31 @@ def test_handover_ownership_and_scope(
     cards = client.get("/api/me/bikes").json()
     assert len(cards) == 1 and cards[0]["bike_unit_id"] == bike
     assert cards[0]["events"] == []
+
+    def poster() -> str | None:
+        media = client.get("/api/me/bikes").json()[0]["media"]
+        assert media is None or media["glb_path"] is None
+        return media and str(media["poster_path"])
+
+    # Without reviewed media: the photo it was sold with, else the one the shop has.
+    assert poster() is None
+    with Session(database_engine()) as db, db.begin():
+        line = db.scalars(select(OrderLine).where(OrderLine.order_id == order_id)).one()
+        product = db.get_one(Product, db.get_one(Variant, line.variant_id).product_id)
+        product.provenance = {
+            **product.provenance,
+            "photos": [
+                {"url": "/photos/example/1.webp", "color": "another"},
+                {"url": "/photos/example/2.webp", "color": line.finish},
+            ],
+        }
+    assert poster() == "/photos/example/2.webp"
+    with Session(database_engine()) as db, db.begin():
+        line = db.scalars(select(OrderLine).where(OrderLine.order_id == order_id)).one()
+        line.photos = [
+            {"url": "/api/catalogue/photos/sold", "alt_vi": "", "alt_en": ""}
+        ]
+    assert poster() == "/api/catalogue/photos/sold"
     parts_path = f"/api/me/bikes/{bike}/parts"
     add_path = f"/api/me/bikes/{bike}/items"
     assert client.get(parts_path).json() == []
@@ -7148,6 +7770,8 @@ def test_handover_ownership_and_scope(
         assert staff.get(path).status_code == 401
     with TestClient(app, base_url=origin, client=(uuid4().hex, 50000)) as staff:
         staff_login(staff, stores[0])
+        units = staff.get(f"/api/admin/orders/{order_id}").json()["units"]
+        assert {row["can_hand_over"] for row in units} == {True}
         with ThreadPoolExecutor(2) as pool:
             assert sorted(
                 pool.map(
@@ -7672,3 +8296,228 @@ def test_handover_reviewed_parts(
         assert host
         host.revision += 1
     assert client.get(path).json() == []
+
+
+def test_a_collected_order_cannot_be_cancelled_for_a_refund(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, (store, _) = checkout_data
+    where = {"pickup_store_id": store, "pickup_slot_id": pickup_slot(store)}
+    key = {**headers, "Idempotency-Key": "taken"}
+    body = pay_request(client, sku, 1, **where)
+    order_id = client.post("/api/orders", headers=key, json=body).json()["order_id"]
+    path = f"/api/orders/{order_id}"
+    with Session(database_engine()) as db, db.begin():
+        decide_capture(db, UUID(order_id), uuid4().hex, 6_500_125, "VND")
+        db.get_one(Appointment, UUID(order_id)).state = "collected"
+    cancel = {"revision": client.get(path).json()["revision"]}
+    refused = client.post(f"{path}/cancel", headers=key, json=cancel)
+    assert refused.status_code == 409, refused.text
+    assert client.get(path).json()["refunds"] == []
+
+
+def test_a_sent_parcel_cannot_be_cancelled_for_a_refund(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    order_id = create_paid_split_delivery(client, sku, stores)
+    with Session(database_engine()) as db, db.begin():
+        rows = select(Shipment).where(Shipment.order_id == order_id)
+        sent, waiting = db.scalars(rows)
+        sent.status, sent.shipped_at = "shipped", database_time(db)
+        ids = [str(sent.id), str(waiting.id)]
+    before = client.get(f"/api/orders/{order_id}").json()
+    for chosen in (ids[:1], ids, [ids[1], ids[1]], []):
+        refused = client.post(
+            f"/api/orders/{order_id}/cancel",
+            headers={**headers, "Idempotency-Key": uuid4().hex},
+            json={"revision": before["revision"], "shipment_ids": chosen},
+        )
+        assert refused.status_code == 409, refused.text
+    after = client.get(f"/api/orders/{order_id}").json()
+    assert (after["refunds"], after["shipments"]) == ([], before["shipments"])
+
+
+def test_a_cancelled_transfer_cannot_be_sent(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    body = pay_request(client, sku, 2, pickup_store_id=stores[0])
+    key = {**headers, "Idempotency-Key": "move"}
+    order_id = client.post("/api/orders", headers=key, json=body).json()["order_id"]
+    with Session(database_engine()) as db, db.begin():
+        decide_capture(db, UUID(order_id), uuid4().hex, 13_000_250, "VND")
+    detail = client.get(f"/api/orders/{order_id}").json()
+    move = f"/api/admin/orders/{order_id}/transfers/{detail['transfers'][0]['id']}"
+    with TestClient(app, base_url=origin) as admin:
+        staff_login(admin, None)
+        assert admin.post(f"{move}/receive", headers=headers).status_code == 409
+        cancel = {"revision": detail["revision"]}
+        done = client.post(f"/api/orders/{order_id}/cancel", headers=key, json=cancel)
+        assert done.status_code == 200, done.text
+        assert admin.post(f"{move}/dispatch", headers=headers).status_code == 409
+
+
+def test_a_paid_visit_needs_open_hours_to_move_and_a_no_show_to_be_corrected(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    order_id, start, amount = pay_mixed_workshop(checkout_data)
+    with Session(database_engine()) as db, db.begin():
+        decide_capture(db, order_id, uuid4().hex, amount, "VND")
+        visit = db.scalars(select(Booking).where(Booking.order_id == order_id)).one()
+        path = f"bookings/{visit.id}"
+    early = {"revision": 2, "starts_at": (start - timedelta(minutes=30)).isoformat()}
+    moved = checkout_data[0].post(
+        f"/api/{path}/reschedule", headers=headers, json=early
+    )
+    assert moved.json()["detail"]["code"] == "workshop_unavailable"
+    with TestClient(app, base_url=origin) as admin:
+        staff_login(admin, None)
+        body = {"revision": 2, "reason": "Wrong button"}
+        fixed = admin.post(f"/api/admin/{path}/correct", headers=headers, json=body)
+        assert fixed.json()["detail"]["code"] == "booking_correction_unavailable"
+
+
+def test_a_visit_that_has_begun_can_no_longer_be_cancelled(
+    checkout_data: tuple[TestClient, str, list[int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = checkout_data[0]
+    order_id, start, amount = pay_mixed_workshop(checkout_data)
+    with Session(database_engine()) as db, db.begin():
+        decide_capture(db, order_id, uuid4().hex, amount, "VND")
+        visit = db.scalars(select(Booking.id).where(Booking.order_id == order_id)).one()
+    before = client.get(f"/api/bookings/{visit}").json()
+    fees = (before["no_show_fee_minor"], before["no_show_refund_minor"])
+    assert fees == (57_000, 133_000)
+    monkeypatch.setattr("tori.booking_api.database_time", lambda db: start)
+    late = client.post(
+        f"/api/bookings/{visit}/cancel",
+        headers=headers,
+        json={"revision": before["revision"]},
+    )
+    assert late.json()["detail"]["code"] == "booking_not_cancellable"
+    after = client.get(f"/api/bookings/{visit}").json()
+    assert (after["state"], after["refund_minor"]) == ("booked", 0)
+
+
+def test_a_booked_pickup_slot_keeps_its_place_and_time(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    slot_id = pickup_slot(stores[0])
+    pickup = {"pickup_store_id": stores[0], "pickup_slot_id": slot_id}
+    placed = client.post(
+        "/api/orders",
+        headers={**headers, "Idempotency-Key": "slot"},
+        json=pay_request(client, sku, 1, **pickup),
+    )
+    assert placed.status_code == 201, placed.text
+    with Session(database_engine()) as db:
+        slot = db.get_one(PickupSlot, slot_id)
+        starts, ends = slot.starts_at, slot.ends_at
+        edit = {
+            "store_id": stores[0],
+            "starts_at": starts.isoformat(),
+            "ends_at": ends.isoformat(),
+            "capacity": 1,
+            "closed": False,
+            "revision": slot.revision,
+        }
+    minute = timedelta(minutes=1)
+    path = f"/api/admin/pickup-slots/{slot_id}"
+    with TestClient(app, base_url=origin) as desk:
+        staff_login(desk, stores[0])
+        assert desk.put(path, headers=headers, json=edit).status_code == 403
+    with TestClient(app, base_url=origin) as admin:
+        staff_login(admin, None)
+        for change in (
+            {"capacity": 0},
+            {"closed": True},
+            {"store_id": stores[1]},
+            {"starts_at": (starts + minute).isoformat()},
+            {"ends_at": (ends + minute).isoformat()},
+        ):
+            refused = admin.put(path, headers=headers, json={**edit, **change})
+            assert refused.status_code == 409, change
+            assert refused.json()["detail"]["code"] == "slot_in_use"
+        more = admin.put(path, headers=headers, json={**edit, "capacity": 2})
+        assert more.json()["available"] == 1
+
+
+@pytest.mark.parametrize("delivery", [False, True])
+def test_goods_wait_for_their_unfinished_workshop_visit(
+    checkout_data: tuple[TestClient, str, list[int]], delivery: bool
+) -> None:
+    client = checkout_data[0]
+    order_id, _, amount = pay_mixed_workshop(checkout_data, delivery=delivery)
+    with Session(database_engine()) as db, db.begin():
+        decide_capture(db, order_id, uuid4().hex, amount, "VND")
+    path = f"/api/admin/orders/{order_id}"
+    if delivery:
+        [parcel] = client.get(f"/api/orders/{order_id}").json()["shipments"]
+        path += f"/shipments/{parcel['id']}/dispatch"
+    else:
+        path += "/collect"
+    with TestClient(app, base_url=origin) as admin:
+        staff_login(admin, None)
+        body = {"tracking": "TEST"} if delivery else None
+        early = admin.post(path, headers=headers, json=body)
+    assert early.json()["detail"]["code"] == "goods_needed_by_booking"
+
+
+def test_a_parcel_is_delivered_only_after_it_was_sent(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, stores = checkout_data
+    order_id = create_paid_split_delivery(client, sku, stores)
+    parcels = client.get(f"/api/orders/{order_id}").json()["shipments"]
+    with TestClient(app, base_url=origin) as admin:
+        staff_login(admin, None)
+        path = f"/api/admin/orders/{order_id}/shipments/{parcels[0]['id']}/deliver"
+        early = admin.post(path, headers=headers)
+    assert early.json()["detail"]["code"] == "shipment_not_deliverable"
+    assert client.get(f"/api/orders/{order_id}").json()["shipments"] == parcels
+
+
+def test_workshop_hours_change_only_around_the_booked_visits(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    store = checkout_data[2][0]
+    order_id, start, amount = pay_mixed_workshop(checkout_data)
+    with Session(database_engine()) as db, db.begin():
+        decide_capture(db, order_id, uuid4().hex, amount, "VND")
+    day = f"{store}/{start.astimezone(local_time).date()}"
+    with TestClient(app, base_url=origin) as admin:
+        staff_login(admin, None)
+
+        def edit(revision: int, opens: int, closes: int) -> dict[str, Any]:
+            body = {"revision": revision, "intervals": [[opens, closes]]}
+            changed = admin.put(
+                f"/api/admin/workshop/days/{day}", headers=headers, json=body
+            )
+            return dict(changed.json().get("detail", changed.json()))
+
+        # The visit starts at 08:00, minute 480.
+        assert edit(1, 540, 1020)["code"] == "workshop_day_has_bookings"
+        assert edit(1, 480, 720) == {"revision": 2, "intervals": [[480, 720]]}
+        assert edit(1, 480, 1020)["code"] == "workshop_day_changed"
+        kept = admin.get(f"/api/admin/workshop-calendar/{day}").json()
+        assert kept["intervals"] == [[480, 720]]
+
+
+def test_a_new_quantity_replaces_the_old_one_in_the_cart(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, _ = checkout_data
+    cart = client.get("/api/cart").json()
+    for quantity in (1, 2, 1):
+        ask = {"checkout_id": cart["checkout_id"], "revision": cart["revision"]}
+        client.put(
+            f"/api/cart/lines/{sku}",
+            headers=headers,
+            json={**ask, "quantity": quantity},
+        )
+        changed = client.get("/api/cart").json()
+        assert [line["quantity"] for line in changed["lines"]] == [quantity]
+        assert changed["revision"] == cart["revision"] + 1
+        cart = changed

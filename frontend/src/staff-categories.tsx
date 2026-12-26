@@ -46,7 +46,7 @@ export function StaffCategories({ locale }: { locale: Locale }) {
   return <>
     <h1>{vi ? "Danh mục sản phẩm" : "Product categories"}</h1>
     <p>{vi ? "Ngừng dùng sẽ ẩn danh mục khỏi bộ lọc và giữ nguyên các sản phẩm đã gán." : "Retiring hides the category from filters and keeps existing product assignments."}</p>
-    <form className="admin-panel" onSubmit={(event) => void save(event)}>
+    <form className="admin-panel mb-3" onSubmit={(event) => void save(event)}>
       <h2>{vi ? "Thêm danh mục" : "Add category"}</h2>
       <fieldset disabled={busy || !data}>
         <label>{vi ? "Mã danh mục (ví dụ: xe-gap)" : "Category code (e.g. folding-bikes)"}<Input name="code" required maxLength={80} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" /></label>

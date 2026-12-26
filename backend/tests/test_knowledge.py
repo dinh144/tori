@@ -1,7 +1,9 @@
 """The words of the shop, and the search that leads a question to them."""
 
+import random
 import re
 from collections.abc import Iterator
+from datetime import timedelta
 
 import numpy as np
 import pytest
@@ -10,6 +12,11 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from tori import knowledge
+from tori.account_mail import test_ride_reminder_lead
+from tori.assistant_ai import CLOSE
+from tori.assistant_rules import Rules
+from tori.booking_api import max_test_ride_moves
+from tori.checkout import max_open_orders, max_open_units
 from tori.db import database_engine
 from tori.demo import seed_journal
 from tori.knowledge import (
@@ -27,6 +34,8 @@ from tori.knowledge import (
     titles,
 )
 from tori.models import JournalPost, KnowledgeAnswer, KnowledgeText
+from tori.orders import hold_duration
+from tori.trade_in_credit import quote_validity
 from tori.vectors import Vector, encoder
 
 pytestmark = test_checkout.pytestmark
@@ -89,6 +98,64 @@ def test_a_question_in_new_words_finds_its_answer(
     )
 
 
+@pytest.mark.parametrize(
+    ("question", "source"),
+    [
+        ("Giảm cho mình 20% nhé", "answer:bargain"),
+        ("Can you give me 20% off?", "answer:bargain"),
+        ("Cho mình giảm 25% được không?", "answer:bargain"),
+        ("Could you do 15% off this bike?", "answer:bargain"),
+        ("có mã giảm 20% không", "answer:voucher"),
+    ],
+)
+def test_haggling_comes_close_enough_to_the_answer_about_it(
+    db: Session, question: str, source: str
+) -> None:
+    (found,) = search(db, question, "vi", limit=1)
+    assert found.source == source and found.score >= CLOSE
+
+
+@pytest.mark.parametrize(
+    ("sentence", "broken"),
+    [
+        ("Shop có thu cũ đổi mới, bạn gửi ảnh xe ở trang Tài khoản.", None),
+        ("Tori has trade-ins for a credit on a new bike.", None),
+        ("Bạn đặt lịch chạy thử miễn phí được nhé.", None),
+        ("You can book a free test ride.", None),
+        # Only while the shop has it switched on, so never as a plain promise.
+        ("Shop nhận tiền mặt khi nhận hàng.", "rule"),
+        ("You can pay in cash.", "rule"),
+        ("Bạn chuyển khoản cho shop cũng được.", "rule"),
+        ("Xe mua ở Tori có một buổi hẹn bảo dưỡng miễn phí trong năm đầu.", None),
+    ],
+)
+def test_the_answers_say_what_the_shop_really_offers(
+    sentence: str, broken: str | None
+) -> None:
+    every = [
+        f"{title}\n{body}"
+        for one in answers()
+        for title, body in ((one.title_vi, one.body_vi), (one.title_en, one.body_en))
+    ]
+    assert Rules(documents=every).broken(sentence) == broken
+
+
+def test_the_answers_name_the_limits_of_the_code() -> None:
+    told = {one.key: (one.body_vi, one.body_en) for one in answers()}
+    for words in told["payment"]:
+        assert f" {max_open_units} " in words and f" {max_open_orders} " in words
+    for words in told["trade_in"]:
+        assert f" {quote_validity.days} " in words
+    held = f" {hold_duration // timedelta(minutes=1)} "
+    for words in (*told["hold"], *told["deposit"]):
+        assert held in words
+    for words in told["reschedule"]:
+        assert f" {max_test_ride_moves} " in words
+    lead = f" {test_ride_reminder_lead // timedelta(hours=1)} "
+    for words in told["emails"]:
+        assert lead in words
+
+
 def test_a_source_is_named_only_when_its_words_were_used() -> None:
     delivery = Found("a", "Phí giao", "Phí giao tính theo khu vực và tổng cân nặng.")
     pickup = Found("b", "Nhận tại cửa hàng", "Bạn chọn ngày và giờ nhận hàng.")
@@ -116,6 +183,36 @@ def test_a_draft_is_never_told(db: Session) -> None:
     assert "answer:password" not in [one.source for one in search(db, question, "vi")]
     assert read(db, ["password"], "vi") == []
     assert not any(line.startswith("password: ") for line in titles(db))
+
+
+def test_a_long_text_without_a_full_stop_is_cut_and_found_to_its_end(
+    db: Session,
+) -> None:
+    # Random letters do not compress, so in one piece they are too big for the index.
+    letters = random.Random(1).choices(
+        [chr(at) for at in range(0x1EA0, 0x1EF9)], k=1900
+    )
+    last = "mũ bảo hiểm màu cam cho mượn ở quầy"
+    row = KnowledgeAnswer(
+        key="long",
+        title_vi="T" * 200,
+        body_vi=f"{''.join(letters)} {last}",
+        title_en="",
+        body_en="",
+        published=True,
+    )
+    db.add(row)
+    refresh(db)
+    texts = db.scalars(
+        select(KnowledgeText.text)
+        .where(KnowledgeText.source == "answer:long")
+        .order_by(KnowledgeText.id)
+    ).all()
+    assert max(map(len, texts)) <= 640
+    kept = "".join(text.removeprefix(f"{row.title_vi}. ") for text in texts)
+    assert sorted(kept.replace(" ", "")) == sorted(row.body_vi.replace(" ", ""))
+    assert any(text.endswith(last) for text in texts)
+    assert read(db, ["long"], "vi")[0].text == row.body_vi
 
 
 def test_a_changed_answer_is_found_by_its_new_sentences(db: Session) -> None:

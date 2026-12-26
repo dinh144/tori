@@ -768,6 +768,10 @@ def test_a_warranty_refund_after_the_deadline_leaves_a_debt(
     )
     assert refund == 6_500_125
     assert points(buyer) == -6_500
+    # The debt does not lapse with the points it came from.
+    with Session(database_engine()) as db:
+        later = database_time(db) + timedelta(days=800)
+        assert balance(db, buyer_id(sku), later) == -6_500
     # New points pay the debt before anything can be spent.
     grant(sku, 7_000)
     refuse_spending(buyer, sku, stores[0], 501)

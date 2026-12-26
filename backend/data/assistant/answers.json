@@ -30,30 +30,30 @@
   {
     "key": "book",
     "title_vi": "Đặt lịch xưởng thế nào, còn lịch không",
-    "body_vi": "Ở trang Xưởng, bạn chọn dịch vụ, Cửa hàng, Ngày hẹn, khung giờ rồi bấm Xác nhận giờ hẹn. Dịch vụ trả phí được thêm vào giỏ và trả bằng thẻ khi thanh toán; Đánh giá sửa chữa miễn phí thì chỉ cần để số điện thoại hoặc email. Không thấy khung giờ nghĩa là ngày đó không còn giờ trống, bạn chọn ngày khác.",
+    "body_vi": "Ở trang Xưởng, bạn chọn dịch vụ, Cửa hàng, Ngày hẹn, khung giờ rồi bấm Xác nhận giờ hẹn. Dịch vụ trả phí được thêm vào giỏ và trả bằng thẻ khi thanh toán; Đánh giá sửa chữa miễn phí và Chạy thử xe miễn phí thì chỉ cần để số điện thoại hoặc email. Không thấy khung giờ nghĩa là ngày đó không còn giờ trống, bạn chọn ngày khác.",
     "title_en": "Booking the workshop",
-    "body_en": "On the Workshop page choose a service, a store, a date and a time, then press \"Confirm time\". Paid services go into your cart and are paid by card at checkout; the free Repair Assessment only needs a phone number or email. If no time is shown, that day has no free times, so pick another one."
+    "body_en": "On the Workshop page choose a service, a store, a date and a time, then press \"Confirm time\". Paid services go into your cart and are paid by card at checkout; the free Repair Assessment and the free test ride only need a phone number or email. If no time is shown, that day has no free times, so pick another one."
   },
   {
     "key": "workshop_services",
     "title_vi": "Xưởng làm những dịch vụ gì, giá bao nhiêu",
-    "body_vi": "Xưởng có Kiểm tra nhanh, Sẵn sàng đạp xe (vệ sinh, bôi trơn, chỉnh phanh và số), Chỉnh tư thế cơ bản, Lắp ráp và kiểm tra, và Đánh giá sửa chữa miễn phí. Sau buổi đánh giá, xưởng gửi báo giá ngay trên trang lịch hẹn; bạn duyệt thì mới sửa và trả tiền tại cửa hàng. Giá và thời gian từng dịch vụ ghi ở trang Xưởng.",
+    "body_vi": "Xưởng có Kiểm tra nhanh, Sẵn sàng đạp xe (vệ sinh, bôi trơn, chỉnh phanh và số), Chỉnh tư thế cơ bản, Lắp ráp và kiểm tra, và Đánh giá sửa chữa miễn phí. Sau buổi đánh giá, xưởng gửi báo giá ngay trên trang lịch hẹn; bạn duyệt thì mới sửa và trả tiền tại cửa hàng. Xe mua ở Tori có một buổi hẹn bảo dưỡng miễn phí trong năm đầu kể từ ngày nhận; bạn đăng nhập rồi đặt ở trang đơn hàng. Giá và thời gian từng dịch vụ ghi ở trang Xưởng.",
     "title_en": "Workshop services and prices",
-    "body_en": "The workshop offers Quick Check, Ride Ready (cleaning, lubrication, brake and gear adjustment), Fit Basics, Build & Check, and a free Repair Assessment. After an assessment the workshop puts a quote on your booking page; repairs start only if you approve it, and you pay at the store. Each price and duration is on the Workshop page."
+    "body_en": "The workshop offers Quick Check, Ride Ready (cleaning, lubrication, brake and gear adjustment), Fit Basics, Build & Check, and a free Repair Assessment. After an assessment the workshop puts a quote on your booking page; repairs start only if you approve it, and you pay at the store. A bike bought from Tori gets one free service appointment in the first year after you receive it; sign in and book it on the order page. Each price and duration is on the Workshop page."
   },
   {
     "key": "cancel_appointment",
     "title_vi": "Hủy lịch hẹn xưởng",
-    "body_vi": "Mở trang đơn hàng, bấm Quản lý lịch hẹn rồi Hủy lịch hẹn; hủy trước giờ hẹn thì được hoàn toàn bộ tiền dịch vụ. Lịch Đánh giá sửa chữa miễn phí thì bấm Hủy lịch hẹn ở trang lịch hẹn mở ra lúc bạn đặt.",
+    "body_vi": "Mở trang đơn hàng, bấm Quản lý lịch hẹn rồi Hủy lịch hẹn; hủy trước giờ hẹn thì được hoàn toàn bộ tiền dịch vụ. Lịch Đánh giá sửa chữa hoặc thử xe miễn phí thì bấm Hủy lịch hẹn ở trang lịch hẹn mở ra lúc bạn đặt, được đến giờ hẹn.",
     "title_en": "Cancel a workshop appointment",
-    "body_en": "Open the order page, press \"Manage visit\" then \"Cancel booking\"; cancelling before the start refunds the whole service price. For a free Repair Assessment, press \"Cancel booking\" on the booking page that opened when you booked."
+    "body_en": "Open the order page, press \"Manage visit\" then \"Cancel booking\"; cancelling before the start refunds the whole service price. For a free Repair Assessment or test ride, press \"Cancel booking\" on the booking page that opened when you booked, any time before the start."
   },
   {
     "key": "reschedule",
     "title_vi": "Đổi lịch hẹn xưởng sang lúc khác",
-    "body_vi": "Bấm Đổi lịch ở trang lịch hẹn (mở từ đơn hàng bằng Quản lý lịch hẹn, hoặc trang mở ra khi bạn đặt buổi đánh giá miễn phí), được đến 24 giờ trước giờ hẹn. Gần giờ hơn thì web không tự đổi được, bạn nhắn nhân viên nhé.",
+    "body_vi": "Bấm Đổi lịch ở trang lịch hẹn (mở từ đơn hàng bằng Quản lý lịch hẹn, hoặc trang mở ra khi bạn đặt buổi đánh giá hay thử xe miễn phí), được đến 24 giờ trước giờ hẹn. Gần giờ hơn thì web không tự đổi được, bạn nhắn nhân viên nhé. Riêng lịch thử xe tự đổi được đến giờ hẹn, tối đa 3 lần; hết lượt thì bạn nhắn nhân viên.",
     "title_en": "Move a workshop appointment to another day or time",
-    "body_en": "Press \"Reschedule\" on the booking page (reached from your order with \"Manage visit\", or the page that opened when you booked a free assessment) up to 24 hours before the start. Closer than that you cannot move it online, so message our staff."
+    "body_en": "Press \"Reschedule\" on the booking page (reached from your order with \"Manage visit\", or the page that opened when you booked a free assessment or test ride) up to 24 hours before the start. Closer than that you cannot move it online, so message our staff. Only a test ride can be moved online until it starts, at most 3 times; after the third move, message our staff."
   },
   {
     "key": "no_show",
@@ -67,7 +67,7 @@
     "title_vi": "Có tới xưởng mà bị ghi là vắng",
     "body_vi": "Nếu xưởng có lỗi hoặc ghi nhận nhầm thì bạn không bị trừ phí, được hoàn đủ tiền dịch vụ. Bạn nhắn nhân viên, gửi mã đơn hàng và kể lại lúc bạn tới để được xem xét. Mình không tự sửa ghi nhận đó được.",
     "title_en": "Marked absent by mistake",
-    "body_en": "If the workshop was at fault or marked you absent by mistake, you pay no fee and get the whole service price back. Message our staff with your order reference and when you arrived so it can be reviewed. I cannot change that record myself."
+    "body_en": "If the workshop was at fault or marked you absent by mistake, you pay no fee and get the whole service price back. Message our staff with your order ID and when you arrived so it can be reviewed. I cannot change that record myself."
   },
   {
     "key": "other_bike",
@@ -86,16 +86,16 @@
   {
     "key": "how_to_buy",
     "title_vi": "Cách đặt mua, có cần tài khoản không",
-    "body_vi": "Bấm Thêm vào giỏ, mở giỏ hàng, chọn Tiếp tục thanh toán, rồi điền Liên hệ, Nhận hàng, Kiểm tra đơn và trả bằng thẻ. Không cần tài khoản để mua, nhưng đơn không đăng nhập thì không được tích điểm thưởng.",
+    "body_vi": "Bấm Thêm vào giỏ, mở giỏ hàng, chọn Tiếp tục thanh toán, rồi điền Liên hệ, Nhận hàng, Kiểm tra đơn và chọn cách trả tiền. Không cần tài khoản để mua, nhưng đơn không đăng nhập thì không được tích điểm thưởng.",
     "title_en": "How to order, with or without an account",
-    "body_en": "Press \"Add to cart\", open the cart, choose \"Continue to checkout\", fill in Contact, Fulfilment and Review, then pay by card. You do not need an account, but orders placed signed out earn no reward points."
+    "body_en": "Press \"Add to cart\", open the cart, choose \"Continue to checkout\", fill in Contact, Fulfilment and Review, and choose how to pay. You do not need an account, but orders placed signed out earn no reward points."
   },
   {
     "key": "payment",
     "title_vi": "Trả tiền bằng cách nào: tiền mặt, COD, chuyển khoản, thẻ",
-    "body_vi": "Trên web hiện chỉ trả được bằng thẻ, qua nút Tiếp tục thanh toán bằng thẻ ở bước Kiểm tra đơn. Chưa chọn được tiền mặt, COD, chuyển khoản hay ví điện tử. Đây là trang chạy chế độ thử nên không trừ tiền thật, bạn đừng nhập thẻ thật.",
+    "body_vi": "Bạn trả được bằng thẻ, qua nút Tiếp tục thanh toán bằng thẻ ở bước Kiểm tra đơn. Khi cửa hàng đang bật trả tiền mặt khi nhận hàng, bước Kiểm tra đơn hiện thêm lựa chọn đó. Bạn cần tài khoản đã xác minh email, và đơn không có dịch vụ xưởng. Khi nhận tại cửa hàng, món hàng không phải chuyển kho; khi giao tận nơi, lựa chọn này chỉ dành cho đơn phụ kiện giao từ một cửa hàng, có tổng tiền kể cả phí giao dưới 1 triệu đồng. Nếu trả tiền mặt thì tối đa 2 cái cho mỗi cỡ hoặc màu của một sản phẩm, và tối đa 3 đơn cho mỗi tài khoản và mỗi số điện thoại, tính cả các đơn chưa trả tiền. Chưa chọn được chuyển khoản hay ví điện tử. Đây là trang chạy chế độ thử nên không trừ tiền thật, bạn đừng nhập thẻ thật.",
     "title_en": "Ways to pay: cash, COD, bank transfer, card",
-    "body_en": "On the website you can only pay by card, with \"Continue to card payment\" in the Review step. Cash, cash on delivery, bank transfer and e-wallets cannot be chosen. The site runs in test mode, so no real money is charged; do not enter a real card."
+    "body_en": "You can pay by card, with \"Continue to card payment\" in the Review step. While the shop has cash on receipt switched on, the Review step also shows that choice. You need an account with a confirmed email address, and the order has no workshop service. For pickup the store must already have the goods; for delivery it is only for orders of accessories that ship from one store, with a total under 1 million VND including the delivery fee. If you pay in cash you can have at most 2 of one size or colour of a product, and at most 3 orders for each account and each phone number, counting the orders not paid yet. Bank transfer and e-wallets cannot be chosen. The site runs in test mode, so no real money is charged; do not enter a real card."
   },
   {
     "key": "card_safety",
@@ -114,23 +114,23 @@
   {
     "key": "hold",
     "title_vi": "Đang thanh toán thì hàng giữ được bao lâu, trả tiền trễ",
-    "body_vi": "Hàng và lịch xưởng được giữ 30 phút từ khi bạn bắt đầu thanh toán; thêm vào giỏ thì chưa giữ. Quá giờ chưa trả tiền thì hàng được bán tiếp. Nếu tiền tới muộn mà đã hết hàng hoặc hết chỗ, bạn được hoàn toàn bộ.",
+    "body_vi": "Hàng và lịch xưởng được giữ 30 phút từ khi bạn bắt đầu thanh toán bằng thẻ, hoặc đến giờ bắt đầu lịch xưởng trong đơn nếu giờ đó đến sớm hơn; thêm vào giỏ thì chưa giữ. Quá hạn đó mà chưa trả tiền thì hàng được bán tiếp. Nếu trả tiền mặt thì hàng được giữ đến hạn ghi ở trang đơn hàng. Nếu tiền tới muộn mà đã hết hàng hoặc hết chỗ, bạn được hoàn toàn bộ.",
     "title_en": "How long goods are held while you pay",
-    "body_en": "Goods and workshop times are held for 30 minutes from when you start paying; adding to the cart holds nothing. If you have not paid by then, the goods go back on sale. If payment arrives late and they are gone, you are refunded in full."
+    "body_en": "Goods and workshop times are held for 30 minutes from when you start paying by card, or until the workshop visit in the order starts if that is sooner; adding to the cart holds nothing. If you have not paid by then, the goods go back on sale. If you pay in cash, the goods are kept until the time shown on the order page. If payment arrives late and they are gone, you are refunded in full."
   },
   {
     "key": "deposit",
     "title_vi": "Đặt cọc, nhờ giữ xe lại",
-    "body_vi": "Trang web không nhận đặt cọc hay giữ xe lại. Hàng chỉ được giữ 30 phút từ khi bạn bắt đầu thanh toán.",
+    "body_vi": "Trang web chỉ nhận đặt cọc khi bạn trả bằng thẻ, tổng đơn vượt mức tối đa của một lần trả bằng thẻ và bạn nhận xe tại cửa hàng. Bạn trả trước 10%, cửa hàng giữ hàng 7 ngày, phần còn lại bạn trả tại cửa hàng. Đơn khác không đặt cọc được. Trả bằng thẻ thì hàng được giữ tối đa 30 phút từ khi bạn bắt đầu thanh toán. Khi cửa hàng đang bật trả tiền mặt khi nhận hàng và bạn chọn cách đó, bạn trả tại cửa hàng, không cần cọc, và hàng được giữ đến hạn ghi ở trang đơn hàng.",
     "title_en": "Paying a deposit to keep a bike",
-    "body_en": "The website does not take deposits or reserve a bike. Goods are only held for 30 minutes once you start paying."
+    "body_en": "The website takes a deposit only when you pay by card, the order is above the most that one card payment allows and you pick the bike up at a store. You pay 10% now in VND, the store keeps the goods for 7 days, and you pay the rest at the store. Other orders cannot be reserved with a deposit. If you pay by card, goods are held for at most 30 minutes from when you start paying. While the shop has cash on receipt switched on and you choose it, you pay at the store without a deposit and the goods are kept until the time shown on the order page."
   },
   {
     "key": "delivery",
     "title_vi": "Giao tới đâu, mấy ngày, phí ship",
-    "body_vi": "Bạn chọn tỉnh, thành trong danh sách ở bước Nhận hàng; phí giao tính theo khu vực và tổng cân nặng. Phí và ngày dự kiến giao hiện ở bước Kiểm tra đơn trước khi trả tiền, bạn không tự chọn được ngày giao. Web không có chính sách miễn phí giao theo giá trị đơn; muốn không mất phí thì nhận tại cửa hàng.",
+    "body_vi": "Bạn chọn tỉnh, thành trong danh sách ở bước Nhận hàng; phí giao tính theo khu vực và tổng cân nặng. Phí và ngày dự kiến giao hiện ở bước Kiểm tra đơn trước khi trả tiền, bạn không tự chọn được ngày giao. Web không có chính sách miễn phí giao theo giá trị đơn; muốn không mất phí thì nhận tại cửa hàng. Mỗi kiện được giao tối đa 2 lần. Nếu không gặp bạn cả 2 lần hoặc bạn từ chối nhận, kiện về cửa hàng. Nếu bạn đã trả bằng thẻ, tiền hàng được hoàn vào thẻ sau khi hàng về, còn phí giao thì không.",
     "title_en": "Delivery area, time and fee",
-    "body_en": "You pick your province or city from the list in the Fulfilment step; the fee depends on the area and the total weight. The fee and estimated date appear in the Review step before you pay, and you cannot choose the delivery date. There is no free delivery above an order value; store pickup costs nothing."
+    "body_en": "You pick your province or city from the list in the Fulfilment step; the fee depends on the area and the total weight. The fee and estimated date appear in the Review step before you pay, and you cannot choose the delivery date. There is no free delivery above an order value; store pickup costs nothing. Each shipment gets at most 2 delivery attempts. If you are missed both times, or refuse it, it goes back to the store. If you paid by card, what you paid for its items is refunded to your card once they are back, but not the delivery fee."
   },
   {
     "key": "pickup",
@@ -149,16 +149,16 @@
   {
     "key": "store_location",
     "title_vi": "Cửa hàng ở đâu, mấy giờ mở cửa",
-    "body_vi": "Tori có cửa hàng tại Hà Nội và Thành phố Hồ Chí Minh, nhưng địa chỉ và giờ mở cửa chưa được công bố trên web. Trang Cửa hàng cho xem hàng còn ở từng nơi.",
+    "body_vi": "Tori có cửa hàng tại Hà Nội và Thành phố Hồ Chí Minh, nhưng địa chỉ chưa được công bố trên web. Trang Cửa hàng cho xem giờ mở cửa từng ngày, vị trí gần đúng và hàng còn ở từng nơi.",
     "title_en": "Store addresses and opening hours",
-    "body_en": "Tori has stores in Hanoi and Ho Chi Minh City, but their addresses and opening hours have not been published on the website. The Stores page shows what each one has in stock."
+    "body_en": "Tori has stores in Hanoi and Ho Chi Minh City, but their addresses have not been published on the website. The Stores page shows the approximate place of each store, its opening hours and its stock."
   },
   {
     "key": "late",
     "title_vi": "Đơn giao trễ, báo đã giao mà chưa nhận được",
-    "body_vi": "Xin lỗi bạn vì phải chờ. Trang đơn hàng có ngày dự kiến giao và mã vận đơn khi kiện đã gửi. Đã quá ngày đó, hoặc báo đã giao mà bạn chưa nhận được, thì nhắn nhân viên kèm mã đơn để được kiểm tra nhé.",
+    "body_vi": "Xin lỗi bạn vì phải chờ. Trang đơn hàng có ngày dự kiến giao và từng bước giao khi kiện đã gửi; chuyến giao trên bản đồ là mô phỏng cho bài học. Đã quá ngày đó, hoặc báo đã giao mà bạn chưa nhận được, thì nhắn nhân viên kèm mã đơn để được kiểm tra nhé.",
     "title_en": "Late or lost parcels",
-    "body_en": "Sorry for the wait. Your order page shows the estimated date, and the tracking number once a shipment is sent. If that date has passed, or it says delivered but you have nothing, message our staff with your order reference."
+    "body_en": "Sorry for the wait. Your order page shows the estimated date, and the steps of the delivery once a shipment is sent; the trip on the map is a simulation for a course. If that date has passed, or it says delivered but you have nothing, message our staff with your order ID."
   },
   {
     "key": "change_address",
@@ -170,16 +170,16 @@
   {
     "key": "cancel_order",
     "title_vi": "Hủy đơn hàng",
-    "body_vi": "Mở trang đơn hàng, ở mục Hủy hàng đánh dấu Tôi muốn hủy các món hàng này rồi bấm nút hủy. Hủy được đến khi kiện hàng gửi đi hoặc bạn đến nhận, theo cả kiện hoặc toàn bộ hàng nhận tại cửa hàng, không hủy lẻ từng món. Tiền chờ hoàn hiện ở mục Hoàn tiền; lịch xưởng phải hủy riêng.",
+    "body_vi": "Mở trang đơn hàng, ở mục Hủy hàng đánh dấu Tôi muốn hủy các món hàng này rồi bấm nút hủy. Hủy được đến khi kiện hàng gửi đi hoặc bạn đến nhận, theo cả kiện hoặc toàn bộ hàng nhận tại cửa hàng, không hủy lẻ từng món. Kiện đã gửi thì không hủy được nữa, nhưng bạn có thể từ chối nhận. Khi hàng về cửa hàng, tiền hàng đã trả bằng thẻ được hoàn, trừ phí giao. Nếu đơn trả tiền mặt chưa được trả thì không có gì phải hoàn. Với đơn đã trả, tiền chờ hoàn hiện ở mục Hoàn tiền; lịch xưởng phải hủy riêng.",
     "title_en": "Cancel an order",
-    "body_en": "Open the order page, under \"Cancel goods\" tick \"I want to cancel these goods\" and press the cancel button. You can cancel until the shipment is sent or you collect, a whole shipment or all pickup goods at once, not single items. The amount due back shows under \"Refunds\"; workshop visits are cancelled separately."
+    "body_en": "Open the order page, under \"Cancel goods\" tick \"I want to cancel these goods\" and press the cancel button. You can cancel until the shipment is sent or you collect, a whole shipment or all pickup goods at once, not single items. A shipment already sent cannot be cancelled, but you can refuse it at the door. Once it is back at the store, what you paid by card for its items is refunded, but not the delivery fee. If a cash order is not paid yet, there is nothing to refund. For a paid order, the amount due back shows under \"Refunds\"; workshop visits are cancelled separately."
   },
   {
     "key": "refund_time",
     "title_vi": "Khi nào nhận lại tiền",
-    "body_vi": "Tiền được hoàn sau khi hủy được ghi nhận, sau khi cửa hàng nhận và kiểm tra hàng trả, hoặc khi ghi nhận vắng hẹn. Tiền về đúng thẻ bạn đã dùng, còn mất bao lâu là tùy ngân hàng. Bạn theo dõi ở mục Hoàn tiền trên trang đơn hàng.",
+    "body_vi": "Tiền được hoàn sau khi hủy được ghi nhận, sau khi cửa hàng nhận và kiểm tra hàng trả, sau khi kiện không giao được về tới cửa hàng, hoặc khi ghi nhận vắng hẹn. Trả bằng thẻ thì tiền về đúng thẻ bạn đã dùng, còn mất bao lâu là tùy ngân hàng; Stripe không hoàn được thì cửa hàng xem lại rồi gửi lại hoặc trả bạn bằng cách khác. Nếu đơn đã trả tiền mặt thì cửa hàng hoàn bằng tiền mặt. Bạn theo dõi ở mục Hoàn tiền trên trang đơn hàng.",
     "title_en": "When refunds arrive",
-    "body_en": "A refund is made once a cancellation is recorded, once the shop has received and inspected a return, or when a no-show is recorded. It goes back to the card you used, and how long it takes depends on your bank. Follow it under \"Refunds\" on the order page."
+    "body_en": "A refund is made once a cancellation is recorded, once the shop has received and inspected a return, once a shipment that could not be delivered is back at the store, or when a no-show is recorded. A card payment goes back to the card you used, and how long it takes depends on your bank; when Stripe cannot send it, the shop looks at it and sends it again or pays you another way. If you paid in cash the shop refunds you in cash. Follow it under \"Refunds\" on the order page."
   },
   {
     "key": "return",
@@ -240,9 +240,9 @@
   {
     "key": "emails",
     "title_vi": "Web gửi email những gì",
-    "body_vi": "Web có thư xác nhận đơn, thư báo hàng đã gửi, đã giao, hoặc đã về cửa hàng sau khi chuyển kho, thư chứa liên kết cho tài khoản hay đơn hàng, và thư báo khi mật khẩu đổi hoặc có yêu cầu xóa tài khoản. Hủy đơn, trả hàng, hoàn tiền và lịch xưởng không có thư báo riêng, bạn xem ở trang đơn hàng hoặc trang lịch hẹn. Đây là trang chạy thử, thư đi vào hộp thư thử nghiệm nên có thể không tới bạn.",
+    "body_vi": "Web có thư xác nhận đơn, thư báo hàng đã gửi, đã giao, giao chưa gặp bạn, không giao được, hoặc đã có tại cửa hàng nhận, thư chứa liên kết cho tài khoản hay đơn hàng, và thư báo khi mật khẩu đổi, có yêu cầu xóa tài khoản, hoặc cửa hàng thu hồi xác nhận độ vừa của món đã mua. Cũng có thư báo khi cửa hàng trả lời yêu cầu bảo hành, yêu cầu thu cũ đổi mới hay tin nhắn hỗ trợ, và khi có báo giá sửa chữa nếu bạn đặt lịch bằng tài khoản. Hủy đơn, trả hàng, hoàn tiền và việc đặt hay đổi lịch xưởng không có thư báo riêng, bạn xem ở trang đơn hàng hoặc trang lịch hẹn. Lịch thử xe có thư nhắc trước giờ hẹn 24 giờ. Nếu còn chưa tới 24 giờ thì thư nhắc được gửi ngay. Bạn nhận thư nhắc khi đặt lịch thử xe bằng tài khoản hoặc để lại email. Đây là trang chạy thử, thư đi vào hộp thư thử nghiệm nên có thể không tới bạn.",
     "title_en": "Which emails the shop sends",
-    "body_en": "The site has mail for order confirmation, for shipments sent or delivered, for goods that reach the pickup store after a transfer, for account or order links, and when your password changes or an account deletion is requested. Cancellations, returns, refunds and workshop bookings send none; check the order or booking page. This is a test site and mail goes to a test mailbox, so it may not reach you."
+    "body_en": "The site has mail for order confirmation, for shipments sent, delivered, missed or not delivered, for goods that are ready at the pickup store, for account or order links, and when your password changes, an account deletion is requested, or the shop withdraws a fit confirmation for something you ordered. It also mails you when the shop answers a warranty request, a trade-in request or a support message, and when a repair quote is ready if you booked with an account. Cancellations, returns, refunds and making or moving a workshop booking send none; check the order or booking page. A test ride has a reminder email 24 hours before it. With less than 24 hours left, the reminder is sent right away. You get the reminder when you book the test ride with an account or leave an email address. This is a test site and mail goes to a test mailbox, so it may not reach you."
   },
   {
     "key": "password",
@@ -254,16 +254,16 @@
   {
     "key": "social_login",
     "title_vi": "Đăng nhập bằng Google, Facebook, số điện thoại",
-    "body_vi": "Trang đăng nhập hiện chỉ có email và mật khẩu, chưa có nút Google hay Facebook và không đăng nhập bằng số điện thoại. Chưa có tài khoản thì bạn chọn Tạo tài khoản và nhập email.",
+    "body_vi": "Trang đăng nhập có email và mật khẩu, cùng nút Tiếp tục với Google và Tiếp tục với Facebook. Nút nào chưa được cửa hàng bật thì trang sẽ báo, khi đó bạn dùng email. Không đăng nhập bằng số điện thoại được. Chưa có tài khoản thì bạn chọn Tạo tài khoản và nhập email.",
     "title_en": "Signing in with Google, Facebook or phone",
-    "body_en": "The sign-in page only takes email and password; there is no Google or Facebook button and no phone sign-in. To create an account choose \"Create an account\" and enter your email."
+    "body_en": "The sign-in page takes email and password and has the buttons \"Continue with Google\" and \"Continue with Facebook\". If the shop has not switched one of them on, the page says so; use your email then. There is no phone sign-in. To create an account choose \"Create an account\" and enter your email."
   },
   {
     "key": "account_change",
     "title_vi": "Đổi email, đổi mật khẩu, xóa tài khoản",
-    "body_vi": "Muốn xóa tài khoản, bạn đăng nhập, mở trang Tài khoản, vào Bảo mật và dữ liệu rồi bấm Yêu cầu xóa tài khoản. Quản trị viên xác nhận thì tài khoản mới bị xóa, trước đó bạn vẫn rút yêu cầu được. Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, bảo hành, hoàn tiền, lịch xưởng hay điểm đang chờ. Cũng ở trang đó bạn đổi được mật khẩu và tải dữ liệu của mình. Trang web chưa có chức năng đổi email.",
+    "body_vi": "Muốn xóa tài khoản, bạn đăng nhập, mở trang Tài khoản, vào Bảo mật và dữ liệu rồi bấm Yêu cầu xóa tài khoản. Quản trị viên xác nhận thì tài khoản mới bị xóa, trước đó bạn vẫn rút yêu cầu được. Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, bảo hành, hoàn tiền, lịch xưởng hay điểm đang chờ, và không có khoản thu cũ nào quay lại sau khi bạn gửi yêu cầu. Cũng ở trang đó bạn đổi được mật khẩu và tải dữ liệu của mình. Trang web chưa có chức năng đổi email.",
     "title_en": "Changing your email or password, deleting the account",
-    "body_en": "To delete your account, sign in, open the Account page, go to \"Security and data\" and press \"Request deletion\". The account is deleted only after an administrator confirms, and until then you can withdraw the request. It is confirmed only when no order, return, warranty claim, refund, workshop visit or waiting points are open. On the same page you can change your password and download your data. The website has no way to change your email."
+    "body_en": "To delete your account, sign in, open the Account page, go to \"Security and data\" and press \"Request deletion\". The account is deleted only after an administrator confirms, and until then you can withdraw the request. It is confirmed only when no order, return, warranty claim, refund, workshop visit or waiting points are open, and no trade-in credit has come back since you asked. On the same page you can change your password and download your data. The website has no way to change your email."
   },
   {
     "key": "phone",
@@ -289,9 +289,9 @@
   {
     "key": "reviews",
     "title_vi": "Đánh giá sản phẩm",
-    "body_vi": "Bạn đăng nhập, mở trang sản phẩm đã mua và nhận rồi, chọn số sao, viết nhận xét và bấm Đăng đánh giá. Mỗi lần mua đánh giá một lần, nhận xét hiển thị công khai nên đừng ghi thông tin cá nhân.",
+    "body_vi": "Bạn đăng nhập, mở trang sản phẩm đã mua và nhận rồi, chọn số sao, viết nhận xét và bấm Đăng đánh giá. Mỗi lần mua đánh giá một lần, nhận xét hiển thị công khai nên đừng ghi thông tin cá nhân. Đánh giá có nhãn Đánh giá mẫu là do nhóm làm đồ án viết để trình diễn, không tính vào điểm trung bình.",
     "title_en": "Writing a product review",
-    "body_en": "Sign in, open the page of a product you bought and received, choose a rating, write your review and press \"Publish review\". One review per purchase, and it is public, so leave out personal details."
+    "body_en": "Sign in, open the page of a product you bought and received, choose a rating, write your review and press \"Publish review\". One review per purchase, and it is public, so leave out personal details. Reviews labelled \"Sample review\" were written by the project team for demonstration and do not count in the average."
   },
   {
     "key": "voting",
@@ -324,9 +324,9 @@
   {
     "key": "instalments",
     "title_vi": "Trả góp",
-    "body_vi": "Trang web không có trả góp. Bạn thanh toán một lần bằng thẻ khi đặt hàng.",
+    "body_vi": "Trang web không có trả góp. Bạn trả toàn bộ số tiền một lần.",
     "title_en": "Paying in instalments",
-    "body_en": "The website does not offer instalments. You pay in one card payment when ordering."
+    "body_en": "The website does not offer instalments. You pay the whole amount at once."
   },
   {
     "key": "invoice",
@@ -337,17 +337,17 @@
   },
   {
     "key": "trade_in",
-    "title_vi": "Bán lại xe cũ, đổi cũ lấy mới",
-    "body_vi": "Trang web không thu mua xe cũ và không có đổi cũ lấy mới.",
+    "title_vi": "Thu cũ đổi mới, bán lại xe cũ",
+    "body_vi": "Tori có thu cũ đổi mới: đăng nhập, mở trang Tài khoản, mục Thu cũ đổi mới, chọn cửa hàng, mô tả xe cũ và gửi 1 đến 3 ảnh. Cửa hàng xem ảnh rồi báo khoản thu cũ, có hiệu lực 30 ngày. Khoản này chỉ trừ vào giá xe đạp trên một đơn nhận tại cửa hàng, không đổi ra tiền mặt và không dùng cùng mã giảm giá hay điểm thưởng. Khi nhận xe mới, bạn mang xe cũ đến để đối chiếu; thiếu xe cũ hoặc xe không đúng báo giá thì cửa hàng không giao xe mới, hủy đơn và hoàn tiền bạn đã trả, trừ tiền dịch vụ xưởng đã bắt đầu hoặc đã làm xong.",
     "title_en": "Trading in a used bike",
-    "body_en": "The website does not buy used bikes and has no trade-in."
+    "body_en": "Tori has trade-ins: sign in, open the Account page, go to \"Trade in your bike\", choose a store, describe the old bike and send 1 to 3 photos. The store looks at the photos and quotes a credit that is valid for 30 days. The credit only lowers the price of bikes on one order that you collect at a store; it is never paid out in cash and cannot be combined with discount codes or reward points. Bring the old bike when you collect the new one; if it is missing or does not match the quote, the store does not hand over the new bike, cancels the order and refunds what you have paid, except for workshop services already started or done."
   },
   {
     "key": "test_ride",
     "title_vi": "Đi thử xe trước khi mua",
-    "body_vi": "Trang web không có đặt lịch chạy thử, và địa chỉ, giờ mở cửa các cửa hàng cũng chưa được công bố. Bạn dùng Tìm cỡ xe để tra cỡ theo chiều cao trước khi chọn.",
+    "body_vi": "Chạy thử xe ở Tori miễn phí. Bạn đặt lịch ở trang Đặt lịch thử xe, có đường dẫn ở trang Xưởng: chọn mẫu xe cửa hàng đang có, giờ hẹn, rồi để số điện thoại hoặc email. Mỗi buổi 30 phút, tại cửa hàng, không cần tài khoản. Bạn dùng thêm Tìm cỡ xe để tra cỡ theo chiều cao trước khi chọn.",
     "title_en": "Test rides",
-    "body_en": "The website has no test-ride booking, and the store addresses and opening hours have not been published. Use \"Find my fit\" to look up your size by height before choosing."
+    "body_en": "A test ride at Tori is free. You book it on the \"Book a test ride\" page, linked from the Workshop page: choose a bike that the store has, a time, and leave a phone number or email. A ride takes 30 minutes, at the store, and needs no account. Use \"Find my fit\" to look up your size by height before choosing."
   },
   {
     "key": "bulk",

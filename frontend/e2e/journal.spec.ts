@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Cookie, type Page, type TestInfo } from "@playwright/test";
+import { painted } from "./painted";
 
 const admin = "/api/admin/journal/posts";
 const unsafeText = '<img src=x onerror="alert(1)">\n[unsafe](javascript:alert(1))';
@@ -34,6 +35,7 @@ async function createPost(page: Page, baseURL: string, publish = false) {
 
 async function screenshot(page: Page, info: TestInfo, name: string) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await painted(page);
   await page.screenshot({ path: info.outputPath(`${name}.png`), fullPage: true, animations: "disabled" });
 }
 

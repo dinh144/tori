@@ -75,3 +75,30 @@ const reasons: Record<string, Localized> = {
 
 export const reasonText = (reason: string, locale: Locale) =>
   reasons[reason]?.[locale] ?? (locale === "vi" ? "Cửa hàng cần kiểm tra cặp này." : "The store needs to check this pair.");
+
+const specNames: Record<string, Localized> = {
+  bike_range: { vi: "Dòng xe", en: "Bike range" },
+  brake: { vi: "Phanh", en: "Brake" },
+  brakes: { vi: "Phanh", en: "Brakes" },
+  caliper: { vi: "Cùm phanh", en: "Caliper" },
+  cleat: { vi: "Cá giày", en: "Cleat" },
+  diameter_mm_min: { vi: "Đường kính nhỏ nhất (mm)", en: "Smallest diameter (mm)" },
+  drivetrain: { vi: "Bộ truyền động", en: "Drivetrain" },
+  etrto: { vi: "Cỡ ETRTO", en: "ETRTO size" },
+  handlebar_clamp_mm: { vi: "Ngàm kẹp ghi đông (mm)", en: "Handlebar clamp (mm)" },
+  handlebar_diameter_mm: { vi: "Đường kính ghi đông (mm)", en: "Handlebar diameter (mm)" },
+  interface: { vi: "Chuẩn lắp", en: "Mount" },
+  max_tyre_width: { vi: "Bề rộng lốp lớn nhất", en: "Widest tyre" },
+  position: { vi: "Vị trí lắp", en: "Position" },
+  rack_min_load_kg: { vi: "Tải baga tối thiểu (kg)", en: "Rack load at least (kg)" },
+  rack_standard: { vi: "Chuẩn baga", en: "Rack standard" },
+  round_tube_mm: { vi: "Ống tròn (mm)", en: "Round tube (mm)" },
+  tyre_size: { vi: "Cỡ lốp", en: "Tyre size" },
+  valve: { vi: "Van", en: "Valve" },
+  wheel_diameter_mm: { vi: "Đường kính bánh (mm)", en: "Wheel diameter (mm)" },
+  wheel_size: { vi: "Cỡ bánh", en: "Wheel size" },
+};
+
+/** The shop writes the item's line as "key: value"; a key without a name here is left out. */
+export const specText = (line: string, locale: Locale) =>
+  line.replace(/^([a-z_]+): /, (_, key: string) => specNames[key] ? `${specNames[key][locale]}: ` : "");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { chooseVariant, filterSizes, optionText, pairedVariant, sizeRange, sortSizes, variantChoices } from "./variant-choices.ts";
+import { chooseVariant, filterSizes, isRealSize, optionText, pairedVariant, sizeName, sizeRange, sortSizes, variantChoices } from "./variant-choices.ts";
 
 const variant = (size, finish, available = 1) => ({ sku: `${size}-${finish}`, options: { size, finish }, available, purchasable: available > 0 });
 const variants = [variant("S", "Red"), variant("M", "Red"), variant("M", "Blue", 0), variant("L", "Blue")];
@@ -41,9 +41,33 @@ test("names the options of a cart line", () => {
   assert.equal(optionText({}, "vi"), "");
 });
 
+test("tells a size from the mark of a product with one size", () => {
+  for (const size of ["S/M", "L/XL", "M/L", "ML", "M (54)", "S/M (51-57)", "L (29\")", "Regular", "XXXL", "56", "M/L 53-61CM", "Small", "Low handlebar"]) assert.equal(isRealSize(size), true, size);
+  for (const size of ["OSFM", "Unisize", "One Size", "Black", "Black/Red", "UY (50", "S/", "Matte Black (M)", ""]) assert.equal(isRealSize(size), false, size);
+  assert.equal(optionText({ size: "S/M", finish: "Red" }, "en"), "Size S/M, Red");
+  assert.equal(optionText({ size: "M (54)" }, "vi"), "Cỡ M (54)");
+  assert.equal(sizeRange(["S/M"], "vi"), "Cỡ S/M");
+});
+
 test("turns the sizes of a list into filter buttons", () => {
   assert.deepEqual(filterSizes(["XL", "Small", "56", "S", "OSFM", "High handlebar", "Low", "49", "UY (50", "High"], "vi").map(({ label }) => label), ["S", "XL", "49", "56", "Thấp", "Cao"]);
   assert.deepEqual(filterSizes(["Small", "S", "High", "High handlebar"], "en").map(({ values }) => values), [["Small", "S"], ["High", "High handlebar"]]);
+});
+
+test("gives one filter button to a size written in two ways, up to 3XL", () => {
+  assert.deepEqual(filterSizes(["3XL", "XXL", "ML", "XXS", "2XL", "L", "M/L", "2XS", "XS"], "en"), [
+    { label: "2XS", values: ["XXS", "2XS"] }, { label: "XS", values: ["XS"] }, { label: "M/L", values: ["ML", "M/L"] },
+    { label: "L", values: ["L"] }, { label: "2XL", values: ["XXL", "2XL"] }, { label: "3XL", values: ["3XL"] },
+  ]);
+  assert.deepEqual(sortSizes(["2XL", "3XL", "S", "2XS", "XL"]), ["2XS", "S", "XL", "2XL", "3XL"]);
+});
+
+test("writes a size on cards and product pages as the filter does", () => {
+  assert.deepEqual(["XXS", "ML", "XXL", "XXXL", "2XL", "M"].map((size) => sizeName(size, "vi")), ["2XS", "M/L", "2XL", "3XL", "2XL", "M"]);
+  assert.equal(sizeRange(["XXL", "XS", "M"], "en"), "Sizes XS to 2XL");
+  assert.equal(optionText({ size: "ML", finish: "Red" }, "en"), "Size M/L, Red");
+  // The stored value stays as the maker writes it.
+  assert.deepEqual(variantChoices([variant("ML", "Red")])[1], { key: "size", values: ["ML"] });
 });
 
 test("sums up the sizes of a product", () => {

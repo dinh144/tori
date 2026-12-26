@@ -1,0 +1,530 @@
+import { useState, type FormEvent } from "react";
+import type { Locale } from "./api";
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { NativeSelect } from "./components/ui/native-select";
+import { request, RequestError, useAdminData } from "./staff-request";
+import { saved } from "./staff-saved";
+import { Loading, Nothing, WaitButton } from "./states";
+
+export type Brand = {
+  code: string;
+  name: string;
+  retired: boolean;
+  revision: number;
+  product_count: number;
+};
+
+export type Tag = {
+  code: string;
+  name_vi: string;
+  name_en: string;
+  retired: boolean;
+  revision: number;
+  product_count: number;
+};
+
+type StatusFilter = "all" | "active" | "retired";
+const CODE_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*";
+
+function sortBrands(rows: Brand[]): Brand[] {
+  return [...rows].sort((a, b) => Number(a.retired) - Number(b.retired) || a.code.localeCompare(b.code));
+}
+
+function sortTags(rows: Tag[]): Tag[] {
+  return [...rows].sort((a, b) => Number(a.retired) - Number(b.retired) || a.code.localeCompare(b.code));
+}
+
+function BrandCard({
+  row,
+  vi,
+  busy,
+  onMutate,
+}: {
+  row: Brand;
+  vi: boolean;
+  busy: boolean;
+  onMutate: (work: () => Promise<string | null>) => Promise<void>;
+}) {
+  const [name, setName] = useState(row.name);
+  const [syncedRev, setSyncedRev] = useState(row.revision);
+  const [cardError, setCardError] = useState("");
+  if (row.revision !== syncedRev) {
+    setSyncedRev(row.revision);
+    setName(row.name);
+  }
+
+  async function run(fn: () => Promise<string | null>) {
+    setCardError("");
+    await onMutate(async () => {
+      const err = await fn();
+      if (err) setCardError(err);
+      return err;
+    });
+  }
+
+  function handleSave(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setCardError(vi ? "Vui lòng nhập tên thương hiệu." : "Please enter a brand name.");
+      return;
+    }
+    void run(() => renameBrand(row, trimmed));
+  }
+
+  async function renameBrand(target: Brand, nextName: string): Promise<string | null> {
+    try {
+      await request<Brand>(`/admin/brands/${encodeURIComponent(target.code)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: nextName, revision: target.revision }),
+      });
+      saved(vi ? "Đã lưu thương hiệu." : "Brand saved.");
+      return null;
+    } catch (failure) {
+      if (failure instanceof RequestError) {
+        if (failure.code === "brand_name_exists") {
+          return vi ? "Tên thương hiệu này đã tồn tại." : "This brand name already exists.";
+        }
+        if (failure.code === "brand_changed") {
+          return vi
+            ? "Thương hiệu vừa được sửa ở nơi khác. Đã tải lại bản mới nhất."
+            : "This brand changed elsewhere. Reloaded the latest version.";
+        }
+      }
+      return vi ? "Không thể lưu thương hiệu." : "Could not save the brand.";
+    }
+  }
+
+  async function toggleRetire(): Promise<string | null> {
+    const action = row.retired ? "reactivate" : "retire";
+    try {
+      await request<Brand>(`/admin/brands/${encodeURIComponent(row.code)}/${action}`, {
+        method: "POST",
+      });
+      saved(
+        row.retired
+          ? (vi ? "Đã kích hoạt lại thương hiệu." : "Brand reactivated.")
+          : (vi ? "Đã ngừng dùng thương hiệu." : "Brand retired."),
+      );
+      return null;
+    } catch {
+      return vi ? "Không thể đổi trạng thái thương hiệu." : "Could not update brand status.";
+    }
+  }
+
+  async function handleDelete(): Promise<string | null> {
+    try {
+      await request<void>(`/admin/brands/${encodeURIComponent(row.code)}`, {
+        method: "DELETE",
+      });
+      saved(vi ? "Đã xóa thương hiệu." : "Brand deleted.");
+      return null;
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.code === "brand_in_use") {
+        const count = Number(failure.detail?.product_count ?? row.product_count);
+        return vi
+          ? `Không thể xóa vì đang có ${count} sản phẩm sử dụng thương hiệu này. Hãy dùng "Ngừng dùng" thay vì xóa.`
+          : `Cannot delete because ${count} product(s) use this brand. Use "Retire" instead.`;
+      }
+      return vi ? "Không thể xóa thương hiệu." : "Could not delete the brand.";
+    }
+  }
+
+  return (
+    <form className="admin-panel wrap-anywhere" aria-label={row.code} data-brand-card={row.code} onSubmit={handleSave}>
+      <div className="catalog-card-head">
+        <div>
+          <h2>{row.name}</h2>
+          <p className="service-table-sub">{row.code}</p>
+        </div>
+        <div className="catalog-badges">
+          <span className="service-badge" data-active={!row.retired}>
+            {row.retired ? (vi ? "Đã ngừng dùng" : "Retired") : (vi ? "Đang dùng" : "Active")}
+          </span>
+          <span className="service-badge">
+            {row.product_count} {vi ? "sản phẩm" : row.product_count === 1 ? "product" : "products"}
+          </span>
+        </div>
+      </div>
+      <fieldset disabled={busy}>
+        <label>
+          {vi ? "Tên thương hiệu" : "Brand name"}
+          <Input name="name" value={name} required maxLength={180} onChange={(e) => setName(e.target.value)} />
+        </label>
+        {cardError && <p role="alert" className="notice">{cardError}</p>}
+        <div className="catalog-card-actions">
+          <WaitButton type="submit" busy={busy}>{vi ? "Lưu tên" : "Save name"}</WaitButton>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void run(toggleRetire)}>
+            {row.retired ? (vi ? "Dùng lại" : "Reactivate") : (vi ? "Ngừng dùng" : "Retire")}
+          </Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void run(handleDelete)}>
+            {vi ? "Xóa" : "Delete"}
+          </Button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
+function TagCard({
+  row,
+  vi,
+  busy,
+  onMutate,
+}: {
+  row: Tag;
+  vi: boolean;
+  busy: boolean;
+  onMutate: (work: () => Promise<string | null>) => Promise<void>;
+}) {
+  const [nameVi, setNameVi] = useState(row.name_vi);
+  const [nameEn, setNameEn] = useState(row.name_en);
+  const [syncedRev, setSyncedRev] = useState(row.revision);
+  const [cardError, setCardError] = useState("");
+  if (row.revision !== syncedRev) {
+    setSyncedRev(row.revision);
+    setNameVi(row.name_vi);
+    setNameEn(row.name_en);
+  }
+
+  async function run(fn: () => Promise<string | null>) {
+    setCardError("");
+    await onMutate(async () => {
+      const err = await fn();
+      if (err) setCardError(err);
+      return err;
+    });
+  }
+
+  function handleSave(event: FormEvent) {
+    event.preventDefault();
+    if (!nameVi.trim() || !nameEn.trim()) {
+      setCardError(vi ? "Vui lòng nhập đầy đủ tên tiếng Việt và tiếng Anh." : "Enter both Vietnamese and English names.");
+      return;
+    }
+    void run(async () => {
+      try {
+        await request<Tag>(`/admin/tags/${encodeURIComponent(row.code)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ name_vi: nameVi.trim(), name_en: nameEn.trim(), revision: row.revision }),
+        });
+        saved(vi ? "Đã lưu nhãn." : "Tag saved.");
+        return null;
+      } catch (failure) {
+        if (failure instanceof RequestError && failure.code === "tag_changed") {
+          return vi
+            ? "Nhãn vừa được sửa ở nơi khác. Đã tải lại bản mới nhất."
+            : "This tag changed elsewhere. Reloaded the latest version.";
+        }
+        return vi ? "Không thể lưu nhãn." : "Could not save the tag.";
+      }
+    });
+  }
+
+  async function toggleRetire(): Promise<string | null> {
+    const action = row.retired ? "reactivate" : "retire";
+    try {
+      await request<Tag>(`/admin/tags/${encodeURIComponent(row.code)}/${action}`, {
+        method: "POST",
+      });
+      saved(
+        row.retired
+          ? (vi ? "Đã kích hoạt lại nhãn." : "Tag reactivated.")
+          : (vi ? "Đã ngừng dùng nhãn." : "Tag retired."),
+      );
+      return null;
+    } catch {
+      return vi ? "Không thể đổi trạng thái nhãn." : "Could not update tag status.";
+    }
+  }
+
+  async function handleDelete(): Promise<string | null> {
+    try {
+      await request<void>(`/admin/tags/${encodeURIComponent(row.code)}`, {
+        method: "DELETE",
+      });
+      saved(vi ? "Đã xóa nhãn." : "Tag deleted.");
+      return null;
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.code === "tag_in_use") {
+        const count = Number(failure.detail?.product_count ?? row.product_count);
+        return vi
+          ? `Không thể xóa vì đang có ${count} sản phẩm gắn nhãn này. Hãy dùng "Ngừng dùng" thay vì xóa.`
+          : `Cannot delete because ${count} product(s) use this tag. Use "Retire" instead.`;
+      }
+      return vi ? "Không thể xóa nhãn." : "Could not delete the tag.";
+    }
+  }
+
+  return (
+    <form className="admin-panel wrap-anywhere" aria-label={row.code} data-tag-card={row.code} onSubmit={handleSave}>
+      <div className="catalog-card-head">
+        <div>
+          <h2>{vi ? row.name_vi : row.name_en}</h2>
+          <p className="service-table-sub">{row.code}</p>
+        </div>
+        <div className="catalog-badges">
+          <span className="service-badge" data-active={!row.retired}>
+            {row.retired ? (vi ? "Đã ngừng dùng" : "Retired") : (vi ? "Đang dùng" : "Active")}
+          </span>
+          <span className="service-badge">
+            {row.product_count} {vi ? "sản phẩm" : row.product_count === 1 ? "product" : "products"}
+          </span>
+        </div>
+      </div>
+      <fieldset disabled={busy}>
+        <label>
+          {vi ? "Tên tiếng Việt" : "Vietnamese name"}
+          <Input name="name_vi" value={nameVi} required maxLength={180} onChange={(e) => setNameVi(e.target.value)} />
+        </label>
+        <label>
+          {vi ? "Tên tiếng Anh" : "English name"}
+          <Input name="name_en" value={nameEn} required maxLength={180} onChange={(e) => setNameEn(e.target.value)} />
+        </label>
+        {cardError && <p role="alert" className="notice">{cardError}</p>}
+        <div className="catalog-card-actions">
+          <WaitButton type="submit" busy={busy}>{vi ? "Lưu tên" : "Save names"}</WaitButton>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void run(toggleRetire)}>
+            {row.retired ? (vi ? "Dùng lại" : "Reactivate") : (vi ? "Ngừng dùng" : "Retire")}
+          </Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void run(handleDelete)}>
+            {vi ? "Xóa" : "Delete"}
+          </Button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
+export function AdminBrandsTags({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [tab, setTab] = useState<"brands" | "tags">("brands");
+  const [version, setVersion] = useState(0);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<StatusFilter>("all");
+  const [busy, setBusy] = useState(false);
+  const [createError, setCreateError] = useState("");
+
+  const brandsState = useAdminData<Brand[]>(`/admin/brands?v=${version}`);
+  const tagsState = useAdminData<Tag[]>(`/admin/tags?v=${version}`);
+
+  async function mutateAndReload(work: () => Promise<string | null>) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await work();
+      setVersion((v) => v + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createBrand(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const code = String(fields.get("code") ?? "").trim().toLowerCase();
+    const name = String(fields.get("name") ?? "").trim();
+    setCreateError("");
+    if (!code || !name) {
+      setCreateError(vi ? "Vui lòng nhập mã và tên thương hiệu." : "Please enter a brand code and name.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const created = await request<Brand>("/admin/brands", {
+        method: "POST",
+        body: JSON.stringify({ code, name }),
+      });
+      if (brandsState.data) brandsState.setData(sortBrands([...brandsState.data, created]));
+      form.reset();
+      saved(vi ? "Đã thêm thương hiệu." : "Brand added.");
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.code === "brand_exists") {
+        setCreateError(vi ? "Mã thương hiệu đã tồn tại." : "Brand code already exists.");
+      } else if (failure instanceof RequestError && failure.code === "brand_name_exists") {
+        setCreateError(vi ? "Tên thương hiệu đã tồn tại." : "Brand name already exists.");
+      } else {
+        setCreateError(vi ? "Không thể thêm thương hiệu." : "Could not add the brand.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createTag(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const code = String(fields.get("code") ?? "").trim().toLowerCase();
+    const name_vi = String(fields.get("name_vi") ?? "").trim();
+    const name_en = String(fields.get("name_en") ?? "").trim();
+    setCreateError("");
+    if (!code || !name_vi || !name_en) {
+      setCreateError(vi ? "Vui lòng nhập mã và tên song ngữ." : "Please enter a code and both localized names.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const created = await request<Tag>("/admin/tags", {
+        method: "POST",
+        body: JSON.stringify({ code, name_vi, name_en }),
+      });
+      if (tagsState.data) tagsState.setData(sortTags([...tagsState.data, created]));
+      form.reset();
+      saved(vi ? "Đã thêm nhãn." : "Tag added.");
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.code === "tag_exists") {
+        setCreateError(vi ? "Mã nhãn đã tồn tại." : "Tag code already exists.");
+      } else {
+        setCreateError(vi ? "Không thể thêm nhãn." : "Could not add the tag.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const query = search.trim().toLowerCase();
+  const visibleBrands = (brandsState.data ?? []).filter((row) => {
+    if (filter === "active" && row.retired) return false;
+    if (filter === "retired" && !row.retired) return false;
+    if (!query) return true;
+    return row.code.toLowerCase().includes(query) || row.name.toLowerCase().includes(query);
+  });
+  const visibleTags = (tagsState.data ?? []).filter((row) => {
+    if (filter === "active" && row.retired) return false;
+    if (filter === "retired" && !row.retired) return false;
+    if (!query) return true;
+    return (
+      row.code.toLowerCase().includes(query)
+      || row.name_vi.toLowerCase().includes(query)
+      || row.name_en.toLowerCase().includes(query)
+    );
+  });
+
+  return (
+    <div className="staff-panels">
+      <h1>{vi ? "Thương hiệu & nhãn" : "Brands & tags"}</h1>
+      <p>
+        {vi
+          ? "Ngừng dùng sẽ ẩn thương hiệu hoặc nhãn khỏi bộ lọc cửa hàng và giữ nguyên dữ liệu sản phẩm cũ. Mục đang được sản phẩm dùng sẽ không thể xóa."
+          : "Retiring hides a brand or tag from storefront filters while keeping existing product assignments. Items in use cannot be deleted."}
+      </p>
+
+      <div className="catalog-tabs" role="tablist" aria-label={vi ? "Phân loại quản trị" : "Catalogue classification"}>
+        <Button
+          type="button"
+          role="tab"
+          variant={tab === "brands" ? "default" : "outline"}
+          aria-selected={tab === "brands"}
+          onClick={() => { setTab("brands"); setCreateError(""); }}
+        >
+          {vi ? "Thương hiệu" : "Brands"}
+        </Button>
+        <Button
+          type="button"
+          role="tab"
+          variant={tab === "tags" ? "default" : "outline"}
+          aria-selected={tab === "tags"}
+          onClick={() => { setTab("tags"); setCreateError(""); }}
+        >
+          {vi ? "Nhãn sản phẩm" : "Product tags"}
+        </Button>
+      </div>
+
+      {tab === "brands" ? (
+        <form className="admin-panel" onSubmit={(e) => void createBrand(e)}>
+          <h2>{vi ? "Thêm thương hiệu" : "Add brand"}</h2>
+          <fieldset disabled={busy}>
+            <div className="catalog-form-grid">
+              <label>
+                {vi ? "Mã thương hiệu (ví dụ: specialized)" : "Brand code (e.g. specialized)"}
+                <Input name="code" required maxLength={80} pattern={CODE_PATTERN} />
+              </label>
+              <label>
+                {vi ? "Tên thương hiệu" : "Brand name"}
+                <Input name="name" required maxLength={180} />
+              </label>
+            </div>
+            {createError && <p role="alert" className="notice">{createError}</p>}
+            <WaitButton type="submit" busy={busy}>{vi ? "Thêm thương hiệu" : "Add brand"}</WaitButton>
+          </fieldset>
+        </form>
+      ) : (
+        <form className="admin-panel" onSubmit={(e) => void createTag(e)}>
+          <h2>{vi ? "Thêm nhãn" : "Add tag"}</h2>
+          <fieldset disabled={busy}>
+            <div className="catalog-form-grid">
+              <label>
+                {vi ? "Mã nhãn (ví dụ: moi-ve)" : "Tag code (e.g. new-arrival)"}
+                <Input name="code" required maxLength={80} pattern={CODE_PATTERN} />
+              </label>
+              <label>
+                {vi ? "Tên tiếng Việt" : "Vietnamese name"}
+                <Input name="name_vi" required maxLength={180} />
+              </label>
+              <label>
+                {vi ? "Tên tiếng Anh" : "English name"}
+                <Input name="name_en" required maxLength={180} />
+              </label>
+            </div>
+            {createError && <p role="alert" className="notice">{createError}</p>}
+            <WaitButton type="submit" busy={busy}>{vi ? "Thêm nhãn" : "Add tag"}</WaitButton>
+          </fieldset>
+        </form>
+      )}
+
+      <div className="admin-panel catalog-filter-bar">
+        <label>
+          {vi ? "Tìm kiếm" : "Search"}
+          <Input
+            type="search"
+            value={search}
+            maxLength={180}
+            placeholder={vi ? "Mã hoặc tên..." : "Code or name..."}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <label>
+          {vi ? "Trạng thái" : "Status"}
+          <NativeSelect value={filter} onChange={(e) => setFilter(e.target.value as StatusFilter)}>
+            <option value="all">{vi ? "Tất cả" : "All"}</option>
+            <option value="active">{vi ? "Đang dùng" : "Active"}</option>
+            <option value="retired">{vi ? "Đã ngừng dùng" : "Retired"}</option>
+          </NativeSelect>
+        </label>
+      </div>
+
+      {tab === "brands" ? (
+        brandsState.error ? (
+          <p role="alert">{vi ? "Không tải được danh sách thương hiệu." : "Could not load brands."}</p>
+        ) : !brandsState.data ? (
+          <Loading locale={locale} rows={6} />
+        ) : visibleBrands.length === 0 ? (
+          <Nothing>{vi ? "Không có thương hiệu phù hợp." : "No matching brands."}</Nothing>
+        ) : (
+          <div className="grid gap-3 lg:grid-cols-2">
+            {visibleBrands.map((row) => (
+              <BrandCard key={row.code} row={row} vi={vi} busy={busy} onMutate={mutateAndReload} />
+            ))}
+          </div>
+        )
+      ) : (
+        tagsState.error ? (
+          <p role="alert">{vi ? "Không tải được danh sách nhãn." : "Could not load tags."}</p>
+        ) : !tagsState.data ? (
+          <Loading locale={locale} rows={6} />
+        ) : visibleTags.length === 0 ? (
+          <Nothing>{vi ? "Không có nhãn phù hợp." : "No matching tags."}</Nothing>
+        ) : (
+          <div className="grid gap-3 lg:grid-cols-2">
+            {visibleTags.map((row) => (
+              <TagCard key={row.code} row={row} vi={vi} busy={busy} onMutate={mutateAndReload} />
+            ))}
+          </div>
+        )
+      )}
+    </div>
+  );
+}

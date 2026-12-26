@@ -1,8 +1,11 @@
+import { useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Link, NavLink } from "react-router";
+import { Link, NavLink, useNavigate, useSearchParams } from "react-router";
 import { useListFocus } from "@astryxdesign/core/hooks";
 import type { Locale } from "./api";
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
 
 export const gearEntries = [
   ["riding-gear", { vi: "Đồ đi xe", en: "Riding gear" }],
@@ -47,4 +50,36 @@ export function PhoneMenu({ locale }: { locale: Locale }) {
       <button type="button" role="menuitem" onClick={close}>{locale === "vi" ? "Đóng" : "Close"}</button>
     </div>, document.body)}
   </div>;
+}
+
+/** The search field, laid over the header by the browser's own popover, so nothing below it moves. */
+export function SearchBar({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const bar = useRef<HTMLFormElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const label = vi ? "Tìm sản phẩm" : "Find products";
+  function search(typed: FormDataEntryValue | null) {
+    const q = String(typed ?? "").trim();
+    if (!q) return field.current?.focus();
+    bar.current?.hidePopover();
+    void navigate(`/search?${new URLSearchParams({ q })}`);
+  }
+  return <>
+    <button type="button" popoverTarget="search-bar" aria-label={label}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+    </button>
+    {createPortal(<form ref={bar} id="search-bar" popover="auto" role="search" aria-label={label} className="search-bar"
+      // The words of the page that is open now, also after a removed filter or the back button.
+      onBeforeToggle={(event) => { if (event.newState === "open" && field.current) field.current.value = params.get("q") ?? ""; }}
+      onToggle={(event) => { if (event.newState === "open") field.current?.select(); }}
+      onSubmit={(event) => { event.preventDefault(); search(new FormData(event.currentTarget).get("q")); }}>
+      {/* The browser moves the focus to a field with this attribute as it opens the bar, so a phone shows its keyboard. */}
+      <Input ref={(input: HTMLInputElement | null) => { field.current = input; input?.setAttribute("autofocus", ""); }} name="q" maxLength={80} autoComplete="off" enterKeyHint="search"
+        aria-label={vi ? "Tên, hãng hoặc mã hàng (SKU)" : "Name, brand or SKU"} placeholder={vi ? "Tên, hãng hoặc mã hàng (SKU)" : "Name, brand or SKU"} />
+      <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
+      <Button variant="outline" onClick={() => bar.current?.hidePopover()}>{vi ? "Đóng" : "Close"}</Button>
+    </form>, document.body)}
+  </>;
 }

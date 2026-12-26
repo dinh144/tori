@@ -9,7 +9,7 @@ import { Switch } from "./components/ui/switch";
 import { Loading, Nothing, useNavCount, WaitButton } from "./states";
 import "./support.css";
 
-type Thread = { id: string; created_at: string; assigned: boolean; closed: boolean; position: number | null };
+type Thread = { id: string; created_at: string; assigned: boolean; closed: boolean; position: number | null; customer_name?: string | null; order_id?: string | null; newest_order?: boolean };
 type Inbox = { role: string; order_id: string | null; threads: Thread[]; open: boolean; next_open: string | null };
 type Message = { seq: number; staff: boolean; body: string; sent_at: string };
 type Shift = { start: string; end: string } | null;
@@ -40,11 +40,12 @@ export function Support({ locale }: { locale: Locale }) {
   const pending = useRef<{ body: string; client_id: string } | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const arrived = useRef(false);
   const [unread, setUnread] = useState(false);
   const operator = inbox?.role === "staff" || inbox?.role === "admin";
   const thread = inbox?.threads.find(t => t.id === selected);
   useNavCount("support", inbox?.threads.filter(t => !t.assigned && !t.closed).length);
-  const format = new Intl.DateTimeFormat(vi ? "vi-VN" : "en-GB", {
+  const format = new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", {
     timeZone: "Asia/Ho_Chi_Minh", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   });
 
@@ -69,6 +70,10 @@ export function Support({ locale }: { locale: Locale }) {
         const next = await request<Inbox>("threads", undefined, signal);
         if (signal.aborted) return;
         setInbox(next);
+        // On arrival a visitor goes on with their newest open chat, so that nobody queues twice.
+        const open = !arrived.current && !selected && (next.role === "customer" || next.role === "guest") && next.threads.findLast(t => !t.closed);
+        arrived.current = true;
+        if (open) return select(open.id);
         const current = next.threads.find(t => t.id === selected);
         if (selected && !current) choose("");
         if (current && (next.role === "customer" || next.role === "guest" || current.assigned)) {
@@ -139,6 +144,13 @@ export function Support({ locale }: { locale: Locale }) {
     }
   }
 
+  /** The chat of an account names no order, so staff must not read the newest one as its subject. */
+  function orderLabel(t: Thread) {
+    if (!t.newest_order) return vi ? "Đơn hàng" : "Order";
+    if (inbox?.role === "admin") return vi ? "Đơn mới nhất" : "Latest order";
+    return vi ? "Đơn mới nhất tại cửa hàng của bạn" : "Latest order at your store";
+  }
+
   function status(t: Thread) {
     if (t.closed) return vi ? "Đã kết thúc" : "Closed";
     if (t.assigned) return operator ? (vi ? "Bạn đang hỗ trợ" : "Assigned to you") : (vi ? "Đã có nhân viên tiếp nhận" : "A team member has joined");
@@ -147,9 +159,15 @@ export function Support({ locale }: { locale: Locale }) {
 
   return <section className="support">
     <h1>{vi ? "Hỗ trợ trực tuyến" : "Live support"}</h1>
-    {signedOut && <p><Link to="/account/login">{vi ? "Đăng nhập" : "Sign in"}</Link>
-      {vi ? " hoặc " : " or "}<Link to="/account/order-access">{vi ? "mở đơn hàng" : "open your guest order"}</Link>
-      {vi ? " để trò chuyện." : " to start chatting."}</p>}
+    {signedOut && <div className="support-room"><div className="support-intro"><BirdMark />
+      <h2>{vi ? "Trò chuyện với nhân viên cần đăng nhập" : "Chatting with staff needs a sign-in"}</h2>
+      <p>{vi ? "Đăng nhập, hoặc mở đơn hàng bạn đã đặt không cần tài khoản rồi quay lại trang này." : "Sign in, or open an order you placed without an account and come back to this page."}</p>
+      <div className="support-ways">
+        <Button render={<Link to="/account/login" state={{ next: "/support", threadId: state?.threadId, shoppingChat: state?.shoppingChat }} />}>{vi ? "Đăng nhập để trò chuyện" : "Sign in to chat"}</Button>
+        <Button variant="outline" render={<Link to="/account/order-access" />}>{vi ? "Mở đơn hàng đã đặt" : "Open your guest order"}</Button>
+      </div>
+      <p>{vi ? "Không cần tài khoản: " : "No account needed: "}<Link className="link" to="/test-ride">{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Link> · <Link className="link" to="/workshop">{vi ? "Đánh giá sửa chữa miễn phí" : "Free repair assessment"}</Link></p>
+    </div></div>}
     {offline && <p role="status" className="notice" data-tone="info">{vi ? "Đang kết nối lại…" : "Reconnecting…"}</p>}
     {!inbox && !signedOut && !offline && <Loading locale={locale} />}
     {inbox && <>
@@ -164,7 +182,7 @@ export function Support({ locale }: { locale: Locale }) {
           {!operator && <Button disabled={busy} variant={!selected ? "default" : "outline"} onClick={() => choose("")}>{vi ? "Cuộc trò chuyện mới" : "New conversation"}</Button>}
           {operator && !inbox.threads.length && <Nothing next={vi ? "Yêu cầu mới tự hiện ở đây." : "New requests appear here by themselves."}>{vi ? "Không có yêu cầu đang chờ." : "No requests waiting."}</Nothing>}
           {inbox.threads.map(t => <Button key={t.id} aria-pressed={t.id === selected} variant={t.id === selected ? "default" : "outline"} disabled={busy} onClick={() => choose(t.id)}>
-            {status(t)}<small>{format.format(new Date(t.created_at))} · {t.id.slice(0, 6)}</small>
+            {status(t)}{t.customer_name && <span>{t.customer_name}</span>}<small>{format.format(new Date(t.created_at))} · {t.id.slice(0, 6)}</small>
           </Button>)}
         </aside>
         <div className="support-room">
@@ -181,6 +199,7 @@ export function Support({ locale }: { locale: Locale }) {
             {inbox.order_id && <p>{vi ? "Đơn hàng " : "Order "}{inbox.order_id}</p>}
             {!operator && <p>{vi ? "Gửi câu hỏi để vào hàng chờ. Không gửi mật khẩu hay thông tin thẻ." : "Send a question to join the queue. Keep passwords and card details private."}</p>}
           </div>}
+          {operator && thread?.order_id && <p>{thread.customer_name && <>{thread.customer_name} · </>}<Link to={`/admin/orders/${thread.order_id}`} state={{ from: "/admin/support" }}>{orderLabel(thread)} <span className="staff-id">{thread.order_id}</span></Link></p>}
           {thread && <div className="support-log" role="log" ref={log} tabIndex={0} onScroll={event => scrolled(event.currentTarget)}>
             {messages.map(m => <article key={m.seq} data-own={m.staff === operator}>
               <small>{m.staff ? (vi ? "Nhân viên" : "Team") : (vi ? "Khách hàng" : "Customer")} · {format.format(new Date(m.sent_at))}</small>

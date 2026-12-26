@@ -35,8 +35,10 @@ from tori.assistant_grounding import Grounding
 from tori.assistant_memory import (
     Exchange,
     Owner,
+    rated,
     recall,
     remember,
+    report,
 )
 from tori.assistant_privacy import model_text, shows_contact
 from tori.assistant_rules import Kind, amounts_in, negated
@@ -65,14 +67,20 @@ from tori.assistant_tools import (
     run_tool,
     told,
 )
-from tori.auth import rate_limit, require_origin, session_cookie, token_hash
+from tori.auth import (
+    client_address,
+    rate_limit,
+    require_origin,
+    session_cookie,
+    token_hash,
+)
 from tori.catalogue import Language
 from tori.checkout import issue_guest, lock_guest, lock_login_user
 from tori.db import Database, database_engine
 from tori.errors import unprocessable_json
 from tori.fit import charts, find_fit
 from tori.knowledge import Found, drawn_from, search, titles
-from tori.models import AssistantExchange, AssistantTurn, GuestSession
+from tori.models import AssistantExchange, AssistantTurn, GuestSession, KnowledgeGap
 from tori.rates import database_time, local_time
 from tori.support import availability as staff_availability
 from tori.support import require_bot_allowed, schedule
@@ -86,7 +94,8 @@ DEADLINE = 20
 OUTPUT_TOKENS = 2500  # With what the model thinks before it writes.
 PROMPT_BYTES = 80_000
 MAX_ROUND_COST = 12_000_000
-MAX_TURN_COST = ROUNDS * MAX_ROUND_COST
+# Less than four of the dearest calls: a call is made only when its most still fits.
+MAX_TURN_COST = 3 * MAX_ROUND_COST
 # How well a search has to hit. Four in five questions about something else stay under the
 # first line, and only 1 of 183 right answers is lost under the second.
 CLOSE, FAR = 0.5, 0.3
@@ -160,11 +169,19 @@ _no_request = re.compile(
     r"|\bthêm (?:thông tin|chi tiết|về|hình|ảnh)\b|\bđặt lịch\b|\bmy order\b",
     re.IGNORECASE,
 )
+# "Tori chưa công bố ..." tells the visitor the truth and the shop what is missing.
+_unknown = re.compile(
+    r"\b(?:chưa (?:công bố|ghi|có (?:thông tin|số liệu)|xác nhận)"
+    # That there is no phone number is an answer.
+    r"|không (?:ghi|có thông tin|tìm thấy thông tin|công bố(?! số điện thoại)))\b"
+    r"|(?:\bnot|n['’]t) (?:published|recorded|say|have (?:any )?information)\b",
+    re.IGNORECASE,
+)
 # A person has to act: something is wrong, or the visitor wants to talk to one.
 _needs_person = re.compile(
     r"\b(?:quản lý|quan ly|chủ (?:shop|tiệm|cửa hàng)|manager|owner"
     r"|gọi (?:lại|điện|cho (?:mình|em|anh|chị|tôi))|goi (?:lai|dien)|call (?:me|back)"
-    r"|khiếu nại|khieu nai|phàn nàn|bực|tức|tệ|thất vọng|hỏng|hư|gãy|vỡ|lỗi|thiếu|mất"
+    r"|khiếu nại|khieu nai|(?:hủy|huỷ|huy) (?:đơn|don)|hoàn tiền|hoan tien|refund|phàn nàn|bực|tức|tệ|thất vọng|hỏng|hư|gãy|vỡ|lỗi|thiếu|mất"
     r"|thất lạc|nhầm|sai (?:hàng|mẫu|cỡ|màu)|không ai|nhân viên|nhan vien|người thật"
     r"|nguoi that|gặp (?:ai|người)|complain\w*|broken|damaged|missing|lost|wrong|staff"
     r"|human|real person|someone|agent)\b",
@@ -313,14 +330,24 @@ def doubt(turn: Turn, sentence: str, *, first: bool = False) -> Kind | None:
     return kind
 
 
-def asked_to_add(turn: Turn) -> bool:
-    """The visitor asks now, or asked just before and now only picks a size or colour."""
-    finishes = {
+def picks_colour(turn: Turn) -> bool:
+    """Whether they name a recorded colour and ask nothing."""
+    said = turn.message.casefold()
+    return "?" not in said and any(name in said for name in finishes_of(turn))
+
+
+def finishes_of(turn: Turn) -> set[str]:
+    return {
         item.finish
         for record in turn.facts.products.values()
         for item in record.items
         if item.finish
     }
+
+
+def asked_to_add(turn: Turn) -> bool:
+    """The visitor asks now, or asked just before and now only picks a size or colour."""
+    finishes = finishes_of(turn)
 
     def asks(words: str) -> bool:
         if _to_cart.search(words):
@@ -513,7 +540,13 @@ def read_up(turn: Turn) -> tuple[str, dict[str, JsonValue]]:
         ((max(sums), one) for one in said if (sums := amounts_in(one))), (0, "")
     )
     if amount and (chosen := for_money(purpose, every, group)):
-        newest["for_this_budget"] = in_budget(chosen, every, amount)
+        within = in_budget(chosen, every, amount)
+        if any(cast(int, one["from_price_vnd"]) <= amount for one in chosen):
+            # Whatever costs more is only of use to those who find nothing.
+            within = {
+                key: told for key, told in within.items() if "above" not in key
+            } | {"name_nothing_outside_the_budget": True}
+        newest["for_this_budget"] = within
         turn.facts.cheapest = cast(int, chosen[0]["from_price_vnd"])
     if here:
         newest["the_visitor_is_looking_at"] = by_slug[here]["name"]
@@ -531,6 +564,11 @@ def read_up(turn: Turn) -> tuple[str, dict[str, JsonValue]]:
         newest["sizes_for_height"] = [sizes_for(every, one) for one in tall[:3]]
         for one, key in product(tall[:3], charts):
             turn.facts.read(find_fit(key, one).model_dump(mode="json"))
+    if asked_to_add(turn) and picks_colour(turn):
+        newest["cart"] = (
+            "They want this in the cart. Unless its size is still open, find the "
+            "SKU with get_products and call propose_cart_item now, without asking again."
+        )
     # Last, because models heed most what stands at the end.
     newest["question"] = turn.message
     newest["answer"] = (
@@ -541,7 +579,7 @@ def read_up(turn: Turn) -> tuple[str, dict[str, JsonValue]]:
     return f"THE SHOP\n\n{shop.text}\n\nLIST OF ANSWERS\n{listed}", newest
 
 
-def without_model(turn: Turn) -> tuple[Found | None, list[Card]]:
+def without_model(turn: Turn, answered: bool) -> tuple[Found | None, list[Card]]:
     """What code alone can tell: the shop's closest answer and the products asked for."""
     locale, filters = turn.data.locale, turn.data.filters
     with Session(database_engine()) as db:
@@ -549,11 +587,28 @@ def without_model(turn: Turn) -> tuple[Found | None, list[Card]]:
         closest = found[0] if found and found[0].score >= CLOSE else None
         shown = [one.product_ids for one in reversed(turn.history)]
         meant = pointed_at(turn.message, shown, turn.data.viewing)
-        named_ones = named_in(turn.message, goods(db, locale))
+        # "20% off" names no product, though "Muc-Off" shares a word with it.
+        haggling = closest is not None and closest.source == "answer:bargain"
+        named_ones = [] if haggling else named_in(turn.message, goods(db, locale))
         slugs = list(dict.fromkeys([*meant, *named_ones]))[:4]
-        if filters and not (closest or slugs):
-            slugs = [card.slug for card in recommendations(filters, db)[:8]]
+        if not (closest or slugs):
+            if not answered:
+                keep(turn, "", "fallback")
+            if filters:
+                slugs = [card.slug for card in recommendations(filters, db)[:8]]
         return closest, named(db, slugs, locale)
+
+
+def unanswered(turn: Turn, answer: str) -> str | None:
+    """Why the shop should look at a question itself."""
+    if turn.handover:
+        return "handover"
+    return "unknown" if _unknown.search(answer) else None
+
+
+def keep(turn: Turn, answer: str, reason: str) -> None:
+    before = turn.history[-1].question if turn.history else None
+    report(turn.owner, turn.id, turn.message, before, answer, reason)
 
 
 def cards_for(turn: Turn, answer: str) -> list[Card]:
@@ -598,6 +653,8 @@ async def rounds(
         last = round_index == ROUNDS - 1
         payload = len(json.dumps(messages, ensure_ascii=False).encode())
         if payload + len(shop.encode()) + prompt_overhead > PROMPT_BYTES:
+            raise TurnLimit
+        if turn.spend + MAX_ROUND_COST > MAX_TURN_COST:
             raise TurnLimit
         said: list[str] = []
         held: tuple[str, Kind] | None = None
@@ -793,7 +850,9 @@ async def conversation(
     admission: Reservation | str = "no_model"
     if key and key.strip():
         try:
-            admission = await run_in_threadpool(reserve, turn.principal, MAX_TURN_COST)
+            admission = await run_in_threadpool(
+                reserve, turn.principal, client_address(turn.request), MAX_TURN_COST
+            )
         except SQLAlchemyError:
             admission = "unavailable"
     reason: str | None = None
@@ -804,12 +863,18 @@ async def conversation(
         mode = "stopped"
         try:
             yield ServerSentEvent(event="status", data={"stage": "thinking"})
+            ends = asyncio.get_running_loop().time() + DEADLINE
             async with (
-                asyncio.timeout(DEADLINE),
                 provider(key) as client,
                 aclosing(rounds(client, turn)) as events,
             ):
-                async for event in events:
+                while True:
+                    # Not around the yield: there the deadline would end the server's
+                    # wait for a slow connection, and the visitor would hear nothing.
+                    async with asyncio.timeout_at(ends):
+                        event = await anext(events, None)
+                    if event is None:
+                        break
                     if event.event == "text":
                         answer.append(str(event.data))
                     yield event
@@ -852,7 +917,11 @@ async def conversation(
             with suppress(SQLAlchemyError):
                 cards = await run_in_threadpool(cards_for, turn, said)
                 shown = [card.slug for card in turn.comparison or cards]
-                await run_in_threadpool(remember, turn.owner, turn.message, said, shown)
+                await run_in_threadpool(
+                    remember, turn.owner, turn.message, said, shown, turn.id
+                )
+                if why := unanswered(turn, said):
+                    await run_in_threadpool(keep, turn, said, why)
             if cards:
                 yield ServerSentEvent(
                     event="cards", data={"items": cards, "comparison": False}
@@ -878,7 +947,7 @@ async def conversation(
     if reason not in {"bot_paused", "session_required"}:
         closest: Found | None = None
         with suppress(SQLAlchemyError):
-            closest, cards = await run_in_threadpool(without_model, turn)
+            closest, cards = await run_in_threadpool(without_model, turn, bool(answer))
         if closest and not answer:
             answer, turn.sources = [closest.text], [closest.title]
             yield ServerSentEvent(event="text", data=closest.text)
@@ -910,15 +979,18 @@ def forget(request: Request, db: Database) -> None:
     """A new chat: what was said before is deleted, not only out of sight."""
     if owner := visitor(request, db):
         db.execute(delete(AssistantExchange).where(owner.rows()))
+        db.execute(delete(KnowledgeGap).where(owner.gaps()))
         db.commit()
 
 
-def own_turn(turn_id: UUID, request: Request, db: Session) -> AssistantTurn:
+def own_turn(
+    turn_id: UUID, request: Request, db: Session
+) -> tuple[Owner, AssistantTurn]:
     owner = visitor(request, db)
     turn = db.get(AssistantTurn, turn_id)
     if turn is None or owner is None or turn.owner_proof != owner.proof(turn_id):
         raise HTTPException(404, "Answer not found")
-    return turn
+    return owner, turn
 
 
 class Rating(Input):
@@ -928,5 +1000,7 @@ class Rating(Input):
 @router.post("/chat/turns/{turn_id}/rating", status_code=204)
 def rate(turn_id: UUID, data: Rating, request: Request, db: Database) -> None:
     """Only the session that got the answer may rate it."""
-    own_turn(turn_id, request, db).helpful = data.helpful
+    owner, turn = own_turn(turn_id, request, db)
+    turn.helpful = data.helpful
+    rated(db, owner, turn_id, data.helpful)
     db.commit()

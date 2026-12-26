@@ -10,6 +10,9 @@ from tori.auth import require_origin, session_cookie, token_hash
 from tori.catalogue import (
     Language,
     availability,
+    catalogue_poster,
+    photo_query,
+    photo_url,
     quantity,
     variant_media_id,
     visible_variants,
@@ -34,6 +37,7 @@ from tori.models import (
     PickupSlot,
     Product,
     ProductMedia,
+    ProductPhoto,
     ProductTranslation,
     Shipment,
     Variant,
@@ -103,8 +107,21 @@ class Status(BaseModel):
 
 @router.post("/recommendations")
 def recommendations(data: Preferences, db: Database) -> list[Choice]:
+    photo = (
+        photo_query(Product.id)
+        .with_only_columns(ProductPhoto.id)
+        .limit(1)
+        .scalar_subquery()
+    )
     rows = db.execute(
-        select(Variant, Bike.slug, ProductTranslation.name, ProductMedia.poster_path)
+        select(
+            Variant,
+            Product,
+            Bike.slug,
+            ProductTranslation.name,
+            ProductMedia.poster_path,
+            photo,
+        )
         .select_from(Variant)
         .join(Product, Product.id == Variant.product_id)
         .join(Bike, Bike.id == Product.bike_id)
@@ -130,9 +147,11 @@ def recommendations(data: Preferences, db: Database) -> list[Choice]:
             name=name,
             unit_vnd=v.price_vnd,
             options=v.options,
-            poster_path=poster,
+            # Without a photo of this colour, the one that the shop's lists show.
+            poster_path=poster
+            or (photo_url(photo_id) if photo_id else catalogue_poster(product)),
         )
-        for v, slug, name, poster in rows
+        for v, product, slug, name, poster, photo_id in rows
         if v.price_vnd is not None
     ]
 

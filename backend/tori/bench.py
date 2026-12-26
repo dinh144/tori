@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from tori.catalogue import BikeCard, Language, availability, list_catalogue, quantity
+from tori.catalogue import Language, availability, list_catalogue, quantity
 from tori.db import Database
 from tori.hardware_fit import Decision
 from tori.models import Product, Variant
@@ -34,11 +34,8 @@ def bench(slug: str, db: Database, locale: Language = "vi") -> list[BenchItem]:
     )
     if bike is None:
         raise HTTPException(404, "Bike not found")
-    cards: list[BikeCard] = []
-    while page := list_catalogue(db, locale, limit=100, offset=len(cards)):
-        cards += page
-        if len(page) < 100:
-            break
+    # One query: each page of the list adds up the stock of the whole shop again.
+    cards = list_catalogue(db, locale, limit=2**31 - 1)
     products = {
         product.slug: product
         for product in db.scalars(

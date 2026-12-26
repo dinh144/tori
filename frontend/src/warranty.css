@@ -6,3 +6,11 @@
 .order-warranty dl > div { padding-block: .75rem; border-top: 1px solid var(--line); }
 .order-warranty dd { margin: 0; }
 .order-warranty summary { min-height: 2.75rem; padding-block: .6rem; font-weight: 600; cursor: pointer; }
+.warranty-photos { min-width: 0; margin: 0; padding: 0; border: 0; }
+.warranty-photos ul { display: grid; gap: .75rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.warranty-photos li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .75rem; align-items: center; }
+.warranty-photos img { width: 6rem; height: 6rem; border-radius: var(--radius); background: var(--stage); object-fit: contain; }
+.warranty-photos li p { margin: 0 0 .5rem; }
+.warranty-photos progress { display: block; width: 100%; margin-bottom: .5rem; accent-color: var(--inverse); }
+.warranty-step { margin: 0; }
+.warranty-photos legend { padding: 0; }

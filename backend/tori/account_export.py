@@ -7,22 +7,40 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
-from sqlalchemy import ColumnElement, Select, Text, false, func, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    SQLColumnExpression,
+    Text,
+    and_,
+    cast,
+    false,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.postgresql import array
 
 from tori.account_security import limit_account, mutation, require_recent_sign_in
 from tori.address import ideographic_stops, normalize_email
 from tori.checkout import QuoteView
 from tori.db import Database
+from tori.delivery_trips import trip_view
+from tori.fulfilment import trade_in_refusal
 from tori.models import (
     Appointment,
     Assessment,
+    AssistantTurn,
     Booking,
     Checkout,
+    CustomerAddress,
+    DeliveryTrip,
     FrameSerial,
     Identity,
+    KnowledgeGap,
     LaunchItem,
     LaunchVote,
+    MailProof,
     Order,
     OrderClaim,
     OrderLine,
@@ -38,9 +56,11 @@ from tori.models import (
     Setup,
     SetupItem,
     Shipment,
+    StaffInvite,
     Store,
     SupportMessage,
     SupportThread,
+    TradeIn,
     User,
     Variant,
     WarrantyRequest,
@@ -63,7 +83,7 @@ def owned_orders(user: User) -> Select[UUID]:
     )
 
 
-def under_address(contact: ColumnElement[str], user: User) -> ColumnElement[bool]:
+def under_address(contact: SQLColumnExpression[str], user: User) -> ColumnElement[bool]:
     """A guest's typed contact is the account's address, as `Mailbox` would store it."""
     # The database's own lower() turns 'İ' into 'i'; ICU lowercases like Python.
     typed = func.lower(func.btrim(contact).collate("und-x-icu"))
@@ -92,6 +112,15 @@ def guest_visits(user: User) -> Select[UUID]:
         false()
         if user.email_verified_at is None
         else Assessment.principal.not_in(select(User.id)) & under_address(contact, user)
+    )
+
+
+def visit_for(orders: Select[UUID] | list[UUID]) -> ColumnElement[bool]:
+    """A guest's first-year visit for one of these orders: it copied their contact."""
+    order_id = Booking.policy["visit"]["order_id"].astext
+    return and_(
+        Assessment.principal.not_in(select(User.id)),
+        order_id.in_(select(cast(Order.id, Text)).where(Order.id.in_(orders))),
     )
 
 
@@ -124,14 +153,15 @@ def order_records(db: Database, user: User) -> list[Record]:
     )
     payments = by_order(
         db,
-        select(Payment.order_id, Payment.method, Payment.state).where(
-            Payment.order_id.in_(owned)
-        ),
+        select(
+            Payment.order_id, Payment.method, Payment.state, Payment.expected_minor
+        ).where(Payment.order_id.in_(owned)),
     )
     shipments = by_order(
         db,
         select(
             Shipment.order_id,
+            Shipment.id,
             Shipment.status,
             Shipment.tracking,
             Shipment.promised_on,
@@ -141,6 +171,29 @@ def order_records(db: Database, user: User) -> list[Record]:
         .where(Shipment.order_id.in_(owned))
         .order_by(Shipment.id),
     )
+    # What the tracker showed for each ride; a missed one stays missed.
+    trips = defaultdict(list)
+    now = database_time(db)
+    for trip, shipment, store in db.execute(
+        select(DeliveryTrip, Shipment, Store.code)
+        .join(Shipment, Shipment.id == DeliveryTrip.shipment_id)
+        .join(Store, Store.id == Shipment.store_id)
+        .where(Shipment.order_id.in_(owned))
+        .order_by(DeliveryTrip.attempt)
+    ):
+        view = trip_view(trip, shipment, store, now)
+        trips[shipment.id].append(
+            {
+                "attempt": view.attempt,
+                "state": "failed" if view.failed_at else view.state,
+                "steps": [step.model_dump() for step in view.steps],
+                "failed_at": view.failed_at,
+                "failed_reason": view.failed_reason,
+            }
+        )
+    for rows in shipments.values():
+        for row in rows:
+            row["simulated_trips"] = trips[row.pop("id")]
     pickups = by_order(
         db,
         select(
@@ -169,6 +222,12 @@ def order_records(db: Database, user: User) -> list[Record]:
         .correlate(ReturnClaim)
         .scalar_subquery()
     )
+    faults = (
+        select(func.coalesce(func.array_agg(link), array([], type_=Text)))
+        .where(ReturnPhoto.warranty_id == WarrantyRequest.id)
+        .correlate(WarrantyRequest)
+        .scalar_subquery()
+    )
     returns = by_order(
         db,
         select(
@@ -194,6 +253,7 @@ def order_records(db: Database, user: User) -> list[Record]:
             WarrantyRequest.status,
             WarrantyRequest.fault,
             WarrantyRequest.note,
+            faults.label("photos"),
         )
         .join(OrderUnit, OrderUnit.id == WarrantyRequest.unit_id)
         .join(OrderLine, OrderLine.id == OrderUnit.line_id)
@@ -223,6 +283,9 @@ def order_records(db: Database, user: User) -> list[Record]:
         request = order.snapshot.get("request", {})
         quote = order.snapshot.get("quote")
         price = QuoteView.model_validate(quote) if quote else None
+        refusal = (
+            trade_in_refusal(db, order) if price and price.trade_in_minor else None
+        )
         result.append(
             {
                 "id": order.id,
@@ -232,6 +295,8 @@ def order_records(db: Database, user: User) -> list[Record]:
                 "total_minor": order.total_minor,
                 "fee_minor": price and price.fee_minor,
                 "discount_minor": price and price.discount_minor,
+                "trade_in_minor": price and price.trade_in_minor,
+                "trade_in_refusal": refusal and refusal.model_dump(),
                 "contact": order.snapshot.get("contact"),
                 "delivery_locality": request.get("delivery_locality"),
                 "delivery_address": request.get("delivery_address"),
@@ -263,6 +328,7 @@ def booking_records(db: Database, user: User) -> list[Record]:
         .where(
             or_(
                 Booking.order_id.in_(linked_orders(user)),
+                visit_for(linked_orders(user)),
                 Assessment.principal == user.id,
                 Booking.id.in_(guest_visits(user)),
             )
@@ -283,6 +349,7 @@ def booking_records(db: Database, user: User) -> list[Record]:
                 "contact": contact,
                 "currency": currency,
                 "net_minor": booking.net_minor,
+                "visit": booking.policy.get("visit"),
                 "repair_quote": quote_view(db, quotes) if quotes else None,
             }
         )
@@ -345,7 +412,9 @@ def address_records(db: Database, user: User) -> list[Record]:
     }
     return [
         {"locality": locality, "address": address}
-        for locality, address in sorted(found)
+        for locality, address in sorted(
+            found, key=lambda pair: (pair[0] or "", pair[1])
+        )
     ]
 
 
@@ -380,7 +449,36 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             "created_at": user.created_at,
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
         },
+        "staff_invitations": records(
+            db,
+            select(
+                StaffInvite.role,
+                StaffInvite.store_id,
+                StaffInvite.invited_at,
+                MailProof.expires_at,
+                MailProof.used_at.label("ended_at"),
+            )
+            .join(MailProof, MailProof.id == StaffInvite.proof_id)
+            .where(MailProof.email == normalize_email(user.email))
+            .order_by(StaffInvite.invited_at, StaffInvite.proof_id),
+        ),
         "addresses": address_records(db, user),
+        "address_book": records(
+            db,
+            select(
+                CustomerAddress.label,
+                CustomerAddress.recipient_name,
+                CustomerAddress.phone,
+                CustomerAddress.locality,
+                CustomerAddress.ward,
+                CustomerAddress.street,
+                CustomerAddress.is_default,
+                CustomerAddress.created_at,
+                CustomerAddress.updated_at,
+            )
+            .where(CustomerAddress.user_id == user.id)
+            .order_by(CustomerAddress.created_at, CustomerAddress.id),
+        ),
         "orders": order_records(db, user),
         "bookings": booking_records(db, user),
         "reviews": records(
@@ -390,10 +488,13 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
                 OrderLine.name,
                 Review.rating,
                 Review.body,
+                Review.display_name,
+                (~Review.shown).label("hidden"),
+                Review.sample.label("sample"),
                 Review.created_at,
             )
             .join(OrderLine, OrderLine.id == Review.line_id)
-            .where(Review.author_id == user.id)
+            .where(Review.author_id == user.id, Review.deleted_at.is_(None))
             .order_by(Review.created_at, Review.id),
         ),
         "support": support_records(db, user),
@@ -414,6 +515,7 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             ),
         },
         "setups": setups,
+        "trade_ins": trade_in_records(db, user),
         "votes": records(
             db,
             select(LaunchItem.name_vi.label("name"), LaunchVote.created_at)
@@ -421,7 +523,50 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             .where(LaunchVote.user_id == user.id)
             .order_by(LaunchVote.created_at, LaunchItem.id),
         ),
+        # What the assistant could not answer well, as the shop sees it.
+        "assistant_questions": records(
+            db,
+            select(
+                AssistantTurn.at.label("asked_at"),
+                KnowledgeGap.question,
+                KnowledgeGap.before.label("question_before"),
+                KnowledgeGap.answer,
+            )
+            .join(AssistantTurn, AssistantTurn.id == KnowledgeGap.turn_id)
+            .where(KnowledgeGap.user_id == user.id)
+            .order_by(AssistantTurn.at, KnowledgeGap.id),
+        ),
     }
+
+
+def trade_in_records(db: Database, user: User) -> list[Record]:
+    link = func.concat(
+        "/api/trade-ins/", ReturnPhoto.trade_in_id, "/photos/", ReturnPhoto.id
+    )
+    photos = (
+        select(func.coalesce(func.array_agg(link), array([], type_=Text)))
+        .where(ReturnPhoto.trade_in_id == TradeIn.id)
+        .correlate(TradeIn)
+        .scalar_subquery()
+    )
+    return records(
+        db,
+        select(
+            TradeIn.requested_at,
+            TradeIn.updated_at,
+            Store.name_vi.label("store"),
+            TradeIn.bike,
+            TradeIn.condition,
+            TradeIn.status,
+            TradeIn.credit_vnd,
+            TradeIn.note,
+            TradeIn.order_id,
+            photos.label("photos"),
+        )
+        .join(Store, Store.id == TradeIn.store_id)
+        .where(TradeIn.user_id == user.id)
+        .order_by(TradeIn.requested_at, TradeIn.id),
+    )
 
 
 @router.post("/me/export", dependencies=mutation)

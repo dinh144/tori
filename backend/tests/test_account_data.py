@@ -2,6 +2,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import pytest
@@ -18,10 +19,13 @@ from test_rewards import past_order
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    AssistantTurn,
     Checkout,
     FrameSerial,
     Identity,
     Inventory,
+    KnowledgeGap,
+    Order,
     OrderClaim,
     OrderHistory,
     OrderLine,
@@ -34,12 +38,13 @@ from tori.models import (
     SetupItem,
     SupportMessage,
     SupportThread,
+    Transfer,
     User,
     Variant,
     WarrantyRequest,
 )
 from tori.models import Session as LoginSession
-from tori.orders import close_without_capture
+from tori.orders import close_without_capture, decide_capture
 from tori.rates import database_time
 
 pytestmark = test_checkout.pytestmark
@@ -132,8 +137,10 @@ def place(buyer: TestClient, shop: Shop, mark: str, method: str | None) -> UUID:
         **terms,
         "email": f"{mark}@example.test",
         "name": f"Nguyen {mark}",
-        "phone": f"0901 {mark}"[:40],
     }
+    # A cash order takes nothing but a number; the text of a card order carries the mark.
+    if method is None:
+        body["phone"] = f"0901 {mark}"[:40]
     placed = buyer.post("/api/orders", headers=cash_headers(uuid4().hex), json=body)
     assert placed.status_code == 201, placed.text
     return UUID(placed.json()["order_id"])
@@ -182,7 +189,12 @@ def customer_life(shop: Shop) -> Person:
     review = f"Rides well {uuid4().hex}"
     reviewed = buyer.post(
         f"/api/products/{shop.sku}/reviews",
-        json={"line_id": detail["lines"][0]["id"], "rating": 5, "body": review},
+        json={
+            "line_id": detail["lines"][0]["id"],
+            "rating": 5,
+            "body": review,
+            "display_name": "Reviewer name",
+        },
     )
     assert reviewed.status_code == 201, reviewed.text
 
@@ -223,11 +235,27 @@ def customer_life(shop: Shop) -> Person:
                 setup := Setup(
                     user_id=user_id, request_key=uuid4(), request_digest="test"
                 ),
+                turn := AssistantTurn(
+                    id=uuid4(),
+                    mode="fallback",
+                    tools=[],
+                    stops=[],
+                    milliseconds=1,
+                    nanodollars=0,
+                ),
             ]
         )
         db.flush()
         db.add_all(
             [
+                KnowledgeGap(
+                    turn_id=turn.id,
+                    user_id=user_id,
+                    question=f"Do you wrap gifts for {mark}?",
+                    before=f"This is {mark}",
+                    answer="Tori has not published that.",
+                    reason="unknown",
+                ),
                 # One sent with the request, one left behind.
                 *(
                     ReturnPhoto(
@@ -293,6 +321,15 @@ def warranty_life(shop: Shop, person: Person) -> str:
             ]
         )
         db.flush()
+        db.add(
+            ReturnPhoto(
+                order_id=person.order,
+                warranty_id=claim.id,
+                owner_id=person.id,
+                created_at=now,
+                content=b"fault",
+            )
+        )
         db.add_all(
             OrderHistory(
                 order_id=person.order,
@@ -327,14 +364,18 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
     assert set(data) == {
         "exported_at",
         "profile",
+        "staff_invitations",
         "addresses",
+        "address_book",
         "orders",
         "bookings",
         "reviews",
         "support",
         "points",
         "setups",
+        "trade_ins",
         "votes",
+        "assistant_questions",
     }
     assert data["profile"]["email"] == person.email
     assert data["profile"]["sign_in_with"] == ["password", "google"]
@@ -346,7 +387,11 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
     order = orders[str(person.order)]
     assert order["contact"]["name"] == f"Nguyen {person.mark}"
     assert order["delivery_address"] == address
-    assert order["payment"] == {"method": "cash_delivery", "state": "cash_received"}
+    assert order["payment"] == {
+        "method": "cash_delivery",
+        "state": "cash_received",
+        "expected_minor": 300_000,
+    }
     assert [line["sku"] for line in order["lines"]] == [shop.sku]
     [shipment] = order["shipments"]
     assert (shipment["status"], shipment["tracking"]) == (
@@ -366,6 +411,8 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
         f"Not covered, sorry {person.mark}",
     )
     assert warranty["item"] == order["lines"][0]["name"]
+    [fault] = warranty["photos"]
+    assert person.client.get(fault).content == b"fault"
     assert order["frame_serials"] == [
         {"item": warranty["item"], "brand": "Tori", "serial": serial}
     ]
@@ -375,6 +422,7 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
     assert booking["contact"] == f"zalo-{person.mark}@example.test"
     [review] = data["reviews"]
     assert (review["rating"], review["body"]) == (5, person.review)
+    assert (review["display_name"], review["hidden"]) == ("Reviewer name", False)
     [thread] = data["support"]
     assert [(row["from"], row["body"]) for row in thread["messages"]] == [
         ("you", f"I am {person.mark}"),
@@ -384,6 +432,13 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
     assert [row["points"] for row in data["points"]["entries"]] == [700]
     [setup] = data["setups"]
     assert setup["items"] == [{"sku": shop.sku, "mode": "bike", "quantity": 1}]
+    [asked] = data["assistant_questions"]
+    assert asked.pop("asked_at")
+    assert asked == {
+        "question": f"Do you wrap gifts for {person.mark}?",
+        "question_before": f"This is {person.mark}",
+        "answer": "Tori has not published that.",
+    }
 
     text = response.text
     for foreign in (
@@ -623,3 +678,73 @@ def test_export_is_for_signed_in_customers_and_limited(
     neighbour = visitor(uuid4().hex)
     sign_in(neighbour)
     assert neighbour.post(export_url).status_code == 200
+
+
+def test_orders_saved_before_the_rate_had_its_value_stay_open(shop: Shop) -> None:
+    """The release before `vnd_per_usd` saved the cart's rate without it."""
+    saved = {"source": "ExchangeRate-API", "effective_on": "2026-12-01"}
+    here, there = shop.stores
+    buyer, account, guest = (visitor(uuid4().hex) for _ in range(3))
+    email = sign_in(account)
+
+    def order(local: bool) -> UUID:
+        slot = {"pickup_slot_id": test_checkout.pickup_slot(here)} if local else {}
+        body = pay_request(buyer, shop.sku, 1, pickup_store_id=here, **slot)
+        with Session(database_engine()) as db, db.begin():
+            quote = db.get_one(Quote, UUID(str(body["quote_id"])))
+            cart = {**quote.snapshot["cart"], "usd_rate": saved}
+            quote.snapshot = {**quote.snapshot, "cart": cart}
+        placed = buyer.post(
+            "/api/orders",
+            headers=cash_headers(uuid4().hex),
+            json={**body, "email": email},
+        )
+        assert placed.status_code == 201, placed.text
+        order_id = UUID(placed.json()["order_id"])
+        with Session(database_engine()) as db, db.begin():
+            row = db.get_one(Order, order_id)
+            assert row.snapshot["cart"]["usd_rate"] == saved
+            intent, total = f"old-{order_id}", row.total_minor
+            assert decide_capture(db, order_id, intent, total, row.currency) == "sale"
+        return order_id
+
+    order(local=True)
+    # Goods from the other store: the customer picks a time once they have arrived.
+    with Session(database_engine()) as db, db.begin():
+        for stock in db.scalars(
+            select(Inventory).join(Variant).where(Variant.sku == shop.sku)
+        ):
+            stock.on_hand = 5 if stock.store_id == there else stock.held
+    moved = order(local=False)
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(Transfer).where(Transfer.order_id == moved).values(status="arrived")
+        )
+
+    path = f"/api/orders/{moved}"
+    opened = buyer.get(path)
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["can_book"] and opened.json()["pickup_earliest_at"]
+    desk = shop.staff.get(f"/api/admin/orders/{moved}")
+    assert desk.status_code == 200, desk.text
+    export = account.post(export_url)
+    assert export.status_code == 200, export.text
+    assert str(moved) in {row["id"] for row in export.json()["orders"]}
+
+    asked = guest.post(
+        "/api/order-access", json={"email": email, "order_id": str(moved)}
+    )
+    assert asked.status_code == 202, asked.text
+    [link] = [mail.link for mail in mails(email) if mail.purpose == "access"]
+    token = parse_qs(urlsplit(link).fragment)["token"][0]
+    assert guest.post("/api/order-access/redeem", json={"token": token}).is_success
+    by_link = guest.get(path)
+    assert by_link.status_code == 200, by_link.text
+    booked = guest.post(
+        f"{path}/appointments",
+        json={
+            "slot_id": test_checkout.pickup_slot(here),
+            "revision": by_link.json()["revision"],
+        },
+    )
+    assert booked.status_code == 200, booked.text

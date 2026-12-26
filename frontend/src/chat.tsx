@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useEffect, useRef, useState, useSyncEx
 import { Dialog } from "@base-ui/react/dialog";
 import { ArrowUp, Headset, Square, SquarePen, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { Link, useMatch } from "react-router";
-import { formatPrice, type Locale } from "./api";
+import { formatPrice, shopTime, type Locale } from "./api";
 import { readAssistant, type AssistantCard, type AssistantProposal } from "./assistant-stream";
 import { mainFacts } from "./bike-facts";
 import { BirdMark } from "./bird-mark";
@@ -11,12 +11,14 @@ import { Button } from "./components/ui/button";
 import { Checkbox } from "./components/ui/checkbox";
 import { Textarea } from "./components/ui/textarea";
 import { ProductPhoto } from "./media";
+import { optionText } from "./variant-choices";
 import "./chat.css";
 
 const words = {
   vi: {
     open: "Trò chuyện với Tori", title: "Trợ lý AI của Tori", close: "Đóng khung chat", fresh: "Chat mới",
     hello: "Bạn cần tìm xe, chọn cỡ, hỏi giá, phí giao hay sửa xe? Mình đọc dữ liệu của cửa hàng rồi trả lời ngay.",
+    kept: "Cửa hàng có thể xem lại câu mình trả lời chưa tốt để dạy mình trả lời đúng hơn. Câu đó bị xóa sau 90 ngày.",
     privacy: "AI có thể sai. Đừng nhập tên, số điện thoại, email, địa chỉ, số giấy tờ hay thông tin thanh toán.",
     log: "Cuộc trò chuyện", question: "Câu hỏi cho AI", hint: "Nhắn cho Tori…", ask: "Gửi câu hỏi", stop: "Dừng trả lời", again: "Hỏi lại",
     ideas: ["Xe đi làm dưới 20 triệu", "Bé 7 tuổi nên đi xe nào?", "Mình cao 1m70 thì đi cỡ nào?", "Ship về Cần Thơ bao nhiêu?", "Mua rồi đổi trả thế nào?"],
@@ -28,9 +30,17 @@ const words = {
     stopped: "Đã dừng câu trả lời.", complete: "AI đã trả lời.",
     fallback: "AI chưa thể trả lời. Bạn có thể dùng bộ lọc xe hoặc hỏi nhân viên.", filter: "Mở bộ lọc xe",
     cut: "Câu trả lời bị ngắt giữa chừng. Bạn có thể hỏi lại hoặc hỏi nhân viên.",
-    ready: "AI đang bận. Đây là câu trả lời có sẵn gần nhất của cửa hàng.",
+    busy: "AI đang bận.", ready: "Đây là câu trả lời có sẵn gần nhất của cửa hàng.",
     tooMany: "Đang có nhiều người hỏi cùng lúc. Hãy đợi một phút rồi hỏi lại.",
     paused: "Nhân viên đang trả lời cuộc trò chuyện này, nên AI tạm dừng.",
+    limits: {
+      turn_limit: "Hôm nay bạn đã dùng hết lượt hỏi AI. Mai bạn hỏi tiếp nhé, còn bây giờ hãy dùng bộ lọc xe hoặc hỏi nhân viên.",
+      address_limit: "Hôm nay mạng bạn đang dùng đã hết lượt hỏi AI. Mai bạn hỏi tiếp nhé, còn bây giờ hãy dùng bộ lọc xe hoặc hỏi nhân viên.",
+      budget: "AI đang tạm nghỉ vì đã dùng hết hạn mức. Bạn vẫn có thể dùng bộ lọc xe hoặc hỏi nhân viên.",
+      no_model: "Trợ lý AI đang tắt, cửa hàng trả lời bằng các câu có sẵn.",
+      disabled: "Trợ lý AI đang tắt, cửa hàng trả lời bằng các câu có sẵn.",
+    } as Record<string, string>,
+    unmatched: "Chưa có câu nào khớp với câu hỏi này, bạn hãy dùng bộ lọc xe hoặc hỏi nhân viên.",
     staff: "Trò chuyện với nhân viên", share: "Gửi kèm tóm tắt này cho nhân viên", asked: "Khách hỏi", replied: "AI đã trả lời",
     summary: "Yêu cầu nhân viên giúp qua trợ lý AI.",
     reasons: {
@@ -49,6 +59,7 @@ const words = {
   en: {
     open: "Chat with Tori", title: "Tori AI assistant", close: "Close chat", fresh: "New chat",
     hello: "Looking for a bike, your size, a price, delivery or a repair? I read the shop's data and answer right away.",
+    kept: "The shop may review a question I did not answer well, to teach me a better answer. That question is deleted after 90 days.",
     privacy: "AI can be wrong. Do not enter names, phone numbers, email addresses, street addresses, ID numbers, or payment details.",
     log: "Conversation", question: "Question for AI", hint: "Message Tori…", ask: "Send question", stop: "Stop answer", again: "Ask again",
     ideas: ["Commuter bikes under 20 million VND", "Which bike suits a 7-year-old?", "What size should I try at 170 cm?", "How much is delivery to Cần Thơ?", "How do I return something?"],
@@ -60,9 +71,17 @@ const words = {
     stopped: "Answer stopped.", complete: "AI replied.",
     fallback: "AI could not answer. Try the bike filter or ask staff.", filter: "Open the bike filter",
     cut: "The answer was cut off. Ask again or ask staff.",
-    ready: "The AI is busy. This is the closest answer that the shop has ready.",
+    busy: "The AI is busy.", ready: "This is the closest answer that the shop has ready.",
     tooMany: "Many people are asking right now. Wait one minute and ask again.",
     paused: "A team member is answering this conversation, so the AI is paused.",
+    limits: {
+      turn_limit: "You have used all your AI questions for today. Ask again tomorrow. For now, try the bike filter or ask staff.",
+      address_limit: "The network you are on has used all its AI questions for today. Ask again tomorrow. For now, try the bike filter or ask staff.",
+      budget: "The AI is taking a break because it has reached its usage limit. You can still use the bike filter or ask staff.",
+      no_model: "The AI assistant is off, so the shop shows its stored answers.",
+      disabled: "The AI assistant is off, so the shop shows its stored answers.",
+    } as Record<string, string>,
+    unmatched: "None matches this question yet, so try the bike filter or ask staff.",
     staff: "Talk to staff", share: "Attach this summary for staff", asked: "Customer asked", replied: "AI replied",
     summary: "Customer requested help from staff via the AI assistant.",
     reasons: {
@@ -79,6 +98,14 @@ const words = {
     about: "Ask Tori AI about this product", aboutLead: "Pick a question or write your own.", own: "Write a question",
   },
 };
+
+/** Why there is no answer of the AI. */
+function why(copy: typeof words.vi, notice = "", cut = false) {
+  if (notice === "bot_paused") return copy.paused;
+  if (notice === "too_many") return copy.tooMany;
+  if (notice === "no_model" || notice === "disabled") return `${copy.limits[notice]} ${copy.unmatched}`;
+  return copy.limits[notice] ?? (cut ? copy.cut : copy.fallback);
+}
 
 type Turn = {
   key: number;
@@ -124,6 +151,7 @@ function useChatState() {
   const viewing = (bike ?? gear)?.params.slug;
   const [talk, setTalk] = useState(saved);
   const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
   const [status, setStatus] = useState("");
   const [announcement, announce] = useState("");
   const [flow, setFlow] = useState<Flow>();
@@ -161,7 +189,7 @@ function useChatState() {
     announce(copy.waiting);
     const answer: string[] = [];
     let cut = false;
-    let paused = false;
+    let notice: string | undefined;
     const starts: Flow["starts"] = [];
     let free = 0; // When the words so far have all shown.
     const deadline = window.setTimeout(() => active.abort("timeout"), 30_000); // The server stops at 20 s.
@@ -196,13 +224,14 @@ function useChatState() {
           change(at, { proposal: data });
         } else if (name === "notice") {
           if (data.code !== "handover") cut = !!answer.length;
-          if (data.code === "bot_paused") paused = true;
+          if (data.code !== "handover") notice = data.code;
           change(at, data.code === "handover" ? { handover: data.reason ?? "other" } : { ...nothing, notice: data.code, cut });
         } else if (name === "done") {
           setTalk((old) => ({ ...old, recent: [...new Set([...data.product_ids, ...old.recent])].slice(0, 8) }));
           const failed = data.mode === "fallback" && (cut || !answer.length);
           change(at, { state: failed ? "failed" : "done", sources: data.sources, proof: data.turn_id, id: data.mode === "fallback" ? undefined : data.turn_id });
-          announce(paused ? copy.paused : failed ? cut ? copy.cut : copy.fallback : [copy.complete, ...answer].join(" ").trim());
+          const ready = notice && `${copy.limits[notice] ?? copy.busy} ${copy.ready}`;
+          announce(notice === "bot_paused" || failed ? why(copy, notice, cut) : [ready ?? copy.complete, ...answer].join(" ").trim());
         }
       });
       if (active.signal.aborted) throw new Error("stopped");
@@ -211,9 +240,13 @@ function useChatState() {
         change(at, { ...nothing, state: "stopped" });
         announce(copy.stopped);
       } else {
-        const notice = error instanceof Error ? error.message : "assistant_unavailable";
-        change(at, { ...nothing, notice, text: [], state: "failed" });
-        announce(notice === "bot_paused" ? copy.paused : notice === "too_many" ? copy.tooMany : copy.fallback);
+        const code = error instanceof Error ? error.message : "assistant_unavailable";
+        setStatus(why(copy, code));
+        announce(why(copy, code));
+        // This refusal comes before the stream, so the matching bikes are asked for here.
+        const cards = code === "too_many" && filters ? await matching(filters, active.signal).catch(() => []) : [];
+        // Another chat may have begun while this one waited.
+        if (controller.current === active) change(at, { ...nothing, notice: code, text: [], cards, state: "failed" });
       }
     } finally {
       window.clearTimeout(deadline);
@@ -239,15 +272,28 @@ function useChatState() {
     controller.current?.abort();
     controller.current = null;
     setTalk({ turns: [], recent: [] });
+    setDraft("");
     announce("");
     if (everywhere) void fetch("/api/chat/history", { method: "DELETE" }).catch(() => undefined);
   }
 
   return {
-    turns, busy, confirming, status, announcement, flow, viewing, open, setOpen, ask, confirm, rate, forget,
+    turns, busy, confirming, status, announcement, flow, viewing, open, setOpen, draft, setDraft, ask, confirm, rate, forget,
     stop: () => controller.current?.abort(),
     dismiss: (at: number) => change(at, { proposal: undefined }),
   };
+}
+
+async function matching(filters: Filters, signal: AbortSignal): Promise<AssistantCard[]> {
+  const response = await fetch("/api/recommendations", {
+    method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(filters),
+  });
+  if (!response.ok) return [];
+  const bikes: { slug: string; name: string; poster_path: string | null; unit_vnd: number }[] = await response.json();
+  // The filter lists every colour, the cheapest first; a card stands for the bike.
+  return bikes.filter(({ slug }, at) => bikes.findIndex((bike) => bike.slug === slug) === at).slice(0, 8).map((bike) => ({
+    slug: bike.slug, kind: "bike", category: filters.style, name: bike.name, poster_path: bike.poster_path, from_price_vnd: bike.unit_vnd, available: null,
+  }));
 }
 
 const post = (path: string, body: object) => fetch("/api/chat/" + path, {
@@ -363,9 +409,8 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
 }) {
   const copy = words[locale];
   const chat = useChat();
-  const { turns, busy, flow, viewing } = chat;
+  const { turns, busy, flow, viewing, draft, setDraft } = chat;
   const questions = useQuestions(locale, turns.length ? undefined : viewing);
-  const [draft, setDraft] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const newest = turns.at(-1);
   const paused = newest?.notice === "bot_paused";
@@ -407,6 +452,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
         <ul className="chat-choices">{(questions.length ? questions : copy.ideas).map((idea) => <li key={idea}>
           <Button variant="outline" onClick={() => ask(idea)}>{idea}</Button>
         </li>)}</ul>
+        <small>{copy.kept}</small>
       </div>}
       {turns.map((turn, index) => {
         const last = index === turns.length - 1;
@@ -418,16 +464,16 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
             <BirdMark />
             <div>
               {turn.state === "asking" && !turn.text.length && <p className="chat-status">{chat.status}</p>}
-              {!!turn.text.length && turn.notice && !turn.cut && <small>{copy.ready}</small>}
+              {!!turn.text.length && turn.notice && !turn.cut && <small>{copy.limits[turn.notice] ?? copy.busy} {copy.ready}</small>}
               {!!turn.text.length && <Words text={turn.text} starts={starts} />}
               {turn.comparison.length > 1 && turn.state !== "asking" && <Comparison items={turn.comparison} locale={locale} />}
               {!!turn.cards.length && <Goods cards={turn.cards} locale={locale} />}
               {proposal && <div className="chat-proposal">
                 <strong>{copy.proposal}</strong>
-                <p>{proposal.name}{Object.values(proposal.options).map((value) => `, ${value}`)}</p>
+                <p>{[proposal.name, optionText(proposal.options, locale)].filter(Boolean).join(", ")}</p>
                 <p>{proposal.quantity} × {formatPrice(proposal.unit_vnd, locale, "VND")}</p>
                 <p>{copy.total}: {proposal.previous_quantity + proposal.quantity}</p>
-                <small>{copy.expires} {new Date(proposal.expires_at).toLocaleTimeString(locale)}</small>
+                <small>{copy.expires} {shopTime(proposal.expires_at, locale)}</small>
                 <div className="chat-choices">
                   <Button disabled={chat.confirming || busy} onClick={() => void chat.confirm(index, proposal.id)}>{copy.confirm}</Button>
                   <Button variant="outline" disabled={chat.confirming} onClick={() => chat.dismiss(index)}>{copy.dismiss}</Button>
@@ -435,9 +481,9 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
               </div>}
               {turn.cart && <p role="status">{copy[turn.cart]} {turn.cart === "added" && <Link to="/cart">{copy.cart}</Link>}</p>}
               {turn.state === "stopped" && <p className="chat-status">{copy.stopped}</p>}
-              {turn.state === "failed" && <p role="alert">{turn.notice === "bot_paused" ? copy.paused : turn.notice === "too_many" ? copy.tooMany : turn.cut ? copy.cut : copy.fallback}</p>}
+              {turn.state === "failed" && <p role="alert">{why(copy, turn.notice, turn.cut)}</p>}
               {turn.state === "failed" && last && !paused && <div className="chat-choices">
-                <Button variant="outline" onClick={() => ask(turn.question, index)}>{copy.again}</Button>
+                {!copy.limits[turn.notice ?? ""] && <Button variant="outline" onClick={() => ask(turn.question, index)}>{copy.again}</Button>}
                 {turn.notice !== "too_many" && !getFilters && <Link className="button" to="/assistant">{copy.filter}</Link>}
               </div>}
               {turn.state === "done" && !!turn.sources.length && <small className="chat-late">{copy.read}{turn.sources.join(", ")}</small>}
@@ -504,13 +550,14 @@ export function ChatDock({ locale }: { locale: Locale }) {
     <Dialog.Trigger className="chat-open" aria-label={copy.open}><BirdMark /></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Popup className="chat-panel" onClick={follow} initialFocus={(type) => type === "touch" ? true : input.current}>
-        <header>
+        {/* Not a <header>: the page has its banner already. */}
+        <div>
           <BirdMark />
           <Dialog.Title>{copy.title}</Dialog.Title>
           <NewChat locale={locale} />
           <Link to="/support" aria-label={copy.staff} title={copy.staff}><Headset aria-hidden="true" /></Link>
           <Dialog.Close aria-label={copy.close} title={copy.close}><X aria-hidden="true" /></Dialog.Close>
-        </header>
+        </div>
         <Talk locale={locale} input={input} />
       </Dialog.Popup>
     </Dialog.Portal>

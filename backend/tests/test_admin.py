@@ -10,6 +10,10 @@ from uuid import UUID, uuid4
 from zlib import compress, crc32
 
 import pytest
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, text
@@ -144,7 +148,25 @@ def test_audit_filters_paging_and_atomic_append(
     assert second["entries"][0]["id"] < first["entries"][0]["id"]
     assert first["entries"][0]["actor_id"] == str(actor)
     assert first["entries"][0]["actor_email"] == f"{unique}-admin@example.test"
-    assert "Private" not in json.dumps(first)
+    # The shop's own texts are named, and nothing that stayed the same is listed.
+    assert first["entries"][0]["target"] == {"vi": "Private name", "en": "Private name"}
+    assert first["entries"][0]["changes"] == {}
+    assert "Private message" not in json.dumps(first)
+    # A change without amounts stores SQL NULL, not the JSON value null.
+    with Session(database_engine()) as db:
+        empty = select(AdminAuditEvent.details.is_(None))
+        assert list(db.scalars(empty.where(AdminAuditEvent.actor_id == actor))) == [
+            True,
+            True,
+        ]
+    by_email = {**params, "limit": "2", "actor_email": f" {unique}-ADMIN@example.test"}
+    del by_email["actor_id"]
+    found = client.get(audit, params=by_email).json()["entries"]
+    assert [entry["actor_id"] for entry in found] == [str(actor)] * 2
+    by_email["actor_email"] = f"{unique}-nobody@example.test"
+    assert client.get(audit, params=by_email).json()["entries"] == []
+    by_email["actor_email"] = "\x00"
+    assert client.get(audit, params=by_email).status_code == 422
     assert not client.get(audit, params={**params, "action": "discount.code"}).json()[
         "entries"
     ]
@@ -206,6 +228,7 @@ def test_category_rename_retire_and_keep_references(
         "vi": copy,
         "en": copy,
         "lifecycle": "active",
+        "without_photo": True,
         "category": code,
     }
     assert client.patch(path, headers=headers, json=edit).status_code == 200
@@ -333,7 +356,13 @@ def test_photo_upload_validation_permissions_and_ordering(
         client.patch(
             product_path,
             headers={"Origin": origin},
-            json={"revision": 1, "vi": copy, "en": copy, "lifecycle": "active"},
+            json={
+                "revision": 1,
+                "vi": copy,
+                "en": copy,
+                "lifecycle": "active",
+                "without_photo": True,
+            },
         ).status_code
         == 200
     )
@@ -625,3 +654,36 @@ def test_staff_stock_is_store_scoped_and_catalogue_edits_are_admin_only(
         )["name"]
         == 'Trek Precaliber 20" 7-Speed'
     )
+
+
+def test_the_names_of_categories_replace_only_codes() -> None:
+    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
+        "f_category_names"
+    )
+    assert revision is not None
+    with (
+        database_engine().connect() as connection,
+        connection.begin() as transaction,
+        Operations.context(MigrationContext.configure(connection)),
+    ):
+        connection.execute(
+            text(
+                "INSERT INTO product_categories (code, name_vi, name_en) VALUES"
+                " ('tyre', 'tyre', 'Our tyres'), ('own-kind', 'own-kind', 'own-kind')"
+                " ON CONFLICT (code) DO UPDATE SET name_vi = excluded.name_vi,"
+                " name_en = excluded.name_en"
+            )
+        )
+        revision.module.upgrade()
+        names = connection.execute(
+            text(
+                "SELECT code, name_vi, name_en FROM product_categories"
+                " WHERE code IN ('tyre', 'lock', 'own-kind') ORDER BY code"
+            )
+        ).all()
+        transaction.rollback()
+    assert names == [
+        ("lock", "Khóa xe", "Locks"),
+        ("own-kind", "own-kind", "own-kind"),
+        ("tyre", "Lốp xe", "Our tyres"),
+    ]

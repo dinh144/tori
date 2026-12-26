@@ -11,6 +11,7 @@ export function JournalArticle({ locale }: { locale: Locale }) {
   useJournalMetadata(result?.data?.title ?? title, result?.data?.description ?? (vi ? "Nhật ký Tori." : "The Tori journal."));
   return <section className="space-y-5">
     <Link className="back-link" to="/journal">← {title}</Link>
+    {result?.error !== undefined && <h1>{title}</h1>}
     {result?.data ? <JournalBody copy={result.data} cover={result.data.cover_url} /> : <JournalLoad locale={locale} error={result?.error}><ArticleShape /></JournalLoad>}
   </section>;
 }

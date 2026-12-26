@@ -53,6 +53,7 @@ import vn.tori.shop.data.api.BikeDetail
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.Variant
 import vn.tori.shop.data.api.data
+import vn.tori.shop.data.gearFacts
 import vn.tori.shop.data.isConverted
 import vn.tori.shop.data.isRealSize
 import vn.tori.shop.data.mainParts
@@ -61,6 +62,8 @@ import vn.tori.shop.data.photos
 import vn.tori.shop.data.questionName
 import vn.tori.shop.data.questions
 import vn.tori.shop.data.sizeName
+import vn.tori.shop.feature.cart.CartState
+import vn.tori.shop.feature.cart.noticeText
 import vn.tori.shop.ui.common.BackButton
 import vn.tori.shop.ui.common.Centred
 import vn.tori.shop.ui.common.Choice
@@ -68,14 +71,13 @@ import vn.tori.shop.ui.common.ErrorWithRetry
 import vn.tori.shop.ui.common.Loading
 import vn.tori.shop.ui.common.RateCredit
 import vn.tori.shop.ui.common.ShopImage
+import vn.tori.shop.ui.common.Soft
+import vn.tori.shop.ui.common.formatVnd
 import vn.tori.shop.ui.common.isVietnamese
 import vn.tori.shop.ui.common.pageBar
 import vn.tori.shop.ui.common.priceText
+import vn.tori.shop.ui.common.shopTime
 import vn.tori.shop.ui.theme.OnWheel
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** The order of the web page: photo, name, colour, size, price, stock, buying, pickup and delivery, specifications. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,19 +89,24 @@ fun BikeScreen(
     onChoose: (key: String, value: String) -> Unit,
     onRetryNearby: () -> Unit,
     onOpen3d: (model: String) -> Unit,
-    onBuy: () -> Unit,
+    cart: CartState,
+    onAdd: (sku: String) -> Unit,
+    onOpenCart: () -> Unit,
+    onTestRide: () -> Unit,
 ) {
     Scaffold(topBar = { TopAppBar(title = {}, navigationIcon = { BackButton(onBack) }, colors = pageBar()) }) { padding ->
         when (val load = state.bike) {
             Load.Loading -> Centred(Modifier.padding(padding)) { Loading() }
-            is Load.Failed -> ErrorWithRetry(load.error, onRetry, Modifier.padding(padding))
+            is Load.Failed -> ErrorWithRetry(
+                load.error, onRetry, Modifier.padding(padding), if (state.gear) R.string.error_product_missing else R.string.error_missing,
+            )
             is Load.Ready -> Column(
                 Modifier.padding(top = padding.calculateTopPadding()).verticalScroll(rememberScrollState()),
             ) {
                 val bike = load.data
                 Head(bike, state, onChoose, onOpen3d)
-                Wheel(bike, state, onChoose, onRetryNearby, onBuy)
-                Facts(bike)
+                Wheel(bike, state, onChoose, onRetryNearby, onTestRide) { Buy(it, cart, onAdd, onOpenCart) }
+                Facts(bike, state.gear)
             }
         }
     }
@@ -175,7 +182,14 @@ private fun Ask(question: Question, chosen: String?, option: @Composable (value:
 
 /** The dark wheel of the web page: size, price, stock, buying, pickup and delivery. */
 @Composable
-private fun Wheel(bike: BikeDetail, state: BikeState, onChoose: (String, String) -> Unit, onRetryNearby: () -> Unit, onBuy: () -> Unit) {
+private fun Wheel(
+    bike: BikeDetail,
+    state: BikeState,
+    onChoose: (String, String) -> Unit,
+    onRetryNearby: () -> Unit,
+    onTestRide: () -> Unit,
+    buy: @Composable (Variant) -> Unit,
+) {
     val vi = isVietnamese()
     val variant = state.variant
     OnWheel {
@@ -193,7 +207,7 @@ private fun Wheel(bike: BikeDetail, state: BikeState, onChoose: (String, String)
                 )
                 RateCredit(bike.usdRate)
                 Column {
-                    Text(if (variant.available > 0) stringResource(R.string.stock_bikes, variant.available) else stringResource(R.string.out_of_stock))
+                    Text(if (variant.available > 0) stringResource(if (state.gear) R.string.stock_items else R.string.stock_bikes, variant.available) else stringResource(R.string.out_of_stock))
                     when (val nearby = state.nearby) {
                         Load.Loading -> Soft(stringResource(R.string.nearby_loading))
                         is Load.Failed -> {
@@ -209,14 +223,31 @@ private fun Wheel(bike: BikeDetail, state: BikeState, onChoose: (String, String)
                     }
                 }
                 if (variant.purchasable) {
-                    Button(onBuy, Modifier.fillMaxWidth()) { Text(stringResource(R.string.buy_on_web)) }
-                    Soft(stringResource(R.string.buy_on_web_note))
-                    state.nearby.data?.let { Promises(it) }
+                    buy(variant)
+                    state.nearby.data?.let { Promises(it, variant.pickupOnly, bike.cardLimitVnd?.takeIf { limit -> (variant.priceVnd ?: 0) > limit }) }
                     Promise(R.string.returns, stringResource(R.string.returns_text))
                 }
+                // Also for a size that is sold out: a store may have another one to try.
+                if (!state.gear) OutlinedButton(onTestRide, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ride_title)) }
             }
         }
     }
+}
+
+/** The button, and below it how the last tap on it went. */
+@Composable
+private fun Buy(variant: Variant, cart: CartState, onAdd: (String) -> Unit, onOpenCart: () -> Unit) {
+    Button({ onAdd(variant.sku) }, Modifier.fillMaxWidth(), enabled = !cart.busy) { Text(stringResource(R.string.add_to_cart)) }
+    if (cart.adding != variant.sku) return
+    Text(
+        when {
+            cart.busy -> stringResource(R.string.cart_updating)
+            cart.notice != null -> noticeText(cart.notice)
+            else -> stringResource(R.string.added_to_cart)
+        },
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    if (!cart.busy) OutlinedButton(onOpenCart) { Text(stringResource(R.string.cart_view)) }
 }
 
 @Composable
@@ -246,15 +277,18 @@ private fun Sizes(bike: BikeDetail, sizes: Question, variant: Variant, moved: Mo
     }
 }
 
+/** [passedLimit] is the sum above which the shop takes a deposit, when this price is above it. */
 @Composable
-private fun Promises(nearby: Nearby) {
+private fun Promises(nearby: Nearby, pickupOnly: Boolean, passedLimit: Long?) {
     val vi = isVietnamese()
     val soonest = nearby.soonest
     Promise(
         R.string.pickup,
         if (soonest == null) stringResource(R.string.pickup_none) else stringResource(R.string.pickup_from, shopTime(soonest.slot!!, vi), soonest.store.name(vi)),
     )
-    Promise(R.string.delivery, nearby.leadDays?.let { pluralStringResource(R.plurals.delivery_from, it, it) } ?: stringResource(R.string.delivery_none))
+    if (passedLimit != null) Promise(R.string.pickup_only, stringResource(R.string.deposit_rule, formatVnd(passedLimit, vi)))
+    else if (pickupOnly) Promise(R.string.pickup_only, stringResource(R.string.pickup_only_text))
+    else Promise(R.string.delivery, nearby.leadDays?.let { pluralStringResource(R.plurals.delivery_from, it, it) } ?: stringResource(R.string.delivery_none))
 }
 
 @Composable
@@ -265,14 +299,14 @@ private fun Promise(title: Int, text: String) = Column(Modifier.semantics(mergeD
 
 /** What the maker says: the usual parts first, every raw line on request. */
 @Composable
-private fun Facts(bike: BikeDetail) {
+private fun Facts(bike: BikeDetail, gear: Boolean) {
     val vi = isVietnamese()
-    val main = mainParts(bike.specs, vi)
-    val all = allSpecs(bike.specs, vi)
+    val main = if (gear) gearFacts(bike.specs, vi) else mainParts(bike.specs, vi)
+    val all = if (gear) main else allSpecs(bike.specs, vi)
     var everything by rememberSaveable { mutableStateOf(false) }
     Padded(Modifier.navigationBarsPadding()) {
         if (bike.description.isBlank() && all.isEmpty()) return@Padded
-        Text(stringResource(R.string.facts), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(if (gear) R.string.details else R.string.facts), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         if (bike.description.isNotBlank()) Text(bike.description)
         Specs(if (everything) all else main)
         if (all.size > main.size) {
@@ -298,12 +332,3 @@ private fun Specs(rows: List<Pair<String, String>>) = Column {
 @Composable
 private fun Padded(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
     Column(modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
-
-@Composable
-private fun Soft(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-/** Always the shop's own clock, wherever the phone is. */
-private fun shopTime(time: Instant, vi: Boolean): String =
-    DateTimeFormatter.ofPattern("EEE d/M, HH:mm", if (vi) Locale.forLanguageTag("vi-VN") else Locale.UK)
-        .format(time.atZone(ZoneId.of("Asia/Ho_Chi_Minh")))

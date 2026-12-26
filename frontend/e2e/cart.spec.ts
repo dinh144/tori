@@ -5,10 +5,10 @@ test("switching accounts refreshes equal-revision carts before adding", async ({
   let identity = "first";
   let quantity = 1;
   const cart = () => ({
-    checkout_id: identity, revision: 2, usd_rate: null, services: [],
+    checkout_id: identity, revision: 2, usd_rate: { source: "Fixture", effective_on: "2026-12-20", vnd_per_usd: "25000" }, services: [],
     lines: identity === "guest" ? [] : [{
       sku: "TORI-FIZIK-KUDO-MIPS-1", product_slug: "fizik-kudo-mips", name_vi: "Fizik Kudo MIPS", name_en: "Fizik Kudo MIPS",
-      options: { size: "M", finish: "Bronze" }, quantity: identity === "first" ? 2 : quantity, unit_vnd: 7500000, unit_usd_minor: null,
+      options: { size: "M", finish: "Bronze" }, quantity: identity === "first" ? 2 : quantity, unit_vnd: 7500000, unit_usd_minor: 30000,
       includes_bike: false, stock: [{ store_id: 1, available: 10 }],
     }],
   });
@@ -25,7 +25,7 @@ test("switching accounts refreshes equal-revision carts before adding", async ({
   });
   await page.goto("/account");
   await page.getByRole("button", { name: "Cart", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Fizik Kudo MIPS" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Fizik Kudo MIPS" })).toContainText("$600.00");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Cart (2)", exact: true })).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem("tori-checkout", "{}"));
@@ -156,4 +156,15 @@ test("a cart photo that does not load is not replaced by one of another colour",
   await expect(row).toContainText("Chưa có ảnh");
   await page.waitForLoadState("networkidle");
   await expect(row.locator("img")).toHaveCount(0);
+});
+
+test("the cart tray marks a converted price from the moment it opens", async ({ page }) => {
+  await page.goto("/bikes/canyon-grizl-6");
+  await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
+  await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  // From here the catalogue, which knows that the maker gave the price in another currency, never answers.
+  await page.route("**/api/products?*", () => {});
+  await page.getByRole("button", { name: "Giỏ hàng (1)", exact: true }).click();
+  await expect(page.getByRole("dialog").locator(".cart-deal strong")).toHaveText(/^≈\s52\.413\.780\s*₫$/);
 });

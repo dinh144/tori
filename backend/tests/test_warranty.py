@@ -13,6 +13,7 @@ import test_rewards
 import test_size_exchange
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from test_checkout import (
@@ -24,6 +25,8 @@ from test_checkout import (
 )
 from test_size_exchange import act, add_size, asked, bought, done
 
+from tori.account_deletion import erase, lock_history
+from tori.admin_audit import reasons
 from tori.auth import passwords
 from tori.catalogue import BikeDetail
 from tori.db import database_engine
@@ -31,7 +34,9 @@ from tori.main import app
 from tori.models import (
     AdminAuditEvent,
     Bike,
+    Brand,
     FrameSerial,
+    HandoverEvent,
     Order,
     OrderClaim,
     OrderHistory,
@@ -166,6 +171,17 @@ def test_product_shows_brand_terms_or_says_none(
         "https://giant.vn/bao-hanh",
         "2026-12-23",
     )
+    # A product that staff added has its brand from the shop's list only.
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            insert(Brand).values(code="giant", name="Giant").on_conflict_do_nothing()
+        )
+        product = db.scalars(select(Product).where(Product.slug == sku)).one()
+        product.provenance = {}
+        product.brand_code = db.scalars(
+            select(Brand.code).where(Brand.name == "Giant")
+        ).one()
+    assert client.get(path).json() == terms
     # The shop is the dealer, so a term never sends the buyer to look for one.
     assert not any("authorised" in row.condition.en for row in records() if row.vietnam)
     assert all(
@@ -175,6 +191,79 @@ def test_product_shows_brand_terms_or_says_none(
     assert client.get(f"/api/products/{uuid4().hex}/warranty").status_code == 404
     # The assistant and the Android app read BikeDetail, so the terms stay out of it.
     assert not {"warranty", "warranties"} & BikeDetail.model_fields.keys()
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "other", "other_name"),
+    [("giant", "Giant", "trek", "Trek"), ("jett", "Jett", "giant", "Giant")],
+)
+def test_a_renamed_brand_keeps_its_terms_and_frame_numbers(
+    shop: Shop, code: str, name: str, other: str, other_name: str
+) -> None:
+    """Giant and Trek have published terms, Jett has none."""
+    buyer, admin, sku, _ = shop
+    path = f"/api/products/{sku}/warranty"
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            insert(Brand)
+            .values([{"code": code, "name": name}, {"code": other, "name": other_name}])
+            .on_conflict_do_nothing()
+        )
+
+    def list_under(brand: str) -> None:
+        with Session(database_engine()) as db, db.begin():
+            product = db.scalars(select(Product).where(Product.slug == sku)).one()
+            product.provenance, product.brand_code = {}, brand
+
+    def rename(brand: str, to: str) -> None:
+        rows = admin.get("/api/admin/brands").json()
+        (revision,) = [row["revision"] for row in rows if row["code"] == brand]
+        result = admin.patch(
+            f"/api/admin/brands/{brand}",
+            headers=headers,
+            json={"name": to, "revision": revision},
+        )
+        assert result.status_code == 200, result.text
+
+    list_under(code)
+    terms = buyer.get(path).json()
+    assert bool(terms) == (code == "giant")
+    first = bought(shop)
+    (unit,) = order_units(first)
+    serial = uuid4().hex[:12].upper()
+    assert put_serial(admin, unit, first, serial=serial)[0] == 200
+
+    def check() -> None:
+        """What the page shows, a new order saves and the frame number allows."""
+        assert buyer.get(path).json() == terms
+        order_id = bought(shop)
+        with Session(database_engine()) as db:
+            assert db.get_one(Order, order_id).snapshot["warranties"] == {sku: terms}
+        (sold,) = order_units(order_id)
+        assert put_serial(admin, sold, order_id, serial=serial) == (409, "serial_taken")
+        # The first bike still has the brand it was sold with.
+        assert put_serial(admin, unit, first, serial=serial)[0] == 200
+
+    try:
+        rename(code, f"{name} Bicycles")
+        check()
+        rename(code, name)
+        check()
+        rename(code, "Between two names")
+        rename(other, name)
+        rename(code, other_name)
+        check()
+        # The other brand did not take anything over with the name.
+        list_under(other)
+        assert buyer.get(path).json() != terms
+        order_id = bought(shop)
+        (sold,) = order_units(order_id)
+        assert put_serial(admin, sold, order_id, serial=serial)[0] == 200
+    finally:
+        # Other tests look brands up by name.
+        rename(code, "Between two names")
+        rename(other, other_name)
+        rename(code, name)
 
 
 def test_order_keeps_the_terms_it_was_placed_with(
@@ -517,6 +606,14 @@ def test_warranty_request_runs_from_fault_to_closed(
 
     assert move(owner, "requested", "accepted")[0] == 403
     assert move(wrong_desk, "requested", "accepted")[0] == 404
+    with Session(database_engine()) as db:
+        user_id = db.get_one(OrderClaim, order_id).user_id
+    # The step would stand in the history of an order it does not belong to.
+    foreign = decide.replace(str(order_id), str(test_rewards.past_order(user_id)))
+    wrong_order = desk.post(
+        foreign, headers=headers, json={"previous": "requested", "status": "accepted"}
+    )
+    assert wrong_order.status_code == 404
     assert move(desk, "requested", "refused") == (409, "reason_required")
     assert move(desk, "requested", "repaired") == (409, "warranty_step_unavailable")
     mark = audit_mark()
@@ -525,8 +622,12 @@ def test_warranty_request_runs_from_fault_to_closed(
     assert move(desk, "accepted", "sent_to_brand", "Sent on Monday") == (200, None)
     row = seen(owner, mine)["requests"][0]
     assert (row["status"], row["note"]) == ("sent_to_brand", "Sent on Monday")
+    # A step without a message keeps the answer the customer already has.
     assert move(desk, "sent_to_brand", "repaired") == (200, None)
-    assert move(desk, "repaired", "closed") == (200, None)
+    row = seen(owner, mine)["requests"][0]
+    assert (row["status"], row["note"]) == ("repaired", "Sent on Monday")
+    assert move(desk, "repaired", "closed", "Collect it today") == (200, None)
+    assert seen(owner, mine)["requests"][0]["note"] == "Collect it today"
     assert move(desk, "closed", "accepted") == (409, "warranty_step_unavailable")
     assert request_id not in {row["id"] for row in desk.get(queue).json()}
     with Session(database_engine()) as db:
@@ -547,12 +648,22 @@ def test_warranty_request_runs_from_fault_to_closed(
         ]
         assert steps[2].details == {"note": "Sent on Monday"}
         audited = db.scalars(
-            select(AdminAuditEvent.subject_id).where(
+            select(AdminAuditEvent)
+            .where(
                 AdminAuditEvent.id > mark,
                 AdminAuditEvent.action == "warranty.update",
             )
+            .order_by(AdminAuditEvent.id)
         ).all()
-        assert audited == [request_id] * 4
+        assert [event.subject_id for event in audited] == [request_id] * 4
+        # The change log still tells each message at the step it was sent with.
+        said = reasons(db, audited)
+        assert [said.get(event.id) for event in audited] == [
+            None,
+            "Sent on Monday",
+            None,
+            "Collect it today",
+        ]
 
     # A closed request leaves room for the next fault; a refusal tells the reason.
     assert seen(owner, mine)["can_request"]
@@ -636,6 +747,22 @@ def request_service(client: TestClient, order_id: UUID, unit: OrderUnit) -> Any:
 def set_disposition(unit: OrderUnit, value: str) -> None:
     with Session(database_engine()) as db, db.begin():
         db.get_one(OrderUnit, unit.id).disposition = value
+
+
+def test_a_request_goes_to_the_store_that_handed_the_bike_over(shop: Shop) -> None:
+    buyer, _, _, stores = shop
+    order_id = bought(shop)
+    (unit,) = order_units(order_id)
+    with Session(database_engine()) as db, db.begin():
+        # The other store had sent this bike over for the pickup.
+        db.get_one(OrderUnit, unit.id).source_store_id = stores[1]
+    asked = request_service(buyer, order_id, unit)
+    assert asked.status_code == 201, asked.text
+    queues = [
+        {row["id"] for row in staff(store).get("/api/admin/warranty-requests").json()}
+        for store in stores
+    ]
+    assert [asked.json()["request_id"] in queue for queue in queues] == [True, False]
 
 
 def test_a_return_pauses_the_warranty_work_and_a_withdrawal_resumes_it(
@@ -799,6 +926,46 @@ def test_two_stores_racing_for_a_returned_serial_get_one_winner(shop: Shop) -> N
                 db.execute(text("SELECT pg_stat_clear_snapshot()"))
         results = sorted((save.result(timeout=20) for save in saves), key=str)
     assert results == [(200, None), (409, "serial_taken")]
+
+
+def test_staff_words_typed_after_the_account_is_deleted_are_not_kept(
+    shop: Shop,
+) -> None:
+    _, admin, sku, _ = shop
+    order_id = bought(shop)
+    (unit,) = order_units(order_id)
+    serial, fixed = uuid4().hex[:12].upper(), uuid4().hex[:12].upper()
+    with Session(database_engine()) as db, db.begin():
+        user = db.get_one(User, db.get_one(Order, order_id).principal)
+        erase(db, user, *lock_history(db, user))
+    assert put_serial(admin, unit, order_id, serial=serial) == (200, None)
+    why = {"previous": serial, "reason": "Misread, Lan called"}
+    assert put_serial(admin, unit, order_id, serial=fixed, **why) == (200, None)
+    replaced = admin.post(
+        f"/api/admin/orders/{order_id}/handover",
+        headers=headers,
+        json={
+            "bike_unit_id": str(unit.id),
+            "unit_id": str(unit.id),
+            "previous": 0,
+            "kind": "replacement",
+            "substitute_sku": sku,
+            "substitute_lot": "B2",
+            "consent_reference": "Lan agreed by phone",
+        },
+    )
+    assert replaced.status_code == 201, replaced.text
+    with Session(database_engine()) as db:
+        reasons = db.scalars(
+            select(FrameSerial.reason)
+            .where(FrameSerial.unit_id == unit.id)
+            .order_by(FrameSerial.id)
+        ).all()
+        # No words were typed for the first serial, so none are marked as removed.
+        assert reasons == [None, "[deleted]"]
+        facts = db.get_one(HandoverEvent, replaced.json()["id"]).facts
+        assert facts["consent_reference"] == "[deleted]"
+        assert (facts["sku"], facts["lot"]) == (sku, "B2")
 
 
 def test_a_substitute_bike_brings_its_own_brand_and_terms(shop: Shop) -> None:

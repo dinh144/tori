@@ -25,7 +25,7 @@ for (const [path, api, value, wrong] of [
   ["/stores", "/api/stock/stores", [], "Thử lại"],
   ["/workshop", "/api/services", { services: [], stores: [] }, null],
   ["/admin/workshop/assessments", "/api/admin/workshop/assessments", [], "Không có lịch nào."],
-  ["/bikes/giant-defy-advanced-2", "/api/bikes/giant-defy-advanced-2", 500, "Không thể tải dữ liệu."],
+  ["/bikes/giant-defy-advanced-2", "/api/bikes/giant-defy-advanced-2", 500, "Không tải được trang này."],
   ["/journal", "/api/journal", [], "Chưa có bài viết."],
 ] as const) {
   test(`${path} shows shapes and one status while it loads`, async ({ page }) => {
@@ -39,6 +39,25 @@ for (const [path, api, value, wrong] of [
     wait.release();
     if (wrong) await expect(page.getByText(wrong)).toBeVisible();
     await expect(shapes).toHaveCount(0);
+  });
+}
+
+for (const [language, reload, home] of [["vi", "Tải lại trang", "Về trang chủ"], ["en", "Reload the page", "Go to the home page"]]) {
+  test(`product and list pages keep a title and a way on while the server is away, ${language}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), language);
+    let away = true;
+    await page.route("**/api/**", (route) => away ? route.fulfill({ status: 502 }) : route.fallback());
+    for (const path of ["/bikes/giant-defy-advanced-2", "/gear/abus-bordo-6000k", "/bikes", "/riding-gear", "/compare"]) {
+      await page.goto(path);
+      const main = page.getByRole("main");
+      await expect(main.getByRole("button", { name: reload }), path).toBeVisible();
+      await expect(main.getByRole("heading", { level: 1 }), path).toHaveCount(1);
+      await expect(main.getByRole("link", { name: home }), path).toHaveAttribute("href", "/");
+    }
+    await page.goto("/bikes/giant-defy-advanced-2");
+    away = false;
+    await page.getByRole("button", { name: reload }).click();
+    await expect(page.getByRole("heading", { name: "Defy Advanced 2", level: 1 })).toBeVisible();
   });
 }
 
@@ -78,7 +97,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(error).toMatchObject({ border: "1px", sign: true });
     await page.goto("/account/forgot");
     await page.getByLabel("Địa chỉ email").fill("an@example.test");
-    await page.locator("form button").click();
+    await page.locator("main form button").click();
     const info = await look("status");
     expect(info).toMatchObject({ border: "1px", sign: true });
     expect(info.tone).not.toBe(error.tone);
@@ -134,7 +153,8 @@ test("staff see only the pages of their role", async ({ page, isMobile }) => {
   if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
   const menu = page.getByRole("navigation", { name: "Quản trị" });
   await expect(menu.getByRole("link", { name: "Dữ liệu CSV" })).toBeVisible();
-  await expect(menu.getByRole("link")).toHaveCount(12);
+  await expect(menu.getByRole("link")).toHaveCount(14);
+  await expect(menu.getByRole("link", { name: "Trả và đổi hàng" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Doanh thu" })).toHaveCount(0);
 });
 
@@ -146,6 +166,7 @@ test("a staff save confirms on screen, and a failed one explains itself beside t
   await page.goto("/admin/stock");
   const row = page.locator("section.admin-panel", { has: page.getByRole("heading", { name: "sku-11 · a" }) });
   await row.getByLabel("Thay đổi số lượng").fill("2");
+  await expect(row.getByLabel("Lý do")).toHaveAccessibleDescription("Đừng ghi tên hay số điện thoại của khách.");
   await row.getByLabel("Lý do").fill("Kiểm kho");
   const save = row.getByRole("button", { name: "Ghi nhận" });
   await save.click();
@@ -312,15 +333,28 @@ test("clearing the filters of an empty list brings the products back", async ({ 
   await expect(page.locator(".shop-list .shop-tile").first()).toBeVisible();
 });
 
-test("the store choice is a set of tabs that the arrow keys move through", async ({ page }) => {
-  await page.goto("/stores");
-  const tabs = page.getByRole("tablist", { name: "Chọn cửa hàng" }).getByRole("tab");
+test("the vote choice is a set of tabs that the arrow keys move through", async ({ page }) => {
+  await page.goto("/launch");
+  const tabs = page.getByRole("tablist").getByRole("tab");
   await tabs.first().focus();
   await page.keyboard.press("ArrowRight");
   await expect(tabs.nth(1)).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tabpanel")).toHaveAccessibleName((await tabs.nth(1).textContent())!);
+});
+
+for (const colorScheme of ["light", "dark"] as const) test(`the open tab looks different from the others in ${colorScheme}`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+  await page.goto("/launch");
+  const tabs = page.getByRole("tablist").getByRole("tab");
+  const fill = (tab: number) => tabs.nth(tab).evaluate((node) => getComputedStyle(node).backgroundColor);
+  await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+  const [open, closed] = [await fill(0), await fill(1)];
+  expect(open).not.toBe(closed);
+  await tabs.nth(1).click();
+  await expect.poll(() => fill(1)).toBe(open);
+  await expect.poll(() => fill(0)).toBe(closed);
 });
 
 test("an icon button shows its name to a keyboard user", async ({ page }) => {

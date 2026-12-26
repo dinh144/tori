@@ -70,3 +70,15 @@ fun isConverted(bike: BikeDetail) =
     ((bike.provenance["price"] as? JsonObject)?.get("converted") as? JsonPrimitive)?.booleanOrNull == true
 
 private fun JsonObject?.text(key: String) = (this?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** The options of one bought variant in a line: "Cỡ M, Bronze". */
+fun optionText(options: Map<String, String>, vi: Boolean): String =
+    options.keys.sortedBy { if (it == "size") 0 else if (it == "finish") 2 else 1 }
+        .mapNotNull { key -> options.getValue(key).takeIf { it.isNotEmpty() && it != "standard" }?.let { key to it } }
+        .joinToString { (key, value) ->
+            when {
+                key == "size" && !isRealSize(value) -> if (vi) "Một cỡ" else "One size"
+                key == "finish" && !width.matches(value) -> value
+                else -> "${questionName(Question(key, listOf(value)), vi)} ${sizeName(value, vi)}"
+            }
+        }

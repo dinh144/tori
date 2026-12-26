@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -52,6 +53,12 @@ class CatalogueScreenTest {
     }
 
     @Test
+    fun `a bike without a photo gets a quiet stand-in`() {
+        show(catalogue())
+        rule.onAllNodesWithContentDescription("No photo yet", useUnmergedTree = true).assertCountEquals(3)
+    }
+
+    @Test
     fun `a type filters by that type and drops the chosen size`() {
         show(catalogue().copy(filters = Filters(sizes = listOf("S"))))
         // The tiles name their type too; the chip is the one that can be chosen.
@@ -66,6 +73,25 @@ class CatalogueScreenTest {
         rule.onNodeWithContentDescription("Remove filter: In stock").performClick()
         rule.onNodeWithText("Clear filters").performClick()
         assertEquals(listOf(Filters(category = "city"), Filters()), filtered)
+    }
+
+    @Test
+    fun `typed words narrow the list and can be cleared, and clearing the filters keeps them`() {
+        show(catalogue().copy(filters = Filters(inStock = true, query = "road")))
+        rule.onNodeWithText("1 bike").assertIsDisplayed()
+        rule.onNodeWithText("Sample City 3").assertDoesNotExist()
+        rule.onNodeWithText("Search by name or maker").performTextInput("x")
+        rule.onNodeWithContentDescription("Clear the search").performClick()
+        rule.onNodeWithText("Clear filters").performClick()
+        assertEquals(listOf("", "road"), filtered.drop(1).map { it.query })
+        assertTrue("x" in filtered.first().query)
+    }
+
+    @Test
+    fun `gear is counted as products`() {
+        show(catalogue().copy(gear = true))
+        rule.onNodeWithText("Gear").assertIsDisplayed()
+        rule.onNodeWithText("3 products").assertIsDisplayed()
     }
 
     @Test

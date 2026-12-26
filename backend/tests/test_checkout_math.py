@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -100,3 +100,16 @@ def test_full_discount_covers_per_unit_usd_rounding() -> None:
     rate = ExchangeRate(vnd_per_usd=Decimal(25_000))
     assert discount_total(terms, now, 126_250, 510, rate)[0] == 510
     assert discount_total(terms, now, 126_250, 126_250, None)[0] == 126_250
+
+
+def test_a_code_with_an_end_date_works_until_its_end() -> None:
+    start, second = datetime(2026, 12, 1, tzinfo=UTC), timedelta(seconds=1)
+    end = start + timedelta(days=30)
+    code = DiscountCode(code="XMAS", kind="percent", value=1_000, revision=1)
+    code.active, code.starts_at, code.ends_at = True, start, end
+    terms = DiscountTerms(DiscountPolicy(cap_bps=10_000), [code])
+    for now in (start, end - second):
+        assert discount_total(terms, now, 100_000, 100_000, None)[0] == 10_000
+    for now in (start - second, end):
+        with pytest.raises(HTTPException):
+            discount_total(terms, now, 100_000, 100_000, None)

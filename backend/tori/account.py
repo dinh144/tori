@@ -1,4 +1,5 @@
 import secrets
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -13,10 +14,12 @@ from tori.auth import (
     failure_key,
     issue_session,
     oauth_headers,
+    password_request,
     passwords,
     rate_limit,
     register_oauth_identity,
     require_origin,
+    session_cookie,
     social_signup_cookie,
     token_hash,
 )
@@ -124,7 +127,9 @@ def confirm_social_signup(
         token_hash(browser_token), pending.browser_token_hash
     ):
         raise HTTPException(409, detail={"code": "other_browser"})
-    user = register_oauth_identity(db, pending.provider, pending.subject, proof.email)
+    user = register_oauth_identity(
+        db, pending.provider, pending.subject, normalize_email(proof.email)
+    )
     if user is None:
         # Same answer as an old link: the address may belong to an account by now.
         raise invalid_proof()
@@ -147,15 +152,24 @@ def signup(
     return {"accepted": True}
 
 
+async def proof_request(
+    data: PasswordProof, request: Request
+) -> AsyncIterator[PasswordProof]:
+    async with password_request(lambda db: rate_limit(db, request)):
+        yield data
+
+
+LimitedProof = Annotated[PasswordProof, Depends(proof_request, scope="function")]
+
+
 @router.post("/auth/email/verify", status_code=204)
-def verify(data: PasswordProof, request: Request, db: Database) -> Response:
-    rate_limit(db, request)
+def verify(data: LimitedProof, db: Database) -> Response:
     with db.begin():
         proof = lock_proof(db, data, "verify")
         user_id = db.scalar(
             insert(User)
             .values(
-                email=proof.email,
+                email=normalize_email(proof.email),
                 email_verified_at=func.clock_timestamp(),
                 password_hash=passwords.hash(data.password.get_secret_value()),
             )
@@ -202,20 +216,26 @@ def set_password(db: Session, user: User, data: NewPassword) -> None:
 
 
 @router.post("/auth/email/reset", status_code=204)
-def reset(data: PasswordProof, request: Request, db: Database) -> Response:
-    rate_limit(db, request)
+def reset(data: LimitedProof, request: Request, db: Database) -> Response:
     candidate = db.scalar(proof_query(data, "reset"))
     if candidate is None or candidate.user_id is None:
         raise invalid_proof()
     user = db.get(User, candidate.user_id, with_for_update=True)
     proof = lock_proof(db, data, "reset")
-    if user is None or not user.active or user.email.lower() != proof.email:
+    email = normalize_email(proof.email)
+    if user is None or not user.active or normalize_email(user.email) != email:
         raise invalid_proof()
     set_password(db, user, data)
     user.email_verified_at = user.email_verified_at or func.clock_timestamp()
-    db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    # issue_session ends the one in this browser.
+    here = token_hash(request.cookies.get(session_cookie, ""))
+    db.execute(
+        delete(LoginSession).where(
+            LoginSession.user_id == user.id, LoginSession.token_hash != here
+        )
+    )
     # The owner proved the mailbox: guesses no longer lock them out.
-    db.execute(delete(LoginLimit).where(LoginLimit.client == failure_key(proof.email)))
+    db.execute(delete(LoginLimit).where(LoginLimit.client == failure_key(email)))
     # Signed in at once, so guesses that go on cannot lock them out again first.
     response = Response(status_code=204)
     issue_session(db, request, response, user, proved=True)

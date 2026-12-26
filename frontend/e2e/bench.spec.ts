@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { painted } from "./painted";
 test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
 for (const colorScheme of ["light", "dark"] as const) {
@@ -16,16 +17,16 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.locator(".bench-intro .eyebrow")).toContainText("Giant Escape Disc 2");
       const verdict = page.getByTestId("bench-verdict");
       const total = await page.getByTestId("bench-total").innerText();
-      const fender = page.getByRole("button", { name: "Chắn bùn", exact: true });
+      const fender = page.getByRole("button", { name: /^Giant Escape Fender Set/ });
       await fender.focus();
       await page.keyboard.press("Enter");
       await expect(fender).toHaveAttribute("aria-pressed", "true");
       await expect(verdict).toContainText("Hợp theo thông số, cần kiểm tra tại cửa hàng · Giant Escape Fender Set");
       await expect(page.getByTestId("bench-total")).not.toHaveText(total);
-      await page.getByRole("button", { name: "Chân chống", exact: true }).click();
+      await page.getByRole("button", { name: /^Jett Alloy Rear Kickstand/ }).click();
       await expect(verdict).toContainText("Hợp theo thông số, cần kiểm tra tại cửa hàng · Jett Alloy Rear Kickstand");
-      // The rack is not stated on this frame, so its hotspot is no toggle.
-      const rack = page.getByRole("button", { name: "Baga sau", exact: true });
+      // The rack is not stated on this frame, so its button is no toggle.
+      const rack = page.getByRole("button", { name: /^Jett Alloy Rear Rack/ });
       await rack.click();
       await expect(verdict).toContainText("Chưa rõ");
       await expect(rack).not.toHaveAttribute("aria-pressed");
@@ -52,8 +53,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       });
       await page.goto("/bench");
       await page.getByLabel("Xe của bạn").selectOption({ label: "Giant Escape Disc 2" });
-      await page.getByRole("button", { name: "Chắn bùn", exact: true }).click();
-      await page.getByRole("button", { name: "Chân chống", exact: true }).click();
+      await page.getByRole("button", { name: /^Giant Escape Fender Set/ }).click();
+      await page.getByRole("button", { name: /^Jett Alloy Rear Kickstand/ }).click();
       await page.getByRole("button", { name: "Vào giỏ" }).click();
       await expect(page.getByRole("alert").filter({ hasText: "1/2 món đã có trong giỏ; các món còn lại chưa thêm được." })).toBeVisible();
       await expect(page.locator(".cart-trigger")).toHaveAccessibleName("Giỏ hàng (1)");
@@ -316,6 +317,7 @@ test("keeps the light opening headline at 3:1 in rendered frames", async ({ page
   const screenshot = async () => (await page.screenshot({ clip })).toString("base64");
   const frames = [0, 250, 500, 750, 1000, 1250, 1287, 1288, 1300, 1350, 1400, 1500, 1600,
     1700, 1800, 1900, 2000, 2100, 2200, 2299, 2300];
+  await painted(page);
 
   for (const time of frames) {
     await page.evaluate((time) => {
@@ -369,4 +371,26 @@ test("keeps the light opening headline at 3:1 in rendered frames", async ({ page
     }, { foreground, background, clip });
     expect(ratio, "Rendered headline contrast at " + time + " ms").toBeGreaterThanOrEqual(3);
   }
+});
+
+for (const vi of [true, false]) test(`shows the photo of the chosen bike instead of the drawing in ${vi ? "vi" : "en"}`, async ({ page }) => {
+  await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), vi ? "vi" : "en");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bench");
+  const drawing = page.getByRole("img", { name: vi ? "Hình minh họa xe đạp" : "Bicycle illustration" });
+  const bikes = page.getByLabel(vi ? "Xe của bạn" : "Your bike");
+  await expect(drawing).toBeVisible();
+  for (const [slug, name] of [["giant-escape-disc-2", /^Giant Escape Disc 2/], ["brompton-g-line-8-speed", /^Brompton G Line/]] as const) {
+    await bikes.selectOption(slug);
+    const photo = page.locator(".bench-stage").getByRole("img", { name });
+    await expect(photo).toBeInViewport({ ratio: .99 });
+    await expect(drawing).toHaveCount(0);
+    await expect(page.locator(".bench-point")).toHaveCount(0);
+    await expect(page.getByText(vi ? "Hình minh họa, không phải xe đã chọn" : "Illustration, not the chosen bike")).toHaveCount(0);
+    await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`${slug}.png`) });
+  }
+  await bikes.selectOption("trek-fx-2-gen-4");
+  await expect(drawing).toBeVisible();
+  await expect(page.locator(".bench-point button").first()).toBeVisible();
 });

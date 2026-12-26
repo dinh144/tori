@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import audit_change, changed, fields, named
 from tori.auth import current_user, require_origin
 from tori.checkout import conflict, lock_login_user
 from tori.db import Database
@@ -214,7 +214,16 @@ def manage(db: Database) -> list[Item]:
 def create(data: Words, db: Database, user: Admin) -> Item:
     item = LaunchItem(id=uuid4(), **data.model_dump())
     db.add(item)
-    audit_change(db, user.id, "launch.create", subject_id=item.id)
+    audit_change(
+        db,
+        user.id,
+        "launch.create",
+        subject_id=item.id,
+        target=named(item),
+        changes=changed(
+            None, fields(item, "name_vi", "name_en", "intro_vi", "intro_en")
+        ),
+    )
     db.commit()
     return view(item, 0, database_time(db))
 
@@ -226,7 +235,14 @@ def open_voting(item_id: UUID, db: Database, user: Admin) -> Item:
         raise conflict("launch_item_changed")
     now = database_time(db)
     item.opened_at, item.closes_at = now, now + open_for
-    audit_change(db, user.id, "launch.open", subject_id=item.id)
+    audit_change(
+        db,
+        user.id,
+        "launch.open",
+        subject_id=item.id,
+        target=named(item),
+        changes=changed(None, fields(item, "closes_at")),
+    )
     db.commit()
     return view(item, count(db, item_id), now)
 
@@ -238,7 +254,23 @@ def close_voting(item_id: UUID, data: Closing, db: Database, user: Admin) -> Ite
         raise conflict("launch_item_changed")
     for name, value in data.model_dump().items():
         setattr(item, name, value)
-    audit_change(db, user.id, "launch.close", subject_id=item.id)
+    audit_change(
+        db,
+        user.id,
+        "launch.close",
+        subject_id=item.id,
+        target=named(item),
+        changes=changed(
+            None,
+            {
+                "outcome": item.outcome,
+                # Shown to everyone on the voting page.
+                "reason": {"vi": data.reason_vi, "en": data.reason_en}
+                if data.reason_vi
+                else None,
+            },
+        ),
+    )
     db.commit()
     return view(item, count(db, item_id), database_time(db))
 
@@ -253,7 +285,9 @@ def store_photo(db: Session, item_id: UUID, user_id: UUID, content: bytes) -> It
             if item.outcome is not None:
                 raise conflict("launch_item_changed")
             earlier, item.photo_id = item.photo_id, photo_id
-            audit_change(db, user_id, "launch.photo", subject_id=item_id)
+            audit_change(
+                db, user_id, "launch.photo", subject_id=item_id, target=named(item)
+            )
             db.flush()
             # The file comes first: a photo without a row harms nobody.
             os.link(made, root / made.name)

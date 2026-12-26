@@ -1,11 +1,11 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete, func, or_, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -14,21 +14,28 @@ from tori.account_security import require_recent_sign_in
 from tori.aftercare import lock_fulfilments, received_units
 from tori.auth import count_attempt
 from tori.checkout import conflict, lock_login_user
-from tori.db import Database
+from tori.db import Database, LongDatabase
 from tori.fulfilment import mutation, owner_order, staff_user
-from tori.models import Order, OrderClaim, OrderUnit, ReturnClaim, ReturnPhoto
+from tori.models import (
+    Order,
+    OrderClaim,
+    OrderUnit,
+    ReturnClaim,
+    ReturnPhoto,
+    WarrantyRequest,
+)
 from tori.order_access import lock_photo_limit
 from tori.orders import lock_units
 from tori.product_photos import read_body, reencode
 from tori.rates import database_time
-from tori.staff_desk import claim_scope
+from tori.staff_desk import claim_scope, warranty_scope
 
 router = APIRouter()
 # Per person in `kept_for`, files that could not be read included.
 max_uploads = 20
 # There is one decoder: nobody may keep it busy with a loop. A request takes 3 photos.
 uploads_per_minute = 6
-# A photo that no return request uses is removed after this time.
+# A photo that no request uses is removed after this time.
 kept_for = timedelta(hours=24)
 
 
@@ -47,28 +54,35 @@ def start_upload(db: Session, order_id: UUID, request: Request) -> UUID:
             raise conflict("units_not_returnable")
         claim = db.get(OrderClaim, order.id)
         owner_id = claim.user_id if claim is not None else order.principal
-        # The order is locked, but the limit covers every order of the person.
-        lock_photo_limit(db, owner_id)
-        now = database_time(db)
-        recent = db.scalar(
-            select(func.count())
-            .select_from(ReturnPhoto)
-            .where(
-                ReturnPhoto.owner_id == owner_id,
-                ReturnPhoto.created_at > now - kept_for,
-            )
+        photo = ReturnPhoto(
+            order_id=order.id, owner_id=owner_id, created_at=count_upload(db, owner_id)
         )
-        if (recent or 0) >= max_uploads:
-            raise HTTPException(
-                429, {"code": "photo_limit"}, {"Retry-After": str(24 * 60 * 60)}
-            )
-        minute = now.replace(second=0, microsecond=0)
-        if count_attempt(db, f"photo:{owner_id}", minute) > uploads_per_minute:
-            raise HTTPException(429, {"code": "photo_rate"}, {"Retry-After": "60"})
-        photo = ReturnPhoto(order_id=order.id, owner_id=owner_id, created_at=now)
         db.add(photo)
         db.flush()
         return photo.id
+
+
+def count_upload(db: Session, owner_id: UUID) -> datetime:
+    """Every photo of a person counts, for returns, warranty and trade-ins alike."""
+    # The caller may hold one order, but the limit covers all of the person.
+    lock_photo_limit(db, owner_id)
+    now = database_time(db)
+    recent = db.scalar(
+        select(func.count())
+        .select_from(ReturnPhoto)
+        .where(
+            ReturnPhoto.owner_id == owner_id,
+            ReturnPhoto.created_at > now - kept_for,
+        )
+    )
+    if (recent or 0) >= max_uploads:
+        raise HTTPException(
+            429, {"code": "photo_limit"}, {"Retry-After": str(24 * 60 * 60)}
+        )
+    minute = now.replace(second=0, microsecond=0)
+    if count_attempt(db, f"photo:{owner_id}", minute) > uploads_per_minute:
+        raise HTTPException(429, {"code": "photo_rate"}, {"Retry-After": "60"})
+    return now
 
 
 def finish_upload(db: Session, photo_id: UUID, content: bytes) -> None:
@@ -89,7 +103,7 @@ def finish_upload(db: Session, photo_id: UUID, content: bytes) -> None:
 
 
 @router.post("/orders/{order_id}/return-photos", status_code=201, dependencies=mutation)
-async def upload(order_id: UUID, request: Request, db: Database) -> PhotoReference:
+async def upload(order_id: UUID, request: Request, db: LongDatabase) -> PhotoReference:
     # The row comes first, so that every attempt counts towards the limit.
     photo_id = await run_in_threadpool(start_upload, db, order_id, request)
     content = await read_body(request)
@@ -140,15 +154,23 @@ def staff_photo(
 ) -> Response:
     with db.begin():
         actor = staff_user(request, db)
-        query = (
-            select(ReturnPhoto.content)
-            .join(ReturnClaim, ReturnClaim.id == ReturnPhoto.claim_id)
-            .join(OrderUnit, OrderUnit.id == ReturnClaim.unit_id)
-            .where(ReturnPhoto.id == photo_id, ReturnPhoto.order_id == order_id)
-        )
+        claims = select(ReturnClaim.id).join(OrderUnit)
+        warranties = select(WarrantyRequest.id).join(OrderUnit)
         if actor.store_id is not None:
-            query = query.where(claim_scope(actor.store_id))
-        return photo_response(db.scalar(query))
+            claims = claims.where(claim_scope(actor.store_id))
+            warranties = warranties.where(warranty_scope(actor.store_id))
+        return photo_response(
+            db.scalar(
+                select(ReturnPhoto.content).where(
+                    ReturnPhoto.id == photo_id,
+                    ReturnPhoto.order_id == order_id,
+                    or_(
+                        ReturnPhoto.claim_id.in_(claims),
+                        ReturnPhoto.warranty_id.in_(warranties),
+                    ),
+                )
+            )
+        )
 
 
 def drop_left_photos(engine: Engine) -> None:
@@ -156,6 +178,8 @@ def drop_left_photos(engine: Engine) -> None:
         db.execute(
             delete(ReturnPhoto).where(
                 ReturnPhoto.claim_id.is_(None),
+                ReturnPhoto.trade_in_id.is_(None),
+                ReturnPhoto.warranty_id.is_(None),
                 ReturnPhoto.created_at < func.clock_timestamp() - kept_for,
             )
         )

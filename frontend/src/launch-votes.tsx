@@ -17,7 +17,7 @@ type MyVotes = { verified: boolean; items: string[] };
 export function voteState({ state, closes_at }: VoteItem, locale: Locale): string {
   const vi = locale === "vi";
   if (state === "open") {
-    const end = new Date(closes_at!).toLocaleString(locale, { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
+    const end = new Date(closes_at!).toLocaleString(vi ? "vi-VN" : "en-US", { day: "numeric", month: vi ? "numeric" : "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
     return vi ? `Bầu đến ${end}` : `Vote until ${end}`;
   }
   return {

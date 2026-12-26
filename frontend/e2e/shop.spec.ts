@@ -1,10 +1,142 @@
 import { expect, test } from "@playwright/test";
 import { expectDrawn } from "./model-drawn";
+import { painted } from "./painted";
 
 test.beforeEach(async ({ page, baseURL }) => {
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
 });
+
+test("sorts catalogue prices and restores the choice from the address", async ({ page, isMobile }) => {
+  await page.goto("/bikes");
+  const open = async () => {
+    if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+  };
+  await open();
+  const sort = (isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page)
+    .getByRole("combobox", { name: "Sắp xếp" });
+  await sort.selectOption("price_desc");
+  await expect(page).toHaveURL(/sort=price_desc/);
+  if (isMobile) await page.getByRole("button", { name: /Xem xe/ }).click();
+  await page.reload();
+  await open();
+  await expect(sort).toHaveValue("price_desc");
+  await sort.selectOption("price_asc");
+  await expect(page).toHaveURL(/sort=price_asc/);
+  await sort.selectOption("default");
+  await expect(page).not.toHaveURL(/sort=/);
+  const filters = isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page;
+  await filters.getByRole("textbox", { name: "Giá tối đa (VND)" }).fill("1");
+  if (isMobile) await filters.getByRole("button", { name: /Xem xe/ }).click();
+  const empty = page.getByRole("region", { name: "Không có xe phù hợp." });
+  await expect(empty).toBeVisible();
+  await expect(empty.getByText(/Đang lọc theo.*Đến/)).toBeVisible();
+  await empty.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await expect(page).not.toHaveURL(/max_price_vnd=/);
+  await expect(page.getByRole("heading", { name: "Giant Escape Disc 2" })).toBeVisible();
+});
+
+
+for (const locale of ["vi", "en"] as const) {
+  test(`renders sorted catalogue prices and empty filters in ${locale}`, async ({ page, isMobile }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+
+    try {
+      // Keep real API sorting; supply a fixed USD conversion without a live rate feed.
+      if (locale === "en") await page.route("**/api/bikes?*", async (route) => {
+        const response = await route.fetch();
+        const rows = await response.json();
+        await route.fulfill({ response, json: rows.map((row: { from_price_vnd: number | null }) => ({
+          ...row, from_price_usd_minor: row.from_price_vnd === null ? null : Math.round(row.from_price_vnd / 250),
+        })) });
+      });
+
+      await page.goto("/bikes");
+      const vi = locale === "vi";
+      const filterName = vi ? "Bộ lọc" : "Filters";
+
+      const open = async () => {
+        if (isMobile) await page.getByRole("button", { name: new RegExp(`^${filterName}`) }).click();
+      };
+
+      const filters = isMobile ? page.getByRole("dialog", { name: filterName }) : page;
+
+      for (const direction of ["price_desc", "price_asc"] as const) {
+        await open();
+        await filters.getByRole("combobox", { name: vi ? "Sắp xếp" : "Sort by" }).selectOption(direction);
+
+        if (isMobile) await filters.getByRole("button", { name: vi ? /Xem xe/ : /Show bikes/ }).click();
+
+        await expect(page).toHaveURL(new RegExp(`sort=${direction}`));
+
+        const list = page.locator("ul.shop-list:not([aria-hidden])");
+        await expect(list).toBeVisible();
+        await expect(list).not.toHaveAttribute("aria-busy", "true");
+
+        const prices = list.locator(".shop-tile > strong");
+
+        await expect.poll(async () => {
+          const values = (await prices.allTextContents())
+            .filter((text) => /[0-9]/.test(text))
+            .map((text) => Number(text.replace(/[^0-9]/g, "")));
+
+          return values.length > 1 &&
+            values.some((value) => value !== values[0]) &&
+            values.every((value, index) =>
+              index === 0 ||
+              (direction === "price_asc"
+                ? value >= values[index - 1]
+                : value <= values[index - 1])
+            );
+        }).toBe(true);
+
+        await page.reload();
+        await open();
+
+        await expect(
+          filters.getByRole("combobox", { name: vi ? "Sắp xếp" : "Sort by" })
+        ).toHaveValue(direction);
+
+        if (isMobile) await filters.getByRole("button", { name: vi ? /Xem xe/ : /Show bikes/ }).click();
+
+        await expect(list).toBeVisible();
+        await expect(list).not.toHaveAttribute("aria-busy", "true");
+        await expect(prices.first()).toBeVisible();
+      }
+
+      await open();
+
+      await filters.getByRole("textbox", {
+        name: vi ? "Giá tối đa (VND)" : "Maximum price (VND)",
+      }).fill("1");
+
+      if (isMobile) await filters.getByRole("button", { name: vi ? /Xem xe/ : /Show bikes/ }).click();
+
+      const empty = page.getByRole("region", {
+        name: vi ? "Không có xe phù hợp." : "No matching bikes.",
+      });
+
+      await expect(
+        empty.getByText(vi ? /Đang lọc theo.*Đến/ : /Current filters.*Up to/)
+      ).toBeVisible();
+
+      await empty.getByRole("button", {
+        name: vi ? "Xóa bộ lọc" : "Clear filters",
+      }).click();
+
+      await expect(page).not.toHaveURL(/max_price_vnd=|sort=/);
+
+      const restoredList = page.locator("ul.shop-list:not([aria-hidden])");
+      await expect(restoredList).toBeVisible();
+      await expect(restoredList).not.toHaveAttribute("aria-busy", "true");
+      await expect(restoredList.locator(".shop-tile").first()).toBeVisible();
+    } finally {
+      if (locale === "en") {
+        await page.unrouteAll({ behavior: "wait" });
+      }
+    }
+  });
+}
 
 test("the list and a bike's page load the first photo before everything else", async ({ page, isMobile }) => {
   const asked: string[] = [];
@@ -19,8 +151,8 @@ test("the list and a bike's page load the first photo before everything else", a
   await expect(wheel).toHaveCount(7);
   if (isMobile) for (const photo of await wheel.all()) await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.currentSrc)).toContain("-280.webp");
   await page.waitForLoadState("networkidle");
-  // Once early for the list itself, once for the filters.
-  expect(times("/api/bikes")).toBe(2);
+  // Once, early: the filters take their sizes from the same answer.
+  expect(times("/api/bikes")).toBe(1);
   // The Vietnamese files hold every Vietnamese letter and ₫.
   expect(asked.filter((path) => path.includes("-latin-ext-"))).toEqual([]);
   expect(asked.some((path) => /be-vietnam-pro-vietnamese-400/.test(path))).toBe(true);
@@ -62,11 +194,11 @@ test("shop, product, home and cart pages load photos from our own server only", 
 test("labels converted cart prices as estimates before checkout", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
   await page.route("**/api/cart", (route) => route.fulfill({ json: {
-    checkout_id: "fixture", revision: 2, services: [], usd_rate: { source: "Fixture", effective_on: "2026-12-20" },
+    checkout_id: "fixture", revision: 2, services: [], usd_rate: { source: "Fixture", effective_on: "2026-12-20", vnd_per_usd: "25000" },
     lines: [{ sku: "TORI-WAHOO-RPM-CADENCE-SENSOR-1", quantity: 1, name_en: "Wahoo RPM Cadence Sensor", unit_vnd: 1100000, unit_usd_minor: 4400, options: {}, stock: [{ store_id: 1, available: 1 }] }],
   } }));
   await page.goto("/cart");
-  await expect(page.getByText(/USD prices are estimates.*Fixture.*2026-12-20/)).toBeVisible();
+  await expect(page.getByText(/USD prices are estimates.*Fixture.*Dec 20, 2026/)).toBeVisible();
 });
 
 test("finds a bike from home, filters the catalogue and compares two bikes", async ({ page, isMobile }) => {
@@ -138,7 +270,7 @@ test("gets a fit result and switches from Vietnamese VND to English USD", async 
   await model.focus();
   await page.keyboard.press("ArrowDown");
   await expect(model).toHaveValue("city");
-  const height = page.getByRole("spinbutton", { name: "Chiều cao (cm)" });
+  const height = page.getByRole("textbox", { name: "Chiều cao (cm)" });
   await page.keyboard.press("Tab");
   await expect(height).toBeFocused();
   await height.fill("170");
@@ -306,6 +438,7 @@ for (const theme of ["light", "dark"] as const) {
       })).toBe(true);
       if (screenshotDir) {
         await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+        await painted(page);
         await page.screenshot({ path: `${screenshotDir}/${name}-${viewport?.width}-${theme}.png`, animations: "disabled" });
       }
     }
@@ -507,7 +640,7 @@ test("shows price, stock, terms and a whole buy button in the first view", async
   await expect(page.getByText(/trả hàng trong 7 ngày sau ngày nhận/)).toBeVisible();
   await expect(page.locator("article a[href='/support']")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Bên trong chiếc xe." })).toBeVisible();
-  await expect(page.getByText("Phanh", { exact: true })).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: /^Phanh$/ })).toBeVisible();
   await expect(page.getByText("Phụ tùng và dịch vụ")).toHaveCount(0);
 });
 
@@ -515,7 +648,7 @@ test("compares the main parts, then only the differences, then every maker's row
   await page.goto("/compare?bike=trek-fx-2-gen-4&bike=giant-escape-disc-2");
   const table = page.getByRole("table", { name: "So sánh xe đạp." });
   await expect(table.getByRole("row", { name: /^Bộ đề Shimano CUES U4000 Shimano CUES U3020$/ })).toBeVisible();
-  await expect(table.getByRole("row", { name: /^Lốp Hãng chưa ghi/ })).toBeVisible();
+  await expect(table.getByRole("row", { name: /^Lốp Bontrager H2 Comp, .* Giant S-X2,/ })).toBeVisible();
   await expect(table.getByRole("row", { name: /^Loại xe/ })).toBeVisible();
   const rows = await table.getByRole("row").count();
   const differences = page.getByRole("switch", { name: "Chỉ hiện điểm khác" });
@@ -526,12 +659,13 @@ test("compares the main parts, then only the differences, then every maker's row
   await differences.click();
   await page.getByRole("switch", { name: "Hiện mọi thông số của hãng" }).click();
   await expect.poll(() => table.getByRole("row").count()).toBeGreaterThan(rows + 5);
+  await expect(table.getByRole("row", { name: /Hãng chưa ghi/ }).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
 test("shows both sizes when a height falls in two, and leads to the bikes", async ({ page }) => {
   await page.goto("/fit");
-  const height = page.getByRole("spinbutton", { name: "Chiều cao (cm)" });
+  const height = page.getByRole("textbox", { name: "Chiều cao (cm)" });
   await height.fill("173");
   await page.keyboard.press("Enter");
   await expect(page.getByText("S · M", { exact: true })).toBeVisible();
@@ -541,4 +675,23 @@ test("shows both sizes when a height falls in two, and leads to the bikes", asyn
   await page.keyboard.press("Enter");
   await expect(page.getByText("Chiều cao nằm ngoài khoảng công bố của mẫu này.")).toBeVisible();
   await expect(page.getByText("Cỡ của bạn")).toHaveCount(0);
+});
+
+for (const vi of [true, false]) test(`reads a height in metres and says when it cannot in ${vi ? "vi" : "en"}`, async ({ page }) => {
+  await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), vi ? "vi" : "en");
+  await page.goto("/fit");
+  const height = page.getByLabel(vi ? "Chiều cao (cm)" : "Height (cm)");
+  for (const text of ["1.7", "1,7", "1m70"]) {
+    await height.fill("");
+    await height.pressSequentially(text);
+    await height.press("Enter");
+    await expect(page.getByText("170 cm", { exact: true })).toBeVisible();
+  }
+  for (const text of ["tall", "5.7", "5,7"]) {
+    await height.fill(text);
+    await expect(height).toHaveAccessibleDescription("");
+    await height.press("Enter");
+    await expect(height).toHaveAccessibleDescription(vi ? "Hãy nhập chiều cao bằng cm, ví dụ 170." : "Enter your height in cm, for example 170.");
+  }
+  await page.screenshot({ path: test.info().outputPath("height.png") });
 });

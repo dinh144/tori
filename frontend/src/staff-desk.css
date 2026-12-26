@@ -25,3 +25,362 @@
 .staff-actions input, .staff-actions select {
   max-width: 100%;
 }
+
+.staff-knowledge section { display: grid; gap: 1rem; margin-top: 1.5rem; }
+.staff-knowledge :is(h1, h2, h3, p, blockquote) { margin: 0; max-width: 75ch; }
+.staff-knowledge article { display: grid; gap: .75rem; }
+.staff-knowledge small { color: var(--muted); }
+.staff-knowledge blockquote { display: grid; gap: .35rem; padding-left: 1rem; border-left: 3px solid var(--line); color: var(--muted); }
+.staff-knowledge summary { cursor: pointer; font-weight: 600; }
+.staff-knowledge summary small { margin-left: .5rem; font-weight: 400; }
+.staff-knowledge details > :is(form, p) { margin-top: 1rem; }
+.staff-knowledge fieldset { display: grid; gap: .5rem; max-width: 48rem; }
+.staff-knowledge .staff-actions { margin-block: 0; }
+.staff-knowledge .staff-actions label { flex: 1 1 16rem; max-width: 28rem; margin: 0; }
+
+.service-panels {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.service-panels > .admin-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.staff-actions label.service-checkbox {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: end;
+  min-height: 2.5rem;
+  cursor: pointer;
+}
+
+.staff-actions label.service-checkbox input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
+.service-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: 0.75rem;
+}
+
+.service-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.service-table th {
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  font-size: 0.85rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.service-table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  vertical-align: middle;
+}
+
+.service-table .is-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.service-table .is-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.service-table-action-group {
+  display: inline-flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.service-table-name {
+  font-weight: 500;
+}
+
+.service-table-sub {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.service-table-edit-cell {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+.service-table-notice-cell {
+  padding-top: 0.35rem;
+}
+
+.service-table-notice-cell .notice {
+  margin: 0;
+}
+
+.service-badge {
+  display: inline-block;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: var(--muted);
+}
+
+.service-badge[data-active="true"] {
+  border-color: color-mix(in srgb, var(--inverse) 55%, transparent);
+  background: color-mix(in srgb, var(--inverse) 14%, transparent);
+  color: inherit;
+}
+
+@media (min-width: 769px) {
+  .service-table {
+    min-width: 44rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .service-table,
+  .service-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .service-table thead {
+    display: none;
+  }
+
+  .service-table tr[data-service-row] {
+    display: grid;
+    gap: 0.45rem;
+    padding: 0.85rem 0;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  }
+
+  .service-table tr[data-service-row] td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .service-table tr[data-service-row] td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.8rem;
+    color: var(--muted);
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .service-table tr[data-service-row] td.is-actions {
+    justify-content: flex-start;
+    padding-top: 0.35rem;
+  }
+
+  .service-table tr[data-service-row] td.is-actions::before {
+    display: none;
+  }
+
+  .service-table-action-group {
+    justify-content: flex-start;
+  }
+
+  .service-table tr[data-service-edit],
+  .service-table tr[data-service-notice] {
+    display: block;
+    width: 100%;
+  }
+
+  .service-table tr[data-service-edit] td,
+  .service-table tr[data-service-notice] td {
+    display: block;
+    width: 100%;
+    padding: 0.75rem;
+  }
+}
+
+.catalog-tabs,
+.catalog-badges,
+.catalog-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.catalog-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.catalog-form-grid,
+.catalog-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.catalog-coords-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.catalog-check,
+.admin-panel .catalog-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0;
+  min-height: 2.5rem;
+  cursor: pointer;
+}
+
+.catalog-check input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
+.catalog-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.catalog-chip button {
+  min-height: 0;
+  padding: 0 0.2rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.size-bar-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.size-bar {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.size-bar-seg {
+  display: grid;
+  place-items: center;
+  gap: 0.1rem;
+  min-width: 3.5rem;
+  padding: 0.5rem 0.4rem;
+  background: color-mix(in srgb, var(--inverse) 14%, var(--surface));
+  color: var(--text);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.size-bar-seg:nth-child(even) {
+  background: color-mix(in srgb, var(--inverse) 22%, var(--surface));
+}
+
+.size-rules-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.size-rule-row {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(6rem, 1fr) minmax(6rem, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.size-rule-row label {
+  margin-bottom: 0;
+}
+
+.hotspot-part-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  margin-top: 0.5rem;
+}
+
+.hotspot-item {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.85rem;
+  background: var(--surface);
+}
+
+.hotspot-preview-stage {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  height: min(26rem, 60vh);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.hotspot-preview-stage .model {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.evidence-details {
+  margin-block: 0.5rem;
+}
+
+.evidence-details pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 0.8rem;
+}
+
+@media (max-width: 640px) {
+  .size-rule-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .catalog-coords-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

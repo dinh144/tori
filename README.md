@@ -2,19 +2,65 @@
 
 Tori is a bilingual bicycle shop built with FastAPI, PostgreSQL and React.
 
-Use Python 3.12, uv, Node.js 24, pnpm 12 and Docker Compose.
+Use Python 3.12 (uv downloads it), [uv](https://docs.astral.sh/uv/getting-started/installation/),
+Node.js 24 or newer, pnpm 12 (`npm install -g pnpm@12.30.1`) and Docker Compose, with
+Docker running. On Windows, type the commands in Git Bash. The same steps in Vietnamese
+are in [CONTRIBUTING.md](CONTRIBUTING.md#cài-lần-đầu).
 
-```sh
-cp .env.example .env
-docker compose up -d --wait
-set -a
-. ./.env
-set +a
-(cd backend && uv run --locked alembic upgrade head)
-(cd backend && uv run --locked uvicorn tori.main:app --reload --no-access-log)
-```
+1. In the folder of the repository, copy the settings:
 
-In another terminal, run `cd frontend && pnpm install --frozen-lockfile && pnpm dev`.
+   ```sh
+   cp .env.example .env
+   ```
+
+2. Open `.env` and choose the three `TORI_DEMO_…_PASSWORD` values: 12 or more letters and
+   digits, no spaces or signs, because the shell reads this file. They become the
+   passwords of the [demo accounts](#demo-data-and-accounts). Every key of an outside
+   service can stay empty.
+
+3. Start the database, create its tables, fill the shop and start the API. Keep this
+   terminal open:
+
+   ```sh
+   docker compose up -d --wait
+   set -a
+   . ./.env
+   set +a
+   (cd backend && uv run --locked alembic upgrade head)
+   (cd backend && uv run --locked python -m tori.demo)
+   (cd backend && uv run --locked uvicorn tori.main:app --reload --no-access-log)
+   ```
+
+4. In another terminal, in the folder of the repository, start the storefront. Vite reads
+   the Stripe key from the environment, so the settings are loaded here too:
+
+   ```sh
+   set -a
+   . ./.env
+   set +a
+   cd frontend
+   pnpm install --frozen-lockfile
+   pnpm dev
+   ```
+
+5. Open <http://localhost:5173>, not `127.0.0.1`: sign-in accepts only the address in
+   `APP_ORIGIN`. Staff pages are at `/admin` after signing in with a staff or admin account.
+   If port 5173 is busy, Vite opens the next one and sign-in fails there: stop the program
+   that uses 5173, then run `pnpm dev` again.
+
+If port 5432 is taken by another PostgreSQL, stop that one first. After a change to `.env`,
+load it again and restart both programs. `docker compose down` stops the database and keeps
+its data; `docker compose down --volumes` deletes the data for a fresh start.
+
+What works without any key: the catalogue, sign-in with the demo accounts, orders paid in
+cash on receipt (`TORI_CASH_ENABLED=1`, only for signed-in customers), the staff desk and
+written answers in place of the assistant. Not without keys: card payments, emails (so no new
+account can confirm its address), model answers, Google and Facebook sign-in. Uploading product
+photos needs ImageMagick and a folder, see [Uploaded product photos](#uploaded-product-photos).
+
+A script for showing the shop to an audience is in
+[docs/kich-ban-demo.md](docs/kich-ban-demo.md) (Vietnamese).
+
 Vite proxies `/api` to FastAPI. The health endpoint is `/api/health`.
 Keep Uvicorn access logging off and omit OAuth callback query strings from
 reverse-proxy access logs. They can contain authorization codes and state.
@@ -39,10 +85,15 @@ wrong: the mail stays pending and the worker exits with status 1. Database error
 are logged and waited out. Delivery is at-least-once: an accepted send with a lost
 response or interrupted acknowledgment can be retried.
 
-Order mails (ready to collect, shipped, delivered, withdrawn fit) go through the
-same outbox, in the language of the order. The worker checks the order again when
-it prepares each one and closes it without sending if it is no longer true or has
-waited more than 24 hours.
+Order mails (confirmed, ready to collect, shipped, delivered, missed visit, not
+delivered, back at the store, withdrawn fit, warranty answer) go through the same
+outbox, in the language of the order. The worker checks the order again when it prepares each one
+and closes it without sending if it is no longer true. All but the confirmation are
+also closed after waiting more than 24 hours.
+Account mails carry both languages. The mails that say the store answered a trade-in,
+a repair visit or a chat use the language of the newest order when there is one.
+
+## Demo data and accounts
 
 To make a migrated database ready for orders, run
 `uv run --locked python -m tori.demo` in `backend/` with `DATABASE_URL` exported.
@@ -52,6 +103,15 @@ hours. Everything except the catalogue facts is demonstration data, not live
 customer or store data. Running it again keeps existing rows and fills the
 following weeks. It stops without changes when the database has orders;
 `--allow-orders` adds the missing data anyway.
+
+For a staff desk with something to pick in a local demo, run it with `--activity` and
+then with `--desk-samples --local-only`: open returns, workshop visits and fit evidence
+that nobody measured. Never use the last one on a public shop, because it would tell
+customers that those parts fit; without `--local-only` it stops and changes nothing.
+`--activity` takes about a minute and prints many lines "Order confirmation dropped by
+the inbox cap"; they are expected. Run both before you place an order of your own: they
+stop when somebody else than the demo people has made an order, booking, chat or
+trade-in.
 
 The same command creates the demo accounts whose passwords (12 to 256
 characters) are in its environment. An existing account keeps its password.
@@ -86,7 +146,7 @@ answer that the shop has written and the products that the question names; the c
 filter and staff chat keep working. The admin assistant switch
 (`GET`/`PATCH /api/admin/assistant`) pauses new model requests.
 
-An answer is made in three steps, so that the model only has to write:
+An answer is made in four steps, so that the model only has to write:
 
 1. **Look up** (`assistant_shop.py`, `knowledge.py`). Code finds the products that a
    question names or points at ("this one", "the second one"), the goods of the kind it asks
@@ -113,6 +173,9 @@ An answer is made in three steps, so that the model only has to write:
    go. Of 240 sentences that a second reader wrote without seeing the code, it let 41 of the
    120 false ones pass and held 8 of the 120 true ones. Taste and general advice are not
    checked.
+4. **Learn** (`assistant_desk.py`). A question without a good answer waits at
+   `/admin/knowledge`. Staff write it in their own words for an answer in use, or write a new
+   answer, and the next customer who asks something close to it gets that answer.
 
 `data/assistant/answers.json` holds the written answers and `questions.txt` the ways in which
 people ask for them. `python -m tori.demo` loads both (`--answers-only` on a shop that has
@@ -142,7 +205,13 @@ as an amount; the panel asks people not to type private details.
 Conversation text is not logged. The last six answered turns (filtered question, checked
 answer, product slugs) are stored with the login or guest session, are filtered
 again on every read, and are deleted with that session or by "New chat". A guest conversation
-ends at sign-in and at sign-out: an answer that arrives later is dropped.
+ends at sign-in and at sign-out: an answer that arrives later is dropped. Only a question
+without a good answer is kept for staff, filtered in the same way, with the question before it
+and the answer that was given. It is deleted after 90 days, with the account, or by "New
+chat" before the visitor signs out or the guest session expires; the privacy page says so. Staff teach the assistant in their own words: an answer
+that repeats a customer's sentence of more than three words is refused, and none is copied.
+A changed or withdrawn answer also ends the stored turns of every chat, so that no open chat
+repeats it.
 
 The model can propose only an SKU that was read in this turn, after a message that asks to
 add or buy; the proposal still needs the customer's cart confirmation; there are no payment or
@@ -150,21 +219,28 @@ order action tools. A cart proposal needs a request that names the cart, or a si
 SKU.
 
 The model makes at most four calls per turn within 20 seconds. PostgreSQL
-reserves a conservative upper bound (US$0.048) for each turn and records the
-spend per shop day and month. An answer costs about US$0.001. There is no spending cap by
-default; an admin can set or remove a daily and a monthly cap, and switch the assistant off, at
-`/admin/assistant`. Each account or guest session gets 30 admitted turns a day,
-including timed-out and interrupted turns, and each network address can send 12
-questions a minute (`TORI_CHAT_PER_MINUTE`; raise it when a class shares one address). Complete
-calls settle from reported input, cache and output usage; interrupted calls without final usage
-are charged their reservation. Set a provider spending limit too if the same key is used
-outside Tori.
+reserves a conservative upper bound (US$0.036) for each turn, also for the calls after the
+first one, and records the spend per shop day and month. An answer costs about US$0.001. The
+caps are US$2 a day and US$20 a month until an admin changes them at `/admin/assistant`; an
+empty field there means no cap, and the same page switches the assistant off. Each account or
+guest session gets 30 admitted turns a day, including timed-out and interrupted turns. Each
+network address (an IPv6 /64 counts as one) can send 12 questions a minute
+(`TORI_CHAT_PER_MINUTE`) and gets 200 admitted turns a day (`TORI_CHAT_PER_DAY`); raise both
+when a class shares one address. One address can also book at most a quarter of the daily cap,
+so that it cannot use up the day for everyone else; only its first question is let in when a
+quarter is less than one reservation. The daily count holds a keyed hash of the address, never
+the address. Its key is random for each day, stays out of the backups, and is deleted with the
+counts when the day ends. Complete calls settle from reported input, cache and output usage;
+an interrupted call without final usage is charged the most that one call can cost (US$0.012),
+and the rest of the reservation is given back. Set a provider spending limit too if the same key
+is used outside Tori.
 
 Each turn records its result, tools, stop reasons, time, cost and thumbs up or
 down, and the kind of each held sentence, without the text or the person;
 admins see the newest 50 turns and how many answers were corrected this month.
-The first admitted turn of a day deletes turns older than 90 days, turn counts of
-past days, and expired guest sessions without a checkout, order or booking. A hash of
+Turns older than 90 days are deleted within a minute. The first admitted turn of a day
+deletes turn counts of past days, and expired guest sessions without a checkout, order or
+booking. A hash of
 the turn and its session lets only that session rate it. For staff
 help the panel shows the reason, the products, the customer's own last two
 questions and the last answer. Nothing is attached until the customer ticks the
@@ -197,7 +273,7 @@ stripe listen --forward-to http://127.0.0.1:8000/api/webhooks/stripe \
   --events checkout.session.completed,checkout.session.expired,payment_intent.succeeded,payment_intent.payment_failed,refund.created,refund.updated,refund.failed,charge.refunded,charge.dispute.created,charge.dispute.updated,charge.dispute.closed
 ```
 
-Set the listener's `whsec_…` signing secret as `STRIPE_WEBHOOK_SECRET` for the API and restart it. For a remote sandbox endpoint, use that endpoint's signing secret instead of the CLI secret. Run the payment worker alongside the API, with the same database and Stripe test key:
+Set the listener's `whsec_…` signing secret as `STRIPE_WEBHOOK_SECRET` for the API and restart it. For a remote sandbox endpoint, send it the same events and use its signing secret instead of the CLI secret. Run the payment worker alongside the API, with the same database and Stripe test key:
 
 ```sh
 (cd backend && uv run --locked python -m tori.worker)
@@ -207,7 +283,17 @@ The worker creates and expires sessions, reconciles payment events and sends ref
 
 Stock is held for 30 minutes. At that deadline Tori releases it, even if Stripe has not given a final answer yet, and keeps the order closed to a second payment. A payment that arrives later keeps the order only if everything is still available; otherwise Tori refunds it in full. The exception is an order already flagged for review before its deadline: its stock stays held until the review ends.
 
-Tori flags a payment for review when a Stripe record cannot be read or does not match the order, when Stripe collected a different amount, or when there is no final answer after 23 hours. It never opens a second session or sends a second refund because of a review. Flagged orders come first in the staff order list with the reason. The worker keeps checking and clears the flag once the Stripe record is correct, for example after its metadata is corrected. A payment of a different amount stays flagged until Stripe reports the matching payment or you close the order as described below.
+Tori flags a payment for review when a Stripe record cannot be read or does not match the order, when Stripe collected a different amount, or when there is no final answer after 23 hours. It never opens a second session or sends a second refund because of a review. When Stripe refuses a refund, the worker sends a new one, at the earliest 10 minutes after the first send and 1 hour after the second. After the third refusal it stops and flags the refund. A refund that Stripe first reports as succeeded and later as failed or canceled is flagged at once and not sent again; Tori learns this only from the `refund.updated` or `refund.failed` event. In both cases the money is back in the Stripe balance and staff have to repay the customer another way: [close the refund first, then pay](#close-a-refund-that-staff-repay). Flagged orders come first in the staff order list with the reason. The worker keeps checking and clears the flag once the Stripe record is correct, for example after its metadata is corrected. A payment of a different amount stays flagged until Stripe reports the matching payment or you close the order as described below.
+
+### Close a refund that staff repay
+
+An administrator does this on the page "Held refunds" (`/admin/refunds`), before any rollback. Do not close a refund with SQL: that leaves no entry in the order history or the change log. Tori never sends a closed refund, and only one person can close it, so at no moment can two sides both pay.
+
+1. Find the refund on the page. If it has no form "How you will pay, and why", do not repay it: the shop may still send it itself. "Send again with Stripe" lets the shop try once more instead.
+2. Write how you will pay and why, then choose "Close it and pay by hand" and confirm. The page asks Stripe first, closes the refund and writes the change log.
+3. Only after the page says "Closed", pay the customer the amount that it shows, once and right away. After any other answer, do not pay; follow what the page says.
+
+From step 2 on, the refund leaves the page, the customer's page shows the refund as done, and revenue counts it. Tori does not remind you of the payment, so do not leave step 3 for later.
 
 ### Recover a record that stays missing or wrong
 
@@ -246,13 +332,15 @@ a running site, with keys, backups and restores.
 switches the API and storefront. If activation fails, it restarts the old images.
 Deploying the active commit again only applies a changed `.env.prod`. The server
 keeps the active and the previous release; `./rollback.sh` returns to the previous
-one and does not downgrade the database. Keep migrations compatible with the
+one and does not downgrade the database. To go forward again use
+`./deploy.sh`, which makes the backup and runs the migrations. Keep migrations compatible with the
 running and prior releases. Schedule maintenance for incompatible changes
 (including the populated database upgrade to `0018` below). Handle PostgreSQL
 image upgrades separately.
 
 `./backup.sh` writes the database and the uploaded photos into one file under
-`.tori-deploy/backups/` and keeps seven. `./restore.sh <backup> <new-database>`
+`.tori-deploy/backups/`. It keeps the seven newest and the last one of each of the
+seven newest days. `./restore.sh <backup> <new-database>`
 rehearses a restore beside the live database. `./restore.sh <backup> --live`
 replaces the live data and keeps the old database under a new name.
 
@@ -307,11 +395,28 @@ be submitted explicitly before they can be used.
 
 ## Staff pickup and stock
 
+A card order above 99,999,999 VND, the most the shop takes in one card charge, is
+paid with a deposit: 10% of the total after every reduction, rounded up to 1,000 VND,
+by card now, and the rest at the store. It needs pickup at a store
+that has all the items and no workshop service in the cart. The store holds the
+goods for 7 days from the payment of the deposit, so the pickup time must end
+within 7 days. An English order whose goods are above the limit is in VND too, not in
+USD, so the same rule holds. Unpaid cash orders and open deposit orders count together: at most
+3 per account and per phone number, and 2 units of one variant. Staff record the exact rest in the “Cash” section, with a payment
+reference if there is one, before handing over the items. If the customer cancels
+before pickup, staff refuse the order or nobody collects it in time, the order
+closes and the whole deposit goes back to the card. A return after pickup is
+refunded from the card payment first and the remainder in cash.
+
 The pickup queue uses Vietnam time. It puts booked handovers due today or
 earlier first, then shows undated preparation and transfers; bookings for later
 days are not listed until their day. Open the order to
 use its existing fulfillment actions. An unpaid cash order shows the amount
 and deadline, and is not offered as collected until the cash is recorded.
+Record the cash in the “Cash” section of the order page: at pickup, at the door
+together with the delivery, or as a missed visit, a refusal or a returned parcel. A simulated ride of a cash
+order ends there too, not with “Mark delivered”.
+Only an administrator can record there that a cash refund was paid back.
 
 Set `TORI_LOW_STOCK_THRESHOLD` on the API to classify a positive sellable
 balance at or below that number as low. The default `0` disables the low
@@ -359,14 +464,17 @@ Back up and restore the volume with PostgreSQL. Do not delete retired files:
 past orders may still reference them. A failed database commit can leave an
 unreferenced file; verify against the database before cleaning up any file.
 
-### Photos in return requests
+### Photos in return and warranty requests
 
-A customer can add up to three photos of one faulty item to a return request.
+A customer can add up to three photos of one faulty item to a return request or a
+warranty request.
 They pass through the same decoder and limits as product photos, but the result
 is kept in PostgreSQL (`return_photos`), never in the public photo folder. Only
 the customer who owns the order and staff who handle the item can open them. One
 person can upload 20 photos in 24 hours; the API removes photos that no request
-used after 24 hours. Photos in a request are kept with it.
+used after 24 hours. Photos in a request are kept with it until the account is
+deleted. `rollback.sh` refuses a release from before warranty photos while the
+database holds one: that release would delete it after 24 hours.
 
 ### Exchanges for another size or colour
 

@@ -28,6 +28,7 @@ from tori.models import (
     Bike,
     Order,
     OrderClaim,
+    Payment,
     Product,
     ProductPhoto,
     ProductTranslation,
@@ -338,8 +339,9 @@ def own_orders(db: Session, customer_id: UUID | None) -> ToolResult:
     if customer_id is None:
         return ToolResult({"error": "sign_in_to_view_orders"})
     rows = db.execute(
-        select(Order.state, Order.deadline)
+        select(Order.state, Order.deadline, Payment.state)
         .outerjoin(OrderClaim)
+        .outerjoin(Payment, Payment.order_id == Order.id)
         .where(or_(Order.principal == customer_id, OrderClaim.user_id == customer_id))
         .order_by(Order.deadline.desc(), Order.id)
         .limit(5)
@@ -351,8 +353,14 @@ def own_orders(db: Session, customer_id: UUID | None) -> ToolResult:
                 "payment_due_on": deadline.astimezone(local_time).date().isoformat()
                 if state == "pending"
                 else None,
+                # Only the deposit is paid; the rest is paid at the store on pickup.
+                **(
+                    {"rest_due_on": deadline.astimezone(local_time).date().isoformat()}
+                    if payment == "deposit_paid"
+                    else {}
+                ),
             }
-            for state, deadline in rows
+            for state, deadline, payment in rows
         ]
     )
 

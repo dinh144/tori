@@ -43,6 +43,10 @@ def test_recommendations(assistant_data: Data) -> None:
             .where(Variant.sku == sku)
         )
         assert product
+        product.provenance = {
+            **product.provenance,
+            "photos": [{"url": "/photos/example/1.webp"}],
+        }
         db.add(
             ProductTranslation(
                 product_id=product.id, locale="en", name=sku, description=""
@@ -61,6 +65,8 @@ def test_recommendations(assistant_data: Data) -> None:
         )
         assert response.status_code == 200, response.text
         assert (sku in [row["sku"] for row in response.json()]) == expected
+        for row in response.json():
+            assert row["sku"] != sku or row["poster_path"] == "/photos/example/1.webp"
     assert (
         client.post(
             "/api/chat", headers=headers, json={"intent": "recommend", **prefs}

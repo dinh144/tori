@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
+from textwrap import wrap
 
 from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import ColumnElement, Engine, Float, delete, func, or_, select, update
@@ -59,8 +60,11 @@ def refresh(db: Session) -> None:
             (answer.title_vi, answer.body_vi),
             (answer.title_en, answer.body_en),
         ):
+            # The index takes no line over about 2,700 bytes, so a longer one is cut.
             now |= {
-                (f"answer:{answer.key}", f"{title}. {line}") for line in sentences(body)
+                (f"answer:{answer.key}", f"{title}. {part}")
+                for line in sentences(body)
+                for part in wrap(line, 400)
             }
     for post in db.scalars(select(JournalPost).where(JournalPost.state == "published")):
         for title, body in (
@@ -118,9 +122,7 @@ def _spoken(text: str) -> str:
 def search(db: Session, question: str, locale: Language, limit: int = 6) -> list[Found]:
     """The answers and the parts of the journal that a question is closest to.
 
-    Letters find what is misspelt or has no accents, meaning finds other words for the
-    same thing. Of 183 real questions both together put the right answer first for 87%,
-    letters alone for 84%. For answers without example questions it is 55% and 44%.
+    It compares letters, which also finds what is misspelt or has no accents.
     """
     distance = KnowledgeText.text.op("<->", return_type=Float)(question)
     score: ColumnElement[float] = 1 - distance

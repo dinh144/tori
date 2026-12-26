@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import json
 import re
 from collections.abc import Iterator
@@ -13,9 +14,13 @@ from uuid import UUID, uuid4
 import httpx2
 import pytest
 import test_checkout
+from alembic.config import Config
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from fake_claude import Block, Server, events_of
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.types import Message
@@ -35,14 +40,16 @@ from tori import (
     assistant_grounding,
     assistant_memory,
     auth,
+    main,
 )
 from tori.assistant_budget import Reservation
 from tori.assistant_privacy import shows_contact
 from tori.auth import session_cookie, token_hash
 from tori.checkout import guest_cookie
-from tori.db import database_engine
+from tori.db import Base, database_engine
 from tori.main import app
 from tori.models import (
+    AssistantAddressKey,
     AssistantDailySpend,
     AssistantDailyTurn,
     AssistantExchange,
@@ -55,12 +62,17 @@ from tori.models import (
     DeliveryLocality,
     GuestSession,
     KnowledgeAnswer,
+    KnowledgeGap,
     KnowledgeText,
     LoginLimit,
     Product,
     ProductTranslation,
     ShippingWeightBand,
+    User,
     Variant,
+)
+from tori.models import (
+    Session as LoginSession,
 )
 from tori.rates import database_time, local_time
 
@@ -74,6 +86,8 @@ def fresh_minute(checkout_data: Data) -> None:
     """The tests share one address, so each starts with no requests counted."""
     with Session(database_engine()) as db, db.begin():
         db.execute(delete(LoginLimit))
+        db.execute(delete(KnowledgeGap))
+        db.execute(delete(AssistantAddressKey))
 
 
 def use_server(monkeypatch: pytest.MonkeyPatch, server: Server) -> None:
@@ -504,6 +518,37 @@ def test_without_a_model_the_closest_answer_is_shown(
     form = {"locale": "vi", "style": "city", "size": "M", "budget_vnd": 99_000_000}
     events = ask(client, "mua rồi có trả lại được không", filters=form)
     assert of(events, "text") == ["Bạn trả được trong 9 ngày."]
+    ask(client, "coi giùm con ngựa sắt gập đôi", filters=form)
+    with Session(database_engine()) as db:
+        (kept,) = db.scalars(select(KnowledgeGap.question))
+    assert kept == "coi giùm con ngựa sắt gập đôi"
+
+
+def test_without_a_model_haggling_brings_no_unrelated_bikes(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sku, _ = shop
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    rename(sku, "Muc-Off Wash")
+    question, body = "Can you give me 20% off?", "I cannot haggle."
+    source = "answer:bargain"
+    with Session(database_engine()) as db, db.begin():
+        db.merge(
+            KnowledgeAnswer(key="bargain", title_vi="Giá", body_vi=body, published=True)
+        )
+        db.execute(delete(KnowledgeText).where(KnowledgeText.source == source))
+        db.add(KnowledgeText(source=source, text=question, question=True))
+    try:
+        events = ask(client, question)
+        assert of(events, "text") == [body]
+        assert of(events, "cards")[0]["items"] == []
+        # The bike whose page is open is what the price is about.
+        events = ask(client, "Can you give me 20% off this one?", viewing=sku)
+        assert [card["slug"] for card in of(events, "cards")[0]["items"]] == [sku]
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(delete(KnowledgeAnswer).where(KnowledgeAnswer.key == "bargain"))
+            db.execute(delete(KnowledgeText).where(KnowledgeText.source == source))
 
 
 def test_a_handover_ends_the_turn_when_the_answer_is_written(
@@ -588,6 +633,24 @@ def test_what_a_budget_buys_is_picked_by_the_shop(
     sent = json.loads(server.requests[0]["messages"][-1]["content"])
     assert f"Tori {sku} 6.999.000 VND" in sent["for_this_budget"]["bikes_up_to_it"]
     assert of(events, "text") == [right]
+    # Something fits, so nobody is told of what costs more.
+    assert not any("above" in key for key in sent["for_this_budget"])
+
+
+def test_the_colour_they_pick_goes_into_the_cart_and_none_is_picked_for_them(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sku, _ = shop
+    server = Server([["Bạn chọn màu nào?"], ["Mình xem rồi."], ["Mình xem rồi."]])
+    use_server(monkeypatch, server)
+    ask(client, f"Thêm Tori {sku} vào giỏ")
+    ask(client, "Màu black còn không?")
+    ask(client, "Màu black")
+    told = [
+        "cart" in json.loads(request["messages"][-1]["content"])
+        for request in server.requests
+    ]
+    assert told == [False, False, True]
 
 
 def test_what_sending_costs_is_worked_out_by_the_shop(
@@ -1003,6 +1066,51 @@ def test_two_answers_at_once_still_keep_only_six_turns(shop: Data) -> None:
         assert len(db.scalars(rows).all()) == assistant_memory.TURNS
 
 
+def test_an_answer_does_not_wait_for_a_sign_in_that_deletes_an_ended_chat(
+    shop: Data,
+) -> None:
+    """The sign-in takes the guest next, which the answer holds: waiting is a deadlock."""
+    ended = uuid4().bytes
+    with Session(database_engine()) as db, db.begin():
+        user = User(email=f"{uuid4().hex}@example.test")
+        guest = GuestSession(
+            token_hash=uuid4().bytes, expires_at=datetime(2040, 1, 1, tzinfo=UTC)
+        )
+        db.add_all([user, guest])
+        db.flush()
+        user_id = user.id
+        owner = assistant_ai.guest_owner(guest)
+        db.add(
+            LoginSession(
+                token_hash=ended,
+                user_id=user_id,
+                role="customer",
+                expires_at=datetime(2020, 1, 1, tzinfo=UTC),
+            )
+        )
+        db.flush()
+        db.add(
+            AssistantExchange(
+                session_hash=ended, question="Cũ", answer="Chào.", product_ids=[]
+            )
+        )
+    rows = select(AssistantExchange.question).where(
+        (AssistantExchange.session_hash == ended) | owner.rows()
+    )
+    with Session(database_engine()) as sign_in, sign_in.begin():
+        sign_in.execute(delete(LoginSession).where(LoginSession.token_hash == ended))
+        assistant_memory.remember(owner, "Mới", "Chào.", [])
+        assert sign_in.scalar(
+            select(GuestSession.id)
+            .where(GuestSession.id == owner.guest_id)
+            .with_for_update(nowait=True)
+        )
+    with Session(database_engine()) as db, db.begin():
+        assert db.scalars(rows).all() == ["Mới"]
+        db.execute(delete(User).where(User.id == user_id))
+        db.execute(delete(GuestSession).where(GuestSession.id == owner.guest_id))
+
+
 def test_failed_settlement_is_logged_with_ids_only(
     shop: Data, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1196,18 +1304,19 @@ def spend() -> int:
 
 
 @contextmanager
-def caps(**limits: int) -> Iterator[None]:
+def caps(**limits: int | None) -> Iterator[None]:
     with Session(database_engine()) as db, db.begin():
+        usual = db.execute(
+            select(
+                AssistantSetting.daily_nanodollars, AssistantSetting.monthly_nanodollars
+            )
+        ).one()
         db.execute(update(AssistantSetting).values(limits))
     try:
         yield
     finally:
         with Session(database_engine()) as db, db.begin():
-            db.execute(
-                update(AssistantSetting).values(
-                    daily_nanodollars=None, monthly_nanodollars=None
-                )
-            )
+            db.execute(update(AssistantSetting).values(usual._asdict()))
 
 
 def guest_turns(client: TestClient) -> int:
@@ -1223,24 +1332,23 @@ def guest_turns(client: TestClient) -> int:
         return row.turns if row else 0
 
 
-def test_no_cap_by_default_admits_a_turn_and_records_the_spend(
+def test_no_cap_by_choice_admits_a_turn_and_records_the_spend(
     shop: Data, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, _, _ = shop
     use_server(monkeypatch, Server([["Xin chào."]]))
     with Session(database_engine()) as db, db.begin():
-        settings = db.get(AssistantSetting, 1)
-        assert settings is not None
-        assert (settings.daily_nanodollars, settings.monthly_nanodollars) == (None,) * 2
         today = database_time(db).astimezone(local_time).date()
         row = db.get(AssistantDailySpend, today)
         if row is None:
             db.add(row := AssistantDailySpend(day=today, nanodollars=0))
-        # Far above both former caps.
+        # Far above both caps.
         row.nanodollars += 90_000_000_000
     try:
         before = spend()
-        assert of(ask(client, "Chào shop"), "done")[0]["mode"] == "model"
+        assert of(ask(client, "Chào shop"), "notice") == [{"code": "budget"}]
+        with caps(daily_nanodollars=None, monthly_nanodollars=None):
+            assert of(ask(client, "Chào shop"), "done")[0]["mode"] == "model"
         assert spend() - before == 250_000
         with caps(daily_nanodollars=before):
             assert of(ask(client, "Chào shop"), "notice") == [{"code": "budget"}]
@@ -1276,6 +1384,385 @@ def test_new_guest_cookies_do_not_avoid_the_request_rate_limit(
         answer = client.post("/api/chat/stream", headers=headers, json=body)
         codes.append(answer.status_code)
     assert codes == [200] * 3 + [429] and len(server.requests) == 3
+
+
+def questions_from(address: str, count: int) -> list[str]:
+    """How each question from one address ends, every one from a new guest."""
+    ends = []
+    for _ in range(count):
+        with TestClient(app, base_url=origin, client=(address, 5000)) as visitor:
+            answer = ask(visitor, "Chào shop")
+            notices = of(answer, "notice")
+            ends.append(
+                notices[0]["code"] if notices else of(answer, "done")[0]["mode"]
+            )
+    return ends
+
+
+@pytest.mark.parametrize(
+    ("first", "neighbour", "stranger"),
+    [
+        ("198.51.100.7", "198.51.100.7", "198.51.100.8"),
+        ("2001:db8:0:7::1", "2001:db8:0:7:ffff::2", "2001:db8:0:8::1"),
+    ],
+)
+def test_an_address_gets_a_number_of_questions_a_day(
+    shop: Data,
+    monkeypatch: pytest.MonkeyPatch,
+    first: str,
+    neighbour: str,
+    stranger: str,
+) -> None:
+    monkeypatch.setenv("TORI_CHAT_PER_DAY", "2")
+    server = Server([["Xin chào."]])
+    use_server(monkeypatch, server)
+    assert questions_from(first, 1) + questions_from(neighbour, 2) == [
+        "model",
+        "model",
+        "address_limit",
+    ]
+    assert len(server.requests) == 2
+    filters = {"locale": "vi", "style": "city", "size": "M", "budget_vnd": 6_500_125}
+    before = spend()
+    with TestClient(app, base_url=origin, client=(first, 5000)) as visitor:
+        answer = ask(visitor, "Tìm xe", filters=filters)
+        # A refused question uses up neither the guest's own number nor money.
+        assert guest_turns(visitor) == 0 and spend() == before
+    assert of(answer, "notice") == [{"code": "address_limit"}]
+    assert of(answer, "cards")[-1]["items"]
+    assert of(answer, "done")[0]["mode"] == "fallback"
+    assert questions_from(stranger, 1) == ["model"]
+
+
+def test_an_address_gets_200_questions_a_day_by_default(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TORI_CHAT_PER_DAY", raising=False)
+    answers = [assistant_budget.reserve(uuid4(), "192.0.2.1", 0) for _ in range(201)]
+    assert all(isinstance(answer, Reservation) for answer in answers[:200])
+    assert answers[200] == "address_limit"
+
+
+def test_questions_at_once_cannot_pass_the_limit_of_an_address(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TORI_CHAT_PER_DAY", "3")
+    start = Barrier(8)
+
+    def question(_: int) -> Reservation | str:
+        start.wait(5)
+        return assistant_budget.reserve(uuid4(), "192.0.2.1", 0)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        answers = list(pool.map(question, range(8)))
+    assert sum(isinstance(answer, Reservation) for answer in answers) == 3
+    assert answers.count("address_limit") == 5
+
+
+@contextmanager
+def empty_day(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A shop day on which nothing is booked yet."""
+    clock = datetime(2031, 5, 1, 5, tzinfo=UTC)
+    monkeypatch.setattr(assistant_budget, "database_time", lambda db: clock)
+    try:
+        yield
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            for kind in (AssistantAddressKey, AssistantDailyTurn, AssistantDailySpend):
+                db.execute(delete(kind).where(kind.day == clock.date()))
+
+
+def test_an_address_books_at_most_a_quarter_of_the_daily_cap(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    most = assistant_ai.MAX_TURN_COST
+
+    def reserve(address: str) -> Reservation | str:
+        return assistant_budget.reserve(uuid4(), address, most)
+
+    with empty_day(monkeypatch):
+        with caps(daily_nanodollars=8 * most, monthly_nanodollars=None):
+            first, second = reserve("192.0.2.1"), reserve("192.0.2.1")
+            assert isinstance(first, Reservation) and isinstance(second, Reservation)
+            assert reserve("192.0.2.1") == "address_limit"
+            assert isinstance(reserve("192.0.2.2"), Reservation)
+            # Only what a question really cost stays booked.
+            assistant_budget.settle(first, 0)
+            assert isinstance(reserve("192.0.2.1"), Reservation)
+            assistant_budget.settle(second, 1)
+            assert reserve("192.0.2.1") == "address_limit"
+        with caps(daily_nanodollars=None, monthly_nanodollars=None):
+            assert isinstance(reserve("192.0.2.1"), Reservation)
+    # A quarter of a small cap can be less than one question may cost.
+    with (
+        empty_day(monkeypatch),
+        caps(daily_nanodollars=2 * most, monthly_nanodollars=None),
+    ):
+        assert isinstance(reserve("192.0.2.1"), Reservation)
+        assert reserve("192.0.2.1") == "address_limit"
+
+
+def test_dropped_questions_count_in_the_share_of_an_address(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = Server([["Muộn."]], delay=10)
+    use_server(monkeypatch, server)
+    # Long enough for a slow machine to book each question before its time is up.
+    monkeypatch.setattr(assistant_ai, "DEADLINE", 2)
+    share = assistant_ai.MAX_TURN_COST + assistant_ai.MAX_ROUND_COST
+    filters = {"locale": "vi", "style": "city", "size": "M", "budget_vnd": 6_500_125}
+    with (
+        empty_day(monkeypatch),
+        caps(daily_nanodollars=4 * share, monthly_nanodollars=None),
+    ):
+        assert questions_from("192.0.2.1", 2) == ["timeout", "timeout"]
+        with TestClient(app, base_url=origin, client=("192.0.2.1", 5000)) as visitor:
+            answer = ask(visitor, "Tìm xe", filters=filters)
+    assert of(answer, "notice") == [{"code": "address_limit"}]
+    assert of(answer, "cards")[-1]["items"]
+    assert len(server.requests) == 2
+
+
+class WatchedServer(Server):
+    """Looks at each call for what is booked, and breaks off from the call "broken" on."""
+
+    def __init__(self, script: list[list[Block]], broken: int, how: str) -> None:
+        super().__init__(script)
+        self.broken, self.how = broken, how
+        self.booked: list[tuple[int, int]] = []
+
+    async def handle(self, request: httpx2.Request) -> httpx2.Response:
+        self.booked.append(booked())
+        if len(self.booked) == self.broken:
+            self.status = 529 if self.how == "error" else 200
+            self.delay = 10 if self.how == "timeout" else 0
+        return await super().handle(request)
+
+
+def booked() -> tuple[int, int]:
+    """What the empty day and its only address have booked."""
+    day = date(2031, 5, 1)
+    with Session(database_engine()) as db:
+        spent = db.get(AssistantDailySpend, day)
+        address = db.scalar(
+            select(func.max(AssistantDailyTurn.nanodollars)).where(
+                AssistantDailyTurn.day == day
+            )
+        )
+        return spent.nanodollars if spent else 0, address or 0
+
+
+look_up: Block = ("search_products", {"kind": "bike"})
+wrong: Block = "Giá là 1.000đ."
+paths: dict[str, tuple[list[list[Block]], int]] = {
+    "one call": ([["Xin chào."]], 1),
+    "a call after a tool": ([[look_up], ["Xin chào."]], 2),
+    "an answer written anew": ([[wrong], ["Xin chào."]], 2),
+    "an empty answer asked for again": ([[], ["Xin chào."]], 2),
+    "a sentence, a tool, and the rest": ([["Xin chào.", look_up], ["Mời bạn."]], 2),
+    "all four calls": ([[look_up], [look_up], [look_up], ["Xin chào."]], 4),
+    "a handover that nobody needs": (
+        [["Xin lỗi.", ("handover_to_staff", {"reason": "other"})]],
+        1,
+    ),
+}
+
+
+@pytest.mark.parametrize("ending", ["whole", "error", "timeout"])
+@pytest.mark.parametrize("path", paths)
+def test_every_call_is_booked_and_the_unused_part_given_back(
+    shop: Data, monkeypatch: pytest.MonkeyPatch, path: str, ending: str
+) -> None:
+    client, _, _ = shop
+    script, calls = paths[path]
+    server = WatchedServer(script, 0 if ending == "whole" else calls, ending)
+    use_server(monkeypatch, server)
+    if ending == "timeout":
+        monkeypatch.setattr(assistant_ai, "DEADLINE", 3)
+    most = assistant_ai.MAX_TURN_COST
+    with empty_day(monkeypatch), caps(daily_nanodollars=most, monthly_nanodollars=most):
+        answer = ask(client, "Chào shop")
+        # Each call was made while the most that the turn may cost was booked, for the
+        # caps and for the address, and nothing of it was given back too early.
+        assert server.booked == [(most, most)] * calls
+        paid = calls * 250_000
+        if ending != "whole":  # Nobody knows what the broken call cost.
+            paid += assistant_ai.MAX_ROUND_COST - 250_000
+        assert booked() == (paid, paid)
+        # The next question does not fit any more, so no call is made for it.
+        again = ask(client, "Chào shop")
+        assert of(again, "notice") == [{"code": "budget"}]
+        assert len(server.requests) == calls
+    codes = [note["code"] for note in of(answer, "notice")]
+    assert (
+        codes
+        == {
+            "whole": [],
+            "error": ["unavailable"],
+            "timeout": ["timeout"],
+        }[ending]
+    )
+
+
+@pytest.mark.parametrize("limit", ["budget", "turn_limit", "address_limit"])
+@pytest.mark.parametrize("path", paths)
+def test_no_limit_lets_a_call_through_on_any_path(
+    shop: Data, monkeypatch: pytest.MonkeyPatch, path: str, limit: str
+) -> None:
+    client, _, _ = shop
+    server = Server(paths[path][0])
+    use_server(monkeypatch, server)
+    if limit == "turn_limit":
+        monkeypatch.setattr(assistant_budget, "DAILY_TURNS", 0)
+    if limit == "address_limit":
+        monkeypatch.setenv("TORI_CHAT_PER_DAY", "0")
+    cap = assistant_ai.MAX_TURN_COST - (limit == "budget")
+    with empty_day(monkeypatch), caps(daily_nanodollars=cap, monthly_nanodollars=None):
+        assert of(ask(client, "Chào shop"), "notice") == [{"code": limit}]
+        assert booked() == (0, 0)
+    assert server.requests == []
+
+
+def test_a_call_that_no_longer_fits_the_reservation_is_not_made(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = shop
+    server = Server([[look_up]])
+    use_server(monkeypatch, server)
+    # Two such calls leave less than the most that a third one may cost.
+    dear = assistant_ai.MAX_ROUND_COST
+    monkeypatch.setattr(assistant_ai, "round_cost", lambda usage: dear)
+    before = spend()
+    # Three of the dearest calls leave nothing for a fourth.
+    assert of(ask(client, "Tìm xe"), "notice") == [{"code": "unavailable"}]
+    assert spend() - before == dear * len(server.requests)
+    assert spend() - before <= assistant_ai.MAX_TURN_COST
+    assert len(server.requests) == 3
+
+
+def test_questions_at_once_cannot_pass_the_share_of_an_address(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = Barrier(8)
+
+    def question(_: int) -> Reservation | str:
+        start.wait(5)
+        return assistant_budget.reserve(uuid4(), "192.0.2.1", 10)
+
+    with (
+        empty_day(monkeypatch),
+        caps(daily_nanodollars=120, monthly_nanodollars=None),
+        ThreadPoolExecutor(max_workers=8) as pool,
+    ):
+        answers = list(pool.map(question, range(8)))
+    assert sum(isinstance(answer, Reservation) for answer in answers) == 3
+    assert answers.count("address_limit") == 5
+
+
+def sweep_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One round of what the API repeats, without its jobs for other data."""
+    naps = 0
+
+    async def nap(_: float) -> None:
+        nonlocal naps
+        naps += 1
+        if naps > 1:
+            raise asyncio.CancelledError
+
+    with monkeypatch.context() as short:
+        short.setattr(asyncio, "sleep", nap)
+        for job in ("expire_cash_orders", "expire_exchanges", "drop_left_photos"):
+            short.setattr(main, job, lambda engine: None)
+        with suppress(asyncio.CancelledError):
+            asyncio.run(main.sweep())
+
+
+def test_an_address_is_kept_as_a_keyed_hash_until_the_day_ends(
+    checkout_data: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    address = "203.0.113.77"
+    clock = datetime(2031, 3, 1, 5, tzinfo=UTC)
+    monkeypatch.setattr(assistant_budget, "database_time", lambda db: clock)
+    days = [date(2031, 3, 1), date(2031, 3, 2)]
+
+    def kept() -> tuple[dict[date, bytes], set[tuple[date, UUID]]]:
+        with Session(database_engine()) as db:
+            return (
+                {
+                    row.day: row.key
+                    for row in db.scalars(select(AssistantAddressKey))
+                    if row.day in days
+                },
+                {
+                    (row.day, row.principal)
+                    for row in db.scalars(select(AssistantDailyTurn))
+                    if row.day in days and row.principal != guest
+                },
+            )
+
+    def hashed(key: bytes) -> UUID:
+        return UUID(bytes=hmac.digest(key, address.encode(), "sha256")[:16])
+
+    guest = uuid4()
+    try:
+        for _ in range(2):
+            assert isinstance(assistant_budget.reserve(guest, address, 0), Reservation)
+        keys, rows = kept()
+        first = keys[days[0]]
+        assert len(first) == 32 and rows == {(days[0], hashed(first))}
+        with Session(database_engine()) as db:
+            for table in Base.metadata.tables:
+                if table.startswith("assistant_"):
+                    found = text(f'SELECT 1 FROM "{table}" t WHERE t::text LIKE :mark')
+                    assert not db.scalar(found, {"mark": f"%{address}%"}), table
+
+        # Midnight in the shop is 17:00 UTC. No question is needed to delete the day.
+        clock = datetime(2031, 3, 1, 16, 59, tzinfo=UTC)
+        sweep_once(monkeypatch)
+        assert kept() == (keys, rows)
+        clock = datetime(2031, 3, 1, 17, 0, tzinfo=UTC)
+        sweep_once(monkeypatch)
+        assert kept() == ({}, set())
+
+        assert isinstance(assistant_budget.reserve(guest, address, 0), Reservation)
+        keys, rows = kept()
+        assert keys[days[1]] != first and rows == {(days[1], hashed(keys[days[1]]))}
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            for kind in (AssistantAddressKey, AssistantDailyTurn, AssistantDailySpend):
+                db.execute(delete(kind).where(kind.day.in_(days)))
+
+
+def test_spending_is_capped_unless_an_admin_chooses_otherwise() -> None:
+    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
+        "f_assistant_limits"
+    )
+    assert revision is not None
+    caps_now = text(
+        "SELECT daily_nanodollars, monthly_nanodollars FROM assistant_settings"
+    )
+    with (
+        database_engine().connect() as connection,
+        connection.begin() as transaction,
+        Operations.context(MigrationContext.configure(connection)),
+    ):
+        connection.execute(text("DELETE FROM assistant_settings"))
+        connection.execute(text("INSERT INTO assistant_settings (id) VALUES (1)"))
+        daily, monthly = connection.execute(caps_now).one()
+        assert (daily, monthly) == (2_000_000_000, 20_000_000_000)
+        # One question may hold back only a small part of the day.
+        assert assistant_ai.MAX_TURN_COST * 50 < daily
+
+        revision.module.downgrade()
+        connection.execute(
+            text(
+                "UPDATE assistant_settings"
+                " SET daily_nanodollars = NULL, monthly_nanodollars = 5"
+            )
+        )
+        revision.module.upgrade()
+        assert connection.execute(caps_now).one() == (2_000_000_000, 5)
+        transaction.rollback()
 
 
 def test_two_requests_cannot_reserve_same_budget(
@@ -1372,6 +1859,8 @@ def test_two_admissions_around_midnight_cannot_pass_the_monthly_cap(
         return spent
 
     monkeypatch.setattr(assistant_budget, "month_spend", slow_month_spend)
+    # Both would clear the same old rows, and that wait would hide a missing lock.
+    monkeypatch.setattr(assistant_budget, "prune", lambda db, day: None)
     cap = assistant_ai.MAX_TURN_COST
     days = AssistantDailySpend.day.between(date(2031, 1, 1), date(2031, 2, 28))
     try:
@@ -1380,7 +1869,10 @@ def test_two_admissions_around_midnight_cannot_pass_the_monthly_cap(
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
             answers = list(
-                pool.map(lambda _: assistant_budget.reserve(uuid4(), cap), range(2))
+                pool.map(
+                    lambda _: assistant_budget.reserve(uuid4(), "192.0.2.1", cap),
+                    range(2),
+                )
             )
         with Session(database_engine()) as db:
             totals = [real(db, date(2031, 1, 31)), real(db, date(2031, 2, 28))]
@@ -1447,6 +1939,7 @@ def test_admin_switch_prevents_new_model_calls(
     use_server(monkeypatch, server)
     path = "/api/admin/assistant"
     with (
+        caps(daily_nanodollars=None, monthly_nanodollars=None),
         TestClient(app, base_url=origin) as admin,
         TestClient(app, base_url=origin) as staff,
     ):
@@ -1594,6 +2087,70 @@ def test_disconnect_cancels_model_and_counts_turn(
         assert next(iter(newest)).mode == "stopped"
 
 
+def test_the_deadline_is_told_also_to_a_slow_connection(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = shop
+    start_guest(client)
+    token = client.cookies.get(guest_cookie)
+    server = Server([["Xin chào.\n" * 40, look_up], ["Mời bạn."]])
+    use_server(monkeypatch, server)
+    monkeypatch.setattr(assistant_ai, "DEADLINE", 1.5)
+    before = spend()
+    told: list[bytes] = []
+    question = iter(
+        [
+            {
+                "type": "http.request",
+                "body": '{"locale":"vi","message":"Chào shop"}'.encode(),
+                "more_body": False,
+            }
+        ]
+    )
+
+    async def receive() -> Message:
+        for message in question:
+            return message
+        return await asyncio.Future[Message]()
+
+    async def send(message: Message) -> None:
+        body = message.get("body", b"")
+        if b"event: text" in body and not any(b"event: text" in one for one in told):
+            await asyncio.sleep(2)  # The deadline passes while the answer waits.
+        told.append(body)
+
+    asyncio.run(
+        asyncio.wait_for(
+            app(
+                {
+                    "type": "http",
+                    "asgi": {"version": "3.0", "spec_version": "2.3"},
+                    "http_version": "1.1",
+                    "method": "POST",
+                    "path": "/api/chat/stream",
+                    "root_path": "",
+                    "scheme": "https",
+                    "query_string": b"",
+                    "server": ("tori.test", 443),
+                    "headers": [
+                        (b"origin", origin.encode()),
+                        (b"content-type", b"application/json"),
+                        (b"cookie", f"{guest_cookie}={token}".encode()),
+                    ],
+                },
+                receive,
+                send,
+            ),
+            timeout=8,
+        )
+    )
+    events = events_of(b"".join(told).decode())
+    assert of(events, "notice") == [{"code": "timeout"}]
+    assert of(events, "done")[0]["mode"] == "fallback"
+    # The second call was never made, so it costs nothing.
+    assert len(server.requests) == 1 and spend() - before == 250_000
+
+
 def test_every_wrong_sentence_is_counted_without_its_text(
     shop: Data, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1676,6 +2233,30 @@ def test_provider_error_is_logged_without_key_or_text(
     assert line.exc_info is None
 
 
+def test_what_one_question_gives_back_stays_with_its_address(
+    checkout_data: Data,
+) -> None:
+    cost = assistant_ai.MAX_TURN_COST
+    with caps(daily_nanodollars=100 * cost, monthly_nanodollars=None):
+        mine, other = (
+            assistant_budget.reserve(uuid4(), f"198.51.100.{last}", cost)
+            for last in (201, 202)
+        )
+        assert isinstance(mine, Reservation) and isinstance(other, Reservation)
+
+        def booked() -> list[int]:
+            with Session(database_engine()) as db:
+                return [
+                    db.get_one(AssistantDailyTurn, (one.day, one.network)).nanodollars
+                    for one in (mine, other)
+                ]
+
+        assert booked() == [cost, cost]
+        assistant_budget.settle(mine, 1)
+    # Else every answer would lower the share that all the others have used.
+    assert booked() == [1, cost]
+
+
 def test_the_first_turn_of_a_day_prunes_old_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1725,9 +2306,9 @@ def test_the_first_turn_of_a_day_prunes_old_rows(
             db.execute(text("SELECT 1 / 0"))
 
         broken.setattr(assistant_budget, "prune", fail)
-        assert not isinstance(assistant_budget.reserve(uuid4(), 0), str)
+        assert not isinstance(assistant_budget.reserve(uuid4(), "192.0.2.1", 0), str)
     assert left()[0] == {old, kept}
     with Session(database_engine()) as db, db.begin():
         db.execute(delete(AssistantDailySpend))
-    assert not isinstance(assistant_budget.reserve(uuid4(), 0), str)
+    assert not isinstance(assistant_budget.reserve(uuid4(), "192.0.2.1", 0), str)
     assert left() == ({kept}, {"current!", "has-cart"})

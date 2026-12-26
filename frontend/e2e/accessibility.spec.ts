@@ -2,8 +2,9 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const pages = [
-  "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/fit", "/bench",
-  "/cart", "/checkout", "/account/login", "/stores", "/workshop", "/journal", "/assistant", "/support",
+  "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/compare?bike=giant-defy-advanced-2&bike=canyon-grizl-6", "/fit", "/bench", "/search?q=giant", "/search?q=zzzz",
+  "/cart", "/checkout", "/account/login", "/stores", "/workshop", "/test-ride", "/journal", "/launch", "/assistant", "/support",
+  "/terms", "/shipping", "/returns", "/privacy",
 ];
 
 async function check(page: Page, path: string) {
@@ -11,6 +12,11 @@ async function check(page: Page, path: string) {
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await page.waitForLoadState("networkidle");
   await expect(page.locator("main [data-slot=skeleton]")).toHaveCount(0);
+  await scan(page, path);
+}
+
+/** The page in the state it is in now, in both themes. */
+async function scan(page: Page, path = "") {
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
@@ -34,6 +40,45 @@ async function addToCart(page: Page) {
   await page.goto("/gear/wahoo-rpm-cadence-sensor");
   await page.getByRole("button", { name: "Thêm vào giỏ (không lắp đặt)" }).click();
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+}
+
+test("axe finds no WCAG A or AA fault in the menus, the cart tray, the chat and the checkout errors", async ({ page, isMobile }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await addToCart(page);
+  if (isMobile) {
+    await page.getByRole("button", { name: "Mở menu" }).press("Enter");
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+    await scan(page);
+    await page.keyboard.press("Escape");
+  }
+  await page.getByRole("button", { name: "Tìm sản phẩm" }).press("Enter");
+  await expect(page.getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" })).toBeFocused();
+  await scan(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Giỏ hàng/ }).press("Enter");
+  await expect(page.getByRole("dialog", { name: "Giỏ hàng" }).getByRole("listitem")).toBeVisible();
+  await scan(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Trò chuyện với Tori" }).press("Enter");
+  await expect(page.getByRole("textbox", { name: "Câu hỏi cho AI" })).toBeVisible();
+  await scan(page);
+  await page.goto("/checkout");
+  await page.getByRole("button", { name: "Tiếp tục" }).press("Enter");
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toBeFocused();
+  await scan(page);
+});
+
+for (const state of ["empty", "failed"]) {
+  test(`axe finds no WCAG A or AA fault when the lists are ${state}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    await page.route(/\/api\/(bikes|gear|products|stores|services|journal|launch)/, async (route) => {
+      if (state === "failed") return route.fulfill({ status: 500, json: {} });
+      const response = await route.fetch();
+      return Array.isArray(await response.json()) ? route.fulfill({ json: [] }) : route.fulfill({ response });
+    });
+    for (const path of ["/bikes", "/riding-gear", "/stores", "/workshop", "/launch"]) await check(page, path);
+  });
 }
 
 // One sign-in per worker and account: every worker has its own API, and sign-ins are limited per minute.
@@ -74,7 +119,7 @@ async function placeOrder(page: Page, origin: string, key: string) {
 // reviewer-* is a fixture customer whose orders no other spec counts.
 const buyer = (project: string) => `reviewer-${project}@example.test`;
 
-for (const path of ["/account", "/account/security", "/me/bikes", "/cart", "/checkout", "/orders/:id", "/support", "/workshop", "/assistant"]) {
+for (const path of ["/account", "/account/addresses", "/account/security", "/me/bikes", "/cart", "/checkout", "/orders/:id", "/support", "/workshop", "/assistant"]) {
   test(`axe finds no WCAG A or AA fault for a signed-in customer on ${path}`, async ({ page, baseURL }, info) => {
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     await signIn(page, baseURL!, buyer(info.project.name));
@@ -89,9 +134,9 @@ for (const path of ["/account", "/account/security", "/me/bikes", "/cart", "/che
 
 for (const path of [
   "/admin/orders", "/admin/orders/:id", "/admin/pickup-queue", "/admin/stock", "/admin/pickup-calendar", "/admin/delivery-areas",
-  "/admin/delivery-fees", "/admin/workshop-calendar", "/admin/workshop/assessments", "/admin/support", "/admin/users",
-  "/admin/account-deletions", "/admin/revenue", "/admin/assistant", "/admin/discounts", "/admin/rewards", "/admin/audit",
-  "/admin/csv", "/admin/products", "/admin/products/giant-defy-advanced-2", "/admin/products/giant-defy-advanced-2/photos",
+  "/admin/delivery-fees", "/admin/workshop-calendar", "/admin/workshop/assessments", "/admin/trade-ins", "/admin/support", "/admin/users",
+  "/admin/account-deletions", "/admin/reviews", "/admin/revenue", "/admin/assistant", "/admin/discounts", "/admin/services", "/admin/refunds", "/admin/launch", "/admin/rewards", "/admin/audit",
+  "/admin/csv", "/admin/products", "/admin/products/new", "/admin/products/giant-defy-advanced-2", "/admin/products/giant-defy-advanced-2/photos",
   "/admin/categories", "/admin/journal", "/admin/journal/edit",
 ]) {
   test(`axe finds no WCAG A or AA fault for an administrator on ${path}`, async ({ page, baseURL }, info) => {
@@ -108,6 +153,40 @@ for (const path of [
     await expect(page.getByText("delivery-admin@example.test").first()).toBeVisible();
   });
 }
+
+test("axe finds no WCAG A or AA fault in the states of a draft product and its SKUs", async ({ page, baseURL }) => {
+  test.slow(); // Ten scans.
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await signIn(page, baseURL!, "delivery-admin@example.test");
+  const slug = `axe-${crypto.randomUUID()}`;
+  const made = await page.request.post("/api/admin/products", { headers: { origin: baseURL! }, data: { slug, kind: "accessory", category: "city", vi: { name: "Đèn thử", description: "" }, en: { name: "Test light", description: "" } } });
+  expect(made.status(), await made.text()).toBe(201);
+  await check(page, `/admin/products/${slug}`);
+  const skus = page.getByRole("region", { name: "Mã hàng và giá" });
+  await skus.getByLabel("Giá (₫)").fill("abc");
+  await skus.getByLabel("Giá (₫)").press("Enter");
+  await expect(skus.getByLabel("Mã hàng", { exact: true })).toBeFocused();
+  await scan(page);
+  await skus.getByLabel("Mã hàng", { exact: true }).fill(slug);
+  await skus.getByLabel("Giá (₫)").fill("500k");
+  await skus.getByLabel("Giá (₫)").press("Enter");
+  // The message fades in and out by its own clock, and a scan would measure its colours half way.
+  const messages = page.getByRole("region", { name: "Thông báo" });
+  await messages.getByLabel("Đóng thông báo").click();
+  await expect(messages.locator("[data-toast-id]")).toHaveCount(0);
+  await skus.getByRole("button", { name: /^Sửa/ }).click();
+  const edit = page.getByRole("form", { name: /^Sửa/ });
+  await edit.getByLabel("Giá (₫)").fill("1,5tr");
+  await scan(page);
+  await edit.getByRole("button", { name: "Lưu" }).click();
+  // Visible is not enough: the question fades in too.
+  await expect(page.getByRole("alertdialog")).toHaveCSS("opacity", "1");
+  await scan(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Đăng bán" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Đăng bán khi chưa có ảnh?" })).toHaveCSS("opacity", "1");
+  await scan(page);
+});
 
 test("axe finds no WCAG A or AA fault on the staff sign-in and a staff member's desk", async ({ page, baseURL }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });

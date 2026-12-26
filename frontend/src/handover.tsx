@@ -7,6 +7,7 @@ import { Input } from "./components/ui/input";
 import { Viewer } from "./media";
 import { request, useAdminData } from "./staff-request";
 import { Loading, Nothing, WaitButton } from "./states";
+import { optionText } from "./variant-choices";
 import "./handover.css";
 
 type Fit = "fits" | "fits_by_specification" | "unknown" | "does_not_fit";
@@ -120,8 +121,8 @@ export function Bikes({ locale }: { locale: Locale }) {
         <div className="buy-panel">
           <div className="eyebrow">{vi ? "Đã nhận" : "Received"} · {date(card.received_at)}</div>
           <h2>{card.name}</h2>
-          <p>{card.sku} · #{card.ordinal} · {card.size} · {card.finish}</p>
-          <p>{vi ? "Phiên bản" : "Revision"} {card.revision ?? "—"} · {vi ? "Lô" : "Lot"} {card.lot === "unverified" ? "—" : card.lot}</p>
+          <p>{[card.sku, `#${card.ordinal}`, optionText({ size: card.size, finish: card.finish }, locale)].filter(Boolean).join(" · ")}</p>
+          {card.lot && card.lot !== "unverified" && <p>{card.revision != null && `${vi ? "Phiên bản" : "Revision"} ${card.revision} · `}{vi ? "Lô" : "Lot"} {card.lot}</p>}
           <p>{vi ? "Số khung" : "Frame serial"}: {card.serial ?? (vi ? "chưa ghi nhận" : "not recorded")}</p>
           <h3>{vi ? "Lịch sử bàn giao" : "Handover history"}</h3>
           {!card.events.some(e => e.kind === "installed" || e.kind === "loose") && <p>{vi ? "Chưa có xác nhận lắp đặt." : "Installation unconfirmed."}</p>}
@@ -131,7 +132,7 @@ export function Bikes({ locale }: { locale: Locale }) {
           {card.notices.map((n, i) => <p key={i}>{date(n.withdrawn_at)} · {vi ? "Thu hồi xác nhận độ vừa" : "Fit withdrawn"} · {n.reason}</p>)}
           {active && <AddItem bike={card.bike_unit_id} locale={locale} />}
           <Link to={"/orders/" + card.order_id}>{vi ? "Bảo hành và yêu cầu bảo hành" : "Warranty and warranty requests"}</Link>
-          {!orderId && <Link to={"/orders/" + card.order_id + "/handover"}>{vi ? "Phiếu bàn giao" : "Handover Card"}</Link>}
+          {!orderId && <> · <Link to={"/orders/" + card.order_id + "/handover"}>{vi ? "Phiếu bàn giao" : "Handover Card"}</Link></>}
         </div>
       </article>;
     })}

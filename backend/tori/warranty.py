@@ -4,13 +4,13 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import audit_change
-from tori.aftercare import action_digest, replay
+from tori.aftercare import action_digest, free_photos, replay
 from tori.checkout import conflict
 from tori.db import Database
 from tori.fulfilment import (
@@ -39,14 +39,16 @@ from tori.models import (
     OrderUnit,
     Payment,
     Product,
+    ReturnPhoto,
     Shipment,
     Variant,
     WarrantyRequest,
+    removed,
 )
-from tori.orders import IdempotencyKey
+from tori.orders import IdempotencyKey, queue
 from tori.rates import database_time, local_time
-from tori.staff_desk import order_scope
-from tori.warranty_terms import Term, product_terms
+from tori.staff_desk import order_scope, warranty_scope
+from tori.warranty_terms import Term, maker, product_terms
 
 router = APIRouter()
 
@@ -75,6 +77,7 @@ class RequestView(BaseModel):
     note: str | None
     requested_at: datetime
     updated_at: datetime
+    photos: list[UUID] = []
 
 
 class UnitWarranty(BaseModel):
@@ -101,6 +104,7 @@ class WarrantyAsk(BaseModel):
     model_config = ConfigDict(extra="forbid")
     unit_id: UUID
     fault: Note
+    photo_ids: list[UUID] | None = Field(default=None, max_length=3)
 
 
 class WarrantyStep(BaseModel):
@@ -169,9 +173,12 @@ def product_warranty(slug: str, db: Database) -> list[Term]:
 
 
 def purchased(db: Session, order: Order, unit: OrderUnit) -> datetime | None:
-    """When the order was paid: cash at the hand-over, a card when it was placed."""
+    """When the order was paid in full: at the hand-over, or by card when it was placed."""
     payment = db.get(Payment, order.id)
-    if payment is not None and payment.method.startswith("cash_"):
+    if payment is not None and (
+        payment.method.startswith("cash_")
+        or payment.state in ("deposit_paid", "cash_received", "void")
+    ):
         return received(db, order, unit)
     # shortcut: no capture time is stored, so a card counts from the order (charged
     # within the 30-minute hold); store the capture time if a day's gap ever matters.
@@ -215,6 +222,18 @@ def next_steps(db: Session, order: Order, unit: OrderUnit, status: str) -> list[
     return [step for step in allowed if step not in steps]
 
 
+def request_view(db: Session, row: WarrantyRequest) -> RequestView:
+    view = RequestView.model_validate(row)
+    view.photos = list(
+        db.scalars(
+            select(ReturnPhoto.id)
+            .where(ReturnPhoto.warranty_id == row.id)
+            .order_by(ReturnPhoto.created_at, ReturnPhoto.id)
+        )
+    )
+    return view
+
+
 def unit_warranty(
     db: Session, order: Order, unit: OrderUnit, line: OrderLine
 ) -> UnitWarranty:
@@ -251,7 +270,7 @@ def unit_warranty(
             )
             for term in terms
         ],
-        requests=[RequestView.model_validate(row) for row in requests],
+        requests=[request_view(db, row) for row in requests],
         can_request=order.state == "kept"
         and available(db, order, unit)
         and all(row.status not in steps for row in requests),
@@ -318,6 +337,7 @@ def request_warranty(
             )
         ):
             raise conflict("warranty_already_requested")
+        photos = free_photos(db, order, data.photo_ids) if data.photo_ids else []
         now = database_time(db)
         row = WarrantyRequest(
             order_id=order.id,
@@ -329,6 +349,8 @@ def request_warranty(
         )
         db.add(row)
         db.flush()
+        for photo in photos:
+            photo.warranty_id = row.id
         result: dict[str, object] = {"request_id": str(row.id)}
         db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
         record(db, order, f"warranty:{row.id}:requested", order.principal, now)
@@ -348,11 +370,8 @@ def open_requests(
             .join(OrderLine, OrderLine.id == OrderUnit.line_id)
             .where(WarrantyRequest.status.in_(steps))
         )
-        if actor.role != "admin":
-            query = query.where(
-                func.coalesce(OrderUnit.pickup_store_id, OrderUnit.source_store_id)
-                == actor.store_id
-            )
+        if actor.store_id is not None:
+            query = query.where(warranty_scope(actor.store_id))
         return [
             QueuedRequest(
                 id=row.id,
@@ -399,7 +418,8 @@ def update_request(
             raise conflict("reason_required")
         now = database_time(db)
         row.status = data.status
-        row.note = data.note
+        # Without a new message the customer keeps the last one; each stays in the history.
+        row.note = data.note or row.note
         row.updated_at = now
         record(
             db,
@@ -409,8 +429,20 @@ def update_request(
             now,
             details={"note": data.note} if data.note else None,
         )
-        audit_change(db, actor.id, "warranty.update", subject_id=row.id, store_id=store)
-        return RequestView.model_validate(row)
+        if data.status in ("accepted", "refused"):
+            queue(db, order, "notify_warranty", f":{row.id}:{data.status}")
+        audit_change(
+            db,
+            actor.id,
+            "warranty.update",
+            subject_id=row.id,
+            store_id=store,
+            order_id=order.id,
+            target=db.get_one(OrderLine, unit.line_id).name,
+            changes={"state": [data.previous, data.status]},
+            reason_ref=f"order:warranty:{row.id}:{data.status}",
+        )
+        return request_view(db, row)
 
 
 def handed_over(db: Session, order: Order, unit: OrderUnit, line: OrderLine) -> bool:
@@ -481,7 +513,7 @@ def record_serial(
             raise conflict("bike_not_handed_over")
         product = db.get_one(Product, handed_variant(db, unit, line).product_id)
         # Products without a brand share one empty brand.
-        brand = str(product.provenance.get("brand") or "")
+        brand = maker(product)
         current = last_serial(db, unit.id)
         if current and (current.serial, current.brand) == (data.serial, brand):
             return SerialView(serial=current.serial)
@@ -511,20 +543,34 @@ def record_serial(
             raise conflict("serial_taken")
         if current:
             current.holds = False
+        # A deletion has already cleared this order: nothing would remove the words later.
+        reason = data.reason
+        if reason is not None and order.request_digest == removed:
+            reason = removed
         db.flush()
-        db.add(
-            FrameSerial(
-                unit_id=unit.id,
-                brand=brand,
-                serial=data.serial,
-                reason=data.reason,
-                actor_id=actor.id,
-                store_id=store,
-            )
+        frame = FrameSerial(
+            unit_id=unit.id,
+            brand=brand,
+            serial=data.serial,
+            reason=reason,
+            actor_id=actor.id,
+            store_id=store,
         )
+        db.add(frame)
         try:
             db.flush()
         except IntegrityError:
             raise conflict("serial_taken") from None
-        audit_change(db, actor.id, "order.serial", subject_id=unit.id, store_id=store)
+        audit_change(
+            db,
+            actor.id,
+            "order.serial",
+            subject_id=unit.id,
+            store_id=store,
+            order_id=order.id,
+            target=line.name,
+            # The number itself names the bike of one customer: only the order shows it.
+            changes={"serial": ["corrected" if current else "recorded"]},
+            reason_ref=f"serial:{frame.id}",
+        )
         return SerialView(serial=data.serial)
