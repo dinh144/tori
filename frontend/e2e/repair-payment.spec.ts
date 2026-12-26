@@ -45,6 +45,8 @@ test("staff take the cash of a finished repair once, an admin refunds it, and it
   await signIn(customer, `repair-${test.info().project.name}@example.test`, "vi");
   await customer.goto(`/workshop/bookings/${visit}`);
   await expect(customer.getByText("Còn phải trả: 335.000 ₫. Trả tiền mặt tại cửa hàng khi nhận xe.")).toBeVisible();
+  await expect(customer.getByText("Đã sửa xong.")).toBeVisible();
+  await expect(customer.getByText(/Giờ bắt đầu dự kiến|phút còn lại/)).toHaveCount(0);
   await looks(customer, "customer-due");
 
   await signIn(page, "aftercare-staff@example.test", "vi");
