@@ -5,6 +5,7 @@ import type { Locale } from "./api";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { useBox } from "./home";
+import { readHeight } from "./typed-numbers";
 import { Tyre } from "./tyre";
 import { WaitButton } from "./states";
 import "./shop.css";
@@ -66,15 +67,17 @@ export function FitFinder({ locale }: { locale: Locale }) {
   // The variant the buyer came from; choosing another model drops it.
   const sku = params.get("sku");
   const [height, setHeight] = useState("");
+  const cm = readHeight(height);
   const [result, setResult] = useState<Result>();
-  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | "error" | "unread">("idle");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    setStatus("loading");
     setResult(undefined);
+    if (cm === undefined) return setStatus("unread");
+    setStatus("loading");
     try {
-      const query = new URLSearchParams({ model, height_cm: height });
+      const query = new URLSearchParams({ model, height_cm: String(cm) });
       const response = await fetch(`/api/fit?${query}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       setResult(await response.json() as Result);
@@ -95,13 +98,14 @@ export function FitFinder({ locale }: { locale: Locale }) {
         {models.map(([id, name]) => <NativeSelectOption key={id} value={id}>{name}</NativeSelectOption>)}
       </NativeSelect>
       <label htmlFor="fit-height">{vi ? "Chiều cao (cm)" : "Height (cm)"}</label>
-      <Input id="fit-height" type="number" inputMode="decimal" step="any" min=".01" required value={height}
-        disabled={status === "loading"} onChange={(event) => { setHeight(event.target.value); setResult(undefined); }} />
+      <Input id="fit-height" inputMode="decimal" maxLength={12} required value={height} aria-invalid={status === "unread" || undefined} aria-describedby={status === "unread" ? "fit-unread" : undefined}
+        disabled={status === "loading"} onChange={(event) => { setHeight(event.target.value); setResult(undefined); setStatus("idle"); }} />
+      {status === "unread" && <p id="fit-unread" role="alert">{vi ? "Hãy nhập chiều cao bằng cm, ví dụ 170." : "Enter your height in cm, for example 170."}</p>}
       <WaitButton type="submit" busy={status === "loading"}>{vi ? "Tra cỡ xe" : "Check size"}</WaitButton>
     </form>
     </div>
     <div className="fit-answer">
-    <Dial result={result} height={Number(height)} locale={locale} />
+    <Dial result={result} height={cm ?? 0} locale={locale} />
     {status === "loading" && <p role="status">{vi ? "Đang tra cỡ xe…" : "Checking size…"}</p>}
     {status === "error" && <p role="alert">{vi ? "Chưa tra được cỡ xe. Hãy thử lại." : "Could not check sizes. Try again."}</p>}
     {result && <section className="fit-result" aria-live="polite">

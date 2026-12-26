@@ -8,7 +8,7 @@ const names: Record<string, Record<Locale, string>> = {
   ...Object.fromEntries(policyLinks),
   admin: { vi: "Quản trị", en: "Admin" },
   assistant: { vi: "Hỏi Tori", en: "Ask Tori" },
-  bench: { vi: "Bàn thử phụ kiện", en: "Accessory bench" },
+  bench: { vi: "Ráp thử", en: "Ride Bench" },
   cart: { vi: "Giỏ hàng", en: "Cart" },
   checkout: { vi: "Thanh toán", en: "Checkout" },
   compare: { vi: "So sánh xe đạp", en: "Compare bikes" },

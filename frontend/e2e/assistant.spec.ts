@@ -300,11 +300,13 @@ for (const locale of ["vi", "en"] as const) {
     } }));
     await page.goto("/admin/assistant");
     await expect(page.getByRole("row")).toHaveCount(3);
-    await expect(page.getByRole("row").nth(1)).toContainText("search_products, get_products");
-    await expect(page.getByRole("row").nth(2)).toContainText(vi ? "Dự phòng (unavailable)" : "Fallback (unavailable)");
+    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "tìm sản phẩm, đọc sản phẩm" : "product search, product details");
+    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "gọi công cụ, trả lời xong" : "used a tool, finished");
+    await expect(page.getByRole("table")).not.toContainText(/[a-z]_[a-z]/);
+    await expect(page.getByRole("row").nth(2)).toContainText(vi ? "Dự phòng (AI không trả lời)" : "Fallback (AI unavailable)");
     await expect(page.getByRole("row").nth(1)).toContainText(vi ? "ưu đãi, giá" : "offer, price");
     await expect(page.getByText(vi ? /Có câu bị thay 1/ : /Corrected answers 1/)).toBeVisible();
-    await expect(page.getByText("US$0.0340")).toBeVisible();
+    await expect(page.getByText(vi ? "US$0,0340" : "US$0.0340")).toBeVisible();
     const monthly = page.getByLabel(vi ? /mỗi tháng/ : /Monthly/);
     const save = page.getByRole("button", { name: vi ? "Lưu mức chi" : "Save caps" });
     await expect(monthly).toHaveValue("");

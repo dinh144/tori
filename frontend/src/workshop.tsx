@@ -50,6 +50,7 @@ function post<T>(path: string, data: object, key?: string): Promise<T> {
 }
 
 const language = (locale: Locale): Text => (english, vietnamese) => locale === "en" ? english : vietnamese;
+// Repair quotes are paid at the store, in dong.
 const money = (locale: Locale, amount: number) => formatPrice(amount, locale, "VND");
 const localDay = (time: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(time);
 const today = () => localDay(new Date());
@@ -152,7 +153,7 @@ export function Workshop({ locale, currency }: Display) {
   return <section className="workshop-page">
     <p className="workshop-kicker">{text("TORI / SERVICE", "TORI / DỊCH VỤ")}</p>
     <h1>{text("Workshop", "Xưởng xe")}</h1>
-    <p>{text("Book a service at your local Tori workshop. Not sure what your bike needs? Start with a free assessment.", "Đặt lịch tại xưởng Tori. Chưa rõ xe cần làm gì? Hãy bắt đầu bằng buổi kiểm tra miễn phí.")} <Link to="/test-ride">{text("Want to try a bike first? Book a free test ride.", "Muốn thử xe trước? Đặt lịch thử xe miễn phí.")}</Link></p>
+    <p>{text("Book a service at your local Tori workshop. Not sure what your bike needs? Start with a free repair assessment.", "Đặt lịch tại xưởng Tori. Chưa rõ xe cần làm gì? Hãy bắt đầu bằng buổi đánh giá sửa chữa miễn phí.")} <Link to="/test-ride">{text("Want to try a bike first? Book a free test ride.", "Muốn thử xe trước? Đặt lịch thử xe miễn phí.")}</Link></p>
     {error != null && <p role="alert">{errorCopy(error, text)}</p>}
     {!catalogue && error == null && <Loading locale={locale}><div className="workshop-services">{[1, 2, 3, 4, 5].map((item) =>
       <div className="workshop-panel workshop-shape" key={item}><Bars widths={[45, 70, 95, 80]} /></div>)}</div></Loading>}
@@ -164,7 +165,7 @@ export function Workshop({ locale, currency }: Display) {
     {currency === "USD" && <RateCredit locale={locale} rate={catalogue?.usd_rate} />}
     {selected && catalogue && <section aria-label={text("Select an appointment", "Chọn lịch hẹn")}>
       <h2 ref={picker} tabIndex={-1}>{selected[`name_${locale}`]}</h2>
-      <p>{selected.assessment ? text("No payment to book. If you approve repairs, settle the quote at the store.", "Không cần thanh toán khi đặt lịch. Nếu đồng ý sửa chữa, bạn thanh toán tại cửa hàng.") : text("Prepaid at checkout. Parts and work outside the stated scope are not included. Cancel before the start for a full refund; a no-show keeps a 30% fee.", "Thanh toán trước khi đặt hàng. Không bao gồm phụ tùng và công việc ngoài phạm vi nêu trên. Hủy trước giờ hẹn được hoàn toàn bộ; nếu vắng mặt, xưởng giữ 30%.")}</p>
+      <p>{selected.assessment ? text("No payment to book. If you approve repairs, settle the quote at the store.", "Không cần thanh toán khi đặt lịch. Nếu đồng ý sửa chữa, bạn thanh toán tại cửa hàng.") : text("Prepaid at checkout. Parts and work outside the stated scope are not included. Cancel before the start for a full refund; a no-show keeps a 30% fee.", "Thanh toán trước bằng thẻ khi đặt đơn. Không bao gồm phụ tùng và công việc ngoài phạm vi nêu trên. Hủy trước giờ hẹn được hoàn toàn bộ; nếu vắng mặt, xưởng giữ 30%.")}</p>
       <SlotPicker key={selected.code} locale={locale} service={selected.code} stores={catalogue.stores} askContact={selected.assessment} busy={busy} onPick={async (store_id, starts_at, service_revision, contact) => {
         setBusy(true);
         try {
@@ -312,11 +313,11 @@ export function AssessmentDesk({ locale }: { locale: Locale }) {
   };
   useEffect(() => { setBookings(undefined); setError(undefined); refresh(); }, [view, offset]);
   return <section className="workshop-page">
-    <h1>{text("Repair assessment desk", "Tiếp nhận kiểm tra xe")}</h1>
-    <p>{text("Free visits: repair assessments, test rides and first-year services.", "Lịch miễn phí: kiểm tra trước khi sửa, thử xe và bảo dưỡng năm đầu.")}</p>
+    <h1>{text("Free visits", "Lịch hẹn miễn phí")}</h1>
+    <p>{text("Repair assessments, test rides and first-year services.", "Đánh giá sửa chữa, đạp thử xe và bảo dưỡng năm đầu.")}</p>
     {error != null && <p role="alert">{errorCopy(error, text)}</p>}
     <article className="workshop-panel">
-      <h2>{text("Assessments", "Lịch kiểm tra")}</h2>
+      <h2>{text("Bookings", "Lịch hẹn")}</h2>
       <ViewTabs label={text("Which bookings", "Nhóm lịch hẹn")} value={view} choose={(value) => { setView(value); setOffset(0); }}
         views={[["active", text("To do", "Cần làm")], ["completed", text("Inspected", "Đã kiểm tra")], ["closed", text("Cancelled or missed", "Đã hủy hoặc vắng")]]}>
       {!bookings ? error == null && <Loading locale={locale} /> : !bookings.length && <Nothing next={text("Choose another list above.", "Chọn danh sách khác ở trên.")}>{text("Nothing here.", "Không có lịch nào.")}</Nothing>}
@@ -358,7 +359,7 @@ function AssessmentEditor({ locale, initial, onChange }: { locale: Locale; initi
   ].filter(Boolean);
   const editable = repair && booking.state === "completed" && quote !== undefined;
   return <article className="workshop-panel">
-    <h2 ref={title} tabIndex={-1}>{repair ? text("Assessment", "Kiểm tra xe") : initial[`name_${locale}`] || initial.name} {booking.id.slice(0, 8)}</h2>
+    <h2 ref={title} tabIndex={-1}>{repair ? text("Repair assessment", "Đánh giá sửa chữa") : initial[`name_${locale}`] || initial.name} {booking.id.slice(0, 8)}</h2>
     {initial.visit && <p>{[initial.visit[`name_${locale}`] ?? initial.visit.name, options(initial.visit, locale), initial.visit.sku].filter(Boolean).join(" · ")}</p>}
     <Link to={`/workshop/bookings/${booking.id}`}>{text("Customer booking link", "Liên kết lịch hẹn cho khách")}</Link>
     <p>{text("Contact", "Liên hệ")}: {initial.contact ?? text("Not recorded", "Chưa có")}</p>

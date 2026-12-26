@@ -53,7 +53,7 @@ function StoreCard({ store, locale }: { store: Store; locale: Locale }) {
     <h2 id={title}>{store.name}</h2>
     <p><strong>{now}</strong></p>
     <h3>{vi ? "Địa điểm" : "Place"}</h3>
-    <p>{vi ? `Khoảng ${store.area}. Đây là vị trí gần đúng, chưa có địa chỉ đường.` : `Around ${store.area}. The place is approximate; there is no street address.`}</p>
+    <p>{vi ? "Khoảng" : "Around"} <span lang="vi">{store.area}</span>{vi ? ". Đây là vị trí gần đúng, chưa có địa chỉ đường." : ". The place is approximate; there is no street address."}</p>
     {map && <div className="trip"><div className="trip-view" data-map><MapBoundary onFail={fail}><Suspense fallback={<p role="status">{vi ? "Đang mở bản đồ…" : "Opening the map…"}</p>}>
       <TripMap key={`${locale}:${theme}`} locale={locale} road={road} share={noShare} stand={0} tilted={false} store={store.name} onFail={fail} />
     </Suspense></MapBoundary></div></div>}

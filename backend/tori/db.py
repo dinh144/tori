@@ -3,9 +3,9 @@ from collections.abc import AsyncIterator, Iterator
 from functools import cache
 from typing import Annotated
 
-from anyio import CapacityLimiter
+from anyio import CapacityLimiter, fail_after
 from anyio.lowlevel import RunVar
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from sqlalchemy import MetaData, create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session
@@ -36,7 +36,19 @@ def engine_for(url: str) -> Engine:
 # Fewer than the 15 connections of the pool: a request may open a second session, and the
 # sweeps, the stock streams, the chat, uploads and exports take no turn.
 max_turns = 10
+# Seconds. By then the visitor has given up or tries again.
+longest_turn_wait = 10.0
 turns: RunVar[CapacityLimiter] = RunVar("turns")
+
+
+def limiter_of(places: RunVar[CapacityLimiter], size: int) -> CapacityLimiter:
+    """The one limiter of this event loop."""
+    try:
+        return places.get()
+    except LookupError:
+        limiter = CapacityLimiter(size)
+        places.set(limiter)
+        return limiter
 
 
 async def db_session() -> AsyncIterator[Session]:
@@ -45,17 +57,20 @@ async def db_session() -> AsyncIterator[Session]:
     Finished requests keep their connection until a thread has checked their answer. When
     every thread waited for a connection, neither side could go on.
     """
+    limiter = limiter_of(turns, max_turns)
     try:
-        limiter = turns.get()
-    except LookupError:
-        limiter = CapacityLimiter(max_turns)
-        turns.set(limiter)
-    async with limiter:
+        with fail_after(longest_turn_wait):
+            await limiter.acquire()
+    except TimeoutError:
+        raise HTTPException(503, {"code": "busy"}, {"Retry-After": "5"}) from None
+    try:
         session = Session(database_engine())
         try:
             yield session
         finally:
             await run_in_threadpool(session.close)
+    finally:
+        limiter.release()
 
 
 def long_session() -> Iterator[Session]:

@@ -60,6 +60,29 @@ for (const locale of ["vi", "en"]) {
     await expect(page.getByRole("status").filter({ hasText: "KMC-X11" })).toHaveCount(0);
   });
 
+  test(`a repair quote keeps what was typed when the part search is gone after a release in ${locale}`, async ({ page }) => {
+    const visit = { id: "0a1b2c3d-6da9-4daf-8a83-56dace17bf45", name: "Kiểm tra", store_id: 1, service_code: "repair-assessment", revision: 1, state: "completed", starts_at: "2030-01-03T03:00:00Z", ends_at: "2030-01-03T03:30:00Z", contact: "0901234567" };
+    await desk(page, locale, { "/api/admin/workshop/assessments": [visit] });
+    await page.route("**/assets/desk-picker-*.js", (route) => route.fulfill({ status: 404, body: "" }));
+    let sent: { lines: unknown[] } | undefined;
+    await page.route(`**/api/admin/bookings/${visit.id}/*`, (route) => {
+      if (route.request().method() === "POST") sent = route.request().postDataJSON();
+      return route.fulfill({ status: 404, json: { detail: { code: "repair_quote_not_found" } } });
+    });
+    await page.goto("/admin/workshop/assessments");
+    await page.getByRole("button", { name: /0a1b2c3d|0901234567/ }).click();
+    const reason = page.getByLabel(vi ? "Lý do cho phạm vi" : "Reason for scope");
+    await reason.fill("Worn chain");
+    await page.getByRole("button", { name: vi ? "Thêm phụ tùng" : "Add part" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: vi ? "Không tải được ô tìm kiếm. Hãy nhập mã bên dưới." : "The search could not load. Type the code below." })).toBeVisible();
+    await expect(reason).toHaveValue("Worn chain");
+    await page.getByLabel(vi ? "Mã biến thể chính xác" : "Exact variant ID").fill("41");
+    await page.getByLabel(vi ? "Lô hàng" : "Stock lot").fill("L7");
+    await page.getByLabel(vi ? "Mô tả" : "Description").fill("Chain");
+    await page.getByRole("button", { name: vi ? "Gửi phiên bản mới" : "Send new version" }).click();
+    await expect.poll(() => sent?.lines).toMatchObject([{ kind: "part", description: "Chain", part: { variant_id: 41, lot: "L7", quantity: 1 } }]);
+  });
+
   test(`a full part list asks for more letters in ${locale}`, async ({ page }, info) => {
     const visit = { id: "0a1b2c3d-6da9-4daf-8a83-56dace17bf45", name: "Kiểm tra", store_id: 1, service_code: "repair-assessment", revision: 1, state: "completed", starts_at: "2030-01-03T03:00:00Z", ends_at: "2030-01-03T03:30:00Z", contact: "0901234567" };
     const part = (at: number) => ({ variant_id: at, sku: `CHAIN-${at}`, name: "Chain", options: {}, lot: "L7", available: 3, fit_evidence_id: null, fits: null });

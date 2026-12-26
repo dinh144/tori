@@ -18,11 +18,11 @@ export function DeliveryFees({ locale, role }: { locale: Locale; role: string })
   const code = search.get("locality");
   return <div className="staff-panels">
     <header>
-      <h1>{vi ? "Phí giao hàng" : "Shipping fees"}</h1>
-      <p>{vi ? "Quản lý phí theo khối lượng của từng khu vực." : "Manage weight-based delivery fees for each locality."}</p>
+      <h1>{vi ? "Phí giao hàng" : "Delivery fees"}</h1>
+      <p>{vi ? "Quản lý phí theo khối lượng của từng khu vực." : "Manage weight-based delivery fees for each area."}</p>
     </header>
     {code ? <>
-      <div className="staff-actions"><Button variant="outline" onClick={() => setSearch({})}>{vi ? "Đổi khu vực" : "Change locality"}</Button><Link to="/admin/delivery-areas">{vi ? "Khu vực giao hàng" : "Delivery areas"}</Link></div>
+      <div className="staff-actions"><Button variant="outline" onClick={() => setSearch({})}>{vi ? "Đổi khu vực" : "Change area"}</Button><Link to="/admin/delivery-areas">{vi ? "Khu vực giao hàng" : "Delivery areas"}</Link></div>
       <WeightBands key={code} code={code} locale={locale} canWrite={role === "admin"} />
     </> : <LocalityList locale={locale} action={(row) => <Button variant="outline" onClick={() => setSearch({ locality: row.code })} aria-label={`${vi ? "Xem biểu phí" : "View fees for"} ${row[vi ? "name_vi" : "name_en"] ?? row.code}`}>{vi ? "Xem biểu phí" : "View fees"}</Button>} />}
   </div>;

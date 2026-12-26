@@ -67,7 +67,7 @@
     "title_vi": "Có tới xưởng mà bị ghi là vắng",
     "body_vi": "Nếu xưởng có lỗi hoặc ghi nhận nhầm thì bạn không bị trừ phí, được hoàn đủ tiền dịch vụ. Bạn nhắn nhân viên, gửi mã đơn hàng và kể lại lúc bạn tới để được xem xét. Mình không tự sửa ghi nhận đó được.",
     "title_en": "Marked absent by mistake",
-    "body_en": "If the workshop was at fault or marked you absent by mistake, you pay no fee and get the whole service price back. Message our staff with your order reference and when you arrived so it can be reviewed. I cannot change that record myself."
+    "body_en": "If the workshop was at fault or marked you absent by mistake, you pay no fee and get the whole service price back. Message our staff with your order ID and when you arrived so it can be reviewed. I cannot change that record myself."
   },
   {
     "key": "other_bike",
@@ -158,7 +158,7 @@
     "title_vi": "Đơn giao trễ, báo đã giao mà chưa nhận được",
     "body_vi": "Xin lỗi bạn vì phải chờ. Trang đơn hàng có ngày dự kiến giao và từng bước giao khi kiện đã gửi; chuyến giao trên bản đồ là mô phỏng cho bài học. Đã quá ngày đó, hoặc báo đã giao mà bạn chưa nhận được, thì nhắn nhân viên kèm mã đơn để được kiểm tra nhé.",
     "title_en": "Late or lost parcels",
-    "body_en": "Sorry for the wait. Your order page shows the estimated date, and the steps of the delivery once a shipment is sent; the trip on the map is a simulation for a course. If that date has passed, or it says delivered but you have nothing, message our staff with your order reference."
+    "body_en": "Sorry for the wait. Your order page shows the estimated date, and the steps of the delivery once a shipment is sent; the trip on the map is a simulation for a course. If that date has passed, or it says delivered but you have nothing, message our staff with your order ID."
   },
   {
     "key": "change_address",

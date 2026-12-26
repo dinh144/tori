@@ -377,6 +377,29 @@ for (const locale of ["vi", "en"] as const) test(`staff check the old bike befor
   await expect.poll(() => sent.at(-1)).toEqual({ trade_in_confirmed: true });
 });
 
+for (const locale of ["vi", "en"] as const) test(`a typed reason stays when the question window is gone after a release (${locale})`, async ({ page, baseURL }) => {
+  const vi = locale === "vi";
+  const order = { id: "order", state: "kept", currency: "VND", payment_reviews: [], operator_store_id: 2, cash: null, shipments: [], transfers: [], returns: [], units: [], pickup: { store_id: 2, starts_at: slot, state: "booked", trade_in_refund_minor: 0, trade_in_visits: [] },
+    trade_in: { id: "t1", bike: "Old Trek", condition: "Scratched", photo_ids: [], amount_minor: 2_000_000, currency: "VND", store_id: 1 } };
+  await mock(page, baseURL, (path) => {
+    if (path === "/me") return { json: { role: "staff", email: "staff@example.test" } };
+    if (path === "/stores") return { json: stores };
+    if (path === "/admin/orders/order") return { json: order };
+  });
+  await page.route("**/assets/Dialog-*.js", (route) => route.fulfill({ status: 404, body: "" }));
+  await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
+  await page.goto("/admin/orders/order");
+  await page.getByLabel(vi ? "Vấn đề" : "Problem").selectOption("does_not_match");
+  await page.getByLabel(vi ? "Khách còn giữ xe cũ không?" : "Does the customer still have the old bike?").selectOption("yes");
+  const reason = page.getByLabel(vi ? "Lý do (khách đọc được)" : "Reason (the customer reads it)");
+  await reason.fill("Cracked");
+  await page.getByRole("button", { name: vi ? "Không giao xe và hủy đơn" : "Do not hand over, cancel the order" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: vi ? "Không mở được cửa sổ này." : "This window could not open." })).toBeVisible();
+  await expect(reason).toHaveValue("Cracked");
+  await reason.fill("Cracked frame");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 for (const locale of ["vi", "en"] as const) test(`cash for a bike with an old bike in part payment waits for the check of the old one (${locale})`, async ({ page, baseURL }) => {
   const vi = locale === "vi";
   const sent: unknown[] = [];

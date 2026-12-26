@@ -202,7 +202,9 @@ def test_guest_cart_revision_stock_csrf_and_isolation(
         "revision": cart["revision"],
         "quantity": 2,
     }
-    assert client.put(path, json=data).status_code == 403
+    refused = client.put(path, json=data)
+    assert refused.status_code == 403
+    assert refused.headers["cache-control"] == "no-store"
     assert (
         client.put(path, headers=headers, json={**data, "quantity": 3}).json()[
             "detail"
@@ -771,6 +773,29 @@ def age_rates(days: int) -> None:
                 effective_on=ExchangeRate.effective_on - timedelta(days=days)
             )
         )
+
+
+def test_services_come_with_the_rate_that_checkout_charges_them_by(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, _ = checkout_data
+    with Session(database_engine()) as db, db.begin():
+        today = database_time(db).astimezone(local_time).date()
+        db.add(
+            ExchangeRate(
+                source=f"fake-{sku}", effective_on=today, vnd_per_usd=Decimal(25000)
+            )
+        )
+    try:
+        rate = client.get("/api/services").json()["usd_rate"]
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(delete(ExchangeRate).where(ExchangeRate.source == f"fake-{sku}"))
+    assert rate == {
+        "source": f"fake-{sku}",
+        "effective_on": today.isoformat(),
+        "vnd_per_usd": "25000",
+    }
 
 
 def test_card_checkout_refuses_a_usd_rate_past_its_age_limit(

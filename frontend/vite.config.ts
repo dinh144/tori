@@ -5,16 +5,22 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import postcss from "postcss";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 
 import { theme } from "./src/theme";
+
+// Browsers keep a style file for a year under its name, and what leanCss leaves in it depends on all of the code.
+// Vite names the file before leanCss runs, so the theme below carries this mark into the name.
+const code = ["pnpm-lock.yaml", "vite.config.ts", "index.html", ...readdirSync("src", { recursive: true }).map((name: string) => `src/${name}`).sort()]
+  .filter((name) => /\.\w+$/.test(name)).reduce((hash, name) => hash.update(name).update(readFileSync(name)), createHash("sha256")).digest("hex").slice(0, 12);
 
 // Without it Astryx writes the same CSS in the browser, after the first paint.
 const themeCss: Plugin = {
   name: "tori-theme-css",
   enforce: "pre",
   resolveId: (id) => id === "virtual:theme.css" ? "\0theme.css" : undefined,
-  load: (id) => id === "\0theme.css" ? `@layer astryx-theme {\n${generateThemeCSS(theme).component}\n}`
+  load: (id) => id === "\0theme.css" ? `@layer astryx-theme {\n${generateThemeCSS(theme).component}\n}\n:root { --code: "${code}" }`
     // The browser gets the finished theme, not the code that works it out: only plain data, so JSON holds all of it.
     : id.endsWith("/src/theme.ts") ? `export const theme = ${JSON.stringify(theme)}` : undefined,
 };
@@ -47,6 +53,64 @@ const lean3d: Plugin = {
   },
 };
 
+// Astryx brings the styles of every component it has, and Tailwind those of every file in src, used or not.
+// A rule in their layers stays only if the finished code names its class; both need whole class names in the code.
+const leanCss: Plugin = {
+  name: "tori-lean-css",
+  apply: "build",
+  enforce: "post",
+  generateBundle: {
+    order: "post",
+    handler(_, bundle) {
+      const files = Object.values(bundle);
+      const page = files.find((file) => file.fileName === "index.html");
+      const sheet = files.find((file) => /^assets\/index-[^/]+\.css$/.test(file.fileName));
+      if (page?.type !== "asset" || sheet?.type !== "asset") return this.error("tori-lean-css no longer finds the page or its styles");
+      const texts = [String(page.source), ...files.flatMap((file) => file.type === "chunk" ? file.code : [])];
+      const names = new Set(texts.flatMap((text) => text.split(/[\s"'`]+/)));
+      // A name with a quote in it is cut in pieces above, so it stays.
+      const used = (name?: string) => !name || names.has(name) || /["'`]/.test(name);
+      // The first class is the rule's own. Later ones can be a library's, put together in the browser, as "recharts-" and a part.
+      const own = (selector: string) => /^\.((?:\\.|[\w-])+)/.exec(selector)?.[1].replace(/\\(.)/g, "$1");
+      const styles = postcss.parse(String(sheet.source));
+      styles.each((layer) => {
+        if (layer.type !== "atrule" || layer.name !== "layer" || !["astryx-base", "utilities"].includes(layer.params)) return;
+        layer.walkRules((rule) => {
+          const kept = rule.selectors.filter((selector) => used(own(selector)));
+          if (!kept.length) rule.remove();
+          else if (kept.length < rule.selectors.length) rule.selectors = kept;
+        });
+      });
+      sheet.source = styles.toString();
+    },
+  },
+};
+
+// The files of the pages that public/theme.js asks for while the application still loads.
+const pages = { admin: "/src/admin.tsx", checkout: "/src/checkout.tsx", order: "/src/customer-order.tsx" };
+const earlyPages: Plugin = {
+  name: "tori-early-pages",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler(html, { bundle, chunk }) {
+      const files = Object.values(bundle!);
+      const lists = Object.entries(pages).map(([page, source]) => {
+        const start = files.find((file) => file.type === "chunk" && file.facadeModuleId?.endsWith(source));
+        if (!start) throw new Error(`tori-early-pages no longer finds ${source}`);
+        const found = new Set([start.fileName]);
+        for (const name of found) {
+          const file = bundle![name];
+          if (file?.type !== "chunk") continue;
+          for (const next of [...file.imports, ...file.viteMetadata?.importedCss ?? []]) if (next !== chunk?.fileName) found.add(next);
+        }
+        return [page, [...found]];
+      });
+      return html.replace('src="/theme.js"', `src="/theme.js" data-pages='${JSON.stringify(Object.fromEntries(lists))}'`);
+    },
+  },
+};
+
 export default defineConfig(({ mode, isPreview }) => {
   // The production build passes the host Caddy serves; without it the tags stay relative.
   const site = loadEnv(mode, ".", "TORI_SITE").TORI_SITE ?? "";
@@ -56,7 +120,7 @@ export default defineConfig(({ mode, isPreview }) => {
   return {
     // Part of every address of a cut-out, see src/cutouts.ts.
     define: { "import.meta.env.VITE_CUTOUTS": JSON.stringify(cutouts.digest("hex").slice(0, 12)) },
-    plugins: [react(), tailwindcss(), themeCss, lean3d, {
+    plugins: [react(), tailwindcss(), themeCss, lean3d, leanCss, earlyPages, {
       name: "site-origin",
       transformIndexHtml: (html) => html.replaceAll("%SITE_ORIGIN%", siteOrigin),
     }],

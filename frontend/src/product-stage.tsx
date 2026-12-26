@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { countView, priceText, shopRequest } from "./api";
 import type { BikeDetail, Display, Locale } from "./api";
 import { BrandLogo } from "./brand-logo";
-import { mainFacts, specValue } from "./bike-facts";
+import { mainFacts, namedSpecs } from "./bike-facts";
 import { AddToCart, DepositRule, PickupOnly } from "./cart";
 import { bikeCutout, cutoutFile, cutouts, finishCutout } from "./cutouts";
 import type { BikeCutout, Cutout } from "./cutouts";
@@ -185,7 +185,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   const missing = variant && sizes ? sizes.values.filter((value) => !pairedVariant(product.variants, variant, "size", value)) : [];
   const height = size && range(size);
   const soon = nearby?.stores.filter(({ count, slot }) => slot && count).sort((a, b) => a.slot!.localeCompare(b.slot!))[0];
-  const day = (value: string) => new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
+  const day = (value: string) => new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { weekday: "short", day: "numeric", month: vi ? "numeric" : "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
   const stock = variant && <Link className="stock-link" to={`/stores?${new URLSearchParams({ sku: variant.sku })}`}>{vi ? "Xem tồn kho theo cửa hàng" : "Check stock by store"}</Link>;
   return <div className="product-top" ref={stage}>
     <div className="product-head">
@@ -252,7 +252,7 @@ export function ProductFacts({ product, gear = false, locale }: { product: BikeD
   const vi = locale === "vi";
   const specs = product.specs ?? {};
   const facts = mainFacts(specs, gear, locale);
-  const all = gear ? [] : Object.entries(specs).flatMap(([key, raw]) => { const value = specValue(raw, locale); return value ? [[key, value]] : []; });
+  const all = gear ? [] : [...namedSpecs(specs, locale)];
   if (!product.description && !facts.length) return null;
   return <section className="product-facts" aria-labelledby="facts-heading">
     <h2 id="facts-heading">{gear ? (vi ? "Thông tin." : "Details.") : (vi ? "Bên trong chiếc xe." : "Inside the bike.")}</h2>

@@ -149,7 +149,7 @@ test("a credit the page had not shown is shown before deletion is asked for agai
   await expect(section).not.toContainText("Trade-in credit you will lose");
   await ask.click();
   await dialog.getByRole("button", { name: "Request deletion" }).click();
-  await expect(section.getByRole("alert")).toContainText("Request not sent: you have a trade-in credit that this page had not shown.");
+  await expect(section.getByRole("alert")).toContainText("Request not sent: you have a new trade-in credit, or the amount of one has changed.");
   await expect(section).toContainText("Trade-in credit you will lose");
   await ask.click();
   await expect(dialog).toContainText("Old city bike");

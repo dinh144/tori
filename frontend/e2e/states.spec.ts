@@ -25,7 +25,7 @@ for (const [path, api, value, wrong] of [
   ["/stores", "/api/stock/stores", [], "Thử lại"],
   ["/workshop", "/api/services", { services: [], stores: [] }, null],
   ["/admin/workshop/assessments", "/api/admin/workshop/assessments", [], "Không có lịch nào."],
-  ["/bikes/giant-defy-advanced-2", "/api/bikes/giant-defy-advanced-2", 500, "Không thể tải dữ liệu."],
+  ["/bikes/giant-defy-advanced-2", "/api/bikes/giant-defy-advanced-2", 500, "Không tải được trang này."],
   ["/journal", "/api/journal", [], "Chưa có bài viết."],
 ] as const) {
   test(`${path} shows shapes and one status while it loads`, async ({ page }) => {
@@ -39,6 +39,25 @@ for (const [path, api, value, wrong] of [
     wait.release();
     if (wrong) await expect(page.getByText(wrong)).toBeVisible();
     await expect(shapes).toHaveCount(0);
+  });
+}
+
+for (const [language, reload, home] of [["vi", "Tải lại trang", "Về trang chủ"], ["en", "Reload the page", "Go to the home page"]]) {
+  test(`product and list pages keep a title and a way on while the server is away, ${language}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), language);
+    let away = true;
+    await page.route("**/api/**", (route) => away ? route.fulfill({ status: 502 }) : route.fallback());
+    for (const path of ["/bikes/giant-defy-advanced-2", "/gear/abus-bordo-6000k", "/bikes", "/riding-gear", "/compare"]) {
+      await page.goto(path);
+      const main = page.getByRole("main");
+      await expect(main.getByRole("button", { name: reload }), path).toBeVisible();
+      await expect(main.getByRole("heading", { level: 1 }), path).toHaveCount(1);
+      await expect(main.getByRole("link", { name: home }), path).toHaveAttribute("href", "/");
+    }
+    await page.goto("/bikes/giant-defy-advanced-2");
+    away = false;
+    await page.getByRole("button", { name: reload }).click();
+    await expect(page.getByRole("heading", { name: "Defy Advanced 2", level: 1 })).toBeVisible();
   });
 }
 

@@ -60,7 +60,7 @@ const actions: Record<string, [string, string]> = {
   "return.completed": ["Hoàn tất trả hàng", "Complete return"],
   "return.update": ["Xử lý yêu cầu trả hàng (mục cũ)", "Update return claim (older entries)"],
   "workshop.day": ["Sửa lịch xưởng", "Edit workshop day"],
-  "service.edit": ["Sửa dịch vụ sửa xe", "Edit repair service"],
+  "service.edit": ["Sửa dịch vụ xưởng", "Edit workshop service"],
   "booking.action": ["Xử lý lịch hẹn", "Update booking"],
   "fit.withdraw": ["Thu hồi quy tắc lắp ráp", "Withdraw fit rule"],
   "pickup.slot": ["Sửa khung giờ nhận hàng", "Edit pickup slot"],

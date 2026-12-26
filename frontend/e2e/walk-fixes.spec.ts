@@ -32,6 +32,10 @@ test("the size finder opens at the bike's own chart and keeps the chosen colour"
 /** The shop's own prices at a fixed rate of 25,000 dong; the test database holds no rate. */
 async function dollars(page: Page, rate: { vnd_per_usd?: string } = { vnd_per_usd: "25000" }) {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/services", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), usd_rate: { source: "Test", effective_on: "2026-12-25", ...rate } } });
+  });
   await page.route(/\/api\/(bikes|products)\?/, async (route) => {
     const response = await route.fetch();
     const cards = await response.json() as { from_price_vnd: number | null }[];
@@ -58,13 +62,18 @@ test("the price filter takes dollars on an English page", async ({ page, isMobil
   for (const price of prices) expect(Number(price.replace(/[^\d.]/g, ""))).toBeLessThanOrEqual(1000);
 });
 
-test("the bench shows dollars on an English page, and the home workshop the dong it charges", async ({ page }) => {
+test("an English page shows the bench and the workshop in the dollars that checkout charges", async ({ page }) => {
   await dollars(page);
   await page.goto("/bench");
   await expect.soft(page.getByTestId("bench-total")).toHaveText(/^\$[\d,]+\.\d\d$/);
   await page.goto("/");
-  await expect(page.locator(".jobs b").filter({ hasText: "₫" }).first()).toBeAttached();
-  await expect(page.locator(".jobs b").filter({ hasText: "$" })).toHaveCount(0);
+  const prices = (kicker: string) => page.locator(kicker).filter({ hasNotText: /free/i });
+  await expect(prices(".jobs b").first()).toHaveText(/^\$[\d,]+\.\d\d$/);
+  await expect(page.locator(".jobs b").filter({ hasText: "₫" })).toHaveCount(0);
+  await page.goto("/workshop");
+  await expect(prices(".workshop-services .workshop-kicker").first()).toHaveText(/ · \$[\d,]+\.\d\d$/);
+  await expect(page.locator(".workshop-services").getByText("₫")).toHaveCount(0);
+  await expect(page.locator("main").getByText("USD prices are estimates.")).toBeVisible();
 });
 
 test("without the rate from an older server the filter and the bench stay in dong", async ({ page, isMobile }) => {
@@ -335,4 +344,33 @@ test("the review step asks a guest for no points and keeps the chat bird off its
   await page.screenshot({ path: test.info().outputPath("review-end.png"), fullPage: true });
   await page.locator(".chat-open").click();
   await expect(page.locator(".chat-panel")).toBeVisible();
+});
+
+for (const vi of [true, false]) test(`an added product shows in the bag, links to the cart and stays clear of the chat bird in ${vi ? "vi" : "en"}`, async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), vi ? "vi" : "en");
+  await page.goto("/bikes/brompton-t-line-explore-12-speed");
+  await page.getByRole("button", { name: vi ? "Thêm vào giỏ" : "Add to cart", exact: true }).click();
+  const added = page.getByRole("status").filter({ hasText: vi ? "Đã thêm vào giỏ hàng." : "Added to your cart." });
+  await expect(added).toBeVisible();
+  const phone = page.viewportSize()!.width <= 700;
+  if (phone) await expect(page.locator(".cart-trigger-count")).toHaveText("1");
+  await expect(page.locator(".cart-trigger-count")).toBeVisible({ visible: phone });
+  if (phone) expect(await underBird(page)).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath("added.png") });
+  await added.getByRole("link", { name: vi ? "Xem giỏ hàng" : "View cart" }).click();
+  await expect(page).toHaveURL("/cart");
+  const remove = page.getByRole("button", { name: vi ? /^Xóa:/ : /^Remove:/ });
+  await expect(remove).toBeVisible();
+  if (phone) for (let at = 0; at <= await page.evaluate(() => document.documentElement.scrollHeight - innerHeight + 50); at += 50) {
+    await page.evaluate((top) => scrollTo({ top, behavior: "instant" }), at);
+    // The bird passes behind the pay bar, so what counts is the one on top where they meet.
+    expect(await page.locator(".chat-open").evaluate((bird) => [...document.querySelectorAll(".cart-page :is(a, button)")].filter((other) => {
+      const [a, b] = [bird.getBoundingClientRect(), other.getBoundingClientRect()];
+      const [left, right, top, bottom] = [Math.max(a.left, b.left), Math.min(a.right, b.right), Math.max(a.top, b.top), Math.min(a.bottom, b.bottom)];
+      return left < right && top < bottom && bird.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+    }).map((other) => other.textContent)), `at ${at}`).toEqual([]);
+  }
+  expect(await underBird(page)).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath("cart.png"), fullPage: true });
 });

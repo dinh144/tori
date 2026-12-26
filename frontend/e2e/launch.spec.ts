@@ -27,13 +27,13 @@ test("opens from the menu, switches section by keyboard and changes language", a
 });
 
 for (const [section, label] of [["builds", "Xe của khách"]]) {
-  test(`labels sample ${section} and keeps voting closed`, async ({ page }) => {
+  test(`labels sample ${section} and offers no dead button`, async ({ page }) => {
     await page.goto(`/launch?section=${section}`);
     const cards = page.getByRole("list", { name: label }).getByRole("listitem");
     await expect(cards).not.toHaveCount(0);
     for (const card of await cards.all()) {
-      await expect(card.getByText("Mẫu", { exact: true })).toBeVisible();
-      await expect(card.getByRole("button", { name: /^Sắp mở/ })).toBeDisabled();
+      await expect(card.getByText("Mẫu minh họa", { exact: true })).toBeVisible();
+      await expect(card.getByRole("button")).toHaveCount(0);
       const photo = card.locator("img");
       await photo.scrollIntoViewIfNeeded();
       await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);

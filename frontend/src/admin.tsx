@@ -17,11 +17,7 @@ import { DeliveryFees } from "./delivery-fees";
 import type { Locale } from "./api";
 import { AdminMenu, AdminNav } from "./admin-nav";
 import { AdminCsv } from "./admin-csv";
-import { CounterReceipt } from "./counter-receipt";
-import { CounterSales } from "./counter";
-import { AdminLaunch } from "./admin-launch";
-import { AdminPointOffers } from "./admin-point-offers";
-import { AdminPrices } from "./admin-prices";
+import { lazyPage, PageBoundary } from "./lazy-page";
 import { AdminRewards } from "./admin-rewards";
 import { useChat } from "./chat";
 import { DeskApp } from "./desk-app";
@@ -36,7 +32,6 @@ import { Toaster } from "./components/ui/toast";
 import { NativeSelect } from "./components/ui/native-select";
 import { StaffPickupQueue } from "./staff-pickup-queue";
 import { StaffCalendar, StaffStock, StaffUsers } from "./staff-operations";
-import { StaffForecast } from "./staff-forecast";
 import { AdminDiscounts } from "./admin-discounts";
 import { AdminServices } from "./admin-services";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -48,6 +43,14 @@ import { Loading, NavCount, Nothing, Rows, WaitButton } from "./states";
 import { kinds } from "./staff-desk-controls";
 import { StaffRevenue } from "./staff-revenue";
 import "./staff-desk.css";
+
+// Loaded when opened: every staff page carries the rest of this file.
+const AdminLaunch = lazyPage(async () => (await import("./admin-launch")).AdminLaunch);
+const AdminPointOffers = lazyPage(async () => (await import("./admin-point-offers")).AdminPointOffers);
+const AdminPrices = lazyPage(async () => (await import("./admin-prices")).AdminPrices);
+const CounterReceipt = lazyPage(async () => (await import("./counter-receipt")).CounterReceipt);
+const CounterSales = lazyPage(async () => (await import("./counter")).CounterSales);
+const StaffForecast = lazyPage(async () => (await import("./staff-forecast")).StaffForecast);
 
 type Profile = { email: string; role: string };
 type Card = { slug: string; name: string; kind: string; category: string; published: boolean };
@@ -161,10 +164,10 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
             </p>}
             {(["vi", "en"] as const).map((language) => {
               const value = data.translations[language] ?? emptyTranslation;
-              return <fieldset key={language} disabled={saveStatus === "saving"}>
+              return <fieldset key={language} lang={language} disabled={saveStatus === "saving"}>
                 <legend>{language === "vi" ? "Tiếng Việt" : "English"}</legend>
-                <label>{vi ? "Tên" : "Name"}<input name={`${language}-name`} defaultValue={value.name} required maxLength={180} readOnly={readonly} /></label>
-                <label>{vi ? "Mô tả" : "Description"}<textarea name={`${language}-description`} defaultValue={value.description} maxLength={5000} readOnly={readonly} /></label>
+                <label><span lang={locale}>{vi ? "Tên" : "Name"}</span><input name={`${language}-name`} defaultValue={value.name} required maxLength={180} readOnly={readonly} /></label>
+                <label><span lang={locale}>{vi ? "Mô tả" : "Description"}</span><textarea name={`${language}-description`} defaultValue={value.description} maxLength={5000} readOnly={readonly} /></label>
               </fieldset>;
             })}
             {!readonly && <WaitButton type="submit" busy={saveStatus === "saving"} disabled={saveStatus === "conflict"}>{vi ? "Lưu thay đổi" : "Save changes"}</WaitButton>}
@@ -188,13 +191,25 @@ type AssistantReport = {
   turns: { id: string; at: string; mode: string; reason: string | null; tools: string[]; stops: string[]; milliseconds: number; nanodollars: number; helpful: boolean | null; corrections: string[] }[];
 };
 
+// What the assistant's log records for a turn: why it fell back, what it looked up and how each call to the model ended.
+const logWords: Record<string, [string, string]> = {
+  disabled: ["đang tắt", "switched off"], bot_paused: ["đang tắt", "switched off"], budget: ["hết mức chi", "spending cap reached"], turn_limit: ["hết lượt trong ngày", "daily turns used up"],
+  address_limit: ["mạng này hỏi quá nhiều", "too many from this network"], no_model: ["chưa cài khóa AI", "no AI key set"], timeout: ["quá thời gian", "took too long"],
+  unavailable: ["AI không trả lời", "AI unavailable"], session_required: ["phiên đã hết hạn", "session ended"],
+  search_products: ["tìm sản phẩm", "product search"], get_products: ["đọc sản phẩm", "product details"], read_answers: ["đọc câu trả lời có sẵn", "shop answers"],
+  check_part_fit: ["kiểm tra độ vừa", "fit check"], get_my_orders: ["xem đơn của khách", "customer's orders"], propose_cart_item: ["đề xuất vào giỏ", "cart proposal"], handover_to_staff: ["chuyển nhân viên", "hand over to staff"],
+  tool_use: ["gọi công cụ", "used a tool"], end_turn: ["trả lời xong", "finished"], max_tokens: ["quá dài", "too long"], refusal: ["từ chối", "refused"], none: ["không rõ", "unknown"],
+};
+const logWord = (code: string, locale: Locale) => logWords[code]?.[locale === "vi" ? 0 : 1] ?? code.replaceAll("_", " ");
+
 function AssistantSettings({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const { data, error, setData } = useAdminData<AssistantSetting>("/admin/assistant");
   const { data: report, error: reportError } = useAdminData<AssistantReport>("/admin/assistant/turns");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const usd = (nanodollars: number, digits = 2) => `US$${(nanodollars / 1e9).toFixed(digits)}`;
+  const decimal = (value: number, digits: number) => new Intl.NumberFormat(vi ? "vi-VN" : "en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+  const usd = (nanodollars: number) => `US$${decimal(nanodollars / 1e9, 4)}`;
   const corrections: Record<string, string> = vi
     ? { price: "giá", stock: "tồn kho", size: "cỡ", offer: "ưu đãi", warranty: "bảo hành", product: "sản phẩm lạ", length: "quá dài", rule: "quy định", delivery: "cách nhận hàng", colour: "màu", parts: "trang bị, thông số", contact: "liên hệ/liên kết", measure: "số đo", promise: "hứa quá quyền", language: "ngôn ngữ" }
     : { price: "price", stock: "stock", size: "size", offer: "offer", warranty: "warranty", product: "unknown product", length: "too long", rule: "shop rule", delivery: "delivery", colour: "colour", parts: "parts and specs", contact: "contact or link", measure: "measure", promise: "promise", language: "language" };
@@ -241,7 +256,7 @@ function AssistantSettings({ locale }: { locale: Locale }) {
     {reportError && <p role="alert">{vi ? "Không thể tải nhật ký AI." : "Could not load the AI log."}</p>}
     {!report && !reportError && (!data && !error ? <Rows count={4} /> : <Loading locale={locale} />)}
     {report && <>
-      <p>{vi ? "Hôm nay" : "Today"} {usd(report.today_nanodollars, 4)} · {vi ? "Tháng này" : "This month"} {usd(report.month_nanodollars, 4)} · {vi ? "Hữu ích" : "Helpful"} {report.helpful} · {vi ? "Chưa hữu ích" : "Not helpful"} {report.unhelpful} · {vi ? "Có câu bị thay" : "Corrected answers"} {report.corrected}</p>
+      <p>{vi ? "Hôm nay" : "Today"} {usd(report.today_nanodollars)} · {vi ? "Tháng này" : "This month"} {usd(report.month_nanodollars)} · {vi ? "Hữu ích" : "Helpful"} {report.helpful} · {vi ? "Chưa hữu ích" : "Not helpful"} {report.unhelpful} · {vi ? "Có câu bị thay" : "Corrected answers"} {report.corrected}</p>
       <Table>
         <TableCaption>{vi ? "50 lượt gần nhất, không lưu nội dung chat trong bảng này" : "Latest 50 turns; this table holds no chat text"}</TableCaption>
         <TableHeader><TableRow>
@@ -249,12 +264,12 @@ function AssistantSettings({ locale }: { locale: Locale }) {
             .map((heading) => <TableHead key={heading} scope="col">{heading}</TableHead>)}
         </TableRow></TableHeader>
         <TableBody>{report.turns.map((turn) => <TableRow key={turn.id}>
-          <TableCell>{new Date(turn.at).toLocaleString(locale, { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}</TableCell>
-          <TableCell>{modes[turn.mode] ?? turn.mode}{turn.reason && ` (${turn.reason})`}</TableCell>
-          <TableCell>{turn.tools.join(", ") || "—"}</TableCell>
-          <TableCell>{turn.stops.join(", ") || "—"}</TableCell>
-          <TableCell>{(turn.milliseconds / 1000).toFixed(1)} s</TableCell>
-          <TableCell>{usd(turn.nanodollars, 4)}</TableCell>
+          <TableCell>{new Date(turn.at).toLocaleString(vi ? "vi-VN" : "en-US", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium", timeStyle: "short" })}</TableCell>
+          <TableCell>{modes[turn.mode] ?? turn.mode}{turn.reason && ` (${logWord(turn.reason, locale)})`}</TableCell>
+          <TableCell>{turn.tools.map((tool) => logWord(tool, locale)).join(", ") || "—"}</TableCell>
+          <TableCell>{turn.stops.map((stop) => logWord(stop, locale)).join(", ") || "—"}</TableCell>
+          <TableCell>{decimal(turn.milliseconds / 1000, 1)} s</TableCell>
+          <TableCell>{usd(turn.nanodollars)}</TableCell>
           <TableCell>{turn.corrections.map((kind) => corrections[kind] ?? kind).join(", ") || "—"}</TableCell>
           <TableCell>{turn.helpful === null ? "—" : turn.helpful ? (vi ? "Hữu ích" : "Helpful") : (vi ? "Chưa hữu ích" : "Not helpful")}</TableCell>
         </TableRow>)}</TableBody>
@@ -322,16 +337,17 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
     <aside className="admin-sidebar">
       <BrandLink to="/admin" />
       <AdminNav locale={locale} role={profile?.role} counts={counts} />
-      {allowed && <AdminMenu locale={locale} role={profile.role} counts={counts} />}
+      {/* While it is not known who is signed in, the menu and the line below keep their places. */}
+      {(allowed || profile === undefined) && <AdminMenu locale={locale} role={profile?.role} counts={counts} />}
       <div className="admin-appearance">
         <button aria-pressed={dark} onClick={() => setDark(!dark)}>{vi ? "Giao diện tối" : "Dark theme"}</button>
         <BirdControls locale={locale} />
       </div>
     </aside>
     <main id="main" tabIndex={-1} className="admin-main">
-      {profile && <div className="admin-account">
-        <DeskApp locale={locale} />
-        <span>{profile.email}</span>
+      {profile !== null && <div className="admin-account" style={{ visibility: profile ? undefined : "hidden" }}>
+        {profile && <DeskApp locale={locale} />}
+        <span>{profile?.email ?? "…"}</span>
         <button disabled={busy} onClick={() => void signOut()}>{vi ? "Đăng xuất" : "Sign out"}</button>
       </div>}
       {profile === undefined ? <Loading locale={locale} />
@@ -343,8 +359,8 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
         </form> : !allowed ? <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1> : <Routes>
           <Route path="/admin" element={<Navigate to="/admin/orders" replace />} />
           <Route path="/admin/orders" element={<StaffOrders locale={locale} role={profile.role} />} />
-          <Route path="/admin/counter" element={<CounterSales locale={locale} email={profile.email} admin={profile.role === "admin"} />} />
-          <Route path="/admin/orders/:orderId/receipt" element={<CounterReceipt locale={locale} />} />
+          <Route path="/admin/counter" element={<PageBoundary locale={locale} path="/admin/counter"><CounterSales locale={locale} email={profile.email} admin={profile.role === "admin"} /></PageBoundary>} />
+          <Route path="/admin/orders/:orderId/receipt" element={<PageBoundary locale={locale} path="/admin/orders/receipt"><CounterReceipt locale={locale} /></PageBoundary>} />
           <Route path="/admin/pickup-queue" element={<StaffPickupQueue locale={locale} />} />
           <Route path="/admin/orders/:orderId" element={<StaffOrder locale={locale} role={profile.role} />} />
           <Route path="/admin/stock" element={<StaffStock locale={locale} />} />
@@ -358,11 +374,11 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/refunds" element={profile.role === "admin" ? <StaffRefunds locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/reviews" element={profile.role === "admin" ? <AllReviews locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/revenue" element={profile.role === "admin" ? <StaffRevenue locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/forecast" element={profile.role === "admin" ? <StaffForecast locale={locale} kinds={kinds} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/forecast" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/forecast"><StaffForecast locale={locale} kinds={kinds} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/assistant" element={profile.role === "admin" ? <AssistantSettings locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/discounts" element={profile.role === "admin" ? <AdminDiscounts locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/services" element={profile.role === "admin" ? <AdminServices locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/price-suggestions" element={profile.role === "admin" ? <AdminPrices locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/price-suggestions" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/price-suggestions"><AdminPrices locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/audit" element={profile.role === "admin" ? <StaffAudit locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/products" element={<ProductList locale={locale} />} />
           <Route path="/admin/products/:slug" element={<ProductEditor locale={locale} role={profile.role} />} />
@@ -371,8 +387,8 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           {profile.role === "admin" && <Route path="/admin/journal" element={<AdminJournalList locale={locale} />} />}
           {profile.role === "admin" && <Route path="/admin/journal/edit/:slug?" element={<AdminJournalEditor locale={locale} />} />}
           {profile.role === "admin" && <Route path="/admin/journal/preview/:slug" element={<AdminJournalPreview locale={locale} />} />}
-          <Route path="/admin/launch" element={profile.role === "admin" ? <AdminLaunch locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/rewards" element={profile.role === "admin" ? <><AdminRewards locale={locale} /><AdminPointOffers locale={locale} /></> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/launch" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/launch"><AdminLaunch locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/rewards" element={profile.role === "admin" ? <><AdminRewards locale={locale} /><PageBoundary locale={locale} path="/admin/rewards"><AdminPointOffers locale={locale} /></PageBoundary></> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/csv" element={<AdminCsv locale={locale} canImport={profile.role === "admin"} />} />
           <Route path="/admin/workshop/assessments" element={<AssessmentDesk locale={locale} />} />
           <Route path="/admin/trade-ins" element={<TradeInDesk locale={locale} admin={profile.role === "admin"} />} />

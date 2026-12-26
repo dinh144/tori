@@ -41,4 +41,32 @@ test("an empty list offers all products, the common questions and the assistant 
   expect(asked).toBe(0);
   await page.keyboard.press("Escape");
   await expect(ask).toBeFocused();
+  // A question of the visitor's own that is not sent yet stays.
+  await ask.press("Enter");
+  await question.fill("Xe nào hợp với người cao 1m60?");
+  await page.keyboard.press("Escape");
+  await ask.press("Enter");
+  await expect(question).toHaveValue("Xe nào hợp với người cao 1m60?");
+});
+
+test("a prepared question changes with the list, a question of the visitor's own stays", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bikes?min_price_vnd=900000000");
+  const ask = page.locator("[data-slot=empty]").getByRole("button", { name: "Hỏi trợ lý AI" });
+  await ask.press("Enter");
+  const question = page.getByRole("dialog").getByRole("textbox", { name: "Câu hỏi cho AI" });
+  await expect(question).toHaveValue(/^Xe đạp: /);
+  await page.keyboard.press("Escape");
+  // Without a reload, which would empty the question.
+  const open = (path: string) => page.evaluate((next) => { history.pushState(null, "", next); dispatchEvent(new PopStateEvent("popstate")); }, path);
+  await open("/riding-gear?min_price_vnd=900000000");
+  await expect(page.getByRole("heading", { level: 1, name: "Đồ đi xe" })).toBeVisible();
+  await ask.press("Enter");
+  await expect(question).toHaveValue(/^Đồ đi xe: /);
+  await question.fill("Mũ nào hợp với trẻ em?");
+  await page.keyboard.press("Escape");
+  await open("/bikes?min_price_vnd=900000000");
+  await expect(page.getByRole("heading", { level: 1, name: "Xe đạp" })).toBeVisible();
+  await ask.press("Enter");
+  await expect(question).toHaveValue("Mũ nào hợp với trẻ em?");
 });

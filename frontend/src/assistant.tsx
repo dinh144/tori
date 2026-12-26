@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { formatPrice, type Locale } from "./api";
+import { formatPrice, shopTime, type Locale } from "./api";
 import { BirdMark } from "./bird-mark";
 import { useCart } from "./cart";
 import { Handover, NewChat, Talk, type Filters } from "./chat";
@@ -9,11 +9,11 @@ import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Poster } from "./media";
 import { optionText } from "./variant-choices";
-import "./assistant.css";
+import { day } from "./warranty";
 
 const styles = {
-  city: ["Đường phố", "City"], road: ["Đường trường", "Road"],
-  mtb: ["Địa hình", "Mountain"], gravel: ["Đường sỏi", "Gravel"],
+  city: ["Thành phố", "City"], road: ["Đường trường", "Road"],
+  mtb: ["Địa hình", "Trail"], gravel: ["Đường sỏi", "Gravel"],
   "e-bike": ["Xe điện", "E-bike"], kids: ["Trẻ em", "Kids"], folding: ["Xe gấp", "Folding"],
 };
 type Choice = { sku: string; slug: string; name: string; options: Record<string, string>; unit_vnd: number; poster_path: string | null };
@@ -135,7 +135,7 @@ export function Assistant({ locale }: { locale: Locale }) {
           <label>{vi ? "Mã đơn" : "Order ID"}<Input name="order" required disabled={busy} /></label>
           <Button type="submit" variant="outline" disabled={busy}>{vi ? "Xem trạng thái" : "Check status"}</Button>
           {order && <p role="status">{states[order.status][language]} · {order.eta
-            ? (vi ? "Dự kiến " : "Expected ") + new Date(order.eta).toLocaleDateString(locale, { timeZone: "Asia/Ho_Chi_Minh" })
+            ? (vi ? "Dự kiến " : "Expected ") + day(order.eta, locale)
             : (vi ? "Chưa có ngày dự kiến" : "No ETA available")}</p>}
         </form>
       </details>
@@ -155,7 +155,7 @@ export function Assistant({ locale }: { locale: Locale }) {
             <strong>{money(item.unit_vnd)}</strong>
             {review ? <>
               <p>{vi ? "Thêm 1 xe · Tổng số xe này trong giỏ" : "Add 1 · New quantity in cart"} {review.previous_quantity + review.quantity}</p>
-              <small>{vi ? "Xác nhận trước " : "Confirm before "}{new Date(review.expires_at).toLocaleTimeString(locale)}</small>
+              <small>{vi ? "Xác nhận trước " : "Confirm before "}{shopTime(review.expires_at, locale)}</small>
               <Button disabled={busy} onClick={() => void run(async () => {
                 await send({ confirmed: true }, "/api/chat/proposals/" + review.id + "/confirm");
                 invalidate();

@@ -180,6 +180,7 @@ async def private_response(
             "/api/auth/",
             "/api/me",
             "/api/logout",
+            "/api/cart",
             "/api/orders",
             "/api/bookings/",
             "/api/order-access",

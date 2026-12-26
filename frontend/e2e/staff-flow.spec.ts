@@ -13,6 +13,29 @@ async function desk(page: Page, locale: string, answers: Record<string, unknown>
 for (const locale of ["vi", "en"]) {
   const vi = locale === "vi";
 
+  for (const answer of ["slow", "failed"]) test(`a ${answer} warranty request leaves the order search and list in ${locale}`, async ({ page }) => {
+    await desk(page, locale, { "/api/admin/orders": [{ id: orderId, state: "kept", currency: "VND", payment_reviews: [] }] });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/admin/warranty-requests", async (route) => {
+      if (answer === "failed") return route.fulfill({ status: 503, json: {} });
+      await held;
+      return route.fulfill({ json: [{ id: "w1", order_id: orderId, name: "Escape", status: "requested", requested_at: "2030-01-02T03:00:00Z" }] });
+    });
+    await page.goto("/admin/orders");
+    const row = page.getByRole("link", { name: orderId });
+    await expect(row).toBeVisible();
+    const search = page.getByRole("searchbox");
+    await search.fill("0901");
+    if (answer === "failed") return;
+    // The late answer moves nothing under the reader's finger and keeps what was typed.
+    const place = await row.boundingBox();
+    release();
+    await expect(page.getByRole("link", { name: "Escape" })).toBeVisible();
+    expect(await row.boundingBox()).toEqual(place);
+    await expect(search).toHaveValue("0901");
+  });
+
   test(`an order leads back to the search, the filter and the page it was opened from in ${locale}`, async ({ page }) => {
     const asked: string[] = [];
     await desk(page, locale, {});

@@ -778,6 +778,11 @@ for (const locale of ["vi", "en"] as const) {
     await page.screenshot({ path: testInfo.outputPath("contact-errors.png"), fullPage: true, animations: "disabled" });
     await name.fill("Buyer");
     await expect(name).not.toHaveAttribute("aria-invalid", "true");
+    await phone.fill("123");
+    await email.fill("buyer@example.test");
+    await next.click();
+    await expect(phone).toBeFocused();
+    await expect(phone).toHaveAccessibleDescription(vi ? "Hãy nhập đúng một số điện thoại, ví dụ 0901234567. Số nước ngoài bắt đầu bằng dấu +." : "Enter exactly one phone number, for example 0901234567. Start a number from abroad with +.");
     await phone.fill("0900000000");
     await email.fill("buyer@example");
     await next.click();

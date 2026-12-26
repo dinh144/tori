@@ -110,8 +110,9 @@ class WorkshopStore(BaseModel):
 
 
 class ServiceCatalogue(BaseModel):
-    usd_rate: RateView | None
     services: list[ServiceView]
+    # What an English checkout charges a paid service by.
+    usd_rate: RateView | None
     stores: list[WorkshopStore]
     fitted_return_terms: FittedReturnTerms = Field(default_factory=FittedReturnTerms)
 

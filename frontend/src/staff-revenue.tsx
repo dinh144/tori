@@ -29,7 +29,7 @@ type Period = "30d" | "12w" | "6m";
 // Its own file, so that the chart library loads here and nowhere else.
 const RevenueChart = lazyPage(async () => (await import("./revenue-chart")).RevenueChart);
 
-const kindNames: Record<string, string[]> = { ...kinds, service: ["Dịch vụ sửa xe", "Workshop services"], delivery: ["Phí giao hàng", "Delivery fees"], unexplained: ["Chưa rõ nguồn", "Unexplained"] };
+const kindNames: Record<string, string[]> = { ...kinds, service: ["Dịch vụ xưởng", "Workshop services"], delivery: ["Phí giao hàng", "Delivery fees"], unexplained: ["Chưa rõ nguồn", "Unexplained"] };
 const moneyIn = (currency: string, locale: Locale) => {
   const format = new Intl.NumberFormat(locale, { style: "currency", currency });
   return (minor: number) => format.format(minor / (currency === "VND" ? 1 : 100));

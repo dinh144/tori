@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { ShopApiError, shopRequest } from "./api";
 import type { Locale } from "./api";
 import { Input } from "./components/ui/input";
 import { useAdminData } from "./staff-request";
-import { WaitButton } from "./states";
+import { Loading, WaitButton } from "./states";
 import { optionText } from "./variant-choices";
 import { day, RequestList, WarrantyDates, warrantyStates } from "./warranty";
 import type { Unit, WarrantyRequest } from "./warranty";
@@ -112,12 +112,21 @@ export function StaffWarranty({ path, order, locale }: { path: string; order: ob
   </section>;
 }
 
-export function OpenWarrantyRequests({ locale }: { locale: Locale }) {
+/** The open requests above the rest of the page, which waits a second for them: they would push it down under the reader's finger. Later ones go below it. */
+export function OpenWarrantyRequests({ locale, children }: { locale: Locale; children: ReactNode }) {
   const vi = locale === "vi";
-  const { data } = useAdminData<{ id: string; order_id: string; name: string; status: Status; requested_at: string }[]>("/admin/warranty-requests");
-  if (!data?.length) return null;
-  return <section className="admin-panel">
+  const { data, error } = useAdminData<{ id: string; order_id: string; name: string; status: Status; requested_at: string }[]>("/admin/warranty-requests");
+  const waiting = !data && !error;
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setLate(true), 1000);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  if (waiting && !late) return <Loading locale={locale} rows={8} />;
+  const requests = !!data?.length && <section className="admin-panel">
     <h2>{vi ? "Yêu cầu bảo hành đang mở" : "Open warranty requests"}</h2>
     <ul>{data.map((row) => <li key={row.id}><Link to={`/admin/orders/${row.order_id}#warranty`}>{row.name}</Link> · {warrantyStates[row.status][locale]} · {day(row.requested_at, locale)}</li>)}</ul>
   </section>;
+  return <>{!late && requests}{children}{late && requests}</>;
 }

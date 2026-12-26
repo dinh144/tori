@@ -1,9 +1,9 @@
 import os
 import time
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from datetime import UTC, datetime, timedelta, tzinfo
-from threading import Lock
+from threading import Event, Lock
 from typing import Self
 from uuid import uuid4
 
@@ -149,6 +149,144 @@ def test_two_password_checks_run_at_once_and_the_rest_wait(
         answers = list(pool.map(sign_in, [email, *unknown]))
     assert answers == [200] + [401] * 23
     assert (checks, most) == (24, 2)
+
+
+def test_sign_in_past_the_queue_is_told_at_once_to_try_again(
+    account: tuple[str, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    email, client = account
+    checked = Event()
+    verify = Argon2Hasher.verify
+
+    def held(self: Argon2Hasher, password: str | bytes, hash: str | bytes) -> bool:
+        checked.wait(20)
+        return verify(self, password, hash)
+
+    monkeypatch.setattr(Argon2Hasher, "verify", held)
+
+    def attempt(address: str) -> Response:
+        return sign_in(client, address, "test-password")
+
+    with ThreadPoolExecutor(max_workers=25) as pool:
+        try:
+            waiting = {pool.submit(attempt, f"{n}-{email}") for n in range(25)}
+            refused = next(as_completed(waiting, timeout=10))
+            assert refused.result().status_code == 429
+            known, unknown = attempt(email), attempt(f"nobody-{email}")
+            for answer in (known, unknown):
+                assert answer.status_code == 429
+                assert answer.headers["retry-after"] == "10"
+            assert known.json() == unknown.json() == refused.result().json()
+            # Those who wait keep no database turn from the rest of the shop.
+            assert not checked.is_set() and client.get("/api/me").status_code == 401
+        finally:
+            checked.set()
+        answers = [future.result().status_code for future in waiting]
+    assert sorted(answers) == [401] * 24 + [429]
+    assert attempt(email).status_code == 200
+
+
+def test_an_address_past_its_limit_takes_no_place_in_the_queue(
+    account: tuple[str, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    email, client = account
+    address = email.partition("@")[0]
+    checked = Event()
+    verify = Argon2Hasher.verify
+
+    def held(self: Argon2Hasher, password: str | bytes, hash: str | bytes) -> bool:
+        checked.wait(30)
+        return verify(self, password, hash)
+
+    monkeypatch.setattr(Argon2Hasher, "verify", held)
+    monkeypatch.setattr("tori.auth.datetime", FixedClock)
+    monkeypatch.setattr(
+        "tori.auth.client_address",
+        lambda request: request.headers.get("x-test-address", address),
+    )
+
+    def attempt(number: int) -> Response:
+        if number % 2:
+            return sign_in(client, f"{number}-{email}", "wrong")
+        # The other routes with a password share the queue.
+        path = "verify" if number % 4 else "reset"
+        response: Response = client.post(
+            f"/api/auth/email/{path}",
+            json={"token": "x" * 43, "password": "a-new-password"},
+            headers={"Origin": origin},
+        )
+        return response
+
+    def attempts() -> int:
+        with Session(database_engine()) as db:
+            return db.get_one(LoginLimit, address).attempts
+
+    with Session(database_engine()) as db, db.begin():
+        db.add(
+            LoginLimit(
+                client=address,
+                window_start=FixedClock(2026, 1, 1, tzinfo=UTC),
+                attempts=address_attempts - 4,
+            )
+        )
+    with ThreadPoolExecutor(max_workers=29) as pool:
+        try:
+            working = [
+                pool.submit(sign_in, client, f"{n}-{email}", "wrong") for n in range(4)
+            ]
+            until = time.monotonic() + 10
+            while attempts() < address_attempts and time.monotonic() < until:
+                time.sleep(0.05)
+            flood = [pool.submit(attempt, number) for number in range(4, 28)]
+            done = wait(flood, timeout=10).done
+            assert len(done) == 24 and not checked.is_set()
+            for answer in (future.result() for future in done):
+                assert answer.status_code == 429
+                assert answer.headers["retry-after"] == "60"
+            other = pool.submit(
+                client.post,
+                "/api/auth/login",
+                json={"email": email, "password": "test-password"},
+                headers={"Origin": origin, "x-test-address": f"{address}-other"},
+            )
+        finally:
+            checked.set()
+        assert other.result().status_code == 200
+        assert [future.result().status_code for future in working] == [401] * 4
+
+
+def test_a_request_without_a_database_turn_gets_an_answer_and_leaks_no_turn(
+    account: tuple[str, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    email, _ = account
+    monkeypatch.setattr("tori.db.max_turns", 1)
+    monkeypatch.setattr("tori.db.longest_turn_wait", 0.2, raising=False)
+    checking, checked = Event(), Event()
+
+    def held(self: Argon2Hasher, password: str | bytes, hash: str | bytes) -> bool:
+        checking.set()
+        checked.wait(5)
+        return False
+
+    monkeypatch.setattr(Argon2Hasher, "verify", held)
+    # A client of its own: the limits belong to its event loop.
+    with (
+        TestClient(app, base_url=origin, client=(email, 5000)) as client,
+        ThreadPoolExecutor(1) as pool,
+    ):
+        client.cookies.set(session_cookie, "nobody")
+        holder = pool.submit(sign_in, client, email, "wrong")
+        try:
+            assert checking.wait(5)
+            for _ in range(3):
+                answer = client.get("/api/me")
+                assert answer.status_code == 503
+                assert answer.json() == {"detail": {"code": "busy"}}
+                assert answer.headers["retry-after"] == "5"
+        finally:
+            checked.set()
+        assert holder.result().status_code == 401
+        assert client.get("/api/me").status_code == 401
 
 
 @pytest.mark.parametrize("path", ["/api/logout", "/api/auth/login"])
@@ -563,6 +701,16 @@ def test_oauth_state_verified_email_and_linking(
         follow_redirects=False,
     )
     assert replay.headers["location"] == "/account/login?oauth_error=invalid_state"
+    # From the checkout, the visitor goes back to it.
+    client.get(f"{path}/start", params={"next": "checkout"}, follow_redirects=False)
+    back = client.get(
+        f"{path}/callback",
+        params={"state": adapter.state, "code": "new"},
+        follow_redirects=False,
+    )
+    assert back.headers["location"] == (
+        "/checkout" if provider == "google" else "/account/social-check"
+    )
 
 
 def test_inactive_account_cannot_login_or_use_oauth(
