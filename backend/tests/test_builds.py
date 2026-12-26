@@ -18,6 +18,7 @@ from test_checkout import (
 )
 
 from tori import builds
+from tori.auth import half_hour
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
@@ -298,6 +299,39 @@ def test_an_old_page_does_not_undo_what_someone_else_decided(
     [mine] = author.get("/api/me/launch-builds").json()["builds"]
     assert (mine["state"], mine["reason"]) == ("rejected", "Có số nhà")
     assert public(build) is None
+
+
+def test_sending_needs_a_verified_email(checkout_data: Data) -> None:
+    author, verified = browser(), browser()
+    sign_in(author, verified=False)
+    sign_in(verified)
+    refused = send(author, setup(author, checkout_data[1]))
+    assert refused.status_code == 403
+    assert refused.json()["detail"]["code"] == "email_unverified"
+    mine = author.get("/api/me/launch-builds").json()
+    assert (mine["verified"], mine["builds"]) == (False, [])
+    assert verified.get("/api/me/launch-builds").json()["verified"] is True
+
+
+def test_sending_again_and_again_stops(
+    checkout_data: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builds, "sends_per_half_hour", 2)
+    # A test that starts just before the half hour ends must not count from 0 again.
+    window = half_hour()
+    monkeypatch.setattr(builds, "half_hour", lambda: window)
+    author, other = browser(), browser()
+    sign_in(author)
+    sign_in(other)
+    saved = setup(author, checkout_data[1])
+    for _ in range(2):
+        build = send(author, saved).json()["id"]
+        author.delete(f"/api/launch/builds/{build}", headers=headers)
+    full = send(author, saved)
+    assert full.status_code == 429
+    assert full.json()["detail"]["code"] == "send_limit"
+    assert full.headers["Retry-After"] == "1800"
+    assert send(other, setup(other, checkout_data[1])).status_code == 201
 
 
 def test_only_staff_review(checkout_data: Data) -> None:

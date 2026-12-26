@@ -12,7 +12,7 @@ from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import audit_change
-from tori.auth import require_origin
+from tori.auth import count_attempt, half_hour, require_origin
 from tori.catalogue import catalogue_poster, photo_query, photo_url
 from tori.checkout import conflict, lock_login_user
 from tori.db import Database
@@ -31,6 +31,7 @@ from tori.rates import database_time
 router = APIRouter()
 write = [Depends(require_origin)]
 max_builds = 10
+sends_per_half_hour = 20
 State = Literal["pending", "approved", "rejected"]
 
 
@@ -70,6 +71,7 @@ class SetupChoice(BaseModel):
 
 
 class Mine(BaseModel):
+    verified: bool
     setups: list[SetupChoice] = Field(description="Saved, and not sent yet")
     builds: list[Build]
 
@@ -190,6 +192,7 @@ def mine(request: Request, response: Response, db: Database) -> Mine | None:
     )
     parts = parts_of(db, [one.id for one in setups])
     return Mine(
+        verified=user.email_verified_at is not None,
         setups=[
             SetupChoice(id=one.id, created_at=one.created_at, parts=parts[one.id])
             for one in setups
@@ -202,6 +205,11 @@ def mine(request: Request, response: Response, db: Database) -> Mine | None:
 def send(data: Submission, request: Request, db: Database) -> Build:
     with db.begin():
         user = customer(request, db)  # Locked, so two requests cannot pass the limit.
+        if user.email_verified_at is None:
+            raise HTTPException(403, detail={"code": "email_unverified"})
+        sends = count_attempt(db, f"build:{user.id}", half_hour())
+        if sends > sends_per_half_hour:
+            raise HTTPException(429, {"code": "send_limit"}, {"Retry-After": "1800"})
         setup = db.get(Setup, data.setup_id)
         if setup is None or setup.user_id != user.id:
             raise HTTPException(404, detail={"code": "setup_not_found"})

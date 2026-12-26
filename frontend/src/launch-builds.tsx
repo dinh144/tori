@@ -14,7 +14,7 @@ export type BuildPart = { slug: string; on_sale: boolean; name_vi: string; name_
 export type PublicBuild = { id: string; name: string; body: string; author: string | null; parts: BuildPart[] };
 export type Build = PublicBuild & { state: "pending" | "approved" | "rejected"; reason: string | null; created_at: string };
 type Saved = { id: string; created_at: string; parts: BuildPart[] };
-type Mine = { setups: Saved[]; builds: Build[] };
+type Mine = { verified: boolean; setups: Saved[]; builds: Build[] };
 type Extra = { slug: string; name: string };
 
 export function buildState({ state }: Build, locale: Locale): string {
@@ -164,6 +164,7 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
     } catch (failure) {
       const code = failure instanceof RequestError ? failure.code : undefined;
       setMessage(code === "build_limit" ? vi ? "Bạn đã gửi tối đa 10 xe. Hãy gỡ bớt một xe." : "You already sent 10 bikes, the most allowed. Remove one first."
+        : code === "send_limit" ? vi ? "Bạn đã gửi 20 lần trong nửa giờ. Hãy đợi một lúc rồi gửi lại." : "You sent 20 times in half an hour. Wait a while, then send again."
         : ended(failure, vi) ?? (vi ? "Chưa gửi được. Hãy kiểm tra nội dung rồi thử lại." : "Could not send. Check the text and try again."));
     } finally {
       setBusy("");
@@ -192,6 +193,10 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
       {build.reason && <p>{vi ? "Lý do: " : "Reason: "}{build.reason}</p>}
       <WaitButton variant="outline" busy={busy === build.id} disabled={!!busy} error={kept?.id === build.id ? kept.text : undefined} aria-label={`${vi ? "Gỡ xe" : "Remove bike"}: ${build.name}`} onClick={() => void remove(build.id)}>{vi ? "Gỡ xe" : "Remove bike"}</WaitButton>
     </li>)}</ul>}
+    {!data.verified && <p className="notice" data-tone="info">
+      {vi ? "Bạn cần xác minh email trước khi gửi xe. " : "Verify your email before you send a bike. "}
+      <Link to="/account/forgot">{vi ? "Nhận thư đặt lại mật khẩu để xác minh" : "Get a password reset email to verify it"}</Link>
+    </p>}
     {data.setups.length ? <form className="admin-panel" onSubmit={(event) => void send(event)}>
       <h3>{vi ? "Gửi một cấu hình đã lưu" : "Send a saved setup"}</h3>
       <label>{vi ? "Cấu hình" : "Setup"}<select name="setup_id" required>
@@ -201,7 +206,7 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
       <label>{vi ? "Mô tả" : "Description"}<Textarea name="body" required maxLength={1000} rows={3} /></label>
       <label>{vi ? "Tên hiển thị (không bắt buộc)" : "Name to show (optional)"}<Input name="author" maxLength={60} autoComplete="off" /></label>
       <p><small>{vi ? "Để trống thì không ai thấy tên bạn. Email không bao giờ hiện ra. Nhân viên đọc trước khi xe được hiện." : "Leave it empty and nobody sees your name. Your email never shows. Staff read it before it shows."}</small></p>
-      <WaitButton type="submit" busy={busy === "send"} disabled={!!busy} error={message}>{vi ? "Gửi để duyệt" : "Send for approval"}</WaitButton>
+      <WaitButton type="submit" busy={busy === "send"} disabled={!!busy || !data.verified} error={message}>{vi ? "Gửi để duyệt" : "Send for approval"}</WaitButton>
     </form> : <p>{vi ? "Lưu một cấu hình trước, rồi bạn gửi được ở đây." : "Save a setup first, then you can send it here."}</p>}
     <SetupForm locale={locale} done={refresh} />
   </section>;

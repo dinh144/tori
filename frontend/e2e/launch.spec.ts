@@ -179,7 +179,7 @@ test("a slow answer never changes the chosen bike, and a saved setup says what i
 test("a failed removal says so beside its own bike, and an ended session leads to the sign-in", async ({ page }) => {
   const parts = [{ slug: "one", on_sale: false, name_vi: "Xe thử", name_en: "Test bike", poster: null, options: {} }];
   const build = (id: string, name: string) => ({ id, name, body: "Mô tả", author: null, parts, state: "pending", reason: null, created_at: "2026-12-26T00:00:00Z" });
-  const mine = { setups: [{ id: "s", created_at: "2026-12-26T00:00:00Z", parts }], builds: [build("a", "Xe một"), build("b", "Xe hai")] };
+  const mine = { verified: true, setups: [{ id: "s", created_at: "2026-12-26T00:00:00Z", parts }], builds: [build("a", "Xe một"), build("b", "Xe hai")] };
   await page.route("**/api/me/launch-builds?*", (route) => route.fulfill({ json: mine }));
   await page.route("**/api/launch/builds/b", (route) => route.fulfill({ status: 500, json: {} }));
   await page.goto("/launch?section=builds");
@@ -198,4 +198,23 @@ test("a failed removal says so beside its own bike, and an ended session leads t
   await page.route("**/api/me/launch-builds?*", (route) => route.fulfill({ status: 401, json: { detail: { code: "session_required" } } }));
   await page.reload();
   await expect(page.getByRole("link", { name: "Đăng nhập tài khoản khách hàng để gửi xe của bạn" })).toBeVisible();
+});
+
+test("two setups of one bike differ by size and colour, and the page says why it does not send", async ({ page }) => {
+  const setup = (id: string, finish: string) => ({ id, created_at: "2026-12-26T00:00:00Z", parts: [{ slug: "c-line", on_sale: true, name_vi: "Brompton C Line", name_en: "Brompton C Line", poster: null, options: { size: "Mid handlebar", finish } }] });
+  const mine = { verified: true, setups: [setup("a", "Matt Black"), setup("b", "Racing Green")], builds: [] };
+  await page.route("**/api/me/launch-builds?*", (route) => route.fulfill({ json: mine }));
+  await page.route("**/api/launch/builds", (route) => route.fulfill({ status: 429, json: { detail: { code: "send_limit" } } }));
+  await page.goto("/launch?section=builds");
+  await expect(page.getByRole("combobox", { name: "Cấu hình" }).getByRole("option")).toHaveText(["Brompton C Line · Tay lái Vừa, Matt Black", "Brompton C Line · Tay lái Vừa, Racing Green"]);
+  await page.getByLabel("Đặt tên cho xe").fill("Xe ba");
+  await page.getByLabel("Mô tả").fill("Giữ lại chữ này.");
+  await page.getByRole("button", { name: "Gửi để duyệt" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Bạn đã gửi 20 lần trong nửa giờ. Hãy đợi một lúc rồi gửi lại.");
+
+  mine.verified = false;
+  await page.reload();
+  await expect(page.getByText("Bạn cần xác minh email trước khi gửi xe.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Nhận thư đặt lại mật khẩu để xác minh" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gửi để duyệt" })).toBeDisabled();
 });
