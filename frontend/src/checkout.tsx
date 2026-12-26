@@ -8,6 +8,7 @@ import { SignInToBuy, type PaymentMethods } from "./sign-in-to-buy";
 import { aboveCardLimit, cartProblems, depositInstead, PickupOnly, pickupOnlyNames, staffCart, useCart } from "./cart";
 import { isOnePhone } from "./one-phone";
 import { clearDraft, readDraft, savedDraft, writeDraft } from "./checkout-draft";
+import { formatSavedAddress, mergeServedProvinces, type SavedAddress, type ServedZone } from "./saved-addresses";
 import { Button } from "./components/ui/button";
 import { FieldError } from "./components/ui/field";
 import { Input } from "./components/ui/input";
@@ -23,8 +24,6 @@ import { StepList } from "./step-list";
 import { optionText } from "./variant-choices";
 import type { Province } from "./place-picker";
 import { day } from "./warranty";
-// In this file on purpose: a chunk of its own can be gone after a release, when only the page itself offers a reload.
-import places from "./provinces.json";
 
 interface Store { id: number; code: string; name_vi: string; name_en: string }
 interface Slot { id: number; starts_at: string; ends_at: string; available: number }
@@ -90,6 +89,7 @@ const messages = {
     workshopGoods: "Sản phẩm lắp tại xưởng phải có sẵn tại cửa hàng đã đặt lịch, và được nhận tại đó hoặc giao từ đó. Hãy đổi cách nhận hàng hoặc xóa lịch xưởng khỏi giỏ hàng.", serviceGone: "Lịch xưởng trong giỏ hàng không còn hiệu lực. Hãy xóa lịch đó khỏi giỏ hàng rồi thử lại.",
     linkedBikeUnavailable: "Xe đạp liên kết không còn khả dụng. Hãy xóa phụ tùng liên kết đó khỏi giỏ hàng rồi thử lại.",
     fullStreetAddress: "Số nhà, tên đường và phường, xã hoặc đặc khu",
+    savedAddresses: "Sổ địa chỉ đã lưu", chooseAddress: "Chọn từ sổ địa chỉ", defaultSuffix: "Mặc định", useAddress: "Dùng địa chỉ này", manageAddresses: "Quản lý sổ địa chỉ", addressApplied: "Đã điền thông tin từ sổ địa chỉ. Hãy kiểm tra lại trước khi tiếp tục.", addressNotServed: "Chúng tôi không còn giao tới khu vực của địa chỉ này. Hãy chọn địa chỉ khác.",
     rewards: "Điểm thưởng", rewardPoints: "Điểm muốn dùng", rewardBalance: "Điểm đang có", rewardMost: "Đơn này dùng được tối đa", rewardFew: "Chưa đủ điểm hoặc tiền hàng để dùng điểm cho đơn này.", rewardOrCode: "Chỉ dùng được điểm hoặc mã giảm giá. Hãy để trống một trong hai.", rewardDiscount: "Giảm từ điểm thưởng", rewardEarn: "Điểm sẽ tích khi hoàn tất đơn", rewardError: "Không thể dùng số điểm này. Hãy xem số dư và điều kiện dùng điểm rồi thử lại.", tradeIn: "Khoản thu cũ", tradeInNone: "Không dùng", tradeInOnly: "Khoản thu cũ chỉ trừ vào giá xe đạp và không dùng chung với mã giảm giá hay điểm thưởng.", tradeInReturn: "Khoản thu cũ được chia cho các xe trong đơn. Nếu bạn trả lại một xe, bạn được hoàn số tiền đã trả cho xe đó, không gồm phần thu cũ, và khoản thu cũ vẫn tính là đã dùng. Khoản thu cũ chỉ dùng lại được khi bạn không giữ xe nào của đơn này.", tradeInPickup: "Khoản thu cũ chỉ dùng cho đơn nhận tại cửa hàng, vì nhân viên phải kiểm tra xe cũ khi giao xe mới. Muốn dùng, hãy chọn nhận tại cửa hàng.", tradeInError: "Không thể dùng khoản thu cũ này. Báo giá phải còn hạn, đơn phải nhận tại cửa hàng, có xe đạp và không dùng mã giảm giá hay điểm thưởng.", tradeInDiscount: "Trừ khoản thu cũ",
     checkout: "Thanh toán", steps: ["Liên hệ", "Nhận hàng", "Kiểm tra đơn"], cart: "Quay lại giỏ hàng", back: "Quay lại", next: "Tiếp tục", review: "Kiểm tra đơn", empty: "Giỏ hàng đang trống.", fixCart: "Hãy sửa giỏ hàng rồi tiếp tục.",
     goodsOnly: "Mã giảm giá chỉ áp dụng cho sản phẩm, không áp dụng cho dịch vụ xưởng.", remainder: "Số tiền hoàn lại nếu vắng hẹn", minutes: (value: number) => `${value} phút`,
@@ -107,6 +107,7 @@ const messages = {
     workshopGoods: "Items fitted in the workshop must be in stock at the store you booked, and collected there or delivered from it. Change how you receive the order, or remove the workshop booking from your cart.", serviceGone: "The workshop booking in your cart is no longer valid. Remove it from your cart and try again.",
     linkedBikeUnavailable: "The linked bike is no longer available. Remove the linked part from your cart and try again.",
     fullStreetAddress: "House number, street, and ward, commune or special zone",
+    savedAddresses: "Saved addresses", chooseAddress: "Choose from address book", defaultSuffix: "Default", useAddress: "Use this address", manageAddresses: "Manage address book", addressApplied: "Filled in details from your address book. Review them before continuing.", addressNotServed: "We no longer deliver to the area of this address. Choose another address.",
     rewards: "Reward points", rewardPoints: "Points to use", rewardBalance: "Available points", rewardMost: "Most you can use on this order", rewardFew: "You do not have enough points, or enough goods in the cart, to use points on this order.", rewardOrCode: "Use either points or discount codes. Leave one of them empty.", rewardDiscount: "Points discount", rewardEarn: "Points you earn when the order is finished", rewardError: "These points cannot be used. Check your balance and the terms, then try again.", tradeIn: "Trade-in credit", tradeInNone: "Do not use", tradeInOnly: "Trade-in credit comes off bikes only and cannot be combined with discount codes or points.", tradeInReturn: "The credit is shared between the bikes on this order. If you return one of them, you get back the money you paid for that bike, not its share of the credit, and the credit stays used. You can use the credit again only if you keep none of these bikes.", tradeInPickup: "Trade-in credit is only for orders collected at a store, because staff check the old bike when they hand over the new one. To use it, choose store pickup.", tradeInError: "This trade-in credit cannot be used. The quote must still be valid, and the order needs store pickup, a bike and no discount codes or points.", tradeInDiscount: "Trade-in credit",
     checkout: "Checkout", steps: ["Contact", "Fulfilment", "Review"], cart: "Back to cart", back: "Back", next: "Continue", review: "Review order", empty: "Your cart is empty.", fixCart: "Change your cart, then continue.",
     goodsOnly: "Discount codes apply to goods only, not workshop services.", remainder: "No-show refund", minutes: (value: number) => `${value} min`,
@@ -194,6 +195,10 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   const [address, setAddress] = useState(draft?.address ?? "");
   const [codes, setCodes] = useState(draft?.codes ?? []);
   const [wallet, setWallet] = useState<Wallet>();
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [profileEmail, setProfileEmail] = useState("");
+  const [pickedAddressId, setPickedAddressId] = useState("");
+  const [addressApplied, setAddressApplied] = useState(false);
   const [rewardPoints, setRewardPoints] = useState(draft?.points ?? "");
   const [credits, setCredits] = useState<TradeIn[]>([]);
   const [tradeIn, setTradeIn] = useState(draft?.tradeIn ?? "");
@@ -258,9 +263,20 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   });
   useEffect(() => {
     let active = true;
-    // Only members have points and trade-in credit; both answer a guest with 401. Cash needs the same sign-in.
+    // Only members have points, trade-in credit and saved addresses; all answer a guest with 401. Cash needs the same sign-in.
     void (async () => {
       if ((await shopRequest<PaymentMethods>("/checkout/payment-methods")).cash_sign_in_required) return;
+      void shopRequest<{ email: string; role: string }>("/me")
+        .then((user) => {
+          if (!active || user.role !== "customer") return;
+          setProfileEmail(user.email);
+          return shopRequest<SavedAddress[]>("/me/addresses").then((saved) => {
+            if (!active) return;
+            setSavedAddresses(saved);
+            setPickedAddressId((saved.find((item) => item.is_default) ?? saved[0])?.id ?? "");
+          });
+        })
+        .catch(() => undefined);
       const points = await shopRequest<Wallet>("/me/rewards");
       if (active) setWallet(points);
       const rows = await shopRequest<TradeIn[]>("/me/trade-ins");
@@ -270,18 +286,10 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   }, []);
   useEffect(() => {
     let active = true;
-    void Promise.all([shopRequest<Store[]>("/stores"), shopRequest<{ locality: string; name_vi: string | null; name_en: string | null }[]>("/zones")]).then(([locations, zones]) => {
+    void Promise.all([shopRequest<Store[]>("/stores"), shopRequest<ServedZone[]>("/zones")]).then(([locations, zones]) => {
       if (!active) return;
       setStores(locations);
-      const served = new Map(zones.map((zone) => [zone.locality, zone]));
-      const known = new Set(places.map((place) => place.code));
-      setProvinces([
-        ...places.filter((place) => served.has(place.code)),
-        ...Array.from(served.values()).flatMap(({ locality, name_vi, name_en }) =>
-          !known.has(locality) && name_vi && name_en
-            ? [{ code: locality, name_vi, name_en, wards: [] }]
-            : []),
-      ]);
+      setProvinces(mergeServedProvinces(zones));
     }, () => { if (active) setLoadFailed(true); });
     return () => { active = false; };
   }, []);
@@ -314,6 +322,24 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     setSlots([]);
     setError(undefined);
     setConsent(false);
+    setAddressApplied(false);
+  }
+
+  function applySavedAddress() {
+    const chosen = pickedAddress;
+    if (!chosen || !pickedServed) return;
+    setContact((prev) => ({
+      name: chosen.recipient_name,
+      email: prev.email.trim() || profileEmail,
+      phone: chosen.phone,
+    }));
+    setProvinceCode(chosen.locality);
+    setWard(chosen.ward);
+    setAddress(chosen.street);
+    if (!pickupOnly.length) setMethod("delivery");
+    clearOffer();
+    setWrong([]);
+    setAddressApplied(true);
   }
 
   function reviewContact(event: FormEvent<HTMLFormElement>) {
@@ -325,6 +351,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     setReady(true);
     setWrong([]);
     setError(undefined);
+    setAddressApplied(false);
     goTo(1);
   }
 
@@ -543,6 +570,26 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   // Couriers read the Vietnamese names, whatever the page language.
   const fullAddress = [address.trim(), province?.wards.length ? ward : null, province?.name_vi].filter(Boolean).join(", ");
   const problems = cart && step < 2 ? cartProblems(cart, locale) : [];
+  const pickedAddress = savedAddresses.find((item) => item.id === pickedAddressId);
+  const pickedServed = !!provinces?.some((item) => item.code === pickedAddress?.locality);
+  const pickedRefused = !!provinces && !!pickedAddress && !pickedServed;
+  const addressPicker = savedAddresses.length > 0 && <div className="checkout-address-book">
+    <label>{text.chooseAddress}<NativeSelect value={pickedAddressId} onChange={(event) => { setPickedAddressId(event.target.value); setAddressApplied(false); }}>
+      {savedAddresses.map((entry) => <NativeSelectOption key={entry.id} value={entry.id}>
+        {[entry.label || entry.recipient_name, entry.is_default ? `(${text.defaultSuffix})` : ""].filter(Boolean).join(" ")}
+      </NativeSelectOption>)}
+    </NativeSelect></label>
+    {pickedAddress && <div className="checkout-address-preview">
+      <strong>{pickedAddress.recipient_name} · {pickedAddress.phone}</strong>
+      <span>{formatSavedAddress(pickedAddress, provinces ?? [], locale)}</span>
+    </div>}
+    {pickedRefused && <p id="saved-address-refused">{text.addressNotServed}</p>}
+    <div className="toolbar">
+      <Button type="button" variant="outline" disabled={!pickedServed} aria-describedby={pickedRefused ? "saved-address-refused" : undefined} onClick={applySavedAddress}>{text.useAddress}</Button>
+      <Link to="/account/addresses">{text.manageAddresses}</Link>
+    </div>
+    {addressApplied && <p role="status">{text.addressApplied}</p>}
+  </div>;
   const failedLine = cart?.lines.find((line) => line.sku === error?.sku);
   const failedName = failedLine && ((locale === "vi" ? failedLine.name_vi : failedLine.name_en) ?? failedLine.sku);
   const money = (amount: number) => formatPrice(amount, locale, quote?.currency ?? "VND");
@@ -558,6 +605,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     {!cart ? <p role="status">{notice ? text.cartError : text.loading}</p> : !cart.lines.length && !cart.services.length ? <p>{text.empty}</p> : <>
       {step === 0 && !cart.services.length && <SignInToBuy locale={locale} />}
       {step === 0 && <form className="checkout-fields" noValidate onSubmit={reviewContact}>
+        {addressPicker}
         {contactFields.map((field) => <Fragment key={field}><label>{text[field]}<Input {...mark(field)} required type={field === "email" ? "email" : field === "phone" ? "tel" : "text"} autoComplete={field === "phone" ? "tel" : field}
           maxLength={{ name: 150, email: 254, phone: 40 }[field]} value={contact[field]} onChange={(event) => {
             const next = { ...contact, [field]: event.target.value };
@@ -582,6 +630,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
                 {slots.map((item) => <NativeSelectOption key={item.id} value={item.id}>{timestamp(item.starts_at, locale)}</NativeSelectOption>)}
               </NativeSelect></label>{hint("slot")}</> : <p role="status" tabIndex={-1} data-times>{text.noSlots}</p>)}
             </> : <>
+              {addressPicker}
               <PlacePicker key={locale} label={text.province} placeholder={text.placeSearch} empty={text.noPlace} loading={text.loading} field="province" places={provinces} name={provinceName}
                 value={province} onChange={(place) => { setProvinceCode(place?.code ?? ""); setWard(null); if (place) fixed("province"); clearOffer(); }} {...mark("province")} />{hint("province")}
               {!!province?.wards.length && <PlacePicker key={province.code} label={text.ward} placeholder={text.placeSearch} empty={text.noPlace} field="ward" places={province.wards} name={String}

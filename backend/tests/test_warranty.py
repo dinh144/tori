@@ -13,6 +13,7 @@ import test_rewards
 import test_size_exchange
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from test_checkout import (
@@ -32,6 +33,7 @@ from tori.main import app
 from tori.models import (
     AdminAuditEvent,
     Bike,
+    Brand,
     FrameSerial,
     HandoverEvent,
     Order,
@@ -168,6 +170,17 @@ def test_product_shows_brand_terms_or_says_none(
         "https://giant.vn/bao-hanh",
         "2026-12-23",
     )
+    # A product that staff added has its brand from the shop's list only.
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            insert(Brand).values(code="giant", name="Giant").on_conflict_do_nothing()
+        )
+        product = db.scalars(select(Product).where(Product.slug == sku)).one()
+        product.provenance = {}
+        product.brand_code = db.scalars(
+            select(Brand.code).where(Brand.name == "Giant")
+        ).one()
+    assert client.get(path).json() == terms
     # The shop is the dealer, so a term never sends the buyer to look for one.
     assert not any("authorised" in row.condition.en for row in records() if row.vietnam)
     assert all(

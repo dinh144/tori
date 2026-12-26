@@ -3,6 +3,7 @@ import logging
 import os
 import secrets
 import signal
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -12,6 +13,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from sqlalchemy import DateTime, Engine, cast, exists, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -19,6 +21,7 @@ from tori.address import ascii_domain, normalize_email
 from tori.auth import count_attempt, half_hour, token_hash
 from tori.models import (
     Appointment,
+    Assessment,
     Booking,
     DeliveryTrip,
     FitNotice,
@@ -31,6 +34,7 @@ from tori.models import (
     Payment,
     RefundUnit,
     Shipment,
+    Store,
     User,
 )
 from tori.rates import local_time
@@ -41,6 +45,8 @@ invite_lifetime = timedelta(hours=72)
 # A notice opens nothing, so it may wait out a slow queue.
 notice_lifetime = timedelta(hours=24)
 mail_kind = "send_mail_proof"
+reminder_mail_kind = "remind_test_ride"
+test_ride_reminder_lead = timedelta(hours=24)
 max_mail_attempts = 5
 mail_send_deadline = 15.0
 first_backoff = timedelta(seconds=15)
@@ -725,6 +731,189 @@ def queue_proof(
     return proof_id
 
 
+def valid_email_address(raw: str) -> str | None:
+    email = normalize_email(raw)
+    local, separator, domain = email.partition("@")
+    if (
+        len(email) > 254
+        or not local
+        or not separator
+        or '"' in local
+        or "@" in domain
+        or "." not in domain
+        or domain.endswith(".")
+        or any(
+            character.isspace() or not character.isprintable() for character in email
+        )
+    ):
+        return None
+    try:
+        dns_domain = ascii_domain(domain)
+    except UnicodeError:
+        return None
+    if dns_domain.endswith("."):
+        return None
+    return email
+
+
+def test_ride_reminder_key(booking_id: UUID, revision: int) -> str:
+    return f"{reminder_mail_kind}:{booking_id}:{revision}"
+
+
+def test_ride_recipient(db: Session, booking: Booking) -> str | None:
+    assessment = db.get(Assessment, booking.id)
+    if assessment is None:
+        return None
+    contact = assessment.request_data.get("contact")
+    if isinstance(contact, str) and "@" in contact:
+        email = valid_email_address(contact)
+    else:
+        user = db.get(User, assessment.principal)
+        email = (
+            valid_email_address(user.email)
+            if user is not None and user.active
+            else None
+        )
+    if email is None or is_demo_activity(email):
+        return None
+    return email
+
+
+def queue_test_ride_reminder(
+    db: Session, booking: Booking, now: datetime, *, replaces_unsent: bool = False
+) -> datetime | None:
+    if (
+        booking.service_code != "test-ride"
+        or booking.state != "booked"
+        or booking.starts_at <= now
+    ):
+        return None
+    email = test_ride_recipient(db, booking)
+    if email is None:
+        return None
+    # One that takes the place of an unsent reminder was counted with that one.
+    if not replaces_unsent and not recipient_allowed(db, email, "test_ride"):
+        logger.warning(
+            "Test ride reminder dropped by the inbox cap: booking=%s", booking.id
+        )
+        return None
+    run_at = max(now, booking.starts_at - test_ride_reminder_lead)
+    key = test_ride_reminder_key(booking.id, booking.revision)
+    payload = {
+        "booking_id": str(booking.id),
+        "revision": booking.revision,
+        "starts_at": booking.starts_at.astimezone(UTC).isoformat(),
+    }
+    db.execute(
+        insert(OutboxJob)
+        .values(
+            operation_key=key,
+            kind=reminder_mail_kind,
+            order_id=None,
+            payload=payload,
+            next_run_at=run_at,
+        )
+        .on_conflict_do_nothing(index_elements=[OutboxJob.operation_key])
+    )
+    return run_at
+
+
+def cancel_test_ride_reminders(db: Session, booking_ids: UUID | Iterable[UUID]) -> int:
+    """Returns how many were still unsent; a leased one may be on its way."""
+    ids = (
+        [str(booking_ids)]
+        if isinstance(booking_ids, UUID)
+        else [str(uid) for uid in booking_ids]
+    )
+    if not ids:
+        return 0
+    jobs = list(
+        db.scalars(
+            select(OutboxJob)
+            .where(
+                OutboxJob.kind == reminder_mail_kind,
+                OutboxJob.payload["booking_id"].astext.in_(ids),
+                OutboxJob.status.in_(("pending", "leased")),
+            )
+            .order_by(OutboxJob.operation_key)
+            .with_for_update()
+        )
+    )
+    unsent = sum(job.status == "pending" for job in jobs)
+    for job in jobs:
+        job.status = "cancelled"
+        job.lease_until = None
+    return unsent
+
+
+def test_ride_reminder_message(
+    db: Session, job: OutboxJob, origin: str
+) -> MailMessage | None:
+    booking_id = UUID(job.payload["booking_id"])
+    booking = db.get(Booking, booking_id)
+    now = db.scalars(select(func.clock_timestamp())).one()
+    if (
+        booking is None
+        or booking.service_code != "test-ride"
+        or booking.state != "booked"
+        or booking.starts_at <= now
+    ):
+        return None
+    if booking.revision != job.payload.get("revision"):
+        return None
+    expected_start = datetime.fromisoformat(job.payload["starts_at"])
+    if booking.starts_at != expected_start:
+        return None
+    email = test_ride_recipient(db, booking)
+    if email is None:
+        return None
+    store = db.get(Store, booking.store_id)
+    if store is None:
+        return None
+    start_local = booking.starts_at.astimezone(local_time)
+    end_local = booking.ends_at.astimezone(local_time)
+    when_str = f"{start_local:%H:%M}–{end_local:%H:%M} {start_local:%d/%m/%Y}"
+    visit = booking.policy.get("visit") or {}
+    bike_vi = (
+        visit.get("name_vi") or visit.get("name") or visit.get("sku") or "xe đạp Tori"
+    )
+    bike_en = (
+        visit.get("name_en")
+        or visit.get("name")
+        or visit.get("sku")
+        or "a Tori bicycle"
+    )
+    size = visit.get("size") or ""
+    finish = visit.get("finish") or ""
+    detail_vi = ", ".join(
+        part for part in (f"cỡ {size}" if size else "", finish) if part
+    )
+    detail_en = ", ".join(
+        part for part in (f"size {size}" if size else "", finish) if part
+    )
+    label_vi = f"{bike_vi} ({detail_vi})" if detail_vi else bike_vi
+    label_en = f"{bike_en} ({detail_en})" if detail_en else bike_en
+    subject = "Nhắc lịch thử xe Tori / Tori test ride reminder"
+    body = (
+        f"Bạn có lịch thử xe {label_vi} tại {store.name_vi} lúc {when_str} "
+        "(giờ Việt Nam). Mở liên kết bên dưới để xem, đổi giờ hoặc hủy lịch hẹn.\n\n"
+        f"You have a test ride scheduled for {label_en} at {store.name_en} on "
+        f"{when_str} (Vietnam time). Open the link below to view, reschedule, or cancel "
+        "your booking."
+    )
+    if db.get(User, db.get_one(Assessment, booking.id).principal) is None:
+        body += (
+            "\n\nBạn đặt lịch không cần tài khoản, nên liên kết chỉ mở được trên trình "
+            "duyệt đã đặt lịch. Nếu dùng máy khác, hãy nhắn cửa hàng tại "
+            f"{origin}/support để đổi giờ hoặc hủy.\n\n"
+            "You booked without an account, so the link only opens in the browser you "
+            "booked with. On another device, message the store at "
+            f"{origin}/support to reschedule or cancel."
+        )
+    link = f"{origin}/workshop/bookings/{booking.id}"
+    return MailMessage(email, reminder_mail_kind, link, subject, body)
+
+
 def notify_account(
     db: Session, purpose: str, user: User, *, path: str | None = None
 ) -> None:
@@ -751,7 +940,9 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         job = db.scalar(
             select(OutboxJob)
             .where(
-                OutboxJob.kind.in_((mail_kind, "confirm_order", *order_mail_kinds)),
+                OutboxJob.kind.in_(
+                    (mail_kind, "confirm_order", *order_mail_kinds, reminder_mail_kind)
+                ),
                 OutboxJob.next_run_at <= now,
                 or_(
                     OutboxJob.status == "pending",
@@ -824,6 +1015,9 @@ def record_send(
         if job.kind == mail_kind:
             proof = db.get(MailProof, UUID(payload["proof_id"]))
             give_up_at = proof.expires_at if proof is not None else now
+        elif job.kind == reminder_mail_kind:
+            booking = db.get(Booking, UUID(payload["booking_id"]))
+            give_up_at = booking.starts_at if booking is not None else now
         else:
             since = payload.setdefault("throttled_since", now.isoformat())
             give_up_at = datetime.fromisoformat(since) + throttled_mail_lifetime
@@ -906,6 +1100,8 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
             return MailMessage(email, "confirm_order", link, subject, body)
         text = order_mail(db, job, order)
         return None if text is None else MailMessage(email, job.kind, link, *text)
+    if job.kind == reminder_mail_kind:
+        return test_ride_reminder_message(db, job, origin)
     proof = db.scalar(
         select(MailProof).where(
             MailProof.id == UUID(job.payload["proof_id"]),

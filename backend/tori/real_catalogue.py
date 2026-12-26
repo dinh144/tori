@@ -11,13 +11,14 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, JsonValue, StringConstraints, TypeAdapter
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.db import database_engine
 from tori.models import (
     Bike,
+    Brand,
     Inventory,
     Product,
     ProductCategory,
@@ -26,6 +27,11 @@ from tori.models import (
     Store,
     Variant,
 )
+
+
+def brand_slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")
+
 
 KINDS = {
     "bikes": "bike",
@@ -202,6 +208,22 @@ def seed_real_catalogue(
         category = db.get(ProductCategory, item.category, with_for_update=True)
         if category is None or category.retired:
             raise RuntimeError(f"Cannot import into retired category: {item.category}")
+        brand_name = item.brand.strip()
+        brand_code: str | None = None
+        if code := brand_slug(brand_name):
+            db.execute(
+                insert(Brand)
+                .values(code=code, name=brand_name)
+                .on_conflict_do_nothing()
+            )
+            brand_code = db.scalar(
+                select(Brand.code).where(
+                    or_(
+                        Brand.code == code,
+                        func.lower(Brand.name) == brand_name.lower(),
+                    )
+                )
+            )
         product_id = db.scalar(
             insert(Product)
             .values(
@@ -209,6 +231,7 @@ def seed_real_catalogue(
                 bike_id=bike_id,
                 kind=kind,
                 category=item.category,
+                brand_code=brand_code,
                 specs=specs,
                 lifecycle="active",
                 provenance=record,

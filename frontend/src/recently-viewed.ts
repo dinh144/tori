@@ -106,12 +106,14 @@ export function toViewedProduct(
   posterPath: string | null = null,
 ): ViewedProduct {
   const categoryName = product.category_name ?? product.category;
+  // The same source as the product page, so a renamed or retired brand reads the same on the shelf.
+  const brand = product.brand !== undefined ? product.brand : product.provenance.brand;
   return {
     slug: product.slug,
     kind,
     name: product.name,
     names: { [locale]: product.name },
-    brand: typeof product.provenance.brand === "string" ? product.provenance.brand : null,
+    brand: typeof brand === "string" ? brand : null,
     category: product.category,
     category_name: categoryName,
     categories: { [locale]: categoryName },

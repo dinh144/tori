@@ -1,0 +1,713 @@
+import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
+
+const bikeSlug = "giant-escape-disc-2";
+const bikeSku = "TORI-GIANT-ESCAPE-DISC-2-3";
+const partSku = "TORI-JETT-ALLOY-REAR-RACK-1";
+
+function trackErrors(page: Page) {
+  const errors: string[] = [];
+  const badResponses: string[] = [];
+  page.on("console", (msg: ConsoleMessage) => {
+    if (msg.type() === "error" && !msg.text().includes("status of 409")) {
+      errors.push(msg.text());
+    }
+  });
+  page.on("response", (response) => {
+    if (response.status() === 401 || response.status() >= 500) {
+      badResponses.push(`${response.status()} ${response.url()}`);
+    }
+  });
+  return { errors, badResponses };
+}
+
+test("staff cannot see or access new admin catalogue and fit pages", async ({ page, baseURL }) => {
+  const { errors, badResponses } = trackErrors(page);
+  const blockedCalls: string[] = [];
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== baseURL) return route.abort();
+    if (url.pathname === "/api/me") {
+      return route.fulfill({ json: { email: "staff@example.test", role: "staff" } });
+    }
+    if (url.pathname === "/api/admin/orders" || url.pathname === "/api/admin/desk-stores" || url.pathname === "/api/admin/warranty-requests") {
+      return route.fulfill({ json: [] });
+    }
+    if (/^\/api\/admin\/(brands|tags|size-rules|bikes\/|fit-rules)/.test(url.pathname)) {
+      blockedCalls.push(url.pathname);
+      return route.fulfill({ status: 403, json: { detail: "Forbidden" } });
+    }
+    return route.continue();
+  });
+
+  await page.goto("/admin");
+  for (const label of ["Thương hiệu & nhãn", "Quy tắc chọn cỡ", "Điểm bấm 3D", "Bằng chứng tương thích"]) {
+    await expect(page.getByRole("link", { name: label })).toHaveCount(0);
+  }
+  for (const path of ["/admin/brands", "/admin/size-rules", "/admin/hotspots", "/admin/fit-evidence"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toBeVisible();
+  }
+  expect(blockedCalls).toEqual([]);
+  expect(errors).toEqual([]);
+  expect(badResponses).toEqual([]);
+});
+
+test("admin manages brands and tags lifecycle and blocks deleting in-use items", async ({ page, baseURL }, info) => {
+  const { errors, badResponses } = trackErrors(page);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  let brands = [
+    { code: "giant", name: "Giant", retired: false, revision: 1, product_count: 2 },
+  ];
+  let tags = [
+    { code: "pho-bien", name_vi: "Phổ biến", name_en: "Popular", retired: false, revision: 1, product_count: 1 },
+  ];
+  await page.route("**/*", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin !== baseURL) return route.abort();
+    if (url.pathname === "/api/me") {
+      return route.fulfill({ json: { email: "admin@example.test", role: "admin" } });
+    }
+    if (url.pathname === "/api/admin/brands" && req.method() === "GET") {
+      return route.fulfill({ json: brands });
+    }
+    if (url.pathname === "/api/admin/brands" && req.method() === "POST") {
+      const body = req.postDataJSON();
+      const created = { code: body.code, name: body.name, retired: false, revision: 1, product_count: 0 };
+      brands = [...brands, created];
+      return route.fulfill({ status: 201, json: created });
+    }
+    if (url.pathname.startsWith("/api/admin/brands/")) {
+      const parts = url.pathname.split("/");
+      const code = decodeURIComponent(parts[4]);
+      const action = parts[5];
+      const item = brands.find((b) => b.code === code);
+      if (!item) return route.fulfill({ status: 404, json: { detail: { code: "brand_not_found" } } });
+      if (req.method() === "PATCH") {
+        const body = req.postDataJSON();
+        item.name = body.name;
+        item.revision += 1;
+        return route.fulfill({ json: item });
+      }
+      if (action === "retire") {
+        item.retired = true;
+        item.revision += 1;
+        return route.fulfill({ json: item });
+      }
+      if (action === "reactivate") {
+        item.retired = false;
+        item.revision += 1;
+        return route.fulfill({ json: item });
+      }
+      if (req.method() === "DELETE") {
+        if (item.product_count > 0) {
+          return route.fulfill({
+            status: 409,
+            json: { detail: { code: "brand_in_use", product_count: item.product_count } },
+          });
+        }
+        brands = brands.filter((b) => b.code !== code);
+        return route.fulfill({ status: 204 });
+      }
+    }
+    if (url.pathname === "/api/admin/tags" && req.method() === "GET") {
+      return route.fulfill({ json: tags });
+    }
+    if (url.pathname === "/api/admin/tags" && req.method() === "POST") {
+      const body = req.postDataJSON();
+      const created = { ...body, retired: false, revision: 1, product_count: 0 };
+      tags = [...tags, created];
+      return route.fulfill({ status: 201, json: created });
+    }
+    if (url.pathname.startsWith("/api/admin/tags/")) {
+      const parts = url.pathname.split("/");
+      const code = decodeURIComponent(parts[4]);
+      const action = parts[5];
+      const item = tags.find((t) => t.code === code);
+      if (!item) return route.fulfill({ status: 404, json: { detail: { code: "tag_not_found" } } });
+      if (req.method() === "PATCH") {
+        const body = req.postDataJSON();
+        item.name_vi = body.name_vi;
+        item.name_en = body.name_en;
+        item.revision += 1;
+        return route.fulfill({ json: item });
+      }
+      if (action === "retire") {
+        item.retired = true;
+        item.revision += 1;
+        return route.fulfill({ json: item });
+      }
+      if (req.method() === "DELETE") {
+        if (item.product_count > 0) {
+          return route.fulfill({
+            status: 409,
+            json: { detail: { code: "tag_in_use", product_count: item.product_count } },
+          });
+        }
+        tags = tags.filter((t) => t.code !== code);
+        return route.fulfill({ status: 204 });
+      }
+    }
+    return route.continue();
+  });
+
+  await page.goto("/admin/brands");
+  await expect(page.getByRole("heading", { name: "Thương hiệu & nhãn" })).toBeVisible();
+
+  // Attempt to delete in-use brand shows clear warning
+  const giantCard = page.locator('[data-brand-card="giant"]');
+  await giantCard.getByRole("button", { name: "Xóa" }).click();
+  await expect(giantCard.getByRole("alert")).toContainText("2 sản phẩm");
+
+  // Create, edit, retire, reactivate, delete unused brand
+  const addBrand = page.locator("form.admin-panel").first();
+  await addBrand.getByLabel("Mã thương hiệu (ví dụ: specialized)").fill("trek");
+  await addBrand.getByLabel("Tên thương hiệu").fill("Trek");
+  await addBrand.getByRole("button", { name: "Thêm thương hiệu" }).click();
+  const trekCard = page.locator('[data-brand-card="trek"]');
+  await expect(trekCard).toBeVisible();
+  await trekCard.getByLabel("Tên thương hiệu").fill("Trek Bicycle");
+  await trekCard.getByRole("button", { name: "Lưu tên" }).click();
+  await expect(trekCard.getByRole("heading", { name: "Trek Bicycle" })).toBeVisible();
+  await trekCard.getByRole("button", { name: "Ngừng dùng" }).click();
+  await expect(trekCard.getByText("Đã ngừng dùng")).toBeVisible();
+  await trekCard.getByRole("button", { name: "Dùng lại" }).click();
+  await expect(trekCard.getByText("Đang dùng")).toBeVisible();
+  await trekCard.getByRole("button", { name: "Xóa" }).click();
+  await expect(trekCard).toHaveCount(0);
+
+  // Switch to Tags tab
+  await page.getByRole("tab", { name: "Nhãn sản phẩm" }).click();
+  const popularCard = page.locator('[data-tag-card="pho-bien"]');
+  await popularCard.getByRole("button", { name: "Xóa" }).click();
+  await expect(popularCard.getByRole("alert")).toContainText("1 sản phẩm");
+
+  const addTag = page.locator("form.admin-panel").first();
+  await addTag.getByLabel("Mã nhãn (ví dụ: moi-ve)").fill("moi-ve");
+  await addTag.getByLabel("Tên tiếng Việt").fill("Mới về");
+  await addTag.getByLabel("Tên tiếng Anh").fill("New arrival");
+  await addTag.getByRole("button", { name: "Thêm nhãn" }).click();
+  const newTag = page.locator('[data-tag-card="moi-ve"]');
+  await expect(newTag).toBeVisible();
+  await newTag.getByRole("button", { name: "Ngừng dùng" }).click();
+  await expect(newTag.getByText("Đã ngừng dùng")).toBeVisible();
+  await newTag.getByRole("button", { name: "Xóa" }).click();
+  await expect(newTag).toHaveCount(0);
+
+  for (const theme of ["light", "dark"]) {
+    if (theme === "dark") await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+    await expect(page.locator(".admin-shell")).toHaveAttribute("data-admin-theme", theme);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  if (info.project.name === "desktop") {
+    await page.evaluate(() => localStorage.setItem("tori-locale", "en"));
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Brands & tags" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  expect(errors).toEqual([]);
+  expect(badResponses).toEqual([]);
+});
+
+test("admin validates bike size rules against overlaps and gaps before saving", async ({ page, baseURL }) => {
+  const { errors, badResponses } = trackErrors(page);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  let rules = [
+    {
+      size: "S",
+      min_cm: 160,
+      max_cm: 170,
+      source_url: "https://www.giant-bicycles.com/us/escape-disc-2",
+      chart_version: "2026-v1",
+      region: "US",
+      model_year: 2026,
+      verified_on: "2026-12-25",
+    },
+    {
+      size: "M",
+      min_cm: 170,
+      max_cm: 180,
+      source_url: "https://www.giant-bicycles.com/us/escape-disc-2",
+      chart_version: "2026-v1",
+      region: "US",
+      model_year: 2026,
+      verified_on: "2026-12-25",
+    },
+  ];
+  await page.route("**/*", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin !== baseURL) return route.abort();
+    if (url.pathname === "/api/me") {
+      return route.fulfill({ json: { email: "admin@example.test", role: "admin" } });
+    }
+    if (url.pathname === "/api/admin/size-rules") {
+      return route.fulfill({
+        json: [
+          {
+            slug: bikeSlug,
+            name_vi: "Giant Escape Disc 2",
+            name_en: "Giant Escape Disc 2",
+            category: "city",
+            lifecycle: "active",
+            variant_sizes: ["S", "M", "L"],
+            rule_count: rules.length,
+          },
+        ],
+      });
+    }
+    if (url.pathname === `/api/admin/bikes/${bikeSlug}/size-rules`) {
+      if (req.method() === "PUT") {
+        rules = req.postDataJSON().rules;
+      }
+      return route.fulfill({
+        json: {
+          slug: bikeSlug,
+          name_vi: "Giant Escape Disc 2",
+          name_en: "Giant Escape Disc 2",
+          variant_sizes: ["S", "M", "L"],
+          rules,
+        },
+      });
+    }
+    return route.continue();
+  });
+
+  await page.goto("/admin/size-rules");
+  await expect(page.getByRole("heading", { name: "Quy tắc chọn cỡ xe" })).toBeVisible();
+  const row1 = page.locator('[data-size-rule-row="1"]');
+
+  // Overlap blocked
+  await row1.getByLabel("Từ (cm)").fill("168");
+  await expect(page.getByRole("alert")).toContainText("chồng chéo");
+  await expect(page.getByRole("button", { name: "Lưu bảng chọn cỡ" })).toBeDisabled();
+
+  // Gap blocked
+  await row1.getByLabel("Từ (cm)").fill("172");
+  await expect(page.getByRole("alert")).toContainText("bị hở");
+  await expect(page.getByRole("button", { name: "Lưu bảng chọn cỡ" })).toBeDisabled();
+
+  // Contiguous range saves cleanly
+  await row1.getByLabel("Từ (cm)").fill("170");
+  await row1.getByLabel("Đến (cm)").fill("182");
+  await page.getByRole("button", { name: "Lưu bảng chọn cỡ" }).click();
+  await expect.poll(() => rules[1].max_cm).toBe(182);
+
+  // A bike without rules starts without a source: it is typed in, never guessed
+  rules = [];
+  await page.reload();
+  const source = page.getByLabel("URL nguồn");
+  await expect(source).toHaveValue("");
+  await page.getByRole("button", { name: "Lấy từ cỡ phiên bản" }).click();
+  await expect(page.getByRole("alert")).toContainText("URL nguồn");
+  await expect(page.getByRole("button", { name: "Lưu bảng chọn cỡ" })).toBeDisabled();
+  await source.fill("https://www.trekbikes.com/size-chart");
+  await page.getByRole("button", { name: "Áp dụng nguồn này cho mọi dòng" }).click();
+  await page.getByRole("button", { name: "Lưu bảng chọn cỡ" }).click();
+  await expect.poll(() => rules.map((rule) => rule.source_url)).toEqual(Array(3).fill("https://www.trekbikes.com/size-chart"));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+  expect(badResponses).toEqual([]);
+});
+
+test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries", async ({ page, baseURL }) => {
+  const { errors, badResponses } = trackErrors(page);
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  let hotspots = [
+    {
+      id: 1,
+      variant_id: 10,
+      variant_sku: bikeSku,
+      variant_size: "M",
+      variant_finish: "Black",
+      variant_revision: 1,
+      revision: 1,
+      media_id: 5,
+      glb_path: null,
+      reviewed: true,
+      reviewed_at: "2026-12-25T00:00:00Z",
+      vi: "Baga sau",
+      en: "Rear rack",
+      interface: "rack_mount",
+      position: [0.4, 0.7, 0.0],
+      dimension: "40 mm",
+      skus: [partSku],
+      services: ["quick-check"],
+    },
+  ];
+  let evidenceList = [
+    {
+      id: 42,
+      interface: "handlebar_clamp",
+      host_variant_id: 10,
+      host_sku: bikeSku,
+      host_product_slug: bikeSlug,
+      host_name: "Giant Escape Disc 2",
+      host_revision: 1,
+      host_current_revision: 1,
+      host_lot: "LOT-A",
+      attachment_variant_id: 20,
+      attachment_sku: partSku,
+      attachment_product_slug: "jett-alloy-rear-rack",
+      attachment_name: "Jett Alloy Rear Rack",
+      attachment_revision: 1,
+      attachment_current_revision: 1,
+      attachment_lot: "LOT-B",
+      verdict: "fits",
+      verdict_reason: "interface_and_installation_verified",
+      evidence: { dimensions: { kind: "inspected" } },
+      withdrawn_at: null as string | null,
+      withdrawal_reason: null as string | null,
+      affected_order_count: 1,
+    },
+  ];
+
+  await page.route("**/*", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin !== baseURL) return route.abort();
+    if (url.pathname === "/api/me") {
+      return route.fulfill({ json: { email: "admin@example.test", role: "admin" } });
+    }
+    if (url.pathname === "/api/admin/size-rules") {
+      return route.fulfill({
+        json: [
+          {
+            slug: bikeSlug,
+            name_vi: "Giant Escape Disc 2",
+            name_en: "Giant Escape Disc 2",
+            category: "city",
+            lifecycle: "active",
+            variant_sizes: ["S", "M"],
+            rule_count: 0,
+          },
+        ],
+      });
+    }
+    if (url.pathname === `/api/admin/bikes/${bikeSlug}/hotspots` && req.method() === "GET") {
+      return route.fulfill({
+        json: {
+          slug: bikeSlug,
+          name_vi: "Giant Escape Disc 2",
+          name_en: "Giant Escape Disc 2",
+          variants: [{ id: 10, sku: bikeSku, size: "M", finish: "Black", revision: 1, archived: false }],
+          media: [{ id: 5, version: "v1", finish_name: null, glb_path: null, poster_path: "/cutouts/giant-escape-disc-2.webp", photo_reviewed: true, model_reviewed: false }],
+          hotspots,
+          part_options: [{ sku: partSku, product_slug: "jett-alloy-rear-rack", name_vi: "Baga sau Jett", name_en: "Jett Rear Rack", category: "rear-rack" }],
+          service_options: [{ code: "quick-check", name_vi: "Kiểm tra nhanh", name_en: "Quick check", active: true }],
+        },
+      });
+    }
+    if (url.pathname === `/api/admin/bikes/${bikeSlug}/hotspots` && req.method() === "POST") {
+      const body = req.postDataJSON();
+      const created = {
+        ...body,
+        id: 2,
+        variant_sku: bikeSku,
+        variant_size: "M",
+        variant_finish: "Black",
+        variant_revision: 1,
+        revision: 1,
+        media_id: 5,
+        reviewed_at: "2026-12-25T00:00:00Z",
+      };
+      hotspots = [...hotspots, created];
+      return route.fulfill({ status: 201, json: created });
+    }
+    if (url.pathname.startsWith(`/api/admin/bikes/${bikeSlug}/hotspots/`) && req.method() === "DELETE") {
+      const id = Number(url.pathname.split("/").pop());
+      hotspots = hotspots.filter((spot) => spot.id !== id);
+      return route.fulfill({ status: 204 });
+    }
+    if (url.pathname === "/api/admin/fit-rules" && req.method() === "GET") {
+      return route.fulfill({ json: evidenceList });
+    }
+    if (url.pathname === "/api/admin/fit-rules/42/withdraw" && req.method() === "POST") {
+      const body = req.postDataJSON();
+      evidenceList = evidenceList.map((row) =>
+        row.id === 42
+          ? { ...row, withdrawn_at: "2026-12-25T10:00:00Z", withdrawal_reason: body.reason, verdict: "unknown" }
+          : row,
+      );
+      return route.fulfill({ json: { withdrawn_at: "2026-12-25T10:00:00Z" } });
+    }
+    if (url.pathname === "/api/admin/audit") {
+      return route.fulfill({
+        json: {
+          next_before: null,
+          entries: [
+            {
+              id: 100,
+              action: "brand.create",
+              actor_id: "fc9aa5b0-6da9-4daf-8a83-56dace17bf45",
+              actor_email: "admin@example.test",
+              occurred_at: "2026-12-25T06:00:00Z",
+              subject_id: "trek",
+              store_id: null,
+            },
+            {
+              id: 99,
+              action: "size_rule.save",
+              actor_id: "fc9aa5b0-6da9-4daf-8a83-56dace17bf45",
+              actor_email: "admin@example.test",
+              occurred_at: "2026-12-25T05:59:00Z",
+              subject_id: bikeSlug,
+              store_id: null,
+            },
+          ],
+        },
+      });
+    }
+    return route.continue();
+  });
+
+  // Hotspots CRUD
+  await page.goto("/admin/hotspots");
+  await expect(page.getByRole("heading", { name: "Điểm bấm trên xe 3D" })).toBeVisible();
+  await page.getByLabel("Chú thích tiếng Việt").fill("Ghi đông");
+  await page.getByLabel("Chú thích tiếng Anh").fill("Handlebar");
+  await page.getByRole("button", { name: /Baga sau Jett/ }).click();
+  await page.getByRole("button", { name: "Thêm điểm bấm" }).click();
+  await expect(page.locator('[data-hotspot-id="2"]')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await page.locator('[data-hotspot-id="2"]').getByRole("button", { name: "Xóa" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Xóa" }).click();
+  await expect(page.locator('[data-hotspot-id="2"]')).toHaveCount(0);
+
+  // Fit evidence withdrawal
+  await page.goto("/admin/fit-evidence");
+  const card = page.locator('[data-evidence-id="42"]');
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Thu hồi bằng chứng" }).click();
+  await card.getByLabel("Lý do thu hồi").fill("Lô phụ kiện thay đổi dung sai");
+  await card.getByRole("button", { name: "Xác nhận thu hồi" }).click();
+  await expect(card.getByText("Đã thu hồi", { exact: true })).toBeVisible();
+  await expect(card).toContainText("Lô phụ kiện thay đổi dung sai");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  // Audit entries render with localized names
+  await page.goto("/admin/audit");
+  await expect(page.getByRole("listitem").getByText("Thêm thương hiệu", { exact: true })).toBeVisible();
+  await expect(page.getByRole("listitem").getByText("Lưu quy tắc chọn cỡ", { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+  expect(badResponses).toEqual([]);
+});
+
+test("brand names/logos match across cards and detail, and hotspots require existing media", async ({ page, baseURL }) => {
+  const { errors, badResponses } = trackErrors(page);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+
+  let publicBrand: string | null = "Giant";
+  const makeCard = (slug: string, name: string, brand: string | null) => ({
+    kind: "bike",
+    slug,
+    category: "city",
+    category_name: "Thành phố",
+    name,
+    brand,
+    demo: false,
+    poster_path: "/cutouts/giant-escape-disc-2.webp",
+    from_price_vnd: 14_790_000,
+    from_price_usd_minor: null,
+    price_converted: false,
+    sizes: ["S", "M"],
+    usd_rate: null,
+    available: 4,
+  });
+  const makeDetail = (slug: string, name: string, brand: string | null) => ({
+    provenance: { brand: "Giant", price: { converted: false } },
+    slug,
+    name,
+    brand,
+    description: "",
+    category: "city",
+    category_name: "Thành phố",
+    photos: [],
+    specs: {},
+    media: null,
+    demo: false,
+    usd_rate: null,
+    card_limit_vnd: 50_000_000,
+    variants: [
+      {
+        sku: bikeSku,
+        options: { size: "M", finish: "Black" },
+        size: "M",
+        finish: "Black",
+        paint_hex: "#111111",
+        media: null,
+        price_vnd: 14_790_000,
+        purchasable: true,
+        price_usd_minor: null,
+        available: 4,
+        pickup_only: true,
+      },
+    ],
+  });
+
+  await page.route("**/*", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin !== baseURL) return route.abort();
+    if (url.pathname === "/api/me") {
+      return route.fulfill({ json: { email: "admin@example.test", role: "admin" } });
+    }
+    if (url.pathname === "/api/catalogue/categories") {
+      return route.fulfill({ json: [{ code: "city", name: "Thành phố" }] });
+    }
+    if (url.pathname === "/api/bikes") {
+      return route.fulfill({ json: [makeCard(bikeSlug, "Escape Disc 2", publicBrand)] });
+    }
+    if (url.pathname === `/api/bikes/${bikeSlug}`) {
+      return route.fulfill({ json: makeDetail(bikeSlug, "Escape Disc 2", publicBrand) });
+    }
+    if (url.pathname === `/api/products/${bikeSlug}/parts`) {
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname === `/api/bikes/${bikeSlug}/size-rules`) {
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname === `/api/products/${bikeSlug}/warranty`) {
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname === `/api/chat/questions/${bikeSlug}`) {
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname === `/api/products/${bikeSlug}/reviews`) {
+      return route.fulfill({ json: { real: { count: 0, average: null }, samples: 0, items: [] } });
+    }
+    if (url.pathname === "/api/stock") {
+      return route.fulfill({ json: [] });
+    }
+    if (url.pathname === "/api/admin/size-rules") {
+      return route.fulfill({
+        json: [
+          {
+            slug: bikeSlug,
+            name_vi: "Giant Escape Disc 2",
+            name_en: "Giant Escape Disc 2",
+            category: "city",
+            lifecycle: "active",
+            variant_sizes: ["S", "M"],
+            rule_count: 0,
+          },
+        ],
+      });
+    }
+    if (url.pathname === `/api/admin/bikes/${bikeSlug}/hotspots` && req.method() === "GET") {
+      return route.fulfill({
+        json: {
+          slug: bikeSlug,
+          name_vi: "Giant Escape Disc 2",
+          name_en: "Giant Escape Disc 2",
+          variants: [{ id: 10, sku: bikeSku, size: "M", finish: "Black", revision: 1, archived: false }],
+          media: [],
+          hotspots: [],
+          part_options: [],
+          service_options: [],
+        },
+      });
+    }
+    return route.continue();
+  });
+
+  // The recently viewed shelf keeps what was seen at the last visit, so only the catalogue's own cards count here.
+  // Case 1: Active known brand shows logo on both card and detail
+  await page.goto("/bikes");
+  await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
+  await page.goto(`/bikes/${bikeSlug}`);
+  await expect(page.locator(".product-head .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
+
+  // Case 2: Case-only rename keeps logo
+  publicBrand = "GIANT";
+  await page.goto("/bikes");
+  await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
+  await page.goto(`/bikes/${bikeSlug}`);
+  await expect(page.locator(".product-head .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
+
+  // Case 3: Actual rename shows new brand text on both card and detail (no stale logo)
+  publicBrand = "Giant Vietnam";
+  await page.goto("/bikes");
+  await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark")).toHaveText("Giant Vietnam");
+  await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveCount(0);
+  await page.goto(`/bikes/${bikeSlug}`);
+  await expect(page.locator(".product-head .brand-mark")).toHaveText("Giant Vietnam");
+  await expect(page.locator(".product-head .brand-mark img")).toHaveCount(0);
+
+  // Case 4: Retired brand (null) stays hidden despite stale provenance.brand
+  publicBrand = null;
+  await page.goto("/bikes");
+  await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark")).toBeEmpty();
+  await page.goto(`/bikes/${bikeSlug}`);
+  await expect(page.locator(".product-head .brand-mark")).toBeEmpty();
+
+  // Case 5: Hotspots screen disables submit and explains missing media when bike has no media
+  await page.goto("/admin/hotspots");
+  await expect(page.getByText(/chưa có bản ghi media để gắn điểm bấm/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Thêm điểm bấm" })).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+  expect(badResponses).toEqual([]);
+});
+
+test("admin reaches every fit evidence record past the first 50", async ({ page }) => {
+  let rows = Array.from({ length: 101 }, (_, index) => ({
+    id: 200 - index,
+    interface: "handlebar_clamp",
+    host_variant_id: 10,
+    host_sku: bikeSku,
+    host_product_slug: bikeSlug,
+    host_name: "Giant Escape Disc 2",
+    host_revision: 1,
+    host_current_revision: 1,
+    host_lot: "LOT-B1",
+    attachment_variant_id: 20,
+    attachment_sku: partSku,
+    attachment_product_slug: "jett-alloy-rear-rack",
+    attachment_name: "Baga sau Jett",
+    attachment_revision: 1,
+    attachment_current_revision: 1,
+    attachment_lot: "LOT-P1",
+    verdict: "fits",
+    verdict_reason: "measured",
+    evidence: {},
+    withdrawn_at: null as string | null,
+    withdrawal_reason: null as string | null,
+    affected_order_count: 0,
+  }));
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/fit-rules?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get("offset") ?? 0);
+    const found = params.get("status") === "withdrawn" ? rows.filter((row) => row.withdrawn_at) : rows;
+    return route.fulfill({ json: found.slice(offset, offset + Number(params.get("limit") ?? 50)) });
+  });
+  await page.route("**/api/admin/fit-rules/150/withdraw", (route) => {
+    const row = rows.find(({ id }) => id === 150)!;
+    rows = [...rows.filter(({ id }) => id !== 150), { ...row, withdrawn_at: "2026-12-25T10:00:00Z", withdrawal_reason: "Sai lô" }];
+    return route.fulfill({ json: { withdrawn_at: "2026-12-25T10:00:00Z" } });
+  });
+
+  await page.goto("/admin/fit-evidence");
+  const cards = page.locator("[data-evidence-id]");
+  const more = page.getByRole("button", { name: "Xem thêm" });
+  await expect(cards).toHaveCount(50);
+  await more.click();
+  await expect(cards).toHaveCount(100);
+
+  // Withdrawn from the second page, the record moves to the end and no other one is lost.
+  const card = page.locator('[data-evidence-id="150"]');
+  await card.getByRole("button", { name: "Thu hồi bằng chứng" }).click();
+  await card.getByLabel("Lý do thu hồi").fill("Sai lô");
+  await card.getByRole("button", { name: "Xác nhận thu hồi" }).click();
+  await expect(card).toHaveCount(0);
+  await more.click();
+  await expect(cards).toHaveCount(101);
+  await expect(more).toHaveCount(0);
+  await expect(card.getByText("Đã thu hồi", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Trạng thái").selectOption("withdrawn");
+  await expect(cards).toHaveCount(1);
+  await expect(more).toHaveCount(0);
+});

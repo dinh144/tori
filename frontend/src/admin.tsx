@@ -5,7 +5,7 @@ import { StaffReturns } from "./staff-returns";
 import { AdminJournalEditor } from "./admin-journal-editor";
 import { AdminJournalList } from "./admin-journal-list";
 import { AdminJournalPreview } from "./admin-journal-preview";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useParams } from "react-router";
 import { BirdControls } from "./bird-controls";
@@ -16,7 +16,7 @@ import { DeliveryFees } from "./delivery-fees";
 import type { Locale } from "./api";
 import { AdminMenu, AdminNav } from "./admin-nav";
 import { AdminCsv } from "./admin-csv";
-import { lazyPage, PageBoundary } from "./lazy-page";
+import { lazyPage, PageBoundary, PartBoundary } from "./lazy-page";
 import { AdminRewards } from "./admin-rewards";
 import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
@@ -31,6 +31,7 @@ import { Toaster } from "./components/ui/toast";
 import { NativeSelect } from "./components/ui/native-select";
 import { StaffPickupQueue } from "./staff-pickup-queue";
 import { StaffCalendar, StaffStock, StaffUsers } from "./staff-operations";
+import type { Brand, Tag } from "./admin-brands-tags";
 import { AdminDiscounts } from "./admin-discounts";
 import { AdminServices } from "./admin-services";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -46,20 +47,27 @@ import "./staff-desk.css";
 // Loaded when opened: every staff page carries the rest of this file.
 const AssessmentDesk = lazyPage(async () => (await import("./workshop")).AssessmentDesk);
 const StaffAudit = lazyPage(async () => (await import("./staff-audit")).StaffAudit);
+const AdminProductNew = lazyPage(async () => (await import("./admin-products")).AdminProductNew);
+const ProductSale = lazyPage(async () => (await import("./admin-products")).ProductSale);
 const AdminLaunch = lazyPage(async () => (await import("./admin-launch")).AdminLaunch);
+const AdminBrandsTags = lazyPage(async () => (await import("./admin-brands-tags")).AdminBrandsTags);
+const AdminSizeRules = lazyPage(async () => (await import("./admin-size-rules")).AdminSizeRules);
+const AdminHotspots = lazyPage(async () => (await import("./admin-hotspots")).AdminHotspots);
+const AdminFitEvidence = lazyPage(async () => (await import("./admin-fit-evidence")).AdminFitEvidence);
 
 type Profile = { email: string; role: string };
-type Card = { slug: string; name: string; kind: string; category: string; published: boolean };
+type Card = { slug: string; name: string; kind: string; category: string; published: boolean; lifecycle: string };
 type Translation = { name: string; description: string };
 type Product = Omit<Card, "name"> & {
   revision: number;
-  lifecycle: string;
+  brand_code?: string | null;
+  tags?: string[];
   provenance: { id?: string; price?: { vnd: number; source: { accessed_on: string } } | null; official_logo?: object | null };
   translations: Partial<Record<Locale, Translation>>;
   stock: { sku: string; store: string; available: number }[];
 };
 
-function ProductList({ locale }: { locale: Locale }) {
+function ProductList({ locale, role }: { locale: Locale; role: string }) {
   const vi = locale === "vi";
   const [kind, setKind] = useState("");
   const [category, setCategory] = useState("");
@@ -70,6 +78,7 @@ function ProductList({ locale }: { locale: Locale }) {
   const { data, error } = useAdminData<Card[]>(`/admin/products?${query}`);
   return <>
     <h1>{vi ? "Sản phẩm" : "Products"}</h1>
+    {role === "admin" && <p><Button render={<Link to="/admin/products/new" />}>{vi ? "Thêm sản phẩm" : "Add a product"}</Button></p>}
     <div className="admin-panel grid gap-2 sm:grid-cols-3">
     <label>{vi ? "Nhóm sản phẩm" : "Product group"} <NativeSelect value={kind} onChange={(event) => { setKind(event.target.value); setOffset(0); }}>
       <option value="">{vi ? "Tất cả" : "All"}</option>
@@ -85,7 +94,7 @@ function ProductList({ locale }: { locale: Locale }) {
       : data ? data.length ? <ul className="admin-product-list">{data.slice(0, 30).map((product) => <li key={product.slug}>
         <Link to={`/admin/products/${encodeURIComponent(product.slug)}`}>
           <strong>{product.name}</strong>
-          <span>{product.published ? (vi ? "Đã đăng" : "Published") : (vi ? "Bản nháp" : "Draft")}</span>
+          <span>{product.published ? (vi ? "Đã đăng" : "Published") : product.lifecycle === "archived" ? (vi ? "Đã lưu trữ" : "Archived") : (vi ? "Bản nháp" : "Draft")}</span>
           <span aria-hidden="true">↗</span>
         </Link>
       </li>)}</ul> : <Nothing next={vi ? "Đổi nhóm, danh mục hoặc từ khóa." : "Change the group, category or search words."}>{vi ? "Không tìm thấy sản phẩm." : "No products found."}</Nothing>
@@ -105,33 +114,58 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
   const path = `/admin/products/${encodeURIComponent(slug)}?locale=${locale}`;
   const { data, setData, error } = useAdminData<Product>(path);
   const categoryList = useAdminData<Category[]>("/admin/categories");
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "conflict" | "error">("idle");
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "conflict" | "error" | "no_photo" | "not_ready">("idle");
+  const details = useRef<HTMLFormElement>(null);
+  // Publishing without a photo is asked about first; this keeps which button was pressed.
+  const [asking, setAsking] = useState<{ publish: boolean }>();
   const readonly = role !== "admin";
+  const brandList = useAdminData<Brand[]>(readonly ? null : "/admin/brands");
+  const tagList = useAdminData<Tag[]>(readonly ? null : "/admin/tags");
   const messages = {
     saved: vi ? "Đã lưu." : "Saved.",
     conflict: vi ? "Sản phẩm đã thay đổi. Tải lại trang trước khi lưu." : "The product changed. Reload before saving.",
     error: vi ? "Không lưu được thay đổi." : "Could not save changes.",
+    no_photo: vi ? "Chưa đăng bán: sản phẩm chưa có ảnh." : "Not published: there is no photo yet.",
+    not_ready: vi ? "Chưa đăng bán được. Xem mục còn thiếu ở đầu trang." : "It cannot be published yet. See what is missing at the top of the page.",
   };
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!data) return;
+  async function save(publish: boolean, withoutPhoto = false) {
+    if (!data || !details.current) return;
     setSaveStatus("saving");
-    const form = new FormData(event.currentTarget);
+    const form = new FormData(details.current);
     function translation(language: Locale) {
       return { name: form.get(`${language}-name`), description: form.get(`${language}-description`) };
     }
+    const rawBrand = String(form.get("brand_code") ?? "").trim();
+    const extra: Record<string, unknown> = {};
+    if (brandList.data) extra.brand_code = rawBrand || null;
+    if (tagList.data) extra.tags = form.getAll("tags").map(String);
     try {
       const updated = await request<Product>(path, {
         method: "PATCH",
-        body: JSON.stringify({ revision: data.revision, vi: translation("vi"), en: translation("en"),
-          category: form.get("category"), lifecycle: form.get("lifecycle") }),
+        body: JSON.stringify({
+          revision: data.revision,
+          vi: translation("vi"),
+          en: translation("en"),
+          category: form.get("category"),
+          lifecycle: publish ? "active" : form.get("lifecycle"),
+          without_photo: withoutPhoto,
+          ...extra,
+        }),
       });
       setData(updated);
       setSaveStatus("saved");
     } catch (e) {
-      setSaveStatus(e instanceof RequestError && e.status === 409 ? "conflict" : "error");
+      const code = e instanceof RequestError ? e.code : undefined;
+      if (code === "no_photo") setAsking({ publish });
+      setSaveStatus(code === "no_photo" || code === "not_ready" ? code : e instanceof RequestError && e.status === 409 ? "conflict" : "error");
     }
+  }
+
+  /** A new or archived SKU changes the stock list; the form beside it keeps what was typed. */
+  async function readStock() {
+    const now = await request<Product>(path).catch(() => undefined);
+    if (data && now) setData({ ...data, stock: now.stock });
   }
 
   return <>
@@ -139,14 +173,47 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
     {error ? <p role="alert">{vi ? "Không tải được sản phẩm." : "Could not load product."}</p>
       : data ? <>
         <h1>{data.translations[locale]?.name ?? data.slug}</h1>
-        {!readonly && <Link className="back-link" to={`/admin/products/${encodeURIComponent(slug)}/photos`}>{vi ? "Ảnh sản phẩm" : "Product photos"} ↗</Link>}
+        {!readonly && <div className="catalog-badges">
+          <Link className="back-link" to={`/admin/products/${encodeURIComponent(slug)}/photos`}>{vi ? "Ảnh sản phẩm" : "Product photos"} ↗</Link>
+          {data.kind === "bike" && <>
+            <Link className="back-link" to={`/admin/size-rules?bike=${encodeURIComponent(slug)}`}>{vi ? "Quy tắc chọn cỡ" : "Size rules"} ↗</Link>
+            <Link className="back-link" to={`/admin/hotspots?bike=${encodeURIComponent(slug)}`}>{vi ? "Điểm bấm 3D" : "3D hotspots"} ↗</Link>
+          </>}
+        </div>}
+        {!readonly && <PartBoundary message={vi ? "Không tải được phần mã hàng và giá. Hãy tải lại trang." : "The SKUs and prices could not load. Reload the page."}><Suspense fallback={<Loading locale={locale} rows={3} />}>
+          <ProductSale key={slug} locale={locale} product={data} form="product-details" busy={saveStatus === "saving"} error={saveStatus === "saving" || saveStatus === "idle" || saveStatus === "saved" ? undefined : messages[saveStatus]}
+            noPhoto={!!asking} answerNoPhoto={(publish) => { setAsking(undefined); if (publish && asking) void save(asking.publish, true); }} onStock={() => void readStock()} />
+        </Suspense></PartBoundary>}
         <div className="admin-editor">
-          <form className="admin-panel" key={`${slug}:${data.revision}`} onSubmit={(event) => void save(event)}>
+          <form ref={details} id="product-details" className="admin-panel" key={`${slug}:${data.revision}`} onSubmit={(event) => {
+            event.preventDefault();
+            void save((event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "publish");
+          }}>
             <h2>{vi ? "Nội dung" : "Product details"}</h2>
             <label>{vi ? "Danh mục" : "Category"}<NativeSelect name="category" defaultValue={data.category} disabled={readonly || saveStatus === "saving"}>
               <option value={data.category}>{categoryList.data?.find((row) => row.code === data.category)?.[vi ? "name_vi" : "name_en"] ?? data.category}</option>
               {categoryList.data?.filter((row) => !row.retired && row.code !== data.category).map((row) => <option key={row.code} value={row.code}>{row[vi ? "name_vi" : "name_en"]}</option>)}
             </NativeSelect></label>
+            {!readonly && brandList.data && <label>{vi ? "Thương hiệu" : "Brand"}<NativeSelect name="brand_code" defaultValue={data.brand_code ?? ""} disabled={saveStatus === "saving"}>
+              <option value="">{vi ? "Chưa gán" : "Unassigned"}</option>
+              {data.brand_code && !brandList.data.some((row) => !row.retired && row.code === data.brand_code) && (
+                <option value={data.brand_code}>
+                  {brandList.data.find((row) => row.code === data.brand_code)?.name ?? data.brand_code}
+                </option>
+              )}
+              {brandList.data.filter((row) => !row.retired).map((row) => <option key={row.code} value={row.code}>{row.name}</option>)}
+            </NativeSelect></label>}
+            {!readonly && tagList.data && tagList.data.length > 0 && <fieldset disabled={saveStatus === "saving"}>
+              <legend>{vi ? "Nhãn sản phẩm" : "Product tags"}</legend>
+              <div className="catalog-badges">
+                {tagList.data.filter((row) => !row.retired || data.tags?.includes(row.code)).map((row) => (
+                  <label className="catalog-check" key={row.code}>
+                    <input type="checkbox" name="tags" value={row.code} defaultChecked={data.tags?.includes(row.code) ?? false} />
+                    <span>{row[vi ? "name_vi" : "name_en"]}{row.retired ? (vi ? " (ngừng dùng)" : " (retired)") : ""}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>}
             <label>{vi ? "Trạng thái" : "Status"}<select name="lifecycle" defaultValue={data.lifecycle} disabled={readonly || saveStatus === "saving"}>
               <option value="draft">{vi ? "Bản nháp" : "Draft"}</option>
               <option value="active">{vi ? "Đã đăng" : "Published"}</option>
@@ -378,10 +445,15 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/discounts" element={profile.role === "admin" ? <AdminDiscounts locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/services" element={profile.role === "admin" ? <AdminServices locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/audit" element={profile.role === "admin" ? <StaffAudit locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/products" element={<ProductList locale={locale} />} />
+          <Route path="/admin/products" element={<ProductList locale={locale} role={profile.role} />} />
+          <Route path="/admin/products/new" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/products/new"><AdminProductNew locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/products/:slug" element={<ProductEditor locale={locale} role={profile.role} />} />
           <Route path="/admin/products/:slug/photos" element={profile.role === "admin" ? <StaffProductPhotos locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/categories" element={profile.role === "admin" ? <StaffCategories locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/brands" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/brands"><AdminBrandsTags locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/size-rules" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/size-rules"><AdminSizeRules locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/hotspots" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/hotspots"><AdminHotspots locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/fit-evidence" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/fit-evidence"><AdminFitEvidence locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           {profile.role === "admin" && <Route path="/admin/journal" element={<AdminJournalList locale={locale} />} />}
           {profile.role === "admin" && <Route path="/admin/journal/edit/:slug?" element={<AdminJournalEditor locale={locale} />} />}
           {profile.role === "admin" && <Route path="/admin/journal/preview/:slug" element={<AdminJournalPreview locale={locale} />} />}

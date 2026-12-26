@@ -132,7 +132,7 @@ for (const path of [
   "/admin/orders", "/admin/orders/:id", "/admin/pickup-queue", "/admin/stock", "/admin/pickup-calendar", "/admin/delivery-areas",
   "/admin/delivery-fees", "/admin/workshop-calendar", "/admin/workshop/assessments", "/admin/trade-ins", "/admin/support", "/admin/users",
   "/admin/account-deletions", "/admin/reviews", "/admin/revenue", "/admin/assistant", "/admin/discounts", "/admin/services", "/admin/refunds", "/admin/launch", "/admin/rewards", "/admin/audit",
-  "/admin/csv", "/admin/products", "/admin/products/giant-defy-advanced-2", "/admin/products/giant-defy-advanced-2/photos",
+  "/admin/csv", "/admin/products", "/admin/products/new", "/admin/products/giant-defy-advanced-2", "/admin/products/giant-defy-advanced-2/photos",
   "/admin/categories", "/admin/journal", "/admin/journal/edit",
 ]) {
   test(`axe finds no WCAG A or AA fault for an administrator on ${path}`, async ({ page, baseURL }, info) => {
@@ -149,6 +149,40 @@ for (const path of [
     await expect(page.getByText("delivery-admin@example.test").first()).toBeVisible();
   });
 }
+
+test("axe finds no WCAG A or AA fault in the states of a draft product and its SKUs", async ({ page, baseURL }) => {
+  test.slow(); // Ten scans.
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await signIn(page, baseURL!, "delivery-admin@example.test");
+  const slug = `axe-${crypto.randomUUID()}`;
+  const made = await page.request.post("/api/admin/products", { headers: { origin: baseURL! }, data: { slug, kind: "accessory", category: "city", vi: { name: "Đèn thử", description: "" }, en: { name: "Test light", description: "" } } });
+  expect(made.status(), await made.text()).toBe(201);
+  await check(page, `/admin/products/${slug}`);
+  const skus = page.getByRole("region", { name: "Mã hàng và giá" });
+  await skus.getByLabel("Giá (₫)").fill("abc");
+  await skus.getByLabel("Giá (₫)").press("Enter");
+  await expect(skus.getByLabel("Mã hàng", { exact: true })).toBeFocused();
+  await scan(page);
+  await skus.getByLabel("Mã hàng", { exact: true }).fill(slug);
+  await skus.getByLabel("Giá (₫)").fill("500k");
+  await skus.getByLabel("Giá (₫)").press("Enter");
+  // The message fades in and out by its own clock, and a scan would measure its colours half way.
+  const messages = page.getByRole("region", { name: "Thông báo" });
+  await messages.getByLabel("Đóng thông báo").click();
+  await expect(messages.locator("[data-toast-id]")).toHaveCount(0);
+  await skus.getByRole("button", { name: /^Sửa/ }).click();
+  const edit = page.getByRole("form", { name: /^Sửa/ });
+  await edit.getByLabel("Giá (₫)").fill("1,5tr");
+  await scan(page);
+  await edit.getByRole("button", { name: "Lưu" }).click();
+  // Visible is not enough: the question fades in too.
+  await expect(page.getByRole("alertdialog")).toHaveCSS("opacity", "1");
+  await scan(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Đăng bán" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Đăng bán khi chưa có ảnh?" })).toHaveCSS("opacity", "1");
+  await scan(page);
+});
 
 test("axe finds no WCAG A or AA fault on the staff sign-in and a staff member's desk", async ({ page, baseURL }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
