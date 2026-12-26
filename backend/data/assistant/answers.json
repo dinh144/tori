@@ -282,9 +282,9 @@
   {
     "key": "restock",
     "title_vi": "Khi nào có hàng lại, khi nào có mẫu mới",
-    "body_vi": "Trang web không công bố ngày hàng về hay ngày ra mẫu mới, cũng không có đăng ký báo khi có hàng. Bạn xem tồn kho hiện tại ở trang sản phẩm hoặc trang Cửa hàng.",
+    "body_vi": "Trang web không công bố ngày hàng về hay ngày ra mẫu mới. Trang sản phẩm có nút đăng ký nhận email khi hàng về, nếu phiên bản đã hết hàng và có giá. Bạn chỉ nhận một email báo tin. Bạn hủy ở trang tài khoản, hoặc bằng liên kết trong email xác nhận nếu bạn không có tài khoản. Bạn xem tồn kho hiện tại ở trang sản phẩm hoặc trang Cửa hàng.",
     "title_en": "When goods are back in stock",
-    "body_en": "The website publishes no restock or launch dates and has no back-in-stock alert. Check current stock on the product page or the Stores page."
+    "body_en": "The website publishes no restock or launch dates. When a version with a price is sold out, its product page has the button Tell me when it is back: you get one email. Cancel on the account page, or with the link in the confirmation email if you have no account. Check current stock on the product page or the Stores page."
   },
   {
     "key": "reviews",

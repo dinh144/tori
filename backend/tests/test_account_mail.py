@@ -22,6 +22,7 @@ from tori.account_mail import (
     Locale,
     MailMessage,
     MailtrapSandbox,
+    MailUnavailable,
     account_mail_text,
     confirm_order_text,
     deliver_mail,
@@ -293,6 +294,21 @@ def test_mailtrap_failure_is_terminal(
     assert len(requests) == attempts
 
 
+def test_only_a_clear_failure_says_that_nothing_was_sent(sandbox: Sandbox) -> None:
+    adapter, statuses, _ = sandbox
+    message = MailMessage("a@example.test", "verify", "link")
+    statuses.append(503)
+    with pytest.raises(MailUnavailable):
+        adapter.send(message)
+    with pytest.raises(MailUnavailable):
+        MailtrapSandbox("test-token", "123", "http://127.0.0.1:1").send(message)
+    # The connection closes after the mail was handed over.
+    statuses.append(None)
+    with pytest.raises(OSError) as lost:
+        adapter.send(message)
+    assert not isinstance(lost.value, MailUnavailable)
+
+
 def test_throttling_does_not_use_up_attempts(
     queued_mail: tuple[Engine, str, str],
     sandbox: Sandbox,
@@ -502,6 +518,7 @@ def test_mail_worker_waits_out_database_errors(
         return outcome
 
     monkeypatch.setattr("tori.account_mail.deliver_mail", deliver)
+    monkeypatch.setattr("tori.account_mail.queue_stock_mail", lambda _: False)
     run_mail_worker(engine, MailtrapSandbox("test-token", "123"), Stop())
     assert waits == [5, 1]
     assert "OperationalError" in caplog.text
