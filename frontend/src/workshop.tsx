@@ -6,6 +6,9 @@ import { NativeSelect, NativeSelectOption } from "./components/ui/native-select"
 import { useStores } from "./use-stores";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
+import { Textarea } from "./components/ui/textarea";
+import { suggestService, unsafeToRide } from "./fault-words";
 import { DeskPicker, PageButtons } from "./staff-desk-controls";
 import { Bars, Loading, Nothing, useNavCount, WaitButton } from "./states";
 import { ViewTabs } from "./view-tabs";
@@ -136,6 +139,24 @@ export function SlotPicker({ locale, service, stores, storeId, bookingId, from, 
   </form>;
 }
 
+/** The words stay in this field: they are not sent, kept or shown to staff. */
+function FaultField({ locale, services, selected, onChoose }: { locale: Locale; services: Service[]; selected?: Service; onChoose: (service: Service) => void }) {
+  const text = language(locale);
+  const [words, setWords] = useState("");
+  const code = suggestService(words, services.map((service) => service.code));
+  const suggested = services.find((service) => service.code === code);
+  return <div className="workshop-panel workshop-form">
+    <label className="w-full">{text("What is wrong with the bike?", "Xe bị gì?")}<Textarea rows={2} maxLength={500} autoComplete="off" value={words} onChange={(event) => setWords(event.target.value)} aria-describedby="fault-privacy" /></label>
+    <p id="fault-privacy">{text("We do not keep these words and staff do not see them, so tell the store when you arrive.", "Tori không lưu nội dung này và nhân viên không thấy, nên hãy kể lại với cửa hàng khi bạn đến.")}</p>
+    {unsafeToRide(words) && <Alert variant="destructive">
+      <AlertTitle className="text-base font-bold">{text("Do not ride it. Bring it in.", "Đừng đạp xe này. Hãy mang xe đến xưởng.")}</AlertTitle>
+      <AlertDescription className="text-base">{text("A fault in the brakes, the fork or the frame can make you fall.", "Lỗi ở phanh, phuộc hoặc khung có thể khiến bạn ngã.")}</AlertDescription>
+    </Alert>}
+    <div role="status">{suggested && <p>{text("Suggested service:", "Dịch vụ gợi ý:")} <strong>{suggested[`name_${locale}`]}</strong>. {text("You can choose another one below.", "Bạn có thể chọn dịch vụ khác bên dưới.")}</p>}</div>
+    {suggested && <Button aria-pressed={suggested.code === selected?.code} onClick={() => onChoose(suggested)}>{text("Choose this service", "Chọn dịch vụ này")}</Button>}
+  </div>;
+}
+
 export function Workshop({ locale, currency }: Display) {
   const text = language(locale);
   const navigate = useNavigate();
@@ -153,6 +174,7 @@ export function Workshop({ locale, currency }: Display) {
     <h1>{text("Workshop", "Xưởng xe")}</h1>
     <p>{text("Book a service at your local Tori workshop. Not sure what your bike needs? Start with a free repair assessment.", "Đặt lịch tại xưởng Tori. Chưa rõ xe cần làm gì? Hãy bắt đầu bằng buổi đánh giá sửa chữa miễn phí.")} <Link to="/test-ride">{text("Want to try a bike first? Book a free test ride.", "Muốn thử xe trước? Đặt lịch thử xe miễn phí.")}</Link></p>
     {error != null && <p role="alert">{errorCopy(error, text)}</p>}
+    <FaultField locale={locale} services={catalogue?.services ?? []} selected={selected} onChoose={setSelected} />
     {!catalogue && error == null && <Loading locale={locale}><div className="workshop-services">{[1, 2, 3, 4, 5].map((item) =>
       <div className="workshop-panel workshop-shape" key={item}><Bars widths={[45, 70, 95, 80]} /></div>)}</div></Loading>}
     <div className="workshop-services">{catalogue?.services.map((service) => <article className="workshop-panel" key={service.code}>

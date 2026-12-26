@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { painted } from "./painted";
 
@@ -58,6 +59,57 @@ for (const dark of [false, true]) {
     await page.screenshot({ path: testInfo.outputPath("consent.png") });
   });
 }
+
+for (const [locale, copy] of [
+  ["vi", { field: "Xe bị gì?", fault: "phanh khong an", fine: "Phanh vẫn tốt, xích bị khô", chain: "xich bi kho", warning: "Đừng đạp xe này. Hãy mang xe đến xưởng.", note: /không lưu nội dung này.*kể lại với cửa hàng/, take: "Chọn dịch vụ này", first: "Đánh giá sửa chữa", second: "Kiểm tra nhanh", other: "Chọn Kiểm tra nhanh", times: "Chọn lịch hẹn" }],
+  ["en", { field: "What is wrong with the bike?", fault: "The brakes slip", fine: "The brakes are fine, the chain is dry", chain: "the chain is dry", warning: "Do not ride it. Bring it in.", note: /do not keep these words.*tell the store/, take: "Choose this service", first: "Repair Assessment", second: "Quick Check", other: "Choose Quick Check", times: "Select an appointment" }],
+] as const) test(`a described brake fault warns and suggests a service without sending the words (${locale})`, async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }], services: [
+    { code: "quick-check", name_en: "Quick Check", name_vi: "Kiểm tra nhanh", assessment: false, price_vnd: 150000, minutes: 30 },
+    { code: "repair-assessment", name_en: "Repair Assessment", name_vi: "Đánh giá sửa chữa", assessment: true, price_vnd: 0, minutes: 30 },
+  ] } }));
+  await page.route("**/api/workshop/availability?*", (route) => route.fulfill({ json: { starts_at: ["2099-06-01T08:00:00+07:00"], service_revision: 1 } }));
+  await page.goto("/workshop");
+  await expect(page.getByRole("article")).toHaveCount(2);
+  const field = page.getByLabel(copy.field);
+  const warning = page.getByRole("alert").filter({ hasText: copy.warning });
+  const suggestion = page.locator(".workshop-page").getByRole("status");
+  await expect(field).toHaveAccessibleDescription(copy.note);
+  await expect(warning).toHaveCount(0);
+
+  const sent: string[] = [];
+  page.on("request", (request) => sent.push(decodeURIComponent(request.url()) + (request.postData() ?? "")));
+  await field.fill(copy.fine);
+  await expect(suggestion).toContainText(copy.second);
+  await expect(warning).toHaveCount(0);
+  await field.fill(copy.chain);
+  await expect(suggestion).toContainText(copy.second);
+  await field.fill(copy.fault);
+  await expect(warning).toBeVisible();
+  await expect(suggestion).toContainText(copy.first);
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect.soft(violations.map(({ id, nodes }) => `${theme} ${id} ${nodes.map(({ target }) => target)}`)).toEqual([]);
+    await painted(page);
+    await page.screenshot({ path: testInfo.outputPath(`fault-${theme}.png`) });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+
+  // The suggestion opens the times; the customer may still take another service.
+  await page.getByRole("button", { name: copy.take }).click();
+  const times = page.getByRole("region", { name: copy.times });
+  await expect(times.getByRole("heading", { name: copy.first })).toBeInViewport();
+  await page.getByRole("button", { name: copy.other }).click();
+  await expect(times.getByRole("heading", { name: copy.second })).toBeInViewport();
+  await expect(warning).toHaveCount(1);
+  expect(sent.length).toBeGreaterThan(0);
+  expect(sent.filter((request) => request.includes(copy.fault))).toEqual([]);
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain(copy.fault);
+});
 
 test("store staff creates a new repair quote version", async ({ page, baseURL }) => {
   await page.addInitScript(() => { localStorage.setItem("tori-locale", "en"); });
