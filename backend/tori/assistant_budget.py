@@ -117,7 +117,9 @@ def prune(db: Session, day: date) -> None:
     )
 
 
-def reserve(principal: UUID, address: str, maximum: int) -> Reservation | str:
+def reserve(
+    principal: UUID, address: str, maximum: int, turns: int = DAILY_TURNS
+) -> Reservation | str:
     with Session(database_engine()) as db, db.begin():
         db.execute(text("SET LOCAL statement_timeout = '2s'"))
         # One admission at a time, before the clock is read: two admissions on both
@@ -148,7 +150,7 @@ def reserve(principal: UUID, address: str, maximum: int) -> Reservation | str:
         network = address_id(db, day, address)
         network_turns = int(os.environ.get("TORI_CHAT_PER_DAY", "200"))
         for who, limit, reason in (
-            (principal, DAILY_TURNS, "turn_limit"),
+            (principal, turns, "turn_limit"),
             (network, network_turns, "address_limit"),
         ):
             usage = db.get(AssistantDailyTurn, (day, who))
