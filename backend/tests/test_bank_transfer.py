@@ -18,6 +18,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from test_account_data import signed_in_ago
+from test_card_parcel_back import speak
 from test_cash import cash_headers, delivery_zone, sign_in
 from test_checkout import (
     audit_actions,
@@ -786,8 +787,12 @@ def test_the_payment_status_follows_the_right_transfer_not_a_wrong_one(
 
 
 @pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+@pytest.mark.parametrize(
+    ("locale", "bank_words", "card_words"),
+    [("vi", "vào tài khoản ngân hàng", "thẻ"), ("en", "to your bank account", "card")],
+)
 def test_a_parcel_that_comes_back_is_refunded_by_hand_and_not_to_a_card(
-    checkout_data: Data,
+    checkout_data: Data, locale: str, bank_words: str, card_words: str
 ) -> None:
     client, sku, stores = checkout_data
     delivery_zone(sku, stores[0])
@@ -805,24 +810,27 @@ def test_a_parcel_that_comes_back_is_refunded_by_hand_and_not_to_a_card(
     detail = client.get(f"/api/orders/{order_id}").json()
     report(client, payload(transfer_text(order_id), detail["total_minor"]))
     assert state(order_id) == ("kept", "captured")
+    speak(order_id, locale)
     path = f"/api/admin/orders/{order_id}/shipments/{detail['shipments'][0]['id']}"
     with TestClient(app, base_url=test_checkout.origin) as staff:
         staff_login(staff, None)
-        steps: list[tuple[str, dict[str, object]]] = [
-            ("dispatch", {"tracking": "T-1"}),
-            ("attempt", {"action": "refuse", "reason": "No"}),
+        steps: list[tuple[str, dict[str, object], str]] = [
+            ("dispatch", {"tracking": "T-1"}, "notify_shipped"),
+            ("attempt", {"action": "refuse", "reason": "No"}, "notify_not_delivered"),
             (
                 "attempt",
                 {"action": "return", "condition": "saleable", "reason": "Whole"},
+                "notify_returned",
             ),
         ]
-        for step, sent in steps:
+        for step, sent, purpose in steps:
             done = staff.post(
                 f"{path}/{step}", headers=cash_headers(uuid4().hex), json=sent
             )
             assert done.status_code == 200, done.text
+            [mail] = [m for m in order_mails(order_id) if m.purpose == purpose]
+            assert card_words not in mail.body, mail.body
+            assert (bank_words in mail.body) == (step == "attempt"), mail.body
     goods = sum(unit["net_minor"] for unit in detail["units"])
     assert detail["fee_minor"] > 0
     assert refunds(order_id) == [(goods, "needs_review", "bank_refund")]
-    [mail] = [m for m in order_mails(order_id) if m.purpose == "notify_returned"]
-    assert "tài khoản ngân hàng" in mail.body and "vào thẻ" not in mail.body
