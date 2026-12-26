@@ -2,10 +2,13 @@ DONE
 
 # Review of the customer journeys branch (26/12)
 
-Pull request **#174** (`claude/journeys-0102` into `main`), a draft. Not merged, not deployed.
+Pull request **#174** (`claude/journeys-0102` into `main`), a draft. It was not merged itself; see the update below.
 It is `dinh144/journeys-0102` at 83b03301 with `main` at bf03a37b merged in (no conflicts), plus one commit, df70a954.
 Later `main` moved to 14b4f007 and both sides had changed the order page. 89299eae merges it: the printable order slip and the trade-in notice are both kept.
 d7311e90 then merges `main` at c0e4055e, which changed only two API fuzz test files.
+
+**Update, 26/12 06:16 UTC:** the work is on `main`. Release #178 included this branch up to df70a954, with the fix and its test.
+#174 has nothing left to add and can be closed without merging.
 
 ## Findings
 - **Guest order access and sign-in:** one timing rule was made consistent with the rest of the branch and with the words on the account page. Fixed, see below. Access before and after sign-in, sign-out, a repeated sign-in, a new password and an expired session otherwise does what the branch intends.
@@ -34,5 +37,5 @@ The local backend run used PostgreSQL 16 and the local browser was slightly olde
 The frontend has no lint script, so its lint step was the type check in the build.
 
 ## Open
-- The pull request is a draft, and drafts do not run the required check. Press **Ready for review**, wait for `ci-ok`, then merge.
+- Close #174: its changes are on `main` through #178.
 - A visit booked as a guest closes with the sign-in, at the latest after 7 days, even when the visit is later. The branch chose this and the account page says so. Please confirm that it is wanted.
