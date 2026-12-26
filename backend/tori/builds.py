@@ -7,7 +7,14 @@ from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
@@ -39,6 +46,15 @@ def words(most: int) -> StringConstraints:
     return StringConstraints(
         strip_whitespace=True, min_length=1, max_length=most, pattern=r"^[^\x00]*$"
     )
+
+
+def visible(text: str) -> str:
+    if not any(one.isprintable() and not one.isspace() for one in text):
+        raise ValueError("Write something that people can see")
+    return text
+
+
+Visible = AfterValidator(visible)
 
 
 class Part(BaseModel):
@@ -79,16 +95,16 @@ class Mine(BaseModel):
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid")
     setup_id: UUID
-    name: Annotated[str, words(80)]
-    body: Annotated[str, words(1000)]
-    author: Annotated[str, words(60)] | None = None
+    name: Annotated[str, words(80), Visible]
+    body: Annotated[str, words(1000), Visible]
+    author: Annotated[str, words(60), Visible] | None = None
 
 
 class Review(BaseModel):
     model_config = ConfigDict(extra="forbid")
     state: State = Field(description="What the page showed when staff decided")
     approved: bool = Field(strict=True)
-    reason: Annotated[str, words(500)] | None = None
+    reason: Annotated[str, words(500), Visible] | None = None
 
     @model_validator(mode="after")
     def refusal_has_a_reason(self) -> Self:

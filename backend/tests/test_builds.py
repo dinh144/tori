@@ -334,6 +334,16 @@ def test_sending_again_and_again_stops(
     assert send(other, setup(other, checkout_data[1])).status_code == 201
 
 
+@pytest.mark.parametrize("field", ["name", "body", "author"])
+def test_words_that_nobody_can_see_are_refused(checkout_data: Data, field: str) -> None:
+    author = browser()
+    sign_in(author)
+    saved = setup(author, checkout_data[1])
+    assert send(author, saved, **{field: "\u200b\u200b \u200b"}).status_code == 422
+    # The same characters between words are part of some scripts and of emoji.
+    assert send(author, saved, **{field: "Xe\u200d đỏ"}).status_code == 201
+
+
 def test_only_staff_review(checkout_data: Data) -> None:
     author = browser()
     assert author.get("/api/me/launch-builds").json() is None
