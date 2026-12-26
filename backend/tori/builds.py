@@ -84,6 +84,7 @@ class Submission(BaseModel):
 
 class Review(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    state: State = Field(description="What the page showed when staff decided")
     approved: bool = Field(strict=True)
     reason: Annotated[str, words(500)] | None = None
 
@@ -230,7 +231,10 @@ def remove(build_id: UUID, request: Request, db: Database) -> Response:
 
 @router.get("/staff/launch/builds")
 def queue(request: Request, response: Response, db: Database) -> list[Build]:
-    """Those that wait come first, the longest wait on top: the list has an end."""
+    """All of them, or staff could not refuse one that the public sees.
+
+    Those that wait come first, the longest wait on top.
+    """
     response.headers["Cache-Control"] = "no-store"
     staff_user(request, db)
     waits = LaunchBuild.approved.is_(None)
@@ -239,7 +243,7 @@ def queue(request: Request, response: Response, db: Database) -> list[Build]:
         db,
         list(
             db.scalars(
-                newest.order_by(None).order_by(
+                select(LaunchBuild).order_by(
                     waits.desc(), since, LaunchBuild.created_at.desc()
                 )
             )
@@ -254,9 +258,11 @@ def review(build_id: UUID, data: Review, request: Request, db: Database) -> Resp
         row = db.get(LaunchBuild, build_id, with_for_update=True)
         if row is None:
             raise HTTPException(404, detail={"code": "build_not_found"})
+        before = state_of(row)
+        if before != data.state:  # Someone else decided after this page was loaded.
+            raise conflict("build_changed")
         now = database_time(db)  # Read first: a query would store half the change.
         bike = parts_of(db, [row.setup_id])[row.setup_id][0]
-        before = state_of(row)
         row.approved, row.reason = data.approved, data.reason
         row.reviewed_by, row.reviewed_at = actor.id, now
         audit_change(

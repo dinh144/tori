@@ -18,7 +18,7 @@ export function AdminBuilds({ locale }: { locale: Locale }) {
     setBusy(build.id + approved);
     setFailed("");
     try {
-      await request(`/staff/launch/builds/${build.id}`, { method: "PATCH", body: JSON.stringify({ approved, reason }) });
+      await request(`/staff/launch/builds/${build.id}`, { method: "PATCH", body: JSON.stringify({ state: build.state, approved, reason }) });
       setData(data.map((one) => one.id === build.id ? { ...one, state: approved ? "approved" : "rejected", reason } : one));
       saved(approved ? vi ? "Đã duyệt xe." : "Bike approved." : vi ? "Đã từ chối xe." : "Bike refused.");
     } catch {

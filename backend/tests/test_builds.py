@@ -65,8 +65,15 @@ def send(client: TestClient, setup_id: str, **extra: object) -> Any:
     return client.post("/api/launch/builds", headers=headers, json=body)
 
 
-def review(client: TestClient, build: str, **data: object) -> Any:
-    return client.patch(f"/api/staff/launch/builds/{build}", headers=headers, json=data)
+def review(
+    client: TestClient, build: str, state: str = "pending", **data: object
+) -> Any:
+    """`state` is what the page of the staff member showed."""
+    return client.patch(
+        f"/api/staff/launch/builds/{build}",
+        headers=headers,
+        json={"state": state, **data},
+    )
 
 
 def public(build: str) -> dict[str, Any] | None:
@@ -128,7 +135,8 @@ def test_a_refusal_needs_a_reason_that_only_the_author_reads(
     assert review(staff, build, approved=False, reason=" ").status_code == 422
     assert review(staff, build, approved=True, reason="x").status_code == 422
     review(staff, build, approved=True)
-    assert review(staff, build, approved=False, reason="Có số nhà").status_code == 204
+    refused = review(staff, build, "approved", approved=False, reason="Có số nhà")
+    assert refused.status_code == 204
     assert public(build) is None
     mine = author.get("/api/me/launch-builds").json()["builds"]
     assert [(one["state"], one["reason"]) for one in mine] == [
@@ -149,8 +157,8 @@ def test_the_change_log_names_the_bike_and_never_quotes_the_customer(
         return [one for one in listed.json()["entries"] if one["subject_id"] == build]
 
     review(staff, build, approved=False, reason="Có số nhà")
-    review(staff, build, approved=True)
-    review(staff, build, approved=False, reason="Ảnh mờ")
+    review(staff, build, "rejected", approved=True)
+    review(staff, build, "approved", approved=False, reason="Ảnh mờ")
     log = entries()
     assert [one["changes"] for one in log] == [
         {"state": ["approved", "rejected"]},
@@ -259,6 +267,37 @@ def test_a_photo_that_staff_added_replaces_the_source_photo(
         poster = f"/api/catalogue/photos/{photo.id}"
     [mine] = author.get("/api/me/launch-builds").json()["setups"]
     assert mine["parts"][0]["poster"] == poster
+
+
+def test_staff_see_every_build_that_the_public_sees(
+    checkout_data: Data, staff: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builds, "newest", builds.newest.limit(1))
+    author = browser()
+    sign_in(author)
+    first, second = [
+        send(author, setup(author, checkout_data[1])).json()["id"] for _ in range(2)
+    ]
+    review(staff, first, approved=True)
+    review(staff, second, approved=False, reason="Ảnh mờ")
+    assert public(first) is not None
+    listed = {one["id"] for one in staff.get("/api/staff/launch/builds").json()}
+    assert {first, second} <= listed
+
+
+def test_an_old_page_does_not_undo_what_someone_else_decided(
+    checkout_data: Data, staff: TestClient
+) -> None:
+    author = browser()
+    sign_in(author)
+    build = send(author, setup(author, checkout_data[1])).json()["id"]
+    review(staff, build, approved=False, reason="Có số nhà")
+    late = review(staff, build, "pending", approved=True)
+    assert late.status_code == 409
+    assert late.json()["detail"]["code"] == "build_changed"
+    [mine] = author.get("/api/me/launch-builds").json()["builds"]
+    assert (mine["state"], mine["reason"]) == ("rejected", "Có số nhà")
+    assert public(build) is None
 
 
 def test_only_staff_review(checkout_data: Data) -> None:
