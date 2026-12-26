@@ -481,6 +481,7 @@ def test_export_names_the_brand_of_a_frame_not_its_code(shop: Shop) -> None:
     assert (frame["brand"], frame["serial"]) == (f"Maker {code}", serial)
 
 
+@accessory
 def test_export_leaves_out_what_a_guest_did_in_the_same_browser(shop: Shop) -> None:
     """The guest cookie outlives a sign-in, and the cart moves to the account."""
     guest, member = f"pii-{uuid4().hex[:24]}", f"pii-{uuid4().hex[:24]}"
