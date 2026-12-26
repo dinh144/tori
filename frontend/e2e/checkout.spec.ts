@@ -1006,6 +1006,26 @@ for (const locale of ["vi", "en"] as const) {
   });
 }
 
+test("a price that changed during the review is named with the old and the new one", async ({ page }) => {
+  await reviewPickup(page, true);
+  let raised = false;
+  await page.route("**/api/cart", async (route) => {
+    const answer = await route.fetch();
+    const cart = await answer.json();
+    if (raised) cart.lines[0].unit_vnd = 700_000;
+    await route.fulfill({ response: answer, json: cart });
+  });
+  await page.route("**/api/orders", (route) => {
+    raised = true;
+    return route.fulfill({ status: 409, json: { detail: { code: "quote_changed" } } });
+  });
+  const { lines: [{ name_vi, unit_vnd }] } = await (await page.request.get("/api/cart")).json();
+  await page.getByRole("button", { name: "Đặt đơn không cần thanh toán" }).click();
+  const old = new Intl.NumberFormat("vi-VN").format(unit_vnd);
+  await expect(page.getByRole("alert")).toHaveText(new RegExp(`^Giá đã thay đổi\\. ${name_vi}: giá cũ ${old}\\s₫, giá mới 700\\.000\\s₫\\. Đơn chưa được đặt\\. Hãy kiểm tra lại đơn trước khi đặt\\.$`));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test("a pickup time that the stock no longer allows is not sent again", async ({ page }) => {
   await addPickupItem(page);
   await enterContact(page);

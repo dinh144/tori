@@ -1,22 +1,44 @@
 import re
 from pathlib import Path
 
-from tori import after_sale, product_photos, return_photos
+from fastapi.routing import APIRoute
+
+from tori import after_sale, launch, product_photos, return_photos
 
 
 def test_every_photo_upload_passes_the_larger_limit_of_the_proxy() -> None:
     caddyfile = Path(__file__).parents[2] / "frontend" / "Caddyfile"
-    block = re.search(r"@photo \{(.*?)\}", caddyfile.read_text(), re.DOTALL)
-    assert block is not None
-    pattern = re.search(r"path_regexp (\S+)", block[1])
-    assert pattern is not None
-    uploads = [
-        "/api" + re.sub(r"\{\w+\}", "one", route.path)
-        for module in (after_sale, product_photos, return_photos)
-        for route in module.router.routes
-        if "read_body" in route.endpoint.__code__.co_names
+    text = caddyfile.read_text()
+    matchers = [
+        (method, pattern)
+        for name, method, pattern in re.findall(
+            r"@(\w+) \{\s+method (\w+)\s+path_regexp (\S+)\s+\}", text
+        )
+        if re.search(rf"handle @{name} \{{\s+request_body \{{\s+max_size 9MB\s", text)
     ]
-    assert len(uploads) == 3
-    assert [path for path in uploads if not re.search(pattern[1], path)] == []
+
+    def large(method: str, path: str) -> bool:
+        return any(
+            method == allowed and re.search(pattern, path)
+            for allowed, pattern in matchers
+        )
+
+    uploads = [
+        (method, "/api" + re.sub(r"\{\w+\}", "one", route.path))
+        for router in (
+            after_sale.router,
+            launch.admin,
+            product_photos.router,
+            return_photos.router,
+        )
+        for route in router.routes
+        if isinstance(route, APIRoute)
+        and "read_body" in route.endpoint.__code__.co_names
+        for method in route.methods or ()
+    ]
+    assert len(uploads) == 4
+    assert [upload for upload in uploads if not large(*upload)] == []
     # Everything else keeps the small limit.
-    assert not re.search(pattern[1], "/api/trade-ins")
+    assert not large("POST", "/api/trade-ins")
+    assert not large("PUT", "/api/admin/launch/items/one")
+    assert not large("POST", "/api/admin/launch/items/one/photo")
