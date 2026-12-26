@@ -311,3 +311,14 @@ test("a line stays saved when a gateway error hides whether the cart let it go",
   expect(await inCart(page)).toEqual({});
   await expect(saved(page).getByRole("listitem")).toContainText("Cỡ M, Bronze");
 });
+
+test("the buttons of two versions of one product have different names", async ({ page }) => {
+  await fill(page, { [`${helmet}1`]: 1, [`${helmet}2`]: 1, [`${helmet}3`]: 1 });
+  await page.getByRole("button", { name: `Đổi cỡ, màu: ${name}, Cỡ M, White`, exact: true }).click();
+  await expect(page.getByRole("combobox", { name: `Cỡ và màu: ${name}, Cỡ M, White`, exact: true })).toBeVisible();
+  for (const version of ["Cỡ M, Bronze", "Cỡ M, Black"]) await page.getByRole("button", { name: `Để dành: ${name}, ${version}`, exact: true }).click();
+  await saved(page).getByRole("button", { name: `Xóa khỏi danh sách để dành: ${name}, Cỡ M, Bronze`, exact: true }).click();
+  await saved(page).getByRole("button", { name: `Chuyển vào giỏ: ${name}, Cỡ M, Black`, exact: true }).click();
+  await expect(saved(page)).toHaveCount(0);
+  expect(await inCart(page)).toEqual({ [`${helmet}2`]: 1, [`${helmet}3`]: 1 });
+});

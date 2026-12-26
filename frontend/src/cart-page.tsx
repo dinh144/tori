@@ -56,6 +56,8 @@ function useProduct(slug: string, locale: Locale) {
   if (now.status !== "loading" && now !== last) setLast(now);
   return { product: asked && now.status === "loading" ? last : now, again: () => setAsked((count) => count + 1) };
 }
+/** Two versions of one product need two names for a screen reader. */
+const versionName = (line: Parameters<typeof lineName>[0] & Pick<CartLine, "options">, locale: Locale) => [lineName(line, locale), optionText(line.options, locale)].filter(Boolean).join(", ");
 const quantityOf = (cart: Cart | undefined, sku: string) => cart?.lines.find((line) => line.sku === sku)?.quantity ?? 0;
 
 /** The shop keeps the quantity of an item for one bike that the customer owns. */
@@ -88,7 +90,7 @@ function VersionPicker({ line, locale, currency }: Display & { line: CartLine })
   const offer = (variant: BikeDetail["variants"][number]) => `${priceText(variant.price_vnd, variant.price_usd_minor, product.data.provenance.price?.converted, { locale, currency })} · ${variant.available ? text.left(variant.available) : text.soldOut}`;
   return <div className="cart-version">
     <label>{text.version}
-      <NativeSelect autoFocus aria-label={`${text.version}: ${lineName(line, locale)}`} value={sku} disabled={busy} onChange={(event) => setSku(event.target.value)}>
+      <NativeSelect autoFocus aria-label={`${text.version}: ${versionName(line, locale)}`} value={sku} disabled={busy} onChange={(event) => setSku(event.target.value)}>
         {/* A version that left the shop is still what the line holds. */}
         {!variants.some((variant) => variant.sku === line.sku) && <NativeSelectOption value={line.sku}>{optionText(line.options, locale)}</NativeSelectOption>}
         {variants.map((variant) => <NativeSelectOption key={variant.sku} value={variant.sku} disabled={!variant.purchasable && variant.sku !== line.sku}>
@@ -109,7 +111,7 @@ function LineMore({ line, locale, currency }: Display & { line: CartLine }) {
   const [open, setOpen] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const text = texts[locale];
-  const name = lineName(line, locale);
+  const name = versionName(line, locale);
   // An item for one bike that the customer owns belongs to that bike.
   if (!line.product_slug || line.bike_unit_id) return null;
 
@@ -141,6 +143,7 @@ function SavedRow({ line, cart, locale, currency }: Display & { line: SavedLine;
   const { busy, run } = useCart();
   const text = texts[locale];
   const name = lineName(line, locale);
+  const label = versionName(line, locale);
   const { product, again } = useProduct(line.product_slug, locale);
   const known = product.status === "ready" || product.status === "error" && product.missing;
   const data = product.status === "ready" ? product.data : undefined;
@@ -171,8 +174,8 @@ function SavedRow({ line, cart, locale, currency }: Display & { line: SavedLine;
     </div>
     <div className="cart-deal">
       {variant && <strong>{price(variant.price_vnd, variant.price_usd_minor)}</strong>}
-      {variant && <WaitButton variant="outline" busy={busy} disabled={!movable} aria-label={`${text.back}: ${name}`} onClick={() => void back()}>{text.back}</WaitButton>}
-      <WaitButton variant="ghost" busy={busy} aria-label={`${text.removeSaved}: ${name}`} onClick={() => takeSaved(line.sku, line.quantity)}>{text.remove}</WaitButton>
+      {variant && <WaitButton variant="outline" busy={busy} disabled={!movable} aria-label={`${text.back}: ${label}`} onClick={() => void back()}>{text.back}</WaitButton>}
+      <WaitButton variant="ghost" busy={busy} aria-label={`${text.removeSaved}: ${label}`} onClick={() => takeSaved(line.sku, line.quantity)}>{text.remove}</WaitButton>
     </div>
   </li>;
 }
