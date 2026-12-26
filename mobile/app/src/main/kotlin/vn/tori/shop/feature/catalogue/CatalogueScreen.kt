@@ -79,6 +79,7 @@ fun CatalogueScreen(
     onRetry: () -> Unit,
     onSwitchLanguage: () -> Unit,
     onOpen: (BikeCard) -> Unit,
+    onAsk: () -> Unit,
     onSearchOther: () -> Unit,
     onOpen3dSample: ((model: String, name: String) -> Unit)?,
 ) {
@@ -88,6 +89,7 @@ fun CatalogueScreen(
             TopAppBar(
                 title = { PageTitle(stringResource(if (state.gear) R.string.gear else R.string.bikes)) },
                 actions = {
+                    TextButton(onAsk) { Text(stringResource(R.string.chat_ask)) }
                     TextButton(onSwitchLanguage) { Text(stringResource(R.string.other_language)) }
                 },
                 colors = pageBar(),

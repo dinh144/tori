@@ -38,11 +38,12 @@ class CatalogueScreenTest {
     private var opened: String? = null
     private var retried = false
     private var closed = false
+    private var asked = false
     private var searchedOther = false
 
     private fun show(state: CatalogueState) = rule.setContent {
         ToriTheme {
-            CatalogueScreen(state, { filtered += it }, { retried = true }, {}, { opened = it.slug }, onSearchOther = { searchedOther = true }, onOpen3dSample = null)
+            CatalogueScreen(state, { filtered += it }, { retried = true }, {}, { opened = it.slug }, onAsk = { asked = true }, onSearchOther = { searchedOther = true }, onOpen3dSample = null)
         }
     }
 
@@ -125,6 +126,13 @@ class CatalogueScreenTest {
         show(catalogue().copy(filters = Filters(query = "helmet"), bikes = Load.Ready(emptyList())))
         rule.onNodeWithText("Search in Gear").performClick()
         assertTrue(searchedOther)
+    }
+
+    @Test
+    fun `the assistant is one tap away`() {
+        show(catalogue())
+        rule.onNodeWithText("Ask AI").performClick()
+        assertTrue(asked)
     }
 
     @Test

@@ -47,8 +47,16 @@ class BikeScreenTest {
                 onAdd = { done += "add $it" },
                 onOpenCart = { done += "cart" },
                 onTestRide = { done += "ride" },
+                onAsk = { done += "ask" },
             )
         }
+    }
+
+    @Test
+    fun `the assistant is asked about this product`() {
+        show()
+        rule.onNodeWithText("Ask Tori AI about this product").performScrollTo().performClick()
+        assertEquals(listOf("ask"), done)
     }
 
     @Test
@@ -100,7 +108,7 @@ class BikeScreenTest {
     @Test
     fun `a full cart says so, and nothing is added while the last change is under way`() {
         val cart = mutableStateOf(CartState(adding = "SC3-Green-S", notice = CartNotice.FULL))
-        rule.setContent { ToriTheme { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, cart.value, {}, {}, {}) } }
+        rule.setContent { ToriTheme { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, cart.value, {}, {}, {}, {}) } }
         rule.onNodeWithText("Your cart already holds 10 different items. Order these first.").performScrollTo().assertIsDisplayed()
         cart.value = CartState(busy = true, adding = "SC3-Green-S")
         rule.onNodeWithText("Add to cart").assertIsNotEnabled()

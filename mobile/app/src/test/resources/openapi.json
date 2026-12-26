@@ -84,6 +84,7 @@
     "DELETE /api/cart/services/{service_id}": {
       "$ref": "#/components/schemas/CartView"
     },
+    "DELETE /api/chat/history": null,
     "POST /api/auth/login": {
       "$ref": "#/components/schemas/Profile"
     },
@@ -91,6 +92,10 @@
     "POST /api/bookings/test-rides": {
       "$ref": "#/components/schemas/BookingDetail"
     },
+    "POST /api/chat/proposals/{proposal_id}/confirm": {
+      "type": "object"
+    },
+    "POST /api/chat/stream": null,
     "POST /api/logout": null,
     "POST /api/orders/{order_id}/return-photos": {
       "$ref": "#/components/schemas/PhotoReference"
@@ -114,6 +119,12 @@
     },
     "POST /api/bookings/test-rides": {
       "$ref": "#/components/schemas/TestRideRequest"
+    },
+    "POST /api/chat/proposals/{proposal_id}/confirm": {
+      "$ref": "#/components/schemas/Confirmation"
+    },
+    "POST /api/chat/stream": {
+      "$ref": "#/components/schemas/ChatMessage"
     },
     "POST /api/orders/{order_id}/returns": {
       "$ref": "#/components/schemas/ReturnRequest"
@@ -209,11 +220,16 @@
     "DELETE /api/cart/services/{service_id}": {
       "service_id": true
     },
+    "DELETE /api/chat/history": {},
     "POST /api/auth/login": {},
     "POST /api/bookings/assessment-session": {},
     "POST /api/bookings/test-rides": {
       "Idempotency-Key": true
     },
+    "POST /api/chat/proposals/{proposal_id}/confirm": {
+      "proposal_id": true
+    },
+    "POST /api/chat/stream": {},
     "POST /api/logout": {},
     "POST /api/orders/{order_id}/return-photos": {
       "order_id": true
@@ -1007,6 +1023,68 @@
       ],
       "type": "object"
     },
+    "ChatMessage": {
+      "properties": {
+        "filters": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Preferences"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locale": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "product_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "thread_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "viewing": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "message",
+        "locale"
+      ],
+      "type": "object"
+    },
+    "Confirmation": {
+      "properties": {
+        "confirmed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "confirmed"
+      ],
+      "type": "object"
+    },
     "Credentials": {
       "properties": {
         "email": {
@@ -1714,6 +1792,29 @@
         "state",
         "starts_at",
         "ready"
+      ],
+      "type": "object"
+    },
+    "Preferences": {
+      "properties": {
+        "budget_vnd": {
+          "type": "integer"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "size": {
+          "type": "string"
+        },
+        "style": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "locale",
+        "style",
+        "size",
+        "budget_vnd"
       ],
       "type": "object"
     },

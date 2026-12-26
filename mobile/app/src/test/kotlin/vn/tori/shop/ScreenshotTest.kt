@@ -13,6 +13,9 @@ import vn.tori.shop.data.api.Load
 import vn.tori.shop.feature.account.AccountScreen
 import vn.tori.shop.feature.account.AccountState
 import vn.tori.shop.feature.account.OrderScreen
+import vn.tori.shop.feature.assistant.AssistantScreen
+import vn.tori.shop.feature.assistant.AssistantState
+import vn.tori.shop.feature.assistant.Turn
 import vn.tori.shop.feature.bike.BikeScreen
 import vn.tori.shop.feature.cart.CartScreen
 import vn.tori.shop.feature.cart.CartState
@@ -45,7 +48,7 @@ class ScreenshotTest {
     }
 
     @Composable
-    private fun Catalogue(state: CatalogueState) = CatalogueScreen(state, {}, {}, {}, {}, onSearchOther = {}, onOpen3dSample = null)
+    private fun Catalogue(state: CatalogueState) = CatalogueScreen(state, {}, {}, {}, {}, onAsk = {}, onSearchOther = {}, onOpen3dSample = null)
 
     @Test
     fun catalogueEnglish() = capture { Catalogue(catalogue()) }
@@ -61,11 +64,11 @@ class ScreenshotTest {
     }
 
     @Test
-    fun bikeLight() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}) }
+    fun bikeLight() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}, {}) }
 
     @Test
     @Config(qualifiers = "+night")
-    fun bikeDark() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}) }
+    fun bikeDark() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}, {}) }
 
     @Test
     fun cartLight() = capture { CartScreen(CartState(cart, cards = cartCards), {}, { _, _ -> }, {}, {}, {}, {}, {}) }
@@ -85,4 +88,13 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = "+night")
     fun requestDark() = capture { RequestScreen(request.copy(ask = Ask.FAULTY, unitId = "u1"), {}, {}, {}, {}, {}, {}, {}) }
+
+    @Test
+    fun assistantLight() = capture { AssistantScreen(AssistantState(listOf(answered)), {}, {}, {}, { _, _ -> }, {}, {}, {}, {}) }
+
+    @Test
+    @Config(qualifiers = "+vi-night")
+    fun assistantOffDark() = capture {
+        AssistantScreen(AssistantState(listOf(Turn(1, "Đổi trả thế nào?", notice = "no_model", asking = false))), {}, {}, {}, { _, _ -> }, {}, {}, {}, {})
+    }
 }

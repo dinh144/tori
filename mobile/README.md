@@ -17,6 +17,9 @@ Test rides, returns with photos, warranty requests and the simulated delivery ar
 visit, an exchange and a cancellation open the shop's page. `Visits` keeps the ids and times of booked visits on the phone,
 because the shop has no list of a visitor's test rides, and sets the phone's own alarm for a reminder. No push service is used.
 
+The assistant's page asks the same service as the chat on the website, with the same limits. The app keeps a chat only while it
+is open. With the assistant off, the page says so and shows the shop's stored answer.
+
 After an API change run `uv run --locked python -m tests.test_mobile_contract` in `backend/`, then the tests here.
 
 ## AR on an emulator

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.serializer
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,7 +62,7 @@ class ContractTest {
             val continuation = call.genericParameterTypes.last() as ParameterizedType
             val type = (continuation.actualTypeArguments[0] as WildcardType).lowerBounds[0]
             if (answer is JsonNull) {
-                if (type != Unit::class.java) problems += "$path has no answer to read"
+                if (type != Unit::class.java && type != ResponseBody::class.java) problems += "$path has no answer to read"
             } else {
                 compare(path, serializer(type).descriptor, answer.jsonObject)
             }

@@ -17,11 +17,13 @@ import vn.tori.shop.data.api.Booking
 import vn.tori.shop.data.api.Both
 import vn.tori.shop.data.api.Cart
 import vn.tori.shop.data.api.CartLine
+import vn.tori.shop.data.api.ChatCard
 import vn.tori.shop.data.api.Deliveries
 import vn.tori.shop.data.api.Delivery
 import vn.tori.shop.data.api.FreeTimes
 import vn.tori.shop.data.api.LineStock
 import vn.tori.shop.data.api.Load
+import vn.tori.shop.data.api.Offer
 import vn.tori.shop.data.api.OrderDetail
 import vn.tori.shop.data.api.OrderLine
 import vn.tori.shop.data.api.OrderUnit
@@ -39,6 +41,7 @@ import vn.tori.shop.data.api.Variant
 import vn.tori.shop.data.api.WarrantyRequest
 import vn.tori.shop.data.api.WarrantyTerm
 import vn.tori.shop.feature.account.OrderState
+import vn.tori.shop.feature.assistant.Turn
 import vn.tori.shop.feature.bike.BikeState
 import vn.tori.shop.feature.catalogue.CatalogueState
 import vn.tori.shop.feature.request.RequestState
@@ -182,6 +185,18 @@ val ride = TestRideState(
 val booking = Booking(
     "v1", "test-ride", "Test ride", "Thử xe", "Hanoi", "Hà Nội", "2026-12-28T03:00:00Z", "booked",
     mapOf("name_en" to "Sample City 3", "name_vi" to "Xe Sample City 3", "size" to "M", "finish" to "Grey", "variant_id" to "2"),
+)
+
+val offer = Offer("p1", "SC3-Green-M", "Sample City 3", mapOf("size" to "M"), 12_900_000, 1, 1, "2026-12-28T03:00:00Z")
+
+/** An answer of the assistant about a bike and a bottle. */
+val answered = Turn(
+    1, "Something for the way to work?", "The Sample City 3 suits a commute.\n- It has a rack.\n- It comes in S to L.",
+    listOf(
+        ChatCard("sample-city", "bike", "Sample City 3", 12_900_000, 4),
+        ChatCard("sample-bottle", "accessory", "Sample Bottle", null, 0),
+    ),
+    asking = false,
 )
 
 val request = RequestState(Load.Ready(order), warranty)
