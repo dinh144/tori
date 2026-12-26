@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { ShoppingBag } from "lucide-react";
@@ -7,14 +7,12 @@ import type { Cart, CartLine, Currency, Locale, ProductCard } from "./api";
 import type { CartBike, Misfit } from "./cart-fit";
 import { cutouts, finishCutout } from "./cutouts";
 import { ProductPhoto } from "./media";
-import { SignInToBuy } from "./sign-in-to-buy";
 import { Tick, useReflow } from "./reflow";
 import { optionText } from "./variant-choices";
-import { WheelTop } from "./wheel-top";
 import { RateCredit } from "./rate-credit";
 import { Button } from "./components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
-import { Loading, Nothing, WaitButton } from "./states";
+import { Loading, Nothing, show, WaitButton } from "./states";
 
 type Display = { locale: Locale; currency: Currency };
 
@@ -24,7 +22,7 @@ export const staffCart = {
   en: "Staff accounts have no cart. Sign out on the Account page to shop.",
 };
 
-const messages = {
+export const messages = {
   vi: {
     title: "Giỏ hàng", page: "Xem giỏ hàng", close: "Đóng", empty: "Giỏ hàng đang trống.", add: "Thêm vào giỏ", addLoose: "Thêm vào giỏ (không lắp đặt)",
     busy: "Đang cập nhật giỏ hàng…", error: "Không thể xác nhận giỏ hàng. Hãy tải lại trước khi chỉnh sửa.", staff: staffCart.vi, retry: "Tải lại giỏ hàng", changed: "Giỏ hàng đã thay đổi. Hãy xem lại rồi thử lại.",
@@ -118,7 +116,7 @@ export function useCart() {
   return state;
 }
 
-const lineName = (line: CartLine, locale: Locale) => (locale === "vi" ? line.name_vi : line.name_en) ?? line.sku;
+export const lineName = (line: Pick<CartLine, "sku" | "name_vi" | "name_en">, locale: Locale) => (locale === "vi" ? line.name_vi : line.name_en) ?? line.sku;
 const inStock = (line: CartLine) => line.stock.reduce((total, store) => total + store.available, 0);
 
 /** One sentence for each line that cannot be bought as it is now. */
@@ -189,7 +187,7 @@ export function AddToCart({ sku, locale, loose = false, label }: { sku: string |
 }
 
 /** Photo path and price source of every product, for the lines of a cart; the cart itself does not carry them. */
-function useCards(locale: Locale, wanted = true) {
+export function useCards(locale: Locale, wanted = true) {
   const [cards, setCards] = useState<Map<string, ProductCard>>();
   useEffect(() => {
     if (!wanted) return;
@@ -238,9 +236,10 @@ function useServiceNames(needed: boolean) {
   return names;
 }
 
-const linePhoto = ({ product_slug: slug, options }: CartLine) => slug ? finishCutout(slug, options.finish === "standard" ? undefined : options.finish) ?? slug : "";
+export const linePhoto = ({ product_slug: slug, options }: Pick<CartLine, "product_slug" | "options">) => slug ? finishCutout(slug, options.finish === "standard" ? undefined : options.finish) ?? slug : "";
 
-function CartContents({ locale, currency, cards, onNavigate }: Display & { cards?: Map<string, ProductCard>; onNavigate?: () => void }) {
+/** `more` adds to a line what only the cart page offers. */
+export function CartContents({ locale, currency, cards, onNavigate, more }: Display & { cards?: Map<string, ProductCard>; onNavigate?: () => void; more?: (line: CartLine) => ReactNode }) {
   const { cart, busy, notice, run, refresh } = useCart();
   const text = messages[locale];
   const vi = locale === "vi";
@@ -251,7 +250,7 @@ function CartContents({ locale, currency, cards, onNavigate }: Display & { cards
   return <>
     {busy && cart && <p role="status" className="sr-only">{text.busy}</p>}
     {busy && !cart && <Loading locale={locale} rows={2} />}
-    {notice && <p role="alert">{text[notice]}</p>}
+    {notice && <p role="alert" ref={show}>{text[notice]}</p>}
     {notice === "error" && <WaitButton variant="outline" busy={busy} onClick={() => void refresh()}>{text.retry}</WaitButton>}
     {cart && !cart.lines.length && !cart.services.length && <Nothing next={<Link className="button inverse" to="/bikes" onClick={onNavigate}>{vi ? "Xem xe đạp" : "Shop bikes"}</Link>}>{text.empty}</Nothing>}
     {!!cart?.lines.length && <ul className="cart-lines" aria-label={text.title} ref={list}>
@@ -277,6 +276,7 @@ function CartContents({ locale, currency, cards, onNavigate }: Display & { cards
             {line.weight_grams === null && <PickupOnly locale={locale} />}
             {!line.includes_bike && <MisfitNote misfit={misfits?.get(line.product_slug ?? "")} locale={locale} onNavigate={onNavigate} />}
             {!unknown && line.quantity > 1 && <p>{price(1)} {text.perUnit}</p>}
+            {more?.(line)}
           </div>
           <div className="cart-deal">
             <strong><Tick>{price(line.quantity)}</Tick></strong>
@@ -333,52 +333,4 @@ export function CartTray({ locale, currency }: Display) {
       <SheetFooter><Link to="/cart" onClick={() => setOpen(false)}>{text.page}</Link></SheetFooter>
     </SheetContent>
   </Sheet>;
-}
-
-export function CartPage({ locale, currency }: Display) {
-  const { cart, refresh } = useCart();
-  const cards = useCards(locale);
-  const text = messages[locale];
-  const vi = locale === "vi";
-  useEffect(() => { void refresh(); }, [refresh]);
-  const lines = cart?.lines ?? [];
-  const problems = cart ? cartProblems(cart, locale) : [];
-  const above = !!cart && aboveCardLimit(cart);
-  // shortcut: the cart knows no delivery fee or service price, 5 million covers both today; raise it when they do. In English such a cart is charged in dollars, far from the limit.
-  const limit = cart && (above || (vi && aboveCardLimit(cart, 5_000_000))) ? formatPrice(cart.card_limit_vnd, locale, "VND") : undefined;
-  const known = lines.filter((line) => (currency === "VND" ? line.unit_vnd : line.unit_usd_minor) != null);
-  const sum = (unit: "unit_vnd" | "unit_usd_minor") => known.reduce((total, line) => total + (line[unit] ?? 0) * line.quantity, 0);
-  const subtotal = known.length ? priceText(sum("unit_vnd"), sum("unit_usd_minor"), known.some(({ product_slug }) => cards?.get(product_slug ?? "")?.price_converted), { locale, currency })
-    : vi ? "Chưa có giá" : "No price yet";
-  const unpriced = lines.length - known.length;
-  const items = useMemo(() => [...new Set(cart?.lines.map(linePhoto))].slice(0, 5).map((cutout) => ({ key: cutout, cutout })), [cart]);
-  return <section className="cart-page">
-    <WheelTop items={items}>
-      <h1>{text.title}</h1>
-      <p>{text.noHold}</p>
-    </WheelTop>
-    <div className="cart-body">
-      <div><CartContents locale={locale} currency={currency} cards={cards} /></div>
-      {cart && (lines.length > 0 || cart.services.length > 0) && <section className="cart-summary" aria-labelledby="summary-heading">
-        <h2 id="summary-heading">{vi ? "Tóm tắt" : "Summary"}</h2>
-        <dl>
-          {!!lines.length && <><dt className="cart-subtotal">{vi ? "Tạm tính" : "Subtotal"}</dt><dd className="cart-subtotal"><Tick>{subtotal}</Tick></dd></>}
-          {!!lines.length && <><dt>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</dt><dd>{vi ? "Không mất phí" : "Free"}</dd></>}
-          {!!lines.length && <><dt>{vi ? "Giao tận nơi" : "Delivery"}</dt><dd>{pickupOnlyNames(cart, locale).length ? (vi ? "Không có cho giỏ hàng này" : "Not available for this cart")
-            : limit ? (vi ? `Không có cho giỏ hàng này nếu tổng sau giảm giá trên ${limit}, tính cả phí giao hàng và dịch vụ` : `Not available for this cart if the total after discounts is above ${limit}, with the delivery fee and services`)
-            : vi ? "Chưa tính, tùy khu vực bạn chọn ở bước sau" : "Not included; depends on the area you choose next"}</dd></>}
-          {!!cart.services.length && <><dt>{text.services}</dt><dd>{vi ? "Chưa tính, hiện ở bước sau" : "Not included; shown at the next step"}</dd></>}
-        </dl>
-        {/* The server takes no deposit for a cart with workshop services. */}
-        {above && !cart.services.length && <p><DepositRule locale={locale} limit={cart.card_limit_vnd} /> {vi ? "Tính theo tổng sau giảm giá và khoản thu cũ." : "This counts the total after discounts and trade-in credit."}</p>}
-        {limit && cart.services.length > 0 && <p>{vi ? `Tổng sau giảm giá, tính cả dịch vụ, nếu trên ${limit} thì vượt quá mức tối đa của một lần thanh toán bằng thẻ.` : `If the total after discounts, with the services, is above ${limit}, it is more than one card payment allows.`}{above && ` ${depositInstead(locale)}`}</p>}
-        {unpriced > 0 && known.length > 0 && <p>{vi ? `Chưa gồm ${unpriced} món chưa có giá.` : `${unpriced} unpriced ${unpriced === 1 ? "item is" : "items are"} not included.`}</p>}
-        {problems.length ? <p role="status" className="notice">{problems.join(" ")} {vi ? "Hãy giảm số lượng hoặc xóa món đó để thanh toán." : "Reduce the quantity or remove the item to check out."}</p> : <>{!cart.services.length && <SignInToBuy locale={locale} />}<div className="cart-checkout">
-          {!!lines.length && <strong aria-hidden="true"><Tick>{subtotal}</Tick></strong>}
-          <Link className="button inverse" to="/checkout">{vi ? "Tiếp tục thanh toán" : "Continue to checkout"}</Link>
-        </div></>}
-        <small>{vi ? "Tổng cuối cùng hiện ra trước khi bạn trả tiền." : "You see the final total before you pay."}</small>
-      </section>}
-    </div>
-  </section>;
 }

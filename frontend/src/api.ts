@@ -198,6 +198,10 @@ export function changeCartLine(checkout_id: string, revision: number, sku: strin
     : shopRequest<Cart>(path, "PUT", { checkout_id, revision, quantity });
 }
 
+/** Moves a line to another size or colour of its product. */
+export const changeCartVariant = (checkout_id: string, revision: number, sku: string, to: string) =>
+  shopRequest<Cart>(`/cart/lines/${encodeURIComponent(sku)}/variant`, "PUT", { checkout_id, revision, sku: to });
+
 export const removeCartService = (checkout_id: string, revision: number, id: string) =>
   shopRequest<Cart>(`/cart/services/${encodeURIComponent(id)}`, "DELETE", { checkout_id, revision });
 

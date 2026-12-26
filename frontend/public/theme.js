@@ -44,7 +44,7 @@
   if (answer) ask("preload", `/api${answer}`, "fetch");
 
   // Their code would otherwise wait for the application. The build writes the names of the files, see vite.config.ts.
-  const files = JSON.parse(document.currentScript.dataset.pages ?? "{}")[admin ? "admin" : order ? "order" : checkout ? "checkout" : ""] ?? [];
+  const files = JSON.parse(document.currentScript.dataset.pages ?? "{}")[admin ? "admin" : order ? "order" : checkout ? "checkout" : location.pathname === "/cart" ? "cart" : ""] ?? [];
   for (const file of files) {
     if (file.endsWith(".css")) ask("preload", `/${file}`, "style");
     else ask("modulepreload", `/${file}`);

@@ -41,12 +41,16 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 [data-theme="dark"] :is(.cart-photo, .shop-photo):has(.cutout) { border-radius: var(--radius); background: radial-gradient(closest-side at 50% 55%, #8fa6b3, #7d95a33d 70%, #0000); }
 .cart-photo img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 .cart-photo .photo-disc { width: 5rem; height: 5rem; }
-.cart-line h2 { margin: 0 0 .2rem; font-size: 1.1rem; letter-spacing: -.02em; }
-.cart-line h2 a { text-decoration: none; }
-.cart-line h2 a:hover { text-decoration: underline; }
+.cart-line :is(h2, h3) { margin: 0 0 .2rem; font-size: 1.1rem; letter-spacing: -.02em; }
+.cart-line :is(h2, h3) a { text-decoration: none; }
+.cart-line :is(h2, h3) a:hover { text-decoration: underline; }
 .cart-line p { margin: 0; color: var(--muted); font-size: var(--small); }
 .cart-lines .cart-misfit { margin-top: .5rem; color: var(--foreground); }
 .cart-line p[data-short] { color: var(--text); font-weight: 600; }
+.cart-more { display: flex; flex-wrap: wrap; gap: .2rem .6rem; margin-top: .4rem; }
+.cart-version { display: grid; justify-items: start; gap: .5rem; margin-top: .4rem; }
+.cart-version label { width: 100%; max-width: 24rem; }
+.cart-saved { margin-top: var(--s-4); }
 .cart-deal { display: grid; grid-template-columns: auto auto; justify-content: end; gap: .5rem .8rem; }
 .cart-deal > button { padding-inline: .7rem; overflow-wrap: normal; white-space: nowrap; }
 .cart-deal > strong { grid-column: 1 / -1; text-align: right; font-variant-numeric: tabular-nums; }
@@ -189,8 +193,8 @@ main:has(> .fit-page) { max-width: none; padding: 0; background: var(--sky); }
 
 /* Text links that stand alone are as tall as a finger on a phone. */
 @media (max-width: 760px) {
-  main :is(.link, .stock-link, .cart-line h2 a, .comparison thead a, .reviews a) { position: relative; }
-  main :is(.link, .stock-link, .cart-line h2 a, .comparison thead a, .reviews a)::after { content: ""; position: absolute; inset: 50% 0 auto; height: max(100%, 2.75rem); translate: 0 -50%; }
+  main :is(.link, .stock-link, .cart-line :is(h2, h3) a, .comparison thead a, .reviews a) { position: relative; }
+  main :is(.link, .stock-link, .cart-line :is(h2, h3) a, .comparison thead a, .reviews a)::after { content: ""; position: absolute; inset: 50% 0 auto; height: max(100%, 2.75rem); translate: 0 -50%; }
 }
 /* The rate line under a list or a comparison keeps the page margin. */
 main > small { display: block; padding-block: var(--s-3); }

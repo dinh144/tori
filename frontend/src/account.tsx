@@ -5,6 +5,7 @@ import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
 import { AccountAddresses } from "./account-addresses";
 import { clearRecentlyViewed } from "./recently-viewed";
+import { clearSaved } from "./saved-for-later";
 import { AccountSecurity } from "./account-security";
 import { orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
@@ -387,6 +388,7 @@ function AccountHome({ locale }: { locale: Locale }) {
       await api("/logout", undefined, "POST");
       clearDraft();
       clearRecentlyViewed();
+      clearSaved();
       invalidate();
       forget(false); // Answers can hold their orders. The server has deleted its part.
       navigate("/account/login", { replace: true });

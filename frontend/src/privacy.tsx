@@ -15,6 +15,7 @@ export const privacyText = {
         "Thiết bị đang đăng nhập: tên trình duyệt, hệ điều hành, lúc đăng nhập và lúc dùng lần cuối. Danh sách này không có vị trí hay địa chỉ mạng.",
         "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần, rồi bị xóa sau khoảng nửa giờ, hoặc một ngày với lịch hẹn miễn phí tại cửa hàng (kiểm tra xe, thử xe, bảo dưỡng năm đầu). Để đếm số câu hỏi cho trợ lý trong ngày, chúng tôi giữ một mã thay cho địa chỉ và xóa mã đó khi hết ngày.",
         "Mục vừa xem: tối đa 8 sản phẩm bạn vừa mở được lưu ngay trên trình duyệt (không gửi lên máy chủ). Bạn có thể xóa từng mục hoặc xóa tất cả; danh sách cũng tự xóa khi bạn đăng xuất hoặc yêu cầu xóa tài khoản.",
+        "Món để dành trong giỏ hàng: chỉ lưu trên trình duyệt (không gửi lên máy chủ) cho đến khi bạn chuyển vào giỏ, xóa đi, đăng xuất hoặc yêu cầu xóa tài khoản.",
       ]],
       ["Ai nhận được dữ liệu", [
         "Nhân viên cửa hàng xem đơn hàng, lịch hẹn và tin nhắn hỗ trợ để phục vụ bạn.",
@@ -52,6 +53,7 @@ export const privacyText = {
         "Signed-in devices: browser name, operating system, time of sign-in and last use. The list holds no location and no network address.",
         "Your network address is used only to stop too many tries. It is dropped after about half an hour, or a day for free visits to a store (repair assessment, test ride, first-year service). To count the questions to the assistant in a day, we keep a code in place of the address and delete it when the day ends.",
         "Recently viewed: up to 8 products you opened are stored only in your browser (never sent to our server). You can remove items or clear the list at any time; it is also cleared when you sign out or request account deletion.",
+        "Items saved for later in the cart: stored only in your browser (never sent to our server) until you move them to the cart, remove them, sign out or request account deletion.",
       ]],
       ["Who receives it", [
         "Shop staff see orders, bookings and support messages so that they can help you.",

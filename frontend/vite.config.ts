@@ -103,7 +103,7 @@ const leanCss: Plugin = {
 };
 
 // The files of the pages that public/theme.js asks for while the application still loads.
-const pages = { admin: "/src/admin.tsx", checkout: "/src/checkout.tsx", order: "/src/customer-order.tsx" };
+const pages = { admin: "/src/admin.tsx", cart: "/src/cart-page.tsx", checkout: "/src/checkout.tsx", order: "/src/customer-order.tsx" };
 const earlyPages: Plugin = {
   name: "tori-early-pages",
   apply: "build",

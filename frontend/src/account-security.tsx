@@ -5,6 +5,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { ConfirmButton } from "./confirm-button";
 import { clearRecentlyViewed } from "./recently-viewed";
+import { clearSaved } from "./saved-for-later";
 import { rewardNumber } from "./reward-number";
 import type { Wallet } from "./rewards";
 import { request, RequestError, requestError, useAdminData } from "./staff-request";
@@ -183,6 +184,7 @@ function DeletionSection({ locale }: { locale: Locale }) {
             throw failure;
           }
           clearRecentlyViewed();
+          clearSaved();
           return vi ? "Đã gửi yêu cầu." : "Request sent.";
         }, {
           409: vi ? "Chưa gửi yêu cầu: bạn có khoản thu cũ mới, hoặc số tiền của khoản thu cũ đã đổi. Hãy xem lại những gì bạn sẽ mất rồi gửi lại." : "Request not sent: you have a new trade-in credit, or the amount of one has changed. Check what you will lose, then ask again.",
