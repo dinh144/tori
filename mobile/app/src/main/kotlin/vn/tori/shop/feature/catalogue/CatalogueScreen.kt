@@ -46,7 +46,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import vn.tori.shop.R
@@ -66,6 +68,9 @@ import vn.tori.shop.ui.common.PageTitle
 import vn.tori.shop.ui.common.pageBar
 import vn.tori.shop.ui.common.priceText
 
+/** The server reads at most this many letters of a search. */
+private const val MAX_QUERY = 80
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CatalogueScreen(
@@ -74,6 +79,7 @@ fun CatalogueScreen(
     onRetry: () -> Unit,
     onSwitchLanguage: () -> Unit,
     onOpen: (BikeCard) -> Unit,
+    onSearchOther: () -> Unit,
     onOpen3dSample: ((model: String, name: String) -> Unit)?,
 ) {
     var sheet by rememberSaveable { mutableStateOf(false) }
@@ -88,7 +94,7 @@ fun CatalogueScreen(
             )
         },
     ) { padding ->
-        when (val bikes = state.shown) {
+        when (val bikes = state.bikes) {
             is Load.Failed -> ErrorWithRetry(bikes.error, onRetry, Modifier.padding(padding))
             else -> LazyVerticalGrid(
                 // Two in a row on a phone; one when the reader asks for much larger text.
@@ -101,6 +107,13 @@ fun CatalogueScreen(
                 item(span = { GridItemSpan(maxLineSpan) }) { FilterBar(state, onFilter, onOpenSheet = { sheet = true }, onOpen3dSample) }
                 if (bikes is Load.Loading && !state.filters.swapped) {
                     item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(48.dp), Alignment.Center) { Loading() } }
+                }
+                if (bikes.data?.isEmpty() == true && state.filters.query.isNotBlank()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        OutlinedButton(onSearchOther) {
+                            Text(stringResource(R.string.search_other, stringResource(if (state.gear) R.string.bikes else R.string.gear)))
+                        }
+                    }
                 }
                 items(bikes.data.orEmpty(), key = { it.slug }) { bike ->
                     BikeTile(bike, state.gear, state.stores.find { it.code == state.filters.store }) { onOpen(bike) }
@@ -141,7 +154,7 @@ private fun FilterBar(
         val clear = stringResource(R.string.search_clear)
         OutlinedTextField(
             value = query,
-            onValueChange = { onFilter(filters.copy(query = it.take(100))) },
+            onValueChange = { onFilter(filters.copy(query = it.take(MAX_QUERY))) },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.search)) },
             trailingIcon = if (query.isEmpty()) null else ({
@@ -151,7 +164,6 @@ private fun FilterBar(
             singleLine = true,
             shape = MaterialTheme.shapes.extraLarge,
         )
-        // The price sort (issue #2) belongs beside the filter button.
         Row(
             Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -167,7 +179,8 @@ private fun FilterBar(
             OutlinedButton(onOpenSheet) {
                 Text(stringResource(R.string.filters) + if (filters.count > 0) " (${filters.count})" else "")
             }
-            val status = when (val bikes = state.shown) {
+            SortMenu(filters.sort) { onFilter(filters.copy(sort = it)) }
+            val status = when (val bikes = state.bikes) {
                 is Load.Ready -> if (bikes.data.isEmpty()) {
                     stringResource(R.string.bikes_none_match)
                 } else {
@@ -191,7 +204,31 @@ private fun FilterBar(
                 state.stores.find { it.code == filters.store }?.let { store ->
                     Active(stringResource(R.string.in_stock_at, store.name(vi))) { onFilter(filters.copy(store = null)) }
                 }
-                TextButton({ onFilter(Filters(query = filters.query)) }) { Text(stringResource(R.string.filters_clear)) }
+                filters.brand?.let { Active("${stringResource(R.string.brand)} $it") { onFilter(filters.copy(brand = null)) } }
+                filters.colour?.let { Active("${stringResource(R.string.colour)} ${colourName(it)}") { onFilter(filters.copy(colour = null)) } }
+                TextButton({ onFilter(filters.cleared) }) { Text(stringResource(R.string.filters_clear)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SortMenu(chosen: Sort?, onChoose: (Sort?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val names = listOf(null to R.string.sort_default, Sort.PRICE_UP to R.string.sort_price_up, Sort.PRICE_DOWN to R.string.sort_price_down)
+    val name = stringResource(names.first { it.first == chosen }.second)
+    val description = stringResource(R.string.sort_by, name)
+    Box {
+        OutlinedButton({ open = true }) {
+            Text(if (chosen == null) stringResource(R.string.sort) else name, Modifier.semantics { contentDescription = description })
+        }
+        DropdownMenu(open, { open = false }) {
+            names.forEach { (sort, label) ->
+                DropdownMenuItem(
+                    { Text(stringResource(label), fontWeight = if (sort == chosen) FontWeight.Bold else null) },
+                    { open = false; onChoose(sort) },
+                    Modifier.semantics { selected = sort == chosen },
+                )
             }
         }
     }

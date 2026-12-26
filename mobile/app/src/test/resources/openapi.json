@@ -127,7 +127,9 @@
   },
   "parameters": {
     "/api/bikes": {
+      "brand": false,
       "category": false,
+      "colour": false,
       "in_stock": false,
       "limit": false,
       "locale": false,
@@ -162,7 +164,9 @@
       "store_id": true
     },
     "/api/products": {
+      "brand": false,
       "category": false,
+      "colour": false,
       "in_stock": false,
       "kind": false,
       "limit": false,
@@ -267,6 +271,9 @@
         "order_id": {
           "type": "string"
         },
+        "payment_status": {
+          "type": "string"
+        },
         "placed_at": {
           "anyOf": [
             {
@@ -288,6 +295,7 @@
         "order_id",
         "state",
         "cancelled",
+        "payment_status",
         "has_bike",
         "placed_at",
         "name_en",
@@ -345,6 +353,12 @@
         },
         "category_name": {
           "type": "string"
+        },
+        "colours": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "demo": {
           "type": "boolean"
@@ -435,6 +449,7 @@
         "from_price_usd_minor",
         "price_converted",
         "sizes",
+        "colours",
         "usd_rate",
         "available",
         "search_rank"
@@ -443,6 +458,16 @@
     },
     "BikeDetail": {
       "properties": {
+        "brand": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "card_limit_vnd": {
           "type": "integer"
         },
@@ -507,6 +532,16 @@
             "$ref": "#/components/schemas/VariantView"
           },
           "type": "array"
+        },
+        "video": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/OfficialVideo"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -617,6 +652,16 @@
         },
         "refund_minor": {
           "type": "integer"
+        },
+        "reminder_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "revision": {
           "type": "integer"
@@ -1047,6 +1092,25 @@
       ],
       "type": "object"
     },
+    "DeliveryContact": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "phone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "address",
+        "phone"
+      ],
+      "type": "object"
+    },
     "DeliveryView": {
       "properties": {
         "delivered_at": {
@@ -1363,6 +1427,43 @@
       ],
       "type": "object"
     },
+    "OfficialVideo": {
+      "properties": {
+        "embed_url": {
+          "type": "string"
+        },
+        "poster_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "rights_record": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "embed_url",
+        "source_url",
+        "title",
+        "rights_record"
+      ],
+      "type": "object"
+    },
     "OrderDetail": {
       "properties": {
         "aftercare": {
@@ -1397,11 +1498,31 @@
             }
           ]
         },
+        "collect_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "currency": {
           "type": "string"
         },
         "deadline": {
           "type": "string"
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeliveryContact"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "deposit_minor": {
           "type": "integer"
@@ -1540,6 +1661,7 @@
         "trade_in_refusal",
         "bring_old_bike",
         "refunds",
+        "delivery",
         "shipments",
         "transfers",
         "lines",

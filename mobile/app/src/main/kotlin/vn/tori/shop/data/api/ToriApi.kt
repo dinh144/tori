@@ -35,6 +35,10 @@ interface ToriApi {
         @Query("max_price_vnd") maxPriceVnd: Long? = null,
         @Query("in_stock") inStock: Boolean? = null,
         @Query("store") store: String? = null,
+        @Query("q") query: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("brand") brand: String? = null,
+        @Query("colour") colour: String? = null,
         // shortcut: 100 is the server's maximum, load by page once the shop has more bikes than that
         @Query("limit") limit: Int = 100,
     ): List<BikeCard>
@@ -52,6 +56,10 @@ interface ToriApi {
         @Query("max_price_vnd") maxPriceVnd: Long? = null,
         @Query("in_stock") inStock: Boolean? = null,
         @Query("store") store: String? = null,
+        @Query("q") query: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("brand") brand: String? = null,
+        @Query("colour") colour: String? = null,
         @Query("offset") offset: Int? = null,
         @Query("limit") limit: Int = 100,
     ): List<BikeCard>
@@ -160,6 +168,10 @@ data class BikeCard(
     val sizes: List<String>? = null,
     val kind: String = "bike",
     val brand: String? = null,
+    /** The plain colours of the filter. Null from a server that does not list them yet; it does not know the brand filter either. */
+    val colours: List<String>? = null,
+    /** How well a search found it, 0 is best. */
+    @SerialName("search_rank") val searchRank: Int? = null,
 )
 
 @Serializable

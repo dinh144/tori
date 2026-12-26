@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.tori.shop.data.api.BikeCard
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.assetUrl
@@ -21,6 +22,7 @@ import vn.tori.shop.data.api.toriApi
 import vn.tori.shop.feature.catalogue.CatalogueState
 import vn.tori.shop.feature.catalogue.CatalogueViewModel
 import vn.tori.shop.feature.catalogue.Filters
+import vn.tori.shop.feature.catalogue.Sort
 import java.util.concurrent.CopyOnWriteArrayList
 
 class CatalogueViewModelTest {
@@ -140,6 +142,77 @@ class CatalogueViewModelTest {
         assertEquals(listOf("S", "M"), new.sizeFilters(true).map { it.label })
         assertEquals(listOf("TP. Hồ Chí Minh"), new.storeFilters.map { it.name(true) })
     }
+
+    @Test
+    fun `typed words, the order, a brand and a colour go to the server`() {
+        answer = { list(bike("a")) }
+        val model = model()
+        shown(model)
+        asked.clear()
+        model.filter(Filters(query = " TORI-12 ", sort = Sort.PRICE_UP, brand = "Trek", colour = "black"))
+        model.settled()
+        assertEquals(listOf("/api/bikes?locale=vi&q=TORI-12&sort=price_asc&brand=Trek&colour=black&limit=100"), asked)
+        asked.clear()
+        model.filter(Filters())
+        assertEquals(listOf("a"), model.settled().bikes.data!!.map { it.slug })
+        assertTrue("the whole list is already here", asked.isEmpty())
+    }
+
+    @Test
+    fun `only the last typed words are asked for, and a blank alone asks nothing`() {
+        answer = { list(bike("a")) }
+        val model = model()
+        shown(model)
+        asked.clear()
+        "tre".indices.forEach { model.filter(Filters(query = "tre".take(it + 1))) }
+        model.settled()
+        model.filter(Filters(query = "tre "))
+        assertTrue(model.state.value.bikes is Load.Ready)
+        assertEquals(listOf("/api/bikes?locale=vi&q=tre&limit=100"), asked)
+    }
+
+    @Test
+    fun `lists of several sizes are put in one order, without a price last, and the cheapest price of a bike counts`() {
+        val prices = mapOf("size=S&" to listOf("a" to 30, "b" to 20, "x" to null), "size=Small&" to listOf("c" to 25, "a" to 10))
+        answer = { target ->
+            val found = prices.entries.find { it.key in target }?.value.orEmpty()
+            list(*found.map { (slug, price) -> bike(slug).replace("12500000", price.toString()) }.toTypedArray())
+        }
+        val model = model()
+        shown(model)
+        fun order(sort: Sort?) = model.apply { filter(Filters(sizes = listOf("S", "Small"), sort = sort)) }.settled().bikes.data!!.map { it.slug }
+        assertEquals(listOf("a", "b", "c", "x"), order(Sort.PRICE_UP))
+        assertEquals(listOf("c", "b", "a", "x"), order(Sort.PRICE_DOWN))
+        assertEquals(listOf("a", "b", "x", "c"), order(null))
+    }
+
+    @Test
+    fun `the best match comes first across the kinds of gear`() {
+        fun gear(slug: String, rank: Int) = bike(slug, extra = ""","search_rank":$rank""")
+        answer = { if ("kind=helmet" in it) list(gear("best", 0), gear("weak", 3)) else if ("kind=tool" in it) list(gear("good", 1)) else list() }
+        val model = CatalogueViewModel(toriApi(server.url("/").toString()), gear = true)
+        shown(model)
+        model.filter(Filters(query = "pump"))
+        assertEquals(listOf("best", "good", "weak"), model.settled().bikes.data!!.map { it.slug })
+    }
+
+    @Test
+    fun `brands and colours are those left with the other choices, and only from a server that knows them`() {
+        val old = CatalogueState(all = listOf(card("a", "Trek", null)))
+        assertTrue(old.brands.isEmpty() && old.colours.isEmpty())
+        val all = listOf(card("a", "Trek", listOf("red", "black")), card("b", "brompton", listOf("blue")), card("c", null, listOf("a new one")))
+        fun state(filters: Filters) = CatalogueState(filters, all = all)
+        assertEquals(listOf("brompton", "Trek"), state(Filters()).brands)
+        assertEquals(listOf("black", "red", "blue"), state(Filters()).colours)
+        assertEquals(listOf("Trek"), state(Filters(colour = "red")).brands)
+        assertEquals(listOf("blue"), state(Filters(brand = "brompton")).colours)
+        // What is chosen can always be taken back.
+        assertEquals(listOf("Trek"), state(Filters(brand = "Trek", category = "kids")).brands)
+        assertEquals(listOf("red"), state(Filters(colour = "red", category = "kids")).colours)
+    }
+
+    private fun card(slug: String, brand: String?, colours: List<String>?) =
+        BikeCard(slug, slug, "city", "City", null, 1, null, null, 1, brand = brand, colours = colours)
 
     @Test
     fun `pictures come from the shop or from a maker's site`() {

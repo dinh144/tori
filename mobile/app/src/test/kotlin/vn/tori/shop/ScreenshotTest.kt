@@ -45,7 +45,7 @@ class ScreenshotTest {
     }
 
     @Composable
-    private fun Catalogue(state: CatalogueState) = CatalogueScreen(state, {}, {}, {}, {}, onOpen3dSample = null)
+    private fun Catalogue(state: CatalogueState) = CatalogueScreen(state, {}, {}, {}, {}, onSearchOther = {}, onOpen3dSample = null)
 
     @Test
     fun catalogueEnglish() = capture { Catalogue(catalogue()) }
@@ -56,7 +56,8 @@ class ScreenshotTest {
 
     @Test
     fun filterSheet() = capture {
-        FilterSheet(catalogue().copy(filters = Filters(category = "city", inStock = true)), {}, {})
+        val all = cards().map { it.copy(brand = "Sample", colours = listOf("black", "green")) }
+        FilterSheet(catalogue().copy(filters = Filters(category = "city", inStock = true, colour = "green"), all = all), {}, {})
     }
 
     @Test

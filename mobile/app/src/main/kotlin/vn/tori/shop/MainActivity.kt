@@ -61,6 +61,7 @@ import vn.tori.shop.feature.cart.CartScreen
 import vn.tori.shop.feature.cart.CartViewModel
 import vn.tori.shop.feature.catalogue.CatalogueScreen
 import vn.tori.shop.feature.catalogue.CatalogueViewModel
+import vn.tori.shop.feature.catalogue.Filters
 import vn.tori.shop.feature.request.MAX_PHOTOS
 import vn.tori.shop.feature.request.Outcome
 import vn.tori.shop.feature.request.RequestScreen
@@ -175,7 +176,12 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
                         when (key.tab) {
                             Tab.BIKES, Tab.GEAR -> {
                                 val gear = key.tab == Tab.GEAR
-                                CatalogueRoute(gear, onOpen = { backStack.add(Product(it.slug, gear)) }, ::open3d)
+                                CatalogueRoute(
+                                    gear,
+                                    onOpen = { backStack.add(Product(it.slug, gear)) },
+                                    onOther = { select(if (gear) Tab.BIKES else Tab.GEAR) },
+                                    ::open3d,
+                                )
                             }
                             Tab.CART -> CartRoute(
                                 cart,
@@ -221,9 +227,10 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
 }
 
 @Composable
-private fun CatalogueRoute(gear: Boolean, onOpen: (BikeCard) -> Unit, onOpen3dSample: (model: String, name: String) -> Unit) {
+private fun CatalogueRoute(gear: Boolean, onOpen: (BikeCard) -> Unit, onOther: () -> Unit, onOpen3dSample: (model: String, name: String) -> Unit) {
     val api = (LocalContext.current.applicationContext as App).api
     val catalogue = viewModel(key = "catalogue-$gear") { CatalogueViewModel(api, gear) }
+    val other = viewModel(key = "catalogue-${!gear}") { CatalogueViewModel(api, !gear) }
     val state by catalogue.state.collectAsStateWithLifecycle()
     val locale = stringResource(R.string.api_locale)
     LaunchedEffect(locale) { catalogue.show(locale) }
@@ -232,10 +239,13 @@ private fun CatalogueRoute(gear: Boolean, onOpen: (BikeCard) -> Unit, onOpen3dSa
         onFilter = catalogue::filter,
         onRetry = { catalogue.reload() },
         onSwitchLanguage = {
-            val other = if (locale == "vi") "en" else "vi"
-            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(other))
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(if (locale == "vi") "en" else "vi"))
         },
         onOpen = onOpen,
+        onSearchOther = {
+            other.filter(Filters(query = state.filters.query))
+            onOther()
+        },
         // Until the shop's data has 3D models, testers need another way to reach 3D and AR.
         onOpen3dSample = onOpen3dSample.takeIf { BuildConfig.BUILD_TYPE != "release" && !gear },
     )
