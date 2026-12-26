@@ -1,7 +1,7 @@
 import json
 import unicodedata
 from itertools import product
-from time import perf_counter
+from time import process_time
 
 import pytest
 
@@ -282,9 +282,9 @@ def test_catalogue_text_and_skus_pass() -> None:
 
 def test_long_gaps_take_no_time() -> None:
     chat = "\n".join(start + " " * 2000 for start in ("84", "(", "1", "0") * 5)
-    started = perf_counter()
+    started = process_time()
     model_text(chat)
-    assert perf_counter() - started < 0.25
+    assert process_time() - started < 0.25
 
 
 def test_no_run_of_signs_takes_the_square_of_its_length() -> None:
@@ -299,10 +299,10 @@ def test_no_run_of_signs_takes_the_square_of_its_length() -> None:
     slow = []
     for start, run in product(starts, runs):
         text = (start + run * 6000)[:6000]
-        started = perf_counter()
+        started = process_time()
         model_text(text)
         shows_contact(text)
         # About 0.03 s; the square would be a second or more.
-        if (took := perf_counter() - started) > 0.4:
+        if (took := process_time() - started) > 0.4:
             slow.append((start, run, round(took, 2)))
     assert not slow
