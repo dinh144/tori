@@ -121,8 +121,14 @@ test("a buyer saves a setup and sends it, staff approve then refuse it, and the 
   const waiting = staff.getByRole("list", { name: "Xe khách gửi" }).locator(":scope > li").filter({ hasText: name });
   await expect(waiting).toContainText("Chờ duyệt");
   await staff.screenshot({ path: info.outputPath("review.png"), fullPage: true });
+  const old = await staff.context().newPage();  // Loaded before the decision, used after it.
+  await old.goto("/admin/builds");
+  const stale = old.getByRole("list", { name: "Xe khách gửi" }).locator(":scope > li").filter({ hasText: name });
+  await expect(stale).toContainText("Chờ duyệt");
   await waiting.getByRole("button", { name: `Duyệt: ${name}` }).click();
   await expect(waiting).toContainText("Đang hiện");
+  await stale.getByRole("button", { name: `Duyệt: ${name}` }).click();
+  await expect(stale.getByRole("alert")).toHaveText("Chưa lưu được. Nhân viên khác vừa duyệt hoặc từ chối xe này, hãy tải lại trang.");
 
   await visitor.reload();
   await expect(shown).toContainText("Giỏ mây phía trước");

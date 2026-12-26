@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import type { Locale } from "./api";
 import { Input } from "./components/ui/input";
 import { BuildBody, buildState, type Build } from "./launch-builds";
-import { request, useAdminData } from "./staff-request";
+import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
 import { Loading, Nothing, WaitButton } from "./states";
 
@@ -10,24 +10,26 @@ export function AdminBuilds({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const { data, error, setData } = useAdminData<Build[]>("/staff/launch/builds");
   const [busy, setBusy] = useState("");
-  const [failed, setFailed] = useState("");
+  const [failed, setFailed] = useState<{ key: string; changed: boolean }>();
 
   async function review(build: Build, reason: string | null) {
     if (!data || busy) return;
     const approved = reason === null;
     setBusy(build.id + approved);
-    setFailed("");
+    setFailed(undefined);
     try {
       await request(`/staff/launch/builds/${build.id}`, { method: "PATCH", body: JSON.stringify({ state: build.state, approved, reason }) });
       setData(data.map((one) => one.id === build.id ? { ...one, state: approved ? "approved" : "rejected", reason } : one));
       saved(approved ? vi ? "Đã duyệt xe." : "Bike approved." : vi ? "Đã từ chối xe." : "Bike refused.");
-    } catch {
-      setFailed(build.id + approved);
+    } catch (failure) {
+      setFailed({ key: build.id + approved, changed: failure instanceof RequestError && failure.code === "build_changed" });
     } finally {
       setBusy("");
     }
   }
-  const problem = (key: string) => failed === key ? vi ? "Chưa lưu được. Khách có thể đã gỡ xe này, hãy tải lại trang." : "Could not save. The customer may have removed this bike, so reload the page." : undefined;
+  const problem = (key: string) => failed?.key !== key ? undefined
+    : failed.changed ? vi ? "Chưa lưu được. Nhân viên khác vừa duyệt hoặc từ chối xe này, hãy tải lại trang." : "Could not save. Another staff member just approved or refused this bike, so reload the page."
+    : vi ? "Chưa lưu được. Khách có thể đã gỡ xe này, hãy tải lại trang." : "Could not save. The customer may have removed this bike, so reload the page.";
 
   return <section className="staff-list">
     <h1>{vi ? "Xe của khách" : "Customer builds"}</h1>
