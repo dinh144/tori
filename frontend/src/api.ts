@@ -95,8 +95,20 @@ async function request<T>(path: string, locale: Locale, signal: AbortSignal, fil
   return response.json() as Promise<T>;
 }
 
+async function allCards<Card>(path: string, locale: Locale, signal: AbortSignal, filters?: Record<string, string>) {
+  const cards: Card[] = [];
+  let page: Card[];
+  do {
+    const params = { ...filters, limit: "100", offset: String(cards.length) };
+    if (cards.length === 0) delete (params as Record<string, string>).offset;
+    page = await request<Card[]>(path, locale, signal, params);
+    cards.push(...page);
+  } while (page.length === 100);
+  return cards;
+}
+
 export const getBikes = (locale: Locale, signal: AbortSignal, filters?: Record<string, string>) =>
-  request<ProductCard[]>("/bikes", locale, signal, { limit: "100", ...filters });
+  allCards<ProductCard>("/bikes", locale, signal, filters);
 
 export const getBench = (bike: string, locale: Locale, signal: AbortSignal) =>
   request<BenchItem[]>("/bench/" + encodeURIComponent(bike), locale, signal);
@@ -108,17 +120,11 @@ export const getBike = (slug: string, locale: Locale, signal: AbortSignal) =>
   request<BikeDetail>(`/bikes/${encodeURIComponent(slug)}`, locale, signal);
 
 export const getGear = (kind: GearKind, locale: Locale, signal: AbortSignal, filters: Record<string, string>) =>
-  request<GearCard[]>("/products", locale, signal, { kind, limit: "100", ...filters });
+  allCards<GearCard>("/products", locale, signal, { ...filters, kind });
 
 /** Every product of every kind, page by page. */
 export async function getProducts(locale: Locale, signal: AbortSignal) {
-  const products: ProductCard[] = [];
-  let page: ProductCard[];
-  do {
-    page = await request<ProductCard[]>("/products", locale, signal, { limit: "100", offset: String(products.length) });
-    products.push(...page);
-  } while (page.length === 100);
-  return products;
+  return allCards<ProductCard>("/products", locale, signal);
 }
 
 export const getGearDetail = (slug: string, locale: Locale, signal: AbortSignal) =>
