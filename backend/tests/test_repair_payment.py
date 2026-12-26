@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+import test_cash
 import test_checkout
 import test_repair_guards
 from alembic import command
@@ -19,6 +20,7 @@ from test_repair_guards import Bench, fitted, labour
 
 from tori.db import database_engine
 from tori.models import (
+    AccountDeletion,
     Assessment,
     Booking,
     Order,
@@ -26,6 +28,7 @@ from tori.models import (
     RepairStockMovement,
     StockMovement,
     Store,
+    User,
 )
 
 pytestmark = [
@@ -313,4 +316,56 @@ def test_downgrade_keeps_the_orders(done: Bench) -> None:
     finally:
         command.upgrade(config, "head")
     # The link is back, so the visit is still paid only once.
+    assert code(pay(done)) == "repair_paid"
+
+
+def test_the_visit_of_an_account_waits_for_its_payment(done: Bench) -> None:
+    email = f"{uuid4().hex}@example.test"
+    with other("customer") as buyer, other("admin") as admin:
+        test_cash.sign_in(buyer, email=email)
+        staff_login(admin, None)
+        with Session(database_engine()) as db, db.begin():
+            user_id = db.scalars(select(User.id).where(User.email == email)).one()
+            visit = db.get_one(Assessment, UUID(done.booking))
+            visit.principal = user_id
+            visit.request_data = {**visit.request_data, "contact": email}
+        assert quote(done, buyer, "")["payment"] == "due"
+
+        asked = buyer.post("/api/me/deletion", headers=headers, json={})
+        assert asked.status_code == 200, asked.text
+        with Session(database_engine()) as db:
+            deletion = db.scalar(
+                select(AccountDeletion.id).where(AccountDeletion.user_id == user_id)
+            )
+        confirm = f"/api/admin/account-deletions/{deletion}/confirm"
+        refused = admin.post(confirm, headers=headers)
+        assert refused.json()["detail"] == {
+            "code": "deletion_blocked",
+            "reasons": ["unpaid_repair"],
+        }
+
+        open_till(done.staff, done.store)
+        order = pay(done).json()["order_id"]
+        (row,) = buyer.get("/api/me/orders").json()
+        assert (row["order_id"], row["total_minor"]) == (order, total)
+        assert (row["payment_status"], row["name_vi"]) == ("paid", "Sửa xe")
+        assert row["name_en"] == "Repair"
+        shown = buyer.get(f"/api/orders/{order}")
+        assert shown.status_code == 200, shown.text
+        points = buyer.get("/api/me/rewards").json()
+        assert (points["balance"], points["waiting"]) == (0, [])
+
+        saved = buyer.post("/api/me/export", headers=headers).json()
+        assert [row["id"] for row in saved["orders"]] == [order]
+        quotes = [row["repair_quote"] for row in saved["bookings"]]
+        (told,) = [row for row in quotes if row]
+        assert (told["payment"], told["order_id"]) == ("paid", order)
+
+        gone = admin.post(confirm, headers=headers)
+        assert gone.status_code == 204, gone.text
+    # The money stays in the books, without the person.
+    with Session(database_engine()) as db:
+        kept = db.get_one(Order, UUID(order))
+        assert (kept.total_minor, "contact" in kept.snapshot) == (total, False)
+        assert email not in str([kept.snapshot, kept.request_digest])
     assert code(pay(done)) == "repair_paid"
