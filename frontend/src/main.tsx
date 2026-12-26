@@ -182,7 +182,7 @@ function BikePage({ locale, currency }: Display) {
             back={<Link className="back-link" to={`/bikes?category=${encodeURIComponent(bike.category)}`}>← {bike.category_name ?? bike.category}{bike.demo && ` · ${copy.demo}`}</Link>}
             extra={<div className="product-links"><Link className="link" to={`/compare?bike=${encodeURIComponent(bike.slug)}`}>{vi ? "So với xe khác" : "Compare"}</Link><Link className="link" to={`/test-ride?product=${encodeURIComponent(bike.slug)}${variant ? `&sku=${encodeURIComponent(variant.sku)}` : ""}`}>{vi ? "Đặt lịch thử xe" : "Test ride"}</Link></div>} />
           <SimilarProducts slug={bike.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
-          <ProductFacts product={bike} locale={locale} />
+          <ProductFacts product={bike} size={variant?.size} locale={locale} />
           <ProductWarranty slug={bike.slug} locale={locale} />
           <Ownership locale={locale} />
           <RecentlyViewed locale={locale} excludeSlug={bike.slug} />

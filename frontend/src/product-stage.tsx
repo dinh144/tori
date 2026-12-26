@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { countView, priceText, shopRequest } from "./api";
 import type { BikeDetail, Display, Locale } from "./api";
 import { BrandLogo } from "./brand-logo";
-import { mainFacts, namedSpecs } from "./bike-facts";
+import { mainFacts, namedSpecs, sameSizeName, sizeTable } from "./bike-facts";
 import { AddToCart, DepositRule, PickupOnly } from "./cart";
 import { bikeCutout, cutoutFile, cutouts, finishCutout } from "./cutouts";
 import type { BikeCutout, Cutout } from "./cutouts";
@@ -241,7 +241,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
       {variant && <div className="product-deal on-wheel">
         {variant.purchasable ? <ul className="promises">
           <li><b>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</b> {!nearby ? null : soon ? (vi ? `sớm nhất ${day(soon.slot!)}, ${soon.name}` : `from ${day(soon.slot!)}, ${soon.name}`) : (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet")}{" "}{stock}</li>
-          {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> <ProductDelivery sku={variant.sku} zones={nearby.zones ?? []} locale={locale} /></li>}
+          {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> <ProductDelivery variant={variant} limit={product.card_limit_vnd} zones={nearby.zones ?? []} locale={locale} currency={currency} /></li>}
           {/* The terms stand here because /support asks for a sign-in; link the public policy page when it exists. */}
           <li><b>{vi ? "Đổi ý" : "Changed your mind"}</b> {vi ? "trả hàng trong 7 ngày sau ngày nhận, trừ món xưởng đã lắp theo yêu cầu" : "return it within 7 days of receipt, except items the workshop fitted for you"}</li>
         </ul> : stock}
@@ -251,7 +251,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
 }
 
 /** What the maker says about the product: the usual parts first, every raw line on request. */
-export function ProductFacts({ product, gear = false, locale }: { product: BikeDetail; gear?: boolean; locale: Locale }) {
+export function ProductFacts({ product, size, gear = false, locale }: { product: BikeDetail; size?: string | null; gear?: boolean; locale: Locale }) {
   const vi = locale === "vi";
   const specs = product.specs ?? {};
   const facts = mainFacts(specs, gear, locale);
@@ -266,6 +266,28 @@ export function ProductFacts({ product, gear = false, locale }: { product: BikeD
         <summary>{vi ? `Mọi thông số của hãng (${all.length})` : `Every specification from the maker (${all.length})`}</summary>
         <dl>{all.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
       </details>}
+      <SizeTable product={product} size={size} locale={locale} />
     </div>
   </section>;
+}
+
+/** The maker's measurements of each size, with the chosen size marked. */
+function SizeTable({ product, size, locale }: { product: BikeDetail; size?: string | null; locale: Locale }) {
+  const vi = locale === "vi";
+  const table = sizeTable(product.provenance, locale);
+  if (!table) return null;
+  const { sizes, rows, source } = table;
+  const several = sizes.length > 1;
+  const chosen = (index: number) => several && !!size && sameSizeName(sizes[index], size);
+  const title = sizes.length ? (vi ? "Bảng kích thước" : "Size table") : (vi ? "Kích thước" : "Dimensions");
+  return <div className="size-table">
+    <h3 id="size-table">{title}</h3>
+    <div tabIndex={0} role="region" aria-labelledby="size-table">
+      <table>
+        {several && <thead><tr><th scope="col">{vi ? "Cỡ" : "Size"}</th>{sizes.map((name, index) => <th scope="col" key={name} data-chosen={chosen(index) || undefined}>{sizeName(name, locale)}{chosen(index) && <small>{vi ? "đang chọn" : "chosen"}</small>}</th>)}</tr></thead>}
+        <tbody>{rows.map(([name, values]) => <tr key={name}><th scope="row">{name}</th>{values.map((value, index) => <td key={index} data-chosen={chosen(index) || undefined}>{value}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+    {source && <a className="link" href={source} target="_blank" rel="noopener noreferrer">{vi ? "Nguồn số đo" : "Source of the measurements"}: {new URL(source).hostname.replace(/^www\./, "")} ↗</a>}
+  </div>;
 }

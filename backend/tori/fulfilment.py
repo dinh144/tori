@@ -33,10 +33,12 @@ from tori.bank_transfer import BankPaymentView, bank_view
 from tori.checkout import (
     CartView,
     QuoteView,
+    band_for,
     conflict,
     lock_guest,
     lock_login_user,
     promised_date,
+    shipping_bands,
 )
 from tori.db import Database
 from tori.delivery_estimate import DeliveryEstimate, estimate, shipment_estimate
@@ -81,7 +83,13 @@ from tori.orders import (
     restore_stock,
     view,
 )
-from tori.rates import calendar_date, database_time, local_time
+from tori.rates import (
+    calendar_date,
+    charge_minor,
+    database_time,
+    latest_rate,
+    local_time,
+)
 from tori.rewards import sync_rewards
 from tori.trade_in_credit import awaits_old_bike, require_old_bike, sync_trade_in
 from tori.workshop import (
@@ -998,44 +1006,68 @@ def zones(db: Database) -> list[ZoneView]:
     ]
 
 
+class ProductDelivery(BaseModel):
+    """One piece sent to one area; without a way to send it, the checkout's reason."""
+
+    estimate: DeliveryEstimate | None = None
+    fee_vnd: int | None = None
+    fee_usd_minor: int | None = None
+    refusal: (
+        Literal[
+            "delivery_unserved",
+            "stock_unavailable",
+            "delivery_weight_missing",
+            "delivery_weight_unserved",
+        ]
+        | None
+    ) = None
+
+
 @router.get("/delivery-estimate")
-def product_estimate(sku: str, locality: str, db: Database) -> DeliveryEstimate | None:
-    """For one item ordered now; nothing when the shop cannot send it to this area."""
-    stocked = (
-        select(func.sum(sellable_quantity()))
-        .where(
-            Inventory.variant_id == Variant.id,
-            Inventory.store_id == DeliveryCoverage.store_id,
-        )
-        .correlate(Variant, Product, DeliveryCoverage)
-        .scalar_subquery()
-    )
-    routes = db.scalars(
+def product_estimate(sku: str, locality: str, db: Database) -> ProductDelivery | None:
+    """For one item ordered now; nothing for an unknown item."""
+    variant = db.scalar(select(Variant).where(Variant.sku == sku))
+    if variant is None:
+        return None
+    served = db.scalars(
         select(DeliveryCoverage)
         .join(DeliveryLocality)
-        .join(Variant, Variant.sku == sku)
-        .join(Product, Product.id == Variant.product_id)
         .where(
             DeliveryCoverage.locality == locality,
             DeliveryCoverage.active,
             DeliveryLocality.active,
-            stocked > 0,
-            select(ShippingWeightBand)
-            .where(
-                ShippingWeightBand.locality == locality,
-                ShippingWeightBand.active,
-                ShippingWeightBand.max_weight_grams >= Variant.weight_grams,
-            )
-            .exists(),
         )
     ).all()
+    if not served:
+        return ProductDelivery(refusal="delivery_unserved")
+    stocked = set(
+        db.scalars(
+            select(Inventory.store_id)
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .join(Product, Product.id == Variant.product_id)
+            .where(Inventory.variant_id == variant.id)
+            .group_by(Inventory.store_id)
+            .having(func.sum(sellable_quantity()) > 0)
+        )
+    )
+    routes = [route for route in served if route.store_id in stocked]
     if not routes:
-        return None
+        return ProductDelivery(refusal="stock_unavailable")
+    if variant.weight_grams is None:
+        return ProductDelivery(refusal="delivery_weight_missing")
+    band = band_for(variant.weight_grams, shipping_bands(db, locality, lock=False))
+    if band is None:
+        return ProductDelivery(refusal="delivery_weight_unserved")
     now = database_time(db)
     today = now.astimezone(local_time).date()
     # Checkout sends the item from the same store: the soonest one that has it.
     route = min(routes, key=lambda row: (promised_date(today, row), row.store_id))
-    return estimate(db, route, promised_date(today, route), today, now)
+    rate = latest_rate(db, today)
+    return ProductDelivery(
+        estimate=estimate(db, route, promised_date(today, route), today, now),
+        fee_vnd=band.fee_vnd,
+        fee_usd_minor=charge_minor(band.fee_vnd, rate) if rate else None,
+    )
 
 
 def locality_views(db: Database, rows: list[DeliveryLocality]) -> list[LocalityView]:

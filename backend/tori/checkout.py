@@ -1137,17 +1137,24 @@ def delivery_routes(db: Database, locality: str | None) -> list[DeliveryCoverage
     )
 
 
-def shipping_bands(db: Database, locality: str | None) -> list[ShippingWeightBand]:
+def shipping_bands(
+    db: Database, locality: str | None, *, lock: bool = True
+) -> list[ShippingWeightBand]:
     if locality is None:
         return []
-    return list(
-        db.scalars(
-            select(ShippingWeightBand)
-            .where(ShippingWeightBand.locality == locality, ShippingWeightBand.active)
-            .order_by(ShippingWeightBand.max_weight_grams)
-            .with_for_update(read=True)
-        )
+    query = (
+        select(ShippingWeightBand)
+        .where(ShippingWeightBand.locality == locality, ShippingWeightBand.active)
+        .order_by(ShippingWeightBand.max_weight_grams)
     )
+    return list(db.scalars(query.with_for_update(read=True) if lock else query))
+
+
+def band_for(
+    weight_grams: int, bands: list[ShippingWeightBand]
+) -> ShippingWeightBand | None:
+    """The first of the ascending bands that holds this weight."""
+    return next((row for row in bands if weight_grams <= row.max_weight_grams), None)
 
 
 def quote_rate(db: Database, locale: str, now: datetime) -> ExchangeRate | None:
@@ -1454,9 +1461,7 @@ def quote_view(
                     "delivery_weight_missing", sku=item.sku, revision=cart.revision
                 )
             weight_grams += item.weight_grams * item.quantity
-        band = next(
-            (row for row in bands if weight_grams <= row.max_weight_grams), None
-        )
+        band = band_for(weight_grams, bands)
         if band is None:
             raise conflict("delivery_weight_unserved", revision=cart.revision)
         weight_band = WeightBandView(

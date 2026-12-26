@@ -53,7 +53,7 @@ export interface OfficialVideo {
 }
 
 export interface BikeDetail {
-  provenance: { photos?: { url: string; source_url: string; color?: string }[]; price?: { converted?: boolean } | null; brand?: string };
+  provenance: { photos?: { url: string; source_url: string; color?: string }[]; price?: { converted?: boolean } | null; brand?: string; geometry?: unknown; sources?: unknown };
   slug: string;
   name: string;
   description: string;

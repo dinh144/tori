@@ -1,13 +1,14 @@
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
 import test_checkout
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from test_cash import cash_headers, delivery_zone, sign_in
-from test_checkout import origin, pay_request, staff_login
+from test_checkout import headers, origin, pay_request, staff_login
 from test_rewards import capture, deliver
 
 from tori.account_mail import demo_activity_domain
@@ -17,14 +18,16 @@ from tori.main import app
 from tori.models import (
     Checkout,
     DeliveryCoverage,
+    ExchangeRate,
     Inventory,
     Order,
     Quote,
     Shipment,
+    ShippingWeightBand,
     User,
     Variant,
 )
-from tori.rates import database_time, local_time
+from tori.rates import charge_minor, database_time, local_time
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
@@ -129,7 +132,8 @@ def ask(client: TestClient, sku: str, locality: str) -> object:
         "/api/delivery-estimate", params={"sku": sku, "locality": locality}
     )
     assert answer.status_code == 200, answer.text
-    return answer.json()
+    found = answer.json()
+    return (found["refusal"] or found["estimate"]) if found else None
 
 
 def dates(first: int, last: int, basis: str, demo: bool = False) -> dict[str, object]:
@@ -147,7 +151,7 @@ def test_the_product_page_gets_a_range_from_its_store_area_and_past_deliveries(
     checkout_data: tuple[TestClient, str, list[int]],
 ) -> None:
     client, sku, stores = checkout_data
-    assert ask(client, sku, sku) is None
+    assert ask(client, sku, sku) == "delivery_unserved"
     delivery_zone(sku, stores[0])
     # Nothing delivered yet: the plan of one day, and a wide margin after it.
     assert ask(client, sku, sku) == dates(1, 6, "thin")
@@ -215,20 +219,81 @@ def test_the_store_that_would_send_the_item_decides(
     empty(stores[0])
     assert ask(client, sku, sku) == dates(4, 9, "thin")
     empty(stores[1])
-    assert ask(client, sku, sku) is None
+    assert ask(client, sku, sku) == "stock_unavailable"
 
 
-@pytest.mark.parametrize("weight", [None, 50_001])
-def test_an_item_the_shop_cannot_ship_has_no_range(
-    checkout_data: tuple[TestClient, str, list[int]], weight: int | None
+@pytest.mark.parametrize(
+    ("weight", "fee"),
+    [
+        (300, 30_000),
+        (2_000, 30_000),
+        (2_001, 100_000),
+        (14_500, 100_000),
+        (50_001, "delivery_weight_unserved"),
+        (None, "delivery_weight_missing"),
+    ],
+)
+def test_the_fee_on_the_product_is_the_fee_at_checkout(
+    checkout_data: tuple[TestClient, str, list[int]],
+    weight: int | None,
+    fee: int | str,
 ) -> None:
     client, sku, stores = checkout_data
     delivery_zone(sku, stores[0])
     with Session(database_engine()) as db, db.begin():
+        db.add(ShippingWeightBand(locality=sku, max_weight_grams=2_000, fee_vnd=30_000))
         variant = db.scalar(select(Variant).where(Variant.sku == sku))
         assert variant is not None
         variant.weight_grams = weight
-    assert ask(client, sku, sku) is None
+        rate = ExchangeRate(
+            source=f"fake-{sku}", effective_on=today(), vnd_per_usd=Decimal(25000)
+        )
+        db.add(rate)
+        fees = {
+            "vi": fee,
+            "en": charge_minor(fee, rate) if isinstance(fee, int) else fee,
+        }
+    try:
+        compare_fees(client, sku, fees)
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(delete(ExchangeRate).where(ExchangeRate.source == f"fake-{sku}"))
+
+
+def compare_fees(client: TestClient, sku: str, fees: dict[str, int | str]) -> None:
+    shown = client.get(
+        "/api/delivery-estimate", params={"sku": sku, "locality": sku}
+    ).json()
+    cart = client.get("/api/cart").json()
+    cart = client.put(
+        f"/api/cart/lines/{sku}",
+        headers=headers,
+        json={
+            "checkout_id": cart["checkout_id"],
+            "revision": cart["revision"],
+            "quantity": 1,
+        },
+    ).json()
+    for locale, field in (("vi", "fee_vnd"), ("en", "fee_usd_minor")):
+        preview = client.post(
+            "/api/quotes/preview",
+            headers=headers,
+            json={
+                "checkout_id": cart["checkout_id"],
+                "revision": cart["revision"],
+                "locale": locale,
+                "delivery_locality": sku,
+                "delivery_address": "Test",
+            },
+        )
+        answer = preview.json()
+        checkout = (
+            answer["fee_minor"]
+            if preview.status_code == 200
+            else answer["detail"]["code"]
+        )
+        assert (shown["refusal"] or shown[field]) == checkout == fees[locale]
+    assert (shown["estimate"] is None) == isinstance(fees["vi"], str)
     assert ask(client, "no-such-sku", sku) is None
 
 
