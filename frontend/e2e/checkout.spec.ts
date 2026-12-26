@@ -127,7 +127,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   await expect(place).toBeEnabled();
   await place.click();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
-  await expect(page.getByText(firstOrder, { exact: true })).toBeVisible();
+  await expect(page.getByText(`Mã đầy đủ, để tìm lại đơn: ${firstOrder}`, { exact: true })).toBeVisible();
   await expect(page).toHaveURL(`/orders/${firstOrder}/result`);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
@@ -147,7 +147,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
     expect((await stranger.request.get(orderURL)).status()).toBe(404);
     await stranger.goto(url);
     await expect(stranger.getByText(/Không thể mở đơn hàng/)).toBeVisible();
-    await expect(stranger.getByText(firstOrder, { exact: true })).toHaveCount(0);
+    await expect(stranger.getByText(firstOrder)).toHaveCount(0);
   } finally {
     await stranger.close();
   }
@@ -167,7 +167,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   const secondOrder = (await second.json()).order_id;
   expect(secondOrder).not.toBe(firstOrder);
   await expect(page).toHaveURL(`/orders/${secondOrder}/result`);
-  await expect(page.getByText(secondOrder, { exact: true })).toBeVisible();
+  await expect(page.getByText(`Mã đầy đủ, để tìm lại đơn: ${secondOrder}`, { exact: true })).toBeVisible();
   expect((await page.request.get(`/api/orders/${firstOrder}`)).status()).toBe(200);
 });
 

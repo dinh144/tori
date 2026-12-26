@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { Button } from "./components/ui/button";
-import { formatPrice, trackingText, type Currency, type Locale } from "./api";
+import { formatPrice, orderCode, trackingText, type Currency, type Locale } from "./api";
 import { statusLabel } from "./staff-status";
 import { DeskPicker } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -11,6 +11,7 @@ import { refundStatus } from "./refund-status";
 import { OpenWarrantyRequests, StaffWarranty } from "./staff-warranty";
 import { day } from "./warranty";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./components/ui/alert-dialog";
 import { ConfirmButton } from "./confirm-button";
 import { Input } from "./components/ui/input";
 import { optionText } from "./variant-choices";
@@ -26,15 +27,18 @@ import { BikePhotos } from "./trade-in";
 import { NoNamesHint } from "./no-names-hint";
 
 type Summary = { id: string; state: string; cancelled?: boolean; payment_reviews: string[]; demo?: boolean };
-type Row = Summary & { customer_name?: string | null; placed_at?: string | null; currency: Currency; total_minor?: number | null };
+type Row = Summary & { customer_name?: string | null; placed_at?: string | null; currency: Currency; total_minor?: number | null;
+  name_en?: string | null; name_vi?: string | null; item_count?: number; fulfilment?: string | null; payment_status?: string };
 type OwnedBike = { id: string; sku: string; last_event_id: number };
 type TradeInCredit = { id: string; bike: string; condition: string; photo_ids: string[]; amount_minor: number; currency: Currency; store_id: number; received_order_id?: string | null };
 type Order = Summary & {
   customer_name?: string | null;
   operator_store_id: number | null;
   counter?: CounterFacts | null;
+  delivery?: { address: string; phone: string } | null;
   shipments: { id: string; store_id: number; status: string; promised_on: string; tracking: string | null; cash_delivery_attempts?: number }[];
   transfers: { id: string; source_store_id: number; destination_store_id: number; status: string }[];
+  checks?: { id: number; recorded_at: string; recorded_by: string; bike_unit_id: string; kind: keyof typeof actions; sku: string; position: string | null; service: string | null }[];
   units: { last_event_id: number; owned_bike: OwnedBike | null; can_hand_over?: boolean; id: string; name: string; sku: string; size: string | null; finish: string | null; disposition: string; shipment_id: string | null; pickup_store_id?: number | null }[];
   pickup: { store_id: number; starts_at: string; state: string; ready?: boolean; can_mark_ready?: boolean; trade_in_refund_minor?: number | null; trade_in_visits?: HandoverVisit[] } | null;
   cash?: { state: string; amount_minor: number; deposit_minor?: number } | null;
@@ -89,12 +93,25 @@ function reviewText(reasons: string[], locale: Locale) {
 }
 
 const demoLabel = (locale: Locale) => locale === "vi" ? "Dữ liệu demo" : "Demo data";
+const payments: Record<string, { vi: string; en: string }> = {
+  unpaid: { vi: "Chưa thanh toán", en: "Unpaid" }, deposit_paid: { vi: "Đã đặt cọc", en: "Deposit paid" }, paid: { vi: "Đã thanh toán", en: "Paid" },
+  checking: { vi: "Đang kiểm tra thanh toán", en: "Checking the payment" }, no_charge: { vi: "Không cần trả", en: "Nothing to pay" },
+  refund_due: { vi: "Chờ hoàn tiền", en: "Refund due" }, partly_refunded: { vi: "Đã hoàn một phần", en: "Partly refunded" }, refunded: { vi: "Đã hoàn tiền", en: "Refunded" },
+};
+const ways: Record<string, { vi: string; en: string }> = { pickup: { vi: "Nhận tại cửa hàng", en: "Pickup" }, delivery: { vi: "Giao hàng", en: "Delivery" } };
+
+function bought(row: Row, locale: Locale) {
+  const name = locale === "vi" ? row.name_vi : row.name_en;
+  const more = (row.item_count ?? 0) - 1;
+  return name && more > 0 ? locale === "vi" ? `${name} và ${more} món khác` : `${name} and ${more} more` : name;
+}
 
 /** "active" says only that a unit was not cancelled or returned; the shipment or pickup says whether the customer has it. */
 function unitState(unit: Order["units"][number], order: Order) {
   if (unit.disposition !== "active") return unit.disposition;
   const handedOver = unit.shipment_id ? order.shipments.find((row) => row.id === unit.shipment_id)?.status : order.pickup?.state;
-  return handedOver === "delivered" || handedOver === "collected" ? handedOver : "active";
+  if (handedOver === "delivered" || handedOver === "collected") return handedOver;
+  return !unit.shipment_id && order.pickup?.ready ? "ready_to_collect" : "active";
 }
 
 function missedDelivery({ status, cash_delivery_attempts }: Order["shipments"][number], cash: boolean, locale: Locale) {
@@ -132,6 +149,8 @@ export function StaffOrders({ locale, role }: { locale: Locale; role: string }) 
   const query = new URLSearchParams([["offset", String(offset)], ...Object.entries(filters).filter(([, value]) => value)]);
   const { data, error } = useAdminData<Row[]>(`/admin/orders?${query}`);
   const { data: source } = useAdminData<{ orders: number; demo_orders: number }>("/admin/suggestions");
+  const { data: checks, error: checksFailed } = useAdminData<{ count: number }>(`/admin/payment-reviews${filters.store_id && `?store_id=${filters.store_id}`}`);
+  const search = useRef<HTMLInputElement>(null);
   const filter = (change: Partial<typeof filters>) => setList({ filters: { ...filters, ...change }, offset: 0 });
   return <>
     <h1>{vi ? "Đơn hàng" : "Orders"}</h1>
@@ -139,21 +158,25 @@ export function StaffOrders({ locale, role }: { locale: Locale; role: string }) 
       {!!source?.demo_orders && <p role="note">{role !== "admin" ? (vi ? `Gợi ý mua thêm cho khách học từ các đơn hàng. Cửa hàng của bạn góp ${source.orders} đơn, trong đó ${source.demo_orders} đơn là dữ liệu demo.` : `The add-ons customers see are learned from orders. Your store has ${source.orders} of them; ${source.demo_orders} are demo data.`)
         : vi ? `Gợi ý mua thêm cho khách đang học từ ${source.orders} đơn, trong đó ${source.demo_orders} đơn là dữ liệu demo.` : `The add-ons customers see are learned from ${source.orders} orders; ${source.demo_orders} of them are demo data.`}</p>}
       <form className="staff-actions" role="search" onSubmit={(event) => { event.preventDefault(); filter({ q: String(new FormData(event.currentTarget).get("q")).trim() }); }}>
-        <Label className="grow">{vi ? "Tìm theo mã đơn, tên, điện thoại hoặc email" : "Search by order number, name, phone or email"}<Input type="search" name="q" maxLength={320} defaultValue={filters.q} /></Label>
+        <Label className="grow">{vi ? "Tìm theo mã đơn, tên, điện thoại hoặc email" : "Search by order number, name, phone or email"}<Input type="search" name="q" ref={search} maxLength={320} defaultValue={filters.q} /></Label>
         <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
         <Label>{vi ? "Trạng thái" : "Status"}<NativeSelect value={filters.state} onChange={(event) => filter({ state: event.target.value })}>
           <NativeSelectOption value="">{vi ? "Tất cả" : "All"}</NativeSelectOption>
           {["pending", "checking", "kept", "closed"].map((state) => <NativeSelectOption key={state} value={state}>{statusLabel(state, locale)}</NativeSelectOption>)}
+          <NativeSelectOption value="payment_review">{vi ? "Cần kiểm tra thanh toán" : "Payment needs review"}</NativeSelectOption>
         </NativeSelect></Label>
         {stores && stores.length > 1 && <Label>{vi ? "Cửa hàng" : "Store"}<NativeSelect value={filters.store_id} onChange={(event) => filter({ store_id: event.target.value })}>
           <NativeSelectOption value="">{vi ? "Tất cả" : "All"}</NativeSelectOption>
           {stores.map((store) => <NativeSelectOption key={store.id} value={store.id}>{vi ? store.name_vi : store.name_en}</NativeSelectOption>)}
         </NativeSelect></Label>}
       </form>
+      {checksFailed ? <p role="note">{vi ? "Không đếm được các đơn cần kiểm tra thanh toán. Hãy tải lại trang." : "Could not count the orders whose payment needs review. Reload the page."}</p>
+        : !!checks?.count && <p role="note">{vi ? `${checks.count} đơn cần kiểm tra thanh toán.` : checks.count === 1 ? "1 order has a payment that needs review." : `${checks.count} orders have a payment that needs review.`}{" "}
+          <Button type="button" variant="link" onClick={() => { if (search.current) search.current.value = ""; filter({ q: "", state: "payment_review" }); }}>{vi ? "Xem các đơn này" : "Show these orders"}</Button></p>}
       {error ? <p role="alert">{vi ? "Không tải được đơn hàng." : "Could not load orders."}</p>
         : !data ? <Loading locale={locale} rows={8} />
         : data.length ? <ul className="admin-product-list staff-list">{data.map((row) =>
-          <li key={row.id}><Link to={`/admin/orders/${row.id}`} state={{ list: key }}><div><strong>{row.id}</strong><br /><span>{row.customer_name?.trim() || (vi ? "Khách chưa có tên" : "No customer name")}</span></div><span>{[row.placed_at && day(row.placed_at, locale), row.total_minor != null && formatPrice(row.total_minor, locale, row.currency)].filter(Boolean).join(" · ")}</span><span>{statusLabel(row.cancelled ? "cancelled" : row.state, locale)}{row.demo && ` · ${demoLabel(locale)}`}{!!row.payment_reviews.length && ` · ${reviewText(row.payment_reviews, locale)}`}</span></Link></li>)}</ul>
+          <li key={row.id}><Link to={`/admin/orders/${row.id}`} state={{ list: key }}><div>{bought(row, locale) && <><strong>{bought(row, locale)}</strong><br /></>}<strong title={row.id}>{orderCode(row.id)}</strong><br /><span>{row.customer_name?.trim() || (vi ? "Khách chưa có tên" : "No customer name")}</span>{!!row.payment_reviews.length && <><br /><span>{reviewText(row.payment_reviews, locale)}</span></>}</div><span>{[row.placed_at && day(row.placed_at, locale), row.total_minor != null && formatPrice(row.total_minor, locale, row.currency)].filter(Boolean).join(" · ")}</span><span>{[statusLabel(row.cancelled ? "cancelled" : row.state, locale), payments[row.payment_status ?? ""]?.[locale], ways[row.fulfilment ?? ""]?.[locale], row.demo && demoLabel(locale)].filter(Boolean).join(" · ")}</span></Link></li>)}</ul>
         : <Nothing next={vi ? "Đổi từ khóa, trạng thái hoặc cửa hàng để tìm đơn khác." : "Change the search, status or store to find other orders."}>{vi ? "Không có đơn hàng." : "No orders found."}</Nothing>}
       <div className="staff-actions">
         <Button disabled={!offset} onClick={() => setOffset(offset - 25)}>{vi ? "Trang trước" : "Previous page"}</Button>
@@ -180,6 +203,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
     return store ? storeName(store, locale) : id;
   };
   const [oldBikeChecked, setOldBikeChecked] = useState(false);
+  const [handingOver, setHandingOver] = useState(false);
   const receivedWith = data?.trade_in?.received_order_id;
   const checkBike = !!data?.trade_in && !receivedWith;
   const pickupStatus = useRef<HTMLParagraphElement>(null);
@@ -205,11 +229,12 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
 
   return <>
     <Link className="back-link" to={from} state={opened}>← {pageName(from, locale)}</Link>
-    <h1>{vi ? "Chi tiết đơn hàng" : "Order details"}</h1>
+    <h1>{vi ? "Chi tiết đơn hàng" : "Order details"} {orderCode(orderId ?? "")}</h1>
     {error ? <p role="alert">{vi ? "Không tìm thấy đơn hàng hoặc bạn không có quyền truy cập." : "Order not found or access denied."}</p>
       : !data ? <Loading locale={locale} /> : <div className="staff-panels">
       <p className="staff-id">{data.id} · {statusLabel(data.cancelled ? "cancelled" : data.state, locale)}{data.demo && ` · ${demoLabel(locale)}`}</p>
       {data.customer_name?.trim() && <p><strong>{data.customer_name}</strong></p>}
+      {data.delivery && <p>{vi ? "Giao đến" : "Deliver to"}: <strong>{data.delivery.address}</strong> · {vi ? "Điện thoại" : "Phone"}: <strong>{data.delivery.phone}</strong></p>}
       {!!data.payment_reviews.length && <p role="alert">{reviewText(data.payment_reviews, locale)}</p>}
       <StaffCash locale={locale} path={path} order={data} missed={trips.seen?.deliveries.some(({ trip }) => trip.state === "failed")} reload={async () => { setData(await request<Order>(path)); setActed((count) => count + 1); }} />
       {data.counter && <CounterAftercare locale={locale} path={path} facts={data.counter} units={data.units} reload={async () => { setData(await request<Order>(path)); }} />}
@@ -219,9 +244,13 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
         </li>)}</ul> : <p>{vi ? "Không có sản phẩm được phân công." : "No assigned items."}</p>}
       </section>
       {data.trade_in && <TradeInPanel credit={data.trade_in} store={storeOf(data.trade_in.store_id)} locale={locale} />}
+      {!!data.checks?.length && <section className="admin-panel"><h2>{vi ? "Đã ghi nhận khi bàn giao" : "Recorded at handover"}</h2>
+        <ul>{data.checks.map((check) => <li key={check.id}><strong>{actions[check.kind][locale]}</strong> · {[check.sku, check.position, check.service, `${vi ? "xe" : "bike"} ${check.bike_unit_id.slice(0, 8)}`].filter(Boolean).join(" · ")}<br />
+          {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(check.recorded_at))} · {check.recorded_by}</li>)}</ul>
+      </section>}
       {data.state === "kept" && data.units.some(u => u.size && (!data.operator_store_id || !u.pickup_store_id || u.pickup_store_id === data.operator_store_id)) && (data.units.some(u => u.size && u.can_hand_over)
         ? <Evidence units={data.units.filter(u => u.can_hand_over)} locale={locale} busy={busy} error={problem} save={body => act("/handover", body)} />
-        : <section className="admin-panel"><h2>{vi ? "Phiếu bàn giao" : "Handover Card"}</h2><p>{data.units.some(u => u.size && unitState(u, data) === "active")
+        : <section className="admin-panel"><h2>{vi ? "Phiếu bàn giao" : "Handover Card"}</h2><p>{data.units.some(u => u.size && ["active", "ready_to_collect"].includes(unitState(u, data)))
           ? vi ? "Chỉ ghi được phiếu bàn giao sau khi khách đã nhận xe." : "You can fill in the handover card once the customer has the bike."
           : vi ? "Không ghi được phiếu bàn giao vì xe đã hủy, đã trả hoặc đang có yêu cầu trả, đổi hàng." : "You cannot fill in the handover card: the bike was cancelled or returned, or has an open return or exchange request."}</p></section>)}
       {data.units.map(unit => unit.owned_bike && <OwnedBikeEvidence key={unit.id} unit={unit} bike={unit.owned_bike}
@@ -251,9 +280,21 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
           {/* "Ready" stays last: it goes away once pressed, and a late second click must not mark the order collected. */}
           {receivedWith && data.cash?.state !== "cash_due" && <ReceivedBike order={receivedWith} locale={locale} />}
           {checkBike && data.cash?.state !== "cash_due" && <label><input type="checkbox" checked={oldBikeChecked} onChange={(event) => setOldBikeChecked(event.target.checked)} /> {vi ? "Khách đã mang xe cũ đến và xe đúng như báo giá" : "The old bike is here and matches the quote"}</label>}
-          {data.cash?.state !== "cash_due" && <WaitButton busy={busy} error={problem} disabled={checkBike && !oldBikeChecked} onClick={() => void act("/collect", checkBike ? { trade_in_confirmed: true } : undefined)}>{vi ? "Xác nhận đã nhận hàng" : "Mark collected"}</WaitButton>}
+          {data.cash?.state !== "cash_due" && <WaitButton busy={busy} error={problem} disabled={checkBike && !oldBikeChecked} onClick={() => setHandingOver(true)}>{vi ? "Xác nhận đã nhận hàng" : "Mark collected"}</WaitButton>}
           {data.pickup.can_mark_ready && <WaitButton busy={busy} error={problem} onClick={() => void act("/ready")}>{vi ? "Báo sẵn sàng" : "Mark ready"}</WaitButton>}
         </div>}
+        <AlertDialog open={handingOver} onOpenChange={setHandingOver}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{vi ? "Khách đã nhận hàng của đơn này?" : "Does the customer have the goods of this order?"}</AlertDialogTitle>
+              <AlertDialogDescription>{vi ? `Đơn ${orderCode(data.id)} được ghi là đã giao cho khách và thời hạn bảo hành bắt đầu tính. Không thể hoàn tác.` : `Order ${orderCode(data.id)} is recorded as handed over and its warranty starts. This cannot be undone.`}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{vi ? "Hủy" : "Cancel"}</AlertDialogCancel>
+              <AlertDialogAction type="button" onClick={() => { setHandingOver(false); void act("/collect", checkBike ? { trade_in_confirmed: true } : undefined); }}>{vi ? "Xác nhận đã nhận hàng" : "Mark collected"}</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         {data.pickup.state === "booked" && checkBike && data.pickup.trade_in_refund_minor != null && <RefuseHandover locale={locale} busy={busy}
           refund={data.pickup.trade_in_refund_minor} visits={data.pickup.trade_in_visits ?? []} currency={data.currency} send={(body) => void act("/trade-in-refusal", body, crypto.randomUUID())} />}
       </section>}

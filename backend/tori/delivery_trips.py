@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 
-from tori.admin_audit import AuditAction, audit_change
+from tori.admin_audit import AuditAction, Changes, audit_change, changed, fields
 from tori.cash import CashAbsence, cash_delivery, parcel_attempt
 from tori.checkout import conflict
 from tori.db import Database
@@ -169,6 +169,11 @@ def skip(trip: DeliveryTrip, now: datetime) -> Moment | None:
             setattr(trip, f"{step}_at", now)
             return step
     return None
+
+
+def step_of(trip: DeliveryTrip) -> Moment | None:
+    reached = [step for step in shares if getattr(trip, f"{step}_at") is not None]
+    return reached[-1] if reached else None
 
 
 class StepView(BaseModel):
@@ -415,6 +420,7 @@ def audit_trip(
     shipment: Shipment,
     action: AuditAction,
     speed: int | None = None,
+    changes: Changes | None = None,
 ) -> None:
     # Whole numbers only: the change log, also that of the release before, reads no text.
     audit_change(
@@ -424,6 +430,8 @@ def audit_trip(
         subject_id=shipment.id,
         store_id=shipment.store_id,
         details={"speed": speed} if speed else None,
+        order_id=shipment.order_id,
+        changes=changes,
     )
 
 
@@ -460,6 +468,7 @@ def steer(
         trip = running(db, shipment, data)
         now = database_time(db)
         settle(trip, now)
+        before = {**fields(trip, "speed", "paused"), "step": step_of(trip)}
         if trip.arrived_at is not None:
             raise conflict("trip_arrived", revision=trip.revision)
         if isinstance(data, TripSpeed):
@@ -470,7 +479,9 @@ def steer(
             trip.paused = data.action == "pause"
         trip.revision += 1
         speed = data.speed if isinstance(data, TripSpeed) else None
-        audit_trip(db, actor.id, shipment, steered[data.action], speed)
+        after = {**fields(trip, "speed", "paused"), "step": step_of(trip)}
+        changes = changed(before, after)
+        audit_trip(db, actor.id, shipment, steered[data.action], speed, changes)
         return delivery_view(db, shipment, trip, now)
 
 

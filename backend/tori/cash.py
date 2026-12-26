@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import Changes, audit_change, changed
 from tori.aftercare import (
     action_digest,
     capture_for_refund,
@@ -241,8 +241,36 @@ def cash_pickup(
             appointment_state=appointment_state,
         )
         save_action(db, order, action_key, digest, result)
-        audit_change(db, actor.id, "cash.pickup", subject_id=order.id)
+        audit_change(
+            db,
+            actor.id,
+            "cash.pickup",
+            subject_id=order.id,
+            store_id=store,
+            order_id=order.id,
+            changes={
+                "state": ["booked", appointment_state],
+                **cash_taken(details),
+            },
+            reason_ref=f"order:{operation}",
+        )
         return result
+
+
+def cash_taken(details: dict[str, str | int]) -> Changes:
+    return (
+        {"amount_vnd": [details["amount_minor"]]} if "amount_minor" in details else {}
+    )
+
+
+def not_taken(
+    shipment: Shipment, data: ParcelAction | DeliveryAction
+) -> dict[str, int | None] | None:
+    """Which step of a parcel that nobody took, and the how-manyth visit."""
+    if isinstance(data, CashCollection):
+        return None
+    absent = data.action == "absent"
+    return {data.action: shipment.cash_delivery_attempts if absent else 1}
 
 
 def parcel_units(
@@ -289,7 +317,16 @@ def not_accepted(
             trip.paused = True
     # The prefix "cash:" lets account deletion remove the reason, also on a card order.
     operation = f"cash:{data.action}:{shipment.id}:{shipment.cash_delivery_attempts}"
-    if data.action == "absent" and shipment.cash_delivery_attempts < 2:
+    missed = data.action == "absent" and shipment.cash_delivery_attempts < 2
+    queue(
+        db,
+        order,
+        "notify_missed" if missed else "notify_not_delivered",
+        f":{shipment.id}",
+        shipment_id=str(shipment.id),
+        action=data.action,
+    )
+    if missed:
         return operation, "shipped"
     for unit, _ in parcel_units(db, order, shipment):
         unit.disposition = "awaiting_receipt"
@@ -366,7 +403,7 @@ def parcel_attempt(
             raise conflict("shipment_not_deliverable", revision=order.revision)
         else:
             operation, status = not_accepted(db, order, shipment, data, now)
-        shipment.status = status
+        before, shipment.status = shipment.status, status
         record(db, order, operation, actor.id, now, details=details)
         result = ParcelView(
             revision=order.revision,
@@ -382,11 +419,10 @@ def parcel_attempt(
             "shipment.miss",
             subject_id=shipment.id,
             store_id=shipment.store_id,
-            details={
-                data.action: shipment.cash_delivery_attempts
-                if data.action == "absent"
-                else 1
-            },
+            details=not_taken(shipment, data),
+            order_id=order.id,
+            changes=changed({"state": before}, {"state": status}),
+            reason_ref=f"order:{operation}",
         )
         return result
 
@@ -447,7 +483,7 @@ def cash_delivery(
             operation, shipment_status = not_accepted(db, order, shipment, data, now)
             if shipment_status == "returning":
                 payment.state = "void"
-        shipment.status = shipment_status
+        before, shipment.status = shipment.status, shipment_status
         record(db, order, operation, actor.id, now, details=details)
         cash = cash_view(order, payment)
         assert cash is not None
@@ -459,7 +495,20 @@ def cash_delivery(
             failed_attempts=shipment.cash_delivery_attempts,
         )
         save_action(db, order, action_key, digest, result)
-        audit_change(db, actor.id, "cash.delivery", subject_id=order.id)
+        audit_change(
+            db,
+            actor.id,
+            "cash.delivery",
+            subject_id=order.id,
+            store_id=shipment.store_id,
+            details=not_taken(shipment, data),
+            order_id=order.id,
+            changes={
+                **changed({"state": before}, {"state": shipment_status}),
+                **cash_taken(details),
+            },
+            reason_ref=f"order:{operation}",
+        )
         return result
 
 
@@ -520,5 +569,13 @@ def cash_refund(
         )
         result = CashRefundView.model_validate(refund)
         save_action(db, order, action_key, digest, result)
-        audit_change(db, actor.id, "cash.refund", subject_id=order.id)
+        audit_change(
+            db,
+            actor.id,
+            "cash.refund",
+            subject_id=order.id,
+            store_id=store,
+            order_id=order.id,
+            changes=cash_taken(details),
+        )
         return result

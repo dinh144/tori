@@ -33,6 +33,7 @@ from tori.models import (
     Refund,
     Service,
     Shipment,
+    User,
     Variant,
     WorkshopDay,
 )
@@ -305,6 +306,11 @@ def test_order_search_and_filters_stay_inside_store_rights(
                     "placed_at",
                     "currency",
                     "total_minor",
+                    "name_en",
+                    "name_vi",
+                    "item_count",
+                    "fulfilment",
+                    "payment_status",
                 }
                 assert client is admin or row["total_minor"] is None
             for order_id, name in ((here, "Nguyễn Văn"), (there, "Trần Thị")):
@@ -319,6 +325,7 @@ def test_order_search_and_filters_stay_inside_store_rights(
         for term in (
             str(here),
             str(here).upper()[:13],
+            str(here).upper()[:8],
             f"  nguyễn văn {mark} ",
             f"AN_{mark}@example",
         ):
@@ -444,6 +451,239 @@ def test_order_date_on_the_list_and_the_customer_page_and_total_for_administrato
         assert shown(buyer, f"/api/orders/{order_id}") == (None, total)
 
 
+def test_accounts_are_found_by_email_and_by_the_name_on_an_order(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    mark = sku[:12]
+    email = sign_in(buyer)
+    order_id = place(sku, stores[0], "kept", name=f"Đặng Ánh {mark}")
+    with Session(database_engine()) as db, db.begin():
+        user = db.scalars(select(User).where(User.email == email)).one()
+        db.get_one(Order, order_id).principal = user.id
+    with TestClient(app, base_url=origin, client=(f"adm-{sku}", 5000)) as admin:
+        staff_login(admin, None)
+
+        def found(q: str) -> list[str]:
+            answer = admin.get("/api/admin/users", params={"q": q})
+            return [row["email"] for row in answer.json()]
+
+        assert found(f"  {email.upper()} ") == found(f"dang anh {mark}") == [email]
+        assert found(f"%{mark}") == []
+
+
+def test_the_staff_list_is_newest_first_on_every_page(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    _, sku, stores = checkout_data
+    mark = sku[:12]
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(Inventory)
+            .where(
+                Inventory.variant_id.in_(select(Variant.id).where(Variant.sku == sku))
+            )
+            .values(on_hand=9)
+        )
+    placed = [
+        place(sku, stores[index % 2], "kept", name=f"Lan {mark}") for index in range(4)
+    ]
+    with Session(database_engine()) as db, db.begin():
+        # Neither a later deadline nor a payment to check moves an old order up.
+        db.get_one(Order, placed[0]).deadline += timedelta(days=9)
+        db.get_one(Payment, placed[1]).review_reason = "unknown_refund"
+        # Two orders of one moment keep one order between the pages.
+        same = db.get_one(Order, placed[3])
+        same.snapshot = {
+            **same.snapshot,
+            "reserved_at": db.get_one(Order, placed[2]).snapshot["reserved_at"],
+        }
+    with TestClient(app, base_url=origin, client=(f"adm-{sku}", 5000)) as admin:
+        staff_login(admin, None)
+        shown = [
+            UUID(row["id"])
+            for offset in (0, 2)
+            for row in admin.get(
+                "/api/admin/orders", params={"q": mark, "limit": 2, "offset": offset}
+            ).json()
+        ]
+    assert shown == [*sorted(placed[2:]), placed[1], placed[0]]
+
+
+def test_a_store_reads_refunded_once_its_whole_part_is_back(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_id = create_paid_split_delivery(buyer, sku, stores, workshop=True)
+    engine = database_engine()
+
+    def refund(units: list[UUID], visit: UUID | None = None) -> None:
+        with Session(engine) as db, db.begin():
+            order = db.get_one(Order, order_id)
+            sale = capture_for_refund(db, order)
+            service = db.get_one(Booking, visit).net_minor if visit else 0
+            goods = [db.get_one(OrderUnit, unit) for unit in units]
+            made = reserve_refund(
+                db,
+                order,
+                sale,
+                uuid4().hex,
+                goods,
+                service_amount=service,
+                booking_id=visit,
+            )
+            assert made is not None
+            made.status = "succeeded"
+
+    with Session(engine) as db, db.begin():
+        first, second = db.scalars(
+            select(OrderUnit.id)
+            .join(Shipment, OrderUnit.shipment_id == Shipment.id)
+            .where(Shipment.order_id == order_id)
+            .order_by(Shipment.store_id)
+        )
+        visit = db.scalars(select(Booking).where(Booking.order_id == order_id)).one()
+        assert visit.store_id == stores[0]
+        assert visit.net_minor > 0
+        visit_id = visit.id
+    with (
+        TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as admin,
+        TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as one,
+        TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as two,
+    ):
+        for client, store in ((admin, None), (one, stores[0]), (two, stores[1])):
+            staff_login(client, store)
+
+        def shown() -> list[str]:
+            return [
+                client.get("/api/admin/orders", params={"q": str(order_id)}).json()[0][
+                    "payment_status"
+                ]
+                for client in (admin, one, two)
+            ]
+
+        refund([first])
+        # The first store still keeps the money for its visit.
+        assert shown() == ["partly_refunded", "partly_refunded", "paid"]
+        refund([], visit_id)
+        assert shown() == ["partly_refunded", "refunded", "paid"]
+        refund([second])
+        # Only the delivery fee, which is no store's, was kept.
+        assert shown() == ["partly_refunded", "refunded", "refunded"]
+
+
+def test_an_old_payment_to_check_is_counted_and_found_behind_newer_orders(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    _, sku, stores = checkout_data
+    mark = sku[:12]
+    old = place(sku, stores[0], "kept", name=f"Lan {mark}")
+    there = place(sku, stores[1], "pending", name=f"Lan {mark}")
+    path = "/api/admin/payment-reviews"
+    with (
+        TestClient(app, base_url=origin, client=(f"adm-{sku}", 5000)) as admin,
+        TestClient(app, base_url=origin, client=(f"one-{sku}", 5000)) as one,
+        TestClient(app, base_url=origin, client=(f"two-{sku}", 5000)) as two,
+    ):
+        assert admin.get(path).status_code == 403
+        staff_login(admin, None)
+        staff_login(one, stores[0])
+        staff_login(two, stores[1])
+
+        def count(client: TestClient, **params: int) -> int:
+            answer = client.get(path, params=params)
+            assert answer.status_code == 200, answer.text
+            number: int = answer.json()["count"]
+            return number
+
+        def found(client: TestClient, **params: str | int) -> list[UUID]:
+            answer = client.get("/api/admin/orders", params=params)
+            assert answer.status_code == 200, answer.text
+            return [UUID(row["id"]) for row in answer.json()]
+
+        # The database keeps the orders of other tests, so count what is new.
+        everywhere, here, elsewhere = count(admin), count(one), count(two)
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(Payment, old).review_reason = "settlement_mismatch"
+            saved = db.get_one(Order, old).snapshot
+            placed = datetime.fromisoformat(saved["reserved_at"])
+            for minutes in range(1, 31):
+                later = (placed + timedelta(minutes=minutes)).isoformat()
+                copy_order(db, old, snapshot={**saved, "reserved_at": later})
+        first = found(admin, q=mark)
+        assert len(first) == 25
+        assert old not in first
+        assert found(admin, q=mark, state="payment_review") == [old]
+        checks: dict[str, str | int] = {"q": mark, "state": "payment_review"}
+        assert found(one, **checks) == [old]
+        assert found(two, **checks) == []
+        assert found(admin, **checks, store_id=stores[1]) == []
+        assert count(admin) == everywhere + 1
+        assert (count(one), count(two)) == (here + 1, elsewhere)
+        assert count(admin, store_id=stores[0]) == here + 1
+        assert count(admin, store_id=stores[1]) == elsewhere
+        assert one.get(path, params={"store_id": stores[1]}).status_code == 404
+
+        # A held refund is one too, only for the store whose items it pays back.
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(Payment, old).review_reason = None
+            order = db.get_one(Order, there)
+            unit = db.scalars(
+                select(OrderUnit).join(OrderLine).where(OrderLine.order_id == there)
+            ).one()
+            amount = db.get_one(Payment, there).expected_minor
+            decide_capture(db, there, uuid4().hex, amount, order.currency)
+            sale = capture_for_refund(db, order)
+            refund = reserve_refund(db, order, sale, uuid4().hex, [unit])
+            assert refund is not None
+            refund.status = "blocked"
+        assert found(one, **checks) == []
+        assert found(two, **checks) == [there]
+        assert (count(one), count(two)) == (here, elsewhere + 1)
+
+
+def test_the_staff_list_says_what_was_bought_and_paid(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    sign_in(buyer)
+    order_id = create_paid_split_delivery(buyer, sku, stores, workshop=True)
+    engine = database_engine()
+    with Session(engine) as db, db.begin():
+        name = db.scalar(select(OrderLine.name).where(OrderLine.order_id == order_id))
+    with (
+        TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as admin,
+        TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as staff,
+    ):
+        staff_login(admin, None)
+        staff_login(staff, stores[0])
+
+        def row(client: TestClient) -> tuple[object, ...]:
+            [found] = client.get(
+                "/api/admin/orders", params={"q": str(order_id)}
+            ).json()
+            return tuple(
+                found[key]
+                for key in ("name_vi", "item_count", "fulfilment", "payment_status")
+            )
+
+        assert row(admin) == (name, 2, "delivery", "paid")
+        # Each store sends one of the two items, and sees only that one.
+        assert row(staff) == (name, 1, "delivery", "paid")
+        for state, status in (("deposit_paid", "deposit_paid"), ("created", "unpaid")):
+            with Session(engine) as db, db.begin():
+                db.get_one(Payment, order_id).state = state
+            assert row(admin)[3] == row(staff)[3] == status
+        with Session(engine) as db, db.begin():
+            db.get_one(Payment, order_id).state = "captured"
+            order = db.get_one(Order, order_id)
+            sale = capture_for_refund(db, order)
+            reserve_refund(db, order, sale, uuid4().hex, [], delivery_fee=1000)
+        # The refund is of no store's item, so only the administrator sees it wait.
+        assert row(admin)[3] == "refund_due"
+        assert row(staff)[3] == "paid"
+
+
 def test_the_account_list_says_which_orders_have_a_bike(
     checkout_data: tuple[TestClient, str, list[int]],
 ) -> None:
@@ -452,6 +692,8 @@ def test_the_account_list_says_which_orders_have_a_bike(
     order_id = create_paid_split_delivery(buyer, sku, stores)
     [row] = buyer.get("/api/me/orders").json()
     assert row["has_bike"] is True
+    page = buyer.get(f"/api/orders/{order_id}").json()
+    assert row["payment_status"] == page["payment_status"] == "paid"
     # Only the line of a bike records a frame size, see handover.cards.
     with Session(database_engine()) as db, db.begin():
         db.execute(

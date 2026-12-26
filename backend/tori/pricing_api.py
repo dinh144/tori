@@ -1,11 +1,11 @@
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import AuditField, audit_change, changed, fields
 from tori.auth import require_origin
 from tori.checkout import conflict
 from tori.db import Database
@@ -76,10 +76,24 @@ def update_policy(
         assert policy is not None
         if policy.revision != data.revision:
             raise conflict("discount_policy_changed", revision=policy.revision)
+        before = fields(policy, "cap_bps")
         policy.cap_bps = data.cap_bps
         policy.revision += 1
-        audit_change(db, actor.id, "discount.policy")
+        audit_change(
+            db,
+            actor.id,
+            "discount.policy",
+            changes=changed(before, fields(policy, "cap_bps")),
+        )
         return PolicyUpdate(cap_bps=policy.cap_bps, revision=policy.revision)
+
+
+def code_terms(row: DiscountCode) -> dict[AuditField, Any]:
+    return {
+        "percent_bps": row.value if row.kind == "percent" else None,
+        "fixed_vnd": row.value if row.kind == "fixed" else None,
+        **fields(row, "stackable", "active", "starts_at", "ends_at"),
+    }
 
 
 def code_view(row: DiscountCode) -> CodeView:
@@ -109,6 +123,7 @@ def update_code(
         db.get(DiscountPolicy, 1, with_for_update=True)
         row = db.get(DiscountCode, code, with_for_update=True)
         revision = row.revision if row is not None else 0
+        before = code_terms(row) if row is not None else None
         if revision != data.revision:
             raise conflict("discount_code_changed", revision=revision)
         if row is None:
@@ -117,5 +132,12 @@ def update_code(
         for field, value in data.model_dump(exclude={"revision"}).items():
             setattr(row, field, value)
         row.revision = revision + 1
-        audit_change(db, actor.id, "discount.code")
+        audit_change(
+            db,
+            actor.id,
+            "discount.code",
+            subject_id=code,
+            target=code,
+            changes=changed(before, code_terms(row)),
+        )
         return code_view(row)

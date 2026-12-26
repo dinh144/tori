@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Literal, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -10,7 +10,16 @@ from sqlalchemy.orm import Session
 
 from tori.accents import fold, folded
 from tori.address import normalize_email
-from tori.admin_audit import AuditAction, audit_change
+from tori.admin_audit import (
+    AuditAction,
+    AuditField,
+    audit_change,
+    changed,
+    fields,
+    named,
+    product_names,
+    reasons,
+)
 from tori.auth import current_user, require_origin
 from tori.catalogue import Kind
 from tori.db import Database
@@ -96,7 +105,14 @@ def create_category(
     if row is None:
         raise HTTPException(409, "Category code already exists")
     result = CategoryView.model_validate(row)
-    audit_change(db, user.id, "category.create", subject_id=row.code)
+    audit_change(
+        db,
+        user.id,
+        "category.create",
+        subject_id=row.code,
+        target=named(row),
+        changes=changed(None, fields(row, "name_vi", "name_en")),
+    )
     db.commit()
     return result
 
@@ -113,9 +129,17 @@ def rename_category(
     code: str, data: CategoryCopy, db: Database, user: Administrator
 ) -> CategoryView:
     row = locked_category(db, code)
+    target, before = named(row), fields(row, "name_vi", "name_en")
     row.name_vi, row.name_en = data.name_vi, data.name_en
     result = CategoryView.model_validate(row)
-    audit_change(db, user.id, "category.rename", subject_id=row.code)
+    audit_change(
+        db,
+        user.id,
+        "category.rename",
+        subject_id=row.code,
+        target=target,
+        changes=changed(before, fields(row, "name_vi", "name_en")),
+    )
     db.commit()
     return result
 
@@ -123,9 +147,17 @@ def rename_category(
 @router.post("/categories/{code}/retire", dependencies=[Depends(require_origin)])
 def retire_category(code: str, db: Database, user: Administrator) -> CategoryView:
     row = locked_category(db, code)
+    was = row.retired
     row.retired = True
     result = CategoryView.model_validate(row)
-    audit_change(db, user.id, "category.retire", subject_id=row.code)
+    audit_change(
+        db,
+        user.id,
+        "category.retire",
+        subject_id=row.code,
+        target=named(row),
+        changes=changed({"retired": was}, {"retired": True}),
+    )
     db.commit()
     return result
 
@@ -149,14 +181,31 @@ class AuditEntry(BaseModel):
     subject_id: str | None
     store_id: int | None
     details: dict[str, int | None] | None
-    # The order of a return or refund, whose subject is only that itself.
+    # The order that the change belongs to.
     order_id: UUID | None = None
     refund: AuditRefund | None = None
+    # The name at the time of the change, in both languages.
+    target: dict[str, str] | None = None
+    # The account whose role changed, by its address of today.
+    person_email: str | None = None
+    # [before, after] or [value]. Empty: nothing had a value. None: not recorded.
+    changes: dict[str, list[JsonValue]] | None = None
+    reason: str | None = None
 
 
 class AuditPage(BaseModel):
     entries: list[AuditEntry]
     next_before: int | None
+
+
+def order_subject(row: AdminAuditEvent) -> UUID | None:
+    """Entries of these kinds have always named the order itself."""
+    if row.subject_id is None or not (
+        row.action.startswith("cash.")
+        or row.action in ("order.collect", "order.handover", "order.ready")
+    ):
+        return None
+    return UUID(row.subject_id)
 
 
 @router.get("/audit")
@@ -199,14 +248,20 @@ def audit_log(
     if before is not None:
         query = query.where(AdminAuditEvent.id < before)
     rows = list(db.scalars(query))
+    people = {
+        row.id: UUID(row.subject_id)
+        for row in rows
+        if row.subject_id and row.action == "role.change"
+    }
     emails = {
         row.id: row.email
         for row in db.execute(
             select(User.id, User.email).where(
-                User.id.in_({entry.actor_id for entry in rows})
+                User.id.in_({entry.actor_id for entry in rows} | {*people.values()})
             )
         )
     }
+    why = reasons(db, rows)
     orders = {
         str(claim_id): order_id
         for claim_id, order_id in db.execute(
@@ -251,7 +306,13 @@ def audit_log(
             AuditEntry.model_validate(row).model_copy(
                 update={
                     "actor_email": emails.get(row.actor_id),
-                    "order_id": orders.get(row.subject_id or ""),
+                    "person_email": emails.get(people[row.id])
+                    if row.id in people
+                    else None,
+                    "order_id": row.order_id
+                    or orders.get(row.subject_id or "")
+                    or order_subject(row),
+                    "reason": why.get(row.id),
                     "refund": refunds.get(row.subject_id or ""),
                 }
             )
@@ -398,6 +459,24 @@ def product(slug: str, db: Database, user: Operator, locale: Locale = "vi") -> P
     return product_view(db, bike, user, locale)
 
 
+def product_facts(db: Session, bike: CatalogueProduct) -> dict[AuditField, Any]:
+    copy = {
+        row.locale: row
+        for row in db.scalars(
+            select(ProductTranslation).where(ProductTranslation.product_id == bike.id)
+        )
+    }
+    vi, en = copy.get("vi"), copy.get("en")
+    return {
+        "name_vi": vi and vi.name,
+        "name_en": en and en.name,
+        "description_vi": vi and vi.description,
+        "description_en": en and en.description,
+        "category": named(db.get_one(ProductCategory, bike.category)),
+        "lifecycle": bike.lifecycle,
+    }
+
+
 @router.patch("/products/{slug}", dependencies=[Depends(require_origin)])
 def edit_product(
     slug: str,
@@ -415,6 +494,7 @@ def edit_product(
         raise HTTPException(404, "Product not found")
     if bike.revision != data.revision:
         raise HTTPException(409, "Product was changed")
+    target, before = product_names(db, bike.id), product_facts(db, bike)
     for language, text in (("vi", data.vi), ("en", data.en)):
         row = db.get(ProductTranslation, (bike.id, language))
         if row is None:
@@ -433,8 +513,15 @@ def edit_product(
     if data.lifecycle is not None:
         bike.lifecycle = data.lifecycle
     bike.revision += 1
-    audit_change(db, user.id, "product.edit", subject_id=bike.id)
     db.flush()
+    audit_change(
+        db,
+        user.id,
+        "product.edit",
+        subject_id=bike.id,
+        target=target,
+        changes=changed(before, product_facts(db, bike)),
+    )
     result = product_view(db, bike, user, locale)
     db.commit()
     return result

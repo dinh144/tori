@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from typing import Annotated, NamedTuple
+from typing import Annotated, Any, NamedTuple
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.admin import Operator
-from tori.admin_audit import audit_change
+from tori.admin_audit import AuditField, audit_change, changed, fields
 from tori.auth import current_user, require_origin
 from tori.db import Database
 from tori.models import (
@@ -143,6 +143,18 @@ def get_rules(db: Database, user: Operator, response: Response) -> list[RuleTerm
     ]
 
 
+def rule_facts(rule: RewardRule) -> dict[AuditField, Any]:
+    return fields(
+        rule,
+        "earn_vnd",
+        "redeem_vnd",
+        "min_points",
+        "max_percent",
+        "max_vnd",
+        "expires_days",
+    )
+
+
 @router.post(
     "/admin/reward-rules", dependencies=[Depends(require_origin)], status_code=201
 )
@@ -150,7 +162,8 @@ def publish_rule(data: RuleTerms, db: Database, user: Operator) -> RuleTerms:
     if user.role != "admin":
         raise HTTPException(403, "Administrator access required")
     db.execute(text("LOCK TABLE reward_rules IN SHARE ROW EXCLUSIVE MODE"))
-    if rule_view(active_rule(db)).revision != data.revision:
+    current = active_rule(db)
+    if rule_view(current).revision != data.revision:
         raise reward_conflict("reward_rule_changed")
     rule = RewardRule(
         version=data.revision + 1,
@@ -158,7 +171,13 @@ def publish_rule(data: RuleTerms, db: Database, user: Operator) -> RuleTerms:
         **data.model_dump(exclude={"revision"}),
     )
     db.add(rule)
-    audit_change(db, user.id, "reward.rule", subject_id=rule.version)
+    audit_change(
+        db,
+        user.id,
+        "reward.rule",
+        subject_id=rule.version,
+        changes=changed(rule_facts(current) if current else None, rule_facts(rule)),
+    )
     result = rule_view(rule)
     db.commit()
     return result

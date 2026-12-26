@@ -28,7 +28,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
     await page.goto("/admin");
     const fitsViewport = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
-    const order = page.getByRole("link", { name: new RegExp(orderId) });
+    const order = page.getByRole("link", { name: "FC9AA5B0" });
     await expect(order).toContainText("Cần kiểm tra thanh toán: Khách đang khiếu nại khoản thanh toán");
     await order.focus();
     await order.press("Enter");
@@ -77,7 +77,7 @@ for (const { locale, headline, refunds, reason } of [
       refunds: [{ amount_minor: 14_790_000, status: "needs_review", includes_delivery_fee: false }, { amount_minor: 50_000, status: "succeeded", includes_delivery_fee: true }],
     } }));
     await page.goto("/admin/orders");
-    const order = page.getByRole("link", { name: new RegExp(orderId) });
+    const order = page.getByRole("link", { name: "FC9AA5B0" });
     await expect(order).toContainText(headline);
     await order.click();
     await expect(page.getByText(`${orderId} · ${headline}`)).toBeVisible();
@@ -191,7 +191,7 @@ test("staff announce a pickup order and its customer sees that it is ready", asy
     const signedIn = await desk.request.post("/api/auth/login", { headers, data: { email: "aftercare-staff@example.test", password: "aftercare-fixture" } });
     expect(signedIn.status(), await signedIn.text()).toBe(200);
     await desk.goto("/admin/orders");
-    const row = desk.getByRole("link", { name: new RegExp(order) });
+    const row = desk.getByRole("link", { name: order.slice(0, 8).toUpperCase() });
     await expect(row).toContainText("Nguyễn Thị Ngọc Ánh");
     await painted(desk);
     await desk.screenshot({ path: info.outputPath("list.png") });
@@ -260,6 +260,44 @@ test("a refused role grant says what to do next", async ({ page }) => {
   }
 });
 
+for (const [locale, notice, show, status] of [
+  ["vi", "2 đơn cần kiểm tra thanh toán.", "Xem các đơn này", "Trạng thái"],
+  ["en", "2 orders have a payment that needs review.", "Show these orders", "Status"],
+] as const) {
+  test(`${locale}: the order list says how many payments need review and shows them`, async ({ page }) => {
+    const asked: string[] = [];
+    let count = 2;
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+    await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }, { id: 2, name_vi: "Huế", name_en: "Hue" }] }));
+    await page.route((url) => url.pathname === "/api/admin/payment-reviews", (route) => route.fulfill({ json: { count: new URL(route.request().url()).searchParams.get("store_id") === "2" ? 0 : count } }));
+    await page.route((url) => url.pathname === "/api/admin/orders", (route) => {
+      asked.push(new URL(route.request().url()).searchParams.toString());
+      return route.fulfill({ json: [{ id: orderId, state: "kept", payment_reviews: [], currency: "VND" }] });
+    });
+    await page.goto("/admin/orders");
+    const note = page.getByRole("note").filter({ hasText: notice });
+    await expect(note).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    const search = page.getByRole("searchbox");
+    await search.fill("Lan");
+    await search.press("Enter");
+    await expect.poll(() => asked.at(-1)).toBe("offset=0&q=Lan");
+    await note.getByRole("button", { name: show }).click();
+    await expect.poll(() => asked.at(-1)).toBe("offset=0&state=payment_review");
+    await expect(search).toHaveValue("");
+    await expect(page.getByRole("combobox", { name: status })).toHaveValue("payment_review");
+    // The number follows the store of the list, and none is no notice.
+    await page.getByRole("combobox", { name: locale === "vi" ? "Cửa hàng" : "Store" }).selectOption("2");
+    await expect.poll(() => asked.at(-1)).toBe("offset=0&state=payment_review&store_id=2");
+    await expect(note).toHaveCount(0);
+    count = 0;
+    await page.reload();
+    await expect(page.locator(".staff-list li")).toHaveCount(1);
+    await expect(page.getByRole("note")).toHaveCount(0);
+  });
+}
+
 test("the order list shows the day in Vietnam, and the total where the server gives it", async ({ page }) => {
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
   await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
@@ -277,6 +315,47 @@ test("the order list shows the day in Vietnam, and the total where the server gi
   await expect(rows.nth(2)).not.toContainText(/Invalid|null|·/);
 });
 
+for (const [locale, text] of [
+  ["vi", ["Giant Escape 3 và 2 món khác", "Đã xác nhận · Đã đặt cọc · Nhận tại cửa hàng", "Bảo dưỡng", "Đã hủy · Chờ hoàn tiền · Giao hàng"]],
+  ["en", ["Giant Escape 3 and 2 more", "confirmed · Deposit paid · Pickup", "Tune-up", "cancelled · Refund due · Delivery"]],
+] as const) test(`the order list says what was bought, what is paid and how it is handed over in ${locale}`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [] }));
+  const row = { state: "kept", payment_reviews: [], customer_name: "Bình", currency: "VND", placed_at: "2026-12-24T17:30:00Z", total_minor: 1234000 };
+  await page.route((url) => url.pathname === "/api/admin/orders", (route) => route.fulfill({ json: [
+    { ...row, id: orderId, name_vi: "Giant Escape 3", name_en: "Giant Escape 3", item_count: 3, payment_status: "deposit_paid", fulfilment: "pickup" },
+    { ...row, id: "second", cancelled: true, name_vi: "Bảo dưỡng", name_en: "Tune-up", item_count: 1, payment_status: "refund_due", fulfilment: "delivery" },
+  ] }));
+  await page.goto("/admin/orders");
+  const rows = page.locator(".staff-list li");
+  for (const part of text.slice(0, 2)) await expect(rows.nth(0)).toContainText(part);
+  for (const part of text.slice(2)) await expect(rows.nth(1)).toContainText(part);
+  await expect(rows.nth(1)).not.toContainText(/món khác|more/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+for (const locale of ["vi", "en"]) test(`the accounts are searched on the server in ${locale}`, async ({ page }) => {
+  const asked: (string | null)[] = [];
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [] }));
+  await page.route((url) => url.pathname === "/api/admin/users", (route) => {
+    const q = new URL(route.request().url()).searchParams.get("q");
+    asked.push(q);
+    return route.fulfill({ json: q === "nobody" ? [] : [{ id: orderId, email: "employee@example.test", role: "customer", store_id: null, active: true }] });
+  });
+  await page.goto("/admin/users");
+  const search = page.getByRole("searchbox", { name: locale === "vi" ? "Tìm theo email hoặc tên trên đơn hàng" : "Search by email or by the name on an order" });
+  await search.fill("Nguyễn & Ánh");
+  await search.press("Enter");
+  await expect.poll(() => asked.at(-1)).toBe("Nguyễn & Ánh");
+  await expect(page.getByRole("heading", { name: "employee@example.test" })).toBeVisible();
+  await search.fill("nobody");
+  await search.press("Enter");
+  await expect(page.getByText(locale === "vi" ? "Không tìm thấy người dùng." : "No users found.")).toBeVisible();
+});
+
 test("the buttons of a full support queue show all of their text", async ({ page }) => {
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
   const threads = Array.from({ length: 6 }, (_, index) => ({ id: `${index}0000000-0000-4000-8000-000000000000`, created_at: "2026-12-24T03:05:00Z", assigned: false, closed: false, position: index + 1 }));
@@ -287,4 +366,76 @@ test("the buttons of a full support queue show all of their text", async ({ page
   const buttons = page.locator(".support-layout aside button");
   await expect(buttons).toHaveCount(6);
   expect(await buttons.evaluateAll((all) => all.filter((button) => button.scrollHeight > button.clientHeight).length)).toBe(0);
+});
+
+test("the order list keeps its words whole on a tablet", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/admin/payment-reviews*", (route) => route.fulfill({ json: { count: 0 } }));
+  await page.route((url) => url.pathname === "/api/admin/orders", (route) => route.fulfill({ json: [{
+    id: orderId, state: "kept", cancelled: true, payment_reviews: [], customer_name: "Nguyễn Thị Thanh Bình", currency: "VND", placed_at: "2026-12-24T17:30:00Z", total_minor: 20_650_000,
+    name_vi: "Giant Escape 3 màu xanh", name_en: "Giant Escape 3 blue", item_count: 3, payment_status: "refund_due", fulfilment: "delivery",
+  }] }));
+  await page.goto("/admin/orders");
+  const name = page.locator(".staff-list li strong").first();
+  for (const width of [700, 768, 850, 950, 1024, 1100, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    // At most two lines: a name column of a few letters needs many more.
+    expect(await name.evaluate((node) => node.getClientRects().length), `lines at ${width}`).toBeLessThanOrEqual(2);
+  }
+});
+
+for (const [locale, record, texts] of [
+  ["vi", "Ghi nhận", { stock_changed: "đồng nghiệp vừa ghi nhận", stock_outside_bounds: "không thể bớt nhiều hơn", invalid_stock_delta: "nhập hàng cần số lớn hơn 0" }],
+  ["en", "Record", { stock_changed: "a colleague may have just recorded", stock_outside_bounds: "cannot take away more", invalid_stock_delta: "needs a number above 0" }],
+] as const) test(`each stock refusal says what to correct in ${locale}`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
+  let code = "";
+  await page.route((url) => url.pathname === "/api/admin/stock/1", (route) => route.request().method() === "POST"
+    ? route.fulfill({ status: code === "invalid_stock_delta" ? 422 : 409, json: { detail: { code } } })
+    : route.fulfill({ json: [{ sku: "BIKE-1", lot: "A", on_hand: 3, held: 1, available: 2, revision: 4, name: "Bike" }] }));
+  await page.goto("/admin/stock");
+  const row = page.locator("form", { has: page.locator("select[name=action]") });
+  for (const [answer, text] of Object.entries(texts)) {
+    code = answer;
+    await row.locator("[name=delta]").fill("-2");
+    await row.locator("[name=reason]").fill("Count");
+    await row.getByRole("button", { name: record }).click();
+    await expect(page.getByRole("alert").filter({ hasText: text })).toBeVisible();
+  }
+});
+
+for (const [locale, title, row] of [
+  ["vi", "Đã ghi nhận khi bàn giao", /Kiểm tra xe · BIKE-1 · xe aaaaaaaa.*08:05.*mai@example\.test/],
+  ["en", "Recorded at handover", /Inspection · BIKE-1 · bike aaaaaaaa.*8:05 AM.*mai@example\.test/],
+] as const) test(`an order lists its saved handover checks in ${locale}`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+  await page.route("**/api/admin/orders/order", (route) => route.fulfill({ json: {
+    id: "order", state: "kept", payment_reviews: [], operator_store_id: 1, transfers: [], returns: [], shipments: [], pickup: null, units: [],
+    checks: [{ id: 1, recorded_at: "2030-01-03T01:05:00Z", recorded_by: "mai@example.test", bike_unit_id: "aaaaaaaa-0000", kind: "inspection", sku: "BIKE-1", position: null, service: null }],
+  } }));
+  await page.goto("/admin/orders/order");
+  await expect(page.locator("section", { has: page.getByRole("heading", { name: title }) }).last().getByRole("listitem")).toHaveText(row);
+});
+
+test("the notice at the foot of a staff page stands clear of the side menu", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [] }));
+  await page.route((url) => url.pathname === "/api/admin/users", (route) => route.fulfill({ json: Array.from({ length: 25 }, (_, index) => ({ id: `user-${index}`, email: `employee${index}@example.test`, role: "customer", store_id: null, active: true })) }));
+  await page.goto("/admin/users");
+  await expect(page.getByText("employee24@example.test")).toBeVisible();
+  for (const [width, height] of [[1440, 900], [900, 700], [1280, 500], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const covered = await page.locator(".site-footer p").evaluateAll((notes) => notes.map((note) => {
+      const words = document.createRange();
+      words.selectNodeContents(note);
+      const first = words.getClientRects()[0];
+      return !note.contains(document.elementFromPoint(first.left + 2, first.top + first.height / 2));
+    }));
+    expect(covered, `${width} by ${height}`).not.toContain(true);
+  }
 });

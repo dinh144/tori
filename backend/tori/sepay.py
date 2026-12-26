@@ -332,4 +332,17 @@ def close_transfer(
         if row.outcome != "unmatched":
             raise conflict("bank_transfer_closed")
         row.outcome, row.content = data.outcome, None
-        audit_change(db, actor.id, "bank_transfer.close", subject_id=row.id)
+        audit_change(
+            db,
+            actor.id,
+            "bank_transfer.close",
+            subject_id=row.id,
+            # "returned" alone is what a parcel does in the log.
+            changes={
+                "amount_vnd": [row.amount_minor],
+                "state": [
+                    "unmatched",
+                    "returned_to_payer" if row.outcome == "returned" else row.outcome,
+                ],
+            },
+        )

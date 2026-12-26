@@ -38,7 +38,7 @@ export function Bikes({ locale }: { locale: Locale }) {
           <div className="eyebrow">{vi ? "Đã nhận" : "Received"} · {date(card.received_at)}</div>
           <h2>{card.name}</h2>
           <p>{[card.sku, `#${card.ordinal}`, optionText({ size: card.size, finish: card.finish }, locale)].filter(Boolean).join(" · ")}</p>
-          <p>{vi ? "Phiên bản" : "Revision"} {card.revision ?? "—"} · {vi ? "Lô" : "Lot"} {card.lot === "unverified" ? "—" : card.lot}</p>
+          {card.lot && card.lot !== "unverified" && <p>{card.revision != null && `${vi ? "Phiên bản" : "Revision"} ${card.revision} · `}{vi ? "Lô" : "Lot"} {card.lot}</p>}
           <p>{vi ? "Số khung" : "Frame serial"}: {card.serial ?? (vi ? "chưa ghi nhận" : "not recorded")}</p>
           {due && <NextService due={due} locale={locale} />}
           {active && service.error && <p role="alert">{vi ? "Không tải được ngày bảo dưỡng tới." : "Could not load the next service date."}</p>}

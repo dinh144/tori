@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete, func, or_, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -16,19 +16,26 @@ from tori.auth import count_attempt
 from tori.checkout import conflict, lock_login_user
 from tori.db import Database, LongDatabase
 from tori.fulfilment import mutation, owner_order, staff_user
-from tori.models import Order, OrderClaim, OrderUnit, ReturnClaim, ReturnPhoto
+from tori.models import (
+    Order,
+    OrderClaim,
+    OrderUnit,
+    ReturnClaim,
+    ReturnPhoto,
+    WarrantyRequest,
+)
 from tori.order_access import lock_photo_limit
 from tori.orders import lock_units
 from tori.product_photos import read_body, reencode
 from tori.rates import database_time
-from tori.staff_desk import claim_scope
+from tori.staff_desk import claim_scope, warranty_scope
 
 router = APIRouter()
 # Per person in `kept_for`, files that could not be read included.
 max_uploads = 20
 # There is one decoder: nobody may keep it busy with a loop. A request takes 3 photos.
 uploads_per_minute = 6
-# A photo that no return request uses is removed after this time.
+# A photo that no request uses is removed after this time.
 kept_for = timedelta(hours=24)
 
 
@@ -56,7 +63,7 @@ def start_upload(db: Session, order_id: UUID, request: Request) -> UUID:
 
 
 def count_upload(db: Session, owner_id: UUID) -> datetime:
-    """Every photo of a person counts, for returns and trade-ins alike."""
+    """Every photo of a person counts, for returns, warranty and trade-ins alike."""
     # The caller may hold one order, but the limit covers all of the person.
     lock_photo_limit(db, owner_id)
     now = database_time(db)
@@ -147,15 +154,23 @@ def staff_photo(
 ) -> Response:
     with db.begin():
         actor = staff_user(request, db)
-        query = (
-            select(ReturnPhoto.content)
-            .join(ReturnClaim, ReturnClaim.id == ReturnPhoto.claim_id)
-            .join(OrderUnit, OrderUnit.id == ReturnClaim.unit_id)
-            .where(ReturnPhoto.id == photo_id, ReturnPhoto.order_id == order_id)
-        )
+        claims = select(ReturnClaim.id).join(OrderUnit)
+        warranties = select(WarrantyRequest.id).join(OrderUnit)
         if actor.store_id is not None:
-            query = query.where(claim_scope(actor.store_id))
-        return photo_response(db.scalar(query))
+            claims = claims.where(claim_scope(actor.store_id))
+            warranties = warranties.where(warranty_scope(actor.store_id))
+        return photo_response(
+            db.scalar(
+                select(ReturnPhoto.content).where(
+                    ReturnPhoto.id == photo_id,
+                    ReturnPhoto.order_id == order_id,
+                    or_(
+                        ReturnPhoto.claim_id.in_(claims),
+                        ReturnPhoto.warranty_id.in_(warranties),
+                    ),
+                )
+            )
+        )
 
 
 def drop_left_photos(engine: Engine) -> None:
@@ -164,6 +179,7 @@ def drop_left_photos(engine: Engine) -> None:
             delete(ReturnPhoto).where(
                 ReturnPhoto.claim_id.is_(None),
                 ReturnPhoto.trade_in_id.is_(None),
+                ReturnPhoto.warranty_id.is_(None),
                 ReturnPhoto.created_at < func.clock_timestamp() - kept_for,
             )
         )

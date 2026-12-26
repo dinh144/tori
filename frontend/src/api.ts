@@ -189,6 +189,9 @@ export function formatPrice(minorUnits: number, locale: Locale, currency: Curren
   }).format(units);
 }
 
+/** The order code people say and type: the staff search finds it. */
+export const orderCode = (id: string) => id.slice(0, 8).toUpperCase();
+
 /** The demo history has no tracking numbers and says so in their place, in Vietnamese. */
 export const trackingText = (tracking: string, locale: Locale) => locale === "en" && tracking === "Dữ liệu demo" ? "Demo data" : tracking;
 

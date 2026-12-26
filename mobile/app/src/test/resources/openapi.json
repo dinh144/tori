@@ -265,6 +265,9 @@
         "order_id": {
           "type": "string"
         },
+        "payment_status": {
+          "type": "string"
+        },
         "placed_at": {
           "anyOf": [
             {
@@ -286,6 +289,7 @@
         "order_id",
         "state",
         "cancelled",
+        "payment_status",
         "has_bike",
         "placed_at",
         "name_en",
@@ -1094,6 +1098,21 @@
       ],
       "type": "object"
     },
+    "DeliveryContact": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "phone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "phone"
+      ],
+      "type": "object"
+    },
     "DeliveryEstimate": {
       "properties": {
         "basis": {
@@ -1462,6 +1481,9 @@
             }
           ]
         },
+        "bring_old_bike": {
+          "type": "boolean"
+        },
         "can_book": {
           "type": "boolean"
         },
@@ -1478,11 +1500,31 @@
             }
           ]
         },
+        "collect_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "currency": {
           "type": "string"
         },
         "deadline": {
           "type": "string"
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeliveryContact"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "deposit_minor": {
           "type": "integer"
@@ -1624,7 +1666,9 @@
         "offer_points",
         "trade_in_minor",
         "trade_in_refusal",
+        "bring_old_bike",
         "refunds",
+        "delivery",
         "shipments",
         "transfers",
         "lines",
@@ -1867,6 +1911,12 @@
             }
           ]
         },
+        "photos": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "requested_at": {
           "type": "string"
         },
@@ -2041,8 +2091,8 @@
         }
       },
       "required": [
-        "usd_rate",
         "services",
+        "usd_rate",
         "stores"
       ],
       "type": "object"
@@ -2721,6 +2771,19 @@
       "properties": {
         "fault": {
           "type": "string"
+        },
+        "photo_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "unit_id": {
           "type": "string"

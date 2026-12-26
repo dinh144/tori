@@ -153,8 +153,8 @@ export const depositInstead = (locale: Locale) => locale === "vi"
 
 export function DepositRule({ locale, limit }: { locale: Locale; limit: number }) {
   const amount = formatPrice(limit, locale, "VND");
-  return <>{locale === "vi" ? `Đơn trên ${amount}: đặt cọc 10% qua mạng, chỉ nhận tại cửa hàng, giữ hàng 7 ngày.`
-    : `Orders above ${amount}: 10% deposit online in Vietnamese dong, store pickup only, goods held 7 days.`}</>;
+  return <>{locale === "vi" ? `Đơn trên ${amount}: trả qua mạng thì đặt cọc 10% bằng thẻ, hàng được giữ 7 ngày; trả tiền mặt, nếu bước Kiểm tra đơn có cách này, thì trả tại cửa hàng. Chỉ nhận tại cửa hàng.`
+    : `Orders above ${amount}: paying online takes a 10% deposit in Vietnamese dong and holds the goods for 7 days; cash, if the Review step offers it, is paid at the store. Store pickup only.`}</>;
 }
 
 export const pickupOnlyNames = (cart: Cart, locale: Locale) => cart.lines.filter((line) => line.weight_grams === null).map((line) => lineName(line, locale));

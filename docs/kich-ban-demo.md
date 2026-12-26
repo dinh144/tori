@@ -75,7 +75,7 @@ Dự phòng:
 1. Mở `/admin/orders`. Gõ `0900000000` vào ô tìm, bấm **Tìm**.
 2. Bấm dòng có tên **Khách Demo** nằm **dưới** ô tìm. Các liên kết phía trên là yêu cầu bảo hành của đơn khác.
 3. Bấm **Báo sẵn sàng**. Trạng thái đổi thành "Sẵn sàng để nhận".
-4. Bấm **Đã thu 1.071.000 ₫**, đọc to câu hỏi xác nhận, bấm **Đã thu 1.071.000 ₫** trong hộp thoại.
+4. Bấm **Thu 1.071.000 ₫ tiền mặt**, đọc to câu hỏi xác nhận, bấm **Đã thu 1.071.000 ₫** trong hộp thoại.
 5. Người xem thấy: "Đã thu 1.071.000 ₫ tiền mặt." và món hàng "Đã nhận hàng".
 
 Nói thêm: nhân viên chỉ thấy cửa hàng của mình, và không có menu Doanh thu hay Người dùng.

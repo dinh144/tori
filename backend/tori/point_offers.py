@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.admin import Administrator
-from tori.admin_audit import audit_change
+from tori.admin_audit import AuditField, audit_change, changed, fields, named
 from tori.auth import current_user, require_origin
 from tori.db import Database
 from tori.models import (
@@ -133,13 +133,32 @@ def save_offer(
         raise offer_conflict("point_offer_above_minimum", limit=minimum // worth)
     if (offer.used_points or 0) > data.budget_points:
         raise offer_conflict("point_offer_budget_used", used=offer.used_points)
+    terms: tuple[AuditField, ...] = (
+        "after_days",
+        "min_vnd",
+        "points",
+        "budget_points",
+        "starts_at",
+        "ends_at",
+        "active",
+    )
+    before = fields(offer, *terms) if offer.id is not None else None
     for field, value in data.model_dump(exclude={"revision"}).items():
         setattr(offer, field, value)
     offer.revision = data.revision + 1
     db.add(offer)
     db.flush()
     db.refresh(offer)
-    audit_change(db, actor.id, "reward.offer", subject_id=offer.id)
+    audit_change(
+        db,
+        actor.id,
+        "reward.offer",
+        subject_id=offer.id,
+        target=named(db.get_one(Service, offer.service_code))
+        if offer.service_code
+        else None,
+        changes=changed(before, fields(offer, *terms)),
+    )
     result = OfferView.model_validate(offer)
     db.commit()
     return result

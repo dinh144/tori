@@ -1,0 +1,74 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+
+import { fields, happened, kinds, pieces } from "./change-log-words";
+
+const server = (file) => readFileSync(new URL(`../../backend/tori/${file}`, import.meta.url), "utf8");
+const names = (type) => [...server("admin_audit.py").match(new RegExp(`^${type} = Literal\\[([^\\]]*)\\]`, "m"))[1].matchAll(/^ +"([\w.]+)",/gm)].map(([, name]) => name);
+const entry = { actor_email: "an@example.test", action: "stock.adjust", store_id: 1, target: { vi: "Xe A (A-1)", en: "Bike A (A-1)" }, changes: { on_hand: [17, 15], lot: ["L1"] }, reason: "Đếm lại" };
+const plain = (text) => text.replace(/[\u00a0\u202f]/g, " ");
+const say = (change, locale = "vi") => plain(happened({ ...entry, reason: null, ...change }, locale));
+
+test("every kind of change has a name and a sentence in both languages", () => {
+  const known = names("AuditAction");
+  expect(known.length).toBeGreaterThan(60);
+  expect(known.filter((kind) => ![0, 1].every((at) => kinds[kind]?.name[at] && kinds[kind].says[at]))).toEqual([]);
+  expect(Object.keys(kinds).filter((kind) => !known.includes(kind))).toEqual([]);
+});
+
+test("every value the log keeps has words in both languages", () => {
+  const known = names("AuditField");
+  expect(known.length).toBeGreaterThan(60);
+  expect(known.filter((field) => ![0, 1].every((at) => fields[field]?.words[at]))).toEqual([]);
+  expect(Object.keys(fields).filter((field) => !known.includes(field))).toEqual([]);
+});
+
+test("every state of the log has its own words", () => {
+  const states = ["draft", "published", "archived", "cancelled_by_shop", "cancelled_by_customer", "checked_in", "no_show", "corrected", "completed", "ready_to_collect",
+    "accepted", "refused", "sent_to_brand", "repaired", "requested", "approved", "rejected", "received", "exchanged", "due", "blocked", "needs_review", "succeeded", "preparing", "shipped", "delivered", "returning", "returned", "in_transit", "arrived"];
+  for (const locale of ["vi", "en"]) for (const state of states) {
+    const text = say({ action: "booking.action", changes: { state: ["booked", state] } }, locale);
+    expect(text).not.toMatch(/_/);
+    if (locale === "vi") expect(text).not.toContain(`thành ${state}`);
+  }
+});
+
+test("a change reads as a sentence with names, both values and the reason", () => {
+  expect(plain(happened(entry, "vi"))).toBe("an@example.test đã điều chỉnh tồn kho của Xe A (A-1): số lượng từ 17 thành 15; lô L1. Lý do: Đếm lại");
+  expect(plain(happened(entry, "en"))).toBe("an@example.test adjusted the stock of Bike A (A-1): quantity from 17 to 15; lot L1. Reason: Đếm lại");
+});
+
+test("values are written the way the shop writes them", () => {
+  expect(say({ action: "service.edit", changes: { price_vnd: [90000, 120000], active: [true, false] } })).toContain("giá từ 90.000 ₫ thành 120.000 ₫; trạng thái từ đang dùng thành ngừng dùng");
+  expect(say({ action: "discount.policy", target: null, changes: { cap_bps: [1500, 2000] } }, "en")).toBe("an@example.test changed the discount limit: limit from 15% to 20%.");
+  expect(say({ action: "assistant.setting", target: null, changes: { daily_nanodollars: [7e9, null] } }, "en")).toContain("daily limit from US$7 to no limit");
+  expect(say({ action: "support.hours", target: null, changes: { monday: ["08:00–17:00", null], holidays: [{ "2027-01-01": null }, { "2027-01-01": null, "2027-02-06": "09:00–12:00" }] } }, "en"))
+    .toBe("an@example.test changed the support hours: Monday from 08:00–17:00 to closed; hours on Feb 6, 2027 from as usual to 09:00–12:00.");
+  expect(say({ action: "workshop.day", target: null, changes: { day: ["2027-02-03"], intervals: [["08:00–12:00"], []] } }, "en")).toContain("day Feb 3, 2027; hours from 08:00–12:00 to closed");
+  expect(say({ action: "delivery.coverage", changes: { service_days: [[0, 2], [0, 2, 6]] } }, "vi")).toContain("ngày giao từ thứ Hai, thứ Tư thành thứ Hai, thứ Tư, Chủ nhật");
+  expect(say({ action: "pickup.slot", target: null, changes: { starts_at: ["2027-02-03T02:00:00+00:00"] } }, "en")).toContain("9:00 AM");
+  expect(say({ action: "role.change", target: null, person_email: "binh@example.test", changes: { role: ["customer", "staff"], store: [null, { vi: "Hà Nội", en: "Hanoi" }] } }, "en"))
+    .toBe("an@example.test changed the role of binh@example.test: role from customer to staff; store from none to Hanoi.");
+});
+
+test("a deleted account is not named again, by its address or its reason", () => {
+  const gone = "deleted-fc9aa5b0-6da9-4daf-8a83-56dace17bf45@deleted.invalid";
+  const text = say({ action: "role.change", actor_email: gone, target: null, person_email: gone, changes: { role: ["staff", "customer"] }, reason: "[deleted]" }, "en");
+  expect(text).toBe("a deleted account changed the role of a deleted account: role from staff to customer. The reason was removed with the account.");
+});
+
+test("an older entry stays a sentence and claims no values", () => {
+  expect(say({ action: "discount.policy", target: null, changes: null })).toBe("an@example.test đã đổi giới hạn giảm giá.");
+  expect(say({ action: "product.edit", target: null, changes: null }, "en")).toBe("an@example.test edited a product.");
+  expect(say({ action: "future.action", target: null, changes: { odd: [1, 2] } }, "en")).toBe("an@example.test: future.action.");
+});
+
+test("a text in the other language says so, and the sentence stays whole", () => {
+  const change = { ...entry, action: "launch.create", target: { vi: "Áo mưa", en: "Rain cape" }, changes: { name_en: ["Rain cape"], name_vi: ["Áo mưa"], intro_vi: ["Che cả người", "Che xe"] } };
+  for (const [locale, foreign] of [["en", ["“Áo mưa”", "“Che cả người”", "“Che xe”"]], ["vi", ["“Rain cape”"]]]) {
+    const parts = pieces(change, locale);
+    expect(parts.map(({ text }) => text).join("")).toBe(happened(change, locale));
+    expect(parts.filter(({ lang }) => lang).map(({ text }) => text)).toEqual(foreign);
+    expect(parts.at(-1)).toEqual({ text: "Đếm lại" });
+  }
+});

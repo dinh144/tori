@@ -10,5 +10,5 @@ test.each([
 
 test.each([
   ["170", 170], ["172.5", 172.5], ["1.7", 170], ["1,7", 170], ["1.75", 175], ["1m70", 170], ["1M7", 170], ["1m05", 105], ["1 m 70 cm", 170], ["1.7 m", 170], ["170 cm", 170], ["120", 120],
-  ["", undefined], ["0", undefined], ["tall", undefined], ["-170", undefined], ["1m700", undefined], ["1.7.0", undefined],
+  ["", undefined], ["0", undefined], ["tall", undefined], ["-170", undefined], ["1m700", undefined], ["1.7.0", undefined], ["5.7", undefined], ["5,7", undefined],
 ])("the height %j reads as %j", (typed, height) => expect(readHeight(typed)).toBe(height));

@@ -33,8 +33,8 @@ export function faq(locale: Locale): { question: string; answer: string; links: 
     {
       question: vi ? `Đơn trên ${dong(rules.card_maximum_vnd)} trả thế nào?` : `How do I pay for an order above ${dong(rules.card_maximum_vnd)}?`,
       answer: vi
-        ? `Bạn đặt cọc ${rules.deposit_percent}% bằng thẻ và trả phần còn lại tại cửa hàng. Cách này dành cho đơn tính bằng VND, nhận tại cửa hàng có sẵn hàng và không có dịch vụ xưởng. Cửa hàng giữ hàng ${rules.deposit_hold_days} ngày từ khi bạn trả cọc. Nếu đơn bị hủy hoặc quá hạn trước khi nhận hàng, bạn được hoàn toàn bộ tiền cọc.`
-        : `You pay a ${rules.deposit_percent}% deposit by card and the rest at the store. This is for orders in VND, picked up at a store that has the goods, without workshop services. The store holds the goods for ${rules.deposit_hold_days} days after you pay the deposit. If the order is cancelled or expires before pickup, you get the whole deposit back.`,
+        ? `Trả qua mạng thì bạn đặt cọc ${rules.deposit_percent}% bằng thẻ và trả phần còn lại tại cửa hàng. Cách này dành cho đơn tính bằng VND, nhận tại cửa hàng có sẵn hàng và không có dịch vụ xưởng. Cửa hàng giữ hàng ${rules.deposit_hold_days} ngày từ khi bạn trả cọc. Nếu đơn bị hủy hoặc quá hạn trước khi nhận hàng, bạn được hoàn toàn bộ tiền cọc. Khi cửa hàng bật trả tiền mặt và bạn chọn cách này, bạn trả tại cửa hàng và không cần đặt cọc.`
+        : `To pay online, you pay a ${rules.deposit_percent}% deposit by card and the rest at the store. This is for orders in VND, picked up at a store that has the goods, without workshop services. The store holds the goods for ${rules.deposit_hold_days} days after you pay the deposit. If the order is cancelled or expires before pickup, you get the whole deposit back. When the shop accepts cash and you choose it, you pay at the store without a deposit.`,
       links: [terms],
     },
     {

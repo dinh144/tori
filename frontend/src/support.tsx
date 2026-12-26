@@ -40,6 +40,7 @@ export function Support({ locale }: { locale: Locale }) {
   const pending = useRef<{ body: string; client_id: string } | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const arrived = useRef(false);
   const [unread, setUnread] = useState(false);
   const operator = inbox?.role === "staff" || inbox?.role === "admin";
   const thread = inbox?.threads.find(t => t.id === selected);
@@ -69,6 +70,10 @@ export function Support({ locale }: { locale: Locale }) {
         const next = await request<Inbox>("threads", undefined, signal);
         if (signal.aborted) return;
         setInbox(next);
+        // On arrival a visitor goes on with their newest open chat, so that nobody queues twice.
+        const open = !arrived.current && !selected && (next.role === "customer" || next.role === "guest") && next.threads.findLast(t => !t.closed);
+        arrived.current = true;
+        if (open) return select(open.id);
         const current = next.threads.find(t => t.id === selected);
         if (selected && !current) choose("");
         if (current && (next.role === "customer" || next.role === "guest" || current.assigned)) {

@@ -4,6 +4,7 @@ import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { FileDrop } from "./file-drop";
+import { busyWaits, maxBytes, photoTypes, sendPhoto } from "./photo-upload";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { Loading, Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
@@ -11,28 +12,8 @@ import { saved } from "./staff-saved";
 type Photo = { id: string; url: string; alt_vi: string; alt_en: string; retired: boolean };
 type Queued = { key: number; file: File; preview: string; alt_vi: string; alt_en: string; progress?: number; note?: string; failed?: boolean };
 
-// The server's limits, checked here first so a wrong file is named before anything is sent.
-const maxBytes = 8 * 1024 * 1024;
 const maxPhotos = 12;
 const fileSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
-/** The server processes one photo at a time and answers 503 to the others: wait this long, then give up. */
-const busyWaits = [1000, 2000, 4000];
-
-/** XMLHttpRequest, because fetch does not report how much of the body has been sent. */
-function send(url: string, file: File, progress: (percent: number) => void) {
-  return new Promise<Photo>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", url);
-    xhr.setRequestHeader("Content-Type", "application/octet-stream");
-    xhr.upload.onprogress = (event) => { if (event.lengthComputable) progress(Math.round(event.loaded / event.total * 100)); };
-    xhr.onload = () => {
-      if (xhr.status !== 201) return reject(new RequestError(xhr.status));
-      try { resolve(JSON.parse(xhr.responseText) as Photo); } catch { reject(new RequestError(0)); }
-    };
-    xhr.onerror = () => reject(new RequestError(0));
-    xhr.send(file);
-  });
-}
 
 function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
   const vi = locale === "vi";
@@ -62,7 +43,7 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
     const added: Queued[] = [];
     let room = maxPhotos - active.length - queue.length;
     for (const file of files) {
-      if (!["image/jpeg", "image/png"].includes(file.type)) refused.push(`${file.name}: ${vi ? "không phải JPEG hay PNG." : "not a JPEG or PNG."}`);
+      if (!photoTypes.includes(file.type)) refused.push(`${file.name}: ${vi ? "không phải JPEG hay PNG." : "not a JPEG or PNG."}`);
       else if (file.size > maxBytes) refused.push(`${file.name}: ${vi ? "lớn hơn 8 MiB." : "larger than 8 MiB."}`);
       else if (room <= 0) refused.push(`${file.name}: ${vi ? "bộ ảnh chỉ chứa 12 ảnh đang dùng." : "a gallery holds 12 active photos."}`);
       else {
@@ -95,7 +76,7 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
       for (let attempt = 0; ; attempt += 1) {
         try {
           update(item.key, { progress: 0, note: undefined, failed: false });
-          const photo = await send(url, item.file, (progress) => update(item.key, { progress }));
+          const photo = await sendPhoto<Photo>(url, item.file, (progress) => update(item.key, { progress }));
           rows = [...rows.filter((row) => !row.retired), photo, ...rows.filter((row) => row.retired)];
           setData(rows);
           drop(item);

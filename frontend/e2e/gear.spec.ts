@@ -216,3 +216,31 @@ for (const vi of [true, false]) test(`reads a price as people write it and says 
   await expect(filters.getByText(message)).toHaveCount(0);
   await expect(page).toHaveURL(/min_price_vnd=30000000$/);
 });
+
+test("the words about a price leave with the text they are about", async ({ page, isMobile }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem("tori-locale")) localStorage.setItem("tori-locale", "vi"); });
+  await page.route(/\/api\/bikes(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const bikes = (await response.json()).map((bike: object) => ({ ...bike, usd_rate: { source: "Fixture", effective_on: "2026-12-20", vnd_per_usd: "25000" } }));
+    await route.fulfill({ response, json: bikes });
+  });
+  await page.goto("/bikes");
+  const filters = isMobile ? page.getByRole("dialog") : page.locator(".list-filters-wide");
+  const open = async (name: RegExp) => { if (isMobile) await page.getByRole("button", { name }).click(); };
+  const unread = filters.getByText(/^(Hãy nhập giá bằng số|Enter the price as a number)/);
+  await open(/^Bộ lọc/);
+  const from = filters.getByRole("textbox", { name: /^Giá từ/ });
+  await from.fill("cheap");
+  await from.press("Enter");
+  await expect(unread).toBeVisible();
+  await from.fill("");
+  await expect(unread).toHaveCount(0);
+  await from.fill("cheap");
+  await from.press("Enter");
+  await expect(unread).toBeVisible();
+  if (isMobile) await page.keyboard.press("Escape");
+  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  await open(/^Filters/);
+  await expect(filters.getByRole("textbox", { name: "Minimum price (USD)" })).toHaveValue("");
+  await expect(unread).toHaveCount(0);
+});

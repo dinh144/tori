@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy import select
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import audit_change, changed, product_names
 from tori.checkout import conflict
 from tori.db import Database
 from tori.fulfilment import mutation, record, staff_user
@@ -19,6 +19,7 @@ from tori.models import (
     Order,
     OutboxJob,
     PickupSlot,
+    Variant,
 )
 from tori.orders import (
     close_without_capture,
@@ -181,6 +182,23 @@ def withdraw_fit(
                 db, evidence_id, actor_id=actor.id, reason=data.reason
             )
             if withdrawn_at is not None:
-                audit_change(db, actor.id, "fit.withdraw", subject_id=evidence_id)
+                rule = db.get_one(HardwareFitEvidence, evidence_id)
+                part = db.get_one(Variant, rule.attachment_variant_id)
+                host = db.get_one(Variant, rule.host_variant_id)
+                audit_change(
+                    db,
+                    actor.id,
+                    "fit.withdraw",
+                    subject_id=evidence_id,
+                    target=product_names(db, part.product_id, part.sku),
+                    # The words go to every customer concerned, so they name nobody.
+                    changes=changed(
+                        None,
+                        {
+                            "item": product_names(db, host.product_id, host.sku),
+                            "reason": data.reason,
+                        },
+                    ),
+                )
                 return WithdrawalView(withdrawn_at=withdrawn_at)
     raise conflict("fit_withdrawal_retry")

@@ -19,6 +19,7 @@ from tori.auth import (
     rate_limit,
     register_oauth_identity,
     require_origin,
+    session_cookie,
     social_signup_cookie,
     token_hash,
 )
@@ -226,7 +227,13 @@ def reset(data: LimitedProof, request: Request, db: Database) -> Response:
         raise invalid_proof()
     set_password(db, user, data)
     user.email_verified_at = user.email_verified_at or func.clock_timestamp()
-    db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    # issue_session ends the one in this browser.
+    here = token_hash(request.cookies.get(session_cookie, ""))
+    db.execute(
+        delete(LoginSession).where(
+            LoginSession.user_id == user.id, LoginSession.token_hash != here
+        )
+    )
     # The owner proved the mailbox: guesses no longer lock them out.
     db.execute(delete(LoginLimit).where(LoginLimit.client == failure_key(email)))
     # Signed in at once, so guesses that go on cannot lock them out again first.

@@ -107,3 +107,10 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   });
 }
+
+test("a bike without a lot shows no revision and lot line", async ({page}) => {
+  await page.route("**/api/me/bikes", r => r.fulfill({json:[{...card, lot:"unverified"}, {...card, bike_unit_id:order, revision:null, lot:"B12"}]}));
+  await page.route("**/api/me/bikes/*/parts?*", r => r.fulfill({json:[]}));
+  await page.goto("/me/bikes");
+  await expect(page.locator(".buy-panel p").filter({hasText: /Phiên bản|Lô/})).toHaveText(["Lô B12"]);
+});

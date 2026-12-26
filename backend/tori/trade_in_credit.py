@@ -88,12 +88,15 @@ def old_bike_order(db: Session, row: TradeIn) -> UUID | None:
     )
 
 
+def awaits_old_bike(db: Session, order: Order) -> bool:
+    """A credit pays for part of the order and no store has the old bike yet."""
+    row = db.scalar(select(TradeIn).where(TradeIn.order_id == order.id))
+    return row is not None and old_bike_order(db, row) is None
+
+
 def require_old_bike(db: Session, order: Order, confirmed: bool) -> None:
     """The new bike leaves only after staff checked the old one that pays for it."""
-    if confirmed:
-        return
-    row = db.scalar(select(TradeIn).where(TradeIn.order_id == order.id))
-    if row is not None and old_bike_order(db, row) is None:
+    if not confirmed and awaits_old_bike(db, order):
         raise HTTPException(409, detail={"code": "trade_in_check_required"})
 
 

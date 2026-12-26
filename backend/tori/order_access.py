@@ -11,7 +11,15 @@ from sqlalchemy.orm import Session
 from tori.account import Mailbox, TokenBody, invalid_proof, lock_proof, proof_query
 from tori.account_mail import queue_proof, recipient_allowed
 from tori.address import normalize_email
-from tori.auth import rate_limit, require_origin, token_hash
+from tori.auth import (
+    end_guest_access,
+    end_guest_conversation,
+    rate_limit,
+    require_origin,
+    session_cookie,
+    session_end,
+    token_hash,
+)
 from tori.checkout import lock_login_user
 from tori.db import Database
 from tori.models import (
@@ -23,6 +31,8 @@ from tori.models import (
     OrderAccessGrant,
     OrderClaim,
     OrderLine,
+    Payment,
+    Refund,
     ReturnPhoto,
     User,
 )
@@ -47,6 +57,7 @@ class OrderReference(BaseModel):
 class AccountOrder(OrderReference):
     state: str
     cancelled: bool
+    payment_status: str
     has_bike: bool
     placed_at: datetime | None
     # The first item, or the services of an order that has only visits.
@@ -138,6 +149,15 @@ def redeem(
     data: TokenBody, request: Request, response: Response, db: Database
 ) -> OrderReference:
     rate_limit(db, request)
+    # What an ended sign-in leaves behind ends here, not at the next sign-in, which
+    # would take the new access too. On its own: the order is locked after the guest.
+    session = request.cookies.get(session_cookie)
+    with db.begin():
+        until = session_end(db, session) if session is not None else None
+        ended = session is not None and until is None
+        if ended:
+            end_guest_conversation(db, request)
+            end_guest_access(db, request)
     with db.begin():
         candidate = db.scalar(proof_query(data, "access"))
         if candidate is None or candidate.order_id is None:
@@ -163,21 +183,29 @@ def redeem(
             delete(OrderAccessGrant).where(OrderAccessGrant.order_id == order.id)
         )
         token = secrets.token_urlsafe(32)
+        # A browser forgets an expired session's cookie, so the access ends with it.
+        expires_at = now + grant_lifetime
+        if until is not None:
+            expires_at = min(expires_at, until)
         db.add(
             OrderAccessGrant(
                 token_hash=token_hash(token),
                 order_id=order.id,
-                expires_at=now + grant_lifetime,
+                expires_at=expires_at,
             )
         )
         response.set_cookie(
             grant_cookie,
             token,
-            max_age=int(grant_lifetime.total_seconds()),
+            max_age=int((expires_at - now).total_seconds()),
             secure=True,
             httponly=True,
             samesite="lax",
         )
+        if ended:
+            response.delete_cookie(
+                session_cookie, secure=True, httponly=True, samesite="lax"
+            )
         return OrderReference(order_id=order.id)
 
 
@@ -243,7 +271,7 @@ def claim(data: TokenBody, request: Request, db: Database) -> OrderReference:
 
 @router.get("/me/orders")
 def account_orders(request: Request, db: Database) -> list[AccountOrder]:
-    from tori.fulfilment import cancelled_orders
+    from tori.fulfilment import cancelled_orders, customer_payment_status
 
     user = customer(request, db)
     orders = db.scalars(
@@ -261,6 +289,13 @@ def account_orders(request: Request, db: Database) -> list[AccountOrder]:
     ).all()
     ids = [order.id for order in orders]
     cancelled = cancelled_orders(db, ids)
+    payments = {
+        payment.order_id: payment
+        for payment in db.scalars(select(Payment).where(Payment.order_id.in_(ids)))
+    }
+    refunds = defaultdict[UUID, list[Refund]](list)
+    for refund in db.scalars(select(Refund).where(Refund.order_id.in_(ids))):
+        refunds[refund.order_id].append(refund)
     lines = defaultdict[UUID, list[OrderLine]](list)
     # The first item names the order: a bike, which alone has a size, then the dearest.
     for line in db.scalars(
@@ -290,6 +325,16 @@ def account_orders(request: Request, db: Database) -> list[AccountOrder]:
             order_id=order.id,
             state=order.state,
             cancelled=order.id in cancelled,
+            # Money of an order that ended is on its way back, a deposit too.
+            payment_status="refund_due"
+            if (order.state == "closed" or order.id in cancelled)
+            and any(refund.status != "succeeded" for refund in refunds[order.id])
+            else customer_payment_status(
+                order.state,
+                order.total_minor,
+                payments.get(order.id),
+                refunds[order.id],
+            ),
             # Only the line of a bike records a frame size.
             has_bike=any(line.size is not None for line in lines.get(order.id, [])),
             placed_at=order.snapshot.get("reserved_at"),

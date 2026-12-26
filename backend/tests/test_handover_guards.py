@@ -59,10 +59,11 @@ class Desk:
     ) -> str:
         """A workshop visit with this bike."""
         with Session(database_engine()) as db, db.begin():
-            now = database_time(db)
-            today = now.astimezone(local_time).date()
-            if db.get(WorkshopDay, (store, today)) is None:
-                db.add(WorkshopDay(store_id=store, day=today, intervals=[]))
+            # Yesterday: other tests plan the days from today on anew.
+            now = database_time(db) - timedelta(days=1)
+            day = now.astimezone(local_time).date()
+            if db.get(WorkshopDay, (store, day)) is None:
+                db.add(WorkshopDay(store_id=store, day=day, intervals=[]))
                 db.flush()
             row = Booking(
                 id=uuid4(),
@@ -71,7 +72,7 @@ class Desk:
                 service_revision=1,
                 name="Quick check",
                 store_id=store,
-                day=today,
+                day=day,
                 starts_at=now - timedelta(hours=2),
                 ends_at=now - timedelta(hours=1),
                 state="completed" if done else "booked",
@@ -138,6 +139,30 @@ def test_a_service_is_recorded_only_with_its_own_finished_visit(desk: Desk) -> N
             "Quick check",
             1,
         )
+
+
+def test_staff_see_a_saved_check_and_a_second_press_adds_none(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bike = str(desk.bikes[0])
+    path = f"/api/admin/orders/{desk.order_id}"
+    entry = {"kind": "inspection", "bike_unit_id": bike, "unit_id": bike}
+    assert desk.clerk.get(path).json()["checks"] == []
+    first = desk.clerk.post(f"{path}/handover", json={**entry, "previous": 0})
+    assert first.status_code == 201, first.text
+    event = first.json()["id"]
+    again = desk.clerk.post(f"{path}/handover", json={**entry, "previous": event})
+    assert (again.status_code, again.json()) == (201, {"id": event})
+    (check,) = desk.clerk.get(path).json()["checks"]
+    assert check["id"] == event
+    assert (check["kind"], check["bike_unit_id"]) == ("inspection", bike)
+    assert "@" in check["recorded_by"] and check["recorded_at"]
+    # The same check on a later day is a new one.
+    monkeypatch.setattr(
+        "tori.handover.database_time", lambda db: database_time(db) + timedelta(days=1)
+    )
+    later = desk.clerk.post(f"{path}/handover", json={**entry, "previous": event})
+    assert later.status_code == 201 and later.json()["id"] != event
 
 
 def test_a_part_goes_only_on_a_bike_the_customer_has_from_this_store(

@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session, aliased
 from tori.accents import fold, folded
 from tori.account import Mailbox
 from tori.address import with_dots
-from tori.admin_audit import audit_change
+from tori.admin_audit import audit_change, changed, fields, product_names
 from tori.auth import token_hash
 from tori.availability import sellable_quantity, sellable_variant
 from tori.cash import confirm_cash, hold_till
@@ -253,7 +253,14 @@ def open_shift(
         )
         db.add(shift)
         db.flush()
-        audit_change(db, actor.id, "till.open", subject_id=shift.id, store_id=store_id)
+        audit_change(
+            db,
+            actor.id,
+            "till.open",
+            subject_id=shift.id,
+            store_id=store_id,
+            changes=changed(None, fields(shift, "opening_vnd")),
+        )
         return till_view(db, actor, store_id)
 
 
@@ -283,7 +290,14 @@ def close_shift(
         shift.note = data.note or None
         db.get_one(PickupSlot, shift.slot_id).ends_at = now
         db.flush()
-        audit_change(db, actor.id, "till.close", subject_id=shift.id, store_id=store_id)
+        audit_change(
+            db,
+            actor.id,
+            "till.close",
+            subject_id=shift.id,
+            store_id=store_id,
+            changes=changed(None, fields(shift, "expected_vnd", "counted_vnd")),
+        )
         return till_view(db, actor, store_id)
 
 
@@ -376,12 +390,20 @@ def set_barcode(data: BarcodeEdit, request: Request, db: Database) -> Response:
             )
         ):
             raise conflict("barcode_taken")
+        before = fields(variant, "barcode")
         variant.barcode = data.barcode
         try:
             db.flush()
         except IntegrityError:
             raise conflict("barcode_taken") from None
-        audit_change(db, actor.id, "variant.barcode", subject_id=data.sku)
+        audit_change(
+            db,
+            actor.id,
+            "variant.barcode",
+            subject_id=data.sku,
+            target=product_names(db, variant.product_id, variant.sku),
+            changes=changed(before, fields(variant, "barcode")),
+        )
     return Response(status_code=204)
 
 
@@ -687,7 +709,13 @@ def sell(
         if data.email:
             queue_confirmation(db, order)
         audit_change(
-            db, actor.id, "counter.sale", subject_id=order.id, store_id=store_id
+            db,
+            actor.id,
+            "counter.sale",
+            subject_id=order.id,
+            store_id=store_id,
+            order_id=order.id,
+            changes={"total_vnd": [offer.total_minor]},
         )
         return sold_view(order, data.received_minor)
 

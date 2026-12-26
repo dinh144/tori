@@ -76,14 +76,14 @@
   border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: 0 1rem 3rem var(--bench-shadow);
 }
-.chat-panel > header { display: flex; align-items: center; gap: .1rem; padding: .5rem .5rem .5rem 1.1rem; color: var(--on-inverse); background: var(--inverse); }
+.chat-panel > :has(> h2) { display: flex; align-items: center; gap: .1rem; padding: .5rem .5rem .5rem 1.1rem; color: var(--on-inverse); background: var(--inverse); }
 /* Olive by day. The lime of the dark theme would be too much light for a whole band. */
-[data-theme="dark"] .chat-panel > header { color: var(--inverse); background: var(--panel); }
-.chat-panel > header .bird-mark { width: 1.9rem; height: auto; }
-.chat-panel > header h2 { flex: 1; margin: 0 0 0 .55rem; font-size: 1.05rem; letter-spacing: 0; }
-.chat-panel > header :is(button, a) { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; min-height: 0; padding: 0; color: inherit; border: 0; background: none; }
-.chat-panel > header svg:not(.bird-mark) { width: 1.25rem; height: 1.25rem; }
-.chat-panel > header :focus-visible { outline-color: currentColor; outline-offset: -4px; }
+[data-theme="dark"] .chat-panel > :has(> h2) { color: var(--inverse); background: var(--panel); }
+.chat-panel > :has(> h2) .bird-mark { width: 1.9rem; height: auto; }
+.chat-panel > :has(> h2) h2 { flex: 1; margin: 0 0 0 .55rem; font-size: 1.05rem; letter-spacing: 0; }
+.chat-panel > :has(> h2) :is(button, a) { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; min-height: 0; padding: 0; color: inherit; border: 0; background: none; }
+.chat-panel > :has(> h2) svg:not(.bird-mark) { width: 1.25rem; height: 1.25rem; }
+.chat-panel > :has(> h2) :focus-visible { outline-color: currentColor; outline-offset: -4px; }
 .chat-panel > .chat { flex: 1; padding: .75rem 1rem .7rem; }
 
 /* On the page of a product. */
@@ -95,12 +95,16 @@
 /* The footer ends above the bird, so nothing sits under it at the end of a page. */
 #root > .site-footer { padding-bottom: 5.5rem; }
 
+/* What the Tab key reaches scrolls to a place above the bird. Not for the whole page: a pinned button would move it with every press. */
+.site-footer a { scroll-margin-bottom: 5.5rem; }
+
 /* Above the button that stops the film of the home page. */
 @media (min-width: 721px) {
   body:has(.film-switch) .chat-open { bottom: calc(clamp(1.75rem, 7svh, 4.5rem) + 4rem); }
 }
 /* Above the pay bar of the cart, which is as wide as in shop.css. */
 @media (max-width: 860px) {
+  .cart-page .cart-lines :is(a, button) { scroll-margin-bottom: 10rem; }
   body:has(.cart-page .cart-lines) .chat-open { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
 }
 /* The lines and the pay button of the cart end beside the bird. */

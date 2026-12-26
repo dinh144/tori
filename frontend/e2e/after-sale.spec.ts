@@ -374,6 +374,7 @@ for (const locale of ["vi", "en"] as const) test(`staff check the old bike befor
   await expect.poll(() => sent).toEqual([{ problem: "does_not_match", reason: "Cracked", customer_has_bike: true }]);
   await page.getByRole("checkbox", { name: vi ? "Khách đã mang xe cũ đến và xe đúng như báo giá" : "The old bike is here and matches the quote" }).check();
   await collected.click();
+  await question.getByRole("button", { name: vi ? "Xác nhận đã nhận hàng" : "Mark collected" }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ trade_in_confirmed: true });
 });
 
@@ -414,7 +415,7 @@ for (const locale of ["vi", "en"] as const) test(`cash for a bike with an old bi
   await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
   await page.goto("/admin/orders/order");
   const cash = page.getByRole("region", { name: vi ? "Tiền mặt" : "Cash" });
-  const take = cash.getByRole("button", { name: vi ? /^Đã thu / : /^Received / });
+  const take = cash.getByRole("button", { name: vi ? /^Thu / : /^Collect / });
   await expect(take).toBeDisabled();
   // One box only: the pickup panel has no collection of its own while cash is due.
   await page.getByRole("checkbox", { name: vi ? "Khách đã mang xe cũ đến và xe đúng như báo giá" : "The old bike is here and matches the quote" }).check();
@@ -441,8 +442,9 @@ for (const locale of ["vi", "en"] as const) for (const cash of [true, false]) te
   await expect(page.getByText(vi ? `Đã nhận xe cũ cùng đơn ${first}` : `Old bike already received with order ${first}`)).toHaveCount(1);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByRole("button", { name: vi ? "Không giao xe và hủy đơn" : "Do not hand over, cancel the order" })).toHaveCount(0);
-  await page.getByRole("button", { name: cash ? vi ? /^Đã thu / : /^Received / : vi ? "Xác nhận đã nhận hàng" : "Mark collected" }).click();
-  if (cash) await page.getByRole("alertdialog").getByRole("button", { name: vi ? /^Đã thu / : /^Received / }).click();
+  const handedOver = vi ? "Xác nhận đã nhận hàng" : "Mark collected";
+  await page.getByRole("button", { name: cash ? vi ? /^Thu / : /^Collect / : handedOver }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: cash ? vi ? /^Đã thu / : /^Received / : handedOver }).click();
   await expect.poll(() => sent).toEqual([cash ? { action: "collect", amount_minor: 4_500_000 } : null]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -489,6 +491,29 @@ for (const locale of ["vi", "en"] as const) for (const paid of [true, false]) te
     await expect(page.getByRole("listitem").filter({ hasText: "Lắp phụ kiện" })).toContainText(words.state);
   } else await expect(notice).not.toContainText(locale === "vi" ? "Lịch xưởng" : "Workshop");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+for (const locale of ["vi", "en"] as const) test(`an order with a trade-in shows the price it starts from and asks for the old bike while it is open (${locale})`, async ({ page, baseURL }) => {
+  const vi = locale === "vi";
+  const order = { id: "3f0e8c1a-5b7d-4a52-9c7e-2d1f6b8a9e40", state: "kept", payment_status: "unpaid", currency: "VND", total_minor: 11_790_000, cash: { method: "cash_pickup", state: "cash_due", amount_minor: 11_790_000 }, fee_minor: 0, discount_minor: 0, trade_in_minor: 3_000_000, bring_old_bike: true,
+    refunds: [], shipments: [], transfers: [], lines: [], units: [], appointment: { slot_id: 1, state: "booked", starts_at: slot, ready: false }, pickup_store_id: 2, can_book: false, workshop_management: true, workshop: [] };
+  await mock(page, baseURL, (path) => {
+    if (path === "/stores") return { json: stores };
+    if (path === `/orders/${order.id}`) return { json: order };
+  });
+  await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
+  await page.goto(`/orders/${order.id}`);
+  const bring = page.getByText(vi ? "Mang xe cũ khi đến nhận xe mới." : "Bring the old bike when you come to collect the new one.");
+  await expect(bring).toBeVisible();
+  const amount = (label: string) => page.locator(".checkout-totals dt", { hasText: label }).locator("xpath=following-sibling::dd[1]");
+  await expect(amount(vi ? "Giá trước khi trừ" : "Price before credit")).toHaveText(vi ? /^14\.790\.000\s₫$/ : "₫14,790,000");
+  await expect(amount(vi ? "Trừ khoản thu cũ" : "Trade-in credit")).toHaveText(vi ? /^3\.000\.000\s₫$/ : "₫3,000,000");
+  await expect(page.getByText(vi ? /Hãy trả 11\.790\.000\s₫ tiền mặt/ : /Pay ₫11,790,000 in cash/)).toBeVisible();
+  // Once the store has the old bike there is nothing left to bring.
+  order.bring_old_bike = false;
+  await page.reload();
+  await expect(amount(vi ? "Giá trước khi trừ" : "Price before credit")).toBeVisible();
+  await expect(bring).toHaveCount(0);
 });
 
 const desk = {
