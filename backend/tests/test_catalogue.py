@@ -2,6 +2,7 @@ import itertools
 import json
 import os
 import re
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -23,10 +24,12 @@ from tori.models import (
     ProductTag,
     ProductTagLink,
     ProductTranslation,
+    ProductView,
     Store,
     Variant,
     unverified_lot,
 )
+from tori.rates import local_time
 
 pytestmark = pytest.mark.skipif(
     "TORI_TEST_DATABASE_URL" not in os.environ,
@@ -256,6 +259,12 @@ def test_search(monkeypatch: pytest.MonkeyPatch) -> None:
             # The start of a name, a name, the brand, a SKU; a chosen price order wins.
             assert find("wombat") == ["c", "d", "b", "a"]
             assert find("wombat", sort="price_asc") == ["a", "b", "d", "c"]
+            seen = db.scalars(select(Product).where(Product.slug == "findme-b")).one()
+            today = datetime.now(local_time).date()
+            db.add(ProductView(day=today, product_id=seen.id, views=1))
+            db.flush()
+            # Then how good the match is, for those nobody opened.
+            assert find("wombat", sort="popular") == ["b", "c", "d", "a"]
             assert find("zubat") == ["a", "b", "c", "d"]
             assert find("zubat", sort="price_desc") == ["c", "d", "b", "a"]
             for page in range(5):

@@ -1,5 +1,6 @@
 """The words of the shop, and the search that leads a question to them."""
 
+import random
 import re
 from collections.abc import Iterator
 from datetime import timedelta
@@ -178,6 +179,36 @@ def test_a_draft_is_never_told(db: Session) -> None:
     assert "answer:password" not in [one.source for one in search(db, question, "vi")]
     assert read(db, ["password"], "vi") == []
     assert not any(line.startswith("password: ") for line in titles(db))
+
+
+def test_a_long_text_without_a_full_stop_is_cut_and_found_to_its_end(
+    db: Session,
+) -> None:
+    # Random letters do not compress, so in one piece they are too big for the index.
+    letters = random.Random(1).choices(
+        [chr(at) for at in range(0x1EA0, 0x1EF9)], k=1900
+    )
+    last = "mũ bảo hiểm màu cam cho mượn ở quầy"
+    row = KnowledgeAnswer(
+        key="long",
+        title_vi="T" * 200,
+        body_vi=f"{''.join(letters)} {last}",
+        title_en="",
+        body_en="",
+        published=True,
+    )
+    db.add(row)
+    refresh(db)
+    texts = db.scalars(
+        select(KnowledgeText.text)
+        .where(KnowledgeText.source == "answer:long")
+        .order_by(KnowledgeText.id)
+    ).all()
+    assert max(map(len, texts)) <= 640
+    kept = "".join(text.removeprefix(f"{row.title_vi}. ") for text in texts)
+    assert sorted(kept.replace(" ", "")) == sorted(row.body_vi.replace(" ", ""))
+    assert any(text.endswith(last) for text in texts)
+    assert read(db, ["long"], "vi")[0].text == row.body_vi
 
 
 def test_a_changed_answer_is_found_by_its_new_sentences(db: Session) -> None:
