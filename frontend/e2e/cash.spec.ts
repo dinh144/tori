@@ -105,6 +105,8 @@ for (const locale of ["vi", "en"] as const) test(`with cards off a guest is aske
   await expect(page.getByRole("textbox", { name: vi ? "Họ và tên" : "Full name" })).toBeVisible();
   await expect(said).toHaveCount(0);
   expect((await (await page.request.get("/api/cart")).json()).lines).toHaveLength(1);
+  // The checkout asks again how it can be paid after the sign-in: let its route finish before the page closes.
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 for (const locale of ["vi", "en"] as const) test(`the card button is back once the shop takes cards again in ${locale}`, async ({ page, isMobile }) => {
