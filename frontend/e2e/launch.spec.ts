@@ -138,3 +138,64 @@ test("a buyer saves a setup and sends it, staff approve then refuse it, and the 
   await visitor.context().close();
   await staff.context().close();
 });
+
+test("a slow answer never changes the chosen bike, and a saved setup says what it left out", async ({ page, baseURL }, info) => {
+  const login = { headers: { Origin: baseURL! }, data: { email: `voter-${info.project.name}@example.test`, password: "aftercare-fixture" } };
+  expect((await page.request.post("/api/auth/login", login)).status()).toBe(200);
+  await page.goto("/launch?section=builds");
+  const choice = page.getByRole("combobox", { name: "Xe", exact: true });
+  await expect(choice.getByRole("option").nth(2)).toBeAttached();
+  const [first, second] = await choice.getByRole("option").evaluateAll((all) => all.slice(1, 3).map((one) => (one as HTMLOptionElement).value));
+  const late = Promise.withResolvers<void>();
+  await page.route(`**/api/bikes/${first}?*`, async (route) => { await late.promise; await route.continue().catch(() => {}); });
+  await choice.selectOption(first!);
+  await choice.selectOption(second!);
+  const sizes = page.getByRole("combobox", { name: "Cỡ và màu" });
+  await expect(sizes).toBeVisible();
+  const shown = await sizes.innerText();
+  late.resolve();
+  await page.waitForTimeout(500);
+  expect(await sizes.innerText()).toBe(shown);
+
+  const extra = page.getByRole("combobox", { name: "Thêm phụ kiện" });
+  const name = (await extra.getByRole("option").nth(1).innerText()).trim();
+  const slug = await extra.getByRole("option").nth(1).getAttribute("value");
+  await page.route(`**/api/products/${slug}?*`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), variants: [] } });
+  });
+  await extra.selectOption(slug!);
+  const saving = page.waitForRequest((request) => request.url().endsWith("/api/setups"));
+  await page.getByRole("button", { name: "Lưu cấu hình" }).click();
+  const { items } = (await saving).postDataJSON() as { items: { sku: string }[] };
+  const bike = await (await page.request.get(`/api/bikes/${second}?locale=vi`)).json() as { variants: { sku: string }[] };
+  expect(items).toHaveLength(1);
+  expect(bike.variants.map(({ sku }) => sku)).toContain(items[0]!.sku);
+  await expect(page.getByRole("status").filter({ hasText: "Đã lưu cấu hình." })).toContainText(name);
+  await expect(choice).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Lưu cấu hình" })).toBeDisabled();
+});
+
+test("a failed removal says so beside its own bike, and an ended session leads to the sign-in", async ({ page }) => {
+  const parts = [{ slug: "one", on_sale: false, name_vi: "Xe thử", name_en: "Test bike", poster: null }];
+  const build = (id: string, name: string) => ({ id, name, body: "Mô tả", author: null, parts, state: "pending", reason: null, created_at: "2026-12-26T00:00:00Z" });
+  const mine = { setups: [{ id: "s", created_at: "2026-12-26T00:00:00Z", parts }], builds: [build("a", "Xe một"), build("b", "Xe hai")] };
+  await page.route("**/api/me/launch-builds?*", (route) => route.fulfill({ json: mine }));
+  await page.route("**/api/launch/builds/b", (route) => route.fulfill({ status: 500, json: {} }));
+  await page.goto("/launch?section=builds");
+  const sent = page.getByRole("list", { name: "Xe bạn đã gửi" }).getByRole("listitem");
+  await page.getByRole("button", { name: "Gỡ xe: Xe hai" }).click();
+  await expect(sent.filter({ hasText: "Xe hai" }).getByRole("alert")).toHaveText("Chưa gỡ được. Hãy thử lại.");
+  await expect(page.getByRole("alert")).toHaveCount(1);
+
+  await page.route("**/api/launch/builds", (route) => route.fulfill({ status: 401, json: { detail: { code: "session_required" } } }));
+  await page.getByLabel("Đặt tên cho xe").fill("Xe ba");
+  await page.getByLabel("Mô tả").fill("Giữ lại chữ này.");
+  await page.getByRole("button", { name: "Gửi để duyệt" }).click();
+  await expect(page.getByText("Phiên đăng nhập đã hết. Hãy đăng nhập lại.")).toBeVisible();
+  await expect(page.getByLabel("Mô tả")).toHaveValue("Giữ lại chữ này.");
+
+  await page.route("**/api/me/launch-builds?*", (route) => route.fulfill({ status: 401, json: { detail: { code: "session_required" } } }));
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Đăng nhập tài khoản khách hàng để gửi xe của bạn" })).toBeVisible();
+});

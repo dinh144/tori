@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { getBike, getBikes, getGearDetail, getProducts, type GearDetail, type BikeDetail, type Locale, type ProductCard } from "./api";
 import { Button } from "./components/ui/button";
@@ -43,14 +43,23 @@ const selection = (product: BikeDetail | GearDetail, sku: string, mode: "bike" |
   return { sku, mode, variant_revision: variant.revision, product_revision: product.revision };
 };
 
+const focus = (node: HTMLElement | null) => node?.focus();
+
+const ended = (failure: unknown, vi: boolean) => failure instanceof RequestError && failure.status === 401
+  ? vi ? "Phiên đăng nhập đã hết. Hãy đăng nhập lại." : "Your session has ended. Sign in again." : undefined;
+
 function SetupForm({ locale, done }: { locale: Locale; done: () => void }) {
   const vi = locale === "vi";
   const [bikes, setBikes] = useState<ProductCard[]>([]);
   const [gear, setGear] = useState<ProductCard[]>([]);
+  const [chosen, setChosen] = useState("");
   const [bike, setBike] = useState<BikeDetail>();
+  const asking = useRef<AbortController>(undefined);
   const [extras, setExtras] = useState<Extra[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  /** Names of accessories left out of the setup that was just saved. */
+  const [leftOut, setLeftOut] = useState<string[]>();
   const failed = vi ? "Chưa tải được sản phẩm. Hãy tải lại trang." : "Could not load the products. Reload the page.";
   useEffect(() => {
     const controller = new AbortController();
@@ -62,13 +71,19 @@ function SetupForm({ locale, done }: { locale: Locale; done: () => void }) {
   }, [locale]);
 
   async function choose(slug: string) {
+    // The answer about an earlier choice must not replace the bike that is shown as chosen.
+    asking.current?.abort();
+    const { signal } = asking.current = new AbortController();
+    setChosen(slug);
     setBike(undefined);
     setMessage("");
+    setLeftOut(undefined);
     if (!slug) return;
     try {
-      setBike(await getBike(slug, locale, new AbortController().signal));
+      const found = await getBike(slug, locale, signal);
+      if (!signal.aborted) setBike(found);
     } catch {
-      setMessage(failed);
+      if (!signal.aborted) setMessage(failed);
     }
   }
 
@@ -84,12 +99,14 @@ function SetupForm({ locale, done }: { locale: Locale; done: () => void }) {
       const items = [selection(bike, sku, "bike"), ...details.filter((one) => one.variants.length).map((one) => selection(one, one.variants[0]!.sku, "loose"))];
       await request("/setups", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({ items }) });
       setExtras([]);
+      void choose("");
+      setLeftOut(extras.filter((_, at) => !details[at]!.variants.length).map(({ name }) => name));
       done();
     } catch (failure) {
       const code = failure instanceof RequestError ? failure.code : undefined;
       setMessage(code === "setup_limit" ? vi ? "Bạn đã lưu tối đa 50 cấu hình." : "You already saved 50 setups, the most allowed."
         : code === "selection_changed" || code === "selection_unavailable" ? vi ? "Một sản phẩm vừa thay đổi. Hãy chọn lại." : "A product just changed. Choose again."
-        : vi ? "Chưa lưu được. Hãy thử lại." : "Could not save. Try again.");
+        : ended(failure, vi) ?? (vi ? "Chưa lưu được. Hãy thử lại." : "Could not save. Try again."));
     } finally {
       setBusy(false);
     }
@@ -97,7 +114,7 @@ function SetupForm({ locale, done }: { locale: Locale; done: () => void }) {
 
   return <form className="admin-panel" onSubmit={(event) => void save(event)}>
     <h3>{vi ? "Lưu cấu hình mới" : "Save a new setup"}</h3>
-    <label>{vi ? "Xe" : "Bike"}<select required defaultValue="" onChange={(event) => void choose(event.target.value)}>
+    <label>{vi ? "Xe" : "Bike"}<select required value={chosen} disabled={busy} onChange={(event) => void choose(event.target.value)}>
       <option value="">{vi ? "Chọn xe" : "Choose a bike"}</option>
       {bikes.map(({ slug, name }) => <option key={slug} value={slug}>{name}</option>)}
     </select></label>
@@ -114,18 +131,21 @@ function SetupForm({ locale, done }: { locale: Locale; done: () => void }) {
     {!!extras.length && <ul aria-label={vi ? "Phụ kiện đã chọn" : "Chosen accessories"}>{extras.map(({ slug, name }) => <li key={slug}>{name}{" "}
       <Button type="button" variant="ghost" aria-label={`${vi ? "Bỏ" : "Remove"}: ${name}`} onClick={() => setExtras(extras.filter((one) => one.slug !== slug))}>{vi ? "Bỏ" : "Remove"}</Button></li>)}</ul>}
     <WaitButton type="submit" variant="outline" busy={busy} disabled={!bike} error={message}>{vi ? "Lưu cấu hình" : "Save setup"}</WaitButton>
+    {leftOut && <p role="status" tabIndex={-1} ref={focus} className="notice" data-tone="success">{vi ? "Đã lưu cấu hình." : "Setup saved."}
+      {!!leftOut.length && (vi ? ` Không lưu kèm ${leftOut.join(", ")} vì món này hiện không có phiên bản nào để bán.` : ` Saved without ${leftOut.join(", ")}: there is no version for sale now.`)}</p>}
   </form>;
 }
 
 function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) {
   const vi = locale === "vi";
   const [asked, setAsked] = useState(0);
-  const { data, error } = useAdminData<Mine | null>(`/me/launch-builds?v=${asked}`);
+  const { data, error, status } = useAdminData<Mine | null>(`/me/launch-builds?v=${asked}`);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
+  const [kept, setKept] = useState<{ id: string; text: string }>();
+  if (data === null || status === 401) return <p className="notice" data-tone="info"><Link to="/account/login">{vi ? "Đăng nhập tài khoản khách hàng để gửi xe của bạn" : "Sign in with a customer account to send your bike"}</Link></p>;
   if (error) return <p role="alert">{vi ? "Không tải được xe của bạn." : "Could not load your bikes."}</p>;
   if (data === undefined) return <Loading locale={locale} rows={2} />;
-  if (data === null) return <p className="notice" data-tone="info"><Link to="/account/login">{vi ? "Đăng nhập tài khoản khách hàng để gửi xe của bạn" : "Sign in with a customer account to send your bike"}</Link></p>;
   const refresh = () => setAsked((count) => count + 1);
 
   async function send(event: FormEvent<HTMLFormElement>) {
@@ -141,7 +161,7 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
     } catch (failure) {
       const code = failure instanceof RequestError ? failure.code : undefined;
       setMessage(code === "build_limit" ? vi ? "Bạn đã gửi tối đa 10 xe. Hãy gỡ bớt một xe." : "You already sent 10 bikes, the most allowed. Remove one first."
-        : vi ? "Chưa gửi được. Hãy kiểm tra nội dung rồi thử lại." : "Could not send. Check the text and try again.");
+        : ended(failure, vi) ?? (vi ? "Chưa gửi được. Hãy kiểm tra nội dung rồi thử lại." : "Could not send. Check the text and try again."));
     } finally {
       setBusy("");
     }
@@ -149,13 +169,13 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
 
   async function remove(id: string) {
     setBusy(id);
-    setMessage("");
+    setKept(undefined);
     try {
       await request(`/launch/builds/${id}`, { method: "DELETE" });
       refresh();
       changed();
-    } catch {
-      setMessage(vi ? "Chưa gỡ được. Hãy thử lại." : "Could not remove it. Try again.");
+    } catch (failure) {
+      setKept({ id, text: ended(failure, vi) ?? (vi ? "Chưa gỡ được. Hãy thử lại." : "Could not remove it. Try again.") });
     } finally {
       setBusy("");
     }
@@ -167,7 +187,7 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
       <span className="eyebrow">{buildState(build, locale)}</span>
       <h3>{build.name}</h3>
       {build.reason && <p>{vi ? "Lý do: " : "Reason: "}{build.reason}</p>}
-      <WaitButton variant="outline" busy={busy === build.id} disabled={!!busy} aria-label={`${vi ? "Gỡ xe" : "Remove bike"}: ${build.name}`} onClick={() => void remove(build.id)}>{vi ? "Gỡ xe" : "Remove bike"}</WaitButton>
+      <WaitButton variant="outline" busy={busy === build.id} disabled={!!busy} error={kept?.id === build.id ? kept.text : undefined} aria-label={`${vi ? "Gỡ xe" : "Remove bike"}: ${build.name}`} onClick={() => void remove(build.id)}>{vi ? "Gỡ xe" : "Remove bike"}</WaitButton>
     </li>)}</ul>}
     {data.setups.length ? <form className="admin-panel" onSubmit={(event) => void send(event)}>
       <h3>{vi ? "Gửi một cấu hình đã lưu" : "Send a saved setup"}</h3>
@@ -179,7 +199,7 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
       <label>{vi ? "Tên hiển thị (không bắt buộc)" : "Name to show (optional)"}<Input name="author" maxLength={60} autoComplete="off" /></label>
       <p><small>{vi ? "Để trống thì không ai thấy tên bạn. Email không bao giờ hiện ra. Nhân viên đọc trước khi xe được hiện." : "Leave it empty and nobody sees your name. Your email never shows. Staff read it before it shows."}</small></p>
       <WaitButton type="submit" busy={busy === "send"} disabled={!!busy} error={message}>{vi ? "Gửi để duyệt" : "Send for approval"}</WaitButton>
-    </form> : <>{message && <p role="alert">{message}</p>}<p>{vi ? "Lưu một cấu hình trước, rồi bạn gửi được ở đây." : "Save a setup first, then you can send it here."}</p></>}
+    </form> : <p>{vi ? "Lưu một cấu hình trước, rồi bạn gửi được ở đây." : "Save a setup first, then you can send it here."}</p>}
     <SetupForm locale={locale} done={refresh} />
   </section>;
 }
