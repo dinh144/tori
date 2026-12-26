@@ -13,10 +13,13 @@ from tori.demo import catalogue_path, seed_demo
 from tori.main import app
 from tori.models import (
     Bike,
+    Brand,
     Inventory,
     Product,
     ProductCategory,
     ProductFinish,
+    ProductTag,
+    ProductTagLink,
     ProductTranslation,
     Store,
     Variant,
@@ -286,6 +289,84 @@ def test_search(monkeypatch: pytest.MonkeyPatch) -> None:
                 for length, status in ((80, 200), (81, 422)):
                     answer = client.get(path, params={"q": "a" * length})
                     assert answer.status_code == status
+        finally:
+            app.dependency_overrides = previous
+            db.rollback()
+
+
+def test_search_uses_the_brand_customers_see(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    # Rolled back at the end, as above.
+    with Session(database_engine()) as db:
+        db.add(ProductCategory(code="findbrand", name_vi="Nhóm", name_en="Group"))
+        brand = Brand(code="findbrand", name="Hãng Đà Điểu")
+        db.add(brand)
+        db.add(ProductTag(code="findbrand", name_vi="Nhãn Tapir", name_en="Tapir Tag"))
+        db.flush()
+        for slug, code, source in (
+            ("managed", brand.code, "Oldmaker"),
+            ("fallback", None, "  Oldmaker Việt  "),
+            ("no-text", None, ["Oldmaker"]),
+        ):
+            product = Product(
+                slug=f"findbrand-{slug}",
+                kind="accessory",
+                category="findbrand",
+                brand_code=code,
+                lifecycle="active",
+                provenance={"brand": source},
+            )
+            db.add(product)
+            db.flush()
+            for locale in ("vi", "en"):
+                db.add(
+                    ProductTranslation(
+                        product_id=product.id,
+                        locale=locale,
+                        name="Item",
+                        description="",
+                    )
+                )
+            db.add(ProductTagLink(product_id=product.id, tag_code="findbrand"))
+            db.add(
+                Variant(
+                    product_id=product.id, sku=f"FB-{slug}", options={}, price_vnd=1
+                )
+            )
+        db.flush()
+        previous = app.dependency_overrides.copy()
+        app.dependency_overrides[db_session] = lambda: db
+        try:
+            client = TestClient(app)
+
+            def find(q: str) -> dict[str, str | None]:
+                rows = client.get(
+                    "/api/products", params={"category": "findbrand", "q": q}
+                ).json()
+                return {row["slug"][10:]: row["brand"] for row in rows}
+
+            fallback = {"fallback": "Oldmaker Việt"}
+            shown = {"managed": "Hãng Đà Điểu"}
+            for q in ("Hãng Đà Điểu", "hang da dieu", "dieu hang", "DIEU item da"):
+                assert find(q) == shown, q
+            # The source record of the managed one names the old maker, but no page does.
+            assert find("oldmaker") == find("viet oldmaker") == fallback
+
+            brand.name = "Chim Cánh Cụt"
+            db.flush()
+            assert find("cut chim") == {"managed": "Chim Cánh Cụt"}
+            assert find("hang da dieu") == {}
+            assert find("oldmaker") == fallback
+
+            # A retired brand is not shown; the product is still found by its name.
+            brand.retired = True
+            db.flush()
+            assert find("chim canh cut") == {}
+            assert find("oldmaker") == fallback
+            assert find("item") == {"managed": None, "no-text": None, **fallback}
+
+            # No page shows a product's tags, so a search does not explain itself by one.
+            assert find("tapir") == find("nhan") == {}
         finally:
             app.dependency_overrides = previous
             db.rollback()
