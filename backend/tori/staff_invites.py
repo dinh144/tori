@@ -22,7 +22,7 @@ from tori.account import (
 )
 from tori.account_mail import invite_lifetime, paths, queue_proof, recipient_allowed
 from tori.account_security import lock_account
-from tori.admin_audit import audit_change, store_names
+from tori.admin_audit import Changes, audit_change, changed, store_names
 from tori.auth import issue_session, passwords, rate_limit, token_hash
 from tori.checkout import conflict
 from tori.db import Database
@@ -58,6 +58,10 @@ class OpenInvite(BaseModel):
 class NewInvite(BaseModel):
     # Only while no mail goes out, and only in this one answer.
     link: str | None
+
+
+def offered(db: Session, role: str, store_id: int | None) -> Changes:
+    return changed(None, {"role": role, "store": store_names(db, store_id)})
 
 
 @router.get("/admin/staff-invites")
@@ -138,12 +142,7 @@ def invite(
             "staff.invite",
             subject_id=proof_id,
             store_id=data.store_id,
-            changes={
-                "role": [data.role],
-                **(
-                    {"store": [store_names(db, data.store_id)]} if data.store_id else {}
-                ),
-            },
+            changes=offered(db, data.role, data.store_id),
             reason_ref=f"invite:{proof_id}",
         )
     return NewInvite(link=link)
@@ -158,13 +157,14 @@ def withdraw(invite_id: UUID, request: Request, db: Database) -> Response:
         actor = staff_user(request, db, admin_only=True)
         if not end_invites(db, StaffInvite.proof_id == invite_id):
             raise HTTPException(404, detail={"code": "invite_not_found"})
+        ended = db.get_one(StaffInvite, invite_id)
         audit_change(
             db,
             actor.id,
             "staff.withdraw",
             subject_id=invite_id,
-            store_id=db.get_one(StaffInvite, invite_id).store_id,
-            changes={},
+            store_id=ended.store_id,
+            changes=offered(db, ended.role, ended.store_id),
         )
     return Response(status_code=204)
 

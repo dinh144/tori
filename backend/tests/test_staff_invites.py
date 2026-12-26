@@ -180,6 +180,14 @@ def test_ended_links_open_nothing(shop: Shop) -> None:
     withdrawn = f"{invites}/{entry['id']}/withdraw"
     assert admin.post(withdrawn).status_code == 204
     assert admin.post(withdrawn).status_code == 404
+    log = admin.get("/api/admin/audit").json()["entries"]
+    made = [row for row in log if row["subject_id"] == entry["id"]]
+    assert [row["action"] for row in made] == ["staff.withdraw", "staff.invite"]
+    for row in made:
+        assert row["changes"]["role"] == ["staff"] and row["store_id"] == shop[1]
+        assert row["changes"]["store"][0]["vi"]
+        assert row["person_email"] == entry["email"]
+        assert "token" not in str(row)
     assert join(newer).json() == invalid
     late = invite(shop, email)
     with Session(database_engine()) as db, db.begin():
