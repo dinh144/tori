@@ -157,6 +157,16 @@ def test_the_address_of_the_form_is_no_product(admin: TestClient) -> None:
     assert made.status_code == 409 and made.json()["detail"]["code"] == "slug_taken"
 
 
+@pytest.mark.parametrize(
+    ("sku_id", "status"), [(0, 422), (2_147_483_647, 404), (2_147_483_648, 422)]
+)
+def test_a_sku_id_outside_the_column_is_refused(
+    admin: TestClient, sku_id: int, status: int
+) -> None:
+    row = {"id": sku_id, "revision": 1}
+    assert edit(admin, draft(admin), row, archived=True).status_code == status
+
+
 def test_two_new_skus_with_one_code_at_the_same_time(admin: TestClient) -> None:
     sku = uuid4().hex
     pairs = [(draft(admin), sku), (draft(admin), sku.upper())]

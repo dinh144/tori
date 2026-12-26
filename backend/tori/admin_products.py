@@ -3,7 +3,7 @@ orders, returns and stock keep pointing at the rows, so a SKU is archived instea
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
@@ -328,7 +328,11 @@ def create_sku(slug: str, data: SkuCreate, db: Database, user: Administrator) ->
 
 @router.patch("/products/{slug}/skus/{variant_id}", dependencies=mutation)
 def edit_sku(
-    slug: str, variant_id: int, data: SkuUpdate, db: Database, user: Administrator
+    slug: str,
+    variant_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
+    data: SkuUpdate,
+    db: Database,
+    user: Administrator,
 ) -> Skus:
     # An order locks its SKUs and then their products, so this does too.
     row = db.scalar(
