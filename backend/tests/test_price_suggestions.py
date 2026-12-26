@@ -663,6 +663,8 @@ def test_only_administrators_and_only_valid_limits(shop: Shop) -> None:
     mark = audit_mark()
     set_limits(admin)
     assert test_checkout.audit_actions(mark) == {"price.limits"}
+    log = admin.get("/api/admin/audit", params={"action": "price.limits"})
+    assert set(log.json()["entries"][0]["changes"]) >= {"cut_percent", "lowest_vnd"}
     stale = admin.put(limits_path, headers=headers, json=terms)
     assert stale.status_code == 409
     assert stale.json()["detail"] == {"code": "price_limits_changed", "revision": 1}
