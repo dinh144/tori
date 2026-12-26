@@ -46,7 +46,14 @@ const texts = {
   },
 };
 
-const useProduct = (slug: string, locale: Locale) => useResource(useCallback((signal: AbortSignal) => getGearDetail(slug, locale, signal), [slug, locale]));
+/** `again` asks for price and stock anew; the last answer stands until the new one is here, so the controls keep the focus. */
+function useProduct(slug: string, locale: Locale) {
+  const [asked, setAsked] = useState(0);
+  const now = useResource(useCallback((signal: AbortSignal) => getGearDetail(slug, locale, signal), [slug, locale, asked]));
+  const [last, setLast] = useState(now);
+  if (now.status !== "loading" && now !== last) setLast(now);
+  return { product: asked && now.status === "loading" ? last : now, again: () => setAsked((count) => count + 1) };
+}
 const quantityOf = (cart: Cart | undefined, sku: string) => cart?.lines.find((line) => line.sku === sku)?.quantity ?? 0;
 
 /** In the order of the product page: by colour, then from the small size to the large. */
@@ -59,7 +66,7 @@ function inOrder(variants: BikeDetail["variants"]) {
 function VersionPicker({ line, locale, currency }: Display & { line: CartLine }) {
   const { cart, busy, run } = useCart();
   const text = texts[locale];
-  const product = useProduct(line.product_slug!, locale);
+  const { product, again } = useProduct(line.product_slug!, locale);
   const [sku, setSku] = useState(line.sku);
   if (product.status === "loading") return <Loading locale={locale} rows={1} />;
   if (product.status === "error") return <p role="alert">{text.unknown}</p>;
@@ -69,6 +76,9 @@ function VersionPicker({ line, locale, currency }: Display & { line: CartLine })
   const there = quantityOf(cart, sku);
   const count = line.quantity + there;
   const refused = chosen && (count > maxQuantity ? text.tooMany(count) : count > chosen.available ? text.short(chosen.available, count) : undefined);
+  async function apply() {
+    if (!await run((now) => changeCartVariant(now.checkout_id, now.revision, line.sku, sku))) again();
+  }
   const offer = (variant: BikeDetail["variants"][number]) => `${priceText(variant.price_vnd, variant.price_usd_minor, product.data.provenance.price?.converted, { locale, currency })} · ${variant.available ? text.left(variant.available) : text.soldOut}`;
   return <div className="cart-version">
     <label>{text.version}
@@ -84,7 +94,7 @@ function VersionPicker({ line, locale, currency }: Display & { line: CartLine })
     {chosen && <p>{offer(chosen)}</p>}
     <p role="status">{refused ?? (chosen && there > 0 ? text.joins(count) : "")}</p>
     {chosen?.pickup_only && line.weight_grams !== null && <PickupOnly locale={locale} />}
-    <WaitButton size="sm" busy={busy} disabled={!chosen || !!refused} onClick={() => void run((now) => changeCartVariant(now.checkout_id, now.revision, line.sku, sku))}>{text.apply}</WaitButton>
+    <WaitButton size="sm" busy={busy} disabled={!chosen || !!refused} onClick={() => void apply()}>{text.apply}</WaitButton>
   </div>;
 }
 
@@ -125,7 +135,7 @@ function SavedRow({ line, cart, locale, currency }: Display & { line: SavedLine;
   const { busy, run } = useCart();
   const text = texts[locale];
   const name = lineName(line, locale);
-  const product = useProduct(line.product_slug, locale);
+  const { product, again } = useProduct(line.product_slug, locale);
   const known = product.status === "ready" || product.status === "error" && product.missing;
   const data = product.status === "ready" ? product.data : undefined;
   const inCart = quantityOf(cart, line.sku);
@@ -134,6 +144,7 @@ function SavedRow({ line, cart, locale, currency }: Display & { line: SavedLine;
 
   async function back() {
     if (await run((now) => changeCartLine(now.checkout_id, now.revision, line.sku, quantityOf(now, line.sku) + movable))) takeSaved(line.sku, movable);
+    else again();
   }
 
   return <li className="cart-line">

@@ -242,3 +242,29 @@ test("the saved list ends with the sign-out", async ({ page }) => {
   await expect(page).toHaveURL(/\/account\/login$/);
   expect(await page.evaluate(() => localStorage.getItem("tori-saved-for-later"))).toBeNull();
 });
+
+test("a version that sells out between choosing and changing is shown as sold out", async ({ page }) => {
+  await fill(page, { [`${helmet}1`]: 2 });
+  await page.getByRole("button", { name: /^Đổi cỡ, màu/ }).click();
+  const choice = page.getByRole("combobox", { name: /^Cỡ và màu/ });
+  await choice.selectOption(`${helmet}2`);
+  await sellNow(page, "fizik-kudo-mips", `${helmet}2`, { available: 0, purchasable: false });
+  await page.route("**/api/cart/lines/**", (route) => route.fulfill({ status: 409, json: { detail: { code: "stock_unavailable" } } }));
+  await page.getByRole("button", { name: "Đổi", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("Tồn kho đã thay đổi. Hãy xem lại số lượng.");
+  await expect(choice.getByRole("option", { name: /Cỡ M, White/ })).toHaveText(/hết hàng/);
+  await expect(page.getByRole("button", { name: "Đổi", exact: true })).toBeDisabled();
+  await expect(choice).toHaveValue(`${helmet}2`);
+});
+
+test("a saved line that sells out while the page is open is shown as sold out", async ({ page }) => {
+  await fill(page, { [`${helmet}1`]: 1 });
+  await page.getByRole("button", { name: /^Để dành/ }).click();
+  const back = saved(page).getByRole("button", { name: /^Chuyển vào giỏ/ });
+  await expect(back).toBeEnabled();
+  await sellNow(page, "fizik-kudo-mips", `${helmet}1`, { available: 0, purchasable: false });
+  await page.route("**/api/cart/lines/**", (route) => route.fulfill({ status: 409, json: { detail: { code: "stock_unavailable" } } }));
+  await back.click();
+  await expect(saved(page)).toContainText("Hết hàng");
+  await expect(back).toBeDisabled();
+});
