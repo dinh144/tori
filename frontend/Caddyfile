@@ -56,6 +56,16 @@
 		}
 		reverse_proxy api:8000
 	}
+	@launch_photo {
+		method PUT
+		path_regexp ^/api/admin/launch/items/[^/]+/photo$
+	}
+	handle @launch_photo {
+		request_body {
+			max_size 9MB
+		}
+		reverse_proxy api:8000
+	}
 	@api path /api /api/*
 	handle @api {
 		request_body {
