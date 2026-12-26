@@ -193,7 +193,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       if (name && name !== brand) set({ brand: name });
     };
     // Without an answer the list only says that nothing fits.
-    void shopRequest<string | null>(`/catalogue/brand-name?name=${encodeURIComponent(brand)}`).then(answer, () => answer(brand));
+    void shopRequest<string | null>(`/catalogue/brand-name?${new URLSearchParams({ name: brand })}`).then(answer, () => answer(brand));
     return () => { active = false; };
   }, [brand, lost]);
   const known = now?.asked === brand ? now : undefined;
