@@ -248,6 +248,13 @@ def test_handing_out_access_needs_a_recent_password(shop: Shop) -> None:
     refused = (401, "recent_sign_in_required")
     assert code(admin.post(invites, json=body)) == refused
     assert code(lock(admin, user_id, False)) == refused
+    # This opens the locked account again; taking a role away stays quick.
+    now = ("staff", store)
+    assert code(change_role(admin, user_id, now, "customer")) == refused
+    with Session(database_engine()) as db:
+        assert db.get_one(User, user_id).role == "staff"
+    _, working = account("staff", store)
+    assert change_role(admin, working, now, "customer").status_code == 200
 
 
 def test_bad_grants_are_refused(shop: Shop) -> None:

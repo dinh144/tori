@@ -416,7 +416,8 @@ def change_role(
         if row.role == data.role and row.store_id == data.store_id:
             return user_view(row)
         require_staff_store(db, data.role, data.store_id)
-        if data.role != "customer":
+        # Out of a lock it opens the account again, as an unlock does.
+        if data.role != "customer" or not row.active:
             require_may_grant(request, db, actor)
         change = DeskRoleChange(
             user_id=row.id,

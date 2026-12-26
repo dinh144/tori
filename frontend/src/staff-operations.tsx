@@ -31,7 +31,7 @@ function useMutation(locale: Locale) {
       setSaves((value) => value + 1);
       return answer;
     } catch (error) {
-      // Only granting a desk role answers with the two sign-in codes, and only a stock change with the stock ones.
+      // Only opening an account or a role answers with the two sign-in codes, and only a stock change with the stock ones.
       const code = error instanceof RequestError ? error.code : undefined;
       setError(code === "recent_sign_in_required"
         ? (locale === "vi" ? "Chưa lưu: bước này cần đăng nhập bằng mật khẩu trong 15 phút gần đây. Hãy đăng xuất, đăng nhập lại bằng mật khẩu rồi lưu." : "Not saved: this step needs a password sign-in from the last 15 minutes. Sign out, sign in again with your password, then save.")
