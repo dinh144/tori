@@ -10,12 +10,16 @@ from uuid import UUID, uuid4
 
 import pytest
 import test_checkout
+import test_repair_guards
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from test_abuse_limits import visitor
 from test_cash import sign_in
 from test_checkout import staff_login
+from test_counter import close_all, open_till
+from test_repair_guards import Bench, fitted, labour
+from test_repair_payment import pay, quote, refund
 
 from tori.db import database_engine
 from tori.models import (
@@ -30,6 +34,7 @@ from tori.rates import local_time
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
+bench = test_repair_guards.bench
 path = "/api/admin/workshop/report"
 export = "/api/admin/csv/export/workshop-report"
 # So far ahead that no other test has a visit in these days.
@@ -323,3 +328,41 @@ def test_an_empty_period_has_zeros_and_a_wrong_one_is_refused(shop: Shop) -> Non
                 "end=9999-12-31",
             ):
                 assert clerk.get(f"{url}?{wrong}").status_code == 422, (url, wrong)
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_paying_refunding_and_paying_again_counts_the_work_once(bench: Bench) -> None:
+    with Session(database_engine()) as db:
+        visit = db.get_one(Booking, UUID(bench.booking)).day
+    # The work begins two hours ago, which can be yesterday.
+    days = f"start={datetime.now(local_time).date() - timedelta(days=1)}&end={visit}"
+
+    def figures() -> tuple[int, ...]:
+        found = read(bench.staff, days)
+        repairs = [row for row in found["services"] if row["code"] == "repair"]
+        return (
+            found["visits"],
+            found["minutes_booked"],
+            sum(row["visits"] for row in repairs),
+            sum(row["minutes"] for row in repairs),
+            found["accepted"]["quotes"],
+            found["accepted"]["total_vnd"],
+        )
+
+    before = figures()
+    assert bench.accept(labour(60), fitted(bench.part, bench.pin)) == (200, "")
+    bench.began(timedelta(hours=2))
+    assert bench.report(60, used_parts=[bench.part], finished=True) == (200, "")
+    unpaid = figures()
+    # One repair of 60 minutes for 150,000 and 50,000.
+    assert [now - then for now, then in zip(unpaid, before, strict=True)] == [
+        *(1, 60, 1, 60),
+        *(1, 200_000),
+    ]
+    close_all()
+    open_till(bench.staff, bench.store)
+    for step in (pay, refund, pay):
+        step(bench)
+        assert figures() == unpaid
+    assert quote(bench)["payment"] == "paid"
+    close_all()
