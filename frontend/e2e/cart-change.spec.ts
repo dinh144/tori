@@ -301,3 +301,13 @@ for (const [state, answer] of [["withdrawn", { json: { variants: [] } }], ["unkn
     await expect(lines(page)).not.toContainText("chỉ có một phiên bản");
   });
 }
+
+test("a line stays saved when a gateway error hides whether the cart let it go", async ({ page }) => {
+  await fill(page, { [`${helmet}1`]: 1 });
+  await page.route("**/api/cart/lines/**", async (route) => { await route.fetch(); await route.fulfill({ status: 502, body: "" }); });
+  await page.getByRole("button", { name: /^Để dành/ }).click();
+  await expect(page.getByRole("alert")).toHaveText(/^Không thể xác nhận giỏ hàng/);
+  await page.getByRole("button", { name: "Tải lại giỏ hàng" }).click();
+  expect(await inCart(page)).toEqual({});
+  await expect(saved(page).getByRole("listitem")).toContainText("Cỡ M, Bronze");
+});

@@ -120,8 +120,8 @@ function LineMore({ line, locale, currency }: Display & { line: CartLine }) {
       try {
         return await changeCartLine(cart.checkout_id, cart.revision, line.sku, 0);
       } catch (error) {
-        // Without an answer the line may be gone from the cart, so it stays in the list.
-        if (error instanceof ShopApiError) takeSaved(line.sku, line.quantity);
+        // Without an answer of the shop, also behind a gateway error, the line may be gone from the cart, so it stays in the list.
+        if (error instanceof ShopApiError && error.status < 500) takeSaved(line.sku, line.quantity);
         throw error;
       }
     });
