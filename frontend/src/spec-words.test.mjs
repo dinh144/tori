@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
-import { bikeParts, namedSpecs, specValue } from "./bike-facts";
+import { bikeParts, measureName, namedSpecs, sizeTable, specValue } from "./bike-facts";
 import { specName } from "./spec-words";
 
 const vietnamese = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i;
@@ -57,4 +57,15 @@ test("the short list says a part is missing only when the maker's data has none"
       "DT Swiss R470 rim, 20mm internal width, tubeless ready, 24h, Specialized full sealed bearing thru axle hub, centerlock disc, DT Swiss Champion 14G stainless steel spokes, DT Swiss brass nipples.",
       "Body Geometry Power Comp, chrome alloy rails"],
   ]);
+});
+
+test("every measurement of a bike has a name in both languages, and only four Treks have no table", () => {
+  const raw = bikes.flatMap(({ geometry }) => [...Object.keys(geometry?.measurements ?? {}), ...(geometry?.rows_as_published?.[0] ?? [])]);
+  expect(raw.length).toBeGreaterThan(200);
+  expect(raw.filter((name) => !measureName(name, "vi") || !measureName(name, "en"))).toEqual([]);
+  for (const locale of ["vi", "en"]) for (const bike of bikes) {
+    const names = sizeTable(bike, locale)?.rows.map(([name]) => name) ?? [];
+    expect(names, `${bike.name} ${locale}`).toEqual([...new Set(names)]);
+  }
+  expect(bikes.filter((bike) => !sizeTable(bike, "vi")).map(({ name }) => name)).toEqual(["Checkpoint ALR 5 Gen 3", "Domane AL 2 Gen 4", "FX 2 Gen 4", "Marlin 6 Gen 3"]);
 });

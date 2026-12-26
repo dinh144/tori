@@ -38,6 +38,8 @@ without_values = {
     # `details` already holds the amounts.
     "trade_in.decline",
     "trade_in.quote",
+    # A sentence that names the goods says it all: their price stays.
+    "price.dismiss",
 }
 
 

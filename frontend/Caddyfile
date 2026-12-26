@@ -145,7 +145,7 @@
 			not path / /index.html
 		}
 		header @static Cache-Control "public, max-age=86400"
-		header /manifest.webmanifest Content-Type application/manifest+json
+		header /*.webmanifest Content-Type application/manifest+json
 		header ?Cache-Control no-cache
 		try_files {path} /index.html
 		file_server

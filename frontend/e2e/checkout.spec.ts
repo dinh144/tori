@@ -544,7 +544,7 @@ test("picks a province, then one of its wards, and quotes that delivery area", a
   await expect(page.getByText("Giao hàng · 12 Lê Lợi, Phường Sài Gòn, Thành phố Hồ Chí Minh")).toBeVisible();
   await expect(page.getByText("20.000", { exact: false }).first()).toBeVisible();
   // The store sends the parcel; it is not where the parcel goes.
-  await expect(page.getByText(/^Dự kiến giao · \d{1,2} thg \d{1,2}, \d{4} · gửi từ cửa hàng Thành phố Hồ Chí Minh$/)).toBeVisible();
+  await expect(page.getByText(/^Giao từ Thành phố Hồ Chí Minh\s*Dự kiến nhận: \d{1,2}\D+\d{1,2}/)).toBeVisible();
 });
 
 test("delivers to an area the shop added itself, which has no list of wards", async ({ page }) => {
@@ -914,7 +914,7 @@ test("delivers a bike on the maker's weight for the model", async ({ page }) => 
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toBeFocused();
   await expect(page.getByText(/350\.000/)).toBeVisible();
-  await expect(page.locator("time").first()).toHaveText(/^\d{1,2} thg \d{1,2}, \d{4}$/);
+  await expect(page.getByText(/^Dự kiến nhận: \d{1,2}\/\d{1,2}[^:]* – \d{1,2}\/\d{1,2}[^:]*$/)).toBeVisible();
   await page.goBack();
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" })).toHaveValue("Thành phố Đà Nẵng");

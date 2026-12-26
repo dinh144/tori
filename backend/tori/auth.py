@@ -37,6 +37,7 @@ from tori.models import (
     CartProposal,
     GuestSession,
     Identity,
+    KnowledgeGap,
     LoginLimit,
     MailProof,
     OrderAccessGrant,
@@ -354,6 +355,12 @@ def issue_session(
     guest_id = end_guest_conversation(db, req)
     if guest_id is not None:
         db.execute(delete(CartProposal).where(CartProposal.principal == guest_id))
+        # What the shop still has to look at goes with the account from now on.
+        db.execute(
+            update(KnowledgeGap)
+            .where(KnowledgeGap.guest_id == guest_id, KnowledgeGap.user_id.is_(None))
+            .values(user_id=user.id)
+        )
         # A browser forgets an expired session's cookie, so the guest ends with it,
         # a visit booked as a guest too: the account page (logoutHelp) says so.
         db.execute(

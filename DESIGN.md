@@ -81,7 +81,10 @@ Use the shared radius for content cards and product panels. Keep the existing pi
 - The theme switch exposes its checked state. Navigation identifies the current page, and menus keep keyboard highlighting visible.
 - Bench mount points and the item bar select the same item and show the same fit verdict. Spell out fits, conflict and unknown, including the reason where available.
 - The bench starts on a still on phones and can start the interactive scene on request. Preserve the still and the fitting controls if the scene cannot load.
+- Draw a payment QR code black on white in both themes with a four-module quiet edge, and put its amount, account and transfer text beside it as text with copy buttons: a phone cannot scan its own screen. Say above it that it is test mode.
 - Use strong motion on shopping surfaces, including stage changes and product transitions. Keep checkout and admin calm and respect reduced motion.
+- The desk pages can run in an app window without browser buttons, so every desk page keeps its own way back. The page without a connection is one panel in the desk theme: what happened, not to take cash, and one button.
+- A printed receipt is black on white, at most 80 mm wide with 4 mm free on each side, and has no page margin, so the browser adds no header or footer.
 
 ## Do's and Don'ts
 

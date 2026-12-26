@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+from fastapi.routing import APIRoute
+
 from tori import after_sale, launch, product_photos, return_photos
 
 
@@ -30,8 +32,9 @@ def test_every_photo_upload_passes_the_larger_limit_of_the_proxy() -> None:
             return_photos.router,
         )
         for route in router.routes
-        if "read_body" in route.endpoint.__code__.co_names
-        for method in route.methods
+        if isinstance(route, APIRoute)
+        and "read_body" in route.endpoint.__code__.co_names
+        for method in route.methods or ()
     ]
     assert len(uploads) == 4
     assert [upload for upload in uploads if not large(*upload)] == []

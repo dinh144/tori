@@ -903,15 +903,19 @@ def test_downgrade_refuses_reward_history_but_allows_empty_tables(
     shop: tuple[TestClient, TestClient, str, list[int]],
 ) -> None:
     grant(shop[2], 600)
-    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
-        "f_rewards"
-    )
-    assert revision is not None
+    scripts = ScriptDirectory.from_config(Config("alembic.ini"))
+    revision = scripts.get_revision("f_rewards")
+    offers = scripts.get_revision("f_point_offers")
+    assert revision is not None and offers is not None
     with (
         database_engine().connect() as connection,
         connection.begin() as transaction,
         Operations.context(MigrationContext.configure(connection)),
     ):
+        # The offers refer to these tables, so a downgrade removes them first.
+        connection.execute(text("TRUNCATE point_offers CASCADE"))
+        connection.execute(text("UPDATE reward_accounts SET offers = true"))
+        offers.module.downgrade()
         for table in ("reward_rules", "reward_entries"):
             with (
                 pytest.raises(DBAPIError, match="Refusing to discard reward history"),
@@ -921,6 +925,7 @@ def test_downgrade_refuses_reward_history_but_allows_empty_tables(
             connection.execute(text(f"TRUNCATE {table}"))
         revision.module.downgrade()
         revision.module.upgrade()
+        offers.module.upgrade()
         transaction.rollback()
 
 

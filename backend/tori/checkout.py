@@ -5,7 +5,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
@@ -21,8 +21,10 @@ from tori.auth import (
     token_hash,
 )
 from tori.availability import sellable_quantity
+from tori.bank_transfer import bank_account
 from tori.catalogue import RateView
 from tori.db import Database
+from tori.delivery_estimate import StoreEstimate, estimate
 from tori.discounts import (
     AppliedCode,
     DiscountTerms,
@@ -62,7 +64,8 @@ from tori.models import (
     unverified_lot,
 )
 from tori.models import Session as LoginSession
-from tori.rates import charge_minor, database_time, latest_rate, local_time
+from tori.point_offers import CustomerOffer, fitting_offer
+from tori.rates import charge_minor, charge_rate, database_time, latest_rate, local_time
 from tori.rewards import active_rule, balance, earned_points, reward_value
 from tori.trade_in_credit import usable_trade_in
 from tori.workshop import (
@@ -88,13 +91,22 @@ max_open_orders = 3
 max_open_units = 2
 unwritten_cart = UUID(int=0)
 CashMethod = Literal["cash_pickup", "cash_delivery"]
-PaymentMethod = Literal["card", "no_charge", "cash_pickup", "cash_delivery"]
+# None stands for a card.
+ChosenMethod = CashMethod | Literal["bank_transfer"]
+PaymentMethod = Literal[
+    "card", "no_charge", "cash_pickup", "cash_delivery", "bank_transfer"
+]
 
 
 class PaymentMethods(BaseModel):
     card: bool
     cash_methods: list[CashMethod]
     cash_sign_in_required: bool
+    bank_transfer: bool
+
+
+def pays_cash(method: str | None) -> bool:
+    return method in get_args(CashMethod)
 
 
 # From the capture of the deposit; then the order closes and the deposit goes back.
@@ -119,6 +131,7 @@ def payment_methods(
         card=bool(os.environ.get("STRIPE_SECRET_KEY")),
         cash_methods=["cash_pickup", "cash_delivery"] if cash_enabled() else [],
         cash_sign_in_required=user is None or user.role != "customer",
+        bank_transfer=bank_account() is not None,
     )
 
 
@@ -174,7 +187,7 @@ class CartEdit(CartVersion):
 class QuoteRequest(CartRevision):
     checkout_id: UUID
     locale: Literal["vi", "en"]
-    payment_method: CashMethod | None = None
+    payment_method: ChosenMethod | None = None
     pickup_store_id: int | None = Field(default=None, gt=0, le=2_147_483_647)
     pickup_slot_id: int | None = Field(default=None, gt=0, le=2_147_483_647)
     delivery_locality: str | None = Field(default=None, min_length=1, max_length=128)
@@ -277,6 +290,10 @@ class CheckoutOffer(BaseModel):
 class QuoteView(CheckoutOffer):
     quote_id: UUID
     expires_at: datetime
+    # What the customer was shown. Later deliveries change it, never the quote.
+    delivery_estimates: list[StoreEstimate] = Field(default_factory=list)
+    # Extra points this order takes; placing it fails when the offer is gone.
+    point_offer: CustomerOffer | None = None
 
 
 class PreviewView(CheckoutOffer):
@@ -917,7 +934,7 @@ def project_checkout(
 ) -> tuple[Checkout, CartView, CheckoutOffer, PickupSlot | None, datetime | None]:
     # A preview leaves a guest's checkout with the guest, so ask the session who it is.
     payer = (
-        require_cash_customer(request, db) if data.payment_method is not None else None
+        require_cash_customer(request, db) if pays_cash(data.payment_method) else None
     )
     checkout = active_checkout(request, response, db, create=not preview)
     if checkout.id != data.checkout_id:
@@ -1054,8 +1071,38 @@ def create_quote(
         )
         db.add(quote)
         db.flush()
+        now = snapshot.server_time
+        today = now.astimezone(local_time).date()
+        planned = {row.store_id: row.promised_on for row in offer.delivery_routes}
         view = QuoteView(
-            **offer.model_dump(), quote_id=quote.id, expires_at=quote.expires_at
+            **offer.model_dump(),
+            quote_id=quote.id,
+            expires_at=quote.expires_at,
+            delivery_estimates=[
+                StoreEstimate(
+                    store_id=route.store_id,
+                    **estimate(
+                        db, route, planned[route.store_id], today, now
+                    ).model_dump(),
+                )
+                for route in delivery_routes(db, data.delivery_locality)
+                if route.store_id in planned
+            ],
+            point_offer=fitting_offer(
+                db,
+                checkout.user_id,
+                {service.service for service in offer.services},
+                earned_points(
+                    1,
+                    offer.total_minor
+                    - offer.fee_minor
+                    - sum(service.net_minor for service in offer.services),
+                    db.get(ExchangeRate, offer.rate_id) if offer.rate_id else None,
+                ),
+                now,
+            )
+            if checkout.user_id is not None and offer.reward_rule_version is not None
+            else None,
         )
         quote.snapshot = {
             "principal": str(checkout.user_id or checkout.guest_id),
@@ -1090,26 +1137,31 @@ def delivery_routes(db: Database, locality: str | None) -> list[DeliveryCoverage
     )
 
 
-def shipping_bands(db: Database, locality: str | None) -> list[ShippingWeightBand]:
+def shipping_bands(
+    db: Database, locality: str | None, *, lock: bool = True
+) -> list[ShippingWeightBand]:
     if locality is None:
         return []
-    return list(
-        db.scalars(
-            select(ShippingWeightBand)
-            .where(ShippingWeightBand.locality == locality, ShippingWeightBand.active)
-            .order_by(ShippingWeightBand.max_weight_grams)
-            .with_for_update(read=True)
-        )
+    query = (
+        select(ShippingWeightBand)
+        .where(ShippingWeightBand.locality == locality, ShippingWeightBand.active)
+        .order_by(ShippingWeightBand.max_weight_grams)
     )
+    return list(db.scalars(query.with_for_update(read=True) if lock else query))
+
+
+def band_for(
+    weight_grams: int, bands: list[ShippingWeightBand]
+) -> ShippingWeightBand | None:
+    """The first of the ascending bands that holds this weight."""
+    return next((row for row in bands if weight_grams <= row.max_weight_grams), None)
 
 
 def quote_rate(db: Database, locale: str, now: datetime) -> ExchangeRate | None:
     if locale == "vi":
         return None
-    today = now.astimezone(local_time).date()
-    rate = latest_rate(db, today)
-    # Refreshed daily (rates.refresh_daily): refuse after 3 missed days, not charge.
-    if rate is None or rate.effective_on < today - timedelta(days=3):
+    rate = charge_rate(db, now.astimezone(local_time).date())
+    if rate is None:
         raise HTTPException(
             503,
             detail={"code": "exchange_rate_unavailable"},
@@ -1121,6 +1173,10 @@ def quote_rate(db: Database, locale: str, now: datetime) -> ExchangeRate | None:
 def checkout_rate(
     db: Database, data: QuoteRequest, cart: CartView, now: datetime
 ) -> ExchangeRate | None:
+    if data.payment_method == "bank_transfer":
+        if bank_account() is None:
+            raise conflict("bank_transfer_disabled")
+        return None
     if data.payment_method is not None:
         if not cash_enabled():
             raise conflict("cash_disabled")
@@ -1403,9 +1459,7 @@ def quote_view(
                     "delivery_weight_missing", sku=item.sku, revision=cart.revision
                 )
             weight_grams += item.weight_grams * item.quantity
-        band = next(
-            (row for row in bands if weight_grams <= row.max_weight_grams), None
-        )
+        band = band_for(weight_grams, bands)
         if band is None:
             raise conflict("delivery_weight_unserved", revision=cart.revision)
         weight_band = WeightBandView(
@@ -1496,6 +1550,10 @@ def quote_view(
             + int(fee_minor > 0)
             + sum(row.net_minor > 0 for row in services),
         )
+    elif data.payment_method == "bank_transfer":
+        # Above it an order needs a deposit, which only the card way asks for.
+        if not 0 < total <= charge_maximum:
+            raise conflict("bank_transfer_ineligible", revision=cart.revision)
     elif reason := cash_refusal(cart, data, allocations, services, total, transfer):
         raise conflict("cash_ineligible", revision=cart.revision, reason=reason)
     return CheckoutOffer(
