@@ -21,12 +21,18 @@ from tori.booking_api import (
 from tori.checkout import conflict
 from tori.db import Database
 from tori.fulfilment import mutation, require_store, staff_user
+from tori.handover import owned_orders
 from tori.hardware_fit import fit_pairs
 from tori.models import (
     Assessment,
     Booking,
+    BookingUnit,
+    HandoverEvent,
     HardwareFitEvidence,
     Inventory,
+    Order,
+    OrderLine,
+    OrderUnit,
     ProductTranslation,
     Refund,
     RepairLine,
@@ -256,14 +262,36 @@ def service_visits(db: Database, which: ColumnElement[bool]) -> list[ServiceVisi
 
 @router.get("/me/repairs")
 def my_repairs(request: Request, db: Database) -> list[ServiceVisit]:
-    """A repair is booked without naming a bike, so it stands beside the bikes."""
+    """The visits that name no bike. They stand apart: which bike it was is not guessed."""
     user = customer(request, db)
+    names_bike = (
+        select(BookingUnit.booking_id)
+        .join(OrderUnit, OrderUnit.id == BookingUnit.unit_id)
+        .join(OrderLine, OrderLine.id == OrderUnit.line_id)
+        .where(
+            BookingUnit.booking_id == Booking.id,
+            # The bike itself, or a part that is recorded on one.
+            OrderLine.size.is_not(None)
+            | OrderUnit.id.in_(select(HandoverEvent.unit_id)),
+        )
+        .exists()
+    )
     return service_visits(
         db,
-        Booking.id.in_(
-            select(Assessment.booking_id).where(Assessment.principal == user.id)
+        and_(
+            Booking.service_code == "repair-assessment",
+            Booking.id.in_(
+                select(Assessment.booking_id).where(Assessment.principal == user.id)
+            ),
         )
-        & (Booking.service_code == "repair-assessment"),
+        | and_(
+            # The work of a repair has the order that paid for it: it is listed above.
+            Booking.service_code != "repair-assessment",
+            Booking.order_id.in_(
+                owned_orders(user.id).with_only_columns(Order.id).order_by(None)
+            ),
+            ~names_bike,
+        ),
     )
 
 

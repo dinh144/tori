@@ -10,9 +10,10 @@ import test_account_data
 import test_checkout
 import test_handover_guards
 import test_repair_guards
+import test_repair_payment
 import test_rewards
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.orm import Session
 from test_abuse_limits import visitor
 from test_account_data import customer_life
@@ -21,18 +22,21 @@ from test_after_sale import guest_visit
 from test_bank_transfer_attacks import guard
 from test_cash import sign_in
 from test_checkout import origin, staff_login
+from test_counter import open_till
 from test_handover_guards import Desk
 from test_repair_guards import Bench, labour
+from test_repair_payment import pay
 from test_returns import Shop
 
 from tori.db import database_engine
 from tori.main import app
-from tori.models import Assessment, Booking, Order, User
+from tori.models import Assessment, Booking, BookingUnit, Order, OrderUnit, User
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
 accessory = test_account_data.accessory
 bench = test_repair_guards.bench
+done = test_repair_payment.done
 desk = test_handover_guards.desk
 shop = test_rewards.shop
 account_shop = test_account_data.shop
@@ -290,3 +294,54 @@ def test_a_rollback_stops_while_an_account_has_a_name_or_phone(
         cleared = {"display_name": None, "phone": None}
         assert client.put(url, json=cleared).status_code == 200
         assert not stops()
+
+
+def test_a_visit_that_names_no_bike_stands_in_the_list_without_a_bike(
+    desk: Desk, shop: Shop
+) -> None:
+    buyer, _, _, stores = shop
+    first, _ = desk.bikes
+
+    def loose() -> list[object]:
+        return [visit["id"] for visit in repairs(buyer)]
+
+    def on_bikes() -> set[str]:
+        bikes = buyer.get("/api/me/bikes").json()
+        return {visit["id"] for bike in bikes for visit in bike["visits"]}
+
+    named = desk.visit(first, stores[0])
+    assert (loose(), on_bikes()) == ([], {named})
+    # A service bought for a bike that the order does not name.
+    unnamed, open_visit = (
+        desk.visit(first, stores[0], done=done) for done in (True, False)
+    )
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            delete(BookingUnit).where(
+                BookingUnit.booking_id.in_([UUID(unnamed), UUID(open_visit)])
+            )
+        )
+    assert (loose(), on_bikes()) == ([unnamed], {named})
+    # A part stands on no bike until the shop records it on one.
+    fitting = desk.visit(desk.part, stores[0])
+    assert (set(loose()), on_bikes()) == ({unnamed, fitting}, {named})
+    assert desk.write(first, unit_id=str(desk.part), kind="loose")[0] == 201
+    assert (loose(), on_bikes()) == ([unnamed], {named, fitting})
+    with member() as stranger:
+        assert repairs(stranger) == []
+    # The visits of a bike that went back named a bike: they leave with it.
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(OrderUnit, first).disposition = "returned"
+    assert (loose(), on_bikes()) == ([unnamed], set())
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_a_paid_repair_stands_once_in_the_list(done: Bench) -> None:
+    with member() as owner:
+        give_to(owner, done.booking)
+        open_till(done.staff, done.store)
+        paid = pay(done)
+        assert paid.status_code == 201, paid.text
+        # The payment is an order of this account, with the work as its visit.
+        assert paid.json()["order_id"] in owner.get("/api/me/orders").text
+        assert [visit["id"] for visit in repairs(owner)] == [done.booking]

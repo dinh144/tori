@@ -75,10 +75,10 @@ export function Bikes({ locale }: { locale: Locale }) {
         </div>
       </article>;
     })}
-    {repairsFailed && <p role="alert">{vi ? "Không tải được các lần sửa xe. Hãy tải lại trang." : "Could not load your repair visits. Reload the page."}</p>}
+    {repairsFailed && <p role="alert">{vi ? "Không tải được các lần đến xưởng không ghi xe. Hãy tải lại trang." : "Could not load your visits without a bike. Reload the page."}</p>}
     {!!repairs?.length && <section aria-labelledby="repairs-title">
-      <h2 id="repairs-title">{vi ? "Các lần sửa xe" : "Repair visits"}</h2>
-      <p>{vi ? "Lịch sửa xe chưa ghi là xe nào, nên các lần này đứng riêng." : "A repair booking does not record which bike it was for, so these visits stand apart."}</p>
+      <h2 id="repairs-title">{vi ? "Các lần đến xưởng không ghi xe" : "Visits without a bike"}</h2>
+      <p>{vi ? "Các lần này không ghi là xe nào nên đứng riêng." : "These visits do not record which bike they were for, so they stand apart."}</p>
       <Visits visits={repairs} labelledBy="repairs-title" locale={locale} />
     </section>}
     <Link to="/account/claim">{vi ? "Thêm đơn hàng vào tài khoản" : "Claim a guest order"}</Link>

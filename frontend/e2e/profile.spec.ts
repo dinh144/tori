@@ -73,7 +73,7 @@ for (const [locale, scheme] of [["vi", "light"], ["en", "dark"]] as const) {
     ] }));
     await page.route("**/api/me/repairs", (route) => route.fulfill({ json: [
       { ...visit, id: "33333333-3333-4333-8333-333333333333", name_vi: "Kiểm tra sửa chữa", name_en: "Repair assessment", accepted_quote_vnd: 190_000 },
-      { ...visit, id: "44444444-4444-4444-8444-444444444444", name_vi: "Kiểm tra sửa chữa", name_en: "Repair assessment", starts_at: "2026-12-04T03:00:00Z" },
+      { ...visit, id: "44444444-4444-4444-8444-444444444444", name_vi: "Kiểm tra nhanh", name_en: "Quick check", starts_at: "2026-12-04T03:00:00Z" },
     ] }));
     await page.goto("/me/bikes");
     const history = (name: string) => page.getByRole("article").filter({ has: page.getByRole("heading", { name }) }).getByRole("list", { name: vi ? "Lịch sử bảo dưỡng" : "Service history" }).getByRole("listitem");
@@ -82,10 +82,10 @@ for (const [locale, scheme] of [["vi", "light"], ["en", "dark"]] as const) {
       : [/Dec 20, 2026.*First-year service · Tori District 1$/, /Dec 5, 2026.*Quick check · Tori District 1$/]);
     await expect(history("Giant Talon 1")).toHaveCount(0);
     await expect(page.getByText(vi ? "Chưa ghi nhận lần bảo dưỡng nào cho xe này." : "No workshop visits recorded for this bike.")).toHaveCount(1);
-    const repairs = page.getByRole("region", { name: vi ? "Các lần sửa xe" : "Repair visits" });
-    await expect(repairs.getByText(vi ? /chưa ghi là xe nào/ : /does not record which bike/)).toBeVisible();
-    await expect(repairs.getByRole("listitem")).toHaveText([vi ? /Kiểm tra sửa chữa · Tori Quận 1 · Báo giá đã đồng ý: 190\.000\s₫$/ : /Repair assessment · Tori District 1 · Accepted quote: ₫190,000$/, /1$/]);
-    // The shop keeps no record of the money for repairs.
+    const repairs = page.getByRole("region", { name: vi ? "Các lần đến xưởng không ghi xe" : "Visits without a bike" });
+    await expect(repairs.getByText(vi ? /không ghi là xe nào/ : /do not record which bike/)).toBeVisible();
+    await expect(repairs.getByRole("listitem")).toHaveText([vi ? /Kiểm tra sửa chữa · Tori Quận 1 · Báo giá đã đồng ý: 190\.000\s₫$/ : /Repair assessment · Tori District 1 · Accepted quote: ₫190,000$/, vi ? /Kiểm tra nhanh · Tori Quận 1$/ : /Quick check · Tori District 1$/]);
+    // The page of the visit says what is due or paid.
     await expect(page.getByRole("main")).not.toContainText(/unpaid|not paid|owed|chưa trả|chưa thanh toán|còn nợ/i);
     await expect(repairs.getByRole("link").first()).toHaveAttribute("href", "/workshop/bookings/33333333-3333-4333-8333-333333333333");
     expect(await fits(page)).toBe(true);
