@@ -93,6 +93,22 @@ test("the card page sends a bank order to its code", async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/orders/${id}/result$`));
 });
 
+test("with cards off a guest can still pay by bank transfer and is not told to sign in", async ({ page }) => {
+  await page.route("**/api/checkout/payment-methods", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), card: false } });
+  });
+  await review(page);
+  const choice = page.getByRole("radio", { name: /Chuyển khoản/ });
+  await expect(choice).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Trả bằng thẻ ngay bây giờ" })).toHaveCount(0);
+  await expect(page.getByText("Để mua hàng, hãy đăng nhập")).toHaveCount(0);
+  await accessible(page, "choice-card-off");
+  await choice.click();
+  await page.getByRole("button", { name: "Đặt hàng và xem mã QR" }).click();
+  await expect(page).toHaveURL(/\/orders\/[^/]+\/result$/);
+});
+
 test("the choice is not there while the settings are absent", async ({ page }) => {
   await review(page);
   await expect(page.getByRole("radio", { name: /Chuyển khoản/ })).toBeVisible();
