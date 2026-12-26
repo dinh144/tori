@@ -174,8 +174,8 @@ An answer is made in four steps, so that the model only has to write:
    120 false ones pass and held 8 of the 120 true ones. Taste and general advice are not
    checked.
 4. **Learn** (`assistant_desk.py`). A question without a good answer waits at
-   `/admin/knowledge`. Staff link it to an answer or write a new one, and the next customer
-   who asks something close to it gets that answer.
+   `/admin/knowledge`. Staff write it in their own words for an answer in use, or write a new
+   answer, and the next customer who asks something close to it gets that answer.
 
 `data/assistant/answers.json` holds the written answers and `questions.txt` the ways in which
 people ask for them. `python -m tori.demo` loads both (`--answers-only` on a shop that has
@@ -197,8 +197,9 @@ answer, product slugs) are stored with the login or guest session, are filtered
 again on every read, and are deleted with that session or by "New chat". A guest conversation
 ends at sign-in and at sign-out: an answer that arrives later is dropped. Only a question
 without a good answer is kept for staff, filtered in the same way, with the question before it
-and the answer that was given, and without the person. It is deleted after 90 days, and the
-chat says so.
+and the answer that was given. It is deleted after 90 days, with the account, or by "New
+chat"; the privacy page says so. Staff teach the assistant in their own words: the customer's
+sentence is refused, and never copied.
 
 The model can propose only an SKU that was read in this turn, after a message that asks to
 add or buy; the proposal still needs the customer's cart confirmation; there are no payment or

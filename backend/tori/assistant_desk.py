@@ -1,14 +1,22 @@
 """Where the shop sees what the assistant could not answer, and teaches it."""
 
+import re
+import unicodedata
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Path
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import delete, select
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import AuditField, audit_change, changed, fields
 from tori.auth import current_user, require_origin
 from tori.db import Database
 from tori.journal import administrator
@@ -29,6 +37,9 @@ Key = Annotated[
 ]
 
 
+Id = Annotated[int, Field(gt=0, le=2**63 - 1)]
+
+
 def words(least: int, most: int) -> StringConstraints:
     return StringConstraints(
         strip_whitespace=True,
@@ -36,6 +47,37 @@ def words(least: int, most: int) -> StringConstraints:
         max_length=most,
         pattern=r"^[^\x00]*$",
     )
+
+
+def line(least: int) -> StringConstraints:
+    """A title stands in a list that the assistant reads: a line of its own would add to it."""
+    return StringConstraints(
+        strip_whitespace=True,
+        min_length=least,
+        max_length=200,
+        pattern=r"^[^\x00-\x1f\x7f-\x9f\u2028\u2029]*$",
+    )
+
+
+def plain(text: str) -> str:
+    """Only the words, so that a comma, a capital or an accent makes no other question."""
+    letters = unicodedata.normalize("NFD", text.casefold()).replace("đ", "d")
+    bare = "".join(char for char in letters if not unicodedata.combining(char))
+    return " ".join(re.findall(r"\w+", bare))
+
+
+def in_own_words(asked: str, texts: list[str]) -> None:
+    """The customer's sentence goes with their account, so no lesson may repeat it."""
+    said = plain(asked)
+    for text in map(plain, texts):
+        if text == said or (said.count(" ") > 2 and f" {said} " in f" {text} "):
+            raise HTTPException(422, detail={"code": "own_words"})
+
+
+def in_use(row: KnowledgeAnswer) -> None:
+    """Nobody is answered from a draft, so no question may leave the list for one."""
+    if not row.published:
+        raise HTTPException(409, detail={"code": "answer_not_published"})
 
 
 class Summary(BaseModel):
@@ -57,9 +99,9 @@ class Answer(Summary):
 class Edit(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title_vi: Annotated[str, words(1, 200)]
+    title_vi: Annotated[str, line(1)]
     body_vi: Annotated[str, words(1, 2000)]
-    title_en: Annotated[str, words(0, 200)] = ""
+    title_en: Annotated[str, line(0)] = ""
     body_en: Annotated[str, words(0, 2000)] = ""
     published: bool
     # How customers ask for it. One that is only missing stays, for a colleague may have
@@ -67,7 +109,7 @@ class Edit(BaseModel):
     questions: list[Annotated[str, words(1, 640)]] = Field(max_length=1000)
     removed: list[str] = Field(default=[], max_length=1000)
     # The questions without an answer that this one is written for.
-    gaps: list[int] = Field(default=[], max_length=100)
+    gaps: list[Id] = Field(default=[], max_length=100)
     revision: int = 0  # 0 for a new answer.
 
 
@@ -75,6 +117,14 @@ class Lesson(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     answer: Key | None = None  # None: nothing to learn from this question.
+    # How customers ask it, written by staff.
+    question: Annotated[str, words(1, 640)] | None = None
+
+    @model_validator(mode="after")
+    def complete(self) -> Self:
+        if (self.answer is None) != (self.question is None):
+            raise ValueError("An answer needs a question, and a question an answer")
+        return self
 
 
 class Gap(BaseModel):
@@ -94,6 +144,27 @@ def show(db: Session, row: KnowledgeAnswer) -> Answer:
         .order_by(KnowledgeText.id)
     )
     return Answer.model_validate(row).model_copy(update={"questions": list(questions)})
+
+
+def title(row: KnowledgeAnswer) -> dict[str, str]:
+    return {"vi": row.title_vi, "en": row.title_en or row.title_vi}
+
+
+def question_count(db: Session, key: str) -> int:
+    return db.scalars(
+        select(func.count()).where(
+            KnowledgeText.source == f"answer:{key}", KnowledgeText.question
+        )
+    ).one()
+
+
+def kept(db: Session, row: KnowledgeAnswer) -> dict[AuditField, Any]:
+    """What the change log may hold: of the questions, only how many there are."""
+    return {
+        **fields(row, "title_vi", "body_vi", "title_en", "body_en"),
+        "active": row.published,
+        "questions": question_count(db, row.key),
+    }
 
 
 def open_gap(db: Session, gap_id: int) -> KnowledgeGap:
@@ -137,19 +208,37 @@ def gaps(db: Database) -> list[Gap]:
 
 @router.post("/gaps/{gap_id}", status_code=204, dependencies=write)
 def resolve(
-    gap_id: Annotated[int, Path(gt=0, le=2**63 - 1)],
+    gap_id: Annotated[Id, Path()],
     data: Lesson,
     db: Database,
     user: Admin,
 ) -> None:
-    """Lead a question to an answer that is there, or drop it from the list."""
+    """Lead questions like this to an answer that is there, or drop it from the list."""
+    if data.answer is None or data.question is None:
+        open_gap(db, gap_id).resolved = True
+        audit_change(db, user.id, "knowledge.skip", subject_id=gap_id, changes={})
+        db.commit()
+        return
+    # The answer first, as when it is written.
+    row = db.get(KnowledgeAnswer, data.answer, with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "Answer not found")
+    in_use(row)
     gap = open_gap(db, gap_id)
-    if data.answer is not None:
-        if db.get(KnowledgeAnswer, data.answer) is None:
-            raise HTTPException(404, "Answer not found")
-        add(db, [(f"answer:{data.answer}", gap.question)], question=True)
+    in_own_words(gap.question, [data.question])
+    before = question_count(db, row.key)
+    add(db, [(f"answer:{row.key}", data.question)], question=True)
     gap.resolved = True
-    audit_change(db, user.id, "knowledge.gap", subject_id=data.answer)
+    audit_change(
+        db,
+        user.id,
+        "knowledge.gap",
+        subject_id=row.key,
+        target=title(row),
+        changes=changed(
+            {"questions": before}, {"questions": question_count(db, row.key)}
+        ),
+    )
     db.commit()
 
 
@@ -174,17 +263,19 @@ def write_answer(
     row = db.get(KnowledgeAnswer, key, with_for_update=True)
     if (row.revision if row else 0) != data.revision:
         raise HTTPException(409, "Answer changed; reload it first")
+    before, called = (kept(db, row), title(row)) if row else (None, None)
     if row is None:
         row = KnowledgeAnswer(key=key, revision=0)
         db.add(row)
     for name in ("title_vi", "body_vi", "title_en", "body_en", "published"):
         setattr(row, name, getattr(data, name))
     row.revision += 1
-    questions = [*data.questions]
+    if data.gaps:
+        in_use(row)
     for gap_id in data.gaps:
         gap = open_gap(db, gap_id)
+        in_own_words(gap.question, data.questions)
         gap.resolved = True
-        questions.append(gap.question)
     source = f"answer:{key}"
     db.execute(
         delete(KnowledgeText).where(
@@ -193,9 +284,16 @@ def write_answer(
             KnowledgeText.text.in_(data.removed),
         )
     )
-    add(db, [(source, text) for text in questions], question=True)
+    add(db, [(source, text) for text in data.questions], question=True)
     refresh(db)
     result = show(db, row)
-    audit_change(db, user.id, "knowledge.answer", subject_id=key)
+    audit_change(
+        db,
+        user.id,
+        "knowledge.answer",
+        subject_id=key,
+        target=called or title(row),
+        changes=changed(before, kept(db, row)),
+    )
     db.commit()
     return result

@@ -15,9 +15,9 @@ const copy = {
   vi: {
     title: "Dạy trợ lý", loading: "Đang tải…", failed: "Chưa hoàn tất. Tải lại trang rồi thử lại.",
     gaps: "Câu cần xem lại", none: "Không còn câu nào đang chờ.",
-    gapsHelp: "Trợ lý chưa trả lời tốt những câu này. Chỉ cho nó một lần, những câu gần giống sẽ được trả lời đúng ngay. Thông tin riêng của khách đã được bỏ đi, và câu hỏi tự xóa sau 90 ngày. Câu bạn đem dạy trợ lý thì được giữ lại.",
+    gapsHelp: "Trợ lý chưa trả lời tốt những câu này. Chỉ cho nó một lần, những câu gần giống sẽ được trả lời đúng ngay. Số điện thoại, email và địa chỉ đã được lọc theo mẫu, nhưng tên người có thể còn sót. Câu của khách tự xóa sau 90 ngày, nên khi dạy trợ lý bạn viết lại bằng lời của mình.",
     reasons: { unknown: "Cửa hàng chưa có thông tin này", handover: "Đã chuyển cho nhân viên", unhelpful: "Khách báo chưa hữu ích", fallback: "Trợ lý không trả lời được" } as Record<string, string>,
-    before: "Trước đó khách hỏi: ", said: "Trợ lý đáp: ", means: "Câu này hỏi về", choose: "Chọn một câu trả lời", teach: "Dạy trợ lý", drop: "Bỏ qua",
+    before: "Trước đó khách hỏi: ", said: "Trợ lý đáp: ", means: "Câu này hỏi về", choose: "Chọn một câu trả lời", own: "Viết lại câu hỏi bằng lời của bạn", ownHelp: "Không ghi tên hay thông tin riêng của khách.", teach: "Dạy trợ lý", drop: "Bỏ qua",
     write: "Chưa có câu nào hợp, viết câu trả lời mới",
     answers: "Câu trả lời của cửa hàng", search: "Tìm câu trả lời", add: "Thêm câu trả lời",
     answersHelp: "Giá, tồn kho, thông số, cỡ xe và phí giao trợ lý tự đọc từ dữ liệu. Quy định, dịch vụ và lời khuyên thì nó chỉ nói theo các câu đang dùng ở đây.",
@@ -25,14 +25,17 @@ const copy = {
     english: "Bỏ trống thì khách hỏi tiếng Anh nhận ý của câu tiếng Việt.",
     questions: "Khách hay hỏi thế nào", lines: "Mỗi dòng một câu, viết như khách nhắn. Càng nhiều cách nói, trợ lý tìm càng đúng.",
     save: "Lưu thay đổi", publish: "Cho trợ lý dùng", stop: "Ngừng dùng", keep: "Lưu nháp", saved: "Đã lưu.",
+    waiting: "Đã lưu nháp. Câu hỏi của khách vẫn chờ tới khi trợ lý được dùng câu trả lời.",
     conflict: "Có người vừa sửa câu này. Tải lại trang rồi sửa tiếp.",
+    own_words: "Câu này giống câu của khách. Hãy viết lại bằng lời của bạn.",
+    answer_not_published: "Trợ lý chưa được dùng câu trả lời này. Hãy cho trợ lý dùng trước, rồi tải lại trang và nối câu hỏi.",
   },
   en: {
     title: "Teach the assistant", loading: "Loading…", failed: "Not completed. Reload the page and try again.",
     gaps: "Questions to review", none: "Nothing is waiting.",
-    gapsHelp: "The assistant did not answer these well. Show it once, and questions like them are answered right away. Private details are taken out, and a question deletes itself after 90 days. One that you teach the assistant is kept.",
+    gapsHelp: "The assistant did not answer these well. Show it once, and questions like them are answered right away. Phone numbers, email and street addresses are filtered out by pattern, but a name can slip through. The words of a visitor delete themselves after 90 days, so teach the assistant in your own words.",
     reasons: { unknown: "The shop has not written this down", handover: "Sent to staff", unhelpful: "Marked not helpful", fallback: "The assistant had no answer" } as Record<string, string>,
-    before: "Asked before that: ", said: "The assistant said: ", means: "This question is about", choose: "Choose an answer", teach: "Teach the assistant", drop: "Dismiss",
+    before: "Asked before that: ", said: "The assistant said: ", means: "This question is about", choose: "Choose an answer", own: "Ask it in your own words", ownHelp: "Leave out names and private details of the visitor.", teach: "Teach the assistant", drop: "Dismiss",
     write: "Nothing fits, so write a new answer",
     answers: "Answers of the shop", search: "Search the answers", add: "Add an answer",
     answersHelp: "The assistant reads prices, stock, specifications, sizes and delivery fees from the data. For rules, services and advice it only says what is in use here.",
@@ -40,7 +43,10 @@ const copy = {
     english: "Without these, visitors who write in English get the sense of the Vietnamese answer.",
     questions: "How visitors ask", lines: "One question a line, in the words of visitors. The more ways of asking, the better the assistant finds it.",
     save: "Save changes", publish: "Let the assistant use it", stop: "Stop using", keep: "Save draft", saved: "Saved.",
+    waiting: "Draft saved. The visitor's question waits until the assistant may use the answer.",
     conflict: "Someone has just changed this answer. Reload the page before you go on.",
+    own_words: "This repeats the visitor's question. Write it in your own words.",
+    answer_not_published: "The assistant may not use this answer yet. Let it use the answer first, then reload the page and link the question.",
   },
 };
 
@@ -53,12 +59,20 @@ function keyOf(title: string, used: string[]) {
   return key;
 }
 
+type Problem = "conflict" | "failed" | "own_words" | "answer_not_published";
+
+function problem(error: unknown): Problem {
+  if (!(error instanceof RequestError)) return "failed";
+  if (error.code === "own_words" || error.code === "answer_not_published") return error.code;
+  return error.status === 409 ? "conflict" : "failed";
+}
+
 /** One answer to write or to change. gap: the question it is written for. */
 function AnswerForm({ locale, answer, used, gap, onSaved }: {
   locale: Locale; answer?: Answer; used: string[]; gap?: number; onSaved: (saved: Answer) => void;
 }) {
   const text = copy[locale];
-  const [status, setStatus] = useState<"" | "saving" | "saved" | "conflict" | "failed">("");
+  const [status, setStatus] = useState<"" | "saving" | "saved" | "waiting" | Problem>("");
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,6 +81,7 @@ function AnswerForm({ locale, answer, used, gap, onSaved }: {
     const field = (name: string) => String(fields.get(name) ?? "").trim();
     const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     const questions = field("questions").split("\n").map((line) => line.trim()).filter(Boolean);
+    const published = button?.value === "publish";
     setStatus("saving");
     try {
       const saved = await request<Answer>(`${root}/answers/${answer?.key ?? keyOf(field("title_vi"), used)}`, {
@@ -74,14 +89,15 @@ function AnswerForm({ locale, answer, used, gap, onSaved }: {
         body: JSON.stringify({
           title_vi: field("title_vi"), body_vi: field("body_vi"), title_en: field("title_en"), body_en: field("body_en"),
           questions, removed: answer?.questions.filter((line) => !questions.includes(line)) ?? [],
-          published: button?.value === "publish", revision: answer?.revision ?? 0, gaps: gap === undefined ? [] : [gap],
+          // A draft answers nobody, so the question stays in the list.
+          published, revision: answer?.revision ?? 0, gaps: gap === undefined || !published ? [] : [gap],
         }),
       });
-      setStatus("saved");
+      setStatus(gap === undefined || published ? "saved" : "waiting");
       if (!answer) form.reset();
       onSaved(saved);
     } catch (error) {
-      setStatus(error instanceof RequestError && error.status === 409 ? "conflict" : "failed");
+      setStatus(problem(error));
     }
   }
 
@@ -92,15 +108,15 @@ function AnswerForm({ locale, answer, used, gap, onSaved }: {
     <fieldset disabled={status === "saving"}>
       <label>{text.name}<Input name="title_vi" required maxLength={200} defaultValue={answer?.title_vi} /></label>
       <label>{text.body}<Textarea name="body_vi" required maxLength={2000} rows={4} defaultValue={answer?.body_vi} /></label>
-      <label>{text.questions}<Textarea name="questions" rows={4} defaultValue={answer?.questions.join("\n")} /></label>
-      <small>{text.lines}</small>
+      <label>{text.questions}<Textarea name="questions" required={gap !== undefined} rows={4} defaultValue={answer?.questions.join("\n")} /></label>
+      <small>{text.lines} {text.ownHelp}</small>
       <label>{text.nameEn}<Input name="title_en" maxLength={200} defaultValue={answer?.title_en} /></label>
       <label>{text.bodyEn}<Textarea name="body_en" maxLength={2000} rows={3} defaultValue={answer?.body_en} /></label>
       <small>{text.english}</small>
       {/* Enter presses the first button, which therefore leaves a draft a draft. */}
       <div className="staff-actions">{live ? <>{publish}{draft}</> : <>{draft}{publish}</>}</div>
-      {status === "saved" && <p role="status">{text.saved}</p>}
-      {(status === "conflict" || status === "failed") && <p role="alert">{text[status]}</p>}
+      {(status === "saved" || status === "waiting") && <p role="status">{text[status]}</p>}
+      {status !== "" && status !== "saving" && status !== "saved" && status !== "waiting" && <p role="alert">{text[status]}</p>}
     </fieldset>
   </form>;
 }
@@ -123,7 +139,7 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
   const gaps = useAdminData<Gap[]>(`${root}/gaps`);
   const answers = useAdminData<Summary[]>(`${root}/answers`);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<{ id: number; why: Problem }>();
   const [wanted, setWanted] = useState("");
   const all = answers.data ?? [];
   const used = all.map(({ key }) => key);
@@ -133,14 +149,14 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
   const saved = ({ key, title_vi, published }: Answer) => answers.setData([...all.filter((one) => one.key !== key), { key, title_vi, published }]
     .sort((left, right) => left.title_vi.localeCompare(right.title_vi, "vi")));
 
-  async function resolve(id: number, answer: string | null) {
+  async function resolve(id: number, answer: string | null, question: string | null = null) {
     setBusy(true);
-    setFailed(false);
+    setFailed(undefined);
     try {
-      await request(`${root}/gaps/${id}`, { method: "POST", body: JSON.stringify({ answer }) });
+      await request(`${root}/gaps/${id}`, { method: "POST", body: JSON.stringify({ answer, question }) });
       done(id);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailed({ id, why: problem(error) });
     } finally {
       setBusy(false);
     }
@@ -148,7 +164,7 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
 
   return <div className="staff-panels staff-knowledge">
     <h1>{text.title}</h1>
-    {(failed || gaps.error || answers.error) && <p role="alert">{text.failed}</p>}
+    {(gaps.error || answers.error) && <p role="alert">{text.failed}</p>}
 
     <section aria-labelledby="gaps">
       <h2 id="gaps">{text.gaps}</h2>
@@ -164,17 +180,21 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
         </blockquote>}
         <form className="staff-actions" onSubmit={(event) => {
           event.preventDefault();
-          void resolve(gap.id, String(new FormData(event.currentTarget).get("answer")));
+          const fields = new FormData(event.currentTarget);
+          void resolve(gap.id, String(fields.get("answer")), String(fields.get("question")));
         }}>
           <label>{text.means}<NativeSelect name="answer" required defaultValue={gap.closest ?? ""}>
             <NativeSelectOption value="" disabled>{text.choose}</NativeSelectOption>
-            {all.map(({ key, title_vi }) => <NativeSelectOption key={key} value={key}>{title_vi}</NativeSelectOption>)}
+            {all.filter(({ published }) => published).map(({ key, title_vi }) => <NativeSelectOption key={key} value={key}>{title_vi}</NativeSelectOption>)}
           </NativeSelect></label>
+          <label>{text.own}<Input name="question" required maxLength={640} aria-describedby={`own-${gap.id}`} /></label>
           <Button type="submit" disabled={busy}>{text.teach}</Button>
           <Button type="button" variant="outline" disabled={busy} onClick={() => void resolve(gap.id, null)}>{text.drop}</Button>
         </form>
+        <small id={`own-${gap.id}`}>{text.ownHelp}</small>
+        {failed?.id === gap.id && <p role="alert">{text[failed.why]}</p>}
         <details><summary>{text.write}</summary>
-          <AnswerForm locale={locale} used={used} gap={gap.id} onSaved={(answer) => { saved(answer); done(gap.id); }} />
+          <AnswerForm locale={locale} used={used} gap={gap.id} onSaved={(answer) => { saved(answer); if (answer.published) done(gap.id); }} />
         </details>
       </article>)}
     </section>

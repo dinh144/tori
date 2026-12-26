@@ -171,8 +171,10 @@ _no_request = re.compile(
 )
 # "Tori chưa công bố ..." tells the visitor the truth and the shop what is missing.
 _unknown = re.compile(
-    r"\b(?:chưa (?:công bố|ghi|có (?:thông tin|số liệu)|xác nhận)|không (?:ghi|có thông tin)"
-    r"|(?:not|n't) (?:published|recorded|say|have (?:any )?information))\b",
+    r"\b(?:chưa (?:công bố|ghi|có (?:thông tin|số liệu)|xác nhận)"
+    # That there is no phone number is an answer.
+    r"|không (?:ghi|có thông tin|tìm thấy thông tin|công bố(?! số điện thoại)))\b"
+    r"|(?:\bnot|n['’]t) (?:published|recorded|say|have (?:any )?information)\b",
     re.IGNORECASE,
 )
 # A person has to act: something is wrong, or the visitor wants to talk to one.
