@@ -510,7 +510,7 @@ def orders(
         goods = order_goods(db, ids, actor.store_id)
         statuses = {
             order_id: customer_payment_status(state, total, payment, refunds[order_id])
-            for order_id, state, _, _, _, total, _, _, payment, _ in rows
+            for order_id, state, _, _, _, _, total, _, _, payment, _ in rows
         }
         return [
             DeskOrderRow(
