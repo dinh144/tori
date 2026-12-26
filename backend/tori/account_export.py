@@ -49,6 +49,7 @@ from tori.models import (
     Payment,
     PickupSlot,
     PointClaim,
+    ProductTranslation,
     Quote,
     Refund,
     ReturnClaim,
@@ -60,6 +61,7 @@ from tori.models import (
     SetupItem,
     Shipment,
     StaffInvite,
+    StockAlert,
     Store,
     SupportMessage,
     SupportThread,
@@ -106,6 +108,15 @@ def linked_orders(user: User) -> Select[UUID]:
         & under_address(contact, user)
     )
     return select(Order.id).where(or_(Order.id.in_(owned_orders(user)), guest))
+
+
+def own_stock_alerts(user: User) -> ColumnElement[bool]:
+    """Asked for signed in, or as a guest under the address the person proved."""
+    return (
+        false()
+        if user.email_verified_at is None
+        else StockAlert.email == normalize_email(user.email)
+    )
 
 
 def guest_visits(user: User) -> Select[UUID]:
@@ -513,6 +524,21 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             )
             .where(CustomerAddress.user_id == user.id)
             .order_by(CustomerAddress.created_at, CustomerAddress.id),
+        ),
+        "stock_alerts": records(
+            db,
+            select(
+                Variant.sku,
+                ProductTranslation.name,
+                StockAlert.locale,
+                StockAlert.created_at,
+            )
+            .join(Variant, Variant.id == StockAlert.variant_id)
+            .join(
+                ProductTranslation, ProductTranslation.product_id == Variant.product_id
+            )
+            .where(own_stock_alerts(user), ProductTranslation.locale == "vi")
+            .order_by(StockAlert.created_at, StockAlert.id),
         ),
         "orders": order_records(db, user),
         "bookings": booking_records(db, user),

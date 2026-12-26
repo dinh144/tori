@@ -7,7 +7,7 @@ vectors out by itself after it has started.
 from alembic import op
 
 revision = "f_knowledge_vectors"
-down_revision = "f_repair_payments"
+down_revision = "f_stock_alerts"
 branch_labels = None
 depends_on = None
 
