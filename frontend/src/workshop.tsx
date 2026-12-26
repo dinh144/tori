@@ -140,22 +140,22 @@ export function SlotPicker({ locale, service, stores, storeId, bookingId, from, 
 }
 
 /** The words are not kept or shown to staff, and leave this field only when the visitor asks the assistant. */
-function FaultField({ locale, services, selected, onChoose }: { locale: Locale; services: Service[]; selected?: Service; onChoose: (service: Service) => void }) {
+function FaultField({ locale, services, selected, onChoose, words, onWords, warned, onLeave }: { locale: Locale; services: Service[]; selected?: Service; onChoose: (service: Service) => void; words: string; onWords: (words: string) => void; warned: boolean; onLeave: () => void }) {
   const text = language(locale);
-  const [words, setWords] = useState("");
   const [asking, setAsking] = useState(false);
   // An answer counts only for the words it was asked for.
   const [answer, setAnswer] = useState<{ words: string; code: string | null }>();
-  const unsafe = unsafeToRide(words);
+  const unsafe = warned || unsafeToRide(words);
   const answered = answer?.words === words && !unsafe ? answer : undefined;
   const code = answered?.code ?? suggestService(words, services.map((service) => service.code));
   const suggested = services.find((service) => service.code === code);
   return <div className="workshop-panel workshop-form">
-    <label className="w-full">{text("What is wrong with the bike?", "Xe bị gì?")}<Textarea rows={2} maxLength={500} autoComplete="off" value={words} onChange={(event) => setWords(event.target.value)} aria-describedby="fault-privacy" /></label>
+    <label className="w-full">{text("What is wrong with the bike?", "Xe bị gì?")}<Textarea rows={2} maxLength={500} autoComplete="off" value={words} onChange={(event) => onWords(event.target.value)} onBlur={onLeave} aria-describedby="fault-safety fault-privacy" /></label>
+    <p id="fault-safety">{text("If the brakes, steering, wheels, fork or frame feel wrong, or you are not sure, do not ride the bike. Bring it in or call the store.", "Nếu thấy phanh, tay lái, bánh xe, phuộc hoặc khung có gì không ổn, hoặc bạn không chắc, đừng đạp xe. Hãy mang xe đến xưởng hoặc gọi cho cửa hàng.")}</p>
     <p id="fault-privacy">{text("We do not keep these words and staff do not see them, so tell the store when you arrive.", "Tori không lưu nội dung này và nhân viên không thấy, nên hãy kể lại với cửa hàng khi bạn đến.")}</p>
-    {unsafe && <Alert variant="destructive">
+    {warned && <Alert id="fault-warning" variant="destructive">
       <AlertTitle className="text-base font-bold">{text("Do not ride it. Bring it in.", "Đừng đạp xe này. Hãy mang xe đến xưởng.")}</AlertTitle>
-      <AlertDescription className="text-base">{text("A fault in the brakes, the fork or the frame can make you fall.", "Lỗi ở phanh, phuộc hoặc khung có thể khiến bạn ngã.")}</AlertDescription>
+      <AlertDescription className="text-base">{text("A fault in the brakes, steering, wheels, fork or frame can make you fall.", "Lỗi ở phanh, tay lái, bánh xe, phuộc hoặc khung có thể khiến bạn ngã.")}</AlertDescription>
     </Alert>}
     <div role="status">{suggested && <p>{text("Suggested service:", "Dịch vụ gợi ý:")} <strong>{suggested[`name_${locale}`]}</strong>. {text("You can choose another one below.", "Bạn có thể chọn dịch vụ khác bên dưới.")}</p>}
       {answered && !answered.code && <p>{text("The assistant has no other suggestion.", "Trợ lý không có gợi ý khác.")}</p>}</div>
@@ -178,6 +178,14 @@ export function Workshop({ locale, currency }: Display) {
   const [selected, setSelected] = useState<Service>();
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
+  const [words, setWords] = useState("");
+  // The words the warning goes by: they follow after a pause, so it does not come and go while the visitor types.
+  const [settled, setSettled] = useState("");
+  const warned = unsafeToRide(settled);
+  const warnedAt = useRef(0);
+  useEffect(() => { const pause = setTimeout(() => setSettled(words), 800); return () => clearTimeout(pause); }, [words]);
+  useEffect(() => { if (warned) warnedAt.current = Date.now(); }, [warned]);
+  const warnNow = () => { if (unsafeToRide(words)) setSettled(words); };
   const replay = useRef<{ payload: string; key: string } | null>(null);
   const picker = useRef<HTMLHeadingElement>(null);
   // On a phone the times open far below the pressed button.
@@ -188,7 +196,7 @@ export function Workshop({ locale, currency }: Display) {
     <h1>{text("Workshop", "Xưởng xe")}</h1>
     <p>{text("Book a service at your local Tori workshop. Not sure what your bike needs? Start with a free repair assessment.", "Đặt lịch tại xưởng Tori. Chưa rõ xe cần làm gì? Hãy bắt đầu bằng buổi đánh giá sửa chữa miễn phí.")} <Link to="/test-ride">{text("Want to try a bike first? Book a free test ride.", "Muốn thử xe trước? Đặt lịch thử xe miễn phí.")}</Link></p>
     {error != null && <p role="alert">{errorCopy(error, text)}</p>}
-    <FaultField locale={locale} services={catalogue?.services ?? []} selected={selected} onChoose={setSelected} />
+    <FaultField locale={locale} services={catalogue?.services ?? []} selected={selected} onChoose={setSelected} words={words} onWords={setWords} warned={warned} onLeave={warnNow} />
     {!catalogue && error == null && <Loading locale={locale}><div className="workshop-services">{[1, 2, 3, 4, 5].map((item) =>
       <div className="workshop-panel workshop-shape" key={item}><Bars widths={[45, 70, 95, 80]} /></div>)}</div></Loading>}
     <div className="workshop-services">{catalogue?.services.map((service) => <article className="workshop-panel" key={service.code}>
@@ -201,6 +209,12 @@ export function Workshop({ locale, currency }: Display) {
       <h2 ref={picker} tabIndex={-1}>{selected[`name_${locale}`]}</h2>
       <p>{selected.assessment ? text("No payment to book. If you approve repairs, settle the quote at the store.", "Không cần thanh toán khi đặt lịch. Nếu đồng ý sửa chữa, bạn thanh toán tại cửa hàng.") : text("Prepaid at checkout. Parts and work outside the stated scope are not included. Cancel before the start for a full refund; a no-show keeps a 30% fee.", "Thanh toán trước bằng thẻ khi đặt đơn. Không bao gồm phụ tùng và công việc ngoài phạm vi nêu trên. Hủy trước giờ hẹn được hoàn toàn bộ; nếu vắng mặt, xưởng giữ 30%.")}</p>
       <SlotPicker key={selected.code} locale={locale} service={selected.code} stores={catalogue.stores} askContact={selected.assessment} busy={busy} onPick={async (store_id, starts_at, service_revision, contact) => {
+        // A press straight from the field shows the warning first; the next press confirms.
+        if (unsafeToRide(words) && (!warned || Date.now() - warnedAt.current < 1000)) {
+          warnNow();
+          requestAnimationFrame(() => document.getElementById("fault-warning")?.scrollIntoView({ block: "center" }));
+          return;
+        }
         setBusy(true);
         try {
           if (selected.assessment) {

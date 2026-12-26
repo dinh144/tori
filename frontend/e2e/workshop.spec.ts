@@ -61,8 +61,8 @@ for (const dark of [false, true]) {
 }
 
 for (const [locale, copy] of [
-  ["vi", { field: "Xe bị gì?", fault: "phanh khong an", fine: "Phanh vẫn tốt, xích bị khô", chain: "xich bi kho", warning: "Đừng đạp xe này. Hãy mang xe đến xưởng.", note: /không lưu nội dung này.*kể lại với cửa hàng/, take: "Chọn dịch vụ này", first: "Đánh giá sửa chữa", second: "Kiểm tra nhanh", other: "Chọn Kiểm tra nhanh", times: "Chọn lịch hẹn" }],
-  ["en", { field: "What is wrong with the bike?", fault: "The brakes slip", fine: "The brakes are fine, the chain is dry", chain: "the chain is dry", warning: "Do not ride it. Bring it in.", note: /do not keep these words.*tell the store/, take: "Choose this service", first: "Repair Assessment", second: "Quick Check", other: "Choose Quick Check", times: "Select an appointment" }],
+  ["vi", { field: "Xe bị gì?", fault: "phanh khong an", fine: "Phanh vẫn tốt, xích bị khô", chain: "xich bi kho", warning: "Đừng đạp xe này. Hãy mang xe đến xưởng.", note: /không lưu nội dung này.*kể lại với cửa hàng/, take: "Chọn dịch vụ này", first: "Đánh giá sửa chữa", second: "Kiểm tra nhanh", other: "Chọn Kiểm tra nhanh", times: "Chọn lịch hẹn", always: /phanh, tay lái, bánh xe, phuộc hoặc khung.*không chắc, đừng đạp xe/ }],
+  ["en", { field: "What is wrong with the bike?", fault: "The brakes slip", fine: "The brakes are fine, the chain is dry", chain: "the chain is dry", warning: "Do not ride it. Bring it in.", note: /do not keep these words.*tell the store/, take: "Choose this service", first: "Repair Assessment", second: "Quick Check", other: "Choose Quick Check", times: "Select an appointment", always: /brakes, steering, wheels, fork or frame.*not sure, do not ride/ }],
 ] as const) test(`a described brake fault warns and suggests a service without sending the words (${locale})`, async ({ page }, testInfo) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
@@ -77,6 +77,7 @@ for (const [locale, copy] of [
   const warning = page.getByRole("alert").filter({ hasText: copy.warning });
   const suggestion = page.locator(".workshop-page").getByRole("status");
   await expect(field).toHaveAccessibleDescription(copy.note);
+  await expect(page.getByText(copy.always)).toBeVisible();
   await expect(warning).toHaveCount(0);
 
   const sent: string[] = [];
@@ -109,6 +110,65 @@ for (const [locale, copy] of [
   expect(sent.length).toBeGreaterThan(0);
   expect(sent.filter((request) => request.includes(copy.fault))).toEqual([]);
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain(copy.fault);
+});
+
+test("the warning waits for a pause, stays until the fault is gone and comes before the booking", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }], services: [
+    { code: "repair-assessment", name_en: "Repair Assessment", name_vi: "Đánh giá sửa chữa", assessment: true, price_vnd: 0, minutes: 30 },
+  ] } }));
+  await page.route("**/api/workshop/availability?*", (route) => route.fulfill({ json: { starts_at: ["2099-06-01T08:00:00+07:00"], service_revision: 1 } }));
+  await page.route("**/api/bookings/assessment-session", (route) => route.fulfill({ status: 204 }));
+  let booked = 0;
+  await page.route("**/api/bookings/assessments", (route) => { booked++; return route.fulfill({ status: 409, json: {} }); });
+  await page.clock.install();
+  await page.goto("/workshop");
+  await page.getByRole("button", { name: "Choose Repair Assessment" }).click();
+  await page.getByLabel("Time (Vietnam)").selectOption({ index: 1 });
+  await page.getByLabel(/Phone number or email/).fill("0900000000");
+  const field = page.getByLabel("What is wrong with the bike?");
+  const warning = page.getByRole("alert").filter({ hasText: "Do not ride it. Bring it in." });
+  const confirm = page.getByRole("button", { name: "Confirm time" });
+  await page.clock.pauseAt(Date.now() + 3_600_000);
+
+  // "The brakes" alone would warn: it must not while the sentence is still being typed.
+  await field.pressSequentially("The brakes are fine, the chain is dry");
+  await expect(field).toHaveValue(/dry$/);
+  await expect(warning).toHaveCount(0);
+  await page.clock.runFor(1000);
+  await expect(warning).toHaveCount(0);
+
+  await field.fill("the handlebars are loose");
+  await page.clock.runFor(600);
+  await expect(warning).toHaveCount(0);
+  await page.clock.runFor(300);
+  await expect(warning).toBeVisible();
+  // The same element stays, so a screen reader says it once.
+  const shown = await warning.elementHandle();
+  await field.fill("the handlebars are loose and turn");
+  await page.clock.runFor(1000);
+  expect(await shown!.evaluate((node) => node.isConnected)).toBe(true);
+  await field.fill("the chain is dry");
+  await expect(warning).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(warning).toHaveCount(0);
+
+  await field.fill("the brakes slip");
+  await page.getByLabel(/Phone number or email/).focus();
+  await expect(warning).toBeVisible();
+  await field.fill("the chain is dry");
+  await page.clock.runFor(1000);
+  await expect(warning).toHaveCount(0);
+
+  // Some phones leave the field focused when a button is pressed.
+  await field.fill("the brakes slip");
+  await confirm.dispatchEvent("click");
+  await page.clock.runFor(100);
+  await expect(warning).toBeInViewport();
+  expect(booked).toBe(0);
+  await page.clock.runFor(1500);
+  await confirm.click();
+  await expect.poll(() => booked).toBe(1);
 });
 
 test("the assistant may refine the suggestion, never the warning", async ({ page }) => {
