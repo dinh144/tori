@@ -1,5 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import test_checkout
@@ -229,6 +230,8 @@ def test_address_book_validation_and_limit(
     for bad in (
         sample_payload(active_loc, recipient_name="   "),
         sample_payload(active_loc, phone=""),
+        sample_payload(active_loc, phone="abc"),
+        sample_payload(active_loc, phone="0901234567 / 0911222333"),
         sample_payload(active_loc, street=" \t "),
         sample_payload(active_loc, street="12\x00Ha Noi"),
         sample_payload(active_loc, label="Home\x00"),
@@ -251,6 +254,167 @@ def test_address_book_validation_and_limit(
     )
     assert overflow.status_code == 409
     assert overflow.json()["detail"]["code"] == "address_limit_reached"
+
+
+def test_a_ward_must_belong_to_its_province(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    _, sku, stores = checkout_data
+    unlisted = f"unlisted-{sku}"
+    for code in ("ho-chi-minh", unlisted):
+        add_locality(code, stores[0])
+    buyer = visitor(f"ward-{uuid4().hex}")
+    sign_in(buyer)
+    good = sample_payload("ho-chi-minh", ward="Phường Sài Gòn")
+    saved = buyer.post("/api/me/addresses", json=good)
+    assert saved.status_code == 201, saved.text
+    path = f"/api/me/addresses/{saved.json()['id']}"
+
+    for ward in ("Nowhere", "Phường Hoàn Kiếm", None):
+        bad = {**good, "ward": ward}
+        for refused in (
+            buyer.post("/api/me/addresses", json=bad),
+            buyer.put(path, json=bad),
+        ):
+            assert refused.status_code == 422
+            assert refused.json()["detail"]["code"] == "unknown_ward"
+    assert buyer.get("/api/me/addresses").json() == [saved.json()]
+
+    # A delivery area of the shop's own has no list of wards to compare with.
+    own = buyer.post("/api/me/addresses", json=sample_payload(unlisted, ward=None))
+    assert own.status_code == 201, own.text
+
+
+def test_an_address_with_a_bad_phone_can_be_read_mended_and_deleted(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    _, sku, stores = checkout_data
+    loc = f"old-{sku}"
+    add_locality(loc, stores[0])
+    buyer = visitor(f"old-{uuid4().hex}")
+    sign_in(buyer)
+    rows = [
+        buyer.post("/api/me/addresses", json=sample_payload(loc)).json()["id"]
+        for _ in range(2)
+    ]
+    # Saved before the phone and the ward were checked.
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(CustomerAddress)
+            .where(CustomerAddress.id.in_([UUID(row) for row in rows]))
+            .values(phone="abc", ward="Nowhere")
+        )
+
+    assert [row["phone"] for row in buyer.get("/api/me/addresses").json()] == [
+        "abc",
+        "abc",
+    ]
+    assert buyer.post(f"/api/me/addresses/{rows[0]}/default").status_code == 200
+    mended = buyer.put(f"/api/me/addresses/{rows[0]}", json=sample_payload(loc))
+    assert mended.status_code == 200
+    assert mended.json()["phone"] == "0901234567"
+    for row in rows:
+        assert buyer.delete(f"/api/me/addresses/{row}").status_code == 204
+
+
+def defaults(client: TestClient) -> list[str]:
+    return [
+        row["id"] for row in client.get("/api/me/addresses").json() if row["is_default"]
+    ]
+
+
+def test_deleting_the_default_promotes_the_latest_remaining_address(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    _, sku, stores = checkout_data
+    loc = f"next-{sku}"
+    add_locality(loc, stores[0])
+    buyer, other = visitor(f"next-{uuid4().hex}"), visitor(f"other-{uuid4().hex}")
+    sign_in(buyer)
+    sign_in(other)
+    first, second, third = (
+        buyer.post(
+            "/api/me/addresses", json=sample_payload(loc, is_default=index == 0)
+        ).json()["id"]
+        for index in range(3)
+    )
+    # Newer than all the others, but not this customer's.
+    foreign = other.post("/api/me/addresses", json=sample_payload(loc)).json()["id"]
+
+    # Another address goes: the default stays.
+    assert buyer.delete(f"/api/me/addresses/{third}").status_code == 204
+    assert defaults(buyer) == [first]
+    fourth = buyer.post("/api/me/addresses", json=sample_payload(loc)).json()["id"]
+    # Changed last, so used last.
+    buyer.put(f"/api/me/addresses/{second}", json=sample_payload(loc, label="Mới"))
+
+    for gone, promoted in ((first, [second]), (second, [fourth]), (fourth, [])):
+        assert buyer.delete(f"/api/me/addresses/{gone}").status_code == 204
+        assert defaults(buyer) == promoted
+    assert buyer.get("/api/me/addresses").json() == []
+    assert defaults(other) == []
+    assert other.get("/api/me/addresses").json()[0]["id"] == foreign
+
+
+def test_an_edit_that_does_not_name_the_default_leaves_it(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    _, sku, stores = checkout_data
+    loc = f"loc-kept-{sku}"
+    add_locality(loc, stores[0])
+    buyer = visitor(f"kept-{uuid4().hex}")
+    sign_in(buyer)
+    first, second = (
+        buyer.post(
+            "/api/me/addresses", json=sample_payload(loc, is_default=index == 0)
+        ).json()["id"]
+        for index in range(2)
+    )
+    # The default moves while a form with either address is open.
+    assert buyer.post(f"/api/me/addresses/{second}/default").status_code == 200
+    edit = sample_payload(loc, street="24 Nguyễn Huệ")
+    del edit["is_default"]
+    for address, default in ((first, False), (second, True)):
+        saved = buyer.put(f"/api/me/addresses/{address}", json=edit)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["street"] == "24 Nguyễn Huệ"
+        assert saved.json()["is_default"] is default
+    # Unticked on purpose.
+    edit["is_default"] = False
+    saved = buyer.put(f"/api/me/addresses/{second}", json=edit)
+    assert saved.json()["is_default"] is False
+
+
+def test_changes_of_the_default_at_the_same_time_leave_one(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    _, sku, stores = checkout_data
+    loc = f"race-{sku}"
+    add_locality(loc, stores[0])
+    buyer = visitor(f"race-{uuid4().hex}")
+    sign_in(buyer)
+    rows = [
+        buyer.post(
+            "/api/me/addresses", json=sample_payload(loc, is_default=index == 0)
+        ).json()["id"]
+        for index in range(8)
+    ]
+    twin = visitor(f"twin-{uuid4().hex}")
+    twin.cookies.update(buyer.cookies)
+    with ThreadPoolExecutor(2) as pool:
+        for gone, chosen in zip(rows[:4], rows[4:], strict=True):
+            buyer.post(f"/api/me/addresses/{gone}/default")
+            removed = pool.submit(buyer.delete, f"/api/me/addresses/{gone}")
+            picked = pool.submit(twin.post, f"/api/me/addresses/{chosen}/default")
+            assert removed.result(timeout=20).status_code == 204
+            assert picked.result(timeout=20).status_code == 200
+            assert defaults(buyer) == [chosen]
+        last = [
+            pool.submit(client.delete, f"/api/me/addresses/{row}")
+            for client, row in ((buyer, rows[7]), (twin, rows[6]))
+        ]
+        assert [item.result(timeout=20).status_code for item in last] == [204, 204]
+    assert len(defaults(buyer)) == 1
 
 
 def test_address_book_is_isolated_between_customers(

@@ -346,6 +346,7 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
     assert set(data) == {
         "exported_at",
         "profile",
+        "staff_invitations",
         "addresses",
         "address_book",
         "stock_alerts",

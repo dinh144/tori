@@ -674,8 +674,10 @@ def test_every_account_mail_speaks_vietnamese_and_english(
     assert not vietnamese.isascii() and english.isascii()
     # Only a link with a token runs out.
     assert ("#token=" in link) == (purpose in paths)
-    assert ("30 phút" in vietnamese) == (purpose in paths)
-    assert ("30 minutes" in english) == (purpose in paths)
+    invited = purpose == "staff_invite"
+    assert ("30 phút" in vietnamese) == (purpose in paths and not invited)
+    assert ("30 minutes" in english) == (purpose in paths and not invited)
+    assert ("72 giờ" in vietnamese, "72 hours" in english) == (invited, invited)
 
 
 @pytest.mark.parametrize(

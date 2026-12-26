@@ -26,11 +26,12 @@ function useMutation(locale: Locale) {
     setBusy(true);
     setError("");
     try {
-      await request(path, { method, body: JSON.stringify(payload) });
+      const answer = await request(path, { method, body: JSON.stringify(payload) });
       saved(locale === "vi" ? "Đã lưu." : "Saved.");
       setSaves((value) => value + 1);
+      return answer;
     } catch (error) {
-      // Only granting a desk role answers with the two sign-in codes, and only a stock change with the stock ones.
+      // Only opening an account or a role answers with the two sign-in codes, and only a stock change with the stock ones.
       const code = error instanceof RequestError ? error.code : undefined;
       setError(code === "recent_sign_in_required"
         ? (locale === "vi" ? "Chưa lưu: bước này cần đăng nhập bằng mật khẩu trong 15 phút gần đây. Hãy đăng xuất, đăng nhập lại bằng mật khẩu rồi lưu." : "Not saved: this step needs a password sign-in from the last 15 minutes. Sign out, sign in again with your password, then save.")
@@ -50,6 +51,8 @@ function useMutation(locale: Locale) {
 const stockRefusals: Record<string, { vi: string; en: string }> = {
   stock_changed: { vi: "Chưa lưu: số lượng của lô này không còn như lúc bạn mở trang, có thể đồng nghiệp vừa ghi nhận. Hãy xem số mới trong danh sách rồi nhập lại nếu vẫn cần.", en: "Not saved: the count of this lot is no longer the one you saw, a colleague may have just recorded a change. Check the new count in the list, then enter yours again if it is still needed." },
   stock_outside_bounds: { vi: "Chưa lưu: không thể bớt nhiều hơn số còn bán được. Hàng đang giữ cho khách phải ở lại kho. Hãy nhập số nhỏ hơn.", en: "Not saved: you cannot take away more than is free to sell. Items held for customers must stay in stock. Enter a smaller number." },
+  already_staff: { vi: "Chưa mời: người này đã là nhân viên. Hãy tìm email trong danh sách để đổi vai trò hoặc mở khóa.", en: "Not invited: this person is already on the staff. Find the address in the list to change the role or unlock the account." },
+  account_locked: { vi: "Chưa lưu: tài khoản đang bị khóa, nên chỉ đổi được thành khách hàng. Muốn đổi sang vai trò khác, hãy mở khóa trước.", en: "Not saved: the account is locked, so it can only become a customer. For another role, unlock it first." },
   invalid_stock_delta: { vi: "Chưa lưu: nhập hàng cần số lớn hơn 0. Muốn bớt hàng, hãy chọn “Điều chỉnh” và nhập số âm.", en: "Not saved: receiving goods needs a number above 0. To take goods away, choose “Adjust” and enter a negative number." },
 };
 
@@ -103,17 +106,61 @@ const roles = { customer: ["Khách hàng", "Customer"], staff: ["Nhân viên", "
 
 function UserRole({ row, stores, email, locale, mutation }: { row: User; stores: Store[]; email: string; locale: Locale; mutation: ReturnType<typeof useMutation> }) {
   const vi = locale === "vi";
-  const [role, setRole] = useState(row.role);
-  return <section className="admin-panel"><h2>{row.email}</h2><p>{roles[row.role as keyof typeof roles]?.[vi ? 0 : 1]} · {row.active ? (vi ? "Đang hoạt động" : "Active") : (vi ? "Ngừng hoạt động" : "Inactive")}</p>
-    {row.email !== email && <form className="staff-actions" onSubmit={(event) => {
+  const [role, setRole] = useState(row.active ? row.role : "customer");
+  return <section className="admin-panel"><h2>{row.email}</h2><p>{roles[row.role as keyof typeof roles]?.[vi ? 0 : 1]} · {row.active ? (vi ? "Đang hoạt động" : "Active") : row.role !== "customer" ? (vi ? "Đã khóa" : "Locked") : (vi ? "Ngừng hoạt động" : "Inactive")}</p>
+    {row.email !== email && (row.active || row.role !== "customer") && <form className="staff-actions" onSubmit={(event) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
       void mutation.save(`/admin/users/${row.id}/role`, "PUT", { role, store_id: role === "staff" ? Number(form.get("store")) : null, previous_role: row.role, previous_store_id: row.store_id, reason: form.get("reason") });
     }}>
-      <label>{vi ? "Vai trò" : "Role"}<select value={role} onChange={(event) => setRole(event.target.value)}>{Object.entries(roles).map(([key, label]) => <option value={key} key={key}>{label[vi ? 0 : 1]}</option>)}</select></label>
+      {!row.active && <p>{vi ? "Đổi thành khách hàng sẽ mở lại tài khoản như một khách bình thường." : "Changing to customer opens the account again as an ordinary customer."}</p>}
+      <label>{vi ? "Vai trò" : "Role"}<select value={role} onChange={(event) => setRole(event.target.value)}>{Object.entries(roles).filter(([key]) => row.active || key === "customer").map(([key, label]) => <option value={key} key={key}>{label[vi ? 0 : 1]}</option>)}</select></label>
       {role === "staff" && <label>{vi ? "Cửa hàng" : "Store"}<select name="store" required defaultValue={row.store_id ?? ""}><option value="" disabled>—</option>{stores.map((store) => <option key={store.id} value={store.id}>{vi ? store.name_vi : store.name_en}</option>)}</select></label>}
       <label>{vi ? "Lý do" : "Reason"}<input name="reason" required maxLength={1000} /></label><WaitButton type="submit" busy={mutation.busy} error={mutation.error} place={String(row.id)}>{vi ? "Lưu vai trò" : "Save role"}</WaitButton>
     </form>}
+    {row.email !== email && row.role !== "customer" && <form className="staff-actions" onSubmit={(event) => {
+      event.preventDefault();
+      void mutation.save(`/admin/users/${row.id}/lock`, "PUT", { locked: row.active, reason: new FormData(event.currentTarget).get("reason") });
+    }}>
+      <p>{row.active ? (vi ? "Khóa sẽ đăng xuất người này ngay trên mọi thiết bị. Việc họ đã làm vẫn được giữ." : "A lock signs this person out everywhere at once. The work they did is kept.") : (vi ? "Mở khóa trả lại đúng vai trò và cửa hàng cũ." : "Unlocking gives back the same role and store.")}</p>
+      <label>{row.active ? (vi ? "Lý do khóa" : "Reason for the lock") : (vi ? "Lý do mở khóa" : "Reason to unlock")}<input name="reason" required maxLength={1000} /></label>
+      <WaitButton type="submit" variant="outline" busy={mutation.busy} error={mutation.error} place={`lock:${row.id}`}>{row.active ? (vi ? "Khóa tài khoản" : "Lock account") : (vi ? "Mở khóa" : "Unlock")}</WaitButton>
+    </form>}
+  </section>;
+}
+
+type Invite = { id: string; email: string; role: string; store_id: number | null; expires_at: string };
+
+function StaffInvites({ stores, locale }: { stores: Store[]; locale: Locale }) {
+  const vi = locale === "vi";
+  const mutation = useMutation(locale);
+  const [role, setRole] = useState("staff");
+  const [sent, setSent] = useState<{ email: string; link: string | null }>();
+  const open = useAdminData<Invite[]>(`/admin/staff-invites?v=${mutation.version}`);
+  return <section className="admin-panel"><h2>{vi ? "Mời nhân viên" : "Invite staff"}</h2>
+    <form className="staff-actions" key={mutation.saves} onSubmit={async (event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const email = String(form.get("email"));
+      setSent(undefined);
+      const answer = await mutation.save("/admin/staff-invites", "POST", { email, role, store_id: role === "staff" ? Number(form.get("store")) : null, reason: form.get("reason") });
+      if (answer) setSent({ email, link: (answer as { link: string | null }).link });
+    }}>
+      <label>Email<input type="email" name="email" required maxLength={254} autoComplete="off" /></label>
+      <label>{vi ? "Vai trò" : "Role"}<select value={role} onChange={(event) => setRole(event.target.value)}>{(["staff", "admin"] as const).map((key) => <option value={key} key={key}>{roles[key][vi ? 0 : 1]}</option>)}</select></label>
+      {role === "staff" && <label>{vi ? "Cửa hàng" : "Store"}<select name="store" required defaultValue=""><option value="" disabled>—</option>{stores.map((store) => <option key={store.id} value={store.id}>{vi ? store.name_vi : store.name_en}</option>)}</select></label>}
+      <label>{vi ? "Lý do" : "Reason"}<input name="reason" required maxLength={1000} /></label>
+      <WaitButton type="submit" busy={mutation.busy} error={mutation.error} place="invite">{vi ? "Mời" : "Invite"}</WaitButton>
+    </form>
+    {sent && <div role="status">{sent.link ? <>
+      <p>{vi ? `Cửa hàng chưa bật gửi email. Hãy tự gửi liên kết này cho ${sent.email}. Liên kết chỉ hiện một lần, dùng một lần và hết hạn sau 72 giờ.` : `The shop does not send mail yet. Pass this link on to ${sent.email} yourself. It is shown only now, works once and expires in 72 hours.`}</p>
+      <label>{vi ? "Liên kết mời" : "Invitation link"}<input readOnly value={sent.link} onFocus={(event) => event.target.select()} /></label>
+      <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(sent.link!).then(() => saved(vi ? "Đã sao chép." : "Copied."), () => {})}>{vi ? "Sao chép" : "Copy"}</Button>
+    </> : <p>{vi ? `Lời mời sẽ được gửi đến ${sent.email}.` : `The invitation goes to ${sent.email} by email.`}</p>}</div>}
+    {!open.data ? <LoadStatus locale={locale} error={open.error} /> : <ul>{open.data.map((row) => <li key={row.id}>
+      <span>{row.email} · {roles[row.role as keyof typeof roles][vi ? 0 : 1]} · {vi ? "hết hạn" : "expires"} {new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(row.expires_at))}</span>{" "}
+      <Button type="button" variant="outline" disabled={mutation.busy} aria-label={vi ? `Rút lời mời của ${row.email}` : `Withdraw the invitation of ${row.email}`} onClick={() => { setSent(undefined); void mutation.save(`/admin/staff-invites/${row.id}/withdraw`, "POST", {}); }}>{vi ? "Rút lại" : "Withdraw"}</Button>
+    </li>)}</ul>}
   </section>;
 }
 
@@ -130,7 +177,8 @@ export function StaffUsers({ locale, email }: { locale: Locale; email: string })
       <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
     </form>
     {!stores.data || !users.data ? <LoadStatus locale={locale} error={stores.error || users.error} /> : <div className="staff-panels">
-      {users.data.map((row) => <UserRole key={`${row.id}:${row.role}:${row.store_id}:${mutation.saves}`} row={row} stores={stores.data!} locale={locale} email={email} mutation={{ ...mutation, busy: mutation.busy || users.refreshing }} />)}
+      <StaffInvites stores={stores.data} locale={locale} />
+      {users.data.map((row) => <UserRole key={`${row.id}:${row.role}:${row.store_id}:${row.active}:${mutation.saves}`} row={row} stores={stores.data!} locale={locale} email={email} mutation={{ ...mutation, busy: mutation.busy || users.refreshing }} />)}
       {!users.data.length && <p>{vi ? "Không tìm thấy người dùng." : "No users found."}</p>}
       <PageButtons locale={locale} offset={offset} go={setOffset} size={25} more={users.data.length === 25} />
     </div>}

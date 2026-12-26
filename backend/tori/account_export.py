@@ -38,6 +38,7 @@ from tori.models import (
     Identity,
     LaunchItem,
     LaunchVote,
+    MailProof,
     Order,
     OrderClaim,
     OrderLine,
@@ -54,6 +55,7 @@ from tori.models import (
     Setup,
     SetupItem,
     Shipment,
+    StaffInvite,
     StockAlert,
     Store,
     SupportMessage,
@@ -456,6 +458,19 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             "created_at": user.created_at,
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
         },
+        "staff_invitations": records(
+            db,
+            select(
+                StaffInvite.role,
+                StaffInvite.store_id,
+                StaffInvite.invited_at,
+                MailProof.expires_at,
+                MailProof.used_at.label("ended_at"),
+            )
+            .join(MailProof, MailProof.id == StaffInvite.proof_id)
+            .where(MailProof.email == normalize_email(user.email))
+            .order_by(StaffInvite.invited_at, StaffInvite.proof_id),
+        ),
         "addresses": address_records(db, user),
         "address_book": records(
             db,

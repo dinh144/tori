@@ -855,6 +855,16 @@ def test_size_rules_validation_persistence_and_order_safety(
         if expected_code == "unknown_bike_size":
             assert res.json()["detail"]["allowed_sizes"] == ["M", "S"]
 
+    # A height nobody typed is refused, whichever way it is left out
+    for empty in ("", None):
+        res = client.put(
+            path,
+            headers=headers,
+            json={"rules": [{**rule("S", 160, 170), "max_cm": empty}]},
+        )
+        assert res.status_code == 422, res.text
+    assert client.get(path).json()["rules"] == []
+
     # Record an existing order line referencing the bike variant
     with Session(database_engine()) as db, db.begin():
         admin_id = db.scalar(
