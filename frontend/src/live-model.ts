@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import { preload } from "react-dom";
+import type { WebGLRenderer } from "three";
 
 /** How far each bike's camera stands, so that a viewer 1.6 times the photo shows the bike as large as the photo does. */
 export const bikeFieldOfView = 24;
@@ -98,12 +99,40 @@ export function sideInView(theta: number, phi: number, vi: boolean, ownBike: boo
   return (vi ? `Nhìn từ ${side}` : `View from the ${side}`) + height;
 }
 
+/** The work, or an error once nothing was heard of it for half a minute: a connection can hang, and a decoder cut off on its way never answers. */
+export function unlessQuiet<T>(work: (heard: () => void) => Promise<T>) {
+  return new Promise<T>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const heard = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => reject(new Error("the 3D files do not arrive")), 30_000);
+    };
+    heard();
+    void work(heard).then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+/**
+ * Gives the memory of a drawing back. Losing the context waits for all drawing under way, seconds without a graphics card,
+ * and the next page would wait with it, so the context stays until that drawing is done.
+ */
+export function loseWhenDrawn(gl: WebGLRenderer, lose = () => gl.forceContextLoss()) {
+  const context = gl.getContext() as WebGL2RenderingContext;
+  const drawn = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  context.flush();
+  const check = () => {
+    if (drawn && context.getSyncParameter(drawn, context.SYNC_STATUS) === context.UNSIGNALED) setTimeout(check, 50);
+    else lose();
+  };
+  check();
+}
+
 /** Loads the 3D viewer, and its AR part only for a model in its real size and where the browser can show AR. */
 export async function loadModelScene(sized: boolean) {
-  const [{ ModelScene }, ar] = await Promise.all([
+  const [{ ModelScene }, ar] = await unlessQuiet(() => Promise.all([
     import("./model-scene"),
     !sized ? undefined : navigator.xr?.isSessionSupported("immersive-ar").then((can) => can ? import("./ar") : undefined).catch(() => undefined),
-  ]);
+  ]));
   return { ModelScene, ar };
 }
 
