@@ -1,6 +1,7 @@
 """Drafts for staff, against a stand-in for the model only."""
 
 import json
+import unicodedata
 from collections.abc import Iterator
 from uuid import UUID, uuid4
 
@@ -137,6 +138,61 @@ def test_the_name_on_the_order_is_taken_out() -> None:
     kept = staff_ai.without_names(said, "Lê Thu Hà")
     assert "Hà" not in kept and "Lê" not in kept
     assert "cần xe" in kept and "hà mã" in kept
+
+
+@pytest.mark.parametrize(
+    ("name", "said", "kept"),
+    [
+        # Two or more words of the name side by side: any case, order and accents.
+        ("Lê Thu Hà", "Le Thu Ha cần xe", "[private] cần xe"),
+        ("Lê Thu Hà", "chi le thu ha day", "chi [private] day"),
+        ("Lê Thu Hà", "thu hà nè shop", "[private] nè shop"),
+        ("Lê Thu Hà", unicodedata.normalize("NFD", "Lê Thu Hà đây"), "[private] đây"),
+        ("Lê Thu Hà", "LÊ THU\nHÀ đây", "[private] đây"),
+        ("Lê Thu Hà", "mình là thuha, xe đâu", "mình là [private], xe đâu"),
+        ("Lê Tú An", "mình là tuan, tuần sau ghé", "mình là [private], tuần sau ghé"),
+        ("Lê Thu Hà", "Lé Thù Hạ đây", "[private] đây"),
+        ("Nguyễn Thị Hòa", "nguyên hoà đây", "[private] đây"),
+        ("Đỗ Văn Đức", "duc do van", "[private]"),
+        ("John Smith", "Hi, smith john here", "Hi, [private] here"),
+        ("José Garcia", "jose garcia here", "[private] here"),
+        # One word: with its capital, or where somebody is called or named.
+        ("Lê Thu Hà", "Xe này Hà lấy nhé", "Xe này [private] lấy nhé"),
+        ("John Smith", "This is John again", "This is [private] again"),
+        ("Lê Thu Hà", "em là hà, cao 1m60", "em là [private], cao 1m60"),
+        ("Trần Mai Hoa", "chào chị hoa ạ", "chào chị [private] ạ"),
+        ("Trần Mai Hoa", "hoa đây shop ơi", "[private] đây shop ơi"),
+        ("Trần Văn An", "ten em la an", "ten em la [private]"),
+        ("Trần Văn An", "An cần đổi xe", "[private] cần đổi xe"),
+        ("Phạm Quốc Anh", "mình tên Quốc Anh", "mình tên [private]"),
+        ("Phạm Quốc Anh", "Shop gọi Anh nhé", "Shop gọi [private] nhé"),
+        ("Trần Mai Hoa", "chị hoa vẫn chờ", "chị [private] vẫn chờ"),
+        ("Lê Thu Hà", "chị hà nói rồi", "chị [private] nói rồi"),
+        ("Phạm Minh Anh", "Minh cần xe", "[private] cần xe"),
+        # Ordinary words that are written like a word of the name stay.
+        ("Trần Văn An", "Xe an toàn không, em vẫn ăn sáng", None),
+        ("Trần Văn An", "An toàn cho bé không? Mình an tâm rồi", None),
+        ("Trần Mai Hoa", "Mình mua hoa tặng vợ, xe có hoa văn không", None),
+        ("Trần Mai Hoa", "Hoá đơn gửi mai được không, ngày mai mình ghé", None),
+        ("Phạm Quốc Anh", "Anh muốn mua xe cho em anh, anh cao 1m7", None),
+        ("Phạm Quốc Anh", "chị ơi anh ấy là anh của em", None),
+        ("Nguyễn Hoài Nam", "Mình là nam, cao 1m7. Nam đi size nào?", None),
+        ("Lê Thanh Toàn", "Thanh toán thế nào, hoàn toàn online à", None),
+        ("Phạm Minh Anh", "Xe của mình anh ạ", None),
+        ("Lê Thu Hà", "Shop có thu cũ không, hà mã thì không", None),
+        ("Lê Thu Hà", "Cửa hàng ở Hà Nội còn xe không", None),
+        ("Nguyễn Chí Minh", "Giao ở Hồ Chí Minh nhé", None),
+        ("Trần Văn An", "I am an owner, this is an old bike", None),
+        ("Trần Mai Hoa", "Shop có hoa hồng cho người giới thiệu không", None),
+        ("Đỗ Văn Đức", "Xe màu đỏ đó còn không", None),
+        ("", "Hà cần xe", None),
+        (None, "Hà cần xe", None),
+    ],
+)
+def test_a_name_goes_in_any_spelling_and_ordinary_words_stay(
+    name: str | None, said: str, kept: str | None
+) -> None:
+    assert staff_ai.without_names(said, name) == (kept or said)
 
 
 def test_only_who_may_answer_gets_a_draft(monkeypatch: pytest.MonkeyPatch) -> None:

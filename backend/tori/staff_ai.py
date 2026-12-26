@@ -9,6 +9,8 @@ import json
 import logging
 import os
 import re
+import unicodedata
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import groupby
@@ -25,6 +27,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from tori import assistant_ai
+from tori.accents import fold
 from tori.admin import Administrator
 from tori.assistant import Input
 from tori.assistant_ai import (
@@ -89,6 +92,27 @@ SUMMARY = f"""{RULES}
 
 The draft sums up for the employees what buyers wrote in "reviews" about one product, in at most 90 words: first what several of them like, then what they dislike, also when only one says it. When nobody dislikes anything, say so. Say that buyers say it, quote nobody at length, name no person, and do not write how many reviews there are: that stands beside the text."""
 _number = re.compile(r"\d+(?:[.,]\d+)?")
+_word = re.compile(r"[^\W\d_]+")
+# What may stand between two words of one name, also the end of a line or message.
+_joint = re.compile(r"[\s._'’-]{1,3}")
+# Ordinary words, some with a word of a common name in them. Without accents only those
+# that can hardly be read as a name and a verb.
+_pair = re.compile(
+    r"(?:an (?:toàn|toan|tâm|tam)|hoa (?:văn|hồng)|thu (?:cũ|cu)|mai mốt"
+    r"|thanh (?:toán|toan|lý))\b"
+)
+_city = re.compile(
+    r"\b(?:hà nội|ha noi(?! chuyen)|hồ chí minh|ho chi minh)\b", re.IGNORECASE
+)
+_begins = re.compile(r"(?:^|[.!?:\n])\W*$")
+_called = re.compile(
+    r"\b(?:chị|chi|cô|chú|chu|bác|bac|bạn|anh|em|mr|mrs|ms|miss"
+    r"|(?:tên|ten|mình|minh|tôi|toi|em|chị|chi|anh|đây|day) (?:là|la)"
+    r"|(?:tên|ten)(?: \w+)?)[\s.]+$"
+)
+# Apart from the others: "I am an owner" does not speak of An.
+_called_in_english = re.compile(r"\b(?:i['’]?m|i am|(?:name|this) is)\s+$")
+_calls = re.compile(r"\s+(?:đây|day|ơi|oi|nè|here)\b")
 
 
 class Wanted(Input):
@@ -131,15 +155,95 @@ class Summary(BaseModel):
     left_out: int
 
 
+def spelling(word: str) -> tuple[str, Counter[str]]:
+    """A word without its accents, and the accents, wherever in the word they stand."""
+    letters = unicodedata.normalize("NFD", word.lower())
+    marks = Counter(one for one in letters if unicodedata.combining(one) or one == "đ")
+    return fold("".join(c for c in letters if not unicodedata.combining(c))), marks
+
+
 def without_names(text: str, name: str | None) -> str:
-    """Without a known name, also when only its last words are used, as Vietnamese do."""
-    words = (name or "").split()
-    for start in range(len(words)):
-        part = r"\s+".join(map(re.escape, words[start:]))
-        # The whole name in any case; a part only with its capital: "Hà", not "hà mã".
-        flags = re.IGNORECASE if start == 0 and len(words) > 1 else 0
-        text = re.sub(rf"(?<!\w){part}(?!\w)", "[private]", text, flags=flags)
-    return text
+    """Without the words of a known name, however they are typed.
+
+    A typed word is one of the name when its letters are the same and it has no accent
+    that the name lacks ("ha" for "Hà", not "toán" for "Toàn"). Taken out are:
+    - two or more words of the name side by side, in any order and case, also written
+      together; from three on, wrong accents do not matter either;
+    - one word alone with a capital, or where somebody is called or named ("chị hoa",
+      "em là hà", "hoa đây").
+    An ordinary pair ("an toàn", "Hà Nội") stays, and so do "anh" and "nam", unless they
+    have a capital inside a sentence: alone they name nobody.
+    """
+    text = unicodedata.normalize("NFC", text)
+    names = [spelling(word) for word in _word.findall(name or "")]
+    joined = {
+        "".join(one[0] for one in names[start:end]): sum(
+            (one[1] for one in names[start:end]), Counter[str]()
+        )
+        for start in range(len(names))
+        for end in range(start + 2, len(names) + 1)
+    }
+    cities = [match.span() for match in _city.finditer(text)]
+    found = [
+        match
+        for match in _word.finditer(text)
+        if not any(start <= match.start() < end for start, end in cities)
+    ]
+    typed = [spelling(match[0]) for match in found]
+
+    def run(start: int, *, strict: bool) -> int:
+        """How many words from here on are different words of the name."""
+        left = names.copy()
+        for at in range(start, len(found)):
+            if at > start and not _joint.fullmatch(
+                text, found[at - 1].end(), found[at].start()
+            ):
+                break
+            word, marks = typed[at]
+            fit = [
+                one
+                for one in left
+                if one[0] == word and (not strict or marks <= one[1])
+            ]
+            if not fit:
+                break
+            left.remove(fit[0])
+        else:
+            at = len(found)
+        return at - start
+
+    def alone(at: int) -> bool:
+        if len(typed[at][0]) < 2 or not run(at, strict=True):
+            return False
+        word = typed[at][0]
+        before = text[: found[at].start()].lower()
+        if _pair.match(text[found[at].start() :].lower()):
+            return False
+        capital = found[at][0][0].isupper()
+        if word in {"anh", "nam"}:
+            return capital and not _begins.search(before)
+        return bool(
+            capital
+            or _called.search(before)
+            or (word != "an" and _called_in_english.search(before))
+            or _calls.match(text[found[at].end() :].lower())
+        )
+
+    def together(at: int) -> bool:
+        word, marks = typed[at]
+        return word in joined and marks <= joined[word]
+
+    parts: list[str] = []
+    end = at = 0
+    while at < len(found):
+        length = max(run(at, strict=True), 1)
+        if (wide := run(at, strict=False)) >= 3:
+            length = wide
+        if length > 1 or together(at) or alone(at):
+            parts += text[end : found[at].start()], "[private]"
+            end = found[at + length - 1].end()
+        at += length
+    return "".join(parts) + text[end:]
 
 
 def numbers(text: str) -> set[str]:
@@ -284,8 +388,9 @@ def reply_task(
         .limit(20)
     ).all()
     today = database_time(db).astimezone(local_time).strftime("%Y-%m-%d, %A")
+    # The name last: it can be part of a street or an address that goes as a whole.
     said = [
-        (staff, model_text(without_names("\n".join(one.body for one in some), name)))
+        (staff, without_names(model_text("\n".join(one.body for one in some)), name))
         for staff, some in groupby(reversed(rows), key=lambda one: one.staff)
     ]
     db.commit()  # The chat goes on while the model writes.
@@ -437,7 +542,7 @@ def summary_task(
         .order_by(Review.created_at.desc(), Review.id)
         .limit(100)
     ):
-        text = model_text(without_names(row.body, row.display_name))
+        text = without_names(model_text(row.body), row.display_name)
         size += len(text.encode())
         if size > REVIEW_BYTES:
             break
