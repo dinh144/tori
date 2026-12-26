@@ -144,12 +144,11 @@ def test_what_two_messages_say_together_is_filtered_together(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server = model(monkeypatch, "Dạ, mình xem giúp bạn nhé.")
-    monkeypatch.setattr(
-        staff_ai, "desk_contacts", lambda *_: {UUID(thread): ("Lê Thu Hà", None)}
-    )
     _, helper, thread = chat(
         "gọi 0912", "345 678 nhé", "giao 45 lê lợi", "le thu", "ha"
     )
+    names = {UUID(thread): ("Lê Thu Hà", None)}
+    monkeypatch.setattr(staff_ai, "desk_contacts", lambda *_: names)
     assert draft(helper, thread)[0] == 200
     asked = json.loads(server.requests[0]["messages"][-1]["content"])
     assert asked["question"] == "gọi [private] nhé\ngiao [private]\n[private]"

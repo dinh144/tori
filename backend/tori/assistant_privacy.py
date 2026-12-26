@@ -152,6 +152,7 @@ _typed_address = re.compile(
     r"(?:quan (?:\d|[a-z])|q\.?\s?\d|phuong|huyen|tp|thanh pho|ha noi|ho chi minh|hcm|sai gon)"
     r"|\s*,\s*[pq]\b)"
     r"|\b(?:hem|ngach|ngo|kiet)\s*\d{1,4}[a-z]?(?:/\d{1,4}[a-z]?)+"
+    rf"(?:\s*,?\s+(?:(?:duong|pho)\s+)?{_known_street})?"
 )
 _private = re.compile(
     "|".join(
