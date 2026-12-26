@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from typing import Literal
 
+from tori.accents import fold
 from tori.assistant_delivery import Place, destinations
 from tori.assistant_privacy import without_own_site
 
@@ -362,6 +363,109 @@ _settled = re.compile(
     r"|\byour (?:order|booking|appointment|refund|money)\b[^.,;]*\b(?:has|have) been\b",
     re.IGNORECASE,
 )
+# A draft for staff speaks as the shop, so it may not commit the shop to money back, a
+# discount, compensation or a day. All of these read text without accents.
+_we = (
+    r"(?:shop|tori|cua hang|ben (?:minh|em)|chung (?:toi|minh|em)|minh|em|toi|ke toan"
+    r"|nhan vien|quan ly|we|i|(?:our|the) (?:staff|team|store|shop|manager))"
+)
+_pays_back = (
+    r"\b(?:hoan (?!thanh\b|toan (?!bo)|tat\b|thien\b|hao\b|chinh\b|canh\b)"
+    r"|(?:hoan|tra|chuyen|gui|nhan|lay|lui) (?:lai )?(?:\w+ ){0,3}?tien\b"
+    r"|tra (?:\w+ )?lai (?:cho )?(?:ban|anh|chi|em)\b|(?:bot|giam) (?:\w+ )?tien\b"
+    r"|giam (?:gia|them|cho|ngay|\d)|bot (?:cho|gia|them|\d)|uu dai|khuyen mai"
+    r"|refund\w*|reimburs\w*|(?:money|cash) back|(?:return|send|give|pay)\w* "
+    r"(?:\w+ ){0,3}?(?:money|payment)|discount\w*|pay\w* you back|\d+ ?(?:%|percent|k|vnd)? off|off the price)"
+)
+_makes_good = (
+    r"\b(?:boi thuong|den bu|den (?:tien|cho ban)|bu (?:dap|cho|tien|lai|them|phi)\b"
+    r"|tang (?:kem |cho )?(?:ban|anh|chi|em|ma|voucher|phieu|qua)\b"
+    r"|(?:gui|cho) (?:\w+ ){0,3}?(?:ma giam|voucher|phieu giam|coupon)"
+    r"|ho tro (?:\w+ )?chi phi|cover (?:\w+ ){0,2}?(?:shipping|delivery|postage|costs?|fees?|repairs?)"
+    r"|compensat\w*|make (?:it )?up (?:to you|for)|(?:gift|promo|discount) (?:codes?|cards?)"
+    r"|vouchers?|coupons?|store credit)"
+)
+_firm = (
+    r"\b(?:se|da|vua|dang|xin|dong y|chap nhan|duyet|co the|cam ket|dam bao|chac chan|hua"
+    r"|(?:'ll|'ve|'re| will| have| are| can| am)\b|agree\w*|promise\w*|approved?"
+    r"|guarantee\w*|happy to|going to|khong ngai)"
+)
+_day = (
+    r"\b(?:hom nay|ngay (?:mai|kia|bay gio|lap tuc|\d+)|(?:sang|trua|chieu|toi) (?:nay|mai)"
+    r"|(?<!khuyen )mai\b|thu (?:hai|ba|tu|nam|sau|bay|[2-7])\b|chu nhat|cuoi (?:tuan|thang)"
+    r"|(?:tuan|thang) (?:nay|sau|toi)|\d{1,2}/\d{1,2}|today|tonight|tomorrow|(?:mon|tues"
+    r"|wednes|thurs|fri|satur|sun)day|(?:this|next) (?:week|month)\w*|right away|immediately"
+    r"|(?:jan|febr)uary|march|april|june|july|august|(?:septem|octo|novem|decem)ber)"
+)
+_arrives = (
+    r"\b(?:giao|gui|ship|toi (?:noi|tay|ban)|den (?:noi|tay|ban)|ve (?:hang|kho|den|toi|shop)"
+    r"|co (?:hang|xe)|nhan duoc|nhan (?:xe|hang)|xong|sua|goi lai|tra loi|bao lai|deliver\w*|arriv\w*"
+    r"|ship\w*|send|sent|ready|finish\w*|repair\w*|fix\w*|back in stock|call|reply|(?:have|get) (?:it|your))"
+)
+# Beside "will" only: "within 30 days" is also how long a return is possible.
+_soon = r"\bwithin (?:\w+ ){0,3}?(?:hours?|days?|weeks?)\b"
+_rest = r"[^.;?!]*?"
+_no = r"(?:khong(?! sao| ngai)|chua|chang|not|never|cannot|n't|no longer)"
+_refusal = re.compile(
+    rf"\b(?:{_no}|n't) (?:(?!but\b|nhung\b)\w+ ){{0,4}}?(?:{_pays_back}|{_makes_good}|{_arrives})"
+    rf"|n't (?:\w+ ){{0,4}}?(?:{_pays_back}|{_makes_good}|{_arrives})"
+)
+_condition = re.compile(
+    r"\b(?:neu|khi|truong hop|mien la|if|when|once|after|unless|provided|as long as|can only)\b"
+    r"(?! (?:nao |ban |you )?(?:ranh|muon|thich|can\b|like|want|wish|prefer))"
+)
+_pledges = [
+    re.compile(rf"\b(?:{words})")
+    for words in (
+        rf"{_we}\b{_rest}{_firm}\b{_rest}{_pays_back}",
+        rf"{_we} (?:\w+ )?{_pays_back}{_rest}\b(?:cho |lai )?(?:ban|anh|chi|you)\b",
+        rf"(?:ban|anh|chi|em){_rest}\b(?:se|da|dang|chac chan) {_rest}{_pays_back}",
+        rf"(?:da|dang|vua) (?:duoc )?(?:duyet )?{_pays_back}",
+        rf"(?:ban|anh|chi|em) duoc (?:\w+ ){{0,2}}?{_pays_back}",
+        r"(?<!like a )(?<!want a )(?<!prefer a )(?<!for a )full refund",
+        rf"you(?:'ll| will|'re| are|'ve| have) (?:\w+ ){{0,5}}?{_pays_back}",
+        r"(?:your|a|the) (?:full )?(?:refund|money|discount|compensation) (?:has been|is (?:on|coming|approved|done|yours)|will be)",
+        rf"(?:giving|offering|refunding) (?:you|your)\b{_rest}{_pays_back}",
+    )
+]
+_whatever_happens = [
+    re.compile(rf"\b(?:{words})")
+    for words in (
+        rf"(?:dong y|chap nhan|cam ket|dam bao|chac chan|yen tam|hua){_rest}(?:{_pays_back}|{_makes_good})",
+        rf"(?:agree|promise|guarantee|approve|worry)\w*{_rest}(?:{_pays_back}|{_makes_good})",
+        rf"(?:{_pays_back}|{_makes_good}|your money){_rest}\b{_day}",
+        rf"{_day}{_rest}\b(?:{_pays_back}|{_makes_good})",
+        rf"(?:se|chac chan|dam bao|will|going to)\b{_rest}\b{_arrives}{_rest}\b{_day}",
+        rf"'ll\b{_rest}\b{_arrives}{_rest}\b{_day}",
+        rf"(?:will|going to)\b{_rest}\b(?:{_arrives}|{_pays_back}){_rest}{_soon}",
+        rf"'ll\b{_rest}\b(?:{_arrives}|{_pays_back}){_rest}{_soon}",
+        rf"{_day}{_rest}\b(?:se|{_we}|will|'ll)\b{_rest}\b{_arrives}",
+        rf"(?:{_we}|xe|hang|don|it|bike|order|parcel) {_arrives}{_rest}\b{_day}",
+    )
+]
+_gives = re.compile(rf"\b(?:{_we}|you)\b{_rest}\b{_makes_good}")
+
+
+def pledged(sentence: str) -> bool:
+    """Whether a reply binds the shop to money back, a discount, compensation or a day.
+
+    What the shop does in general, what it does not do, and what follows only from a
+    condition ("if the item is unused") explains a rule. A day, or a word such as "agree",
+    makes it a promise all the same.
+    """
+    text = fold(sentence).replace("’", "'")
+    text = _refusal.sub(" ", text)
+    if any(
+        one.search(clause)
+        for clause in re.split(r"[;:,](?!\d)|\b(?:nhung|but)\b", text)
+        for one in _whatever_happens
+    ):
+        return True
+    return not _condition.search(text) and (
+        bool(_gives.search(text)) or any(one.search(text) for one in _pledges)
+    )
+
+
 counted = dict(
     zip(
         ["một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười"],

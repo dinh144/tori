@@ -1,6 +1,7 @@
 import asyncio
 import hmac
 import json
+import os
 import re
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -20,7 +21,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fake_claude import Block, Server, events_of
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import create_engine, delete, func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.types import Message
@@ -79,6 +80,19 @@ from tori.rates import database_time, local_time
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
 Data = tuple[TestClient, str, list[int]]
+
+
+@pytest.fixture(autouse=True, scope="module")
+def nothing_of_an_earlier_run() -> None:
+    """Goods and places that an earlier run left would be found beside those of a test."""
+    if url := os.environ.get("TORI_TEST_DATABASE_URL"):
+        with create_engine(url).begin() as connection:
+            connection.execute(update(Product).values(lifecycle="archived"))
+            connection.execute(
+                update(DeliveryLocality)
+                .where(DeliveryLocality.name_vi == "Thành phố Cần Thơ")
+                .values(name_vi="Nơi cũ")
+            )
 
 
 @pytest.fixture(autouse=True)

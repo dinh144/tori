@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { AxeBuilder } from "@axe-core/playwright";
+import { expect, test, type Route } from "@playwright/test";
 import { painted } from "./painted";
 
 for (const dark of [false, true]) {
@@ -58,6 +59,267 @@ for (const dark of [false, true]) {
     await page.screenshot({ path: testInfo.outputPath("consent.png") });
   });
 }
+
+for (const [locale, copy] of [
+  ["vi", { field: "Xe bị gì?", fault: "phanh khong an", fine: "Phanh vẫn tốt, xích bị khô", chain: "xich bi kho", warning: "Đừng đạp xe này. Hãy mang xe đến xưởng.", note: /không lưu nội dung này.*kể lại với cửa hàng/, take: "Chọn dịch vụ này", first: "Đánh giá sửa chữa", second: "Kiểm tra nhanh", other: "Chọn Kiểm tra nhanh", times: "Chọn lịch hẹn", always: /phanh, tay lái, bánh xe, phuộc hoặc khung.*không chắc, đừng đạp xe/ }],
+  ["en", { field: "What is wrong with the bike?", fault: "The brakes slip", fine: "The brakes are fine, the chain is dry", chain: "the chain is dry", warning: "Do not ride it. Bring it in.", note: /do not keep these words.*tell the store/, take: "Choose this service", first: "Repair Assessment", second: "Quick Check", other: "Choose Quick Check", times: "Select an appointment", always: /brakes, steering, wheels, fork or frame.*not sure, do not ride/ }],
+] as const) test(`a described brake fault warns and suggests a service without sending the words (${locale})`, async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }], services: [
+    { code: "quick-check", name_en: "Quick Check", name_vi: "Kiểm tra nhanh", assessment: false, price_vnd: 150000, minutes: 30 },
+    { code: "repair-assessment", name_en: "Repair Assessment", name_vi: "Đánh giá sửa chữa", assessment: true, price_vnd: 0, minutes: 30 },
+  ] } }));
+  await page.route("**/api/workshop/availability?*", (route) => route.fulfill({ json: { starts_at: ["2099-06-01T08:00:00+07:00"], service_revision: 1 } }));
+  await page.goto("/workshop");
+  await expect(page.getByRole("article")).toHaveCount(2);
+  const field = page.getByLabel(copy.field);
+  const warning = page.getByRole("alert").filter({ hasText: copy.warning });
+  const suggestion = page.locator(".workshop-page").getByRole("status");
+  await expect(field).toHaveAccessibleDescription(copy.note);
+  await expect(page.getByText(copy.always)).toBeVisible();
+  await expect(warning).toHaveCount(0);
+
+  const sent: string[] = [];
+  page.on("request", (request) => sent.push(decodeURIComponent(request.url()) + (request.postData() ?? "")));
+  await field.fill(copy.fine);
+  await expect(suggestion).toContainText(copy.second);
+  await expect(warning).toHaveCount(0);
+  await field.fill(copy.chain);
+  await expect(suggestion).toContainText(copy.second);
+  await field.fill(copy.fault);
+  await expect(warning).toBeVisible();
+  await expect(suggestion).toContainText(copy.first);
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect.soft(violations.map(({ id, nodes }) => `${theme} ${id} ${nodes.map(({ target }) => target)}`)).toEqual([]);
+    await painted(page);
+    await page.screenshot({ path: testInfo.outputPath(`fault-${theme}.png`) });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+
+  // The suggestion opens the times; the customer may still take another service.
+  await page.getByRole("button", { name: copy.take }).click();
+  const times = page.getByRole("region", { name: copy.times });
+  await expect(times.getByRole("heading", { name: copy.first })).toBeInViewport();
+  await page.getByRole("button", { name: copy.other }).click();
+  await expect(times.getByRole("heading", { name: copy.second })).toBeInViewport();
+  await expect(warning).toHaveCount(1);
+  expect(sent.length).toBeGreaterThan(0);
+  expect(sent.filter((request) => request.includes(copy.fault))).toEqual([]);
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain(copy.fault);
+});
+
+test("the warning waits for a pause, stays until the fault is gone and comes before the booking", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }], services: [
+    { code: "repair-assessment", name_en: "Repair Assessment", name_vi: "Đánh giá sửa chữa", assessment: true, price_vnd: 0, minutes: 30 },
+  ] } }));
+  await page.route("**/api/workshop/availability?*", (route) => route.fulfill({ json: { starts_at: ["2099-06-01T08:00:00+07:00"], service_revision: 1 } }));
+  await page.route("**/api/bookings/assessment-session", (route) => route.fulfill({ status: 204 }));
+  let booked = 0;
+  await page.route("**/api/bookings/assessments", (route) => { booked++; return route.fulfill({ status: 409, json: {} }); });
+  // A fixed morning: an hour more at night is the next day, and the day in the form would then be past.
+  const start = Date.parse("2026-12-26T10:00:00+07:00");
+  await page.clock.install({ time: start });
+  await page.goto("/workshop");
+  await page.getByRole("button", { name: "Choose Repair Assessment" }).click();
+  await page.getByLabel("Time (Vietnam)").selectOption({ index: 1 });
+  await page.getByLabel(/Phone number or email/).fill("0900000000");
+  const field = page.getByLabel("What is wrong with the bike?");
+  const warning = page.getByRole("alert").filter({ hasText: "Do not ride it. Bring it in." });
+  const confirm = page.getByRole("button", { name: "Confirm time" });
+  await page.clock.pauseAt(start + 3_600_000);
+
+  // "The brakes" alone would warn: it must not while the sentence is still being typed.
+  await field.pressSequentially("The brakes are fine, the chain is dry");
+  await expect(field).toHaveValue(/dry$/);
+  await expect(warning).toHaveCount(0);
+  await page.clock.runFor(1000);
+  await expect(warning).toHaveCount(0);
+
+  await field.fill("the handlebars are loose");
+  await page.clock.runFor(600);
+  await expect(warning).toHaveCount(0);
+  await page.clock.runFor(300);
+  await expect(warning).toBeVisible();
+  // The same element stays, so a screen reader says it once.
+  const shown = await warning.elementHandle();
+  await field.fill("the handlebars are loose and turn");
+  await page.clock.runFor(1000);
+  expect(await shown!.evaluate((node) => node.isConnected)).toBe(true);
+  await field.fill("the chain is dry");
+  await expect(warning).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(warning).toHaveCount(0);
+
+  await field.fill("the brakes slip");
+  await page.getByLabel(/Phone number or email/).focus();
+  await expect(warning).toBeVisible();
+  await field.fill("the chain is dry");
+  await page.clock.runFor(1000);
+  await expect(warning).toHaveCount(0);
+
+  // Some phones leave the field focused when a button is pressed.
+  await field.fill("the brakes slip");
+  await confirm.dispatchEvent("click");
+  await page.clock.runFor(100);
+  await expect(warning).toBeInViewport();
+  expect(booked).toBe(0);
+  await page.clock.runFor(1500);
+  await confirm.click();
+  await expect.poll(() => booked).toBe(1);
+});
+
+test("a time chosen before midnight is booked after it, and a day that is over is refused aloud", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }], services: [
+    { code: "repair-assessment", name_en: "Repair Assessment", name_vi: "Đánh giá sửa chữa", assessment: true, price_vnd: 0, minutes: 30 },
+  ] } }));
+  // At 23:30 the shop has no time left that day.
+  await page.route("**/api/workshop/availability?*", (route) => {
+    const day = new URL(route.request().url()).searchParams.get("day");
+    return route.fulfill({ json: { starts_at: day === "2026-12-26" ? [] : [`${day}T09:00:00+07:00`], service_revision: 1 } });
+  });
+  await page.route("**/api/bookings/assessment-session", (route) => route.fulfill({ status: 204 }));
+  const booked: string[] = [];
+  await page.route("**/api/bookings/assessments", (route) => { booked.push(route.request().postDataJSON().starts_at); return route.fulfill({ status: 409, json: {} }); });
+  const start = Date.parse("2026-12-26T23:30:00+07:00");
+  await page.clock.install({ time: start });
+  await page.goto("/workshop");
+  await page.getByRole("button", { name: "Choose Repair Assessment" }).click();
+  await page.getByLabel("Time (Vietnam)").selectOption({ index: 1 });
+  const contact = page.getByLabel(/Phone number or email/);
+  const confirm = page.getByRole("button", { name: "Confirm time" });
+  await contact.fill("0900000000");
+  await page.clock.pauseAt(start + 3_600_000);
+  await contact.fill("0900000001");
+  await confirm.click();
+  await expect.poll(() => booked).toEqual(["2026-12-27T09:00:00+07:00"]);
+
+  // A page left open for a day: the browser names the earliest day and nothing is sent.
+  await page.clock.pauseAt(start + 90_000_000);
+  await contact.fill("0900000002");
+  await confirm.click();
+  const day = page.getByLabel("Date", { exact: true });
+  await expect(day).toBeFocused();
+  expect(await day.evaluate((input: HTMLInputElement) => [input.min, input.validity.rangeUnderflow])).toEqual(["2026-12-28", true]);
+  expect(booked).toHaveLength(1);
+});
+
+for (const [locale, copy] of [
+  ["vi", { choose: "Chọn Đánh giá sửa chữa", time: "Giờ Việt Nam", contact: /Số điện thoại hoặc email/, field: "Xe bị gì?", confirm: "Xác nhận giờ hẹn", fault: "phanh khong an", fine: "xich bi kho", warning: "Đừng đạp xe này.", held: "Giờ hẹn của bạn chưa được đặt." }],
+  ["en", { choose: "Choose Repair Assessment", time: "Time (Vietnam)", contact: /Phone number or email/, field: "What is wrong with the bike?", confirm: "Confirm time", fault: "the brakes slip", fine: "the chain is dry", warning: "Do not ride it.", held: "Your time is not booked yet." }],
+] as const) test(`a press that shows the warning says that nothing is booked (${locale})`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }], services: [
+    { code: "repair-assessment", name_en: "Repair Assessment", name_vi: "Đánh giá sửa chữa", assessment: true, price_vnd: 0, minutes: 30 },
+  ] } }));
+  await page.route("**/api/workshop/availability?*", (route) => route.fulfill({ json: { starts_at: ["2099-06-01T08:00:00+07:00"], service_revision: 1 } }));
+  await page.route("**/api/bookings/assessment-session", (route) => route.fulfill({ status: 204 }));
+  let booked = 0;
+  await page.route("**/api/bookings/assessments", (route) => { booked++; return route.fulfill({ status: 409, json: {} }); });
+  const start = Date.parse("2026-12-26T10:00:00+07:00");
+  await page.clock.install({ time: start });
+  await page.goto("/workshop");
+  await page.getByRole("button", { name: copy.choose }).click();
+  await page.getByLabel(copy.time).selectOption({ index: 1 });
+  await page.getByLabel(copy.contact).fill("0900000000");
+  await page.clock.pauseAt(start + 60_000);
+  const field = page.getByLabel(copy.field);
+  const confirm = page.getByRole("button", { name: copy.confirm });
+  // Part of the alert, so a screen reader hears it with the warning and again when it is added later.
+  const warning = page.getByRole("alert").filter({ hasText: copy.warning });
+  const held = warning.getByText(copy.held);
+
+  // The press itself brings the warning.
+  await field.fill(copy.fault);
+  await confirm.dispatchEvent("click");
+  await page.clock.runFor(100);
+  await expect(held).toBeInViewport();
+  await field.fill(copy.fine);
+  await page.clock.runFor(1000);
+  await expect(warning).toHaveCount(0);
+
+  // The warning came a moment before the press.
+  await field.fill(copy.fault);
+  await page.getByLabel(copy.contact).focus();
+  await expect(warning).toBeVisible();
+  await expect(held).toHaveCount(0);
+  await confirm.click();
+  await page.clock.runFor(100);
+  await expect(held).toBeInViewport();
+  expect(booked).toBe(0);
+
+  await page.clock.runFor(1500);
+  await confirm.click();
+  await expect.poll(() => booked).toBe(1);
+  await expect(held).toHaveCount(0);
+});
+
+test("the assistant may refine the suggestion, never the warning", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }], services: [
+    { code: "fit-basics", name_en: "Fit Basics", name_vi: "Chỉnh tư thế", assessment: false, price_vnd: 150000, minutes: 30 },
+    { code: "quick-check", name_en: "Quick Check", name_vi: "Kiểm tra nhanh", assessment: false, price_vnd: 150000, minutes: 30 },
+  ] } }));
+  const answers = [{ json: { service: "fit-basics", answered: true } }, { json: { service: "free-bike", answered: true } }, { json: { service: null, answered: true } }];
+  const asked: unknown[] = [];
+  await page.route("**/api/workshop/suggestion", (route) => { asked.push(route.request().postDataJSON()); return route.fulfill(answers[asked.length - 1]); });
+  await page.goto("/workshop");
+  await expect(page.getByRole("article")).toHaveCount(2);
+  const field = page.getByLabel("What is wrong with the bike?");
+  const suggestion = page.locator(".workshop-page").getByRole("status");
+  const ask = page.getByRole("button", { name: "Ask the AI assistant" });
+  await expect(ask).toHaveCount(0);
+  await field.fill("the chain is dry");
+  await expect(suggestion).toContainText("Quick Check");
+  await ask.click();
+  await expect(suggestion).toContainText("Fit Basics");
+  // New words drop the old answer; an unknown service or none leaves the plain suggestion.
+  for (const words of ["the chain is loose", "the chain is rough"]) {
+    await field.fill(words);
+    await expect(suggestion).toHaveText(/^Suggested service: Quick Check\. You can choose another one below\.$/);
+    await ask.click();
+    await expect(suggestion).toContainText("The assistant has no other suggestion.");
+    await expect(suggestion).toContainText("Quick Check");
+  }
+  expect(asked).toEqual([{ problem: "the chain is dry" }, { problem: "the chain is loose" }, { problem: "the chain is rough" }]);
+  await field.fill("the brakes slip");
+  await expect(page.getByRole("alert").filter({ hasText: "Do not ride it. Bring it in." })).toBeVisible();
+  await expect(ask).toHaveCount(0);
+});
+
+for (const [locale, copy] of [
+  ["vi", { field: "Xe bị gì?", chain: "xich bi kho", ask: "Hỏi trợ lý AI", sends: "Khi bạn hỏi trợ lý AI, nội dung này được gửi đến Anthropic.", silent: "Trợ lý hiện chưa trả lời được.", none: "Trợ lý không có gợi ý khác." }],
+  ["en", { field: "What is wrong with the bike?", chain: "the chain is dry", ask: "Ask the AI assistant", sends: "If you ask the AI assistant, these words are sent to Anthropic.", silent: "The assistant cannot answer right now.", none: "The assistant has no other suggestion." }],
+] as const) test(`the assistant says where the words go and does not pass a failure off as an answer (${locale})`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }], services: [
+    { code: "quick-check", name_en: "Quick Check", name_vi: "Kiểm tra nhanh", assessment: false, price_vnd: 150000, minutes: 30 },
+  ] } }));
+  const answers: [Parameters<Route["fulfill"]>[0], string][] = [
+    [{ json: { service: null, answered: false } }, copy.silent], [{ status: 429, json: {} }, copy.silent], [{ json: { service: null, answered: true } }, copy.none],
+  ];
+  let asked = 0;
+  await page.route("**/api/workshop/suggestion", (route) => route.fulfill(answers[asked++][0]));
+  await page.goto("/workshop");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  const suggestion = page.locator(".workshop-page").getByRole("status");
+  const ask = page.getByRole("button", { name: copy.ask });
+  await expect(page.getByText(copy.sends)).toHaveCount(0);
+  for (const [at, [, sentence]] of answers.entries()) {
+    await page.getByLabel(copy.field).fill(copy.chain + "!".repeat(at));
+    await expect(page.getByText(copy.sends)).toBeVisible();
+    await expect(ask).toHaveAccessibleDescription(copy.sends);
+    await ask.click();
+    await expect(suggestion).toContainText(sentence);
+    await expect(suggestion.getByText(sentence === copy.none ? copy.silent : copy.none)).toHaveCount(0);
+  }
+  expect(asked).toBe(3);
+});
 
 test("store staff creates a new repair quote version", async ({ page, baseURL }) => {
   await page.addInitScript(() => { localStorage.setItem("tori-locale", "en"); });

@@ -13,6 +13,12 @@ staff_writes_outside_admin = {
     "/api/support/threads/{thread_id}/close",
     "/api/support/threads/{thread_id}/messages",
 }
+# They hand staff a text to read. What staff then save goes through a recorded route.
+# test_staff_ai.py listens to the database to see that a draft itself changes nothing.
+drafts = {
+    "/api/admin/products/{slug}/description-draft",
+    "/api/admin/products/{slug}/review-summary",
+}
 
 
 def routes(items: list[Any], prefix: str = "") -> Iterator[tuple[str, APIRoute]]:
@@ -46,4 +52,5 @@ def test_every_admin_write_records_a_change() -> None:
         and ("/admin/" in f"{path}/" or path in staff_writes_outside_admin)
     }
     assert len(writes) >= 30
-    assert [path for path, end in writes.items() if not records_change(end)] == []
+    unrecorded = {path for path, end in writes.items() if not records_change(end)}
+    assert unrecorded == drafts

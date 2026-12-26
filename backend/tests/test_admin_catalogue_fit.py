@@ -406,6 +406,49 @@ def test_admin_guards_origin_and_no_store(cat_workspace: FixtureData) -> None:
         assert res.status_code == 403, ("missing origin", method, path, res.status_code)
 
 
+def test_an_old_brand_name_leads_to_the_new_one(cat_workspace: FixtureData) -> None:
+    w = cat_workspace
+    client = TestClient(app, base_url=origin, client=(w.unique, 5000))
+    sign_in(client, w.unique, "admin")
+    code = f"br-{w.unique}-old"
+    first, second, third = (f"{word} {w.unique}" for word in ("Bell", "Ring", "Gong"))
+
+    def now(name: str) -> str | None:
+        answer = client.get("/api/catalogue/brand-name", params={"name": name})
+        assert answer.status_code == 200, answer.text
+        found: str | None = answer.json()
+        return found
+
+    def send(path: str = "", method: str = "POST", **body: Any) -> None:
+        answer = client.request(
+            method, f"/api/admin/brands{path}", headers=headers, json=body or None
+        )
+        assert answer.is_success, answer.text
+
+    send(code=code, name=first)
+    assert now(first) is None  # Nothing on sale carries it.
+    with Session(database_engine()) as db:
+        bike = db.scalars(select(Product).where(Product.slug == w.bike_slug)).one()
+        assert bike.lifecycle == "active"
+        before, bike.brand_code = bike.brand_code, code
+        db.commit()
+    try:
+        assert now(first) == first
+        send(f"/{code}", "PATCH", name=second, revision=1)
+        send(f"/{code}", "PATCH", name=third, revision=2)
+        assert now(first) == now(second) == now(third) == third
+        assert now(f"Never {w.unique}") is None
+        send(f"/{code}/retire")
+        assert now(first) is None and now(third) is None
+    finally:
+        with Session(database_engine()) as db:
+            row = db.scalars(select(Product).where(Product.slug == w.bike_slug)).one()
+            row.brand_code = before
+            db.flush()
+            db.execute(delete(Brand).where(Brand.code == code))
+            db.commit()
+
+
 def test_brands_crud_retire_delete_and_product_assignment(
     cat_workspace: FixtureData, monkeypatch: pytest.MonkeyPatch
 ) -> None:

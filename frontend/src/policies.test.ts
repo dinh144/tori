@@ -43,6 +43,17 @@ test("privacy page keeps five sections and names every external recipient in bot
   expect(privacyText.en.sections[0][1].join(" ")).toContain("Address book");
 });
 
+test("privacy says which chat texts go to the AI provider and that the filter can miss some", () => {
+  const told = {
+    vi: ["cả tin nhắn nhân viên đã trả lời", "cố bỏ thêm tên trên đơn hàng", "Số điện thoại, địa chỉ hay tên viết theo cách khác vẫn có thể lọt qua", "Thông tin viết theo cách khác và tên riêng vẫn có thể lọt qua"],
+    en: ["the replies of staff in that chat", "tries to remove the name on your order", "A phone number, address or name typed in another form can still pass", "Details typed in another form and names can still pass"],
+  };
+  for (const locale of ["vi", "en"] as const) {
+    const all = privacyText[locale].sections.flatMap(([, items]) => [...items]).join(" ");
+    for (const words of told[locale]) expect(all).toContain(words);
+  }
+});
+
 test("privacy says what popularity, delivery dates, the service date and counter sales rest on", () => {
   for (const [locale, facts] of [
     ["vi", ["số đơn đã trả tiền có sản phẩm đó", "dựa vào ngày giao của các đơn trước", "chỉ khi bạn bật gợi ý trong tài khoản", "Đơn mua tại quầy chỉ ghi tên hoặc số điện thoại"]],

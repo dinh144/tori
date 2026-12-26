@@ -24,6 +24,8 @@ test("a person is invited, works, and is signed out by a lock", async ({ page, b
   await panel.getByLabel("Lý do").press("Enter");
   const link = await panel.getByLabel("Liên kết mời").inputValue();
   await expect(panel.getByRole("button", { name: `Rút lời mời của ${email}` })).toBeVisible();
+  const store = await panel.getByLabel("Cửa hàng").getByRole("option").nth(1).textContent();
+  await expect(panel.getByRole("listitem").filter({ hasText: email })).toContainText(`Nhân viên · ${store} · hết hạn`);
   await shot(page, "invite");
 
   const context = await browser.newContext({ ...info.project.use, baseURL });
@@ -40,7 +42,10 @@ test("a person is invited, works, and is signed out by a lock", async ({ page, b
   await person.locator("input[type=email]").fill(email);
   await person.locator("input[type=password]").fill(password);
   await person.locator("input[type=password]").press("Enter");
-  await expect.poll(async () => (await person.request.get("/api/me")).status()).toBe(200);
+  await expect(person).toHaveURL(/\/admin\/orders$/);
+  await person.goto("/account");
+  await person.getByRole("link", { name: "Mở trang quản lý" }).click();
+  await expect(person).toHaveURL(/\/admin\/orders$/);
   expect((await person.request.get("/api/admin/desk-stores")).status()).toBe(200);
 
   await page.getByRole("searchbox").fill(email);

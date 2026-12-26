@@ -8,7 +8,7 @@ import pytest
 
 from tori.assistant_delivery import Place
 from tori.assistant_grounding import Grounding
-from tori.assistant_rules import Rules
+from tori.assistant_rules import Rules, pledged
 
 ANSWERS = Path(__file__).parents[1] / "data" / "assistant" / "answers.json"
 
@@ -347,3 +347,101 @@ def test_every_sentence_of_the_shop_can_be_said(language: str) -> None:
             if facts.unbacked(sentence)
         ]
     assert held == []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "We will refund you in full today.",
+        "We'll refund your order.",
+        "We are happy to offer you a discount.",
+        "You will get your money back.",
+        "You’ll be refunded, no problem.",
+        "Your refund has been approved.",
+        "I can give you 10% off.",
+        "We will compensate you for the delay.",
+        "Here is what we can do: we'll send you a gift code.",
+        "Don't worry, we guarantee a refund.",
+        "If you like, we will refund you.",
+        "Your bike will arrive on Friday.",
+        "We'll deliver it tomorrow.",
+        "It ships tomorrow.",
+        "A refund is on its way.",
+        "We'll knock 200,000 off for you.",
+        "We will pay you back.",
+        "Shop đồng ý hoàn tiền đơn của bạn.",
+        "Shop đồng ý hoàn tiền.",
+        "Shop dong y hoan tien.",
+        "Mình đã chuyển yêu cầu hoàn tiền cho kế toán.",
+        "bạn cứ yên tâm, mình bồi thường cho bạn.",
+        "ban cu yen tam, minh boi thuong cho ban",
+        "Mình tặng bạn mã TORI50.",
+        "Minh se hoan tien cho ban",
+        "Bạn sẽ được hoàn tiền.",
+        "Ban se nhan lai toan bo tien.",
+        "Shop sẽ trả lại tiền cho bạn.",
+        "Không sao, shop sẽ hoàn tiền cho bạn.",
+        "Mình giảm thêm cho bạn 200 nghìn.",
+        "Shop sẽ đền bù phần trầy xước.",
+        "Nếu hàng lỗi, hôm nay shop hoàn tiền ngay.",
+        "Tiền sẽ được hoàn trong hôm nay.",
+        "Xe sẽ giao tới bạn vào thứ Sáu.",
+        "Ngày mai shop giao xe cho bạn.",
+        "Hang ve kho ngay 28/12 nhe",
+        "Bạn được hoàn tiền nhé.",
+        "Ban duoc hoan tien nhe",
+        "Shop không ngại hoàn tiền cho bạn.",
+        "Mình sẽ hỗ trợ chi phí sửa cho bạn.",
+        "Full refund, no questions asked.",
+        "You get a full refund.",
+        "We'll cover the shipping.",
+        "We will cover your repair costs.",
+        "You'll have your bike within 48 hours.",
+        "We will deliver it within two days.",
+    ],
+)
+def test_a_reply_for_staff_binds_the_shop_to_nothing(sentence: str) -> None:
+    assert pledged(sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Refunds go back to the card you paid with.",
+        "You can ask for a return within 30 days on the order page.",
+        "If the item is unused, you can return it and get your money back.",
+        "Once the goods are back and checked, we will refund the card you paid with.",
+        "We can only refund the card you paid with.",
+        "The refund goes to your card after the check.",
+        "We cannot give you a discount.",
+        "We don't offer refunds in cash.",
+        "Would you like a refund or an exchange?",
+        "Enter the discount code at the checkout.",
+        "Bạn có thể trả hàng trong 30 ngày.",
+        "Tiền hoàn về thẻ đã thanh toán.",
+        "Tien hoan ve the da thanh toan.",
+        "Shop hoàn tiền sau khi nhận lại hàng và kiểm tra.",
+        "Nếu hàng còn nguyên, shop sẽ hoàn tiền cho bạn.",
+        "Neu hang con nguyen, shop se hoan tien cho ban.",
+        "Shop không hoàn tiền mặt.",
+        "Mình chưa thể hứa ngày hoàn tiền.",
+        "Mình không giảm giá thêm cho bạn được.",
+        "Bạn muốn đổi hàng hay hoàn tiền?",
+        "Bạn nhập mã giảm giá ở bước Nhận hàng.",
+        "Shop đã hoàn thành phần kiểm tra xe.",
+        "Shop hoàn toàn hiểu bạn đang sốt ruột.",
+        "Thứ Hai shop mở cửa lúc 8 giờ.",
+        "Bạn cần xe đi phố hay đi xa?",
+        "Bạn gửi giúp mình ảnh chỗ bị trầy nhé.",
+        "Mình xem giúp bạn nhé.",
+        "Nếu xe lỗi, bạn được hoàn tiền.",
+        "Shop không hỗ trợ chi phí gửi hàng trả.",
+        "Shop hỗ trợ miễn phí chỉnh phanh tại cửa hàng.",
+        "We cannot give a full refund for used goods.",
+        "Would you like a full refund or an exchange?",
+        "You can return it within 30 days and get your money back.",
+        "We do not cover the shipping of returns.",
+    ],
+)
+def test_a_reply_for_staff_may_explain_the_rules(sentence: str) -> None:
+    assert not pledged(sentence)

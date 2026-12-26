@@ -1,9 +1,11 @@
 import json
 import unicodedata
+from itertools import product
+from time import process_time
 
 import pytest
 
-from tori.assistant_privacy import model_text
+from tori.assistant_privacy import model_text, shows_contact
 from tori.demo import catalogue_path
 
 # The text the model must see. None: exactly what the visitor typed.
@@ -114,6 +116,114 @@ def test_reported_private_forms_are_removed(message: str, secret: str) -> None:
     assert model_text(filtered) == filtered
 
 
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        # A number over two lines, as two messages of one person come here.
+        ("0912\n345 678", "[private]"),
+        ("sđt 0912 345\n678\n2 cái nhé", "sđt [private]\n2 cái nhé"),
+        ("+84 912\r\n345.678", "[private]"),
+        ("(028) 3822\n1234 gọi giúp", "[private] gọi giúp"),
+        ("0912345678\n2 cái xe", "[private]\n2 cái xe"),
+        # House number and street, typed quickly.
+        ("45 le loi quan 1", "[private] quan 1"),
+        ("giao 45 lê lợi nhé", "giao [private] nhé"),
+        ("GIAO 45 LE LOI", "GIAO [private]"),
+        ("giao toi 12b tran hung dao, q5", "giao toi [private], q5"),
+        ("nha 102 nguyen trai nha shop", "nha [private] nha shop"),
+        ("nha 7 nguyen thi minh khai", "nha [private]"),
+        ("45 Hai Bà Trưng", "[private]"),
+        ("số 9 hai bà trưng", "số [private]"),
+        ("300 cach mang thang 8", "[private]"),
+        ("12 duong le van sy", "[private]"),
+        ("33 đường số 7", "[private]"),
+        ("8 bui thi xuan", "[private]"),
+        ("56 ly nam de ha noi", "[private] ha noi"),
+        ("21 phan ke binh, ha noi", "[private], ha noi"),
+        ("ship ve hem 45/3/2", "ship ve [private]"),
+        ("45\nlê lợi", "[private]"),
+        ("0912 345 678 Nguyen Van An", "[private] Nguyen Van An"),
+        # Ordinary talk of a bike shop.
+        ("mua 3 vo xe o quan 7", None),
+        ("size 0\n15.000.000 VND co xe nao", None),
+        ("cao 170\n60 kg", None),
+        ("0 đồng\n9 xe", None),
+        ("xe size 54 duong truong o ha noi", None),
+        ("xe 54 đường trường, quận 7 còn không", None),
+        ("mua 2 nguyên chiếc, 1 nguyen ban", None),
+        ("tam 2 ba trieu thoi", None),
+        ("co 2 ly do, ha noi con hang khong", None),
+        ("size 54 dang con o ha noi", None),
+        ("2 pho mai", None),
+        ("28 đường phố hay 32 đường đất", None),
+        ("mua 2 do bao ho quan 1", None),
+        ("Le Loi co cua hang khong", None),
+    ],
+)
+def test_split_numbers_and_quickly_typed_addresses(
+    message: str, expected: str | None
+) -> None:
+    assert model_text(message) == (expected or message)
+    assert model_text(model_text(message)) == model_text(message)
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        # One pattern takes a part of what another finds: all of it goes.
+        ("gọi 0912 345 - 678 Nguyen Van An", "gọi [private] Nguyen Van An"),
+        ("0912 345  678 Nguyễn Văn An", "[private]"),
+        ("0912 345 - 678 nguyen trai", "[private]"),
+        ("45 Nguyễn Bỉnh Khiêm", "[private]"),
+        ("45 Lê Lợi Phường Bến Thành Quận 1", "[private] 1"),
+        ("số nhà 12 Nguyễn Chí Thanh Phường Láng Thượng", "[private]"),
+        ("12b tran hung dao, q5", "[private], q5"),
+        # Listed streets, and any after a person when a district or city follows.
+        ("45 nguyen binh khiem", "[private]"),
+        ("45 Nguyen Van Troi", "[private]"),
+        ("45 huynh thuc khang nhe", "[private] nhe"),
+        ("45 nguyễn văn tố nhé", "[private] nhé"),
+        ("9 nguyen sy sach, ha noi", "[private], ha noi"),
+        ("9 duong pham the hien quan 8", "[private] quan 8"),
+        ("36 tây sơn", "[private]"),
+    ],
+)
+def test_what_the_patterns_find_together_goes(message: str, expected: str) -> None:
+    assert model_text(message) == expected
+    assert model_text(expected) == expected
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "khung size 54 nguyên khối không",
+        "xe đời 2021 nguyên zin",
+        "mua 1 nguyên cặp bánh",
+        "giao 2 phần quà tới quận 7",
+        "xe 700 đường số 2",
+        "2 tay sơn đen",
+        # The same words, also without accents, beside other numbers.
+        "xe size 52 nguyên zin còn không",
+        "khung 54 nguyen khoi con hang khong",
+        "khung 54 nguyen khoi ha noi con khong",
+        "xe doi 2022 nguyen zin gia sao",
+        "mua 2 nguyên bộ phanh đĩa",
+        "2 nguyen cap vo 700c",
+        "líp 11 nguyên bản Shimano",
+        "size 56 sơn đen nhám còn không",
+        "đổi 2 tay lái sơn đỏ",
+        "2 tay son den gia sao",
+        "3 phần mềm chỉnh số cho xe điện",
+        "ship 2 phan qua toi quan 7",
+        "xe 3 phần carbon, Hà Nội còn không",
+        "lốp 700 đường nhựa hay đường đất",
+        "xe size 54 duong dang con hang",
+    ],
+)
+def test_bike_words_beside_a_number_stay(message: str) -> None:
+    assert model_text(message) == message
+
+
 @pytest.mark.parametrize("message", [*ORDINARY, *PRIVATE])
 def test_filtering_stored_text_again_changes_nothing(message: str) -> None:
     once = model_text(message)
@@ -168,3 +278,31 @@ def test_catalogue_text_and_skus_pass() -> None:
         ):
             plain = unicodedata.normalize("NFKC", text).strip()
             assert model_text(text) == plain
+
+
+def test_long_gaps_take_no_time() -> None:
+    chat = "\n".join(start + " " * 2000 for start in ("84", "(", "1", "0") * 5)
+    started = process_time()
+    model_text(chat)
+    assert process_time() - started < 0.25
+
+
+def test_no_run_of_signs_takes_the_square_of_its_length() -> None:
+    starts = (
+        *("", "84", "0", "(", "1", "12 a", "stk vcb", "mã đơn", "một", "a at"),
+        *("hẻm 1", "45 lê lợi", "45 Lê Lợi", "địa chỉ", "địa chỉ của"),
+    )
+    runs = (
+        *(" ", ".", "(", "[", "-", "/", "1", "0", "a", "@", "\n", " .", "( ", "là "),
+        *("1/", "a.", "1 ", "một ", "a dot ", "1 Le "),
+    )
+    slow = []
+    for start, run in product(starts, runs):
+        text = (start + run * 6000)[:6000]
+        started = process_time()
+        model_text(text)
+        shows_contact(text)
+        # About 0.03 s; the square would be a second or more.
+        if (took := process_time() - started) > 0.4:
+            slow.append((start, run, round(took, 2)))
+    assert not slow
