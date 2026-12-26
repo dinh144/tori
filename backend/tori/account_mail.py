@@ -1128,9 +1128,9 @@ def proof_opens(db: Session, proof: MailProof) -> bool:
     # Imported late: order_access imports this module.
     from tori.order_access import guest_order
 
-    if proof.purpose in ("access", "claim"):
-        order = db.get(Order, proof.order_id) if proof.order_id else None
-        if order is None or guest_order(db, order, proof.email) is None:
+    if proof.purpose in ("access", "claim") and proof.order_id is not None:
+        order = db.get_one(Order, proof.order_id)
+        if guest_order(db, order, proof.email) is None:
             return False
         if proof.purpose == "claim" and order.state != "kept":
             return False
