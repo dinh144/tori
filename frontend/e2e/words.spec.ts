@@ -48,14 +48,25 @@ const plain = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
 const written = /^(customer_name|reason|note|condition|bike|inspection_reason)$/;
 function peoplesWords(page: Page) {
   const found = new Set<string>();
+  // An order keeps the name of a thing in the language it was placed in, and the change log names a post that has no English title yet by its only one.
+  const onlyNames = new Set<string>();
+  const only = (en: unknown, vi: unknown) => { if (typeof en === "string" && en === vi) onlyNames.add(en.replace(/\s+/g, " ").trim()); };
   const look = (value: unknown): void => {
+    const { item_count, name_en, name_vi, target } = (value ?? {}) as { item_count?: number; name_en?: unknown; name_vi?: unknown; target?: { en?: unknown; vi?: unknown } | null };
+    if (item_count !== undefined) only(name_en, name_vi);
+    if (target) only(target.en, target.vi);
     if (value && typeof value === "object") for (const [key, part] of Object.entries(value)) {
       if (typeof part === "string" && written.test(key)) found.add(plain(part));
       else look(part);
     }
   };
   const read = reading(page, look);
-  return async () => { await read(); return (text: string) => text.split(" · ").some((part) => found.has(plain(part))); };
+  return async () => {
+    await read();
+    return (text: string) => text.split(" · ").some((part) => found.has(plain(part)))
+      // Such a name can stand in a sentence: the rest of it must be English.
+      || !vietnamese.test([...onlyNames].reduce((rest, name) => rest.replaceAll(name, ""), text).replace(names, ""));
+  };
 }
 
 /** Hands every answer of the API to `use`; the returned function waits for those still being read. */
