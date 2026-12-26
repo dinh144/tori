@@ -269,6 +269,9 @@ export function pieces(entry: Change, locale: Locale): { text: string; lang?: Lo
     const lang = name.endsWith("_vi") ? "vi" : name.endsWith("_en") ? "en" : locale;
     return lang === locale ? [] : values.filter((value) => typeof value === "string" && value).map((value) => ({ text: quoted(value as never, locale), lang }));
   });
+  // A name without an English version stands in Vietnamese on the English page.
+  const name = entry.target?.en;
+  if (locale === "en" && name && /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(name)) marked.unshift({ text: name, lang: "vi" });
   if (entry.reason && entry.reason !== "[deleted]") marked.push({ text: entry.reason });
   const found: ReturnType<typeof pieces> = [];
   let rest = happened(entry, locale);
