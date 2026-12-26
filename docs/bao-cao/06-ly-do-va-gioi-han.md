@@ -1,6 +1,6 @@
 # 6. Lý do chọn kỹ thuật và giới hạn
 
-Phần này chỉ ghi lý do mà kho mã nói ra, trong chú thích, tài liệu hoặc cấu trúc. Chỗ kho mã không nói thì ghi "không rõ" để nhóm tự bổ sung.
+Phần này chỉ ghi lý do mà kho mã nói ra, trong chú thích, tài liệu hoặc cấu trúc. Chỗ kho mã không nói thì ghi "không rõ, cần bổ sung" để nhóm tự điền.
 
 ## 6.1 Lý do có dẫn chứng
 
@@ -35,13 +35,13 @@ Cách khóa để không bán trùng: mọi đường đặt đơn, thu tiền, 
 
 ## 6.2 Không rõ từ kho mã
 
-- Vì sao chọn FastAPI, React, PostgreSQL, Kotlin, Caddy thay cho lựa chọn khác: không rõ. Kho mã không có bản ghi quyết định kỹ thuật.
-- Vì sao có ứng dụng Android riêng, và kế hoạch đưa lên kho ứng dụng: không rõ. Tài liệu chỉ nói bản `beta` cho người thử (`mobile/README.md:10`).
-- Số người dùng dự kiến và mục tiêu tốc độ: không rõ. Có kiểm thử cả lớp cùng mở trang (`backend/tests/test_class_load.py:210`), nhưng đó là phép thử, không phải mục tiêu.
-- Chi phí vận hành thật, cấu hình thật của máy chủ, tính năng nào đang bật trên trang thật: không rõ. Các khóa nằm trong `.env.prod`, không có trong kho.
-- Bản sao lưu thật đã được khôi phục thử lần nào chưa: không rõ.
-- Vì sao chọn mức 20.000.000 ₫ để quản trị viên duyệt giá xe cũ, 10% tiền cọc và 7 ngày giữ hàng: không rõ, kho mã chỉ ghi các con số (`backend/tori/after_sale.py:627`).
-- Phân công từng thành viên: cố ý không đưa vào tài liệu này.
+- Vì sao chọn FastAPI, React, PostgreSQL, Kotlin, Caddy thay cho lựa chọn khác: không rõ, cần bổ sung. Kho mã không có bản ghi quyết định kỹ thuật.
+- Vì sao có ứng dụng Android riêng, và kế hoạch đưa lên kho ứng dụng: không rõ, cần bổ sung. Tài liệu chỉ nói bản `beta` cho người thử (`mobile/README.md:10`).
+- Số người dùng dự kiến và mục tiêu tốc độ: không rõ, cần bổ sung. Có kiểm thử cả lớp cùng mở trang (`backend/tests/test_class_load.py:210`), nhưng đó là phép thử, không phải mục tiêu.
+- Chi phí vận hành thật, cấu hình thật của máy chủ, tính năng nào đang bật trên trang thật: không rõ, cần bổ sung. Các khóa nằm trong `.env.prod`, không có trong kho.
+- Bản sao lưu thật đã được khôi phục thử lần nào chưa: không rõ, cần bổ sung.
+- Vì sao chọn mức 20.000.000 ₫ để quản trị viên duyệt giá xe cũ, 10% tiền cọc và 7 ngày giữ hàng: không rõ, cần bổ sung, kho mã chỉ ghi các con số (`backend/tori/after_sale.py:627`).
+- Phân công và phần đóng góp của từng thành viên: cần bổ sung, nhóm tự ghi. Tài liệu này cố ý không đoán từ lịch sử commit.
 
 ## 6.3 Giới hạn đã biết
 
@@ -50,7 +50,6 @@ Cách khóa để không bán trùng: mọi đường đặt đơn, thu tiền, 
 - Chỉ nhận khóa Stripe thử nghiệm, nên chưa thu tiền thật được (`backend/tori/stripe_request.py:23`, `backend/tori/stripe_adapter.py:50`).
 - Thư đi vào hộp thử Mailtrap, không tới khách thật (`backend/tori/account_mail.py:457`, `DEPLOY.md:139`).
 - Tiền mặt có đủ màn hình, nhưng tắt trong cấu hình mẫu của máy chủ (`.env.prod.example:10`).
-- Chuyển khoản chỉ nhận tài khoản ảo của chế độ thử SePay (`@@backend/tori/bank_transfer.py:22`).
 - Giao hàng là mô phỏng, không nối hãng vận chuyển (`backend/tori/delivery_trips.py:1`).
 - Khoảng 80 đánh giá mẫu và 400 đơn mẫu có nhãn riêng khi nạp dữ liệu trình diễn (`DEPLOY.md:105`, `DEPLOY.md:103`).
 - Tồn kho, giờ nhận hàng và lịch xưởng là dữ liệu giả lập (`README.md:101`).
@@ -62,9 +61,8 @@ Cách khóa để không bán trùng: mọi đường đặt đơn, thu tiền, 
 - Khách không tự hủy được đơn thẻ đang chờ trả tiền. API trả `order_not_accepted`, khách phải chờ hết hạn (`backend/tori/aftercare.py:429`).
 - Trả khách bằng tay sau khi đóng một khoản hoàn bị giữ là việc ngoài hệ thống. Trang không nhắc lại nếu quên (`README.md:274`).
 - Đơn bị treo vì Stripe trả bản ghi sai hoặc thiếu vẫn phải xử lý bằng lệnh, chưa có nút (`README.md:278`).
-- Đơn thẻ hoặc chuyển khoản đang chờ tiền thì giữ hàng tối đa 30 phút, không gia hạn được (`backend/tori/orders.py:98`).
+- Đơn thẻ đang chờ tiền thì giữ hàng tối đa 30 phút, không gia hạn được (`backend/tori/orders.py:98`).
 - Doanh thu tính theo tiền thu, không có giá nhập nên không tính được lãi. Ngày của tiền thẻ là ngày đặt đơn, vì không lưu giờ thu (`backend/tori/revenue.py:161`).
-- Phần tiền mặt của đơn đặt cọc luôn được tính vào két, kể cả khi nhân viên ghi mã tham chiếu (`@@backend/tori/counter.py:130`).
 - Bản đồ giao hàng chỉ có đường tới các phường của TP. Hồ Chí Minh và Hà Nội (`backend/tori/delivery_trips.py:221`).
 - Bước kiểm câu trả lời của trợ lý chỉ nhận ra những cách nói đã biết. Trong phép thử ghi ở tài liệu, 41 trên 120 câu sai vẫn lọt (`README.md:172`).
 - Chưa có nút khóa tài khoản trong trang quản trị (`DEPLOY.md:115`).
@@ -83,14 +81,11 @@ Cách khóa để không bán trùng: mọi đường đặt đơn, thu tiền, 
 | Bảo hành trả bằng thẻ tính từ lúc đặt đơn, vì không lưu giờ thu tiền | `backend/tori/warranty.py:180` |
 | Bàn dựng xe lấy một biến thể có giá đại diện cho cả món | `backend/tori/bench.py:47` |
 | Không so bề rộng vành khi xét độ vừa | `backend/tori/spec_fit.py:298` |
-| Ca thu ngân cộng tiền bằng cách đọc lịch sử, chưa có chỉ mục theo giờ | `@@backend/tori/counter.py:139` |
 | Đếm đơn mở theo số điện thoại phải đọc mọi đơn đang mở | `backend/tori/checkout.py:425` |
-| Đọc lại tối đa 1.000 giao dịch chuyển khoản mỗi ngày | `@@backend/tori/sepay.py:255` |
-| Lượt xem và gợi ý mua thêm đếm trong từng tiến trình API | `@@backend/tori/popularity.py:49`, `@@backend/tori/suggestions.py:53` |
 | Tìm tồn kho đọc hết kết quả rồi mới chia trang | `backend/tori/public_stock.py:187` |
 | Ứng dụng Android chỉ tải tối đa 100 xe | `mobile/app/src/main/kotlin/vn/tori/shop/data/api/ToriApi.kt:38` |
 
-Các chú thích `shortcut:` còn lại nằm ở `backend/tori/assistant_grounding.py:6`, `backend/tori/assistant_shop.py:6`, `backend/tori/checkout.py:1129`, `@@frontend/src/use-scans.ts:3`, `mobile/app/src/main/kotlin/vn/tori/shop/MainActivity.kt:255` và `mobile/app/src/main/kotlin/vn/tori/shop/feature/visit/TestRideViewModel.kt:141`.
+Các chú thích `shortcut:` còn lại nằm ở `backend/tori/assistant_grounding.py:6`, `backend/tori/assistant_shop.py:6`, `backend/tori/checkout.py:1129`, `backend/tori/revenue.py:161`, `frontend/src/cart.tsx:321`, `frontend/src/one-phone.ts:4`, `mobile/app/src/main/kotlin/vn/tori/shop/MainActivity.kt:255` và `mobile/app/src/main/kotlin/vn/tori/shop/feature/visit/TestRideViewModel.kt:141`.
 
 ## 6.4 Điểm chưa nhất quán thấy khi đọc mã
 

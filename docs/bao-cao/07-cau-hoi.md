@@ -7,12 +7,12 @@ Hỏi về lý do chọn công nghệ hoặc ai làm phần nào thì kho mã kh
 | # | Câu hỏi | Trả lời | Mở ở đâu |
 | --- | --- | --- | --- |
 | 1 | Hai người cùng mua chiếc cuối cùng thì sao? | Chỉ một người mua được. Lúc đặt, API khóa dòng tồn kho theo thứ tự cố định rồi mới kiểm số còn lại; người sau thấy hết hàng. Cơ sở dữ liệu còn có ràng buộc "số giữ không vượt số đang có" làm chốt cuối. | `backend/tori/orders.py:185`, `backend/tori/models.py:384` |
-| 2 | Bỏ hàng vào giỏ có giữ hàng không? | Không. Hàng chỉ được giữ khi đặt đơn. Đơn thẻ và chuyển khoản giữ tối đa 30 phút. Đơn tiền mặt trừ kho ngay. | `backend/tori/orders.py:98`, `backend/tori/orders.py:772` |
+| 2 | Bỏ hàng vào giỏ có giữ hàng không? | Không. Hàng chỉ được giữ khi đặt đơn. Đơn thẻ giữ tối đa 30 phút. Đơn tiền mặt trừ kho ngay. | `backend/tori/orders.py:98`, `backend/tori/orders.py:772` |
 | 3 | Khách đang thanh toán mà cửa hàng đổi giá thì trả giá nào? | Báo giá được đóng băng 10 phút. Lúc đặt, API tính lại và so với báo giá; khác thì trả `quote_changed` để khách xem lại, không thu khác đi. | `backend/tori/checkout.py:1052`, `backend/tori/orders.py:623` |
 | 4 | Bấm "Đặt hàng" hai lần có ra hai đơn không? | Không. Mỗi lần đặt có một khóa chống lặp. Cùng khóa, cùng nội dung thì trả lại đơn cũ; khác nội dung thì báo lỗi. | `backend/tori/orders.py:505` |
 | 5 | Mất webhook của Stripe thì đơn có kẹt không? | Không. Tiến trình thanh toán tự hỏi lại Stripe về các đơn chưa ngã ngũ, mỗi đơn cách nhau ít nhất 30 giây. | `backend/tori/payments.py:528`, `backend/tori/payments.py:37` |
 | 6 | Ai đó giả webhook báo đã trả tiền thì sao? | API kiểm chữ ký trước khi lưu. Sau đó tiến trình nền đọc lại Stripe, và số tiền, đơn vị tiền, mã đơn phải khớp thì mới nhận. | `backend/tori/payments.py:108`, `backend/tori/payments.py:249` |
-| 7 | Có thu tiền thật không? | Không. Mã chỉ nhận khóa thử của Stripe và tài khoản ảo của chế độ thử SePay. Tiền mặt chỉ là ghi nhận trên trang. | `backend/tori/stripe_request.py:23`, `@@backend/tori/bank_transfer.py:22` |
+| 7 | Có thu tiền thật không? | Không. Mã chỉ nhận khóa thử của Stripe. Tiền mặt chỉ là ghi nhận trên trang. | `backend/tori/stripe_request.py:23` |
 | 8 | Có lưu số thẻ của khách không? | Không. Form thẻ là của Stripe, chạy trong khung của Stripe. Hệ thống chỉ lưu mã phiên và mã thanh toán. | `backend/tori/models.py:1089`, `frontend/Caddyfile:45` |
 | 9 | Vì sao đơn tiền mặt lại bị giới hạn? | Vì hàng bị trừ kho trước khi có tiền. Khách phải xác minh email, tối đa 3 đơn chưa trả đủ và 2 chiếc cùng loại; giao tận nơi thì chỉ phụ kiện dưới 1.000.000 ₫. | `backend/tori/checkout.py:352`, `backend/tori/checkout.py:1540` |
 | 10 | Khách không nhận hàng trả tiền mặt thì sao? | Vắng một lần thì giao lại được. Vắng hai lần hoặc từ chối thì kiện quay về, nhân viên nhận lại, chọn nhập kho hay cách ly, và đơn đóng. | `backend/tori/cash.py:239`, `backend/tori/cash.py:284` |

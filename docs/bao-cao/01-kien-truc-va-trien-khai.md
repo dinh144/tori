@@ -62,7 +62,7 @@ Dẫn chứng cho từng nét:
 - Ảnh tải lên nằm ở ổ `product_photos` (`compose.prod.yaml:86`). Ảnh trả hàng và ảnh xe cũ nằm trong PostgreSQL, không ở ổ này (`backend/tori/models.py:1232`).
 - Bản đồ giao hàng không gọi ra ngoài: hai tệp bản đồ `.pmtiles` nằm sẵn trong `frontend/public/map/` (`frontend/src/trip-map.tsx:11`).
 
-Nhà cung cấp máy chủ: tài liệu nhắc Ubuntu của Lightsail và vùng `ap-southeast-1` (`DEPLOY.md:253`, `.github/workflows/deploy.yml:39`). Cấu hình thật của máy: không rõ, kho mã chỉ ghi mức tối thiểu 2 vCPU, 4 GB RAM, 80 GB đĩa (`DEPLOY.md:8`).
+Nhà cung cấp máy chủ: tài liệu nhắc Ubuntu của Lightsail và vùng `ap-southeast-1` (`DEPLOY.md:253`, `.github/workflows/deploy.yml:39`). Cấu hình thật của máy: không rõ, cần bổ sung, kho mã chỉ ghi mức tối thiểu 2 vCPU, 4 GB RAM, 80 GB đĩa (`DEPLOY.md:8`).
 
 ## 1.3 Việc chạy nền
 
@@ -139,4 +139,4 @@ flowchart TB
 
 - Một tệp `.tar` gồm bản `pg_dump` và ảnh sản phẩm (`backup.sh:20`, `backup.sh:23`). Giữ 7 bản mới nhất và bản cuối của mỗi ngày trong 7 ngày gần nhất có sao lưu (`backup.sh:28`). Bản sao lưu không chứa địa chỉ mạng dùng để đếm số lần gọi (`backup.sh:17`).
 - `restore.sh` có hai chế độ: tập dượt vào cơ sở dữ liệu mới, hoặc thay dữ liệu thật rồi giữ lại dữ liệu cũ dưới tên khác (`restore.sh:6`, `restore.sh:80`).
-- Lịch sao lưu hằng đêm do người quản trị tự đặt bằng cron theo hướng dẫn (`DEPLOY.md:146`). Máy thật đã đặt hay chưa: không rõ.
+- Lịch sao lưu hằng đêm do người quản trị tự đặt bằng cron theo hướng dẫn (`DEPLOY.md:146`). Máy thật đã đặt hay chưa: không rõ, cần bổ sung.
