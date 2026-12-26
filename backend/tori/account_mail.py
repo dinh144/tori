@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from threading import Event
 from typing import Literal, Protocol
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import httpx
@@ -17,6 +18,7 @@ from sqlalchemy import (
     DateTime,
     Engine,
     cast,
+    delete,
     exists,
     func,
     or_,
@@ -28,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from tori.address import ascii_domain, normalize_email
 from tori.auth import count_attempt, half_hour, token_hash
+from tori.availability import variants_in_stock
 from tori.models import (
     Appointment,
     Assessment,
@@ -41,11 +44,15 @@ from tori.models import (
     OrderUnit,
     OutboxJob,
     Payment,
+    Product,
+    ProductTranslation,
     RefundUnit,
     Shipment,
+    StockAlert,
     Store,
     TradeIn,
     User,
+    Variant,
 )
 from tori.rates import local_time
 
@@ -56,6 +63,7 @@ invite_lifetime = timedelta(hours=72)
 notice_lifetime = timedelta(hours=24)
 mail_kind = "send_mail_proof"
 reminder_mail_kind = "remind_test_ride"
+stock_mail_kind = "notify_back_in_stock"
 test_ride_reminder_lead = timedelta(hours=24)
 max_mail_attempts = 5
 mail_send_deadline = 15.0
@@ -161,6 +169,19 @@ account_mail_text: dict[str, tuple[str, str]] = {
             "minutes). If you did not request this, you can safely ignore this email."
         ),
     ),
+    "stock_alert": (
+        "Xác nhận nhận tin có hàng lại / Confirm your back-in-stock email",
+        (
+            "Bạn đã nhờ Tori báo khi một sản phẩm có hàng lại. Mở liên kết bên dưới để "
+            "xác nhận email trong vòng 30 phút. Sau khi xác nhận, hãy giữ email này: "
+            "chính liên kết đó dùng để hủy, không cần tài khoản. Nếu bạn không thực "
+            "hiện yêu cầu này, hãy bỏ qua email này và bạn sẽ không nhận tin có hàng.\n\n"
+            "You asked Tori to tell you when a product is back in stock. Open the link "
+            "below to confirm your email within 30 minutes. Once confirmed, keep this "
+            "email: the same link cancels the request, without an account. If you did "
+            "not request this, ignore this email and no stock email will be sent."
+        ),
+    ),
     "staff_invite": (
         "Lời mời làm nhân viên Tori / Invitation to the Tori staff",
         (
@@ -205,6 +226,24 @@ account_mail_text: dict[str, tuple[str, str]] = {
             "We received a request to delete your Tori account. The account stays "
             "until the shop confirms it. If this was not you, open the link below to "
             "withdraw the request and change your password."
+        ),
+    ),
+}
+stock_mail_text: dict[Locale, tuple[str, str]] = {
+    "vi": (
+        "Đã có hàng lại: {name}",
+        (
+            "{version} đã có hàng lại tại Tori. Bạn đã nhờ chúng tôi báo tin này, và đây "
+            "là email duy nhất cho lần đăng ký đó. Cửa hàng không giữ hàng cho bạn, nên "
+            "sản phẩm có thể hết trước khi bạn đặt. Mở liên kết bên dưới để xem."
+        ),
+    ),
+    "en": (
+        "Back in stock: {name}",
+        (
+            "{version} is back in stock at Tori. You asked us to tell you, and this is "
+            "the only email for that request. It is not reserved for you and may sell "
+            "out before you order. Open the link below to see it."
         ),
     ),
 }
@@ -499,6 +538,7 @@ paths = {
     "access": "/account/order-access",
     "claim": "/account/claim",
     "social_signup": "/account/social-confirm",
+    "stock_alert": "/account/stock-alert",
     "staff_invite": "/account/staff-invite",
 }
 # What happened to an account, for an owner who did not do it, and the store's answers.
@@ -539,6 +579,12 @@ class MailThrottled(Exception):
     def __init__(self, retry_after: timedelta | None = None) -> None:
         self.retry_after = retry_after
         super().__init__("Mailtrap is limiting requests")
+
+
+class MailUnavailable(OSError):
+    """The provider took nothing: no connection, or its own failure as the answer."""
+
+    retry_after: timedelta | None = None
 
 
 def parse_retry_after(value: str | None) -> timedelta | None:
@@ -634,6 +680,8 @@ class MailtrapSandbox:
         loop = asyncio.new_event_loop()
         try:
             status, retry_after = loop.run_until_complete(self._send(message))
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise MailUnavailable("Mailtrap cannot be reached") from None
         except (httpx.RequestError, TimeoutError):
             raise OSError("Mailtrap request failed") from None
         finally:
@@ -646,7 +694,7 @@ class MailtrapSandbox:
         if status == 429:
             raise MailThrottled(parse_retry_after(retry_after))
         if status >= 500:
-            raise OSError("Mailtrap is temporarily unavailable")
+            raise MailUnavailable("Mailtrap is temporarily unavailable")
         if not 200 <= status < 300:
             raise MailRejected("Mailtrap rejected the email")
 
@@ -678,11 +726,14 @@ class FakeMailtrap:
         self.messages.append(message)
 
 
-# Per half hour and recipient, over every address: one inbox cannot be flooded.
+# Per half hour (or the window given) and recipient, over every address: one inbox
+# cannot be flooded.
 mails_per_recipient = 3
 
 
-def recipient_allowed(db: Session, email: str, kind: str = "mail") -> bool:
+def recipient_allowed(
+    db: Session, email: str, kind: str = "mail", window: datetime | None = None
+) -> bool:
     """Counts one mail to email; callers still answer as if it was sent.
 
     Reset links pass kind="reset": other mails then cannot use up the owner's
@@ -697,7 +748,7 @@ def recipient_allowed(db: Session, email: str, kind: str = "mail") -> bool:
         local, domain = local.replace(".", ""), "gmail.com"
     inbox = f"{local}@{domain}"
     key = f"{kind}:{token_hash(inbox).hex()}"
-    return count_attempt(db, key, half_hour()) <= mails_per_recipient
+    return count_attempt(db, key, window or half_hour()) <= mails_per_recipient
 
 
 def queue_proof(
@@ -707,6 +758,7 @@ def queue_proof(
     *,
     user_id: UUID | None = None,
     order_id: UUID | None = None,
+    variant_id: int | None = None,
     locale: Locale | None = None,
     path: str | None = None,
     trade_in_id: UUID | None = None,
@@ -719,6 +771,7 @@ def queue_proof(
             email=normalize_email(email),
             user_id=user_id,
             order_id=order_id,
+            variant_id=variant_id,
             expires_at=func.clock_timestamp()
             + (
                 notice_lifetime
@@ -955,6 +1008,104 @@ def notify_account(
     )
 
 
+def queue_stock_mail(engine: Engine) -> bool:
+    """Queue the mail of one request whose version can be bought again.
+
+    Asks the stock itself, so no way for goods to come back can be forgotten.
+    """
+    with Session(engine) as db, db.begin():
+        alert = db.scalar(
+            select(StockAlert)
+            .where(
+                ~StockAlert.queued,
+                or_(
+                    StockAlert.wait_until.is_(None),
+                    StockAlert.wait_until <= func.clock_timestamp(),
+                ),
+                StockAlert.variant_id.in_(variants_in_stock()),
+            )
+            .order_by(StockAlert.created_at, StockAlert.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if alert is None:
+            return False
+        alert.queued = True
+        db.add(
+            OutboxJob(
+                operation_key=f"{stock_mail_kind}:{uuid4()}",
+                kind=stock_mail_kind,
+                payload={"alert_id": str(alert.id)},
+            )
+        )
+    return True
+
+
+def stock_message(db: Session, job: OutboxJob, origin: str) -> MailMessage | None:
+    # Whoever ends a request deletes its proof, so that is the row to lock.
+    alert = db.scalar(
+        select(StockAlert)
+        .join(MailProof, MailProof.id == StockAlert.proof_id)
+        .where(StockAlert.id == UUID(job.payload["alert_id"]))
+        .with_for_update(of=MailProof)
+    )
+    if alert is None:
+        return None
+    found = db.execute(
+        select(Product, Variant, ProductTranslation.name)
+        .join(Variant, Variant.product_id == Product.id)
+        .join(ProductTranslation, ProductTranslation.product_id == Product.id)
+        .where(
+            Variant.id == alert.variant_id,
+            Variant.id.in_(variants_in_stock()),
+            ProductTranslation.locale == alert.locale,
+        )
+    ).one_or_none()
+    if found is None:
+        if job.lease_generation > uncounted_sends(job):
+            # An earlier try got no clear answer, and one mail is all they asked for.
+            end_stock_alerts(db, StockAlert.id == alert.id)
+        else:
+            # Sold out or hidden again: the request waits for the next time.
+            alert.queued = False
+        return None
+    # Counted here, once per mail: a request that sold out again uses nothing up.
+    window = half_hour()
+    if job.lease_generation == 0 and not recipient_allowed(
+        db, alert.email, "stock_alert"
+    ):
+        alert.queued = False
+        alert.wait_until = window + timedelta(minutes=30)
+        return None
+    product, variant, name = found
+    options = ", ".join(variant.options.values())
+    subject, body = stock_mail_text["en" if alert.locale == "en" else "vi"]
+    return MailMessage(
+        alert.email,
+        stock_mail_kind,
+        origin + product_path(product, variant),
+        subject.format(name=name),
+        body.format(version=f"{name} ({options})" if options else name),
+    )
+
+
+def product_path(product: Product, variant: Variant) -> str:
+    section = "bikes" if product.kind == "bike" else "gear"
+    return f"/{section}/{quote(product.slug)}?sku={quote(variant.sku)}"
+
+
+def end_stock_alerts(db: Session, which: ColumnElement[bool]) -> None:
+    """The proof goes, and with it the request and its links."""
+    ended = select(StockAlert.proof_id).where(which)
+    db.execute(delete(MailProof).where(MailProof.id.in_(ended)))
+
+
+def close_stock_alert(db: Session, job: OutboxJob) -> None:
+    """Also after a failure: that mail may have arrived, and one is all they asked for."""
+    if job.kind == stock_mail_kind and job.status in ("done", "failed"):
+        end_stock_alerts(db, StockAlert.id == UUID(job.payload["alert_id"]))
+
+
 def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
     with Session(engine) as db, db.begin():
         now = func.clock_timestamp()
@@ -962,7 +1113,13 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
             select(OutboxJob)
             .where(
                 OutboxJob.kind.in_(
-                    (mail_kind, "confirm_order", *order_mail_kinds, reminder_mail_kind)
+                    (
+                        mail_kind,
+                        "confirm_order",
+                        *order_mail_kinds,
+                        reminder_mail_kind,
+                        stock_mail_kind,
+                    )
                 ),
                 OutboxJob.next_run_at <= now,
                 or_(
@@ -970,7 +1127,12 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
                     (OutboxJob.status == "leased") & (OutboxJob.lease_until <= now),
                 ),
             )
-            .order_by(OutboxJob.next_run_at, OutboxJob.operation_key)
+            .order_by(
+                # Many can wait for one product: other mail never stands behind them.
+                OutboxJob.kind == stock_mail_kind,
+                OutboxJob.next_run_at,
+                OutboxJob.operation_key,
+            )
             .limit(1)
             .with_for_update(skip_locked=True)
         )
@@ -979,6 +1141,7 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         if job.lease_generation - uncounted_sends(job) >= max_mail_attempts:
             job.status = "failed"
             job.lease_until = None
+            close_stock_alert(db, job)
             return True
         message = prepare_message(db, job)
         if message is None:
@@ -1024,13 +1187,17 @@ def record_send(
     job.lease_until = None
     if error is None or isinstance(error, MailRejected):
         job.status = "done" if error is None else "failed"
+        close_stock_alert(db, job)
         return
     now = db.scalars(select(func.clock_timestamp())).one()
     uncounted = uncounted_sends(job)
     if isinstance(error, MailAccessDenied):
         job.payload = {**job.payload, "uncounted_sends": uncounted + 1}
         job.status = "pending"
-    elif isinstance(error, MailThrottled):
+    elif isinstance(error, MailThrottled) or (
+        # An outage does not end a request; order mail keeps to its few attempts.
+        job.kind == stock_mail_kind and isinstance(error, MailUnavailable)
+    ):
         job.next_run_at = now + (error.retry_after or backoff(uncounted))
         payload = {**job.payload, "uncounted_sends": uncounted + 1}
         if job.kind == mail_kind:
@@ -1046,14 +1213,19 @@ def record_send(
         job.status = "pending" if job.next_run_at < give_up_at else "failed"
     else:
         attempts = generation - uncounted
-        job.next_run_at = now + backoff(attempts - 1)
+        if job.kind == stock_mail_kind:
+            # Each of these may have arrived, so few of them, but over two hours.
+            job.next_run_at = now + first_backoff * 8 ** (attempts - 1)
+        else:
+            job.next_run_at = now + backoff(attempts - 1)
         job.status = "pending" if attempts < max_mail_attempts else "failed"
+    close_stock_alert(db, job)
 
 
 def run_mail_worker(engine: Engine, adapter: MailAdapter, stop: Event) -> None:
     while not stop.is_set():
         try:
-            delivered = deliver_mail(engine, adapter)
+            delivered = deliver_mail(engine, adapter) or queue_stock_mail(engine)
         except SQLAlchemyError as error:
             # The error text can hold mail addresses, so log only its type.
             logger.warning("Mail worker database error: %s", type(error).__name__)
@@ -1132,6 +1304,8 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         return None if text is None else MailMessage(email, job.kind, link, *text)
     if job.kind == reminder_mail_kind:
         return test_ride_reminder_message(db, job, origin)
+    if job.kind == stock_mail_kind:
+        return stock_message(db, job, origin)
     proof = db.scalar(
         select(MailProof).where(
             MailProof.id == UUID(job.payload["proof_id"]),
