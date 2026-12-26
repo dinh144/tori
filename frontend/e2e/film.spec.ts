@@ -172,6 +172,29 @@ test("a bike does not start its 3D while the next page loads, and does after the
   await expect(page.getByLabel("Mẫu tham khảo")).toHaveValue("road");
 });
 
+test("a page left while its 3D is still being drawn does not hold the next page", async ({ page }) => {
+  test.slow();
+  // The drawing under way ends when the test says so. Losing the context before that makes the browser wait for it.
+  await page.addInitScript(() => {
+    const drawing = Object.assign(window, { drawn: false, lost: false });
+    const read = WebGL2RenderingContext.prototype.getSyncParameter;
+    WebGL2RenderingContext.prototype.getSyncParameter = function (sync, name) { return drawing.drawn ? read.call(this, sync, name) : this.UNSIGNALED; };
+    const get = WebGL2RenderingContext.prototype.getExtension as (name: string) => unknown;
+    WebGL2RenderingContext.prototype.getExtension = function (this: WebGL2RenderingContext, name: string) {
+      const found = get.call(this, name) as WEBGL_lose_context | null;
+      return name === "WEBGL_lose_context" && found ? { loseContext: () => { drawing.lost = true; found.loseContext(); } } : found;
+    } as typeof WebGL2RenderingContext.prototype.getExtension;
+  });
+  await page.goto("/bikes/giant-defy-advanced-2?sku=TORI-GIANT-DEFY-ADVANCED-2-2");
+  await expect(page.locator(".model.loaded")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("link", { name: "Tìm cỡ", exact: true }).click();
+  await expect(page.getByLabel("Mẫu tham khảo")).toHaveValue("road");
+  const lost = () => page.evaluate(() => (window as unknown as { lost: boolean }).lost);
+  expect(await lost()).toBe(false);
+  await page.evaluate(() => { (window as unknown as { drawn: boolean }).drawn = true; });
+  await expect.poll(lost).toBe(true);
+});
+
 test("a bike does not start its 3D while the cart is changing", async ({ page }) => {
   test.slow();
   let answer = () => {};

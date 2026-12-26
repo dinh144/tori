@@ -1,4 +1,43 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 from hooks import admin_only, staff_only
+
+# The three ways the shop speaks to others: card company, mail and sign-in, exchange rate.
+outside = """
+import tests.fuzz.st_app
+import httpx, stripe
+from urllib.request import urlopen
+
+calls = [
+    lambda: stripe.StripeClient("sk_test_fixture", max_network_retries=0).v1.refunds.list(),
+    lambda: httpx.get("https://tori.example.com"),
+    lambda: httpx.get("https://192.0.2.1"),
+    lambda: urlopen("https://tori.example.com"),
+]
+for call in calls:
+    try:
+        call()
+    except Exception as error:
+        print("refused", type(error).__name__)
+"""
+
+
+def test_the_fuzzed_shop_reaches_nobody_outside() -> None:
+    proxy = "http://127.0.0.1:9"
+    done = subprocess.run(
+        [sys.executable, "-c", outside],
+        check=False,
+        cwd=Path(__file__).parents[2],
+        env={**os.environ, "HTTPS_PROXY": proxy, "https_proxy": proxy},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.stdout.count("refused") == 4, done.stdout + done.stderr
+    assert done.stderr.count("BLOCKED_OUTBOUND") == 4, done.stdout + done.stderr
 
 
 def test_staff_operations_come_from_the_routes() -> None:
