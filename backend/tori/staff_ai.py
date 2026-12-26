@@ -100,8 +100,11 @@ _joint = re.compile(r"[\s._'’-]{1,3}")
 # that can hardly be read as a name and a verb.
 _pair = re.compile(
     r"(?:an (?:toàn|toan|tâm|tam)|hoa (?:văn|hồng)|thu (?:cũ|cu)|mai mốt"
-    r"|thanh (?:toán|toan|lý))\b"
+    r"|thanh (?:toán|toan|lý)|(?:bảo|bao) (?:hành|hanh|dưỡng|duong|hiểm|hiem|trì|vệ)"
+    r"|(?:thành|thanh) (?:phố|pho|phần|viên)|(?:trọng|trong) (?:lượng|luong|tải)"
+    r"|(?:tài|tai) (?:khoản|khoan|xế|liệu))\b"
 )
+_colour = re.compile(r"\b(?:màu|mau|sơn)\s+$")
 _city = re.compile(
     r"\b(?:hà nội|ha noi(?! chuyen)|hồ chí minh|ho chi minh)\b", re.IGNORECASE
 )
@@ -139,6 +142,7 @@ class Task:
 class Reply(BaseModel):
     text: str
     left_out: int
+    promises: int  # How many of these bound the shop to something.
 
 
 class Description(BaseModel):
@@ -184,12 +188,8 @@ def without_names(text: str, name: str | None) -> str:
         for start in range(len(names))
         for end in range(start + 2, len(names) + 1)
     }
-    cities = [match.span() for match in _city.finditer(text)]
-    found = [
-        match
-        for match in _word.finditer(text)
-        if not any(start <= match.start() < end for start, end in cities)
-    ]
+    cities = {at for match in _city.finditer(text) for at in range(*match.span())}
+    found = [match for match in _word.finditer(text) if match.start() not in cities]
     typed = [spelling(match[0]) for match in found]
 
     def run(start: int, *, strict: bool) -> int:
@@ -217,8 +217,12 @@ def without_names(text: str, name: str | None) -> str:
         if len(typed[at][0]) < 2 or not run(at, strict=True):
             return False
         word = typed[at][0]
-        before = text[: found[at].start()].lower()
-        if _pair.match(text[found[at].start() :].lower()):
+        start, end = found[at].span()
+        # Only what stands near: the whole text for every word would take its square.
+        before = text[max(start - 40, 0) : start].lower()
+        if _pair.match(text[start : start + 40].lower()):
+            return False
+        if word == "hong" and _colour.search(before):
             return False
         capital = found[at][0][0].isupper()
         if word in {"anh", "nam"}:
@@ -227,7 +231,7 @@ def without_names(text: str, name: str | None) -> str:
             capital
             or _called.search(before)
             or (word != "an" and _called_in_english.search(before))
-            or _calls.match(text[found[at].end() :].lower())
+            or _calls.match(text[end : end + 40].lower())
         )
 
     def together(at: int) -> bool:
@@ -324,7 +328,8 @@ async def written(task: Task) -> str:
         if reply.stop_reason != "end_turn":
             mode, reason = "fallback", "unavailable"
         elif not "".join(kept).replace(BETWEEN, "").strip():
-            mode, reason = "fallback", "unfounded"
+            promised = set(task.corrections) == {"promise"}
+            mode, reason = "fallback", "promised" if promised else "unfounded"
     except TimeoutError:
         mode, reason = "fallback", "timeout"
     except (anthropic.APIError, SQLAlchemyError, ValueError) as error:
@@ -437,7 +442,11 @@ def reply_task(
 @router.post("/support/threads/{thread_id}/draft", dependencies=[Depends(limited)])
 async def draft_reply(task: Annotated[Task, Depends(reply_task)]) -> Reply:
     text = await written(task)
-    return Reply(text=text.strip()[:2000], left_out=len(task.corrections))
+    return Reply(
+        text=text.strip()[:2000],
+        left_out=len(task.corrections),
+        promises=task.corrections.count("promise"),
+    )
 
 
 def recorded(db: Database, product: Product) -> dict[str, JsonValue]:

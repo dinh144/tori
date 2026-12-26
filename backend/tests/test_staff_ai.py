@@ -1,8 +1,12 @@
 """Drafts for staff, against a stand-in for the model only."""
 
 import json
+import re
 import unicodedata
 from collections.abc import Iterator
+from contextlib import contextmanager
+from time import process_time
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,7 +15,7 @@ import test_reviews
 from fake_claude import Server
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.orm import Session
 from test_checkout import headers, staff_login
 from test_reviews import Shop
@@ -199,6 +203,20 @@ def test_what_two_messages_say_together_is_filtered_together(
         ("Trần Văn An", "I am an owner, this is an old bike", None),
         ("Trần Mai Hoa", "Shop có hoa hồng cho người giới thiệu không", None),
         ("Đỗ Văn Đức", "Xe màu đỏ đó còn không", None),
+        ("Lê Hoàng Bảo", "Bảo hành mấy năm", None),
+        (
+            "Lê Hoàng Bảo",
+            "Bảo dưỡng xe ở đâu, em Bảo đây",
+            "Bảo dưỡng xe ở đâu, em [private] đây",
+        ),
+        ("Lê Văn Thành", "Thành phố nào có cửa hàng", None),
+        ("Đỗ Văn Trọng", "Trọng lượng xe bao nhiêu", None),
+        ("Võ Anh Tài", "Tài khoản của mình bị khóa", None),
+        (
+            "Trần Thu Hồng",
+            "Màu Hồng còn không, Hồng lấy nhé",
+            "Màu Hồng còn không, [private] lấy nhé",
+        ),
         ("", "Hà cần xe", None),
         (None, "Hà cần xe", None),
     ],
@@ -207,6 +225,13 @@ def test_a_name_goes_in_any_spelling_and_ordinary_words_stay(
     name: str | None, said: str, kept: str | None
 ) -> None:
     assert staff_ai.without_names(said, name) == (kept or said)
+
+
+@pytest.mark.parametrize("words", ["Lê Thu Hà ", "Hà ", "Hà Nội ", "chị   "])
+def test_a_long_text_full_of_the_name_takes_no_time(words: str) -> None:
+    started = process_time()
+    staff_ai.without_names((words * 40_000)[:40_000], "Lê Thu Hà")
+    assert process_time() - started < 1
 
 
 def test_only_who_may_answer_gets_a_draft(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -242,10 +267,13 @@ def test_a_reply_promises_no_money(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     _, helper, thread = chat("Hoàn tiền cho mình đi")
     answer = draft(helper, thread)[1]
-    assert (answer["text"], answer["left_out"]) == (
+    assert (answer["text"], answer["left_out"], answer["promises"]) == (
         "Dạ, mình chào bạn. Tiền hoàn về thẻ đã thanh toán.",
         1,
+        1,
     )
+    model(monkeypatch, "Shop đồng ý hoàn tiền.")
+    assert code(draft(helper, thread)) == (409, "promised")
 
 
 def test_off_capped_and_daily_limit_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -378,3 +406,74 @@ def test_a_summary_needs_five_real_reviews(
         staff_login(clerk, shop.stores[0])
         denied = clerk.post(path, headers=headers, json={"locale": "vi"})
         assert denied.status_code == 403
+
+
+@contextmanager
+def tables_written() -> Iterator[set[str]]:
+    """The tables in which any statement changes a row, of a session or not."""
+    written: set[str] = set()
+
+    def note(_: object, cursor: Any, statement: str, *__: object) -> None:
+        if not cursor.rowcount:  # As the last use of a login, noted once in a while.
+            return
+        written.update(
+            re.findall(
+                r"\b(?:INSERT INTO|DELETE FROM|(?<!FOR )(?<!DO )UPDATE) \"?(\w+)",
+                statement,
+            )
+        )
+
+    event.listen(database_engine(), "after_cursor_execute", note)
+    try:
+        yield written
+    finally:
+        event.remove(database_engine(), "after_cursor_execute", note)
+
+
+def test_a_draft_writes_only_what_it_cost(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counted = {
+        "login_limits",
+        "assistant_address_keys",
+        "assistant_daily_turns",
+        "assistant_daily_spend",
+        "assistant_turns",
+    }
+    specified(shop.sku, {"Frame": "Aluminium alloy"})
+    add_reviews(shop.buy(), ["Yên cứng"] * 5)
+    _, helper, thread = chat("Mình muốn tư vấn xe")
+    model(
+        monkeypatch,
+        "Dạ, mình chào bạn.",
+        "Khung nhôm.\n===\nAluminium frame.",
+        "Có người chê yên cứng.",
+        "Khung nhôm.\n===\nAluminium frame.",
+    )
+    path = f"/api/admin/products/{shop.sku}"
+    with tables_written() as written:
+        assert draft(helper, thread)[0] == 200
+    assert "assistant_turns" in written and written <= counted
+    with tables_written() as written:
+        reply = shop.admin.post(f"{path}/description-draft", headers=headers)
+        assert reply.status_code == 200, reply.text
+    assert "assistant_turns" in written and written <= counted
+    with tables_written() as written:
+        reply = shop.admin.post(
+            f"{path}/review-summary", headers=headers, json={"locale": "vi"}
+        )
+        assert reply.status_code == 200 and reply.json()["text"], reply.text
+    assert "assistant_turns" in written and written <= counted
+
+    # The check itself: a change to the product before the commit does not go unseen.
+    recorded = staff_ai.recorded
+
+    def changing(db: Session, product: Product) -> dict[str, JsonValue]:
+        entry = recorded(db, product)
+        product.specs = {}
+        return entry
+
+    monkeypatch.setattr(staff_ai, "recorded", changing)
+    with tables_written() as written:
+        shop.admin.post(f"{path}/description-draft", headers=headers)
+    assert "products" in written

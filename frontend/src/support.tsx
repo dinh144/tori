@@ -210,7 +210,7 @@ export function Support({ locale }: { locale: Locale }) {
             </article>)}
           </div>}
           {thread && unread && <Button type="button" className="support-new" onClick={() => { toEnd(); log.current?.focus(); }}>↓ {vi ? "Tin nhắn mới" : "New message"}</Button>}
-          {operator && thread?.assigned && !thread.closed && <DraftButton<{ text: string; left_out: number }> key={thread.id + sent} locale={locale} disabled={busy}
+          {operator && thread?.assigned && !thread.closed && <DraftButton<{ text: string; left_out: number; promises: number }> key={thread.id + sent} locale={locale} disabled={busy}
             path={`/support/threads/${thread.id}/draft`} body={{ locale }} label={vi ? "Soạn nháp" : "Write a draft"}
             use={({ text }) => { let before = ""; setDraft((old: string) => { before = old; return text; }); return () => setDraft(before); }} />}
           {!thread?.closed && (!operator || thread?.assigned) && <form onSubmit={event => { event.preventDefault(); void act("messages"); }}>

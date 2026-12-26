@@ -5,7 +5,6 @@ from typing import Any
 
 from fastapi.routing import APIRoute
 
-from tori import staff_ai
 from tori.main import app
 
 staff_writes_outside_admin = {
@@ -15,6 +14,7 @@ staff_writes_outside_admin = {
     "/api/support/threads/{thread_id}/messages",
 }
 # They hand staff a text to read. What staff then save goes through a recorded route.
+# test_staff_ai.py listens to the database to see that a draft itself changes nothing.
 drafts = {
     "/api/admin/products/{slug}/description-draft",
     "/api/admin/products/{slug}/review-summary",
@@ -54,9 +54,3 @@ def test_every_admin_write_records_a_change() -> None:
     assert len(writes) >= 30
     unrecorded = {path for path, end in writes.items() if not records_change(end)}
     assert unrecorded == drafts
-
-
-def test_drafts_of_staff_change_nothing() -> None:
-    source = inspect.getsource(staff_ai)
-    for write in ("db.add", "db.merge", "db.delete", "insert(", "update(", "delete("):
-        assert write not in source

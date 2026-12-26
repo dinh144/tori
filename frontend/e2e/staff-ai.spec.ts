@@ -22,7 +22,7 @@ test("A reply draft waits in the field until a person sends it", async ({ page }
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/draft")) return route.fulfill(reason
       ? { status: 409, json: { detail: { code: reason } } }
-      : { json: { text: "Dạ, bạn cần xe đi phố hay đi xa?", left_out: 1 } });
+      : { json: { text: "Dạ, bạn cần xe đi phố hay đi xa?", left_out: 2, promises: 1 } });
     if (path.endsWith("/hours")) return route.fulfill({ json: { revision: 0, week: Array(7).fill(null), holidays: {} } });
     if (path.endsWith("/messages")) {
       if (route.request().method() === "GET") return route.fulfill({ json: { thread, messages: [{ seq: 1, staff: false, body: "Tư vấn xe giúp mình", sent_at: at }] } });
@@ -38,14 +38,14 @@ test("A reply draft waits in the field until a person sends it", async ({ page }
   await page.getByRole("button", { name: "Soạn nháp" }).press("Enter");
   await expect(field).toHaveValue("Dạ, bạn cần xe đi phố hay đi xa?");
   await expect(page.getByText("Bản nháp do AI soạn, chưa gửi hay lưu.")).toBeVisible();
-  await expect(page.getByText("Đã bỏ 1 câu không khớp dữ liệu.")).toBeVisible();
+  await expect(page.getByText("Đã bỏ 1 câu không khớp dữ liệu. Đã bỏ 1 câu hứa hẹn thay cửa hàng.")).toBeVisible();
   await fits(page);
   await page.screenshot({ path: info.outputPath("reply.png"), fullPage: true });
   await page.getByRole("button", { name: "Bỏ bản nháp" }).click();
   await expect(field).toHaveValue("Chữ đang viết dở");
   expect(sent).toEqual([]);
 
-  for (const [code, words] of [["budget", "Đã hết mức chi cho AI."], ["disabled", "AI đang tắt."]]) {
+  for (const [code, words] of [["budget", "Đã hết mức chi cho AI."], ["disabled", "AI đang tắt."], ["promised", "AI chỉ viết câu hứa hẹn thay cửa hàng"]]) {
     reason = code;
     await page.getByRole("button", { name: "Soạn nháp" }).click();
     await expect(page.getByRole("alert").filter({ hasText: words })).toContainText("Bạn vẫn làm bằng tay như thường.");

@@ -12,6 +12,7 @@ const reasons: Record<string, [vi: string, en: string]> = {
   address_limit: ["Mạng này đã dùng hết lượt AI hôm nay.", "This network has used up today's AI turns."],
   no_specs: ["Sản phẩm chưa có thông số nào được lưu nên không có gì để dựa vào.", "No specifications are stored for this product, so there is nothing to write from."],
   unfounded: ["AI không viết được câu nào khớp với dữ liệu đã lưu.", "AI wrote nothing that matches the stored data."],
+  promised: ["AI chỉ viết câu hứa hẹn thay cửa hàng nên đã bỏ hết.", "AI only wrote promises on behalf of the shop, so nothing was kept."],
   thread_closed: ["Cuộc trò chuyện đã kết thúc.", "The conversation has ended."],
 };
 
@@ -22,11 +23,11 @@ type Props<T> = {
 };
 
 /** Asks for a draft. It only fills in: a person still reads, changes, and saves or sends. */
-export function DraftButton<T extends { left_out: number }>({ locale, path, body, label, disabled, use }: Props<T>) {
+export function DraftButton<T extends { left_out: number; promises?: number }>({ locale, path, body, label, disabled, use }: Props<T>) {
   const vi = locale === "vi";
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
-  const [done, setDone] = useState<{ left: number; undo?: () => void }>();
+  const [done, setDone] = useState<{ left: number; promises: number; undo?: () => void }>();
   const asking = useRef<AbortController>(null);
   useEffect(() => () => asking.current?.abort(), []);
 
@@ -37,7 +38,8 @@ export function DraftButton<T extends { left_out: number }>({ locale, path, body
     try {
       const answer = await request<T>(path, { method: "POST", body: body && JSON.stringify(body), signal: controller.signal });
       if (controller.signal.aborted) return;
-      setDone({ left: answer.left_out, undo: use(answer) ?? undefined });
+      const promises = answer.promises ?? 0;
+      setDone({ left: answer.left_out - promises, promises, undo: use(answer) ?? undefined });
     } catch (error) {
       if (controller.signal.aborted) return;
       const known = error instanceof RequestError && (error.status === 429
@@ -55,6 +57,8 @@ export function DraftButton<T extends { left_out: number }>({ locale, path, body
     {done && <p role="status" className="basis-full text-sm">
       {done.undo && <strong>{vi ? "Bản nháp do AI soạn, chưa gửi hay lưu. Đọc và sửa trước khi dùng. " : "Draft written by AI, not sent or saved. Read and correct it before you use it. "}</strong>}
       {done.left > 0 && (vi ? `Đã bỏ ${done.left} câu không khớp dữ liệu.` : `${done.left} ${done.left === 1 ? "sentence" : "sentences"} left out for not matching the data.`)}
+      {done.left > 0 && done.promises > 0 && " "}
+      {done.promises > 0 && (vi ? `Đã bỏ ${done.promises} câu hứa hẹn thay cửa hàng.` : `${done.promises} ${done.promises === 1 ? "sentence" : "sentences"} left out for making a promise on behalf of the shop.`)}
     </p>}
   </div>;
 }

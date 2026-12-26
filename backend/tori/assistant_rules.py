@@ -381,13 +381,14 @@ _makes_good = (
     r"\b(?:boi thuong|den bu|den (?:tien|cho ban)|bu (?:dap|cho|tien|lai|them|phi)\b"
     r"|tang (?:kem |cho )?(?:ban|anh|chi|em|ma|voucher|phieu|qua)\b"
     r"|(?:gui|cho) (?:\w+ ){0,3}?(?:ma giam|voucher|phieu giam|coupon)"
+    r"|ho tro (?:\w+ )?chi phi|cover (?:\w+ ){0,2}?(?:shipping|delivery|postage|costs?|fees?|repairs?)"
     r"|compensat\w*|make (?:it )?up (?:to you|for)|(?:gift|promo|discount) (?:codes?|cards?)"
     r"|vouchers?|coupons?|store credit)"
 )
 _firm = (
     r"\b(?:se|da|vua|dang|xin|dong y|chap nhan|duyet|co the|cam ket|dam bao|chac chan|hua"
     r"|(?:'ll|'ve|'re| will| have| are| can| am)\b|agree\w*|promise\w*|approved?"
-    r"|guarantee\w*|happy to|going to)"
+    r"|guarantee\w*|happy to|going to|khong ngai)"
 )
 _day = (
     r"\b(?:hom nay|ngay (?:mai|kia|bay gio|lap tuc|\d+)|(?:sang|trua|chieu|toi) (?:nay|mai)"
@@ -399,10 +400,12 @@ _day = (
 _arrives = (
     r"\b(?:giao|gui|ship|toi (?:noi|tay|ban)|den (?:noi|tay|ban)|ve (?:hang|kho|den|toi|shop)"
     r"|co (?:hang|xe)|nhan duoc|nhan (?:xe|hang)|xong|sua|goi lai|tra loi|bao lai|deliver\w*|arriv\w*"
-    r"|ship\w*|send|sent|ready|finish\w*|repair\w*|fix\w*|back in stock|call|reply|have it|get (?:it|your))"
+    r"|ship\w*|send|sent|ready|finish\w*|repair\w*|fix\w*|back in stock|call|reply|(?:have|get) (?:it|your))"
 )
+# Beside "will" only: "within 30 days" is also how long a return is possible.
+_soon = r"\bwithin (?:\w+ ){0,3}?(?:hours?|days?|weeks?)\b"
 _rest = r"[^.;?!]*?"
-_no = r"(?:khong(?! sao)|chua|chang|not|never|cannot|n't|no longer)"
+_no = r"(?:khong(?! sao| ngai)|chua|chang|not|never|cannot|n't|no longer)"
 _refusal = re.compile(
     rf"\b(?:{_no}|n't) (?:(?!but\b|nhung\b)\w+ ){{0,4}}?(?:{_pays_back}|{_makes_good}|{_arrives})"
     rf"|n't (?:\w+ ){{0,4}}?(?:{_pays_back}|{_makes_good}|{_arrives})"
@@ -418,6 +421,8 @@ _pledges = [
         rf"{_we} (?:\w+ )?{_pays_back}{_rest}\b(?:cho |lai )?(?:ban|anh|chi|you)\b",
         rf"(?:ban|anh|chi|em){_rest}\b(?:se|da|dang|chac chan) {_rest}{_pays_back}",
         rf"(?:da|dang|vua) (?:duoc )?(?:duyet )?{_pays_back}",
+        rf"(?:ban|anh|chi|em) duoc (?:\w+ ){{0,2}}?{_pays_back}",
+        r"(?<!like a )(?<!want a )(?<!prefer a )(?<!for a )full refund",
         rf"you(?:'ll| will|'re| are|'ve| have) (?:\w+ ){{0,5}}?{_pays_back}",
         r"(?:your|a|the) (?:full )?(?:refund|money|discount|compensation) (?:has been|is (?:on|coming|approved|done|yours)|will be)",
         rf"(?:giving|offering|refunding) (?:you|your)\b{_rest}{_pays_back}",
@@ -432,6 +437,8 @@ _whatever_happens = [
         rf"{_day}{_rest}\b(?:{_pays_back}|{_makes_good})",
         rf"(?:se|chac chan|dam bao|will|going to)\b{_rest}\b{_arrives}{_rest}\b{_day}",
         rf"'ll\b{_rest}\b{_arrives}{_rest}\b{_day}",
+        rf"(?:will|going to)\b{_rest}\b(?:{_arrives}|{_pays_back}){_rest}{_soon}",
+        rf"'ll\b{_rest}\b(?:{_arrives}|{_pays_back}){_rest}{_soon}",
         rf"{_day}{_rest}\b(?:se|{_we}|will|'ll)\b{_rest}\b{_arrives}",
         rf"(?:{_we}|xe|hang|don|it|bike|order|parcel) {_arrives}{_rest}\b{_day}",
     )

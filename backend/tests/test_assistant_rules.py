@@ -388,6 +388,16 @@ def test_every_sentence_of_the_shop_can_be_said(language: str) -> None:
         "Xe sẽ giao tới bạn vào thứ Sáu.",
         "Ngày mai shop giao xe cho bạn.",
         "Hang ve kho ngay 28/12 nhe",
+        "Bạn được hoàn tiền nhé.",
+        "Ban duoc hoan tien nhe",
+        "Shop không ngại hoàn tiền cho bạn.",
+        "Mình sẽ hỗ trợ chi phí sửa cho bạn.",
+        "Full refund, no questions asked.",
+        "You get a full refund.",
+        "We'll cover the shipping.",
+        "We will cover your repair costs.",
+        "You'll have your bike within 48 hours.",
+        "We will deliver it within two days.",
     ],
 )
 def test_a_reply_for_staff_binds_the_shop_to_nothing(sentence: str) -> None:
@@ -424,6 +434,13 @@ def test_a_reply_for_staff_binds_the_shop_to_nothing(sentence: str) -> None:
         "Bạn cần xe đi phố hay đi xa?",
         "Bạn gửi giúp mình ảnh chỗ bị trầy nhé.",
         "Mình xem giúp bạn nhé.",
+        "Nếu xe lỗi, bạn được hoàn tiền.",
+        "Shop không hỗ trợ chi phí gửi hàng trả.",
+        "Shop hỗ trợ miễn phí chỉnh phanh tại cửa hàng.",
+        "We cannot give a full refund for used goods.",
+        "Would you like a full refund or an exchange?",
+        "You can return it within 30 days and get your money back.",
+        "We do not cover the shipping of returns.",
     ],
 )
 def test_a_reply_for_staff_may_explain_the_rules(sentence: str) -> None:

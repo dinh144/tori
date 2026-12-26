@@ -45,8 +45,8 @@ test("privacy page keeps five sections and names every external recipient in bot
 
 test("privacy says which chat texts go to the AI provider and that the filter can miss some", () => {
   const told = {
-    vi: ["cả tin nhắn nhân viên đã trả lời", "bỏ thêm tên trên đơn hàng", "Số điện thoại, địa chỉ hay tên viết theo cách khác vẫn có thể lọt qua", "Thông tin viết theo cách khác và tên riêng vẫn có thể lọt qua"],
-    en: ["the replies of staff in that chat", "removes the name on your order", "A phone number, address or name typed in another form can still pass", "Details typed in another form and names can still pass"],
+    vi: ["cả tin nhắn nhân viên đã trả lời", "cố bỏ thêm tên trên đơn hàng", "Số điện thoại, địa chỉ hay tên viết theo cách khác vẫn có thể lọt qua", "Thông tin viết theo cách khác và tên riêng vẫn có thể lọt qua"],
+    en: ["the replies of staff in that chat", "tries to remove the name on your order", "A phone number, address or name typed in another form can still pass", "Details typed in another form and names can still pass"],
   };
   for (const locale of ["vi", "en"] as const) {
     const all = privacyText[locale].sections.flatMap(([, items]) => [...items]).join(" ");
