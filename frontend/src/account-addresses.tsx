@@ -133,7 +133,8 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
   const [locality, setLocality] = useState("");
   const [ward, setWard] = useState<string | null>(null);
   const [street, setStreet] = useState("");
-  const [isDefault, setIsDefault] = useState(true);
+  // Only what the customer ticked; until then the box follows the list, which can change while the form is open.
+  const [chosenDefault, setChosenDefault] = useState<boolean>();
 
   const [wrong, setWrong] = useState<AddressField[]>([]);
   const [busy, setBusy] = useState(false);
@@ -147,6 +148,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
   // The pressed button can be gone by now, or stand far below the answer.
   useEffect(() => { if (notice) status.current?.focus(); }, [notice]);
   const province = provinces.find((item) => item.code === locality) ?? null;
+  const isDefault = chosenDefault ?? (editingId ? !!addresses?.find((item) => item.id === editingId)?.is_default : !addresses?.length);
 
   useEffect(() => {
     let active = true;
@@ -157,7 +159,6 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
       if (!active) return;
       setAddresses(saved);
       setProvinces(served);
-      setIsDefault(saved.length === 0);
     }, (caught: unknown) => {
       if (!active) return;
       if (caught instanceof RequestError && caught.status === 401) {
@@ -169,7 +170,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
     return () => { active = false; };
   }, [navigate]);
 
-  function resetForm(nextCount = addresses?.length ?? 0) {
+  function resetForm() {
     setEditingId(null);
     setLabel("");
     setRecipientName("");
@@ -177,7 +178,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
     setLocality("");
     setWard(null);
     setStreet("");
-    setIsDefault(nextCount === 0);
+    setChosenDefault(undefined);
     setWrong([]);
     setError(undefined);
   }
@@ -190,7 +191,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
     setLocality(entry.locality);
     setWard(entry.ward);
     setStreet(entry.street);
-    setIsDefault(entry.is_default);
+    setChosenDefault(undefined);
     setWrong([]);
     setNotice(undefined);
     setError(undefined);
@@ -231,15 +232,14 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
       locality: province!.code,
       ward: province!.wards.length ? ward : null,
       street: street.trim(),
-      is_default: isDefault,
+      is_default: editingId ? chosenDefault : isDefault,
     });
     try {
       const saved = editingId
         ? await request<SavedAddress>(`/me/addresses/${editingId}`, { method: "PUT", body })
         : await request<SavedAddress>("/me/addresses", { method: "POST", body });
-      const next = applySavedEntry(addresses, saved);
-      setAddresses(next);
-      resetForm(next.length);
+      setAddresses(applySavedEntry(addresses, saved));
+      resetForm();
       setNotice(editingId ? text.updatedNotice : text.savedNotice);
     } catch (caught) {
       if (caught instanceof RequestError && caught.status === 401) {
@@ -262,6 +262,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
     try {
       const saved = await request<SavedAddress>(`/me/addresses/${id}/default`, { method: "POST" });
       setAddresses(applySavedEntry(addresses, saved));
+      if (id === editingId) setChosenDefault(undefined);
       setNotice(text.defaultNotice);
     } catch (caught) {
       if (caught instanceof RequestError && caught.status === 401) navigate("/account/login", { replace: true });
@@ -282,10 +283,9 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
       // The shop chose the new default. The address is gone even if the list does not load.
       const next = await request<SavedAddress[]>("/me/addresses", { cache: "no-store" }).catch(() => left);
       setAddresses(next);
-      if (editingId === id) resetForm(next.length);
-      else if (next.length === 0 && !editingId) setIsDefault(true);
+      if (editingId === id) resetForm();
       const promoted = next.find((item) => item.is_default && left.some((old) => old.id === item.id && !old.is_default));
-      if (promoted && promoted.id === editingId) setIsDefault(true);
+      if (promoted && promoted.id === editingId) setChosenDefault(undefined);
       setNotice(promoted ? text.promotedNotice(promoted.label ?? promoted.street) : text.deletedNotice);
     } catch (caught) {
       if (caught instanceof RequestError && caught.status === 401) navigate("/account/login", { replace: true });
@@ -331,7 +331,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
           {!!province?.wards.length && <PlacePicker key={province.code} label={text.ward} placeholder={text.placeSearch} empty={text.noPlace} field="ward" places={province.wards} name={String}
             value={ward} onChange={(place) => { setWard(place); if (place) fixed("ward"); }} {...mark("ward")} />}{hint("ward")}
           <label>{province && !province.wards.length ? text.fullStreet : text.street}<Input {...mark("street")} name="street" autoComplete="street-address" maxLength={400} required value={street} onChange={(event) => { setStreet(event.target.value); fixed("street"); }} /></label>{hint("street")}
-          <label className="address-check"><input type="checkbox" checked={isDefault} onChange={(event) => setIsDefault(event.target.checked)} /><span>{text.isDefault}</span></label>
+          <label className="address-check"><input type="checkbox" checked={isDefault} onChange={(event) => setChosenDefault(event.target.checked)} /><span>{text.isDefault}</span></label>
           <div className="address-actions">
             <WaitButton type="submit" busy={busy} error={error?.at === "form" ? error.text : undefined}>{editingId ? text.saveChanges : text.save}</WaitButton>
             {editingId && <Button type="button" variant="outline" disabled={busy} onClick={() => resetForm()}>{text.cancel}</Button>}

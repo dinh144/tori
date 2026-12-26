@@ -183,7 +183,9 @@ def update_address(
         row.locality = data.locality
         row.ward = data.ward
         row.street = data.street
-        row.is_default = data.is_default
+        # A form that does not name it keeps what is stored now.
+        if "is_default" in data.model_fields_set:
+            row.is_default = data.is_default
         row.updated_at = database_time(db)
         db.flush()
         return SavedAddress.model_validate(row)

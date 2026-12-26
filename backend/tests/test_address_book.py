@@ -356,6 +356,35 @@ def test_deleting_the_default_promotes_the_latest_remaining_address(
     assert other.get("/api/me/addresses").json()[0]["id"] == foreign
 
 
+def test_an_edit_that_does_not_name_the_default_leaves_it(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    _, sku, stores = checkout_data
+    loc = f"loc-kept-{sku}"
+    add_locality(loc, stores[0])
+    buyer = visitor(f"kept-{uuid4().hex}")
+    sign_in(buyer)
+    first, second = (
+        buyer.post(
+            "/api/me/addresses", json=sample_payload(loc, is_default=index == 0)
+        ).json()["id"]
+        for index in range(2)
+    )
+    # The default moves while a form with either address is open.
+    assert buyer.post(f"/api/me/addresses/{second}/default").status_code == 200
+    edit = sample_payload(loc, street="24 Nguyễn Huệ")
+    del edit["is_default"]
+    for address, default in ((first, False), (second, True)):
+        saved = buyer.put(f"/api/me/addresses/{address}", json=edit)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["street"] == "24 Nguyễn Huệ"
+        assert saved.json()["is_default"] is default
+    # Unticked on purpose.
+    edit["is_default"] = False
+    saved = buyer.put(f"/api/me/addresses/{second}", json=edit)
+    assert saved.json()["is_default"] is False
+
+
 def test_changes_of_the_default_at_the_same_time_leave_one(
     checkout_data: tuple[TestClient, str, list[int]],
 ) -> None:

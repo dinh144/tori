@@ -380,3 +380,61 @@ for (const [locale, words] of Object.entries({
     await expect(status).toHaveText(words.plain);
   });
 }
+
+for (const [locale, words] of Object.entries({
+  vi: { edit: "Sửa", make: "Đặt làm mặc định", tick: "Đặt làm địa chỉ mặc định", save: "Lưu thay đổi", street: "Số nhà, tên đường", badge: "Mặc định", made: "Đã cập nhật địa chỉ mặc định.", saved: "Đã cập nhật địa chỉ." },
+  en: { edit: "Edit", make: "Set as default", tick: "Set as default address", save: "Save changes", street: "House number and street", badge: "Default", made: "Default address updated.", saved: "Address updated." },
+})) {
+  test(`an open edit does not take back a new default (${locale})`, async ({ page }) => {
+    let book = [savedAddress(1), savedAddress(2)];
+    const sent: (boolean | undefined)[] = [];
+    const change = (id: string, values: Partial<MockAddress>) => {
+      if (values.is_default) book = book.map((item) => ({ ...item, is_default: false }));
+      book = book.map((item) => item.id === id ? { ...item, ...values } : item);
+      return book.find((item) => item.id === id)!;
+    };
+    await openBook(page, locale as "vi" | "en", () => book, () => ({ status: 500 }));
+    await page.route("**/api/me/addresses/*", (route) => {
+      const body = route.request().postDataJSON() as MockAddress;
+      sent.push(body.is_default);
+      return route.fulfill({ json: change(route.request().url().split("/").at(-1)!, body) });
+    });
+    await page.route("**/api/me/addresses/*/default", (route) =>
+      route.fulfill({ json: change(route.request().url().split("/").at(-2)!, { is_default: true }) }));
+    const card = (street: string) => page.locator(".address-card").filter({ hasText: street });
+    const tick = page.getByRole("checkbox", { name: words.tick });
+    const status = page.getByRole("status");
+    const save = async (street: string) => {
+      await page.getByLabel(words.street).fill(street);
+      await page.getByRole("button", { name: words.save }).click();
+      await expect(status).toHaveText(words.saved);
+    };
+
+    // The address in the form becomes the default, also after its box was ticked and unticked.
+    await card("2 Lê Lợi").getByRole("button", { name: words.edit }).click();
+    await tick.check();
+    await tick.uncheck();
+    await card("2 Lê Lợi").getByRole("button", { name: words.make }).click();
+    await expect(status).toHaveText(words.made);
+    await expect(tick).toBeChecked();
+    await save("7 Hàng Bài");
+    await expect(card("7 Hàng Bài").getByText(words.badge, { exact: true })).toBeVisible();
+
+    // The address in the form was the default until another one became it.
+    await card("7 Hàng Bài").getByRole("button", { name: words.edit }).click();
+    await expect(tick).toBeChecked();
+    await card("1 Lê Lợi").getByRole("button", { name: words.make }).click();
+    await expect(status).toHaveText(words.made);
+    await expect(tick).not.toBeChecked();
+    await save("8 Hàng Bài");
+    await expect(card("1 Lê Lợi").getByText(words.badge, { exact: true })).toBeVisible();
+    expect(sent).toEqual([undefined, undefined]);
+
+    // Unticked on purpose: no default is left.
+    await card("1 Lê Lợi").getByRole("button", { name: words.edit }).click();
+    await tick.uncheck();
+    await save("9 Hàng Bài");
+    await expect(page.locator(".address-badge")).toHaveCount(0);
+    expect(sent).toEqual([undefined, undefined, false]);
+  });
+}
