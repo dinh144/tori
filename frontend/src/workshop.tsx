@@ -231,7 +231,7 @@ function QuoteSummary({ locale, quote, staff = false }: { locale: Locale; quote:
     <p><strong>{text("Total", "Tổng cộng")}: {money(locale, quote.total_vnd)}</strong> · {text("Pay at the store", "Thanh toán tại cửa hàng")}</p>
     {quote.starts_at && <p>{text("Proposed start (Vietnam)", "Giờ bắt đầu dự kiến (Việt Nam)")}: {when(locale, quote.starts_at, "medium")} · {quote.minutes_remaining} {text("min remaining", "phút còn lại")}</p>}
     <p role="status">{quote.decision === "refused" ? text("Declined. This work is not authorized.", "Đã từ chối. Xưởng không được làm công việc này.") :
-      quote.decision === "accepted" ? text("You approved this exact version.", "Bạn đã duyệt đúng phiên bản này.") :
+      quote.decision === "accepted" ? staff ? text("The customer approved this version.", "Khách đã duyệt phiên bản này.") : text("You approved this exact version.", "Bạn đã duyệt đúng phiên bản này.") :
       !quote.complete ? text("Scope incomplete. Approval is unavailable.", "Phạm vi chưa đầy đủ. Chưa thể duyệt báo giá.") : text("Awaiting a decision for this version.", "Phiên bản này đang chờ quyết định.")}</p>
     {quote.work_state === "paused" && <p>{text("Work paused. A new quote is needed before work resumes.", "Xưởng đã tạm dừng. Cần báo giá mới trước khi tiếp tục.")}</p>}
     {quote.work_state === "finished" && <p>{text("Repair finished.", "Đã sửa xong.")}</p>}

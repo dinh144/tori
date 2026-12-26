@@ -116,6 +116,8 @@ test("resumed repair reports elapsed work without resubmitting consumed parts", 
   await expect(page.getByRole("heading", { name: "Parts already consumed" })).toBeVisible();
   await expect(page.getByText("Variant #41 · Lot CABLE-A · ×1", { exact: true })).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: /Brake cable.*×1 · Variant #41 · Lot CABLE-A · Fit evidence #101/ })).toBeVisible();
+  await expect(page.getByText("The customer approved this version.")).toBeVisible();
+  await expect(page.getByText(/You approved/)).toHaveCount(0);
   await expect(page.getByText("No parts currently held for this work.")).toBeVisible();
   await expect(page.getByLabel(/Used quantity/)).toHaveCount(0);
   await page.getByLabel("Minutes worked").fill("15");
