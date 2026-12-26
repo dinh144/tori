@@ -412,7 +412,7 @@ def products(
     kind: Kind | None = None,
     category: Annotated[str | None, Query(max_length=80)] = None,
     search: Annotated[str | None, Query(max_length=180)] = None,
-    limit: Annotated[int | None, Query(ge=1, le=100)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> list[ProductCard]:
     translations = (

@@ -552,3 +552,19 @@ for (const locale of ["vi", "en"] as const) {
     await page.screenshot({ path: testInfo.outputPath(`desk-order-${locale}.png`), fullPage: true });
   });
 }
+
+test("a list of test rides that was cut short leads to all bikes", async ({ page, baseURL }) => {
+  const bike = { sku: "SIR-M", product: "sirrus", name_en: "Sirrus", name_vi: "Sirrus", size: "M", finish: "Gloss", store_id: 1, available: 1 };
+  let count = 499;
+  await mock(page, baseURL, (path) => {
+    if (path === "/stores") return { json: stores };
+    if (path === "/test-rides/bikes") return { json: Array.from({ length: count }, (_, index) => ({ ...bike, variant_id: index + 1 })) };
+    if (path === "/workshop/availability") return { json: { starts_at: [slot], service_revision: 1 } };
+  });
+  await page.goto("/test-ride");
+  await expect(page.getByLabel("Bike and size")).toBeVisible();
+  await expect(page.getByRole("link", { name: "See all bikes" })).toHaveCount(0);
+  count = 500;
+  await page.reload();
+  await expect(page.getByRole("link", { name: "See all bikes" })).toHaveAttribute("href", "/bikes");
+});
