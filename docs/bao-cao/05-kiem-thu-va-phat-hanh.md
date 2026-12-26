@@ -45,7 +45,9 @@ Các số dưới đây là của commit `bf03a37b` trên `main`, ngày 26/12/20
 | Nhân viên | 30 891 | 0 | 4 phút 32 giây |
 | Quản trị | 30 617 | 0 | 4 phút 38 giây |
 
-@@COV@@
+**Độ phủ backend**, chạy lại cùng mã ở máy Linux 4 nhân, 15 GB RAM, ngày 26/12/2026 (`pytest -n 3 --cov=tori --cov-branch`): 95,9% số dòng (15 721 trên 16 387) và 88,6% số nhánh (4 022 trên 4 540). Thấp nhất là `tori/demo_desk.py` 0% và `tori/demo.py` 29%.
+
+Lần chạy lại này có 2 439 ca đạt. 11 ca của `test_backup.py` và 1 ca của `test_share.py` không chạy được vì máy đó không có Docker; cả 12 ca đều đạt trong lượt CI ở trên. Máy đó dùng PostgreSQL 16, không phải 18.7.
 
 Cách đọc các số này:
 
