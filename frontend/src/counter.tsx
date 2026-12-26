@@ -82,6 +82,8 @@ function Desk({ locale, store, place, admin }: { locale: Locale; store: number; 
   </div>;
 }
 
+// The API sends no more items for one search.
+const mostFound = 20;
 const ignoreScan = () => {};
 
 /** Opens the shift with the cash in the till, or counts it at the end. */
@@ -444,10 +446,11 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, sal
     {failed && <p role="alert">{failed}</p>}
     {!!unread.length && <div role="alert" className="notice">{unread.map(({ text }, index) => <p key={index}>{text}</p>)}
       <Button variant="outline" onClick={() => { setMissed((old) => old.filter((row) => !unread.includes(row))); input.current?.focus(); }}>{vi ? "Đã xem" : "Got it"}</Button></div>}
-    {found && (found.items.length ? <ul className="counter-lines">{found.items.map((item) => <li key={item.sku}>
+    {found && (found.items.length ? <><ul className="counter-lines">{found.items.map((item) => <li key={item.sku}>
       <div><strong>{itemName(item, locale)}</strong><small>{[item.sku, optionText(item.options, locale), formatPrice(item.unit_vnd, locale, "VND"), item.available ? `${vi ? "còn" : "in stock"} ${item.available}` : vi ? "hết hàng ở cửa hàng này" : "out of stock at this store"].filter(Boolean).join(" · ")}</small></div>
       <Button variant="outline" disabled={locked || !item.available} aria-label={`${vi ? "Thêm" : "Add"} ${item.sku}`} onClick={() => { put(item, found.term); input.current?.focus(); }}>{vi ? "Thêm" : "Add"}</Button>
-    </li>)}</ul> : <>
+    </li>)}</ul>
+      {found.items.length === mostFound && <p>{vi ? `Chỉ hiện ${mostFound} món đầu tiên. Không thấy món cần tìm thì gõ thêm tên hoặc mã hàng.` : `Only the first ${mostFound} items are shown. If yours is missing, type more of its name or code.`}</p>}</> : <>
       <p>{vi ? `Không tìm thấy “${found.term}”.` : `Nothing found for “${found.term}”.`}</p>
       {/^\d{8,14}$/.test(found.term) && (admin ? <form className="staff-actions" onSubmit={(event) => void assign(event, found.term)}>
         <Label className="grow">{vi ? `Mã hàng của mã vạch ${found.term}` : `Item code for bar code ${found.term}`}<Input name="sku" required maxLength={128} autoComplete="off" /></Label>

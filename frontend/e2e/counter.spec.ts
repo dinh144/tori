@@ -124,6 +124,24 @@ test("the search list goes with the sale, because its stock is the one from befo
   await closeTill(page);
 });
 
+test("a search with more items than fit in the list says so", async ({ page }) => {
+  await signIn(page, "aftercare-staff@example.test", "en");
+  const store = await closeTill(page);
+  expect((await page.request.post(`/api/admin/till/${store}`, { headers: headers(page), data: { opening_vnd: 0 } })).ok()).toBe(true);
+  await page.goto("/admin/counter");
+  const search = page.getByRole("region", { name: "Find items" });
+  const more = search.getByText("Only the first 20 items are shown. If yours is missing, type more of its name or code.");
+  await page.getByLabel(words.en.scan).fill("TORI");
+  await page.keyboard.press("Enter");
+  await expect(search.getByRole("listitem")).toHaveCount(20);
+  await expect(more).toBeVisible();
+  await page.getByLabel(words.en.scan).fill("wahoo rpm");
+  await page.keyboard.press("Enter");
+  await expect(search.getByRole("listitem")).not.toHaveCount(20);
+  await expect(more).toHaveCount(0);
+  await closeTill(page);
+});
+
 test("without a connection the cart stays and no cash is taken; a lost answer is asked for, not sold again", async ({ page, context }) => {
   test.slow();
   await signIn(page, "aftercare-staff@example.test");
