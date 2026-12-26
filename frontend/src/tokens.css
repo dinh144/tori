@@ -268,6 +268,11 @@ button[data-slot="button"][data-variant="link"] { padding-inline: 0; background:
   background: linear-gradient(90deg, currentColor 50%, transparent 0);
 }
 .theme .astryx-switch[data-checked] .astryx-switch-thumb { rotate: 180deg; }
+.settings > button[popovertarget] svg { width: 1.45rem; height: 1.45rem; }
+.search-bar { inset: 0 0 auto; width: 100%; max-width: none; margin: 0; padding: 1.1rem max(var(--edge), 50% - 24rem); border: 0; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.search-bar:popover-open { display: flex; align-items: center; gap: .5rem; }
+.search-bar > :first-child { flex: 1; min-width: 0; }
+.search-bar::backdrop { background: #0005; }
 .phone-menu { display: none; }
 .phone-menu > button svg { width: 1.5rem; height: 1.5rem; }
 .phone-menu-popup { inset: 0; margin: 0; border: 0; width: 100%; max-width: none; max-height: none; height: 100dvh; padding: 5.5rem var(--edge) 2rem; overflow-y: auto; overscroll-behavior: contain; background: var(--wheel); color: var(--on-wheel); outline: none; }

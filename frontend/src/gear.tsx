@@ -19,7 +19,7 @@ const sections = {
   "parts-tools": ["part", "tool"],
 } satisfies Record<string, GearKind[]>;
 
-const names = {
+export const names = {
   accessory: { vi: "Phụ kiện", en: "Accessories" },
   helmet: { vi: "Mũ bảo hiểm", en: "Helmets" },
   wear: { vi: "Trang phục", en: "Clothing" },
@@ -28,12 +28,12 @@ const names = {
   tool: { vi: "Dụng cụ", en: "Tools" },
 };
 
-const copy = {
+export const copy = {
   vi: { missing: "Không tìm thấy sản phẩm.", filter: "Chỉ hiện hàng có sẵn", stock: (count: number) => `Còn ${count} sản phẩm`, count: (count: number) => `${count} sản phẩm`, show: "Xem sản phẩm" },
   en: { missing: "Product not found.", filter: "In stock only", stock: (count: number) => `${count} in stock`, count: (count: number) => `${count} ${count === 1 ? "product" : "products"}`, show: "Show products" },
 };
 
-const onWheel: Record<GearKind, string> = {
+export const onWheel: Record<GearKind, string> = {
   accessory: "camelbak-podium-620", helmet: "fizik-kudo-mips", wear: "giant-podium-gel-gloves",
   electronics: "wahoo-elemnt-bolt-3", part: "fizik-tempo-argo-r3", tool: "giant-control-tower-1",
 };

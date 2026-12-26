@@ -83,7 +83,7 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 @media (min-width: 861px) { .cart-checkout > strong { display: none; } }
 
 /* Lists */
-.list-filters { display: grid; gap: .8rem; padding-block: 1.1rem .4rem; }
+.list-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; padding-block: 1.1rem .4rem; }
 .list-filters-wide { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.6rem; }
 /* The sizes and stores arrive later and take a second row. */
 .list-filters-wide[data-loading] { min-height: 6.7rem; align-content: start; }
@@ -98,11 +98,11 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 .filter-price p { width: 100%; margin: 0; }
 .catalogue-sort { display: flex; align-items: center; gap: .5rem; }
 .catalogue-sort select { min-height: 2.75rem; padding: .4rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--background); color: var(--foreground); font: inherit; }
-.catalogue-empty { display: grid; justify-items: start; gap: .7rem; padding: 1.25rem; border: 1px solid var(--border); border-radius: .75rem; }
+.catalogue-empty { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; justify-items: start; gap: .7rem; padding: 1.25rem; border: 1px solid var(--border); border-radius: .75rem; }
 .catalogue-empty p { margin: 0; }
 .list-state { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem; min-height: 2.75rem; }
 .list-state p { margin: 0 .6rem 0 0; font-weight: 600; }
-.filter-chip { gap: .4rem; border-color: var(--line); font-size: var(--small); }
+.filter-chip { min-width: 0; max-width: 100%; overflow-wrap: anywhere; gap: .4rem; border-color: var(--line); font-size: var(--small); }
 .shop-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(1.6rem, 3.6vw, 3.2rem) clamp(1rem, 2.4vw, 2.2rem); margin-block: .8rem var(--s-4); padding: 0; list-style: none; }
 .shop-list > li { display: grid; align-content: start; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
 .shop-tile { display: grid; width: 100%; text-decoration: none; }
