@@ -72,7 +72,7 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = "+vi")
-    fun signInVietnamese() = capture { AccountScreen(AccountState(Load.Ready(null)), {}, { _, _ -> }, {}, {}, {}, emptyList(), {}) }
+    fun signInVietnamese() = capture { AccountScreen(AccountState(Load.Ready(null)), {}, { _, _ -> }, {}, {}, {}, {}, emptyList(), {}) }
 
     @Test
     @Config(qualifiers = "+night")

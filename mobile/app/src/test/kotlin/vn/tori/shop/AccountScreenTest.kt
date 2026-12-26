@@ -60,6 +60,7 @@ class AccountScreenTest {
                 onSignOut = { done += "out" },
                 onOpenOrder = { done += "order $it" },
                 onOpenWeb = { done += it },
+                onOpenAddresses = { done += "addresses" },
                 visits = visits,
                 onOpenVisit = { done += "visit ${it.id}" },
             )
@@ -113,6 +114,16 @@ class AccountScreenTest {
         rule.onNodeWithText("Cancelled").performScrollTo().performClick()
         rule.onNodeWithText("Sign out").performScrollTo().performClick()
         assertEquals(listOf("order o2", "out"), done)
+    }
+
+    @Test
+    fun `a customer opens the address book, staff have none`() {
+        val state = mutableStateOf(AccountState(customer, Load.Ready(emptyList())))
+        rule.setContent { ToriTheme { AccountScreen(state.value, {}, { _, _ -> }, {}, {}, {}, { done += "addresses" }, emptyList(), {}) } }
+        rule.onNodeWithText("Address book").performScrollTo().performClick()
+        assertEquals(listOf("addresses"), done)
+        state.value = AccountState(Load.Ready(Profile("staff@example.test", "staff")))
+        rule.onNodeWithText("Address book").assertDoesNotExist()
     }
 
     @Test

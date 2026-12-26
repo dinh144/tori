@@ -309,6 +309,7 @@
     <string name="colour_pink">Hồng</string>
     <string name="colour_brown">Nâu, be</string>
     <string name="colour_other">Màu khác</string>
+    <string name="addresses">Sổ địa chỉ</string>
     <plurals name="delivery_from">
         <item quantity="other">chuẩn bị từ %1$d ngày, phí tính theo khu vực khi thanh toán</item>
     </plurals>

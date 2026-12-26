@@ -310,6 +310,7 @@
     <string name="colour_pink">Pink</string>
     <string name="colour_brown">Brown, beige</string>
     <string name="colour_other">Other</string>
+    <string name="addresses">Address book</string>
     <plurals name="delivery_from">
         <item quantity="one">ready from %1$d day, the fee depends on your area at checkout</item>
         <item quantity="other">ready from %1$d days, the fee depends on your area at checkout</item>

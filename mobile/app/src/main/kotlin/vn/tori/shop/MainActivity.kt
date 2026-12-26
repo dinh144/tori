@@ -189,7 +189,7 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
                                 onSelect = ::select,
                                 onCheckout = { backStack.add(Web("/checkout", R.string.checkout_title)) },
                             )
-                            Tab.ACCOUNT -> AccountRoute(account, onOpenOrder = { backStack.add(Order(it)) }, onOpenWeb = context::openShopPage, onOpenVisit = ::openVisit)
+                            Tab.ACCOUNT -> AccountRoute(account, onOpenOrder = { backStack.add(Order(it)) }, onOpenWeb = context::openShopPage, onOpenAddresses = { backStack.add(Web("/account/addresses", R.string.addresses)) }, onOpenVisit = ::openVisit)
                         }
                     }
                     entry<Product> { key -> ProductRoute(key.slug, key.gear, cart, ::back, ::open3d, onOpenCart = { select(Tab.CART) }, onTestRide = { backStack.add(TestRide(key.slug, it)) }) }
@@ -302,13 +302,13 @@ private fun CartRoute(cart: CartViewModel, onOpen: (slug: String, gear: Boolean)
 }
 
 @Composable
-private fun AccountRoute(account: AccountViewModel, onOpenOrder: (String) -> Unit, onOpenWeb: (String) -> Unit, onOpenVisit: (Visit) -> Unit) {
+private fun AccountRoute(account: AccountViewModel, onOpenOrder: (String) -> Unit, onOpenWeb: (String) -> Unit, onOpenAddresses: () -> Unit, onOpenVisit: (Visit) -> Unit) {
     val app = LocalContext.current.applicationContext as App
     val visits by app.visits.all.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { app.visits.refresh(app.api) }
     val state by account.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { account.refresh() }
-    AccountScreen(state, account::refresh, account::signIn, account::signOut, onOpenOrder, onOpenWeb, visits, onOpenVisit)
+    AccountScreen(state, account::refresh, account::signIn, account::signOut, onOpenOrder, onOpenWeb, onOpenAddresses, visits, onOpenVisit)
 }
 
 @Composable
