@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from test_catalogue import cards
 
 from tori.admin_catalogue_fit import hotspot_facts, size_rule_facts
 from tori.auth import passwords
@@ -514,10 +515,8 @@ def test_brands_crud_retire_delete_and_product_assignment(
     )
     assert assigned.status_code == 200 and assigned.json()["brand_code"] == code
     assert renamed in client.get("/api/catalogue/brands").json()
-    bikes = client.get("/api/bikes", params={"limit": 100}).json()
-    assert next(b for b in bikes if b["slug"] == w.bike_slug)["brand"] == renamed
-    products = client.get("/api/products", params={"limit": 100}).json()
-    assert next(p for p in products if p["slug"] == w.bike_slug)["brand"] == renamed
+    assert cards(client, "/api/bikes")[w.bike_slug]["brand"] == renamed
+    assert cards(client, "/api/products")[w.bike_slug]["brand"] == renamed
     assert client.get(f"/api/bikes/{w.bike_slug}").json()["brand"] == renamed
     assert client.get(f"/api/products/{w.bike_slug}").json()["brand"] == renamed
 
@@ -533,8 +532,7 @@ def test_brands_crud_retire_delete_and_product_assignment(
     )
     assert renamed2 in client.get("/api/catalogue/brands").json()
     assert renamed not in client.get("/api/catalogue/brands").json()
-    bikes = client.get("/api/bikes", params={"limit": 100}).json()
-    assert next(b for b in bikes if b["slug"] == w.bike_slug)["brand"] == renamed2
+    assert cards(client, "/api/bikes")[w.bike_slug]["brand"] == renamed2
     assert client.get(f"/api/bikes/{w.bike_slug}").json()["brand"] == renamed2
 
     # Deleting in-use brand is blocked with 409 brand_in_use
@@ -547,8 +545,7 @@ def test_brands_crud_retire_delete_and_product_assignment(
     assert retired.status_code == 200 and retired.json()["retired"] is True
     assert renamed2 not in client.get("/api/catalogue/brands").json()
     assert "OriginalMaker" not in client.get("/api/catalogue/brands").json()
-    bikes = client.get("/api/bikes", params={"limit": 100}).json()
-    assert next(b for b in bikes if b["slug"] == w.bike_slug)["brand"] is None
+    assert cards(client, "/api/bikes")[w.bike_slug]["brand"] is None
     assert client.get(f"/api/bikes/{w.bike_slug}").json()["brand"] is None
     assert client.get(f"/api/products/{w.bike_slug}").json()["brand"] is None
     # Unchanged retired brand stays allowed on product edit; newly assigning retired brand fails 409
@@ -571,8 +568,7 @@ def test_brands_crud_retire_delete_and_product_assignment(
     reactivated = client.post(f"/api/admin/brands/{code}/reactivate", headers=headers)
     assert reactivated.status_code == 200 and reactivated.json()["retired"] is False
     assert renamed2 in client.get("/api/catalogue/brands").json()
-    bikes = client.get("/api/bikes", params={"limit": 100}).json()
-    assert next(b for b in bikes if b["slug"] == w.bike_slug)["brand"] == renamed2
+    assert cards(client, "/api/bikes")[w.bike_slug]["brand"] == renamed2
     assert client.get(f"/api/bikes/{w.bike_slug}").json()["brand"] == renamed2
 
     # Clear brand_code -> now brand has 0 references and can be deleted
@@ -591,8 +587,7 @@ def test_brands_crud_retire_delete_and_product_assignment(
         part = db.get_one(Product, w.part_product_id)
         part.provenance = {"brand": f"  {legacy_name}  "}
     assert legacy_name in client.get("/api/catalogue/brands").json()
-    products = client.get("/api/products", params={"limit": 100}).json()
-    assert next(p for p in products if p["slug"] == w.part_slug)["brand"] == legacy_name
+    assert cards(client, "/api/products")[w.part_slug]["brand"] == legacy_name
     assert client.get(f"/api/products/{w.part_slug}").json()["brand"] == legacy_name
     assert (
         client.post(

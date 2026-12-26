@@ -5,6 +5,7 @@ Only `docker compose` is replaced: its service commands run on the test server.
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -93,6 +94,11 @@ def script(
     clock.write_text('#!/bin/sh\necho "$STAMP"\n')
     clock.chmod(0o755)
 
+    def take_signals() -> None:
+        # A suite started in the background ignores some, and its scripts would too.
+        for stop in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            signal.signal(stop, signal.SIG_DFL)
+
     def call(name: str, *arguments: str, fails: bool = False) -> str:
         done = subprocess.run(
             [backend.parent / name, *arguments],
@@ -101,6 +107,7 @@ def script(
             text=True,
             timeout=120,
             check=False,
+            preexec_fn=take_signals,
         )
         assert (done.returncode != 0) == fails, done.stderr
         return (done.stderr if fails else done.stdout).strip()
@@ -242,17 +249,17 @@ def test_a_failed_restore_leaves_no_copy_of_the_data(
         on_server(f"DROP DATABASE IF EXISTS {copy}")
 
 
-@pytest.mark.parametrize("signal", ["HUP", "INT", "TERM"])
+@pytest.mark.parametrize("name", ["HUP", "INT", "TERM"])
 def test_an_interrupted_restore_leaves_no_copy_of_the_data(
     script: Callable[..., str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    signal: str,
+    name: str,
 ) -> None:
     backup = script("backup.sh")
     filled = on_database()
     copy = f"restore_{os.environ['STAMP']}"
-    monkeypatch.setenv("INTERRUPT", signal)
+    monkeypatch.setenv("INTERRUPT", name)
     try:
         message = script("restore.sh", backup, "--live", fails=True)
         assert "live database was not changed" in message

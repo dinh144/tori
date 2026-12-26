@@ -186,6 +186,21 @@ def checkout_data(
         # not use up their caps.
         for kind in ("order_mail", "test_ride"):
             db.execute(delete(LoginLimit).where(LoginLimit.client.like(f"{kind}:%")))
+        # A worker takes the oldest rows first, up to a limit, and an unpaid order runs
+        # out after half an hour: what earlier tests left must not come due in this one.
+        far = datetime(2999, 1, 1, tzinfo=UTC)
+        db.execute(
+            update(Order)
+            .where(Order.state != "closed", Order.deadline < far)
+            .values(deadline=far)
+        )
+        for row, due in (
+            (OutboxJob, OutboxJob.next_run_at),
+            (EventInbox, EventInbox.next_run_at),
+            (Refund, Refund.next_attempt_at),
+            (Payment, Payment.last_checked_at),
+        ):
+            db.execute(update(row).where(due.is_distinct_from(far)).values({due: far}))
         db.commit()
     with TestClient(app, base_url=origin, client=(sku, 5000)) as client:
         yield client, sku, stores
@@ -741,8 +756,7 @@ def test_pickup_quote_rate_outage_and_immutable_rounding(
     )
     assert changed.status_code == 409
     assert changed.json()["detail"]["code"] == "quote_changed"
-    cards = client.get("/api/bikes?locale=en&limit=100").json()
-    card = next(item for item in cards if item["slug"] == sku)
+    [card] = client.get("/api/bikes", params={"locale": "en", "q": sku}).json()
     assert card["from_price_usd_minor"] == 25_000
     assert card["usd_rate"]["vnd_per_usd"] == "26000.0000004"
     cart = client.get("/api/cart", headers=headers).json()

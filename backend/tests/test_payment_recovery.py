@@ -85,14 +85,8 @@ price = 6_500_125
 
 
 @pytest.fixture(autouse=True)
-def only_this_tests_work(checkout_data: Data) -> None:
-    """Park rows left by other tests; every test shares one database."""
+def stock_for_refunds(checkout_data: Data) -> None:
     with Session(database_engine()) as db, db.begin():
-        later = database_time(db) + timedelta(days=1)
-        db.execute(update(Refund).values(next_attempt_at=later))
-        db.execute(update(OutboxJob).values(next_run_at=later))
-        db.execute(update(EventInbox).values(next_run_at=later))
-        db.execute(update(Payment).values(last_checked_at=later))
         variant = select(Variant.id).where(Variant.sku == checkout_data[1])
         db.execute(
             update(Inventory).where(Inventory.variant_id.in_(variant)).values(on_hand=5)
@@ -392,8 +386,10 @@ def test_unknown_refund_outcome_goes_to_review_and_is_never_resent(
         assert refund_state(refund_id) == ("needs_review", "refund_outcome_unknown")
     assert len(provider.sent) == 1
     staff_login(client, None)
-    first = client.get("/api/admin/orders").json()
-    assert str(order_id) in {row["id"] for row in first}
+    # Newest first, and other tests leave orders dated ahead: ask for this one.
+    listed = {"state": "payment_review", "q": str(order_id)}
+    [row] = client.get("/api/admin/orders", params=listed).json()
+    assert row["id"] == str(order_id)
     detail = client.get(f"/api/admin/orders/{order_id}").json()
     assert detail["payment_reviews"] == ["refund_outcome_unknown"]
 
@@ -780,10 +776,9 @@ def test_malformed_record_is_reviewed_without_stopping_the_worker(
         assert held(broken) == {"active"}
         assert stripe_fake.creates[broken] == 1
         staff_login(client, None)
-        rows = client.get("/api/admin/orders").json()
-        assert next(row for row in rows if row["id"] == str(broken))[
-            "payment_reviews"
-        ] == ["invalid_provider_record"]
+        # Newest first, and other tests leave orders dated ahead: ask for this one.
+        [row] = client.get("/api/admin/orders", params={"q": str(broken)}).json()
+        assert row["payment_reviews"] == ["invalid_provider_record"]
 
     # Once the record reads correctly, the normal expiry path resumes.
     due_now(broken)
