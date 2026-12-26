@@ -30,9 +30,9 @@
   {
     "key": "book",
     "title_vi": "Đặt lịch xưởng thế nào, còn lịch không",
-    "body_vi": "Ở trang Xưởng, bạn chọn dịch vụ, Cửa hàng, Ngày hẹn, khung giờ rồi bấm Xác nhận giờ hẹn. Dịch vụ trả phí được thêm vào giỏ và trả bằng thẻ khi thanh toán; Đánh giá sửa chữa miễn phí và Chạy thử xe miễn phí thì chỉ cần để số điện thoại hoặc email. Không thấy khung giờ nghĩa là ngày đó không còn giờ trống, bạn chọn ngày khác.",
+    "body_vi": "Ở trang Xưởng, bạn chọn dịch vụ, Cửa hàng, Ngày hẹn, khung giờ rồi bấm Xác nhận giờ hẹn. Dịch vụ trả phí được thêm vào giỏ và trả bằng thẻ khi thanh toán; Đánh giá sửa chữa miễn phí thì chỉ cần để số điện thoại hoặc email. Chạy thử xe miễn phí thì đặt ở trang Đặt lịch thử xe. Không thấy khung giờ nghĩa là ngày đó không còn giờ trống, bạn chọn ngày khác.",
     "title_en": "Booking the workshop",
-    "body_en": "On the Workshop page choose a service, a store, a date and a time, then press \"Confirm time\". Paid services go into your cart and are paid by card at checkout; the free Repair Assessment and the free test ride only need a phone number or email. If no time is shown, that day has no free times, so pick another one."
+    "body_en": "On the Workshop page choose a service, a store, a date and a time, then press \"Confirm time\". Paid services go into your cart and are paid by card at checkout; the free Repair Assessment only needs a phone number or email. A free test ride is booked on its own page, \"Book a test ride\". If no time is shown, that day has no free times, so pick another one."
   },
   {
     "key": "workshop_services",
@@ -121,9 +121,9 @@
   {
     "key": "deposit",
     "title_vi": "Đặt cọc, nhờ giữ xe lại",
-    "body_vi": "Trang web chỉ nhận đặt cọc khi bạn trả bằng thẻ, tổng đơn vượt mức tối đa của một lần trả bằng thẻ và bạn nhận xe tại cửa hàng. Bạn trả trước 10%, cửa hàng giữ hàng 7 ngày, phần còn lại bạn trả tại cửa hàng. Đơn khác không đặt cọc được. Trả bằng thẻ thì hàng được giữ tối đa 30 phút từ khi bạn bắt đầu thanh toán. Khi cửa hàng đang bật trả tiền mặt khi nhận hàng và bạn chọn cách đó, bạn trả tại cửa hàng, không cần cọc, và hàng được giữ đến hạn ghi ở trang đơn hàng.",
+    "body_vi": "Trang web chỉ nhận đặt cọc khi bạn trả bằng thẻ, tổng đơn vượt mức tối đa của một lần trả bằng thẻ và bạn nhận xe tại cửa hàng. Món hàng không phải chuyển kho, và đơn không kèm dịch vụ xưởng. Bạn trả trước 10%, cửa hàng giữ hàng 7 ngày, phần còn lại bạn trả tại cửa hàng. Đơn khác không đặt cọc được. Trả bằng thẻ thì hàng được giữ tối đa 30 phút từ khi bạn bắt đầu thanh toán. Khi cửa hàng đang bật trả tiền mặt khi nhận hàng và bạn chọn cách đó, bạn trả tại cửa hàng, không cần cọc, và hàng được giữ đến hạn ghi ở trang đơn hàng.",
     "title_en": "Paying a deposit to keep a bike",
-    "body_en": "The website takes a deposit only when you pay by card, the order is above the most that one card payment allows and you pick the bike up at a store. You pay 10% now in VND, the store keeps the goods for 7 days, and you pay the rest at the store. Other orders cannot be reserved with a deposit. If you pay by card, goods are held for at most 30 minutes from when you start paying. While the shop has cash on receipt switched on and you choose it, you pay at the store without a deposit and the goods are kept until the time shown on the order page."
+    "body_en": "The website takes a deposit only when you pay by card, the order is above the most that one card payment allows and you pick the bike up at a store. That store must already have the goods, and the order must have no workshop services. You pay 10% now in VND, the store keeps the goods for 7 days, and you pay the rest at the store. Other orders cannot be reserved with a deposit. If you pay by card, goods are held for at most 30 minutes from when you start paying. While the shop has cash on receipt switched on and you choose it, you pay at the store without a deposit and the goods are kept until the time shown on the order page."
   },
   {
     "key": "delivery",
@@ -240,9 +240,9 @@
   {
     "key": "emails",
     "title_vi": "Web gửi email những gì",
-    "body_vi": "Web có thư xác nhận đơn, thư báo hàng đã gửi, đã giao, giao chưa gặp bạn, không giao được, hoặc đã có tại cửa hàng nhận, thư chứa liên kết cho tài khoản hay đơn hàng, và thư báo khi mật khẩu đổi, có yêu cầu xóa tài khoản, hoặc cửa hàng thu hồi xác nhận độ vừa của món đã mua. Cũng có thư báo khi cửa hàng trả lời yêu cầu bảo hành, yêu cầu thu cũ đổi mới hay tin nhắn hỗ trợ, và khi có báo giá sửa chữa nếu bạn đặt lịch bằng tài khoản. Hủy đơn, trả hàng, hoàn tiền và việc đặt hay đổi lịch xưởng không có thư báo riêng, bạn xem ở trang đơn hàng hoặc trang lịch hẹn. Lịch thử xe có thư nhắc trước giờ hẹn 24 giờ. Nếu còn chưa tới 24 giờ thì thư nhắc được gửi ngay. Bạn nhận thư nhắc khi đặt lịch thử xe bằng tài khoản hoặc để lại email. Đây là trang chạy thử, thư đi vào hộp thư thử nghiệm nên có thể không tới bạn.",
+    "body_vi": "Web có thư xác nhận đơn, thư báo hàng đã gửi, đã giao, giao chưa gặp bạn, không giao được, đã quay về cửa hàng, hoặc đã có tại cửa hàng nhận, thư chứa liên kết cho tài khoản hay đơn hàng, và thư báo khi mật khẩu đổi, có yêu cầu xóa tài khoản, hoặc cửa hàng thu hồi xác nhận độ vừa của món đã mua. Cũng có thư báo khi cửa hàng trả lời yêu cầu bảo hành, yêu cầu thu cũ đổi mới hay tin nhắn hỗ trợ, và khi có báo giá sửa chữa nếu bạn đặt lịch bằng tài khoản. Hủy đơn, trả hàng, hoàn tiền và việc đặt hay đổi lịch xưởng không có thư báo riêng, bạn xem ở trang đơn hàng hoặc trang lịch hẹn. Lịch thử xe có thư nhắc trước giờ hẹn 24 giờ. Nếu còn chưa tới 24 giờ thì thư nhắc được gửi ngay. Bạn nhận thư nhắc khi đặt lịch thử xe bằng tài khoản hoặc để lại email. Đây là trang chạy thử, thư đi vào hộp thư thử nghiệm nên có thể không tới bạn.",
     "title_en": "Which emails the shop sends",
-    "body_en": "The site has mail for order confirmation, for shipments sent, delivered, missed or not delivered, for goods that are ready at the pickup store, for account or order links, and when your password changes, an account deletion is requested, or the shop withdraws a fit confirmation for something you ordered. It also mails you when the shop answers a warranty request, a trade-in request or a support message, and when a repair quote is ready if you booked with an account. Cancellations, returns, refunds and making or moving a workshop booking send none; check the order or booking page. A test ride has a reminder email 24 hours before it. With less than 24 hours left, the reminder is sent right away. You get the reminder when you book the test ride with an account or leave an email address. This is a test site and mail goes to a test mailbox, so it may not reach you."
+    "body_en": "The site has mail for order confirmation, for shipments sent, delivered, missed, not delivered or back at the store, for goods that are ready at the pickup store, for account or order links, and when your password changes, an account deletion is requested, or the shop withdraws a fit confirmation for something you ordered. It also mails you when the shop answers a warranty request, a trade-in request or a support message, and when a repair quote is ready if you booked with an account. Cancellations, returns, refunds and making or moving a workshop booking send none; check the order or booking page. A test ride has a reminder email 24 hours before it. With less than 24 hours left, the reminder is sent right away. You get the reminder when you book the test ride with an account or leave an email address. This is a test site and mail goes to a test mailbox, so it may not reach you."
   },
   {
     "key": "password",
@@ -275,9 +275,9 @@
   {
     "key": "store_stock",
     "title_vi": "Cửa hàng nào đang có sẵn món này",
-    "body_vi": "Trang Cửa hàng cho biết số lượng bán được ở từng cửa hàng và cập nhật liên tục; trang sản phẩm có nút Xem tồn kho theo cửa hàng. Bạn cho mình tên mẫu, mình xem giúp ngay.",
+    "body_vi": "Ở trang Cửa hàng, bạn tìm theo tên xe hoặc phụ kiện để xem từng cỡ Còn hàng, Sắp hết hay Không có ở mỗi cửa hàng; trang này không ghi số lượng. Trang sản phẩm có nút Xem tồn kho theo cửa hàng. Bạn cho mình tên mẫu, mình xem giúp ngay.",
     "title_en": "Which store has an item in stock",
-    "body_en": "The Stores page shows the sellable quantity at each store and updates live; product pages have \"Check stock by store\". Tell me the model and I will check."
+    "body_en": "On the Stores page, search by the name of a bike or accessory to see which sizes each store has. The page does not show quantities. Product pages have \"Check stock by store\". Tell me the model and I will check."
   },
   {
     "key": "restock",
@@ -303,9 +303,9 @@
   {
     "key": "usd_prices",
     "title_vi": "Giá USD, dấu ≈, trả bằng đô",
-    "body_vi": "Chọn English · USD ở đầu trang để xem giá và trả bằng USD, quy đổi theo tỷ giá cập nhật hằng ngày; chọn Tiếng Việt · VND để trả bằng VND. Giá có dấu ≈ là giá quy đổi từ giá hãng công bố ở nước ngoài, chưa gồm thuế và vận chuyển.",
+    "body_vi": "Chọn English · USD ở đầu trang để xem giá và trả bằng USD, quy đổi theo tỷ giá cập nhật hằng ngày; chọn Tiếng Việt · VND để trả bằng VND. Đơn đặt cọc luôn tính bằng VND. Khi cửa hàng đang bật trả tiền mặt, đơn trả tiền mặt cũng tính bằng VND. Giá có dấu ≈ là giá quy đổi từ giá hãng công bố ở nước ngoài, chưa gồm thuế và vận chuyển.",
     "title_en": "USD prices and the ≈ sign",
-    "body_en": "Choose \"English · USD\" at the top to see prices and pay in USD, converted at a daily exchange rate; choose \"Tiếng Việt · VND\" to pay in VND. A price marked ≈ is converted from the maker’s price abroad, before tax and shipping."
+    "body_en": "Choose \"English · USD\" at the top to see prices and pay in USD, converted at a daily exchange rate; choose \"Tiếng Việt · VND\" to pay in VND. Orders with a deposit are always in VND. While the shop has cash on receipt switched on, cash orders are in VND too. A price marked ≈ is converted from the maker’s price abroad, before tax and shipping."
   },
   {
     "key": "genuine",
@@ -324,9 +324,9 @@
   {
     "key": "instalments",
     "title_vi": "Trả góp",
-    "body_vi": "Trang web không có trả góp. Bạn trả toàn bộ số tiền một lần.",
+    "body_vi": "Trang web không có trả góp. Bạn trả toàn bộ số tiền một lần, trừ đơn được đặt cọc: trả trước 10% bằng thẻ, phần còn lại trả tại cửa hàng khi nhận hàng.",
     "title_en": "Paying in instalments",
-    "body_en": "The website does not offer instalments. You pay the whole amount at once."
+    "body_en": "The website does not offer instalments. You pay the whole amount at once, except for an order with a deposit: 10% now by card and the rest at the store when you collect."
   },
   {
     "key": "invoice",
