@@ -135,6 +135,28 @@ def test_a_taken_address_code_or_option_is_refused(admin: TestClient) -> None:
     assert code(add(admin, slug, colour="Đỏ")) == "options_taken"
 
 
+def test_a_brand_keeps_its_first_spelling(admin: TestClient) -> None:
+    brand = f"Maker {uuid4().hex}"
+    for typed, kept in ((f" {brand} ", brand), (brand.upper(), brand), ("", None)):
+        slug = f"p-{uuid4().hex}"
+        body = {"slug": slug, "kind": "part", "category": "city", "brand": typed}
+        made = admin.post(
+            "/api/admin/products",
+            headers=headers,
+            json={**body, "vi": words, "en": words},
+        )
+        assert made.status_code == 201, made.text
+        assert made.json()["provenance"].get("brand") == kept
+
+
+def test_the_address_of_the_form_is_no_product(admin: TestClient) -> None:
+    body = {"slug": "new", "kind": "part", "category": "city"}
+    made = admin.post(
+        "/api/admin/products", headers=headers, json={**body, "vi": words, "en": words}
+    )
+    assert made.status_code == 409 and made.json()["detail"]["code"] == "slug_taken"
+
+
 def test_two_new_skus_with_one_code_at_the_same_time(admin: TestClient) -> None:
     sku = uuid4().hex
     pairs = [(draft(admin), sku), (draft(admin), sku.upper())]

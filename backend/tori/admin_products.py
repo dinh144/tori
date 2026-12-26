@@ -65,6 +65,7 @@ class ProductCreate(BaseModel):
     )
     kind: Kind
     category: str = Field(min_length=1, max_length=80)
+    brand: Option = ""
     vi: Copy
     en: Copy
 
@@ -228,6 +229,18 @@ def create_product(
 ) -> Product:
     if locked_category(db, data.category).retired:
         raise conflict("category_retired")
+    if data.slug == "new":  # /admin/products/new is the form that adds a product.
+        raise conflict("slug_taken")
+    provenance = {}
+    if data.brand:
+        # One maker, one spelling: the shop lists and filters by this name.
+        known = CatalogueProduct.provenance["brand"].as_string()
+        provenance["brand"] = (
+            db.scalar(
+                select(known).where(func.lower(known) == data.brand.lower()).limit(1)
+            )
+            or data.brand
+        )
     bike_id = None
     if data.kind == "bike":
         bike_id = db.scalar(
@@ -240,7 +253,13 @@ def create_product(
             raise conflict("slug_taken")
     product = db.scalar(
         insert(CatalogueProduct)
-        .values(slug=data.slug, kind=data.kind, category=data.category, bike_id=bike_id)
+        .values(
+            slug=data.slug,
+            kind=data.kind,
+            category=data.category,
+            bike_id=bike_id,
+            provenance=provenance,
+        )
         .on_conflict_do_nothing(index_elements=[CatalogueProduct.slug])
         .returning(CatalogueProduct)
     )
