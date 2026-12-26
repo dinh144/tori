@@ -49,8 +49,9 @@ for (const dark of [false, true]) {
     await expect(page.getByText("Pay at the store")).toBeVisible();
     await expect(page.getByText(/Price change:.*0/)).toBeVisible();
     await expect(page.getByText("Supplier substitution")).toBeVisible();
-    await expect(page.getByRole("listitem").filter({ hasText: /Brake cable.*Variant #42 · Lot CABLE-B · Fit evidence #102/ })).toHaveCount(2);
-    await expect(page.getByRole("listitem").filter({ hasText: /Brake cable.*Variant #41 · Lot CABLE-A · Fit evidence #101/ })).toBeVisible();
+    // In the scope, the added and the removed parts: name, price and quantity, nothing internal.
+    await expect(page.getByRole("listitem").filter({ hasText: /^Brake cable · ₫\s?100,000 · ×1$/ })).toHaveCount(3);
+    await expect(page.getByText(/Variant|Lot |CABLE-|[Ff]it evidence/)).toHaveCount(0);
     await page.getByRole("button", { name: "Approve version 3" }).click();
     await expect(page.getByText("You approved this exact version.")).toBeVisible();
     expect(checkoutRequests).toEqual([]);
@@ -114,6 +115,7 @@ test("resumed repair reports elapsed work without resubmitting consumed parts", 
   await page.getByRole("button", { name: /Completed/ }).click();
   await expect(page.getByRole("heading", { name: "Parts already consumed" })).toBeVisible();
   await expect(page.getByText("Variant #41 · Lot CABLE-A · ×1", { exact: true })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: /Brake cable.*×1 · Variant #41 · Lot CABLE-A · Fit evidence #101/ })).toBeVisible();
   await expect(page.getByText("No parts currently held for this work.")).toBeVisible();
   await expect(page.getByLabel(/Used quantity/)).toHaveCount(0);
   await page.getByLabel("Minutes worked").fill("15");
