@@ -345,3 +345,29 @@ def test_a_paid_repair_stands_once_in_the_list(done: Bench) -> None:
         # The payment is an order of this account, with the work as its visit.
         assert paid.json()["order_id"] in owner.get("/api/me/orders").text
         assert [visit["id"] for visit in repairs(owner)] == [done.booking]
+
+
+@pytest.mark.parametrize("who", ["guest", "store", "other store", "admin", "locked"])
+def test_nobody_else_reads_or_changes_a_name_phone_or_history(
+    checkout_data: tuple[TestClient, str, list[int]], who: str
+) -> None:
+    mine = {"display_name": "Lan", "phone": "0901234567"}
+    with member() as lan, visitor(uuid4().hex) as other:
+        assert lan.put(url, json=mine).status_code == 200
+        email = lan.get("/api/me").json()["email"]
+        if who == "locked":
+            other = lan
+            with Session(database_engine()) as db, db.begin():
+                db.execute(update(User).where(User.email == email).values(active=False))
+        elif who != "guest":
+            stores = checkout_data[2]
+            staff_login(
+                other,
+                {"store": stores[0], "other store": stores[1], "admin": None}[who],
+            )
+        for path in (url, "/api/me/bikes", "/api/me/repairs"):
+            assert other.get(path).status_code == 401
+        assert other.put(url, json={**mine, "display_name": "X"}).status_code == 401
+        with Session(database_engine()) as db:
+            kept = db.scalars(select(User).where(User.email == email)).one()
+            assert (kept.display_name, kept.phone) == ("Lan", "0901234567")
