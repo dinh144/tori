@@ -13,7 +13,7 @@ const states: Record<string, string> = {
   active: "Đang xử lý", awaiting_receipt: "Chờ nhận", quarantined: "Đã cách ly", restored: "Đã nhập lại kho",
   held: "Đã giữ chỗ", booked: "Đã đặt lịch", collected: "Đã nhận hàng", released: "Đã hủy giữ chỗ", ready_to_collect: "Sẵn sàng để nhận",
   requested: "Đã yêu cầu", approved: "Đã duyệt", rejected: "Đã từ chối", received: "Đã tiếp nhận", completed: "Đã hoàn tất", withdrawn: "Khách đã rút", exchanged: "Đã đổi",
-  checked_in: "Đã tiếp nhận xe", no_show: "Khách vắng mặt", corrected: "Đã điều chỉnh",
+  checked_in: "Đã tiếp nhận xe", no_show: "Khách vắng mặt", corrected: "Đã điều chỉnh", cancelled_by_customer: "Khách đã hủy", cancelled_by_shop: "Cửa hàng đã hủy",
   saleable: "Có thể bán", damaged: "Hư hỏng", unused: "Chưa sử dụng", faulty: "Có lỗi", wrong: "Sai sản phẩm",
   wrong_fit: "Không vừa", ineligible: "Không đủ điều kiện",
 };

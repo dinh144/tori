@@ -73,6 +73,7 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "cash.pickup": { name: ["Thu tiền khi nhận tại cửa hàng", "Cash at pickup"], says: ["đã xử lý việc nhận hàng trả tiền tại cửa hàng của {order}", "handled the pickup paid at the store of {order}"] },
   "cash.delivery": { name: ["Thu tiền khi giao hàng", "Cash on delivery"], says: ["đã xử lý kiện hàng trả tiền khi nhận của {order}", "handled the parcel paid on delivery of {order}"] },
   "cash.refund": { name: ["Hoàn tiền mặt", "Cash refund"], says: ["đã hoàn tiền mặt cho {order}", "paid a cash refund for {order}"] },
+  "mail.retry": { name: ["Gửi lại mail", "Send mail again"], says: ["đã cho gửi lại mail {}", "sent the mail {} again"] },
   "refund.retry": { name: ["Gửi lại khoản hoàn tiền", "Send refund again"], says: ["đã gửi lại khoản hoàn tiền của {order}", "sent the refund of {order} again"] },
   "refund.paid_by_hand": { name: ["Đóng khoản hoàn tiền để tự trả", "Close refund paid by hand"], says: ["đã đóng khoản hoàn tiền tự trả của {order}", "closed the refund of {order} as paid by hand"] },
   "return.approved": { name: ["Duyệt yêu cầu trả, đổi hàng", "Approve return or exchange"], says: ["đã duyệt yêu cầu trả, đổi {một món hàng} của {order}", "approved the return or exchange of {an item} from {order}"] },
@@ -138,7 +139,7 @@ const states: Record<string, Pair> = {
   draft: ["bản nháp", "draft"], published: ["đã đăng", "published"], archived: ["đã lưu trữ", "archived"], active: ["đang bán", "on sale"],
   cancelled_by_shop: ["cửa hàng đã hủy", "cancelled by the shop"], cancelled_by_customer: ["khách đã hủy", "cancelled by the customer"],
   accepted: ["đã tiếp nhận", "accepted"], refused: ["bị từ chối", "refused"], sent_to_brand: ["đã gửi cho hãng", "sent to the brand"], repaired: ["đã sửa xong", "repaired"],
-  due: ["chờ gửi", "due"], blocked: ["bị chặn", "blocked"], needs_review: ["cần xem lại", "needs a review"], succeeded: ["đã trả", "paid"],
+  due: ["chờ gửi", "due"], blocked: ["bị chặn", "blocked"], needs_review: ["cần xem lại", "needs a review"], succeeded: ["đã trả", "paid"], failed: ["không gửi được", "failed"],
 };
 
 export const fields: Record<string, Field> = {

@@ -75,6 +75,7 @@ order_mail_kinds = (
     "notify_not_delivered",
     "notify_warranty",
 )
+mail_kinds = (mail_kind, "confirm_order", *order_mail_kinds, reminder_mail_kind)
 # Accounts made by `python -m tori.demo --activity`: their mail closes unsent.
 demo_activity_domain = "demo-activity.test"
 confirm_order_text: dict[Locale, tuple[str, str]] = {
@@ -951,9 +952,7 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         job = db.scalar(
             select(OutboxJob)
             .where(
-                OutboxJob.kind.in_(
-                    (mail_kind, "confirm_order", *order_mail_kinds, reminder_mail_kind)
-                ),
+                OutboxJob.kind.in_(mail_kinds),
                 OutboxJob.next_run_at <= now,
                 or_(
                     OutboxJob.status == "pending",
@@ -997,6 +996,14 @@ def uncounted_sends(job: OutboxJob) -> int:
     return int(job.payload.get("uncounted_sends", 0))
 
 
+def failure_reason(error: Exception) -> str:
+    if isinstance(error, MailRejected):
+        return "rejected"
+    if isinstance(error, MailAccessDenied):
+        return "refused_key"
+    return "throttled" if isinstance(error, MailThrottled) else "unreachable"
+
+
 def record_send(
     db: Session, key: str, generation: int, error: Exception | None
 ) -> None:
@@ -1012,10 +1019,20 @@ def record_send(
     if job is None:
         return
     job.lease_until = None
-    if error is None or isinstance(error, MailRejected):
-        job.status = "done" if error is None else "failed"
+    if error is None:
+        job.status = "done"
         return
     now = db.scalars(select(func.clock_timestamp())).one()
+    # For the administrator's list of failed mails; never the provider's own words.
+    job.payload = {
+        "failing_since": now.isoformat(),
+        **job.payload,
+        "failed_at": now.isoformat(),
+        "failure": failure_reason(error),
+    }
+    if isinstance(error, MailRejected):
+        job.status = "failed"
+        return
     uncounted = uncounted_sends(job)
     if isinstance(error, MailAccessDenied):
         job.payload = {**job.payload, "uncounted_sends": uncounted + 1}

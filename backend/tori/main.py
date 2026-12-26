@@ -38,6 +38,7 @@ from tori.db import database_engine
 from tori.delivery_trips import router as delivery_trips_router
 from tori.errors import unprocessable
 from tori.exchange import ExchangeRateApi
+from tori.failed_mails import router as failed_mails_router
 from tori.fit import router as fit_router
 from tori.fit_withdrawal import router as fit_withdrawal_router
 from tori.fulfilment import router as fulfilment_router
@@ -68,6 +69,7 @@ from tori.staff_invites import router as staff_invites_router
 from tori.staff_operations import router as staff_operations_router
 from tori.support import router as support_router
 from tori.warranty import router as warranty_router
+from tori.workshop_report import router as workshop_report_router
 
 
 def expire_cash_orders(engine: Engine) -> None:
@@ -140,9 +142,11 @@ app.include_router(aftercare_router, prefix="/api")
 app.include_router(return_photos_router, prefix="/api")
 app.include_router(cash_router, prefix="/api")
 app.include_router(held_refunds_router, prefix="/api")
+app.include_router(failed_mails_router, prefix="/api")
 app.include_router(delivery_trips_router, prefix="/api")
 app.include_router(repair_router, prefix="/api")
 app.include_router(booking_router, prefix="/api")
+app.include_router(workshop_report_router, prefix="/api")
 app.include_router(staff_desk_router, prefix="/api")
 app.include_router(staff_invites_router, prefix="/api")
 app.include_router(staff_operations_router, prefix="/api")

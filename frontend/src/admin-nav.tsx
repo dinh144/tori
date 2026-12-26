@@ -18,6 +18,7 @@ const groups: { vi: string; en: string; items: Item[] }[] = [
   { vi: "Xưởng", en: "Workshop", items: [
     ["workshop/assessments", "Lịch hẹn miễn phí", "Free visits"],
     ["workshop-calendar", "Lịch xưởng", "Workshop calendar"],
+    ["workshop-report", "Báo cáo xưởng", "Workshop report"],
     ["trade-ins", "Thu cũ đổi mới", "Trade-ins"],
     ["services", "Dịch vụ xưởng", "Workshop services", true],
   ] },
@@ -42,6 +43,7 @@ const groups: { vi: string; en: string; items: Item[] }[] = [
   { vi: "Quản lý", en: "Management", items: [
     ["revenue", "Doanh thu", "Revenue", true],
     ["refunds", "Khoản hoàn tiền bị giữ", "Held refunds", true],
+    ["mails", "Mail lỗi", "Failed mails", true],
     ["users", "Người dùng", "Users", true],
     ["account-deletions", "Yêu cầu xóa tài khoản", "Account deletions", true],
     ["assistant", "Trợ lý AI", "AI assistant", true],

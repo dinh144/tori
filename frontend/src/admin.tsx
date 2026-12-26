@@ -47,6 +47,8 @@ import "./staff-desk.css";
 // Loaded when opened: every staff page carries the rest of this file.
 const AssessmentDesk = lazyPage(async () => (await import("./workshop")).AssessmentDesk);
 const StaffAudit = lazyPage(async () => (await import("./staff-audit")).StaffAudit);
+const StaffMails = lazyPage(async () => (await import("./staff-mails")).StaffMails);
+const StaffWorkshopReport = lazyPage(async () => (await import("./staff-workshop-report")).StaffWorkshopReport);
 const AdminProductNew = lazyPage(async () => (await import("./admin-products")).AdminProductNew);
 const ProductSale = lazyPage(async () => (await import("./admin-products")).ProductSale);
 const AdminLaunch = lazyPage(async () => (await import("./admin-launch")).AdminLaunch);
@@ -439,6 +441,8 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/account-deletions" element={profile.role === "admin" ? <StaffDeletions locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/returns" element={<StaffReturns locale={locale} />} />
           <Route path="/admin/refunds" element={profile.role === "admin" ? <StaffRefunds locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/mails" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/mails"><StaffMails locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/workshop-report" element={<PageBoundary locale={locale} path="/admin/workshop-report"><StaffWorkshopReport locale={locale} role={profile.role} /></PageBoundary>} />
           <Route path="/admin/reviews" element={profile.role === "admin" ? <AllReviews locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/revenue" element={profile.role === "admin" ? <StaffRevenue locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/assistant" element={profile.role === "admin" ? <AssistantSettings locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />

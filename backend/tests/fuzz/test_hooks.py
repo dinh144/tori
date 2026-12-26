@@ -82,6 +82,7 @@ def test_operations_open_to_store_staff() -> None:
         "GET /api/admin/warranty-requests",
         "GET /api/admin/workshop-calendar/{store_id}/{day}",
         "GET /api/admin/workshop/assessments",
+        "GET /api/admin/workshop/report",
         "GET /api/admin/zones",
         "POST /api/admin/bookings/{booking_id}/quotes",
         "POST /api/admin/bookings/{booking_id}/repair-work",

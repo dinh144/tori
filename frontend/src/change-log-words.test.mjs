@@ -25,7 +25,7 @@ test("every value the log keeps has words in both languages", () => {
 
 test("every state of the log has its own words", () => {
   const states = ["draft", "published", "archived", "cancelled_by_shop", "cancelled_by_customer", "checked_in", "no_show", "corrected", "completed", "ready_to_collect",
-    "accepted", "refused", "sent_to_brand", "repaired", "requested", "approved", "rejected", "received", "exchanged", "due", "blocked", "needs_review", "succeeded", "preparing", "shipped", "delivered", "returning", "returned", "in_transit", "arrived"];
+    "accepted", "refused", "sent_to_brand", "repaired", "requested", "approved", "rejected", "received", "exchanged", "due", "blocked", "needs_review", "succeeded", "preparing", "shipped", "delivered", "returning", "returned", "in_transit", "arrived", "failed"];
   for (const locale of ["vi", "en"]) for (const state of states) {
     const text = say({ action: "booking.action", changes: { state: ["booked", state] } }, locale);
     expect(text).not.toMatch(/_/);

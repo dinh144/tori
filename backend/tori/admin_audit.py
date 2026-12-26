@@ -71,6 +71,7 @@ AuditAction = Literal[
     "tag.retire",
     "tag.reactivate",
     "tag.delete",
+    "mail.retry",
     "order.collect",
     "order.handover",
     "order.ready",

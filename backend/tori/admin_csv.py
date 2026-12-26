@@ -30,12 +30,15 @@ from tori.models import (
     Variant,
     WorkshopDay,
 )
-from tori.rates import local_time
+from tori.rates import Day, local_time
 from tori.staff_desk import order_scope
 from tori.staff_operations import most_on_hand
+from tori.workshop_report import report_columns, report_rows, workshop_report
 
 router = APIRouter(prefix="/admin/csv")
-Export = Literal["products", "stock", "orders", "workshop-days", "pickup-slots"]
+Export = Literal[
+    "products", "stock", "orders", "workshop-days", "pickup-slots", "workshop-report"
+]
 Import = Literal["weights", "stock"]
 product_columns = (
     "product",
@@ -104,8 +107,8 @@ def export_csv(
     db: LongDatabase,
     actor: Operator,
     store_id: Annotated[int | None, Query(gt=0, le=max_integer)] = None,
-    start: date | None = None,
-    end: date | None = None,
+    start: Day | None = None,
+    end: Day | None = None,
 ) -> StreamingResponse:
     if store_id is not None:
         require_store(actor, store_id)
@@ -119,6 +122,10 @@ def export_csv(
         raise HTTPException(422, detail={"code": "invalid_date_range"})
     if (start or end) and kind in ("products", "stock"):
         raise HTTPException(422, detail={"code": "date_range_unsupported"})
+    if kind == "workshop-report":
+        report = workshop_report(db, store_id, start, end)
+        name = db.get_one(Store, store_id).code if store_id is not None else "all"
+        return csv_response(kind, report_columns, report_rows(name, report))
     first = datetime.combine(start, time.min, local_time) if start else None
     after = (
         datetime.combine(end + timedelta(days=1), time.min, local_time) if end else None
