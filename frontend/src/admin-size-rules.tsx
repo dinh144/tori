@@ -12,6 +12,7 @@ import { NativeSelect } from "./components/ui/native-select";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
 import { Loading, Nothing, WaitButton } from "./states";
+import { sortSizes } from "./variant-choices";
 
 export type BikeSummary = {
   slug: string;
@@ -128,18 +129,15 @@ export function AdminSizeRules({ locale }: { locale: Locale }) {
     }
   }, [rulesState.data, loadedKey]);
 
-  const variantSizes = rulesState.data?.variant_sizes ?? [];
+  const variantSizes = sortSizes(rulesState.data?.variant_sizes ?? []);
   const validation = validateSizeRuleDrafts(drafts, vi, rulesState.data?.variant_sizes);
 
   function addRow(sizeName?: string) {
     const used = new Set(drafts.map((row) => row.size.trim().toLowerCase()));
     const nextSize = sizeName ?? variantSizes.find((size) => !used.has(size.toLowerCase())) ?? variantSizes[0] ?? "";
-    const lastMax = drafts.at(-1)?.max_cm.trim();
-    const min = lastMax && Number.isFinite(Number(lastMax)) ? lastMax : "160";
-    const max = String(Math.min(250, Number(min) + 10));
     setDrafts((current) => [
       ...current,
-      { size: nextSize, min_cm: min, max_cm: max, ...meta },
+      { size: nextSize, min_cm: "", max_cm: "", ...meta },
     ]);
     setErrorText("");
   }
@@ -147,16 +145,9 @@ export function AdminSizeRules({ locale }: { locale: Locale }) {
   function addFromVariants() {
     if (!rulesState.data) return;
     const existing = new Set(drafts.map((row) => row.size.trim().toLowerCase()));
-    const missing = rulesState.data.variant_sizes.filter((size) => !existing.has(size.toLowerCase()));
-    if (!missing.length) return;
-    let cursor = Number(drafts.at(-1)?.max_cm);
-    if (!Number.isFinite(cursor) || cursor < 50 || cursor >= 240) cursor = 160;
-    const added = missing.map((size) => {
-      const min = cursor;
-      const max = Math.min(250, min + 10);
-      cursor = max;
-      return { size, min_cm: String(min), max_cm: String(max), ...meta };
-    });
+    // The heights are facts of the maker's chart: a person types them.
+    const added = variantSizes.filter((size) => !existing.has(size.toLowerCase()))
+      .map((size) => ({ size, min_cm: "", max_cm: "", ...meta }));
     setDrafts((current) => [...current, ...added]);
     setErrorText("");
   }
@@ -247,8 +238,8 @@ export function AdminSizeRules({ locale }: { locale: Locale }) {
                 <span className="service-table-sub">
                   {vi ? "Các cỡ đang có trên phiên bản xe:" : "Existing variant sizes:"}
                 </span>
-                {rulesState.data.variant_sizes.length > 0 ? (
-                  rulesState.data.variant_sizes.map((size) => (
+                {variantSizes.length > 0 ? (
+                  variantSizes.map((size) => (
                     <span className="service-badge" key={size}>{size}</span>
                   ))
                 ) : (

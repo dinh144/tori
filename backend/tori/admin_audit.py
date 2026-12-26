@@ -19,13 +19,17 @@ from tori.models import (
     RepairQuote,
     ReturnClaim,
     ReviewChange,
+    StaffInvite,
     Store,
     TradeIn,
 )
 
 AuditAction = Literal[
     "account.delete",
+    "product.create",
     "product.edit",
+    "sku.create",
+    "sku.edit",
     "stock.receive",
     "stock.adjust",
     "role.change",
@@ -96,6 +100,11 @@ AuditAction = Literal[
     "shipment.deliver",
     "shipment.dispatch",
     "shipment.miss",
+    "staff.invite",
+    "staff.join",
+    "staff.lock",
+    "staff.unlock",
+    "staff.withdraw",
     "support.claim",
     "support.close",
     "support.hours",
@@ -123,16 +132,18 @@ AuditField = Literal[
     "alt_en",
     "alt_vi",
     "amount_vnd",
+    "archived",
     "assessment",
-    "brand",
     "body_en",
     "body_vi",
+    "brand",
     "cap_bps",
     "capacity",
     "category",
     "closed",
     "chart",
     "closes_at",
+    "colour",
     "cover",
     "daily_nanodollars",
     "day",
@@ -191,7 +202,9 @@ AuditField = Literal[
     "serial",
     "service_days",
     "services",
+    "size",
     "sizes",
+    "sku",
     "skus",
     "source_url",
     "speed",
@@ -337,6 +350,8 @@ def reason_query(row: AdminAuditEvent) -> Select[Any] | None:
         )
     elif kind == "role":
         reason, where = DeskRoleChange.reason, (DeskRoleChange.id == int(key),)
+    elif kind == "invite":
+        reason, where = StaffInvite.reason, (StaffInvite.proof_id == UUID(key),)
     elif kind == "review":
         reason, where = ReviewChange.reason, (ReviewChange.id == int(key),)
     elif kind == "serial":

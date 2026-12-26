@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { AxeBuilder } from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
 
 interface MockAddress {
   id: string;
@@ -275,3 +276,165 @@ test("checkout chooses a saved address, previews it, and lets the buyer review b
   await expect(page.getByText("88 Đồng Khởi, Phường Sài Gòn, Thành phố Hồ Chí Minh")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+/** The book of a signed-in customer; `answer` plays the shop for everything but reading the list. */
+async function openBook(page: Page, locale: "vi" | "en", list: () => MockAddress[], answer: (method: string, body: MockAddress | null) => { status: number; json?: unknown }) {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
+  await page.route("**/api/zones", (route) => route.fulfill({ json: zones }));
+  await page.route("**/api/me/addresses", (route) => route.request().method() === "GET"
+    ? route.fulfill({ json: list() }) : route.fulfill(answer(route.request().method(), route.request().postDataJSON())));
+  await page.route("**/api/me/addresses/*", (route) => route.fulfill(answer(route.request().method(), route.request().postDataJSON())));
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.goto("/account/addresses");
+}
+
+const savedAddress = (index: number, values: Partial<MockAddress> = {}): MockAddress => ({
+  id: `00000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,
+  label: null, recipient_name: "Nguyễn An", phone: "0901234567", locality: "ho-chi-minh", ward: "Phường Sài Gòn",
+  street: `${index} Lê Lợi`, is_default: index === 1, created_at: "2026-12-25T09:00:00Z", updated_at: "2026-12-25T09:00:00Z", ...values,
+});
+
+for (const [locale, words] of Object.entries({
+  vi: { edit: "Sửa", save: "Lưu địa chỉ", name: "Họ và tên người nhận", phone: "Số điện thoại", province: "Tỉnh hoặc thành phố", ward: "Phường, xã hoặc đặc khu", street: "Số nhà, tên đường", limit: "Bạn đã lưu tối đa 20 địa chỉ. Hãy xóa bớt địa chỉ cũ trước khi thêm mới." },
+  en: { edit: "Edit", save: "Save address", name: "Recipient full name", phone: "Phone number", province: "Province or city", ward: "Ward, commune or special zone", street: "House number and street", limit: "You can save up to 20 addresses. Delete an old one before adding another." },
+})) {
+  test(`the limit of the address book is told at the button (${locale})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    const book = Array.from({ length: 20 }, (_, index) => savedAddress(index + 1));
+    await openBook(page, locale as "vi" | "en", () => book, () => ({ status: 409, json: { detail: { code: "address_limit_reached" } } }));
+    await expect(page.locator(".address-card")).toHaveCount(20);
+    await page.getByLabel(words.name).fill("Nguyễn An");
+    await page.getByLabel(words.phone).fill("0901234567");
+    const province = page.getByRole("combobox", { name: words.province });
+    await province.fill("ho chi minh");
+    await province.press("Enter");
+    const ward = page.getByRole("combobox", { name: words.ward });
+    await ward.fill("sai gon");
+    await page.getByRole("option", { name: "Phường Sài Gòn", exact: true }).click();
+    await page.getByLabel(words.street).fill("21 Lê Lợi");
+    const save = page.getByRole("button", { name: words.save });
+    await save.click();
+
+    const alert = page.getByRole("alert");
+    await expect(alert).toHaveText(words.limit);
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    await expect(save).toBeInViewport();
+    await expect(page.getByLabel(words.street)).toHaveValue("21 Lê Lợi");
+    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
+  });
+}
+
+test("the address book refuses the phone that checkout refuses, and an old one can be mended", async ({ page }) => {
+  const book = [savedAddress(1, { phone: "abc" })];
+  const sent: string[] = [];
+  await openBook(page, "vi", () => book, (method, body) => {
+    sent.push(`${method} ${body?.phone}`);
+    return { status: 200, json: { ...book[0], ...body } };
+  });
+  await expect(page.locator(".address-card")).toContainText("abc");
+  await page.getByRole("button", { name: "Sửa" }).click();
+  const phone = page.getByLabel("Số điện thoại");
+  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(phone).toBeFocused();
+  await expect(phone).toHaveAccessibleDescription("Hãy nhập đúng một số điện thoại, ví dụ 0901234567. Số nước ngoài bắt đầu bằng dấu +.");
+  expect(sent).toEqual([]);
+  await phone.fill("0901 234 567");
+  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(page.getByRole("status")).toHaveText("Đã cập nhật địa chỉ.");
+  await expect(page.locator(".address-card")).toContainText("0901 234 567");
+  expect(sent).toEqual(["PUT 0901 234 567"]);
+});
+
+for (const [locale, words] of Object.entries({
+  vi: { remove: "Xóa", badge: "Mặc định", said: "Đã xóa địa chỉ, “2 Lê Lợi” giờ là địa chỉ mặc định.", plain: "Đã xóa địa chỉ khỏi sổ.", failed: "Không thể lưu địa chỉ. Hãy thử lại." },
+  en: { remove: "Delete", badge: "Default", said: "Address removed, “2 Lê Lợi” is now your default address.", plain: "Address removed from your address book.", failed: "Could not save this address. Try again." },
+})) {
+  test(`deleting the default address names the new one (${locale})`, async ({ page }) => {
+    let book = [savedAddress(1), savedAddress(2), savedAddress(3)];
+    let broken = true;
+    await openBook(page, locale as "vi" | "en", () => book, () => {
+      if (broken) return { status: 500 };
+      book = book.slice(1).map((item, index) => ({ ...item, is_default: index === 0 }));
+      return { status: 204 };
+    });
+    const cards = page.locator(".address-card");
+    const remove = async (card: number) => {
+      await cards.nth(card).getByRole("button", { name: words.remove }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: words.remove }).click();
+    };
+    await remove(0);
+    await expect(cards.first().getByRole("alert")).toHaveText(words.failed);
+    broken = false;
+    await remove(0);
+    const status = page.getByRole("status");
+    await expect(status).toHaveText(words.said);
+    await expect(status).toBeFocused();
+    await expect(status).toBeInViewport();
+    await expect(cards).toHaveCount(2);
+    await expect(cards.first()).toContainText("2 Lê Lợi");
+    await expect(cards.first()).toContainText(words.badge);
+    // The default stays when another address goes.
+    book = [book[1], book[0]];
+    await page.reload();
+    await remove(0);
+    await expect(status).toHaveText(words.plain);
+  });
+}
+
+for (const [locale, words] of Object.entries({
+  vi: { edit: "Sửa", make: "Đặt làm mặc định", tick: "Đặt làm địa chỉ mặc định", save: "Lưu thay đổi", street: "Số nhà, tên đường", badge: "Mặc định", made: "Đã cập nhật địa chỉ mặc định.", saved: "Đã cập nhật địa chỉ." },
+  en: { edit: "Edit", make: "Set as default", tick: "Set as default address", save: "Save changes", street: "House number and street", badge: "Default", made: "Default address updated.", saved: "Address updated." },
+})) {
+  test(`an open edit does not take back a new default (${locale})`, async ({ page }) => {
+    let book = [savedAddress(1), savedAddress(2)];
+    const sent: (boolean | undefined)[] = [];
+    const change = (id: string, values: Partial<MockAddress>) => {
+      if (values.is_default) book = book.map((item) => ({ ...item, is_default: false }));
+      book = book.map((item) => item.id === id ? { ...item, ...values } : item);
+      return book.find((item) => item.id === id)!;
+    };
+    await openBook(page, locale as "vi" | "en", () => book, () => ({ status: 500 }));
+    await page.route("**/api/me/addresses/*", (route) => {
+      const body = route.request().postDataJSON() as MockAddress;
+      sent.push(body.is_default);
+      return route.fulfill({ json: change(route.request().url().split("/").at(-1)!, body) });
+    });
+    await page.route("**/api/me/addresses/*/default", (route) =>
+      route.fulfill({ json: change(route.request().url().split("/").at(-2)!, { is_default: true }) }));
+    const card = (street: string) => page.locator(".address-card").filter({ hasText: street });
+    const tick = page.getByRole("checkbox", { name: words.tick });
+    const status = page.getByRole("status");
+    const save = async (street: string) => {
+      await page.getByLabel(words.street).fill(street);
+      await page.getByRole("button", { name: words.save }).click();
+      await expect(status).toHaveText(words.saved);
+    };
+
+    // The address in the form becomes the default, also after its box was ticked and unticked.
+    await card("2 Lê Lợi").getByRole("button", { name: words.edit }).click();
+    await tick.check();
+    await tick.uncheck();
+    await card("2 Lê Lợi").getByRole("button", { name: words.make }).click();
+    await expect(status).toHaveText(words.made);
+    await expect(tick).toBeChecked();
+    await save("7 Hàng Bài");
+    await expect(card("7 Hàng Bài").getByText(words.badge, { exact: true })).toBeVisible();
+
+    // The address in the form was the default until another one became it.
+    await card("7 Hàng Bài").getByRole("button", { name: words.edit }).click();
+    await expect(tick).toBeChecked();
+    await card("1 Lê Lợi").getByRole("button", { name: words.make }).click();
+    await expect(status).toHaveText(words.made);
+    await expect(tick).not.toBeChecked();
+    await save("8 Hàng Bài");
+    await expect(card("1 Lê Lợi").getByText(words.badge, { exact: true })).toBeVisible();
+    expect(sent).toEqual([undefined, undefined]);
+
+    // Unticked on purpose: no default is left.
+    await card("1 Lê Lợi").getByRole("button", { name: words.edit }).click();
+    await tick.uncheck();
+    await save("9 Hàng Bài");
+    await expect(page.locator(".address-badge")).toHaveCount(0);
+    expect(sent).toEqual([undefined, undefined, false]);
+  });
+}

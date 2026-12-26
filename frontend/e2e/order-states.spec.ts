@@ -396,13 +396,27 @@ for (const locale of locales) test(`only a signed-in customer gets the way back 
   }
 });
 
-for (const locale of locales) test(`a home delivery names its address and phone on both order pages in ${locale}`, async ({ page }) => {
-  const delivery = { address: "12 Lê Lợi, Phường Sài Gòn, Thành phố Hồ Chí Minh", phone: "0900 000 000" };
-  const to = `${locale === "vi" ? "Giao đến" : "Deliver to"}: ${delivery.address} · `;
+for (const locale of locales) test(`a home delivery names its recipient, address and phone on both order pages in ${locale}`, async ({ page }) => {
+  const delivery = { name: "Trần Bình", address: "12 Lê Lợi, Phường Sài Gòn, Thành phố Hồ Chí Minh", phone: "0900 000 000" };
+  const to = `${locale === "vi" ? "Giao đến" : "Deliver to"}: `;
   await open(page, locale, `/orders/${id}`, { ...customerOrder, delivery });
-  await expect(page.getByText(`${to}${delivery.phone}`)).toBeVisible();
+  await expect(page.getByText(`${to}${delivery.name} · ${delivery.address} · ${delivery.phone}`)).toBeVisible();
   await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, delivery });
-  await expect(page.getByText(`${to}${locale === "vi" ? "Điện thoại" : "Phone"}: ${delivery.phone}`)).toBeVisible();
+  await expect(page.getByText(`${to}${delivery.address} · ${locale === "vi" ? "Điện thoại" : "Phone"}: ${delivery.phone}`)).toBeVisible();
+});
+
+for (const locale of locales) test(`the cash notice says where the expected day stands in ${locale}`, async ({ page }) => {
+  const vi = locale === "vi";
+  const due = { method: "cash_delivery", state: "cash_due", amount_minor: 850000, currency: "VND" };
+  const parcel = { id: "parcel", store_id: 1, status: "preparing", promised_on: "2026-12-24", tracking: null, cash_delivery_attempts: 0 };
+  const notice = page.locator(".notice[data-tone=info]");
+  await open(page, locale, `/orders/${id}`, { ...customerOrder, cash: due, shipments: [parcel] });
+  await expect(notice).toContainText(vi ? "Ngày dự kiến giao nằm ở mục Giao hàng bên dưới." : "The expected day is under Shipments below.");
+  await expect(page.getByRole("heading", { name: vi ? "Giao hàng" : "Shipments", exact: true })).toBeVisible();
+  // After checkout the page shows no parcel, only the link to the order.
+  await page.goto(`/orders/${id}/result`);
+  await expect(notice).toContainText(vi ? "Ngày dự kiến giao có trong chi tiết đơn hàng." : "The expected day is in the order details.");
+  await expect(page.getByRole("link", { name: vi ? "Xem chi tiết đơn hàng" : "View order details" })).toBeVisible();
 });
 
 for (const locale of locales) test(`the headline says what became of a delivery that failed in ${locale}`, async ({ page }) => {
