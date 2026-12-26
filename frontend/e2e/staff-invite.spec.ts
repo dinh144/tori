@@ -24,6 +24,8 @@ test("a person is invited, works, and is signed out by a lock", async ({ page, b
   await panel.getByLabel("Lý do").press("Enter");
   const link = await panel.getByLabel("Liên kết mời").inputValue();
   await expect(panel.getByRole("button", { name: `Rút lời mời của ${email}` })).toBeVisible();
+  const store = await panel.getByLabel("Cửa hàng").getByRole("option").nth(1).textContent();
+  await expect(panel.getByRole("listitem").filter({ hasText: email })).toContainText(`Nhân viên · ${store} · hết hạn`);
   await shot(page, "invite");
 
   const context = await browser.newContext({ ...info.project.use, baseURL });
