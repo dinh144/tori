@@ -27,7 +27,9 @@ const copy = {
     save: "Lưu thay đổi", publish: "Cho trợ lý dùng", stop: "Ngừng dùng", keep: "Lưu nháp", saved: "Đã lưu.",
     waiting: "Đã lưu nháp. Câu hỏi của khách vẫn chờ tới khi trợ lý được dùng câu trả lời.",
     conflict: "Có người vừa sửa câu này. Tải lại trang rồi sửa tiếp.",
-    own_words: "Câu này giống câu của khách. Hãy viết lại bằng lời của bạn.",
+    own_words: "Có chỗ lặp lại câu của khách. Hãy viết tên, câu trả lời và câu hỏi bằng lời của bạn.",
+    older: "Xem câu cũ hơn", newest: "Về câu mới nhất",
+    dropAll: (count: number) => `Bỏ qua cả ${count} câu đang hiện`, dropHelp: "Các câu này rời danh sách và không lấy lại được. Hãy dạy trợ lý những câu cần giữ trước.",
     answer_not_published: "Trợ lý chưa được dùng câu trả lời này. Hãy cho trợ lý dùng trước, rồi tải lại trang và nối câu hỏi.",
   },
   en: {
@@ -45,7 +47,9 @@ const copy = {
     save: "Save changes", publish: "Let the assistant use it", stop: "Stop using", keep: "Save draft", saved: "Saved.",
     waiting: "Draft saved. The visitor's question waits until the assistant may use the answer.",
     conflict: "Someone has just changed this answer. Reload the page before you go on.",
-    own_words: "This repeats the visitor's question. Write it in your own words.",
+    own_words: "Some of this repeats a visitor's words. Write the name, the answer and the questions in your own words.",
+    older: "Show older questions", newest: "Back to the newest",
+    dropAll: (count: number) => `Dismiss all ${count} questions shown`, dropHelp: "They leave the list and cannot be brought back. Teach the assistant the ones you need first.",
     answer_not_published: "The assistant may not use this answer yet. Let it use the answer first, then reload the page and link the question.",
   },
 };
@@ -136,29 +140,34 @@ function Entry({ locale, summary, used, onSaved }: { locale: Locale; summary: Su
 /** What visitors got no good answer to, and everything the shop has told the assistant. */
 export function StaffKnowledge({ locale }: { locale: Locale }) {
   const text = copy[locale];
-  const gaps = useAdminData<Gap[]>(`${root}/gaps`);
+  const [before, setBefore] = useState<number>();
+  const [version, setVersion] = useState(0);
+  const gaps = useAdminData<Gap[]>(`${root}/gaps?${before ? `before=${before}&` : ""}v=${version}`);
   const answers = useAdminData<Summary[]>(`${root}/answers`);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<{ id: number; why: Problem }>();
+  const [sending, setSending] = useState(false);
+  const busy = sending || gaps.refreshing;
+  const [failed, setFailed] = useState<{ id?: number; why: Problem }>();
   const [wanted, setWanted] = useState("");
   const all = answers.data ?? [];
   const used = all.map(({ key }) => key);
   const found = all.filter(({ title_vi }) => plain(wanted).split(/\s+/).every((word) => plain(title_vi).includes(word)));
 
-  const done = (id: number) => gaps.setData((gaps.data ?? []).filter((gap) => gap.id !== id));
+  // Older questions move up when some leave the page.
+  const done = () => setVersion(version + 1);
   const saved = ({ key, title_vi, published }: Answer) => answers.setData([...all.filter((one) => one.key !== key), { key, title_vi, published }]
     .sort((left, right) => left.title_vi.localeCompare(right.title_vi, "vi")));
 
-  async function resolve(id: number, answer: string | null, question: string | null = null) {
-    setBusy(true);
+  /** id: the question it is about, or none when it is about all that are shown. */
+  async function send(body: object, id?: number) {
+    setSending(true);
     setFailed(undefined);
     try {
-      await request(`${root}/gaps/${id}`, { method: "POST", body: JSON.stringify({ answer, question }) });
-      done(id);
+      await request(`${root}/gaps${id === undefined ? "" : `/${id}`}`, { method: "POST", body: JSON.stringify(body) });
+      done();
     } catch (error) {
       setFailed({ id, why: problem(error) });
     } finally {
-      setBusy(false);
+      setSending(false);
     }
   }
 
@@ -170,7 +179,7 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
       <h2 id="gaps">{text.gaps}</h2>
       <p>{text.gapsHelp}</p>
       {!gaps.data && !gaps.error && <p role="status">{text.loading}</p>}
-      {gaps.data?.length === 0 && <p>{text.none}</p>}
+      {gaps.data?.length === 0 && !before && <p>{text.none}</p>}
       {answers.data && gaps.data?.map((gap) => <article key={gap.id} className="admin-panel">
         <h3>{gap.question}</h3>
         <small>{text.reasons[gap.reason] ?? gap.reason}, {new Date(gap.at).toLocaleString(locale, { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}</small>
@@ -181,7 +190,7 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
         <form className="staff-actions" onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
-          void resolve(gap.id, String(fields.get("answer")), String(fields.get("question")));
+          void send({ answer: String(fields.get("answer")), question: String(fields.get("question")) }, gap.id);
         }}>
           <label>{text.means}<NativeSelect name="answer" required defaultValue={gap.closest ?? ""}>
             <NativeSelectOption value="" disabled>{text.choose}</NativeSelectOption>
@@ -189,14 +198,23 @@ export function StaffKnowledge({ locale }: { locale: Locale }) {
           </NativeSelect></label>
           <label>{text.own}<Input name="question" required maxLength={640} aria-describedby={`own-${gap.id}`} /></label>
           <Button type="submit" disabled={busy}>{text.teach}</Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => void resolve(gap.id, null)}>{text.drop}</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void send({}, gap.id)}>{text.drop}</Button>
         </form>
         <small id={`own-${gap.id}`}>{text.ownHelp}</small>
         {failed?.id === gap.id && <p role="alert">{text[failed.why]}</p>}
         <details><summary>{text.write}</summary>
-          <AnswerForm locale={locale} used={used} gap={gap.id} onSaved={(answer) => { saved(answer); if (answer.published) done(gap.id); }} />
+          <AnswerForm locale={locale} used={used} gap={gap.id} onSaved={(answer) => { saved(answer); if (answer.published) done(); }} />
         </details>
       </article>)}
+      {gaps.data && (before || gaps.data.length === 50) && <div className="staff-actions">
+        {before && <Button variant="outline" onClick={() => setBefore(undefined)}>{text.newest}</Button>}
+        {gaps.data.length === 50 && <Button variant="outline" onClick={() => setBefore(gaps.data!.at(-1)!.id)}>{text.older}</Button>}
+      </div>}
+      {gaps.data && gaps.data.length > 1 && <details key={`${before}-${version}`}><summary>{text.dropAll(gaps.data.length)}</summary>
+        <p>{text.dropHelp}</p>
+        <Button variant="outline" disabled={busy} onClick={() => void send({ dismiss: gaps.data!.map(({ id }) => id) })}>{text.drop}</Button>
+        {failed && failed.id === undefined && <p role="alert">{text[failed.why]}</p>}
+      </details>}
     </section>
 
     <section aria-labelledby="answers">

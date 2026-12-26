@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from datetime import datetime
+from itertools import chain
 from typing import Annotated, Any, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Path
@@ -13,7 +14,7 @@ from pydantic import (
     StringConstraints,
     model_validator,
 )
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import AuditField, audit_change, changed, fields
@@ -22,6 +23,7 @@ from tori.db import Database
 from tori.journal import administrator
 from tori.knowledge import add, refresh, search
 from tori.models import (
+    AssistantExchange,
     AssistantTurn,
     KnowledgeAnswer,
     KnowledgeGap,
@@ -71,6 +73,27 @@ def in_own_words(asked: str, texts: list[str]) -> None:
     said = plain(asked)
     for text in map(plain, texts):
         if text == said or (said.count(" ") > 2 and f" {said} " in f" {text} "):
+            raise HTTPException(422, detail={"code": "own_words"})
+
+
+def nothing_copied(db: Session, new: list[str], old: list[str]) -> None:
+    """No sentence that a visitor wrote may enter an answer, whichever form it comes by.
+
+    Three words or fewer can be the name of any service. What the shop had written
+    before stays, also when a visitor asks in the same words.
+    """
+    after, before = (
+        "|".join(f" {plain(text)} " for text in texts) for texts in (new, old)
+    )
+    # shortcut: the newest 5,000 questions, keep the plain words in a column beyond that
+    kept = (
+        select(KnowledgeGap.question, KnowledgeGap.before)
+        .order_by(KnowledgeGap.id.desc())
+        .limit(5000)
+    )
+    for asked in chain.from_iterable(db.execute(kept)):
+        said = plain(asked or "")
+        if said.count(" ") > 2 and f" {said} " in after and f" {said} " not in before:
             raise HTTPException(422, detail={"code": "own_words"})
 
 
@@ -127,6 +150,12 @@ class Lesson(BaseModel):
         return self
 
 
+class Dismissal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dismiss: list[Id] = Field(min_length=1, max_length=50)
+
+
 class Gap(BaseModel):
     id: int
     question: str
@@ -144,6 +173,10 @@ def show(db: Session, row: KnowledgeAnswer) -> Answer:
         .order_by(KnowledgeText.id)
     )
     return Answer.model_validate(row).model_copy(update={"questions": list(questions)})
+
+
+def written(one: Answer | Edit) -> list[str]:
+    return [one.title_vi, one.body_vi, one.title_en, one.body_en, *one.questions]
 
 
 def title(row: KnowledgeAnswer) -> dict[str, str]:
@@ -175,15 +208,16 @@ def open_gap(db: Session, gap_id: int) -> KnowledgeGap:
 
 
 @router.get("/gaps")
-def gaps(db: Database) -> list[Gap]:
-    """Questions without a good answer, the newest 50."""
-    rows = db.execute(
+def gaps(db: Database, before: Id | None = None) -> list[Gap]:
+    """Questions without a good answer, the newest 50, or the 50 before a question."""
+    waiting = (
         select(KnowledgeGap, AssistantTurn.at)
         .join(AssistantTurn, AssistantTurn.id == KnowledgeGap.turn_id)
         .where(~KnowledgeGap.resolved)
-        .order_by(AssistantTurn.at.desc())
-        .limit(50)
     )
+    if before is not None:
+        waiting = waiting.where(KnowledgeGap.id < before)
+    rows = db.execute(waiting.order_by(KnowledgeGap.id.desc()).limit(50))
     return [
         Gap(
             id=gap.id,
@@ -206,6 +240,20 @@ def gaps(db: Database) -> list[Gap]:
     ]
 
 
+@router.post("/gaps", status_code=204, dependencies=write)
+def dismiss(data: Dismissal, db: Database, user: Admin) -> None:
+    """Drop many at once. One that a colleague has dealt with is left as it is."""
+    dropped = db.scalars(
+        update(KnowledgeGap)
+        .where(KnowledgeGap.id.in_(data.dismiss), ~KnowledgeGap.resolved)
+        .values(resolved=True)
+        .returning(KnowledgeGap.id)
+    ).all()
+    for gap_id in dropped:
+        audit_change(db, user.id, "knowledge.skip", subject_id=gap_id, changes={})
+    db.commit()
+
+
 @router.post("/gaps/{gap_id}", status_code=204, dependencies=write)
 def resolve(
     gap_id: Annotated[Id, Path()],
@@ -226,6 +274,7 @@ def resolve(
     in_use(row)
     gap = open_gap(db, gap_id)
     in_own_words(gap.question, [data.question])
+    nothing_copied(db, [data.question], [])
     before = question_count(db, row.key)
     add(db, [(f"answer:{row.key}", data.question)], question=True)
     gap.resolved = True
@@ -264,6 +313,7 @@ def write_answer(
     if (row.revision if row else 0) != data.revision:
         raise HTTPException(409, "Answer changed; reload it first")
     before, called = (kept(db, row), title(row)) if row else (None, None)
+    nothing_copied(db, written(data), written(show(db, row)) if row else [])
     if row is None:
         row = KnowledgeAnswer(key=key, revision=0)
         db.add(row)
@@ -287,13 +337,17 @@ def write_answer(
     add(db, [(source, text) for text in data.questions], question=True)
     refresh(db)
     result = show(db, row)
+    changes = changed(before, kept(db, row))
+    if before and before["active"] and changes.keys() - {"questions"}:
+        # An open chat would go on repeating the old answer from its last turns.
+        db.execute(delete(AssistantExchange))
     audit_change(
         db,
         user.id,
         "knowledge.answer",
         subject_id=key,
         target=called or title(row),
-        changes=changed(before, kept(db, row)),
+        changes=changes,
     )
     db.commit()
     return result

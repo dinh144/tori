@@ -4,6 +4,7 @@ import json
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import test_checkout
@@ -380,6 +381,132 @@ def test_a_lesson_keeps_no_sentence_of_the_customer_and_the_account_takes_it_alo
         (user_id,) = set(db.scalars(select(KnowledgeGap.user_id)))
         erase(db, db.get_one(User, user_id), [], [])
     assert holding() == []
+
+
+def test_no_part_of_an_answer_repeats_a_sentence_of_the_customer(
+    checkout_data: Data, admin: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = checkout_data
+    path = "/api/admin/knowledge/answers/gift"
+    first, asked = "Mình là Trần Mẫu Thử", "Gói quà ghi tặng Lê Thử Nghiệm được không"
+    use_server(monkeypatch, Server([["Chào bạn."], ["Tori chưa công bố."]]))
+    ask(client, first)
+    ask(client, asked)
+    (gap,) = gaps(admin)
+    assert (gap["before"], gap["question"]) == (first, asked)
+
+    def refused(change: dict[str, object]) -> bool:
+        sent = admin.put(path, headers=headers, json=answer(**change))
+        return (sent.status_code, sent.json().get("detail")) == (
+            422,
+            {"code": "own_words"},
+        )
+
+    # With the question named, as a draft, and in a form that names none.
+    for how in ({"gaps": [gap["id"]]}, {"published": False}, {}):
+        for name in ("title_vi", "body_vi", "title_en", "body_en"):
+            for said in (
+                asked,
+                "goi  qua, ghi tang LE THU NGHIEM - duoc khong?",
+                first,
+            ):
+                assert refused({name: f"Hỏi: {said}!", **how}), (name, said, how)
+        assert refused({"questions": [asked], **how})
+    assert admin.get(path).status_code == 404
+
+    # Three words can be the name of any service, so a title may be the same.
+    use_server(monkeypatch, Server([["Tori chưa công bố."]]))
+    ask(client, "gói quà")
+    short = gaps(admin)[0]
+    assert short["question"] == "gói quà"
+    saved = admin.put(path, headers=headers, json=answer(gaps=[short["id"]]))
+    assert saved.status_code == 200, saved.text
+
+    # A visitor who asks in the shop's own words does not lock the answer.
+    use_server(monkeypatch, Server([["Tori chưa công bố."]]))
+    ask(client, "Tori gói quà miễn phí")
+    again = answer(revision=1, title_vi="Gói quà tặng")
+    assert admin.put(path, headers=headers, json=again).status_code == 200
+
+
+def test_an_open_chat_forgets_an_answer_that_is_changed_or_withdrawn(
+    checkout_data: Data, admin: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = checkout_data
+    path = "/api/admin/knowledge/answers/helmet"
+    said = "Tori cho mượn mũ khi thử xe."
+    lent = answer(title_vi="Mượn mũ", body_vi=said, questions=["có mũ không"])
+    admin.put(path, headers=headers, json=lent)
+
+    def sent_after(change: dict[str, object]) -> str:
+        """What the model is sent for the next question of a talk that heard it."""
+        use_server(monkeypatch, Server([[said]]))
+        ask(client, "thử xe có mũ không")
+        saved = admin.put(path, headers=headers, json=lent | change)
+        assert saved.status_code == 200, saved.text
+        server = Server([["Bạn xem trang Cửa hàng nhé."]])
+        use_server(monkeypatch, server)
+        ask(client, "vậy mình khỏi mang theo nhé")
+        return json.dumps(server.requests[0]["messages"], ensure_ascii=False)
+
+    # Another way of asking changes nothing that was said.
+    more: dict[str, object] = {"questions": ["mượn mũ được không"], "revision": 1}
+    assert "thử xe có mũ không" in sent_after(more)
+    new: dict[str, object] = {"body_vi": "Bạn tự mang mũ nhé.", "revision": 2}
+    assert said not in sent_after(new)
+    admin.put(path, headers=headers, json=lent | {"revision": 3})
+    assert said not in sent_after({"published": False, "revision": 4})
+
+
+def test_staff_page_through_the_questions_and_drop_a_page_at_once(
+    checkout_data: Data, admin: TestClient
+) -> None:
+    with Session(database_engine()) as db, db.begin():
+        for number in range(52):
+            turn = AssistantTurn(
+                id=uuid4(),
+                mode="fallback",
+                tools=[],
+                stops=[],
+                milliseconds=1,
+                nanodollars=0,
+            )
+            db.add(turn)
+            db.flush()
+            db.add(
+                KnowledgeGap(
+                    turn_id=turn.id,
+                    question=f"câu số {number}",
+                    answer="",
+                    reason="fallback",
+                )
+            )
+            db.flush()
+    base = "/api/admin/knowledge/gaps"
+    shown = gaps(admin)
+    assert [gap["question"] for gap in shown] == [
+        f"câu số {number}" for number in range(51, 1, -1)
+    ]
+    older = admin.get(base, params={"before": shown[-1]["id"]}).json()
+    assert [gap["question"] for gap in older] == ["câu số 1", "câu số 0"]
+
+    ids = [gap["id"] for gap in shown]
+    # A colleague has dealt with one of them in the meantime.
+    admin.post(f"{base}/{ids[0]}", headers=headers, json={})
+    dropped = admin.post(base, headers=headers, json={"dismiss": ids})
+    assert dropped.status_code == 204, dropped.text
+    assert gaps(admin) == older
+    with Session(database_engine()) as db:
+        logged = db.scalars(
+            select(AdminAuditEvent.subject_id).where(
+                AdminAuditEvent.action == "knowledge.skip",
+                AdminAuditEvent.subject_id.in_(map(str, ids)),
+            )
+        ).all()
+    assert sorted(map(str, logged)) == sorted(map(str, ids))
+    for wrong in ([], [0], [2**63], [1] * 51):
+        sent = admin.post(base, headers=headers, json={"dismiss": wrong})
+        assert sent.status_code == 422
 
 
 def test_a_question_waits_until_its_answer_is_in_use(

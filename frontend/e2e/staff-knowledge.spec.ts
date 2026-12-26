@@ -41,8 +41,15 @@ test("staff teach the assistant, and the next visitor is answered", async ({ pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("desk.png"), fullPage: true });
   await gap.getByRole("button", { name: "Cho trợ lý dùng" }).click();
-  await expect(gap.getByRole("alert")).toHaveText("Câu này giống câu của khách. Hãy viết lại bằng lời của bạn.");
+  await expect(gap.getByRole("alert")).toHaveText("Có chỗ lặp lại câu của khách. Hãy viết tên, câu trả lời và câu hỏi bằng lời của bạn.");
   await gap.getByLabel("Khách hay hỏi thế nào").fill(taught);
+  // The name of an answer is no place for the visitor's sentence either.
+  await gap.getByLabel("Tên câu trả lời", { exact: true }).fill(question);
+  const refused = page.waitForResponse((response) => response.request().method() === "PUT");
+  await gap.getByRole("button", { name: "Cho trợ lý dùng" }).click();
+  expect((await refused).status()).toBe(422);
+  await expect(gap.getByRole("alert")).toBeVisible();
+  await gap.getByLabel("Tên câu trả lời", { exact: true }).fill(`Mượn xe chụp ảnh ${word}`);
   await gap.getByRole("button", { name: "Cho trợ lý dùng" }).click();
   await expect(gap).toHaveCount(0);
 
@@ -50,7 +57,7 @@ test("staff teach the assistant, and the next visitor is answered", async ({ pag
   await second.getByLabel("Câu này hỏi về").selectOption({ label: `Mượn xe chụp ảnh ${word}` });
   await second.getByLabel("Viết lại câu hỏi bằng lời của bạn").fill(odd);
   await second.getByRole("button", { name: "Dạy trợ lý" }).press("Enter");
-  await expect(second.getByRole("alert")).toHaveText("Câu này giống câu của khách. Hãy viết lại bằng lời của bạn.");
+  await expect(second.getByRole("alert")).toHaveText("Có chỗ lặp lại câu của khách. Hãy viết tên, câu trả lời và câu hỏi bằng lời của bạn.");
   await second.getByLabel("Viết lại câu hỏi bằng lời của bạn").fill(other);
   await second.getByRole("button", { name: "Dạy trợ lý" }).press("Enter");
   await expect(second).toHaveCount(0);
@@ -103,7 +110,7 @@ for (const [locale, copy] of [
 ] as const) test(`a question waits until its answer is in use (${locale})`, async ({ page, baseURL }, info) => {
   await signIn(page, baseURL!);
   await page.addInitScript((chosen) => localStorage.setItem("tori-locale", chosen), locale);
-  await page.route("**/api/admin/knowledge/gaps", (route) => route.fulfill({ json: [
+  await page.route(/\/api\/admin\/knowledge\/gaps\?/, (route) => route.fulfill({ json: [
     { id: 1, question: "gói quà được ko", before: null, answer: "", reason: "fallback", at: "2026-12-26T02:00:00Z", closest: null },
   ] }));
   await page.route("**/api/admin/knowledge/answers", (route) => route.fulfill({ json: [
@@ -138,4 +145,39 @@ for (const [locale, copy] of [
   expect(written).toMatchObject({ published: false, gaps: [] });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("waiting.png"), fullPage: true });
+});
+
+for (const [locale, copy] of [
+  ["vi", { older: "Xem câu cũ hơn", newest: "Về câu mới nhất", all: "Bỏ qua cả 50 câu đang hiện", drop: "Bỏ qua" }],
+  ["en", { older: "Show older questions", newest: "Back to the newest", all: "Dismiss all 50 questions shown", drop: "Dismiss" }],
+] as const) test(`a flood of questions hides none (${locale})`, async ({ page, baseURL }, info) => {
+  await signIn(page, baseURL!);
+  await page.addInitScript((chosen) => localStorage.setItem("tori-locale", chosen), locale);
+  let waiting = Array.from({ length: 51 }, (_, at) => ({ id: 51 - at, question: `câu số ${51 - at}`, before: null, answer: "", reason: "fallback", at: "2026-12-26T02:00:00Z", closest: null }));
+  await page.route(/\/api\/admin\/knowledge\/gaps(\?|$)/, (route) => {
+    if (route.request().method() === "POST") {
+      const { dismiss } = route.request().postDataJSON() as { dismiss: number[] };
+      waiting = waiting.filter(({ id }) => !dismiss.includes(id));
+      return route.fulfill({ status: 204 });
+    }
+    const before = Number(new URL(route.request().url()).searchParams.get("before") ?? 99);
+    return route.fulfill({ json: waiting.filter(({ id }) => id < before).slice(0, 50) });
+  });
+  await page.goto("/admin/knowledge");
+  const shown = page.getByRole("article");
+  await expect(shown).toHaveCount(50);
+  await page.getByRole("button", { name: copy.older }).click();
+  await expect(shown).toHaveCount(1);
+  await expect(shown).toContainText("câu số 1");
+  await page.getByRole("button", { name: copy.newest }).click();
+  await expect(shown).toHaveCount(50);
+  // Two steps, for the questions do not come back.
+  const all = page.locator("details").filter({ has: page.locator("summary", { hasText: copy.all }) });
+  await all.locator("summary").press("Enter");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await all.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("flood.png") });
+  await all.getByRole("button", { name: copy.drop }).press("Enter");
+  await expect(shown).toHaveCount(1);
+  await expect(shown).toContainText("câu số 1");
 });

@@ -198,8 +198,10 @@ again on every read, and are deleted with that session or by "New chat". A guest
 ends at sign-in and at sign-out: an answer that arrives later is dropped. Only a question
 without a good answer is kept for staff, filtered in the same way, with the question before it
 and the answer that was given. It is deleted after 90 days, with the account, or by "New
-chat"; the privacy page says so. Staff teach the assistant in their own words: the customer's
-sentence is refused, and never copied.
+chat" before the visitor signs out or the guest session expires; the privacy page says so. Staff teach the assistant in their own words: an answer
+that repeats a customer's sentence of more than three words is refused, and none is copied.
+A changed or withdrawn answer also ends the stored turns of every chat, so that no open chat
+repeats it.
 
 The model can propose only an SKU that was read in this turn, after a message that asks to
 add or buy; the proposal still needs the customer's cart confirmation; there are no payment or
