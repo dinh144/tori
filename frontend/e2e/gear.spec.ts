@@ -243,4 +243,6 @@ test("the words about a price leave with the text they are about", async ({ page
   await open(/^Filters/);
   await expect(filters.getByRole("textbox", { name: "Minimum price (USD)" })).toHaveValue("");
   await expect(unread).toHaveCount(0);
+  // The list may still be loading: let its route finish before the page closes.
+  await page.unrouteAll({ behavior: "wait" });
 });

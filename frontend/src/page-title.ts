@@ -18,6 +18,7 @@ const names: Record<string, Record<Locale, string>> = {
   journal: { vi: "Nhật ký", en: "Journal" },
   me: { vi: "Xe của tôi", en: "My bikes" },
   orders: { vi: "Đơn hàng", en: "Order" },
+  search: { vi: "Tìm sản phẩm", en: "Find products" },
   support: { vi: "Hỗ trợ", en: "Support" },
   "test-ride": { vi: "Đặt lịch thử xe", en: "Book a test ride" },
 };

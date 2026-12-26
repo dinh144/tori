@@ -97,7 +97,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(error).toMatchObject({ border: "1px", sign: true });
     await page.goto("/account/forgot");
     await page.getByLabel("Địa chỉ email").fill("an@example.test");
-    await page.locator("form button").click();
+    await page.locator("main form button").click();
     const info = await look("status");
     expect(info).toMatchObject({ border: "1px", sign: true });
     expect(info.tone).not.toBe(error.tone);
