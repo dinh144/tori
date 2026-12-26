@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { formatPrice, shopRequest } from "./api";
+import { formatPrice, rewardNumber, shopRequest } from "./api";
 import type { Locale } from "./api";
-import { PersonalOffer, type OffersState } from "./point-offers";
+import { extraPart } from "./lazy-page";
+import type { OffersState } from "./point-offers";
+
+const PersonalOffer = extraPart(async () => (await import("./personal-offer")).PersonalOffer);
 
 export type RewardTerms = { earn_vnd: number; redeem_vnd: number; min_points: number; max_percent: number; max_vnd: number; expires_days: number };
 export type Wallet = {
@@ -25,10 +28,6 @@ const offerKinds: Partial<typeof kinds> = {
   earn: ["Điểm từ ưu đãi cá nhân", "Points from a personal offer"],
   reverse: ["Thu lại điểm ưu đãi do trả hàng", "Offer points taken back after a return"],
 };
-
-export function rewardNumber(value: number, locale: Locale) {
-  return new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US").format(value);
-}
 
 function day(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));

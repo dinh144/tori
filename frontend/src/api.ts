@@ -203,3 +203,7 @@ export function priceText(vnd: number | null, usdMinor: number | null, converted
   if (vnd === null) return locale === "vi" ? "Giá chưa xác minh" : "Price unverified";
   return locale === "vi" ? "Chưa có giá USD." : "USD pricing is unavailable.";
 }
+
+export function rewardNumber(value: number, locale: Locale) {
+  return new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US").format(value);
+}

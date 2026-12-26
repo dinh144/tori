@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
-import { formatPrice, type Locale } from "./api";
+import { formatPrice, type Locale, rewardNumber } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { ConfirmButton } from "./confirm-button";
-import { rewardNumber, type Wallet } from "./rewards";
+import { type Wallet } from "./rewards";
 import { request, RequestError, requestError, useAdminData } from "./staff-request";
-import type { TradeIn } from "./trade-in";
+import type { TradeIn } from "./trade-in-note";
 
 /** One action at a time, its result in words, and the sign-in page once the session has ended. */
 function useAction(locale: Locale) {

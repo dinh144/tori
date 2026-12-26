@@ -24,3 +24,14 @@ export function SignInToBuy({ locale }: { locale: Locale }) {
     ? "Cửa hàng hiện chưa nhận thẻ. Để mua hàng, hãy đăng nhập rồi trả tiền mặt khi nhận. Giỏ hàng được giữ nguyên."
     : "The shop does not take cards at the moment. To buy, sign in and pay cash when you receive the order. Your cart is kept."} <SignIn locale={locale} /></p>;
 }
+
+/** Whether customers can choose bank transfer now; false until the shop answers. */
+export function useBankOffered() {
+  const [offered, setOffered] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void shopRequest<PaymentMethods>("/checkout/payment-methods").then((shop) => { if (active) setOffered(shop.bank_transfer); }, () => undefined);
+    return () => { active = false; };
+  }, []);
+  return offered;
+}

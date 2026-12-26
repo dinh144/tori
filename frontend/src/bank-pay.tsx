@@ -3,7 +3,6 @@ import { QRCodeSVG } from "qrcode.react";
 import { formatPrice, shopRequest } from "./api";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
-import type { PaymentMethods } from "./sign-in-to-buy";
 
 export interface BankPayment {
   state: "pending" | "captured" | "closed" | "reversal_due";
@@ -19,17 +18,6 @@ const outcomes: Record<string, { vi: string; en: string }> = {
   second: { vi: "đơn đã được trả tiền trước đó", en: "the order was already paid" },
   not_kept: { vi: "hàng hoặc lịch hẹn không còn", en: "the items or the appointment are gone" },
 };
-
-/** Whether customers can choose bank transfer now; false until the shop answers. */
-export function useBankOffered() {
-  const [offered, setOffered] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void shopRequest<PaymentMethods>("/checkout/payment-methods").then((shop) => { if (active) setOffered(shop.bank_transfer); }, () => undefined);
-    return () => { active = false; };
-  }, []);
-  return offered;
-}
 
 const testOnly = {
   vi: "Chế độ thử: đây không phải tài khoản nhận tiền thật. Đừng chuyển tiền thật.",

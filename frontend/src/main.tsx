@@ -19,7 +19,7 @@ import { WheelTop } from "./wheel-top";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
 import "./assistant.css";
 import { ProductReviews } from "./reviews";
-import { Bikes, PartViewer } from "./handover";
+import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
 import { lazyPage, PageBoundary, PageFailed, ReloadOrHome } from "./lazy-page";
@@ -60,6 +60,7 @@ const WorkshopBooking = lazyPage(async () => (await import("./workshop")).Worksh
 const TestRide = lazyPage(async () => (await import("./workshop")).TestRide);
 const CheckoutPage = lazyPage(async () => (await import("./checkout")).CheckoutPage);
 const CustomerOrder = lazyPage(async () => (await import("./customer-order")).CustomerOrder);
+const Bikes = lazyPage(async () => (await import("./my-bikes")).Bikes);
 const FitFinder = lazyPage(async () => (await import("./fit")).FitFinder);
 const Stores = lazyPage(async () => (await import("./stores")).Stores);
 const JournalList = lazyPage(async () => (await import("./journal-list")).JournalList);

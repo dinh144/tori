@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from "react";
-import type { Locale } from "./api";
+import { rewardNumber, type Locale } from "./api";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { priceIn, PriceInput } from "./price-input";
-import { rewardNumber } from "./rewards";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
 import { Loading, WaitButton } from "./states";

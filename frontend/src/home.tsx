@@ -12,7 +12,7 @@ import { NameLoop } from "./name-loop";
 import { RateCredit, servicePrice } from "./rate-credit";
 import { Turntable, type TurntableHandle } from "./turntable";
 import { Tyre, type TyreHandle } from "./tyre";
-import { PersonalHome } from "./suggestions";
+import { PersonalHome } from "./personal-home";
 import { storeName, useStores } from "./use-stores";
 import { sizeRange } from "./variant-choices";
 import "./home.css";

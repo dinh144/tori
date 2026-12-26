@@ -1,7 +1,6 @@
 import { Support } from "./support";
 import { StaffAudit } from "./staff-audit";
 import { StaffDeletions } from "./staff-deletions";
-import { StaffRefunds } from "./staff-refunds";
 import { StaffReturns } from "./staff-returns";
 import { AdminJournalEditor } from "./admin-journal-editor";
 import { AdminJournalList } from "./admin-journal-list";
@@ -50,6 +49,7 @@ const AdminPointOffers = lazyPage(async () => (await import("./admin-point-offer
 const AdminPrices = lazyPage(async () => (await import("./admin-prices")).AdminPrices);
 const CounterReceipt = lazyPage(async () => (await import("./counter-receipt")).CounterReceipt);
 const CounterSales = lazyPage(async () => (await import("./counter")).CounterSales);
+const StaffRefunds = lazyPage(async () => (await import("./staff-refunds")).StaffRefunds);
 const StaffForecast = lazyPage(async () => (await import("./staff-forecast")).StaffForecast);
 
 type Profile = { email: string; role: string };
@@ -371,7 +371,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/users" element={profile.role === "admin" ? <StaffUsers locale={locale} email={profile.email} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/account-deletions" element={profile.role === "admin" ? <StaffDeletions locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/returns" element={<StaffReturns locale={locale} />} />
-          <Route path="/admin/refunds" element={profile.role === "admin" ? <StaffRefunds locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/refunds" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/refunds"><StaffRefunds locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/reviews" element={profile.role === "admin" ? <AllReviews locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/revenue" element={profile.role === "admin" ? <StaffRevenue locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/forecast" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/forecast"><StaffForecast locale={locale} kinds={kinds} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />

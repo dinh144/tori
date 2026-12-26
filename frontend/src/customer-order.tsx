@@ -1,18 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { formatPrice, shopRequest, trackingText } from "./api";
+import { formatPrice, rewardNumber, shopRequest, trackingText } from "./api";
 import type { Currency, Locale } from "./api";
-import { BankPay } from "./bank-pay";
 import type { BankPayment } from "./bank-pay";
+import { lazyPage, PartBoundary } from "./lazy-page";
 import { useCart } from "./cart";
 import { hasLeft, TripCard, TripNotes, TripUnknown, useTrips } from "./delivery-trip";
 import { CustomerAftercare } from "./customer-aftercare";
 import type { Aftercare } from "./customer-aftercare";
-import { DeliveryRange, type Estimate } from "./delivery-estimate";
+import { DeliveryRange, type Estimate } from "./delivery-range";
 import { optionText } from "./variant-choices";
 import { Button } from "./components/ui/button";
 import { thumbnail } from "./media";
-import { rewardNumber } from "./rewards";
 import { day, OrderWarranty } from "./warranty";
 import { bookingStates, FirstService } from "./workshop";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
@@ -20,6 +19,9 @@ import { storeName, useStores } from "./use-stores";
 import { refundStatus } from "./refund-status";
 import { Loading, WaitButton } from "./states";
 import { GuestDone } from "./guest-done";
+
+// Its code draws the QR code; only an order paid by bank transfer needs it.
+const BankPay = lazyPage(async () => (await import("./bank-pay")).BankPay);
 
 interface Order {
   id: string;
@@ -214,7 +216,8 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       {order.placed_at && <p>{locale === "vi" ? "Ngày đặt" : "Ordered on"}: <strong>{day(order.placed_at, locale)}</strong></p>}
       {order.trade_in_refusal && <RefusedHandover refusal={order.trade_in_refusal} order={order} money={money} time={time} locale={locale} />}
       {pickupStore && <p>{text.pickup}: <strong>{storeName(pickupStore, locale)}</strong></p>}
-      {order.bank && <BankPay bank={order.bank} deadline={order.deadline} path={path} locale={locale} onChange={reload} />}
+      {order.bank && <PartBoundary message={locale === "vi" ? "Không tải được phần chuyển khoản. Hãy tải lại trang." : "The bank transfer details could not load. Reload the page."}>
+        <Suspense fallback={<Loading locale={locale} />}><BankPay bank={order.bank} deadline={order.deadline} path={path} locale={locale} onChange={reload} /></Suspense></PartBoundary>}
       {result && order.state === "pending" && !order.bank && <p>{text.pendingPayment}</p>}
       {result && order.state === "checking" && !order.bank && <p>{text.payment}</p>}
       {order.cash?.state === "cash_due" && <p className="notice" data-tone="info">{order.cash.deposit_minor ? locale === "vi"

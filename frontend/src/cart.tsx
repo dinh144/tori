@@ -11,10 +11,12 @@ import { Tick, useReflow } from "./reflow";
 import { optionText } from "./variant-choices";
 import { WheelTop } from "./wheel-top";
 import { RateCredit } from "./rate-credit";
-import { CartAddons } from "./suggestions";
+import { extraPart } from "./lazy-page";
 import { Button } from "./components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Loading, Nothing, WaitButton } from "./states";
+
+const CartAddons = extraPart(async () => (await import("./suggestions")).CartAddons);
 
 type Display = { locale: Locale; currency: Currency };
 

@@ -1,4 +1,4 @@
-import { useBankOffered } from "./bank-pay";
+import { useBankOffered } from "./sign-in-to-buy";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { formatPrice, type Currency, type Locale } from "./api";

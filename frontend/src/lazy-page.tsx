@@ -8,6 +8,12 @@ import { PageLoading } from "./states";
 /** A page whose code loads when it is opened, not with the shop. */
 export const lazyPage = <Props,>(load: () => Promise<ComponentType<Props>>) => lazy(async () => ({ default: await load() }));
 
+/** An extra on a page: its code loads where it is shown, and without it the page stays as it is. */
+export function extraPart<Props extends object>(load: () => Promise<ComponentType<Props>>) {
+  const Part = lazyPage(() => load().catch((): ComponentType<Props> => () => null)) as ComponentType<Props>;
+  return (props: Props) => <Suspense fallback={null}><Part {...props} /></Suspense>;
+}
+
 /** The ways on when something did not load. */
 export const ReloadOrHome = ({ locale }: { locale: Locale }) => <p className="toolbar">
   <Button onClick={() => window.location.reload()}>{locale === "vi" ? "Tải lại trang" : "Reload the page"}</Button>

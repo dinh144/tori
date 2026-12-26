@@ -17,7 +17,7 @@ type Suggestion = {
   because: string | null;
   bike: string | null;
 };
-type Personal = { on: boolean; gear: Suggestion[]; services: { order_id: string; bike: string; until: string }[] };
+export type Personal = { on: boolean; gear: Suggestion[]; services: { order_id: string; bike: string; until: string }[] };
 
 function why({ reason, because, bike, demo }: Suggestion, vi: boolean) {
   const fit = bike && (vi ? `Theo thông số thì hợp với ${bike}.` : `Matches the specifications of ${bike}.`);
@@ -71,18 +71,8 @@ export function CartAddons({ locale, currency }: Display) {
   </section>;
 }
 
-/** From the customer's own orders and bikes; a visitor who is not signed in gets nothing here. */
-export function PersonalHome({ locale, currency }: Display) {
+export function PersonalBlock({ locale, currency, gear, services }: Display & Personal) {
   const vi = locale === "vi";
-  const [found, setFound] = useState<{ locale: Locale; data: Personal }>();
-  useEffect(() => {
-    let active = true;
-    void shopRequest<Personal>(`/me/home?locale=${locale}`).then((data) => { if (active) setFound({ locale, data }); }, () => {});
-    return () => { active = false; };
-  }, [locale]);
-  if (found?.locale !== locale) return null;
-  const { gear, services } = found.data;
-  if (!gear.length && !services.length) return null;
   const date = new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" });
   return <section className="home-personal" aria-labelledby="personal-heading">
     <h2 id="personal-heading">{vi ? "Dành cho bạn." : "For you."}</h2>

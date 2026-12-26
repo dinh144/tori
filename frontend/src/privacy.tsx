@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import type { Locale } from "./api";
-import { useBankOffered } from "./bank-pay";
+import { useBankOffered } from "./sign-in-to-buy";
 import { policyLinks } from "./policy-links";
 
 export const privacyText = {

@@ -9,12 +9,15 @@ import { AddToCart, DepositRule, PickupOnly } from "./cart";
 import { bikeCutout, cutoutFile, cutouts, finishCutout } from "./cutouts";
 import type { BikeCutout, Cutout } from "./cutouts";
 import { useBox, useReducedMotion } from "./home";
-import { ProductDelivery, type Zone } from "./delivery-estimate";
+import type { Zone } from "./delivery-estimate";
+import { extraPart } from "./lazy-page";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, type Store } from "./use-stores";
 import { choiceName, chooseVariant, isRealSize, pairedVariant, sizeName, variantChoices } from "./variant-choices";
 import "./product.css";
+
+const ProductDelivery = extraPart(async () => (await import("./delivery-estimate")).ProductDelivery);
 
 type Variant = BikeDetail["variants"][number];
 
