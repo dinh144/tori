@@ -213,8 +213,15 @@ def test_a_test_ride_needs_the_bike_in_stock_at_that_store(
 
     with TestClient(app, base_url=origin, client=(f"desk-{sku}", 5000)) as desk:
         staff_login(desk, stores[0])
-        listed = desk.get("/api/admin/workshop/assessments").json()
-        assert booking["id"] in {row["id"] for row in listed}
+        seen: list[str] = []
+        # Fifty visits a page by time, and other tests leave nearly that many.
+        while len(seen) % 50 == 0:
+            url = f"/api/admin/workshop/assessments?offset={len(seen)}"
+            rows = desk.get(url).json()
+            if not rows:
+                break
+            seen += [row["id"] for row in rows]
+        assert booking["id"] in seen
         mark = audit_mark()
         checked = desk.post(
             f"/api/admin/bookings/{booking['id']}/check-in",
