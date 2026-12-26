@@ -1,7 +1,7 @@
 import { startTransition, useEffect, useOptimistic, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { formatPrice, priceText } from "./api";
+import { formatPrice, getProducts, priceText } from "./api";
 import type { Display, Locale, ProductCard } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -28,7 +28,7 @@ const text = {
     loading: "Đang tải…", error: "Không thể tải sản phẩm. Chưa xác nhận được tồn kho.", empty: "Không có sản phẩm phù hợp.", hint: "Chọn trên vành để lọc theo loại.",
     filters: "Bộ lọc", all: "Tất cả", size: "Cỡ", price: "Giá", from: "Giá từ", to: "Giá tối đa", swapped: "Giá từ đang cao hơn giá tối đa.", unread: "Hãy nhập giá bằng số, ví dụ 30.000.000 hoặc 30tr.",
     clear: "Xóa bộ lọc", drop: "Bỏ lọc", soldOut: "Hết hàng", at: "Còn hàng tại", where: "tại", above: "Từ", below: "Đến",
-    sort: "Sắp xếp", defaultSort: "Mặc định", ascending: "Giá thấp đến cao", descending: "Giá cao đến thấp",
+    sort: "Sắp xếp", defaultSort: "Mặc định", popular: "Phổ biến nhất", ascending: "Giá thấp đến cao", descending: "Giá cao đến thấp",
     noBikes: "Không có xe phù hợp.", filtering: "Đang lọc theo", noFilters: "Hiện không có xe trong danh mục.",
     brand: "Hãng", colour: "Màu", search: "Từ khóa", other: "Thử ít chữ hơn, tên hãng, loại hàng hoặc mã hàng (SKU).",
   },
@@ -36,7 +36,7 @@ const text = {
     loading: "Loading…", error: "Could not load products. Stock is unconfirmed.", empty: "No matching products.", hint: "Pick a type on the wheel.",
     filters: "Filters", all: "All", size: "Size", price: "Price", from: "Minimum price", to: "Maximum price", swapped: "The minimum price is above the maximum.", unread: "Enter the price as a number, for example 1200.",
     clear: "Clear filters", drop: "Remove filter", soldOut: "Out of stock", at: "In stock in", where: "in", above: "From", below: "Up to",
-    sort: "Sort by", defaultSort: "Default", ascending: "Price: low to high", descending: "Price: high to low",
+    sort: "Sort by", defaultSort: "Default", popular: "Most popular", ascending: "Price: low to high", descending: "Price: high to low",
     noBikes: "No matching bikes.", filtering: "Current filters", noFilters: "There are currently no bikes in the catalogue.",
     brand: "Brand", colour: "Colour", search: "Keywords", other: "Try fewer words, a brand, a type of product or a SKU.",
   },
@@ -73,12 +73,11 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const max = amount("max_price_vnd");
   const q = (params.get("q") ?? "").trim().slice(0, 80);
   const inStock = params.get("in_stock") === "true";
+  const sort = (["popular", "price_asc", "price_desc"] as const).find((name) => name === params.get("sort")) ?? "default";
   const brand = (params.get("brand") ?? "").trim().slice(0, 180);
   const asked = params.get("colour") ?? "";
   // The server refuses a colour it does not know.
   const colour = Object.hasOwn(colourNames, asked) ? asked : "";
-  const requestedSort = params.get("sort");
-  const sort = requestedSort === "price_asc" || requestedSort === "price_desc" ? requestedSort : "default";
   const stores = useStores();
   const code = params.get("store") ?? "";
   // A store the shop does not have is no filter; until the stores are known the address is taken as it is.
@@ -100,7 +99,9 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     if (swapped) return;
     const controller = new AbortController();
     const [, , each] = JSON.parse(key) as [string, string, (string | null)[]];
-    void Promise.all(each.map((value) => load(group, {
+    // A list can join several kinds or size spellings; the order over the whole shop puts the joined cards in line.
+    const ranking = sort === "popular" ? getProducts(locale, controller.signal, { sort, ...(q ? { q } : {}), ...(brand ? { brand } : {}), ...(colour ? { colour } : {}) }) : undefined;
+    void Promise.all([ranking, ...each.map((value) => load(group, {
       ...(value ? { size: value } : {}),
       ...(min ? { min_price_vnd: min } : {}),
       ...(max ? { max_price_vnd: max } : {}),
@@ -110,10 +111,10 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       ...(q ? { q } : {}),
       ...(brand ? { brand } : {}),
       ...(colour ? { colour } : {}),
-    }, controller.signal))).then((lists) => {
+    }, controller.signal))]).then(([ranked, ...lists]) => {
       if (controller.signal.aborted) return;
       const cards = new Map<string, Card>();
-      for (const card of lists.flat()) {
+      for (const card of (lists as Card[][]).flat()) {
         const previous = cards.get(card.slug);
         if (!previous || (card.from_price_vnd !== null && (previous.from_price_vnd === null || card.from_price_vnd < previous.from_price_vnd))) {
           cards.set(card.slug, card);
@@ -121,7 +122,11 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       }
       const items = [...cards.values()];
       // A list can combine several kinds or size spellings; order the combined cards too.
-      if (q || sort !== "default") items.sort((a, b) => {
+      if (ranked) {
+        const places = new Map(ranked.map(({ slug }, place) => [slug, place]));
+        const place = ({ slug }: Card) => places.get(slug) ?? ranked.length;
+        items.sort((a, b) => place(a) - place(b));
+      } else if (q || sort !== "default") items.sort((a, b) => {
         if (sort !== "default") {
           const x = a.from_price_vnd, y = b.from_price_vnd;
           if (x === null && y !== null) return 1;
@@ -189,7 +194,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     ...(max ? [["max_price_vnd", `${copy.below} ${price(max)}`] as [string, string]] : []),
     ...(inStock ? [["in_stock", stockLabel] as [string, string]] : []),
     ...(place ? [["store", `${copy.at} ${storeName(place, locale)}`] as [string, string]] : []),
-    ...(sort !== "default" ? [["sort", sort === "price_asc" ? copy.ascending : copy.descending] as [string, string]] : []),
+    ...(sort !== "default" ? [["sort", { popular: copy.popular, price_asc: copy.ascending, price_desc: copy.descending }[sort]] as [string, string]] : []),
   ];
   const { draft, setDraft, setOpen } = useChat();
   const { pathname } = useLocation();
@@ -251,6 +256,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       </select></label>)}
     <label className="catalogue-sort">{copy.sort} <select value={sort} onChange={(event) => set({ sort: event.target.value === "default" ? "" : event.target.value })}>
       <option value="default">{copy.defaultSort}</option>
+      <option value="popular">{copy.popular}</option>
       <option value="price_asc">{copy.ascending}</option>
       <option value="price_desc">{copy.descending}</option>
     </select></label>

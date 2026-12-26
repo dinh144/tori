@@ -23,6 +23,8 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${previewPort + stack}`,
     browserName: "chromium",
     trace: "retain-on-failure",
+    // page.route does not see what a service worker fetches; desktop-app.spec.ts tests the worker.
+    serviceWorkers: "block",
   },
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
