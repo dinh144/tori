@@ -603,6 +603,8 @@ def test_an_old_payment_to_check_is_counted_and_found_behind_newer_orders(
 
         # The database keeps the orders of other tests, so count what is new.
         everywhere, here, elsewhere = count(admin), count(one), count(two)
+        # An administrator also counts a refund there that is not of the store.
+        store = count(admin, store_id=stores[0])
         with Session(database_engine()) as db, db.begin():
             db.get_one(Payment, old).review_reason = "settlement_mismatch"
             saved = db.get_one(Order, old).snapshot
@@ -620,7 +622,7 @@ def test_an_old_payment_to_check_is_counted_and_found_behind_newer_orders(
         assert found(admin, **checks, store_id=stores[1]) == []
         assert count(admin) == everywhere + 1
         assert (count(one), count(two)) == (here + 1, elsewhere)
-        assert count(admin, store_id=stores[0]) == here + 1
+        assert count(admin, store_id=stores[0]) == store + 1
         assert count(admin, store_id=stores[1]) == elsewhere
         assert one.get(path, params={"store_id": stores[1]}).status_code == 404
 
