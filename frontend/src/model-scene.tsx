@@ -205,11 +205,15 @@ export function ModelScene({ src, label, nameSide, orbit, fov = 30, decay, shado
     scene.environment = light.fromScene(new RoomEnvironment(), .04, .1, 100, { size: 128 }).texture;
     light.dispose();
     setCreated(true);
-    // React Three Fiber calls it when the page is left.
+    // React Three Fiber calls it when the page is left. three.js never lets go of a renderer, and what is made here holds the model:
+    // so this and the listener below go once they are used.
     const lose = gl.forceContextLoss;
-    gl.forceContextLoss = () => loseWhenDrawn(gl, lose);
+    gl.forceContextLoss = () => {
+      gl.forceContextLoss = lose;
+      loseWhenDrawn(gl, lose);
+    };
     // Leaving the page also loses the context, after the element is gone.
-    gl.domElement.addEventListener("webglcontextlost", () => { if (host.current) onError(); });
+    gl.domElement.addEventListener("webglcontextlost", () => { if (host.current) onError(); }, { once: true });
     scene.onAfterRender = () => {
       scene.onAfterRender = () => {};
       if (!host.current) return;

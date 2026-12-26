@@ -237,6 +237,29 @@ test("a page left while its 3D is still being drawn does not hold the next page"
   await expect.poll(lost).toBe(true);
 });
 
+test("a closed 3D bike leaves the memory", async ({ page }) => {
+  test.slow();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bikes/specialized-sirrus-x-2-0");
+  const browser = await page.context().newCDPSession(page);
+  // The shapes of a model are in buffers beside the heap of the page.
+  const buffers = async () => {
+    await browser.send("HeapProfiler.collectGarbage");
+    return (await browser.send("Runtime.getHeapUsage") as unknown as { backingStorageSize: number }).backingStorageSize / 1e6;
+  };
+  const visit = async () => {
+    await page.getByRole("button", { name: "Mở mô hình 3D" }).click();
+    await expect(page.locator(".model.loaded")).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Quay lại ảnh xe" }).click();
+    await expect(page.locator(".model")).toHaveCount(0);
+  };
+  await visit();
+  const first = await buffers();
+  for (let time = 0; time < 3; time++) await visit();
+  // One bike is about 1.6 MB; the last one may stay.
+  await expect.poll(async () => await buffers() - first, { timeout: 10_000 }).toBeLessThan(1);
+});
+
 test("a bike does not start its 3D while the cart is changing", async ({ page }) => {
   test.slow();
   let answer = () => {};
