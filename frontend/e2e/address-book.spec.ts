@@ -309,6 +309,12 @@ for (const [locale, words] of Object.entries({
     await province.fill("ho chi minh");
     await province.press("Enter");
     const ward = page.getByRole("combobox", { name: words.ward });
+    // The searchable boxes look like the others: as wide, with one border.
+    const wide = (await page.getByLabel(words.street).boundingBox())!.width;
+    for (const box of [province, ward]) {
+      expect((await box.boundingBox())!.width).toBeCloseTo(wide, 0);
+      expect(await box.evaluate((input) => getComputedStyle(input.parentElement!).borderTopWidth)).toBe("0px");
+    }
     await ward.fill("sai gon");
     await page.getByRole("option", { name: "Phường Sài Gòn", exact: true }).click();
     await page.getByLabel(words.street).fill("21 Lê Lợi");
