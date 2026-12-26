@@ -158,7 +158,7 @@ function StaffInvites({ stores, locale }: { stores: Store[]; locale: Locale }) {
       <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(sent.link!).then(() => saved(vi ? "Đã sao chép." : "Copied."), () => {})}>{vi ? "Sao chép" : "Copy"}</Button>
     </> : <p>{vi ? `Lời mời sẽ được gửi đến ${sent.email}.` : `The invitation goes to ${sent.email} by email.`}</p>}</div>}
     {!open.data ? <LoadStatus locale={locale} error={open.error} /> : <ul>{open.data.map((row) => <li key={row.id}>
-      <span>{row.email} · {roles[row.role as keyof typeof roles][vi ? 0 : 1]} · {vi ? "hết hạn" : "expires"} {new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(row.expires_at))}</span>{" "}
+      <span>{row.email} · {roles[row.role as keyof typeof roles][vi ? 0 : 1]} · {vi ? "hết hạn" : "expires"} {new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(row.expires_at))}</span>{" "}
       <Button type="button" variant="outline" disabled={mutation.busy} aria-label={vi ? `Rút lời mời của ${row.email}` : `Withdraw the invitation of ${row.email}`} onClick={() => { setSent(undefined); void mutation.save(`/admin/staff-invites/${row.id}/withdraw`, "POST", {}); }}>{vi ? "Rút lại" : "Withdraw"}</Button>
     </li>)}</ul>}
   </section>;

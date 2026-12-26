@@ -26,7 +26,7 @@ export type ProductGroup = { key: string; name: string; cutout: string };
 const text = {
   vi: {
     loading: "Đang tải…", error: "Không thể tải sản phẩm. Chưa xác nhận được tồn kho.", empty: "Không có sản phẩm phù hợp.", hint: "Chọn trên vành để lọc theo loại.",
-    filters: "Bộ lọc", all: "Tất cả", size: "Cỡ", price: "Giá", from: "Giá từ", to: "Giá tối đa", swapped: "Giá từ đang cao hơn giá tối đa.", unread: "Hãy nhập giá bằng số, ví dụ 30.000.000 hoặc 30tr.",
+    filters: "Bộ lọc", kind: "Loại sản phẩm", all: "Tất cả", size: "Cỡ", price: "Giá", from: "Giá từ", to: "Giá tối đa", swapped: "Giá từ đang cao hơn giá tối đa.", unread: "Hãy nhập giá bằng số, ví dụ 30.000.000 hoặc 30tr.",
     clear: "Xóa bộ lọc", drop: "Bỏ lọc", soldOut: "Hết hàng", at: "Còn hàng tại", where: "tại", above: "Từ", below: "Đến",
     sort: "Sắp xếp", defaultSort: "Mặc định", ascending: "Giá thấp đến cao", descending: "Giá cao đến thấp",
     noBikes: "Không có xe phù hợp.", filtering: "Đang lọc theo", noFilters: "Hiện không có xe trong danh mục.",
@@ -34,7 +34,7 @@ const text = {
   },
   en: {
     loading: "Loading…", error: "Could not load products. Stock is unconfirmed.", empty: "No matching products.", hint: "Pick a type on the wheel.",
-    filters: "Filters", all: "All", size: "Size", price: "Price", from: "Minimum price", to: "Maximum price", swapped: "The minimum price is above the maximum.", unread: "Enter the price as a number, for example 1200.",
+    filters: "Filters", kind: "Type of product", all: "All", size: "Size", price: "Price", from: "Minimum price", to: "Maximum price", swapped: "The minimum price is above the maximum.", unread: "Enter the price as a number, for example 1200.",
     clear: "Clear filters", drop: "Remove filter", soldOut: "Out of stock", at: "In stock in", where: "in", above: "From", below: "Up to",
     sort: "Sort by", defaultSort: "Default", ascending: "Price: low to high", descending: "Price: high to low",
     noBikes: "No matching bikes.", filtering: "Current filters", noFilters: "There are currently no bikes in the catalogue.",
@@ -272,7 +272,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
           <SheetTrigger render={<Button variant="outline" />}>{copy.filters}{active.length > 0 && ` (${active.length})`}</SheetTrigger>
           <SheetContent side="bottom" className="catalogue-filter-sheet">
             <SheetHeader><SheetTitle>{copy.filters}</SheetTitle></SheetHeader>
-            <div className="toolbar" role="group" aria-label={copy.hint}>
+            <div className="toolbar" role="group" aria-label={copy.kind}>
               {allButton}
               {present.map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key)}>{name}</Button>)}
             </div>
@@ -284,11 +284,12 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
           </SheetContent>
         </Sheet>
       </div>
-      <div className="list-state">
+      {/* A section, so that the focus stays here when a pressed filter goes away. */}
+      <section className="list-state">
         <p role="status">{swapped ? "" : items === undefined ? copy.loading : items === null ? copy.error : items.length ? count(items.length) : ""}</p>
         {active.map(([name, label]) => <Button variant="outline" key={name} className="filter-chip" aria-label={`${copy.drop}: ${label}`} onClick={() => set({ [name]: "" })}>{label} <span aria-hidden="true">×</span></Button>)}
         {active.length > 0 && !empty && <Button variant="ghost" className="filter-clear" onClick={clear}>{copy.clear}</Button>}
-      </div>
+      </section>
     </div>
     {items === null && !swapped && <ReloadOrHome locale={locale} />}
     {!swapped && items === undefined && !listed?.length && <CardShapes count={Math.min(result?.items?.length || 8, 12)} />}

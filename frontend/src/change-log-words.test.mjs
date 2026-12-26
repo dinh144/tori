@@ -72,3 +72,10 @@ test("a text in the other language says so, and the sentence stays whole", () =>
     expect(parts.at(-1)).toEqual({ text: "Đếm lại" });
   }
 });
+
+test("one day is not one days", () => {
+  const days = (count, locale) => say({ action: "delivery.coverage", changes: { lead_days: [count] } }, locale);
+  expect(days(1, "en")).toContain("lead time 1 day.");
+  expect(days(2, "en")).toContain("lead time 2 days.");
+  expect(days(1, "vi")).toContain("thời gian chuẩn bị 1 ngày.");
+});

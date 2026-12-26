@@ -209,6 +209,40 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
   expect(badResponses).toEqual([]);
 });
 
+test("brands and tags are two tabs for the arrow keys, and a taken name or code is told at its field", async ({ page, baseURL }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: "delivery-admin@example.test", password: "aftercare-fixture" } });
+  expect(login.ok()).toBe(true);
+  await page.goto("/admin/brands");
+  const add = page.locator("form.admin-panel").first();
+  const code = add.getByLabel(/^Brand code/);
+  const name = add.getByLabel("Brand name");
+  await code.fill("giant");
+  await name.fill("Another name");
+  await name.press("Enter");
+  await expect(code).toBeFocused();
+  await expect(code).toHaveAccessibleDescription("Brand code already exists.");
+  await code.fill("giant-two");
+  await name.fill("Giant");
+  await name.press("Enter");
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription("Brand name already exists.");
+  await expect(code).not.toHaveAttribute("aria-invalid");
+  const bell = page.locator("[data-brand-card=bell]");
+  await bell.getByLabel("Brand name").fill("Giant");
+  await bell.getByLabel("Brand name").press("Enter");
+  await expect(bell.getByLabel("Brand name")).toHaveAccessibleDescription("This brand name already exists.");
+  await bell.getByRole("button", { name: "Delete" }).click();
+  await expect(bell.getByRole("alert")).toContainText("because 1 product uses this brand");
+  await expect(bell.getByLabel("Brand name")).not.toHaveAttribute("aria-invalid");
+
+  await page.getByRole("tab", { name: "Brands" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Product tags" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tabpanel", { name: "Product tags" }).getByRole("heading", { name: "Add tag" })).toBeVisible();
+});
+
 test("admin validates bike size rules against overlaps and gaps before saving", async ({ page, baseURL }) => {
   const { errors, badResponses } = trackErrors(page);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
@@ -496,6 +530,14 @@ test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries
   await expect(page.locator('[data-hotspot-id="2"]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
+  // The form stands above the list: an edit goes to its heading and a cancelled one back to its button.
+  const edit = page.getByRole("button", { name: "Sửa Ghi đông", exact: true });
+  await edit.press("Enter");
+  await expect(page.getByRole("heading", { name: "Sửa điểm bấm #2" })).toBeFocused();
+  await page.getByRole("button", { name: "Hủy sửa" }).press("Enter");
+  await expect(edit).toBeFocused();
+  await expect(page.locator('[data-hotspot-id="1"]')).toContainText("Dịch vụ: Kiểm tra nhanh");
+
   await page.locator('[data-hotspot-id="2"]').getByRole("button", { name: "Xóa" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Xóa" }).click();
   await expect(page.locator('[data-hotspot-id="2"]')).toHaveCount(0);
@@ -504,6 +546,7 @@ test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries
   await page.goto("/admin/fit-evidence");
   const card = page.locator('[data-evidence-id="42"]');
   await expect(card).toBeVisible();
+  await expect(card).toContainText("Vừa (Cửa hàng đã đo và lắp thử cặp này.)");
   await card.getByRole("button", { name: "Thu hồi bằng chứng" }).click();
   await card.getByLabel("Lý do thu hồi").fill("Lô phụ kiện thay đổi dung sai");
   await card.getByRole("button", { name: "Xác nhận thu hồi" }).click();

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { Locale } from "./api";
 import { interfaceLabels, interfaceList, type InterfaceKind } from "./admin-catalogue-fit-helpers";
+import { reasons } from "./bench-data";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect } from "./components/ui/native-select";
@@ -90,7 +91,7 @@ function EvidenceCard({
         <div>
           <h2>#{row.id} · {ifaceLabel}</h2>
           <p className="service-table-sub">
-            {verdictLabels[row.verdict][vi ? 0 : 1]} ({row.verdict_reason})
+            {verdictLabels[row.verdict][vi ? 0 : 1]} ({reasons[row.verdict_reason]?.[locale] ?? row.verdict_reason})
           </p>
         </div>
         <div className="catalog-badges">
@@ -126,9 +127,9 @@ function EvidenceCard({
         <p className="service-table-sub">
           {vi ? "Thu hồi lúc" : "Withdrawn at"}:{" "}
           <time dateTime={row.withdrawn_at}>
-            {new Date(row.withdrawn_at).toLocaleString(locale, {
+            {new Date(row.withdrawn_at).toLocaleString(vi ? "vi-VN" : "en-US", {
               timeZone: "Asia/Ho_Chi_Minh",
-              dateStyle: "short",
+              dateStyle: "medium",
               timeStyle: "short",
             })}
           </time>
@@ -148,7 +149,7 @@ function EvidenceCard({
               <p className="notice">
                 {vi
                   ? `Cảnh báo: có ${row.affected_order_count} đơn đang xử lý/đã giữ liên quan đến bằng chứng này.`
-                  : `Warning: ${row.affected_order_count} active/kept order(s) reference this evidence.`}
+                  : `Warning: ${row.affected_order_count} open ${row.affected_order_count === 1 ? "order uses" : "orders use"} this evidence.`}
               </p>
             )}
             <label>
@@ -174,7 +175,7 @@ function EvidenceCard({
         ) : (
           <div className="catalog-card-actions">
             <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-              {vi ? "Thu hồi bằng chứng" : "Withdraw evidence"}
+              {vi ? "Thu hồi bằng chứng" : "Withdraw evidence"}<span className="sr-only"> #{row.id}</span>
             </Button>
           </div>
         )

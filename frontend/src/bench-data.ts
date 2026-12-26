@@ -44,7 +44,7 @@ export const verdicts: Record<FitResult, Localized> = {
 export const addable = (item: BenchItem) =>
   (item.fit.result === "fits" || item.fit.result === "fits_by_specification") && !!item.sku && item.price_vnd !== null;
 
-const reasons: Record<string, Localized> = {
+export const reasons: Record<string, Localized> = {
   specifications_match: { vi: "Thông số của xe và phụ kiện khớp nhau. Cửa hàng kiểm tra lại khi lắp.", en: "The bike and item specifications match. The store checks again when fitting it." },
   interface_and_installation_verified: { vi: "Cửa hàng đã đo và lắp thử cặp này.", en: "The store measured and fitted this pair." },
   attachment_specification_missing: { vi: "Thông số của phụ kiện chưa đủ để so.", en: "The item's specifications are not enough to compare." },
@@ -70,6 +70,11 @@ const reasons: Record<string, Localized> = {
   clamp_on_carbon_frame: { vi: "Khung carbon: chưa rõ có kẹp chân chống được.", en: "Carbon frame: clamping a kickstand is not confirmed." },
   rack_load_unverified: { vi: "Chưa rõ tải trọng baga của xe.", en: "The rack's load rating is not stated." },
   carbon_frame: { vi: "Phụ kiện không dùng cho khung carbon.", en: "The item is not for carbon frames." },
+  invalid_recorded_range: { vi: "Số đo đã ghi không hợp lệ.", en: "The recorded measurements are not valid." },
+  evidence_for_different_interface: { vi: "Bằng chứng này là của chỗ lắp khác.", en: "This evidence is for a different mount." },
+  interface_mismatch: { vi: "Chỗ lắp của xe và phụ kiện không khớp.", en: "The mounts of the bike and the item do not match." },
+  installation_clearance_unverified: { vi: "Chưa kiểm tra khoảng trống khi lắp.", en: "The clearance when fitted is not checked." },
+  installation_measurement_required: { vi: "Cần đo khi lắp.", en: "It must be measured when fitted." },
   outside_listed_bike_range: { vi: "Xe này không thuộc dòng xe phụ kiện ghi.", en: "This bike is outside the item's listed range." },
 };
 
