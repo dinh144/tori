@@ -19,10 +19,12 @@ from test_rewards import past_order
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    AssistantTurn,
     Checkout,
     FrameSerial,
     Identity,
     Inventory,
+    KnowledgeGap,
     Order,
     OrderClaim,
     OrderHistory,
@@ -233,11 +235,27 @@ def customer_life(shop: Shop) -> Person:
                 setup := Setup(
                     user_id=user_id, request_key=uuid4(), request_digest="test"
                 ),
+                turn := AssistantTurn(
+                    id=uuid4(),
+                    mode="fallback",
+                    tools=[],
+                    stops=[],
+                    milliseconds=1,
+                    nanodollars=0,
+                ),
             ]
         )
         db.flush()
         db.add_all(
             [
+                KnowledgeGap(
+                    turn_id=turn.id,
+                    user_id=user_id,
+                    question=f"Do you wrap gifts for {mark}?",
+                    before=f"This is {mark}",
+                    answer="Tori has not published that.",
+                    reason="unknown",
+                ),
                 # One sent with the request, one left behind.
                 *(
                     ReturnPhoto(
@@ -356,6 +374,7 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
         "setups",
         "trade_ins",
         "votes",
+        "assistant_questions",
     }
     assert data["profile"]["email"] == person.email
     assert data["profile"]["sign_in_with"] == ["password", "google"]
@@ -412,6 +431,13 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
     assert [row["points"] for row in data["points"]["entries"]] == [700]
     [setup] = data["setups"]
     assert setup["items"] == [{"sku": shop.sku, "mode": "bike", "quantity": 1}]
+    [asked] = data["assistant_questions"]
+    assert asked.pop("asked_at")
+    assert asked == {
+        "question": f"Do you wrap gifts for {person.mark}?",
+        "question_before": f"This is {person.mark}",
+        "answer": "Tori has not published that.",
+    }
 
     text = response.text
     for foreign in (
