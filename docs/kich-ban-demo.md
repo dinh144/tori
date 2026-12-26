@@ -6,7 +6,7 @@ Các bước dưới đây đã được bấm thử trên bản chạy ở máy
 
 ## Chuẩn bị (làm trước 30 phút)
 
-1. Chạy cửa hàng theo [README](../README.md). Muốn có sẵn đơn cũ và biểu đồ doanh thu, chạy thêm hai lệnh sau trong `backend/`, **trước khi** tự đặt đơn nào. Lệnh đầu mất khoảng một phút. Lệnh thứ hai chỉ dùng ở máy cá nhân, không dùng cho trang công khai.
+1. Chạy cửa hàng theo [README](../README.md). Muốn có sẵn đơn cũ và biểu đồ doanh thu, chạy thêm hai lệnh sau trong `backend/`, **trước khi** tự đặt đơn nào. Lệnh đầu mất một đến ba phút. Lệnh thứ hai chỉ dùng ở máy cá nhân, không dùng cho trang công khai.
 
    ```sh
    uv run --locked python -m tori.demo --activity

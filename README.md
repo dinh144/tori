@@ -91,7 +91,7 @@ uv run --locked pytest -n 4
 ```
 
 The password is the one of `.env.example`. `-n 4` runs four tests at a time, each on its own
-copy of the database. Photo tests are skipped without ImageMagick. Google and Facebook sign-in
+copy of the database; allow 10 to 15 minutes. Photo tests are skipped without ImageMagick. Google and Facebook sign-in
 tests inject local fake providers.
 
 The Android app has its own guide, [mobile/README.md](mobile/README.md).
@@ -132,7 +132,7 @@ For a staff desk with something to pick in a local demo, run it with `--activity
 then with `--desk-samples --local-only`: open returns, workshop visits and fit evidence
 that nobody measured. Never use the last one on a public shop, because it would tell
 customers that those parts fit; without `--local-only` it stops and changes nothing.
-`--activity` takes about a minute and prints many lines "Order confirmation dropped by
+`--activity` takes one to three minutes and prints many lines "Order confirmation dropped by
 the inbox cap"; they are expected. Run both before you place an order of your own: they
 stop when somebody else than the demo people has made an order, booking, chat or
 trade-in.
