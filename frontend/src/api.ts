@@ -1,4 +1,5 @@
 import type { BenchItem } from "./bench-data";
+import { ask } from "./early";
 export type Locale = "vi" | "en";
 export type Currency = "VND" | "USD";
 export type Display = { locale: Locale; currency: Currency };
@@ -93,7 +94,7 @@ export type GearDetail = BikeDetail & { kind: GearKind | "bike" };
 
 async function request<T>(path: string, locale: Locale, signal: AbortSignal, filters?: Record<string, string>): Promise<T> {
   const query = new URLSearchParams({ ...filters, locale });
-  const response = await fetch(`/api${path}?${query}`, {
+  const response = await ask(`/api${path}?${query}`, {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
     signal,
@@ -172,7 +173,7 @@ export class ShopApiError extends Error {
 }
 
 export async function shopRequest<T>(path: string, method = "GET", body?: unknown, headers?: Record<string, string>): Promise<T> {
-  const response = await fetch(`/api${path}`, {
+  const response = await ask(`/api${path}`, {
     method,
     credentials: "same-origin",
     headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },

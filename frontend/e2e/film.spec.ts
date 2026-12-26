@@ -30,7 +30,7 @@ test("the film plays after its poster and can be paused", async ({ page }) => {
   page.on("pageerror", (error) => problems.push(error.message));
   await page.goto("/");
   await expect(video(page)).toHaveAttribute("data-moving", "true");
-  expect(await video(page).evaluate((element: HTMLVideoElement) => [element.muted, element.playsInline, element.paused])).toEqual([true, true, false]);
+  expect(await video(page).evaluate((element: HTMLVideoElement) => [element.muted, element.hasAttribute("playsinline"), element.paused])).toEqual([true, true, false]);
   const pause = page.getByRole("button", { name: "Dừng phim" });
   await expect(pause).toBeInViewport({ ratio: 1 });
   expect((await pause.boundingBox())!.height).toBeGreaterThanOrEqual(44);

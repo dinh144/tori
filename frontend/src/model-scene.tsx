@@ -1,11 +1,12 @@
 import { Component, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import { Canvas, extend, invalidate, useFrame, type RootState } from "@react-three/fiber";
-import { BoxGeometry, DirectionalLight, DoubleSide, Group, Mesh, MeshBasicMaterial, NeutralToneMapping, Object3D, PlaneGeometry, PMREMGenerator, ShadowMaterial, Vector3, type PerspectiveCamera, type Texture } from "three";
+import { BoxGeometry, DirectionalLight, DoubleSide, Group, LoaderUtils, Mesh, MeshBasicMaterial, NeutralToneMapping, Object3D, PlaneGeometry, PMREMGenerator, ShadowMaterial, Vector3, type PerspectiveCamera, type Texture } from "three";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { useLocation } from "react-router";
 import { useCart } from "./cart";
+import { askedModel } from "./live-model";
 import { frame, nearestTurn, parseOrbit, settle, type Framing, type Orbit } from "./model-camera";
 
 // The elements of this file, src/ar.tsx and the AR library: the production build has no others, see vite.config.ts.
@@ -17,7 +18,9 @@ export type ModelSceneHandle = { turn: (orbit: string) => void };
 async function readModel(src: string) {
   const draco = new DRACOLoader().setDecoderPath("/draco/");
   try {
-    const { scene, parser } = await new GLTFLoader().setDRACOLoader(draco).loadAsync(src);
+    const loader = new GLTFLoader().setDRACOLoader(draco);
+    const file = await askedModel(src);
+    const { scene, parser } = await (file ? loader.parseAsync(file, LoaderUtils.extractUrlBase(src)) : loader.loadAsync(src));
     // Words on a tyre or a tube are seen at a flat angle.
     for (const texture of await parser.getDependencies("texture") as Texture[]) texture.anisotropy = 8;
     scene.traverse((part) => {
