@@ -1,0 +1,72 @@
+From bcac30b9c8ee882ba22e016ebc7aa725e6e9a65f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 10:27:14 +0000
+Subject: [PATCH] Let a closed 3D bike leave the memory
+
+Each drawing kept its model reachable after the page was left, so ten bikes
+held 13 MB of shapes.
+---
+ frontend/e2e/film.spec.ts    | 23 +++++++++++++++++++++++
+ frontend/src/model-scene.tsx | 10 +++++++---
+ 2 files changed, 30 insertions(+), 3 deletions(-)
+
+diff --git a/frontend/e2e/film.spec.ts b/frontend/e2e/film.spec.ts
+index fc10874d..71e74672 100644
+--- a/frontend/e2e/film.spec.ts
++++ b/frontend/e2e/film.spec.ts
+@@ -237,6 +237,29 @@ test("a page left while its 3D is still being drawn does not hold the next page"
+   await expect.poll(lost).toBe(true);
+ });
+ 
++test("a closed 3D bike leaves the memory", async ({ page }) => {
++  test.slow();
++  await page.emulateMedia({ reducedMotion: "reduce" });
++  await page.goto("/bikes/specialized-sirrus-x-2-0");
++  const browser = await page.context().newCDPSession(page);
++  // The shapes of a model are in buffers beside the heap of the page.
++  const buffers = async () => {
++    await browser.send("HeapProfiler.collectGarbage");
++    return (await browser.send("Runtime.getHeapUsage") as unknown as { backingStorageSize: number }).backingStorageSize / 1e6;
++  };
++  const visit = async () => {
++    await page.getByRole("button", { name: "Mở mô hình 3D" }).click();
++    await expect(page.locator(".model.loaded")).toBeVisible({ timeout: 30_000 });
++    await page.getByRole("button", { name: "Quay lại ảnh xe" }).click();
++    await expect(page.locator(".model")).toHaveCount(0);
++  };
++  await visit();
++  const first = await buffers();
++  for (let time = 0; time < 3; time++) await visit();
++  // One bike is about 1.6 MB; the last one may stay.
++  await expect.poll(async () => await buffers() - first, { timeout: 10_000 }).toBeLessThan(1);
++});
++
+ test("a bike does not start its 3D while the cart is changing", async ({ page }) => {
+   test.slow();
+   let answer = () => {};
+diff --git a/frontend/src/model-scene.tsx b/frontend/src/model-scene.tsx
+index 73d8deca..c0d3528a 100644
+--- a/frontend/src/model-scene.tsx
++++ b/frontend/src/model-scene.tsx
+@@ -199,11 +199,15 @@ export function ModelScene({ src, label, nameSide, orbit, fov = 30, decay, shado
+     scene.environment = light.fromScene(new RoomEnvironment(), .04, .1, 100, { size: 128 }).texture;
+     light.dispose();
+     setCreated(true);
+-    // React Three Fiber calls it when the page is left.
++    // React Three Fiber calls it when the page is left. three.js never lets go of a renderer, and what is made here holds the model:
++    // so this and the listener below go once they are used.
+     const lose = gl.forceContextLoss;
+-    gl.forceContextLoss = () => loseWhenDrawn(gl, lose);
++    gl.forceContextLoss = () => {
++      gl.forceContextLoss = lose;
++      loseWhenDrawn(gl, lose);
++    };
+     // Leaving the page also loses the context, after the element is gone.
+-    gl.domElement.addEventListener("webglcontextlost", () => { if (host.current) onError(); });
++    gl.domElement.addEventListener("webglcontextlost", () => { if (host.current) onError(); }, { once: true });
+     scene.onAfterRender = () => {
+       scene.onAfterRender = () => {};
+       if (!host.current) return;
+-- 
+2.43.0
+
