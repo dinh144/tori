@@ -330,8 +330,9 @@ idle and shows as unhealthy until the next deployment; the site is not affected.
 An empty provider key leaves that feature off.
 
 Actions are pinned by commit and images by digest. When you change a version,
-change its pin in the same commit; `postgres` is pinned in `compose.yaml`,
-`compose.prod.yaml`, `ci.yml` and `frontend/e2e/start-api.sh`.
+change its pin in the same commit; the database image, PostgreSQL 18.7 with
+pgvector, is pinned in `compose.yaml`, `compose.prod.yaml`, `ci.yml` and
+`frontend/e2e/start-api.sh`.
 
 ## Withdrawn workshop fits
 

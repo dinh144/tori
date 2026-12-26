@@ -81,6 +81,8 @@ Trên Windows, gõ mọi lệnh trong **Git Bash** (có sẵn khi cài Git), kh�
 
 Cổng 5432 đang bị một PostgreSQL khác chiếm thì tắt cái đó trước. Đã có `.env` từ trước ngày 26/12 thì chép thêm các dòng `TORI_…` mới từ `.env.example`, nạp lại rồi chạy lại hai cửa sổ.
 
+Kéo code mới về (`git pull`) thì chạy lại bước 3. Lệnh `docker compose up` tự đổi ảnh cơ sở dữ liệu khi cần, dữ liệu trên máy giữ nguyên. Báo `extension "vector" is not available` là chưa chạy lệnh đó.
+
 Đã lấy code về Windows trước ngày 22/12 thì xóa thư mục cũ và lấy lại (nhớ đẩy nhánh đang làm lên trước), để các tệp có đúng kiểu xuống dòng.
 
 Trước khi mở PR, chạy `pnpm build` trong `frontend`; phần kiểm tra trên trình duyệt để GitHub chạy. Gặp lỗi thì chụp màn hình và ghi vào issue của mình.
