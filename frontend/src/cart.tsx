@@ -156,12 +156,13 @@ export function DepositRule({ locale, limit }: { locale: Locale; limit: number }
 export const pickupOnlyNames = (cart: Cart, locale: Locale) => cart.lines.filter((line) => line.weight_grams === null).map((line) => lineName(line, locale));
 
 /** Adds one more unit of a SKU; a list of SKUs adds each one not yet in the cart, so a retry after a partial add does not double any. */
-export function AddToCart({ sku, locale, loose = false, label }: { sku: string | readonly string[]; locale: Locale; loose?: boolean; label?: string }) {
+export function AddToCart({ sku, locale, loose = false, label, name }: { sku: string | readonly string[]; locale: Locale; loose?: boolean; label?: string; name?: string }) {
   const { busy, run, notice } = useCart();
   // A number: that many of the SKUs are in the cart, the others failed.
   const [result, setResult] = useState<"added" | "failed" | number>();
   const text = messages[locale];
   const skus = typeof sku === "string" ? [sku] : sku;
+  const action = label ?? (loose ? text.addLoose : text.add);
 
   async function add() {
     setResult(undefined);
@@ -179,7 +180,7 @@ export function AddToCart({ sku, locale, loose = false, label }: { sku: string |
   }
 
   return <div className="purchase">
-    <WaitButton className="w-full" busy={busy} disabled={!skus.length} onClick={() => void add()}>{label ?? (loose ? text.addLoose : text.add)}</WaitButton>
+    <WaitButton className="w-full" variant={name ? "outline" : undefined} busy={busy} disabled={!skus.length} aria-label={name && `${action}: ${name}`} onClick={() => void add()}>{action}</WaitButton>
     {result === "added" && <p role="status" className="notice" data-tone="success">{text.added} <Link to="/cart">{text.page}</Link></p>}
     {result === "failed" && notice && <p role="alert">{text[notice]}</p>}
     {typeof result === "number" && <p role="alert">{text.partial(result, skus.length)} {notice && text[notice]}</p>}

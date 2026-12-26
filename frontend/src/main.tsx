@@ -16,7 +16,7 @@ import { ProductShape } from "./states";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
 import "./assistant.css";
 import { ProductReviews } from "./reviews";
-import { Bikes, PartViewer } from "./handover";
+import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
 import { lazyPage, PageBoundary, PageFailed } from "./lazy-page";
@@ -57,6 +57,7 @@ const TestRide = lazyPage(async () => (await import("./workshop")).TestRide);
 const CartPage = lazyPage(async () => (await import("./cart-page")).CartPage);
 const CheckoutPage = lazyPage(async () => (await import("./checkout")).CheckoutPage);
 const CustomerOrder = lazyPage(async () => (await import("./customer-order")).CustomerOrder);
+const Bikes = lazyPage(async () => (await import("./my-bikes")).Bikes);
 const FitFinder = lazyPage(async () => (await import("./fit")).FitFinder);
 const GearCatalogue = lazyPage(async () => (await import("./gear")).GearCatalogue);
 const GearPage = lazyPage(async () => (await import("./gear")).GearPage);
@@ -160,7 +161,7 @@ function BikePage({ locale, currency }: Display) {
             back={<Link className="back-link" to={`/bikes?category=${encodeURIComponent(bike.category)}`}>← {bike.category_name ?? bike.category}{bike.demo && ` · ${copy.demo}`}</Link>}
             extra={<div className="product-links"><Link className="link" to={`/compare?bike=${encodeURIComponent(bike.slug)}`}>{vi ? "So với xe khác" : "Compare"}</Link><Link className="link" to={`/test-ride?product=${encodeURIComponent(bike.slug)}${variant ? `&sku=${encodeURIComponent(variant.sku)}` : ""}`}>{vi ? "Đặt lịch thử xe" : "Test ride"}</Link></div>} />
           <SimilarProducts slug={bike.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
-          <ProductFacts product={bike} locale={locale} />
+          <ProductFacts product={bike} size={variant?.size} locale={locale} />
           <ProductWarranty slug={bike.slug} locale={locale} />
           <Ownership locale={locale} />
           <RecentlyViewed locale={locale} excludeSlug={bike.slug} />
@@ -192,9 +193,9 @@ function App() {
     if (navigation !== "POP" && !(navigation === "REPLACE" && page.current === pathname)) {
       window.scrollTo({ top: 0, behavior: "instant" });
       // The next Tab starts at the new page too. The chat stays open beside it and keeps the focus; so does a field of the page that asked for it.
+      // At the staff desk the menu keeps it, or takes it back when it closes on a phone.
       const main = document.getElementById("main");
       // On a slow device a panel whose link was followed is gone before this page is drawn; its button, which opened it, keeps the focus then too.
-      // At the staff desk the menu keeps it, or takes it back when it closes on a phone.
       if (!admin && page.current !== pathname && !document.activeElement?.closest("#main, [role=dialog], [aria-haspopup=dialog]")) main?.focus({ preventScroll: true });
     }
     page.current = pathname;

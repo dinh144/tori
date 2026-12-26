@@ -1449,6 +1449,7 @@ def test_cash_needs_a_signed_in_customer_with_a_verified_email(
         "card": True,
         "cash_methods": ["cash_pickup", "cash_delivery"],
         "cash_sign_in_required": True,
+        "bank_transfer": False,
     }
     refused(buyer, 401, "cash_sign_in_required")
 

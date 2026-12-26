@@ -6,6 +6,7 @@ import { aboveCardLimit, CartContents, cartProblems, depositInstead, DepositRule
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { ProductPhoto } from "./media";
 import { Tick } from "./reflow";
+import { extraPart } from "./lazy-page";
 import { keepForLater, maxQuantity, savedNow, takeSaved, useSaved } from "./saved-for-later";
 import type { SavedLine } from "./saved-for-later";
 import { SignInToBuy } from "./sign-in-to-buy";
@@ -13,6 +14,8 @@ import { Loading, WaitButton } from "./states";
 import { useResource } from "./use-resource";
 import { optionText, variantChoices } from "./variant-choices";
 import { WheelTop } from "./wheel-top";
+
+const CartAddons = extraPart(async () => (await import("./suggestions")).CartAddons);
 
 type Display = { locale: Locale; currency: Currency };
 
@@ -213,6 +216,8 @@ export function CartPage({ locale, currency }: Display) {
         </div></>}
         <small>{vi ? "Tổng cuối cùng hiện ra trước khi bạn trả tiền." : "You see the final total before you pay."}</small>
       </section>}
+      {/* Last: it arrives after the cart, and must not push the total away. */}
+      <CartAddons locale={locale} currency={currency} />
     </div>
   </section>;
 }

@@ -12,6 +12,7 @@ import { NameLoop } from "./name-loop";
 import { RateCredit, servicePrice } from "./rate-credit";
 import { Turntable, type TurntableHandle } from "./turntable";
 import { Tyre, type TyreHandle } from "./tyre";
+import { PersonalHome } from "./personal-home";
 import { storeName, useStores } from "./use-stores";
 import { sizeRange } from "./variant-choices";
 import "./home.css";
@@ -470,6 +471,7 @@ export function Home({ locale, currency }: Display) {
     {guestDone && <p ref={doneNote} tabIndex={-1} role="status" className="notice done-note" data-tone="success">{locale === "vi" ? "Đã xong. Trình duyệt này không còn mở được đơn hàng và lịch hẹn của bạn." : "Done. This browser no longer opens your orders or visits."}</p>}
     <Film locale={locale} reduced={reduced} still={still} onward={() => { if (!go(0)) root.current?.querySelector(".ride")?.scrollIntoView(); }} />
     <Ride locale={locale} currency={currency} catalogue={catalogue} failed={failed} retry={retry} still={still} go={go} handle={ride} />
+    <PersonalHome locale={locale} currency={currency} />
     {!failed && (!catalogue || showcase) && <Turntable ref={table} slug={showcaseSlug} name={showcase?.name ?? ""} price={bikePrice(showcaseSlug, catalogue, { locale, currency })}
       bike={catalogue?.showcase} still={still} locale={locale} />}
     {!failed && <WheelSizes locale={locale} currency={currency} catalogue={catalogue} roll={roll} />}

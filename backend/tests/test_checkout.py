@@ -138,6 +138,16 @@ def audit_actions(after: int) -> set[str]:
         return set(db.scalars(query))
 
 
+def park_earlier_work(db: Session) -> None:
+    """Work of earlier tests is due later: a sweep or a worker takes only this test's."""
+    later = database_time(db) + timedelta(days=1)
+    db.execute(update(Order).where(Order.state != "closed").values(deadline=later))
+    db.execute(update(Refund).values(next_attempt_at=later))
+    db.execute(update(OutboxJob).values(next_run_at=later))
+    db.execute(update(EventInbox).values(next_run_at=later))
+    db.execute(update(Payment).values(last_checked_at=later))
+
+
 @pytest.fixture
 def checkout_data(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
@@ -149,6 +159,7 @@ def checkout_data(
     # A letter first: digits at the start can read as a telephone number in the chat.
     sku = f"b{uuid4().hex[1:]}"
     with Session(database_engine()) as db:
+        park_earlier_work(db)
         kind = getattr(request, "param", "bike")
         bike_id = None
         if kind == "bike":

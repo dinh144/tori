@@ -88,6 +88,12 @@ def open_soon_day(store: int) -> tuple[str, str, str]:
         else:
             existing.intervals = intervals
             existing.revision += 1
+            # Repairs that earlier tests did today would use up the workshop's minutes.
+            db.execute(
+                update(Booking)
+                .where(Booking.store_id == store, Booking.day == day)
+                .values(state="released")
+            )
         db.flush()
     with TestClient(app, base_url=origin) as client:
         avail = client.get(
