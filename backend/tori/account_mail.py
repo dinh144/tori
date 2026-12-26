@@ -40,6 +40,8 @@ from tori.models import (
 from tori.rates import local_time
 
 proof_lifetime = timedelta(minutes=30)
+# A colleague may read the invitation only on the next working day.
+invite_lifetime = timedelta(hours=72)
 # A notice opens nothing, so it may wait out a slow queue.
 notice_lifetime = timedelta(hours=24)
 mail_kind = "send_mail_proof"
@@ -147,6 +149,19 @@ account_mail_text: dict[str, tuple[str, str]] = {
             "You started to create a Tori account with Google or Facebook. Open the "
             "link below in the same browser to finish (the link expires in 30 "
             "minutes). If you did not request this, you can safely ignore this email."
+        ),
+    ),
+    "staff_invite": (
+        "Lời mời làm nhân viên Tori / Invitation to the Tori staff",
+        (
+            "Quản trị viên của Tori mời bạn làm nhân viên. Mở liên kết bên dưới để "
+            "nhận lời (liên kết dùng một lần và có hiệu lực trong 72 giờ). Nếu bạn đã "
+            "có tài khoản Tori với email này, hãy đăng nhập trước. Nếu bạn không chờ "
+            "lời mời này, hãy bỏ qua email này và đừng chuyển tiếp nó.\n\n"
+            "An administrator of Tori invites you to join the staff. Open the link "
+            "below to accept (it works once and expires in 72 hours). If you already "
+            "have a Tori account with this email address, sign in first. If you did "
+            "not expect this, ignore this email and do not forward it."
         ),
     ),
     "social_existing": (
@@ -472,6 +487,7 @@ paths = {
     "access": "/account/order-access",
     "claim": "/account/claim",
     "social_signup": "/account/social-confirm",
+    "staff_invite": "/account/staff-invite",
 }
 # What happened to an account, for an owner who did not do it, and the store's answers.
 account_notices = ("password_changed", "deletion_requested", *event_mail_text)
@@ -691,7 +707,13 @@ def queue_proof(
             user_id=user_id,
             order_id=order_id,
             expires_at=func.clock_timestamp()
-            + (notice_lifetime if purpose in account_notices else proof_lifetime),
+            + (
+                notice_lifetime
+                if purpose in account_notices
+                else invite_lifetime
+                if purpose == "staff_invite"
+                else proof_lifetime
+            ),
         )
     )
     db.add(

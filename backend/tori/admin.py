@@ -21,15 +21,19 @@ from tori.admin_audit import (
     reasons,
 )
 from tori.auth import current_user, require_origin
-from tori.catalogue import Kind
+from tori.catalogue import Kind, catalogue_poster
 from tori.db import Database
 from tori.models import (
     AdminAuditEvent,
+    Bike,
     Brand,
     Inventory,
+    MailProof,
     OrderHistory,
     Payment,
     ProductCategory,
+    ProductMedia,
+    ProductPhoto,
     ProductTag,
     ProductTagLink,
     ProductTranslation,
@@ -254,7 +258,21 @@ def audit_log(
     people = {
         row.id: UUID(row.subject_id)
         for row in rows
-        if row.subject_id and row.action == "role.change"
+        if row.subject_id
+        and row.action in ("role.change", "staff.lock", "staff.unlock")
+    }
+    invited = {
+        str(proof_id): email
+        for proof_id, email in db.execute(
+            select(MailProof.id, MailProof.email).where(
+                MailProof.id.in_(
+                    UUID(row.subject_id)
+                    for row in rows
+                    if row.subject_id
+                    and row.action in ("staff.invite", "staff.withdraw")
+                )
+            )
+        )
     }
     emails = {
         row.id: row.email
@@ -311,7 +329,7 @@ def audit_log(
                     "actor_email": emails.get(row.actor_id),
                     "person_email": emails.get(people[row.id])
                     if row.id in people
-                    else None,
+                    else invited.get(row.subject_id or ""),
                     "order_id": row.order_id
                     or orders.get(row.subject_id or "")
                     or order_subject(row),
@@ -331,6 +349,7 @@ class ProductCard(BaseModel):
     category: str
     name: str
     published: bool
+    lifecycle: str
 
 
 class Copy(BaseModel):
@@ -338,6 +357,12 @@ class Copy(BaseModel):
 
     name: Name
     description: str = Field(max_length=5_000)
+
+
+# Of a brand or a tag.
+ListCode = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
 
 
 class ProductUpdate(BaseModel):
@@ -352,22 +377,11 @@ class ProductUpdate(BaseModel):
         ]
         | None
     ) = None
-    brand_code: (
-        Annotated[
-            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
-        ]
-        | None
-    ) = None
-    tags: (
-        list[
-            Annotated[
-                str,
-                StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
-            ]
-        ]
-        | None
-    ) = Field(default=None, max_length=30)
+    brand_code: ListCode | None = None
+    tags: list[ListCode] | None = Field(default=None, max_length=30)
     lifecycle: Literal["draft", "active", "archived"] | None = None
+    # The administrator was asked: the shop will say that there is no photo.
+    without_photo: bool = False
 
 
 class Stock(BaseModel):
@@ -429,6 +443,7 @@ def products(
             name=name or bike.slug,
             category=bike.category,
             published=bike.lifecycle == "active",
+            lifecycle=bike.lifecycle,
         )
         for bike, name in rows
     ]
@@ -519,6 +534,80 @@ def product_facts(db: Session, bike: CatalogueProduct) -> dict[AuditField, Any]:
     }
 
 
+Missing = Literal["names", "category", "sku", "price", "photo"]
+
+
+def missing_for_sale(db: Session, bike: CatalogueProduct) -> list[Missing]:
+    """What a product still needs before customers may see it."""
+    names = db.scalars(
+        select(ProductTranslation.name).where(ProductTranslation.product_id == bike.id)
+    ).all()
+    prices = db.scalars(
+        select(Variant.price_vnd).where(
+            Variant.product_id == bike.id, Variant.archived.is_(False)
+        )
+    ).all()
+    photo = (
+        catalogue_poster(bike)
+        or db.scalar(
+            select(ProductPhoto.id)
+            .where(ProductPhoto.product_id == bike.id, ProductPhoto.retired.is_(False))
+            .limit(1)
+        )
+        or db.scalar(
+            select(ProductMedia.id)
+            .where(
+                ProductMedia.product_id == bike.id,
+                ProductMedia.photo_reviewed_at.is_not(None),
+            )
+            .limit(1)
+        )
+    )
+    ready: dict[Missing, bool] = {
+        "names": len([name for name in names if name.strip()]) == 2,
+        "category": not db.get_one(ProductCategory, bike.category).retired,
+        "sku": bool(prices),
+        "price": any(price is not None for price in prices),
+        "photo": photo is not None,
+    }
+    return [name for name, done in ready.items() if not done]
+
+
+def set_brand(db: Session, bike: CatalogueProduct, code: str | None) -> None:
+    if code is not None and code != bike.brand_code:
+        brand = db.get(Brand, code, with_for_update=True)
+        if brand is None:
+            raise HTTPException(404, detail={"code": "brand_not_found"})
+        if brand.retired:
+            raise HTTPException(409, detail={"code": "brand_retired"})
+    bike.brand_code = code
+
+
+def set_tags(db: Session, bike: CatalogueProduct, codes: list[str]) -> None:
+    desired = set(codes)
+    current = set(
+        db.scalars(
+            select(ProductTagLink.tag_code).where(ProductTagLink.product_id == bike.id)
+        )
+    )
+    for tag_code in sorted(desired - current):
+        tag = db.get(ProductTag, tag_code, with_for_update=True)
+        if tag is None:
+            raise HTTPException(404, detail={"code": "tag_not_found"})
+        if tag.retired:
+            raise HTTPException(409, detail={"code": "tag_retired"})
+    removed = current - desired
+    if removed:
+        db.execute(
+            delete(ProductTagLink).where(
+                ProductTagLink.product_id == bike.id,
+                ProductTagLink.tag_code.in_(removed),
+            )
+        )
+    for tag_code in sorted(desired - current):
+        db.add(ProductTagLink(product_id=bike.id, tag_code=tag_code))
+
+
 @router.patch("/products/{slug}", dependencies=[Depends(require_origin)])
 def edit_product(
     slug: str,
@@ -553,44 +642,24 @@ def edit_product(
             raise HTTPException(409, "Category retired")
         bike.category = data.category
     if "brand_code" in data.model_fields_set:
-        if data.brand_code is None:
-            bike.brand_code = None
-        elif data.brand_code != bike.brand_code:
-            brand = db.get(Brand, data.brand_code, with_for_update=True)
-            if brand is None:
-                raise HTTPException(404, "Brand not found")
-            if brand.retired:
-                raise HTTPException(409, "Brand retired")
-            bike.brand_code = data.brand_code
-    if "tags" in data.model_fields_set and data.tags is not None:
-        desired = set(dict.fromkeys(data.tags))
-        current = set(
-            db.scalars(
-                select(ProductTagLink.tag_code).where(
-                    ProductTagLink.product_id == bike.id
-                )
-            )
-        )
-        for tag_code in sorted(desired - current):
-            tag = db.get(ProductTag, tag_code, with_for_update=True)
-            if tag is None:
-                raise HTTPException(404, "Tag not found")
-            if tag.retired:
-                raise HTTPException(409, "Tag retired")
-        removed = current - desired
-        if removed:
-            db.execute(
-                delete(ProductTagLink).where(
-                    ProductTagLink.product_id == bike.id,
-                    ProductTagLink.tag_code.in_(removed),
-                )
-            )
-        for tag_code in sorted(desired - current):
-            db.add(ProductTagLink(product_id=bike.id, tag_code=tag_code))
+        set_brand(db, bike, data.brand_code)
+    if data.tags is not None:
+        set_tags(db, bike, data.tags)
+    publishing = data.lifecycle == "active" and bike.lifecycle != "active"
     if data.lifecycle is not None:
         bike.lifecycle = data.lifecycle
     bike.revision += 1
     db.flush()
+    if publishing:
+        missing = missing_for_sale(db, bike)
+        if data.without_photo and "photo" in missing:
+            missing.remove("photo")
+        if missing:
+            code = "no_photo" if missing == ["photo"] else "not_ready"
+            raise HTTPException(422, detail={"code": code, "missing": missing})
+    if bike.bike_id is not None:
+        # The assistant suggests only bikes that this older row calls published.
+        db.get_one(Bike, bike.bike_id).published = bike.lifecycle == "active"
     audit_change(
         db,
         user.id,
