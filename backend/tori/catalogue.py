@@ -84,6 +84,8 @@ class BikeCard(BaseModel):
     sizes: list[str]
     # The filter's plain colours, not the maker's names.
     colours: list[Colour]
+    # With a colour filter: the maker's names of the finishes it found.
+    finishes: list[str]
     usd_rate: RateView | None
     available: int
     # How well a search found it, 0 is best; None without a search.
@@ -275,7 +277,8 @@ stock_by_variant = (
 availability = stock_by_variant.subquery()
 quantity = func.coalesce(availability.c.quantity, 0)
 size_option = Variant.options["size"].astext
-finish_option = func.lower(Variant.options["finish"].astext)
+finish_name = Variant.options["finish"].astext
+finish_option = func.lower(finish_name)
 visible_variants = Variant.archived.is_(False)
 variant_media_id = (
     select(ProductMedia.id)
@@ -468,7 +471,7 @@ def list_catalogue(
             price,
             func.sum(on_shelf),
             func.array_agg(size_option.distinct()).filter(size_option != ""),
-            func.array_agg(finish_option.distinct()).filter(finish_option != ""),
+            func.array_agg(finish_name.distinct()).filter(finish_name != ""),
             brand_name,
             rank,
         )
@@ -544,6 +547,7 @@ def list_catalogue(
             price_converted=price_converted(provenance),
             sizes=list(sizes or []),
             colours=plain_colours(finishes or []),
+            finishes=list(finishes or []) if colour is not None else [],
             usd_rate=rate_view,
             available=stock,
         )
@@ -804,6 +808,7 @@ def similar_products(
             price_converted=price_converted(product.provenance),
             sizes=list(sizes or []),
             colours=plain_colours(finishes or []),
+            finishes=[],
             usd_rate=rate_view,
             available=stock,
             search_rank=None,

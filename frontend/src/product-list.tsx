@@ -8,7 +8,7 @@ import { Input } from "./components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { BrandLogo } from "./brand-logo";
 import { useChat } from "./chat";
-import { bikeCutout, cutouts } from "./cutouts";
+import { bikeCutout, cutouts, finishCutout } from "./cutouts";
 import { ProductPhoto } from "./media";
 import { RecentlyViewed } from "./product-extras";
 import { dongBound, RateCredit, usdCents } from "./rate-credit";
@@ -48,6 +48,9 @@ const colourNames: Record<string, Record<Locale, string>> = {
   orange: { vi: "Cam", en: "Orange" }, yellow: { vi: "Vàng", en: "Yellow" }, green: { vi: "Xanh lá", en: "Green" }, blue: { vi: "Xanh dương", en: "Blue" },
   purple: { vi: "Tím", en: "Purple" }, pink: { vi: "Hồng", en: "Pink" }, brown: { vi: "Nâu, be", en: "Brown, beige" }, other: { vi: "Màu khác", en: "Other" },
 };
+
+/** The cut-out of a colour that the filter found, or the usual one when no photo shows it. */
+const cardPhoto = ({ slug, finishes }: ProductCard) => finishes?.map((finish) => finishCutout(slug, finish)).find(Boolean) ?? slug;
 
 // The last question this page prepared itself. Kept for the next list, as the unsent question is.
 let written = "";
@@ -311,7 +314,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       {listed.map((card, index) => <li key={card.slug}>
         <Link className="shop-tile" to={path(card)} viewTransition={!!transitionName}>
           <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transitionName?.(card.slug) }}>
-            <ProductPhoto slug={card.slug} path={card.poster_path} name="" locale={locale} upload loading={index < 2 ? "eager" : "lazy"} fetchPriority={index < 2 ? "high" : "auto"} sizes="(max-width: 760px) 38vw, 23vw" />
+            <ProductPhoto slug={cardPhoto(card)} path={card.poster_path} name="" locale={locale} upload loading={index < 2 ? "eager" : "lazy"} fetchPriority={index < 2 ? "high" : "auto"} sizes="(max-width: 760px) 38vw, 23vw" />
           </span>
           <small>{tag(card)}</small>
           <BrandLogo brand={card.brand} name={card.name} />
