@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 import test_checkout
 import test_order_mail
+import test_repair_guards
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import delete, func, select, update
@@ -17,6 +18,7 @@ from test_abuse_limits import at, book, open_days, visitor
 from test_cash import sign_in
 from test_checkout import audit_mark, order_mails, staff_login
 from test_order_mail import queue_job, status
+from test_repair_guards import Bench, labour
 
 from tori.account_mail import (
     FakeMailtrap,
@@ -51,6 +53,7 @@ from tori.models import (
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
+bench = test_repair_guards.bench
 mailed_order = test_order_mail.mailed_order
 Mailed = tuple[UUID, UUID]
 page = "/api/admin/mails"
@@ -512,6 +515,21 @@ def test_a_try_that_never_answered_is_not_called_unreachable(
         "interrupted",
         max_mail_attempts,
     )
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_an_answered_quote_is_not_announced_again(
+    admin: TestClient, bench: Bench
+) -> None:
+    key, _ = proof_job("repair_quote", path=f"/workshop/bookings/{bench.booking}")
+    version = bench.quote(labour(60))["version"]
+    assert retry(admin, key, 1).status_code == 204
+    change(key, status="failed")
+    assert bench.answer(version) == (200, "")
+    assert code(retry(admin, key, 1)) == (409, "mail_expired")
+    # A newer quote waits for its answer.
+    bench.quote(labour(30))
+    assert retry(admin, key, 1).status_code == 204
 
 
 def test_every_mail_has_a_name_in_both_languages() -> None:

@@ -26,7 +26,7 @@ from tori.admin_audit import Names, audit_change
 from tori.checkout import conflict
 from tori.db import Database
 from tori.fulfilment import mutation, staff_user
-from tori.models import Assessment, MailProof, Order, OutboxJob, User
+from tori.models import Assessment, MailProof, Order, OutboxJob, RepairQuote, User
 from tori.rates import database_time
 
 router = APIRouter(prefix="/admin/mails")
@@ -200,6 +200,17 @@ def failed_mails(
     ]
 
 
+def quote_answered(db: Session, visit: UUID | None) -> bool:
+    """The newest quote of the visit no longer waits, so no mail should announce it."""
+    decision = db.scalar(
+        select(RepairQuote.decision)
+        .where(RepairQuote.assessment_id == visit)
+        .order_by(RepairQuote.version.desc())
+        .limit(1)
+    )
+    return decision is not None
+
+
 def message_now(db: Session, job: OutboxJob) -> MailMessage | None:
     """Asks what the worker asks before it sends, and keeps nothing of the answer."""
     # Every try moves next_run_at, by which the worker tells the age.
@@ -241,6 +252,8 @@ def retry_mail(
         if name in never_repeated:
             raise conflict("mail_not_repeatable")
         message = message_now(db, job)
+        if name == "repair_quote" and quote_answered(db, visit_of(job.payload)):
+            message = None
         if message is None:
             raise conflict(
                 {
