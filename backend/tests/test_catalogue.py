@@ -160,6 +160,137 @@ def test_price_ties_across_pages(monkeypatch: pytest.MonkeyPatch, sort: str) -> 
             db.rollback()
 
 
+def test_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    # Rolled back at the end, as above.
+    with Session(database_engine()) as db:
+        db.add(ProductCategory(code="findme", name_vi="Khóa Zubat", name_en="Lock"))
+        db.flush()
+        shop = db.scalars(select(Store).order_by(Store.id)).first()
+        assert shop is not None
+
+        def add(
+            slug: str,
+            vi: str,
+            en: str,
+            *skus: tuple[str, int, bool],
+            brand: str = "Quokkamaker",
+            lifecycle: str = "active",
+            kind: str = "accessory",
+        ) -> None:
+            bike = Bike(slug=slug, category="findme", published=True)
+            if kind == "bike":
+                db.add(bike)
+                db.flush()
+            product = Product(
+                slug=slug,
+                kind=kind,
+                category="findme",
+                bike_id=bike.id if kind == "bike" else None,
+                lifecycle=lifecycle,
+                provenance={"brand": brand},
+            )
+            db.add(product)
+            db.flush()
+            for locale, name in (("vi", vi), ("en", en)):
+                db.add(
+                    ProductTranslation(
+                        product_id=product.id, locale=locale, name=name, description=""
+                    )
+                )
+            db.add(ProductFinish(product_id=product.id, name="Black"))
+            db.flush()
+            for sku, price, archived in skus:
+                variant = Variant(
+                    product_id=product.id,
+                    bike_id=product.bike_id,
+                    sku=sku,
+                    size=sku if product.bike_id else None,
+                    finish="Black" if product.bike_id else None,
+                    options={"size": sku, "finish": "Black"},
+                    price_vnd=price,
+                    archived=archived,
+                )
+                db.add(variant)
+                db.flush()
+                db.add(
+                    Inventory(
+                        variant_id=variant.id,
+                        store_id=shop.id,
+                        on_hand=3,
+                        lot=unverified_lot,
+                    )
+                )
+
+        add(
+            "findme-d",
+            "Đèn Wombat Đỏ",
+            "Red Wombat Lamp",
+            ("ZQ-10-A", 900, False),
+            ("ZQ-20-B", 500, False),
+            ("ZQ-30-C", 100, True),
+        )
+        add("findme-c", "Wombat 100% Pro", "Wombat 100% Pro", ("ZR_7", 700, False))
+        add("findme-b", "Bơm", "Pump", ("ZS-1", 300, False), brand="Wombat")
+        add("findme-a", "Kệ", "Rack", ("WOMBAT-1", 200, False), kind="bike")
+        add("findme-e", "Wombat Ẩn", "Hidden", ("ZT-1", 1, False), lifecycle="archived")
+        add("findme-f", "Wombat Nháp", "Draft", ("ZU-1", 1, False), lifecycle="draft")
+        add("findme-g", "Wombat Cũ", "Old", ("ZV-1", 1, True))
+        db.flush()
+        previous = app.dependency_overrides.copy()
+        app.dependency_overrides[db_session] = lambda: db
+        try:
+            client = TestClient(app)
+
+            def find(q: str, **params: str | int) -> list[str]:
+                rows = client.get(
+                    "/api/products", params={"category": "findme", "q": q, **params}
+                ).json()
+                return [row["slug"][-1] for row in rows]
+
+            # The start of a name, a name, the brand, a SKU; the sort orders equal matches.
+            assert find("wombat") == ["c", "d", "b", "a"]
+            assert find("wombat", sort="price_asc") == ["c", "d", "b", "a"]
+            assert find("zubat") == ["a", "b", "c", "d"]
+            assert find("zubat", sort="price_desc") == ["c", "d", "b", "a"]
+            for page in range(5):
+                assert (
+                    find("wombat", limit=1, offset=page)
+                    == ["c", "d", "b", "a"][page : page + 1]
+                )
+            for q in ("đèn đỏ", "den do", "ĐÈN ĐỎ", "do  wom den", "De\u0300n", "red"):
+                assert find(q) == ["d"], q
+                assert find(q, locale="en") == ["d"], q
+            assert find("ombat") == []
+            assert find("wombat kangaroo") == []
+            assert find("XE ĐẠP") == find("xe dap") == ["a"]
+            assert find("khoa") == ["a", "b", "c", "d"]
+            for sign in ("%", "_", "\\", "wom%", "w_mbat", ".*", "'", "\0", "🚲"):
+                assert find(sign) == (["c", "d", "b", "a"] if sign == "wom%" else [])
+            assert find("100%") == ["c"]
+            assert find("zr_7") == ["c"]
+            assert find(" ") == ["a", "b", "c", "d"]
+            assert find("wombat", max_price_vnd=600, in_stock="true") == ["d", "b", "a"]
+
+            # A SKU finds the whole product, not one of its variants.
+            plain = client.get("/api/products", params={"category": "findme"}).json()
+            card = next(row for row in plain if row["slug"] == "findme-d")
+            [found] = client.get("/api/products", params={"q": "zq-10-a"}).json()
+            assert (found["from_price_vnd"], found["available"]) == (500, 6)
+            assert found | {"search_rank": None} == card
+            assert find("ZQ-30") == []
+
+            bikes = client.get("/api/bikes", params={"q": "wombat"}).json()
+            assert [row["slug"] for row in bikes] == ["findme-a"]
+            for path in ("/api/products", "/api/bikes"):
+                for length, status in ((80, 200), (81, 422)):
+                    answer = client.get(path, params={"q": "a" * length})
+                    assert answer.status_code == status
+        finally:
+            app.dependency_overrides = previous
+            db.rollback()
+
+
 def test_catalogue_demo_translations_and_filters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

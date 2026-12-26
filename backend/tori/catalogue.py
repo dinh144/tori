@@ -1,4 +1,5 @@
 import os
+import re
 from base64 import b64encode
 from datetime import date
 from decimal import Decimal
@@ -9,10 +10,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, JsonValue
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, Subquery, and_, case, func, null, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import InstrumentedAttribute, defer
 
+from tori.accents import fold, folded
 from tori.availability import StoreCode, sellable_quantity
 from tori.db import Database
 from tori.discounts import charge_maximum
@@ -67,6 +69,8 @@ class BikeCard(BaseModel):
     sizes: list[str]
     usd_rate: RateView | None
     available: int
+    # How well a search found it, 0 is best; None without a search.
+    search_rank: int | None
 
 
 class VariantView(BaseModel):
@@ -252,6 +256,64 @@ def catalogue_rate(db: Database, locale: Language) -> ExchangeRate | None:
     return None
 
 
+def search_matches(words: list[str]) -> Subquery:
+    """Products with every word at the start of one of theirs, and how good a match."""
+    names = (
+        select(func.string_agg(ProductTranslation.name, "\n"))
+        .where(ProductTranslation.product_id == Product.id)
+        .scalar_subquery()
+    )
+    skus = (
+        select(func.string_agg(Variant.sku, " "))
+        .where(Variant.product_id == Product.id, visible_variants)
+        .scalar_subquery()
+    )
+    # Names are the makers' own, so "xe đạp" and "khóa" are only in the kind of product.
+    kinds = func.concat_ws(
+        " ",
+        ProductCategory.name_vi,
+        ProductCategory.name_en,
+        case((Product.kind == "bike", "xe đạp bike")),
+    )
+    text = (
+        select(
+            Product.id,
+            folded(names).label("names"),
+            folded(Product.provenance["brand"].as_string()).label("brand"),
+            # Codes have no accents, and taking those off is the slow part.
+            func.lower(skus).label("skus"),
+            folded(kinds).label("kinds"),
+        )
+        .join(ProductCategory, ProductCategory.code == Product.category)
+        .where(Product.lifecycle == "active")
+        .cte("search_text")
+        .prefix_with("MATERIALIZED")
+    )
+    columns = (text.c.names, text.c.brand, text.c.skus, text.c.kinds)
+    # Letters and digits only, so no word can hold a sign of the pattern.
+    tiers = [
+        and_(
+            *(
+                func.concat_ws(" ", *columns[:count]).regexp_match(
+                    f"(^|[^[:alnum:]]){word}"
+                )
+                for word in words
+            )
+        )
+        for count in range(1, len(columns) + 1)
+    ]
+    name_start = text.c.names.regexp_match("(^|\n)" + "[^[:alnum:]]+".join(words))
+    ranks = [name_start, *tiers]
+    return (
+        select(
+            text.c.id,
+            case(*((tier, rank) for rank, tier in enumerate(ranks))).label("rank"),
+        )
+        .where(tiers[-1])
+        .subquery()
+    )
+
+
 def list_catalogue(
     db: Database,
     locale: Language = "vi",
@@ -265,6 +327,7 @@ def list_catalogue(
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     store: StoreCode | None = None,
     sort: CatalogueSort = "default",
+    q: Annotated[str | None, Query(max_length=80)] = None,
 ) -> list[BikeCard]:
     if (
         min_price_vnd is not None
@@ -272,6 +335,9 @@ def list_catalogue(
         and min_price_vnd > max_price_vnd
     ):
         raise HTTPException(422, "Minimum price exceeds maximum price")
+    words = list(dict.fromkeys(re.findall(r"[^\W_]+", fold(q or ""))))
+    if q and q.strip() and not words:
+        return []
     # With a store, stock means the stock of that store alone.
     shelf = availability
     if store is not None:
@@ -302,6 +368,8 @@ def list_catalogue(
         Product.provenance["price"],
         type_=JSONB,
     )
+    matches = search_matches(words) if words else None
+    rank = matches.c.rank if matches is not None else null()
     query = (
         select(
             Product,
@@ -313,6 +381,7 @@ def list_catalogue(
             price,
             func.sum(on_shelf),
             func.array_agg(size_option.distinct()).filter(size_option != ""),
+            rank,
         )
         .options(defer(Product.provenance), defer(Product.specs))
         .outerjoin(Bike, Product.bike_id == Bike.id)
@@ -326,10 +395,18 @@ def list_catalogue(
             visible_variants,
         )
         .group_by(Product.id, Bike.demo, ProductTranslation.name, label)
-        .order_by(*([ordering] if sort != "default" else []), Product.slug)
         .limit(limit)
         .offset(offset)
     )
+    if matches is not None:
+        query = (
+            query.join(matches, matches.c.id == Product.id)
+            .group_by(rank)
+            .order_by(rank)
+        )
+    if sort != "default":
+        query = query.order_by(ordering)
+    query = query.order_by(Product.slug)
     if kind is not None:
         query = query.where(Product.kind == kind)
     if category is not None:
@@ -351,6 +428,7 @@ def list_catalogue(
             category=product.category,
             category_name=category_name,
             name=name,
+            search_rank=match_rank,
             brand=brand if isinstance(brand := provenance.get("brand"), str) else None,
             demo=bool(demo),
             revision=product.revision,
@@ -376,6 +454,7 @@ def list_catalogue(
             price,
             stock,
             sizes,
+            match_rank,
         ) in db.execute(query)
     ]
 
@@ -393,6 +472,7 @@ def list_bikes(
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     store: StoreCode | None = None,
     sort: CatalogueSort = "default",
+    q: Annotated[str | None, Query(max_length=80)] = None,
 ) -> list[BikeCard]:
     return list_catalogue(
         db,
@@ -407,6 +487,7 @@ def list_bikes(
         offset,
         store,
         sort=sort,
+        q=q,
     )
 
 
