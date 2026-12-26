@@ -68,6 +68,7 @@ from tori.staff_invites import router as staff_invites_router
 from tori.staff_operations import router as staff_operations_router
 from tori.support import router as support_router
 from tori.warranty import router as warranty_router
+from tori.workshop_advice import router as workshop_advice_router
 
 
 def expire_cash_orders(engine: Engine) -> None:
@@ -159,6 +160,7 @@ app.include_router(launch_router, prefix="/api")
 app.include_router(rewards_router, prefix="/api")
 app.include_router(warranty_router, prefix="/api")
 app.include_router(after_sale_router, prefix="/api")
+app.include_router(workshop_advice_router, prefix="/api")
 
 
 @app.middleware("http")

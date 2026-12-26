@@ -139,21 +139,35 @@ export function SlotPicker({ locale, service, stores, storeId, bookingId, from, 
   </form>;
 }
 
-/** The words stay in this field: they are not sent, kept or shown to staff. */
+/** The words are not kept or shown to staff, and leave this field only when the visitor asks the assistant. */
 function FaultField({ locale, services, selected, onChoose }: { locale: Locale; services: Service[]; selected?: Service; onChoose: (service: Service) => void }) {
   const text = language(locale);
   const [words, setWords] = useState("");
-  const code = suggestService(words, services.map((service) => service.code));
+  const [asking, setAsking] = useState(false);
+  // An answer counts only for the words it was asked for.
+  const [answer, setAnswer] = useState<{ words: string; code: string | null }>();
+  const unsafe = unsafeToRide(words);
+  const answered = answer?.words === words && !unsafe ? answer : undefined;
+  const code = answered?.code ?? suggestService(words, services.map((service) => service.code));
   const suggested = services.find((service) => service.code === code);
   return <div className="workshop-panel workshop-form">
     <label className="w-full">{text("What is wrong with the bike?", "Xe bị gì?")}<Textarea rows={2} maxLength={500} autoComplete="off" value={words} onChange={(event) => setWords(event.target.value)} aria-describedby="fault-privacy" /></label>
     <p id="fault-privacy">{text("We do not keep these words and staff do not see them, so tell the store when you arrive.", "Tori không lưu nội dung này và nhân viên không thấy, nên hãy kể lại với cửa hàng khi bạn đến.")}</p>
-    {unsafeToRide(words) && <Alert variant="destructive">
+    {unsafe && <Alert variant="destructive">
       <AlertTitle className="text-base font-bold">{text("Do not ride it. Bring it in.", "Đừng đạp xe này. Hãy mang xe đến xưởng.")}</AlertTitle>
       <AlertDescription className="text-base">{text("A fault in the brakes, the fork or the frame can make you fall.", "Lỗi ở phanh, phuộc hoặc khung có thể khiến bạn ngã.")}</AlertDescription>
     </Alert>}
-    <div role="status">{suggested && <p>{text("Suggested service:", "Dịch vụ gợi ý:")} <strong>{suggested[`name_${locale}`]}</strong>. {text("You can choose another one below.", "Bạn có thể chọn dịch vụ khác bên dưới.")}</p>}</div>
-    {suggested && <Button aria-pressed={suggested.code === selected?.code} onClick={() => onChoose(suggested)}>{text("Choose this service", "Chọn dịch vụ này")}</Button>}
+    <div role="status">{suggested && <p>{text("Suggested service:", "Dịch vụ gợi ý:")} <strong>{suggested[`name_${locale}`]}</strong>. {text("You can choose another one below.", "Bạn có thể chọn dịch vụ khác bên dưới.")}</p>}
+      {answered && !answered.code && <p>{text("The assistant has no other suggestion.", "Trợ lý không có gợi ý khác.")}</p>}</div>
+    <div className="workshop-actions">
+      {suggested && <Button aria-pressed={suggested.code === selected?.code} onClick={() => onChoose(suggested)}>{text("Choose this service", "Chọn dịch vụ này")}</Button>}
+      {words.trim() && !unsafe && !answered && <WaitButton type="button" variant="outline" busy={asking} onClick={async () => {
+        setAsking(true);
+        const { service } = await post<{ service: string | null }>("/workshop/suggestion", { problem: words }).catch(() => ({ service: null }));
+        setAnswer({ words, code: services.some((item) => item.code === service) ? service : null });
+        setAsking(false);
+      }}>{text("Ask the AI assistant", "Hỏi trợ lý AI")}</WaitButton>}
+    </div>
   </div>;
 }
 

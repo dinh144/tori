@@ -111,6 +111,39 @@ for (const [locale, copy] of [
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain(copy.fault);
 });
 
+test("the assistant may refine the suggestion, never the warning", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }], services: [
+    { code: "fit-basics", name_en: "Fit Basics", name_vi: "Chỉnh tư thế", assessment: false, price_vnd: 150000, minutes: 30 },
+    { code: "quick-check", name_en: "Quick Check", name_vi: "Kiểm tra nhanh", assessment: false, price_vnd: 150000, minutes: 30 },
+  ] } }));
+  const answers = [{ json: { service: "fit-basics" } }, { json: { service: "free-bike" } }, { status: 429, json: {} }];
+  const asked: unknown[] = [];
+  await page.route("**/api/workshop/suggestion", (route) => { asked.push(route.request().postDataJSON()); return route.fulfill(answers[asked.length - 1]); });
+  await page.goto("/workshop");
+  await expect(page.getByRole("article")).toHaveCount(2);
+  const field = page.getByLabel("What is wrong with the bike?");
+  const suggestion = page.locator(".workshop-page").getByRole("status");
+  const ask = page.getByRole("button", { name: "Ask the AI assistant" });
+  await expect(ask).toHaveCount(0);
+  await field.fill("the chain is dry");
+  await expect(suggestion).toContainText("Quick Check");
+  await ask.click();
+  await expect(suggestion).toContainText("Fit Basics");
+  // New words drop the old answer; an unknown service or a refusal leaves the plain suggestion.
+  for (const words of ["the chain is loose", "the chain is rough"]) {
+    await field.fill(words);
+    await expect(suggestion).toHaveText(/^Suggested service: Quick Check\. You can choose another one below\.$/);
+    await ask.click();
+    await expect(suggestion).toContainText("The assistant has no other suggestion.");
+    await expect(suggestion).toContainText("Quick Check");
+  }
+  expect(asked).toEqual([{ problem: "the chain is dry" }, { problem: "the chain is loose" }, { problem: "the chain is rough" }]);
+  await field.fill("the brakes slip");
+  await expect(page.getByRole("alert").filter({ hasText: "Do not ride it. Bring it in." })).toBeVisible();
+  await expect(ask).toHaveCount(0);
+});
+
 test("store staff creates a new repair quote version", async ({ page, baseURL }) => {
   await page.addInitScript(() => { localStorage.setItem("tori-locale", "en"); });
   const line = { kind: "labour", description: "Adjust rear brake", amount_vnd: 150000, minutes: 15 };
