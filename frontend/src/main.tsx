@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
 
 import { getBike, getBikeCategories, getBikes } from "./api";
-import type { Currency, Locale } from "./api";
+import type { ProductCard, Currency, Locale } from "./api";
 import { finishPhotos } from "./media";
 import { pathTitle, tabTitle, usePageTitle } from "./page-title";
 import { ProductList } from "./product-list";
@@ -99,8 +99,8 @@ const bikeGroups = [
 
 function Catalogue({ locale, currency }: Display) {
   const vi = locale === "vi";
-  const load = useCallback((group: string | undefined, filters: Record<string, string>, signal: AbortSignal) =>
-    getBikes(locale, signal, { ...(group ? { category: group } : {}), ...filters }), [locale]);
+  const load = useCallback((group: string | undefined, filters: Record<string, string>, signal: AbortSignal, first?: (cards: ProductCard[]) => void) =>
+    getBikes(locale, signal, { ...(group ? { category: group } : {}), ...filters }, first), [locale]);
   const categories = useResource(useCallback((signal) => getBikeCategories(locale, signal), [locale]));
   const names = categories.status === "ready" ? categories.data : [];
   const groups = [
