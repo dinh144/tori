@@ -94,9 +94,10 @@ def address_id(db: Session, day: date, address: str) -> UUID:
 
 
 def prune(db: Session, day: date) -> None:
-    """Once a day: drop the counts of past days and ended guest sessions."""
+    """Once a day: drop the counts of past days, old turns and ended guest sessions."""
     now = func.clock_timestamp()
     drop_days_before(db, day)
+    db.execute(delete(AssistantTurn).where(AssistantTurn.at < now - KEEP_TURNS))
     # A batch a day: old empty carts must not use up the two seconds a visitor waits.
     ended = select(GuestSession.id).where(GuestSession.expires_at <= now)
     empty = list(
