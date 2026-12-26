@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import test_checkout
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 from tori import knowledge, vectors
@@ -26,6 +26,7 @@ from tori.demo import seed_journal
 from tori.knowledge import (
     Found,
     Seed,
+    add,
     asked,
     drawn_from,
     fill_vectors,
@@ -279,6 +280,64 @@ def test_a_failing_model_leaves_the_letters(
     assert letters and search(db, question, "vi") == letters
     assert "Search model failed: RuntimeError" in caplog.text
     assert question not in caplog.text
+
+
+def test_an_edited_answer_gets_a_new_vector_and_a_hidden_one_is_not_found(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(knowledge, "encoder", lambda: about)
+    row = db.get(KnowledgeAnswer, "gift")
+    assert row is not None
+    row.body_vi = "Tori khắc tên lên khung bằng tia laser."
+    taught = "is there laser work"
+    add(db, [("answer:gift", taught)], question=True)
+    refresh(db)
+    while fill_vectors(db):
+        pass
+    question = "can you etch my initials"
+    assert search(db, question, "vi")[0].source == "answer:gift"
+
+    row.body_vi = "Tori gói quà miễn phí."
+    refresh(db)
+    mine = select(KnowledgeText.text, KnowledgeText.embedding.is_(None)).where(
+        KnowledgeText.source == "answer:gift"
+    )
+    blank = {text: empty for text, empty in db.execute(mine)}
+    assert not any("laser" in text for text in blank.keys() - {taught})
+    assert blank[f"{row.title_vi}. {row.body_vi}"] and not blank[taught]
+    while fill_vectors(db):
+        pass
+    assert not any(empty for _, empty in db.execute(mine))
+
+    row.published = False
+    db.flush()
+    assert "answer:gift" not in {one.source for one in search(db, question, "vi", 80)}
+    post = db.scalar(select(JournalPost).where(JournalPost.state == "published"))
+    assert post is not None
+    post.state, post.published_at = "draft", None
+    refresh(db)
+    found = search(db, f"{post.title_vi} laser", "vi", 80)
+    assert f"journal:{post.slug}" not in {one.source for one in found}
+
+
+def test_a_database_without_pgvector_leaves_the_letters(
+    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    question = "bao lâu thì tiền về lại thẻ"
+    monkeypatch.setattr(knowledge, "encoder", lambda: None)
+    letters = search(db, question, "vi")
+    monkeypatch.setattr(knowledge, "encoder", lambda: about)
+    db.execute(text("DROP EXTENSION vector CASCADE"))
+    assert letters and search(db, question, "vi") == letters
+    assert "Search by meaning failed: ProgrammingError" in caplog.text
+    assert question not in caplog.text
+    # Staff can still teach.
+    row = db.get(KnowledgeAnswer, "gift")
+    assert row is not None
+    row.body_vi = "Tori khắc tên lên khung bằng tia laser."
+    add(db, [("answer:gift", "can you etch my initials")], question=True)
+    refresh(db)
+    assert search(db, "khắc tên bằng tia laser", "vi")[0].source == "answer:gift"
 
 
 def test_a_damaged_model_is_not_loaded(
