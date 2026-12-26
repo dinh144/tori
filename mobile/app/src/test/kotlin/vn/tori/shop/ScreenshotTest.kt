@@ -59,7 +59,8 @@ class ScreenshotTest {
 
     @Test
     fun filterSheet() = capture {
-        FilterSheet(catalogue().copy(filters = Filters(category = "city", inStock = true)), {}, {})
+        val all = cards().map { it.copy(brand = "Sample", colours = listOf("black", "green")) }
+        FilterSheet(catalogue().copy(filters = Filters(category = "city", inStock = true, colour = "green"), all = all), {}, {})
     }
 
     @Test
