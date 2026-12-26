@@ -74,8 +74,9 @@ function VersionPicker({ line, locale, currency }: Display & { line: CartLine })
   const { product, again } = useProduct(line.product_slug!, locale);
   const [sku, setSku] = useState(line.sku);
   if (product.status === "loading") return <Loading locale={locale} rows={1} />;
-  if (product.status === "error") return <p role="alert">{text.unknown}</p>;
+  if (product.status === "error") return <p role="alert">{product.missing ? text.gone : text.unknown}</p>;
   const variants = inOrder(product.data.variants);
+  if (!variants.length) return <p role="status">{text.gone}</p>;
   if (!variants.some((variant) => variant.sku !== line.sku)) return <p role="status">{text.single}</p>;
   const chosen = sku === line.sku ? undefined : variants.find((variant) => variant.sku === sku);
   const there = quantityOf(cart, sku);

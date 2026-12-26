@@ -291,3 +291,13 @@ test("says that a version bought for one bike cannot take another line", async (
   await expect(black.getByRole("status")).toHaveText("Phiên bản này trong giỏ dành cho một xe của bạn nên không đổi số lượng được.");
   await expect(black.getByRole("button", { name: "Đổi", exact: true })).toBeDisabled();
 });
+
+for (const [state, answer] of [["withdrawn", { json: { variants: [] } }], ["unknown", { status: 404, json: {} }]] as const) {
+  test(`does not call a ${state} product one with a single version`, async ({ page }) => {
+    await fill(page, { [`${helmet}1`]: 1 });
+    await page.route("**/api/products/fizik-kudo-mips?*", (route) => route.fulfill(answer));
+    await page.getByRole("button", { name: /^Đổi cỡ, màu/ }).click();
+    await expect(lines(page)).toContainText("Cửa hàng không còn bán phiên bản này.");
+    await expect(lines(page)).not.toContainText("chỉ có một phiên bản");
+  });
+}
