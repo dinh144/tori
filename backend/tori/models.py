@@ -19,12 +19,14 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    literal_column,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
+from tori.accents import _accents, _unaccented
 from tori.db import Base
 
 # Account deletion writes this in place of personal text, and as the `request_digest`
@@ -759,6 +761,16 @@ class PickupSlot(Base):
     closed: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
+order_search_columns = {
+    "number": "id::text",
+    "email": "snapshot['contact'] ->> 'email'",
+    "phone": "snapshot['contact'] ->> 'phone'",
+    "name": "translate(lower(normalize(snapshot['contact'] ->> 'name')), "
+    f"'{_accents}', '{_unaccented}')",
+    "digits": "regexp_replace(snapshot['contact'] ->> 'phone', '[^0-9]', '', 'g')",
+}
+
+
 class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
@@ -787,6 +799,22 @@ class Order(Base):
             "deadline",
             "id",
             postgresql_where=text("state = 'pending'"),
+        ),
+        # The staff list, newest first.
+        Index(
+            "ix_orders_placed_at",
+            text("order_placed_at(snapshot) DESC NULLS LAST"),
+            "id",
+        ),
+        # What staff_desk.order_match searches, written as SQLAlchemy sends it.
+        Index(
+            "ix_orders_search",
+            *(
+                literal_column(part).label(name)
+                for name, part in order_search_columns.items()
+            ),
+            postgresql_using="gin",
+            postgresql_ops=dict.fromkeys(order_search_columns, "gin_trgm_ops"),
         ),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)

@@ -7,7 +7,6 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import (
-    DateTime,
     Select,
     Text,
     and_,
@@ -445,18 +444,7 @@ def orders(
         actor = staff_user(request, db)
         if store_id is not None:
             require_store(actor, store_id)
-        query = select(
-            Order.id,
-            Order.state,
-            Order.snapshot["contact"]["name"].astext,
-            Order.snapshot["reserved_at"].astext,
-            Order.currency,
-            Order.total_minor,
-            Order.snapshot["quote", "fulfilment"].astext,
-            order_cancelled(),
-            Payment,
-            false() if actor.store_id is None else store_part_refunded(actor.store_id),
-        ).outerjoin(Payment, Payment.order_id == Order.id)
+        query = select(Order.id).outerjoin(Payment, Payment.order_id == Order.id)
         if actor.store_id is not None:
             query = query.where(order_scope(actor.store_id))
         elif store_id is not None:
@@ -467,15 +455,28 @@ def orders(
             query = query.where(Order.state == state)
         if term := q.strip():
             query = query.where(order_match(term))
+        # The expression of ix_orders_placed_at.
+        newest = (func.order_placed_at(Order.snapshot).desc().nulls_last(), Order.id)
+        # The page first: the columns below cost too much for the rows it skips.
+        page = query.order_by(*newest).offset(offset).limit(limit).subquery()
         rows = db.execute(
-            query.order_by(
-                cast(Order.snapshot["reserved_at"].astext, DateTime(timezone=True))
-                .desc()
-                .nulls_last(),
+            select(
                 Order.id,
+                Order.state,
+                Order.snapshot["contact"]["name"].astext,
+                Order.snapshot["reserved_at"].astext,
+                Order.currency,
+                Order.total_minor,
+                Order.snapshot["quote", "fulfilment"].astext,
+                order_cancelled(),
+                Payment,
+                false()
+                if actor.store_id is None
+                else store_part_refunded(actor.store_id),
             )
-            .offset(offset)
-            .limit(limit)
+            .join(page, page.c.id == Order.id)
+            .outerjoin(Payment, Payment.order_id == Order.id)
+            .order_by(*newest)
         ).all()
         ids = [row[0] for row in rows]
         refunds = scoped_refunds(db, ids, actor.store_id)
