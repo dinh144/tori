@@ -1,5 +1,6 @@
 """A finished repair is paid in cash, one payment at a time, at the store that did it."""
 
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -12,7 +13,7 @@ import test_checkout
 import test_repair_guards
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import func, inspect, select
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from test_counter import close_all, close_till, code, open_till, other
@@ -239,6 +240,17 @@ def test_a_fully_refunded_visit_is_paid_again(done: Bench) -> None:
     assert counted["difference_vnd"] == 0
 
 
+def test_a_key_of_an_older_payment_is_refused(done: Bench) -> None:
+    open_till(done.staff, done.store)
+    pay(done, "first")
+    refund(done)
+    assert code(pay(done, "first", received_minor=300_000)) == "idempotency_conflict"
+    assert pay(done, "second").status_code == 201
+    refund(done)
+    assert code(pay(done, "first")) == "idempotency_conflict"
+    assert len(links(done)) == 2
+
+
 def test_the_database_allows_one_payment_in_force(done: Bench) -> None:
     open_till(done.staff, done.store)
     assert pay(done).status_code == 201
@@ -266,7 +278,10 @@ def test_only_a_finished_repair_is_paid_by_its_own_store(bench: Bench) -> None:
     assert code(pay(bench, received_minor=149_999)) == "cash_short"
     with other("far") as far:
         with Session(database_engine()) as db:
-            elsewhere = db.scalar(select(Store.id).where(Store.id != bench.store))
+            elsewhere = db.scalars(
+                select(Store.id).where(Store.id != bench.store)
+            ).first()
+            assert elsewhere
         staff_login(far, elsewhere)
         open_till(far, elsewhere)
         assert pay(bench, client=far).status_code in (403, 404)
@@ -326,16 +341,75 @@ def test_downgrade_keeps_the_orders(done: Bench) -> None:
     assert code(pay(done)) == "repair_paid"
 
 
+def give_visit(bench: Bench, email: str) -> UUID:
+    with Session(database_engine()) as db, db.begin():
+        user_id = db.scalars(select(User.id).where(User.email == email)).one()
+        visit = db.get_one(Assessment, UUID(bench.booking))
+        visit.principal = user_id
+        visit.request_data = {**visit.request_data, "contact": email}
+        return user_id
+
+
+@pytest.mark.parametrize("first", ["payment", "deletion"])
+def test_a_deletion_at_the_same_moment_leaves_no_trace(done: Bench, first: str) -> None:
+    email = f"{uuid4().hex}@example.test"
+    open_till(done.staff, done.store)
+    visit = UUID(done.booking)
+    with (
+        other("customer") as buyer,
+        other("admin") as admin,
+        ThreadPoolExecutor(2) as threads,
+        Session(database_engine()) as db,
+    ):
+        test_cash.sign_in(buyer, email=email)
+        staff_login(admin, None)
+        user_id = give_visit(done, email)
+        assert buyer.post("/api/me/deletion", headers=headers, json={}).is_success
+        # The repair no longer holds the deletion.
+        work = db.get_one(Booking, UUID(quote(done)["work_booking_id"]))
+        assert work.completed_at
+        work.completed_at -= timedelta(days=31)
+        asked = select(AccountDeletion.id).where(AccountDeletion.user_id == user_id)
+        confirm = f"/api/admin/account-deletions/{db.scalar(asked)}/confirm"
+        db.commit()
+
+        # Both wait for the visit, one after the other.
+        db.get_one(Booking, visit, with_for_update=True)
+        steps = {
+            "payment": lambda: pay(done),
+            "deletion": lambda: admin.post(confirm, headers=headers),
+        }
+        second = "deletion" if first == "payment" else "payment"
+        running = {}
+        waiting = text(
+            "SELECT count(*) FROM pg_stat_activity"
+            " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        )
+        for count, name in enumerate((first, second), 1):
+            running[name] = threads.submit(steps[name])
+            for _ in range(200):
+                # Each look needs a transaction of its own.
+                with database_engine().connect() as watcher:
+                    blocked = watcher.scalar(waiting)
+                if blocked == count:
+                    break
+                time.sleep(0.05)
+            assert blocked == count
+        db.rollback()
+        assert running["payment"].result().status_code == 201
+        assert running["deletion"].result().status_code == 204
+    with Session(database_engine()) as db:
+        order = db.get_one(Order, UUID(quote(done)["order_id"]))
+        assert email not in str(order.snapshot)
+        assert order.total_minor == total
+
+
 def test_the_visit_of_an_account_waits_for_its_payment(done: Bench) -> None:
     email = f"{uuid4().hex}@example.test"
     with other("customer") as buyer, other("admin") as admin:
         test_cash.sign_in(buyer, email=email)
         staff_login(admin, None)
-        with Session(database_engine()) as db, db.begin():
-            user_id = db.scalars(select(User.id).where(User.email == email)).one()
-            visit = db.get_one(Assessment, UUID(done.booking))
-            visit.principal = user_id
-            visit.request_data = {**visit.request_data, "contact": email}
+        user_id = give_visit(done, email)
         assert quote(done, buyer, "")["payment"] == "due"
 
         asked = buyer.post("/api/me/deletion", headers=headers, json={})

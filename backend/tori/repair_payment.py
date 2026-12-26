@@ -18,7 +18,7 @@ from tori.checkout import CartView, CheckoutOffer, QuoteRequest, conflict
 from tori.counter import Cash, CounterSold, desk_order, sold_view
 from tori.db import Database
 from tori.fulfilment import counter_sale, mutation, require_store, staff_user
-from tori.models import Assessment, Booking, Order, RepairPayment, RepairQuote
+from tori.models import Assessment, Booking, Order, RepairPayment, RepairQuote, User
 from tori.orders import IdempotencyKey
 from tori.rates import database_time
 from tori.repair import assessment_access, history, lines_for, visit_payment
@@ -54,6 +54,14 @@ def pay_repair(
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(request, db)
+        # The account before the visit, as a deletion locks them: one of the two waits,
+        # and a deletion that comes second finds the new order.
+        db.scalar(
+            select(User.id)
+            .join(Assessment, Assessment.principal == User.id)
+            .where(Assessment.booking_id == booking_id)
+            .with_for_update(read=True, key_share=True, of=User)
+        )
         # Locks the visit: a second payment waits here and finds the first one.
         booking = assessment_access(db, booking_id, request, staff=True)
         require_store(actor, booking.store_id)
@@ -87,14 +95,21 @@ def pay_repair(
         shift = hold_till(db, booking.store_id)
         if shift is None:
             raise conflict("till_closed")
-        visit = db.get_one(Assessment, booking.id)
+        # Read again: a deletion may have cleared it while the visit was locked.
+        visit = db.get_one(Assessment, booking.id, populate_existing=True)
+        principal = uuid4() if visit_erased(db, booking.id) else visit.principal
+        used = select(Order.id).where(
+            Order.principal == principal, Order.request_key == key
+        )
+        if db.scalar(used) is not None:
+            raise conflict("idempotency_conflict")
         contact = visit.request_data.get("contact")
         checkout_id, now = uuid4(), database_time(db)
         order = desk_order(
             db,
             actor,
             shift,
-            uuid4() if visit_erased(db, booking.id) else visit.principal,
+            principal,
             (key, digest),
             (
                 QuoteRequest(
