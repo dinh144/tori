@@ -1,10 +1,11 @@
 """Requests for one mail when a sold-out version can be bought again."""
 
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import Engine, Select, delete, func, select, update
+from sqlalchemy import Engine, Select, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -36,6 +37,8 @@ from tori.rates import database_time, day_end
 router = APIRouter()
 mutation = [Depends(require_origin)]
 max_alerts = 20
+# The product page and the privacy page name it.
+alert_lifetime = timedelta(days=180)
 
 
 class AlertInput(BaseModel):
@@ -134,7 +137,13 @@ def add_alert(db: Session, proof: MailProof, locale: Locale) -> UUID:
         select(StockAlert).where(mine, StockAlert.variant_id == proof.variant_id)
     ).one()
     if alert.proof_id != proof.id:
-        # The first proof carries the request; the new link cancels it as well.
+        # The first proof carries the request, which starts its time again; the new link
+        # cancels it as well.
+        db.execute(
+            update(MailProof)
+            .where(MailProof.id == alert.proof_id)
+            .values(used_at=proof.used_at)
+        )
         db.execute(
             update(MailProofToken)
             .where(MailProofToken.proof_id == proof.id)
@@ -144,14 +153,17 @@ def add_alert(db: Session, proof: MailProof, locale: Locale) -> UUID:
     return alert.id
 
 
-def drop_unconfirmed(engine: Engine) -> None:
-    """The address behind a link that nobody confirmed in time."""
+def drop_past_alerts(engine: Engine) -> None:
+    """Links that nobody confirmed in time, and requests that waited long enough."""
+    now = func.clock_timestamp()
     with Session(engine) as db, db.begin():
         db.execute(
             delete(MailProof).where(
                 MailProof.purpose == "stock_alert",
-                MailProof.used_at.is_(None),
-                MailProof.expires_at <= func.clock_timestamp(),
+                or_(
+                    MailProof.used_at.is_(None) & (MailProof.expires_at <= now),
+                    MailProof.used_at <= now - alert_lifetime,
+                ),
             )
         )
 

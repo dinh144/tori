@@ -63,7 +63,7 @@ export function StockAlert({ sku, locale }: { sku: string; locale: Locale }) {
       <Input type="email" name="email" autoComplete="email" maxLength={254} required /></label>}
     {error && <p role="alert">{error}</p>}
     <WaitButton type="submit" busy={busy}>{vi ? "Báo cho tôi khi có hàng" : "Tell me when it is back"}</WaitButton>
-    <small>{vi ? "Một email duy nhất. Cửa hàng không giữ hàng trước cho bạn." : "One email only. The shop does not reserve the item for you."}</small>
+    <small>{vi ? "Một email duy nhất. Cửa hàng không giữ hàng trước cho bạn. Yêu cầu tự hết hạn sau 180 ngày." : "One email only. The shop does not reserve the item for you. The request ends after 180 days."}</small>
   </form>;
 }
 

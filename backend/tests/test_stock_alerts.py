@@ -494,13 +494,44 @@ def test_a_link_nobody_confirmed_is_cleaned_up_after_it_ends(
     ask_as_guest(visitor(), sku, waiting)
     assert confirm(link_token(run_worker())) == 200
     ask_as_guest(visitor(), sku, unread)
-    stock_alerts.drop_unconfirmed(database_engine())
+    stock_alerts.drop_past_alerts(database_engine())
     assert proofs() == 2
     with Session(database_engine()) as db, db.begin():
         db.execute(update(MailProof).values(expires_at=func.clock_timestamp()))
-    stock_alerts.drop_unconfirmed(database_engine())
+    stock_alerts.drop_past_alerts(database_engine())
     assert traces(unread) == set()
     assert (open_alerts(), proofs()) == (1, 1)
+
+
+def test_a_confirmed_request_ends_after_180_days(checkout_data: Shop) -> None:
+    _, sku, _ = checkout_data
+    buyer, guest = visitor(), f"{uuid4().hex}@example.test"
+    email = sign_in(buyer)
+    ask(buyer, sku)
+    ask_as_guest(visitor(), sku, guest)
+    assert confirm(link_token(run_worker())) == 200
+
+    def days_later(days: int) -> None:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(
+                update(MailProof)
+                .where(MailProof.purpose == "stock_alert")
+                .values(used_at=MailProof.used_at - timedelta(days=days))
+            )
+        stock_alerts.drop_past_alerts(database_engine())
+
+    days_later(179)
+    assert open_alerts() == 2
+    # Asking again starts the time again.
+    ask(buyer, sku)
+    days_later(1)
+    assert (open_alerts(), proofs()) == (1, 1)
+    assert traces(guest) == set()
+    days_later(179)
+    assert open_alerts() == 0
+    assert buyer.get("/api/me/stock-alerts").json() == []
+    with Session(database_engine()) as db:
+        assert db.scalar(select(MailProof.id).where(MailProof.email == email)) is None
 
 
 def test_every_link_of_a_guest_also_cancels(checkout_data: Shop) -> None:
