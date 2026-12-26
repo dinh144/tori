@@ -2,7 +2,7 @@ PARTIAL
 
 # Release 02/01: seven branches joined (26/12)
 
-Pull request **#178** (`claude/release-0102` into `main`), a draft, last commit 7206cad8. Not merged, not deployed, no other pull request closed.
+Pull request **#178** (`claude/release-0102` into `main`), a draft, last commit 73a3f4a5. Not merged, not deployed, no other pull request closed.
 
 PARTIAL for one reason: two comparison pictures of the privacy page must be replaced by hand, see "To do". Until then `ci-ok` is red.
 
@@ -61,7 +61,7 @@ Looked for and not found: a second confirmation for one action, a mail sent twic
 | `pnpm lint` | not run: the project has no such script |
 | Browser tests here, 7 files of the joined pages | 368 passed, before the change log fix; the change log, words and budget tests passed after it |
 | After #157, here | migrations up, down three, up, down to base, up; ruff, mypy, build; 137 unit tests; 61 backend tests of the change; 352 browser tests in 7 files, 1 failed: a layout check in `order-states.spec.ts`, then 100 of 100 repeats passed. It measures two elements one after the other |
-| Full CI on 7206cad8, [run 51897717283](https://github.com/dinh144/tori/actions/runs/51897717283) | still queued when this was written |
+| Full CI on 73a3f4a5, [run 51898983983](https://github.com/dinh144/tori/actions/runs/51898983983) | still queued when this was written |
 | Full CI on 844f97ac, before #177 and #157, [run 51892437301](https://github.com/dinh144/tori/actions/runs/51892437301) | 2532 backend and 1674 browser tests and all 4 API fuzz jobs passed; 2 failed, both the privacy picture |
 
 No test was loosened and no limit raised.
