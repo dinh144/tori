@@ -38,7 +38,10 @@ test("a person is invited, works, and is signed out by a lock", async ({ page, b
   await person.locator("input[type=email]").fill(email);
   await person.locator("input[type=password]").fill(password);
   await person.locator("input[type=password]").press("Enter");
-  await expect.poll(async () => (await person.request.get("/api/me")).status()).toBe(200);
+  await expect(person).toHaveURL(/\/admin\/orders$/);
+  await person.goto("/account");
+  await person.getByRole("link", { name: "Mở trang quản lý" }).click();
+  await expect(person).toHaveURL(/\/admin\/orders$/);
   expect((await person.request.get("/api/admin/desk-stores")).status()).toBe(200);
 
   await page.getByRole("searchbox").fill(email);
