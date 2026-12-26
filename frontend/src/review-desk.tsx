@@ -63,7 +63,9 @@ export function ReviewDesk({ slug, locale }: { slug: string; locale: Locale }) {
       label={vi ? "Tóm tắt đánh giá" : "Summarise reviews"} use={setSummary} />
     {summary && <div role="status" className="my-4">
       {summary.text && <><p className="whitespace-pre-line">{summary.text}</p>
-        <p><strong>{vi ? `AI tóm tắt từ ${summary.used} đánh giá thật${summary.used < summary.real ? ` mới nhất trong ${summary.real}` : ""}.` : `Written by AI from ${summary.used < summary.real ? `the newest ${summary.used} of ${summary.real}` : summary.used} real reviews.`}</strong></p></>}
+        <p><strong>{vi ? `AI tóm tắt từ ${summary.used} đánh giá thật${summary.used < summary.real ? ` mới nhất trong ${summary.real}` : ""}.` : `Written by AI from ${summary.used < summary.real ? `the newest ${summary.used} of ${summary.real}` : summary.used} real reviews.`}</strong></p>
+        <p>{vi ? `Đã đọc ${summary.used} đánh giá thật, chưa đọc ${summary.real - summary.used}. Bản tóm tắt có thể thiếu lời chê; hãy dựa vào chính các đánh giá bên dưới.`
+          : `Real reviews read: ${summary.used}, left out: ${summary.real - summary.used}. The summary may leave complaints out; the reviews below are what counts.`}</p></>}
       {!summary.text && <p>{!summary.real && summary.samples
         ? vi ? "Chỉ có đánh giá mẫu, chưa có đánh giá thật nào để tóm tắt." : "There are only sample reviews, no real ones to summarise."
         : vi ? `Cần ít nhất ${summary.minimum} đánh giá thật để tóm tắt, hiện có ${summary.real}.` : `A summary needs at least ${summary.minimum} real reviews; there are ${summary.real} now.`}</p>}

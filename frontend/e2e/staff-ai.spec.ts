@@ -100,7 +100,16 @@ test("Descriptions are saved by a person, and a summary tells what it rests on",
   summary = { ...summary, real: 7, used: 7, text: "Buyers like the quiet ride. One finds the saddle hard." };
   await button.click();
   await expect(page.getByText("Written by AI from 7 real reviews.")).toBeVisible();
+  await expect(page.getByText("Real reviews read: 7, left out: 0. The summary may leave complaints out; the reviews below are what counts.")).toBeVisible();
   await expect(page.getByText("Sample reviews not counted: 6.")).toBeVisible();
   await fits(page);
   await page.screenshot({ path: info.outputPath("summary.png"), fullPage: true });
+
+  summary = { ...summary, real: 130, used: 100 };
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  await page.reload();
+  await page.getByRole("button", { name: "Tóm tắt đánh giá" }).click();
+  await expect(page.getByText("Đã đọc 100 đánh giá thật, chưa đọc 30. Bản tóm tắt có thể thiếu lời chê; hãy dựa vào chính các đánh giá bên dưới.")).toBeVisible();
+  await fits(page);
+  await page.screenshot({ path: info.outputPath("summary-vi.png"), fullPage: true });
 });
