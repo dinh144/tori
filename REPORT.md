@@ -46,7 +46,7 @@ Existing tests that were edited:
 
 **Tiêu đề:** Sửa các điểm nhỏ của tìm kiếm, bộ lọc và trang quản lý
 
-**Nội dung:**
+## Đã đổi gì
 
 - Khi lọc theo màu, thẻ sản phẩm hiện ảnh đúng màu đó nếu có. Không có thì giữ ảnh thường dùng.
 - Tìm từ khóa mới vẫn giữ cách sắp xếp và bộ lọc đã chọn. Vẫn bỏ được từng bộ lọc hoặc xóa tất cả.
@@ -56,6 +56,16 @@ Existing tests that were edited:
 - Biểu mẫu quy tắc chọn cỡ không tự điền ngày hôm nay vào "Ngày xác minh".
 - Thư trả lời thu cũ đổi mới có số yêu cầu. Trang tài khoản và trang nhân viên hiện cùng số đó. Thư không chứa nội dung khách tự nhập.
 
-**Đã kiểm tra:** CI đạt toàn bộ: 2703 kiểm thử backend, 1787 kiểm thử trình duyệt. Mỗi điểm sửa có kiểm thử không đạt trước khi sửa và đạt sau khi sửa.
+## Đã thử thế nào
 
-**Cần xem khi duyệt:** khi tìm kiếm từ trang danh sách, loại xe không được giữ lại; cỡ chỉ được giữ khi đã chọn nhóm sản phẩm.
+CI đạt toàn bộ: 2703 kiểm thử backend, 1787 kiểm thử trình duyệt. Mỗi điểm sửa có kiểm thử không đạt trước khi sửa và đạt sau khi sửa.
+
+Cần xem khi duyệt: khi tìm kiếm từ trang danh sách, loại xe không được giữ lại; cỡ chỉ được giữ khi đã chọn nhóm sản phẩm.
+
+## Trả lời thầy
+
+- Phần này làm gì: sửa bảy điểm nhỏ ở tìm kiếm, bộ lọc, trang quản lý, tệp dữ liệu cá nhân và thư thu cũ đổi mới.
+- Dữ liệu đi từ đâu tới đâu: khi lọc màu, máy chủ gửi kèm tên màu của hãng để trang chọn ảnh. Bộ lọc nằm trong địa chỉ trang và đi theo sang trang tìm kiếm. Số yêu cầu lấy từ mã yêu cầu thu cũ.
+- Nếu lỗi thì sao: không có ảnh đúng màu thì hiện ảnh thường dùng. Thương hiệu vừa ngừng dùng thì trang nêu tên và cho chọn lại. Yêu cầu thu cũ không còn thì thư vẫn gửi, không có số.
+
+(Mục "Closes #" và "Trước khi xin duyệt" trong mẫu do người mở PR tự điền.)
