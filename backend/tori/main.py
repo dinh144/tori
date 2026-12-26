@@ -74,6 +74,7 @@ from tori.sepay import fetch_missed
 from tori.sepay import router as sepay_router
 from tori.setups import router as setups_router
 from tori.size_exchange import expire_exchanges
+from tori.staff_ai import router as staff_ai_router
 from tori.staff_desk import router as staff_desk_router
 from tori.staff_invites import router as staff_invites_router
 from tori.staff_operations import router as staff_operations_router
@@ -177,6 +178,7 @@ app.include_router(assistant_budget_router, prefix="/api")
 app.include_router(assistant_desk_router, prefix="/api")
 app.include_router(assistant_questions_router, prefix="/api")
 app.include_router(support_router, prefix="/api")
+app.include_router(staff_ai_router, prefix="/api")
 app.include_router(reviews_router, prefix="/api")
 app.include_router(handover_router, prefix="/api")
 app.include_router(journal_router, prefix="/api")

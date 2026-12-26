@@ -34,6 +34,7 @@ import { StaffCalendar, StaffStock, StaffUsers } from "./staff-operations";
 import type { Brand, Tag } from "./admin-brands-tags";
 import { AdminDiscounts } from "./admin-discounts";
 import { AdminServices } from "./admin-services";
+import { DraftButton } from "./staff-draft";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { day } from "./warranty";
 import { workRefused } from "./staff-repair";
@@ -244,6 +245,16 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
                 <label><span lang={locale}>{vi ? "Mô tả" : "Description"}</span><textarea name={`${language}-description`} defaultValue={value.description} maxLength={5000} readOnly={readonly} /></label>
               </fieldset>;
             })}
+            {!readonly && <DraftButton<{ vi: string; en: string; left_out: number }> locale={locale} disabled={saveStatus === "saving"} path={`/admin/products/${encodeURIComponent(slug)}/description-draft`}
+              label={vi ? "Soạn nháp mô tả" : "Draft the descriptions"} use={(draft) => {
+                const undo = (["vi", "en"] as const).map((language) => {
+                  const box = details.current?.elements.namedItem(`${language}-description`) as HTMLTextAreaElement;
+                  const before = box.value;
+                  box.value = draft[language];
+                  return () => { box.value = before; };
+                });
+                return () => undo.forEach((back) => back());
+              }} />}
             {!readonly && <WaitButton type="submit" busy={saveStatus === "saving"} disabled={saveStatus === "conflict"}>{vi ? "Lưu thay đổi" : "Save changes"}</WaitButton>}
             {saveStatus !== "idle" && saveStatus !== "saving" && <p role={saveStatus === "saved" ? "status" : "alert"} className="notice" data-tone={saveStatus === "saved" ? "success" : undefined}>{messages[saveStatus]}</p>}
           </form>
@@ -273,6 +284,7 @@ const logWords: Record<string, [string, string]> = {
   search_products: ["tìm sản phẩm", "product search"], get_products: ["đọc sản phẩm", "product details"], read_answers: ["đọc câu trả lời có sẵn", "shop answers"],
   check_part_fit: ["kiểm tra độ vừa", "fit check"], get_my_orders: ["xem đơn của khách", "customer's orders"], propose_cart_item: ["đề xuất vào giỏ", "cart proposal"], handover_to_staff: ["chuyển nhân viên", "hand over to staff"],
   suggest_service: ["gợi ý dịch vụ xưởng", "workshop suggestion"],
+  draft_reply: ["soạn nháp trả lời", "reply draft"], draft_description: ["soạn nháp mô tả", "description draft"], summarise_reviews: ["tóm tắt đánh giá", "review summary"], unfounded: ["không khớp dữ liệu", "not backed by data"], promised: ["chỉ có lời hứa thay cửa hàng", "only promises"],
   tool_use: ["gọi công cụ", "used a tool"], end_turn: ["trả lời xong", "finished"], max_tokens: ["quá dài", "too long"], refusal: ["từ chối", "refused"], none: ["không rõ", "unknown"],
 };
 const logWord = (code: string, locale: Locale) => logWords[code]?.[locale === "vi" ? 0 : 1] ?? code.replaceAll("_", " ");

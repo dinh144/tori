@@ -6,6 +6,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
 import { Switch } from "./components/ui/switch";
+import { DraftButton } from "./staff-draft";
 import { Loading, Nothing, useNavCount, WaitButton } from "./states";
 import "./support.css";
 
@@ -37,6 +38,7 @@ export function Support({ locale }: { locale: Locale }) {
   const [draft, setDraft] = useState(() => Array.isArray(state?.shoppingChat)
     ? state.shoppingChat.filter((line: unknown) => typeof line === "string").join("\n").slice(0, 2000) : "");
   const [refresh, update] = useState(0);
+  const [sent, countSent] = useState(0);
   const pending = useRef<{ body: string; client_id: string } | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -134,6 +136,7 @@ export function Support({ locale }: { locale: Locale }) {
       if (sending) {
         pending.current = null;
         setDraft("");
+        countSent(n => n + 1);
       }
       choose(result.closed && operator ? "" : result.id);
     } catch (error) {
@@ -207,6 +210,9 @@ export function Support({ locale }: { locale: Locale }) {
             </article>)}
           </div>}
           {thread && unread && <Button type="button" className="support-new" onClick={() => { toEnd(); log.current?.focus(); }}>↓ {vi ? "Tin nhắn mới" : "New message"}</Button>}
+          {operator && thread?.assigned && !thread.closed && <DraftButton<{ text: string; left_out: number; promises: number }> key={thread.id + sent} locale={locale} disabled={busy}
+            path={`/support/threads/${thread.id}/draft`} body={{ locale }} label={vi ? "Soạn nháp" : "Write a draft"}
+            use={({ text }) => { let before = ""; setDraft((old: string) => { before = old; return text; }); return () => setDraft(before); }} />}
           {!thread?.closed && (!operator || thread?.assigned) && <form onSubmit={event => { event.preventDefault(); void act("messages"); }}>
             <Textarea aria-label={vi ? "Tin nhắn" : "Message"} placeholder={vi ? "Viết tin nhắn…" : "Write a message…"} maxLength={2000} value={draft} readOnly={busy} onChange={event => setDraft(event.target.value)} />
             <WaitButton type="submit" busy={busy} disabled={!draft.trim()}>{vi ? "Gửi" : "Send"}</WaitButton>

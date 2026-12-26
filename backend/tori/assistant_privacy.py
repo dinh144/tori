@@ -2,6 +2,8 @@ import os
 import re
 import unicodedata
 
+from tori.accents import fold
+
 # House number followed by the usual first words of Vietnamese street names. A plain
 # "number + words" rule would also remove "54 Trek Domane" or "2 mũ bảo hiểm".
 _street = (
@@ -12,7 +14,9 @@ _street = (
 )
 # Typed without capitals, only names that are not also ordinary words (võ, lý, do, phan).
 _plain_street = r"(?:nguyễn|nguyen|trần|lê|phạm|pham|hoàng|hoang|huỳnh|huynh|bùi|điện biên|cách mạng|hai bà)"
-_house = r"\b\d{1,4}[a-zđ]?(?:/\d{1,4}[a-zđ]?)*"
+# No pattern may have two open-ended parts side by side that take the same signs: one long
+# run of them would take the square of its length. "++" and "*+" give nothing back.
+_house = r"\b\d{1,4}[a-zđ]?(?:/\d{1,4}[a-zđ]?){0,9}"
 _district = r"(?:quận|quan|phường|phuong|huyện|xã|thành phố|tp|[qp]\.?\s*\d)"
 _capital = "[A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝĂĐĨŨƠƯẠ-Ỹ]"
 _not_a_street = (
@@ -24,15 +28,17 @@ _pressure = r"(?!\d+(?:[.,]\d+)?\s*(?:psi|bar)\b)"
 # What may stand between a label and its number: "stk của mình là", "account number is".
 _link = (
     r"(?:[\s:#.-]|\b(?:của|cua|mình|minh|tôi|toi|em|anh|chị|là|la|số|so|is|my|no|number"
-    r"|ngân hàng|ngan hang|bank)\b)*"
+    r"|ngân hàng|ngan hang|bank)\b)*+"
 )
+# Before the "@". Inside a run of such signs, as after another match, 64 are enough.
+_mailbox = r"(?:(?<![\w.+%-])[\w.+%-]++|[\w.+%-]{1,64}+)"
 _links_and_accounts = (
     # Email, also spelled out, and links, which can carry an order token.
-    rf"[\w.+%-]+\s*@\s*{_pressure}[\w-]+(?:\.[a-z][\w-]*)+",
-    r"[\w.+%-]*@(?!\d)[\w.-]+|https?://\S+|\bwww\.\S+",
+    rf"{_mailbox}\s*@\s*{_pressure}[\w-]+(?:\.[a-z][\w-]*)+",
+    rf"{_mailbox}?@(?!\d)[\w.-]+|https?://\S+|\bwww\.\S+",
     (
         r"(?<![\w.+-])(?!(?:look|buy|bought|see|seen|sold|sells?|shop|order|available|is|mua|xem)\b)"
-        rf"[\w+-]+(?:{_dot}[\w+-]+)*\s*[(\[]?\b(?:at|a c[òo]ng)\b[)\]]?\s*"
+        rf"[\w+-]+(?:{_dot}[\w+-]+){{0,9}}\s*[(\[]?\b(?:at|a c[òo]ng)\b[)\]]?\s*"
         rf"[\w-]+(?:{_dot}[\w-]+)*?{_dot}(?:com|vn|net|org|edu|info|io|me|co|uk|test)\b"
     ),
     # A labelled identifier, also a round one that would read as an amount.
@@ -40,7 +46,7 @@ _links_and_accounts = (
         r"\b(?:stk|(?:số|so) (?:tài khoản|tai khoan|thẻ)|(?:account|card) (?:number|no\b\.?)|iban"
         r"|cccd|cmnd|căn cước(?: công dân)?|can cuoc|chứng minh(?: nhân dân| thư)?|passport"
         r"|hộ chiếu|ho chieu|mst|mã số thuế|ma so thue)\b"
-        rf"{_link}(?:(?!(?:xe|mua|dưới|duoi|under|tầm|tam)\b)[^\W\d]+[\s:]+)?{_link}"
+        rf"{_link}(?:(?!(?:xe|mua|dưới|duoi|under|tầm|tam)\b)[^\W\d]+[\s:]{_link})?"
         r"[a-z]{0,3}\d(?:[ .-]?\d){5,18}(?!\d)"
     ),
     (
@@ -55,7 +61,7 @@ _order_codes = (
     r"\b(?:tr|dh|đh|order)[-#]\d{3,}[\w-]*",
     (
         r"\b(?:mã(?: số)? đơn(?: hàng)?|ma don(?: hang)?|đơn(?: hàng)? (?:số|mã)"
-        r"|order (?:id|code|number|no\.?))\s*(?:là|is)?\s*[:#]?\s*(?=[\w-]*\d)[\w-]{4,}"
+        r"|order (?:id|code|number|no\.?))\s*+(?:(?:là|is)\s*+)?(?:[:#]\s*+)?(?=[\w-]*\d)[\w-]{4,}"
     ),
     r"\border\s*#\s*[\w-]+",
 )
@@ -85,8 +91,8 @@ _addresses_and_names = (
         rf"{_house}\s+(?:(?:đường|phố|street)\s+)?(?-i:(?={_capital})){_street}"
         rf"(?-i:(?:\s+{_capital}\w*)+)"
     ),
-    rf"{_house}\s+(?:(?:đường|phố)\s+)?{_plain_street}(?:\s+\w+){{1,3}}?(?=\s*,?\s*{_district}\b)",
-    rf"\b\d{{1,4}}(?:[a-zđ]|/\d[\da-zđ/]*)\s+{_street}\s+\w+",
+    rf"{_house}\s+(?:(?:đường|phố)\s+)?{_plain_street}(?:\s+\w+){{1,3}}?(?=(?:\s*,)?\s*+{_district}\b)",
+    rf"\b\d{{1,4}}(?:[a-zđ]|/\d[\da-zđ/]{{0,40}})\s+{_street}\s+\w+",
     rf"{_house}\s+(?:nguyễn|trần|lê|huỳnh)\s+\w+",
     rf"\bsố\s+{_house[2:]}\s+(?:đường|phố)\s+(?!trường|đua|phố|sỏi|dài|đèo|núi)\w+",
     rf"{_house}\s+(?:đường|phố)(?-i:(?:\s+{_capital}\w*)+)",
@@ -97,7 +103,7 @@ _addresses_and_names = (
     ),
     (
         rf"{_house}(?-i:(?:\s+(?i:{_not_a_street}){_capital}\w*){{2,5}})"
-        rf"\s*,?\s*{_district}(?:\b|(?<=\d))"
+        rf"(?:\s*,)?\s*+{_district}(?:\b|(?<=\d))"
     ),
     (
         r"\b\d{1,5}[a-z]?\s+(?!inch|speed|mm|cm|kg|km|million)(?:[a-z']+\s+){1,2}"
@@ -108,12 +114,92 @@ _addresses_and_names = (
         r"\s*(?:là|la|ở|o|:)|(?:my|home|shipping|delivery) address(?:\s+is|:))"
         r"(?!\s*(?:đâu|dau|gì|gi)\b)[^\n;!?]+"
     ),
-    r"\b(?:địa chỉ|dia chi|address)\s*(?:là|is|:)?\s*(?=\d)[^\n;!?]+",
+    r"\b(?:địa chỉ|dia chi|address)\s*+(?:(?:là|is|:)\s*+)?(?=\d)[^\n;!?]+",
     # A name is removed only where it is announced; a bare name may pass.
     (
         r"\b(?:tên (?:tôi|mình|em|anh|chị) là|(?:tôi|mình|em|anh|chị) tên(?: là)?"
         rf"|my name is)\s+(?!gì\b|không\b|là gì)(?-i:{_capital}\w*(?:\s+{_capital}\w*){{0,4}}|\w+)"
     ),
+)
+# A Vietnamese number that goes on after a line end, as in two short messages. Its length
+# is exact, so that "2 cái" on the next line stays, and so does an amount in millions.
+_gap = r"(?:[ .()\-\t\r]|\n(?![ \t]*\d{1,3}(?:[.,]\d{3}){2}(?!\d)))*+"
+_split_phone = re.compile(
+    rf"(?<!\w)(?<!\d[.,])(?:\(?\+?84\)?(?:{_gap}0)?|\(?0){_gap}"
+    rf"(?:[35789](?:{_gap}\d){{8}}|2(?:{_gap}\d){{9}})(?!\d)"
+)
+
+
+def _typed(names: str) -> str:
+    """Each word with its own accents or with none: "nguyên" and "phần" are no names."""
+    return "|".join(
+        r"\s+".join(
+            word if word == fold(word) else f"(?:{word}|{fold(word)})"
+            for word in name.split()
+        )
+        for name in names.split(", ")
+    )
+
+
+# Streets of the big cities that are no ordinary words, "ba trieu" (money) left out.
+_known_street = _typed(
+    "lê lợi, lê lai, lê duẩn, lê thánh tôn, lê văn sỹ, lê văn lương, lê văn việt"
+    ", lê hồng phong, lê quang định, lê đại hành, lý thường kiệt, lý thái tổ, lý tự trọng"
+    ", lý chính thắng, lý nam đế, tôn đức thắng, trần hưng đạo, trần phú, trần quang khải"
+    ", trần nhân tông, trần duy hưng, trần quốc toản, trần thái tông, trần não"
+    ", phan chu trinh, phan châu trinh, phan đình phùng, phan xích long, phan văn trị"
+    ", phan đăng lưu, phan bội châu, võ văn tần, võ văn kiệt, võ văn ngân, võ thị sáu"
+    ", võ nguyên giáp, võ chí công, bùi viện, bùi thị xuân, hoàng diệu, hoàng hoa thám"
+    ", hoàng văn thụ, hoàng quốc việt, hoàng sa, trường chinh, trương định, trường sa"
+    ", phạm ngũ lão, phạm văn đồng, phạm ngọc thạch, phạm hùng, phạm văn chiêu"
+    ", đinh tiên hoàng, đinh bộ lĩnh, ngô quyền, ngô tất tố, ngô gia tự, hai bà trưng"
+    ", điện biên phủ, cách mạng tháng tám, cách mạng tháng 8, đồng khởi, cống quỳnh"
+    ", quang trung, kim mã, cầu giấy, xuân thủy, xuân thuỷ, giải phóng, thái hà, láng hạ"
+    ", xã đàn, khâm thiên, tô hiến thành, sư vạn hạnh, pasteur"
+    ", nguyễn trãi, nguyễn huệ, nguyễn du, nguyễn thị minh khai, nguyễn đình chiểu"
+    ", nguyễn văn cừ, nguyễn văn linh, nguyễn văn trỗi, nguyễn văn đậu, nguyễn văn lượng"
+    ", nguyễn văn quá, nguyễn văn nghi, nguyễn hữu cảnh, nguyễn hữu thọ, nguyễn công trứ"
+    ", nguyễn tri phương, nguyễn chí thanh, nguyễn bỉnh khiêm, nguyễn thái học"
+    ", nguyễn thái bình, nguyễn thái sơn, nguyễn kiệm, nguyễn oanh, nguyễn thượng hiền"
+    ", nguyễn khuyến, nguyễn trung trực, nguyễn an ninh, nguyễn cư trinh"
+    ", nguyễn duy trinh, nguyễn tất thành, nguyễn thiện thuật, nguyễn khánh toàn"
+    ", nguyễn lương bằng, nguyễn trường tộ, nguyễn phong sắc, nguyễn hoàng tôn"
+    ", nguyễn ảnh thủ, nguyễn thần hiến, nguyễn cảnh chân, nguyễn trọng tuyển"
+    ", nguyễn thị thập, nguyễn thị định, nguyễn xiển, nguyễn khang, nguyễn sơn hà"
+    ", nguyễn hồng đào, nguyễn quý đức, nguyễn ngọc vũ, nguyễn khắc nhu"
+    ", huỳnh thúc kháng, huỳnh tấn phát, huỳnh văn bánh, huỳnh mẫn đạt"
+)
+_middle_name = r"(?:văn|thị|đình|hữu|công|trọng|ngọc|chí|tri|đức|xuân)"
+# Bare "do", "ho", "dang", "vo" and "nguyen" are ordinary words far more often than names.
+_family = _typed("lê, lý, trần, phạm, hoàng, phan, vũ, bùi, ngô, đinh")
+_no_name = _typed(
+    "xe, đồ, ở, tại, cho, còn, có, con, đến, và, về, gần, bạn, bản, tới, quà, qua, chiếc, bộ"
+    ", cái, hộp, kiện, giá, liệu, tem, khung, tắc, nhân, vỏ, khối, zin, xi, cặp, sơn, seal"
+    ", màu, size, giao, mua"
+)
+_road = r"(?:(?:đường|duong|phố|pho)\s+)"
+# Not the last part of a phone number with a name after it.
+_number_of_house = (
+    r"(?<![\w.,/-])(?<!\d\s)\d{1,4}[a-zđ]?(?:/\d{1,4}[a-zđ]?)*+(?:\s*,)?\s++"
+)
+# Addresses typed in any case, with or without accents.
+_typed_address = re.compile(
+    rf"{_number_of_house}(?:"
+    # "2 tay son den" is a pair of handlebars, painted black.
+    rf"{_road}?(?:{_known_street}|tây\s+sơn|{_typed('tôn thất')}\s+\w+"
+    rf"|(?:nguyễn|huỳnh)\s+{_middle_name}\s+\w+)\b"
+    # Any other street named after a person, when a district or city follows.
+    rf"|{_road}?(?:{_family}|{_typed('nguyễn, huỳnh')})"
+    rf"(?:\s+(?!(?:{_no_name})\b)[^\W\d_]+){{1,3}}(?=(?:\s*,)?\s*+"
+    r"(?:(?:quận|quan) (?:\d|(?!t[âa]m\b|tr[ọo]ng\b)[^\W\d_])|q\.?\s?\d|phường|phuong"
+    rf"|huyện|huyen|tp|{_typed('thành phố, hà nội, hồ chí minh, sài gòn')}|hcm)"
+    r"|\s*,\s*[pq]\b)"
+    rf"|{_road}(?:{_family}|đỗ|hồ|đặng|võ)\s+\w+)"
+    # "700 đường số 2" is a road bike.
+    rf"|(?!(?:700|650)\b){_number_of_house}{_road}(?:số|so)\s+\d+"
+    rf"|\b(?:{_typed('hẻm, ngách, ngõ, kiệt')})\s*\d{{1,4}}[a-zđ]?(?:/\d{{1,4}}[a-zđ]?)++"
+    rf"(?:(?:\s*,)?\s+{_road}?(?:{_known_street})\b)?",
+    re.IGNORECASE,
 )
 _private = re.compile(
     "|".join(
@@ -129,7 +215,7 @@ _contact = re.compile(
             *_phones_and_cards,
             # A link written without a scheme.
             (
-                r"(?<![\w@-])(?:[\w-]+\.)+(?:[a-z]{2,}/|(?:com|vn|net|org|info|io|me|co|ly|link"
+                r"(?<![\w@-])(?:[\w-]+\.){1,9}(?:[a-z]{2,}/|(?:com|vn|net|org|info|io|me|co|ly|link"
                 r"|xyz|shop|store|site|online|top|app|page|dev|vip|club|cc|gg|ru|cn|tk)\b)"
             ),
         )
@@ -209,10 +295,26 @@ def shows_contact(sentence: str) -> bool:
     return bool(_contact.search(without_own_site(text)))
 
 
+def _without_private(text: str) -> str:
+    """All patterns read the same text and what they find is joined: one after the other,
+    the first would take a part and the next no longer know the rest."""
+    spans = sorted(
+        match.span()
+        for pattern in (_private, _split_phone, _typed_address)
+        for match in pattern.finditer(text)
+    )
+    parts: list[str] = []
+    end = 0
+    for start, stop in spans:
+        if start > end or not parts:
+            parts += text[end:start], "[private]"
+        end = max(end, stop)
+    return "".join(parts) + text[end:]
+
+
 def model_text(message: str) -> str:
     """Remove private data by pattern and write shop shorthand as clear values."""
-    message = _visible(message)
-    message = clear_amounts(_private.sub("[private]", message))
+    message = clear_amounts(_without_private(_visible(message)))
     return _metres.sub(
         lambda found: f"{found[1]}{(found[2] or found[3]).ljust(2, '0')} cm", message
     ).strip()
