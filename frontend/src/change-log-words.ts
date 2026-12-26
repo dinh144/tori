@@ -35,6 +35,11 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "delivery.fee_remove": { name: ["Xóa mức phí giao hàng", "Remove delivery fee"], says: ["đã xóa một mức phí giao hàng đến {một khu vực}", "removed a delivery fee to {an area}"] },
   "discount.policy": { name: ["Sửa chính sách giảm giá", "Edit discount policy"], says: ["đã đổi giới hạn giảm giá", "changed the discount limit"] },
   "discount.code": { name: ["Sửa mã giảm giá", "Edit discount code"], says: ["đã sửa mã giảm giá {}", "edited the discount code {}"] },
+  "reward.offer": { name: ["Sửa ưu đãi điểm", "Edit point offer"], says: ["đã sửa ưu đãi điểm {}", "edited the point offer {}"] },
+  "price.accept": { name: ["Áp dụng giá đề xuất", "Accept suggested price"], says: ["đã áp dụng giá đề xuất cho {một mặt hàng}", "accepted the suggested price of {an item}"] },
+  "price.dismiss": { name: ["Bỏ qua đề xuất giá", "Dismiss price suggestion"], says: ["đã bỏ qua đề xuất giá của {sản phẩm}", "dismissed the price suggestion for {a product}"] },
+  "price.undo": { name: ["Hoàn tác giá đã áp dụng", "Undo an applied price"], says: ["đã hoàn tác giá đã áp dụng của {một mặt hàng}", "undid the applied price of {an item}"] },
+  "price.limits": { name: ["Sửa giới hạn gợi ý giá", "Edit price suggestion limits"], says: ["đã sửa giới hạn gợi ý giá", "changed the limits of price suggestions"] },
   "reward.rule": { name: ["Sửa quy tắc điểm thưởng", "Edit reward rule"], says: ["đã đổi quy tắc điểm thưởng", "changed the reward rule"] },
   "csv.import": { name: ["Nhập tệp CSV", "Import CSV file"], says: ["đã nhập một tệp CSV", "imported a CSV file"] },
   "launch.create": { name: ["Thêm mục bình chọn", "Add a voting item"], says: ["đã thêm mục bình chọn {}", "added the voting item {}"] },
@@ -70,12 +75,22 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "video.save": { name: ["Lưu video chính hãng", "Save official video"], says: ["đã lưu video chính hãng của {một sản phẩm}", "saved the official video of {a product}"] },
   "video.delete": { name: ["Gỡ video chính hãng", "Delete official video"], says: ["đã gỡ video chính hãng của {một sản phẩm}", "removed the official video of {a product}"] },
   "assistant.setting": { name: ["Sửa cài đặt trợ lý AI", "Edit AI assistant settings"], says: ["đã sửa cài đặt trợ lý AI", "changed the AI assistant settings"] },
+  "bank_transfer.close": { name: ["Đóng khoản chuyển khoản chưa rõ", "Close unknown bank transfer"], says: ["đã đóng một khoản chuyển khoản chưa rõ", "closed an unknown bank transfer"] },
+  "knowledge.answer": { name: ["Sửa câu trả lời của trợ lý", "Edit an answer of the assistant"], says: ["đã sửa câu trả lời của trợ lý {}", "edited the assistant's answer {}"] },
+  "knowledge.gap": { name: ["Dạy trợ lý một câu hỏi", "Teach the assistant a question"], says: ["đã dạy trợ lý một câu hỏi cho câu trả lời {}", "taught the assistant a question for the answer {}"] },
+  "knowledge.skip": { name: ["Bỏ qua câu hỏi chưa trả lời tốt", "Dismiss a question to review"], says: ["đã bỏ qua một câu trợ lý chưa trả lời tốt", "dismissed a question the assistant had not answered well"] },
   "cash.pickup": { name: ["Thu tiền khi nhận tại cửa hàng", "Cash at pickup"], says: ["đã xử lý việc nhận hàng trả tiền tại cửa hàng của {order}", "handled the pickup paid at the store of {order}"] },
   "cash.delivery": { name: ["Thu tiền khi giao hàng", "Cash on delivery"], says: ["đã xử lý kiện hàng trả tiền khi nhận của {order}", "handled the parcel paid on delivery of {order}"] },
   "cash.refund": { name: ["Hoàn tiền mặt", "Cash refund"], says: ["đã hoàn tiền mặt cho {order}", "paid a cash refund for {order}"] },
   "mail.retry": { name: ["Gửi lại mail", "Send mail again"], says: ["đã cho gửi lại mail {}", "sent the mail {} again"] },
+  "counter.sale": { name: ["Bán tại quầy", "Counter sale"], says: ["đã bán {order} tại quầy", "sold {order} at the counter"] },
+  "repair.payment": { name: ["Thu tiền sửa xe", "Repair payment"], says: ["đã thu tiền sửa xe của {order}", "took the repair payment of {order}"] },
+  "till.open": { name: ["Mở ca bán hàng", "Open a shift"], says: ["đã mở ca bán hàng", "opened a shift"] },
+  "till.close": { name: ["Đóng ca bán hàng", "Close a shift"], says: ["đã đóng ca bán hàng", "closed a shift"] },
+  "variant.barcode": { name: ["Gắn mã vạch", "Link a bar code"], says: ["đã đổi mã vạch của {một mặt hàng}", "changed the bar code of {an item}"] },
   "refund.retry": { name: ["Gửi lại khoản hoàn tiền", "Send refund again"], says: ["đã gửi lại khoản hoàn tiền của {order}", "sent the refund of {order} again"] },
   "refund.paid_by_hand": { name: ["Đóng khoản hoàn tiền để tự trả", "Close refund paid by hand"], says: ["đã đóng khoản hoàn tiền tự trả của {order}", "closed the refund of {order} as paid by hand"] },
+  "return.requested": { name: ["Ghi yêu cầu trả hàng tại quầy", "Record a return request at the desk"], says: ["đã ghi yêu cầu trả {một món hàng} của {order} tại quầy", "recorded a return request for {an item} from {order} at the desk"] },
   "return.approved": { name: ["Duyệt yêu cầu trả, đổi hàng", "Approve return or exchange"], says: ["đã duyệt yêu cầu trả, đổi {một món hàng} của {order}", "approved the return or exchange of {an item} from {order}"] },
   "return.rejected": { name: ["Từ chối yêu cầu trả, đổi hàng", "Refuse return or exchange"], says: ["đã từ chối yêu cầu trả, đổi {một món hàng} của {order}", "refused the return or exchange of {an item} from {order}"] },
   "return.received": { name: ["Nhận lại hàng để kiểm tra", "Receive returned item"], says: ["đã nhận lại {một món hàng} của {order} để kiểm tra", "received {an item} back from {order} for inspection"] },
@@ -96,6 +111,7 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "trip.next": { name: ["Sang bước giao hàng tiếp theo (mô phỏng)", "Skip to the next delivery step (simulated)"], says: ["đã chuyển chuyến giao mô phỏng của {order} sang bước tiếp theo", "moved the simulated delivery of {order} to its next step"] },
   "trip.speed": { name: ["Đổi tốc độ giao hàng (mô phỏng)", "Change delivery speed (simulated)"], says: ["đã đổi tốc độ chuyến giao mô phỏng của {order}", "changed the speed of the simulated delivery of {order}"] },
   "transfer.update": { name: ["Chuyển kho", "Stock transfer"], says: ["đã cập nhật việc chuyển hàng của {order} đến {cửa hàng nhận}", "updated the transfer of {order} to {the receiving store}"] },
+  "warranty.request": { name: ["Ghi yêu cầu bảo hành tại quầy", "Record a warranty request at the desk"], says: ["đã ghi yêu cầu bảo hành {một món hàng} của {order} tại quầy", "recorded a warranty request for {an item} from {order} at the desk"] },
   "warranty.update": { name: ["Xử lý yêu cầu bảo hành", "Update warranty request"], says: ["đã xử lý yêu cầu bảo hành {một món hàng} của {order}", "updated the warranty request for {an item} from {order}"] },
   "order.ready": { name: ["Báo hàng sẵn sàng", "Order marked ready"], says: ["đã báo {order} sẵn sàng để nhận", "marked {order} as ready to collect"] },
   "order.collect": { name: ["Khách nhận hàng", "Order collected"], says: ["đã ghi nhận khách nhận {order}", "recorded that {order} was collected"] },
@@ -140,6 +156,7 @@ const states: Record<string, Pair> = {
   cancelled_by_shop: ["cửa hàng đã hủy", "cancelled by the shop"], cancelled_by_customer: ["khách đã hủy", "cancelled by the customer"],
   accepted: ["đã tiếp nhận", "accepted"], refused: ["bị từ chối", "refused"], sent_to_brand: ["đã gửi cho hãng", "sent to the brand"], repaired: ["đã sửa xong", "repaired"],
   due: ["chờ gửi", "due"], blocked: ["bị chặn", "blocked"], needs_review: ["cần xem lại", "needs a review"], succeeded: ["đã trả", "paid"], failed: ["không gửi được", "failed"],
+  unmatched: ["chưa rõ", "unknown"], returned_to_payer: ["đã trả lại người gửi", "sent back to the payer"], not_an_order: ["không phải tiền của đơn nào", "not for an order"],
 };
 
 export const fields: Record<string, Field> = {
@@ -162,6 +179,7 @@ export const fields: Record<string, Field> = {
   dimension: { words: ["kích thước", "dimension"] },
   skus: { words: ["mã phụ tùng", "part SKUs"] },
   services: { words: ["dịch vụ", "services"] },
+  questions: { words: ["số câu hỏi mẫu", "example questions"] },
   reviewed: { words: ["đã kiểm tra", "reviewed"], write: plainly },
   lifecycle: { words: ["trạng thái", "status"], write: words(states) },
   state: { words: ["trạng thái", "status"], write: words(states) },
@@ -214,6 +232,17 @@ export const fields: Record<string, Field> = {
   version: { words: ["lần", "version"] },
   total_vnd: { words: ["tổng tiền", "total"], write: money },
   amount_vnd: { words: ["số tiền", "amount"], write: money },
+  after_days: { words: ["sau lần gần nhất", "time since the last one"], write: units("ngày", "days") },
+  min_vnd: { words: ["đơn tối thiểu", "smallest order"], write: money },
+  points: { words: ["điểm mỗi khách", "points for each customer"] },
+  budget_points: { words: ["tổng số điểm", "points in all"] },
+  cut_percent: { words: ["mức giảm nhiều nhất", "largest cut"], write: (value: number) => `${value}%` },
+  lowest_vnd: { words: ["giá thấp nhất", "lowest price"], write: money },
+  left_out: { words: ["sản phẩm không gợi ý", "goods left out"], write: (value: string[], locale) => value.join(", ") || pick(locale, ["không có", "none"]) },
+  opening_vnd: { words: ["tiền đầu ca", "cash at the start"], write: money },
+  expected_vnd: { words: ["tiền phải có", "expected cash"], write: money },
+  counted_vnd: { words: ["tiền đếm được", "counted cash"], write: money },
+  barcode: { words: ["mã vạch", "bar code"] },
   minutes_worked: { words: ["thời gian làm", "time worked"], write: units("phút", "minutes") },
   finished: { words: ["đã xong", "finished"], write: plainly },
   handover: { words: ["bước", "step"], write: words({ inspection: ["kiểm tra xe", "inspection"], installed: ["đã lắp", "fitted"], loose: ["giao rời", "handed over loose"], service: ["dịch vụ", "service"], replacement: ["thay thế", "replacement"] }) },
@@ -266,6 +295,9 @@ export function pieces(entry: Change, locale: Locale): { text: string; lang?: Lo
     const lang = name.endsWith("_vi") ? "vi" : name.endsWith("_en") ? "en" : locale;
     return lang === locale ? [] : values.filter((value) => typeof value === "string" && value).map((value) => ({ text: quoted(value as never, locale), lang }));
   });
+  // A name without an English version stands in Vietnamese on the English page.
+  const name = entry.target?.en;
+  if (locale === "en" && name && /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(name)) marked.unshift({ text: name, lang: "vi" });
   if (entry.reason && entry.reason !== "[deleted]") marked.push({ text: entry.reason });
   const found: ReturnType<typeof pieces> = [];
   let rest = happened(entry, locale);

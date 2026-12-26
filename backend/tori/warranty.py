@@ -14,6 +14,7 @@ from tori.aftercare import action_digest, free_photos, replay
 from tori.checkout import conflict
 from tori.db import Database
 from tori.fulfilment import (
+    asked_at_desk,
     mutation,
     owner_order,
     record,
@@ -307,6 +308,46 @@ def order_warranty(
         return views
 
 
+def open_warranty(
+    db: Session, order: Order, data: WarrantyAsk, key: str, digest: str, actor: UUID
+) -> dict[str, object]:
+    """The caller holds the order and knows that `actor` may ask for it."""
+    prior = replay(db, order, key, digest)
+    if prior is not None:
+        return prior
+    unit = next(
+        (unit for unit, _ in order_pairs(db, order) if unit.id == data.unit_id),
+        None,
+    )
+    if unit is None or order.state != "kept" or not available(db, order, unit):
+        raise conflict("warranty_unavailable")
+    # The order is locked, so no second request can slip in.
+    if db.scalar(
+        select(WarrantyRequest.id).where(
+            WarrantyRequest.unit_id == unit.id, WarrantyRequest.status.in_(steps)
+        )
+    ):
+        raise conflict("warranty_already_requested")
+    photos = free_photos(db, order, data.photo_ids) if data.photo_ids else []
+    now = database_time(db)
+    row = WarrantyRequest(
+        order_id=order.id,
+        unit_id=unit.id,
+        status="requested",
+        fault=data.fault,
+        requested_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    db.flush()
+    for photo in photos:
+        photo.warranty_id = row.id
+    result: dict[str, object] = {"request_id": str(row.id)}
+    db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
+    record(db, order, f"warranty:{row.id}:requested", actor, now)
+    return result
+
+
 @router.post(
     "/orders/{order_id}/warranty-requests", status_code=201, dependencies=mutation
 )
@@ -320,40 +361,43 @@ def request_warranty(
     with db.begin():
         order = owner_order(db, order_id, request, allow_grant=True)
         digest = action_digest("warranty", data)
-        key = f"customer:{key}"
-        prior = replay(db, order, key, digest)
+        return open_warranty(
+            db, order, data, f"customer:{key}", digest, order.principal
+        )
+
+
+@router.post(
+    "/admin/orders/{order_id}/warranty-requests", status_code=201, dependencies=mutation
+)
+def request_warranty_at_desk(
+    order_id: UUID,
+    data: WarrantyAsk,
+    request: Request,
+    response: Response,
+    db: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db)
+        order = staff_order(db, order_id)
+        asked_at_desk(db, actor, order)
+        digest = action_digest(f"warranty:{actor.id}", data)
+        prior = replay(db, order, f"desk:{key}", digest)
         if prior is not None:
             return prior
-        unit = next(
-            (unit for unit, _ in order_pairs(db, order) if unit.id == data.unit_id),
-            None,
-        )
-        if unit is None or order.state != "kept" or not available(db, order, unit):
-            raise conflict("warranty_unavailable")
-        # The order is locked, so no second request can slip in.
-        if db.scalar(
-            select(WarrantyRequest.id).where(
-                WarrantyRequest.unit_id == unit.id, WarrantyRequest.status.in_(steps)
-            )
-        ):
-            raise conflict("warranty_already_requested")
-        photos = free_photos(db, order, data.photo_ids) if data.photo_ids else []
-        now = database_time(db)
-        row = WarrantyRequest(
+        result = open_warranty(db, order, data, f"desk:{key}", digest, actor.id)
+        unit = db.get_one(OrderUnit, data.unit_id)
+        audit_change(
+            db,
+            actor.id,
+            "warranty.request",
+            subject_id=str(result["request_id"]),
+            store_id=unit.pickup_store_id,
             order_id=order.id,
-            unit_id=unit.id,
-            status="requested",
-            fault=data.fault,
-            requested_at=now,
-            updated_at=now,
+            target=db.get_one(OrderLine, unit.line_id).name,
+            changes={"state": ["requested"]},
         )
-        db.add(row)
-        db.flush()
-        for photo in photos:
-            photo.warranty_id = row.id
-        result: dict[str, object] = {"request_id": str(row.id)}
-        db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
-        record(db, order, f"warranty:{row.id}:requested", order.principal, now)
         return result
 
 

@@ -153,10 +153,11 @@ test("staff see only the pages of their role", async ({ page, isMobile }) => {
   if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
   const menu = page.getByRole("navigation", { name: "Quản trị" });
   await expect(menu.getByRole("link", { name: "Dữ liệu CSV" })).toBeVisible();
-  await expect(menu.getByRole("link")).toHaveCount(15);
   await expect(menu.getByRole("link", { name: "Báo cáo xưởng" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Mail lỗi" })).toHaveCount(0);
+  await expect(menu.getByRole("link", { name: "Bán tại quầy" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Trả và đổi hàng" })).toBeVisible();
+  await expect(menu.getByRole("link")).toHaveCount(16);
   await expect(menu.getByRole("link", { name: "Doanh thu" })).toHaveCount(0);
 });
 

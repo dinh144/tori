@@ -10,6 +10,7 @@ type Item = [path: string, vi: string, en: string, adminOnly?: boolean];
 const groups: { vi: string; en: string; items: Item[] }[] = [
   { vi: "Bán hàng", en: "Sales", items: [
     ["orders", "Đơn hàng", "Orders"],
+    ["counter", "Bán tại quầy", "Counter sales"],
     ["pickup-queue", "Hàng chờ nhận tại cửa hàng", "Pickup queue"],
     ["pickup-calendar", "Lịch nhận hàng", "Pickup calendar"],
     ["returns", "Trả và đổi hàng", "Returns and exchanges"],
@@ -35,6 +36,7 @@ const groups: { vi: string; en: string; items: Item[] }[] = [
     ["hotspots", "Điểm bấm 3D", "3D hotspots", true],
     ["fit-evidence", "Bằng chứng tương thích", "Fit evidence", true],
     ["discounts", "Mã giảm giá", "Discounts", true],
+    ["price-suggestions", "Gợi ý giá", "Price suggestions", true],
     ["rewards", "Điểm thưởng", "Rewards", true],
     ["journal", "Nhật ký", "Journal", true],
     ["reviews", "Đánh giá", "Reviews", true],
@@ -44,9 +46,11 @@ const groups: { vi: string; en: string; items: Item[] }[] = [
     ["revenue", "Doanh thu", "Revenue", true],
     ["refunds", "Khoản hoàn tiền bị giữ", "Held refunds", true],
     ["mails", "Mail lỗi", "Failed mails", true],
+    ["forecast", "Dự báo bán hàng", "Sales forecast", true],
     ["users", "Người dùng", "Users", true],
     ["account-deletions", "Yêu cầu xóa tài khoản", "Account deletions", true],
     ["assistant", "Trợ lý AI", "AI assistant", true],
+    ["knowledge", "Dạy trợ lý", "Teach the assistant", true],
     ["audit", "Nhật ký thay đổi", "Change log", true],
     ["csv", "Dữ liệu CSV", "CSV data"],
   ] },

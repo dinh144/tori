@@ -267,6 +267,9 @@
         "order_id": {
           "type": "string"
         },
+        "payment_status": {
+          "type": "string"
+        },
         "placed_at": {
           "anyOf": [
             {
@@ -288,6 +291,7 @@
         "order_id",
         "state",
         "cancelled",
+        "payment_status",
         "has_bike",
         "placed_at",
         "name_en",
@@ -296,6 +300,29 @@
         "currency",
         "total_minor",
         "deadline"
+      ],
+      "type": "object"
+    },
+    "AccountView": {
+      "properties": {
+        "bank": {
+          "type": "string"
+        },
+        "holder": {
+          "type": "string"
+        },
+        "number": {
+          "type": "string"
+        },
+        "qr": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bank",
+        "number",
+        "holder",
+        "qr"
       ],
       "type": "object"
     },
@@ -323,6 +350,43 @@
           "type": "array"
         }
       },
+      "type": "object"
+    },
+    "BankPaymentView": {
+      "properties": {
+        "account": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AccountView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "amount_minor": {
+          "type": "integer"
+        },
+        "content": {
+          "type": "string"
+        },
+        "received": {
+          "items": {
+            "$ref": "#/components/schemas/ReceivedView"
+          },
+          "type": "array"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "amount_minor",
+        "content",
+        "account",
+        "received"
+      ],
       "type": "object"
     },
     "BikeCard": {
@@ -1047,6 +1111,48 @@
       ],
       "type": "object"
     },
+    "DeliveryContact": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "phone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "phone"
+      ],
+      "type": "object"
+    },
+    "DeliveryEstimate": {
+      "properties": {
+        "basis": {
+          "type": "string"
+        },
+        "demo": {
+          "type": "boolean"
+        },
+        "earliest": {
+          "type": "string"
+        },
+        "latest": {
+          "type": "string"
+        },
+        "overdue": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "earliest",
+        "latest",
+        "basis",
+        "demo",
+        "overdue"
+      ],
+      "type": "object"
+    },
     "DeliveryView": {
       "properties": {
         "delivered_at": {
@@ -1378,6 +1484,16 @@
             }
           ]
         },
+        "bank": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/BankPaymentView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "bring_old_bike": {
           "type": "boolean"
         },
@@ -1397,11 +1513,31 @@
             }
           ]
         },
+        "collect_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "currency": {
           "type": "string"
         },
         "deadline": {
           "type": "string"
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeliveryContact"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "deposit_minor": {
           "type": "integer"
@@ -1420,6 +1556,9 @@
             "$ref": "#/components/schemas/LineView"
           },
           "type": "array"
+        },
+        "offer_points": {
+          "type": "integer"
         },
         "payment_status": {
           "type": "string"
@@ -1474,7 +1613,7 @@
         },
         "shipments": {
           "items": {
-            "$ref": "#/components/schemas/ShipmentView"
+            "$ref": "#/components/schemas/OrderShipmentView"
           },
           "type": "array"
         },
@@ -1532,14 +1671,17 @@
         "payment_status",
         "cash",
         "deposit_minor",
+        "bank",
         "fee_minor",
         "discount_minor",
         "reward_points",
         "reward_minor",
+        "offer_points",
         "trade_in_minor",
         "trade_in_refusal",
         "bring_old_bike",
         "refunds",
+        "delivery",
         "shipments",
         "transfers",
         "lines",
@@ -1551,6 +1693,77 @@
         "can_book",
         "aftercare",
         "workshop_management"
+      ],
+      "type": "object"
+    },
+    "OrderShipmentView": {
+      "properties": {
+        "cash_delivery_attempts": {
+          "type": "integer"
+        },
+        "delivered_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estimate": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeliveryEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "promised_on": {
+          "type": "string"
+        },
+        "shipped_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "store_id": {
+          "type": "integer"
+        },
+        "tracking": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "store_id",
+        "status",
+        "promised_on",
+        "tracking",
+        "shipped_at",
+        "delivered_at",
+        "cash_delivery_attempts",
+        "estimate"
       ],
       "type": "object"
     },
@@ -1648,6 +1861,29 @@
         "source",
         "effective_on",
         "vnd_per_usd"
+      ],
+      "type": "object"
+    },
+    "ReceivedView": {
+      "properties": {
+        "amount_minor": {
+          "type": "integer"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "received_at": {
+          "type": "string"
+        },
+        "returned": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "amount_minor",
+        "outcome",
+        "received_at",
+        "returned"
       ],
       "type": "object"
     },
@@ -1910,66 +2146,6 @@
         "assessment",
         "active",
         "revision"
-      ],
-      "type": "object"
-    },
-    "ShipmentView": {
-      "properties": {
-        "cash_delivery_attempts": {
-          "type": "integer"
-        },
-        "delivered_at": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "id": {
-          "type": "string"
-        },
-        "promised_on": {
-          "type": "string"
-        },
-        "shipped_at": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "status": {
-          "type": "string"
-        },
-        "store_id": {
-          "type": "integer"
-        },
-        "tracking": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "store_id",
-        "status",
-        "promised_on",
-        "tracking",
-        "shipped_at",
-        "delivered_at",
-        "cash_delivery_attempts"
       ],
       "type": "object"
     },

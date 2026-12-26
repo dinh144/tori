@@ -1,5 +1,6 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 
 const pages = [
   "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/compare?bike=giant-defy-advanced-2&bike=canyon-grizl-6", "/fit", "/bench", "/search?q=giant", "/search?q=zzzz",
@@ -135,7 +136,7 @@ for (const path of ["/account", "/account/addresses", "/account/security", "/me/
 for (const path of [
   "/admin/orders", "/admin/orders/:id", "/admin/pickup-queue", "/admin/stock", "/admin/pickup-calendar", "/admin/delivery-areas",
   "/admin/delivery-fees", "/admin/workshop-calendar", "/admin/workshop/assessments", "/admin/trade-ins", "/admin/support", "/admin/users",
-  "/admin/account-deletions", "/admin/reviews", "/admin/revenue", "/admin/assistant", "/admin/discounts", "/admin/services", "/admin/refunds", "/admin/mails", "/admin/workshop-report", "/admin/launch", "/admin/rewards", "/admin/audit",
+  "/admin/account-deletions", "/admin/reviews", "/admin/revenue", "/admin/forecast", "/admin/assistant", "/admin/discounts", "/admin/price-suggestions", "/admin/services", "/admin/refunds", "/admin/mails", "/admin/workshop-report", "/admin/launch", "/admin/rewards", "/admin/audit",
   "/admin/csv", "/admin/products", "/admin/products/new", "/admin/products/giant-defy-advanced-2", "/admin/products/giant-defy-advanced-2/photos",
   "/admin/categories", "/admin/journal", "/admin/journal/edit",
 ]) {
@@ -194,4 +195,62 @@ test("axe finds no WCAG A or AA fault on the staff sign-in and a staff member's 
   await signIn(page, baseURL!, "aftercare-staff@example.test");
   await check(page, "/admin/orders");
   await expect(page.getByText("aftercare-staff@example.test").first()).toBeVisible();
+});
+
+// checkout-fixture.sql has the finished repairs; the state of the money is put into the answers, so no test takes it for real.
+const repairVisit = (project: string) => createHash("md5").update(`repair-account-${project}`).digest("hex").replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, "$1-$2-$3-$4-$5");
+const repairLines = [{ kind: "labour", description: "Thay má phanh", amount_vnd: 150_000 }, { kind: "part", description: "Má phanh", amount_vnd: 185_000 }];
+
+async function paidAs(page: Page, payment: string, shift: boolean) {
+  await page.route("**/api/**/quote", async (route) => {
+    const response = await route.fetch();
+    const paid = payment === "due" ? null : "e0af9251-d199-4575-b2ca-59a20ae39ab2";
+    return route.fulfill({ response, json: { ...await response.json(), payment, order_id: paid } });
+  });
+  await page.route("**/api/admin/till/*", (route) => route.fulfill({ json: { shift: shift ? { id: "open" } : null } }));
+}
+
+for (const [payment, customer, desk, till = "open"] of [
+  ["due", "Còn phải trả:", "Khách đưa (₫)"], ["due", "Còn phải trả:", "cửa hàng chưa mở ca bán hàng", "closed"], ["paid", "Đã thanh toán", "Ghi nhầm? Hoàn tiền"],
+  ["refund_due", "Cửa hàng sẽ trả lại bạn", "Đã hủy lần thu này."], ["refunded", "Cửa hàng đã trả lại bạn", "Lần thu trước đã được hoàn tiền."],
+]) {
+  test(`axe finds no WCAG A or AA fault on a finished repair that is ${payment}, with the till ${till}`, async ({ page, baseURL }, info) => {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    const visit = repairVisit(info.project.name);
+    await paidAs(page, payment, till === "open");
+    await signIn(page, baseURL!, `repair-${info.project.name}@example.test`);
+    await check(page, `/workshop/bookings/${visit}`);
+    await expect(page.getByText(customer)).toBeVisible();
+    await page.context().clearCookies();
+    await signIn(page, baseURL!, "delivery-admin@example.test");
+    await check(page, `/admin/workshop/assessments?visit=${visit}`);
+    await expect(page.getByText(desk)).toBeVisible();
+    if (payment === "paid") {
+      await page.getByText(desk).click();
+      await expect(page.getByLabel("Lý do")).toBeVisible();
+      await scan(page);
+    }
+    if (payment === "due" && till === "open") {
+      await page.getByLabel(desk).fill("100000");
+      await expect(page.getByText("Còn thiếu")).toBeVisible();
+      await scan(page);
+    }
+  });
+}
+
+test("axe finds no WCAG A or AA fault on the order of a repair", async ({ page, baseURL }, info) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await signIn(page, baseURL!, buyer(info.project.name));
+  const id = await placeOrder(page, baseURL!, `axe-${info.testId}-${info.retry}-${info.repeatEachIndex}`);
+  await page.route(`**/orders/${id}`, async (route) => {
+    if (!route.request().url().includes("/api/")) return route.continue();
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...await response.json(), repair: { visit_id: repairVisit(info.project.name), lines: repairLines } } });
+  });
+  await check(page, `/orders/${id}`);
+  await expect(page.getByText("Phụ tùng: Má phanh")).toBeVisible();
+  await page.context().clearCookies();
+  await signIn(page, baseURL!, "delivery-admin@example.test");
+  await check(page, `/admin/orders/${id}`);
+  await expect(page.getByText("Phụ tùng: Má phanh")).toBeVisible();
 });

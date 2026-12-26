@@ -16,7 +16,7 @@ const shop = ["/", "/bikes", "/bikes/giant-escape-disc-2", "/bikes/trek-marlin-6
   "/account/login", "/account/signup", "/account/reset", "/workshop", "/test-ride", "/journal", "/journal/chon-co-xe", "/launch", "/me/bikes", "/assistant", "/support",
   "/terms", "/shipping", "/returns", "/privacy", "/faq", "/stores", "/no-such-page"];
 // /admin/users, /admin/journal and the like list what people wrote; their own words are checked all the same.
-const desk = ["orders", "returns", "pickup-queue", "pickup-calendar", "support", "workshop/assessments", "workshop-calendar", "trade-ins", "services", "stock", "delivery-areas", "delivery-fees",
+const desk = ["orders", "counter", "price-suggestions", "forecast", "returns", "pickup-queue", "pickup-calendar", "support", "workshop/assessments", "workshop-calendar", "trade-ins", "services", "stock", "delivery-areas", "delivery-fees",
   "products", "products/giant-escape-disc-2", "categories", "discounts", "rewards", "journal", "journal/edit", "reviews", "launch", "revenue", "refunds", "mails", "workshop-report", "users", "account-deletions", "assistant", "audit", "csv"];
 
 /** What a reader sees or hears, piece by piece, without the parts marked as another language. */
