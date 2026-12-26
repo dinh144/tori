@@ -121,7 +121,9 @@ test("the warning waits for a pause, stays until the fault is gone and comes bef
   await page.route("**/api/bookings/assessment-session", (route) => route.fulfill({ status: 204 }));
   let booked = 0;
   await page.route("**/api/bookings/assessments", (route) => { booked++; return route.fulfill({ status: 409, json: {} }); });
-  await page.clock.install();
+  // A fixed morning: an hour more at night is the next day, and the day in the form would then be past.
+  const start = Date.parse("2026-12-26T10:00:00+07:00");
+  await page.clock.install({ time: start });
   await page.goto("/workshop");
   await page.getByRole("button", { name: "Choose Repair Assessment" }).click();
   await page.getByLabel("Time (Vietnam)").selectOption({ index: 1 });
@@ -129,7 +131,7 @@ test("the warning waits for a pause, stays until the fault is gone and comes bef
   const field = page.getByLabel("What is wrong with the bike?");
   const warning = page.getByRole("alert").filter({ hasText: "Do not ride it. Bring it in." });
   const confirm = page.getByRole("button", { name: "Confirm time" });
-  await page.clock.pauseAt(Date.now() + 3_600_000);
+  await page.clock.pauseAt(start + 3_600_000);
 
   // "The brakes" alone would warn: it must not while the sentence is still being typed.
   await field.pressSequentially("The brakes are fine, the chain is dry");
@@ -169,6 +171,42 @@ test("the warning waits for a pause, stays until the fault is gone and comes bef
   await page.clock.runFor(1500);
   await confirm.click();
   await expect.poll(() => booked).toBe(1);
+});
+
+test("a time chosen before midnight is booked after it, and a day that is over is refused aloud", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }], services: [
+    { code: "repair-assessment", name_en: "Repair Assessment", name_vi: "Đánh giá sửa chữa", assessment: true, price_vnd: 0, minutes: 30 },
+  ] } }));
+  // At 23:30 the shop has no time left that day.
+  await page.route("**/api/workshop/availability?*", (route) => {
+    const day = new URL(route.request().url()).searchParams.get("day");
+    return route.fulfill({ json: { starts_at: day === "2026-12-26" ? [] : [`${day}T09:00:00+07:00`], service_revision: 1 } });
+  });
+  await page.route("**/api/bookings/assessment-session", (route) => route.fulfill({ status: 204 }));
+  const booked: string[] = [];
+  await page.route("**/api/bookings/assessments", (route) => { booked.push(route.request().postDataJSON().starts_at); return route.fulfill({ status: 409, json: {} }); });
+  const start = Date.parse("2026-12-26T23:30:00+07:00");
+  await page.clock.install({ time: start });
+  await page.goto("/workshop");
+  await page.getByRole("button", { name: "Choose Repair Assessment" }).click();
+  await page.getByLabel("Time (Vietnam)").selectOption({ index: 1 });
+  const contact = page.getByLabel(/Phone number or email/);
+  const confirm = page.getByRole("button", { name: "Confirm time" });
+  await contact.fill("0900000000");
+  await page.clock.pauseAt(start + 3_600_000);
+  await contact.fill("0900000001");
+  await confirm.click();
+  await expect.poll(() => booked).toEqual(["2026-12-27T09:00:00+07:00"]);
+
+  // A page left open for a day: the browser names the earliest day and nothing is sent.
+  await page.clock.pauseAt(start + 90_000_000);
+  await contact.fill("0900000002");
+  await confirm.click();
+  const day = page.getByLabel("Date", { exact: true });
+  await expect(day).toBeFocused();
+  expect(await day.evaluate((input: HTMLInputElement) => [input.min, input.validity.rangeUnderflow])).toEqual(["2026-12-28", true]);
+  expect(booked).toHaveLength(1);
 });
 
 test("the assistant may refine the suggestion, never the warning", async ({ page }) => {
