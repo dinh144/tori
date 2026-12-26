@@ -141,7 +141,6 @@ areas = {
 
 def type_name(column) -> str:
     name = column.type.compile(dialect=dialect).lower()
-    # Mermaid không đọc được tên kiểu có dấu cách.
     return {
         "timestamp with time zone": "timestamptz",
         "integer": "int",
@@ -167,39 +166,56 @@ def unique(table: Table, columns: list[str]) -> bool:
     return any(key <= set(columns) for key in keys)
 
 
-def diagram(tables: dict[str, str]) -> str:
-    lines = ["erDiagram"]
-    for name in tables:
-        table = Base.metadata.tables[name]
-        lines.append(f"    {name} {{")
-        for column in table.columns:
-            alone = unique(table, [column.name]) and not column.primary_key
-            keys = [
-                key
-                for key, holds in (
-                    ("PK", column.primary_key),
-                    ("FK", column.foreign_keys),
-                    ("UK", alone),
-                )
-                if holds
-            ]
-            note = ' "có thể trống"' if column.nullable else ""
-            lines.append(
-                f"        {type_name(column)} {column.name} {','.join(keys)}".rstrip()
-                + note
+def columns(name: str) -> str:
+    """Các cột của một bảng, viết thành chữ: để trong hình thì hình quá rộng, không đọc được."""
+    table = Base.metadata.tables[name]
+    words = []
+    for column in table.columns:
+        alone = unique(table, [column.name]) and not column.primary_key
+        keys = [
+            key
+            for key, holds in (
+                ("PK", column.primary_key),
+                ("FK", column.foreign_keys),
+                ("UK", alone),
+                ("có thể trống", column.nullable),
             )
-        lines.append("    }")
+            if holds
+        ]
+        words.append(
+            f"`{column.name}` {type_name(column)}"
+            + (f" ({', '.join(keys)})" if keys else "")
+        )
+    return f"- **{name}**: {'; '.join(words)}"
+
+
+def diagram(tables: dict[str, str]) -> tuple[str, list[str]]:
+    """Hình, và các bảng không vẽ vì không nối với bảng nào."""
+    # Nhiều khóa ngoại tới cùng một bảng thì vẽ chung một đường, để nhãn không đè nhau.
+    lines: dict[tuple[str, str], tuple[bool, bool, list[str]]] = {}
     for name in tables:
         table = Base.metadata.tables[name]
         links = [c for c in table.constraints if isinstance(c, ForeignKeyConstraint)]
         for link in sorted(links, key=lambda item: item.column_keys):
             optional = any(table.c[key].nullable for key in link.column_keys)
-            child = "o|" if unique(table, link.column_keys) else "o{"
-            lines.append(
-                f"    {link.referred_table.name} {'|o' if optional else '||'}--{child}"
-                f' {name} : "{", ".join(link.column_keys)}"'
+            pair = (link.referred_table.name, name)
+            was, one, labels = lines.get(pair, (False, True, []))
+            lines[pair] = (
+                was or optional,
+                one and unique(table, link.column_keys),
+                [*labels, ", ".join(link.column_keys)],
             )
-    return "\n".join(lines)
+    # Nhóm xưởng nối thành chuỗi dài, vẽ ngang thì chữ quá nhỏ.
+    way = "TB" if tables is areas["xuong"] else "LR"
+    drawn = [
+        f"    {parent} {'|o' if optional else '||'}--{'o|' if one else 'o{'}"
+        f' {child} : "{" / ".join(labels)}"'
+        for (parent, child), (optional, one, labels) in lines.items()
+    ]
+    linked = {name for pair in lines for name in pair}
+    return "\n".join(["erDiagram", f"    direction {way}", *drawn]), [
+        name for name in tables if name not in linked
+    ]
 
 
 def section(tables: dict[str, str]) -> str:
@@ -210,7 +226,14 @@ def section(tables: dict[str, str]) -> str:
         rows.append(
             f"| `{name}` | {purpose} | {count} | `backend/tori/models.py:{line}` |"
         )
-    return "\n".join([*rows, "", "```mermaid", diagram(tables), "```"])
+    picture, alone = diagram(tables)
+    note = f"Không vẽ vì không nối với bảng nào: {', '.join(f'`{n}`' for n in alone)}."
+    details = ["<details><summary>Các cột</summary>", "", *map(columns, tables)]
+    return "\n".join(
+        [*rows, "", "```mermaid", picture, "```", ""]
+        + ([note, ""] if alone else [])
+        + [*details, "", "</details>"]
+    )
 
 
 def main() -> int:

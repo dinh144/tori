@@ -71,69 +71,7 @@ Bảy bảng mới và ba cột mới: `users.personal_home`, `variants.barcode`
 
 ```mermaid
 erDiagram
-    product_views {
-        date day PK
-        int product_id PK,FK
-        boolean demo PK
-        int views
-    }
-    point_offers {
-        int id PK
-        text rule
-        text service_code FK "có thể trống"
-        int after_days
-        bigint min_vnd "có thể trống"
-        int points
-        int budget_points
-        int used_points
-        timestamptz starts_at
-        timestamptz ends_at
-        boolean active
-        int revision
-    }
-    point_claims {
-        int offer_id PK,FK
-        uuid user_id PK,FK
-        uuid order_id FK,UK
-        int points
-    }
-    price_limits {
-        int id PK
-        int max_percent
-        bigint lowest_vnd
-        jsonb left_out
-        int revision
-    }
-    price_decisions {
-        bigint id PK
-        int product_id FK
-        text action
-        jsonb prices
-        timestamptz decided_at
-    }
-    bank_transfers {
-        text id PK
-        text reference
-        bigint amount_minor
-        timestamptz transferred_at
-        timestamptz received_at
-        uuid order_id FK "có thể trống"
-        text content "có thể trống"
-        text outcome
-    }
-    till_shifts {
-        uuid id PK
-        int store_id FK
-        int slot_id FK,UK
-        uuid opened_by FK
-        timestamptz opened_at
-        bigint opening_vnd
-        uuid closed_by FK "có thể trống"
-        timestamptz closed_at "có thể trống"
-        bigint expected_vnd "có thể trống"
-        bigint counted_vnd "có thể trống"
-        text note "có thể trống"
-    }
+    direction LR
     products ||--o{ product_views : "product_id"
     services |o--o{ point_offers : "service_code"
     point_offers ||--o{ point_claims : "offer_id"
@@ -141,11 +79,24 @@ erDiagram
     reward_accounts ||--o{ point_claims : "user_id"
     products ||--o{ price_decisions : "product_id"
     orders |o--o{ bank_transfers : "order_id"
-    users |o--o{ till_shifts : "closed_by"
-    users ||--o{ till_shifts : "opened_by"
+    users |o--o{ till_shifts : "closed_by / opened_by"
     pickup_slots ||--o| till_shifts : "slot_id"
     stores ||--o{ till_shifts : "store_id"
 ```
+
+Không vẽ vì không nối với bảng nào: `price_limits`.
+
+<details><summary>Các cột</summary>
+
+- **product_views**: `day` date (PK); `product_id` int (PK, FK); `demo` boolean (PK); `views` int
+- **point_offers**: `id` int (PK); `rule` text; `service_code` text (FK, có thể trống); `after_days` int; `min_vnd` bigint (có thể trống); `points` int; `budget_points` int; `used_points` int; `starts_at` timestamptz; `ends_at` timestamptz; `active` boolean; `revision` int
+- **point_claims**: `offer_id` int (PK, FK); `user_id` uuid (PK, FK); `order_id` uuid (FK, UK); `points` int
+- **price_limits**: `id` int (PK); `max_percent` int; `lowest_vnd` bigint; `left_out` jsonb; `revision` int
+- **price_decisions**: `id` bigint (PK); `product_id` int (FK); `action` text; `prices` jsonb; `decided_at` timestamptz
+- **bank_transfers**: `id` text (PK); `reference` text; `amount_minor` bigint; `transferred_at` timestamptz; `received_at` timestamptz; `order_id` uuid (FK, có thể trống); `content` text (có thể trống); `outcome` text
+- **till_shifts**: `id` uuid (PK); `store_id` int (FK); `slot_id` int (FK, UK); `opened_by` uuid (FK); `opened_at` timestamptz; `opening_vnd` bigint; `closed_by` uuid (FK, có thể trống); `closed_at` timestamptz (có thể trống); `expected_vnd` bigint (có thể trống); `counted_vnd` bigint (có thể trống); `note` text (có thể trống)
+
+</details>
 
 - Lượt xem trang chỉ đếm theo ngày và sản phẩm, không ghi ai xem; lượt xem của dữ liệu mẫu có dấu `demo` riêng (`backend/tori/models.py:256`).
 - Ưu đãi điểm không vượt được ngân sách, do cơ sở dữ liệu ép (`backend/tori/models.py:602`). Mỗi khách nhận một ưu đãi nhiều nhất một lần, mỗi đơn nhiều nhất một ưu đãi (`backend/tori/models.py:620`).

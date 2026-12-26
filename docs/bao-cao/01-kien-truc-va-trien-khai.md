@@ -17,39 +17,33 @@ API đăng ký 43 router con trong một tiến trình duy nhất (`backend/tori
 ## 1.2 Sơ đồ lúc chạy thật
 
 ```mermaid
-flowchart TB
+flowchart LR
     browser["Trình duyệt"]
     phone["Ứng dụng Android"]
     subgraph server["Máy chủ Ubuntu, Docker Compose"]
         web["web: Caddy<br/>cổng 80, 443"]
-        api["api: FastAPI<br/>cổng 8000, chỉ trong mạng Docker"]
+        api["api: FastAPI<br/>cổng 8000, chỉ<br/>trong mạng Docker"]
         pay["payment-worker"]
         mail["mail-worker"]
-        subgraph dbnet["mạng database, không ra Internet"]
-            pg[("PostgreSQL 18")]
-        end
         photos[("ổ product_photos")]
+        pg[("PostgreSQL 18<br/>mạng database,<br/>không ra Internet")]
     end
     stripe["Stripe, chế độ thử"]
     mailtrap["Mailtrap Sandbox"]
-    login["Google, Facebook"]
-    claude["Anthropic API"]
-    rate["ExchangeRate-API"]
-    browser -->|HTTPS| web
+    other["Google, Facebook<br/>Anthropic API<br/>ExchangeRate-API"]
     phone -->|HTTPS| web
+    browser -->|HTTPS| web
     web -->|/api| api
-    api --> pg
     api --> photos
-    pay --> pg
+    api --> pg
     mail --> pg
+    pay --> pg
+    api -->|"đăng nhập,<br/>trợ lý, tỷ giá"| other
+    mail -->|gửi thư| mailtrap
+    api -->|đọc phiên| stripe
+    pay -->|"tạo phiên,<br/>hoàn tiền"| stripe
     browser -->|form thẻ| stripe
-    stripe -->|webhook qua web| web
-    api -->|đọc phiên thanh toán| stripe
-    pay -->|tạo phiên, đối chiếu, hoàn tiền| stripe
-    mail --> mailtrap
-    api --> login
-    api --> claude
-    api --> rate
+    stripe -.->|webhook| web
 ```
 
 Dẫn chứng cho từng nét:

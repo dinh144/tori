@@ -5,6 +5,7 @@ Mỗi sơ đồ đi kèm danh sách bước có dẫn chứng. "API" là tiến 
 ## 3.1 Đặt hàng và trả bằng thẻ
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 135, "actorMargin": 25}}}%%
 sequenceDiagram
     autonumber
     actor K as Khách
@@ -32,7 +33,7 @@ sequenceDiagram
     P->>D: Thuê việc create_session
     P->>S: Tạo Checkout Session, khóa tori-session:{đơn}
     P->>D: Ghi mã phiên
-    W->>A: GET /api/orders/{id}/session
+    W->>A: GET orders/{id}/session
     A->>S: Đọc phiên
     A-->>W: client_secret
     K->>S: Nhập thẻ trong form của Stripe
@@ -71,8 +72,7 @@ stateDiagram-v2
     [*] --> kept: tiền mặt hoặc tổng bằng 0
     pending --> kept: có tiền, còn đủ hàng
     pending --> checking: đơn thẻ hết hạn giữ
-    pending --> closed: chắc chắn không thu tiền
-    pending --> closed: có tiền nhưng không giữ được
+    pending --> closed: chắc chắn không thu tiền, hoặc có tiền nhưng không giữ được
     checking --> kept: tiền đến trễ, vẫn đủ hàng
     checking --> closed: không có tiền, hoặc phải hoàn
     kept --> closed: đơn tiền mặt hoặc đặt cọc bị hủy, từ chối, quá hạn
@@ -85,6 +85,7 @@ Dẫn chứng: hết hạn (`backend/tori/orders.py:1105`), đóng khi không th
 ## 3.2 Hủy hoặc trả hàng, rồi hoàn tiền
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 135, "actorMargin": 25}}}%%
 sequenceDiagram
     autonumber
     actor K as Khách
@@ -141,6 +142,7 @@ sequenceDiagram
 ## 3.3 Đặt lịch xưởng
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 150, "actorMargin": 45}}}%%
 sequenceDiagram
     autonumber
     actor K as Khách
@@ -164,10 +166,10 @@ sequenceDiagram
     N->>A: check-in
     N->>A: complete
     opt Sau lịch kiểm tra
-        N->>A: POST /api/admin/bookings/{id}/quotes
+        N->>A: Gửi báo giá sửa (quotes)
         K->>A: POST /api/bookings/{id}/consent
         A->>D: Giữ phụ tùng, tạo lịch sửa
-        N->>A: POST /api/admin/bookings/{id}/repair-work
+        N->>A: Ghi việc sửa (repair-work)
     end
 ```
 
@@ -184,10 +186,11 @@ Chạy thử xe và bảo dưỡng năm đầu dùng lại đúng hàm tạo l�
 ## 3.4 Thu xe cũ
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 150, "actorMargin": 45}}}%%
 sequenceDiagram
     autonumber
-    actor K as Khách có tài khoản
-    actor N as Nhân viên cửa hàng
+    actor K as Khách
+    actor N as Nhân viên
     actor Q as Quản trị
     participant A as API
     participant D as PostgreSQL
@@ -238,6 +241,7 @@ Xe cũ sau khi nhận đi đâu (nhập kho, bán lại): không có trong hệ 
 ## 3.5 Trò chuyện hỗ trợ
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 150, "actorMargin": 45}}}%%
 sequenceDiagram
     autonumber
     actor K as Khách
@@ -275,9 +279,10 @@ sequenceDiagram
 ## 3.6 Tiền mặt
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 150, "actorMargin": 45}}}%%
 sequenceDiagram
     autonumber
-    actor K as Khách đã xác minh email
+    actor K as Khách
     actor N as Nhân viên
     actor Q as Quản trị
     participant A as API

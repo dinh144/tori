@@ -13,9 +13,9 @@ Script báo lỗi khi thêm, bớt bảng hay cột, đổi kiểu, khóa, tính
 
 Cách đọc sơ đồ:
 
-- `PK` khóa chính, `FK` khóa ngoại, `UK` duy nhất. Khóa chính nhiều cột thì mỗi cột đều ghi `PK`.
-- Nhãn trên đường nối là cột khóa ngoại ở bảng con. `||` là bắt buộc có cha, `|o` là có thể không có.
-- Hộp không có cột là bảng của nhóm khác.
+- Trong phần "Các cột": `PK` khóa chính, `FK` khóa ngoại, `UK` duy nhất. Khóa chính nhiều cột thì mỗi cột đều ghi `PK`.
+- Nhãn trên đường nối là cột khóa ngoại ở bảng con. `||` là bắt buộc có cha, `|o` là có thể không có. Nhiều khóa ngoại tới cùng một bảng thì vẽ chung một đường, tên cột cách nhau bằng dấu `/`.
+- Hình chỉ vẽ tên bảng và đường nối. Các cột nằm ngay dưới hình, bấm "Các cột" để mở. Bảng không có trong danh sách của nhóm là bảng của nhóm khác.
 - Ràng buộc `CHECK` và chỉ mục duy nhất có điều kiện không vẽ được, các ràng buộc đáng chú ý ghi bằng lời dưới mỗi nhóm.
 
 ## 2.1 Tài khoản và quyền truy cập
@@ -40,107 +40,7 @@ Cách đọc sơ đồ:
 
 ```mermaid
 erDiagram
-    stores {
-        int id PK
-        text code UK
-        text name_vi
-        text name_en
-    }
-    users {
-        uuid id PK
-        text email
-        text password_hash "có thể trống"
-        timestamptz email_verified_at "có thể trống"
-        text role
-        boolean active
-        int store_id FK "có thể trống"
-        timestamptz created_at
-    }
-    identities {
-        text provider PK
-        text subject PK
-        uuid user_id FK
-    }
-    sessions {
-        bytea token_hash PK
-        uuid user_id FK
-        text role
-        timestamptz expires_at
-        uuid id UK
-        text browser "có thể trống"
-        text system "có thể trống"
-        timestamptz created_at
-        timestamptz last_used_at
-        timestamptz proved_at "có thể trống"
-    }
-    guest_sessions {
-        uuid id PK
-        bytea token_hash UK
-        timestamptz expires_at
-        uuid conversation
-    }
-    login_limits {
-        text client PK
-        timestamptz window_start
-        int attempts
-    }
-    mail_proofs {
-        uuid id PK
-        text purpose
-        text email
-        uuid user_id FK "có thể trống"
-        uuid order_id FK "có thể trống"
-        timestamptz expires_at
-        timestamptz used_at "có thể trống"
-    }
-    mail_proof_tokens {
-        bytea token_hash PK
-        uuid proof_id FK
-    }
-    social_signup_proofs {
-        uuid proof_id PK,FK
-        text provider
-        text subject
-        bytea browser_token_hash
-    }
-    order_access_grants {
-        bytea token_hash PK
-        uuid order_id FK
-        timestamptz expires_at
-    }
-    order_claims {
-        uuid order_id PK,FK
-        uuid user_id FK
-        timestamptz claimed_at
-    }
-    account_deletions {
-        uuid id PK
-        uuid user_id FK
-        timestamptz requested_at
-        timestamptz withdrawn_at "có thể trống"
-        timestamptz confirmed_at "có thể trống"
-        uuid confirmed_by FK "có thể trống"
-    }
-    desk_role_changes {
-        bigint id PK
-        uuid user_id FK
-        uuid actor_id FK
-        text previous_role
-        int previous_store_id FK "có thể trống"
-        text role
-        int store_id FK "có thể trống"
-        text reason
-        timestamptz recorded_at
-    }
-    admin_audit_events {
-        bigint id PK
-        timestamptz occurred_at
-        uuid actor_id
-        text action
-        text subject_id "có thể trống"
-        int store_id "có thể trống"
-        jsonb details "có thể trống"
-    }
+    direction LR
     stores |o--o{ users : "store_id"
     users ||--o{ identities : "user_id"
     users ||--o{ sessions : "user_id"
@@ -151,13 +51,31 @@ erDiagram
     orders ||--o{ order_access_grants : "order_id"
     orders ||--o| order_claims : "order_id"
     users ||--o{ order_claims : "user_id"
-    users |o--o{ account_deletions : "confirmed_by"
-    users ||--o{ account_deletions : "user_id"
-    users ||--o{ desk_role_changes : "actor_id"
-    stores |o--o{ desk_role_changes : "previous_store_id"
-    stores |o--o{ desk_role_changes : "store_id"
-    users ||--o{ desk_role_changes : "user_id"
+    users |o--o{ account_deletions : "confirmed_by / user_id"
+    users ||--o{ desk_role_changes : "actor_id / user_id"
+    stores |o--o{ desk_role_changes : "previous_store_id / store_id"
 ```
+
+Không vẽ vì không nối với bảng nào: `guest_sessions`, `login_limits`, `admin_audit_events`.
+
+<details><summary>Các cột</summary>
+
+- **stores**: `id` int (PK); `code` text (UK); `name_vi` text; `name_en` text
+- **users**: `id` uuid (PK); `email` text; `password_hash` text (có thể trống); `email_verified_at` timestamptz (có thể trống); `role` text; `active` boolean; `store_id` int (FK, có thể trống); `created_at` timestamptz
+- **identities**: `provider` text (PK); `subject` text (PK); `user_id` uuid (FK)
+- **sessions**: `token_hash` bytea (PK); `user_id` uuid (FK); `role` text; `expires_at` timestamptz; `id` uuid (UK); `browser` text (có thể trống); `system` text (có thể trống); `created_at` timestamptz; `last_used_at` timestamptz; `proved_at` timestamptz (có thể trống)
+- **guest_sessions**: `id` uuid (PK); `token_hash` bytea (UK); `expires_at` timestamptz; `conversation` uuid
+- **login_limits**: `client` text (PK); `window_start` timestamptz; `attempts` int
+- **mail_proofs**: `id` uuid (PK); `purpose` text; `email` text; `user_id` uuid (FK, có thể trống); `order_id` uuid (FK, có thể trống); `expires_at` timestamptz; `used_at` timestamptz (có thể trống)
+- **mail_proof_tokens**: `token_hash` bytea (PK); `proof_id` uuid (FK)
+- **social_signup_proofs**: `proof_id` uuid (PK, FK); `provider` text; `subject` text; `browser_token_hash` bytea
+- **order_access_grants**: `token_hash` bytea (PK); `order_id` uuid (FK); `expires_at` timestamptz
+- **order_claims**: `order_id` uuid (PK, FK); `user_id` uuid (FK); `claimed_at` timestamptz
+- **account_deletions**: `id` uuid (PK); `user_id` uuid (FK); `requested_at` timestamptz; `withdrawn_at` timestamptz (có thể trống); `confirmed_at` timestamptz (có thể trống); `confirmed_by` uuid (FK, có thể trống)
+- **desk_role_changes**: `id` bigint (PK); `user_id` uuid (FK); `actor_id` uuid (FK); `previous_role` text; `previous_store_id` int (FK, có thể trống); `role` text; `store_id` int (FK, có thể trống); `reason` text; `recorded_at` timestamptz
+- **admin_audit_events**: `id` bigint (PK); `occurred_at` timestamptz; `actor_id` uuid; `action` text; `subject_id` text (có thể trống); `store_id` int (có thể trống); `details` jsonb (có thể trống)
+
+</details>
 <!-- /er -->
 
 - Vai trò chỉ là `customer`, `staff`, `admin`. Nhân viên bắt buộc thuộc một cửa hàng, hai vai trò kia bắt buộc không (`backend/tori/models.py:66`, `backend/tori/models.py:68`).
@@ -188,144 +106,7 @@ erDiagram
 
 ```mermaid
 erDiagram
-    product_categories {
-        text code PK
-        text name_vi
-        text name_en
-        boolean retired
-    }
-    products {
-        int id PK
-        text slug UK
-        text kind
-        text category FK
-        int bike_id FK,UK "có thể trống"
-        bigint bike_key
-        jsonb specs
-        jsonb provenance
-        text lifecycle
-        int revision
-    }
-    bikes {
-        int id PK
-        text slug UK
-        text category
-        jsonb specs
-        boolean published
-        boolean demo
-        int revision
-    }
-    product_translations {
-        int product_id PK,FK
-        text locale PK
-        text name
-        text description
-    }
-    product_finishes {
-        int product_id PK,FK
-        text name PK
-        text paint_hex "có thể trống"
-    }
-    variants {
-        int id PK
-        int product_id FK
-        int bike_id FK "có thể trống"
-        bigint bike_key FK
-        text sku UK
-        text size "có thể trống"
-        text finish "có thể trống"
-        jsonb options
-        text finish_name FK "có thể trống"
-        bigint price_vnd "có thể trống"
-        bigint weight_grams "có thể trống"
-        boolean archived
-        int revision
-    }
-    size_rules {
-        int product_id PK,FK
-        text size PK
-        text source_url
-        text chart_version
-        text region
-        int model_year
-        date verified_on
-        jsonb bounds
-    }
-    product_media {
-        int id PK
-        int product_id FK
-        text finish_name FK "có thể trống"
-        text glb_path "có thể trống"
-        text poster_path
-        jsonb angle_paths
-        text usdz_path "có thể trống"
-        text reference_size "có thể trống"
-        text version
-        text rights_record
-        timestamptz photo_reviewed_at "có thể trống"
-        timestamptz reviewed_at "có thể trống"
-    }
-    product_photos {
-        uuid id PK
-        int product_id FK
-        int position
-        text alt_vi
-        text alt_en
-        boolean retired
-    }
-    part_hotspots {
-        int id PK
-        int variant_id FK
-        int revision
-        int media_id FK
-        timestamptz reviewed_at "có thể trống"
-        jsonb details
-    }
-    hardware_fit_evidence {
-        int id PK
-        int host_variant_id FK
-        int attachment_variant_id FK
-        int host_revision
-        int attachment_revision
-        text host_lot "có thể trống"
-        text attachment_lot "có thể trống"
-        text interface
-        jsonb evidence
-        timestamptz withdrawn_at "có thể trống"
-    }
-    journal_posts {
-        text slug PK
-        text state
-        int revision
-        text title_vi
-        text description_vi
-        text body_vi
-        text title_en
-        text description_en
-        text body_en
-        int cover_product_id FK "có thể trống"
-        text cover_url "có thể trống"
-        timestamptz published_at "có thể trống"
-    }
-    launch_items {
-        uuid id PK
-        text name_vi
-        text name_en
-        text intro_vi
-        text intro_en
-        uuid photo_id UK "có thể trống"
-        timestamptz opened_at "có thể trống"
-        timestamptz closes_at "có thể trống"
-        text outcome "có thể trống"
-        text reason_vi "có thể trống"
-        text reason_en "có thể trống"
-        timestamptz created_at
-    }
-    launch_votes {
-        uuid item_id PK,FK
-        uuid user_id PK,FK
-        timestamptz created_at
-    }
+    direction LR
     bikes |o--o| products : "bike_id"
     product_categories ||--o{ products : "category"
     products ||--o{ product_translations : "product_id"
@@ -339,12 +120,30 @@ erDiagram
     products ||--o{ product_photos : "product_id"
     product_media ||--o{ part_hotspots : "media_id"
     variants ||--o{ part_hotspots : "variant_id"
-    variants ||--o{ hardware_fit_evidence : "attachment_variant_id"
-    variants ||--o{ hardware_fit_evidence : "host_variant_id"
+    variants ||--o{ hardware_fit_evidence : "attachment_variant_id / host_variant_id"
     products |o--o{ journal_posts : "cover_product_id"
     launch_items ||--o{ launch_votes : "item_id"
     users ||--o{ launch_votes : "user_id"
 ```
+
+<details><summary>Các cột</summary>
+
+- **product_categories**: `code` text (PK); `name_vi` text; `name_en` text; `retired` boolean
+- **products**: `id` int (PK); `slug` text (UK); `kind` text; `category` text (FK); `bike_id` int (FK, UK, có thể trống); `bike_key` bigint; `specs` jsonb; `provenance` jsonb; `lifecycle` text; `revision` int
+- **bikes**: `id` int (PK); `slug` text (UK); `category` text; `specs` jsonb; `published` boolean; `demo` boolean; `revision` int
+- **product_translations**: `product_id` int (PK, FK); `locale` text (PK); `name` text; `description` text
+- **product_finishes**: `product_id` int (PK, FK); `name` text (PK); `paint_hex` text (có thể trống)
+- **variants**: `id` int (PK); `product_id` int (FK); `bike_id` int (FK, có thể trống); `bike_key` bigint (FK); `sku` text (UK); `size` text (có thể trống); `finish` text (có thể trống); `options` jsonb; `finish_name` text (FK, có thể trống); `price_vnd` bigint (có thể trống); `weight_grams` bigint (có thể trống); `archived` boolean; `revision` int
+- **size_rules**: `product_id` int (PK, FK); `size` text (PK); `source_url` text; `chart_version` text; `region` text; `model_year` int; `verified_on` date; `bounds` jsonb
+- **product_media**: `id` int (PK); `product_id` int (FK); `finish_name` text (FK, có thể trống); `glb_path` text (có thể trống); `poster_path` text; `angle_paths` jsonb; `usdz_path` text (có thể trống); `reference_size` text (có thể trống); `version` text; `rights_record` text; `photo_reviewed_at` timestamptz (có thể trống); `reviewed_at` timestamptz (có thể trống)
+- **product_photos**: `id` uuid (PK); `product_id` int (FK); `position` int; `alt_vi` text; `alt_en` text; `retired` boolean
+- **part_hotspots**: `id` int (PK); `variant_id` int (FK); `revision` int; `media_id` int (FK); `reviewed_at` timestamptz (có thể trống); `details` jsonb
+- **hardware_fit_evidence**: `id` int (PK); `host_variant_id` int (FK); `attachment_variant_id` int (FK); `host_revision` int; `attachment_revision` int; `host_lot` text (có thể trống); `attachment_lot` text (có thể trống); `interface` text; `evidence` jsonb; `withdrawn_at` timestamptz (có thể trống)
+- **journal_posts**: `slug` text (PK); `state` text; `revision` int; `title_vi` text; `description_vi` text; `body_vi` text; `title_en` text; `description_en` text; `body_en` text; `cover_product_id` int (FK, có thể trống); `cover_url` text (có thể trống); `published_at` timestamptz (có thể trống)
+- **launch_items**: `id` uuid (PK); `name_vi` text; `name_en` text; `intro_vi` text; `intro_en` text; `photo_id` uuid (UK, có thể trống); `opened_at` timestamptz (có thể trống); `closes_at` timestamptz (có thể trống); `outcome` text (có thể trống); `reason_vi` text (có thể trống); `reason_en` text (có thể trống); `created_at` timestamptz
+- **launch_votes**: `item_id` uuid (PK, FK); `user_id` uuid (PK, FK); `created_at` timestamptz
+
+</details>
 <!-- /er -->
 
 - Sản phẩm là xe khi và chỉ khi có `bike_id` (`backend/tori/models.py:178`). Cột tính sẵn `bike_key` không bao giờ trống, nhờ đó khóa ngoại kép kiểm được mọi biến thể (`backend/tori/models.py:196`).
@@ -367,51 +166,7 @@ erDiagram
 
 ```mermaid
 erDiagram
-    inventory {
-        int store_id PK,FK
-        int variant_id PK,FK
-        text lot PK
-        int on_hand
-        int held
-        int revision
-    }
-    holds {
-        uuid order_id PK,FK
-        int store_id PK,FK
-        text state
-    }
-    hold_lines {
-        uuid order_id PK,FK
-        int store_id PK,FK
-        int variant_id PK,FK
-        text lot PK,FK
-        int quantity
-    }
-    stock_movements {
-        uuid order_id PK,FK
-        text operation PK
-        int store_id PK,FK
-        int variant_id PK,FK
-        text lot PK,FK
-        int physical_delta
-        int held_delta
-    }
-    desk_stock_movements {
-        int store_id PK,FK
-        int variant_id PK,FK
-        text lot PK,FK
-        int revision PK
-        uuid actor_id FK
-        text action
-        int delta
-        text reason
-        timestamptz recorded_at
-    }
-    stock_pair_revisions {
-        int store_id PK,FK
-        int variant_id PK,FK
-        bigint revision
-    }
+    direction LR
     stores ||--o{ inventory : "store_id"
     variants ||--o{ inventory : "variant_id"
     orders ||--o{ holds : "order_id"
@@ -425,6 +180,17 @@ erDiagram
     stores ||--o{ stock_pair_revisions : "store_id"
     variants ||--o{ stock_pair_revisions : "variant_id"
 ```
+
+<details><summary>Các cột</summary>
+
+- **inventory**: `store_id` int (PK, FK); `variant_id` int (PK, FK); `lot` text (PK); `on_hand` int; `held` int; `revision` int
+- **holds**: `order_id` uuid (PK, FK); `store_id` int (PK, FK); `state` text
+- **hold_lines**: `order_id` uuid (PK, FK); `store_id` int (PK, FK); `variant_id` int (PK, FK); `lot` text (PK, FK); `quantity` int
+- **stock_movements**: `order_id` uuid (PK, FK); `operation` text (PK); `store_id` int (PK, FK); `variant_id` int (PK, FK); `lot` text (PK, FK); `physical_delta` int; `held_delta` int
+- **desk_stock_movements**: `store_id` int (PK, FK); `variant_id` int (PK, FK); `lot` text (PK, FK); `revision` int (PK); `actor_id` uuid (FK); `action` text; `delta` int; `reason` text; `recorded_at` timestamptz
+- **stock_pair_revisions**: `store_id` int (PK, FK); `variant_id` int (PK, FK); `revision` bigint
+
+</details>
 <!-- /er -->
 
 - Số giữ không âm và không vượt số đang có, do cơ sở dữ liệu ép (`backend/tori/models.py:384`). Đây là chốt cuối chống bán quá số hàng.
@@ -454,115 +220,7 @@ erDiagram
 
 ```mermaid
 erDiagram
-    checkouts {
-        uuid id PK
-        uuid user_id FK "có thể trống"
-        uuid guest_id FK "có thể trống"
-        boolean is_current
-    }
-    carts {
-        uuid checkout_id PK,FK
-        int revision
-    }
-    cart_lines {
-        uuid bike_unit_id FK "có thể trống"
-        uuid checkout_id PK,FK
-        int variant_id PK,FK
-        int quantity
-    }
-    cart_services {
-        uuid id PK
-        uuid checkout_id FK
-        text service_code FK
-        int store_id FK
-        timestamptz starts_at
-        jsonb goods_skus
-        text fit_pin "có thể trống"
-    }
-    cart_proposals {
-        uuid id PK
-        uuid checkout_id FK
-        uuid principal
-        bytea session_hash
-        int cart_revision
-        int variant_id
-        text sku
-        jsonb options
-        int variant_revision
-        bigint unit_vnd
-        int quantity
-        int previous_quantity
-        timestamptz expires_at
-        boolean consumed
-    }
-    quotes {
-        uuid id PK
-        uuid checkout_id FK
-        int rate_id FK "có thể trống"
-        int cart_revision
-        timestamptz expires_at
-        jsonb snapshot
-    }
-    exchange_rates {
-        int id PK
-        text source
-        date effective_on
-        numeric vnd_per_usd
-        timestamptz fetched_at
-    }
-    setups {
-        uuid id PK
-        uuid user_id FK
-        uuid request_key
-        text request_digest
-        int revision
-        timestamptz created_at
-    }
-    setup_items {
-        uuid setup_id PK,FK
-        int position PK
-        jsonb selection
-    }
-    discount_policy {
-        int id PK
-        int cap_bps
-        int revision
-    }
-    discount_codes {
-        text code PK
-        text kind
-        bigint value
-        boolean stackable
-        boolean active
-        timestamptz starts_at
-        timestamptz ends_at "có thể trống"
-        int revision
-    }
-    reward_rules {
-        int version PK
-        bigint earn_vnd "có thể trống"
-        bigint redeem_vnd "có thể trống"
-        int min_points "có thể trống"
-        int max_percent "có thể trống"
-        bigint max_vnd "có thể trống"
-        int expires_days "có thể trống"
-        uuid actor_id FK
-        timestamptz created_at
-    }
-    reward_accounts {
-        uuid user_id PK,FK
-    }
-    reward_entries {
-        text key PK
-        uuid user_id FK
-        uuid order_id FK "có thể trống"
-        text source FK "có thể trống"
-        text kind
-        bigint points
-        timestamptz usable_at "có thể trống"
-        timestamptz expires_at "có thể trống"
-        timestamptz created_at
-    }
+    direction LR
     guest_sessions |o--o{ checkouts : "guest_id"
     users |o--o{ checkouts : "user_id"
     checkouts ||--o| carts : "checkout_id"
@@ -583,6 +241,27 @@ erDiagram
     reward_entries |o--o{ reward_entries : "source"
     reward_accounts ||--o{ reward_entries : "user_id"
 ```
+
+Không vẽ vì không nối với bảng nào: `discount_policy`, `discount_codes`.
+
+<details><summary>Các cột</summary>
+
+- **checkouts**: `id` uuid (PK); `user_id` uuid (FK, có thể trống); `guest_id` uuid (FK, có thể trống); `is_current` boolean
+- **carts**: `checkout_id` uuid (PK, FK); `revision` int
+- **cart_lines**: `bike_unit_id` uuid (FK, có thể trống); `checkout_id` uuid (PK, FK); `variant_id` int (PK, FK); `quantity` int
+- **cart_services**: `id` uuid (PK); `checkout_id` uuid (FK); `service_code` text (FK); `store_id` int (FK); `starts_at` timestamptz; `goods_skus` jsonb; `fit_pin` text (có thể trống)
+- **cart_proposals**: `id` uuid (PK); `checkout_id` uuid (FK); `principal` uuid; `session_hash` bytea; `cart_revision` int; `variant_id` int; `sku` text; `options` jsonb; `variant_revision` int; `unit_vnd` bigint; `quantity` int; `previous_quantity` int; `expires_at` timestamptz; `consumed` boolean
+- **quotes**: `id` uuid (PK); `checkout_id` uuid (FK); `rate_id` int (FK, có thể trống); `cart_revision` int; `expires_at` timestamptz; `snapshot` jsonb
+- **exchange_rates**: `id` int (PK); `source` text; `effective_on` date; `vnd_per_usd` numeric; `fetched_at` timestamptz
+- **setups**: `id` uuid (PK); `user_id` uuid (FK); `request_key` uuid; `request_digest` text; `revision` int; `created_at` timestamptz
+- **setup_items**: `setup_id` uuid (PK, FK); `position` int (PK); `selection` jsonb
+- **discount_policy**: `id` int (PK); `cap_bps` int; `revision` int
+- **discount_codes**: `code` text (PK); `kind` text; `value` bigint; `stackable` boolean; `active` boolean; `starts_at` timestamptz; `ends_at` timestamptz (có thể trống); `revision` int
+- **reward_rules**: `version` int (PK); `earn_vnd` bigint (có thể trống); `redeem_vnd` bigint (có thể trống); `min_points` int (có thể trống); `max_percent` int (có thể trống); `max_vnd` bigint (có thể trống); `expires_days` int (có thể trống); `actor_id` uuid (FK); `created_at` timestamptz
+- **reward_accounts**: `user_id` uuid (PK, FK)
+- **reward_entries**: `key` text (PK); `user_id` uuid (FK); `order_id` uuid (FK, có thể trống); `source` text (FK, có thể trống); `kind` text; `points` bigint; `usable_at` timestamptz (có thể trống); `expires_at` timestamptz (có thể trống); `created_at` timestamptz
+
+</details>
 <!-- /er -->
 
 - Một lần mua thuộc về đúng một người: tài khoản hoặc khách vãng lai (`backend/tori/models.py:437`). Mỗi người có nhiều nhất một lần mua hiện hành (`backend/tori/models.py:440`, `backend/tori/models.py:446`).
@@ -610,160 +289,23 @@ erDiagram
 
 ```mermaid
 erDiagram
-    orders {
-        uuid id PK
-        uuid checkout_id FK
-        uuid quote_id FK
-        uuid principal
-        text request_key
-        text request_digest
-        text state
-        boolean abandoned
-        int revision
-        timestamptz deadline
-        text currency
-        bigint total_minor
-        jsonb snapshot
-    }
-    order_lines {
-        uuid id PK
-        uuid order_id FK
-        int variant_id FK
-        text sku
-        text name
-        text size "có thể trống"
-        text finish "có thể trống"
-        jsonb options
-        int media_id FK "có thể trống"
-        jsonb photos
-        int quantity
-        bigint unit_minor
-    }
-    order_units {
-        uuid id PK
-        uuid line_id FK
-        int ordinal
-        int source_store_id FK
-        text lot
-        uuid shipment_id FK "có thể trống"
-        int pickup_store_id FK "có thể trống"
-        uuid transfer_id FK "có thể trống"
-        bigint gross_minor
-        bigint discount_minor
-        bigint net_minor
-        text disposition
-    }
-    order_history {
-        bigint id PK
-        uuid order_id FK
-        text operation
-        uuid actor_id
-        timestamptz recorded_at
-        jsonb details "có thể trống"
-    }
-    order_actions {
-        uuid order_id PK,FK
-        text key PK
-        text digest
-        jsonb response
-    }
-    shipments {
-        uuid id PK
-        uuid order_id FK
-        int store_id FK
-        text status
-        int cash_delivery_attempts
-        date promised_on
-        int coverage_revision
-        bigint fee_vnd
-        text tracking "có thể trống"
-        timestamptz shipped_at "có thể trống"
-        timestamptz delivered_at "có thể trống"
-    }
-    transfers {
-        uuid id PK
-        uuid order_id FK
-        int source_store_id FK
-        int destination_store_id FK
-        text status
-        timestamptz sent_at "có thể trống"
-        timestamptz received_at "có thể trống"
-        uuid received_by FK "có thể trống"
-    }
-    delivery_trips {
-        uuid id PK
-        uuid shipment_id FK
-        int attempt
-        text place "có thể trống"
-        text pace
-        int duration_seconds
-        timestamptz started_at
-        float8 base_seconds
-        timestamptz moved_at
-        int speed
-        boolean paused
-        timestamptz on_way_at "có thể trống"
-        timestamptz near_at "có thể trống"
-        timestamptz arrived_at "có thể trống"
-        timestamptz failed_at "có thể trống"
-        text failed_reason "có thể trống"
-        int revision
-    }
-    pickup_slots {
-        int id PK
-        int store_id FK
-        timestamptz starts_at
-        timestamptz ends_at
-        int capacity
-        int revision
-        boolean closed
-    }
-    appointments {
-        uuid order_id PK,FK
-        int slot_id FK
-        text state
-    }
-    delivery_localities {
-        text code PK
-        text name_vi "có thể trống"
-        text name_en "có thể trống"
-        boolean active
-        int revision
-    }
-    delivery_coverage {
-        text locality PK,FK
-        int store_id PK,FK
-        bigint fee_vnd
-        int lead_days
-        int revision
-        jsonb service_days
-        boolean active
-    }
-    shipping_weight_bands {
-        text locality PK,FK
-        bigint max_weight_grams PK
-        bigint fee_vnd
-        int revision
-        boolean active
-    }
+    direction LR
     checkouts ||--o{ orders : "checkout_id"
     quotes ||--o{ orders : "quote_id"
     product_media |o--o{ order_lines : "media_id"
     orders ||--o{ order_lines : "order_id"
     variants ||--o{ order_lines : "variant_id"
     order_lines ||--o{ order_units : "line_id"
-    stores |o--o{ order_units : "pickup_store_id"
+    stores |o--o{ order_units : "pickup_store_id / source_store_id"
     shipments |o--o{ order_units : "shipment_id"
-    stores ||--o{ order_units : "source_store_id"
     transfers |o--o{ order_units : "transfer_id"
     orders ||--o{ order_history : "order_id"
     orders ||--o{ order_actions : "order_id"
     orders ||--o{ shipments : "order_id"
     stores ||--o{ shipments : "store_id"
-    stores ||--o{ transfers : "destination_store_id"
+    stores ||--o{ transfers : "destination_store_id / source_store_id"
     orders ||--o{ transfers : "order_id"
     users |o--o{ transfers : "received_by"
-    stores ||--o{ transfers : "source_store_id"
     shipments ||--o{ delivery_trips : "shipment_id"
     stores ||--o{ pickup_slots : "store_id"
     orders ||--o| appointments : "order_id"
@@ -772,6 +314,24 @@ erDiagram
     stores ||--o{ delivery_coverage : "store_id"
     delivery_localities ||--o{ shipping_weight_bands : "locality"
 ```
+
+<details><summary>Các cột</summary>
+
+- **orders**: `id` uuid (PK); `checkout_id` uuid (FK); `quote_id` uuid (FK); `principal` uuid; `request_key` text; `request_digest` text; `state` text; `abandoned` boolean; `revision` int; `deadline` timestamptz; `currency` text; `total_minor` bigint; `snapshot` jsonb
+- **order_lines**: `id` uuid (PK); `order_id` uuid (FK); `variant_id` int (FK); `sku` text; `name` text; `size` text (có thể trống); `finish` text (có thể trống); `options` jsonb; `media_id` int (FK, có thể trống); `photos` jsonb; `quantity` int; `unit_minor` bigint
+- **order_units**: `id` uuid (PK); `line_id` uuid (FK); `ordinal` int; `source_store_id` int (FK); `lot` text; `shipment_id` uuid (FK, có thể trống); `pickup_store_id` int (FK, có thể trống); `transfer_id` uuid (FK, có thể trống); `gross_minor` bigint; `discount_minor` bigint; `net_minor` bigint; `disposition` text
+- **order_history**: `id` bigint (PK); `order_id` uuid (FK); `operation` text; `actor_id` uuid; `recorded_at` timestamptz; `details` jsonb (có thể trống)
+- **order_actions**: `order_id` uuid (PK, FK); `key` text (PK); `digest` text; `response` jsonb
+- **shipments**: `id` uuid (PK); `order_id` uuid (FK); `store_id` int (FK); `status` text; `cash_delivery_attempts` int; `promised_on` date; `coverage_revision` int; `fee_vnd` bigint; `tracking` text (có thể trống); `shipped_at` timestamptz (có thể trống); `delivered_at` timestamptz (có thể trống)
+- **transfers**: `id` uuid (PK); `order_id` uuid (FK); `source_store_id` int (FK); `destination_store_id` int (FK); `status` text; `sent_at` timestamptz (có thể trống); `received_at` timestamptz (có thể trống); `received_by` uuid (FK, có thể trống)
+- **delivery_trips**: `id` uuid (PK); `shipment_id` uuid (FK); `attempt` int; `place` text (có thể trống); `pace` text; `duration_seconds` int; `started_at` timestamptz; `base_seconds` float8; `moved_at` timestamptz; `speed` int; `paused` boolean; `on_way_at` timestamptz (có thể trống); `near_at` timestamptz (có thể trống); `arrived_at` timestamptz (có thể trống); `failed_at` timestamptz (có thể trống); `failed_reason` text (có thể trống); `revision` int
+- **pickup_slots**: `id` int (PK); `store_id` int (FK); `starts_at` timestamptz; `ends_at` timestamptz; `capacity` int; `revision` int; `closed` boolean
+- **appointments**: `order_id` uuid (PK, FK); `slot_id` int (FK); `state` text
+- **delivery_localities**: `code` text (PK); `name_vi` text (có thể trống); `name_en` text (có thể trống); `active` boolean; `revision` int
+- **delivery_coverage**: `locality` text (PK, FK); `store_id` int (PK, FK); `fee_vnd` bigint; `lead_days` int; `revision` int; `service_days` jsonb; `active` boolean
+- **shipping_weight_bands**: `locality` text (PK, FK); `max_weight_grams` bigint (PK); `fee_vnd` bigint; `revision` int; `active` boolean
+
+</details>
 <!-- /er -->
 
 - Trạng thái đơn: `pending`, `checking`, `kept`, `closed` (`backend/tori/models.py:647`).
@@ -795,72 +355,7 @@ erDiagram
 
 ```mermaid
 erDiagram
-    payments {
-        uuid order_id PK,FK
-        text currency
-        bigint expected_minor
-        text state
-        text method
-        text provider_session_id UK "có thể trống"
-        text provider_intent_id UK "có thể trống"
-        timestamptz first_sent_at "có thể trống"
-        timestamptz last_checked_at "có thể trống"
-        int refund_generation
-        timestamptz refund_lease_until "có thể trống"
-        text review_reason "có thể trống"
-    }
-    capture_decisions {
-        text settlement_key PK
-        text source
-        uuid order_id FK
-        text outcome
-        bigint amount_minor
-    }
-    refunds {
-        uuid id PK
-        uuid order_id FK
-        uuid booking_id FK "có thể trống"
-        text settlement_key FK
-        text operation UK
-        bigint amount_minor
-        boolean includes_delivery_fee
-        text status
-        text review_reason "có thể trống"
-        timestamptz next_attempt_at
-    }
-    refund_units {
-        uuid unit_id PK,FK
-        uuid refund_id PK,FK
-        bigint amount_minor "có thể trống"
-    }
-    refund_attempts {
-        text key PK
-        uuid refund_id FK
-        int generation
-        timestamptz first_sent_at
-        text provider_refund_id UK "có thể trống"
-        text status
-    }
-    event_inbox {
-        text event_id PK
-        text object_id
-        text kind
-        text status
-        int lease_generation
-        timestamptz lease_until "có thể trống"
-        timestamptz next_run_at
-        timestamptz received_at
-    }
-    outbox_jobs {
-        text operation_key PK
-        text kind
-        uuid order_id FK "có thể trống"
-        jsonb payload
-        text status
-        int lease_generation
-        timestamptz lease_until "có thể trống"
-        timestamptz next_run_at
-    }
+    direction LR
     orders ||--o| payments : "order_id"
     orders ||--o{ capture_decisions : "order_id"
     bookings |o--o{ refunds : "booking_id"
@@ -871,6 +366,20 @@ erDiagram
     refunds ||--o{ refund_attempts : "refund_id"
     orders |o--o{ outbox_jobs : "order_id"
 ```
+
+Không vẽ vì không nối với bảng nào: `event_inbox`.
+
+<details><summary>Các cột</summary>
+
+- **payments**: `order_id` uuid (PK, FK); `currency` text; `expected_minor` bigint; `state` text; `method` text; `provider_session_id` text (UK, có thể trống); `provider_intent_id` text (UK, có thể trống); `first_sent_at` timestamptz (có thể trống); `last_checked_at` timestamptz (có thể trống); `refund_generation` int; `refund_lease_until` timestamptz (có thể trống); `review_reason` text (có thể trống)
+- **capture_decisions**: `settlement_key` text (PK); `source` text; `order_id` uuid (FK); `outcome` text; `amount_minor` bigint
+- **refunds**: `id` uuid (PK); `order_id` uuid (FK); `booking_id` uuid (FK, có thể trống); `settlement_key` text (FK); `operation` text (UK); `amount_minor` bigint; `includes_delivery_fee` boolean; `status` text; `review_reason` text (có thể trống); `next_attempt_at` timestamptz
+- **refund_units**: `unit_id` uuid (PK, FK); `refund_id` uuid (PK, FK); `amount_minor` bigint (có thể trống)
+- **refund_attempts**: `key` text (PK); `refund_id` uuid (FK); `generation` int; `first_sent_at` timestamptz; `provider_refund_id` text (UK, có thể trống); `status` text
+- **event_inbox**: `event_id` text (PK); `object_id` text; `kind` text; `status` text; `lease_generation` int; `lease_until` timestamptz (có thể trống); `next_run_at` timestamptz; `received_at` timestamptz
+- **outbox_jobs**: `operation_key` text (PK); `kind` text; `order_id` uuid (FK, có thể trống); `payload` jsonb; `status` text; `lease_generation` int; `lease_until` timestamptz (có thể trống); `next_run_at` timestamptz
+
+</details>
 <!-- /er -->
 
 - Cách trả: `card`, `no_charge`, `cash_pickup`, `cash_delivery`. Tiền mặt chỉ có VND và không được dính mã Stripe (`backend/tori/models.py:1059`). Đơn đặt cọc vẫn là `card`, nhưng `expected_minor` là tiền cọc, và chỉ có VND (`backend/tori/orders.py:728`).
@@ -894,100 +403,7 @@ erDiagram
 
 ```mermaid
 erDiagram
-    return_claims {
-        uuid id PK
-        uuid unit_id FK
-        uuid order_id FK
-        text status
-        text reason
-        text issue "có thể trống"
-        timestamptz requested_at
-        timestamptz cutoff_at
-        text condition "có thể trống"
-        text verified_issue "có thể trống"
-        text inspection_reason "có thể trống"
-        int exchange_variant_id FK "có thể trống"
-        text exchange_lot "có thể trống"
-        timestamptz exchange_expires_at "có thể trống"
-    }
-    return_photos {
-        uuid id PK
-        uuid order_id FK "có thể trống"
-        uuid claim_id FK "có thể trống"
-        uuid trade_in_id FK "có thể trống"
-        uuid owner_id
-        timestamptz created_at
-        bytea content "có thể trống"
-    }
-    trade_ins {
-        uuid id PK
-        uuid user_id FK
-        int store_id FK
-        text request_key
-        text bike
-        text condition
-        text status
-        bigint credit_vnd "có thể trống"
-        text note "có thể trống"
-        uuid order_id FK,UK "có thể trống"
-        timestamptz expires_at "có thể trống"
-        bigint proposed_vnd "có thể trống"
-        text proposed_note "có thể trống"
-        uuid proposed_by FK "có thể trống"
-        timestamptz requested_at
-        timestamptz updated_at
-        int revision
-    }
-    warranty_requests {
-        uuid id PK
-        uuid order_id FK
-        uuid unit_id FK
-        text status
-        text fault
-        text note "có thể trống"
-        timestamptz requested_at
-        timestamptz updated_at
-    }
-    frame_serials {
-        int id PK
-        uuid unit_id FK
-        text brand
-        text serial
-        text reason "có thể trống"
-        uuid actor_id FK
-        int store_id FK
-        timestamptz recorded_at
-        boolean holds
-    }
-    handover_events {
-        int id PK
-        uuid bike_unit_id FK
-        uuid unit_id FK
-        uuid actor_id FK
-        int store_id FK
-        timestamptz recorded_at
-        jsonb facts
-    }
-    reviews {
-        uuid line_id FK
-        uuid author_id FK
-        uuid id PK
-        boolean hidden
-        boolean sample_shown "có thể trống"
-        text display_name "có thể trống"
-        timestamptz deleted_at "có thể trống"
-        int rating
-        text body
-        timestamptz created_at
-    }
-    review_changes {
-        bigint id PK
-        uuid review_id FK
-        uuid actor_id FK
-        boolean hidden
-        text reason
-        timestamptz recorded_at
-    }
+    direction LR
     variants |o--o{ return_claims : "exchange_variant_id"
     orders ||--o{ return_claims : "order_id"
     order_units ||--o{ return_claims : "unit_id"
@@ -995,23 +411,34 @@ erDiagram
     orders |o--o{ return_photos : "order_id"
     trade_ins |o--o{ return_photos : "trade_in_id"
     orders |o--o| trade_ins : "order_id"
-    users |o--o{ trade_ins : "proposed_by"
+    users |o--o{ trade_ins : "proposed_by / user_id"
     stores ||--o{ trade_ins : "store_id"
-    users ||--o{ trade_ins : "user_id"
     orders ||--o{ warranty_requests : "order_id"
     order_units ||--o{ warranty_requests : "unit_id"
     users ||--o{ frame_serials : "actor_id"
     stores ||--o{ frame_serials : "store_id"
     order_units ||--o{ frame_serials : "unit_id"
     users ||--o{ handover_events : "actor_id"
-    order_units ||--o{ handover_events : "bike_unit_id"
+    order_units ||--o{ handover_events : "bike_unit_id / unit_id"
     stores ||--o{ handover_events : "store_id"
-    order_units ||--o{ handover_events : "unit_id"
     users ||--o{ reviews : "author_id"
     order_lines ||--o{ reviews : "line_id"
     users ||--o{ review_changes : "actor_id"
     reviews ||--o{ review_changes : "review_id"
 ```
+
+<details><summary>Các cột</summary>
+
+- **return_claims**: `id` uuid (PK); `unit_id` uuid (FK); `order_id` uuid (FK); `status` text; `reason` text; `issue` text (có thể trống); `requested_at` timestamptz; `cutoff_at` timestamptz; `condition` text (có thể trống); `verified_issue` text (có thể trống); `inspection_reason` text (có thể trống); `exchange_variant_id` int (FK, có thể trống); `exchange_lot` text (có thể trống); `exchange_expires_at` timestamptz (có thể trống)
+- **return_photos**: `id` uuid (PK); `order_id` uuid (FK, có thể trống); `claim_id` uuid (FK, có thể trống); `trade_in_id` uuid (FK, có thể trống); `owner_id` uuid; `created_at` timestamptz; `content` bytea (có thể trống)
+- **trade_ins**: `id` uuid (PK); `user_id` uuid (FK); `store_id` int (FK); `request_key` text; `bike` text; `condition` text; `status` text; `credit_vnd` bigint (có thể trống); `note` text (có thể trống); `order_id` uuid (FK, UK, có thể trống); `expires_at` timestamptz (có thể trống); `proposed_vnd` bigint (có thể trống); `proposed_note` text (có thể trống); `proposed_by` uuid (FK, có thể trống); `requested_at` timestamptz; `updated_at` timestamptz; `revision` int
+- **warranty_requests**: `id` uuid (PK); `order_id` uuid (FK); `unit_id` uuid (FK); `status` text; `fault` text; `note` text (có thể trống); `requested_at` timestamptz; `updated_at` timestamptz
+- **frame_serials**: `id` int (PK); `unit_id` uuid (FK); `brand` text; `serial` text; `reason` text (có thể trống); `actor_id` uuid (FK); `store_id` int (FK); `recorded_at` timestamptz; `holds` boolean
+- **handover_events**: `id` int (PK); `bike_unit_id` uuid (FK); `unit_id` uuid (FK); `actor_id` uuid (FK); `store_id` int (FK); `recorded_at` timestamptz; `facts` jsonb
+- **reviews**: `line_id` uuid (FK); `author_id` uuid (FK); `id` uuid (PK); `hidden` boolean; `sample_shown` boolean (có thể trống); `display_name` text (có thể trống); `deleted_at` timestamptz (có thể trống); `rating` int; `body` text; `created_at` timestamptz
+- **review_changes**: `id` bigint (PK); `review_id` uuid (FK); `actor_id` uuid (FK); `hidden` boolean; `reason` text; `recorded_at` timestamptz
+
+</details>
 <!-- /er -->
 
 - Mỗi chiếc hàng có nhiều nhất một yêu cầu trả đang sống (`backend/tori/models.py:1173`) và một yêu cầu bảo hành đang mở (`backend/tori/models.py:1821`).
@@ -1037,96 +464,7 @@ erDiagram
 
 ```mermaid
 erDiagram
-    services {
-        text code PK
-        text name_en
-        text name_vi
-        int minutes
-        bigint price_vnd
-        boolean assessment
-        boolean active
-        int revision
-    }
-    workshop_days {
-        int store_id PK,FK
-        date day PK
-        jsonb intervals
-        int revision
-    }
-    bookings {
-        uuid id PK
-        uuid order_id FK "có thể trống"
-        uuid cart_service_id "có thể trống"
-        text service_code FK
-        int service_revision
-        text name
-        int store_id FK
-        date day FK
-        timestamptz starts_at
-        timestamptz ends_at
-        text state
-        int revision
-        bigint gross_minor
-        bigint discount_minor
-        bigint net_minor
-        text fit_pin "có thể trống"
-        jsonb policy
-        timestamptz checked_in_at "có thể trống"
-        timestamptz completed_at "có thể trống"
-        text reason "có thể trống"
-    }
-    booking_units {
-        uuid booking_id PK,FK
-        uuid unit_id PK,FK
-        boolean fitted
-    }
-    assessments {
-        uuid booking_id PK,FK
-        uuid principal
-        text request_key
-        jsonb request_data
-        jsonb response_data
-        jsonb events
-    }
-    repair_quotes {
-        uuid assessment_id PK,FK
-        int version PK
-        uuid author_id FK
-        timestamptz issued_at
-        text reason
-        timestamptz starts_at "có thể trống"
-        text decision "có thể trống"
-        timestamptz decided_at "có thể trống"
-        uuid decided_by "có thể trống"
-        uuid work_booking_id FK,UK "có thể trống"
-    }
-    repair_lines {
-        uuid assessment_id PK,FK
-        int version PK,FK
-        int ordinal PK
-        jsonb scope
-    }
-    repair_stock_movements {
-        uuid assessment_id PK,FK
-        int version PK,FK
-        text operation PK
-        int store_id PK,FK
-        int variant_id PK,FK
-        text lot PK,FK
-        int physical_delta
-        int held_delta
-        uuid actor_id
-        timestamptz recorded_at
-    }
-    fit_notices {
-        uuid booking_id PK,FK
-        int evidence_id FK
-        timestamptz withdrawn_at
-        uuid withdrawn_by "có thể trống"
-        text reason
-        jsonb resolution "có thể trống"
-        jsonb staff_attestation "có thể trống"
-    }
+    direction TB
     stores ||--o{ workshop_days : "store_id"
     orders |o--o{ bookings : "order_id"
     services ||--o{ bookings : "service_code"
@@ -1143,6 +481,20 @@ erDiagram
     bookings ||--o| fit_notices : "booking_id"
     hardware_fit_evidence ||--o{ fit_notices : "evidence_id"
 ```
+
+<details><summary>Các cột</summary>
+
+- **services**: `code` text (PK); `name_en` text; `name_vi` text; `minutes` int; `price_vnd` bigint; `assessment` boolean; `active` boolean; `revision` int
+- **workshop_days**: `store_id` int (PK, FK); `day` date (PK); `intervals` jsonb; `revision` int
+- **bookings**: `id` uuid (PK); `order_id` uuid (FK, có thể trống); `cart_service_id` uuid (có thể trống); `service_code` text (FK); `service_revision` int; `name` text; `store_id` int (FK); `day` date (FK); `starts_at` timestamptz; `ends_at` timestamptz; `state` text; `revision` int; `gross_minor` bigint; `discount_minor` bigint; `net_minor` bigint; `fit_pin` text (có thể trống); `policy` jsonb; `checked_in_at` timestamptz (có thể trống); `completed_at` timestamptz (có thể trống); `reason` text (có thể trống)
+- **booking_units**: `booking_id` uuid (PK, FK); `unit_id` uuid (PK, FK); `fitted` boolean
+- **assessments**: `booking_id` uuid (PK, FK); `principal` uuid; `request_key` text; `request_data` jsonb; `response_data` jsonb; `events` jsonb
+- **repair_quotes**: `assessment_id` uuid (PK, FK); `version` int (PK); `author_id` uuid (FK); `issued_at` timestamptz; `reason` text; `starts_at` timestamptz (có thể trống); `decision` text (có thể trống); `decided_at` timestamptz (có thể trống); `decided_by` uuid (có thể trống); `work_booking_id` uuid (FK, UK, có thể trống)
+- **repair_lines**: `assessment_id` uuid (PK, FK); `version` int (PK, FK); `ordinal` int (PK); `scope` jsonb
+- **repair_stock_movements**: `assessment_id` uuid (PK, FK); `version` int (PK, FK); `operation` text (PK); `store_id` int (PK, FK); `variant_id` int (PK, FK); `lot` text (PK, FK); `physical_delta` int; `held_delta` int; `actor_id` uuid; `recorded_at` timestamptz
+- **fit_notices**: `booking_id` uuid (PK, FK); `evidence_id` int (FK); `withdrawn_at` timestamptz; `withdrawn_by` uuid (có thể trống); `reason` text; `resolution` jsonb (có thể trống); `staff_attestation` jsonb (có thể trống)
+
+</details>
 <!-- /er -->
 
 - Cột `bookings.state` là chữ tự do, không có `CHECK` liệt kê trạng thái như `orders.state` (`backend/tori/models.py:1368`, `backend/tori/models.py:1392`). Các trạng thái chiếm chỗ do Python liệt kê (`backend/tori/workshop.py:164`).
@@ -1168,92 +520,31 @@ erDiagram
 
 ```mermaid
 erDiagram
-    support_threads {
-        uuid id PK
-        uuid customer_id FK "có thể trống"
-        uuid order_id FK "có thể trống"
-        uuid first_id
-        uuid claimant_id FK "có thể trống"
-        boolean closed
-        timestamptz created_at
-    }
-    support_messages {
-        uuid thread_id PK,FK
-        int seq PK
-        uuid sender_id
-        boolean staff
-        uuid client_id
-        text body
-        timestamptz sent_at
-    }
-    support_hours {
-        int id PK
-        int revision
-        jsonb schedule
-    }
-    assistant_settings {
-        int id PK
-        boolean enabled
-        bigint daily_nanodollars "có thể trống"
-        bigint monthly_nanodollars "có thể trống"
-    }
-    assistant_daily_spend {
-        date day PK
-        bigint nanodollars
-    }
-    assistant_daily_turns {
-        date day PK
-        uuid principal PK
-        int turns
-        bigint nanodollars
-    }
-    assistant_turns {
-        uuid id PK
-        timestamptz at
-        text mode
-        text reason "có thể trống"
-        jsonb tools
-        jsonb stops
-        int milliseconds
-        bigint nanodollars
-        boolean helpful "có thể trống"
-        jsonb corrections
-        bytea owner_proof "có thể trống"
-    }
-    assistant_exchanges {
-        bigint id PK
-        bytea session_hash FK "có thể trống"
-        uuid guest_id FK "có thể trống"
-        text question
-        text answer
-        jsonb product_ids
-    }
-    assistant_address_keys {
-        date day PK
-        bytea key
-    }
-    knowledge_answers {
-        text key PK
-        text title_vi
-        text body_vi
-        text title_en
-        text body_en
-        boolean published
-        int revision
-    }
-    knowledge_texts {
-        bigint id PK
-        text source
-        text text
-        boolean question
-    }
-    users |o--o{ support_threads : "claimant_id"
-    users |o--o{ support_threads : "customer_id"
+    direction LR
+    users |o--o{ support_threads : "claimant_id / customer_id"
     orders |o--o{ support_threads : "order_id"
     support_threads ||--o{ support_messages : "thread_id"
     guest_sessions |o--o{ assistant_exchanges : "guest_id"
     sessions |o--o{ assistant_exchanges : "session_hash"
 ```
+
+Không vẽ vì không nối với bảng nào: `support_hours`, `assistant_settings`, `assistant_daily_spend`, `assistant_daily_turns`, `assistant_turns`, `assistant_address_keys`, `knowledge_answers`, `knowledge_texts`.
+
+<details><summary>Các cột</summary>
+
+- **support_threads**: `id` uuid (PK); `customer_id` uuid (FK, có thể trống); `order_id` uuid (FK, có thể trống); `first_id` uuid; `claimant_id` uuid (FK, có thể trống); `closed` boolean; `created_at` timestamptz
+- **support_messages**: `thread_id` uuid (PK, FK); `seq` int (PK); `sender_id` uuid; `staff` boolean; `client_id` uuid; `body` text; `sent_at` timestamptz
+- **support_hours**: `id` int (PK); `revision` int; `schedule` jsonb
+- **assistant_settings**: `id` int (PK); `enabled` boolean; `daily_nanodollars` bigint (có thể trống); `monthly_nanodollars` bigint (có thể trống)
+- **assistant_daily_spend**: `day` date (PK); `nanodollars` bigint
+- **assistant_daily_turns**: `day` date (PK); `principal` uuid (PK); `turns` int; `nanodollars` bigint
+- **assistant_turns**: `id` uuid (PK); `at` timestamptz; `mode` text; `reason` text (có thể trống); `tools` jsonb; `stops` jsonb; `milliseconds` int; `nanodollars` bigint; `helpful` boolean (có thể trống); `corrections` jsonb; `owner_proof` bytea (có thể trống)
+- **assistant_exchanges**: `id` bigint (PK); `session_hash` bytea (FK, có thể trống); `guest_id` uuid (FK, có thể trống); `question` text; `answer` text; `product_ids` jsonb
+- **assistant_address_keys**: `day` date (PK); `key` bytea
+- **knowledge_answers**: `key` text (PK); `title_vi` text; `body_vi` text; `title_en` text; `body_en` text; `published` boolean; `revision` int
+- **knowledge_texts**: `id` bigint (PK); `source` text; `text` text; `question` boolean
+
+</details>
 <!-- /er -->
 
 - Cuộc trò chuyện thuộc về một tài khoản hoặc một đơn của khách vãng lai, không cả hai (`backend/tori/models.py:1532`).
