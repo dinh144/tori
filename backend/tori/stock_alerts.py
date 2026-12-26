@@ -223,11 +223,25 @@ def ask_as_guest(data: GuestAlert, request: Request, db: Database) -> dict[str, 
     return {"accepted": True}
 
 
+def linked(data: TokenBody) -> Select[UUID]:
+    return select(MailProofToken.proof_id).where(
+        MailProofToken.token_hash == token_hash(data.token.get_secret_value())
+    )
+
+
 @router.post("/stock-alerts/confirm", dependencies=mutation)
 def confirm(data: AlertProof, request: Request, db: Database) -> AlertView:
     rate_limit(db, request)
     with db.begin():
-        proof = lock_proof(db, data, "stock_alert")
+        try:
+            proof = lock_proof(db, data, "stock_alert")
+        except HTTPException:
+            # Only the link itself tells this, so it says nothing about an address.
+            if db.scalar(
+                select(StockAlert.id).where(StockAlert.proof_id.in_(linked(data)))
+            ):
+                raise HTTPException(409, detail={"code": "stock_alert_on"}) from None
+            raise
         if proof.variant_id is None:
             raise invalid_proof()
         proof.used_at = database_time(db)
@@ -240,12 +254,9 @@ def cancel_by_link(data: TokenBody, request: Request, db: Database) -> Response:
     """The link of the confirmation mail, before and after it is confirmed."""
     rate_limit(db, request)
     with db.begin():
-        linked = select(MailProofToken.proof_id).where(
-            MailProofToken.token_hash == token_hash(data.token.get_secret_value())
-        )
         ended = db.scalar(
             delete(MailProof)
-            .where(MailProof.purpose == "stock_alert", MailProof.id.in_(linked))
+            .where(MailProof.purpose == "stock_alert", MailProof.id.in_(linked(data)))
             .returning(MailProof.id)
         )
         if ended is None:

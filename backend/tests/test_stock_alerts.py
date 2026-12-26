@@ -351,10 +351,18 @@ def test_a_guest_confirms_before_anything_else_is_sent(checkout_data: Shop) -> N
     used = guest.post(
         "/api/stock-alerts/confirm", json={"token": token, "locale": "en"}
     )
-    assert used.status_code == 400
+    assert used.status_code == 409
+    assert used.json()["detail"]["code"] == "stock_alert_on"
+    # Also when the time to confirm is over.
+    with Session(database_engine()) as db, db.begin():
+        db.execute(update(MailProof).values(expires_at=func.clock_timestamp()))
+    assert confirm(token) == 409
+    assert open_alerts() == 1
     stock(sku, 1)
     (message,) = run_worker()
     assert (message.recipient, message.purpose) == (email, stock_mail_kind)
+    # Its one mail is out, so now the link is dead.
+    assert confirm(token) == 400
     assert message.subject == "Back in stock: Wind Bike"
 
 
@@ -504,10 +512,13 @@ def test_every_link_of_a_guest_also_cancels(checkout_data: Shop) -> None:
         ask_as_guest(guest, sku, email)
         tokens.append(link_token(run_worker()))
         assert confirm(tokens[-1]) == 200
+    assert [confirm(token) for token in tokens] == [409, 409]
+    assert (confirm("x" * 43), confirm(tokens[0][::-1])) == (400, 400)
     assert guest.post(cancel, json={"token": "x" * 43}).status_code == 400
     assert open_alerts() == 1
     assert guest.post(cancel, json={"token": tokens[0]}).status_code == 204
     assert guest.post(cancel, json={"token": tokens[1]}).status_code == 400
+    assert [confirm(token) for token in tokens] == [400, 400]
     assert traces(email) == set()
     # Also before it is confirmed.
     ask_as_guest(guest, sku, email)

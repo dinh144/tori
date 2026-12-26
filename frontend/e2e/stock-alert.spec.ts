@@ -105,6 +105,9 @@ test("the link in the email confirms on a press, and the account page cancels", 
   await page.goto(`/account/stock-alert#token=${"t".repeat(43)}`);
   const stop = page.getByRole("button", { name: "Hủy yêu cầu" });
   await expect(stop).toBeVisible();
+  await page.route("**/api/stock-alerts/confirm", (route) => route.fulfill({ status: 409, json: { detail: { code: "stock_alert_on" } } }));
+  await page.getByRole("button", { name: "Xác nhận email" }).click();
+  await expect(page.getByRole("alert")).toContainText("vẫn đang bật");
   await clean(page);
   await stop.click();
   await expect(page.getByRole("status")).toContainText("Đã hủy.");

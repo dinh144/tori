@@ -15,6 +15,7 @@ function failure(error: unknown, locale: Locale): string {
   const { status, code } = error instanceof RequestError ? error : {};
   if (code === "in_stock") return vi ? "Phiên bản này vừa có hàng. Hãy tải lại trang để đặt." : "This version just came back. Reload the page to order.";
   if (code === "stock_alert_limit") return vi ? "Bạn đã nhờ báo tin cho 20 phiên bản. Hãy hủy bớt trong trang tài khoản." : "You already asked about 20 versions. Cancel some on your account page.";
+  if (code === "stock_alert_on") return vi ? "Yêu cầu này đã được xác nhận và vẫn đang bật. Bạn không cần làm gì thêm." : "This request is already confirmed and still on. There is nothing more to do.";
   if (code === "invalid_mail_proof") return vi ? "Liên kết không còn hiệu lực. Hãy đăng ký lại ở trang sản phẩm." : "This link no longer works. Ask again on the product page.";
   if (status === 422) return vi ? "Hãy kiểm tra lại địa chỉ email." : "Check the email address.";
   if (status === 429) return vi ? "Bạn gửi quá nhiều lần. Hãy thử lại sau vài phút." : "Too many tries. Try again in a few minutes.";
