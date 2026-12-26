@@ -51,7 +51,7 @@ const Returns = lazyPage(async () => (await import("./policies")).Returns);
 const Faq = lazyPage(async () => (await import("./faq")).Faq);
 const Assistant = lazyPage(async () => (await import("./assistant")).Assistant);
 const Support = lazyPage(async () => (await import("./support")).Support);
-const Workshop = lazyPage(async () => (await import("./workshop")).Workshop);
+const Workshop = lazyPage(async () => (await import("./workshop-page")).Workshop);
 const WorkshopBooking = lazyPage(async () => (await import("./workshop")).WorkshopBooking);
 const TestRide = lazyPage(async () => (await import("./workshop")).TestRide);
 const CheckoutPage = lazyPage(async () => (await import("./checkout")).CheckoutPage);
