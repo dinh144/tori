@@ -62,7 +62,7 @@ services:
     <<: *runtime
     image: *api-image
     build: ./backend
-    # One photo decode may take 640 MiB, and the search model of the assistant 320 MiB.
+    # One photo decode may take 640 MiB, and the search model of the assistant 260 MiB.
     mem_limit: 1536m
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}

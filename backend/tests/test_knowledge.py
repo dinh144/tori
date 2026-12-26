@@ -298,10 +298,11 @@ def test_a_damaged_model_is_not_loaded(
 def test_the_model_is_loaded_once_for_all_threads(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    loads = []
+    loads: list[str] = []
 
     def load() -> Embed:
-        loads.append(time.sleep(0.05))
+        loads.append("model")
+        time.sleep(0.05)
         return about
 
     for name in vectors.files:
