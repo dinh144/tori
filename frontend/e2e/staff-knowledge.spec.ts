@@ -14,9 +14,9 @@ test("staff teach the assistant, and the next visitor is answered", async ({ pag
   const question = `có cho mượn xe chụp ảnh cưới ${word} không shop`;
   const odd = `coi giùm con ngựa sắt gập đôi ${word}`;
   // What staff write in place of the visitor's own sentences.
-  const taught = `cho mượn xe chụp ảnh cưới ${word}`;
+  const taught = `mượn xe để chụp ảnh cưới ${word}`;
   const other = `con ngựa sắt gập đôi ${word}`;
-  const body = `Tori cho mượn xe chụp ảnh cưới, đợt ${word}.`;
+  const body = `Tori cho mượn xe để chụp ảnh cưới, đợt ${word}.`;
   const visitor = await browser.newPage({ baseURL, viewport: info.project.use.viewport });
   await visitor.goto("/assistant");
   const ask = async (words: string) => {
@@ -41,7 +41,7 @@ test("staff teach the assistant, and the next visitor is answered", async ({ pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("desk.png"), fullPage: true });
   await gap.getByRole("button", { name: "Cho trợ lý dùng" }).click();
-  await expect(gap.getByRole("alert")).toHaveText("Có chỗ lặp lại câu của khách. Hãy viết tên, câu trả lời và câu hỏi bằng lời của bạn.");
+  await expect(gap.getByRole("alert")).toHaveText("Có chỗ chép lại lời của khách. Hãy viết lại bằng lời của bạn, không giữ quá 5 từ liền nhau của khách, và xóa số điện thoại, email hay mã đơn của họ.");
   await gap.getByLabel("Khách hay hỏi thế nào").fill(taught);
   // The name of an answer is no place for the visitor's sentence either.
   await gap.getByLabel("Tên câu trả lời", { exact: true }).fill(question);
@@ -57,7 +57,7 @@ test("staff teach the assistant, and the next visitor is answered", async ({ pag
   await second.getByLabel("Câu này hỏi về").selectOption({ label: `Mượn xe chụp ảnh ${word}` });
   await second.getByLabel("Viết lại câu hỏi bằng lời của bạn").fill(odd);
   await second.getByRole("button", { name: "Dạy trợ lý" }).press("Enter");
-  await expect(second.getByRole("alert")).toHaveText("Có chỗ lặp lại câu của khách. Hãy viết tên, câu trả lời và câu hỏi bằng lời của bạn.");
+  await expect(second.getByRole("alert")).toHaveText("Có chỗ chép lại lời của khách. Hãy viết lại bằng lời của bạn, không giữ quá 5 từ liền nhau của khách, và xóa số điện thoại, email hay mã đơn của họ.");
   await second.getByLabel("Viết lại câu hỏi bằng lời của bạn").fill(other);
   await second.getByRole("button", { name: "Dạy trợ lý" }).press("Enter");
   await expect(second).toHaveCount(0);

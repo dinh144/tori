@@ -18,6 +18,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import AuditField, audit_change, changed, fields
+from tori.assistant_privacy import personal_details
 from tori.auth import current_user, require_origin
 from tori.db import Database
 from tori.journal import administrator
@@ -76,15 +77,37 @@ def in_own_words(asked: str, texts: list[str]) -> None:
             raise HTTPException(422, detail={"code": "own_words"})
 
 
-def nothing_copied(db: Session, new: list[str], old: list[str]) -> None:
-    """No sentence that a visitor wrote may enter an answer, whichever form it comes by.
+def runs(text: str) -> set[str]:
+    """Every six words that follow each other."""
+    said = plain(text).split()
+    return {" ".join(said[at : at + 6]) for at in range(len(said) - 5)}
 
-    Three words or fewer can be the name of any service. What the shop had written
-    before stays, also when a visitor asks in the same words.
+
+def shows(text: str, detail: str) -> bool:
+    """Whether a number, address or code stands in plain words, however it is spaced."""
+    bare = plain(detail)
+    if "@" not in detail:  # "Order number 3F2A9C1D": only the code counts.
+        bare = re.sub(r"^(?:[^\W\d]+ )+(?=.*\d)", "", bare)
+    bare = bare.replace(" ", "")
+    bare = re.sub(r"^(?:(?:00)?84|0)(?=\d{8,10}$)", "", bare)  # +84 912 is 0912.
+    spaced = " ?".join(bare)
+    if len(bare) < 8:  # A short code is no part of a price.
+        spaced = rf"(?<!\d){spaced}(?!\d)"
+    return len(bare) > 3 and re.search(spaced, text) is not None
+
+
+def nothing_copied(db: Session, new: list[str], old: list[str]) -> None:
+    """No longer piece of what a visitor wrote may enter an answer, by whichever form.
+
+    That is six words in a row, or a detail that leads to them. A message of up to eight
+    words can be a common question, so only the whole of it counts, and three words or
+    fewer can be the name of any service. What the shop had written before stays, also
+    when a visitor asks in the same words.
     """
     after, before = (
         "|".join(f" {plain(text)} " for text in texts) for texts in (new, old)
     )
+    fresh = set().union(*map(runs, new)).difference(*map(runs, old))
     # shortcut: the newest 5,000 questions, keep the plain words in a column beyond that
     kept = (
         select(KnowledgeGap.question, KnowledgeGap.before)
@@ -92,8 +115,17 @@ def nothing_copied(db: Session, new: list[str], old: list[str]) -> None:
         .limit(5000)
     )
     for asked in chain.from_iterable(db.execute(kept)):
-        said = plain(asked or "")
-        if said.count(" ") > 2 and f" {said} " in after and f" {said} " not in before:
+        if not asked:
+            continue
+        said = plain(asked)
+        # Finding details is slow. One without a digit or an @ is spelled out in words.
+        details = personal_details(asked) if re.search(r"[\d@]", asked) else []
+        short = said.count(" ") < 8 and not details and "[private]" not in asked
+        if (
+            (said.count(" ") > 2 and f" {said} " in after and f" {said} " not in before)
+            or (not short and not fresh.isdisjoint(runs(asked)))
+            or any(shows(after, one) and not shows(before, one) for one in details)
+        ):
             raise HTTPException(422, detail={"code": "own_words"})
 
 

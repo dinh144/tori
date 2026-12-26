@@ -25,7 +25,7 @@ export const privacyText = {
         "YouTube và Vimeo chỉ nhận yêu cầu từ trình duyệt khi bạn bấm xem video chính hãng trên trang sản phẩm; chúng tôi dùng đường dẫn nhúng bảo mật riêng tư (youtube-nocookie.com, Vimeo DNT) và không tải sẵn video khi mở trang.",
       ]],
       ["Thời gian giữ", [
-        "Phiên đăng nhập hết hạn sau 7 ngày. Khi phiên kết thúc và bị xóa, câu hỏi cho trợ lý trong phiên đó cũng bị xóa. Câu trợ lý trả lời chưa tốt được giữ thêm tối đa 90 ngày để cửa hàng xem lại, hoặc tới khi bạn xóa tài khoản, hay bấm Chat mới trước khi đăng xuất hoặc trước khi phiên truy cập hết hạn. Cửa hàng dạy trợ lý bằng câu tự viết, không chép lại câu của bạn.",
+        "Phiên đăng nhập hết hạn sau 7 ngày. Khi phiên kết thúc và bị xóa, câu hỏi cho trợ lý trong phiên đó cũng bị xóa. Câu trợ lý trả lời chưa tốt được giữ thêm tối đa 90 ngày để cửa hàng xem lại, hoặc tới khi bạn xóa tài khoản, hay bấm Chat mới trước khi đăng xuất hoặc trước khi phiên truy cập hết hạn. Cửa hàng tự viết những gì dạy trợ lý. Trang không nhận nội dung mới chép lại cả câu hay một đoạn dài trong tin nhắn đang được giữ của bạn, hoặc số điện thoại, email, mã đơn trong đó; một cụm từ ngắn hoặc thông dụng vẫn có thể trùng.",
         "Đơn hàng, lịch hẹn, đánh giá và tin nhắn hỗ trợ chưa có hạn xóa. Mục dưới cho biết phần nào mất và phần nào ở lại khi bạn xóa tài khoản.",
         "Máy chủ giữ 7 bản sao lưu mới nhất. Dữ liệu đã xóa còn trong các bản cũ đến khi chúng bị thay.",
       ]],
@@ -62,7 +62,7 @@ export const privacyText = {
         "YouTube and Vimeo receive a request from your browser only when you click to play an official product video; we use privacy-enhanced embeds (youtube-nocookie.com, Vimeo DNT) and do not load them beforehand.",
       ]],
       ["How long we keep it", [
-        "A sign-in ends after 7 days. When it is ended and removed, the questions you asked the assistant in it go too. One it did not answer well is kept for the shop to review for up to 90 days, or until you delete your account, or press New chat before you sign out or your visit expires. The shop teaches the assistant in its own words and does not copy yours.",
+        "A sign-in ends after 7 days. When it is ended and removed, the questions you asked the assistant in it go too. One it did not answer well is kept for the shop to review for up to 90 days, or until you delete your account, or press New chat before you sign out or your visit expires. The shop writes what it teaches the assistant. The site refuses new text that copies a whole message of yours that is kept, a long piece of it, or a phone number, email address or order code in it; a short or common phrase can still be the same.",
         "Orders, bookings, reviews and support messages have no end date. The next section says what goes and what stays when you delete your account.",
         "The server keeps the 7 newest backups. Deleted data stays in older ones until they are replaced.",
       ]],

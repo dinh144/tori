@@ -136,6 +136,10 @@ _contact = re.compile(
     ),
     re.IGNORECASE,
 )
+# What leads to one person: the ways to reach them, their accounts and their orders.
+_personal = re.compile(
+    "|".join(_links_and_accounts + _order_codes + _phones_and_cards), re.IGNORECASE
+)
 
 _figure = r"\d{1,4}(?:[.,]\d{1,2})?"
 _million = r"(?:triệu|trieu|tr|củ(?!\s*(?:sạc|đề)))"
@@ -207,6 +211,10 @@ def shows_contact(sentence: str) -> bool:
     """A phone or account number, an email, or a link that leaves this site."""
     text = _visible(sentence).translate(str.maketrans("", "", "*`~"))
     return bool(_contact.search(without_own_site(text)))
+
+
+def personal_details(text: str) -> list[str]:
+    return [found[0] for found in _personal.finditer(_visible(text))]
 
 
 def model_text(message: str) -> str:

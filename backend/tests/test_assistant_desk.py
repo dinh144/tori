@@ -429,6 +429,110 @@ def test_no_part_of_an_answer_repeats_a_sentence_of_the_customer(
     assert admin.put(path, headers=headers, json=again).status_code == 200
 
 
+def keep(question: str, before: str | None = None) -> int:
+    """A question in the review list as it stands there, whatever the chat filters out."""
+    with Session(database_engine()) as db, db.begin():
+        turn = AssistantTurn(
+            id=uuid4(),
+            mode="fallback",
+            tools=[],
+            stops=[],
+            milliseconds=1,
+            nanodollars=0,
+        )
+        db.add(turn)
+        db.flush()
+        gap = KnowledgeGap(
+            turn_id=turn.id,
+            question=question,
+            before=before,
+            answer="",
+            reason="unknown",
+        )
+        db.add(gap)
+        db.flush()
+        return gap.id
+
+
+long = (
+    "Chào shop. Bên mình gói quà ghi tặng Trần Mẫu Thử được không? Cảm ơn shop.\n"
+    "Mua hai chiếc thì có được giao cùng một ngày không"
+)
+contact = (
+    "Chào shop, gọi lại cho mình theo số 0912 345 678 hoặc an.mau@example.test, "
+    "đơn 3F2A9C1D, mã đơn TR-1001, giá 15.000.000 VND nhé"
+)
+
+
+@pytest.mark.parametrize(
+    ("asked", "text", "allowed"),
+    [
+        # A piece of a longer message: six words in a row are too many, five are not.
+        (long, "Bên mình gói quà ghi tặng Trần Mẫu Thử được không?", False),
+        (long, "Mua hai chiếc thì có được giao cùng một ngày không", False),
+        (long, long.replace("\n", " ").removesuffix(" không"), False),
+        (long, "ghi tặng Trần Mẫu Thử được", False),
+        (long, "GHI TANG, tran mau thu - duoc", False),
+        (long, "ghi\n tặng   Trần (Mẫu) Thử… được", False),
+        (long, "Khách hỏi: có được giao cùng một ngày, và hơn nữa", False),
+        (long, "Thử được không? Cảm ơn shop. Mua", False),
+        (long, "được giao cùng một ngày", True),
+        (long, "giao trong một ngày có được không, khi mua hai chiếc", True),
+        (long, "gói quà ghi tặng bạn, giao cùng một ngày không", True),
+        # A phone number, an address or a code, however it is written.
+        (contact, "Gọi 0912345678", False),
+        (contact, "Gọi 0912.345.678 nhé", False),
+        (contact, "Gọi +84 912 345 678", False),
+        (contact, "Viết cho AN.MAU@example.test", False),
+        (contact, "Đơn 3f2a9c1d đã giao", False),
+        (contact, "Đơn 3F2A 9C1D đã giao", False),
+        (contact, "Đơn TR1001 đã giao", False),
+        (contact, "Gọi 0900 000 111", True),
+        (contact, "Xe này giá 15.000.000 VND", True),
+        (contact, "Giá 21.001.000 VND", True),
+        # A short question: only the whole of it, as before.
+        ("có giao hàng tận nơi không", "có giao hàng tận nơi không", False),
+        ("shop có giao hàng tận nơi không ạ", "có giao hàng tận nơi không", True),
+        ("gói quà", "gói quà", True),
+        # Nine words are no short question, and neither is one with private details.
+        ("shop ơi có giao hàng tận nơi không ạ", "có giao hàng tận nơi không", False),
+        ("0912345678 có giao hàng tận nơi không", "có giao hàng tận nơi không", False),
+        ("[private] có giao hàng tận nơi không", "có giao hàng tận nơi không", False),
+    ],
+)
+def test_no_longer_piece_of_a_message_is_taught(
+    checkout_data: Data, admin: TestClient, asked: str, text: str, allowed: bool
+) -> None:
+    path = "/api/admin/knowledge/answers"
+    status = 200 if allowed else 422
+    keep("câu khác", before=asked)
+    other = keep(asked)
+    for change in ({"body_vi": text}, {"body_en": text}, {"questions": [text]}):
+        data = answer(**change)
+        sent = admin.put(f"{path}/{uuid4().hex}", headers=headers, json=data)
+        assert sent.status_code == status, (change, sent.text)
+        if not allowed:
+            assert sent.json()["detail"] == {"code": "own_words"}
+    admin.put(f"{path}/gift", headers=headers, json=answer())
+    lesson = {"answer": "gift", "question": text}
+    if text != asked:
+        sent = admin.post(
+            f"/api/admin/knowledge/gaps/{other}", headers=headers, json=lesson
+        )
+        assert sent.status_code == (204 if allowed else 422), sent.text
+
+
+def test_what_the_shop_wrote_first_may_be_asked_in_the_same_words(
+    checkout_data: Data, admin: TestClient
+) -> None:
+    path = "/api/admin/knowledge/answers/gift"
+    body = "Tori gói quà miễn phí cho mọi đơn hàng, hỏi thêm ở 0236 123 4567."
+    admin.put(path, headers=headers, json=answer(body_vi=body))
+    keep(f"Trên trang ghi là {body} Có đúng vậy không shop ơi")
+    again = answer(body_vi=f"{body} Kèm thiệp.", revision=1)
+    assert admin.put(path, headers=headers, json=again).status_code == 200
+
+
 def test_an_open_chat_forgets_an_answer_that_is_changed_or_withdrawn(
     checkout_data: Data, admin: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
