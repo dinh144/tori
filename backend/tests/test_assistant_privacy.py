@@ -114,6 +114,57 @@ def test_reported_private_forms_are_removed(message: str, secret: str) -> None:
     assert model_text(filtered) == filtered
 
 
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        # A number over two lines, as two messages of one person come here.
+        ("0912\n345 678", "[private]"),
+        ("sđt 0912 345\n678\n2 cái nhé", "sđt [private]\n2 cái nhé"),
+        ("+84 912\r\n345.678", "[private]"),
+        ("(028) 3822\n1234 gọi giúp", "[private] gọi giúp"),
+        ("0912345678\n2 cái xe", "[private]\n2 cái xe"),
+        # House number and street, typed quickly.
+        ("45 le loi quan 1", "[private] quan 1"),
+        ("giao 45 lê lợi nhé", "giao [private] nhé"),
+        ("GIAO 45 LE LOI", "GIAO [private]"),
+        ("giao toi 12b tran hung dao, q5", "giao toi [private], q5"),
+        ("nha 102 nguyen trai nha shop", "nha [private] nha shop"),
+        ("nha 7 nguyen thi minh khai", "nha [private]"),
+        ("45 Hai Bà Trưng", "[private]"),
+        ("số 9 hai bà trưng", "số [private]"),
+        ("300 cach mang thang 8", "[private]"),
+        ("12 duong le van sy", "[private]"),
+        ("33 đường số 7", "[private]"),
+        ("8 bui thi xuan", "[private]"),
+        ("56 ly nam de ha noi", "[private] ha noi"),
+        ("21 phan ke binh, ha noi", "[private], ha noi"),
+        ("ship ve hem 45/3/2", "ship ve [private]"),
+        ("45\nlê lợi", "[private]"),
+        ("0912 345 678 Nguyen Van An", "[private] Nguyen Van An"),
+        # Ordinary talk of a bike shop.
+        ("mua 3 vo xe o quan 7", None),
+        ("size 0\n15.000.000 VND co xe nao", None),
+        ("cao 170\n60 kg", None),
+        ("0 đồng\n9 xe", None),
+        ("xe size 54 duong truong o ha noi", None),
+        ("xe 54 đường trường, quận 7 còn không", None),
+        ("mua 2 nguyên chiếc, 1 nguyen ban", None),
+        ("tam 2 ba trieu thoi", None),
+        ("co 2 ly do, ha noi con hang khong", None),
+        ("size 54 dang con o ha noi", None),
+        ("2 pho mai", None),
+        ("28 đường phố hay 32 đường đất", None),
+        ("mua 2 do bao ho quan 1", None),
+        ("Le Loi co cua hang khong", None),
+    ],
+)
+def test_split_numbers_and_quickly_typed_addresses(
+    message: str, expected: str | None
+) -> None:
+    assert model_text(message) == (expected or message)
+    assert model_text(model_text(message)) == model_text(message)
+
+
 @pytest.mark.parametrize("message", [*ORDINARY, *PRIVATE])
 def test_filtering_stored_text_again_changes_nothing(message: str) -> None:
     once = model_text(message)

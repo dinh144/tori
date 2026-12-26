@@ -2,6 +2,8 @@ import os
 import re
 import unicodedata
 
+from tori.accents import fold
+
 # House number followed by the usual first words of Vietnamese street names. A plain
 # "number + words" rule would also remove "54 Trek Domane" or "2 mũ bảo hiểm".
 _street = (
@@ -115,6 +117,42 @@ _addresses_and_names = (
         rf"|my name is)\s+(?!gì\b|không\b|là gì)(?-i:{_capital}\w*(?:\s+{_capital}\w*){{0,4}}|\w+)"
     ),
 )
+# A Vietnamese number that goes on after a line end, as in two short messages. Its length
+# is exact, so that "2 cái" on the next line stays, and so does an amount in millions.
+_gap = r"(?:[ .()\-\t\r]|\n(?![ \t]*\d{1,3}(?:[.,]\d{3}){2}(?!\d)))*"
+_split_phone = re.compile(
+    rf"(?<!\w)(?<!\d[.,])(?=[\d .()\-+\t\r]*\n)(?:\(?\+?84\)?{_gap}0?|\(?0){_gap}"
+    rf"(?:[35789](?:{_gap}\d){{8}}|2(?:{_gap}\d){{9}})(?!\d)"
+)
+# Addresses typed in any case, with or without accents: these read the folded text.
+# Not the last part of a phone number with a name after it.
+_number_of_house = r"(?<![\w.,/-])(?<!\d\s)\d{1,4}[a-z]?(?:/\d{1,4}[a-z]?)*\s*,?\s+"
+# Streets of the big cities that are no ordinary words, "ba trieu" (money) left out.
+_known_street = (
+    r"(?:le (?:loi|lai|duan|thanh ton|van (?:sy|luong|viet)|hong phong|quang dinh|dai hanh)"
+    r"|ly (?:thuong kiet|thai to|tu trong|chinh thang|nam de)|ton (?:duc thang|that \w+)"
+    r"|tran (?:hung dao|phu|quang khai|nhan tong|duy hung|quoc toan|thai tong|nao)"
+    r"|(?:nguyen|huynh)(?! (?:chiec|ban|bo|con|cai|hop|kien|xe|gia|lieu|tem|khung|tac|nhan|vo)\b)"
+    r" (?:thi minh khai|(?:van|thi|dinh|huu|cong|trong|ngoc|chi|tri|duc|xuan) \w+|\w+)"
+    r"|phan (?:chu trinh|chau trinh|dinh phung|xich long|van tri|dang luu|boi chau)"
+    r"|vo (?:van (?:tan|kiet|ngan)|thi sau|nguyen giap|chi cong)|bui (?:vien|thi xuan)"
+    r"|hoang (?:dieu|hoa tham|van thu|quoc viet|sa)|truong (?:chinh|dinh|sa)"
+    r"|pham (?:ngu lao|van dong|ngoc thach|hung|van chieu)|dinh (?:tien hoang|bo linh)"
+    r"|ngo (?:quyen|tat to|gia tu)|hai ba trung|dien bien phu|cach mang thang (?:tam|8)"
+    r"|dong khoi|cong quynh|quang trung|kim ma|cau giay|xuan thuy|giai phong|tay son"
+    r"|thai ha|lang ha|xa dan|kham thien|to hien thanh|su van hanh|pasteur)\b"
+)
+_family = r"(?:le|ly|tran|nguyen|huynh|pham|hoang|phan|vu|vo|bui|ngo|dang|do|ho|dinh)"
+_typed_address = re.compile(
+    rf"{_number_of_house}(?:(?:duong|pho)\s+)?{_known_street}"
+    rf"|{_number_of_house}(?:duong|pho)\s+(?:so \d+|{_family} \w+)"
+    # Any other street named after a person, when a district or city follows.
+    rf"|{_number_of_house}(?:le|ly|tran|pham|hoang|phan|vu|bui|ngo)"
+    r"(?:\s+(?!(?:xe|do|o|tai|cho|con|co|den|va|ve|gan|ban)\b)[a-z]+){1,3}(?=\s*,?\s*"
+    r"(?:quan (?:\d|[a-z])|q\.?\s?\d|phuong|huyen|tp|thanh pho|ha noi|ho chi minh|hcm|sai gon)"
+    r"|\s*,\s*[pq]\b)"
+    r"|\b(?:hem|ngach|ngo|kiet)\s*\d{1,4}[a-z]?(?:/\d{1,4}[a-z]?)+"
+)
 _private = re.compile(
     "|".join(
         _links_and_accounts + _order_codes + _phones_and_cards + _addresses_and_names
@@ -209,9 +247,19 @@ def shows_contact(sentence: str) -> bool:
     return bool(_contact.search(without_own_site(text)))
 
 
+def _without_addresses(text: str) -> str:
+    folded = fold(text)
+    if len(folded) != len(text):  # Only "İ" grows, and no street here has it.
+        text = text.replace("İ", "I")
+        folded = fold(text)
+    for match in reversed([*_typed_address.finditer(folded)]):
+        text = f"{text[: match.start()]}[private]{text[match.end() :]}"
+    return text
+
+
 def model_text(message: str) -> str:
     """Remove private data by pattern and write shop shorthand as clear values."""
-    message = _visible(message)
+    message = _without_addresses(_split_phone.sub("[private]", _visible(message)))
     message = clear_amounts(_private.sub("[private]", message))
     return _metres.sub(
         lambda found: f"{found[1]}{(found[2] or found[3]).ljust(2, '0')} cm", message

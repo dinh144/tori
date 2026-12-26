@@ -43,6 +43,17 @@ test("privacy page keeps four sections and names every external recipient in bot
   expect(privacyText.en.sections[0][1].join(" ")).toContain("Address book");
 });
 
+test("privacy says which chat texts go to the AI provider and that the filter can miss some", () => {
+  const told = {
+    vi: ["cả tin nhắn nhân viên đã trả lời", "bỏ thêm tên trên đơn hàng", "Số điện thoại, địa chỉ hay tên viết theo cách khác vẫn có thể lọt qua", "Thông tin viết theo cách khác và tên riêng vẫn có thể lọt qua"],
+    en: ["the replies of staff in that chat", "removes the name on your order", "A phone number, address or name typed in another form can still pass", "Details typed in another form and names can still pass"],
+  };
+  for (const locale of ["vi", "en"] as const) {
+    const recipients = privacyText[locale].sections[1][1].join(" ");
+    for (const words of told[locale]) expect(recipients).toContain(words);
+  }
+});
+
 test("privacy names the contact taken for a test ride, how it is counted and when it goes", () => {
   for (const [locale, word] of [["vi", "thử xe"], ["en", "test ride"]] as const) {
     const lines = privacyText[locale].sections.flatMap(([, items]) => [...items]).filter((line) => line.includes(word));
