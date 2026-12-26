@@ -124,10 +124,10 @@ for (const [locale, scheme] of [["vi", "light"], ["en", "dark"]] as const) {
       await page.goto(path);
       const button = page.getByRole("button", { name: vi ? "Sao chép liên kết" : "Copy link" });
       await button.press("Enter");
-      await expect(page.getByRole("status").getByText(vi ? "Đã sao chép liên kết." : "Link copied.")).toBeVisible();
+      await expect(page.locator("[aria-live=polite]").getByText(vi ? "Đã sao chép liên kết." : "Link copied.")).toBeVisible();
       expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([page.url()]);
       await button.press("Enter");
-      await expect(page.getByRole("status").getByText(vi ? /Không sao chép được/ : /Could not copy/)).toBeVisible();
+      await expect(page.locator("[aria-live=polite]").getByText(vi ? /Không sao chép được/ : /Could not copy/)).toBeVisible();
       expect(foreign).toEqual([]);
       expect(await fits(page)).toBe(true);
     });

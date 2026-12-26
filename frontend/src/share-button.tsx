@@ -29,6 +29,7 @@ export function ShareButton({ name, locale }: { name: string; locale: Locale }) 
 
   return <div className="toolbar">
     <Button variant="outline" onClick={() => void share()}>{sheet ? (vi ? "Chia sẻ" : "Share") : (vi ? "Sao chép liên kết" : "Copy link")}</Button>
-    <span role="status">{copied === undefined ? "" : copied ? (vi ? "Đã sao chép liên kết." : "Link copied.") : (vi ? "Không sao chép được. Hãy chép địa chỉ trên thanh trình duyệt." : "Could not copy. Copy the address from the address bar of your browser.")}</span>
+    {/* Not a second status beside the stock of the product. */}
+    <span aria-live="polite">{copied === undefined ? "" : copied ? (vi ? "Đã sao chép liên kết." : "Link copied.") : (vi ? "Không sao chép được. Hãy chép địa chỉ trên thanh trình duyệt." : "Could not copy. Copy the address from the address bar of your browser.")}</span>
   </div>;
 }
