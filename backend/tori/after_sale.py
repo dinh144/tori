@@ -734,7 +734,7 @@ def decide_trade_in(
         customer = db.get_one(User, row.user_id)
         # Not while a large quote waits for an administrator, nor when one refuses it.
         if not {"submitted", "rejected"} & flags.keys():
-            notify_account(db, "trade_in_answer", customer)
+            notify_account(db, "trade_in_answer", customer, trade_in_id=row.id)
         return staff_view(db, actor, row, customer.email)
 
 

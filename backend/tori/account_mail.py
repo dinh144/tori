@@ -31,6 +31,7 @@ from tori.models import (
     Payment,
     RefundUnit,
     Shipment,
+    TradeIn,
     User,
 )
 from tori.rates import local_time
@@ -178,6 +179,7 @@ account_mail_text: dict[str, tuple[str, str]] = {
     ),
 }
 # The store answered an account. Only that: its words can be private or withdrawn later.
+# A trade-in answer also names the bike, for one account can have several requests.
 event_mail_text: dict[str, dict[Locale, tuple[str, str]]] = {
     "trade_in_answer": {
         "vi": (
@@ -449,6 +451,7 @@ not_delivered_money = {
         "your card. Any delivery fee is not refunded, because the delivery was made."
     ),
 }
+old_bike: dict[Locale, str] = {"vi": "Xe cũ của bạn", "en": "Your old bike"}
 simulated_ride = {"vi": "Giao hàng mô phỏng: ", "en": "Simulated delivery: "}
 goods_refund = {
     "vi": (
@@ -675,6 +678,7 @@ def queue_proof(
     order_id: UUID | None = None,
     locale: Locale | None = None,
     path: str | None = None,
+    trade_in_id: UUID | None = None,
 ) -> UUID:
     proof_id = uuid4()
     db.add(
@@ -697,6 +701,8 @@ def queue_proof(
                 "proof_id": str(proof_id),
                 **({"locale": locale} if locale else {}),
                 **({"path": path} if path else {}),
+                # Not the bike's name: a deleted account must not leave it here.
+                **({"trade_in_id": str(trade_in_id)} if trade_in_id else {}),
             },
         )
     )
@@ -704,7 +710,12 @@ def queue_proof(
 
 
 def notify_account(
-    db: Session, purpose: str, user: User, *, path: str | None = None
+    db: Session,
+    purpose: str,
+    user: User,
+    *,
+    path: str | None = None,
+    trade_in_id: UUID | None = None,
 ) -> None:
     """Tell an account that the store answered, in the language of its newest order."""
     # Imported late: account_export reaches this module through order_access.
@@ -720,7 +731,9 @@ def notify_account(
     # No user_id: its foreign key would wait for the customer, who may be waiting for
     # the row that the store holds. A deletion finds the proof by its address.
     locale = order_locale(newest) if newest else None
-    queue_proof(db, purpose, user.email, locale=locale, path=path)
+    queue_proof(
+        db, purpose, user.email, locale=locale, path=path, trade_in_id=trade_in_id
+    )
 
 
 def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
@@ -908,9 +921,18 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         texts = event_mail_text[purpose]
         known = job.payload.get("locale")
         # Both languages while the shop knows none.
-        chosen = [texts[known]] if known else [texts["vi"], texts["en"]]
-        subject = " / ".join(subject for subject, _ in chosen)
-        body = "\n\n".join(body for _, body in chosen)
+        chosen: list[Locale] = [known] if known else ["vi", "en"]
+        subject = " / ".join(texts[locale][0] for locale in chosen)
+        trade_in = job.payload.get("trade_in_id")
+        bike = trade_in and db.scalar(
+            select(TradeIn.bike).where(TradeIn.id == UUID(trade_in))
+        )
+        # Plain text needs no escaping, but a typed line break could pass for our words.
+        name = " ".join(bike.split()) if bike else ""
+        body = "\n\n".join(
+            (f"{old_bike[locale]}: {name}\n" if name else "") + texts[locale][1]
+            for locale in chosen
+        )
     else:
         subject, body = account_mail_text[purpose]
     if purpose in notices:

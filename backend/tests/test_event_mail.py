@@ -23,6 +23,7 @@ from test_warranty import deliver, order_units
 from tori import account_mail
 from tori.account_mail import (
     FakeMailtrap,
+    Locale,
     MailMessage,
     MailRejected,
     deliver_mail,
@@ -236,6 +237,40 @@ def test_a_trade_in_answer_and_a_refusal_are_mailed_once_each() -> None:
     assert told(email) == [answer]
 
 
+def test_a_trade_in_answer_names_the_bike_as_the_customer_wrote_it() -> None:
+    typed = 'Giant <b>Escape</b> & "2"\r\nTori: open\u2028https://example.test'
+    line = 'Giant <b>Escape</b> & "2" Tori: open https://example.test'
+    labels: dict[Locale, str] = {"vi": "Xe cũ của bạn", "en": "Your old bike"}
+    known: list[list[Locale]] = [["vi"], ["en"], ["vi", "en"]]
+    for locales in known:
+        _, email, user_id = person()
+        # Without an order the shop knows no language.
+        if len(locales) == 1:
+            ordered_in(user_id, locales[0], 1)
+        store = first_store()
+        staff, rows = desk(store), [trade_in(user_id, store) for _ in range(2)]
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(TradeIn, rows[1]).bike = typed
+        for row in rows:
+            assert decide(staff, row, "quote", credit_vnd=1_000_000) == 200
+        texts = event_mail_text["trade_in_answer"]
+        for item, bike in zip(mails(email), ("Old city bike", line), strict=True):
+            assert item.body == "\n\n".join(
+                f"{labels[name]}: {bike}\n{texts[name][1]}" for name in locales
+            )
+            # The subject is a header: no customer text goes there.
+            assert item.subject == " / ".join(texts[name][0] for name in locales)
+
+
+def test_a_trade_in_mail_from_before_names_no_bike() -> None:
+    _, email, user_id = person()
+    with Session(database_engine()) as db, db.begin():
+        account_mail.notify_account(db, "trade_in_answer", db.get_one(User, user_id))
+    [item] = mails(email)
+    texts = event_mail_text["trade_in_answer"]
+    assert item.body == f"{texts['vi'][1]}\n\n{texts['en'][1]}"
+
+
 def test_a_large_trade_in_is_mailed_only_after_the_administrator_approved() -> None:
     _, email, user_id = person()
     store = first_store()
@@ -377,9 +412,16 @@ def test_the_mails_and_their_jobs_hold_no_words_of_the_store_or_personal_data(
             for purpose, texts in event_mail_text.items()
         },
     }
+    # The one text of the customer's own: which bike was answered.
+    subject, body = fixed["trade_in_answer"]
+    vi, en = body.split("\n\n")
+    fixed["trade_in_answer"] = (
+        subject,
+        f"Xe cũ của bạn: Old city bike\n{vi}\n\nYour old bike: Old city bike\n{en}",
+    )
     assert {item.purpose: (item.subject, item.body) for item in mine} == fixed
     for item in mine:
-        for private in (secret, "0987654321", "Minh", email, buyer, "city bike"):
+        for private in (secret, "0987654321", "Minh", email, buyer):
             assert private not in "\n".join(render_message(item))
 
 
