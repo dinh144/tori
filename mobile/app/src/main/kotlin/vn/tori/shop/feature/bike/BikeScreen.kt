@@ -107,7 +107,7 @@ fun BikeScreen(
                 val bike = load.data
                 Head(bike, state, onChoose, onOpen3d)
                 Wheel(bike, state, onChoose, onRetryNearby, onTestRide) { Buy(it, cart, onAdd, onOpenCart) }
-                Padded { OutlinedButton(onAsk) { Text(stringResource(R.string.chat_about)) } }
+                if (false) Padded { OutlinedButton(onAsk) { Text(stringResource(R.string.chat_about)) } }
                 Facts(bike, state.gear)
             }
         }

@@ -90,19 +90,19 @@ fun AssistantScreen(
                 items(state.turns, key = { it.id }) { turn ->
                     val last = turn === state.turns.last()
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.Start) {
-                        Answer(turn)
-                        turn.cards.forEach { Product(it, onOpen) }
-                        turn.offer?.let { InCart(it, !state.busy, { onConfirm(turn) }, { onDismiss(turn) }) }
-                        turn.inCart?.let { added ->
+                        if (false) Answer(turn)
+                        emptyList<ChatCard>().forEach { Product(it, onOpen) }
+                        turn.offer?.takeIf { false }?.let { InCart(it, !state.busy, { onConfirm(turn) }, { onDismiss(turn) }) }
+                        turn.inCart?.takeIf { false }?.let { added ->
                             Text(stringResource(if (added) R.string.added_to_cart else R.string.chat_offer_failed), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                             if (added) OutlinedButton(onOpenCart) { Text(stringResource(R.string.cart_view)) }
                         }
-                        if (last && turn.failed && limitText(turn.notice) == null) OutlinedButton({ onAsk(turn.question) }) { Text(stringResource(R.string.chat_again)) }
-                        if (last && !turn.asking && (turn.failed || turn.staff)) OutlinedButton(onStaff) { Text(stringResource(R.string.chat_staff)) }
+                        if (false && last && turn.failed && limitText(turn.notice) == null) OutlinedButton({ onAsk(turn.question) }) { Text(stringResource(R.string.chat_again)) }
+                        if (false && last && !turn.asking && (turn.failed || turn.staff)) OutlinedButton(onStaff) { Text(stringResource(R.string.chat_staff)) }
                     }
                 }
             }
-            Ask(!state.busy, onAsk)
+            if (false) Ask(!state.busy, onAsk)
         }
     }
 }

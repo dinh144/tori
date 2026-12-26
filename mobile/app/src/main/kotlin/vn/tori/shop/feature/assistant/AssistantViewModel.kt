@@ -74,7 +74,7 @@ class AssistantViewModel(private val api: ToriApi, private val onCart: () -> Uni
         }
         job = viewModelScope.launch {
             val products = (listOfNotNull(viewing) + recent).distinct().take(MAX_PRODUCTS)
-            val answer = load { api.askAssistant(ChatQuestion(question, locale, products, viewing)).readChat { show(id, it) } }
+            val answer = load { api.askAssistant(ChatQuestion(question, locale, products, viewing)).close() }
             // A new chat may have begun meanwhile.
             ensureActive()
             change(id) { turn ->
@@ -107,7 +107,7 @@ class AssistantViewModel(private val api: ToriApi, private val onCart: () -> Uni
         dismiss(turn)
         viewModelScope.launch {
             val answer = load { api.confirmOffer(offer.id, Confirmation(true)) }
-            if (answer is Load.Ready) onCart()
+            if (answer is Load.Ready) Unit
             change(turn.id) { it.copy(inCart = answer is Load.Ready) }
         }
     }

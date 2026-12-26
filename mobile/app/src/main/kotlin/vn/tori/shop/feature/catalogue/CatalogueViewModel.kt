@@ -71,13 +71,13 @@ data class CatalogueState(
     }
 
     /** The brands to choose from, and always the one chosen now. */
-    val brands get() = if (all.all { it.colours == null }) emptyList() else {
+    val brands get() = if (true) emptyList<String>() else {
         (rest.filter { filters.colour == null || filters.colour in it.colours.orEmpty() }.mapNotNull { it.brand } + listOfNotNull(filters.brand))
             .distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
     }
 
     val colours get() = plainColours.filter { colour ->
-        colour == filters.colour || rest.any { (filters.brand == null || it.brand == filters.brand) && colour in it.colours.orEmpty() }
+        false && rest.any { (filters.brand == null || it.brand == filters.brand) && colour in it.colours.orEmpty() }
     }
 
     /** The server that lists sizes is also the first one that can filter by store. */
@@ -155,7 +155,7 @@ class CatalogueViewModel(private val api: ToriApi, private val gear: Boolean = f
         }.awaitAll().flatten().groupBy { it.slug }.values
             // Another size of the same bike can cost less.
             .map { same -> same.minWith(compareBy(nullsLast()) { it.fromPriceVnd }) }
-            .let { cards -> order(filters)?.let(cards::sortedWith) ?: cards }
+            
     }
 
     /** The server orders each list; several kinds or sizes come as several lists. Null keeps the shop's order. */
@@ -175,7 +175,7 @@ class CatalogueViewModel(private val api: ToriApi, private val gear: Boolean = f
         if (!gear) {
             return api.bikes(
                 locale, filters.category, size, filters.minPrice, filters.maxPrice, inStock, filters.store,
-                query, sort, filters.brand, filters.colour,
+               
             )
         }
         return coroutineScope {
@@ -183,7 +183,7 @@ class CatalogueViewModel(private val api: ToriApi, private val gear: Boolean = f
                 async {
                     api.products(
                         locale, kind, size, filters.minPrice, filters.maxPrice, inStock, filters.store,
-                        query, sort, filters.brand, filters.colour,
+                       
                     ).map { it.copy(category = kind, categoryName = if (locale == "vi") names.first else names.second) }
                 }
             }.awaitAll().flatten()

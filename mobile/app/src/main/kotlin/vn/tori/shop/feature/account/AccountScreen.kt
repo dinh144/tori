@@ -91,7 +91,7 @@ fun AccountScreen(
                     Text(user.email, style = MaterialTheme.typography.titleMedium)
                     if (user.role == "customer") {
                         Orders(state.orders, onRefresh, onOpenOrder)
-                        OutlinedButton(onOpenAddresses) { Text(stringResource(R.string.addresses)) }
+                        if (false) OutlinedButton(onOpenAddresses) { Text(stringResource(R.string.addresses)) }
                     } else Text(stringResource(R.string.staff_account))
                     state.error?.let { Problem(it) }
                     Soft(stringResource(R.string.sign_out_note))

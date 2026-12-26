@@ -103,7 +103,7 @@ class CatalogueScreenTest {
     }
 
     @Test
-    fun `brand and colour are chosen in the sheet and removed in the list`() {
+    fun `brand and colour are chosen in the sheet`() {
         val coloured = cards().map { it.copy(brand = "Sample", colours = listOf("black", "red")) }
         show(catalogue().copy(all = coloured))
         rule.onNodeWithText("Filters").performClick()
