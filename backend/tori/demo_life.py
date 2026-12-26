@@ -19,20 +19,33 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from tori.demo_activity import Activity, back, customer_email, demo_order, reached
+from tori.demo_activity import (
+    Activity,
+    back,
+    customer_email,
+    demo_order,
+    move_back,
+    reached,
+)
 from tori.demo_history import Plan, default_orders, moment, store_codes
 from tori.models import (
+    Appointment,
     Assessment,
     Booking,
     HandoverEvent,
+    Order,
     OrderHistory,
     OrderLine,
     OrderUnit,
+    PickupSlot,
+    Quote,
+    RepairPayment,
     RepairQuote,
     ReturnPhoto,
     Service,
     SupportMessage,
     SupportThread,
+    TillShift,
     TradeIn,
     User,
     WarrantyRequest,
@@ -359,6 +372,76 @@ class Life:
             work.policy = {**work.policy, "reported_at": work.ends_at.isoformat()}
         return True
 
+    def repair_payment(self, number: int, plan: Plan) -> bool:
+        """The cash for one finished repair, in a till opened and counted for it."""
+        key = f"demo-activity-repair-{number:02}"
+        with Session(self.engine) as db:
+            visit = db.scalar(
+                select(Assessment).where(
+                    Assessment.principal
+                    == self.user(db, customer_email(plan.customer)),
+                    Assessment.request_key == key,
+                )
+            )
+            if visit is None:
+                return False
+            booking_id = visit.booking_id
+            price = labour[number % len(labour)][1]
+            work = db.get_one(Booking, self.work_id(db, booking_id))
+            store_id, paid = work.store_id, work.order_id is not None
+            assert work.completed_at is not None, "its repair is not finished"
+            at = work.completed_at + timedelta(minutes=15)
+        in_till = (
+            select(TillShift, Order)
+            .join(Appointment, Appointment.slot_id == TillShift.slot_id)
+            .join(Order, Order.id == Appointment.order_id)
+            .join(RepairPayment, RepairPayment.order_id == Order.id)
+            .where(RepairPayment.assessment_id == booking_id)
+        )
+
+        def shift_now() -> tuple[UUID, datetime | None]:
+            with Session(self.engine) as db:
+                shift = db.execute(in_till).one()[0]
+                return shift.id, shift.closed_at
+
+        if paid and moved(shift_now()[1]):
+            return False
+        staff = self.shop.staff(plan.store)
+        till = f"/api/admin/till/{store_id}"
+        if not paid:
+            self.shop.post(staff, till, f"{key}-till", {"opening_vnd": 0})
+            self.shop.post(
+                staff,
+                f"/api/admin/bookings/{booking_id}/payment",
+                f"{key}-payment",
+                {"received_minor": price},
+            )
+        shift_id, closed_at = shift_now()
+        if closed_at is None:
+            self.shop.post(
+                staff,
+                f"{till}/{shift_id}/close",
+                f"{key}-count",
+                {"counted_vnd": price, "note": "Dữ liệu demo"},
+            )
+        with Session(self.engine) as db, db.begin():
+            shift, order = db.execute(in_till).one()
+            real = datetime.fromisoformat(order.snapshot["reserved_at"])
+            delta = real - at
+            days = (real.astimezone(local_time).date() - at.date()).days
+            quote = db.get_one(Quote, order.quote_id)
+            move_back([order], delta, days, "deadline", "snapshot")
+            move_back([quote], delta, days, "expires_at", "snapshot")
+            for step in db.scalars(
+                select(OrderHistory).where(OrderHistory.order_id == order.id)
+            ):
+                step.recorded_at = at
+            slot = db.get_one(PickupSlot, shift.slot_id)
+            # Off the full hour: the pickup times of the demo orders start there.
+            shift.opened_at = slot.starts_at = at - timedelta(minutes=50)
+            shift.closed_at = slot.ends_at = at + timedelta(minutes=5)
+        return True
+
     def work_id(self, db: Session, booking_id: UUID) -> UUID:
         work = db.get_one(RepairQuote, (booking_id, 1)).work_booking_id
         assert work is not None
@@ -533,7 +616,15 @@ class Life:
     def run(self, workshop: bool) -> tuple[dict[str, int], list[str]]:
         """Counts of what was added, and the keys that a rule of the shop stopped."""
         added = dict.fromkeys(
-            ("handovers", "repairs", "warranties", "chats", "trade_ins"), 0
+            (
+                "handovers",
+                "repairs",
+                "repair_payments",
+                "warranties",
+                "chats",
+                "trade_ins",
+            ),
+            0,
         )
         stuck: list[str] = []
         # Oldest first; a bike sold last week has nothing to repair yet.
@@ -546,11 +637,17 @@ class Life:
             ("handovers", self.check, (plan,)) for plan in self.bikes
         ]
         rounds = [(plan, share) for share in repair_at for plan in settled if workshop]
-        steps += [
-            ("repairs", self.repair, (number, plan, share))
+        repairs = [
+            (number, plan, share)
             for number, (plan, share) in enumerate(
                 rounds[: scaled_count(repair_count, self.size)], start=1
             )
+        ]
+        steps += [("repairs", self.repair, details) for details in repairs]
+        # The last one is still to be paid.
+        steps += [
+            ("repair_payments", self.repair_payment, (number, plan))
+            for number, plan, _ in repairs[:-1]
         ]
         steps += [
             ("warranties", self.warranty, (number, plan))

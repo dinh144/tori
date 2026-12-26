@@ -44,6 +44,7 @@ from tori.models import (
     Service,
     Shipment,
     SupportThread,
+    TillShift,
     TradeIn,
     User,
     Variant,
@@ -331,6 +332,22 @@ def test_demo_activity_is_opt_in_quiet_and_added_once(
             )
         assert db.scalar(select(func.count()).select_from(SupportThread)) == 10
         check_daily_stock(db)
+        # All repairs but one are paid, each in a till that was counted.
+        works = list(
+            db.scalars(
+                select(Booking).join(
+                    RepairQuote, RepairQuote.work_booking_id == Booking.id
+                )
+            )
+        )
+        paid = [work for work in works if work.order_id]
+        assert len(paid) == len(works) - 1 == 3
+        for work in paid:
+            assert work.completed_at and work.order_id
+            assert work.completed_at < placed[work.order_id] < now
+        shifts = list(db.scalars(select(TillShift)))
+        assert len(shifts) == 3
+        assert all(shift.counted_vnd == shift.expected_vnd for shift in shifts)
         still_due = select(Order.deadline).join(Payment, Payment.order_id == Order.id)
         assert all(
             at > now for at in db.scalars(still_due.where(Payment.state == "cash_due"))
