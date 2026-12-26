@@ -1,34 +1,29 @@
 import { startTransition, StrictMode, useCallback, useEffect, useLayoutEffect, useOptimistic, useRef, useState } from "react";
-import type { CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
 
-import { getBike, getBikeCategories, getBikes, priceText } from "./api";
-import type { BikeCard, BikeDetail, Currency, Locale } from "./api";
-import { bikeParts, namedSpecs } from "./bike-facts";
-import { RateCredit } from "./rate-credit";
+import { getBike, getBikeCategories, getBikes } from "./api";
+import type { Currency, Locale } from "./api";
 import { finishPhotos } from "./media";
 import { pathTitle, tabTitle, usePageTitle } from "./page-title";
 import { ProductList } from "./product-list";
 import { RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
-import { sizeName, sortSizes } from "./variant-choices";
 import { Ownership } from "./ownership";
 import { ProductWarranty } from "./warranty";
-import { Loading, Nothing, ProductShape } from "./states";
-import { WheelTop } from "./wheel-top";
+import { ProductShape } from "./states";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
 import "./assistant.css";
 import { ProductReviews } from "./reviews";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
-import { lazyPage, PageBoundary, PageFailed, ReloadOrHome } from "./lazy-page";
-import { PhoneMenu, ShopMenu, gearEntries } from "./shop-menu";
-import { GearCatalogue, GearPage } from "./gear";
+import { lazyPage, PageBoundary, PageFailed } from "./lazy-page";
+import { PhoneMenu, SearchBar, ShopMenu, gearEntries } from "./shop-menu";
 import { CartPage, CartProvider, CartTray } from "./cart";
 import { Look } from "./look";
+import { useResource } from "./use-resource";
 import { useTheme } from "./use-theme";
 import { useKeptFocus } from "./kept-focus";
 import { Home } from "./home";
@@ -36,7 +31,6 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
-import { Skeleton } from "./components/ui/skeleton";
 import { Switch } from "./components/ui/switch";
 // The styles of the lazy pages stay here: tokens.css must come after them.
 import "./staff-desk.css";
@@ -64,6 +58,10 @@ const CheckoutPage = lazyPage(async () => (await import("./checkout")).CheckoutP
 const CustomerOrder = lazyPage(async () => (await import("./customer-order")).CustomerOrder);
 const Bikes = lazyPage(async () => (await import("./my-bikes")).Bikes);
 const FitFinder = lazyPage(async () => (await import("./fit")).FitFinder);
+const GearCatalogue = lazyPage(async () => (await import("./gear")).GearCatalogue);
+const GearPage = lazyPage(async () => (await import("./gear")).GearPage);
+const Comparison = lazyPage(async () => (await import("./compare")).Comparison);
+const SearchPage = lazyPage(async () => (await import("./search")).SearchPage);
 const Stores = lazyPage(async () => (await import("./stores")).Stores);
 const JournalList = lazyPage(async () => (await import("./journal-list")).JournalList);
 const JournalArticle = lazyPage(async () => (await import("./journal-article")).JournalArticle);
@@ -84,26 +82,6 @@ const messages = {
     stock: (n: number) => `${n} in stock`,
   },
 };
-
-type Resource<T> = { status: "loading" } | { status: "error"; missing: boolean } | { status: "ready"; data: T };
-
-function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
-  const [resource, setResource] = useState<Resource<T>>({ status: "loading" });
-  useEffect(() => {
-    const controller = new AbortController();
-    setResource({ status: "loading" });
-    void load(controller.signal).then(
-      (data) => {
-        if (!controller.signal.aborted) setResource({ status: "ready", data });
-      },
-      (error: unknown) => {
-        if (!controller.signal.aborted) setResource({ status: "error", missing: error instanceof Response && error.status === 404 });
-      },
-    );
-    return () => controller.abort();
-  }, [load]);
-  return resource;
-}
 
 type Display = { locale: Locale; currency: Currency };
 
@@ -193,97 +171,6 @@ function BikePage({ locale, currency }: Display) {
   </>;
 }
 
-function Comparison({ locale, currency }: Display) {
-  const vi = locale === "vi";
-  const copy = messages[locale];
-  const [params, setParams] = useSearchParams();
-  const slugs = [...new Set(params.getAll("bike").filter(Boolean))].slice(0, 3);
-  const selection = JSON.stringify(slugs);
-  const catalogue = useResource(useCallback((signal) => getBikes(locale, signal), [locale]));
-  const details = useResource(useCallback(async (signal) => {
-    const requested = JSON.parse(selection) as string[];
-    return Promise.all(requested.map(async (slug) => {
-      try {
-        return { slug, bike: await getBike(slug, locale, signal) };
-      } catch {
-        return { slug, bike: undefined };
-      }
-    }));
-  }, [selection, locale]));
-  const title = vi ? "So sánh xe đạp." : "Compare bikes.";
-  const unknown = vi ? "Hãng chưa ghi" : "Not stated";
-  const [differences, setDifferences] = useState(false);
-  const [everything, setEverything] = useState(false);
-  const columns = details.status === "ready" ? details.data : [];
-  const named = new Map(everything ? columns.flatMap(({ bike }) => bike ? [[bike, namedSpecs(bike.specs, locale)] as const] : []) : []);
-  const facts = [...new Set([...named.values()].flatMap((lines) => [...lines.keys()]))].sort((a, b) => a.localeCompare(b, locale));
-  const rows = [
-    { label: vi ? "Giá từ" : "Price from", value: ({ variants, provenance }: BikeDetail) => {
-      const cheapest = variants.reduce<BikeDetail["variants"][number] | undefined>(
-        (lowest, variant) => variant.price_vnd !== null &&
-          (lowest?.price_vnd == null || variant.price_vnd < lowest.price_vnd) ? variant : lowest, undefined,
-      );
-      return priceText(cheapest?.price_vnd ?? null, cheapest?.price_usd_minor ?? null, provenance.price?.converted, { locale, currency });
-    } },
-    { label: vi ? "Loại xe" : "Category", value: (bike: BikeDetail) => bike.category_name ?? bike.category },
-    { label: vi ? "Cỡ xe" : "Sizes", value: ({ variants }: BikeDetail) => {
-      const sizes = [...new Set(variants.flatMap(({ size }) => size ? [size] : []))];
-      return sizes.length ? sortSizes(sizes).map((size) => sizeName(size, locale)).join(", ") : undefined;
-    } },
-    { label: vi ? "Tồn kho" : "Stock", value: ({ variants }: BikeDetail) => variants.length
-      ? copy.stock(variants.reduce((total, variant) => total + variant.available, 0)) : undefined },
-    ...bikeParts.map(({ label, value }) => ({ label: label[locale], value: (bike: BikeDetail) => value(bike.specs, locale) })),
-    ...facts.map((label) => ({ label, value: (bike: BikeDetail) => named.get(bike)?.get(label) })),
-  ].map(({ label, value }) => ({ label, cells: columns.map(({ slug, bike }) => ({ slug, text: bike && value(bike) })) }))
-    // A part that no chosen bike states, or that is the same on all of them, tells nothing about the difference.
-    .filter(({ cells }) => cells.some(({ text }) => text) && !(differences && new Set(cells.map(({ text }) => text)).size < 2));
-  function update(index: number, slug: string) {
-    const next = [...slugs];
-    next[index] = slug;
-    setParams({ bike: next.filter(Boolean) });
-  }
-  return <>
-    <WheelTop items={slugs.map((slug) => ({ key: slug, cutout: slug }))}>
-      <h1>{title}</h1>
-      <p>{vi ? "Chọn tối đa ba xe để đối chiếu giá, cỡ và thông số." : "Choose up to three bikes to compare price, sizes and specifications."}</p>
-    </WheelTop>
-    {catalogue.status === "ready" ? <div className="compare-selectors">
-      {Array.from({ length: 3 }, (_, index) => <label key={index}>
-        {vi ? `Xe ${index + 1}` : `Bike ${index + 1}`}
-        <NativeSelect className="w-full" value={slugs[index] ?? ""} onChange={(event) => update(index, event.target.value)}>
-          <NativeSelectOption value="">{vi ? "Chọn xe" : "Choose a bike"}</NativeSelectOption>
-          {slugs[index] && !catalogue.data.some(({ slug }) => slug === slugs[index])
-            && <NativeSelectOption value={slugs[index]}>{vi ? "Xe không có sẵn" : "Bike unavailable"}</NativeSelectOption>}
-          {catalogue.data.map(({ slug, name }) =>
-            <NativeSelectOption key={slug} value={slug} disabled={slug !== slugs[index] && slugs.includes(slug)}>{name}</NativeSelectOption>)}
-        </NativeSelect>
-      </label>)}
-    </div> : catalogue.status === "error" ? <><p role="alert">{copy.error}</p><ReloadOrHome locale={locale} /></>
-      : <Loading locale={locale}><div className="compare-selectors">{[1, 2, 3].map((item) => <Skeleton key={item} className="loading-row" />)}</div></Loading>}
-    {!slugs.length && catalogue.status === "ready" && <Nothing next={vi ? "Chọn xe trong các ô ở trên để bắt đầu." : "Pick a bike in the fields above to begin."}>{vi ? "Chưa có xe nào để so sánh." : "No bikes to compare yet."}</Nothing>}
-    {slugs.length > 0 && catalogue.status === "ready" && details.status === "loading" && <Loading locale={locale} rows={8} />}
-    {!!columns.length && <>
-      <div className="compare-options">
-        {columns.length > 1 && <label><Switch checked={differences} onCheckedChange={setDifferences} /> {vi ? "Chỉ hiện điểm khác" : "Only show differences"}</label>}
-        <label><Switch checked={everything} onCheckedChange={setEverything} /> {vi ? "Hiện mọi thông số của hãng" : "Show every maker specification"}</label>
-      </div>
-      {/* The rows are laid out as grids, so each part says its table role itself. */}
-      <table role="table" className="comparison" aria-label={title} style={{ "--bikes": columns.length } as CSSProperties}>
-        <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col" className="sr-only">{vi ? "Thông tin" : "Details"}</th>
-          {columns.map(({ slug, bike }) => <th role="columnheader" scope="col" key={slug}>
-            {bike ? <Link to={`/bikes/${encodeURIComponent(slug)}`}>{bike.name}</Link> : (vi ? "Xe không có sẵn" : "Bike unavailable")}
-          </th>)}
-        </tr></thead>
-        <tbody role="rowgroup">{rows.map(({ label, cells }, index) => <tr role="row" key={index}>
-          <th role="rowheader" scope="row">{label}</th>
-          {cells.map(({ slug, text }) => <td role="cell" key={slug} data-none={!text || undefined}>{text ?? unknown}</td>)}
-        </tr>)}</tbody>
-      </table>
-    </>}
-    {currency === "USD" && <RateCredit locale={locale} rate={columns.find(({ bike }) => bike?.usd_rate)?.bike?.usd_rate} />}
-  </>;
-}
-
 function App() {
   const admin = useMatch("/admin/*");
 
@@ -341,6 +228,7 @@ function App() {
             <span className="sr-only">{copy.dark}</span>
           </label>
           <NavLink to="/account">{locale === "vi" ? "Tài khoản" : "Account"}</NavLink>
+          <SearchBar locale={locale} />
           <CartTray locale={locale} currency={currency} />
           <PhoneMenu locale={locale} />
         </div>
@@ -366,6 +254,7 @@ function App() {
           <Route path="/test-ride" element={<TestRide locale={locale} />} />
           <Route path="/workshop/bookings/:id" element={<WorkshopBooking locale={locale} />} />
           {gearEntries.map(([path, name]) => <Route key={path} path={path} element={<GearCatalogue key={path} section={path} title={name[locale]} locale={locale} currency={currency} />} />)}
+          <Route path="/search" element={<SearchPage locale={locale} currency={currency} />} />
           <Route path="/gear/:slug" element={<GearPage locale={locale} currency={currency} />} />
           <Route path="/cart" element={<CartPage locale={locale} currency={currency} />} />
           <Route path="/checkout" element={<CheckoutPage locale={locale} dark={dark} />} />

@@ -39,8 +39,25 @@ def upgrade() -> None:
         " SELECT q.assessment_id, b.order_id FROM repair_quotes q"
         " JOIN bookings b ON b.id = q.work_booking_id WHERE b.order_id IS NOT NULL"
     )
+    # Until now nobody recorded the cash of a repair: work that is finished already
+    # may be paid or not. The default keeps the older release able to write quotes.
+    op.add_column(
+        "repair_quotes",
+        sa.Column(
+            "payment_untracked",
+            sa.Boolean(),
+            nullable=False,
+            server_default=sa.text("false"),
+        ),
+    )
+    op.execute(
+        "UPDATE repair_quotes q SET payment_untracked = true FROM bookings b"
+        " WHERE b.id = q.work_booking_id AND b.state = 'completed'"
+        " AND b.reason = 'finished' AND b.order_id IS NULL"
+    )
 
 
 def downgrade() -> None:
     # The orders stay, with their money and the visit they carry.
+    op.drop_column("repair_quotes", "payment_untracked")
     op.drop_table("repair_payments")

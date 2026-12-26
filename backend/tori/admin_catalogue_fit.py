@@ -662,11 +662,13 @@ def load_size_rules(db: Session, product_id: int) -> list[SizeRuleItem]:
 
 def size_rule_facts(db: Session, product_id: int) -> dict[AuditField, Any]:
     rules = load_size_rules(db, product_id)
-    charts = (
+    charts = [
         f"{rule.chart_version}, {rule.region} {rule.model_year}, "
         f"{rule.verified_on}, {rule.source_url}"
         for rule in rules
-    )
+    ]
+    if len(set(charts)) > 1:
+        charts = [f"{rule.size}: {chart}" for rule, chart in zip(rules, charts)]
     return {
         "sizes": [f"{rule.size}: {rule.min_cm:g}–{rule.max_cm:g} cm" for rule in rules]
         or None,
@@ -1112,12 +1114,13 @@ def list_bike_hotspots(
 
 def hotspot_facts(db: Session, row: PartHotspot) -> dict[AuditField, Any]:
     details = row.details
+    media = db.get_one(ProductMedia, row.media_id)
     return {
         "name_vi": details["vi"],
         "name_en": details["en"],
         "variant": db.get_one(Variant, row.variant_id).sku,
         "version": row.revision,
-        "model": db.get_one(ProductMedia, row.media_id).glb_path,
+        "model": f"{media.glb_path or media.poster_path} ({media.version})",
         "interface": details["interface"],
         "position": details.get("position"),
         "dimension": details.get("dimension"),

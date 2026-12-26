@@ -120,18 +120,18 @@ WHERE variants.sku IN (
     'TORI-CASTELLI-ENTRATA-2-BIBSHORT-1', 'TORI-GIANT-TRANSFER-LONG-SLEEVE-JERSEY-1'
 );
 
--- Finished repairs that are not paid yet, two per browser size: one of an account, one of a guest whose session
--- token is 'repair-guest-<size>'. The shop only takes a work report after the planned time, so a test cannot make them.
+-- Finished repairs, three per browser size: two that are not paid yet, one of an account and one of a guest whose session
+-- token is 'repair-guest-<size>', and one ('old') from before repair payments, of a guest with 'repair-old-<size>'. The shop only takes a work report after the planned time, so a test cannot make them.
 WITH visitor AS (
     SELECT md5('repair-' || owner || '-' || size)::uuid AS id, owner, size
-    FROM (VALUES ('desktop'), ('phone')) AS sizes(size) CROSS JOIN (VALUES ('account'), ('guest')) AS owners(owner)
+    FROM (VALUES ('desktop'), ('phone')) AS sizes(size) CROSS JOIN (VALUES ('account'), ('guest'), ('old')) AS owners(owner)
 ), account AS (
     INSERT INTO users (id, email, password_hash, role, email_verified_at)
     SELECT visitor.id, 'repair-' || size || '@example.test', password_hash, 'customer', now()
     FROM visitor CROSS JOIN users WHERE owner = 'account' AND email = 'aftercare-staff@example.test'
 ), guest AS (
     INSERT INTO guest_sessions (id, token_hash, expires_at)
-    SELECT id, sha256(convert_to('repair-guest-' || size, 'UTF8')), now() + interval '30 days' FROM visitor WHERE owner = 'guest'
+    SELECT id, sha256(convert_to('repair-' || owner || '-' || size, 'UTF8')), now() + interval '30 days' FROM visitor WHERE owner <> 'account'
 ), place AS (
     SELECT store_id, day FROM workshop_days JOIN stores ON stores.id = store_id WHERE code = 'hcmc' ORDER BY day LIMIT 1
 ), visit AS (
@@ -144,10 +144,10 @@ WITH visitor AS (
     FROM visitor CROSS JOIN place
 ), assessment AS (
     INSERT INTO assessments (booking_id, principal, request_key, request_data, response_data)
-    SELECT id, id, 'repair-fixture', jsonb_build_object('contact', CASE owner WHEN 'guest' THEN 'khach-sua-xe-' ELSE 'repair-' END || size || '@example.test'), '{}' FROM visitor
+    SELECT id, id, 'repair-fixture', jsonb_build_object('contact', CASE owner WHEN 'guest' THEN 'khach-sua-xe-' WHEN 'old' THEN 'khach-cu-' ELSE 'repair-' END || size || '@example.test'), '{}' FROM visitor
 ), quote AS (
-    INSERT INTO repair_quotes (assessment_id, version, author_id, issued_at, reason, starts_at, decision, decided_at, decided_by, work_booking_id)
-    SELECT visitor.id, 1, users.id, now() - interval '140 minutes', 'Má phanh sau đã mòn', now() - interval '2 hours', 'accepted', now() - interval '130 minutes', visitor.id, md5('work-' || visitor.id)::uuid
+    INSERT INTO repair_quotes (assessment_id, version, author_id, issued_at, reason, starts_at, decision, decided_at, decided_by, work_booking_id, payment_untracked)
+    SELECT visitor.id, 1, users.id, now() - interval '140 minutes', 'Má phanh sau đã mòn', now() - interval '2 hours', 'accepted', now() - interval '130 minutes', visitor.id, md5('work-' || visitor.id)::uuid, owner = 'old'
     FROM visitor CROSS JOIN users WHERE email = 'aftercare-staff@example.test'
 )
 INSERT INTO repair_lines (assessment_id, version, ordinal, scope)

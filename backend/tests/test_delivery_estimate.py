@@ -9,7 +9,7 @@ from httpx2 import Response
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from test_cash import cash_headers, delivery_zone, sign_in
-from test_checkout import headers, origin, pay_request, staff_login
+from test_checkout import age_rates, headers, origin, pay_request, staff_login
 from test_rewards import capture, deliver
 
 from tori.account_mail import demo_activity_domain
@@ -319,11 +319,11 @@ def test_a_rate_too_old_for_the_checkout_gives_no_fee_in_dollars(
     with Session(database_engine()) as db, db.begin():
         db.add(
             ExchangeRate(
-                source=f"fake-{sku}",
-                effective_on=today() - timedelta(days=age),
-                vnd_per_usd=Decimal(25000),
+                source=f"fake-{sku}", effective_on=today(), vnd_per_usd=Decimal(25000)
             )
         )
+    # Every stored rate moves: earlier tests leave rates that quotes still name.
+    age_rates(age)
     try:
         shown = client.get(
             "/api/delivery-estimate", params={"sku": sku, "locality": sku}
@@ -331,6 +331,7 @@ def test_a_rate_too_old_for_the_checkout_gives_no_fee_in_dollars(
         assert (shown["fee_vnd"], shown["fee_usd_minor"]) == (100_000, fee)
         assert previews(client, sku)["en"].status_code == status
     finally:
+        age_rates(-age)
         with Session(database_engine()) as db, db.begin():
             db.execute(delete(ExchangeRate).where(ExchangeRate.source == f"fake-{sku}"))
 

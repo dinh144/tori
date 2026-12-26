@@ -1175,7 +1175,10 @@ def change_booking(
                 order_id=booking.order_id,
                 target=booking_names(db, booking),
                 changes=changed(before, fields(booking, "state", "starts_at")),
-                reason_ref=f"booking:{booking.revision}",
+                # A paid repair keeps "finished" as its reason; the words are with the order.
+                reason_ref=f"order:cash:correct:{booking.id}"
+                if paid_repair
+                else f"booking:{booking.revision}",
             )
         return booking_detail(db, booking, refund_minor, staff=staff)
 

@@ -13,7 +13,7 @@ import { WaitButton } from "./states";
 import "./counter.css";
 
 type Line = { kind: "labour" | "part"; description: string; amount_vnd: number };
-type Quote = { lines: Line[]; total_vnd: number; payment?: string; order_id?: string | null; work_booking_id?: string | null; work_revision?: number | null };
+type Quote = { lines: Line[]; total_vnd: number; payment?: string; order_id?: string | null; work_booking_id?: string | null; work_revision?: number | null; payment_untracked?: boolean };
 type Sold = { order_id: string; total_minor: number; received_minor: number; change_minor: number };
 type Props = { locale: Locale; admin: boolean; visit: string; store: number; quote: Quote; reload: () => Promise<void> };
 
@@ -23,6 +23,7 @@ const problems: Record<string, [string, string]> = {
   repair_paid: ["Tiền sửa xe này đã được thu. Đừng thu thêm.", "This repair is already paid. Do not take the cash again."],
   repair_not_approved: ["Khách chưa duyệt báo giá mới nhất.", "The customer has not approved the newest quote."],
   repair_not_finished: ["Xe chưa sửa xong.", "The repair is not finished."],
+  repair_payment_untracked: ["Lúc sửa xong xe này, Tori chưa ghi nhận việc thu tiền sửa xe.", "When this repair was finished, Tori did not record repair payments yet."],
   repair_nothing_due: ["Không có khoản nào phải thu.", "There is nothing to pay."],
   booking_changed: ["Lần thu này vừa được người khác xử lý. Hãy xem trạng thái mới.", "Someone else has just handled this payment. See its new state."],
   booking_correction_unavailable: ["Lần thu này đã được hủy trước đó.", "This payment was already cancelled."],
@@ -86,7 +87,7 @@ export function RepairPayment({ locale, admin, visit, store, quote, reload }: Pr
   };
 
   return <section className="workshop-panel w-full" aria-labelledby="repair-payment">
-    <h3 id="repair-payment" ref={done} tabIndex={-1}>{sold ? vi ? "Đã thu tiền sửa xe" : "Repair payment recorded" : vi ? "Thu tiền sửa xe" : "Take the repair payment"}</h3>
+    <h3 id="repair-payment" ref={done} tabIndex={-1}>{sold ? vi ? "Đã thu tiền sửa xe" : "Repair payment recorded" : quote.payment_untracked ? vi ? "Tiền sửa xe" : "Repair payment" : vi ? "Thu tiền sửa xe" : "Take the repair payment"}</h3>
     {sold && <p className="counter-total w-full">{vi ? "Tiền thối lại" : "Change"} <strong>{money(sold.change_minor)}</strong></p>}
     <ul className="counter-lines w-full">{quote.lines.map((line, index) => <li key={index}>
       <div><strong>{line.description}</strong><small>{line.kind === "labour" ? vi ? "Công sửa" : "Labour" : vi ? "Phụ tùng" : "Part"}</small></div>
@@ -94,6 +95,7 @@ export function RepairPayment({ locale, admin, visit, store, quote, reload }: Pr
     </li>)}</ul>
     <p className="counter-total w-full">{vi ? "Tổng" : "Total"} <strong>{money(total)}</strong></p>
     {!total && <p>{vi ? "Không có khoản nào phải thu." : "There is nothing to pay."}</p>}
+    {quote.payment_untracked && <p role="note">{problems.repair_payment_untracked[vi ? 0 : 1]}</p>}
     {quote.payment === "paid" && <p role="status"><strong>{vi ? "Đã thu" : "Paid"}</strong>{sold && <> · {vi ? "khách đưa" : "received"} {money(sold.received_minor)}</>}</p>}
     {quote.payment === "refund_due" && <p role="status">{vi ? `Đã hủy lần thu này. Hãy mở đơn hàng để ghi nhận đã trả lại khách ${money(total)}. Sau đó mới thu lại được.` : `This payment was cancelled. Open the order to record that ${money(total)} was paid back. Only then can the repair be paid again.`}</p>}
     {quote.payment === "refunded" && <p role="status">{vi ? "Lần thu trước đã được hoàn tiền. Nếu khách trả lại, hãy thu tiền ở dưới." : "The earlier payment was refunded. If the customer pays after all, take the payment below."}</p>}

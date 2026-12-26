@@ -318,6 +318,14 @@ def test_a_wrong_payment_goes_back_through_the_refund(done: Bench) -> None:
         again = {**data, "revision": undone.json()["revision"]}
         twice = admin.post(correct, headers=headers, json=again)
         assert code(twice) == "booking_correction_unavailable"
+        logged = admin.get("/api/admin/audit").json()["entries"]
+        (entry,) = [
+            row
+            for row in logged
+            if (row["action"], row["subject_id"])
+            == ("booking.action", view["work_booking_id"])
+        ]
+        assert entry["reason"] == "Not paid after all"
         hand_back(admin, order)
     view = quote(done)
     # The work stays finished, its parts stay used.
@@ -340,6 +348,68 @@ def test_downgrade_keeps_the_orders(done: Bench) -> None:
         command.upgrade(config, "head")
     # The link is back, so the visit is still paid only once.
     assert code(pay(done)) == "repair_paid"
+
+
+def release_again() -> None:
+    """What the release with repair payments does to the shop as it is now."""
+    config = Config("alembic.ini")
+    command.downgrade(config, "f_bank_transfer")
+    command.upgrade(config, "head")
+
+
+def test_a_repair_from_before_the_release_is_not_tracked(done: Bench) -> None:
+    email = f"{uuid4().hex}@example.test"
+    with other("customer") as buyer, other("admin") as admin:
+        test_cash.sign_in(buyer, email=email)
+        staff_login(admin, None)
+        user_id = give_visit(done, email)
+        release_again()
+
+        open_till(done.staff, done.store)
+        seen = quote(done)
+        assert (seen["work_state"], seen["payment"]) == ("finished", "none")
+        assert (seen["payment_untracked"], seen["total_vnd"]) == (True, total)
+        listed = "/api/admin/workshop/assessments?view=completed&visit="
+        (row,) = done.staff.get(listed + done.booking).json()
+        assert row["payment"] == "none"
+        refused = pay(done)
+        assert (refused.status_code, code(refused)) == (409, "repair_payment_untracked")
+        with Session(database_engine()) as db:
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(RepairPayment)
+                    .where(RepairPayment.assessment_id == UUID(done.booking))
+                )
+                == 0
+            )
+        # The customer reads neither a debt nor that it was paid.
+        told = quote(done, buyer, "")
+        assert (told["payment"], told["order_id"]) == ("none", None)
+        assert "payment_untracked" not in told
+
+        assert buyer.post("/api/me/deletion", headers=headers, json={}).is_success
+        with Session(database_engine()) as db:
+            deletion = db.scalar(
+                select(AccountDeletion.id).where(AccountDeletion.user_id == user_id)
+            )
+        gone = admin.post(
+            f"/api/admin/account-deletions/{deletion}/confirm", headers=headers
+        )
+        assert gone.status_code == 204, gone.text
+
+
+def test_work_in_progress_during_the_release_is_tracked(bench: Bench) -> None:
+    close_all()
+    assert bench.accept(labour(60)) == (200, "")
+    release_again()
+    bench.began(timedelta(hours=2))
+    assert bench.report(60, finished=True) == (200, "")
+    seen = quote(bench)
+    assert (seen["payment"], seen["payment_untracked"]) == ("due", False)
+    open_till(bench.staff, bench.store)
+    assert pay(bench).status_code == 201
+    close_all()
 
 
 def give_visit(bench: Bench, email: str, owner: str = "account") -> UUID:

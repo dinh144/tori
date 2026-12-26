@@ -341,6 +341,16 @@ Nếu bản trước chưa có bán hàng tại quầy (migration `f_counter_sal
 - Khách mua tại quầy mà không để lại email thì chưa yêu cầu trả hàng hay bảo hành được. Hãy ghi lại và nhập sau.
 - Lịch nhận hàng hiện mỗi ca như một khung giờ đã đóng, sức chứa 0. Đừng sửa các khung giờ đó.
 
+Từ bản có thu tiền sửa xe (migration `f_repair_payments`), nhân viên ghi tiền mặt của lần sửa xe ngay trên trang lịch hẹn. **Lần sửa đã xong trước khi đưa bản này lên không được theo dõi**, vì trước đó Tori không ghi khoản thu này. Migration đánh dấu các lần đó (`repair_quotes.payment_untracked`): nhân viên thấy một câu báo và không thu tiền qua Tori được, khách không thấy còn nợ hay đã trả, và chúng không chặn việc xóa tài khoản. Xe đang sửa dở lúc đưa bản lên thì được theo dõi như thường.
+
+Nếu bản trước chưa có thu tiền sửa xe, lệnh quay lại vẫn chạy và không dừng vì các khoản này. Trong lúc chạy bản đó:
+
+- Không ghi được và không hủy được khoản thu tiền sửa xe nào. Các đơn sửa xe đã thu vẫn xem được, doanh thu không đổi.
+- Xe sửa xong trong lúc đó sẽ hiện "Chưa thu" khi đưa bản mới lên lại. Hãy hỏi cửa hàng khách đã trả chưa trước khi thu, để không thu hai lần.
+- Nếu xác nhận xóa tài khoản, bản đó xóa luôn dấu "đã sửa xong", nên sau này lần sửa đó không còn hiện là đã thu. Hãy đợi đưa bản mới lên lại rồi mới xác nhận.
+
+Khi quay lại bản cũ hơn nữa, `./rollback.sh` vẫn dừng với `Not rolled back` nếu đã có ưu đãi điểm, hoặc còn đơn chuyển khoản đang chờ, khoản hoàn chuyển khoản chưa trả hay tiền chuyển khoản chưa rõ của đơn nào (xem ở trên). Đừng dùng `alembic downgrade` để quay lại: lệnh đó từ chối khi đã có ưu đãi điểm, quyết định giá, chuyển khoản, ca bán hàng hoặc mã vạch.
+
 ## 8. Khôi phục dữ liệu
 
 Tập dượt, không đụng tới trang đang chạy:

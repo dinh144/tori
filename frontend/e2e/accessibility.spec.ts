@@ -3,7 +3,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 
 const pages = [
-  "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/compare?bike=giant-defy-advanced-2&bike=canyon-grizl-6", "/fit", "/bench",
+  "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/compare?bike=giant-defy-advanced-2&bike=canyon-grizl-6", "/fit", "/bench", "/search?q=giant", "/search?q=zzzz",
   "/cart", "/checkout", "/account/login", "/stores", "/workshop", "/test-ride", "/journal", "/launch", "/assistant", "/support",
   "/terms", "/shipping", "/returns", "/privacy",
 ];
@@ -52,6 +52,10 @@ test("axe finds no WCAG A or AA fault in the menus, the cart tray, the chat and 
     await scan(page);
     await page.keyboard.press("Escape");
   }
+  await page.getByRole("button", { name: "Tìm sản phẩm" }).press("Enter");
+  await expect(page.getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" })).toBeFocused();
+  await scan(page);
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^Giỏ hàng/ }).press("Enter");
   await expect(page.getByRole("dialog", { name: "Giỏ hàng" }).getByRole("listitem")).toBeVisible();
   await scan(page);

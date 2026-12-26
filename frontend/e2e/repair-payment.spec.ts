@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-// checkout-fixture.sql holds one finished, unpaid repair of 335,000 ₫ per owner and browser size.
-const visitOf = (owner: "account" | "guest") => createHash("md5").update(`repair-${owner}-${test.info().project.name}`).digest("hex").replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, "$1-$2-$3-$4-$5");
+// checkout-fixture.sql holds one finished repair of 335,000 ₫ per owner and browser size: unpaid, "old" from before repair payments.
+const visitOf = (owner: "account" | "guest" | "old") => createHash("md5").update(`repair-${owner}-${test.info().project.name}`).digest("hex").replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, "$1-$2-$3-$4-$5");
 const headers = (page: Page) => ({ Origin: new URL(page.url()).origin });
 
 async function start(page: Page, locale: string) {
@@ -176,3 +176,32 @@ test("a guest sees what a finished repair costs and later that it is paid, in En
   await expect(page.getByRole("link", { name: "View the repair order" })).toHaveCount(0);
   await looks(page, "guest-paid");
 });
+
+for (const [locale, title, sentence] of [
+  ["vi", "Tiền sửa xe", "Lúc sửa xong xe này, Tori chưa ghi nhận việc thu tiền sửa xe."],
+  ["en", "Repair payment", "When this repair was finished, Tori did not record repair payments yet."],
+] as const) {
+  test(`a repair from before repair payments shows no debt and takes no money, in ${locale}`, async ({ page, browser, baseURL }) => {
+    test.setTimeout(90_000);
+    const visit = visitOf("old");
+    await start(page, locale);
+    await page.context().addCookies([{ name: "__Host-tori-guest", value: `repair-old-${test.info().project.name}`, url: baseURL!.replace("http:", "https:"), httpOnly: true, secure: true }]);
+    await page.goto(`/workshop/bookings/${visit}`);
+    await expect(page.getByText(/Thay má phanh và căn chỉnh phanh sau/).first()).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText(/Còn phải trả|Đã thanh toán|Still to pay|Paid ₫/)).toHaveCount(0);
+    await looks(page, `customer-old-${locale}`);
+
+    const staff = await (await browser.newContext({ baseURL, serviceWorkers: "block", viewport: page.viewportSize() })).newPage();
+    await signIn(staff, "aftercare-staff@example.test", locale);
+    await staff.goto(`/admin/workshop/assessments?visit=${visit}`);
+    await expect(staff.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await expect(staff.getByText(sentence)).toHaveCount(1);
+    await staff.waitForLoadState("networkidle");
+    await expect(staff.getByRole("button", { name: /Thu tiền|Take payment/ })).toHaveCount(0);
+    const row = staff.getByRole("button", { name: `khach-cu-${test.info().project.name}@example.test` });
+    await expect(row).toBeVisible();
+    await expect(row).not.toContainText(/Chưa thu|Đã thu|Not paid|· Paid/);
+    await looks(staff, `staff-old-${locale}`);
+  });
+}

@@ -1735,6 +1735,8 @@ class RepairQuote(Base):
     work_booking_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("bookings.id"), unique=True
     )
+    # Finished before Tori recorded repair payments: nobody knows if it was paid.
+    payment_untracked: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class RepairLine(Base):

@@ -11,6 +11,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tori.admin_catalogue_fit import hotspot_facts, size_rule_facts
 from tori.auth import passwords
 from tori.db import database_engine
 from tori.main import app
@@ -1546,3 +1547,64 @@ def test_the_change_log_names_brand_tag_size_and_hotspot_changes(
     entry = gone.json()["entries"][0]
     assert entry["target"] == target
     assert entry["changes"]["variant"] == [w.bike_variant_sku]
+
+
+def test_the_change_log_tells_which_size_or_picture_changed(
+    cat_workspace: FixtureData,
+) -> None:
+    w = cat_workspace
+    with Session(database_engine()) as db:
+        db.execute(delete(SizeRule).where(SizeRule.product_id == w.bike_product_id))
+        rules = [
+            SizeRule(
+                product_id=w.bike_product_id,
+                size=size,
+                bounds={"min_cm": low, "max_cm": low + 9},
+                source_url="https://example.test/chart",
+                chart_version=chart,
+                region="VN",
+                model_year=2026,
+                verified_on=datetime(2026, 12, 1, tzinfo=UTC).date(),
+            )
+            for size, low, chart in (
+                ("S", 150, "v1"),
+                ("M", 160, "v1"),
+                ("L", 170, "v2"),
+            )
+        ]
+        db.add_all(rules)
+        db.flush()
+        before = size_rule_facts(db, w.bike_product_id)
+        rules[1].chart_version = "v2"
+        db.flush()
+        after = size_rule_facts(db, w.bike_product_id)
+        assert before["sizes"] == after["sizes"]
+        assert before["chart"][1].startswith("M: v1")
+        assert after["chart"][1].startswith("M: v2")
+
+        photos = [
+            ProductMedia(
+                product_id=w.bike_product_id,
+                finish_name="Black",
+                version=version,
+                poster_path="/cutouts/same.webp",
+                angle_paths=[],
+                rights_record="test",
+            )
+            for version in ("log-1", "log-2")
+        ]
+        db.add_all(photos)
+        db.flush()
+        spot = PartHotspot(
+            variant_id=w.bike_variant_id,
+            revision=1,
+            media_id=photos[0].id,
+            details={"vi": "Van", "en": "Valve", "interface": "valve"}
+            | {"skus": [], "services": []},
+        )
+        db.add(spot)
+        db.flush()
+        old = hotspot_facts(db, spot)
+        spot.media_id = photos[1].id
+        db.flush()
+        assert old["model"] != hotspot_facts(db, spot)["model"]

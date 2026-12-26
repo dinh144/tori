@@ -389,6 +389,9 @@ class Life:
             price = labour[number % len(labour)][1]
             work = db.get_one(Booking, self.work_id(db, booking_id))
             store_id, paid = work.store_id, work.order_id is not None
+            # A demo shop from before repair payments: the desk takes no money for it.
+            if db.get_one(RepairQuote, (booking_id, 1)).payment_untracked:
+                return False
             assert work.completed_at is not None, "its repair is not finished"
             at = work.completed_at + timedelta(minutes=15)
         in_till = (

@@ -25,6 +25,8 @@ export interface BikeCard {
   sizes: string[];
   usd_rate: UsdRate | null;
   available: number;
+  /** How well a search found it, 0 is best; null without a search. */
+  search_rank?: number | null;
 }
 
 export type GearKind = "accessory" | "helmet" | "part" | "tool" | "wear" | "electronics";

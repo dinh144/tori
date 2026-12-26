@@ -99,6 +99,8 @@ def pay_repair(
         total = sum(line.amount_vnd for line in lines_for(db, quotes[0]))
         if not total:
             raise conflict("repair_nothing_due")
+        if quotes[0].payment_untracked:
+            raise conflict("repair_payment_untracked")
         if data.received_minor < total:
             raise conflict("cash_short", total_minor=total)
         shift = hold_till(db, booking.store_id)

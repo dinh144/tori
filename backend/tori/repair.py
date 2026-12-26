@@ -89,7 +89,8 @@ class WorkReport(BaseModel):
     finished: bool
 
 
-# "none": nothing is due, because the work is not finished or costs nothing.
+# "none": nothing is due, because the work is not finished, costs nothing or was
+# finished before Tori recorded repair payments.
 PaymentState = Literal["none", "due", "paid", "refund_due", "refunded"]
 
 
@@ -120,6 +121,8 @@ class QuoteView(BaseModel):
 class StaffQuoteView(QuoteView):
     held_parts: list[PartQuantity]
     consumed_parts: list[PartQuantity]
+    # Finished before Tori recorded repair payments. Only staff are told.
+    payment_untracked: bool
 
 
 def assessment_access(
@@ -217,7 +220,7 @@ def visit_payment(db: Database, booking: Booking) -> PaymentState:
         return "none"
     work = db.get(Booking, quotes[0].work_booking_id)
     return payment_state(
-        db, work, sum(line.amount_vnd for line in lines_for(db, quotes[0]))
+        db, quotes[0], work, sum(line.amount_vnd for line in lines_for(db, quotes[0]))
     )
 
 
@@ -267,8 +270,12 @@ def performed(db: Database, quote: RepairQuote) -> int:
     )
 
 
-def payment_state(db: Database, work: Booking | None, total: int) -> PaymentState:
+def payment_state(
+    db: Database, quote: RepairQuote, work: Booking | None, total: int
+) -> PaymentState:
     if work is None or (work.state, work.reason) != ("completed", "finished"):
+        return "none"
+    if quote.payment_untracked:
         return "none"
     if work.order_id is None:
         return "due" if total else "none"
@@ -317,7 +324,7 @@ def quote_view(db: Database, quotes: list[RepairQuote]) -> QuoteView:
         if work
         else None,
         minutes_remaining=max(0, proposed - performed(db, quote)),
-        payment=payment_state(db, work, total),
+        payment=payment_state(db, quote, work, total),
         order_id=work.order_id if work else None,
         work_booking_id=work.id if work else None,
         work_revision=work.revision if work else None,
@@ -368,6 +375,7 @@ def staff_quote_view(
             held_parts([row for row in rows if row.version == view.version])
         ),
         consumed_parts=quantities(consumed_parts(rows)),
+        payment_untracked=quotes[0].payment_untracked and view.total_vnd > 0,
     )
 
 

@@ -223,6 +223,7 @@ def unpaid_repair_until(db: Database, user: User) -> datetime | None:
         .where(
             Booking.reason == "finished",
             Booking.order_id.is_(None),
+            ~RepairQuote.payment_untracked,
             RepairLine.scope["amount_vnd"].as_integer() > 0,
         )
     )
