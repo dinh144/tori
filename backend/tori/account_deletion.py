@@ -719,6 +719,7 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
         .values(conversation=func.gen_random_uuid())
     )
     db.execute(delete(AssistantExchange).where(AssistantExchange.guest_id.in_(guests)))
+    db.execute(delete(KnowledgeGap).where(KnowledgeGap.guest_id.in_(guests)))
 
     # What it says about the goods stays public, without the name.
     db.execute(

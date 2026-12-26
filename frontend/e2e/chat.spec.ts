@@ -45,7 +45,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(panel.getByText("Đã thêm vào giỏ.")).toBeVisible();
     expect(confirmed).toEqual({ confirmed: true });
     await panel.getByRole("button", { name: "Chưa hữu ích" }).press("Enter");
-    await expect(panel.getByText("Cửa hàng sẽ xem lại câu này.")).toBeVisible();
+    await expect(panel.getByText("Cảm ơn bạn đã đánh giá.")).toBeVisible();
     expect(vote).toEqual({ helpful: false });
 
     // The talk goes on over the next page, and an answer does not stop for it.

@@ -131,6 +131,8 @@ def rated(db: Session, owner: Owner, turn_id: UUID, helpful: bool) -> None:
             )
         )
         return
+    if not owner.lock(db):  # An account that is being deleted leaves nothing new.
+        return
     said = list(
         db.scalars(
             select(AssistantExchange)
