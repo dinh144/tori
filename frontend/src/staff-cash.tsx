@@ -146,7 +146,7 @@ export function StaffCash({ locale, path, order, missed, reload }: { locale: Loc
       <Button type="button" disabled={busy || checkBike && !oldBikeChecked} onClick={() => ask({ action, body: { action: "collect", amount_minor: cash.amount_minor, ...(reference.trim() && { reference: reference.trim() }), ...(checkBike && { trade_in_confirmed: true }) }, label: received,
       title: vi ? `Đã nhận đủ ${amount} tiền mặt?` : `Is the full ${amount} in cash received?`,
       text: pickup ? vi ? "Đơn được ghi là đã trả tiền và khách đã nhận hàng. Không sửa lại được." : "The order is recorded as paid and collected. This cannot be undone." : vi ? "Đơn được ghi là đã trả tiền và kiện hàng được ghi là đã giao. Không sửa lại được." : "The order is recorded as paid and the parcel as delivered. This cannot be undone.",
-      done: vi ? `Đã thu ${amount} tiền mặt.` : `${amount} received in cash.` })}>{received}</Button></div>}
+      done: vi ? `Đã thu ${amount} tiền mặt.` : `${amount} received in cash.` })}>{vi ? `Thu ${amount} tiền mặt` : `Collect ${amount} in cash`}</Button></div>}
     {(atCounter || atDoor || back) && <form key={`${parcel?.status} ${parcel?.cash_delivery_attempts}`} className="staff-actions" onSubmit={submit}>
       {back && <Label>{vi ? "Tình trạng hàng" : "Condition of the items"}<NativeSelect name="condition" required defaultValue="">
         <NativeSelectOption value="" disabled>{vi ? "Chọn một mục" : "Choose an option"}</NativeSelectOption>

@@ -4,10 +4,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import and_, case, delete, func, select, text
+from sqlalchemy import and_, case, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from tori.accents import fold, folded
 from tori.account_security import require_recent_sign_in
 from tori.admin_audit import audit_change
 from tori.availability import sellable_quantity, sellable_variant
@@ -19,6 +20,8 @@ from tori.models import (
     DeskRoleChange,
     DeskStockMovement,
     Inventory,
+    Order,
+    OrderClaim,
     Payment,
     Product,
     ProductTranslation,
@@ -297,16 +300,26 @@ def users(
     response: Response,
     db: Database,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    q: Annotated[str, Query(max_length=320)] = "",
 ) -> list[DeskUser]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         staff_user(request, db, admin_only=True)
-        return [
-            user_view(row)
-            for row in db.scalars(
-                select(User).order_by(User.email, User.id).offset(offset).limit(25)
+        query = select(User).order_by(User.email, User.id).offset(offset).limit(25)
+        if term := q.strip():
+            # An account has no name of its own; its orders hold the customer's.
+            name = folded(Order.snapshot["contact"]["name"].astext)
+            named = select(Order.id).where(name.contains(fold(term), autoescape=True))
+            query = query.where(
+                or_(
+                    User.email.icontains(term, autoescape=True),
+                    named.where(Order.principal == User.id).exists(),
+                    named.join(OrderClaim)
+                    .where(OrderClaim.user_id == User.id)
+                    .exists(),
+                )
             )
-        ]
+        return [user_view(row) for row in db.scalars(query)]
 
 
 class RoleEdit(BaseModel):

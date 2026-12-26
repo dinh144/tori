@@ -35,7 +35,7 @@ from tori.models import (
     Variant,
 )
 from tori.orders import lock_inventory, lock_variants
-from tori.rates import Moment, database_time
+from tori.rates import Moment, database_time, local_time
 from tori.workshop import day_key, fits, lock_days, minutes
 
 router = APIRouter()
@@ -361,6 +361,36 @@ def move_parts(
         )
 
 
+def check_report(
+    quote: RepairQuote,
+    work: Booking,
+    report: WorkReport,
+    not_held: Counter[tuple[int, str]],
+    began: datetime,
+    now: datetime,
+) -> None:
+    """Work may start early: the bike is here and the parts are held once the customer agrees."""
+    worked = report.minutes_worked
+    quoted = int(work.policy["quoted_minutes"])
+    # Approval is needed for any work, so no minute can lie before it.
+    since = min(quote.decided_at or work.starts_at, work.starts_at)
+    if not_held:
+        raise conflict("repair_work_parts_not_held")
+    if not worked and (report.finished or report.used_parts):
+        raise conflict("repair_work_minutes_missing")
+    if not worked and now < work.starts_at:
+        raise conflict("repair_work_not_begun", allowed_from=work.starts_at.isoformat())
+    if worked > quoted:
+        raise conflict("repair_work_over_quote", minutes=quoted)
+    if began < since:
+        raise conflict(
+            "repair_work_over_clock",
+            minutes=int((now - since).total_seconds() // 60),
+            since=since.isoformat(),
+            allowed_from=(since + timedelta(minutes=worked)).isoformat(),
+        )
+
+
 def release_work(
     db: Database,
     booking: Booking,
@@ -371,22 +401,20 @@ def release_work(
 ) -> None:
     held = held_parts(movements(db, booking, quote.version))
     stock = lock_inventory(db, {variant for variant, _ in held})
-    lock_days(db, {(work.store_id, work.day)})
+    worked = report.minutes_worked if report else 0
+    began = database_time(db) - timedelta(minutes=worked)
+    began_day = began.astimezone(local_time).date()
+    lock_days(
+        db,
+        {(work.store_id, work.day)}
+        | ({(work.store_id, began_day)} if worked else set()),
+    )
     now = database_time(db)
     if report is None and now >= work.starts_at:
         raise conflict("repair_work_report_required")
-    worked = report.minutes_worked if report else 0
     used = part_counts(report.used_parts) if report else Counter()
-    end = work.starts_at + timedelta(minutes=worked)
-    if report and (
-        now < work.starts_at
-        or end > min(now, work.ends_at)
-        or worked > int(work.policy["quoted_minutes"])
-        or used - held
-        or (used and not worked)
-        or (report.finished and not worked)
-    ):
-        raise conflict("repair_work_invalid")
+    if report:
+        check_report(quote, work, report, used - held, began, now)
     move_parts(
         db,
         booking,
@@ -399,7 +427,10 @@ def release_work(
         stock=stock,
     )
     if worked:
-        work.ends_at = end
+        if began < work.starts_at:
+            # Done early: the bench was busy then, and the planned slot is free again.
+            work.starts_at, work.day = began, began_day
+        work.ends_at = work.starts_at + timedelta(minutes=worked)
         work.state = "completed"
         work.completed_at = now
     else:
@@ -462,28 +493,33 @@ def issue_quote(
 
 def read_quote(
     booking_id: UUID, request: Request, response: Response, db: Database, *, staff: bool
-) -> QuoteView:
+) -> QuoteView | None:
+    """The newest quote; most visits have none, which is no error."""
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(request, db) if staff else None
         booking = assessment_access(db, booking_id, request, staff=staff)
         if actor:
             require_store(actor, booking.store_id)
-            return staff_quote_view(db, booking, history(db, booking))
-        return quote_view(db, history(db, booking))
+        quotes = history(db, booking)
+        if not quotes:
+            return None
+        if actor:
+            return staff_quote_view(db, booking, quotes)
+        return quote_view(db, quotes)
 
 
 @router.get("/bookings/{booking_id}/quote")
 def get_quote(
     booking_id: UUID, request: Request, response: Response, db: Database
-) -> QuoteView:
+) -> QuoteView | None:
     return read_quote(booking_id, request, response, db, staff=False)
 
 
-@router.get("/admin/bookings/{booking_id}/quote", response_model=StaffQuoteView)
+@router.get("/admin/bookings/{booking_id}/quote", response_model=StaffQuoteView | None)
 def get_staff_quote(
     booking_id: UUID, request: Request, response: Response, db: Database
-) -> QuoteView:
+) -> QuoteView | None:
     return read_quote(booking_id, request, response, db, staff=True)
 
 

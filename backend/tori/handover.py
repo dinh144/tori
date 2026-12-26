@@ -70,7 +70,7 @@ from tori.models import (
     removed,
 )
 from tori.order_access import customer, mutation
-from tori.rates import database_time
+from tori.rates import database_time, local_time
 from tori.spec_fit import specification_fit
 from tori.workshop import service_names
 
@@ -369,12 +369,6 @@ def append(
             )
             if not actual or (actual.size is None) != (line.size is None):
                 raise missing()
-            # The frame that went back is no longer this customer's.
-            db.execute(
-                update(FrameSerial)
-                .where(FrameSerial.unit_id == unit.id, FrameSerial.holds)
-                .values(holds=False)
-            )
             facts.update(
                 revision=actual.revision,
                 lot=data.substitute_lot,
@@ -384,6 +378,21 @@ def append(
                 consent_reference=removed
                 if order.request_digest == removed
                 else data.consent_reference,
+            )
+        latest = db.get(HandoverEvent, data.previous)
+        if (
+            latest is not None
+            and (latest.unit_id, latest.facts) == (unit.id, facts)
+            and latest.recorded_at.astimezone(local_time).date()
+            == database_time(db).astimezone(local_time).date()
+        ):
+            return {"id": latest.id}  # A second press on the same day adds nothing.
+        if any(substitution):
+            # The frame that went back is no longer this customer's.
+            db.execute(
+                update(FrameSerial)
+                .where(FrameSerial.unit_id == unit.id, FrameSerial.holds)
+                .values(holds=False)
             )
         event = HandoverEvent(
             bike_unit_id=bike.id,

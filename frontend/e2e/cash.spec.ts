@@ -231,7 +231,7 @@ test("the desk takes the cash of a pickup once, and only at its own store", asyn
   await staff.goto(`/admin/orders/${id}`);
   const panel = staff.getByRole("region", { name: "Tiền mặt" });
   const amount = (await panel.getByText(/Chưa thanh toán · Cần thu/).textContent())!.match(/[\d.]+\s₫/)![0];
-  const take = panel.getByRole("button", { name: `Đã thu ${amount}` });
+  const take = panel.getByRole("button", { name: `Thu ${amount} tiền mặt` });
   const sent: string[] = [];
   await staff.route("**/cash/pickup", async (route) => {
     sent.push(route.request().headers()["idempotency-key"]);
@@ -286,7 +286,7 @@ test("a delivered cash order is paid at the door", async ({ page, browser, isMob
   await missed.getByRole("button", { name: "Không gặp khách" }).click();
   await expect(staff.getByText(/Còn giao thêm một lần nữa/)).toBeVisible();
   await accessible(staff, "desk-cash-missed");
-  await panel.getByRole("button", { name: /^Đã thu/ }).click();
+  await panel.getByRole("button", { name: /^Thu / }).click();
   const question = staff.getByRole("alertdialog", { name: /Đã nhận đủ .* tiền mặt\?/ });
   await expect(question).toContainText("kiện hàng được ghi là đã giao");
   await question.getByRole("button", { name: /^Đã thu/ }).click();
@@ -342,7 +342,7 @@ test("a simulated ride of a cash order ends with the cash at the door", async ({
   await expect(deskRide.getByText("Lần giao thứ 2")).toBeVisible();
   await toTheDoor();
 
-  await panel.getByRole("button", { name: `Đã thu ${amount}` }).click();
+  await panel.getByRole("button", { name: `Thu ${amount} tiền mặt` }).click();
   await staff.getByRole("alertdialog").getByRole("button", { name: `Đã thu ${amount}` }).click();
   await expect(panel.getByText(`Đã thu ${amount} tiền mặt.`)).toBeFocused();
   await expect(deskRide.getByText(/Cần thu/)).toHaveCount(0);
@@ -433,7 +433,7 @@ for (const locale of ["vi", "en"] as const) {
     for (const [status, code] of [[409, "cash_deadline_passed"], [409, "cash_amount_mismatch"], [409, "pickup_not_ready"], [409, "cash_method_mismatch"], [409, "goods_needed_by_booking"],
       [409, "fit_withdrawal_unresolved"], [409, "idempotency_conflict"], [404, "fulfilment_not_found"], [401, "session_required"], [503, "database_unavailable"]] as const) {
       answer = { status, code };
-      await panel.getByRole("button", { name: vi ? `Đã thu ${amount}` : `Received ${amount}` }).click();
+      await panel.getByRole("button", { name: vi ? `Thu ${amount} tiền mặt` : `Collect ${amount} in cash` }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: vi ? /^Đã thu/ : /^Received/ }).click();
       const alert = panel.getByRole("alert");
       await expect(alert).toBeFocused();

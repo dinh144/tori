@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, SerializeAsAny
 from sqlalchemy import DateTime, cast, select, tuple_
 from sqlalchemy.orm import Session
 
@@ -245,6 +245,12 @@ class CsvError(BaseModel):
     code: str
 
 
+class ColumnsError(CsvError):
+    code: str = "invalid_columns"
+    expected: tuple[str, ...]
+    missing: list[str]
+
+
 class Change(BaseModel):
     row: int
     sku: str
@@ -257,7 +263,7 @@ class Change(BaseModel):
 class Review(BaseModel):
     rows: int
     changes: list[Change]
-    errors: list[CsvError]
+    errors: list[SerializeAsAny[CsvError]]
     fingerprint: str | None
 
 
@@ -300,7 +306,9 @@ def parse_csv(raw: bytes, kind: Import) -> tuple[list[InputRow], list[CsvError],
             len(candidate) == len(columns) and set(candidate) == set(columns)
             for candidate in allowed
         ):
-            return [], [CsvError(row=1, code="invalid_columns")], 0
+            expected = min(allowed, key=lambda names: len({*names} ^ {*columns}))
+            missing = [name for name in expected if name not in columns]
+            return [], [ColumnsError(row=1, expected=expected, missing=missing)], 0
         while True:
             line = reader.line_num + 1
             values = next(reader, None)

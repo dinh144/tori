@@ -2,8 +2,8 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 for (const [locale, title, link, words] of [
-  ["vi", "Câu hỏi thường gặp", "Câu hỏi thường gặp", ["99.999.999", "hết ngày thứ 7", "đặt cọc 10%", "30 ngày"]],
-  ["en", "Frequently asked questions", "FAQ", ["99,999,999", "end of day 7", "10% deposit", "30 days"]],
+  ["vi", "Câu hỏi thường gặp", "Câu hỏi thường gặp", ["99.999.999", "hết ngày thứ 7", "đặt cọc 10%", "Trả qua mạng", "Khi cửa hàng bật trả tiền mặt và bạn chọn cách này", "không cần đặt cọc", "30 ngày"]],
+  ["en", "Frequently asked questions", "FAQ", ["99,999,999", "end of day 7", "10% deposit", "To pay online", "When the shop accepts cash and you choose it", "without a deposit", "30 days"]],
 ] as const) test(`the footer leads to the common questions, and each answer to its page (${locale})`, async ({ page }) => {
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
   await page.emulateMedia({ reducedMotion: "reduce" });

@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { Label } from "./components/ui/label";
 import type { Locale } from "./api";
 import { statusLabel } from "./staff-status";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -28,12 +30,13 @@ function useMutation(locale: Locale) {
       saved(locale === "vi" ? "Đã lưu." : "Saved.");
       setSaves((value) => value + 1);
     } catch (error) {
-      // Only granting a desk role answers with these two codes.
+      // Only granting a desk role answers with the two sign-in codes, and only a stock change with the stock ones.
       const code = error instanceof RequestError ? error.code : undefined;
       setError(code === "recent_sign_in_required"
         ? (locale === "vi" ? "Chưa lưu: bước này cần đăng nhập bằng mật khẩu trong 15 phút gần đây. Hãy đăng xuất, đăng nhập lại bằng mật khẩu rồi lưu." : "Not saved: this step needs a password sign-in from the last 15 minutes. Sign out, sign in again with your password, then save.")
         : code === "password_not_set"
         ? (locale === "vi" ? "Chưa lưu: bước này cần mật khẩu, mà tài khoản của bạn chỉ đăng nhập bằng Google hoặc Facebook. Hãy vào cửa hàng, mở Tài khoản, chọn Bảo mật và dữ liệu để đặt mật khẩu, đăng nhập lại bằng mật khẩu rồi lưu." : "Not saved: this step needs a password, and your account only signs in with Google or Facebook. In the shop, open Account, then Security and data, and set a password. Sign in again with it, then save.")
+        : code && code in stockRefusals ? stockRefusals[code][locale]
         : (locale === "vi" ? "Không xác nhận được thay đổi. Dữ liệu đang được tải lại." : "Could not confirm the change. Refreshing data."));
     } finally {
       setVersion((value) => value + 1);
@@ -43,6 +46,12 @@ function useMutation(locale: Locale) {
   // Another store or day is another form: the last error is not about it.
   return { busy, error, version, saves, save, forget: () => setError("") };
 }
+
+const stockRefusals: Record<string, { vi: string; en: string }> = {
+  stock_changed: { vi: "Chưa lưu: số lượng của lô này không còn như lúc bạn mở trang, có thể đồng nghiệp vừa ghi nhận. Hãy xem số mới trong danh sách rồi nhập lại nếu vẫn cần.", en: "Not saved: the count of this lot is no longer the one you saw, a colleague may have just recorded a change. Check the new count in the list, then enter yours again if it is still needed." },
+  stock_outside_bounds: { vi: "Chưa lưu: không thể bớt nhiều hơn số còn bán được. Hàng đang giữ cho khách phải ở lại kho. Hãy nhập số nhỏ hơn.", en: "Not saved: you cannot take away more than is free to sell. Items held for customers must stay in stock. Enter a smaller number." },
+  invalid_stock_delta: { vi: "Chưa lưu: nhập hàng cần số lớn hơn 0. Muốn bớt hàng, hãy chọn “Điều chỉnh” và nhập số âm.", en: "Not saved: receiving goods needs a number above 0. To take goods away, choose “Adjust” and enter a negative number." },
+};
 
 export function StaffStock({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
@@ -111,12 +120,18 @@ function UserRole({ row, stores, email, locale, mutation }: { row: User; stores:
 export function StaffUsers({ locale, email }: { locale: Locale; email: string }) {
   const vi = locale === "vi";
   const [offset, setOffset] = useState(0);
+  const [q, setQ] = useState("");
   const mutation = useMutation(locale);
   const stores = useAdminData<Store[]>("/admin/desk-stores");
-  const users = useAdminData<User[]>(`/admin/users?offset=${offset}&v=${mutation.version}`);
+  const users = useAdminData<User[]>(`/admin/users?offset=${offset}${q && `&q=${encodeURIComponent(q)}`}&v=${mutation.version}`);
   return <><h1>{vi ? "Người dùng và vai trò" : "Users and roles"}</h1>
+    <form className="staff-actions" role="search" onSubmit={(event) => { event.preventDefault(); setQ(String(new FormData(event.currentTarget).get("q")).trim()); setOffset(0); }}>
+      <Label className="grow">{vi ? "Tìm theo email hoặc tên trên đơn hàng" : "Search by email or by the name on an order"}<Input type="search" name="q" maxLength={320} /></Label>
+      <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
+    </form>
     {!stores.data || !users.data ? <LoadStatus locale={locale} error={stores.error || users.error} /> : <div className="staff-panels">
       {users.data.map((row) => <UserRole key={`${row.id}:${row.role}:${row.store_id}:${mutation.saves}`} row={row} stores={stores.data!} locale={locale} email={email} mutation={{ ...mutation, busy: mutation.busy || users.refreshing }} />)}
+      {!users.data.length && <p>{vi ? "Không tìm thấy người dùng." : "No users found."}</p>}
       <PageButtons locale={locale} offset={offset} go={setOffset} size={25} more={users.data.length === 25} />
     </div>}
   </>;

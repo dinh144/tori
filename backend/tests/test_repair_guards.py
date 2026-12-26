@@ -156,24 +156,40 @@ def bench(checkout_data: Data) -> Iterator[Bench]:
 
 
 @pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_a_visit_without_a_quote_answers_null_and_no_error(bench: Bench) -> None:
+    path = f"bookings/{bench.booking}/quote"
+    for client, address in (
+        (bench.guest, f"/api/{path}"),
+        (bench.staff, f"/api/admin/{path}"),
+    ):
+        answer = client.get(address)
+        assert (answer.status_code, answer.json()) == (200, None)
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
 def test_a_work_report_fits_the_clock_the_quote_and_the_held_parts(
     bench: Bench,
 ) -> None:
     lines = labour(60), fitted(bench.part, bench.pin)
     assert bench.accept(*lines) == (200, "")
     assert bench.stock() == (1, 1)
-    invalid = (409, "repair_work_invalid")
-    assert bench.report(0) == invalid  # the work has not begun
+    assert bench.report(0) == (409, "repair_work_not_begun")  # the work has not begun
     bench.began(timedelta(minutes=30))
-    assert bench.report(45) == invalid  # longer than since the start
+    assert bench.report(45) == (
+        409,
+        "repair_work_over_clock",
+    )  # longer than since the start
     bench.began(timedelta(hours=3))
-    assert bench.report(75) == invalid
+    assert bench.report(75) == (409, "repair_work_over_quote")
     more = {**bench.part, "quantity": 2}
-    assert bench.report(25, used_parts=[more]) == invalid
+    assert bench.report(25, used_parts=[more]) == (409, "repair_work_parts_not_held")
     other = {**bench.part, "lot": "replacement"}
-    assert bench.report(25, used_parts=[other]) == invalid
-    assert bench.report(0, used_parts=[bench.part]) == invalid
-    assert bench.report(0, finished=True) == invalid
+    assert bench.report(25, used_parts=[other]) == (409, "repair_work_parts_not_held")
+    assert bench.report(0, used_parts=[bench.part]) == (
+        409,
+        "repair_work_minutes_missing",
+    )
+    assert bench.report(0, finished=True) == (409, "repair_work_minutes_missing")
     # Nothing that was refused moved a part.
     assert (bench.stock(), bench.stock("replacement")) == ((1, 1), (3, 0))
 
@@ -182,13 +198,52 @@ def test_a_work_report_fits_the_clock_the_quote_and_the_held_parts(
     # 35 minutes are left. They take a slot of 45, but only 35 were agreed.
     assert bench.accept(*lines) == (200, "")
     bench.began(timedelta(hours=1))
-    assert bench.report(40) == invalid
+    assert bench.report(40) == (409, "repair_work_over_quote")
     assert bench.report(35, finished=True) == (200, "")
     late = bench.staff.post(
         f"/api/admin/bookings/{bench.booking}/quotes",
         json={"previous_version": 2, "reason": "More", "lines": [labour(90)]},
     )
     assert (late.status_code, code(late)) == (409, "repair_work_finished")
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_work_done_before_the_planned_hour_is_saved_and_frees_the_planned_slot(
+    bench: Bench,
+) -> None:
+    assert bench.accept(labour(60), fitted(bench.part, bench.pin)) == (200, "")
+    with Session(database_engine()) as db:
+        quote = db.get_one(RepairQuote, (UUID(bench.booking), 1))
+        assert quote.work_booking_id is not None and quote.decided_at is not None
+        work_id, approved = quote.work_booking_id, quote.decided_at
+        planned = db.get_one(Booking, work_id).starts_at
+        assert approved < planned
+    # No minute may lie before the approval; the refusal names the time that is allowed.
+    refused = bench.staff.post(
+        f"/api/admin/bookings/{bench.booking}/repair-work",
+        json={"version": 1, "minutes_worked": 25, "used_parts": [], "finished": True},
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        {
+            "code": "repair_work_over_clock",
+            "minutes": 0,
+            "since": approved.isoformat(),
+            "allowed_from": (approved + timedelta(minutes=25)).isoformat(),
+        },
+    )
+    with Session(database_engine()) as db, db.begin():
+        quote = db.get_one(RepairQuote, (UUID(bench.booking), 1))
+        quote.decided_at = approved - timedelta(minutes=30)
+    done = bench.report(25, used_parts=[bench.part], finished=True)
+    assert (done, bench.stock()) == ((200, ""), (0, 0))
+    with Session(database_engine()) as db:
+        work = db.get_one(Booking, work_id)
+        assert (work.state, work.reason) == ("completed", "finished")
+        assert work.completed_at is not None
+        assert work.ends_at - work.starts_at == timedelta(minutes=25)
+        assert work.ends_at <= work.completed_at < planned
+        assert work.day == work.starts_at.astimezone(local_time).date()
 
 
 @pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)

@@ -1,11 +1,23 @@
 import re
+from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import Subquery, Text, cast, func, or_, select, union_all
+from sqlalchemy import (
+    DateTime,
+    Select,
+    Text,
+    and_,
+    cast,
+    false,
+    func,
+    or_,
+    select,
+    true,
+)
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -17,12 +29,15 @@ from tori.fulfilment import (
     BookingView,
     CashRefundView,
     ExchangeView,
+    PaymentStatus,
     RefundView,
     ReturnUnitView,
     ShipmentView,
     TransferView,
     cancelled_orders,
     counter_sale,
+    customer_payment_status,
+    order_cancelled,
     pickup_announced,
     require_announceable,
     require_store,
@@ -38,6 +53,7 @@ from tori.handover import (
 from tori.models import (
     Appointment,
     Booking,
+    HandoverEvent,
     Order,
     OrderLine,
     OrderUnit,
@@ -46,10 +62,12 @@ from tori.models import (
     Refund,
     RefundUnit,
     ReturnClaim,
+    Service,
     Shipment,
     TillShift,
     TradeIn,
     Transfer,
+    User,
     WorkshopDay,
 )
 from tori.orders import CashPaymentView, cash_view
@@ -63,38 +81,43 @@ router = APIRouter(prefix="/admin")
 router.include_router(pickup_queue_router)
 
 
-def payment_reviews(store_id: int | None) -> Subquery:
-    """Every reason, or for a store those of the payment and of the refunds it sees."""
-    refunds = select(
-        Refund.order_id, func.coalesce(Refund.review_reason, Refund.status)
-    ).where(Refund.status.in_(("blocked", "needs_review")))
+def scoped_refunds(
+    db: Session, order_ids: list[UUID], store_id: int | None
+) -> dict[UUID, list[Refund]]:
+    """Every refund of these orders, or for a store those it sees."""
+    query = select(Refund).where(Refund.order_id.in_(order_ids)).order_by(Refund.id)
     if store_id is not None:
-        refunds = (
-            refunds.outerjoin(RefundUnit, RefundUnit.refund_id == Refund.id)
+        query = (
+            query.outerjoin(RefundUnit, RefundUnit.refund_id == Refund.id)
             .outerjoin(OrderUnit, OrderUnit.id == RefundUnit.unit_id)
             .where(refund_scope(store_id))
         )
-    return union_all(
-        select(
-            Payment.order_id.label("order_id"), Payment.review_reason.label("reason")
-        ).where(Payment.review_reason.is_not(None)),
-        refunds,
-    ).subquery()
+    refunds = defaultdict[UUID, list[Refund]](list)
+    for refund in db.scalars(query).unique():
+        refunds[refund.order_id].append(refund)
+    return refunds
 
 
-def review_reasons(
-    db: Session, order_ids: list[UUID], store_id: int | None
-) -> dict[UUID, list[str]]:
-    reasons: dict[UUID, list[str]] = {order_id: [] for order_id in order_ids}
-    reviews = payment_reviews(store_id)
-    for order_id, reason in db.execute(
-        select(reviews)
-        .where(reviews.c.order_id.in_(order_ids))
-        .distinct()
-        .order_by(reviews.c.reason)
-    ):
-        reasons[order_id].append(reason)
-    return reasons
+def review_reasons(payment: Payment | None, refunds: list[Refund]) -> list[str]:
+    reasons = {
+        refund.review_reason or refund.status
+        for refund in refunds
+        if refund.status in ("blocked", "needs_review")
+    }
+    if payment is not None and payment.review_reason is not None:
+        reasons.add(payment.review_reason)
+    return sorted(reasons)
+
+
+class HandoverCheck(BaseModel):
+    id: int
+    recorded_at: datetime
+    recorded_by: str
+    bike_unit_id: UUID
+    kind: str
+    sku: str
+    position: str | None
+    service: str | None
 
 
 class DeskOrderSummary(BaseModel):
@@ -112,6 +135,16 @@ class DeskOrderRow(DeskOrderSummary):
     currency: str
     # Order values add up to revenue, which only administrators can see.
     total_minor: int | None
+    # What a store sees here is only its own part of the order.
+    name_en: str | None
+    name_vi: str | None
+    item_count: int
+    fulfilment: str | None
+    payment_status: PaymentStatus | Literal["refund_due"]
+
+
+class PaymentReviews(BaseModel):
+    count: int
 
 
 class DeskUnit(BaseModel):
@@ -196,6 +229,7 @@ class DeskOrder(DeskOrderSummary):
     refunds: list[RefundView]
     shipments: list[ShipmentView]
     transfers: list[TransferView]
+    checks: list[HandoverCheck]
     units: list[DeskUnit]
     pickup: DeskPickup | None
     trade_in: DeskTradeIn | None
@@ -294,6 +328,44 @@ def refund_scope(store_id: int) -> ColumnElement[bool]:
     return or_(whole, unit_scope(store_id), Refund.booking_id.in_(visits))
 
 
+def to_check(store_id: int | None) -> ColumnElement[bool]:
+    """Orders with a payment review on their row, for a query that joins the payment."""
+    held = select(Refund.order_id).where(Refund.status.in_(("blocked", "needs_review")))
+    if store_id is not None:
+        held = (
+            held.outerjoin(RefundUnit, RefundUnit.refund_id == Refund.id)
+            .outerjoin(OrderUnit, OrderUnit.id == RefundUnit.unit_id)
+            .where(refund_scope(store_id))
+        )
+    return or_(Payment.review_reason.is_not(None), Order.id.in_(held))
+
+
+def store_part_refunded(store_id: int) -> ColumnElement[bool]:
+    """Whether all that the customer paid for this store's part of the order is back."""
+
+    def total(query: Select[int]) -> ColumnElement[int]:
+        return func.coalesce(query.scalar_subquery(), 0)
+
+    units = and_(OrderLine.order_id == Order.id, unit_scope(store_id))
+    visits = and_(Booking.order_id == Order.id, Booking.store_id == store_id)
+    sold = total(
+        select(func.sum(OrderUnit.net_minor)).join(OrderLine).where(units)
+    ) + total(select(func.sum(Booking.net_minor)).where(visits))
+    back = total(
+        select(func.sum(func.coalesce(RefundUnit.amount_minor, OrderUnit.net_minor)))
+        .select_from(RefundUnit)
+        .join(Refund, Refund.id == RefundUnit.refund_id)
+        .join(OrderUnit, OrderUnit.id == RefundUnit.unit_id)
+        .join(OrderLine)
+        .where(units, Refund.status == "succeeded")
+    ) + total(
+        select(func.sum(Refund.amount_minor))
+        .join(Booking, Booking.id == Refund.booking_id)
+        .where(visits, Refund.status == "succeeded")
+    )
+    return back >= sold
+
+
 def store_refunds(
     db: Session, order_id: UUID, store_id: int | None
 ) -> list[RefundView]:
@@ -317,6 +389,49 @@ def store_refunds(
         )
         for refund, count, own in db.execute(query)
     ]
+
+
+def order_goods(
+    db: Session, order_ids: list[UUID], store_id: int | None
+) -> dict[UUID, tuple[str | None, str | None, int]]:
+    """English and Vietnamese name of the first item, and how many items there are.
+
+    A store counts only its own items. The visits stand in for an order without items.
+    """
+    lines = (
+        select(OrderLine, func.count(OrderUnit.id).label("count"))
+        .join(OrderUnit, OrderUnit.line_id == OrderLine.id)
+        .where(OrderLine.order_id.in_(order_ids))
+        .group_by(OrderLine.id)
+    )
+    visit = Booking.order_id == Order.id
+    if store_id is not None:
+        lines = lines.where(unit_scope(store_id))
+        visit = and_(visit, Booking.store_id == store_id)
+    line = lines.subquery()
+    goods: dict[UUID, tuple[str | None, str | None, int]] = {}
+    for order_id, name, count, booking, service in db.execute(
+        select(Order.id, line.c.name, line.c.count, Booking, Service)
+        .outerjoin(line, line.c.order_id == Order.id)
+        .outerjoin(Booking, and_(visit, line.c.id.is_(None)))
+        .outerjoin(Service, Service.code == Booking.service_code)
+        .where(Order.id.in_(order_ids))
+        # The same first item as on the customer's list: a bike, then the dearest.
+        .order_by(
+            line.c.size.is_(None),
+            line.c.unit_minor.desc(),
+            line.c.id,
+            Booking.starts_at,
+            Booking.id,
+        )
+    ):
+        names = {"name_en": name, "name_vi": name}
+        if booking is not None:
+            names = service_names(db, booking, {service.code: service})
+            count = 1
+        first = goods.get(order_id, (names["name_en"], names["name_vi"], 0))
+        goods[order_id] = (first[0], first[1], first[2] + (count or 0))
+    return goods
 
 
 def order_match(term: str) -> ColumnElement[bool]:
@@ -347,7 +462,8 @@ def orders(
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     q: Annotated[str, Query(max_length=320)] = "",
-    state: Literal["pending", "checking", "kept", "closed"] | None = None,
+    state: Literal["pending", "checking", "kept", "closed", "payment_review"]
+    | None = None,
     store_id: Annotated[int | None, Query(gt=0, le=2_147_483_647)] = None,
 ) -> list[DeskOrderRow]:
     response.headers["Cache-Control"] = "no-store"
@@ -364,41 +480,99 @@ def orders(
             Order.snapshot["reserved_at"].astext,
             Order.currency,
             Order.total_minor,
-        )
+            Order.snapshot["quote", "fulfilment"].astext,
+            order_cancelled(),
+            Payment,
+            false() if actor.store_id is None else store_part_refunded(actor.store_id),
+        ).outerjoin(Payment, Payment.order_id == Order.id)
         if actor.store_id is not None:
             query = query.where(order_scope(actor.store_id))
         elif store_id is not None:
             query = query.where(order_scope(store_id))
-        if state is not None:
+        if state == "payment_review":
+            query = query.where(to_check(actor.store_id))
+        elif state is not None:
             query = query.where(Order.state == state)
         if term := q.strip():
             query = query.where(order_match(term))
-        reviews = payment_reviews(actor.store_id)
         rows = db.execute(
             query.order_by(
-                Order.id.in_(select(reviews.c.order_id)).desc(),
-                Order.deadline.desc(),
+                cast(Order.snapshot["reserved_at"].astext, DateTime(timezone=True))
+                .desc()
+                .nulls_last(),
                 Order.id,
             )
             .offset(offset)
             .limit(limit)
         ).all()
-        reasons = review_reasons(db, [row.id for row in rows], actor.store_id)
-        cancelled = cancelled_orders(db, list(reasons))
+        ids = [row[0] for row in rows]
+        refunds = scoped_refunds(db, ids, actor.store_id)
+        goods = order_goods(db, ids, actor.store_id)
+        statuses = {
+            order_id: customer_payment_status(state, total, payment, refunds[order_id])
+            for order_id, state, _, _, _, total, _, _, payment, _ in rows
+        }
         return [
             DeskOrderRow(
                 id=order_id,
                 state=state,
-                cancelled=order_id in cancelled,
-                payment_reviews=reasons[order_id],
+                cancelled=cancelled,
+                payment_reviews=review_reasons(payment, refunds[order_id]),
                 demo=is_demo_activity(email or ""),
                 customer_name=name,
                 placed_at=placed_at,
                 currency=currency,
                 total_minor=total if actor.role == "admin" else None,
+                name_en=goods[order_id][0],
+                name_vi=goods[order_id][1],
+                item_count=goods[order_id][2],
+                fulfilment=fulfilment,
+                payment_status="refund_due"
+                if any(refund.status != "succeeded" for refund in refunds[order_id])
+                # The rest of the money is for items of other stores.
+                else "refunded"
+                if part_refunded and statuses[order_id] == "partly_refunded"
+                else statuses[order_id],
             )
-            for order_id, state, name, email, placed_at, currency, total in rows
+            for (
+                order_id,
+                state,
+                name,
+                email,
+                placed_at,
+                currency,
+                total,
+                fulfilment,
+                cancelled,
+                payment,
+                part_refunded,
+            ) in rows
         ]
+
+
+@router.get("/payment-reviews")
+def payment_reviews(
+    request: Request,
+    response: Response,
+    db: Database,
+    store_id: Annotated[int | None, Query(gt=0, le=2_147_483_647)] = None,
+) -> PaymentReviews:
+    """How many orders the list shows under state=payment_review."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db)
+        if store_id is not None:
+            require_store(actor, store_id)
+        query = (
+            select(func.count())
+            .select_from(Order)
+            .outerjoin(Payment, Payment.order_id == Order.id)
+            .where(to_check(actor.store_id))
+        )
+        scope = actor.store_id if actor.store_id is not None else store_id
+        if scope is not None:
+            query = query.where(order_scope(scope))
+        return PaymentReviews(count=db.scalar(query) or 0)
 
 
 @router.get("/orders/{order_id}")
@@ -443,7 +617,8 @@ def order_detail(
         appointment = db.execute(pickup).one_or_none()
         credit = db.scalar(trade_in)
         received = old_bike_order(db, credit) if credit is not None else None
-        cash = cash_view(order, db.get(Payment, order.id))
+        payment = db.get(Payment, order.id)
+        cash = cash_view(order, payment)
         now = database_time(db)
         visits = (
             db.scalars(
@@ -463,7 +638,9 @@ def order_detail(
             id=order.id,
             state=order.state,
             cancelled=order.id in cancelled_orders(db, [order.id]),
-            payment_reviews=review_reasons(db, [order.id], store_id)[order.id],
+            payment_reviews=review_reasons(
+                payment, scoped_refunds(db, [order.id], store_id)[order.id]
+            ),
             customer_name=(order.snapshot.get("contact") or {}).get("name"),
             demo=is_demo_activity(
                 (order.snapshot.get("contact") or {}).get("email") or ""
@@ -491,6 +668,31 @@ def order_detail(
             transfers=[
                 TransferView.model_validate(row)
                 for row in db.scalars(transfers.order_by(Transfer.id))
+            ],
+            checks=[
+                HandoverCheck(
+                    id=event.id,
+                    recorded_at=event.recorded_at,
+                    recorded_by=email,
+                    bike_unit_id=event.bike_unit_id,
+                    kind=event.facts["kind"],
+                    sku=event.facts["sku"],
+                    position=event.facts.get("position"),
+                    service=event.facts.get("service"),
+                )
+                for event, email in db.execute(
+                    select(HandoverEvent, User.email)
+                    .join(User, User.id == HandoverEvent.actor_id)
+                    .where(
+                        HandoverEvent.unit_id.in_(
+                            units.with_only_columns(OrderUnit.id).order_by(None)
+                        ),
+                        true()
+                        if store_id is None
+                        else HandoverEvent.store_id == store_id,
+                    )
+                    .order_by(HandoverEvent.id)
+                )
             ],
             units=[
                 DeskUnit(

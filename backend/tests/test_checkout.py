@@ -4350,7 +4350,7 @@ def test_repair_quote_requires_fresh_exact_consent_and_releases_future_work(
             resumed_work.ends_at = resumed_work.starts_at + timedelta(minutes=45)
         report = {**record_work, "version": 5, "minutes_worked": 15}
         duplicate = staff.post(f"{private}/repair-work", headers=headers, json=report)
-        assert duplicate.json()["detail"]["code"] == "repair_work_invalid"
+        assert duplicate.json()["detail"]["code"] == "repair_work_parts_not_held"
         elapsed = staff.post(
             f"{private}/repair-work", headers=headers, json={**report, "used_parts": []}
         )

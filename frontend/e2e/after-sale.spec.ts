@@ -414,7 +414,7 @@ for (const locale of ["vi", "en"] as const) test(`cash for a bike with an old bi
   await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
   await page.goto("/admin/orders/order");
   const cash = page.getByRole("region", { name: vi ? "Tiền mặt" : "Cash" });
-  const take = cash.getByRole("button", { name: vi ? /^Đã thu / : /^Received / });
+  const take = cash.getByRole("button", { name: vi ? /^Thu / : /^Collect / });
   await expect(take).toBeDisabled();
   // One box only: the pickup panel has no collection of its own while cash is due.
   await page.getByRole("checkbox", { name: vi ? "Khách đã mang xe cũ đến và xe đúng như báo giá" : "The old bike is here and matches the quote" }).check();
@@ -441,7 +441,7 @@ for (const locale of ["vi", "en"] as const) for (const cash of [true, false]) te
   await expect(page.getByText(vi ? `Đã nhận xe cũ cùng đơn ${first}` : `Old bike already received with order ${first}`)).toHaveCount(1);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByRole("button", { name: vi ? "Không giao xe và hủy đơn" : "Do not hand over, cancel the order" })).toHaveCount(0);
-  await page.getByRole("button", { name: cash ? vi ? /^Đã thu / : /^Received / : vi ? "Xác nhận đã nhận hàng" : "Mark collected" }).click();
+  await page.getByRole("button", { name: cash ? vi ? /^Thu / : /^Collect / : vi ? "Xác nhận đã nhận hàng" : "Mark collected" }).click();
   if (cash) await page.getByRole("alertdialog").getByRole("button", { name: vi ? /^Đã thu / : /^Received / }).click();
   await expect.poll(() => sent).toEqual([cash ? { action: "collect", amount_minor: 4_500_000 } : null]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

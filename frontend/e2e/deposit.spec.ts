@@ -73,7 +73,7 @@ test("a bike above one card charge is paid with a deposit and the rest at the de
   await staff.getByRole("textbox", { name: "Mã phiếu thu (không bắt buộc)" }).fill("PT-7");
   const take = `Đã thu ${vnd(total - deposit)}`;
   const sent = staff.waitForRequest("**/cash/pickup");
-  await staff.getByRole("button", { name: take }).click();
+  await staff.getByRole("button", { name: `Thu ${vnd(total - deposit)} tiền mặt` }).click();
   await staff.getByRole("alertdialog").getByRole("button", { name: take }).dblclick();
   expect((await sent).postDataJSON()).toEqual({ action: "collect", amount_minor: total - deposit, reference: "PT-7" });
   await expect(staff.getByText(`${take} tiền mặt.`)).toBeFocused();
@@ -116,8 +116,8 @@ test("the English checkout asks the same deposit in dong, and no delivery", asyn
 for (const locale of ["vi", "en"] as const) test(`the product page and the cart name the deposit before the checkout in ${locale}`, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" }); // keeps the photo: starting the 3D model blocks a page without a GPU for seconds
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
-  const rule = locale === "vi" ? `Đơn trên ${vnd(99_999_999)}: đặt cọc 10% qua mạng, chỉ nhận tại cửa hàng, giữ hàng 7 ngày.`
-    : `Orders above ${vnd(99_999_999, "en")}: 10% deposit online in Vietnamese dong, store pickup only, goods held 7 days.`;
+  const rule = locale === "vi" ? `Đơn trên ${vnd(99_999_999)}: trả qua mạng thì đặt cọc 10% bằng thẻ, hàng được giữ 7 ngày; trả tiền mặt, nếu bước Kiểm tra đơn có cách này, thì trả tại cửa hàng. Chỉ nhận tại cửa hàng.`
+    : `Orders above ${vnd(99_999_999, "en")}: paying online takes a 10% deposit in Vietnamese dong and holds the goods for 7 days; cash, if the Review step offers it, is paid at the store. Store pickup only.`;
   const add = page.getByRole("button", { name: locale === "vi" ? "Thêm vào giỏ" : "Add to cart", exact: true });
   await page.goto("/bikes/giant-escape-disc-2");
   await expect(add).toBeVisible();
@@ -218,6 +218,8 @@ const states = {
   held: { order: {},
     vi: ["Đã đặt cọc bằng thẻ, phần còn lại trả tại cửa hàng", "Còn lại, trả tại cửa hàng", "chậm nhất 10:00 1 thg 1, 2027"],
     en: ["Deposit paid by card, the rest is due at the store", "Rest, paid at the store", "at the latest Jan 1, 2027, 10:00 AM"] },
+  night: { order: { deadline: "2027-01-01T21:44:00Z", collect_by: "2027-01-01T10:00:00Z" },
+    vi: ["chậm nhất 17:00 1 thg 1, 2027"], en: ["at the latest Jan 1, 2027, 5:00 PM"] },
   received: { order: { payment_status: "paid", cash: { ...cash, state: "cash_received" }, aftercare: done, appointment: { state: "collected", starts_at: order.appointment.starts_at } },
     vi: ["Đã trả — Bạn không cần thanh toán thêm", "Đã đặt cọc bằng thẻ", "Đã trả tại cửa hàng"], en: ["Paid — No further payment is needed", "Deposit paid by card", "Paid at the store"] },
   returned: { order: { payment_status: "paid", cash: { ...cash, state: "cash_received" }, aftercare: done, units: [{ ...unit, disposition: "restored" }], appointment: { state: "collected", starts_at: order.appointment.starts_at },
@@ -229,7 +231,7 @@ const states = {
 };
 
 for (const locale of ["vi", "en"] as const) test(`the order page says in every state what is paid and what is left in ${locale}`, async ({ page }) => {
-  test.slow(); // Six states with pictures in both themes.
+  test.slow(); // Seven states with pictures in both themes.
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
   await page.route("**/api/**/warranty", (route) => route.fulfill({ json: [] }));
   let shown = {};

@@ -94,7 +94,7 @@ test("account lists owned orders and claiming uses separate confirmation", async
   await page.getByLabel("Email address").fill("test@example.test");
   await page.getByLabel("Password", { exact: true }).fill("a secure test password");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: order })).toHaveAttribute("href", `/orders/${order}`);
+  await expect(page.getByRole("link", { name: order.slice(0, 8).toUpperCase() })).toHaveAttribute("href", `/orders/${order}`);
   await expect(page.getByText("a visit booked without an account cannot be opened online again")).toBeVisible();
   await page.getByRole("link", { name: "Claim a guest order" }).click();
   await page.getByLabel("Email address").fill("test@example.test");

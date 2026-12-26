@@ -4,13 +4,14 @@ import { useCart } from "./cart";
 import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
 import { AccountSecurity } from "./account-security";
-import type { Locale } from "./api";
+import { orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
 import { useOffers, type OffersState } from "./point-offers";
 import { RewardWallet } from "./rewards";
 import { request, useAdminData } from "./staff-request";
+import { refundStatus } from "./refund-status";
 import { TradeIns } from "./trade-in";
 import { Loading, Nothing, WaitButton } from "./states";
 import { day } from "./warranty";
@@ -23,8 +24,17 @@ function orderName(order: AccountOrder, locale: Locale) {
     order.placed_at && day(order.placed_at, locale),
     locale === "vi" ? order.name_vi : order.name_en,
     count > 0 && (locale === "vi" ? `${count} sản phẩm` : `${count} ${count === 1 ? "item" : "items"}`),
-  ].filter(Boolean).join(" · ") || order.order_id;
+  ].filter(Boolean).join(" · ") || orderCode(order.order_id);
 }
+
+/** What is paid; the state of the order already says it while a payment is awaited or checked. */
+const paidStates: Record<string, Record<Locale, string>> = {
+  unpaid: { en: "Not paid", vi: "Chưa trả" }, deposit_paid: { en: "Deposit paid", vi: "Đã đặt cọc" }, paid: { en: "Paid", vi: "Đã trả" },
+  partly_refunded: { en: "Partly refunded", vi: "Đã hoàn một phần" }, refunded: { en: "Refunded", vi: "Đã hoàn tiền" },
+};
+const paidState = (order: AccountOrder, locale: Locale) => order.payment_status === "unpaid" && (order.state !== "kept" || order.cancelled) ? undefined
+  : order.payment_status === "refund_due" || order.cancelled && (order.payment_status === "paid" || order.payment_status === "deposit_paid") ? refundStatus("due", locale)
+  : paidStates[order.payment_status ?? ""]?.[locale];
 
 export type AccountMode = "login" | "signup" | "verify" | "forgot" | "reset" | "order-access" | "claim";
 
@@ -32,7 +42,7 @@ const labels = {
   en: {
     account: "Your account", login: "Sign in", signup: "Create an account", verify: "Verify your email", forgot: "Forgot your password?",
     reset: "Set a new password", "order-access": "Find a guest order", claim: "Claim a guest order", email: "Email address", password: "Password",
-    newPassword: "New password", order: "Order ID", send: "Send email", open: "Open order", confirm: "Claim this order", next: "Continue",
+    newPassword: "New password", order: "Order ID", fullOrder: "Full order ID", send: "Send email", open: "Open order", confirm: "Claim this order", next: "Continue",
     requested: "If these details match, a link will arrive by email. Open it in your browser to continue.",
     changed: "Password saved. You can now sign in.", error: "Could not complete this request. Check your details or request a new link.",
     wrongLogin: "The email address or password is not right. Try again, or choose “Forgot your password?” below.", failedLogin: "Could not sign you in. Try again in a few minutes.", tooMany: "Could not complete this request. Try again in a few minutes.",
@@ -54,7 +64,7 @@ const labels = {
   vi: {
     account: "Tài khoản của bạn", login: "Đăng nhập", signup: "Tạo tài khoản", verify: "Xác minh email", forgot: "Quên mật khẩu?",
     reset: "Đặt mật khẩu mới", "order-access": "Tìm đơn hàng mua không cần tài khoản", claim: "Thêm đơn hàng vào tài khoản", email: "Địa chỉ email", password: "Mật khẩu",
-    newPassword: "Mật khẩu mới", order: "Mã đơn hàng", send: "Gửi email", open: "Mở đơn hàng", confirm: "Thêm đơn hàng này", next: "Tiếp tục",
+    newPassword: "Mật khẩu mới", order: "Mã đơn hàng", fullOrder: "Mã đơn hàng đầy đủ", send: "Gửi email", open: "Mở đơn hàng", confirm: "Thêm đơn hàng này", next: "Tiếp tục",
     requested: "Nếu thông tin khớp, bạn sẽ nhận được liên kết qua email. Hãy mở liên kết trong trình duyệt để tiếp tục.",
     changed: "Đã lưu mật khẩu. Bạn có thể đăng nhập ngay.", error: "Không thể hoàn tất yêu cầu. Hãy kiểm tra thông tin hoặc yêu cầu liên kết mới.",
     wrongLogin: "Email hoặc mật khẩu chưa đúng. Hãy thử lại, hoặc chọn “Quên mật khẩu?” bên dưới.", failedLogin: "Chưa đăng nhập được. Hãy thử lại sau ít phút.", tooMany: "Chưa thực hiện được yêu cầu. Hãy thử lại sau ít phút.",
@@ -100,7 +110,7 @@ const oauthErrors: Record<Locale, Record<string, string>> = {
 
 const modes = ["login", "signup", "verify", "forgot", "reset", "order-access", "claim"] as const;
 type OrderReference = { order_id: string };
-type AccountOrder = OrderReference & { state: "pending" | "checking" | "kept" | "closed"; cancelled?: boolean; has_bike?: boolean; placed_at?: string | null; name_en?: string | null; name_vi?: string | null; item_count?: number; currency: "VND" | "USD"; total_minor: number };
+type AccountOrder = OrderReference & { state: "pending" | "checking" | "kept" | "closed"; cancelled?: boolean; payment_status?: string; has_bike?: boolean; placed_at?: string | null; name_en?: string | null; name_vi?: string | null; item_count?: number; currency: "VND" | "USD"; total_minor: number };
 
 async function api<T>(path: string, body?: Record<string, FormDataEntryValue | string>, method = body ? "POST" : "GET"): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -209,7 +219,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     {missing && <p className="notice" data-tone="info">{copy.missing}</p>}
     {!missing && notice !== "changed" && notice !== "requested" && <form onSubmit={submit}>
       {email && <label>{copy.email}<Input type="email" name="email" autoComplete="email" maxLength={254} required /></label>}
-      {order && <label>{copy.order}<Input name="order_id" maxLength={36} required /></label>}
+      {order && <label>{copy.fullOrder}<Input name="order_id" maxLength={36} required /></label>}
       {(passwordProof || mode === "login") && <label>{copy[passwordProof ? "newPassword" : "password"]}
         <Input type="password" name="password" autoComplete={passwordProof ? "new-password" : "current-password"} required minLength={passwordProof ? 12 : 1} maxLength={256} />
       </label>}
@@ -317,8 +327,8 @@ function AccountHome({ locale }: { locale: Locale }) {
       {orders.map((order) => <li key={order.order_id}>
         <Link to={`/orders/${order.order_id}`}>{orderName(order, locale)}</Link>
         {order.state === "kept" && !order.cancelled && order.has_bike !== false && <span><Link to={`/orders/${order.order_id}/handover`}>{locale === "vi" ? "Phiếu bàn giao" : "Handover Card"}</Link></span>}
-        <span>{copy[order.cancelled ? "cancelled" : order.state]} · {new Intl.NumberFormat(locale, { style: "currency", currency: order.currency }).format(order.total_minor / (order.currency === "USD" ? 100 : 1))}</span>
-        {orderName(order, locale) !== order.order_id && <span>{copy.order}: {order.order_id}</span>}
+        <span>{copy[order.cancelled ? "cancelled" : order.state]} · {new Intl.NumberFormat(locale, { style: "currency", currency: order.currency }).format(order.total_minor / (order.currency === "USD" ? 100 : 1))}{paidState(order, locale) && ` · ${paidState(order, locale)}`}</span>
+        {orderName(order, locale) !== orderCode(order.order_id) && <span>{copy.order}: {orderCode(order.order_id)}</span>}
       </li>)}
     </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><RewardWallet offers={offers.offers} locale={locale} /><TradeIns locale={locale} /></>}
   </section>;

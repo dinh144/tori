@@ -128,5 +128,10 @@ export function OpenWarrantyRequests({ locale, children }: { locale: Locale; chi
     <h2>{vi ? "Yêu cầu bảo hành đang mở" : "Open warranty requests"}</h2>
     <ul>{data.map((row) => <li key={row.id}><Link to={`/admin/orders/${row.order_id}#warranty`}>{row.name}</Link> · {warrantyStates[row.status][locale]} · {day(row.requested_at, locale)}</li>)}</ul>
   </section>;
-  return <>{!late && requests}{children}{late && requests}</>;
+  // Once shown, the line keeps its place: only its words change.
+  const note = error ? vi ? "Không tải được yêu cầu bảo hành." : "Could not load the warranty requests."
+    : waiting ? vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…"
+    : data?.length ? vi ? "Yêu cầu bảo hành đang mở ở cuối trang." : "Open warranty requests are below."
+    : vi ? "Không có yêu cầu bảo hành đang mở." : "No open warranty requests.";
+  return <>{(late || !!error) && <p role="status">{note}</p>}{!late && requests}{children}{late && requests}</>;
 }

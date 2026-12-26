@@ -23,6 +23,8 @@ from tori.models import (
     OrderAccessGrant,
     OrderClaim,
     OrderLine,
+    Payment,
+    Refund,
     ReturnPhoto,
     User,
 )
@@ -47,6 +49,7 @@ class OrderReference(BaseModel):
 class AccountOrder(OrderReference):
     state: str
     cancelled: bool
+    payment_status: str
     has_bike: bool
     placed_at: datetime | None
     # The first item, or the services of an order that has only visits.
@@ -243,7 +246,7 @@ def claim(data: TokenBody, request: Request, db: Database) -> OrderReference:
 
 @router.get("/me/orders")
 def account_orders(request: Request, db: Database) -> list[AccountOrder]:
-    from tori.fulfilment import cancelled_orders
+    from tori.fulfilment import cancelled_orders, customer_payment_status
 
     user = customer(request, db)
     orders = db.scalars(
@@ -261,6 +264,13 @@ def account_orders(request: Request, db: Database) -> list[AccountOrder]:
     ).all()
     ids = [order.id for order in orders]
     cancelled = cancelled_orders(db, ids)
+    payments = {
+        payment.order_id: payment
+        for payment in db.scalars(select(Payment).where(Payment.order_id.in_(ids)))
+    }
+    refunds = defaultdict[UUID, list[Refund]](list)
+    for refund in db.scalars(select(Refund).where(Refund.order_id.in_(ids))):
+        refunds[refund.order_id].append(refund)
     lines = defaultdict[UUID, list[OrderLine]](list)
     # The first item names the order: a bike, which alone has a size, then the dearest.
     for line in db.scalars(
@@ -290,6 +300,16 @@ def account_orders(request: Request, db: Database) -> list[AccountOrder]:
             order_id=order.id,
             state=order.state,
             cancelled=order.id in cancelled,
+            # Money of an order that ended is on its way back, a deposit too.
+            payment_status="refund_due"
+            if (order.state == "closed" or order.id in cancelled)
+            and any(refund.status != "succeeded" for refund in refunds[order.id])
+            else customer_payment_status(
+                order.state,
+                order.total_minor,
+                payments.get(order.id),
+                refunds[order.id],
+            ),
             # Only the line of a bike records a frame size.
             has_bike=any(line.size is not None for line in lines.get(order.id, [])),
             placed_at=order.snapshot.get("reserved_at"),

@@ -121,9 +121,9 @@
   {
     "key": "deposit",
     "title_vi": "Đặt cọc, nhờ giữ xe lại",
-    "body_vi": "Trang web chỉ nhận đặt cọc khi tổng đơn vượt mức tối đa của một lần trả bằng thẻ và bạn nhận xe tại cửa hàng. Bạn trả trước 10%, cửa hàng giữ hàng 7 ngày, phần còn lại bạn trả tại cửa hàng. Đơn khác không đặt cọc được. Trả bằng thẻ thì hàng được giữ tối đa 30 phút từ khi bạn bắt đầu thanh toán. Khi cửa hàng đang bật trả tiền mặt khi nhận hàng và bạn chọn cách đó, hàng được giữ đến hạn ghi ở trang đơn hàng.",
+    "body_vi": "Trang web chỉ nhận đặt cọc khi bạn trả bằng thẻ, tổng đơn vượt mức tối đa của một lần trả bằng thẻ và bạn nhận xe tại cửa hàng. Bạn trả trước 10%, cửa hàng giữ hàng 7 ngày, phần còn lại bạn trả tại cửa hàng. Đơn khác không đặt cọc được. Trả bằng thẻ thì hàng được giữ tối đa 30 phút từ khi bạn bắt đầu thanh toán. Khi cửa hàng đang bật trả tiền mặt khi nhận hàng và bạn chọn cách đó, bạn trả tại cửa hàng, không cần cọc, và hàng được giữ đến hạn ghi ở trang đơn hàng.",
     "title_en": "Paying a deposit to keep a bike",
-    "body_en": "The website takes a deposit only when the order is above the most that one card payment allows and you pick the bike up at a store. You pay 10% now in VND, the store keeps the goods for 7 days, and you pay the rest at the store. Other orders cannot be reserved with a deposit. If you pay by card, goods are held for at most 30 minutes from when you start paying. While the shop has cash on receipt switched on and you choose it, the goods are kept until the time shown on the order page."
+    "body_en": "The website takes a deposit only when you pay by card, the order is above the most that one card payment allows and you pick the bike up at a store. You pay 10% now in VND, the store keeps the goods for 7 days, and you pay the rest at the store. Other orders cannot be reserved with a deposit. If you pay by card, goods are held for at most 30 minutes from when you start paying. While the shop has cash on receipt switched on and you choose it, you pay at the store without a deposit and the goods are kept until the time shown on the order page."
   },
   {
     "key": "delivery",

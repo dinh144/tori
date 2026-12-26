@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const orderId = "fc9aa5b0-6da9-4daf-8a83-56dace17bf45";
+const code = "FC9AA5B0";
 const order = { id: orderId, state: "kept", currency: "VND", payment_reviews: [], operator_store_id: null, shipments: [], transfers: [], units: [], pickup: null, returns: [] };
 const stores = [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }, { id: 2, name_vi: "Đà Nẵng", name_en: "Da Nang" }];
 
@@ -23,8 +24,10 @@ for (const locale of ["vi", "en"]) {
       return route.fulfill({ json: [{ id: "w1", order_id: orderId, name: "Escape", status: "requested", requested_at: "2030-01-02T03:00:00Z" }] });
     });
     await page.goto("/admin/orders");
-    const row = page.getByRole("link", { name: orderId });
+    const row = page.getByRole("link", { name: code });
     await expect(row).toBeVisible();
+    const note = page.getByRole("main").getByRole("status");
+    await expect(note).toHaveText(answer === "failed" ? vi ? "Không tải được yêu cầu bảo hành." : "Could not load the warranty requests." : vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…");
     const search = page.getByRole("searchbox");
     await search.fill("0901");
     if (answer === "failed") return;
@@ -33,6 +36,7 @@ for (const locale of ["vi", "en"]) {
     release();
     await expect(page.getByRole("link", { name: "Escape" })).toBeVisible();
     expect(await row.boundingBox()).toEqual(place);
+    await expect(note).toHaveText(vi ? "Yêu cầu bảo hành đang mở ở cuối trang." : "Open warranty requests are below.");
     await expect(search).toHaveValue("0901");
   });
 
@@ -41,7 +45,7 @@ for (const locale of ["vi", "en"]) {
     await desk(page, locale, {});
     await page.route((url) => url.pathname === "/api/admin/orders", (route) => {
       asked.push(new URL(route.request().url()).search);
-      return route.fulfill({ json: Array.from({ length: 25 }, (_, index) => ({ id: index ? `${orderId.slice(0, -2)}${index + 10}` : orderId, state: "kept", currency: "VND", payment_reviews: [] })) });
+      return route.fulfill({ json: Array.from({ length: 25 }, (_, index) => ({ id: index ? `${index + 10}${orderId.slice(2)}` : orderId, state: "kept", currency: "VND", payment_reviews: [] })) });
     });
     await page.goto("/admin/orders");
     const search = page.getByRole("searchbox");
@@ -51,13 +55,14 @@ for (const locale of ["vi", "en"]) {
     await status.selectOption("kept");
     await page.getByRole("button", { name: vi ? "Trang sau" : "Next page" }).click();
     await expect.poll(() => asked.at(-1)).toBe("?offset=25&q=0901&state=kept");
-    await page.getByRole("link", { name: new RegExp(orderId) }).click();
+    await page.getByRole("link", { name: code }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${vi ? "Chi tiết đơn hàng" : "Order details"} ${code}`);
     await page.getByRole("link", { name: vi ? "← Đơn hàng" : "← Orders" }).click();
     await expect(status).toHaveValue("kept");
     await expect(search).toHaveValue("0901");
     await expect.poll(() => asked.at(-1)).toBe("?offset=25&q=0901&state=kept");
     await expect(page.getByRole("button", { name: vi ? "Trang trước" : "Previous page" })).toBeEnabled();
-    await page.getByRole("link", { name: new RegExp(orderId) }).click();
+    await page.getByRole("link", { name: code }).click();
     await expect(status).toHaveCount(0);
     await page.goBack();
     await expect(status).toHaveValue("kept");
@@ -138,7 +143,7 @@ for (const locale of ["vi", "en"]) {
     let sent = 0;
     await page.route(`**/api/admin/bookings/${visit.id}/*`, (route) => {
       if (route.request().method() === "POST") sent++;
-      return route.request().method() === "POST" ? route.fulfill({ status: 422, json: { detail: [] } }) : route.fulfill({ status: 404, json: { detail: { code: "repair_quote_not_found" } } });
+      return route.request().method() === "POST" ? route.fulfill({ status: 422, json: { detail: [] } }) : route.fulfill({ json: null });
     });
     await page.goto("/admin/workshop/assessments");
     await page.getByRole("button", { name: /0a1b2c3d|0901234567/ }).click();
