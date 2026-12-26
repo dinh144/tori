@@ -13,11 +13,18 @@ from sqlalchemy.orm import Session
 
 from tori.admin_audit import audit_change
 from tori.auth import require_origin
-from tori.catalogue import catalogue_poster
+from tori.catalogue import catalogue_poster, photo_query, photo_url
 from tori.checkout import conflict, lock_login_user
 from tori.db import Database
 from tori.fulfilment import staff_user
-from tori.models import LaunchBuild, Product, ProductTranslation, Setup, SetupItem
+from tori.models import (
+    LaunchBuild,
+    Product,
+    ProductPhoto,
+    ProductTranslation,
+    Setup,
+    SetupItem,
+)
 from tori.order_access import customer
 from tori.rates import database_time
 
@@ -39,6 +46,7 @@ class Part(BaseModel):
     name_vi: str
     name_en: str
     poster: str | None
+    options: dict[str, str] = Field(description="The size and colour that were saved")
 
 
 class PublicBuild(BaseModel):
@@ -88,8 +96,14 @@ class Review(BaseModel):
 
 def parts_of(db: Session, setups: Iterable[UUID]) -> dict[UUID, list[Part]]:
     """What stands in each setup, the bike first."""
+    photo = (
+        photo_query(Product.id)
+        .with_only_columns(ProductPhoto.id)
+        .limit(1)
+        .scalar_subquery()
+    )
     rows = db.execute(
-        select(SetupItem.setup_id, Product)
+        select(SetupItem.setup_id, Product, SetupItem.selection["options"], photo)
         .join(Product, Product.id == SetupItem.selection["product_id"].as_integer())
         .where(SetupItem.setup_id.in_(setups))
         .order_by(SetupItem.setup_id, Product.kind != "bike", SetupItem.position)
@@ -98,12 +112,14 @@ def parts_of(db: Session, setups: Iterable[UUID]) -> dict[UUID, list[Part]]:
         (one.product_id, one.locale): one.name
         for one in db.scalars(
             select(ProductTranslation).where(
-                ProductTranslation.product_id.in_({product.id for _, product in rows})
+                ProductTranslation.product_id.in_(
+                    {product.id for _, product, _, _ in rows}
+                )
             )
         )
     }
     found: dict[UUID, list[Part]] = defaultdict(list)
-    for setup_id, product in rows:
+    for setup_id, product, options, photo_id in rows:
         name = names.get((product.id, "vi"), product.slug)
         found[setup_id].append(
             Part(
@@ -111,7 +127,10 @@ def parts_of(db: Session, setups: Iterable[UUID]) -> dict[UUID, list[Part]]:
                 on_sale=product.lifecycle == "active",
                 name_vi=name,
                 name_en=names.get((product.id, "en"), name),
-                poster=catalogue_poster(product),
+                poster=photo_url(photo_id)
+                if photo_id
+                else catalogue_poster(product, options.get("finish")),
+                options=options,
             )
         )
     return found

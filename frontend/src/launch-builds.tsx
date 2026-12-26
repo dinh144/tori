@@ -8,8 +8,9 @@ import { EmptySection } from "./launch-empty";
 import { Poster } from "./media";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { CardShapes, Loading, WaitButton } from "./states";
+import { optionText } from "./variant-choices";
 
-export type BuildPart = { slug: string; on_sale: boolean; name_vi: string; name_en: string; poster: string | null };
+export type BuildPart = { slug: string; on_sale: boolean; name_vi: string; name_en: string; poster: string | null; options: Record<string, string> };
 export type PublicBuild = { id: string; name: string; body: string; author: string | null; parts: BuildPart[] };
 export type Build = PublicBuild & { state: "pending" | "approved" | "rejected"; reason: string | null; created_at: string };
 type Saved = { id: string; created_at: string; parts: BuildPart[] };
@@ -21,6 +22,8 @@ export function buildState({ state }: Build, locale: Locale): string {
   return { pending: vi ? "Chờ duyệt" : "Waiting for approval", approved: vi ? "Đang hiện" : "On show", rejected: vi ? "Không được duyệt" : "Not approved" }[state];
 }
 
+const partText = (part: BuildPart, locale: Locale) => [part[`name_${locale}`], optionText(part.options, locale)].filter(Boolean).join(" · ");
+
 export function BuildBody({ build, locale }: { build: PublicBuild; locale: Locale }) {
   const vi = locale === "vi";
   const [bike] = build.parts;  // The API lists the bike first.
@@ -31,7 +34,7 @@ export function BuildBody({ build, locale }: { build: PublicBuild; locale: Local
     <p>{build.body}</p>
     <ul className="grid list-none gap-1 p-0" aria-label={vi ? "Trong cấu hình này" : "In this setup"}>
       {build.parts.map((part) => <li key={part.slug}>
-        {part.on_sale ? <Link to={`/${part === bike ? "bikes" : "gear"}/${part.slug}`}>{part[`name_${locale}`]}</Link> : part[`name_${locale}`]}
+        {part.on_sale ? <Link to={`/${part === bike ? "bikes" : "gear"}/${part.slug}`}>{partText(part, locale)}</Link> : partText(part, locale)}
       </li>)}
     </ul>
   </>;
@@ -192,7 +195,7 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
     {data.setups.length ? <form className="admin-panel" onSubmit={(event) => void send(event)}>
       <h3>{vi ? "Gửi một cấu hình đã lưu" : "Send a saved setup"}</h3>
       <label>{vi ? "Cấu hình" : "Setup"}<select name="setup_id" required>
-        {data.setups.map(({ id, parts }) => <option key={id} value={id}>{parts.map((part) => part[`name_${locale}`]).join(" + ")}</option>)}
+        {data.setups.map(({ id, parts }) => <option key={id} value={id}>{parts.map((part) => partText(part, locale)).join(" + ")}</option>)}
       </select></label>
       <label>{vi ? "Đặt tên cho xe" : "Name your bike"}<Input name="name" required maxLength={80} /></label>
       <label>{vi ? "Mô tả" : "Description"}<Textarea name="body" required maxLength={1000} rows={3} /></label>

@@ -177,7 +177,7 @@ test("a slow answer never changes the chosen bike, and a saved setup says what i
 });
 
 test("a failed removal says so beside its own bike, and an ended session leads to the sign-in", async ({ page }) => {
-  const parts = [{ slug: "one", on_sale: false, name_vi: "Xe thử", name_en: "Test bike", poster: null }];
+  const parts = [{ slug: "one", on_sale: false, name_vi: "Xe thử", name_en: "Test bike", poster: null, options: {} }];
   const build = (id: string, name: string) => ({ id, name, body: "Mô tả", author: null, parts, state: "pending", reason: null, created_at: "2026-12-26T00:00:00Z" });
   const mine = { setups: [{ id: "s", created_at: "2026-12-26T00:00:00Z", parts }], builds: [build("a", "Xe một"), build("b", "Xe hai")] };
   await page.route("**/api/me/launch-builds?*", (route) => route.fulfill({ json: mine }));

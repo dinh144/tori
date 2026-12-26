@@ -20,7 +20,14 @@ from test_checkout import (
 from tori import builds
 from tori.db import database_engine
 from tori.main import app
-from tori.models import AccountDeletion, LaunchBuild, LoginLimit, User
+from tori.models import (
+    AccountDeletion,
+    LaunchBuild,
+    LoginLimit,
+    Product,
+    ProductPhoto,
+    User,
+)
 
 __all__ = ["checkout_data"]
 pytestmark = pytest.mark.skipif(
@@ -200,6 +207,58 @@ def test_the_longest_wait_is_read_first(checkout_data: Data, staff: TestClient) 
         sent[1],
         sent[0],
     ]
+
+
+def test_a_build_names_the_size_and_colour_that_were_saved(
+    checkout_data: Data, staff: TestClient
+) -> None:
+    _, sku, _ = checkout_data
+    author = browser()
+    sign_in(author)
+    with Session(database_engine()) as db, db.begin():
+        product = db.scalars(select(Product).where(Product.slug == sku)).one()
+        product.provenance = {
+            "photos": [
+                {"url": "/photos/red.webp", "color": "red"},
+                {"url": "/photos/black.webp", "color": "black"},
+            ]
+        }
+    saved = setup(author, sku)
+    [mine] = author.get("/api/me/launch-builds").json()["setups"]
+    build = send(author, saved).json()["id"]
+    review(staff, build, approved=True)
+    shown = public(build)
+    assert shown is not None
+    for [part] in (mine["parts"], shown["parts"]):
+        assert part["poster"] == "/photos/black.webp"
+        assert part["options"] == {"size": "M", "finish": "black"}
+
+
+def test_a_photo_that_staff_added_replaces_the_source_photo(
+    checkout_data: Data,
+) -> None:
+    _, sku, _ = checkout_data
+    author = browser()
+    sign_in(author)
+    setup(author, sku)
+    with Session(database_engine()) as db, db.begin():
+        product = db.scalars(select(Product).where(Product.slug == sku)).one()
+        product.provenance = {"photos": [{"url": "/photos/red.webp"}]}
+        retired, photo = (
+            ProductPhoto(
+                product_id=product.id,
+                position=position,
+                alt_vi="Ảnh",
+                alt_en="Photo",
+                retired=position == 0,
+            )
+            for position in range(2)
+        )
+        db.add_all([retired, photo])
+        db.flush()
+        poster = f"/api/catalogue/photos/{photo.id}"
+    [mine] = author.get("/api/me/launch-builds").json()["setups"]
+    assert mine["parts"][0]["poster"] == poster
 
 
 def test_only_staff_review(checkout_data: Data) -> None:
