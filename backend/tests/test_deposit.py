@@ -806,7 +806,13 @@ def test_the_order_page_names_the_last_opening_before_a_limit_in_the_night(
         assert shown("03T09:00") is shown("03T17:00") is shown("06T04:44") is None
     finally:
         with Session(database_engine()) as db, db.begin():
-            db.execute(delete(WorkshopDay).where(WorkshopDay.day >= date(2031, 1, 1)))
+            # Other tests keep bookings on their own days of that year.
+            db.execute(
+                delete(WorkshopDay).where(
+                    WorkshopDay.store_id == store,
+                    WorkshopDay.day.in_([date(2031, 1, day) for day in planned]),
+                )
+            )
 
 
 def test_the_order_page_follows_the_deposit_the_rest_and_both_refunds(

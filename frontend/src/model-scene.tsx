@@ -194,6 +194,19 @@ export function ModelScene({ src, label, nameSide, orbit, fov = 30, decay, shado
     scene.environment = light.fromScene(new RoomEnvironment(), .04, .1, 100, { size: 128 }).texture;
     light.dispose();
     setCreated(true);
+    // Losing the context waits for all drawing under way, seconds without a graphics card, and the next page would wait with it.
+    // So a page that is left keeps its context until that drawing is done.
+    const lose = gl.forceContextLoss;
+    gl.forceContextLoss = () => {
+      const context = gl.getContext() as WebGL2RenderingContext;
+      const drawn = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      context.flush();
+      const check = () => {
+        if (drawn && context.getSyncParameter(drawn, context.SYNC_STATUS) === context.UNSIGNALED) setTimeout(check, 50);
+        else lose();
+      };
+      check();
+    };
     // Leaving the page also loses the context, after the element is gone.
     gl.domElement.addEventListener("webglcontextlost", () => { if (host.current) onError(); });
     scene.onAfterRender = () => {

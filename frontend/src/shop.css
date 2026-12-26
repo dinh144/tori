@@ -96,6 +96,10 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 .filter-price label { flex-wrap: nowrap; }
 .filter-price input { width: 8.6rem; }
 .filter-price p { width: 100%; margin: 0; }
+.catalogue-sort { display: flex; align-items: center; gap: .5rem; }
+.catalogue-sort select { min-height: 2.75rem; padding: .4rem .7rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--background); color: var(--foreground); font: inherit; }
+.catalogue-empty { display: grid; justify-items: start; gap: .7rem; padding: 1.25rem; border: 1px solid var(--border); border-radius: .75rem; }
+.catalogue-empty p { margin: 0; }
 .list-state { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem; min-height: 2.75rem; }
 .list-state p { margin: 0 .6rem 0 0; font-weight: 600; }
 .filter-chip { gap: .4rem; border-color: var(--line); font-size: var(--small); }
@@ -188,3 +192,22 @@ main:has(> .fit-page) { max-width: none; padding: 0; background: var(--sky); }
 }
 /* The rate line under a list or a comparison keeps the page margin. */
 main > small { display: block; padding-block: var(--s-3); }
+
+/* Similar models and recently viewed */
+.product-extras { margin-top: clamp(2.5rem, 6vw, 4.5rem); padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.extras-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .6rem 1rem; margin-bottom: 1rem; }
+.extras-head h2 { margin: 0; font-size: clamp(1.4rem, 2.6vw, 2rem); letter-spacing: -.035em; }
+.extras-note { margin: .35rem 0 0; color: var(--muted); font-size: var(--small); max-width: 58ch; }
+.extras-clear { min-height: 2.75rem; font-size: var(--small); }
+.extras-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(1rem, 2.4vw, 2rem); margin: 0; padding: 0; list-style: none; }
+.extras-card { position: relative; display: grid; align-content: start; min-width: 0; overflow-wrap: anywhere; }
+.extras-card h3 { margin: .15rem 0 .35rem; font-size: clamp(1rem, 1.4vw, 1.15rem); }
+.extras-card .shop-tile:hover h3 { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .2em; }
+.extras-remove { position: absolute; top: .25rem; right: .25rem; z-index: 2; width: 2.75rem; height: 2.75rem; min-width: 0; padding: 0; border-radius: 50%; background: var(--panel); border-color: var(--border); color: var(--text); }
+.extras-remove svg { width: 1rem; height: 1rem; }
+@media (max-width: 1100px) {
+  .extras-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .extras-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
-import type { BikeDetail, BikeMedia, Locale } from "./api";
-import { ZoomIn } from "lucide-react";
+import type { BikeDetail, BikeMedia, Locale, OfficialVideo } from "./api";
+import { Play, ZoomIn } from "lucide-react";
 import { cutoutFile, cutouts, finishCutout, sameFinish, type Cutout } from "./cutouts";
 import { askForModel, bikeFieldOfView, claimStage, loadModelScene, modelPath, models, savesData, sideInView, useNear } from "./live-model";
+import { videoEmbedSrc } from "./product-video";
 import { Button } from "./components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "./components/ui/toggle-group";
 
@@ -66,9 +67,9 @@ export function thumbnail(path: string) {
 
 const viewLimit = 6;
 
-/** The photos and 3D model of a product. With `stand` the photo stands free on a stage; without it, in a frame. */
-export function Viewer({ media, name, locale, initialAngle = 0, transitionName, gear = false, stand, children }: {
-  media?: BikeMedia; name: string; locale: Locale; initialAngle?: number; transitionName?: string; gear?: boolean;
+/** The photos, 3D model, and optional click-to-load official video of a product. With `stand` the photo stands free on a stage; without it, in a frame. */
+export function Viewer({ media, video, name, locale, initialAngle = 0, transitionName, gear = false, stand, children }: {
+  media?: BikeMedia; video?: OfficialVideo | null; name: string; locale: Locale; initialAngle?: number; transitionName?: string; gear?: boolean;
   stand?: (cutout: Cutout) => CSSProperties; children?: ReactNode;
 }) {
   const [chosen, setChosen] = useState<string>();
@@ -79,13 +80,15 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
   const [largePhoto, setLargePhoto] = useState<typeof import("./large-photo")>();
   const [largeFailed, setLargeFailed] = useState(false);
   const enlarge = useRef<HTMLButtonElement>(null);
-  const [mode, setMode] = useState<"poster" | "loading" | "model" | "error">("poster");
+  const [mode, setMode] = useState<"poster" | "loading" | "model" | "video" | "error">("poster");
+  const [videoFailed, setVideoFailed] = useState(false);
   const [viewer, setViewer] = useState<Awaited<ReturnType<typeof loadModelScene>>>();
   const [loaded, setLoaded] = useState(false);
   const [asked, setAsked] = useState(false);
   const [arFailed, setArFailed] = useState(false);
   const [arOpening, setArOpening] = useState(false);
   const [rotation, setRotation] = useState(0);
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const vi = locale === "vi";
   const views = media ? [media.poster_path, ...media.angle_paths] : [];
   // A photo that does not load leaves the row, so nobody meets a broken picture.
@@ -94,6 +97,7 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
   const angle = angles.indexOf(poster);
   const alt = media?.photo_alts?.[views.indexOf(poster)] ?? name;
   const viewingModel = mode === "loading" || mode === "model";
+  const viewingVideo = mode === "video";
   const cutoutKey = cutoutPath.exec(poster ?? "")?.[1];
   const cutout = cutoutKey ? cutouts[cutoutKey] : undefined;
   const section = useRef<HTMLElement>(null);
@@ -102,7 +106,7 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
   const [photoWanted, setPhotoWanted] = useState(false);
   // A bike with a model of ours turns from photo to 3D by itself, in the place where the photo stands.
   const fit = !gear && media?.orbit && cutout ? stand?.(cutout) : undefined;
-  const alive = !!fit && !photoWanted && !matchMedia("(prefers-reduced-motion: reduce)").matches && !savesData();
+  const alive = !!fit && !photoWanted && !reducedMotion && !savesData();
   // The dialog is a library of its own: it loads after the photo and the model, so that it also opens without a connection, or on the first press.
   const largeWanted = large || photoDone && (!alive || loaded || mode === "error");
   useEffect(() => {
@@ -158,11 +162,19 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
     }
   }
 
-  function still(path: string) {
+  function openVideo() {
     setPhotoWanted(true);
-    setChosen(path);
+    setLoaded(false);
+    setVideoFailed(false);
+    setMode("video");
+  }
+
+  function still(path?: string) {
+    setPhotoWanted(true);
+    if (path) setChosen(path);
     setRotation(0);
     setLoaded(false);
+    setVideoFailed(false);
     setMode("poster");
   }
 
@@ -174,24 +186,24 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
     // Once it stands where the photo stood, a bike turns a little to show that it can.
     orbit={theta ? `${parseFloat(theta) + rotation + (fit && loaded ? 24 : 0)}deg ${fit && loaded ? "82deg" : phi} ${distance}`
       : `${(angle === 0 ? 72 : 90) + rotation}deg ${angle === 0 ? 78 : 90}deg auto`}
-    decay={matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : fit ? 200 : 50}
+    decay={reducedMotion ? 0 : fit ? 200 : 50}
     ar={viewer.ar && { Ar: viewer.ar.Ar, leave: vi ? "Thoát AR" : "Leave AR" }}
     onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); setMode("error"); }}
     className={loaded ? "model loaded" : "model"}>{children}</viewer.ModelScene>;
   return <section ref={section} className="viewer" data-free={!!stand || undefined} aria-label={gear ? (vi ? "Hình ảnh sản phẩm" : "Product media") : (vi ? "Hình ảnh xe" : "Bike media")}>
     <div className="stage product-stage">
-      <div className="product-still" data-hidden={loaded || undefined} data-fit={!!fit || undefined} style={{ viewTransitionName: transitionName }}
+      <div className="product-still" data-hidden={loaded || viewingVideo || undefined} data-fit={!!fit || undefined} style={{ viewTransitionName: transitionName }}
         onPointerDown={(event) => { swipe.current = event.pointerType === "touch" && event.isPrimary ? [event.clientX, event.clientY] : null; }}
         onPointerCancel={() => { swipe.current = null; }}
         onPointerUp={(event) => {
           const start = swipe.current;
           swipe.current = null;
-          if (!start || viewingModel) return;
+          if (!start || viewingModel || viewingVideo) return;
           const [x, y] = [event.clientX - start[0], event.clientY - start[1]];
           const next = angles[angles.indexOf(poster) + (x < 0 ? 1 : -1)];
           if (next && Math.abs(x) > 40 && Math.abs(x) > 2 * Math.abs(y)) still(next);
         }}
-        onClick={(event) => { if (!viewingModel && event.target instanceof HTMLImageElement) setLarge(true); }}>
+        onClick={(event) => { if (!viewingModel && !viewingVideo && event.target instanceof HTMLImageElement) setLarge(true); }}>
         {!poster ? <div className="no-photo">{gear ? (vi ? "Chưa có ảnh sản phẩm" : "Photo unavailable") : (vi ? "Chưa có ảnh xe" : "Photo unavailable")}</div>
           : cutout && stand ? <img key={poster} className="cutout" src={poster} width={cutout.w} height={cutout.h} style={stand(cutout)}
             srcSet={cutout.ground ? `${cutoutFile(cutoutKey!, 600)} 600w, ${cutoutFile(cutoutKey!)} ${cutout.w}w` : `${cutoutFile(cutoutKey!)} 1x`}
@@ -199,14 +211,35 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
           : <Poster path={poster} name={alt} locale={locale} eager sizes={stand && "(max-width: 700px) 88vw, 600px"} onLoad={() => setPhotoDone(true)} onError={fail(poster)} />}
       </div>
       {model && fit ? <div className="model-fit" style={fit}>{model}</div> : model}
-      {media?.glb_path && (!viewingModel || angles.length === 1) && <Button variant="outline" className={gear || views.length > 1 ? "stage-action" : "stage-action beside-row"} onClick={() => viewingModel ? still(poster) : void open(true)}>
+      {viewingVideo && video && <div className="product-video" role="region" aria-label={video.title}>
+        {videoFailed ? <div className="product-video-fallback">
+          <p role="alert">{vi ? "Không thể tải video chính hãng." : "Could not load the official video."}</p>
+          {video.source_url.startsWith("https://") && <a href={video.source_url} target="_blank" rel="noopener noreferrer">{vi ? "Mở nguồn gốc ↗" : "Open source ↗"}</a>}
+        </div> : video.provider === "self" ? <video controls playsInline autoPlay={!reducedMotion} preload="metadata" poster={video.poster_path ?? poster} onError={() => setVideoFailed(true)}>
+          <source src={video.embed_url} type={video.embed_url.toLowerCase().endsWith(".webm") ? "video/webm" : "video/mp4"} />
+        </video> : <iframe src={videoEmbedSrc(video, reducedMotion)} title={video.title}
+          allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          referrerPolicy="strict-origin-when-cross-origin" allowFullScreen
+          sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" />}
+        <div className="product-video-bar">
+          <div>
+            <strong>{video.title}</strong>
+            <small>{video.rights_record}</small>
+          </div>
+          <div className="product-video-actions">
+            {video.source_url.startsWith("https://") && <a href={video.source_url} target="_blank" rel="noopener noreferrer">{vi ? "Mở nguồn gốc ↗" : "Open source ↗"}</a>}
+            <Button type="button" variant="outline" onClick={() => still(poster)}>{vi ? "Quay lại ảnh" : "Back to photo"}</Button>
+          </div>
+        </div>
+      </div>}
+      {media?.glb_path && !viewingVideo && (!viewingModel || angles.length === 1) && <Button variant="outline" className={gear || views.length > 1 ? "stage-action" : "stage-action beside-row"} onClick={() => viewingModel ? still(poster) : void open(true)}>
         {viewingModel ? (vi ? (gear ? "Quay lại ảnh sản phẩm" : "Quay lại ảnh xe") : "Back to photo") : (vi ? "Mở mô hình 3D" : "Open 3D viewer")}
       </Button>}
     </div>
-    {media && <div className="toolbar media-controls">
+    {(media || video) && <div className="toolbar media-controls">
       <div className="media-row">
-        {poster && !viewingModel && <Button ref={enlarge} variant="outline" className="view-more hint" aria-haspopup="dialog" aria-expanded={large} aria-label={vi ? "Phóng to ảnh" : "Enlarge photo"} onClick={() => setLarge(true)}><ZoomIn aria-hidden="true" /></Button>}
-        {poster && !viewingModel && largePhoto && <largePhoto.LargePhoto src={poster} alt={alt} locale={locale} open={large} onOpenChange={setLarge} button={enlarge} />}
+        {poster && !viewingModel && !viewingVideo && <Button ref={enlarge} variant="outline" className="view-more hint" aria-haspopup="dialog" aria-expanded={large} aria-label={vi ? "Phóng to ảnh" : "Enlarge photo"} onClick={() => setLarge(true)}><ZoomIn aria-hidden="true" /></Button>}
+        {poster && !viewingModel && !viewingVideo && largePhoto && <largePhoto.LargePhoto src={poster} alt={alt} locale={locale} open={large} onOpenChange={setLarge} button={enlarge} />}
         {views.length > 1 && <ToggleGroup ref={row} aria-label={vi ? "Góc nhìn" : "Photo views"}
           value={mode === "poster" ? [poster] : []}
           onValueChange={([value]) => { if (value !== undefined) still(value); }}>
@@ -214,7 +247,7 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
             const small = thumbnail(path);
             const source = failed.includes(small) ? path : small;
             return <ToggleGroupItem key={path} value={path} className="view-thumb"
-              aria-label={index === 0 ? (vi ? "Góc chính" : "Main view") : index === 1 && media.id != null ? (vi ? "Góc ngang" : "Side view") : `${vi ? "Góc" : "View"} ${index + 1}`}>
+              aria-label={index === 0 ? (vi ? "Góc chính" : "Main view") : index === 1 && media?.id != null ? (vi ? "Góc ngang" : "Side view") : `${vi ? "Góc" : "View"} ${index + 1}`}>
               <img src={source} alt="" width="56" height="56" loading="lazy" referrerPolicy="no-referrer" onError={fail(source)} />
             </ToggleGroupItem>;
           })}
@@ -223,12 +256,17 @@ export function Viewer({ media, name, locale, initialAngle = 0, transitionName, 
           aria-label={everyView ? (vi ? "Thu gọn ảnh" : "Show fewer photos") : (vi ? `Xem thêm ${angles.length - viewLimit} ảnh` : `Show ${angles.length - viewLimit} more photos`)}>
           {everyView ? "−" : `+${angles.length - viewLimit}`}
         </Button>}
+        {video && <Button type="button" variant="outline" className="view-video" aria-pressed={viewingVideo}
+          aria-label={viewingVideo ? (vi ? "Đóng video hãng" : "Close official video") : `${vi ? "Video hãng" : "Official video"}: ${video.title}`}
+          onClick={() => viewingVideo ? still(poster) : openVideo()}>
+          <Play aria-hidden="true" />{vi ? "Video hãng" : "Official video"}
+        </Button>}
         {loaded && <Button variant="outline" onClick={() => setRotation(rotation + 45)}>{vi ? "Xoay 45°" : "Rotate 45°"}</Button>}
       </div>
       {/* It takes its place while the photo still stands: later it would push the bike down in the middle of its change to 3D. */}
       {viewingModel && viewer?.ar && <Button variant="outline" disabled={!loaded || arOpening} onClick={() => { setArFailed(false); setArOpening(true); viewer.ar!.enterAr().catch(() => setArFailed(true)).finally(() => setArOpening(false)); }}>
         {vi ? "Xem bằng AR (chưa thử trên máy thật)" : "View in AR (not tested on a real device)"}</Button>}
-      {media.reference_size && <small>{vi ? "Cỡ mô hình" : "Model size"} {media.reference_size}</small>}
+      {media?.reference_size && <small>{vi ? "Cỡ mô hình" : "Model size"} {media.reference_size}</small>}
     </div>}
     {largeFailed && !large && <p role="status">{vi ? "Không mở được ảnh phóng to. Có thể cửa hàng vừa được cập nhật hoặc mạng bị ngắt. Hãy tải lại trang." : "The enlarged photo could not open. The shop may have just been updated, or the connection dropped. Reload the page."}</p>}
     {viewingModel && !loaded && !alive && <p role="status">{vi ? "Đang tải mô hình…" : "Loading 3D model…"}</p>}

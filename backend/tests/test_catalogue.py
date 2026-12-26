@@ -8,10 +8,20 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tori.db import database_engine
+from tori.db import database_engine, db_session
 from tori.demo import catalogue_path, seed_demo
 from tori.main import app
-from tori.models import Bike, Inventory, Store, Variant, unverified_lot
+from tori.models import (
+    Bike,
+    Inventory,
+    Product,
+    ProductCategory,
+    ProductFinish,
+    ProductTranslation,
+    Store,
+    Variant,
+    unverified_lot,
+)
 
 pytestmark = pytest.mark.skipif(
     "TORI_TEST_DATABASE_URL" not in os.environ,
@@ -32,6 +42,122 @@ def cards(
         if len(rows) < 100:
             return found
     raise AssertionError
+
+
+def test_catalogue_price_sort(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    with Session(database_engine()) as db:
+        seed_demo(db)
+        db.commit()
+
+    client = TestClient(app)
+    for path in ("/api/products", "/api/bikes"):
+        assert client.get(path, params={"sort": "invalid"}).status_code == 422
+        for sort in ("price_asc", "price_desc"):
+            rows: list[dict[str, Any]] = []
+            while page := client.get(
+                path, params={"sort": sort, "limit": 7, "offset": len(rows)}
+            ).json():
+                rows.extend(page)
+            priced = [row for row in rows if row["from_price_vnd"] is not None]
+            unpriced = [row for row in rows if row["from_price_vnd"] is None]
+            assert len(priced) > 1
+            assert rows == priced + unpriced
+            assert priced == sorted(
+                sorted(priced, key=lambda row: row["slug"]),
+                key=lambda row: row["from_price_vnd"],
+                reverse=sort == "price_desc",
+            )
+            assert len({row["slug"] for row in rows}) == len(rows)
+        default = client.get(path, params={"limit": 100}).json()
+        assert [row["slug"] for row in default] == sorted(
+            row["slug"] for row in default
+        )
+
+
+@pytest.mark.parametrize("sort", ["price_asc", "price_desc"])
+def test_price_ties_across_pages(monkeypatch: pytest.MonkeyPatch, sort: str) -> None:
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    # Roll back all fixture rows; other tests and the developer's catalogue stay intact.
+    with Session(database_engine()) as db:
+        category = "issue2-pagination"
+        db.add(ProductCategory(code=category, name_vi=category, name_en=category))
+        db.flush()
+        fixtures = [("e", 200), ("c", 200), ("a", 100), ("d", 200), ("b", 300)]
+        for suffix, price in fixtures:
+            slug = f"issue2-{suffix}"
+            bike = Bike(slug=slug, category=category, published=True)
+            db.add(bike)
+            db.flush()
+            product = Product(
+                slug=slug,
+                kind="bike",
+                category=category,
+                bike_id=bike.id,
+                lifecycle="active",
+            )
+            db.add(product)
+            db.flush()
+            db.add(
+                ProductTranslation(
+                    product_id=product.id,
+                    locale="vi",
+                    name=slug,
+                    description="Pagination fixture",
+                )
+            )
+            db.add(ProductFinish(product_id=product.id, name="Black"))
+            db.flush()
+            db.add(
+                Variant(
+                    product_id=product.id,
+                    bike_id=bike.id,
+                    sku=slug,
+                    size="M",
+                    finish="Black",
+                    options={"size": "M", "finish": "Black"},
+                    price_vnd=price,
+                )
+            )
+        db.flush()
+        previous = app.dependency_overrides.copy()
+        app.dependency_overrides[db_session] = lambda: db
+        try:
+            with TestClient(app) as client:
+                expected = [
+                    f"issue2-{suffix}"
+                    for suffix, _ in sorted(
+                        sorted(fixtures),
+                        key=lambda item: item[1],
+                        reverse=sort == "price_desc",
+                    )
+                ]
+                for path in ("/api/bikes", "/api/products"):
+                    pages = []
+                    for offset in (0, 2, 4, 6):
+                        params: dict[str, str | int] = {
+                            "category": category,
+                            "sort": sort,
+                            "limit": 2,
+                            "offset": offset,
+                        }
+                        response = client.get(path, params=params)
+                        assert response.status_code == 200
+                        assert client.get(path, params=params).json() == response.json()
+                        pages.append(response.json())
+                    # The 200 VND tie deliberately straddles the first page boundary.
+                    assert (
+                        pages[0][-1]["from_price_vnd"]
+                        == pages[1][0]["from_price_vnd"]
+                        == 200
+                    )
+                    slugs = [row["slug"] for page in pages for row in page]
+                    assert slugs == expected
+                    assert len(slugs) == len(set(slugs)) == len(fixtures)
+                    assert pages[-1] == []
+        finally:
+            app.dependency_overrides = previous
+            db.rollback()
 
 
 def test_catalogue_demo_translations_and_filters(
