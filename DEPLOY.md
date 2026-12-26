@@ -357,26 +357,86 @@ Khi quay lại bản cũ hơn nữa, `./rollback.sh` vẫn dừng với `Not rol
 
 ### Đổi ảnh cơ sở dữ liệu sang bản có pgvector (một lần)
 
-Chỉ dành cho máy đã chạy từ trước khi `compose.prod.yaml` dùng ảnh `pgvector/pgvector`. `./deploy.sh` không thay container cơ sở dữ liệu đang chạy, nên sau khi bản có dòng ảnh mới đã lên thì đổi bằng tay. Làm **trước** khi đưa lên bản có migration `f_knowledge_vectors`. Nếu quên, lần cập nhật đó dừng với `extension "vector" is not available`, bản cũ vẫn chạy và dữ liệu không đổi; đổi ảnh xong thì chạy lại.
+Chỉ dành cho máy đã chạy từ trước khi `compose.prod.yaml` dùng ảnh `pgvector/pgvector`. `./deploy.sh` không thay container cơ sở dữ liệu đang chạy nên phải đổi bằng tay, **trước** khi gộp PR có migration `f_knowledge_vectors` vào `main` (gộp là máy chủ tự đưa bản mới lên). Nếu quên, lần cập nhật đó dừng với `extension "vector" is not available`, bản cũ vẫn chạy và dữ liệu không đổi; làm các bước dưới đây rồi đưa bản đó lên lại.
 
-```sh
-cd /srv/tori && ./backup.sh
-file=.tori-deploy/releases/$(head -n 1 .tori-deploy/active)/compose.prod.yaml
-grep postgres-image: "$file"   # phải có pgvector/pgvector
-docker compose -p tori-prod --env-file .env.prod -f "$file" pull postgres
-flock -n .tori-deploy/deploy.lock docker compose -p tori-prod --env-file .env.prod -f "$file" up -d --no-deps --wait postgres
-```
+Hai ảnh đều là PostgreSQL 18.7 trên Debian 13 (glibc 2.41), cùng thư mục dữ liệu, cùng người dùng 999. Vì vậy ảnh mới dùng tiếp dữ liệu cũ, thứ tự chữ không đổi và không cần `REINDEX`. Đừng thay bằng ảnh Alpine hay bản Debian khác: các chỉ mục chữ có thể sai mà không báo lỗi.
 
-Trang ngừng vài giây. Ảnh mới vẫn là PostgreSQL 18.7 trên cùng bản Debian và glibc nên dùng tiếp dữ liệu cũ, không cần `REINDEX`. Lệnh sau phải in `t` (thứ tự chữ như cũ) và `1.0.0` (phiên bản pgvector):
+Làm lần lượt, bước nào ra khác thì dừng ở đó.
 
-```sh
-docker compose -p tori-prod --env-file .env.prod -f "$file" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
-SELECT datcollversion = pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = current_database();
-SELECT default_version FROM pg_available_extensions WHERE name = 'vector';
-SQL
-```
+1. Xem ảnh đang chạy. Phải là `postgres:18.7@sha256:5bf055c7…`. Hai lệnh sau dùng lại ở bước 6:
 
-Muốn trở về ảnh cũ thì chạy lại dòng `up` với `compose.prod.yaml` của bản ngay trước (dòng thứ hai của `.tori-deploy/active`), chỉ khi `f_knowledge_vectors` **chưa** chạy: ảnh cũ không có pgvector mà bảng câu trả lời lúc đó cần. `./rollback.sh` chỉ lùi trang, để nguyên ảnh cơ sở dữ liệu.
+   ```sh
+   cd /srv/tori
+   db() { docker exec -i tori-prod-postgres-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${1:-$POSTGRES_DB}" -At' sh "$@"; }
+   counts='SELECT (SELECT count(*) FROM orders), (SELECT count(*) FROM users), (SELECT count(*) FROM knowledge_texts)'
+   docker inspect -f '{{.Config.Image}}' tori-prod-postgres-1
+   db <<<"SELECT datcollversion, pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = current_database()"   # 2.41|2.41
+   ```
+
+2. Sao lưu, rồi nạp thử bản sao lưu vào một cơ sở dữ liệu khác. Hai dòng số phải giống nhau, trừ khi khách vừa đặt thêm đơn. Chép tệp ra máy khác như ở bước 5 của tài liệu này.
+
+   ```sh
+   backup=$(./backup.sh) && echo "$backup"
+   ./restore.sh "$backup" tap_duot
+   db <<<"$counts"; db tap_duot <<<"$counts"
+   docker exec tori-prod-postgres-1 sh -c 'dropdb -U "$POSTGRES_USER" tap_duot'
+   ```
+
+3. Giữ cấu hình cũ cho đường lui, lấy cấu hình mới. Trước khi gộp thì `new` là nhánh của PR, sau khi gộp là `origin/main`. Dòng cuối phải in `postgres:18.7` rồi `pgvector/pgvector`:
+
+   ```sh
+   new=origin/<nhánh của PR>
+   git fetch origin
+   cp ".tori-deploy/releases/$(head -n 1 .tori-deploy/active)/compose.prod.yaml" .tori-deploy/postgres-old.yaml
+   git show "$new:compose.prod.yaml" > .tori-deploy/postgres-new.yaml
+   grep -h postgres-image: .tori-deploy/postgres-old.yaml .tori-deploy/postgres-new.yaml
+   ```
+
+4. Tải ảnh mới trong lúc trang vẫn chạy:
+
+   ```sh
+   docker compose -p tori-prod --env-file .env.prod -f .tori-deploy/postgres-new.yaml pull postgres
+   ```
+
+5. Đổi ảnh. Trang ngừng khoảng 5 giây:
+
+   ```sh
+   use() { flock -n .tori-deploy/deploy.lock docker compose -p tori-prod --env-file .env.prod -f ".tori-deploy/postgres-$1.yaml" up -d --no-deps --wait postgres; }
+   use new
+   ```
+
+6. Kiểm tra. Phải in `pgvector/pgvector:1.0.0-pg18-trixie@…`, `2.41|2.41`, `1.0.0`, các số như ở bước 2, rồi `{"status":"ok"}`:
+
+   ```sh
+   docker inspect -f '{{.Config.Image}}' tori-prod-postgres-1
+   db <<<"SELECT datcollversion, pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = current_database()"
+   db <<<"SELECT default_version FROM pg_available_extensions WHERE name = 'vector'"
+   db <<<"$counts"
+   curl --fail "https://$(sed -n 's/^TORI_SITE=//p' .env.prod)/api/health"
+   docker ps   # hai worker cũng phải đang chạy
+   ```
+
+7. Gộp PR, hoặc đưa bản đó lên lại bằng `./deploy.sh origin/main`. Vài phút sau, hai số của lệnh này phải bằng nhau. Trong lúc đó trợ lý vẫn trả lời, tìm theo chữ:
+
+   ```sh
+   db <<<'SELECT count(*), count(embedding) FROM knowledge_texts'
+   ```
+
+**Đường lui.** Trang có lỗi thì chạy `./rollback.sh` như thường và để nguyên ảnh mới: bản cũ chạy được trên ảnh mới. Chỉ khi chính ảnh mới có lỗi mới cần về ảnh cũ:
+
+- `f_knowledge_vectors` chưa chạy: gõ lại hai lệnh `cd` và `use()` ở trên rồi `use old`.
+- `f_knowledge_vectors` đã chạy: ảnh cũ không đọc được cột vector, và `./backup.sh` cũng sẽ lỗi, nên phải bỏ cột đó trước. Chỉ làm khi đó là migration mới nhất. Lệnh `alembic` dưới đây chỉ xóa các vector, thứ mà API tự tính lại được:
+
+  ```sh
+  ./rollback.sh   # về bản chưa có migration này
+  release=$(sed -n 2p .tori-deploy/active)   # bản vừa rời khỏi
+  TORI_RELEASE=$release docker compose -p tori-prod --env-file .env.prod -f ".tori-deploy/releases/$release/compose.prod.yaml" run --rm --no-deps --pull never api alembic downgrade f_knowledge_vectors-1
+  use old
+  ```
+
+  Muốn đưa bản mới lên lại thì làm lại từ bước 4.
+
+Bản sao lưu tạo sau khi `f_knowledge_vectors` đã chạy chỉ khôi phục được trên ảnh có pgvector.
 
 ## 8. Khôi phục dữ liệu
 
