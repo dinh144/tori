@@ -4,6 +4,7 @@ import { formatPrice, type Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { ConfirmButton } from "./confirm-button";
+import { clearRecentlyViewed } from "./recently-viewed";
 import { rewardNumber, type Wallet } from "./rewards";
 import { request, RequestError, requestError, useAdminData } from "./staff-request";
 import type { TradeIn } from "./trade-in";
@@ -23,7 +24,10 @@ function useAction(locale: Locale) {
     } catch (error) {
       const status = error instanceof RequestError ? error.status : 0;
       // Back here after signing in; a step that needs a fresh sign-in says why there.
-      if (status === 401) navigate("/account/login", { replace: true, state: { next: "/account/security", reason: error instanceof RequestError ? error.code : undefined } });
+      if (status === 401) {
+        clearRecentlyViewed();
+        navigate("/account/login", { replace: true, state: { next: "/account/security", reason: error instanceof RequestError ? error.code : undefined } });
+      }
       setNotice({ failed: true, text: reasons[status] ?? (status === 429
         ? (vi ? "Bạn đã thử quá nhiều lần. Hãy đợi rồi thử lại." : "Too many tries. Wait a while and try again.")
         : (vi ? "Không thể hoàn tất. Hãy thử lại." : "Could not complete this. Try again.")) });
@@ -177,6 +181,7 @@ function DeletionSection({ locale }: { locale: Locale }) {
             if (failure instanceof RequestError && failure.status === 409) setTradeIns(await request<TradeIn[]>("/me/trade-ins"));
             throw failure;
           }
+          clearRecentlyViewed();
           return vi ? "Đã gửi yêu cầu." : "Request sent.";
         }, {
           409: vi ? "Chưa gửi yêu cầu: bạn có khoản thu cũ mới, hoặc số tiền của khoản thu cũ đã đổi. Hãy xem lại những gì bạn sẽ mất rồi gửi lại." : "Request not sent: you have a new trade-in credit, or the amount of one has changed. Check what you will lose, then ask again.",

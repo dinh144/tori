@@ -215,7 +215,112 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
   </>;
 }
 
+type VideoRecord = {
+  product_slug: string;
+  provider: "self" | "youtube" | "vimeo";
+  source_url: string;
+  embed_url: string;
+  title_vi: string;
+  title_en: string;
+  poster_path: string | null;
+  rights_record: string;
+  revision: number;
+};
+
+function ProductVideoEditor({ locale, slug }: { locale: Locale; slug: string }) {
+  const vi = locale === "vi";
+  const path = `/admin/products/${encodeURIComponent(slug)}/video`;
+  const { data, setData, error } = useAdminData<VideoRecord | null>(path);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [failure, setFailure] = useState("");
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const fields = new FormData(event.currentTarget);
+    const poster = String(fields.get("poster_path") ?? "").trim();
+    setBusy(true);
+    setStatus("");
+    setFailure("");
+    try {
+      const updated = await request<VideoRecord>(path, {
+        method: "PUT",
+        body: JSON.stringify({
+          source_url: String(fields.get("source_url") ?? "").trim(),
+          title_vi: String(fields.get("title_vi") ?? "").trim(),
+          title_en: String(fields.get("title_en") ?? "").trim(),
+          rights_record: String(fields.get("rights_record") ?? "").trim(),
+          poster_path: poster || null,
+          revision: data?.revision ?? null,
+        }),
+      });
+      setData(updated);
+      setStatus(vi ? "Đã lưu video chính hãng." : "Official video saved.");
+    } catch (err) {
+      const code = err instanceof RequestError ? err.status : 0;
+      setFailure(code === 409
+        ? (vi ? "Video đã thay đổi. Hãy tải lại trang trước khi lưu." : "The video changed. Reload before saving.")
+        : code === 422
+          ? (vi ? "Dùng đường dẫn YouTube, Vimeo (https://) hoặc tệp MP4/WebM nội bộ hợp lệ." : "Use a valid https:// YouTube, Vimeo, or same-origin MP4/WebM path.")
+          : (vi ? "Không thể lưu video chính hãng." : "Could not save the official video."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (busy || !data) return;
+    setBusy(true);
+    setStatus("");
+    setFailure("");
+    try {
+      await request(path, { method: "DELETE" });
+      setData(null);
+      setStatus(vi ? "Đã gỡ video chính hãng." : "Official video removed.");
+    } catch {
+      setFailure(vi ? "Không thể gỡ video chính hãng." : "Could not remove the official video.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="admin-panel" aria-labelledby="official-video-heading">
+    <h2 id="official-video-heading">{vi ? "Video chính hãng" : "Official video"}</h2>
+    <p>{vi ? "Tối đa 1 video cho mỗi sản phẩm. Video chỉ tải khi khách bấm xem." : "At most one video per product. It loads only after the visitor clicks."}</p>
+    {error ? <p role="alert">{vi ? "Không tải được thông tin video." : "Could not load video details."}</p>
+      : <form key={data ? `v-${data.revision}` : "none"} onSubmit={(event) => void save(event)}>
+        <fieldset disabled={busy}>
+          <label>{vi ? "Nguồn video (YouTube, Vimeo hoặc .mp4/.webm nội bộ)" : "Video URL (YouTube, Vimeo, or same-origin .mp4/.webm)"}
+            <Input name="source_url" defaultValue={data?.source_url ?? ""} maxLength={500} required />
+          </label>
+          <label>{vi ? "Tiêu đề tiếng Việt" : "Vietnamese title"}
+            <Input name="title_vi" defaultValue={data?.title_vi ?? ""} maxLength={200} required />
+          </label>
+          <label>{vi ? "Tiêu đề tiếng Anh" : "English title"}
+            <Input name="title_en" defaultValue={data?.title_en ?? ""} maxLength={200} required />
+          </label>
+          <label>{vi ? "Ghi nhận bản quyền / nguồn hãng" : "Rights record / maker credit"}
+            <Input name="rights_record" defaultValue={data?.rights_record ?? ""} maxLength={300} required />
+          </label>
+          <label>{vi ? "Ảnh bìa nội bộ (tùy chọn)" : "Local poster path (optional)"}
+            <Input name="poster_path" defaultValue={data?.poster_path ?? ""} maxLength={300} placeholder="/photos/..." />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <WaitButton type="submit" busy={busy}>{vi ? "Lưu video" : "Save video"}</WaitButton>
+            {data && <WaitButton type="button" variant="outline" busy={busy} onClick={() => void remove()}>{vi ? "Gỡ video" : "Remove video"}</WaitButton>}
+          </div>
+          {status && <p role="status" className="notice" data-tone="success">{status}</p>}
+          {failure && <p role="alert">{failure}</p>}
+        </fieldset>
+      </form>}
+  </section>;
+}
+
 export function StaffProductPhotos({ locale }: { locale: Locale }) {
   const { slug = "" } = useParams();
-  return <ProductPhotos key={slug} locale={locale} slug={slug} />;
+  return <>
+    <ProductPhotos key={slug} locale={locale} slug={slug} />
+    <ProductVideoEditor key={`video:${slug}`} locale={locale} slug={slug} />
+  </>;
 }
