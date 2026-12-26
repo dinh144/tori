@@ -46,6 +46,8 @@ def test_the_fuzzed_shop_reaches_nobody_outside() -> None:
 def test_staff_operations_come_from_the_routes() -> None:
     assert len(staff_only) >= 78
     assert {op for op in staff_only if "/admin/" not in op} == {
+        "GET /api/staff/launch/builds",
+        "PATCH /api/staff/launch/builds/{build_id}",
         "GET /api/support/hours",
         "PUT /api/support/hours",
         "POST /api/support/threads/{thread_id}/claim",
@@ -83,6 +85,8 @@ def test_operations_open_to_store_staff() -> None:
         "GET /api/admin/workshop-calendar/{store_id}/{day}",
         "GET /api/admin/workshop/assessments",
         "GET /api/admin/zones",
+        "GET /api/staff/launch/builds",
+        "PATCH /api/staff/launch/builds/{build_id}",
         "POST /api/admin/bookings/{booking_id}/quotes",
         "POST /api/admin/bookings/{booking_id}/repair-work",
         "POST /api/admin/bookings/{booking_id}/{action}",
