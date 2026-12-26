@@ -304,7 +304,7 @@ test("admin validates bike size rules against overlaps and gaps before saving", 
   await source.fill("https://www.trekbikes.com/size-chart");
   await page.getByRole("button", { name: "Áp dụng nguồn này cho mọi dòng" }).click();
   // So are the heights; the sizes stand from small to large, whatever order the server sends
-  const sizes = page.locator("[data-size-rule-row]").getByLabel("Cỡ", { exact: true });
+  const sizes = page.locator("[data-size-rule-row]").getByRole("combobox");
   const from = page.getByLabel("Từ (cm)");
   const to = page.getByLabel("Đến (cm)");
   await expect(sizes).toHaveCount(3);
