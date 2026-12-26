@@ -31,6 +31,7 @@ PR: #173 (claude/staff-0102 into main). Not merged, not deployed.
 - pnpm lint: the frontend has no lint script; tsc runs in the build.
 - Browser tests of the changed pages (15 files, desktop and phone): all pass after the fixes. Four failed at first because old local servers were still running; they passed on a clean rerun.
 - CI of PR #173 at 98d8a2ce: every job green (backend, frontend, six browser jobs, three API fuzz jobs, ci-ok). The first run was red because of 7 and 8.
+- Later main (14b4f007, with the print button for the order slip) was merged in as cedc42cb. Two conflicts, both sides kept. CI is green on that commit too.
 
 ## Open
 
