@@ -27,6 +27,8 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 }
 
 /* Photos that stand free */
+/* In Safari the least height of a video, times its shape, would make the column wider than a phone. */
+.viewer[data-free] { grid-template-columns: minmax(0, 1fr); }
 .viewer[data-free] :is(.stage, .product-still) { position: absolute; inset: 0; display: block; }
 .viewer[data-free] .product-still { overflow: visible; border-radius: 0; background: var(--sky); }
 [data-theme="dark"] .viewer[data-free] .product-still { background: none; }
@@ -96,6 +98,11 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .rim-sizes label:hover { box-shadow: inset 0 0 0 2px var(--on-wheel); }
 .rim-sizes label:has(:checked) { background: var(--rim); color: var(--on-rim); box-shadow: none; }
 .rim-sizes label:has(:focus-visible) { outline: 2px solid var(--on-wheel); outline-offset: 3px; }
+/* As for every radio button in tokens.css: Safari needs :focus after an arrow key. */
+@supports (hanging-punctuation: first) {
+  .finishes label:has(:focus) { outline: 2px solid var(--text); outline-offset: 3px; }
+  .rim-sizes label:has(:focus) { outline: 2px solid var(--on-wheel); outline-offset: 3px; }
+}
 .rim-sizes label[data-state] > span { position: relative; }
 .rim-sizes label[data-state] > span::after { content: ""; position: absolute; inset: 50% -.35rem auto; height: 2px; background: currentColor; rotate: -24deg; }
 .rim-sizes label[data-state="none"] { color: var(--on-wheel-soft); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--on-wheel) 22%, transparent); cursor: not-allowed; }

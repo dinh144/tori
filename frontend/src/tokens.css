@@ -197,6 +197,8 @@
   .button-line { background: transparent; color: inherit; border-color: currentColor; min-height: 3.25rem; padding: .7rem 1.6rem; }
 
   :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  /* Safari alone knows this property. There a radio button that the arrow keys reach is not :focus-visible, and a click gives it no focus. */
+  @supports (hanging-punctuation: first) { [type="radio"]:focus { outline: 2px solid currentColor; outline-offset: 3px; } }
   /* The text colour of a main button is close to the page or the wheel behind it. */
   :is(.inverse, button[data-slot="button"][data-variant="default"]):focus-visible { outline-color: var(--primary); --focus-outline-color: var(--primary); }
 }
