@@ -21,14 +21,17 @@ from tori.admin_audit import (
     reasons,
 )
 from tori.auth import current_user, require_origin
-from tori.catalogue import Kind
+from tori.catalogue import Kind, catalogue_poster
 from tori.db import Database
 from tori.models import (
     AdminAuditEvent,
+    Bike,
     Inventory,
     OrderHistory,
     Payment,
     ProductCategory,
+    ProductMedia,
+    ProductPhoto,
     ProductTranslation,
     Refund,
     ReturnClaim,
@@ -328,6 +331,7 @@ class ProductCard(BaseModel):
     category: str
     name: str
     published: bool
+    lifecycle: str
 
 
 class Copy(BaseModel):
@@ -350,6 +354,8 @@ class ProductUpdate(BaseModel):
         | None
     ) = None
     lifecycle: Literal["draft", "active", "archived"] | None = None
+    # The administrator was asked: the shop will say that there is no photo.
+    without_photo: bool = False
 
 
 class Stock(BaseModel):
@@ -409,6 +415,7 @@ def products(
             name=name or bike.slug,
             category=bike.category,
             published=bike.lifecycle == "active",
+            lifecycle=bike.lifecycle,
         )
         for bike, name in rows
     ]
@@ -477,6 +484,45 @@ def product_facts(db: Session, bike: CatalogueProduct) -> dict[AuditField, Any]:
     }
 
 
+Missing = Literal["names", "category", "sku", "price", "photo"]
+
+
+def missing_for_sale(db: Session, bike: CatalogueProduct) -> list[Missing]:
+    """What a product still needs before customers may see it."""
+    names = db.scalars(
+        select(ProductTranslation.name).where(ProductTranslation.product_id == bike.id)
+    ).all()
+    prices = db.scalars(
+        select(Variant.price_vnd).where(
+            Variant.product_id == bike.id, Variant.archived.is_(False)
+        )
+    ).all()
+    photo = (
+        catalogue_poster(bike)
+        or db.scalar(
+            select(ProductPhoto.id)
+            .where(ProductPhoto.product_id == bike.id, ProductPhoto.retired.is_(False))
+            .limit(1)
+        )
+        or db.scalar(
+            select(ProductMedia.id)
+            .where(
+                ProductMedia.product_id == bike.id,
+                ProductMedia.photo_reviewed_at.is_not(None),
+            )
+            .limit(1)
+        )
+    )
+    ready: dict[Missing, bool] = {
+        "names": len([name for name in names if name.strip()]) == 2,
+        "category": not db.get_one(ProductCategory, bike.category).retired,
+        "sku": bool(prices),
+        "price": any(price is not None for price in prices),
+        "photo": photo is not None,
+    }
+    return [name for name, done in ready.items() if not done]
+
+
 @router.patch("/products/{slug}", dependencies=[Depends(require_origin)])
 def edit_product(
     slug: str,
@@ -510,10 +556,21 @@ def edit_product(
         if locked_category(db, data.category).retired:
             raise HTTPException(409, "Category retired")
         bike.category = data.category
+    publishing = data.lifecycle == "active" and bike.lifecycle != "active"
     if data.lifecycle is not None:
         bike.lifecycle = data.lifecycle
     bike.revision += 1
     db.flush()
+    if publishing:
+        missing = missing_for_sale(db, bike)
+        if data.without_photo and "photo" in missing:
+            missing.remove("photo")
+        if missing:
+            code = "no_photo" if missing == ["photo"] else "not_ready"
+            raise HTTPException(422, detail={"code": code, "missing": missing})
+    if bike.bike_id is not None:
+        # The assistant suggests only bikes that this older row calls published.
+        db.get_one(Bike, bike.bike_id).published = bike.lifecycle == "active"
     audit_change(
         db,
         user.id,

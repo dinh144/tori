@@ -18,6 +18,7 @@ from tori.account_export import router as account_export_router
 from tori.account_security import router as account_security_router
 from tori.admin import router as admin_router
 from tori.admin_csv import router as admin_csv_router
+from tori.admin_products import router as admin_products_router
 from tori.after_sale import router as after_sale_router
 from tori.aftercare import router as aftercare_router
 from tori.assistant import router as assistant_router
@@ -115,6 +116,7 @@ app.include_router(order_access_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(photo_router, prefix="/api")
 app.include_router(admin_csv_router, prefix="/api")
+app.include_router(admin_products_router, prefix="/api")
 app.include_router(catalogue_router, prefix="/api")
 app.include_router(public_stock_router, prefix="/api")
 app.include_router(fit_router, prefix="/api")
