@@ -29,7 +29,7 @@ Branch **`claude/cart-0104`**, from `main` at dd418bcc. No pull request, not mer
 | `pnpm test` | 183 passed |
 | Backend suite here | 2692 passed, 11 failed and 1 error, all of them in tests that start Docker, which is not available here. On CI the whole backend job is green |
 | Browser specs here | 672 passed, 16 skipped (cart, accessibility, budget, keyboard, words, account walk and others); checkout, address book and account 176 passed |
-| Full CI on c12d4979 | [run 51935081946](https://github.com/dinh144/tori/actions/runs/51935081946), still running when this was written |
+| Full CI on c12d4979 | [run 51935081946](https://github.com/dinh144/tori/actions/runs/51935081946): backend, frontend, API fuzz and all other browser tests green. Only the two privacy page screenshots are red, see the first open point |
 
 ## Open points
 - **Two reference screenshots must be redrawn before the merge**: `privacy-desktop-linux.png` and `privacy-phone-linux.png`, because the privacy page has one more line. CI has drawn them in [run 51932663690](https://github.com/dinh144/tori/actions/runs/51932663690), but the network of this job may not download CI files, and a drawing made here differs from CI. Run `gh run download 51932663690 -p 'snapshots-*' -D <folder>`, look at the two files, copy them to `frontend/e2e/visual.spec.ts-snapshots/` and commit. They are kept for 3 days. Until then these two comparisons are red.
