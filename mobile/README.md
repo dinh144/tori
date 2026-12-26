@@ -1,8 +1,12 @@
 # Tori for Android
 
 Kotlin and Jetpack Compose. Needs the Android SDK (platform 37.2) and JDK 17 or newer; Gradle fetches JDK 21 for compiling.
+Gradle looks for the SDK in `ANDROID_HOME`, or in the line `sdk.dir=<path of the SDK>` of `mobile/local.properties`, which
+Android Studio writes when it opens this folder. Run the commands in this folder; the first run downloads a lot.
 
     ./gradlew testDebugUnitTest lintDebug assembleDebug
+
+The APK is `app/build/outputs/apk/debug/app-debug.apk`.
 
 A debug build talks to `http://localhost:5173`. Start the backend and `pnpm dev` on the computer, connect the phone or
 emulator, and run `adb reverse tcp:5173 tcp:5173`. For another address add `-Ptori.origin=https://...`; a release build needs it.
