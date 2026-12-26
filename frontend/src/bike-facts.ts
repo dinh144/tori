@@ -153,7 +153,7 @@ export function sizeTable(provenance: { geometry?: unknown; sources?: unknown },
     rows = [[vi ? "Kích thước khi gập (L: dài, W: rộng, H: cao, D: sâu)" : "Folded size", [geometry.folded_size_as_published]]];
   } else {
     const { height, width, depth } = record(geometry.folded_inches);
-    if ([height, width, depth].every((side) => typeof side === "number")) rows = [[vi ? "Kích thước khi gập (cao x rộng x sâu)" : "Folded size (height x width x depth)", [`${height} x ${width} x ${depth} inch`]]];
+    if ([height, width, depth].every((side) => typeof side === "number")) rows = [[vi ? "Kích thước khi gập (cao x rộng x sâu)" : "Folded size (height x width x depth)", [`${[height, width, depth].map((side) => specValue(side, locale)).join(" x ")} inch`]]];
   }
   const source = record(record(provenance.sources).geometry).url;
   return rows.length ? { sizes, rows, source: typeof source === "string" && source.startsWith("https://") ? source : undefined } : undefined;

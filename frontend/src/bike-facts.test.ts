@@ -29,6 +29,7 @@ test("a size table has one column a size and the values as published", () => {
 test("folded bikes and rows as published have their own shapes; an unknown one has no table", () => {
   expect(sizeTable({ geometry: { folded_inches: { height: 25.3, width: 23, depth: 10.6 }, saddle_width_mm: 147 } }, "en"))
     .toEqual({ sizes: [], rows: [["Folded size (height x width x depth)", ["25.3 x 23 x 10.6 inch"]]], source: undefined });
+  expect(sizeTable({ geometry: { folded_inches: { height: 25.3, width: 23, depth: 10.6 } } }, "vi")?.rows[0][1]).toEqual(["25,3 x 23 x 10,6 inch"]);
   expect(sizeTable({ geometry: { folded_size_as_published: "585 (L) x 565 (H) x 270 (W)" } }, "en")?.rows).toEqual([["Folded size", ["585 (L) x 565 (H) x 270 (W)"]]]);
   expect(sizeTable({ geometry: { rows_as_published: [["Frame size", "B — Seat tube angle"], ["20", "72.0°"]] } }, "en")).toMatchObject({ sizes: ["20"], rows: [["Seat tube angle", ["72.0°"]]] });
   for (const geometry of [undefined, null, "S", [], { sizes: ["S"] }, { sizes: ["S"], measurements: { Stack: "602mm" } }, { rows_as_published: [["Frame size", "Stack"], ["20"]] }, { published_table_or_sizing_image: { url: "https://x.test/a.png" }, local_file: "a.png" }])
