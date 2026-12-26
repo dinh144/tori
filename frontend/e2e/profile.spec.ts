@@ -123,6 +123,18 @@ for (const [locale, scheme] of [["vi", "light"], ["en", "dark"]] as const) {
     await expect(name).toHaveValue("Chị Hoa");
   });
 
+  test(`a shared link names the product and its option only (${locale}, ${scheme})`, async ({ page, baseURL }) => {
+    await open(page, locale, scheme);
+    await page.addInitScript(() => {
+      const shared: { url: string }[] = [];
+      Object.assign(window, { shared });
+      Object.defineProperty(navigator, "share", { configurable: true, value: async (data: { url: string }) => { shared.push(data); } });
+    });
+    await page.goto("/bikes/giant-escape-disc-2?sku=TORI-1&fbclid=of-one-person&order=1#token=2");
+    await page.getByRole("button", { name: vi ? "Chia sẻ" : "Share", exact: true }).press("Enter");
+    await expect.poll(() => page.evaluate(() => (window as unknown as { shared: { url: string }[] }).shared.map(({ url }) => url))).toEqual([`${baseURL}/bikes/giant-escape-disc-2?sku=TORI-1`]);
+  });
+
   for (const path of ["/bikes/giant-escape-disc-2", "/gear/bell-sidetrack-2"]) {
     test(`${path} opens the share sheet of the device (${locale}, ${scheme})`, async ({ page }) => {
       await open(page, locale, scheme);

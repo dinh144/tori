@@ -10,7 +10,10 @@ export function ShareButton({ name, locale }: { name: string; locale: Locale }) 
 
   async function share() {
     setCopied(undefined);
-    const url = window.location.href;
+    // Only the product and its option: the rest of the address, such as an advert's click number, is the visitor's own.
+    const { origin, pathname, search } = window.location;
+    const sku = new URLSearchParams(search).get("sku");
+    const url = origin + pathname + (sku ? `?${new URLSearchParams({ sku })}` : "");
     if (sheet) {
       try {
         return await navigator.share({ title: name, url });
