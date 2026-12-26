@@ -13,6 +13,7 @@ from tori.models import (
     DeskRoleChange,
     DeskStockMovement,
     FrameSerial,
+    LaunchBuild,
     OrderHistory,
     Product,
     ProductTranslation,
@@ -49,6 +50,7 @@ AuditAction = Literal[
     "launch.close",
     "assistant.setting",
     "booking.action",
+    "build.review",
     "cash.delivery",
     "cash.pickup",
     "cash.refund",
@@ -362,6 +364,12 @@ def reason_query(row: AdminAuditEvent) -> Select[Any] | None:
         where = (
             RepairQuote.assessment_id == UUID(subject),
             RepairQuote.version == int(key),
+        )
+    elif kind == "build":
+        reason = LaunchBuild.reason
+        where = (
+            LaunchBuild.id == UUID(subject),
+            LaunchBuild.reviewed_at == datetime.fromisoformat(key),
         )
     # These two keep one reason only: a later step replaces it, and it is not shown here.
     elif kind == "booking":

@@ -31,6 +31,7 @@ from tori.assistant_questions import router as assistant_questions_router
 from tori.auth import router as auth_router
 from tori.bench import router as bench_router
 from tori.booking_api import router as booking_router
+from tori.builds import router as builds_router
 from tori.cash import router as cash_router
 from tori.catalogue import router as catalogue_router
 from tori.checkout import router as checkout_router
@@ -156,6 +157,7 @@ app.include_router(reviews_router, prefix="/api")
 app.include_router(handover_router, prefix="/api")
 app.include_router(journal_router, prefix="/api")
 app.include_router(launch_router, prefix="/api")
+app.include_router(builds_router, prefix="/api")
 app.include_router(rewards_router, prefix="/api")
 app.include_router(warranty_router, prefix="/api")
 app.include_router(after_sale_router, prefix="/api")

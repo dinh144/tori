@@ -2026,6 +2026,40 @@ class LaunchVote(Base):
     )
 
 
+class LaunchBuild(Base):
+    """A saved setup that its owner wants to show. Not approved yet while NULL."""
+
+    __tablename__ = "launch_builds"
+    __table_args__ = (
+        CheckConstraint(
+            "(reason IS NOT NULL) = (approved IS NOT DISTINCT FROM false)",
+            name="reason",
+        ),
+        CheckConstraint(
+            "(approved IS NULL) = (reviewed_by IS NULL)"
+            " AND (approved IS NULL) = (reviewed_at IS NULL)",
+            name="reviewed",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    setup_id: Mapped[UUID] = mapped_column(
+        ForeignKey("setups.id", ondelete="CASCADE"), unique=True
+    )
+    author_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    author: Mapped[str | None] = mapped_column(Text)
+    approved: Mapped[bool | None]
+    reason: Mapped[str | None] = mapped_column(Text)
+    reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class HandoverEvent(Base):
     __tablename__ = "handover_events"
 
