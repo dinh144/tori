@@ -102,6 +102,28 @@ for (const locale of ["vi", "en"] as const) test(`a clerk opens the till, scans,
   await accessible(page, "counter-counted");
 });
 
+test("the search list goes with the sale, because its stock is the one from before", async ({ page }) => {
+  const text = words.vi;
+  await signIn(page, "aftercare-staff@example.test");
+  const store = await closeTill(page);
+  expect((await page.request.post(`/api/admin/till/${store}`, { headers: headers(page), data: { opening_vnd: 0 } })).ok()).toBe(true);
+  await page.goto("/admin/counter");
+  const found = page.getByRole("region", { name: "Tìm hàng" }).getByRole("listitem");
+  await page.getByLabel(text.scan).fill("wahoo");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: `Thêm ${sku}` }).click();
+  const cart = page.getByRole("region", { name: text.cart });
+  // The list stays while the cart is filled.
+  await expect(cart.getByRole("combobox")).toHaveCount(1);
+  await expect(found.first()).toBeVisible();
+  await cart.getByRole("button", { name: text.exact }).click();
+  await cart.getByRole("button", { name: text.take }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: text.yes }).click();
+  await expect(page.getByRole("heading", { name: text.done })).toBeFocused();
+  await expect(found).toHaveCount(0);
+  await closeTill(page);
+});
+
 test("without a connection the cart stays and no cash is taken; a lost answer is asked for, not sold again", async ({ page, context }) => {
   test.slow();
   await signIn(page, "aftercare-staff@example.test");

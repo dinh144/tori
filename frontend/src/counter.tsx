@@ -288,7 +288,7 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
     {unknown && <div role="alert" className="notice"><p>{vi ? "Chưa biết lần bán vừa rồi đã được ghi nhận hay chưa. Đừng bán lại giỏ này trước khi kiểm tra." : "It is not known whether the last sale was recorded. Check before you sell this cart again."}</p>
       <Button disabled={busy} onClick={() => void check()}>{vi ? "Kiểm tra" : "Check"}</Button></div>}
     <div className="counter-desk">
-      <ItemSearch locale={locale} store={store} admin={admin} add={add} look={look} input={search} locked={cart.sent} quiet={!!sold || !!cart.over} />
+      <ItemSearch locale={locale} store={store} admin={admin} add={add} look={look} input={search} locked={cart.sent} sale={sold?.order_id} quiet={!!sold || !!cart.over} />
       <section className="admin-panel" aria-labelledby="counter-cart">
         <h2 id="counter-cart">{vi ? "Giỏ hàng" : "Cart"}</h2>
         {!cart.lines.length ? <p>{vi ? "Chưa có món nào. Quét hoặc tìm một món để thêm." : "Nothing yet. Scan or search for an item to add it."}</p> : <>
@@ -360,7 +360,7 @@ function Codes({ locale, cart, edit }: { locale: Locale; cart: CounterCart; edit
 }
 
 /** A scanner types a code and presses Enter; a whole code goes straight into the cart. */
-function ItemSearch({ locale, store, admin, add, look: count, input, locked, quiet }: { locale: Locale; store: number; admin: boolean; add: (item: CounterItem) => void; look: (change: 1 | -1) => void; input: React.RefObject<HTMLInputElement | null>; locked: boolean; quiet: boolean }) {
+function ItemSearch({ locale, store, admin, add, look: count, input, locked, sale, quiet }: { locale: Locale; store: number; admin: boolean; add: (item: CounterItem) => void; look: (change: 1 | -1) => void; input: React.RefObject<HTMLInputElement | null>; locked: boolean; sale?: string; quiet: boolean }) {
   const vi = locale === "vi";
   const [found, setFound] = useState<{ term: string; items: CounterItem[] }>();
   const [message, setMessage] = useState("");
@@ -371,6 +371,8 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
   const queue = useRef(Promise.resolve());
   const closed = useRef(locked);
   useEffect(() => { closed.current = locked; });
+  // The list still counts the pieces that were just sold.
+  useEffect(() => { if (sale) setFound(undefined); }, [sale]);
 
   const miss = (term: string, text: string) => setMissed((old) => [...old, { term, text }]);
   function put(item: CounterItem, term: string) {
