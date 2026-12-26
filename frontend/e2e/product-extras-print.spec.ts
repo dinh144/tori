@@ -202,6 +202,7 @@ test("recently viewed clears on sign-out and account deletion request", async ({
   await page.route("**/api/me/orders", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/me/rewards", (route) => route.fulfill({ json: { balance: 0, terms: null, waiting: [], next_expiry: null, entries: [] } }));
   await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/me/test-rides", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/logout", (route) => route.fulfill({ status: 204 }));
   await page.route("**/api/me/password", (route) => route.fulfill({ json: { set: true } }));
   await page.route("**/api/me/sessions", (route) => route.fulfill({ json: [] }));

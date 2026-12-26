@@ -49,3 +49,14 @@ test("privacy names the contact taken for a test ride, how it is counted and whe
     expect(lines.length, locale).toBe(3);
   }
 });
+
+test("terms tell how late and how often each kind of visit can be moved or cancelled", () => {
+  const rules = {
+    vi: ["lịch thử xe trên web đến giờ hẹn, tối đa 3 lần", "lịch hẹn khác tự đổi được đến 24 giờ trước", "Lịch nào cũng hủy được đến giờ hẹn"],
+    en: ["move a test ride online until it starts, at most 3 times", "any other visit online up to 24 hours before", "cancel any visit until it starts"],
+  };
+  for (const locale of ["vi", "en"] as const) {
+    const text = policyCopy.terms[locale].sections.flatMap(([, items]) => [...items]).join(" ");
+    for (const rule of rules[locale]) expect(text).toContain(rule);
+  }
+});
