@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { formatPrice, getBench, getBikes } from "./api";
 import type { Display, ProductCard, Locale } from "./api";
 import { addable, points, reasonText, specText, verdicts, zones } from "./bench-data";
@@ -25,13 +25,16 @@ export function RideBench({ locale, currency }: Display) {
   // Each price is rounded by itself, as in the cart.
   const amount = (vnd: number) => rate ? usdCents(vnd, rate) : vnd;
   const price = (value: number) => formatPrice(value, locale, rate ? "USD" : "VND");
-  const [bikeSlug, setBikeSlug] = useState(firstBike);
+  // The cart links to the bench of its bike.
+  const [params] = useSearchParams();
+  const linked = params.get("bike");
+  const [bikeSlug, setBikeSlug] = useState(linked || firstBike);
   const [bench, setBench] = useState<{ bike: string; items?: BenchItem[] }>();
   const [choice, setChoice] = useState<string>();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [focus, setFocus] = useState<Mount>();
   const [sceneStatus, setSceneStatus] = useState<SceneStatus>("still");
-  const [opening, setOpening] = useState(() => !matchMedia(phone).matches && !matchMedia(motionPreference).matches);
+  const [opening, setOpening] = useState(() => bikeSlug === firstBike && !matchMedia(phone).matches && !matchMedia(motionPreference).matches);
   const [intro, setIntro] = useState(opening);
   const [titleReady, setTitleReady] = useState<Locale>();
   const canvas = useRef<HTMLDivElement>(null);
@@ -184,6 +187,13 @@ export function RideBench({ locale, currency }: Display) {
       setOpening(false);
       setSceneStatus("still");
     }
+  }
+
+  // The link can be followed on the bench itself, from the open cart.
+  const [followed, setFollowed] = useState(linked);
+  if (linked !== followed) {
+    setFollowed(linked);
+    if (linked) pickBike(linked);
   }
 
   function choose(item: BenchItem) {

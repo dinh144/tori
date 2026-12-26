@@ -282,7 +282,7 @@ def test_only_a_plain_maker_figure_counts_for_the_whole_model(tmp_path: Path) ->
 
 
 def test_checkout_provinces_match_the_delivery_areas() -> None:
-    fields = ("code", "name_vi", "name_en")
+    fields = ("code", "name_vi", "name_en", "wards")
     areas = json.loads(provinces_path.read_text())
     picker = json.loads(
         (backend.parent / "frontend" / "src" / "provinces.json").read_text()

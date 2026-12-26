@@ -250,7 +250,7 @@ test("admin validates bike size rules against overlaps and gaps before saving", 
             name_en: "Giant Escape Disc 2",
             category: "city",
             lifecycle: "active",
-            variant_sizes: ["S", "M", "L"],
+            variant_sizes: ["L", "M", "S"],
             rule_count: rules.length,
           },
         ],
@@ -265,7 +265,7 @@ test("admin validates bike size rules against overlaps and gaps before saving", 
           slug: bikeSlug,
           name_vi: "Giant Escape Disc 2",
           name_en: "Giant Escape Disc 2",
-          variant_sizes: ["S", "M", "L"],
+          variant_sizes: ["L", "M", "S"],
           rules,
         },
       });
@@ -303,6 +303,31 @@ test("admin validates bike size rules against overlaps and gaps before saving", 
   await expect(page.getByRole("button", { name: "Lưu bảng chọn cỡ" })).toBeDisabled();
   await source.fill("https://www.trekbikes.com/size-chart");
   await page.getByRole("button", { name: "Áp dụng nguồn này cho mọi dòng" }).click();
+  // So are the heights; the sizes stand from small to large, whatever order the server sends
+  const sizes = page.locator("[data-size-rule-row]").getByRole("combobox");
+  const from = page.getByLabel("Từ (cm)");
+  const to = page.getByLabel("Đến (cm)");
+  await expect(sizes).toHaveCount(3);
+  for (const [index, size] of ["S", "M", "L"].entries()) {
+    await expect(sizes.nth(index)).toHaveValue(size);
+    await expect(from.nth(index)).toHaveValue("");
+    await expect(to.nth(index)).toHaveValue("");
+  }
+  await expect(page.getByRole("alert")).toContainText("Khoảng chiều cao của cỡ S không hợp lệ");
+  await expect(page.getByRole("button", { name: "Lưu bảng chọn cỡ" })).toBeDisabled();
+  // A row added by hand starts empty too, also after a row with heights
+  await page.getByRole("button", { name: "Xóa dòng L" }).click();
+  for (const [index, [min, max]] of [["160", "170"], ["170", "180"]].entries()) {
+    await from.nth(index).fill(min);
+    await to.nth(index).fill(max);
+  }
+  await page.getByRole("button", { name: "Thêm cỡ" }).click();
+  await expect(sizes.nth(2)).toHaveValue("L");
+  await expect(from.nth(2)).toHaveValue("");
+  await expect(to.nth(2)).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Lưu bảng chọn cỡ" })).toBeDisabled();
+  await from.nth(2).fill("180");
+  await to.nth(2).fill("190");
   await page.getByRole("button", { name: "Lưu bảng chọn cỡ" }).click();
   await expect.poll(() => rules.map((rule) => rule.source_url)).toEqual(Array(3).fill("https://www.trekbikes.com/size-chart"));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

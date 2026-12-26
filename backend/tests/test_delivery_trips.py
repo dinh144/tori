@@ -281,7 +281,8 @@ def test_only_the_buyer_and_who_may_send_read_the_address_and_phone(
     buyer, sku, stores = checkout_data
     order_id, _, store, elsewhere = hanoi_order(buyer, sku, stores)
     with Session(database_engine()) as db:
-        phone = db.get_one(Order, order_id).snapshot["contact"]["phone"]
+        contact = db.get_one(Order, order_id).snapshot["contact"]
+        name, phone = contact["name"], contact["phone"]
     seen, desk = f"/api/orders/{order_id}", f"/api/admin/orders/{order_id}"
     with (
         client("here") as here,
@@ -296,7 +297,11 @@ def test_only_the_buyer_and_who_may_send_read_the_address_and_phone(
         sign_in(other)
         for shown in (buyer.get(seen), here.get(desk), admin.get(desk)):
             assert shown.headers["Cache-Control"] == "no-store"
-            assert shown.json()["delivery"] == {"address": address, "phone": phone}
+            assert shown.json()["delivery"] == {
+                "name": name,
+                "address": address,
+                "phone": phone,
+            }
         for reader, page, status in (
             (guest, seen, 401),
             (other, seen, 404),
@@ -362,7 +367,11 @@ def test_only_the_buyer_and_who_may_send_read_the_address_and_phone(
                     expires_at=database_time(db) + timedelta(hours=1),
                 )
             )
-        assert guest.get(seen).json()["delivery"]["address"] == address
+        assert guest.get(seen).json()["delivery"] == {
+            "name": name,
+            "address": address,
+            "phone": phone,
+        }
 
         for page in ("/api/admin/orders", f"{seen}/trips", f"{desk}/trips"):
             listed = (buyer if page.startswith(seen) else here).get(page)

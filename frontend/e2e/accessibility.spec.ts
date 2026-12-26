@@ -119,7 +119,7 @@ async function placeOrder(page: Page, origin: string, key: string) {
 // reviewer-* is a fixture customer whose orders no other spec counts.
 const buyer = (project: string) => `reviewer-${project}@example.test`;
 
-for (const path of ["/account", "/account/security", "/me/bikes", "/cart", "/checkout", "/orders/:id", "/support", "/workshop", "/assistant"]) {
+for (const path of ["/account", "/account/addresses", "/account/security", "/me/bikes", "/cart", "/checkout", "/orders/:id", "/support", "/workshop", "/assistant"]) {
   test(`axe finds no WCAG A or AA fault for a signed-in customer on ${path}`, async ({ page, baseURL }, info) => {
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     await signIn(page, baseURL!, buyer(info.project.name));
