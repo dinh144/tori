@@ -1,7 +1,7 @@
 """A finished repair is paid in cash, one payment at a time, at the store that did it."""
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Any
@@ -25,6 +25,7 @@ from tori.models import (
     Assessment,
     Booking,
     Order,
+    OrderHistory,
     RepairPayment,
     RepairStockMovement,
     StockMovement,
@@ -341,52 +342,27 @@ def test_downgrade_keeps_the_orders(done: Bench) -> None:
     assert code(pay(done)) == "repair_paid"
 
 
-def give_visit(bench: Bench, email: str) -> UUID:
+def give_visit(bench: Bench, email: str, owner: str = "account") -> UUID:
     with Session(database_engine()) as db, db.begin():
         user_id = db.scalars(select(User.id).where(User.email == email)).one()
         visit = db.get_one(Assessment, UUID(bench.booking))
-        visit.principal = user_id
+        if owner == "account":
+            visit.principal = user_id
         visit.request_data = {**visit.request_data, "contact": email}
         return user_id
 
 
-@pytest.mark.parametrize("first", ["payment", "deletion"])
-def test_a_deletion_at_the_same_moment_leaves_no_trace(done: Bench, first: str) -> None:
-    email = f"{uuid4().hex}@example.test"
-    open_till(done.staff, done.store)
-    visit = UUID(done.booking)
-    with (
-        other("customer") as buyer,
-        other("admin") as admin,
-        ThreadPoolExecutor(2) as threads,
-        Session(database_engine()) as db,
-    ):
-        test_cash.sign_in(buyer, email=email)
-        staff_login(admin, None)
-        user_id = give_visit(done, email)
-        assert buyer.post("/api/me/deletion", headers=headers, json={}).is_success
-        # The repair no longer holds the deletion.
-        work = db.get_one(Booking, UUID(quote(done)["work_booking_id"]))
-        assert work.completed_at
-        work.completed_at -= timedelta(days=31)
-        asked = select(AccountDeletion.id).where(AccountDeletion.user_id == user_id)
-        confirm = f"/api/admin/account-deletions/{db.scalar(asked)}/confirm"
-        db.commit()
-
-        # Both wait for the visit, one after the other.
+def in_turn(visit: UUID, *steps: Callable[[], Any]) -> list[int]:
+    """Each step starts while the visit is held and the steps before it wait."""
+    waiting = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    with ThreadPoolExecutor(2) as threads, Session(database_engine()) as db:
         db.get_one(Booking, visit, with_for_update=True)
-        steps = {
-            "payment": lambda: pay(done),
-            "deletion": lambda: admin.post(confirm, headers=headers),
-        }
-        second = "deletion" if first == "payment" else "payment"
-        running = {}
-        waiting = text(
-            "SELECT count(*) FROM pg_stat_activity"
-            " WHERE datname = current_database() AND wait_event_type = 'Lock'"
-        )
-        for count, name in enumerate((first, second), 1):
-            running[name] = threads.submit(steps[name])
+        running = []
+        for count, step in enumerate(steps, 1):
+            running.append(threads.submit(step))
             for _ in range(200):
                 # Each look needs a transaction of its own.
                 with database_engine().connect() as watcher:
@@ -396,12 +372,67 @@ def test_a_deletion_at_the_same_moment_leaves_no_trace(done: Bench, first: str) 
                 time.sleep(0.05)
             assert blocked == count
         db.rollback()
-        assert running["payment"].result().status_code == 201
-        assert running["deletion"].result().status_code == 204
+        return [step.result().status_code for step in running]
+
+
+@pytest.mark.parametrize("first", ["payment", "guest"])
+def test_a_guest_reads_the_quote_while_the_repair_is_paid(
+    done: Bench, first: str
+) -> None:
+    open_till(done.staff, done.store)
+    steps = {
+        "payment": lambda: pay(done),
+        "guest": lambda: done.guest.get(f"/api/bookings/{done.booking}/quote"),
+    }
+    second = "guest" if first == "payment" else "payment"
+    answers = in_turn(UUID(done.booking), steps[first], steps[second])
+    assert dict(zip((first, second), answers, strict=True)) == {
+        "payment": 201,
+        "guest": 200,
+    }
+    assert quote(done, done.guest, "")["payment"] == "paid"
+
+
+@pytest.mark.parametrize("owner", ["account", "guest"])
+@pytest.mark.parametrize("first", ["payment", "deletion"])
+def test_a_deletion_at_the_same_moment_leaves_no_trace(
+    done: Bench, first: str, owner: str
+) -> None:
+    email = f"{uuid4().hex}@example.test"
+    open_till(done.staff, done.store)
+    with (
+        other("customer") as buyer,
+        other("admin") as admin,
+        Session(database_engine()) as db,
+    ):
+        test_cash.sign_in(buyer, email=email)
+        staff_login(admin, None)
+        user_id = give_visit(done, email, owner)
+        assert buyer.post("/api/me/deletion", headers=headers, json={}).is_success
+        # The repair no longer holds the deletion.
+        work = db.get_one(Booking, UUID(quote(done)["work_booking_id"]))
+        assert work.completed_at
+        work.completed_at -= timedelta(days=31)
+        asked = select(AccountDeletion.id).where(AccountDeletion.user_id == user_id)
+        confirm = f"/api/admin/account-deletions/{db.scalar(asked)}/confirm"
+        db.commit()
+
+        steps = {
+            "payment": lambda: pay(done),
+            "deletion": lambda: admin.post(confirm, headers=headers),
+        }
+        second = "deletion" if first == "payment" else "payment"
+        answers = in_turn(UUID(done.booking), steps[first], steps[second])
+        assert dict(zip((first, second), answers, strict=True)) == {
+            "payment": 201,
+            "deletion": 204,
+        }
     with Session(database_engine()) as db:
         order = db.get_one(Order, UUID(quote(done)["order_id"]))
         assert email not in str(order.snapshot)
         assert order.total_minor == total
+        visit = db.get_one(Assessment, UUID(done.booking))
+        assert visit.request_data["contact"] is None
 
 
 def test_the_visit_of_an_account_waits_for_its_payment(done: Bench) -> None:
@@ -472,3 +503,17 @@ def test_the_visit_of_an_account_waits_for_its_payment(done: Bench) -> None:
         assert (kept.total_minor, "contact" in kept.snapshot) == (total, False)
         assert email not in str([kept.snapshot, kept.request_digest])
     assert code(pay(done)) == "repair_paid"
+    # The desk still knows that it was paid, and can give the money back.
+    seen = quote(done)
+    assert (seen["work_state"], seen["payment"]) == ("finished", "paid")
+    refund(done)
+    assert quote(done)["payment"] == "refunded"
+    with Session(database_engine()) as db:
+        said = db.scalars(
+            select(OrderHistory.details["reason"].astext).where(
+                OrderHistory.order_id == UUID(order),
+                OrderHistory.operation.startswith("cash:correct:"),
+            )
+        ).all()
+        # Nothing would remove words written after the deletion.
+        assert said == [""]

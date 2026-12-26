@@ -18,7 +18,15 @@ from tori.checkout import CartView, CheckoutOffer, QuoteRequest, conflict
 from tori.counter import Cash, CounterSold, desk_order, sold_view
 from tori.db import Database
 from tori.fulfilment import counter_sale, mutation, require_store, staff_user
-from tori.models import Assessment, Booking, Order, RepairPayment, RepairQuote, User
+from tori.models import (
+    Assessment,
+    Booking,
+    GuestSession,
+    Order,
+    RepairPayment,
+    RepairQuote,
+    User,
+)
 from tori.orders import IdempotencyKey
 from tori.rates import database_time
 from tori.repair import assessment_access, history, lines_for, visit_payment
@@ -54,14 +62,15 @@ def pay_repair(
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(request, db)
-        # The account before the visit, as a deletion locks them: one of the two waits,
-        # and a deletion that comes second finds the new order.
-        db.scalar(
-            select(User.id)
-            .join(Assessment, Assessment.principal == User.id)
-            .where(Assessment.booking_id == booking_id)
-            .with_for_update(read=True, key_share=True, of=User)
-        )
+        # The account or guest session before the visit, as a deletion and the customer's
+        # own requests lock them: one waits, and a later deletion finds the new order.
+        for owner in (User, GuestSession):
+            db.scalar(
+                select(owner.id)
+                .join(Assessment, Assessment.principal == owner.id)
+                .where(Assessment.booking_id == booking_id)
+                .with_for_update(read=True, key_share=True, of=owner)
+            )
         # Locks the visit: a second payment waits here and finds the first one.
         booking = assessment_access(db, booking_id, request, staff=True)
         require_store(actor, booking.store_id)

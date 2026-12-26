@@ -672,7 +672,15 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
         select(Assessment).where(Assessment.booking_id.in_(bookings))
     ):
         visit.request_data = {**visit.request_data, "contact": None}
-    db.execute(update(Booking).where(Booking.id.in_(bookings)).values(reason=None))
+    # On repair work the reason is a fixed code that says whether it can be paid.
+    db.execute(
+        update(Booking)
+        .where(
+            Booking.id.in_(bookings),
+            ~and_(Booking.name == "Repair", Booking.reason.in_(("finished", "paused"))),
+        )
+        .values(reason=None)
+    )
     db.execute(
         update(RepairQuote)
         .where(RepairQuote.assessment_id.in_(bookings))

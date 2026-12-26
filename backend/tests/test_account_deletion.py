@@ -862,6 +862,14 @@ def test_staff_words_on_a_workshop_visit_go_and_the_rest_stays(shop: Shop) -> No
     other, person = customer_life(shop), customer_life(shop)
     attested = {"kind": "confirmed_not_fitted", "actor_id": str(shop.staff_id)}
     resolved = {"kind": "loose_consent", "actor_id": str(shop.staff_id)}
+    # Paid repair work under the order: its reason is a fixed code, unless somebody
+    # typed one. A visit that is no repair work keeps no reason at all.
+    reasons = {
+        uuid4(): ("Repair", "finished", "finished"),
+        uuid4(): ("Repair", "paused", "paused"),
+        uuid4(): ("Repair", f"finished, call {person.mark}", None),
+        uuid4(): ("Bike check", "finished", None),
+    }
     with Session(database_engine()) as db, db.begin():
         part = db.scalars(select(Variant).where(Variant.sku == shop.sku)).one()
         evidence = HardwareFitEvidence(
@@ -873,6 +881,11 @@ def test_staff_words_on_a_workshop_visit_go_and_the_rest_stays(shop: Shop) -> No
             evidence={},
         )
         db.add(evidence)
+        visit = db.get_one(Booking, UUID(person.booking))
+        values = {row.key: getattr(visit, row.key) for row in Booking.__table__.columns}
+        for work, (name, reason, _) in reasons.items():
+            row = {"id": work, "order_id": person.order, "name": name, "reason": reason}
+            db.add(Booking(**{**values, **row, "state": "completed"}))
         db.flush()
         for buyer in (other, person):
             db.add_all(
@@ -916,6 +929,9 @@ def test_staff_words_on_a_workshop_visit_go_and_the_rest_stays(shop: Shop) -> No
         assert notice.staff_attestation == {**attested, "reason": ""}
         assert notice.resolution == {**resolved, "reason": ""}
         assert notice.reason == "Measured again"
+        assert db.get_one(Booking, UUID(person.booking)).reason is None
+        for work, (_, _, kept) in reasons.items():
+            assert db.get_one(Booking, work).reason == kept
 
 
 @accessory

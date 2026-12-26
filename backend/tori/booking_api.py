@@ -1093,7 +1093,7 @@ def change_booking(
                 else f"booking:{booking.id}:{action}:{booking.revision}",
                 actor.id if actor else order.principal,
                 now,
-                details={"reason": data.reason or ""} if paid_repair else None,
+                details={"reason": words} if paid_repair else None,
             )
         else:
             assessment = db.get(Assessment, booking.id)
