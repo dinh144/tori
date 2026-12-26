@@ -9,7 +9,8 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import aliased
 
 from tori.accents import fold, folded
-from tori.admin_audit import audit_change
+from tori.account_mail import notify_account
+from tori.admin_audit import audit_change, changed
 from tori.booking_api import (
     BookingDetail,
     assessment_principals,
@@ -33,6 +34,7 @@ from tori.models import (
     RepairStockMovement,
     Service,
     Store,
+    User,
     Variant,
 )
 from tori.orders import lock_inventory, lock_variants
@@ -531,7 +533,32 @@ def issue_quote(
             )
             for ordinal, line in enumerate(data.lines)
         )
-        audit_change(db, actor.id, "repair.quote", subject_id=booking.id)
+        total = sum(line.amount_vnd for line in data.lines)
+        old_total = (
+            sum(line.amount_vnd for line in lines_for(db, quotes[0]))
+            if quotes
+            else None
+        )
+        audit_change(
+            db,
+            actor.id,
+            "repair.quote",
+            subject_id=booking.id,
+            store_id=booking.store_id,
+            order_id=booking.order_id,
+            changes={
+                "version": [quote.version],
+                **changed(
+                    {"total_vnd": old_total} if quotes else None, {"total_vnd": total}
+                ),
+            },
+            reason_ref=f"quote:{quote.version}",
+        )
+        # A guest is no user and gets no mail.
+        customer = db.get(User, db.get_one(Assessment, booking.id).principal)
+        if customer is not None:
+            path = f"/workshop/bookings/{booking.id}"
+            notify_account(db, "repair_quote", customer, path=path)
         return staff_quote_view(db, booking, [quote, *quotes])
 
 
@@ -793,5 +820,16 @@ def report_work(
         if work is None or work.state != "booked":
             raise conflict("repair_work_not_active")
         release_work(db, booking, quote, work, actor.id, data)
-        audit_change(db, actor.id, "repair.work", subject_id=booking.id)
+        audit_change(
+            db,
+            actor.id,
+            "repair.work",
+            subject_id=booking.id,
+            store_id=booking.store_id,
+            order_id=booking.order_id,
+            changes={
+                "minutes_worked": [data.minutes_worked],
+                "finished": [data.finished],
+            },
+        )
         return staff_quote_view(db, booking, quotes)

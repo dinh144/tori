@@ -65,6 +65,7 @@ from tori.models import (
     Order,
     OrderHistory,
     OrderUnit,
+    OutboxJob,
     Refund,
     RefundAttempt,
     Shipment,
@@ -119,6 +120,13 @@ def parcel_paths(buyer: TestClient, order_id: UUID) -> list[str]:
         f"/api/admin/orders/{order_id}/shipments/{row['id']}"
         for row in buyer.get(f"/api/orders/{order_id}").json()["shipments"]
     ]
+
+
+def speak(order_id: UUID, locale: str) -> None:
+    with Session(database_engine()) as db, db.begin():
+        order = db.get_one(Order, order_id)
+        words = {**order.snapshot["request"], "locale": locale}
+        order.snapshot = {**order.snapshot, "request": words}
 
 
 def refunds(order_id: UUID) -> list[tuple[int, bool, str]]:
@@ -212,6 +220,154 @@ def test_a_cash_parcel_is_not_taken_back_as_a_paid_one(
     detail = buyer.get(f"/api/orders/{order_id}").json()
     assert detail["shipments"][0]["status"] == "shipped"
     assert detail["cash"]["state"] == "cash_due"
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+@pytest.mark.parametrize(
+    ("cash", "locale", "last", "missed", "ended"),
+    [
+        (
+            True,
+            "vi",
+            refuse,
+            ("giao thêm một lần nữa", "không phải trả tiền", "trang Hỗ trợ"),
+            ("từ chối nhận", "Đơn hàng đã bị hủy và bạn không phải trả tiền"),
+        ),
+        (
+            False,
+            "vi",
+            {**absent, "failed_attempts": 1},
+            ("giao thêm một lần nữa", "trừ phí giao hàng", "trang Hỗ trợ"),
+            ("không gặp bạn", "hoàn lại vào thẻ", "Phí giao hàng (nếu có) không"),
+        ),
+        (
+            True,
+            "en",
+            {**absent, "failed_attempts": 1},
+            ("try once more", "nothing to pay", "Support page"),
+            ("did not meet you", "order is cancelled and you have nothing to pay"),
+        ),
+        (
+            False,
+            "en",
+            refuse,
+            ("try once more", "without the delivery fee", "Support page"),
+            ("refused at the door", "to your card", "delivery fee is not refunded"),
+        ),
+    ],
+)
+def test_the_buyer_is_told_once_of_a_missed_visit_and_of_the_end(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+    cash: bool,
+    locale: str,
+    last: dict[str, object],
+    missed: tuple[str, ...],
+    ended: tuple[str, ...],
+) -> None:
+    buyer, sku, stores = checkout_data
+    with client("staff") as staff:
+        if cash:
+            monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+            sign_in(buyer)
+            delivery_zone(sku, stores[0])
+            set_price(sku, 200_000)
+            staff_login(staff, stores[0])
+            order_id, path, _ = delivery_order(buyer, sku, staff)
+        else:
+            order_id, path, store, _ = hanoi_order(buyer, sku, stores)
+            staff_login(staff, store)
+            dispatch(staff, path)
+        speak(order_id, locale)
+        order_mails(order_id)
+        door = f"{path}/{'cash' if cash else 'attempt'}"
+        for key, body, purpose, told in (
+            ("first", absent, "notify_missed", missed),
+            ("last", last, "notify_not_delivered", ended),
+        ):
+            # The same report sent twice, and a worker that runs twice.
+            for _ in range(2):
+                sent = staff.post(door, headers=cash_headers(key), json=body)
+                assert sent.status_code == 200, sent.text
+            [mail] = order_mails(order_id)
+            assert mail.purpose == purpose and purpose not in kinds_before
+            assert all(part in mail.body for part in told), mail.body
+            assert "{" not in mail.body and "mô phỏng" not in mail.body
+            assert order_mails(order_id) == []
+
+        # A mail that waited until the parcel was back: only a card order gets another.
+        with Session(database_engine()) as db, db.begin():
+            db.execute(
+                update(OutboxJob)
+                .where(OutboxJob.order_id == order_id)
+                .values(status="pending")
+                .where(OutboxJob.kind.in_(("notify_missed", "notify_not_delivered")))
+            )
+        assert staff.post(door, headers=cash_headers("back"), json=back).is_success
+        assert [mail.purpose for mail in order_mails(order_id)] == [
+            "notify_not_delivered" if cash else "notify_returned"
+        ]
+
+
+@pytest.mark.parametrize(
+    ("locale", "missed", "ended"),
+    [
+        ("vi", "một kiện hàng trong đơn", "Một kiện hàng trong đơn"),
+        ("en", "a shipment of your Tori order", "A shipment of your Tori order"),
+    ],
+)
+def test_the_mail_about_one_of_two_parcels_does_not_speak_of_the_whole_order(
+    checkout_data: tuple[TestClient, str, list[int]],
+    locale: str,
+    missed: str,
+    ended: str,
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_id = create_paid_split_delivery(buyer, sku, stores)
+    lost, _ = parcel_paths(buyer, order_id)
+    speak(order_id, locale)
+    with client("admin") as admin:
+        staff_login(admin, None)
+        dispatch(admin, lost)
+        order_mails(order_id)
+        for key, body, subject in (("a", absent, missed), ("b", refuse, ended)):
+            send(admin, lost, key, body)
+            [mail] = order_mails(order_id)
+            assert subject in mail.subject
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+@pytest.mark.parametrize(
+    ("locale", "back_there", "money"),
+    [
+        ("vi", "về cửa hàng", ("hoàn", "thẻ")),
+        ("en", "to the store", ("refund", "card")),
+    ],
+)
+def test_the_mails_promise_no_refund_where_nothing_was_paid(
+    checkout_data: tuple[TestClient, str, list[int]],
+    locale: str,
+    back_there: str,
+    money: tuple[str, str],
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_id, path, store, _ = hanoi_order(buyer, sku, stores)
+    speak(order_id, locale)
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(OrderUnit)
+            .where(OrderUnit.shipment_id == UUID(path[-36:]))
+            .values(discount_minor=OrderUnit.gross_minor, net_minor=0)
+        )
+    with client("staff") as staff:
+        staff_login(staff, store)
+        dispatch(staff, path)
+        order_mails(order_id)
+        for key, body in (("a", absent), ("b", refuse)):
+            send(staff, path, key, body)
+            [mail] = order_mails(order_id)
+            assert back_there in mail.body
+            assert not any(word in mail.body for word in money), mail.body
 
 
 @pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)

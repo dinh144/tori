@@ -28,6 +28,7 @@ from tori.db import Database
 from tori.fulfilment import (
     BookingView,
     CashRefundView,
+    DeliveryContact,
     ExchangeView,
     OrderRepair,
     PaymentStatus,
@@ -38,6 +39,7 @@ from tori.fulfilment import (
     cancelled_orders,
     counter_sale,
     customer_payment_status,
+    delivery_contact,
     order_cancelled,
     order_repair,
     pickup_announced,
@@ -230,6 +232,8 @@ class DeskOrder(DeskOrderSummary):
     cash_refunds: list[CashRefundView]
     currency: str
     refunds: list[RefundView]
+    # Only for who may send a parcel of this order: its store or an administrator.
+    delivery: DeliveryContact | None
     shipments: list[ShipmentView]
     transfers: list[TransferView]
     checks: list[HandoverCheck]
@@ -283,6 +287,13 @@ def claim_scope(store_id: int) -> ColumnElement[bool]:
     return or_(
         OrderUnit.pickup_store_id == store_id,
         OrderUnit.shipment_id.in_(select(Shipment.id).where(shipment_scope(store_id))),
+    )
+
+
+def warranty_scope(store_id: int) -> ColumnElement[bool]:
+    """The one store that handed the item over, as handover_store names it."""
+    return (
+        func.coalesce(OrderUnit.pickup_store_id, OrderUnit.source_store_id) == store_id
     )
 
 
@@ -617,6 +628,7 @@ def order_detail(
             pickup = pickup.where(PickupSlot.store_id == store_id)
             claims = claims.where(claim_scope(store_id))
             trade_in = trade_in.where(trade_in_scope(store_id))
+        parcels = db.scalars(shipments.order_by(Shipment.id)).all()
         appointment = db.execute(pickup).one_or_none()
         credit = db.scalar(trade_in)
         received = old_bike_order(db, credit) if credit is not None else None
@@ -665,10 +677,11 @@ def order_detail(
             else [],
             currency=order.currency,
             refunds=store_refunds(db, order.id, store_id),
-            shipments=[
-                ShipmentView.model_validate(row)
-                for row in db.scalars(shipments.order_by(Shipment.id))
-            ],
+            delivery=delivery_contact(order)
+            # Reserved: not paid yet, so there is nothing to send.
+            if any(row.status not in ("reserved", "cancelled") for row in parcels)
+            else None,
+            shipments=[ShipmentView.model_validate(row) for row in parcels],
             transfers=[
                 TransferView.model_validate(row)
                 for row in db.scalars(transfers.order_by(Transfer.id))

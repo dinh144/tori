@@ -10,6 +10,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from tori.account_mail import notify_account
 from tori.admin_audit import audit_change
 from tori.aftercare import action_digest, cancel_goods, replay
 from tori.availability import sellable_quantity, sellable_variant
@@ -57,6 +58,7 @@ from tori.trade_in_credit import (
     quote_validity,
     trade_in_photos,
 )
+from tori.workshop import booking_names
 
 router = APIRouter()
 
@@ -129,7 +131,7 @@ def test_ride_bikes(
         query = query.where(Inventory.store_id == store_id)
     if product is not None:
         query = query.where(Product.slug == product)
-    rows = db.execute(query.limit(200)).all()
+    rows = db.execute(query).all()
     if not rows and not db.scalar(offered):
         raise HTTPException(404, detail={"code": "service_unavailable"})
     named = names(db, [row for _, row, _, _ in rows])
@@ -238,7 +240,16 @@ def end_first_visit(
                 "recorded_at": now.isoformat(),
             },
         ]
-        audit_change(db, actor, "booking.action", subject_id=booking.id)
+        audit_change(
+            db,
+            actor,
+            "booking.action",
+            subject_id=booking.id,
+            store_id=booking.store_id,
+            order_id=order.id,
+            target=booking_names(db, booking),
+            changes={"state": ["booked", booking.state]},
+        )
 
 
 def first_service(
@@ -715,8 +726,16 @@ def decide_trade_in(
             subject_id=row.id,
             store_id=row.store_id,
             details={"old_vnd": old, "new_vnd": new, **flags},
+            # The words to the customer, or those that only staff read.
+            reason_ref=f"trade-proposal:{row.revision}"
+            if row.proposed_vnd is not None or action == "reject"
+            else f"trade:{row.revision}",
         )
-        return staff_view(db, actor, row, db.get_one(User, row.user_id).email)
+        customer = db.get_one(User, row.user_id)
+        # Not while a large quote waits for an administrator, nor when one refuses it.
+        if not {"submitted", "rejected"} & flags.keys():
+            notify_account(db, "trade_in_answer", customer)
+        return staff_view(db, actor, row, customer.email)
 
 
 class HandoverRefusal(BaseModel):
@@ -791,5 +810,8 @@ def refuse_handover(
                 "new_vnd": old if data.customer_has_bike else None,
                 "handover": 1,
             },
+            order_id=order.id,
+            # `record` has raised the revision that names the operation.
+            reason_ref=f"order:cancel:{order.revision - 1}",
         )
         return HandoverRefusalView.model_validate(result)

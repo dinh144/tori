@@ -1,8 +1,8 @@
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
@@ -16,9 +16,9 @@ from pydantic import (
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import AuditField, audit_change, changed, fields, named
 from tori.aftercare import capture_for_refund, reserve_refund
-from tori.auth import client_address, count_attempt, rate_limit
+from tori.auth import client_address, count_attempt, rate_limit, session_cookie
 from tori.catalogue import RateView
 from tori.checkout import (
     CartRevision,
@@ -65,6 +65,7 @@ from tori.orders import IdempotencyKey, lock_variants
 from tori.rates import Day, Moment, database_time, latest_rate, local_time
 from tori.workshop import (
     FittedReturnTerms,
+    booking_names,
     capacity_states,
     day_key,
     fits,
@@ -248,6 +249,13 @@ def workshop_availability(
     )
 
 
+def clock(intervals: Iterable[Sequence[int]]) -> list[str]:
+    return [
+        "–".join(f"{minute // 60:02}:{minute % 60:02}" for minute in interval)
+        for interval in intervals
+    ]
+
+
 @router.put("/admin/workshop/days/{store_id}/{day}", dependencies=mutation)
 def edit_workshop_day(
     store_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
@@ -276,12 +284,19 @@ def edit_workshop_day(
                 .returning(WorkshopDay.revision)
             )
             if created is not None:
-                audit_change(db, actor.id, "workshop.day", store_id=store_id)
+                audit_change(
+                    db,
+                    actor.id,
+                    "workshop.day",
+                    store_id=store_id,
+                    changes={"day": [day.isoformat()], "intervals": [clock(intervals)]},
+                )
                 return WorkshopDayEdit(revision=created, intervals=intervals)
         calendar = db.get(WorkshopDay, (store_id, day), with_for_update=True)
         revision = calendar.revision if calendar else 0
         if calendar is None or revision != data.revision:
             raise conflict("workshop_day_changed", revision=revision)
+        before = clock(calendar.intervals)
         calendar.intervals = [list(interval) for interval in intervals]
         if any(
             not within_day(calendar, booking.starts_at, booking.ends_at)
@@ -289,7 +304,16 @@ def edit_workshop_day(
         ):
             raise conflict("workshop_day_has_bookings", revision=revision)
         calendar.revision += 1
-        audit_change(db, actor.id, "workshop.day", store_id=store_id)
+        audit_change(
+            db,
+            actor.id,
+            "workshop.day",
+            store_id=store_id,
+            changes={
+                "day": [day.isoformat()],
+                **changed({"intervals": before}, {"intervals": clock(intervals)}),
+            },
+        )
         return WorkshopDayEdit(revision=calendar.revision, intervals=intervals)
 
 
@@ -314,6 +338,12 @@ class ServiceUpdate(BaseModel):
         if self.assessment and (self.price_vnd != 0 or self.minutes > 120):
             raise ValueError("Assessment services must be free and at most 120 minutes")
         return self
+
+
+def service_facts(row: Service | ServiceUpdate) -> dict[AuditField, Any]:
+    return fields(
+        row, "name_vi", "name_en", "minutes", "price_vnd", "assessment", "active"
+    )
 
 
 @router.get("/admin/services")
@@ -366,7 +396,14 @@ def update_service(
                 .returning(Service.revision)
             )
             if created is not None:
-                audit_change(db, actor.id, "service.edit", subject_id=code)
+                audit_change(
+                    db,
+                    actor.id,
+                    "service.edit",
+                    subject_id=code,
+                    target=named(data),
+                    changes=changed(None, service_facts(data)),
+                )
                 return ServiceView(
                     code=code,
                     name_en=data.name_en,
@@ -381,6 +418,7 @@ def update_service(
         revision = row.revision if row is not None else 0
         if row is None or revision != data.revision:
             raise conflict("service_changed", revision=revision)
+        target, before = named(row), service_facts(row)
         row.name_en = data.name_en
         row.name_vi = data.name_vi
         row.minutes = data.minutes
@@ -388,7 +426,14 @@ def update_service(
         row.assessment = data.assessment
         row.active = data.active
         row.revision += 1
-        audit_change(db, actor.id, "service.edit", subject_id=code)
+        audit_change(
+            db,
+            actor.id,
+            "service.edit",
+            subject_id=code,
+            target=target,
+            changes=changed(before, service_facts(row)),
+        )
         return ServiceView.model_validate(row)
 
 
@@ -515,7 +560,8 @@ def keep_guest_access(
     principal: UUID,
 ) -> None:
     """The guest session is the only key to a guest's assessment, quote and approval."""
-    guest = lock_guest(request, db)
+    # Signed in, the guest ends with the sign-in: see issue_session.
+    guest = None if session_cookie in request.cookies else lock_guest(request, db)
     if (
         guest is None
         or guest.id != principal
@@ -800,6 +846,7 @@ def change_booking(
         if unresolved and action in ("reschedule", "check-in", "complete", "no-show"):
             raise conflict("fit_withdrawal_unresolved")
 
+        before = fields(booking, "state", "starts_at")
         links = list(
             db.execute(
                 select(BookingUnit, OrderUnit)
@@ -1065,7 +1112,17 @@ def change_booking(
             if not staff:
                 keep_guest_access(db, request, response, booking, assessment.principal)
         if actor is not None:
-            audit_change(db, actor.id, "booking.action", subject_id=booking.id)
+            audit_change(
+                db,
+                actor.id,
+                "booking.action",
+                subject_id=booking.id,
+                store_id=booking.store_id,
+                order_id=booking.order_id,
+                target=booking_names(db, booking),
+                changes=changed(before, fields(booking, "state", "starts_at")),
+                reason_ref=f"booking:{booking.revision}",
+            )
         return booking_detail(db, booking, refund_minor, staff=staff)
 
 

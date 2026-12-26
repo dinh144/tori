@@ -133,8 +133,27 @@ for (const locale of ["vi", "en"]) {
     ]) {
       code = next;
       await collect.click();
+      await page.getByRole("alertdialog").getByRole("button", { name: vi ? "Xác nhận đã nhận hàng" : "Mark collected" }).click();
       await expect(page.getByRole("alert").filter({ hasText: text })).toBeVisible();
     }
+  });
+
+  test(`handing an order over asks once and names the order in ${locale}`, async ({ page }) => {
+    await desk(page, locale, { [`/api/admin/orders/${orderId}`]: { ...order, pickup: { store_id: 1, starts_at: "2030-01-03T01:00:00Z", state: "booked" } } });
+    let sent = 0;
+    await page.route("**/collect", (route) => { sent++; return route.fulfill({ json: {} }); });
+    await page.goto(`/admin/orders/${orderId}`);
+    const collect = page.getByRole("button", { name: vi ? "Xác nhận đã nhận hàng" : "Mark collected" });
+    await collect.click();
+    const question = page.getByRole("alertdialog");
+    await expect(question).toContainText(`${vi ? "Đơn" : "Order"} ${orderId.slice(0, 8).toUpperCase()} `);
+    await expect(question).toContainText(vi ? "thời hạn bảo hành bắt đầu tính. Không thể hoàn tác." : "its warranty starts. This cannot be undone.");
+    await question.getByRole("button", { name: vi ? "Hủy" : "Cancel" }).click();
+    await expect(question).toHaveCount(0);
+    expect(sent).toBe(0);
+    await collect.click();
+    await question.getByRole("button", { name: vi ? "Xác nhận đã nhận hàng" : "Mark collected" }).click();
+    await expect.poll(() => sent).toBe(1);
   });
 
   test(`the repair quote says what the customer still needs to approve it in ${locale}`, async ({ page }) => {

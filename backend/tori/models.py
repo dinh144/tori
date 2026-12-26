@@ -49,6 +49,13 @@ class AdminAuditEvent(Base):
     subject_id: Mapped[str | None] = mapped_column(Text)
     store_id: Mapped[int | None]
     details: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    order_id: Mapped[UUID | None] = mapped_column(Uuid)
+    # `changes` is NULL only in rows from before it was recorded.
+    target: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
+    changes: Mapped[dict[str, list[Any]] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
+    reason_ref: Mapped[str | None] = mapped_column(Text)
 
 
 class Store(Base):
@@ -1382,12 +1389,14 @@ class ReturnPhoto(Base):
     __tablename__ = "return_photos"
     __table_args__ = (
         CheckConstraint(
-            "(claim_id IS NULL AND trade_in_id IS NULL) OR content IS NOT NULL",
+            "(claim_id IS NULL AND trade_in_id IS NULL AND warranty_id IS NULL) OR "
+            "content IS NOT NULL",
             name="sent",
         ),
         CheckConstraint(
             "(claim_id IS NULL OR order_id IS NOT NULL) AND "
-            "(order_id IS NULL OR trade_in_id IS NULL)",
+            "(order_id IS NULL OR trade_in_id IS NULL) AND "
+            "(warranty_id IS NULL OR (order_id IS NOT NULL AND claim_id IS NULL))",
             name="subject",
         ),
         Index("ix_return_photos_owner_id", "owner_id", "created_at"),
@@ -1401,6 +1410,9 @@ class ReturnPhoto(Base):
     )
     trade_in_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("trade_ins.id"), index=True
+    )
+    warranty_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("warranty_requests.id"), index=True
     )
     owner_id: Mapped[UUID] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

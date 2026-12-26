@@ -11,6 +11,7 @@ import { refundStatus } from "./refund-status";
 import { OpenWarrantyRequests, StaffWarranty } from "./staff-warranty";
 import { day } from "./warranty";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./components/ui/alert-dialog";
 import { ConfirmButton } from "./confirm-button";
 import { Input } from "./components/ui/input";
 import { optionText } from "./variant-choices";
@@ -36,6 +37,7 @@ type Order = Summary & {
   operator_store_id: number | null;
   counter?: CounterFacts | null;
   repair?: RepairFacts | null;
+  delivery?: { address: string; phone: string } | null;
   shipments: { id: string; store_id: number; status: string; promised_on: string; tracking: string | null; cash_delivery_attempts?: number }[];
   transfers: { id: string; source_store_id: number; destination_store_id: number; status: string }[];
   checks?: { id: number; recorded_at: string; recorded_by: string; bike_unit_id: string; kind: keyof typeof actions; sku: string; position: string | null; service: string | null }[];
@@ -203,6 +205,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
     return store ? storeName(store, locale) : id;
   };
   const [oldBikeChecked, setOldBikeChecked] = useState(false);
+  const [handingOver, setHandingOver] = useState(false);
   const receivedWith = data?.trade_in?.received_order_id;
   const checkBike = !!data?.trade_in && !receivedWith;
   const pickupStatus = useRef<HTMLParagraphElement>(null);
@@ -233,6 +236,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
       : !data ? <Loading locale={locale} /> : <div className="staff-panels">
       <p className="staff-id">{data.id} · {statusLabel(data.cancelled ? "cancelled" : data.state, locale)}{data.demo && ` · ${demoLabel(locale)}`}</p>
       {data.customer_name?.trim() && <p><strong>{data.customer_name}</strong></p>}
+      {data.delivery && <p>{vi ? "Giao đến" : "Deliver to"}: <strong>{data.delivery.address}</strong> · {vi ? "Điện thoại" : "Phone"}: <strong>{data.delivery.phone}</strong></p>}
       {!!data.payment_reviews.length && <p role="alert">{reviewText(data.payment_reviews, locale)}</p>}
       <StaffCash locale={locale} path={path} order={data} missed={trips.seen?.deliveries.some(({ trip }) => trip.state === "failed")} reload={async () => { setData(await request<Order>(path)); setActed((count) => count + 1); }} />
       {data.counter && <CounterAftercare locale={locale} repair={!!data.repair} path={path} facts={data.counter} units={data.units} reload={async () => { setData(await request<Order>(path)); }} />}
@@ -279,9 +283,21 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
           {/* "Ready" stays last: it goes away once pressed, and a late second click must not mark the order collected. */}
           {receivedWith && data.cash?.state !== "cash_due" && <ReceivedBike order={receivedWith} locale={locale} />}
           {checkBike && data.cash?.state !== "cash_due" && <label><input type="checkbox" checked={oldBikeChecked} onChange={(event) => setOldBikeChecked(event.target.checked)} /> {vi ? "Khách đã mang xe cũ đến và xe đúng như báo giá" : "The old bike is here and matches the quote"}</label>}
-          {data.cash?.state !== "cash_due" && <WaitButton busy={busy} error={problem} disabled={checkBike && !oldBikeChecked} onClick={() => void act("/collect", checkBike ? { trade_in_confirmed: true } : undefined)}>{vi ? "Xác nhận đã nhận hàng" : "Mark collected"}</WaitButton>}
+          {data.cash?.state !== "cash_due" && <WaitButton busy={busy} error={problem} disabled={checkBike && !oldBikeChecked} onClick={() => setHandingOver(true)}>{vi ? "Xác nhận đã nhận hàng" : "Mark collected"}</WaitButton>}
           {data.pickup.can_mark_ready && <WaitButton busy={busy} error={problem} onClick={() => void act("/ready")}>{vi ? "Báo sẵn sàng" : "Mark ready"}</WaitButton>}
         </div>}
+        <AlertDialog open={handingOver} onOpenChange={setHandingOver}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{vi ? "Khách đã nhận hàng của đơn này?" : "Does the customer have the goods of this order?"}</AlertDialogTitle>
+              <AlertDialogDescription>{vi ? `Đơn ${orderCode(data.id)} được ghi là đã giao cho khách và thời hạn bảo hành bắt đầu tính. Không thể hoàn tác.` : `Order ${orderCode(data.id)} is recorded as handed over and its warranty starts. This cannot be undone.`}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{vi ? "Hủy" : "Cancel"}</AlertDialogCancel>
+              <AlertDialogAction type="button" onClick={() => { setHandingOver(false); void act("/collect", checkBike ? { trade_in_confirmed: true } : undefined); }}>{vi ? "Xác nhận đã nhận hàng" : "Mark collected"}</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         {data.pickup.state === "booked" && checkBike && data.pickup.trade_in_refund_minor != null && <RefuseHandover locale={locale} busy={busy}
           refund={data.pickup.trade_in_refund_minor} visits={data.pickup.trade_in_visits ?? []} currency={data.currency} send={(body) => void act("/trade-in-refusal", body, crypto.randomUUID())} />}
       </section>}

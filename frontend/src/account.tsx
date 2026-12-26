@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useCart } from "./cart";
 import { useChat } from "./chat";
@@ -49,7 +49,7 @@ const labels = {
     missing: "Open the link from your email to continue.", clear: "Remove guest access from this browser", cleared: "Guest access removed.",
     claimFirst: "Sign in first. Then enter the email address and the ID of the order. A link to confirm arrives at that address.",
     claimHelp: "Sign in to the account that requested this link before you confirm.", logout: "Sign out",
-    logoutHelp: "When you sign out, this browser forgets the orders, visits and cart made without an account, and a visit booked without an account cannot be opened online again.",
+    logoutHelp: "When you sign out, or when your sign-in ends after 7 days, this browser forgets the orders, visits and cart made without an account, and a visit booked without an account cannot be opened online again. You can reopen an order with its full order ID and your email. For a visit, ask the store.",
     orders: "Your orders", none: "You have no orders yet.", pending: "Payment pending", checking: "Checking payment", kept: "Confirmed", closed: "Closed", cancelled: "Cancelled",
     socialHeading: "Or continue with", continueGoogle: "Continue with Google", continueFacebook: "Continue with Facebook",
     socialCheckTitle: "Check your email to continue",
@@ -71,7 +71,7 @@ const labels = {
     missing: "Hãy mở liên kết trong email để tiếp tục.", clear: "Xóa quyền xem đơn hàng trên trình duyệt này", cleared: "Đã xóa quyền xem đơn hàng.",
     claimFirst: "Hãy đăng nhập trước. Sau đó nhập email và mã của đơn hàng. Liên kết xác nhận sẽ được gửi đến email đó.",
     claimHelp: "Hãy đăng nhập vào tài khoản đã yêu cầu liên kết này trước khi xác nhận.", logout: "Đăng xuất",
-    logoutHelp: "Khi bạn đăng xuất, trình duyệt này sẽ quên đơn hàng, lịch hẹn và giỏ hàng tạo khi chưa đăng nhập, và lịch hẹn đặt không cần tài khoản sẽ không mở lại được trên web.",
+    logoutHelp: "Khi bạn đăng xuất hoặc khi phiên đăng nhập hết hạn sau 7 ngày, trình duyệt này sẽ quên đơn hàng, lịch hẹn và giỏ hàng tạo khi chưa đăng nhập, và lịch hẹn đặt không cần tài khoản sẽ không mở lại được trên web. Đơn hàng mở lại được bằng mã đơn hàng đầy đủ và email đã đặt. Về lịch hẹn, bạn hãy liên hệ cửa hàng.",
     orders: "Đơn hàng của bạn", none: "Bạn chưa có đơn hàng nào.", pending: "Chờ thanh toán", checking: "Đang kiểm tra thanh toán", kept: "Đã xác nhận", closed: "Đã đóng", cancelled: "Đã hủy",
     socialHeading: "Hoặc tiếp tục bằng", continueGoogle: "Tiếp tục với Google", continueFacebook: "Tiếp tục với Facebook",
     socialCheckTitle: "Kiểm tra email để tiếp tục",
@@ -122,6 +122,49 @@ async function api<T>(path: string, body?: Record<string, FormDataEntryValue | s
   return (response.status === 204 || response.status === 202 ? undefined : await response.json()) as T;
 }
 
+/** After sign-up: where the email went. It reads the same for an address that already has an account, so nobody learns who has one. */
+function SignupSent({ locale, email, change }: { locale: Locale; email: string; change: () => void }) {
+  const vi = locale === "vi";
+  const [sent, setSent] = useState(1);
+  const [early, setEarly] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const status = useRef<HTMLParagraphElement>(null);
+
+  // The button that was pressed is gone or locked by now.
+  useEffect(() => { status.current?.focus(); }, []);
+  useEffect(() => {
+    if (!early) return;
+    const timer = window.setTimeout(() => setEarly(false), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [early]);
+
+  async function again() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await api("/auth/email/signup", { email });
+      setSent(sent + 1);
+    } catch {
+      setFailed(true);
+    } finally {
+      setEarly(true);
+      setBusy(false);
+      status.current?.focus();
+    }
+  }
+
+  return <>
+    <p role="status" ref={status} tabIndex={-1} className="notice [overflow-wrap:anywhere]" data-tone="info">{sent > 1 && (vi ? "Đã yêu cầu gửi lại. " : "Requested again. ")}{vi ? "Nếu địa chỉ này chưa có tài khoản, một liên kết sẽ được gửi đến " : "If this address has no account yet, a link will arrive at "}<strong>{email}</strong>{vi ? ". Hãy mở liên kết để đặt mật khẩu. Nếu đã có tài khoản, hãy đăng nhập hoặc đặt lại mật khẩu." : ". Open it to set your password. If it already has one, sign in or reset the password."}</p>
+    <p>{vi ? "Chưa thấy email? Hãy xem cả thư rác và kiểm tra địa chỉ ở trên." : "No email yet? Look in your spam folder too, and check the address above."}</p>
+    {failed && <p role="alert">{labels[locale].tooMany}</p>}
+    {/* The server sends one inbox three emails in half an hour. */}
+    {sent < 3 ? <WaitButton type="button" busy={busy} disabled={early} onClick={() => void again()}>{early ? vi ? "Gửi lại được sau 30 giây" : "Send again in 30 seconds" : vi ? "Gửi lại email" : "Send the email again"}</WaitButton>
+      : <p>{vi ? "Nếu vẫn chưa thấy, hãy thử lại sau 30 phút." : "If it still does not arrive, try again in 30 minutes."}</p>}
+    <Button variant="outline" onClick={change}>{vi ? "Dùng địa chỉ khác" : "Use another address"}</Button>
+  </>;
+}
+
 function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   const { invalidate } = useCart();
   const { forget } = useChat();
@@ -130,6 +173,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   const location = useLocation();
   const [token, setToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token"));
   const [notice, setNotice] = useState<"requested" | "changed" | "cleared" | null>(null);
+  const [sentTo, setSentTo] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<"error" | "tooMany" | "wrongLogin" | "failedLogin" | null>(null);
   const [providers, setProviders] = useState<string[]>([]);
@@ -161,6 +205,8 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     if (mode === "login") api<string[]>("/auth/providers").then(setProviders).catch(() => setProviders([]));
   }, [mode]);
 
+  const refused = (status: unknown) => status === 429 || status === 503 ? "tooMany" : "error";
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || missing) return;
@@ -187,11 +233,12 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
         navigate(`/orders/${result.order_id}`, { replace: true });
       } else {
         await api(mode === "claim" ? "/order-claims/request" : mode === "order-access" ? "/order-access" : `/auth/email/${mode}`, body);
-        setNotice(passwordProof ? "changed" : "requested");
+        if (mode === "signup") setSentTo(String(body.email));
+        else setNotice(passwordProof ? "changed" : "requested");
       }
     } catch (error) {
       // The same words for an unknown address and a wrong password.
-      setFailed(passwordProof && error === 429 ? "tooMany" : mode !== "login" ? "error" : error === 401 ? "wrongLogin" : "failedLogin");
+      setFailed(mode !== "login" ? refused(error) : error === 401 ? "wrongLogin" : "failedLogin");
     } finally {
       setBusy(false);
     }
@@ -203,8 +250,8 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     try {
       await api("/order-access", undefined, "DELETE");
       setNotice("cleared");
-    } catch {
-      setFailed("error");
+    } catch (error) {
+      setFailed(refused(error));
     } finally {
       setBusy(false);
     }
@@ -217,11 +264,13 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     {notice && <p role="status" className="notice" data-tone={notice === "requested" ? "info" : "success"}>{copy[notice]}</p>}
     {(failed || oauthErrorMessage) && <p role="alert">{failed ? copy[failed] : oauthErrorMessage}</p>}
     {missing && <p className="notice" data-tone="info">{copy.missing}</p>}
-    {!missing && notice !== "changed" && notice !== "requested" && <form onSubmit={submit}>
-      {email && <label>{copy.email}<Input type="email" name="email" autoComplete="email" maxLength={254} required /></label>}
+    {sentTo && <SignupSent locale={locale} email={sentTo} change={() => setSentTo("")} />}
+    {!missing && !sentTo && notice !== "changed" && notice !== "requested" && <form onSubmit={submit}>
+      {email && <label>{copy.email}<Input type="email" name="email" autoFocus={sentTo === ""} autoComplete="email" maxLength={254} required /></label>}
       {order && <label>{copy.fullOrder}<Input name="order_id" maxLength={36} required /></label>}
+      {passwordProof && <p id="password-rule">{locale === "vi" ? "Mật khẩu cần ít nhất 12 ký tự." : "The password needs at least 12 characters."}</p>}
       {(passwordProof || mode === "login") && <label>{copy[passwordProof ? "newPassword" : "password"]}
-        <Input type="password" name="password" autoComplete={passwordProof ? "new-password" : "current-password"} required minLength={passwordProof ? 12 : 1} maxLength={256} />
+        <Input type="password" name="password" autoComplete={passwordProof ? "new-password" : "current-password"} aria-describedby={passwordProof ? "password-rule" : undefined} required minLength={passwordProof ? 12 : 1} maxLength={256} />
       </label>}
       <WaitButton type="submit" busy={busy}>{token && mode === "claim" ? copy.confirm : token && mode === "order-access" ? copy.open : mode === "login" ? copy.login : passwordProof ? copy.next : copy.send}</WaitButton>
     </form>}

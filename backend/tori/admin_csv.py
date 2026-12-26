@@ -14,7 +14,7 @@ from sqlalchemy import DateTime, cast, select, tuple_
 from sqlalchemy.orm import Session
 
 from tori.admin import Operator
-from tori.admin_audit import audit_change
+from tori.admin_audit import audit_change, changed, product_names
 from tori.auth import require_origin
 from tori.db import Database, LongDatabase
 from tori.fulfilment import require_store, staff_user
@@ -474,9 +474,11 @@ def review_csv(
                 actor.id,
                 "csv.import",
                 subject_id=f"{kind}, rows={len(changes)}, sha256={digest}",
+                changes={"file": [kind], "rows": [len(changes)]},
             )
+        by_id = {variant.id: variant for variant in variants.values()}
         for stock, value in stock_updates:
-            delta = value - stock.on_hand
+            before, delta = stock.on_hand, value - stock.on_hand
             stock.on_hand = value
             stock.revision += 1
             db.add(
@@ -497,6 +499,13 @@ def review_csv(
                 "stock.adjust",
                 subject_id=stock.variant_id,
                 store_id=stock.store_id,
+                target=product_names(
+                    db,
+                    by_id[stock.variant_id].product_id,
+                    by_id[stock.variant_id].sku,
+                ),
+                changes={"on_hand": [before, value], "lot": [stock.lot]},
+                reason_ref=f"stock:{stock.revision}:{stock.lot}",
             )
         product_ids = {variant.product_id for variant, _ in weight_updates}
         products = (
@@ -513,7 +522,7 @@ def review_csv(
             else {}
         )
         for variant, grams in weight_updates:
-            variant.weight_grams = grams
+            weight, variant.weight_grams = variant.weight_grams, grams
             variant.revision += 1
             product = products[variant.product_id]
             sources = product.provenance.get("variant_weight_sources")
@@ -526,7 +535,14 @@ def review_csv(
                         if sku != variant.sku
                     },
                 }
-            audit_change(db, actor.id, "product.edit", subject_id=variant.product_id)
+            audit_change(
+                db,
+                actor.id,
+                "product.edit",
+                subject_id=variant.product_id,
+                target=product_names(db, variant.product_id, variant.sku),
+                changes=changed({"weight_grams": weight}, {"weight_grams": grams}),
+            )
     return Review(
         rows=count,
         changes=changes,

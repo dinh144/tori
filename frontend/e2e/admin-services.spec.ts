@@ -164,11 +164,31 @@ test("invalid minutes not divisible by 15 is rejected without sending PUT", asyn
   await createForm.getByLabel("Thời lượng (phút)").fill("20");
   await createForm.getByRole("button", { name: "Tạo dịch vụ" }).click();
 
-  await expect(createForm.getByRole("alert")).toContainText("bội số của 15 phút");
+  const words = createForm.getByText("bội số của 15 phút");
+  await expect(words).toBeVisible();
+  // The focused field reads it: an alert as well would say it twice.
+  await expect(createForm.getByRole("alert")).toHaveCount(0);
   const minutes = createForm.getByLabel("Thời lượng (phút)");
   await expect(minutes).toBeFocused();
   await expect(minutes).toHaveAttribute("aria-invalid", "true");
   await expect(minutes).toHaveAccessibleDescription(/bội số của 15 phút/);
+  await createForm.getByLabel("Tên tiếng Anh").fill("Still wrong minutes");
+  await expect(words).toBeVisible();
+  await minutes.fill("30");
+  await expect(words).toHaveCount(0);
+  await expect(minutes).not.toHaveAttribute("aria-invalid");
+
+  await page.getByRole("button", { name: "Sửa" }).first().click();
+  const edit = page.locator("[data-service-edit]");
+  const name = edit.getByLabel("Tên tiếng Việt");
+  await name.fill("");
+  await name.press("Enter");
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription(/./);
+  await expect(edit.getByRole("alert")).toHaveCount(0);
+  await name.fill("Sửa phanh");
+  await expect(name).toHaveAccessibleDescription("");
+  await expect(edit.locator(".notice")).toHaveCount(0);
   expect(putCalls).toBe(0);
 });
 

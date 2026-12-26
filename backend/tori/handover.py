@@ -403,7 +403,16 @@ def append(
         )
         db.add(event)
         db.flush()
-        audit_change(db, actor.id, "order.handover", subject_id=order.id)
+        audit_change(
+            db,
+            actor.id,
+            "order.handover",
+            subject_id=order.id,
+            store_id=store,
+            order_id=order.id,
+            target=line.name,
+            changes={"handover": [data.kind]},
+        )
         return {"id": event.id}
 
 

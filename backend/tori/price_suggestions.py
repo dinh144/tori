@@ -19,7 +19,7 @@ from sqlalchemy import DateTime, Integer, case, cast, func, literal, select, uni
 from sqlalchemy.orm import Session
 
 from tori.account_mail import demo_activity_domain
-from tori.admin_audit import audit_change
+from tori.admin_audit import Changes, audit_change, changed, product_names
 from tori.auth import require_origin
 from tori.availability import sellable_quantity, sellable_variant
 from tori.catalogue import Language
@@ -479,6 +479,20 @@ def set_price_limits(
         known = set(db.scalars(select(Product.slug)))
         if not known.issuperset(data.left_out):
             raise HTTPException(422, detail={"code": "unknown_product"})
+        changes: Changes = changed(
+            {
+                "cut_percent": row.max_percent,
+                "lowest_vnd": row.lowest_vnd,
+                "left_out": row.left_out,
+            }
+            if row is not None
+            else None,
+            {
+                "cut_percent": data.max_percent,
+                "lowest_vnd": data.lowest_vnd,
+                "left_out": sorted(set(data.left_out)),
+            },
+        )
         if row is None:
             row = PriceLimits(id=1)
             db.add(row)
@@ -486,7 +500,7 @@ def set_price_limits(
         row.lowest_vnd = data.lowest_vnd
         row.left_out = sorted(set(data.left_out))
         row.revision = revision + 1
-        audit_change(db, actor.id, "price.limits")
+        audit_change(db, actor.id, "price.limits", changes=changes)
         db.flush()
         return build_page(db, locale)
 
@@ -545,10 +559,17 @@ def answer_suggestion(
                     actor.id,
                     "price.accept",
                     subject_id=line.sku,
+                    target=product_names(db, variant.product_id, line.sku),
                     details={"old_vnd": line.price_vnd, "new_vnd": line.new_vnd},
                 )
         if data.action == "dismiss":
-            audit_change(db, actor.id, "price.dismiss", subject_id=slug)
+            audit_change(
+                db,
+                actor.id,
+                "price.dismiss",
+                subject_id=slug,
+                target=product_names(db, variants[found.lines[0].sku].product_id),
+            )
         db.add(
             PriceDecision(
                 product_id=variants[found.lines[0].sku].product_id,
@@ -604,6 +625,7 @@ def undo_decision(
                 actor.id,
                 "price.undo",
                 subject_id=sku,
+                target=product_names(db, decision.product_id, sku),
                 details={"old_vnd": price["new_vnd"], "new_vnd": price["old_vnd"]},
             )
         # Dismissed after all: the goods rest, and their regular price is the old one.

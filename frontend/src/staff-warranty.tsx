@@ -97,7 +97,7 @@ export function StaffWarranty({ path, order, locale }: { path: string; order: ob
       <h3 ref={unit === claimed.find((item) => item.next_steps.length) ? request : undefined} tabIndex={-1}>{vi ? "Yêu cầu bảo hành" : "Warranty request"} · {[unit.name, optionText({ size: unit.size ?? "" }, locale), `#${unit.ordinal}`].filter(Boolean).join(" · ")}</h3>
       <WarrantyDates unit={unit} locale={locale} />
       {!unit.terms.length && <p>{vi ? "Chưa ghi nhận điều kiện bảo hành của hãng này." : "No recorded warranty terms for this brand."}</p>}
-      <RequestList requests={unit.requests} locale={locale} />
+      <RequestList requests={unit.requests} path={path} locale={locale} />
       {unit.next_steps.length > 0 && <form key={unit.requests.at(-1)?.status} className="bike-item" onSubmit={(event) => {
         event.preventDefault();
         const request = unit.requests[unit.requests.length - 1];

@@ -556,8 +556,11 @@ for (const vi of [true, false]) test(`reads a height in metres and says when it 
     await height.press("Enter");
     await expect(page.getByText("170 cm", { exact: true })).toBeVisible();
   }
-  await height.fill("tall");
-  await height.press("Enter");
-  await expect(height).toHaveAccessibleDescription(vi ? "Hãy nhập chiều cao bằng cm, ví dụ 170." : "Enter your height in cm, for example 170.");
+  for (const text of ["tall", "5.7", "5,7"]) {
+    await height.fill(text);
+    await expect(height).toHaveAccessibleDescription("");
+    await height.press("Enter");
+    await expect(height).toHaveAccessibleDescription(vi ? "Hãy nhập chiều cao bằng cm, ví dụ 170." : "Enter your height in cm, for example 170.");
+  }
   await page.screenshot({ path: test.info().outputPath("height.png") });
 });

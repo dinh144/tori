@@ -137,5 +137,7 @@ def pay_repair(
             "repair.payment",
             subject_id=order.id,
             store_id=booking.store_id,
+            order_id=order.id,
+            changes={"total_vnd": [total]},
         )
         return sold_view(order, data.received_minor)

@@ -43,14 +43,23 @@ def guarded_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
     return _getaddrinfo(host, *args, **kwargs)
 
 
-# Installed before the app is imported, so no provider client can connect out first.
+# Installed before the app is imported, so no provider client can connect out first. A
+# proxy on this machine would lead around them.
+for name in ("https_proxy", "http_proxy", "all_proxy"):
+    os.environ.pop(name, None)
+    os.environ.pop(name.upper(), None)
 socket.socket.connect = guarded_connect  # type: ignore[method-assign,assignment]
 socket.getaddrinfo = guarded_getaddrinfo
 
+from sqlalchemy.orm import Session
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from tori.db import database_engine
+from tori.held_refunds import refund_provider
 from tori.main import app
+from tori.models import CaptureDecision, Payment
 from tori.payments import payment_adapter
+from tori.refunds import ChargeSnapshot
 
 _spec = importlib.util.spec_from_file_location(
     "local_api", Path(__file__).resolve().parents[3] / "frontend/e2e/local-api.py"
@@ -61,6 +70,21 @@ _spec.loader.exec_module(_local)
 app.dependency_overrides[payment_adapter] = _local.local_session
 # Bank transfer is off without settings, and its webhook then answers 503 to everything.
 os.environ.update(_local.bank_settings)
+
+
+class NoRefundYet:
+    """The card company for a refund that staff close: the payment is whole."""
+
+    def check_charge(self, intent_id: str) -> ChargeSnapshot:
+        with Session(database_engine()) as db:
+            capture = db.get_one(CaptureDecision, intent_id)
+            currency = db.get_one(Payment, capture.order_id).currency
+            return ChargeSnapshot(
+                intent_id, currency, capture.amount_minor, False, refunds=()
+            )
+
+
+app.dependency_overrides[refund_provider] = NoRefundYet
 
 
 class NewAddress:

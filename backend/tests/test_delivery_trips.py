@@ -27,6 +27,7 @@ from test_checkout import (
 )
 from test_rewards import past_order
 
+from tori.account_deletion import without_person
 from tori.account_export import order_records
 from tori.account_mail import MailMessage
 from tori.admin_audit import audit_change
@@ -44,10 +45,13 @@ from tori.models import (
     GuestSession,
     Order,
     OrderAccessGrant,
+    OrderLine,
+    OrderUnit,
     OutboxJob,
     Shipment,
     ShippingWeightBand,
     Store,
+    Transfer,
     User,
 )
 from tori.models import Session as LoginSession
@@ -268,6 +272,112 @@ def test_two_people_start_one_trip(
             select(DeliveryTrip).join(Shipment).where(Shipment.order_id == order_id)
         ).all()
         assert [row.attempt for row in rows] == [1]
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_only_the_buyer_and_who_may_send_read_the_address_and_phone(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_id, _, store, elsewhere = hanoi_order(buyer, sku, stores)
+    with Session(database_engine()) as db:
+        phone = db.get_one(Order, order_id).snapshot["contact"]["phone"]
+    seen, desk = f"/api/orders/{order_id}", f"/api/admin/orders/{order_id}"
+    with (
+        client("here") as here,
+        client("there") as there,
+        client("admin") as admin,
+        client("other") as other,
+        client("guest") as guest,
+    ):
+        staff_login(here, store)
+        staff_login(there, elsewhere)
+        staff_login(admin, None)
+        sign_in(other)
+        for shown in (buyer.get(seen), here.get(desk), admin.get(desk)):
+            assert shown.headers["Cache-Control"] == "no-store"
+            assert shown.json()["delivery"] == {"address": address, "phone": phone}
+        for reader, page, status in (
+            (guest, seen, 401),
+            (other, seen, 404),
+            (here, seen, 401),
+            (buyer, desk, 403),
+            (there, desk, 404),
+        ):
+            refused = reader.get(page)
+            assert refused.status_code == status
+            assert "Hàng Bài" not in refused.text and phone not in refused.text
+
+        # A store with another part of the order, or a parcel it never sent, learns
+        # no address.
+        with Session(database_engine()) as db, db.begin():
+            transfer = Transfer(
+                order_id=order_id,
+                source_store_id=elsewhere,
+                destination_store_id=store,
+                status="allocated",
+            )
+            db.add(transfer)
+            sent = db.scalars(
+                select(OrderUnit).join(OrderLine).where(OrderLine.order_id == order_id)
+            ).one()
+            db.flush()
+            db.add(
+                OrderUnit(
+                    line_id=sent.line_id,
+                    ordinal=2,
+                    source_store_id=elsewhere,
+                    pickup_store_id=store,
+                    transfer_id=transfer.id,
+                    gross_minor=0,
+                    discount_minor=0,
+                    net_minor=0,
+                )
+            )
+        elsewhere_seen = there.get(desk)
+        assert elsewhere_seen.status_code == 200
+        assert elsewhere_seen.json()["delivery"] is None
+        for parcel, told in (
+            ("reserved", False),
+            ("cancelled", False),
+            ("preparing", True),
+        ):
+            with Session(database_engine()) as db, db.begin():
+                db.execute(
+                    update(Shipment)
+                    .where(Shipment.order_id == order_id)
+                    .values(status=parcel)
+                )
+            for sender in (here, admin):
+                assert (sender.get(desk).json()["delivery"] is not None) is told
+
+        # The link in a guest's mail opens this order for a while.
+        token = uuid4().hex
+        guest.cookies.set(grant_cookie, token)
+        with Session(database_engine()) as db, db.begin():
+            db.add(
+                OrderAccessGrant(
+                    token_hash=token_hash(token),
+                    order_id=order_id,
+                    expires_at=database_time(db) + timedelta(hours=1),
+                )
+            )
+        assert guest.get(seen).json()["delivery"]["address"] == address
+
+        for page in ("/api/admin/orders", f"{seen}/trips", f"{desk}/trips"):
+            listed = (buyer if page.startswith(seen) else here).get(page)
+            assert listed.status_code == 200
+            assert "Hàng Bài" not in listed.text and phone not in listed.text
+        for mail in order_mails(order_id):
+            assert "Hàng Bài" not in mail.body and phone not in mail.body
+
+        # What an erased account leaves of the order names nobody.
+        with Session(database_engine()) as db, db.begin():
+            order = db.get_one(Order, order_id)
+            order.snapshot = without_person(order.snapshot)
+        assert buyer.get(seen).json()["delivery"] is None
+        assert here.get(desk).json()["delivery"] is None
+        assert admin.get(desk).json()["delivery"] is None
 
 
 def shown_trip(path: str) -> str:

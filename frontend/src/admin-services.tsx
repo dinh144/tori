@@ -1,5 +1,6 @@
 import { Fragment, useId, useState } from "react";
 import type { FormEvent } from "react";
+import { flushSync } from "react-dom";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { NativeSelect } from "./components/ui/native-select";
@@ -39,9 +40,17 @@ function formatVnd(locale: Locale, value: number): string {
 
 type Wrong = { field: "code" | "nameVi" | "nameEn" | "price" | "minutes"; error: string };
 
-/** Marks the field that a message is about, so that it is read out with it. */
-const mark = (field: Wrong["field"], wrong: Wrong["field"] | undefined, id: string) =>
-  ({ name: field, ...(wrong === field && { "aria-invalid": true, "aria-describedby": id }) });
+/** Marks the field that a message is about, so that it is read out with it. Typing there takes the message away. */
+const mark = (field: Wrong["field"], wrong: Wrong["field"] | undefined, id: string, fixed: () => void) =>
+  ({ name: field, ...(wrong === field && { "aria-invalid": true, "aria-describedby": id, onInput: fixed }) });
+
+/** The field gets the focus once its message is shown, so the focus reads it, also after Enter in that same field. */
+function focusWrong(form: HTMLFormElement, field: Wrong["field"], show: () => void) {
+  flushSync(show);
+  const input = form.elements.namedItem(field) as HTMLInputElement;
+  input.blur();
+  input.focus();
+}
 
 function validateServiceInput(
   vi: boolean,
@@ -145,6 +154,7 @@ function ServiceRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wrong, setWrong] = useState<Wrong["field"]>();
+  const fixed = () => { setWrong(undefined); setError(null); };
   const errorId = useId();
   const [status, setStatus] = useState<string | null>(null);
 
@@ -218,10 +228,11 @@ function ServiceRow({
       assessment: row.assessment,
     });
     if ("error" in checked) {
-      setError(checked.error);
-      setStatus(null);
-      setWrong(checked.field);
-      (event.currentTarget.elements.namedItem(checked.field) as HTMLInputElement).focus();
+      focusWrong(event.currentTarget, checked.field, () => {
+        setError(checked.error);
+        setStatus(null);
+        setWrong(checked.field);
+      });
       return;
     }
     const ok = await save(
@@ -359,7 +370,7 @@ function ServiceRow({
                   {vi ? "Tên tiếng Việt" : "Vietnamese name"}
                   <input
                     type="text"
-                    {...mark("nameVi", wrong, errorId)}
+                    {...mark("nameVi", wrong, errorId, fixed)}
                     value={nameVi}
                     onChange={(e) => setNameVi(e.target.value)}
                     required
@@ -369,7 +380,7 @@ function ServiceRow({
                   {vi ? "Tên tiếng Anh" : "English name"}
                   <input
                     type="text"
-                    {...mark("nameEn", wrong, errorId)}
+                    {...mark("nameEn", wrong, errorId, fixed)}
                     value={nameEn}
                     onChange={(e) => setNameEn(e.target.value)}
                     required
@@ -381,7 +392,7 @@ function ServiceRow({
                     type="number"
                     min={0}
                     step={1000}
-                    {...mark("price", wrong, errorId)}
+                    {...mark("price", wrong, errorId, fixed)}
                     value={row.assessment ? "0" : priceVnd}
                     disabled={row.assessment}
                     onChange={(e) => setPriceVnd(e.target.value)}
@@ -395,7 +406,7 @@ function ServiceRow({
                     min={15}
                     max={row.assessment ? 120 : 240}
                     step={15}
-                    {...mark("minutes", wrong, errorId)}
+                    {...mark("minutes", wrong, errorId, fixed)}
                     value={minutes}
                     onChange={(e) => setMinutes(e.target.value)}
                     required
@@ -404,7 +415,7 @@ function ServiceRow({
               </div>
 
               {error && (
-                <p role="alert" id={errorId} className="notice">
+                <p role={wrong ? undefined : "alert"} id={errorId} className="notice">
                   {error}
                 </p>
               )}
@@ -449,6 +460,7 @@ export function AdminServices({ locale }: { locale: Locale }) {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [wrong, setWrong] = useState<Wrong["field"]>();
+  const fixed = () => { setWrong(undefined); setCreateError(null); };
   const errorId = useId();
   const [createStatus, setCreateStatus] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -484,10 +496,11 @@ export function AdminServices({ locale }: { locale: Locale }) {
       assessment: false,
     });
     if ("error" in checked) {
-      setCreateError(checked.error);
-      setCreateStatus(null);
-      setWrong(checked.field);
-      (event.currentTarget.elements.namedItem(checked.field) as HTMLInputElement).focus();
+      focusWrong(event.currentTarget, checked.field, () => {
+        setCreateError(checked.error);
+        setCreateStatus(null);
+        setWrong(checked.field);
+      });
       return;
     }
 
@@ -582,7 +595,7 @@ export function AdminServices({ locale }: { locale: Locale }) {
             <input
               type="text"
               placeholder="brake-tune"
-              {...mark("code", wrong, errorId)}
+              {...mark("code", wrong, errorId, fixed)}
               value={code}
               onChange={(e) => setCode(e.target.value)}
               required
@@ -592,7 +605,7 @@ export function AdminServices({ locale }: { locale: Locale }) {
             {vi ? "Tên tiếng Việt" : "Vietnamese name"}
             <input
               type="text"
-              {...mark("nameVi", wrong, errorId)}
+              {...mark("nameVi", wrong, errorId, fixed)}
               value={nameVi}
               onChange={(e) => setNameVi(e.target.value)}
               required
@@ -602,7 +615,7 @@ export function AdminServices({ locale }: { locale: Locale }) {
             {vi ? "Tên tiếng Anh" : "English name"}
             <input
               type="text"
-              {...mark("nameEn", wrong, errorId)}
+              {...mark("nameEn", wrong, errorId, fixed)}
               value={nameEn}
               onChange={(e) => setNameEn(e.target.value)}
               required
@@ -617,7 +630,7 @@ export function AdminServices({ locale }: { locale: Locale }) {
               type="number"
               min={0}
               step={1000}
-              {...mark("price", wrong, errorId)}
+              {...mark("price", wrong, errorId, fixed)}
               value={priceVnd}
               onChange={(e) => setPriceVnd(e.target.value)}
               required
@@ -630,7 +643,7 @@ export function AdminServices({ locale }: { locale: Locale }) {
               min={15}
               max={240}
               step={15}
-              {...mark("minutes", wrong, errorId)}
+              {...mark("minutes", wrong, errorId, fixed)}
               value={minutes}
               onChange={(e) => setMinutes(e.target.value)}
               required
@@ -647,7 +660,7 @@ export function AdminServices({ locale }: { locale: Locale }) {
         </div>
 
         {createError && (
-          <p role="alert" id={errorId} className="notice">
+          <p role={wrong ? undefined : "alert"} id={errorId} className="notice">
             {createError}
           </p>
         )}

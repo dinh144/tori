@@ -107,6 +107,30 @@ for (const locale of ["vi", "en"] as const) test(`with cards off a guest is aske
   expect((await (await page.request.get("/api/cart")).json()).lines).toHaveLength(1);
 });
 
+for (const locale of ["vi", "en"] as const) test(`the card button is back once the shop takes cards again in ${locale}`, async ({ page, isMobile }) => {
+  const vi = locale === "vi";
+  await signIn(page, `cash-${isMobile ? "phone" : "desktop"}@example.test`);
+  let card = false;
+  await page.route("**/api/checkout/payment-methods", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), card } });
+  });
+  await page.route("**/api/orders", (route) => route.fulfill({ status: 409, json: { detail: { code: "cash_phone_limit" } } }));
+  await review(page);
+  await expect(page.getByText("Cửa hàng hiện chưa nhận thẻ.")).toBeVisible();
+  await page.getByRole("radio", { name: /Trả tiền mặt tại quầy/ }).click();
+  card = true;
+  // The refused cash order asks the shop again how it can be paid.
+  await page.getByRole("button", { name: "Đặt hàng, trả tiền khi nhận" }).click();
+  const byCard = page.getByRole("radio", { name: /^(Trả bằng thẻ ngay bây giờ|Pay by card now)$/ });
+  await byCard.click();
+  await expect(byCard).toBeChecked();
+  // The test database has no dollar rate, so the order itself is made in dong.
+  if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  await expect(page.getByRole("button", { name: vi ? "Quay lại" : "Back", exact: true })).toBeVisible();
+  await expect(page.getByText(vi ? "Cửa hàng hiện chưa nhận thẻ." : "The shop does not take cards at the moment.")).toHaveCount(0);
+});
+
 test("a guest reads why cash is not offered", async ({ page }) => {
   await page.goto("/");
   await review(page);

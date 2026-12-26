@@ -317,6 +317,41 @@ test("sends photos of a fault that only the customer and the shop can open", asy
   }
 });
 
+test("sends photos with a warranty request that only the customer and the shop can open", async ({ page, browser, baseURL, isMobile }) => {
+  test.skip(!!spawnSync("magick", ["-version"]).error && !!spawnSync("convert", ["-version"]).error, "ImageMagick is not installed");
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: isMobile ? "dark" : "light" });
+  const path = await placeShipmentOrder(page, baseURL!, 1);
+  const before = await (await page.request.get(`/api${path}`)).json();
+  await deliver(browser, baseURL!, path, before.shipments[0].id);
+  await openOrderDetails(page, path);
+  await painted(page);
+  const picture = await page.screenshot();
+  await page.getByText("Gửi yêu cầu bảo hành").click();
+  await page.getByLabel("Mô tả lỗi").fill("Vỏ bị nứt");
+  await page.getByLabel("Tệp ảnh chỗ lỗi").setInputFiles(["1.png", "2.png"].map((name) => ({ name, mimeType: "image/png", buffer: picture })));
+  await page.getByRole("button", { name: "Gửi yêu cầu", exact: true }).click();
+  await expect(page.getByText("Đã gửi yêu cầu. Cửa hàng sẽ trả lời ngay tại đây.")).toBeFocused();
+  const shown = page.getByRole("button", { name: /^Phóng to: Ảnh lỗi \d$/ }).locator("img");
+  await expect(shown).toHaveCount(2);
+  await shown.first().scrollIntoViewIfNeeded();
+  await expect.poll(() => shown.first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const address = (await shown.first().getAttribute("src"))!;
+  const stranger = await browser.newContext({ baseURL });
+  const staff = await staffContext(browser, baseURL!);
+  try {
+    expect((await stranger.request.get(address)).status()).toBe(401);
+    const desk = await staff.newPage();
+    await desk.goto(`/admin${path}`);
+    await desk.getByRole("button", { name: /^(Phóng to: Ảnh lỗi|Enlarge: Fault photo) 1$/ }).click();
+    const large = desk.getByRole("dialog").getByRole("img");
+    await expect.poll(() => large.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  } finally {
+    await staff.close();
+    await stranger.close();
+  }
+});
+
 test("swaps a delivered helmet for its other colour without moving money", async ({ page, browser, baseURL, isMobile }) => {
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: isMobile ? "dark" : "light" });
   const path = await placeShipmentOrder(page, baseURL!, 1, "TORI-GIANT-PATH-MIPS-1");
