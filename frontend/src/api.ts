@@ -23,6 +23,8 @@ export interface BikeCard {
   /** True when the price is converted from the maker's price abroad; the shop marks it with ≈. */
   price_converted: boolean;
   sizes: string[];
+  /** The filter's plain colours, not the maker's names; missing from a server older than this page. */
+  colours?: string[];
   usd_rate: UsdRate | null;
   available: number;
   /** How well a search found it, 0 is best; null without a search. */
