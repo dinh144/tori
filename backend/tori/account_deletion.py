@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import (
     Select,
+    Subquery,
     and_,
     case,
     delete,
@@ -78,6 +79,8 @@ from tori.trade_in_credit import old_bike_order, quote_ends
 router = APIRouter()
 # What the desk can confirm comes first, then the rest, oldest first.
 page_size = 50
+# Then a price nobody came to pay no longer keeps the personal data here.
+unpaid_repair_wait = timedelta(days=30)
 
 
 class DeletionState(BaseModel):
@@ -94,6 +97,7 @@ class DeletionRequest(BaseModel):
     email: str
     requested_at: datetime
     blockers: list[str]
+    unpaid_repair_until: datetime | None
 
 
 still_open = (
@@ -182,6 +186,49 @@ def own_bookings(user: User, orders: Select[UUID] | list[UUID]) -> Select[UUID]:
     )
 
 
+def newest_quotes(user: User, owned: Select[UUID]) -> Subquery:
+    return (
+        select(
+            RepairQuote.assessment_id, func.max(RepairQuote.version).label("version")
+        )
+        .join(Assessment, Assessment.booking_id == RepairQuote.assessment_id)
+        .where(
+            or_(
+                Assessment.principal == user.id,
+                Assessment.booking_id.in_(guest_visits(user)),
+            )
+        )
+        .group_by(RepairQuote.assessment_id)
+        .subquery()
+    )
+
+
+def unpaid_repair_until(db: Database, user: User) -> datetime | None:
+    """Until when finished work with a price to pay at the store holds the deletion."""
+    newest = newest_quotes(user, linked_orders(user))
+    finished = db.scalar(
+        select(func.max(Booking.completed_at))
+        .join(RepairQuote, RepairQuote.work_booking_id == Booking.id)
+        .join(
+            newest,
+            (newest.c.assessment_id == RepairQuote.assessment_id)
+            & (newest.c.version == RepairQuote.version),
+        )
+        .join(
+            RepairLine,
+            (RepairLine.assessment_id == RepairQuote.assessment_id)
+            & (RepairLine.version == RepairQuote.version),
+        )
+        .where(
+            Booking.reason == "finished",
+            Booking.order_id.is_(None),
+            RepairLine.scope["amount_vnd"].as_integer() > 0,
+        )
+    )
+    until = finished and finished + unpaid_repair_wait
+    return until if until and until > database_time(db) else None
+
+
 def blockers(db: Database, user: User) -> list[str]:
     """What the shop and the customer still owe each other."""
     owned = linked_orders(user)
@@ -227,20 +274,7 @@ def blockers(db: Database, user: User) -> list[str]:
         .correlate(Order)
         .exists()
     )
-    newest = (
-        select(
-            RepairQuote.assessment_id, func.max(RepairQuote.version).label("version")
-        )
-        .join(Assessment, Assessment.booking_id == RepairQuote.assessment_id)
-        .where(
-            or_(
-                Assessment.principal == user.id,
-                Assessment.booking_id.in_(guest_visits(user)),
-            )
-        )
-        .group_by(RepairQuote.assessment_id)
-        .subquery()
-    )
+    newest = newest_quotes(user, owned)
     checks: list[tuple[str, Select[*tuple[Any, ...]]]] = [
         (
             "open_order",
@@ -299,29 +333,10 @@ def blockers(db: Database, user: User) -> list[str]:
                 )
             ),
         ),
-        # Its price is still to be paid at the store; deletion ends the visit.
-        (
-            "unpaid_repair",
-            select(RepairLine.version)
-            .join(
-                RepairQuote,
-                (RepairQuote.assessment_id == RepairLine.assessment_id)
-                & (RepairQuote.version == RepairLine.version),
-            )
-            .join(
-                newest,
-                (newest.c.assessment_id == RepairQuote.assessment_id)
-                & (newest.c.version == RepairQuote.version),
-            )
-            .join(Booking, Booking.id == RepairQuote.work_booking_id)
-            .where(
-                Booking.reason == "finished",
-                Booking.order_id.is_(None),
-                RepairLine.scope["amount_vnd"].as_integer() > 0,
-            ),
-        ),
     ]
     found = {name for name, query in checks if db.scalar(query.limit(1)) is not None}
+    if unpaid_repair_until(db, user):
+        found.add("unpaid_repair")
     now = database_time(db)
     if any(
         lot.points > 0 and (lot.usable_at is None or lot.usable_at > now)
@@ -364,6 +379,7 @@ def deletion_requests(
                 email=user.email,
                 requested_at=found.requested_at,
                 blockers=blockers(db, user),
+                unpaid_repair_until=unpaid_repair_until(db, user),
             )
             for found, user in db.execute(
                 select(AccountDeletion, User)

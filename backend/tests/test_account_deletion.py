@@ -38,7 +38,13 @@ from test_social_signup import FakeProvider
 
 from tori import account_deletion
 from tori.account import Mailbox
-from tori.account_deletion import blockers, erase, lock_history, page_size
+from tori.account_deletion import (
+    blockers,
+    erase,
+    lock_history,
+    page_size,
+    unpaid_repair_wait,
+)
 from tori.account_export import guest_visits, linked_orders
 from tori.account_mail import queue_proof
 from tori.assistant_ai import guest_owner
@@ -1527,7 +1533,9 @@ def set_booking(state: str) -> Change:
     return change
 
 
-def set_repair(decision: str | None, work: str | None, price: int = 0) -> Change:
+def set_repair(
+    decision: str | None, work: str | None, price: int = 0, ago: timedelta = timedelta()
+) -> Change:
     def change(db: Session, person: Person) -> None:
         visit = db.get(Booking, UUID(person.booking))
         assert visit is not None
@@ -1538,7 +1546,10 @@ def set_repair(decision: str | None, work: str | None, price: int = 0) -> Change
                 column.key: getattr(visit, column.key)
                 for column in Booking.__table__.columns
             }
-            job = Booking(**{**values, "id": uuid4(), "reason": work})
+            done = database_time(db) - ago
+            job = Booking(
+                **{**values, "id": uuid4(), "reason": work, "completed_at": done}
+            )
             db.add(job)
             db.flush()
         author = db.scalars(select(User.id).where(User.role == "admin").limit(1)).one()
@@ -1609,6 +1620,7 @@ def set_role(db: Session, person: Person) -> None:
     db.execute(update(User).where(User.id == person.id).values(role="admin"))
 
 
+minute = timedelta(minutes=1)
 cases: list[tuple[Change, list[str]]] = [
     (set_order, ["open_order"]),
     (set_payment, ["open_order"]),
@@ -1629,6 +1641,11 @@ cases: list[tuple[Change, list[str]]] = [
     (set_repair("accepted", "paused"), ["workshop"]),
     (set_repair("accepted", "finished"), []),
     (set_repair("accepted", "finished", 50_000), ["unpaid_repair"]),
+    (
+        set_repair("accepted", "finished", 50_000, unpaid_repair_wait - minute),
+        ["unpaid_repair"],
+    ),
+    (set_repair("accepted", "finished", 50_000, unpaid_repair_wait), []),
     (set_repair("accepted", "paused", 50_000), ["workshop"]),
     (set_repair("refused", None), []),
     (set_points, ["waiting_points"]),
