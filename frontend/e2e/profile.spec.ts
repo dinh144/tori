@@ -92,6 +92,37 @@ for (const [locale, scheme] of [["vi", "light"], ["en", "dark"]] as const) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
   });
 
+  test(`checkout starts with the saved name and phone and keeps what was typed (${locale}, ${scheme})`, async ({ page }) => {
+    await open(page, locale, scheme);
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "lan@example.test", role: "customer" } }));
+    await page.route("**/api/me/addresses", (route) => route.fulfill({ json: [] }));
+    await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: { card: true, cash_methods: [], cash_sign_in_required: false } }));
+    await page.route("**/api/cart", (route) => route.fulfill({ json: {
+      checkout_id: "11111111-1111-4111-8111-111111111111", revision: 1, usd_rate: null, services: [],
+      lines: [{ bike_unit_id: null, sku: "wahoo-rpm-cadence-sensor", product_slug: "wahoo-rpm-cadence-sensor", name_vi: "Cảm biến Wahoo RPM", name_en: "Wahoo RPM Sensor", size: null, finish: null, options: {}, quantity: 1, unit_vnd: 1_200_000, unit_usd_minor: 4800, weight_grams: 15, includes_bike: false, stock: [{ store_id: 1, available: 5 }] }],
+    } }));
+    let answer = () => {};
+    const typed = new Promise<void>((resolve) => { answer = resolve; });
+    let saved = { display_name: "Lan Anh", phone: "0901 234 567" };
+    await page.route("**/api/me/profile", async (route) => { if (saved.display_name === "Minh") await typed; return route.fulfill({ json: saved }); });
+    await page.goto("/checkout");
+    const name = page.getByRole("textbox", { name: vi ? "Họ và tên" : "Full name" });
+    const phone = page.getByRole("textbox", { name: vi ? "Điện thoại" : "Phone" });
+    await expect(name).toHaveValue("Lan Anh");
+    await expect(phone).toHaveValue("0901 234 567");
+    expect(await fits(page)).toBe(true);
+
+    // A slow answer never replaces what the customer has typed.
+    saved = { display_name: "Minh", phone: "0987654321" };
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto("about:blank");
+    await page.goto("/checkout");
+    await name.fill("Chị Hoa");
+    answer();
+    await expect(phone).toHaveValue("0987654321");
+    await expect(name).toHaveValue("Chị Hoa");
+  });
+
   for (const path of ["/bikes/giant-escape-disc-2", "/gear/bell-sidetrack-2"]) {
     test(`${path} opens the share sheet of the device (${locale}, ${scheme})`, async ({ page }) => {
       await open(page, locale, scheme);

@@ -273,6 +273,10 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
         .then((user) => {
           if (!active || user.role !== "customer") return;
           setProfileEmail(user.email);
+          void shopRequest<{ display_name: string | null; phone: string | null }>("/me/profile").then((mine) => {
+            // Only into empty fields: a draft or typed words win.
+            if (active) setContact((prev) => ({ ...prev, name: prev.name || (mine.display_name ?? ""), phone: prev.phone || (mine.phone ?? "") }));
+          }, () => undefined);
           return shopRequest<SavedAddress[]>("/me/addresses").then((saved) => {
             if (!active) return;
             setSavedAddresses(saved);

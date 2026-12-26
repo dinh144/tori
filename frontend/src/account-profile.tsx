@@ -47,7 +47,7 @@ export function AccountProfile({ locale }: { locale: Locale }) {
   return <section className="account-panel" aria-labelledby="profile-title">
     <Link to="/account">← {vi ? "Quay lại tài khoản" : "Back to account"}</Link>
     <h1 id="profile-title">{title}</h1>
-    <p>{vi ? "Không bắt buộc. Đơn hàng và hóa đơn đã có giữ nguyên tên và số điện thoại cũ." : "Both are optional. Past orders and invoices keep the name and phone number they were made with."}</p>
+    <p>{vi ? "Không bắt buộc. Hai mục này được điền sẵn khi bạn thanh toán, bạn vẫn sửa được ở đó. Đơn hàng và hóa đơn đã có giữ nguyên tên và số điện thoại cũ." : "Both are optional. They fill in your details at checkout, where you can still change them. Past orders and invoices keep the name and phone number they were made with."}</p>
     {error ? <p role="alert">{vi ? "Không tải được phần này. Hãy tải lại trang." : "Could not load this part. Reload the page."}</p> : !data ? <Loading locale={locale} /> : <form onSubmit={(event) => void submit(event)} noValidate>
       <label>{vi ? "Tên hiển thị" : "Display name"}<Input name="display_name" autoComplete="name" maxLength={150} defaultValue={data.display_name ?? ""} /></label>
       <label>{vi ? "Số điện thoại" : "Phone number"}<Input ref={phone} type="tel" name="phone" autoComplete="tel" maxLength={40} defaultValue={data.phone ?? ""} onChange={() => setWrong(false)}
