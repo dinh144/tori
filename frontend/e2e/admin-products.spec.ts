@@ -210,12 +210,12 @@ test("mistakes are shown beside their field and nobody overwrites a colleague un
   await expect(edit).toHaveCount(0);
   expect((await (await page.request.get(path)).json()).skus[0]).toMatchObject({ price_vnd: 260_000, colour: "Bronze" });
 
-  await skus.getByRole("button", { name: "Lưu trữ", exact: true }).click();
+  await skus.getByRole("button", { name: `Lưu trữ ${code}`, exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Lưu trữ" }).click();
   await expect(skus.getByText("Đã lưu trữ", { exact: false }).first()).toBeVisible();
   await expect(page.getByRole("region", { name: "Đăng bán" }).getByRole("link", { name: "Nhập giá" })).toBeVisible();
   await skus.getByRole("button", { name: `Bán lại ${code}` }).click();
-  await expect(skus.getByRole("button", { name: "Lưu trữ", exact: true })).toBeVisible();
+  await expect(skus.getByRole("button", { name: `Lưu trữ ${code}`, exact: true })).toBeVisible();
 
   // An address that is in use, also the one of the form itself.
   await page.goto("/admin/products/new");

@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -6,6 +7,7 @@ import { NativeSelect } from "./components/ui/native-select";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
 import { Loading, Nothing, WaitButton } from "./states";
+import { ViewTabs } from "./view-tabs";
 
 export type Brand = {
   code: string;
@@ -49,6 +51,8 @@ function BrandCard({
   const [name, setName] = useState(row.name);
   const [syncedRev, setSyncedRev] = useState(row.revision);
   const [cardError, setCardError] = useState("");
+  const [wrongName, setWrongName] = useState(false);
+  const problem = useId();
   if (row.revision !== syncedRev) {
     setSyncedRev(row.revision);
     setName(row.name);
@@ -56,6 +60,7 @@ function BrandCard({
 
   async function run(fn: () => Promise<string | null>) {
     setCardError("");
+    setWrongName(false);
     await onMutate(async () => {
       const err = await fn();
       if (err) setCardError(err);
@@ -67,6 +72,7 @@ function BrandCard({
     event.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
+      setWrongName(true);
       setCardError(vi ? "Vui lòng nhập tên thương hiệu." : "Please enter a brand name.");
       return;
     }
@@ -84,6 +90,7 @@ function BrandCard({
     } catch (failure) {
       if (failure instanceof RequestError) {
         if (failure.code === "brand_name_exists") {
+          setWrongName(true);
           return vi ? "Tên thương hiệu này đã tồn tại." : "This brand name already exists.";
         }
         if (failure.code === "brand_changed") {
@@ -125,7 +132,7 @@ function BrandCard({
         const count = Number(failure.detail?.product_count ?? row.product_count);
         return vi
           ? `Không thể xóa vì đang có ${count} sản phẩm sử dụng thương hiệu này. Hãy dùng "Ngừng dùng" thay vì xóa.`
-          : `Cannot delete because ${count} product(s) use this brand. Use "Retire" instead.`;
+          : `Cannot delete because ${count} ${count === 1 ? "product uses" : "products use"} this brand. Use "Retire" instead.`;
       }
       return vi ? "Không thể xóa thương hiệu." : "Could not delete the brand.";
     }
@@ -150,9 +157,9 @@ function BrandCard({
       <fieldset disabled={busy}>
         <label>
           {vi ? "Tên thương hiệu" : "Brand name"}
-          <Input name="name" value={name} required maxLength={180} onChange={(e) => setName(e.target.value)} />
+          <Input name="name" value={name} aria-invalid={wrongName || undefined} aria-describedby={wrongName ? problem : undefined} required maxLength={180} onChange={(e) => setName(e.target.value)} />
         </label>
-        {cardError && <p role="alert" className="notice">{cardError}</p>}
+        {cardError && <p id={problem} role="alert" className="notice">{cardError}</p>}
         <div className="catalog-card-actions">
           <WaitButton type="submit" busy={busy}>{vi ? "Lưu tên" : "Save name"}</WaitButton>
           <Button type="button" variant="outline" disabled={busy} onClick={() => void run(toggleRetire)}>
@@ -251,7 +258,7 @@ function TagCard({
         const count = Number(failure.detail?.product_count ?? row.product_count);
         return vi
           ? `Không thể xóa vì đang có ${count} sản phẩm gắn nhãn này. Hãy dùng "Ngừng dùng" thay vì xóa.`
-          : `Cannot delete because ${count} product(s) use this tag. Use "Retire" instead.`;
+          : `Cannot delete because ${count} ${count === 1 ? "product uses" : "products use"} this tag. Use "Retire" instead.`;
       }
       return vi ? "Không thể xóa nhãn." : "Could not delete the tag.";
     }
@@ -304,7 +311,8 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [busy, setBusy] = useState(false);
-  const [createError, setCreateError] = useState("");
+  const [createError, setCreateError] = useState<{ field?: "code" | "name"; text: string }>();
+  const problem = useId();
 
   const brandsState = useAdminData<Brand[]>(`/admin/brands?v=${version}`);
   const tagsState = useAdminData<Tag[]>(`/admin/tags?v=${version}`);
@@ -320,15 +328,22 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
     }
   }
 
+  const wrong = (field: "code" | "name") => createError?.field === field ? { "aria-invalid": true, "aria-describedby": problem } : {};
+  /** The wrong field gets the focus once its message is there, so the message is read out with it. */
+  function refuse(form: HTMLFormElement, text: string, field?: "code" | "name") {
+    flushSync(() => { setBusy(false); setCreateError({ field, text }); });
+    form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }
+
   async function createBrand(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
     const code = String(fields.get("code") ?? "").trim().toLowerCase();
     const name = String(fields.get("name") ?? "").trim();
-    setCreateError("");
+    setCreateError(undefined);
     if (!code || !name) {
-      setCreateError(vi ? "Vui lòng nhập mã và tên thương hiệu." : "Please enter a brand code and name.");
+      refuse(form, vi ? "Vui lòng nhập mã và tên thương hiệu." : "Please enter a brand code and name.");
       return;
     }
     setBusy(true);
@@ -342,11 +357,11 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
       saved(vi ? "Đã thêm thương hiệu." : "Brand added.");
     } catch (failure) {
       if (failure instanceof RequestError && failure.code === "brand_exists") {
-        setCreateError(vi ? "Mã thương hiệu đã tồn tại." : "Brand code already exists.");
+        refuse(form, vi ? "Mã thương hiệu đã tồn tại." : "Brand code already exists.", "code");
       } else if (failure instanceof RequestError && failure.code === "brand_name_exists") {
-        setCreateError(vi ? "Tên thương hiệu đã tồn tại." : "Brand name already exists.");
+        refuse(form, vi ? "Tên thương hiệu đã tồn tại." : "Brand name already exists.", "name");
       } else {
-        setCreateError(vi ? "Không thể thêm thương hiệu." : "Could not add the brand.");
+        refuse(form, vi ? "Không thể thêm thương hiệu." : "Could not add the brand.");
       }
     } finally {
       setBusy(false);
@@ -360,9 +375,9 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
     const code = String(fields.get("code") ?? "").trim().toLowerCase();
     const name_vi = String(fields.get("name_vi") ?? "").trim();
     const name_en = String(fields.get("name_en") ?? "").trim();
-    setCreateError("");
+    setCreateError(undefined);
     if (!code || !name_vi || !name_en) {
-      setCreateError(vi ? "Vui lòng nhập mã và tên song ngữ." : "Please enter a code and both localized names.");
+      refuse(form, vi ? "Vui lòng nhập mã và tên song ngữ." : "Please enter a code and both localized names.");
       return;
     }
     setBusy(true);
@@ -376,9 +391,9 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
       saved(vi ? "Đã thêm nhãn." : "Tag added.");
     } catch (failure) {
       if (failure instanceof RequestError && failure.code === "tag_exists") {
-        setCreateError(vi ? "Mã nhãn đã tồn tại." : "Tag code already exists.");
+        refuse(form, vi ? "Mã nhãn đã tồn tại." : "Tag code already exists.", "code");
       } else {
-        setCreateError(vi ? "Không thể thêm nhãn." : "Could not add the tag.");
+        refuse(form, vi ? "Không thể thêm nhãn." : "Could not add the tag.");
       }
     } finally {
       setBusy(false);
@@ -412,27 +427,10 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
           : "Retiring hides a brand or tag from storefront filters while keeping existing product assignments. Items in use cannot be deleted."}
       </p>
 
-      <div className="catalog-tabs" role="tablist" aria-label={vi ? "Phân loại quản trị" : "Catalogue classification"}>
-        <Button
-          type="button"
-          role="tab"
-          variant={tab === "brands" ? "default" : "outline"}
-          aria-selected={tab === "brands"}
-          onClick={() => { setTab("brands"); setCreateError(""); }}
-        >
-          {vi ? "Thương hiệu" : "Brands"}
-        </Button>
-        <Button
-          type="button"
-          role="tab"
-          variant={tab === "tags" ? "default" : "outline"}
-          aria-selected={tab === "tags"}
-          onClick={() => { setTab("tags"); setCreateError(""); }}
-        >
-          {vi ? "Nhãn sản phẩm" : "Product tags"}
-        </Button>
-      </div>
-
+      <ViewTabs label={vi ? "Phân loại quản trị" : "Catalogue classification"} value={tab}
+        views={[["brands", vi ? "Thương hiệu" : "Brands"], ["tags", vi ? "Nhãn sản phẩm" : "Product tags"]]}
+        choose={(next) => { setTab(next); setCreateError(undefined); }}>
+      <div className="staff-panels">
       {tab === "brands" ? (
         <form className="admin-panel" onSubmit={(e) => void createBrand(e)}>
           <h2>{vi ? "Thêm thương hiệu" : "Add brand"}</h2>
@@ -440,14 +438,14 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
             <div className="catalog-form-grid">
               <label>
                 {vi ? "Mã thương hiệu (ví dụ: specialized)" : "Brand code (e.g. specialized)"}
-                <Input name="code" required maxLength={80} pattern={CODE_PATTERN} />
+                <Input name="code" {...wrong("code")} required maxLength={80} pattern={CODE_PATTERN} />
               </label>
               <label>
                 {vi ? "Tên thương hiệu" : "Brand name"}
-                <Input name="name" required maxLength={180} />
+                <Input name="name" {...wrong("name")} required maxLength={180} />
               </label>
             </div>
-            {createError && <p role="alert" className="notice">{createError}</p>}
+            {createError && <p id={problem} role="alert" className="notice">{createError.text}</p>}
             <WaitButton type="submit" busy={busy}>{vi ? "Thêm thương hiệu" : "Add brand"}</WaitButton>
           </fieldset>
         </form>
@@ -458,7 +456,7 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
             <div className="catalog-form-grid">
               <label>
                 {vi ? "Mã nhãn (ví dụ: moi-ve)" : "Tag code (e.g. new-arrival)"}
-                <Input name="code" required maxLength={80} pattern={CODE_PATTERN} />
+                <Input name="code" {...wrong("code")} required maxLength={80} pattern={CODE_PATTERN} />
               </label>
               <label>
                 {vi ? "Tên tiếng Việt" : "Vietnamese name"}
@@ -469,7 +467,7 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
                 <Input name="name_en" required maxLength={180} />
               </label>
             </div>
-            {createError && <p role="alert" className="notice">{createError}</p>}
+            {createError && <p id={problem} role="alert" className="notice">{createError.text}</p>}
             <WaitButton type="submit" busy={busy}>{vi ? "Thêm nhãn" : "Add tag"}</WaitButton>
           </fieldset>
         </form>
@@ -525,6 +523,8 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
           </div>
         )
       )}
+      </div>
+      </ViewTabs>
     </div>
   );
 }

@@ -380,10 +380,10 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .checkout-fields label:has(> :is([type="checkbox"], [type="radio"])) { flex-wrap: nowrap; }
 .checkout-fields label > :is([type="checkbox"], [type="radio"]) { flex: none; }
 .checkout-fields label:has([data-slot]) { display: grid; gap: .25rem; }
-:is(.checkout-fields, .desk-picker) [data-slot="input-group"] { height: auto; border: 0; background: transparent; box-shadow: none; }
-:is(.checkout-fields, .desk-picker) [data-slot="input-group"] input { padding-inline-end: 2.5rem; }
-:is(.checkout-fields, .desk-picker) [data-slot="input-group-addon"] { position: absolute; inset-inline-end: .5rem; }
-:is(.checkout-fields, .desk-picker) [data-slot="input-group-button"] { min-height: 0; padding: .3rem; background: transparent; border: 0; }
+:is(.checkout-fields, .account-panel, .desk-picker) [data-slot="input-group"] { height: auto; border: 0; background: transparent; box-shadow: none; }
+:is(.checkout-fields, .account-panel, .desk-picker) [data-slot="input-group"] input { padding-inline-end: 2.5rem; }
+:is(.checkout-fields, .account-panel, .desk-picker) [data-slot="input-group-addon"] { position: absolute; inset-inline-end: .5rem; }
+:is(.checkout-fields, .account-panel, .desk-picker) [data-slot="input-group-button"] { min-height: 0; padding: .3rem; background: transparent; border: 0; }
 .checkout-totals { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; width: 100%; }
 .checkout-totals dd { margin: 0; text-align: end; }
 .checkout-policies { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--small); }

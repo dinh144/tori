@@ -81,3 +81,10 @@ test("a name without an English version is marked as Vietnamese on the English p
   expect(pieces(change, "en").map(({ text }) => text).join("")).toBe(happened(change, "en"));
   expect(pieces({ ...change, target: { vi: "Trek Marlin 6", en: "Trek Marlin 6" } }, "en").filter(({ lang }) => lang)).toEqual([]);
 });
+
+test("one day is not one days", () => {
+  const days = (count, locale) => say({ action: "delivery.coverage", changes: { lead_days: [count] } }, locale);
+  expect(days(1, "en")).toContain("lead time 1 day.");
+  expect(days(2, "en")).toContain("lead time 2 days.");
+  expect(days(1, "vi")).toContain("thời gian chuẩn bị 1 ngày.");
+});
