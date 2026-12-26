@@ -28,6 +28,7 @@ from tori.models import (
     HardwareFitEvidence,
     Inventory,
     ProductTranslation,
+    Refund,
     RepairLine,
     RepairQuote,
     RepairStockMovement,
@@ -89,6 +90,11 @@ class WorkReport(BaseModel):
     finished: bool
 
 
+# "none": nothing is due, because the work is not finished, costs nothing or was
+# finished before Tori recorded repair payments.
+PaymentState = Literal["none", "due", "paid", "refund_due", "refunded"]
+
+
 class QuoteView(BaseModel):
     version: int
     reason: str
@@ -107,11 +113,17 @@ class QuoteView(BaseModel):
     work_state: str | None
     minutes_remaining: int
     settlement: Literal["in_store"] = "in_store"
+    payment: PaymentState = "none"
+    order_id: UUID | None = None
+    work_booking_id: UUID | None = None
+    work_revision: int | None = None
 
 
 class StaffQuoteView(QuoteView):
     held_parts: list[PartQuantity]
     consumed_parts: list[PartQuantity]
+    # Finished before Tori recorded repair payments. Only staff are told.
+    payment_untracked: bool
 
 
 def assessment_access(
@@ -126,6 +138,7 @@ def assessment_access(
 
 class StaffAssessment(BookingDetail):
     contact: str | None = None
+    payment: PaymentState = "none"
 
 
 AssessmentGroup = Literal["active", "completed", "closed"]
@@ -143,6 +156,7 @@ def assessments(
     db: Database,
     view: AssessmentGroup = "active",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    visit: UUID | None = None,
 ) -> list[StaffAssessment]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
@@ -161,11 +175,15 @@ def assessments(
         )
         if actor.role != "admin":
             query = query.where(Booking.store_id == actor.store_id)
+        if visit is not None:
+            query = query.where(Booking.id == visit)
         # Kept in the session, so booking_detail does not read them again for each row.
         _kept = [*db.scalars(select(Store)), *db.scalars(select(Service))]
         return [
             StaffAssessment(
-                **booking_detail(db, booking, staff=True).model_dump(), contact=contact
+                **booking_detail(db, booking, staff=True).model_dump(),
+                contact=contact,
+                payment=visit_payment(db, booking),
             )
             for booking, contact in db.execute(query)
         ]
@@ -196,7 +214,7 @@ def lines_for(db: Database, quote: RepairQuote) -> list[Scope]:
 
 
 class ServiceVisit(BaseModel):
-    """A finished workshop visit. Money for repairs is not recorded: no word on it."""
+    """A finished workshop visit. Its own page tells what is due or paid."""
 
     id: UUID
     starts_at: datetime
@@ -249,6 +267,18 @@ def my_repairs(request: Request, db: Database) -> list[ServiceVisit]:
     )
 
 
+def visit_payment(db: Database, booking: Booking) -> PaymentState:
+    # shortcut: up to four small reads for each of the 50 rows of a page, join them if
+    # the list gets slow.
+    quotes = history(db, booking) if booking.state == "completed" else []
+    if not quotes or quotes[0].work_booking_id is None:
+        return "none"
+    work = db.get(Booking, quotes[0].work_booking_id)
+    return payment_state(
+        db, quotes[0], work, sum(line.amount_vnd for line in lines_for(db, quotes[0]))
+    )
+
+
 def quote_parts(lines: list[Scope]) -> Counter[PartKey]:
     return part_counts([line.part for line in lines if line.part is not None])
 
@@ -295,6 +325,23 @@ def performed(db: Database, quote: RepairQuote) -> int:
     )
 
 
+def payment_state(
+    db: Database, quote: RepairQuote, work: Booking | None, total: int
+) -> PaymentState:
+    if work is None or (work.state, work.reason) != ("completed", "finished"):
+        return "none"
+    if quote.payment_untracked:
+        return "none"
+    if work.order_id is None:
+        return "due" if total else "none"
+    refunds = db.scalars(
+        select(Refund.status).where(Refund.booking_id == work.id)
+    ).all()
+    if not refunds:
+        return "paid"
+    return "refunded" if set(refunds) == {"succeeded"} else "refund_due"
+
+
 def quote_view(db: Database, quotes: list[RepairQuote]) -> QuoteView:
     if not quotes:
         raise HTTPException(404, detail={"code": "repair_quote_not_found"})
@@ -332,6 +379,10 @@ def quote_view(db: Database, quotes: list[RepairQuote]) -> QuoteView:
         if work
         else None,
         minutes_remaining=max(0, proposed - performed(db, quote)),
+        payment=payment_state(db, quote, work, total),
+        order_id=work.order_id if work else None,
+        work_booking_id=work.id if work else None,
+        work_revision=work.revision if work else None,
     )
 
 
@@ -379,6 +430,7 @@ def staff_quote_view(
             held_parts([row for row in rows if row.version == view.version])
         ),
         consumed_parts=quantities(consumed_parts(rows)),
+        payment_untracked=quotes[0].payment_untracked and view.total_vnd > 0,
     )
 
 

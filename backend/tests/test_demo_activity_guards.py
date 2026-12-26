@@ -5,7 +5,7 @@ import demo_helpers
 import pytest
 from demo_helpers import activity_counts, customer_rows, run
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from tori.account_mail import is_demo_activity
@@ -24,6 +24,7 @@ from tori.models import (
     Inventory,
     Order,
     OrderAction,
+    RepairPayment,
     User,
     Variant,
 )
@@ -70,7 +71,9 @@ def test_demo_activity_leaves_a_real_order_under_a_demo_key_alone(
         assert list(db.scalars(keyed)) == [real_id]
         demo = select(Order.snapshot["contact"]["email"].astext)
         emails = list(db.scalars(demo.where(Order.id != real_id)))
-        assert len(emails) == len(plans) - 1
+        # Each paid demo repair has an order of its own beside the planned ones.
+        repairs = db.scalar(select(func.count()).select_from(RepairPayment))
+        assert len(emails) == len(plans) - 1 + (repairs or 0)
         assert all(is_demo_activity(email) for email in emails)
 
 

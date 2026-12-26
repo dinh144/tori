@@ -28,16 +28,30 @@ from tori.admin_audit import (
     store_names,
 )
 from tori.auth import require_origin
-from tori.checkout import CartView, QuoteView, conflict, lock_guest, lock_login_user
+from tori.availability import sellable_quantity
+from tori.bank_transfer import BankPaymentView, bank_view
+from tori.checkout import (
+    CartView,
+    QuoteView,
+    band_for,
+    conflict,
+    lock_guest,
+    lock_login_user,
+    promised_date,
+    shipping_bands,
+)
 from tori.db import Database
+from tori.delivery_estimate import DeliveryEstimate, estimate, shipment_estimate
 from tori.models import (
     Appointment,
+    Assessment,
     Booking,
     BookingUnit,
     DeliveryCoverage,
     DeliveryLocality,
     FitNotice,
     HardwareFitEvidence,
+    Inventory,
     Order,
     OrderClaim,
     OrderHistory,
@@ -45,13 +59,20 @@ from tori.models import (
     OrderUnit,
     Payment,
     PickupSlot,
+    PointClaim,
+    Product,
     Refund,
+    RepairLine,
+    RepairPayment,
+    RewardEntry,
     Shipment,
     ShippingWeightBand,
     Store,
+    TillShift,
     TradeIn,
     Transfer,
     User,
+    Variant,
     WorkshopDay,
 )
 from tori.order_access import grant_cookie, has_grant
@@ -65,7 +86,13 @@ from tori.orders import (
     restore_stock,
     view,
 )
-from tori.rates import calendar_date, database_time, local_time
+from tori.rates import (
+    calendar_date,
+    charge_minor,
+    charge_rate,
+    database_time,
+    local_time,
+)
 from tori.rewards import sync_rewards
 from tori.trade_in_credit import awaits_old_bike, require_old_bike, sync_trade_in
 from tori.workshop import (
@@ -90,6 +117,10 @@ class ShipmentView(BaseModel):
     shipped_at: datetime | None
     delivered_at: datetime | None
     cash_delivery_attempts: int
+
+
+class OrderShipmentView(ShipmentView):
+    estimate: DeliveryEstimate | None
 
 
 class DeliveryContact(BaseModel):
@@ -197,7 +228,13 @@ def customer_payment_status(
     if payment.method == "no_charge" or payment.state == "no_charge":
         return "no_charge"
     # The order kept its first payment, so a reversal only sends a second one back.
-    kept = payment.state in ("captured", "deposit_paid", "cash_received", "void")
+    # A bank order that still waits only sends a wrong transfer back.
+    kept = payment.state in (
+        "captured",
+        "deposit_paid",
+        "cash_received",
+        "void",
+    ) or (payment.method == "bank_transfer" and payment.state == "pending")
     effective_refunds = [
         refund
         for refund in refunds
@@ -207,6 +244,9 @@ def customer_payment_status(
     paid_minor = (
         total_minor if payment.state == "cash_received" else payment.expected_minor
     )
+    if payment.method == "bank_transfer" and payment.state != "captured":
+        # Nothing was sold, so every transfer goes back, whatever its amount was.
+        paid_minor = sum(refund.amount_minor for refund in effective_refunds)
     succeeded_refunds = [
         refund for refund in effective_refunds if refund.status == "succeeded"
     ]
@@ -289,6 +329,20 @@ class TradeInRefusal(BaseModel):
     credit_kept: bool
 
 
+class RepairWork(BaseModel):
+    kind: Literal["part", "labour"]
+    description: str
+    amount_vnd: int
+
+
+class OrderRepair(BaseModel):
+    """What a payment for a finished repair paid for, instead of goods."""
+
+    # None for a reader who cannot open the visit.
+    visit_id: UUID | None
+    lines: list[RepairWork]
+
+
 class OrderDetail(BaseModel):
     id: UUID
     state: str
@@ -304,17 +358,19 @@ class OrderDetail(BaseModel):
     cash: CashPaymentView | None
     # Agreed at checkout; until the deposit is paid `cash` is still empty.
     deposit_minor: int
+    bank: BankPaymentView | None
     collect_by: datetime | None = None
     fee_minor: int
     discount_minor: int
     reward_points: int
     reward_minor: int
+    offer_points: int
     trade_in_minor: int
     trade_in_refusal: TradeInRefusal | None
     bring_old_bike: bool
     refunds: list["RefundView"]
     delivery: DeliveryContact | None
-    shipments: list[ShipmentView]
+    shipments: list[OrderShipmentView]
     transfers: list[TransferView]
     lines: list[LineView]
     units: list[UnitView]
@@ -325,6 +381,7 @@ class OrderDetail(BaseModel):
     can_book: bool
     aftercare: AftercareView
     workshop_management: bool
+    repair: OrderRepair | None
 
 
 class SlotRequest(BaseModel):
@@ -679,6 +736,65 @@ def record(
     sync_trade_in(db, order)
 
 
+def offer_points(db: Session, order_id: UUID) -> int:
+    """What a personal offer gives for this order, less what a return took back."""
+    given = db.scalar(select(PointClaim.points).where(PointClaim.order_id == order_id))
+    taken = db.scalar(
+        select(func.sum(RewardEntry.points)).where(
+            RewardEntry.order_id == order_id,
+            RewardEntry.kind == "reverse",
+            RewardEntry.source.startswith("offer:"),
+        )
+    )
+    return (given or 0) + int(taken or 0)
+
+
+def counter_sale(db: Session, order_id: UUID) -> OrderHistory | None:
+    """The hand-over of goods sold to a person at the desk; none for any other order."""
+    return db.scalar(
+        select(OrderHistory)
+        .join(Appointment, Appointment.order_id == OrderHistory.order_id)
+        .join(TillShift, TillShift.slot_id == Appointment.slot_id)
+        .where(OrderHistory.order_id == order_id, OrderHistory.operation == "collect")
+    )
+
+
+def order_repair(db: Session, order_id: UUID) -> OrderRepair | None:
+    paid = db.get(RepairPayment, order_id)
+    if paid is None:
+        return None
+    # Finished work takes no newer quote, so the newest one is what was paid.
+    newest = (
+        select(func.max(RepairLine.version))
+        .where(RepairLine.assessment_id == paid.assessment_id)
+        .scalar_subquery()
+    )
+    return OrderRepair(
+        visit_id=paid.assessment_id,
+        lines=[
+            RepairWork.model_validate(scope)
+            for scope in db.scalars(
+                select(RepairLine.scope)
+                .where(
+                    RepairLine.assessment_id == paid.assessment_id,
+                    RepairLine.version == newest,
+                )
+                .order_by(RepairLine.ordinal)
+            )
+        ],
+    )
+
+
+def asked_at_desk(db: Session, actor: User, order: Order) -> None:
+    """Staff ask for the buyer only where the buyer may have no way to ask."""
+    store = pickup_store(order)
+    if store is None:
+        raise HTTPException(404, detail={"code": "fulfilment_not_found"})
+    require_store(actor, store)
+    if counter_sale(db, order.id) is None:
+        raise conflict("customer_asks_online")
+
+
 def order_cancelled() -> ColumnElement[bool]:
     """An order of which every item and visit was cancelled, none handed over.
 
@@ -787,6 +903,13 @@ def get_order(
         slot = db.get(PickupSlot, appointment.slot_id) if appointment else None
         now = database_time(db)
         quote = QuoteView.model_validate(order.snapshot["quote"])
+        repair = order_repair(db, order.id)
+        if repair is not None:
+            visit = db.get_one(Assessment, repair.visit_id)
+            readers = (lock_login_user(request, db), lock_guest(request, db))
+            # The email link opens the order, but not the visit.
+            if visit.principal not in [row.id for row in readers if row]:
+                repair.visit_id = None
         try:
             request.app.url_path_for("get_booking", booking_id=order.id)
             workshop_management = True
@@ -821,6 +944,7 @@ def get_order(
             ),
             cash=cash,
             deposit_minor=quote.deposit_minor,
+            bank=bank_view(db, order, now),
             collect_by=last_opening(db, store_id, order.deadline, now)
             if store_id and cash and cash.state == "cash_due"
             else None,
@@ -828,6 +952,7 @@ def get_order(
             discount_minor=quote.discount_minor,
             reward_points=quote.reward_points,
             reward_minor=quote.reward_minor,
+            offer_points=offer_points(db, order.id),
             refunds=[RefundView.model_validate(refund) for refund in refunds],
             trade_in_minor=quote.trade_in_minor,
             trade_in_refusal=trade_in_refusal(db, order)
@@ -835,7 +960,13 @@ def get_order(
             else None,
             delivery=delivery_contact(order),
             bring_old_bike=order_state != "closed" and awaits_old_bike(db, order),
-            shipments=[ShipmentView.model_validate(shipment) for shipment in shipments],
+            shipments=[
+                OrderShipmentView(
+                    **ShipmentView.model_validate(shipment).model_dump(),
+                    estimate=shipment_estimate(db, order, shipment, now),
+                )
+                for shipment in shipments
+            ],
             transfers=[TransferView.model_validate(transfer) for transfer in transfers],
             appointment=PickupView(
                 slot_id=appointment.slot_id,
@@ -860,6 +991,7 @@ def get_order(
             units=[UnitView.model_validate(unit) for unit in units],
             aftercare=aftercare_view(db, order, shipments, units, appointment, now),
             workshop_management=workshop_management,
+            repair=repair,
             can_book=can_book,
             pickup_earliest_at=order_pickup_earliest(db, order, now)
             if can_book
@@ -927,6 +1059,70 @@ def zones(db: Database) -> list[ZoneView]:
         )
         for route, name_vi, name_en in rows
     ]
+
+
+class ProductDelivery(BaseModel):
+    """One piece sent to one area; without a way to send it, the checkout's reason."""
+
+    estimate: DeliveryEstimate | None = None
+    fee_vnd: int | None = None
+    fee_usd_minor: int | None = None
+    refusal: (
+        Literal[
+            "delivery_unserved",
+            "stock_unavailable",
+            "delivery_weight_missing",
+            "delivery_weight_unserved",
+        ]
+        | None
+    ) = None
+
+
+@router.get("/delivery-estimate")
+def product_estimate(sku: str, locality: str, db: Database) -> ProductDelivery | None:
+    """For one item ordered now; nothing for an unknown item."""
+    variant = db.scalar(select(Variant).where(Variant.sku == sku))
+    if variant is None:
+        return None
+    served = db.scalars(
+        select(DeliveryCoverage)
+        .join(DeliveryLocality)
+        .where(
+            DeliveryCoverage.locality == locality,
+            DeliveryCoverage.active,
+            DeliveryLocality.active,
+        )
+    ).all()
+    if not served:
+        return ProductDelivery(refusal="delivery_unserved")
+    stocked = set(
+        db.scalars(
+            select(Inventory.store_id)
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .join(Product, Product.id == Variant.product_id)
+            .where(Inventory.variant_id == variant.id)
+            .group_by(Inventory.store_id)
+            .having(func.sum(sellable_quantity()) > 0)
+        )
+    )
+    routes = [route for route in served if route.store_id in stocked]
+    if not routes:
+        return ProductDelivery(refusal="stock_unavailable")
+    if variant.weight_grams is None:
+        return ProductDelivery(refusal="delivery_weight_missing")
+    band = band_for(variant.weight_grams, shipping_bands(db, locality, lock=False))
+    if band is None:
+        return ProductDelivery(refusal="delivery_weight_unserved")
+    now = database_time(db)
+    today = now.astimezone(local_time).date()
+    # Checkout sends the item from the same store: the soonest one that has it.
+    route = min(routes, key=lambda row: (promised_date(today, row), row.store_id))
+    rate = charge_rate(db, today)
+    return ProductDelivery(
+        estimate=estimate(db, route, promised_date(today, route), today, now),
+        fee_vnd=band.fee_vnd,
+        fee_usd_minor=charge_minor(band.fee_vnd, rate) if rate else None,
+    )
 
 
 def locality_views(db: Database, rows: list[DeliveryLocality]) -> list[LocalityView]:

@@ -39,6 +39,7 @@ from test_checkout import (
     pickup_slot,
     staff_login,
 )
+from test_counter import close_all, close_till, open_till, sell
 from test_rewards import card_order, grant, ledger, points
 from test_rewards import shop as shop_with_points
 
@@ -518,6 +519,8 @@ def test_returns_use_the_card_first_and_the_reports_agree(
     total = 2 * price
     paid = deposit_for(total)
     capture(order_id, paid)
+    close_all()
+    shift = open_till(desk, store, 500_000)
     assert collect(desk, order_id, total - paid) == 200
 
     def sums() -> tuple[int, int, int]:
@@ -582,6 +585,50 @@ def test_returns_use_the_card_first_and_the_reports_agree(
         assert sorted(part or price for part in parts) == sorted(
             [paid, price - paid, price]
         )
+    # Only the cash part leaves the till; the card part is not the desk's business.
+    with TestClient(app, base_url=origin, client=(f"payer-{sku}", 5000)) as admin:
+        staff_login(admin, None)
+        page = f"/api/admin/orders/{order_id}"
+        rows = admin.get(page).json()["cash_refunds"]
+        for refund in (row for row in rows if row["status"] == "cash_due"):
+            handed = admin.post(
+                f"{page}/cash/refunds/{refund['id']}/pay",
+                headers=cash_headers(refund["id"]),
+                json={"amount_minor": refund["amount_minor"]},
+            )
+            assert handed.status_code == 200, handed.text
+    closed = close_till(desk, store, shift, 500_000)
+    assert (closed["difference_vnd"], closed["takings"]["pickups"]) == (0, total - paid)
+    assert closed["takings"]["paid_back"] == total - paid
+
+
+def test_the_till_counts_the_rest_and_a_counter_sale_needs_no_deposit(
+    shop: tuple[TestClient, str, int], desk: TestClient
+) -> None:
+    client, sku, store = shop
+    restock(sku, 2)
+    sign_in(client)
+    order_id = order_bike(client, sku, store)
+    capture(order_id)
+    close_all()
+    shift = open_till(desk, store, 500_000)
+    assert collect(desk, order_id) == 200
+    sale = {
+        "locale": "vi",
+        "lines": [{"sku": sku, "quantity": 1}],
+        "total_minor": price,
+        "received_minor": price,
+    }
+    assert sell(desk, store, sale).status_code == 201
+    # The deposit went to the card; only the rest is in the till.
+    closed = close_till(desk, store, shift, 500_000 + rest + price)
+    assert closed["difference_vnd"] == 0
+    assert closed["takings"] == {
+        "counter": price,
+        "pickups": rest,
+        "deliveries": 0,
+        "paid_back": 0,
+    }
 
 
 @pytest.mark.parametrize(

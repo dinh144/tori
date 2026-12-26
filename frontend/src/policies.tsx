@@ -1,6 +1,12 @@
 import { Link } from "react-router";
 import type { Locale } from "./api";
+import { useBankOffered } from "./sign-in-to-buy";
 import { policyLinks } from "./policy-links";
+
+const bankTerms = {
+  vi: "Khi cửa hàng bật chuyển khoản, trang đơn hàng hiện mã VietQR có sẵn số tiền và nội dung. Đây cũng là chế độ thử: đừng chuyển tiền thật. Đơn chỉ được trả khi nhận đúng số tiền, đúng nội dung trong 30 phút giữ hàng; khoản thiếu, thừa, trễ hoặc chuyển thêm lần nữa được nhân viên trả lại.",
+  en: "When the shop has bank transfer switched on, the order page shows a VietQR code with the amount and the text filled in. This is test mode too: do not send real money. An order is paid only by exactly that amount and text within the 30-minute hold; staff send back a transfer that is too small, too large, late or repeated.",
+};
 
 export const policyCopy = {
   terms: {
@@ -15,8 +21,9 @@ export const policyCopy = {
         ]],
         ["Đặt hàng và thanh toán thử", [
           "Thanh toán bằng thẻ chạy qua Stripe ở chế độ thử (sandbox) và không trừ tiền thật. Vui lòng không nhập thẻ thật.",
+          bankTerms.vi,
           "Khi cửa hàng bật trả tiền mặt khi nhận hàng, bước Kiểm tra đơn hiện lựa chọn này cho tài khoản đã xác minh email và đơn không có dịch vụ xưởng: nhận tại cửa hàng đang có sẵn hàng, hoặc giao tận nơi từ một cửa hàng với đơn chỉ gồm phụ kiện, tổng tiền kể cả phí giao dưới 1.000.000 ₫. Tính cả các đơn tiền mặt chưa trả, mỗi tài khoản và mỗi số điện thoại có tối đa 3 đơn, và mỗi tài khoản có tối đa 2 cái của cùng một biến thể (cỡ, màu).",
-          "Đơn tiền mặt giữ hàng đến hạn ghi ở trang đơn hàng: 24 giờ sau khung giờ nhận tại cửa hàng, hoặc hết ngày dự kiến giao (ít nhất 24 giờ sau khi đặt) nếu kiện chưa được gửi. Quá hạn, đơn tự đóng. Kiện giao thu tiền mặt được giao tối đa 2 lần.",
+          "Đơn tiền mặt giữ hàng đến hạn ghi ở trang đơn hàng: 24 giờ sau khung giờ nhận tại cửa hàng, hoặc hết ngày giao mà cửa hàng lên kế hoạch (ít nhất 24 giờ sau khi đặt) nếu kiện chưa được gửi. Quá hạn, đơn tự đóng. Kiện giao thu tiền mặt được giao tối đa 2 lần.",
           "Kiện đã trả bằng thẻ cũng được giao tối đa 2 lần. Nếu không gặp bạn cả 2 lần hoặc bạn từ chối nhận, kiện về cửa hàng. Khi cửa hàng ghi nhận hàng đã về, số tiền bạn đã trả cho các món trong kiện được hoàn vào thẻ; phí giao hàng không được hoàn vì hàng đã được đi giao.",
           "Đơn trả bằng thẻ trên 99.999.999 ₫, nhận tại cửa hàng đang có sẵn hàng và không có dịch vụ xưởng, được đặt cọc 10% bằng thẻ, phần còn lại trả tại cửa hàng. Hàng được giữ 7 ngày từ khi trả cọc. Nếu đơn bị hủy hoặc quá hạn trước khi nhận hàng, toàn bộ tiền cọc được hoàn lại. Đơn đặt cọc và đơn tiền mặt chưa trả đủ được tính chung vào các giới hạn trên.",
           "Báo giá có hiệu lực trong 10 phút. Khi bắt đầu thanh toán bằng thẻ, hệ thống giữ hàng và lịch hẹn trong 30 phút, hoặc đến giờ bắt đầu lịch xưởng trong đơn nếu giờ đó đến sớm hơn. Nếu xác nhận thanh toán bằng thẻ đến muộn, đơn chỉ được giữ khi hàng và lịch vẫn còn; nếu không, khoản thanh toán thử được hoàn lại toàn bộ.",
@@ -54,8 +61,9 @@ export const policyCopy = {
         ]],
         ["Orders and test payments", [
           "Card payments run through Stripe in test mode (sandbox) and charge no real money. Never enter a real card.",
+          bankTerms.en,
           "While the shop has cash on receipt switched on, Checkout Review shows it for accounts with a verified email and orders without workshop services: pickup at a store that already has the goods, or delivery from one store of accessories alone, with a total under ₫1,000,000 including the delivery fee. Counting unpaid cash orders, each account and each phone number can have at most 3 orders, and each account at most 2 units of the same variant (size, colour).",
-          "A cash order holds its goods until the time on the order page: 24 hours after the pickup window, or the end of the expected delivery day (at least 24 hours after ordering) if the shipment has not left. After that the order closes by itself. A cash shipment gets at most 2 delivery attempts.",
+          "A cash order holds its goods until the time on the order page: 24 hours after the pickup window, or the end of the delivery day the store planned (at least 24 hours after ordering) if the shipment has not left. After that the order closes by itself. A cash shipment gets at most 2 delivery attempts.",
           "A shipment paid by card also gets at most 2 delivery attempts. If we miss you both times, or you refuse it, it goes back to the store. Once the store records that the items are back, what you paid for them is refunded to your card; the delivery fee is not refunded, because the delivery was made.",
           "A card order above ₫99,999,999, for pickup at a store that already has the goods and without workshop services, is paid with a 10% deposit by card and the rest at the store, both in VND. The goods are held for 7 days from the payment of the deposit. If the order is cancelled or runs out before pickup, the whole deposit is refunded. Deposit orders and cash orders that are not fully paid count together towards the limits above.",
           "Quotes expire after 10 minutes. Starting a card payment holds stock and appointments for 30 minutes, or until the workshop visit in the order starts if that is sooner. If card payment confirmation arrives late, the order is kept only while everything is still available; otherwise, the test payment is refunded in full.",
@@ -157,7 +165,7 @@ export const policyCopy = {
         ["Xem xét, rút yêu cầu và hoàn tiền", [
           "Việc gửi yêu cầu trả hàng không tự động hoàn tiền: nhân viên cần xem xét yêu cầu và kiểm tra hàng trả về trước khi chốt. Bạn có thể rút yêu cầu khi đang chờ xem xét hoặc đã duyệt (trước khi cửa hàng nhận để kiểm tra); rút yêu cầu không kéo dài hạn đổi ý.",
           "Phí giao hàng không được hoàn khi trả hàng (chỉ hoàn khi hủy toàn bộ các kiện trước lúc gửi đi).",
-          "Với đơn thanh toán bằng thẻ, tiền hoàn được xử lý qua Stripe ở chế độ thử (không hoàn tiền thẻ thật); với đơn thanh toán bằng tiền mặt, việc hoàn tiền do nhân viên cửa hàng xử lý. Điểm thưởng đã tích từ món trả hàng sẽ bị thu lại.",
+          "Với đơn thanh toán bằng thẻ, tiền hoàn được xử lý qua Stripe ở chế độ thử (không hoàn tiền thẻ thật); với đơn thanh toán bằng cách khác, việc hoàn tiền do nhân viên cửa hàng xử lý. Điểm thưởng đã tích từ món trả hàng sẽ bị thu lại.",
           "Nếu Stripe từ chối hoặc trả lại khoản hoàn, khoản đó chờ quản trị viên xem lại: gửi lại qua Stripe, hoặc đóng lại rồi trả cho bạn bằng cách khác. Trạng thái nằm ở mục Hoàn tiền của trang đơn hàng.",
           "Tiền hoàn là số bạn thực trả, không gồm phần đã trừ bằng khoản thu cũ. Khi bạn không giữ xe nào đã dùng khoản thu cũ, khoản đó dùng lại được cho đơn khác đến hết hạn báo giá ban đầu, hoặc thêm 30 ngày nếu cửa hàng đã nhận xe cũ.",
         ]],
@@ -183,7 +191,7 @@ export const policyCopy = {
         ["Review, withdrawal, and refunds", [
           "Submitting a return request does not issue an automatic refund: staff review the request and inspect the returned item before settling. You can withdraw a request while it is awaiting review or approved (before receipt for inspection); withdrawing does not extend the change-of-mind deadline.",
           "Delivery fees are not refunded for returns (only when cancelling all shipments before dispatch).",
-          "For card payments, approved refunds return via Stripe in test mode (no real card credit); for cash orders, store staff handle the refund. Reward points earned on returned items are taken back.",
+          "For card payments, approved refunds return via Stripe in test mode (no real card credit); for orders paid another way, store staff handle the refund. Reward points earned on returned items are taken back.",
           "If Stripe refuses or bounces a refund, it waits for an administrator, who sends it through Stripe again or closes it and pays you another way. The status is under Refunds on the order page.",
           "A refund is what you actually paid, without the part covered by a trade-in credit. Once you keep no bike that the credit paid for, you can use it on another order until its original quote ends, or for 30 new days if the store already has the old bike.",
         ]],
@@ -197,12 +205,13 @@ type NewPolicySlug = keyof typeof policyCopy;
 
 function PolicyPage({ slug, locale }: { slug: NewPolicySlug; locale: Locale }) {
   const copy = policyCopy[slug][locale];
+  const bank = useBankOffered();
   return <article className="account-panel privacy-page">
     <h1>{copy.title}</h1>
     <p>{copy.intro}</p>
     {copy.sections.map(([title, items]) => <section key={title}>
       <h2>{title}</h2>
-      <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>
+      <ul>{items.filter((item) => bank || item !== bankTerms[locale]).map((item) => <li key={item}>{item}</li>)}</ul>
     </section>)}
     <nav aria-label={copy.title}>
       {policyLinks.filter(([path]) => path !== slug).map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
