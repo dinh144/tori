@@ -235,6 +235,19 @@ def test_unbacked_sentences_are_left_out(monkeypatch: pytest.MonkeyPatch) -> Non
     assert code(draft(helper, thread)) == (409, "unfounded")
 
 
+def test_a_reply_promises_no_money(monkeypatch: pytest.MonkeyPatch) -> None:
+    model(
+        monkeypatch,
+        "Dạ, mình chào bạn. Shop đồng ý hoàn tiền. Tiền hoàn về thẻ đã thanh toán.",
+    )
+    _, helper, thread = chat("Hoàn tiền cho mình đi")
+    answer = draft(helper, thread)[1]
+    assert (answer["text"], answer["left_out"]) == (
+        "Dạ, mình chào bạn. Tiền hoàn về thẻ đã thanh toán.",
+        1,
+    )
+
+
 def test_off_capped_and_daily_limit_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
     _, helper, thread = chat("Alo")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)

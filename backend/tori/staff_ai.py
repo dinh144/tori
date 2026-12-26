@@ -48,6 +48,7 @@ from tori.assistant_budget import Reservation, record, reserve, settle
 from tori.assistant_grounding import Grounding
 from tori.assistant_memory import Exchange, Owner
 from tori.assistant_privacy import model_text, shows_contact
+from tori.assistant_rules import pledged
 from tori.assistant_tools import recorded_weight
 from tori.auth import (
     client_address,
@@ -426,7 +427,9 @@ def reply_task(
         client_address(request),
         f"{REPLY}\n\n{shop}",
         asked,
-        lambda sentence: doubt(turn, sentence),
+        lambda sentence: (
+            doubt(turn, sentence) or ("promise" if pledged(sentence) else None)
+        ),
         turn.owner,
     )
 
