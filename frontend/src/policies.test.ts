@@ -33,10 +33,14 @@ test("privacy page keeps five sections and names every external recipient in bot
   expect(privacyText.en.sections.length).toBe(5);
   for (const locale of ["vi", "en"] as const) {
     const recipients = privacyText[locale].sections[2][1].join(" ");
-    for (const name of ["Stripe", "SePay", "Mailtrap", "Google", "Facebook", "Anthropic", "AI"]) {
+    for (const name of ["Stripe", "SePay", "Mailtrap", "Google", "Facebook", "Anthropic", "AI", "YouTube", "Vimeo"]) {
       expect(recipients).toContain(name);
     }
   }
+  expect(privacyText.vi.sections[0][1].join(" ")).toContain("Mục vừa xem");
+  expect(privacyText.en.sections[0][1].join(" ")).toContain("Recently viewed");
+  expect(privacyText.vi.sections[0][1].join(" ")).toContain("Sổ địa chỉ");
+  expect(privacyText.en.sections[0][1].join(" ")).toContain("Address book");
 });
 
 test("privacy says what popularity, delivery dates, the service date and counter sales rest on", () => {
@@ -53,5 +57,16 @@ test("privacy names the contact taken for a test ride, how it is counted and whe
   for (const [locale, word] of [["vi", "thử xe"], ["en", "test ride"]] as const) {
     const lines = privacyText[locale].sections.flatMap(([, items]) => [...items]).filter((line) => line.includes(word));
     expect(lines.length, locale).toBe(3);
+  }
+});
+
+test("terms tell how late and how often each kind of visit can be moved or cancelled", () => {
+  const rules = {
+    vi: ["lịch thử xe trên web đến giờ hẹn, tối đa 3 lần", "lịch hẹn khác tự đổi được đến 24 giờ trước", "Lịch nào cũng hủy được đến giờ hẹn"],
+    en: ["move a test ride online until it starts, at most 3 times", "any other visit online up to 24 hours before", "cancel any visit until it starts"],
+  };
+  for (const locale of ["vi", "en"] as const) {
+    const text = policyCopy.terms[locale].sections.flatMap(([, items]) => [...items]).join(" ");
+    for (const rule of rules[locale]) expect(text).toContain(rule);
   }
 });

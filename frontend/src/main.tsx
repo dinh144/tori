@@ -10,6 +10,8 @@ import { RateCredit } from "./rate-credit";
 import { finishPhotos } from "./media";
 import { pathTitle, tabTitle, usePageTitle } from "./page-title";
 import { ProductList } from "./product-list";
+import { RecentlyViewed, SimilarProducts } from "./product-extras";
+import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { sizeName, sortSizes } from "./variant-choices";
 import { Ownership } from "./ownership";
@@ -152,6 +154,13 @@ function BikePage({ locale, currency }: Display) {
   usePageTitle(result.status === "ready" ? result.data.name : undefined);
   const [address, setAddress] = useSearchParams();
   const [sku, showSku] = useOptimistic(address.get("sku") ?? "");
+  const readyBike = result.status === "ready" ? result.data : undefined;
+  useEffect(() => {
+    if (!readyBike) return;
+    const defaultVariant = firstVariant(readyBike);
+    const { media } = finishPhotos(readyBike, defaultVariant?.finish, defaultVariant?.media);
+    recordRecentlyViewed(toViewedProduct(readyBike, "bike", locale, media?.poster_path ?? readyBike.photos?.[0]?.url ?? null));
+  }, [readyBike, locale]);
   // In the address like the filters of the list, so a reload, a link and the back button keep the colour and size.
   const choose = (next: string) => startTransition(() => {
     showSku(next);
@@ -163,16 +172,20 @@ function BikePage({ locale, currency }: Display) {
   const bike = result.data;
   const variant = bike.variants.find((item) => item.sku === sku) ?? firstVariant(bike);
   const { media, shown } = finishPhotos(bike, variant?.finish, variant?.media);
+  const outOfStock = !variant || variant.available < 1;
+  const allOutOfStock = bike.variants.every((item) => item.available < 1);
   return <>
     <article className="product">
-      <PartViewer path={variant ? `/products/${encodeURIComponent(bike.slug)}/parts?sku=${encodeURIComponent(variant.sku)}` : null} media={media} name={bike.name} locale={locale} transitionName={transitionName(slug)}
+      <PartViewer path={variant ? `/products/${encodeURIComponent(bike.slug)}/parts?sku=${encodeURIComponent(variant.sku)}` : null} media={media} video={bike.video} name={bike.name} locale={locale} transitionName={transitionName(slug)}
         stage={(viewer) => <>
           <ProductStage product={bike} variant={variant} choose={choose} shown={shown} locale={locale} currency={currency} photos={viewer}
             back={<Link className="back-link" to={`/bikes?category=${encodeURIComponent(bike.category)}`}>← {bike.category_name ?? bike.category}{bike.demo && ` · ${copy.demo}`}</Link>}
             extra={<div className="product-links"><Link className="link" to={`/compare?bike=${encodeURIComponent(bike.slug)}`}>{vi ? "So với xe khác" : "Compare"}</Link><Link className="link" to={`/test-ride?product=${encodeURIComponent(bike.slug)}${variant ? `&sku=${encodeURIComponent(variant.sku)}` : ""}`}>{vi ? "Đặt lịch thử xe" : "Test ride"}</Link></div>} />
-          <ProductFacts product={bike} locale={locale} />
+          <SimilarProducts slug={bike.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
+          <ProductFacts product={bike} size={variant?.size} locale={locale} />
           <ProductWarranty slug={bike.slug} locale={locale} />
           <Ownership locale={locale} />
+          <RecentlyViewed locale={locale} excludeSlug={bike.slug} />
         </>} />
     </article>
     <ProductQuestions locale={locale} slug={bike.slug} />

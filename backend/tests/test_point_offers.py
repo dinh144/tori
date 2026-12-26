@@ -302,6 +302,20 @@ def test_only_an_administrator_sets_offers_and_the_terms_are_checked(
     )
     assert edit(admin, {**offer, "id": 2_000_000_000}).status_code == 404
 
+    def logged() -> dict[str, Any]:
+        log = admin.get("/api/admin/audit", params={"action": "reward.offer"})
+        entry: dict[str, Any] = log.json()["entries"][0]
+        return entry
+
+    assert logged()["changes"] == {"points": [offer["points"], 200]}
+    service = logged()["target"]
+    swap = {"rule": "comeback", "service_code": None, "min_vnd": 500_000}
+    assert edit(admin, saved.json(), **swap).status_code == 200
+    assert logged()["changes"] == {
+        "min_vnd": [None, 500_000],
+        "services": [service, None],
+    }
+
 
 def test_points_worth_more_than_the_minimum_order_are_refused(shop: Shop) -> None:
     _, admin, _, _ = shop

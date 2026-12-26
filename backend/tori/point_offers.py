@@ -5,7 +5,7 @@ order is finished, and go back to the budget when it does not happen.
 """
 
 from datetime import datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -110,6 +110,13 @@ def offer_conflict(code: str, **detail: int) -> HTTPException:
     return HTTPException(409, detail={"code": code, **detail})
 
 
+def offer_values(
+    db: Session, offer: PointOffer, *terms: AuditField
+) -> dict[AuditField, Any]:
+    service = db.get(Service, offer.service_code) if offer.service_code else None
+    return {**fields(offer, *terms), "services": named(service) if service else None}
+
+
 def save_offer(
     db: Session, offer: PointOffer, data: OfferTerms, actor: User
 ) -> OfferView:
@@ -142,7 +149,7 @@ def save_offer(
         "ends_at",
         "active",
     )
-    before = fields(offer, *terms) if offer.id is not None else None
+    before = offer_values(db, offer, *terms) if offer.id is not None else None
     for field, value in data.model_dump(exclude={"revision"}).items():
         setattr(offer, field, value)
     offer.revision = data.revision + 1
@@ -157,7 +164,7 @@ def save_offer(
         target=named(db.get_one(Service, offer.service_code))
         if offer.service_code
         else None,
-        changes=changed(before, fields(offer, *terms)),
+        changes=changed(before, offer_values(db, offer, *terms)),
     )
     result = OfferView.model_validate(offer)
     db.commit()

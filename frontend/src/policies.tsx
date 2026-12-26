@@ -36,7 +36,7 @@ export const policyCopy = {
           "Nếu cửa hàng đã nhận xe cũ mà sau đó bạn không giữ xe mới nào đã dùng khoản thu cũ, khoản thu cũ có hiệu lực thêm 30 ngày kể từ ngày được trả lại. Đơn sau dùng khoản này không cần mang xe cũ nữa.",
         ]],
         ["Dịch vụ xưởng và bảo hành", [
-          "Lịch hẹn xưởng có thể tự đổi trực tuyến đến 24 giờ trước giờ hẹn; sau đó hãy nhờ xưởng hỗ trợ. Hủy trước giờ hẹn được hoàn toàn bộ tiền dịch vụ.",
+          "Bạn tự đổi được lịch thử xe trên web đến giờ hẹn, tối đa 3 lần. Các lịch hẹn khác tự đổi được đến 24 giờ trước giờ hẹn. Khi không tự đổi được nữa, hãy nhờ cửa hàng đổi giúp trước giờ hẹn. Lịch nào cũng hủy được đến giờ hẹn. Khi đó, tiền dịch vụ đã trả được hoàn toàn bộ.",
           "Phí vắng hẹn là 30% số tiền dịch vụ đã trả và chỉ áp dụng khi nhân viên ghi nhận lý do từ 15 phút sau giờ hẹn.",
           "Đạp thử xe, đánh giá sửa chữa và một lần bảo dưỡng trong năm đầu cho mỗi xe đã mua là miễn phí. Vắng hẹn bảo dưỡng năm đầu được tính là đã dùng lượt đó, trừ khi cửa hàng điều chỉnh. Khi trả xe xong, lịch bảo dưỡng năm đầu đã đặt cho xe đó bị hủy; đổi cỡ thì lịch vẫn giữ.",
           "Thông tin bảo hành trên trang sản phẩm được tóm tắt từ trang chính thức của từng hãng. Tori không cam kết bảo hành vượt ngoài những gì được ghi nhận.",
@@ -76,7 +76,7 @@ export const policyCopy = {
           "If the store has taken the old bike and you then keep no new bike that the credit paid for, it is valid for 30 new days from the day it comes back. A later order that uses it does not need the old bike again.",
         ]],
         ["Workshop services and warranty", [
-          "Workshop bookings can be rescheduled online up to 24 hours before start; after that, ask the workshop. Cancelling before start receives a full service refund.",
+          "You can move a test ride online until it starts, at most 3 times. You can move any other visit online up to 24 hours before it starts. When you can no longer move a visit online, ask the store before it starts. You can cancel any visit until it starts. What you paid for the service is then refunded in full.",
           "A 30% no-show fee applies only when staff record a reason at least 15 minutes after the scheduled start.",
           "Test rides, repair assessments and one service in the first year for each bike you bought are free. A missed first-year visit uses it up unless the store corrects it. Once a bike is returned, its booked first-year visit is cancelled; a size exchange keeps it.",
           "Warranty information on product pages is summarised from each brand’s official page. Tori does not grant extra warranty promises beyond what is recorded.",

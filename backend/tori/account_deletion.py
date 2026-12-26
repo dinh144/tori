@@ -19,7 +19,7 @@ from sqlalchemy import (
 )
 
 from tori.account_export import guest_visits, linked_orders, under_address, visit_for
-from tori.account_mail import queue_proof
+from tori.account_mail import cancel_test_ride_reminders, queue_proof
 from tori.account_security import limit_account, mutation, require_recent_sign_in
 from tori.admin_audit import audit_change
 from tori.db import Database
@@ -35,6 +35,7 @@ from tori.models import (
     CartProposal,
     CartService,
     Checkout,
+    CustomerAddress,
     DeliveryTrip,
     DeskRoleChange,
     FitNotice,
@@ -672,6 +673,7 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
         select(Assessment).where(Assessment.booking_id.in_(bookings))
     ):
         visit.request_data = {**visit.request_data, "contact": None}
+    cancel_test_ride_reminders(db, bookings)
     # On repair work the reason is a fixed code that says whether it can be paid.
     db.execute(
         update(Booking)
@@ -747,6 +749,7 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     db.execute(delete(CartProposal).where(CartProposal.checkout_id.in_(checkouts)))
     db.execute(delete(CartService).where(CartService.checkout_id.in_(checkouts)))
     db.execute(delete(CartLine).where(CartLine.checkout_id.in_(checkouts)))
+    db.execute(delete(CustomerAddress).where(CustomerAddress.user_id == user.id))
     db.execute(delete(Setup).where(Setup.user_id == user.id))
     db.execute(
         delete(AssistantDailyTurn).where(AssistantDailyTurn.principal == user.id)

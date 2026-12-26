@@ -560,7 +560,7 @@ def answer_suggestion(
                     "price.accept",
                     subject_id=line.sku,
                     target=product_names(db, variant.product_id, line.sku),
-                    details={"old_vnd": line.price_vnd, "new_vnd": line.new_vnd},
+                    changes={"price_vnd": [line.price_vnd, line.new_vnd]},
                 )
         if data.action == "dismiss":
             audit_change(
@@ -626,7 +626,7 @@ def undo_decision(
                 "price.undo",
                 subject_id=sku,
                 target=product_names(db, decision.product_id, sku),
-                details={"old_vnd": price["new_vnd"], "new_vnd": price["old_vnd"]},
+                changes={"price_vnd": [price["new_vnd"], price["old_vnd"]]},
             )
         # Dismissed after all: the goods rest, and their regular price is the old one.
         decision.action = "dismiss"

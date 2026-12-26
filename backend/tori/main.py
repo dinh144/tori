@@ -16,7 +16,9 @@ from tori.account import router as account_router
 from tori.account_deletion import router as account_deletion_router
 from tori.account_export import router as account_export_router
 from tori.account_security import router as account_security_router
+from tori.address_book import router as address_book_router
 from tori.admin import router as admin_router
+from tori.admin_catalogue_fit import router as admin_catalogue_fit_router
 from tori.admin_csv import router as admin_csv_router
 from tori.after_sale import router as after_sale_router
 from tori.aftercare import router as aftercare_router
@@ -55,6 +57,7 @@ from tori.popularity import router as popularity_router
 from tori.price_suggestions import router as price_suggestions_router
 from tori.pricing_api import router as pricing_router
 from tori.product_photos import router as photo_router
+from tori.product_video import router as product_video_router
 from tori.public_stock import router as public_stock_router
 from tori.rates import refresh_daily
 from tori.repair import router as repair_router
@@ -122,9 +125,12 @@ app.include_router(account_router, prefix="/api")
 app.include_router(account_security_router, prefix="/api")
 app.include_router(account_export_router, prefix="/api")
 app.include_router(account_deletion_router, prefix="/api")
+app.include_router(address_book_router, prefix="/api")
 app.include_router(order_access_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
+app.include_router(admin_catalogue_fit_router, prefix="/api")
 app.include_router(photo_router, prefix="/api")
+app.include_router(product_video_router, prefix="/api")
 app.include_router(admin_csv_router, prefix="/api")
 app.include_router(catalogue_router, prefix="/api")
 app.include_router(popularity_router, prefix="/api")
@@ -177,7 +183,7 @@ async def private_response(
 ) -> Response:
     response = await call_next(request)
     path = request.url.path
-    if path.endswith("/reviews") or path.startswith(
+    if path.endswith(("/reviews", "/video")) or path.startswith(
         (
             "/api/auth/",
             "/api/me",
@@ -190,6 +196,11 @@ async def private_response(
             "/api/chat",
             "/api/recommendations",
             "/api/support",
+            "/api/admin/brands",
+            "/api/admin/tags",
+            "/api/admin/size-rules",
+            "/api/admin/bikes/",
+            "/api/admin/fit-rules",
             "/api/admin/reviews/",
             "/api/admin/journal",
             "/api/journal",

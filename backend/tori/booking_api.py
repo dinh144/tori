@@ -16,6 +16,11 @@ from pydantic import (
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
+from tori.account_mail import (
+    cancel_test_ride_reminders,
+    queue_test_ride_reminder,
+    test_ride_reminder_key,
+)
 from tori.admin_audit import AuditField, audit_change, changed, fields, named
 from tori.aftercare import capture_for_refund, reserve_refund
 from tori.auth import client_address, count_attempt, rate_limit, session_cookie
@@ -51,6 +56,7 @@ from tori.models import (
     HardwareFitEvidence,
     OrderLine,
     OrderUnit,
+    OutboxJob,
     PickupSlot,
     Refund,
     Service,
@@ -206,36 +212,51 @@ def workshop_availability(
     option = db.get(Service, service)
     if option is None:
         raise HTTPException(404, detail={"code": "service_unavailable"})
-    if not option.active:
-        allowed = False
-        if booking_id is not None:
-            try:
-                booking, _ = booking_access(
-                    db, booking_id, request, staff=False, allow_grant=True
-                )
-            except HTTPException:
-                booking = None
-            allowed = booking is not None and booking.service_code == service
-        if not allowed:
-            raise HTTPException(404, detail={"code": "service_unavailable"})
+    moving: Booking | None = None
+    if booking_id is not None:
+        try:
+            candidate, _ = booking_access(
+                db, booking_id, request, staff=False, allow_grant=True
+            )
+        except HTTPException:
+            candidate = None
+        if candidate is not None and candidate.service_code == service:
+            moving = candidate
+    if not option.active and moving is None:
+        raise HTTPException(404, detail={"code": "service_unavailable"})
     calendar = db.get(WorkshopDay, (store_id, day))
     now = database_time(db)
     starts = []
     if calendar is not None:
-        booked = day_bookings(db, store_id, day)
+        booked = [
+            row
+            for row in day_bookings(db, store_id, day)
+            if moving is None or row.id != moving.id
+        ]
         midnight = datetime.combine(day, time.min, local_time)
         duration = timedelta(minutes=option.minutes)
         used = sum(minutes(booking.starts_at, booking.ends_at) for booking in booked)
         if used + option.minutes <= 240 and (
-            not option.assessment or free_room(db, store_id, day, option.minutes)
+            not option.assessment
+            or free_room(
+                db,
+                store_id,
+                day,
+                option.minutes,
+                moving.id if moving is not None else None,
+            )
         ):
             for opens, closes in calendar.intervals:
                 for offset in range(opens, closes - option.minutes + 1, 15):
                     start = midnight + timedelta(minutes=offset)
                     end = start + duration
-                    if start > now and all(
-                        end <= booking.starts_at or start >= booking.ends_at
-                        for booking in booked
+                    if (
+                        start > now
+                        and (moving is None or start != moving.starts_at)
+                        and all(
+                            end <= booking.starts_at or start >= booking.ends_at
+                            for booking in booked
+                        )
                     ):
                         starts.append(start)
     return WorkshopAvailability(
@@ -484,6 +505,7 @@ class BookingDetail(BaseModel):
     fit_notice: FitNoticeView | None = None
     # What a free visit is for: the bike to try, or the bike to service.
     visit: dict[str, str] | None = None
+    reminder_at: datetime | None = None
 
 
 def booking_detail(
@@ -500,6 +522,12 @@ def booking_detail(
     detail.no_show_refund_minor = booking.net_minor - detail.no_show_fee_minor
     detail.refund_minor = refund_minor
     detail.visit = booking.policy.get("visit")
+    if booking.service_code == "test-ride" and booking.state == "booked":
+        reminder = db.get(
+            OutboxJob, test_ride_reminder_key(booking.id, booking.revision)
+        )
+        if reminder is not None and reminder.status in ("pending", "leased"):
+            detail.reminder_at = reminder.next_run_at
     notice = db.get(FitNotice, booking.id)
     if notice is not None:
         detail.fit_notice = FitNoticeView.model_validate(notice)
@@ -520,6 +548,7 @@ def booking_detail(
 
 
 max_open_assessments = 2
+max_test_ride_moves = 3
 
 
 class AssessmentRequest(BaseModel):
@@ -691,7 +720,7 @@ def create_visit(
             discount_minor=0,
             net_minor=0,
             policy={
-                "move_hours": 24,
+                "move_hours": 0 if code == "test-ride" else 24,
                 "no_show_fee_minor": 0,
                 **({"visit": visit} if visit else {}),
             },
@@ -704,16 +733,19 @@ def create_visit(
         count_assessment(db, request, now)
         db.add(booking)
         db.flush()
-        detail = booking_detail(db, booking)
-        db.add(
-            Assessment(
-                booking_id=booking.id,
-                principal=principals[0],
-                request_key=key,
-                request_data=payload,
-                response_data=detail.model_dump(mode="json"),
-            )
+        assessment = Assessment(
+            booking_id=booking.id,
+            principal=principals[0],
+            request_key=key,
+            request_data=payload,
+            response_data={},
         )
+        db.add(assessment)
+        db.flush()
+        if booking.service_code == "test-ride":
+            queue_test_ride_reminder(db, booking, now)
+        detail = booking_detail(db, booking)
+        assessment.response_data = detail.model_dump(mode="json")
         keep_guest_access(db, request, response, booking, principals[0])
         return detail
 
@@ -994,8 +1026,25 @@ def change_booking(
         elif action == "reschedule":
             if booking.state != "booked" or now >= booking.starts_at:
                 raise conflict("booking_not_movable")
-            if not staff and now > booking.starts_at - timedelta(hours=24):
+            move_hours = int(
+                booking.policy.get(
+                    "move_hours", booking.policy.get("customer_move_hours", 24)
+                )
+            )
+            if (
+                not staff
+                and move_hours > 0
+                and now > booking.starts_at - timedelta(hours=move_hours)
+            ):
                 raise conflict("staff_reschedule_required")
+            if not staff and booking.service_code == "test-ride":
+                events = db.get_one(Assessment, booking.id).events
+                moves = sum(
+                    event["action"] == "reschedule" and not event.get("staff")
+                    for event in events
+                )
+                if moves >= max_test_ride_moves:
+                    raise conflict("test_ride_move_limit")
             if data.starts_at is None:
                 raise HTTPException(422, detail={"code": "booking_start_required"})
             duration = booking.ends_at - booking.starts_at
@@ -1083,6 +1132,10 @@ def change_booking(
         if action != "accept-loose" and not paid_repair:
             booking.reason = words or None
         booking.revision += 1
+        if booking.service_code == "test-ride":
+            unsent = cancel_test_ride_reminders(db, booking.id)
+            if action == "reschedule":
+                queue_test_ride_reminder(db, booking, now, replaces_unsent=unsent > 0)
         if order is not None:
             record(
                 db,
@@ -1102,6 +1155,7 @@ def change_booking(
                 *assessment.events,
                 {
                     "action": action,
+                    "staff": staff,
                     "revision": booking.revision,
                     "actor_id": str(
                         actor.id if actor else assessment_principals(db, request)[0]

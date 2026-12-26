@@ -212,9 +212,9 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
 
   return <>
     {(aftercare.cancel_pickup || eligibleShipments.length > 0) && <>
-      <h2>{text.cancel}</h2>
-      <p>{text.cancelTerms}</p>
-      <div className="checkout-fields">
+      <h2 className="no-print">{text.cancel}</h2>
+      <p className="no-print">{text.cancelTerms}</p>
+      <div className="checkout-fields no-print">
         <fieldset className="checkout-fields" disabled={disabled}>
           {eligibleShipments.map((shipment) => <label key={shipment.id}>
             <input type="checkbox" checked={selectedShipments.includes(shipment.id)} onChange={(event) => {
@@ -231,9 +231,9 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
       </div>
     </>}
     {aftercare.return_units.length > 0 && <>
-      <h2>{text.returns}</h2>
-      <p>{text.terms}</p>
-      <form className="checkout-fields" onSubmit={(event) => {
+      <h2 className="no-print">{text.returns}</h2>
+      <p className="no-print">{text.terms}</p>
+      <form className="checkout-fields no-print" onSubmit={(event) => {
         event.preventDefault();
         if (!disabled && issue && selectedUnits.length && selectedUnits.length <= 100 && reason.trim() && !photoProblem && !targetMissing) void sendReturn();
       }}>

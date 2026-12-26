@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, JsonValue
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import ColumnElement, Select, case, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import InstrumentedAttribute, defer
 
@@ -18,6 +18,7 @@ from tori.db import Database
 from tori.discounts import charge_maximum
 from tori.models import (
     Bike,
+    Brand,
     ExchangeRate,
     Inventory,
     Product,
@@ -25,7 +26,10 @@ from tori.models import (
     ProductFinish,
     ProductMedia,
     ProductPhoto,
+    ProductTag,
+    ProductTagLink,
     ProductTranslation,
+    ProductVideo,
     Store,
     Variant,
 )
@@ -34,7 +38,7 @@ from tori.rates import charge_minor, database_time, latest_rate, local_time
 
 router = APIRouter()
 Language = Literal["vi", "en"]
-CatalogueSort = Literal["default", "popular"]
+CatalogueSort = Literal["default", "popular", "price_asc", "price_desc"]
 
 
 class RateView(BaseModel):
@@ -105,6 +109,7 @@ class BikeDetail(BaseModel):
     category: str
     category_name: str
     name: str
+    brand: str | None = None
     description: str
     demo: bool
     revision: int
@@ -114,6 +119,16 @@ class BikeDetail(BaseModel):
     variants: list[VariantView]
     media: MediaView | None
     photos: list["PublicPhoto"]
+    video: "OfficialVideo | None" = None
+
+
+class OfficialVideo(BaseModel):
+    provider: Literal["self", "youtube", "vimeo"]
+    embed_url: str
+    source_url: str
+    title: str
+    poster_path: str | None = None
+    rights_record: str
 
 
 class PublicPhoto(BaseModel):
@@ -122,6 +137,11 @@ class PublicPhoto(BaseModel):
 
 
 class PublicCategory(BaseModel):
+    code: str
+    name: str
+
+
+class PublicTag(BaseModel):
     code: str
     name: str
 
@@ -145,18 +165,68 @@ def category_label(locale: Language) -> InstrumentedAttribute[str]:
     return ProductCategory.name_vi if locale == "vi" else ProductCategory.name_en
 
 
+def tag_label(locale: Language) -> InstrumentedAttribute[str]:
+    return ProductTag.name_vi if locale == "vi" else ProductTag.name_en
+
+
+def public_brand_name() -> ColumnElement[str | None]:
+    """Single source of truth for a product's public brand name.
+
+    Products linked to a Brand row always follow that row (showing its current
+    name while active and hiding it while retired); only unlinked legacy rows
+    fall back to provenance["brand"].
+    """
+    provenance_brand = case(
+        (
+            func.jsonb_typeof(Product.provenance["brand"]) == "string",
+            func.nullif(func.btrim(Product.provenance["brand"].astext), ""),
+        ),
+        else_=None,
+    )
+    return case(
+        (
+            Product.brand_code.is_not(None),
+            case((Brand.retired.is_(False), Brand.name), else_=None),
+        ),
+        else_=provenance_brand,
+    )
+
+
 @router.get("/catalogue/brands")
 def public_brands(db: Database) -> list[str]:
-    """Makers of the products on sale, as their source records name them."""
-    brand = Product.provenance["brand"].as_string()
-    return list(
-        db.scalars(
-            select(brand)
-            .where(Product.lifecycle == "active", brand.is_not(None))
+    """Active makers of the products on sale, falling back to source records."""
+    brand_name = public_brand_name()
+    return [
+        name
+        for name in db.scalars(
+            select(brand_name)
+            .select_from(Product)
+            .outerjoin(Brand, Product.brand_code == Brand.code)
+            .where(Product.lifecycle == "active", brand_name.is_not(None))
             .distinct()
-            .order_by(brand)
+            .order_by(brand_name)
+        )
+        if name is not None
+    ]
+
+
+@router.get("/catalogue/tags")
+def public_tags(db: Database, locale: Language = "vi") -> list[PublicTag]:
+    products = (
+        select(ProductTagLink.product_id)
+        .join(Product, Product.id == ProductTagLink.product_id)
+        .where(
+            ProductTagLink.tag_code == ProductTag.code,
+            Product.lifecycle == "active",
         )
     )
+    label = tag_label(locale)
+    rows = db.execute(
+        select(ProductTag.code, label)
+        .where(ProductTag.retired.is_(False), products.exists())
+        .order_by(label, ProductTag.code)
+    )
+    return [PublicTag(code=code, name=name) for code, name in rows]
 
 
 @router.get("/catalogue/categories")
@@ -289,16 +359,19 @@ def list_catalogue(
         .limit(1)
         .scalar_subquery()
     )
+    price = func.min(Variant.price_vnd)
+    ordering = (
+        price.asc().nulls_last() if sort == "price_asc" else price.desc().nulls_last()
+    )
     # Not the whole source record and specs: they are four times what the cards need.
     source = func.jsonb_build_object(
-        "brand",
-        Product.provenance["brand"],
         "photos",
         Product.provenance["photos"],
         "price",
         Product.provenance["price"],
         type_=JSONB,
     )
+    brand_name = public_brand_name()
     query = (
         select(
             Product,
@@ -307,12 +380,14 @@ def list_catalogue(
             ProductTranslation.name,
             label,
             poster,
-            func.min(Variant.price_vnd),
+            price,
             func.sum(on_shelf),
             func.array_agg(size_option.distinct()).filter(size_option != ""),
+            brand_name,
         )
         .options(defer(Product.provenance), defer(Product.specs))
         .outerjoin(Bike, Product.bike_id == Bike.id)
+        .outerjoin(Brand, Product.brand_code == Brand.code)
         .join(ProductCategory, Product.category == ProductCategory.code)
         .join(ProductTranslation, ProductTranslation.product_id == Product.id)
         .join(Variant, Variant.product_id == Product.id)
@@ -322,8 +397,15 @@ def list_catalogue(
             ProductTranslation.locale == locale,
             visible_variants,
         )
-        .group_by(Product.id, Bike.demo, ProductTranslation.name, label)
-        .order_by(Product.slug)
+        .group_by(
+            Product.id,
+            Bike.demo,
+            ProductTranslation.name,
+            label,
+            Brand.name,
+            Brand.retired,
+        )
+        .order_by(*([ordering] if sort != "default" else []), Product.slug)
         .limit(limit)
         .offset(offset)
     )
@@ -357,7 +439,7 @@ def list_catalogue(
             category=product.category,
             category_name=category_name,
             name=name,
-            brand=brand if isinstance(brand := provenance.get("brand"), str) else None,
+            brand=resolved_brand,
             demo=bool(demo),
             revision=product.revision,
             poster_path=photo_url(photo_id)
@@ -382,6 +464,7 @@ def list_catalogue(
             price,
             stock,
             sizes,
+            resolved_brand,
         ) in db.execute(query)
     ]
 
@@ -429,9 +512,17 @@ router.add_api_route("/products", list_catalogue, methods=["GET"])
 def product_detail(
     slug: str, db: Database, locale: Language, *, bikes_only: bool = False
 ) -> BikeDetail:
+    brand_name = public_brand_name()
     query = (
-        select(Product, Bike.demo, ProductTranslation, category_label(locale))
+        select(
+            Product,
+            Bike.demo,
+            ProductTranslation,
+            category_label(locale),
+            brand_name,
+        )
         .outerjoin(Bike, Product.bike_id == Bike.id)
+        .outerjoin(Brand, Product.brand_code == Brand.code)
         .join(ProductCategory, Product.category == ProductCategory.code)
         .join(ProductTranslation, ProductTranslation.product_id == Product.id)
         .where(
@@ -445,7 +536,7 @@ def product_detail(
     result = db.execute(query).one_or_none()
     if result is None:
         raise HTTPException(404, "Product not found")
-    product, demo, translation, category_name = result
+    product, demo, translation, category_name, resolved_brand = result
     photo_rows = db.scalars(photo_query(product.id))
     rate = catalogue_rate(db, locale)
     # Only this product's stock, not a sum over the whole shop.
@@ -486,6 +577,19 @@ def product_detail(
         (item for item in variants if item.available > 0),
         variants[0] if variants else None,
     )
+    video_row = db.get(ProductVideo, product.id)
+    video = (
+        OfficialVideo(
+            provider=cast(Literal["self", "youtube", "vimeo"], video_row.provider),
+            embed_url=video_row.embed_url,
+            source_url=video_row.source_url,
+            title=video_row.title_vi if locale == "vi" else video_row.title_en,
+            poster_path=video_row.poster_path,
+            rights_record=video_row.rights_record,
+        )
+        if video_row is not None
+        else None
+    )
     return BikeDetail(
         kind=cast(Kind, product.kind),
         provenance=product.provenance,
@@ -493,6 +597,7 @@ def product_detail(
         category=product.category,
         category_name=category_name,
         name=translation.name,
+        brand=resolved_brand,
         description=translation.description,
         demo=bool(demo),
         revision=product.revision,
@@ -505,8 +610,119 @@ def product_detail(
             )
             for row in photo_rows
         ],
+        video=video,
         variants=variants,
     )
+
+
+@router.get("/products/{slug}/similar")
+def similar_products(
+    slug: str,
+    db: Database,
+    locale: Language = "vi",
+    limit: Annotated[int, Query(ge=1, le=12)] = 4,
+) -> list[BikeCard]:
+    """Return active, in-stock alternatives in the same kind and category."""
+    source = db.scalar(
+        select(Product).where(Product.slug == slug, Product.lifecycle == "active")
+    )
+    if source is None:
+        raise HTTPException(404, "Product not found")
+    source_price = db.scalar(
+        select(func.min(Variant.price_vnd)).where(
+            Variant.product_id == source.id, visible_variants
+        )
+    )
+    label = category_label(locale)
+    poster = (
+        photo_query(Product.id)
+        .with_only_columns(ProductPhoto.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+
+    query = (
+        select(
+            Product,
+            Bike.demo,
+            ProductTranslation.name,
+            label,
+            poster,
+            func.min(Variant.price_vnd),
+            func.sum(quantity),
+            func.array_agg(size_option.distinct()).filter(size_option != ""),
+            public_brand_name(),
+        )
+        .outerjoin(Bike, Product.bike_id == Bike.id)
+        .outerjoin(Brand, Product.brand_code == Brand.code)
+        .join(ProductCategory, Product.category == ProductCategory.code)
+        .join(ProductTranslation, ProductTranslation.product_id == Product.id)
+        .join(Variant, Variant.product_id == Product.id)
+        .outerjoin(availability, availability.c.variant_id == Variant.id)
+        .where(
+            Product.lifecycle == "active",
+            Product.id != source.id,
+            Product.kind == source.kind,
+            Product.category == source.category,
+            ProductTranslation.locale == locale,
+            visible_variants,
+            quantity > 0,
+        )
+        .group_by(
+            Product.id,
+            Bike.demo,
+            ProductTranslation.name,
+            label,
+            Brand.name,
+            Brand.retired,
+        )
+        .limit(limit)
+    )
+    if source_price is not None:
+        query = query.order_by(
+            func.abs(func.min(Variant.price_vnd) - source_price).nulls_last(),
+            Product.slug,
+        )
+    else:
+        query = query.order_by(Product.slug)
+    rows = list(db.execute(query))
+
+    rate = catalogue_rate(db, locale)
+    rate_view = RateView.model_validate(rate) if rate else None
+    return [
+        BikeCard(
+            kind=cast(Kind, product.kind),
+            slug=product.slug,
+            category=product.category,
+            category_name=category_name,
+            name=name,
+            brand=brand,
+            demo=bool(demo),
+            revision=product.revision,
+            poster_path=photo_url(photo_id)
+            if photo_id is not None
+            else catalogue_poster(product),
+            from_price_vnd=price,
+            from_price_usd_minor=charge_minor(price, rate)
+            if rate and price is not None
+            else None,
+            price_converted=price_converted(product.provenance),
+            sizes=list(sizes or []),
+            usd_rate=rate_view,
+            available=stock,
+        )
+        for (
+            product,
+            demo,
+            name,
+            category_name,
+            photo_id,
+            price,
+            stock,
+            sizes,
+            brand,
+        ) in rows
+    ]
 
 
 @router.get("/products/{slug}")

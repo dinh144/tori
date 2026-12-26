@@ -6,8 +6,11 @@ const sku = "TORI-WAHOO-RPM-CADENCE-SENSOR-1";
 async function check(page: Page, name: string, size: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (process.env.TORI_SCREEN_DIR) {
-    await painted(page);
-    await page.screenshot({ path: `${process.env.TORI_SCREEN_DIR}/${name}-${size}.png`, fullPage: true });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await painted(page);
+      await page.screenshot({ path: `${process.env.TORI_SCREEN_DIR}/${name}-${size}-${colorScheme}.png`, fullPage: true });
+    }
   }
 }
 
@@ -15,10 +18,10 @@ test("the delivery range is on the product, at checkout and on the order, as an 
   const origin = { origin: baseURL! };
   const size = info.project.name;
   await page.addInitScript(() => { if (!localStorage.getItem("tori-locale")) localStorage.setItem("tori-locale", "vi"); });
-  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: size === "phone" ? "dark" : "light" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const open = (locale: string, path: string) => page.evaluate((value) => localStorage.setItem("tori-locale", value), locale).then(() => page.goto(path));
   const range = (locale: string) => page.evaluate(async ([language, item, area]) => {
-    const { earliest, latest } = await (await fetch(`/api/delivery-estimate?${new URLSearchParams({ sku: item, locality: area })}`)).json();
+    const { estimate: { earliest, latest } } = await (await fetch(`/api/delivery-estimate?${new URLSearchParams({ sku: item, locality: area })}`)).json();
     return new Intl.DateTimeFormat(language === "vi" ? "vi-VN" : "en-US", { day: "numeric", month: language === "vi" ? "numeric" : "short", timeZone: "UTC" }).formatRange(new Date(earliest), new Date(latest));
   }, [locale, sku, "da-nang"]);
 
@@ -35,6 +38,8 @@ test("the delivery range is on the product, at checkout and on the order, as an 
   await expect(area).toBeFocused();
   await area.selectOption("da-nang");
   await expect(page.getByText(`Dự kiến nhận: ${await range("vi")}`)).toBeVisible();
+  const fee = (await page.getByText(/^Phí giao 1 sản phẩm: /).innerText()).replace(/^.*: /, "");
+  expect(fee).toMatch(/^\d+\.000\s₫$/);
   await expect(page.getByText("Đây là ước tính, không phải cam kết.")).toBeVisible();
   await expect(page.getByText("Cửa hàng còn ít lần giao đến khu vực này nên khoảng ngày rộng.")).toBeVisible();
   await area.scrollIntoViewIfNeeded();
@@ -44,6 +49,7 @@ test("the delivery range is on the product, at checkout and on the order, as an 
   await expect(page.getByLabel("Delivery area")).toHaveValue("da-nang");
   await expect(page.getByText(`Expected: ${await range("en")}`)).toBeVisible();
   await expect(page.getByText("This is an estimate, not a promise.")).toBeVisible();
+  await expect(page.getByText(/^Delivery fee for 1 item: (\$\d+\.\d\d|USD pricing is unavailable\.)$/)).toBeVisible();
   await check(page, "estimate-product-en", size);
 
   await open("vi", "/checkout");
@@ -63,6 +69,9 @@ test("the delivery range is on the product, at checkout and on the order, as an 
   const quote = await (await quoted).json();
   await expect(page.getByText(`Dự kiến nhận: ${await range("vi")}`)).toBeVisible();
   await expect(page.getByText("Đây là ước tính, không phải cam kết.")).toBeVisible();
+  // The product page named the fee that checkout takes.
+  expect(new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(quote.fee_minor)).toBe(fee);
+  await expect(page.locator("main").getByText(fee, { exact: true }).first()).toBeVisible();
   await check(page, "estimate-checkout-vi", size);
 
   const placed = await page.request.post("/api/orders", {
@@ -76,4 +85,18 @@ test("the delivery range is on the product, at checkout and on the order, as an 
   await expect(page.getByText(`Expected: ${await range("en")}`)).toBeVisible();
   await expect(page.getByText("This is an estimate, not a promise.")).toBeVisible();
   await check(page, "estimate-order-en", size);
+});
+
+for (const [refusal, vi, en] of [
+  ["delivery_weight_unserved", "Món này nặng hơn mức cửa hàng giao đến khu vực này. Bạn có thể nhận tại cửa hàng.", "This item is heavier than what we deliver to this area. You can collect it at a store."],
+  ["stock_unavailable", "Cửa hàng còn món này không giao đến khu vực này. Bạn có thể nhận tại cửa hàng.", "The store that has this item does not deliver to this area. You can collect it at a store."],
+]) test(`an area without delivery says why and points to pickup: ${refusal}`, async ({ page }) => {
+  await page.route("**/api/delivery-estimate?*", (route) => route.fulfill({ json: { estimate: null, fee_vnd: null, fee_usd_minor: null, refusal } }));
+  for (const [locale, text] of [["vi", vi], ["en", en]]) {
+    await page.goto("/");
+    await page.evaluate((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.goto("/gear/wahoo-rpm-cadence-sensor");
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
+    await expect(page.getByText(/Phí giao 1 sản phẩm|Delivery fee for 1 item/)).toHaveCount(0);
+  }
 });

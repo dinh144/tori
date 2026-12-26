@@ -115,7 +115,7 @@ test("an administrator sets limits, then accepts one suggestion and dismisses an
   expect(await priceOf(page, lower)).toBe(before);
 
   await page.goto("/admin/audit");
-  await expect(page.getByRole("listitem").filter({ hasText: "Áp dụng giá đề xuất" }).first()).toContainText(/Giá: .+₫ → .+₫/);
+  await expect(page.getByRole("listitem").filter({ hasText: "Áp dụng giá đề xuất" }).first()).toContainText(/đã áp dụng giá đề xuất cho .+: giá từ .+₫ thành .+₫\./);
   await expect(page.getByRole("listitem").filter({ hasText: "Bỏ qua đề xuất giá" }).first()).toBeVisible();
 });
 
