@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from tori.auth import passwords
@@ -30,11 +30,12 @@ def service_workspace(
     monkeypatch.setenv("APP_ORIGIN", origin)
     unique = uuid4().hex
     code = f"svc-{unique[:10]}"
-    # Chọn ngày tương lai theo unique để không đụng WorkshopDay sẵn có
-    day = date(2031, 1, 1) + timedelta(days=int(unique[:4], 16) % 365)
     with Session(database_engine()) as db:
         hanoi = db.scalar(select(Store.id).where(Store.code == "hanoi"))
         assert hanoi is not None
+        # Sau mọi WorkshopDay sẵn có: ngày của test khác có thể còn Booking.
+        last = db.scalar(select(func.max(WorkshopDay.day))) or date(2031, 1, 1)
+        day = max(last, date(2031, 1, 1)) + timedelta(days=1)
         db.add_all(
             User(
                 email=f"{unique}-{role}@example.test",
