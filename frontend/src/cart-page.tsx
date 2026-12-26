@@ -83,7 +83,7 @@ function VersionPicker({ line, locale, currency }: Display & { line: CartLine })
   const chosen = sku === line.sku ? undefined : variants.find((variant) => variant.sku === sku);
   const there = quantityOf(cart, sku);
   const count = line.quantity + there;
-  const refused = chosen && (isBound(cart, sku) ? text.bound : count > maxQuantity ? text.tooMany(count) : count > chosen.available ? text.short(chosen.available, count) : undefined);
+  const refused = chosen && (isBound(cart, sku) ? text.bound : count > maxQuantity ? text.tooMany(count) : count > chosen.available ? chosen.available ? text.short(chosen.available, count) : text.none : undefined);
   async function apply() {
     if (!await run((now) => changeCartVariant(now.checkout_id, now.revision, line.sku, sku))) again();
   }

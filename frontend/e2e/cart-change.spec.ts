@@ -255,6 +255,8 @@ test("a version that sells out between choosing and changing is shown as sold ou
   await expect(choice.getByRole("option", { name: /Cỡ M, White/ })).toHaveText(/hết hàng/);
   await expect(page.getByRole("button", { name: "Đổi", exact: true })).toBeDisabled();
   await expect(choice).toHaveValue(`${helmet}2`);
+  // A smaller quantity would not help.
+  await expect(lines(page).getByRole("status")).toHaveText("Hết hàng");
 });
 
 test("a saved line that sells out while the page is open is shown as sold out", async ({ page }) => {
