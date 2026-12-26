@@ -14,7 +14,14 @@ from sqlalchemy.orm import Session
 from tori.db import database_engine
 from tori.demo import seed_demo
 from tori.main import app
-from tori.models import Inventory, Store, Variant, WorkshopDay, unverified_lot
+from tori.models import (
+    Booking,
+    Inventory,
+    Store,
+    Variant,
+    WorkshopDay,
+    unverified_lot,
+)
 from tori.public_stock import stock_events
 from tori.rates import database_time, local_time
 
@@ -131,8 +138,12 @@ def test_stores_tell_their_place_and_the_hours_of_a_week(shop: TestClient) -> No
     with Session(database_engine()) as db:
         today = database_time(db).astimezone(local_time).date()
         store_id = db.scalars(select(Store.id).where(Store.code == "hanoi")).one()
-        # Not today: other tests leave bookings on it, so it cannot be removed.
-        days = [today + timedelta(days=ahead) for ahead in range(1, 4)]
+        # Other tests leave bookings behind, and a booked day cannot be removed.
+        booked = set(
+            db.scalars(select(Booking.day).where(Booking.store_id == store_id))
+        )
+        week = [today + timedelta(days=ahead) for ahead in range(7)]
+        days = [day for day in week[1:] if day not in booked][:3]
         kept = [
             (row.day, row.intervals, row.revision)
             for row in db.scalars(
@@ -156,12 +167,12 @@ def test_stores_tell_their_place_and_the_hours_of_a_week(shop: TestClient) -> No
             assert hanoi["area"] == "Phường Hoàn Kiếm"
             west, south, east, north = hanoi["bounds"]
             assert west < hanoi["place"][0] < east and south < hanoi["place"][1] < north
-            assert len(hanoi["days"]) == 7
-            assert [day["day"] for day in hanoi["days"][:4]] == [
-                day.isoformat() for day in [today, *days]
+            assert [day["day"] for day in hanoi["days"]] == [
+                day.isoformat() for day in week
             ]
+            planned = {day["day"]: day["intervals"] for day in hanoi["days"]}
             # Open in two parts, closed, and a day nobody has planned.
-            assert [day["intervals"] for day in hanoi["days"][1:4]] == [split, [], None]
+            assert [planned[day.isoformat()] for day in days] == [split, [], None]
         finally:
             db.execute(remove)
             db.add_all(

@@ -645,3 +645,12 @@ def test_product_video_crud_guards_audit_and_public_projection(
         ["Video giới thiệu", "Video Vimeo"],
         ["Video Vimeo"],
     ]
+    logged = admin.get("/api/admin/audit", params={"action": "video.save"}).json()
+    newest = next(
+        row for row in logged["entries"] if row["subject_id"] == str(w.bike_oos_id)
+    )
+    assert newest["target"]
+    assert newest["changes"]["source_url"][1] == "https://vimeo.com/123456789"
+    # A deletion keeps everything the video had.
+    assert events[-1].changes is not None
+    assert set(events[-1].changes) >= {"source_url", "title_vi", "rights_record"}

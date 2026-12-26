@@ -2,7 +2,7 @@
 
 import re
 from datetime import datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Literal, cast
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -11,13 +11,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tori.admin import Administrator
-from tori.admin_audit import AuditField, audit_change, changed, product_names
+from tori.admin_audit import AuditField, audit_change, changed, fields, product_names
 from tori.auth import require_origin
 from tori.db import Database
 from tori.models import Product, ProductVideo
 from tori.rates import database_time
 
 router = APIRouter()
+logged: tuple[AuditField, ...] = (
+    "source_url",
+    "title_vi",
+    "title_en",
+    "poster_path",
+    "rights_record",
+)
 mutation = [Depends(require_origin)]
 
 Provider = Literal["self", "youtube", "vimeo"]
@@ -192,16 +199,6 @@ def _view(slug: str, row: ProductVideo) -> AdminVideoView:
     )
 
 
-def logged(row: ProductVideo) -> dict[AuditField, Any]:
-    return {
-        "video": row.source_url,
-        "title_vi": row.title_vi,
-        "title_en": row.title_en,
-        "poster": row.poster_path,
-        "rights": row.rights_record,
-    }
-
-
 @router.get("/admin/products/{slug}/video")
 def get_product_video(
     slug: str, db: Database, user: Administrator
@@ -226,7 +223,7 @@ def save_product_video(
         .where(ProductVideo.product_id == product.id)
         .with_for_update()
     )
-    before = logged(row) if row is not None else None
+    before = fields(row, *logged) if row is not None else None
     if row is None:
         row = ProductVideo(
             product_id=product.id,
@@ -262,7 +259,7 @@ def save_product_video(
         "video.save",
         subject_id=product.id,
         target=product_names(db, product.id),
-        changes=changed(before, logged(row)),
+        changes=changed(before, fields(row, *logged)),
     )
     result = _view(product.slug, row)
     db.commit()
@@ -279,7 +276,7 @@ def delete_product_video(slug: str, db: Database, user: Administrator) -> Respon
     )
     if row is None:
         raise HTTPException(404, detail={"code": "video_not_found"})
-    changes = changed(None, logged(row))
+    changes = changed(None, fields(row, *logged))
     db.delete(row)
     db.flush()
     audit_change(
