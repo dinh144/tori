@@ -1,13 +1,14 @@
 import re
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
 import test_checkout
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, event, func, select, text, update
 from sqlalchemy.orm import Session
 from test_account_deletion import traces
 from test_cash import sign_in
@@ -614,6 +615,50 @@ def test_every_link_of_a_guest_also_cancels(checkout_data: Shop) -> None:
     assert guest.post(cancel, json={"token": token}).status_code == 204
     assert confirm(token) == 400
     assert traces(email) == set()
+
+
+@pytest.mark.parametrize(
+    "moment, link, left",
+    [
+        # The first request is gone before the second one meets it: a new one stands.
+        ("INSERT INTO stock_alerts", 0, 1),
+        # The link that is being confirmed, and the first one a moment later.
+        ("INSERT INTO stock_alerts", 1, 0),
+        ("UPDATE mail_proof_tokens", 0, 0),
+    ],
+)
+def test_confirm_and_cancel_at_the_same_moment(
+    checkout_data: Shop, moment: str, link: int, left: int
+) -> None:
+    _, sku, _ = checkout_data
+    guest, email = visitor(), f"{uuid4().hex}@example.test"
+    tokens = []
+    for _ in range(2):
+        ask_as_guest(guest, sku, email)
+        tokens.append(link_token(run_worker()))
+        if len(tokens) == 1:
+            assert confirm(tokens[0]) == 200
+    cancelled: list[Future[int]] = []
+
+    def cancel() -> int:
+        body = {"token": tokens[link]}
+        return visitor().post("/api/stock-alerts/cancel", json=body).status_code
+
+    def press_cancel(*arguments: Any) -> None:
+        if not cancelled and arguments[2].startswith(moment):
+            cancelled.append(pool.submit(cancel))
+            # It is done, or it waits for the confirmation.
+            wait(cancelled, timeout=1)
+
+    engine = database_engine()
+    with ThreadPoolExecutor(1) as pool:
+        event.listen(engine, "after_cursor_execute", press_cancel)
+        try:
+            assert confirm(tokens[1]) == 200
+        finally:
+            event.remove(engine, "after_cursor_execute", press_cancel)
+        assert cancelled[0].result(timeout=30) == 204
+    assert (open_alerts(), proofs()) == (left, left)
 
 
 def test_a_version_without_a_price_cannot_be_bought(checkout_data: Shop) -> None:

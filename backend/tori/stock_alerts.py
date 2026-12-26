@@ -123,19 +123,26 @@ def add_alert(db: Session, proof: MailProof, locale: Locale) -> UUID:
     ).one()
     if others >= max_alerts:
         raise HTTPException(409, detail={"code": "stock_alert_limit"})
-    db.execute(
-        insert(StockAlert)
-        .values(
-            email=proof.email,
-            variant_id=proof.variant_id,
-            proof_id=proof.id,
-            locale=locale,
+    alert = None
+    while alert is None:
+        db.execute(
+            insert(StockAlert)
+            .values(
+                email=proof.email,
+                variant_id=proof.variant_id,
+                proof_id=proof.id,
+                locale=locale,
+            )
+            .on_conflict_do_nothing()
         )
-        .on_conflict_do_nothing()
-    )
-    alert = db.scalars(
-        select(StockAlert).where(mine, StockAlert.variant_id == proof.variant_id)
-    ).one()
+        # A cancel of the first request deletes its proof: with that row locked it waits,
+        # and if it was faster, this request takes the free place.
+        alert = db.scalar(
+            select(StockAlert)
+            .join(MailProof, MailProof.id == StockAlert.proof_id)
+            .where(mine, StockAlert.variant_id == proof.variant_id)
+            .with_for_update(of=MailProof)
+        )
     if alert.proof_id != proof.id:
         # The first proof carries the request, which starts its time again; the new link
         # cancels it as well.
@@ -266,11 +273,16 @@ def cancel_by_link(data: TokenBody, request: Request, db: Database) -> Response:
     """The link of the confirmation mail, before and after it is confirmed."""
     rate_limit(db, request)
     with db.begin():
-        ended = db.scalar(
-            delete(MailProof)
-            .where(MailProof.purpose == "stock_alert", MailProof.id.in_(linked(data)))
-            .returning(MailProof.id)
-        )
-        if ended is None:
-            raise invalid_proof()
-    return Response(status_code=204)
+        # A second look: a confirmation at the same moment can move the link to the
+        # request that was there first.
+        for _ in range(2):
+            ended = db.scalar(
+                delete(MailProof)
+                .where(
+                    MailProof.purpose == "stock_alert", MailProof.id.in_(linked(data))
+                )
+                .returning(MailProof.id)
+            )
+            if ended is not None:
+                return Response(status_code=204)
+        raise invalid_proof()
