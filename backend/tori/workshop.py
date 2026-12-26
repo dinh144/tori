@@ -273,6 +273,11 @@ def service_names(
     return {"name_en": service.name_en, "name_vi": service.name_vi}
 
 
+def booking_names(db: Session, booking: Booking) -> dict[str, str]:
+    names = service_names(db, booking)
+    return {"vi": names["name_vi"], "en": names["name_en"]}
+
+
 def services_by_code(
     db: Session, codes: set[str], *, lock: bool = False
 ) -> dict[str, Service]:

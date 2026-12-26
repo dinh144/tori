@@ -172,8 +172,8 @@ for (const [locale, bike, visit] of [
   ] }));
   await page.goto("/account");
   const list = page.locator(".account-orders > li");
-  await expect(list.getByRole("link")).toHaveText([bike, visit, "old"]);
-  await expect(list.first()).toContainText("goods");
+  await expect(list.getByRole("link")).toHaveText([bike, visit, "OLD"]);
+  await expect(list.first()).toContainText("GOODS");
 });
 
 test("the day of the exchange rate and of a checked price reads like every other date", async ({ page }) => {

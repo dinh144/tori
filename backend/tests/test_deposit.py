@@ -7,7 +7,7 @@ import time
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 from test_after_sale import credit_order, credit_purchase, quoted_credit, refuse
 from test_cash import (
@@ -64,6 +64,7 @@ from tori.models import (
     RefundUnit,
     TradeIn,
     Variant,
+    WorkshopDay,
 )
 from tori.orders import close_without_capture, decide_capture, expire_due
 from tori.rates import database_time, local_time
@@ -447,6 +448,26 @@ def test_every_end_before_pickup_returns_the_whole_deposit_once(
     assert capture(order_id, intent=f"pi_late_{order_id}") == "reversal"
 
 
+@pytest.mark.parametrize("ending", ["cancel", "refuse", "expire"])
+def test_the_account_list_says_that_a_deposit_waits_for_its_refund(
+    shop: tuple[TestClient, str, int], desk: TestClient, ending: str
+) -> None:
+    client, sku, store = shop
+    sign_in(client)
+    order_id = order_bike(client, sku, store)
+    capture(order_id)
+
+    def shown() -> str:
+        (row,) = client.get("/api/me/orders").json()
+        return str(row["payment_status"])
+
+    assert shown() == "deposit_paid"
+    end(client, desk, order_id, ending)
+    assert shown() == "refund_due"
+    paid_back(order_id)
+    assert shown() == "refunded"
+
+
 def test_late_capture_after_an_unpaid_close_is_reversed(
     shop: tuple[TestClient, str, int],
 ) -> None:
@@ -749,6 +770,49 @@ def paid_back(order_id: UUID) -> None:
         db.execute(
             update(Refund).where(Refund.order_id == order_id).values(status="succeeded")
         )
+
+
+def test_the_order_page_names_the_last_opening_before_a_limit_in_the_night(
+    shop: tuple[TestClient, str, int],
+) -> None:
+    client, sku, store = shop
+    order_id = order_bike(client, sku, store)
+    capture(order_id)
+    # Friday in two shifts, Saturday closed, Sunday open, Monday not planned.
+    planned = {3: [[480, 690], [780, 1020]], 4: [], 5: [[540, 720]]}
+
+    def shown(limit: str) -> datetime | None:
+        end = datetime.fromisoformat(f"2031-01-{limit}:00+07:00")
+        with Session(database_engine()) as db, db.begin():
+            db.execute(update(Order).where(Order.id == order_id).values(deadline=end))
+        page = client.get(f"/api/orders/{order_id}").json()
+        assert datetime.fromisoformat(page["deadline"]) == end
+        return page["collect_by"] and datetime.fromisoformat(page["collect_by"])
+
+    def closing(moment: str) -> datetime:
+        return datetime.fromisoformat(f"2031-01-{moment}:00+07:00")
+
+    with Session(database_engine()) as db, db.begin():
+        for day, intervals in planned.items():
+            db.add(
+                WorkshopDay(store_id=store, day=date(2031, 1, day), intervals=intervals)
+            )
+    try:
+        assert shown("05T04:44") == closing("03T17:00")
+        assert shown("04T10:00") == closing("03T17:00")
+        assert shown("03T12:15") == closing("03T11:30")
+        assert shown("05T23:00") == closing("05T12:00")
+        # Open at the limit, at the closing minute, or hours nobody planned.
+        assert shown("03T09:00") is shown("03T17:00") is shown("06T04:44") is None
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            # Other tests keep bookings on their own days of that year.
+            db.execute(
+                delete(WorkshopDay).where(
+                    WorkshopDay.store_id == store,
+                    WorkshopDay.day.in_([date(2031, 1, day) for day in planned]),
+                )
+            )
 
 
 def test_the_order_page_follows_the_deposit_the_rest_and_both_refunds(

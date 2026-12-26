@@ -313,6 +313,7 @@ for (const locale of ["vi", "en"] as const) {
     await monthly.fill("4.5");
     await save.press("Enter");
     await expect.poll(() => setting).toEqual({ enabled: true, daily_nanodollars: null, monthly_nanodollars: 4.5e9 });
+    await expect(page.getByRole("status").filter({ hasText: vi ? /^Đã lưu mức chi\. .*mỗi tháng: US\$4,50\.$/ : /^Caps saved\. .*per month: US\$4\.50\.$/ })).toBeVisible();
     await expect(save).toBeEnabled();
     await monthly.fill("");
     await save.press("Enter");

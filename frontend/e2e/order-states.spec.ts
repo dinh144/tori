@@ -55,6 +55,27 @@ for (const locale of locales) test(`the account list says which orders are cance
   expect(below!.y).toBeGreaterThanOrEqual(number!.y + number!.height - 1);
 });
 
+for (const locale of locales) test(`an order has a short code people can say, and the list says what is paid, in ${locale}`, async ({ page }) => {
+  const vi = locale === "vi";
+  const row = { order_id: id, state: "kept", cancelled: false, currency: "VND", total_minor: 120160000, placed_at: "2026-12-26T03:00:00Z", name_en: "Escape 3", name_vi: "Escape 3", item_count: 1 };
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
+  await page.route("**/api/me/orders", (route) => route.fulfill({ json: [{ ...row, payment_status: "deposit_paid" }, { ...row, payment_status: "paid" }, { ...row, payment_status: "unpaid" }, { ...row, state: "closed", cancelled: true, payment_status: "unpaid" }, { ...row, cancelled: true, payment_status: "paid" }, { ...row, state: "closed", payment_status: "refund_due" }] }));
+  await open(page, locale, "/account", {});
+  const list = page.locator(".account-orders > li");
+  for (const [index, words] of (vi ? ["Đã đặt cọc", "Đã trả", "Chưa trả"] : ["Deposit paid", "Paid", "Not paid"]).entries())
+    await expect(list.nth(index)).toContainText(new RegExp(`Escape 3 · .*120.160.000.* · ${words}.*E0AF9251$`));
+  await expect(list.nth(3)).not.toContainText(vi ? "Chưa trả" : "Not paid");
+  await expect(list.nth(4)).toContainText(vi ? "Đã hủy · " : "Cancelled · ");
+  await expect(list.nth(4)).toContainText(vi ? "· Chờ hoàn tiền — chưa hoàn" : "· Refund due — not yet refunded");
+  await expect(list.nth(5)).toContainText(vi ? "· Chờ hoàn tiền — chưa hoàn" : "· Refund due — not yet refunded");
+  for (const path of [`/orders/${id}`, `/orders/${id}/result`]) {
+    await page.route(`**/api/orders/${id}`, (route) => route.fulfill({ json: customerOrder }));
+    await page.goto(path);
+    await expect(page.locator("main strong").getByText("E0AF9251", { exact: true })).toBeVisible();
+    await expect(page.locator("main")).toContainText(id); // A guest finds the order again with the full one.
+  }
+});
+
 for (const locale of locales) test(`the handover form waits until the customer has the bike in ${locale}`, async ({ page }) => {
   const bike = { id: "bike", name: "Escape", sku: "ESCAPE-M", size: "M", finish: null, disposition: "active", shipment_id: null, last_event_id: 0, owned_bike: null, can_hand_over: false };
   const pickup = { store_id: 1, starts_at: "2026-12-26T02:00:00Z", state: "booked" };
@@ -95,12 +116,20 @@ for (const locale of locales) test(`an approved exchange says where to bring the
   await expect(row).not.toContainText("250");
 });
 
+for (const locale of locales) test(`goods that wait at the counter say so like their pickup in ${locale}`, async ({ page }) => {
+  const unit = { last_event_id: 1, owned_bike: null, can_hand_over: false, id: "unit", name: "Escape", sku: "ESC", size: "M", finish: null, disposition: "active", shipment_id: null, pickup_store_id: 1 };
+  await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, cash: null, units: [unit], pickup: { store_id: 1, starts_at: "2030-01-03T01:00:00Z", state: "booked", ready: true, can_mark_ready: false } });
+  await expect(page.getByRole("listitem").filter({ hasText: "ESC" })).toContainText(locale === "vi" ? "Sẵn sàng để nhận" : "ready to collect", { ignoreCase: true });
+  // The bike is still here, so the card waits for the customer.
+  await expect(page.getByText(locale === "vi" ? "Chỉ ghi được phiếu bàn giao sau khi khách đã nhận xe." : "You can fill in the handover card once the customer has the bike.")).toBeVisible();
+});
+
 for (const locale of locales) test(`an unpaid cash order says so to customer and desk in ${locale}`, async ({ page }) => {
   await open(page, locale, `/orders/${id}`, { ...customerOrder, shipments: [parcel], cash });
   await expect(page.getByText(locale === "vi" ? "Chưa thanh toán. Hãy trả 850.000 ₫ tiền mặt khi nhận hàng." : "Not paid yet. Pay ₫850,000 in cash when you receive the order.")).toBeVisible();
   await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, shipments: [parcel], cash });
   await expect(page.getByText(locale === "vi" ? "Chưa thanh toán · Cần thu 850.000 ₫" : "Unpaid · Collect ₫850,000")).toBeVisible();
-  await expect(page.getByRole("button", { name: locale === "vi" ? "Đã thu 850.000 ₫" : "Received ₫850,000" })).toBeVisible();
+  await expect(page.getByRole("button", { name: locale === "vi" ? "Thu 850.000 ₫ tiền mặt" : "Collect ₫850,000 in cash" })).toBeVisible();
   await expect(page.getByRole("button", { name: locale === "vi" ? "Xác nhận đã giao" : "Mark delivered" })).toHaveCount(0);
 });
 
@@ -114,6 +143,82 @@ for (const locale of locales) test(`an order whose goods were refunded without t
   await open(page, locale, `/orders/${id}`, { ...customerOrder, payment_status: "partly_refunded", fee_minor: 30000, refunds: [{ amount_minor: 820000, status: "succeeded", includes_delivery_fee: false }] });
   await expect(page.getByText(locale === "vi" ? "Đã hoàn một phần" : "Partly refunded", { exact: true })).toBeVisible();
   await expect(page.getByText(/Bạn không cần thanh toán thêm|No further payment/)).toHaveCount(0);
+});
+
+for (const locale of locales) test(`an order that ended says one thing about its money in ${locale}`, async ({ page }) => {
+  test.slow(); // Eighteen states.
+  const vi = locale === "vi";
+  const [half, unit] = [{ amount_minor: 425000, includes_delivery_fee: false }, { id: "unit", line_id: "line", shipment_id: null, net_minor: 850000, disposition: "restored" }];
+  const [due, back] = [{ ...half, amount_minor: 850000, status: "due" }, { ...half, amount_minor: 850000, status: "succeeded" }];
+  const ends = {
+    cancelled: { state: "closed", cancelled: true, units: [unit] },
+    late: { state: "closed", cancelled: false, units: [unit] },
+    returned: { state: "kept", cancelled: false, units: [unit] },
+  };
+  const card = vi ? "Chưa hoàn tiền. Tiền sẽ về thẻ bạn đã dùng" : "Not refunded yet. The money goes back to the card you used";
+  const all = vi ? "Bạn được hoàn 850.000 ₫" : "You get ₫850,000 back";
+  const paid: Record<string, [order: object, words: string[]]> = {
+    unpaid: [{ payment_status: "unpaid", state: "closed" }, [vi ? "Bạn không cần trả gì cho đơn này." : "You do not need to pay anything for this order."]],
+    deposit: [{ payment_status: "checking", deposit_minor: 85000, cash: { ...cash, method: "cash_pickup", state: "void", deposit_minor: 85000 }, units: [{ ...unit, net_minor: 85000 }], refunds: [{ ...due, amount_minor: 85000 }] }, [vi ? "Bạn được hoàn 85.000 ₫" : "You get ₫85,000 back", card]],
+    paid: [{ payment_status: "paid", refunds: [due] }, [all, card]],
+    waiting: [{ payment_status: "checking", refunds: [{ ...due, status: "needs_review" }] }, [all, vi ? "Cửa hàng đang kiểm tra khoản hoàn này" : "The store is checking this refund"]],
+    partly: [{ payment_status: "paid", refunds: [{ ...half, status: "succeeded" }, { ...half, status: "cash_due" }] }, [all, vi ? "đã hoàn 425.000 ₫" : "₫425,000 is already refunded", vi ? "Cửa hàng trả lại 425.000 ₫ bằng tiền mặt." : "The store pays ₫425,000 back in cash."]],
+    refunded: [{ payment_status: "refunded", refunds: [back] }, [vi ? "Khoản tiền đã được hoàn." : "The money has been refunded."]],
+  };
+  let shown = {};
+  await page.route(`**/api/orders/${id}`, (route) => route.fulfill({ json: { ...customerOrder, ...shown } }));
+  await page.route("**/api/**/warranty", (route) => route.fulfill({ json: [] }));
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  for (const [end, ended] of Object.entries(ends)) for (const [money, [order, expected]] of Object.entries(paid)) {
+    shown = { ...ended, ...order };
+    await page.goto(`/orders/${id}`);
+    await expect(page.locator(".checkout-totals")).toBeVisible();
+    const words = (await page.locator("main").innerText()).replace(/\s/g, " ");
+    for (const sentence of expected) expect(words, `${end} ${money}`).toContain(sentence);
+    if (money === "unpaid") continue;
+    expect(words, `${end} ${money}`).not.toMatch(/Đang kiểm tra thanh toán|không thanh toán lại|không (cần|phải) (trả|thanh toán)|Payment being checked|do not pay again|not (need|have) to pay|No further payment/);
+  }
+});
+
+for (const locale of locales) test(`the headline of a returned order says returned, not confirmed, in ${locale}`, async ({ page }) => {
+  const vi = locale === "vi";
+  const refund = { amount_minor: 850000, status: "succeeded", includes_delivery_fee: false };
+  const units = [{ id: "unit", line_id: "line", shipment_id: null, net_minor: 850000, disposition: "restored" }];
+  let shown: object = { units, refunds: [refund], payment_status: "refunded" };
+  await open(page, locale, `/orders/${id}`, {});
+  await page.route(`**/api/orders/${id}`, (route) => route.fulfill({ json: { ...customerOrder, ...shown } }));
+  const headline = page.locator("main p[role=status]").first();
+  await page.reload();
+  await expect(headline).toHaveText(vi ? "Đã trả hàng và hoàn tiền" : "Order returned and refunded");
+  shown = { units, refunds: [{ ...refund, status: "due" }], payment_status: "paid" };
+  await page.reload();
+  await expect(headline).toHaveText(vi ? "Đã trả hàng" : "Order returned");
+  // A card order cancelled before delivery, or refused at the door, keeps state "kept".
+  const halves = [{ ...refund, amount_minor: 425000 }, { ...refund, amount_minor: 425000, status: "due" }];
+  for (const [payment_status, refunds] of [["paid", [{ ...refund, status: "due" }]], ["partly_refunded", halves], ["refunded", [refund]]] as const) {
+    shown = { cancelled: true, units, refunds, payment_status };
+    await page.reload();
+    await expect(headline, payment_status).toHaveText(vi ? "Đã hủy" : "Cancelled");
+  }
+  // One of two items came back: the order goes on.
+  shown = { units: [...units, { ...units[0], id: "kept", disposition: "active" }], refunds: [refund], payment_status: "partly_refunded" };
+  await page.reload();
+  await expect(headline).toHaveText(vi ? "Đơn hàng đã được xác nhận" : "Order confirmed");
+});
+
+for (const locale of locales) test(`cancelling an order with a paid deposit does not say that nothing is owed in ${locale}`, async ({ page }) => {
+  const held = { method: "cash_pickup", state: "cash_due", amount_minor: 765000, currency: "VND", deposit_minor: 85000 };
+  await open(page, locale, `/orders/${id}`, { ...customerOrder, payment_status: "deposit_paid", deposit_minor: 85000, cash: held, aftercare: { ...customerOrder.aftercare, cancel_pickup: true } });
+  await page.route(`**/api/orders/${id}/cancel`, async (route) => {
+    await page.route(`**/api/orders/${id}`, (reload) => reload.fulfill({ json: { ...customerOrder, state: "closed", cancelled: true, revision: 2, payment_status: "checking", deposit_minor: 85000, cash: { ...held, state: "void" }, refunds: [{ amount_minor: 85000, status: "due", includes_delivery_fee: false }] } }));
+    await route.fulfill({ json: {} });
+  });
+  await page.getByRole("checkbox").check();
+  const cancel = { name: locale === "vi" ? "Hủy toàn bộ hàng nhận tại cửa hàng" : "Cancel all goods for pickup" };
+  await page.getByRole("button", cancel).click();
+  await page.getByRole("alertdialog").getByRole("button", cancel).click();
+  await expect(page.locator(".notice[data-tone=success]")).toContainText(locale === "vi" ? "Xem mục Hoàn tiền" : "Check Refunds");
+  await expect(page.getByText(locale === "vi" ? "Bạn được hoàn 85.000 ₫" : "You get ₫85,000 back")).toBeVisible();
 });
 
 for (const locale of locales) test(`a cancelled parcel has no expected date in ${locale}`, async ({ page }) => {
@@ -270,4 +375,54 @@ for (const locale of locales) test(`cancelling an unpaid cash order promises no 
   await page.getByRole("button", cancel).click();
   await page.getByRole("alertdialog").getByRole("button", cancel).click();
   await expect(page.locator(".notice[data-tone=success]")).toHaveText(locale === "vi" ? "Đã ghi nhận hủy hàng. Bạn không phải trả tiền." : "Cancellation recorded. You have nothing to pay.");
+});
+
+for (const locale of locales) test(`only a signed-in customer gets the way back to the order list in ${locale}`, async ({ page }) => {
+  let status = 200;
+  await page.route("**/api/me", (route) => route.fulfill({ status, json: { email: "buyer@example.test", role: "customer" } }));
+  const link = page.getByRole("link", { name: locale === "vi" ? "Xem đơn hàng của bạn" : "View your orders" });
+  await open(page, locale, `/orders/${id}`, customerOrder);
+  for (const path of [`/orders/${id}`, `/orders/${id}/result`]) {
+    status = 200;
+    await page.goto(path);
+    await expect(link).toHaveAttribute("href", "/account");
+    status = 401;
+    const answered = page.waitForResponse("**/api/me");
+    await page.reload();
+    await answered;
+    await expect(page.getByText(id, { exact: false })).toBeVisible();
+    await expect(link).toHaveCount(0);
+    await expect(page.getByRole("button", { name: locale === "vi" ? "Xong trên máy này" : "Done on this computer" })).toHaveCount(path.endsWith("result") ? 0 : 1);
+  }
+});
+
+for (const locale of locales) test(`a home delivery names its address and phone on both order pages in ${locale}`, async ({ page }) => {
+  const delivery = { address: "12 Lê Lợi, Phường Sài Gòn, Thành phố Hồ Chí Minh", phone: "0900 000 000" };
+  const to = `${locale === "vi" ? "Giao đến" : "Deliver to"}: ${delivery.address} · `;
+  await open(page, locale, `/orders/${id}`, { ...customerOrder, delivery });
+  await expect(page.getByText(`${to}${delivery.phone}`)).toBeVisible();
+  await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, delivery });
+  await expect(page.getByText(`${to}${locale === "vi" ? "Điện thoại" : "Phone"}: ${delivery.phone}`)).toBeVisible();
+});
+
+for (const locale of locales) test(`the headline says what became of a delivery that failed in ${locale}`, async ({ page }) => {
+  const vi = locale === "vi";
+  const parcel = { id: "parcel", store_id: 1, promised_on: "2026-12-24", tracking: null, cash_delivery_attempts: 1 };
+  const cash = { method: "cash_delivery", state: "void", amount_minor: 850000, currency: "VND" };
+  const missed = vi ? "Lần giao đầu không gặp bạn." : "We missed you on the first visit.";
+  const ended = vi ? "Đã hủy. Không giao được hàng nên chúng tôi sẽ không giao lại." : "Cancelled. The parcel could not be delivered and we will not send it again.";
+  const headline = page.locator("p[role=status]").first();
+  await page.route("**/trips", (route) => route.fulfill({ json: { deliveries: [] } }));
+  await open(page, locale, `/orders/${id}`, { ...customerOrder, payment_status: "paid", shipments: [{ ...parcel, status: "shipped" }] });
+  await expect(headline).toContainText(missed);
+  for (const paid of [{ payment_status: "paid" }, { cash }]) {
+    await open(page, locale, `/orders/${id}`, { ...customerOrder, ...paid, cancelled: true, shipments: [{ ...parcel, status: "returning" }] });
+    await expect(headline).toHaveText(ended);
+  }
+  // Back at the store: the list says where it is, the headline still says why.
+  await open(page, locale, `/orders/${id}`, { ...customerOrder, payment_status: "paid", cancelled: true, shipments: [{ ...parcel, status: "returned" }] });
+  await expect(headline).toHaveText(ended);
+  // Of two parcels only the list says which one it was.
+  await open(page, locale, `/orders/${id}`, { ...customerOrder, payment_status: "paid", shipments: [{ ...parcel, status: "returning" }, { ...parcel, id: "other", status: "delivered" }] });
+  await expect(headline).not.toContainText(vi ? "Không giao được" : "could not be delivered");
 });

@@ -32,7 +32,7 @@ for (const locale of ["vi", "en"]) {
     let sent: { lines: unknown[] } | undefined;
     await page.route(`**/api/admin/bookings/${visit.id}/*`, (route) => {
       if (route.request().method() === "POST") sent = route.request().postDataJSON();
-      return route.fulfill({ status: 404, json: { detail: { code: "repair_quote_not_found" } } });
+      return route.fulfill({ json: null });
     });
     await page.goto("/admin/workshop/assessments");
     await page.getByRole("button", { name: /0a1b2c3d|0901234567/ }).click();
@@ -67,7 +67,7 @@ for (const locale of ["vi", "en"]) {
     let sent: { lines: unknown[] } | undefined;
     await page.route(`**/api/admin/bookings/${visit.id}/*`, (route) => {
       if (route.request().method() === "POST") sent = route.request().postDataJSON();
-      return route.fulfill({ status: 404, json: { detail: { code: "repair_quote_not_found" } } });
+      return route.fulfill({ json: null });
     });
     await page.goto("/admin/workshop/assessments");
     await page.getByRole("button", { name: /0a1b2c3d|0901234567/ }).click();
@@ -88,7 +88,7 @@ for (const locale of ["vi", "en"]) {
     const part = (at: number) => ({ variant_id: at, sku: `CHAIN-${at}`, name: "Chain", options: {}, lot: "L7", available: 3, fit_evidence_id: null, fits: null });
     await desk(page, locale, { "/api/admin/workshop/assessments": [visit] });
     await page.route("**/api/admin/repair-parts/**", (route) => route.fulfill({ json: Array.from({ length: new URL(route.request().url()).searchParams.get("q") ? 19 : 20 }, (_, at) => part(at + 1)) }));
-    await page.route(`**/api/admin/bookings/${visit.id}/*`, (route) => route.fulfill({ status: 404, json: { detail: { code: "repair_quote_not_found" } } }));
+    await page.route(`**/api/admin/bookings/${visit.id}/*`, (route) => route.fulfill({ json: null }));
     await page.goto("/admin/workshop/assessments");
     await page.getByRole("button", { name: /0a1b2c3d|0901234567/ }).click();
     await page.getByRole("button", { name: vi ? "Thêm phụ tùng" : "Add part" }).click();

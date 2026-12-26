@@ -272,11 +272,13 @@ def test_warranty_words_go_and_the_claim_and_frame_stay(shop: Shop) -> None:
     kept, serial = warranty_life(shop, other), warranty_life(shop, person)
     assert {"warranty_requests", "order_history"} <= traces(person.mark)
     theirs = warranty_rows(other)
+    assert photos(person) == photos(other) == 3
 
     requested(person.client)
     assert confirm(shop.admin, person) == (204, None)
 
     assert traces(person.mark) == set()
+    assert (photos(person), photos(other)) == (0, 3)
     # The brand and the books still see which bike was claimed and how it ended.
     assert warranty_rows(person) == (
         [("refused", "[deleted]", "[deleted]")],
@@ -718,6 +720,12 @@ def test_staff_words_on_a_cash_order_go_and_the_amounts_stay(shop: Shop) -> None
             rows = [db.get_one(Payment, order) for order in orders]
             return [(row.expected_minor, row.state) for row in rows]
 
+    def logged(orders: list[UUID]) -> set[str | None]:
+        """The reasons that the change log shows for these orders."""
+        page = shop.admin.get("/api/admin/audit?limit=100").json()["entries"]
+        names = set(map(str, orders))
+        return {entry["reason"] for entry in page if entry["order_id"] in names}
+
     kept, paid = missed_then_paid(other), missed_then_paid(person)
     theirs, mine = (
         [refused_at_counter(buyer), refused_at_door_then_returned(buyer)]
@@ -732,11 +740,21 @@ def test_staff_words_on_a_cash_order_go_and_the_amounts_stay(shop: Shop) -> None
     missed = {"store_id": shop.stores[0], "reason": f"Nobody home, call {other.mark}"}
     assert history(kept[0], "cash:absent") == [(shop.staff_id, missed)]
     assert "order_history" in traces(person.mark)
+    # The log looks the words up and keeps no copy that a deletion could not reach.
+    assert "admin_audit_events" not in traces(person.mark)
+    told = {
+        None,
+        f"Nobody home, call {person.mark}",
+        f"Refused by {person.mark}",
+        f"Back from {person.mark}",
+    }
+    assert logged([paid[0], *mine]) == told
 
     requested(person.client)
     assert confirm(shop.admin, person) == (204, None)
 
     assert traces(person.mark) == set()
+    assert logged([paid[0], *mine]) == {None, "[deleted]"}
     assert history(paid[0], "cash:absent") == [
         (shop.staff_id, {**missed, "reason": "[deleted]"})
     ]

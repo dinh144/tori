@@ -7,7 +7,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy import ColumnElement, Select, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import audit_change, product_names
 from tori.auth import count_attempt, half_hour, require_origin
 from tori.checkout import lock_login_user
 from tori.db import Database
@@ -375,15 +375,26 @@ def moderate(
                 review.sample_shown = not data.hidden
             else:
                 review.hidden = data.hidden
-            audit_change(db, actor.id, "review.moderate", subject_id=review_id)
-            db.add(
-                ReviewChange(
-                    review_id=review_id,
-                    actor_id=actor.id,
-                    hidden=data.hidden,
-                    reason=removed
-                    if account_deleted(db, review.author_id)
-                    else data.reason,
-                )
+            change = ReviewChange(
+                review_id=review_id,
+                actor_id=actor.id,
+                hidden=data.hidden,
+                reason=removed
+                if account_deleted(db, review.author_id)
+                else data.reason,
+            )
+            db.add(change)
+            db.flush()
+            line = db.get_one(OrderLine, review.line_id)
+            audit_change(
+                db,
+                actor.id,
+                "review.moderate",
+                subject_id=review_id,
+                target=product_names(
+                    db, db.get_one(Variant, line.variant_id).product_id
+                ),
+                changes={"hidden": [not data.hidden, data.hidden]},
+                reason_ref=f"review:{change.id}",
             )
     return Response(status_code=204)

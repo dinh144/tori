@@ -212,9 +212,9 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
 
   return <>
     {(aftercare.cancel_pickup || eligibleShipments.length > 0) && <>
-      <h2>{text.cancel}</h2>
-      <p>{text.cancelTerms}</p>
-      <div className="checkout-fields">
+      <h2 className="no-print">{text.cancel}</h2>
+      <p className="no-print">{text.cancelTerms}</p>
+      <div className="checkout-fields no-print">
         <fieldset className="checkout-fields" disabled={disabled}>
           {eligibleShipments.map((shipment) => <label key={shipment.id}>
             <input type="checkbox" checked={selectedShipments.includes(shipment.id)} onChange={(event) => {
@@ -231,9 +231,9 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
       </div>
     </>}
     {aftercare.return_units.length > 0 && <>
-      <h2>{text.returns}</h2>
-      <p>{text.terms}</p>
-      <form className="checkout-fields" onSubmit={(event) => {
+      <h2 className="no-print">{text.returns}</h2>
+      <p className="no-print">{text.terms}</p>
+      <form className="checkout-fields no-print" onSubmit={(event) => {
         event.preventDefault();
         if (!disabled && issue && selectedUnits.length && selectedUnits.length <= 100 && reason.trim() && !photoProblem && !targetMissing) void sendReturn();
       }}>
@@ -272,7 +272,7 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
         <Button type="submit" disabled={disabled || !issue || !selectedUnits.length || selectedUnits.length > 100 || !reason.trim() || photoProblem || targetMissing}>{text.send}</Button>
       </form>
     </>}
-    {notice && <p role={successes.includes(notice) ? "status" : "alert"} className="notice" data-tone={successes.includes(notice) ? "success" : undefined}>{text[notice === "cancelled" && order.cash?.state === "void" ? "cancelledUnpaid" : notice]}</p>}
+    {notice && <p role={successes.includes(notice) ? "status" : "alert"} className="notice" data-tone={successes.includes(notice) ? "success" : undefined}>{text[notice === "cancelled" && order.cash?.state === "void" && !order.cash.deposit_minor ? "cancelledUnpaid" : notice]}</p>}
     {attempt && <WaitButton type="button" busy={busy} onClick={() => void submit(attempt)}>{text.retry}</WaitButton>}
     {aftercare.return_claims.length > 0 && <><h2>{text.claims}</h2><ul>{aftercare.return_claims.map((claim) => <li key={claim.id}>
       {unitLabel(claim.unit_id, !claim.exchange)} · {text.statuses[claim.status as keyof typeof text.statuses] ?? claim.status} · {time(claim.requested_at)}

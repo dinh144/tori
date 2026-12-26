@@ -107,6 +107,30 @@ for (const locale of ["vi", "en"] as const) test(`with cards off a guest is aske
   expect((await (await page.request.get("/api/cart")).json()).lines).toHaveLength(1);
 });
 
+for (const locale of ["vi", "en"] as const) test(`the card button is back once the shop takes cards again in ${locale}`, async ({ page, isMobile }) => {
+  const vi = locale === "vi";
+  await signIn(page, `cash-${isMobile ? "phone" : "desktop"}@example.test`);
+  let card = false;
+  await page.route("**/api/checkout/payment-methods", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), card } });
+  });
+  await page.route("**/api/orders", (route) => route.fulfill({ status: 409, json: { detail: { code: "cash_phone_limit" } } }));
+  await review(page);
+  await expect(page.getByText("Cửa hàng hiện chưa nhận thẻ.")).toBeVisible();
+  await page.getByRole("radio", { name: /Trả tiền mặt tại quầy/ }).click();
+  card = true;
+  // The refused cash order asks the shop again how it can be paid.
+  await page.getByRole("button", { name: "Đặt hàng, trả tiền khi nhận" }).click();
+  const byCard = page.getByRole("radio", { name: /^(Trả bằng thẻ ngay bây giờ|Pay by card now)$/ });
+  await byCard.click();
+  await expect(byCard).toBeChecked();
+  // The test database has no dollar rate, so the order itself is made in dong.
+  if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  await expect(page.getByRole("button", { name: vi ? "Quay lại" : "Back", exact: true })).toBeVisible();
+  await expect(page.getByText(vi ? "Cửa hàng hiện chưa nhận thẻ." : "The shop does not take cards at the moment.")).toHaveCount(0);
+});
+
 test("a guest reads why cash is not offered", async ({ page }) => {
   await page.goto("/");
   await review(page);
@@ -231,7 +255,7 @@ test("the desk takes the cash of a pickup once, and only at its own store", asyn
   await staff.goto(`/admin/orders/${id}`);
   const panel = staff.getByRole("region", { name: "Tiền mặt" });
   const amount = (await panel.getByText(/Chưa thanh toán · Cần thu/).textContent())!.match(/[\d.]+\s₫/)![0];
-  const take = panel.getByRole("button", { name: `Đã thu ${amount}` });
+  const take = panel.getByRole("button", { name: `Thu ${amount} tiền mặt` });
   const sent: string[] = [];
   await staff.route("**/cash/pickup", async (route) => {
     sent.push(route.request().headers()["idempotency-key"]);
@@ -286,7 +310,7 @@ test("a delivered cash order is paid at the door", async ({ page, browser, isMob
   await missed.getByRole("button", { name: "Không gặp khách" }).click();
   await expect(staff.getByText(/Còn giao thêm một lần nữa/)).toBeVisible();
   await accessible(staff, "desk-cash-missed");
-  await panel.getByRole("button", { name: /^Đã thu/ }).click();
+  await panel.getByRole("button", { name: /^Thu / }).click();
   const question = staff.getByRole("alertdialog", { name: /Đã nhận đủ .* tiền mặt\?/ });
   await expect(question).toContainText("kiện hàng được ghi là đã giao");
   await question.getByRole("button", { name: /^Đã thu/ }).click();
@@ -342,7 +366,7 @@ test("a simulated ride of a cash order ends with the cash at the door", async ({
   await expect(deskRide.getByText("Lần giao thứ 2")).toBeVisible();
   await toTheDoor();
 
-  await panel.getByRole("button", { name: `Đã thu ${amount}` }).click();
+  await panel.getByRole("button", { name: `Thu ${amount} tiền mặt` }).click();
   await staff.getByRole("alertdialog").getByRole("button", { name: `Đã thu ${amount}` }).click();
   await expect(panel.getByText(`Đã thu ${amount} tiền mặt.`)).toBeFocused();
   await expect(deskRide.getByText(/Cần thu/)).toHaveCount(0);
@@ -433,7 +457,7 @@ for (const locale of ["vi", "en"] as const) {
     for (const [status, code] of [[409, "cash_deadline_passed"], [409, "cash_amount_mismatch"], [409, "pickup_not_ready"], [409, "cash_method_mismatch"], [409, "goods_needed_by_booking"],
       [409, "fit_withdrawal_unresolved"], [409, "idempotency_conflict"], [404, "fulfilment_not_found"], [401, "session_required"], [503, "database_unavailable"]] as const) {
       answer = { status, code };
-      await panel.getByRole("button", { name: vi ? `Đã thu ${amount}` : `Received ${amount}` }).click();
+      await panel.getByRole("button", { name: vi ? `Thu ${amount} tiền mặt` : `Collect ${amount} in cash` }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: vi ? /^Đã thu/ : /^Received/ }).click();
       const alert = panel.getByRole("alert");
       await expect(alert).toBeFocused();

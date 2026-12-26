@@ -5,6 +5,8 @@ import { getGear, getGearDetail } from "./api";
 import type { Display, GearDetail, GearKind } from "./api";
 import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
+import { RecentlyViewed, SimilarProducts } from "./product-extras";
+import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { PageFailed } from "./lazy-page";
 import { gearEntries } from "./shop-menu";
@@ -67,6 +69,13 @@ export function GearPage({ locale, currency }: Display) {
   }, [key, slug, locale]);
 
   const product = result?.key === key ? result.product : undefined;
+  const readyProduct = typeof product === "object" && product.kind !== "bike" ? product : undefined;
+  useEffect(() => {
+    if (!readyProduct) return;
+    const defaultVariant = firstVariant(readyProduct);
+    const { media } = finishPhotos(readyProduct, defaultVariant?.finish, defaultVariant?.media);
+    recordRecentlyViewed(toViewedProduct(readyProduct, readyProduct.kind, locale, media?.poster_path ?? readyProduct.photos?.[0]?.url ?? null));
+  }, [readyProduct, locale]);
   usePageTitle(typeof product === "object" ? product.name : product === "missing" ? text.missing : undefined);
   if (product === undefined) return <ProductShape locale={locale} />;
   if (product === "error") return <PageFailed locale={locale} />;
@@ -76,13 +85,17 @@ export function GearPage({ locale, currency }: Display) {
     || firstVariant(product);
   const { media, shown } = finishPhotos(product, variant?.finish, variant?.media);
   const [path, name] = product.kind === "part" || product.kind === "tool" ? gearEntries[1] : gearEntries[0];
+  const outOfStock = !variant || variant.available < 1;
+  const allOutOfStock = product.variants.every((item) => item.available < 1);
   return <>
     <article className="product">
       <ProductStage product={product} variant={variant} choose={(sku) => setSelection({ slug, sku })} shown={shown} gear worn={product.kind === "wear"} locale={locale} currency={currency}
         back={<Link className="back-link" to={`/${path}?kind=${product.kind}`}>← {names[product.kind][locale]}<span className="sr-only">, {name[locale]}</span></Link>}
-        photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} name={product.name} locale={locale} gear stand={stand} />} />
+        photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} video={product.video} name={product.name} locale={locale} gear stand={stand} />} />
+      <SimilarProducts slug={product.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
       <ProductFacts product={product} gear locale={locale} />
       <ProductWarranty slug={product.slug} locale={locale} />
+      <RecentlyViewed locale={locale} excludeSlug={product.slug} />
     </article>
     <ProductQuestions locale={locale} slug={product.slug} />
     <ProductReviews key={slug} slug={slug} locale={locale} />

@@ -98,7 +98,8 @@ if [[ $1 == --rollback ]]; then
     # before after-sale services would delete trade-in photos after a day and keep the
     # credit tied to closed orders. One from before deposits would hand the goods over
     # without the rest of the price, and could not book a deposit that is still unpaid:
-    # the customer would be charged without an order or a refund.
+    # the customer would be charged without an order or a refund. One from before
+    # warranty photos would delete them after a day, as photos never sent.
     guards=(
         f_return_exchange 'size exchanges' \
         "SELECT EXISTS (SELECT FROM return_claims WHERE exchange_lot IS NOT NULL OR status = 'exchanged')"
@@ -108,6 +109,8 @@ if [[ $1 == --rollback ]]; then
         "SELECT EXISTS (SELECT FROM trade_ins)"
         f_deposit 'open deposit orders' \
         "SELECT EXISTS (SELECT FROM payments JOIN orders ON orders.id = order_id WHERE payments.state = 'deposit_paid' OR (method = 'card' AND expected_minor <> total_minor AND orders.state IN ('pending', 'checking')))"
+        f_warranty_photos 'warranty photos' \
+        "SELECT EXISTS (SELECT FROM return_photos WHERE warranty_id IS NOT NULL)"
     )
     for (( i = 0; i < ${#guards[@]}; i += 3 )); do
         marker=backend/migrations/versions/${guards[i]}.py

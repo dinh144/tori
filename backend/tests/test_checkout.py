@@ -5,7 +5,7 @@ import json
 import os
 import secrets
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -26,7 +26,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from httpx2 import Client
 from httpx2 import Response as HTTPResponse
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import ColumnElement, delete, func, select, text, update
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -63,6 +63,7 @@ from tori.models import (
     EventInbox,
     ExchangeRate,
     FitNotice,
+    GuestSession,
     HandoverEvent,
     HardwareFitEvidence,
     Hold,
@@ -97,6 +98,7 @@ from tori.models import (
     Variant,
     WorkshopDay,
 )
+from tori.models import Session as LoginSession
 from tori.order_access import grant_cookie, lock_photo_limit
 from tori.orders import close_without_capture, decide_capture, expire_due
 from tori.payments import (
@@ -3597,6 +3599,257 @@ def test_sign_out_ends_guest_rights_and_new_link_ends_old_grants(
         assert second.get(order_path).status_code == 200
 
 
+@pytest.mark.parametrize("session", ["live", "expired", "unknown", "none"])
+def test_guest_access_ends_with_the_signed_in_time(
+    checkout_data: tuple[TestClient, str, list[int]], session: str
+) -> None:
+    buyer, _, _ = checkout_data
+    emails = [f"{uuid4().hex}@example.test" for _ in range(2)]
+    engine = database_engine()
+    start_guest(buyer)
+    token = buyer.cookies.get(guest_cookie)
+    assert token
+    row = select(GuestSession).where(GuestSession.token_hash == token_hash(token))
+    with Session(engine) as db, db.begin():
+        for email in emails:
+            db.add(User(email=email, password_hash=passwords.hash("member password")))
+        # As a booked assessment does.
+        db.scalars(row).one().expires_at += timedelta(days=60)
+
+    def sign_in(email: str) -> None:
+        answer = buyer.post(
+            "/api/auth/login",
+            headers=headers,
+            json={"email": email, "password": "member password"},
+        )
+        assert answer.status_code == 200, answer.text
+
+    def its_sessions() -> ColumnElement[bool]:
+        user = select(User.id).where(User.email == emails[0]).scalar_subquery()
+        return LoginSession.user_id == user
+
+    if session != "none":
+        sign_in(emails[0])
+        with Session(engine) as db, db.begin():
+            until = db.scalars(select(LoginSession.expires_at).where(its_sessions()))
+            assert db.scalars(row).one().expires_at == until.one()
+            if session == "expired":
+                past = database_time(db) - timedelta(minutes=1)
+                db.execute(
+                    update(LoginSession).where(its_sessions()).values(expires_at=past)
+                )
+            elif session == "unknown":
+                db.execute(delete(LoginSession).where(its_sessions()))
+    sign_in(emails[1])
+    with Session(engine) as db:
+        kept = db.scalars(row).one_or_none()
+        assert (kept is not None) == (session in ("live", "none"))
+
+
+def guest_order_by_mail(
+    client: TestClient, sku: str, store_id: int
+) -> tuple[str, Callable[[], None]]:
+    """A guest's order, and a call that opens a new mailed link to it."""
+    data = pay_request(
+        client,
+        sku,
+        1,
+        discount_codes=[add_code(sku)],
+        pickup_store_id=store_id,
+        pickup_slot_id=pickup_slot(store_id),
+    )
+    email = f"{uuid4().hex}@example.test"
+    data["email"] = email
+    placed = client.post(
+        "/api/orders", headers={**headers, "Idempotency-Key": uuid4().hex}, json=data
+    )
+    assert placed.status_code == 201, placed.text
+    order_id = placed.json()["order_id"]
+
+    def open_link() -> None:
+        with Session(database_engine()) as db, db.begin():
+            # The limit of mails per inbox is not under test here.
+            db.execute(delete(LoginLimit).where(LoginLimit.client.like("mail:%")))
+        request = {"email": email, "order_id": order_id}
+        sent = client.post("/api/order-access", headers=headers, json=request)
+        assert sent.status_code == 202
+        mail = FakeMailtrap()
+        while deliver_mail(database_engine(), mail):
+            pass
+        (link,) = [
+            item.link
+            for item in mail.messages
+            if item.purpose == "access" and item.recipient == email
+        ]
+        token = parse_qs(urlsplit(link).fragment)["token"][0]
+        opened = client.post(
+            "/api/order-access/redeem", headers=headers, json={"token": token}
+        )
+        assert opened.json() == {"order_id": order_id}
+
+    return f"/api/orders/{order_id}", open_link
+
+
+def member_login() -> dict[str, str]:
+    email = f"{uuid4().hex}@example.test"
+    with Session(database_engine()) as db, db.begin():
+        db.add(User(email=email, password_hash=passwords.hash("member password")))
+    return {"email": email, "password": "member password"}
+
+
+def end_sessions(email: str) -> None:
+    """As ending them from another device does."""
+    with Session(database_engine()) as db, db.begin():
+        user = select(User.id).where(User.email == email).scalar_subquery()
+        db.execute(delete(LoginSession).where(LoginSession.user_id == user))
+
+
+def test_a_link_opened_after_the_session_ended_outlives_the_next_sign_in(
+    checkout_data: tuple[TestClient, str, list[int]], full_cap: None
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_path, open_link = guest_order_by_mail(buyer, sku, stores[0])
+    member = member_login()
+
+    def sign_in() -> None:
+        answer = buyer.post("/api/auth/login", headers=headers, json=member)
+        assert answer.status_code == 200, answer.text
+
+    open_link()
+    guest = buyer.cookies.get(guest_cookie)
+    sign_in()
+    end_sessions(member["email"])
+    assert buyer.get(order_path).status_code == 401
+    open_link()
+    assert buyer.get(order_path).status_code == 200
+    # What the browser held before the end is over; only the new link counts.
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as replay:
+        stale = replay.get(order_path, headers={"Cookie": f"{guest_cookie}={guest}"})
+        assert stale.status_code in (401, 404)
+    sign_in()
+    assert buyer.get(order_path).status_code == 200
+    # A link opened before the end still ends with it.
+    end_sessions(member["email"])
+    sign_in()
+    assert buyer.get(order_path).status_code == 404
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_a_link_opened_near_the_end_of_a_sign_in_ends_with_it(
+    checkout_data: tuple[TestClient, str, list[int]], full_cap: None, replaced: bool
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_path, open_link = guest_order_by_mail(buyer, sku, stores[0])
+    order_id = UUID(order_path.rpartition("/")[2])
+    grant = select(OrderAccessGrant).where(OrderAccessGrant.order_id == order_id)
+    member = member_login()
+    login = "/api/auth/login"
+    assert buyer.post(login, headers=headers, json=member).is_success
+    if replaced:
+        # A sign-in was sent again, and this browser never got the answer.
+        held = "; ".join(f"{name}={value}" for name, value in buyer.cookies.items())
+        with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as lost:
+            sent = lost.post(login, headers={**headers, "Cookie": held}, json=member)
+            assert sent.is_success
+    user = select(User.id).where(User.email == member["email"]).scalar_subquery()
+    with Session(database_engine()) as db, db.begin():
+        ends = database_time(db) + timedelta(minutes=10)
+        db.execute(
+            update(LoginSession)
+            .where(LoginSession.user_id == user)
+            .values(expires_at=ends)
+        )
+    open_link()
+    with Session(database_engine()) as db:
+        assert db.scalars(grant).one().expires_at == ends
+    # An earlier session leaves the usual time to a link opened after it.
+    assert buyer.post("/api/logout", headers=headers).status_code == 204
+    open_link()
+    with Session(database_engine()) as db:
+        assert db.scalars(grant).one().expires_at > ends + timedelta(minutes=60)
+    assert buyer.get(order_path).status_code == 200
+
+
+@pytest.mark.parametrize("newer", ["live", "ended"])
+def test_a_repeated_sign_in_keeps_the_guest_order(
+    checkout_data: tuple[TestClient, str, list[int]], full_cap: None, newer: str
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_path, _ = guest_order_by_mail(buyer, sku, stores[0])
+    member = member_login()
+    login = "/api/auth/login"
+    assert buyer.post(login, headers=headers, json=member).is_success
+    held = "; ".join(f"{name}={value}" for name, value in buyer.cookies.items())
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as lost:
+        # The server answers twice, and the buyer's browser gets neither answer.
+        for _ in range(2):
+            sent = lost.post(login, headers={**headers, "Cookie": held}, json=member)
+            assert sent.is_success
+            lost.cookies.clear()
+    assert buyer.get(order_path).status_code == 401
+    if newer == "ended":
+        end_sessions(member["email"])
+    assert buyer.post(login, headers=headers, json=member).is_success
+    kept = buyer.get(order_path).status_code
+    assert kept == (200 if newer == "live" else 404)
+
+
+def test_photos_of_a_guest_order_end_with_the_session(
+    checkout_data: tuple[TestClient, str, list[int]],
+    full_cap: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_PRODUCT_PHOTO_DIR", str(tmp_path))
+    with Session(database_engine()) as db, db.begin():
+        product_id = db.scalars(select(Product.id).where(Product.slug == sku)).one()
+        shown = ProductPhoto(
+            product_id=product_id, position=0, alt_vi="Ảnh", alt_en="Photo"
+        )
+        db.add(shown)
+        db.flush()
+        photo_id = shown.id
+    (tmp_path / f"{photo_id}.jpg").write_bytes(b"fixture")
+    photo = f"/api/catalogue/photos/{photo_id}"
+    order_path, open_link = guest_order_by_mail(buyer, sku, stores[0])
+    open_link()
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(ProductPhoto, photo_id).retired = True
+    member = member_login()
+    login = buyer.post("/api/auth/login", headers=headers, json=member)
+    assert login.status_code == 200, login.text
+    assert buyer.get(photo).status_code == 200
+    end_sessions(member["email"])
+    assert buyer.get(order_path).status_code == 401
+    assert buyer.get(photo).status_code == 404
+
+
+def test_a_new_password_keeps_the_guest_of_this_browser(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, _, _ = checkout_data
+    start_guest(buyer)
+    token = buyer.cookies.get(guest_cookie)
+    assert token
+    email = f"{uuid4().hex}@example.test"
+    with Session(database_engine()) as db, db.begin():
+        db.add(User(email=email, password_hash=passwords.hash("member password")))
+    login = {"email": email, "password": "member password"}
+    assert buyer.post("/api/auth/login", headers=headers, json=login).is_success
+    changed = buyer.post(
+        "/api/me/password",
+        headers=headers,
+        json={"current_password": "member password", "password": "another password"},
+    )
+    assert changed.status_code == 204, changed.text
+    with Session(database_engine()) as db:
+        found = select(GuestSession.id).where(
+            GuestSession.token_hash == token_hash(token)
+        )
+        assert db.scalar(found) is not None
+
+
 def test_fee_only_quote_respects_charge_minimum(
     checkout_data: tuple[TestClient, str, list[int]],
     full_cap: None,
@@ -4350,7 +4603,7 @@ def test_repair_quote_requires_fresh_exact_consent_and_releases_future_work(
             resumed_work.ends_at = resumed_work.starts_at + timedelta(minutes=45)
         report = {**record_work, "version": 5, "minutes_worked": 15}
         duplicate = staff.post(f"{private}/repair-work", headers=headers, json=report)
-        assert duplicate.json()["detail"]["code"] == "repair_work_invalid"
+        assert duplicate.json()["detail"]["code"] == "repair_work_parts_not_held"
         elapsed = staff.post(
             f"{private}/repair-work", headers=headers, json={**report, "used_parts": []}
         )

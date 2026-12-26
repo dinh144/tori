@@ -1,5 +1,4 @@
 import { Support } from "./support";
-import { StaffAudit } from "./staff-audit";
 import { StaffDeletions } from "./staff-deletions";
 import { StaffRefunds } from "./staff-refunds";
 import { StaffReturns } from "./staff-returns";
@@ -21,6 +20,7 @@ import { lazyPage, PageBoundary } from "./lazy-page";
 import { AdminRewards } from "./admin-rewards";
 import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
+import { clearRecentlyViewed } from "./recently-viewed";
 import { StaffOrder, StaffOrders } from "./staff-orders";
 import { AllReviews, ReviewDesk } from "./review-desk";
 import { StaffCategories, type Category } from "./staff-categories";
@@ -35,7 +35,7 @@ import { AdminDiscounts } from "./admin-discounts";
 import { AdminServices } from "./admin-services";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { day } from "./warranty";
-import { AssessmentDesk } from "./workshop";
+import { workRefused } from "./staff-repair";
 import { TradeInDesk } from "./trade-in";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
 import { Loading, NavCount, Nothing, Rows, WaitButton } from "./states";
@@ -44,6 +44,8 @@ import { StaffRevenue } from "./staff-revenue";
 import "./staff-desk.css";
 
 // Loaded when opened: every staff page carries the rest of this file.
+const AssessmentDesk = lazyPage(async () => (await import("./workshop")).AssessmentDesk);
+const StaffAudit = lazyPage(async () => (await import("./staff-audit")).StaffAudit);
 const AdminLaunch = lazyPage(async () => (await import("./admin-launch")).AdminLaunch);
 
 type Profile = { email: string; role: string };
@@ -211,12 +213,17 @@ function AssistantSettings({ locale }: { locale: Locale }) {
     ? { model: "AI trả lời", handover: "Chuyển nhân viên", fallback: "Dự phòng", stopped: "Khách dừng" }
     : { model: "AI answer", handover: "Sent to staff", fallback: "Fallback", stopped: "Visitor stopped" };
 
+  const capText = (name: string, value?: number | null) => `${name}: ${value == null ? vi ? "không giới hạn" : "no cap" : `US$${decimal(value / 1e9, 2)}`}`;
+  const [saved, setSaved] = useState<Partial<AssistantSetting>>();
+
   async function save(change: Partial<AssistantSetting>) {
     if (saving) return;
     setSaving(true);
     setFailed(false);
+    setSaved(undefined);
     try {
       setData(await request("/admin/assistant", { method: "PATCH", body: JSON.stringify(change) }));
+      setSaved(change);
     } catch {
       setFailed(true);
     } finally {
@@ -243,6 +250,7 @@ function AssistantSettings({ locale }: { locale: Locale }) {
           <Input name="monthly" type="number" min="0" max="100" step="0.01" defaultValue={data.monthly_nanodollars === null ? "" : data.monthly_nanodollars / 1e9} /></label>
         <small className="mb-2 block">{vi ? "Để trống là không giới hạn." : "Leave empty for no cap."}</small>
         <WaitButton type="submit" busy={saving}>{vi ? "Lưu mức chi" : "Save caps"}</WaitButton>
+        {saved && "monthly_nanodollars" in saved && <p role="status">{vi ? "Đã lưu mức chi." : "Caps saved."} {capText(vi ? "Mỗi ngày" : "Per day", saved.daily_nanodollars)}, {capText(vi ? "mỗi tháng" : "per month", saved.monthly_nanodollars)}.</p>}
       </form>
     </>}
     {!data && !error && <Loading locale={locale} />}
@@ -316,6 +324,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
     try {
       await request("/logout", { method: "POST" });
       clearDraft();
+      clearRecentlyViewed();
       forget(false);
       setProfile(null);
     } catch {
@@ -379,7 +388,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/launch" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/launch"><AdminLaunch locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/rewards" element={profile.role === "admin" ? <AdminRewards locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/csv" element={<AdminCsv locale={locale} canImport={profile.role === "admin"} />} />
-          <Route path="/admin/workshop/assessments" element={<AssessmentDesk locale={locale} />} />
+          <Route path="/admin/workshop/assessments" element={<PageBoundary locale={locale} path="/admin/workshop/assessments"><AssessmentDesk locale={locale} refused={workRefused} /></PageBoundary>} />
           <Route path="/admin/trade-ins" element={<TradeInDesk locale={locale} admin={profile.role === "admin"} />} />
           <Route path="/admin/support" element={<Support locale={locale} />} />
           <Route path="*" element={<Navigate to="/admin/products" replace />} />

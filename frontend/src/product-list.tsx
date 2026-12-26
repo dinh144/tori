@@ -10,6 +10,7 @@ import { BrandLogo } from "./brand-logo";
 import { useChat } from "./chat";
 import { bikeCutout, cutouts } from "./cutouts";
 import { ProductPhoto } from "./media";
+import { RecentlyViewed } from "./product-extras";
 import { dongBound, RateCredit, usdCents } from "./rate-credit";
 import { readPrice } from "./typed-numbers";
 import { pathTitle } from "./page-title";
@@ -164,6 +165,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   };
   // The text as typed ("30tr") stays in its field for as long as the filter is the one it gave.
   const [drafts, setDrafts] = useState<Record<string, { text: string; value: string; unit: string; wrong?: boolean }>>({});
+  const live = (name: string, value: string) => drafts[name]?.value === value && drafts[name].unit === unit ? drafts[name] : undefined;
   const active: [string, string][] = [
     ...(q ? [["q", `${copy.search} “${q}”`] as [string, string]] : []),
     ...(group ? [[groupBy, groups.find((item) => item.key === group)!.name] as [string, string]] : []),
@@ -201,7 +203,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     <fieldset className="filter-price">
       <legend>{`${copy.price} (${unit})`}</legend>
       {([["min_price_vnd", copy.above, copy.from, min, "from"], ["max_price_vnd", copy.below, copy.to, max, "to"]] as const).map(([name, short, label, value, side]) => {
-        const draft = drafts[name]?.value === value && drafts[name].unit === unit ? drafts[name] : undefined;
+        const draft = live(name, value);
         const change = (text: string, value: string, wrong = false) => {
           setDrafts({ ...drafts, [name]: { text, value, unit, wrong } });
           set({ [name]: value });
@@ -213,7 +215,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
           onChange={(event) => change(event.target.value, typed(event.target.value, side) ?? value)}
           onBlur={leave} onKeyDown={(event) => { if (event.key === "Enter") leave(); }} /></label>;
       })}
-      {Object.values(drafts).some(({ wrong }) => wrong) && <p id={`${where}-unread`} role="alert">{copy.unread}</p>}
+      {(live("min_price_vnd", min)?.wrong || live("max_price_vnd", max)?.wrong) && <p id={`${where}-unread`} role="alert">{copy.unread}</p>}
       {swapped && <p id={`${where}-swapped`} role="alert">{copy.swapped}</p>}
     </fieldset>
     <label><input type="checkbox" checked={inStock} onChange={(event) => set({ in_stock: event.target.checked ? "true" : "" })} /> {stockLabel}</label>
@@ -298,5 +300,6 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     </ul>}
     {currency === "USD" && <RateCredit locale={locale} rate={items?.[0]?.usd_rate} />}
     {items !== undefined && children}
+    <RecentlyViewed locale={locale} />
   </>;
 }

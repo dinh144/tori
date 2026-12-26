@@ -136,3 +136,40 @@ for (const [locale, names, steps] of [
   await expect(rows.nth(3).getByText(names[1], { exact: true })).toBeVisible();
   for (const row of [3, 5]) for (const step of steps) await expect(rows.nth(row).getByText(step, { exact: true })).toHaveCount(0);
 });
+
+for (const [locale, told, unnamed, older] of [
+  ["vi", "an@example.test đã điều chỉnh tồn kho của Xe A (A-1): số lượng từ 17 thành 15; lô L1. Lý do: Đếm lại", "an@example.test đã đổi giới hạn giảm giá.", "Mục này được ghi khi nhật ký chưa lưu tên và giá trị trước, sau."],
+  ["en", "an@example.test adjusted the stock of Bike A (A-1): quantity from 17 to 15; lot L1. Reason: Đếm lại", "an@example.test changed the discount limit.", "This entry was written without names and without the values before and after."],
+] as const) test(`the change log tells who changed what, from which value to which, and why (${locale})`, async ({ page }, info) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  const entry = { actor_id: "fc9aa5b0-6da9-4daf-8a83-56dace17bf45", actor_email: "an@example.test", occurred_at: "2026-12-22T06:00:00Z", store_id: null, details: null };
+  await page.route((url) => url.pathname === "/api/admin/audit", (route) => route.fulfill({ json: { next_before: null, entries: [
+    { ...entry, id: 3, action: "stock.adjust", subject_id: "4711", target: { vi: "Xe A (A-1)", en: "Bike A (A-1)" }, changes: { on_hand: [17, 15], lot: ["L1"] }, reason: "Đếm lại" },
+    { ...entry, id: 2, action: "order.ready", subject_id: "e0af9251-d199-4575-b2ca-59a20ae39ab2", order_id: "e0af9251-d199-4575-b2ca-59a20ae39ab2", target: null, changes: { state: ["booked", "ready_to_collect"] }, reason: null },
+    { ...entry, id: 1, action: "discount.policy", subject_id: null, target: null, changes: null, reason: null },
+  ] } }));
+  await page.goto("/admin/audit");
+  const rows = page.getByRole("listitem").filter({ hasText: "an@example.test" });
+  await expect(rows.nth(0).getByText(told, { exact: true })).toBeVisible();
+  // Names stand in place of the codes.
+  await expect(rows.nth(0)).not.toContainText("4711");
+  await expect(rows.nth(0)).not.toContainText(older);
+  await expect(rows.nth(1).getByRole("link", { name: "E0AF9251", exact: true })).toBeVisible();
+  await expect(rows.nth(1)).not.toContainText("e0af9251-d199");
+  await expect(rows.nth(2).getByText(unnamed, { exact: true })).toBeVisible();
+  await expect(rows.nth(2).getByText(older, { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+  await painted(page);
+  await page.screenshot({ path: info.outputPath(`audit-words-${locale}.png`), fullPage: true });
+});
+
+test("a clerk who opens the change log is refused and asks for nothing", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+  const asked: string[] = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/admin/audit") asked.push(request.url()); });
+  await page.goto("/admin/audit");
+  await expect(page.getByRole("heading", { level: 1, name: "Bạn không có quyền truy cập" })).toBeVisible();
+  expect(asked).toEqual([]);
+});

@@ -130,9 +130,9 @@ def change_password(
         raise HTTPException(400, detail={"code": "wrong_password"})
     set_password(db, user, data)
     queue_proof(db, "password_changed", user.email.lower(), user_id=user.id)
-    # This session as well: someone may hold a copy of its cookie.
-    db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    db.execute(delete(LoginSession).where(other_sessions(request, user)))
     response = Response(status_code=204)
+    # This replaces this session as well: someone may hold a copy of its cookie.
     issue_session(db, request, response, user, proved=True)
     return response
 

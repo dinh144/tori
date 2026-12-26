@@ -137,6 +137,16 @@ def test_admin_csv_round_trip_stale_batches_and_row_errors(
             post_file(admin, "stock/preview", b"x" * (limit_bytes + 1)).status_code
             == 413
         )
+        assert post_file(admin, "stock/preview", b"sku,on_hand,count\r\n").json()[
+            "errors"
+        ] == [
+            {
+                "row": 1,
+                "code": "invalid_columns",
+                "expected": ["store", "sku", "lot", "on_hand", "revision"],
+                "missing": ["store", "lot", "revision"],
+            }
+        ]
         assert post_file(admin, "weights/preview", b"\xff").json()["errors"] == [
             {"row": 1, "code": "invalid_csv"}
         ]

@@ -4,12 +4,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import and_, case, delete, func, select, text
+from sqlalchemy import and_, case, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from tori.accents import fold, folded
 from tori.account_security import require_recent_sign_in
-from tori.admin_audit import audit_change
+from tori.admin_audit import audit_change, changed, product_names, store_names
 from tori.availability import sellable_quantity, sellable_variant
 from tori.checkout import conflict
 from tori.db import Database
@@ -19,6 +20,8 @@ from tori.models import (
     DeskRoleChange,
     DeskStockMovement,
     Inventory,
+    Order,
+    OrderClaim,
     Payment,
     Product,
     ProductTranslation,
@@ -249,7 +252,7 @@ def change_stock(
         next_count = row.on_hand + data.delta
         if not row.held <= next_count <= most_on_hand:
             raise conflict("stock_outside_bounds")
-        row.on_hand = next_count
+        before, row.on_hand = row.on_hand, next_count
         row.revision += 1
         db.add(
             DeskStockMovement(
@@ -269,6 +272,9 @@ def change_stock(
             "stock.receive" if data.action == "receive" else "stock.adjust",
             subject_id=variant.id,
             store_id=store_id,
+            target=product_names(db, variant.product_id, variant.sku),
+            changes={"on_hand": [before, next_count], "lot": [row.lot]},
+            reason_ref=f"stock:{row.revision}:{row.lot}",
         )
         return stock_view(row, data.sku)
 
@@ -297,16 +303,26 @@ def users(
     response: Response,
     db: Database,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    q: Annotated[str, Query(max_length=320)] = "",
 ) -> list[DeskUser]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         staff_user(request, db, admin_only=True)
-        return [
-            user_view(row)
-            for row in db.scalars(
-                select(User).order_by(User.email, User.id).offset(offset).limit(25)
+        query = select(User).order_by(User.email, User.id).offset(offset).limit(25)
+        if term := q.strip():
+            # An account has no name of its own; its orders hold the customer's.
+            name = folded(Order.snapshot["contact"]["name"].astext)
+            named = select(Order.id).where(name.contains(fold(term), autoescape=True))
+            query = query.where(
+                or_(
+                    User.email.icontains(term, autoescape=True),
+                    named.where(Order.principal == User.id).exists(),
+                    named.join(OrderClaim)
+                    .where(OrderClaim.user_id == User.id)
+                    .exists(),
+                )
             )
-        ]
+        return [user_view(row) for row in db.scalars(query)]
 
 
 class RoleEdit(BaseModel):
@@ -348,20 +364,32 @@ def change_role(
             if actor.password_hash is None:
                 raise conflict("password_not_set")
             require_recent_sign_in(request, db)
-        db.add(
-            DeskRoleChange(
-                user_id=row.id,
-                actor_id=actor.id,
-                previous_role=row.role,
-                previous_store_id=row.store_id,
-                role=data.role,
-                store_id=data.store_id,
-                reason=data.reason,
-            )
+        change = DeskRoleChange(
+            user_id=row.id,
+            actor_id=actor.id,
+            previous_role=row.role,
+            previous_store_id=row.store_id,
+            role=data.role,
+            store_id=data.store_id,
+            reason=data.reason,
         )
+        db.add(change)
+        db.flush()
         row.role, row.store_id = data.role, data.store_id
         audit_change(
-            db, actor.id, "role.change", subject_id=row.id, store_id=row.store_id
+            db,
+            actor.id,
+            "role.change",
+            subject_id=row.id,
+            store_id=row.store_id,
+            changes=changed(
+                {
+                    "role": change.previous_role,
+                    "store": store_names(db, change.previous_store_id),
+                },
+                {"role": row.role, "store": store_names(db, row.store_id)},
+            ),
+            reason_ref=f"role:{change.id}",
         )
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
         return user_view(row)

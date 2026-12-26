@@ -4,7 +4,7 @@ import os
 import secrets
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import AuditField, audit_change, changed, fields
 from tori.assistant import Input
 from tori.auth import current_user, require_origin
 from tori.db import Database, database_engine
@@ -260,6 +260,10 @@ def setting_view(settings: AssistantSetting) -> Setting:
     )
 
 
+def limits(setting: Setting) -> dict[AuditField, Any]:
+    return fields(setting, "enabled", "daily_nanodollars", "monthly_nanodollars")
+
+
 @router.get("")
 def read_setting(request: Request, response: Response, db: Database) -> Setting:
     return setting_view(admin_setting(request, response, db))
@@ -270,10 +274,16 @@ def set_setting(
     data: SettingChange, request: Request, response: Response, db: Database
 ) -> Setting:
     settings = admin_setting(request, response, db, write=True)
+    before = setting_view(settings)
     for name, value in data.model_dump(exclude_unset=True).items():
         setattr(settings, name, value)
     view = setting_view(settings)
-    audit_change(db, current_user(request, response, db).id, "assistant.setting")
+    audit_change(
+        db,
+        current_user(request, response, db).id,
+        "assistant.setting",
+        changes=changed(limits(before), limits(view)),
+    )
     db.commit()
     return view
 

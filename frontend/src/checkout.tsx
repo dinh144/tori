@@ -11,7 +11,8 @@ import { clearDraft, readDraft, savedDraft, writeDraft } from "./checkout-draft"
 import { Button } from "./components/ui/button";
 import { FieldError } from "./components/ui/field";
 import { Input } from "./components/ui/input";
-import { RewardRules, rewardNumber, WaitingPoints, type Wallet } from "./rewards";
+import { rewardNumber } from "./reward-number";
+import { RewardRules, WaitingPoints, type Wallet } from "./rewards";
 import { handoverNote, type TradeIn } from "./trade-in";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { PaymentConfirmation, testMode } from "./payment-confirmation";
@@ -19,6 +20,7 @@ import { cardConfirmation as confirmation } from "./card-confirmation";
 import { PlacePicker } from "./place-picker";
 import { checkoutPolicyLead, policyLinks, policyNavLabel } from "./policy-links";
 import { StepList } from "./step-list";
+import { optionText } from "./variant-choices";
 import type { Province } from "./place-picker";
 import { day } from "./warranty";
 // In this file on purpose: a chunk of its own can be gone after a release, when only the page itself offers a reload.
@@ -365,6 +367,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
       requestKey.current = undefined;
       setFailure({ code: "cash", step, cash: cashErrorKey(caught) });
       setCashAsked(cashAsked + 1);
+      setCardOff(false);
     } else if (caught.sku) {
       // The server refused this one item, so nothing was placed: name it and read the cart again.
       clearOffer();
@@ -626,7 +629,8 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
         {quote.delivery_routes.map((route) => <p key={route.store_id}>{text.promised} · <time dateTime={route.promised_on}>{day(route.promised_on, locale)}</time> · {text.sentFrom} {storeName(route.store_id)}</p>)}
         <ul className="cart-lines">{quote.allocations.map((line) => {
           const item = cart.lines.find((candidate) => candidate.sku === line.sku);
-          return <li key={`${line.sku}:${line.store_id}`}>{(locale === "vi" ? item?.name_vi : item?.name_en) ?? line.sku} · {line.quantity} × {money(line.unit_minor)}</li>;
+          const options = item && optionText(item.options, locale);
+          return <li key={`${line.sku}:${line.store_id}`}>{(locale === "vi" ? item?.name_vi : item?.name_en) ?? line.sku} · {line.quantity} × {money(line.unit_minor)}{options && <small> · {options}</small>}</li>;
         })}{quote.services.map((service) => <li key={service.id}>{service.name} · {timestamp(service.starts_at, locale)} · {text.minutes((Date.parse(service.ends_at) - Date.parse(service.starts_at)) / 60_000)} · {money(service.net_minor)}<small> · {text.noShow}: {money(service.no_show_fee_minor)} · {text.remainder}: {money(service.no_show_refund_minor)}</small></li>)}</ul>
         {quote.services.length > 0 && <><p>{text.workshopTerms}</p><p>{text.refundTerms}</p><p>{text.complaints}</p><p>{text.goodsOnly}</p></>}
         <dl className="checkout-totals"><dt>{text.fee}</dt><dd>{money(quote.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(quote.discount_minor)}</dd>{!!quote.reward_minor && <><dt>{text.rewardDiscount}</dt><dd>{money(quote.reward_minor)}</dd></>}{!!quote.trade_in_minor && <><dt>{text.tradeInDiscount}</dt><dd>{money(quote.trade_in_minor)}</dd></>}<dt><strong>{text.total}</strong></dt><dd><strong>{money(quote.total_minor)}</strong></dd>{!quote.payment_method && !!quote.deposit_minor && <><dt><strong>{locale === "vi" ? "Đặt cọc, trả ngay bằng thẻ" : "Deposit, paid now by card"}</strong></dt><dd><strong>{money(quote.deposit_minor)}</strong></dd><dt>{locale === "vi" ? "Còn lại, trả tại cửa hàng" : "Rest, paid at the store"}</dt><dd>{money(quote.total_minor - quote.deposit_minor)}</dd></>}{!!quote.reward_earn_points && <><dt>{text.rewardEarn}</dt><dd>{rewardNumber(quote.reward_earn_points, locale)}</dd></>}</dl>

@@ -32,14 +32,14 @@ type Quote = { version: number; reason: string; starts_at: string | null; total_
 type StaffQuote = Quote & { held_parts: Part[]; consumed_parts: Part[] };
 
 class ApiError extends Error {
-  constructor(public status: number, public code?: string) { super(`${status}: ${code ?? "request_failed"}`); }
+  constructor(public status: number, public code?: string, public detail?: unknown) { super(`${status}: ${code ?? "request_failed"}`); }
 }
 
 async function read<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, options);
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
-    throw new ApiError(response.status, payload?.detail?.code);
+    throw new ApiError(response.status, payload?.detail?.code, payload?.detail);
   }
   if (response.status === 204) return undefined as T;
   return response.json();
@@ -223,10 +223,8 @@ function QuoteSummary({ locale, quote }: { locale: Locale; quote: Quote }) {
   </>;
 }
 
-async function readQuote<View extends Quote = Quote>(path: string): Promise<View | null> {
-  try { return await read<View>(`${path}/quote`); }
-  catch (cause) { if (cause instanceof ApiError && cause.code === "repair_quote_not_found") return null; throw cause; }
-}
+/** Null while the visit has no quote. */
+const readQuote = <View extends Quote = Quote>(path: string) => read<View | null>(`${path}/quote`);
 
 export function WorkshopBooking({ locale }: { locale: Locale }) {
   const text = language(locale);
@@ -293,7 +291,8 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
   </section>;
 }
 
-export function AssessmentDesk({ locale }: { locale: Locale }) {
+/** `refused` comes from the staff pages, so customers do not load its texts. */
+export function AssessmentDesk({ locale, refused }: { locale: Locale; refused: Refused }) {
   const text = language(locale);
   const [bookings, setBookings] = useState<StaffBooking[]>();
   const [selected, setSelected] = useState<StaffBooking>();
@@ -324,11 +323,13 @@ export function AssessmentDesk({ locale }: { locale: Locale }) {
       <PageButtons locale={locale} offset={offset} go={setOffset} size={50} more={bookings?.length === 50} />
       </ViewTabs>
     </article>
-    {selected && <AssessmentEditor key={selected.id} locale={locale} initial={selected} onChange={refresh} />}
+    {selected && <AssessmentEditor key={selected.id} locale={locale} refused={refused} initial={selected} onChange={refresh} />}
   </section>;
 }
 
-function AssessmentEditor({ locale, initial, onChange }: { locale: Locale; initial: StaffBooking; onChange: () => void }) {
+type Refused = (cause: unknown, locale: Locale) => string | undefined;
+
+function AssessmentEditor({ locale, refused, initial, onChange }: { locale: Locale; refused: Refused; initial: StaffBooking; onChange: () => void }) {
   const text = language(locale);
   const path = `/admin/bookings/${initial.id}`;
   const [booking, setBooking] = useState<Booking>(initial);
@@ -360,7 +361,7 @@ function AssessmentEditor({ locale, initial, onChange }: { locale: Locale; initi
     {initial.visit && <p>{[initial.visit[`name_${locale}`] ?? initial.visit.name, options(initial.visit, locale), initial.visit.sku].filter(Boolean).join(" · ")}</p>}
     <Link to={`/workshop/bookings/${booking.id}`}>{text("Customer booking link", "Liên kết lịch hẹn cho khách")}</Link>
     <p>{text("Contact", "Liên hệ")}: {initial.contact ?? text("Not recorded", "Chưa có")}</p>
-    {error != null && !quoteProblem && <p role="alert">{errorCopy(error, text)}</p>}
+    {error != null && !quoteProblem && <p role="alert">{refused(error, locale) ?? errorCopy(error, text)}</p>}
     {(booking.state === "booked" || booking.state === "checked_in") && <WaitButton busy={busy} onClick={() => act(async () => {
       setBooking(await post<Booking>(`${path}/${booking.state === "booked" ? "check-in" : "complete"}`, { revision: booking.revision })); onChange();
     })}>{booking.state === "booked" ? text("Check in bike", "Tiếp nhận xe") : repair ? text("Complete assessment", "Hoàn tất kiểm tra") : text("Complete visit", "Hoàn tất lịch hẹn")}</WaitButton>}

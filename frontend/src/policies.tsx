@@ -33,6 +33,7 @@ export const policyCopy = {
           "Phí vắng hẹn là 30% số tiền dịch vụ đã trả và chỉ áp dụng khi nhân viên ghi nhận lý do từ 15 phút sau giờ hẹn.",
           "Đạp thử xe, đánh giá sửa chữa và một lần bảo dưỡng trong năm đầu cho mỗi xe đã mua là miễn phí. Vắng hẹn bảo dưỡng năm đầu được tính là đã dùng lượt đó, trừ khi cửa hàng điều chỉnh. Khi trả xe xong, lịch bảo dưỡng năm đầu đã đặt cho xe đó bị hủy; đổi cỡ thì lịch vẫn giữ.",
           "Thông tin bảo hành trên trang sản phẩm được tóm tắt từ trang chính thức của từng hãng. Tori không cam kết bảo hành vượt ngoài những gì được ghi nhận.",
+          "Khi gửi yêu cầu bảo hành từ trang đơn hàng, bạn có thể đính kèm tối đa 3 ảnh JPEG hoặc PNG (mỗi ảnh tối đa 8 MiB và 4096 × 4096 px); chỉ bạn và nhân viên xử lý yêu cầu xem được các ảnh này.",
         ]],
         ["Tài khoản, đánh giá và trợ lý AI", [
           "Bạn có thể đặt đơn không cần tài khoản, hoặc đăng ký bằng email và mật khẩu (cũng có thể đăng nhập bằng Google hoặc Facebook khi được bật).",
@@ -71,6 +72,7 @@ export const policyCopy = {
           "A 30% no-show fee applies only when staff record a reason at least 15 minutes after the scheduled start.",
           "Test rides, repair assessments and one service in the first year for each bike you bought are free. A missed first-year visit uses it up unless the store corrects it. Once a bike is returned, its booked first-year visit is cancelled; a size exchange keeps it.",
           "Warranty information on product pages is summarised from each brand’s official page. Tori does not grant extra warranty promises beyond what is recorded.",
+          "With a warranty request from the order page, you may attach up to 3 JPEG or PNG photos (each up to 8 MiB and 4096 × 4096 px); only you and staff handling the request can view them.",
         ]],
         ["Accounts, reviews and AI assistant", [
           "You can order without an account, or sign up with email and password (or Google or Facebook when enabled).",

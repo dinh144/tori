@@ -217,6 +217,12 @@ def order_records(db: Database, user: User) -> list[Record]:
         .correlate(ReturnClaim)
         .scalar_subquery()
     )
+    faults = (
+        select(func.coalesce(func.array_agg(link), array([], type_=Text)))
+        .where(ReturnPhoto.warranty_id == WarrantyRequest.id)
+        .correlate(WarrantyRequest)
+        .scalar_subquery()
+    )
     returns = by_order(
         db,
         select(
@@ -242,6 +248,7 @@ def order_records(db: Database, user: User) -> list[Record]:
             WarrantyRequest.status,
             WarrantyRequest.fault,
             WarrantyRequest.note,
+            faults.label("photos"),
         )
         .join(OrderUnit, OrderUnit.id == WarrantyRequest.unit_id)
         .join(OrderLine, OrderLine.id == OrderUnit.line_id)

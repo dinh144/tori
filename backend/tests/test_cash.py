@@ -14,6 +14,7 @@ from test_checkout import (
     add_code,
     headers,
     make_overdue,
+    order_mails,
     origin,
     pay_request,
     pickup_slot,
@@ -750,6 +751,47 @@ def delivery_order(
         )
         assert sent.status_code == 200, sent.text
     return order_id, path, accepted.json()["cash"]["amount_minor"]
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+@pytest.mark.parametrize(
+    ("locale", "comma", "code", "pay"),
+    [
+        ("vi", ".", "Mã đơn hàng", "hãy trả tiền mặt cho người giao khi nhận hàng"),
+        ("en", ",", "Order ID", "pay cash to the courier on delivery"),
+    ],
+)
+def test_the_mail_of_an_order_paid_at_the_door_says_what_to_pay(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+    locale: str,
+    comma: str,
+    code: str,
+    pay: str,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    sign_in(buyer)
+    delivery_zone(sku, stores[0])
+    set_price(sku, 200_000)
+    order_id, _, amount = delivery_order(buyer, sku)
+    with Session(database_engine()) as db, db.begin():
+        order = db.get_one(Order, order_id)
+        words = {**order.snapshot["request"], "locale": locale}
+        order.snapshot = {**order.snapshot, "request": words}
+        name = db.scalars(
+            select(OrderLine.name).where(OrderLine.order_id == order_id)
+        ).one()
+    [mail] = order_mails(order_id)
+    assert amount >= 200_000
+    for part in (
+        f"{code}: {order_id}",
+        f"- 1 × {name}",
+        f"{amount:,} ₫".replace(",", comma),
+        pay,
+    ):
+        assert part in mail.body
+    assert "Test address" not in mail.body
 
 
 def on_hand(sku: str) -> list[tuple[int, int]]:

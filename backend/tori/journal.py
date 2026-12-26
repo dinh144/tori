@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -8,7 +8,14 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from tori.admin_audit import AuditAction, audit_change
+from tori.admin_audit import (
+    AuditAction,
+    AuditField,
+    audit_change,
+    changed,
+    fields,
+    product_names,
+)
 from tori.auth import current_user, require_origin
 from tori.catalogue import Language, catalogue_poster
 from tori.db import Database
@@ -224,6 +231,31 @@ def detail(post: JournalPost) -> PostDetail:
     )
 
 
+def titles(post: JournalPost) -> dict[str, str]:
+    """A draft may still have a title in one language, or none."""
+    return {
+        "vi": post.title_vi or post.title_en or post.slug,
+        "en": post.title_en or post.title_vi or post.slug,
+    }
+
+
+def texts(db: Session, post: JournalPost) -> dict[AuditField, Any]:
+    return {
+        **fields(
+            post,
+            "title_vi",
+            "title_en",
+            "description_vi",
+            "description_en",
+            "body_vi",
+            "body_en",
+        ),
+        "cover": product_names(db, post.cover_product_id)
+        if post.cover_product_id is not None
+        else None,
+    }
+
+
 @admin.get("")
 def admin_posts(db: Database) -> list[PostSummary]:
     return [
@@ -262,7 +294,14 @@ def create_post(
     if post is None:
         raise HTTPException(409, "Journal slug already exists")
     result = detail(post)
-    audit_change(db, user.id, "journal.create", subject_id=data.slug)
+    audit_change(
+        db,
+        user.id,
+        "journal.create",
+        subject_id=data.slug,
+        target=titles(post),
+        changes=changed(None, texts(db, post)),
+    )
     db.commit()
     return result
 
@@ -274,11 +313,19 @@ def update_post(
     post = find_post(db, slug, revision=data.revision)
     if post.state != "draft":
         raise HTTPException(409, "Only drafts can be edited")
+    target, before = titles(post), texts(db, post)
     for name, value in values(db, data).items():
         setattr(post, name, value)
     post.revision += 1
     result = detail(post)
-    audit_change(db, user.id, "journal.update", subject_id=slug)
+    audit_change(
+        db,
+        user.id,
+        "journal.update",
+        subject_id=slug,
+        target=target,
+        changes=changed(before, texts(db, post)),
+    )
     db.commit()
     return result
 
@@ -299,6 +346,7 @@ def transition_post(
     user: Annotated[User, Depends(current_user)],
 ) -> PostDetail:
     post = find_post(db, slug, revision=data.revision)
+    before = post.state
     if action == "publish" and post.state == "draft":
         if not all(copy_for(post, locale).complete() for locale in ("vi", "en")):
             raise HTTPException(422, "Complete both languages before publishing")
@@ -319,7 +367,14 @@ def transition_post(
     post.revision += 1
     result = detail(post)
     refresh(db)  # The assistant answers from published articles.
-    audit_change(db, user.id, transitions[action], subject_id=slug)
+    audit_change(
+        db,
+        user.id,
+        transitions[action],
+        subject_id=slug,
+        target=titles(post),
+        changes={"state": [before, post.state]},
+    )
     db.commit()
     return result
 

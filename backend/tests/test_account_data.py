@@ -303,6 +303,15 @@ def warranty_life(shop: Shop, person: Person) -> str:
             ]
         )
         db.flush()
+        db.add(
+            ReturnPhoto(
+                order_id=person.order,
+                warranty_id=claim.id,
+                owner_id=person.id,
+                created_at=now,
+                content=b"fault",
+            )
+        )
         db.add_all(
             OrderHistory(
                 order_id=person.order,
@@ -381,6 +390,8 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
         f"Not covered, sorry {person.mark}",
     )
     assert warranty["item"] == order["lines"][0]["name"]
+    [fault] = warranty["photos"]
+    assert person.client.get(fault).content == b"fault"
     assert order["frame_serials"] == [
         {"item": warranty["item"], "brand": "Tori", "serial": serial}
     ]

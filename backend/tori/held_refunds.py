@@ -132,6 +132,7 @@ def settle(
     if dry_run:
         return result
     now = database_time(db)
+    before = refund.status
     if isinstance(data, Repayment):
         refund.status, refund.review_reason = "succeeded", None
         # The prefix "cash:" lets account deletion remove the reason. On an order that a
@@ -154,6 +155,8 @@ def settle(
         actor.id,
         "refund.retry" if action == "retry" else "refund.paid_by_hand",
         subject_id=refund.id,
+        order_id=order.id,
+        changes={"state": [before, refund.status]},
     )
     return result
 

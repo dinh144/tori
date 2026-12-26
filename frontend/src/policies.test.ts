@@ -33,10 +33,12 @@ test("privacy page keeps four sections and names every external recipient in bot
   expect(privacyText.en.sections.length).toBe(4);
   for (const locale of ["vi", "en"] as const) {
     const recipients = privacyText[locale].sections[1][1].join(" ");
-    for (const name of ["Stripe", "Mailtrap", "Google", "Facebook", "Anthropic", "AI"]) {
+    for (const name of ["Stripe", "Mailtrap", "Google", "Facebook", "Anthropic", "AI", "YouTube", "Vimeo"]) {
       expect(recipients).toContain(name);
     }
   }
+  expect(privacyText.vi.sections[0][1].join(" ")).toContain("Mục vừa xem");
+  expect(privacyText.en.sections[0][1].join(" ")).toContain("Recently viewed");
 });
 
 test("privacy names the contact taken for a test ride, how it is counted and when it goes", () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "./components/ui/photo-dialog";
+import "./large-photo.css";
 
 /** The photo on show over the whole window. The focus goes back to `button`, also when the photo itself opened it. */
 export function LargePhoto({ src, alt, locale, open, onOpenChange, button }: {
