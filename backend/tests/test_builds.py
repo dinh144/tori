@@ -184,6 +184,24 @@ def test_nobody_else_removes_a_build_or_sends_a_setup(
     assert send(author, saved).status_code == 201  # The setup is still theirs.
 
 
+def test_the_longest_wait_is_read_first(checkout_data: Data, staff: TestClient) -> None:
+    author = browser()
+    sign_in(author)
+    sent = [
+        send(author, setup(author, checkout_data[1])).json()["id"] for _ in range(4)
+    ]
+    review(staff, sent[0], approved=True)
+    review(staff, sent[1], approved=True)
+    listed = [one["id"] for one in staff.get("/api/staff/launch/builds").json()]
+    # Those that wait, oldest first; then those already read, newest first.
+    assert [one for one in listed if one in sent] == [
+        sent[2],
+        sent[3],
+        sent[1],
+        sent[0],
+    ]
+
+
 def test_only_staff_review(checkout_data: Data) -> None:
     author = browser()
     assert author.get("/api/me/launch-builds").json() is None

@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from tori.admin_audit import audit_change
@@ -156,7 +156,7 @@ def builds(db: Database) -> list[PublicBuild]:
 @router.get("/me/launch-builds")
 def mine(request: Request, response: Response, db: Database) -> Mine | None:
     response.headers["Cache-Control"] = "no-store"
-    user = lock_login_user(request, db)
+    user = lock_login_user(request, db, lock=False)
     if user is None or user.role != "customer":
         return None
     rows = list(db.scalars(newest.where(LaunchBuild.author_id == user.id)))
@@ -211,15 +211,18 @@ def remove(build_id: UUID, request: Request, db: Database) -> Response:
 
 @router.get("/staff/launch/builds")
 def queue(request: Request, response: Response, db: Database) -> list[Build]:
-    """Those that wait come first."""
+    """Those that wait come first, the longest wait on top: the list has an end."""
     response.headers["Cache-Control"] = "no-store"
     staff_user(request, db)
-    waits = LaunchBuild.approved.is_(None).desc()
+    waits = LaunchBuild.approved.is_(None)
+    since = case((waits, LaunchBuild.created_at))
     return views(
         db,
         list(
             db.scalars(
-                newest.order_by(None).order_by(waits, LaunchBuild.created_at.desc())
+                newest.order_by(None).order_by(
+                    waits.desc(), since, LaunchBuild.created_at.desc()
+                )
             )
         ),
     )
