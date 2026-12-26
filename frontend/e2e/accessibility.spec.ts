@@ -166,16 +166,21 @@ test("axe finds no WCAG A or AA fault in the states of a draft product and its S
   await skus.getByLabel("Mã hàng", { exact: true }).fill(slug);
   await skus.getByLabel("Giá (₫)").fill("500k");
   await skus.getByLabel("Giá (₫)").press("Enter");
+  // The message fades in and out by its own clock, and a scan would measure its colours half way.
+  const messages = page.getByRole("region", { name: "Thông báo" });
+  await messages.getByLabel("Đóng thông báo").click();
+  await expect(messages.locator("[data-toast-id]")).toHaveCount(0);
   await skus.getByRole("button", { name: /^Sửa/ }).click();
   const edit = page.getByRole("form", { name: /^Sửa/ });
   await edit.getByLabel("Giá (₫)").fill("1,5tr");
   await scan(page);
   await edit.getByRole("button", { name: "Lưu" }).click();
-  await expect(page.getByRole("alertdialog")).toBeVisible();
+  // Visible is not enough: the question fades in too.
+  await expect(page.getByRole("alertdialog")).toHaveCSS("opacity", "1");
   await scan(page);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Đăng bán" }).click();
-  await expect(page.getByRole("alertdialog", { name: "Đăng bán khi chưa có ảnh?" })).toBeVisible();
+  await expect(page.getByRole("alertdialog", { name: "Đăng bán khi chưa có ảnh?" })).toHaveCSS("opacity", "1");
   await scan(page);
 });
 
