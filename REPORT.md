@@ -2,7 +2,7 @@ PARTIAL
 
 # Release 02/01: seven branches joined (26/12)
 
-Pull request **#178** (`claude/release-0102` into `main`), a draft, last commit 1c07ffe2. Not merged, not deployed, no other pull request closed.
+Pull request **#178** (`claude/release-0102` into `main`), a draft, last commit 7206cad8. Not merged, not deployed, no other pull request closed.
 
 PARTIAL for one reason: two comparison pictures of the privacy page must be replaced by hand, see "To do". Until then `ci-ok` is red.
 
@@ -44,6 +44,7 @@ The repository has no AGENTS.md or CLAUDE.md, so CONTRIBUTING.md was followed.
 - The change log put Vietnamese texts into English sentences without marking the language. `words.spec` found it once the branches ran together. The page now marks them; new unit test.
 - A new staff test counted from the wrong starting number and failed when other tests had left held refunds. It now starts from the count of the same filter and still demands exactly one more.
 - #157 brought two kinds of change, saving and removing a product video, without a sentence in the new change log. They now have one, with the product name and the values; its test checks this.
+- A test of the pickup limit removed the workshop days of other tests when it cleaned up, and failed in CI when one of them had a booking. It now removes only its own days; reproduced before and after.
 - DEPLOY.md, section 7, says to let the mails about the store's answers go out before a rollback, with the query to count them.
 
 Looked for and not found: a second confirmation for one action, a mail sent twice, a kind of change without a sentence, a new stored order field missing in the data export.
@@ -60,7 +61,7 @@ Looked for and not found: a second confirmation for one action, a mail sent twic
 | `pnpm lint` | not run: the project has no such script |
 | Browser tests here, 7 files of the joined pages | 368 passed, before the change log fix; the change log, words and budget tests passed after it |
 | After #157, here | migrations up, down three, up, down to base, up; ruff, mypy, build; 137 unit tests; 61 backend tests of the change; 352 browser tests in 7 files, 1 failed: a layout check in `order-states.spec.ts`, then 100 of 100 repeats passed. It measures two elements one after the other |
-| Full CI on 1c07ffe2, [run 51896094398](https://github.com/dinh144/tori/actions/runs/51896094398) | still queued when this was written |
+| Full CI on 7206cad8, [run 51897717283](https://github.com/dinh144/tori/actions/runs/51897717283) | still queued when this was written |
 | Full CI on 844f97ac, before #177 and #157, [run 51892437301](https://github.com/dinh144/tori/actions/runs/51892437301) | 2532 backend and 1674 browser tests and all 4 API fuzz jobs passed; 2 failed, both the privacy picture |
 
 No test was loosened and no limit raised.
