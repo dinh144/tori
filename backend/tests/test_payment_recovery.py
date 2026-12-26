@@ -1452,6 +1452,7 @@ def test_prepare_submission_blocks_capture_mismatch_and_exceeds_capture(
     intent, [refund_id] = refund_for(checkout_data, price)
     first_key = f"tori-refund:{refund_id}:1"
     second_key = f"tori-refund:{refund_id}:2"
+    first_id, second_id = f"re_first_{refund_id}", f"re_second_{refund_id}"
     with Session(engine) as db, db.begin():
         now = database_time(db)
         db.add_all(
@@ -1461,7 +1462,7 @@ def test_prepare_submission_blocks_capture_mismatch_and_exceeds_capture(
                     refund_id=refund_id,
                     generation=1,
                     first_sent_at=now,
-                    provider_refund_id="re_first",
+                    provider_refund_id=first_id,
                     status="failed",
                 ),
                 RefundAttempt(
@@ -1469,7 +1470,7 @@ def test_prepare_submission_blocks_capture_mismatch_and_exceeds_capture(
                     refund_id=refund_id,
                     generation=2,
                     first_sent_at=now,
-                    provider_refund_id="re_second",
+                    provider_refund_id=second_id,
                     status="failed",
                 ),
             ]
@@ -1483,8 +1484,8 @@ def test_prepare_submission_blocks_capture_mismatch_and_exceeds_capture(
         price,
         False,
         (
-            ProviderRefund("re_first", first_key, price, "pending"),
-            ProviderRefund("re_second", second_key, price, "failed"),
+            ProviderRefund(first_id, first_key, price, "pending"),
+            ProviderRefund(second_id, second_key, price, "failed"),
         ),
     )
     assert prepare_submission(engine, lease, stale_pending) is None

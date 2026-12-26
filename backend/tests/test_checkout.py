@@ -188,7 +188,9 @@ def checkout_data(
             db.execute(delete(LoginLimit).where(LoginLimit.client.like(f"{kind}:%")))
         # A worker takes the oldest rows first, up to a limit, and an unpaid order runs
         # out after half an hour: what earlier tests left must not come due in this one.
-        far = datetime(2999, 1, 1, tzinfo=UTC)
+        # Money without a date of its own counts on these days, so they stay before the
+        # years that the revenue tests look at.
+        far = datetime(2060, 1, 1, tzinfo=UTC)
         db.execute(
             update(Order)
             .where(Order.state != "closed", Order.deadline < far)

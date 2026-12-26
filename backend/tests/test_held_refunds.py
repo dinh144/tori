@@ -1,3 +1,4 @@
+import itertools
 import os
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -61,10 +62,18 @@ def refused(data: Data, provider: RefundProvider) -> tuple[str, UUID]:
 
 
 def row(client: TestClient, refund_id: UUID) -> dict[str, object] | None:
-    response = client.get(page)
-    assert response.status_code == 200, response.text
-    assert response.headers["cache-control"] == "no-store"
-    return next((one for one in response.json() if one["id"] == str(refund_id)), None)
+    # Other tests leave more held refunds than one page of the list holds.
+    for offset in itertools.count(0, 50):
+        response = client.get(page, params={"offset": offset})
+        assert response.status_code == 200, response.text
+        assert response.headers["cache-control"] == "no-store"
+        rows: list[dict[str, object]] = response.json()
+        for one in rows:
+            if one["id"] == str(refund_id):
+                return one
+        if len(rows) < 50:
+            return None
+    raise AssertionError
 
 
 def retry(client: TestClient, refund_id: UUID, key: str | None = None) -> Response:
