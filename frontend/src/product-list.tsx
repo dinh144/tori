@@ -56,7 +56,7 @@ const cardPhoto = ({ slug, finishes }: ProductCard) => finishes?.map((finish) =>
 let written = "";
 
 /** A list of products with its filters in the address, so a reload, a link and the back button keep them. */
-export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, sizesPerGroup, locale, currency, children }: Display & {
+export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, sizesPerGroup, filterRows = 2, locale, currency, children }: Display & {
   title: string;
   /** The address parameter and card field that hold the group. */
   groupBy: "category" | "kind"; groups: ProductGroup[];
@@ -64,7 +64,9 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   stockLabel: string; count: (items: number) => string; stock: (items: number) => string; show: string;
   path: (card: Card) => string; tag: (card: Card) => string; actions?: (card: Card) => ReactNode; transitionName?: (slug: string) => string;
   /** A size means something else on a glove than on a bike: offer sizes only within a group. */
-  sizesPerGroup?: boolean; children?: ReactNode;
+  sizesPerGroup?: boolean;
+  /** How many rows the filters take on a wide screen once they are all there. */
+  filterRows?: 2 | 3; children?: ReactNode;
 }) {
   const copy = text[locale];
   const [address, setAddress] = useSearchParams();
@@ -266,7 +268,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       <p>{copy.hint}</p>
     </WheelTop>
     <div className="list-filters">
-      <div className="list-filters-wide" data-loading={!all || !stores ? groupBy : undefined}>{allButton}
+      <div className="list-filters-wide" data-loading={!all || !stores ? filterRows : undefined}>{allButton}
         {/* A type without a cut-out has no place on the wheel. */}
         {present.filter(({ cutout }) => !cutout).map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
         {fields("wide")}</div>
