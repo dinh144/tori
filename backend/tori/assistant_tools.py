@@ -9,6 +9,7 @@ from pydantic import Field, JsonValue, ValidationError
 from sqlalchemy import Select, Text, cast, func, or_, select
 from sqlalchemy.orm import Session
 
+from tori.accents import fold, folded
 from tori.assistant import Input, Proposal, ProposalRequest, propose
 from tori.catalogue import (
     Kind,
@@ -27,6 +28,7 @@ from tori.models import (
     Bike,
     Order,
     OrderClaim,
+    Payment,
     Product,
     ProductPhoto,
     ProductTranslation,
@@ -111,9 +113,6 @@ _needed = {
     "distinct_active_variants_required": "The exact SKU (part number) of both parts, from this shop's catalogue.",
     "exact_stock_lots_required": "The lot code on each of the two parts; workshop staff can read it.",
 }
-
-_accents = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
-_unaccented = "a" * 17 + "e" * 11 + "i" * 5 + "o" * 17 + "u" * 11 + "y" * 5 + "d"
 
 
 class Card(Input):
@@ -203,22 +202,15 @@ def search(db: Session, data: Search, locale: Language) -> list[Card]:
     if data.in_stock:
         query = query.where(quantity > 0)
     if data.keywords:
-        words = re.findall(
-            r"[\w-]+",
-            data.keywords.lower().translate(str.maketrans(_accents, _unaccented)),
-        )
-        haystack = func.translate(
-            func.lower(
-                func.concat_ws(
-                    " ",
-                    Product.slug,
-                    ProductTranslation.name,
-                    ProductTranslation.description,
-                    cast(Product.specs, Text),
-                )
-            ),
-            _accents,
-            _unaccented,
+        words = re.findall(r"[\w-]+", fold(data.keywords))
+        haystack = folded(
+            func.concat_ws(
+                " ",
+                Product.slug,
+                ProductTranslation.name,
+                ProductTranslation.description,
+                cast(Product.specs, Text),
+            )
         )
         for word in words:
             query = query.where(haystack.contains(word, autoescape=True))
@@ -347,8 +339,9 @@ def own_orders(db: Session, customer_id: UUID | None) -> ToolResult:
     if customer_id is None:
         return ToolResult({"error": "sign_in_to_view_orders"})
     rows = db.execute(
-        select(Order.state, Order.deadline)
+        select(Order.state, Order.deadline, Payment.state)
         .outerjoin(OrderClaim)
+        .outerjoin(Payment, Payment.order_id == Order.id)
         .where(or_(Order.principal == customer_id, OrderClaim.user_id == customer_id))
         .order_by(Order.deadline.desc(), Order.id)
         .limit(5)
@@ -360,8 +353,14 @@ def own_orders(db: Session, customer_id: UUID | None) -> ToolResult:
                 "payment_due_on": deadline.astimezone(local_time).date().isoformat()
                 if state == "pending"
                 else None,
+                # Only the deposit is paid; the rest is paid at the store on pickup.
+                **(
+                    {"rest_due_on": deadline.astimezone(local_time).date().isoformat()}
+                    if payment == "deposit_paid"
+                    else {}
+                ),
             }
-            for state, deadline in rows
+            for state, deadline, payment in rows
         ]
     )
 

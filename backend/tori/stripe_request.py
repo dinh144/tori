@@ -32,8 +32,8 @@ def stripe_ready(key: str) -> bool:
 def session_request(
     order_id: UUID, quote: QuoteView, labels: dict[str, str], customer_email: str
 ) -> dict[str, object]:
-    amounts = positive_lines(quote.allocations)
     currency = quote.currency.lower()
+    amounts = {} if quote.deposit_minor else positive_lines(quote.allocations)
     lines: list[LineItem] = [
         {
             "price_data": {
@@ -70,9 +70,22 @@ def session_request(
                 "quantity": 1,
             }
         )
+    if quote.deposit_minor:
+        lines.append(
+            {
+                "price_data": {
+                    "currency": currency,
+                    "unit_amount": quote.deposit_minor,
+                    "product_data": {
+                        "name": "Đặt cọc 10% cho đơn hàng Tori (10% deposit)"
+                    },
+                },
+                "quantity": 1,
+            }
+        )
     assert (
         sum(line["price_data"]["unit_amount"] * line["quantity"] for line in lines)
-        == quote.total_minor
+        == (quote.deposit_minor or quote.total_minor)
         > 0
     )
     origin = os.environ.get("APP_ORIGIN", "http://localhost:5173").rstrip("/")

@@ -1,0 +1,32 @@
+import { useEffect } from "react";
+import type { Locale } from "./api";
+import { policyLinks } from "./policy-links";
+import { entries } from "./shop-menu";
+
+const names: Record<string, Record<Locale, string>> = {
+  ...Object.fromEntries(entries),
+  ...Object.fromEntries(policyLinks),
+  admin: { vi: "Quản trị", en: "Admin" },
+  assistant: { vi: "Hỏi Tori", en: "Ask Tori" },
+  bench: { vi: "Ráp thử", en: "Ride Bench" },
+  cart: { vi: "Giỏ hàng", en: "Cart" },
+  checkout: { vi: "Thanh toán", en: "Checkout" },
+  compare: { vi: "So sánh xe đạp", en: "Compare bikes" },
+  faq: { vi: "Câu hỏi thường gặp", en: "Frequently asked questions" },
+  fit: { vi: "Tìm cỡ xe", en: "Find my fit" },
+  gear: { vi: "Sản phẩm", en: "Product" },
+  journal: { vi: "Nhật ký", en: "Journal" },
+  me: { vi: "Xe của tôi", en: "My bikes" },
+  orders: { vi: "Đơn hàng", en: "Order" },
+  support: { vi: "Hỗ trợ", en: "Support" },
+  "test-ride": { vi: "Đặt lịch thử xe", en: "Book a test ride" },
+};
+
+/** The name of the page an address opens, from its first part; the home page and unknown ones have none. */
+export const pathTitle = (pathname: string, locale: Locale) => names[pathname.split("/")[1]]?.[locale];
+export const tabTitle = (name?: string) => name ? `${name} | Tori` : "Tori";
+
+/** Names the tab after what a page has loaded, over the title of its address. */
+export function usePageTitle(name?: string) {
+  useEffect(() => { if (name) document.title = tabTitle(name); }, [name]);
+}

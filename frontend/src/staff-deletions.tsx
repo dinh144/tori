@@ -16,6 +16,7 @@ const reasons: Record<string, [string, string]> = {
   pending_refund: ["Còn khoản hoàn tiền chưa hoàn tất", "A refund is not finished"],
   workshop: ["Có lịch hẹn hoặc xe đang ở xưởng", "A workshop visit is booked or the bike is in the workshop"],
   waiting_points: ["Có điểm thưởng đang chờ, chưa dùng được", "Reward points are on hold and not usable yet"],
+  trade_in_credit: ["Khoản thu cũ quay lại sau khi khách gửi yêu cầu và vẫn dùng được, còn xe cũ thì cửa hàng đã nhận. Hãy báo khách dùng khoản này, hoặc rút yêu cầu rồi gửi lại để bỏ nó", "A trade-in credit came back after the request and is still usable, and the store has the old bike. Tell the customer to use it, or to withdraw the request and ask again to give it up"],
   staff_account: ["Đây là tài khoản nhân viên. Hãy đổi vai trò về khách hàng trước", "This is a staff account. Change its role to customer first"],
 };
 
@@ -37,7 +38,7 @@ export function StaffDeletions({ locale }: { locale: Locale }) {
       const status = failure instanceof RequestError ? failure.status : 0;
       setNotice(status === 409 ? (vi ? "Chưa xóa được: có việc còn dở. Xem lý do bên dưới." : "Not deleted: something is still open. See the reason below.")
         : status === 404 ? (vi ? "Khách đã rút yêu cầu, hoặc yêu cầu đã được xác nhận." : "The customer withdrew the request, or it is already confirmed.")
-        : status === 401 ? (vi ? "Chưa xóa: bước này cần lần đăng nhập trong 15 phút gần đây. Hãy đăng xuất, đăng nhập lại rồi xác nhận." : "Not deleted: this step needs a sign-in from the last 15 minutes. Sign out, sign in again, then confirm.")
+        : status === 401 ? (vi ? "Chưa xóa: bước này cần đăng nhập bằng mật khẩu trong 15 phút gần đây. Hãy đăng xuất, đăng nhập lại bằng mật khẩu rồi xác nhận. Nếu bạn chỉ đăng nhập bằng Google hoặc Facebook, trước hết hãy vào cửa hàng, mở Tài khoản, chọn Bảo mật và dữ liệu để đặt mật khẩu." : "Not deleted: this step needs a password sign-in from the last 15 minutes. Sign out, sign in again with your password, then confirm. If you only sign in with Google or Facebook, first set a password: in the shop, open Account, then Security and data.")
         : (vi ? "Không xác nhận được. Danh sách đang được tải lại." : "Could not confirm. Reloading the list."));
     } finally {
       setVersion((value) => value + 1);

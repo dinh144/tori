@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { painted } from "./painted";
 
 const sku = "TORI-WAHOO-RPM-CADENCE-SENSOR-1";
 
@@ -13,7 +14,10 @@ async function signedIn(browser: Browser, baseURL: string, email: string) {
 
 async function check(page: Page, name: string, size: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  if (process.env.TORI_SCREEN_DIR) await page.screenshot({ path: `${process.env.TORI_SCREEN_DIR}/${name}-${size}.png`, fullPage: true });
+  if (process.env.TORI_SCREEN_DIR) {
+    await painted(page);
+    await page.screenshot({ path: `${process.env.TORI_SCREEN_DIR}/${name}-${size}.png`, fullPage: true });
+  }
 }
 
 test("an administrator turns rewards on, a customer spends and earns points", async ({ page, browser, baseURL }, info) => {

@@ -1,14 +1,22 @@
 import { useEffect, useState } from "react";
 
 export class RequestError extends Error {
-  constructor(readonly status: number, readonly code?: string) {
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+    readonly detail?: Record<string, unknown>,
+  ) {
     super(`HTTP ${status}`);
   }
 }
 
 export async function requestError(response: Response) {
-  const code = (await response.json().catch(() => null))?.detail?.code;
-  return new RequestError(response.status, typeof code === "string" ? code : undefined);
+  const raw = (await response.json().catch(() => null))?.detail;
+  const detail = raw && typeof raw === "object" && !Array.isArray(raw)
+    ? raw as Record<string, unknown>
+    : undefined;
+  const code = typeof detail?.code === "string" ? detail.code : undefined;
+  return new RequestError(response.status, code, detail);
 }
 
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {

@@ -1,0 +1,8 @@
+{
+  "card_maximum_vnd": 99999999,
+  "deposit_percent": 10,
+  "deposit_hold_days": 7,
+  "change_of_mind_days": 7,
+  "trade_in_days": 30,
+  "cash_delivery_below_vnd": 1000000
+}

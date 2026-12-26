@@ -5,6 +5,7 @@ import { NativeSelect } from "./components/ui/native-select";
 import { LoadStatus, PageButtons } from "./staff-desk-controls";
 import { useAdminData } from "./staff-request";
 import { Nothing, Rows } from "./states";
+import { optionText } from "./variant-choices";
 
 const labels = {
   zero: ["Hết hàng có thể bán", "Zero sellable stock"],
@@ -13,7 +14,11 @@ const labels = {
   available: ["Còn hàng", "In stock"],
 };
 type Level = keyof typeof labels;
-type Balances = { low_threshold: number; items: { sku: string; level: Level; sellable: number | null }[] };
+type Balances = { low_threshold: number; items: { sku: string; level: Level; sellable: number | null; name?: string | null; options?: Record<string, string> }[] };
+
+/** What a stock row is, in words: "Fizik Kudo MIPS · Cỡ M, White". */
+export const goodsText = (item: { name?: string | null; options?: Record<string, string> }, locale: Locale) =>
+  [item.name, optionText(item.options ?? {}, locale)].filter(Boolean).join(" · ");
 
 /** `quiet`: another list on the page already says that it loads. */
 export function StaffStockBalances({ locale, store, version, quiet, showLots }: { locale: Locale; store: number; version: number; quiet: boolean; showLots: (sku: string) => void }) {
@@ -21,7 +26,7 @@ export function StaffStockBalances({ locale, store, version, quiet, showLots }: 
   const language = vi ? 0 : 1;
   const [level, setLevel] = useState("");
   const [offset, setOffset] = useState(0);
-  const params = new URLSearchParams({ offset: String(offset) });
+  const params = new URLSearchParams({ locale, offset: String(offset) });
   if (level) params.set("level", level);
   params.set("v", String(version));
   const { data, error } = useAdminData<Balances>(`/admin/stock-balances/${store}?${params}`);
@@ -37,7 +42,7 @@ export function StaffStockBalances({ locale, store, version, quiet, showLots }: 
     </div>
     {!data ? quiet && !error ? <Rows count={4} /> : <LoadStatus locale={locale} error={error} /> : data.items.length === 0 ? <Nothing next={vi ? "Chọn mức tồn kho khác." : "Choose another stock level."}>{vi ? "Không có số liệu ở mức này." : "No stock balances at this level."}</Nothing> :
       <ul className="staff-list">{data.items.map((item) => <li key={item.sku} className="staff-actions">
-        <strong>{item.sku}</strong><span>{labels[item.level][language]}{item.sellable === null ? "" : ` · ${item.sellable}`}</span>
+        <div className="grid min-w-0 flex-1 basis-64 wrap-anywhere"><strong>{goodsText(item, locale)}</strong><span>{item.sku}</span></div><span>{labels[item.level][language]}{item.sellable === null ? "" : ` · ${item.sellable}`}</span>
         <Button size="sm" variant="outline" onClick={() => showLots(item.sku)}>{vi ? "Xem lô" : "View lots"}<span className="sr-only"> {item.sku}</span></Button>
       </li>)}</ul>}
     <PageButtons locale={locale} offset={offset} go={setOffset} size={50} more={data?.items.length === 50} />

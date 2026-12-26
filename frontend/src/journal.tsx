@@ -47,14 +47,12 @@ export function journalState(locale: Locale, state: JournalState) {
 
 export function useJournalMetadata(title: string, description: string) {
   useEffect(() => {
-    const originalTitle = document.title;
     const meta = document.createElement("meta");
     document.title = `${title} | Tori`;
     meta.name = "description";
     meta.content = description;
     document.head.append(meta);
     return () => {
-      document.title = originalTitle;
       meta.remove();
     };
   }, [title, description]);

@@ -1,0 +1,4 @@
+# The api-fuzz run without a sign-in: schemathesis.toml without its users.
+# Tori's own cookies are not on Schemathesis' default list; the defaults are repeated because a list replaces them.
+[output.sanitization]
+sensitive-markers = ["__host-tori", "token", "key", "secret", "password", "auth", "session", "passwd", "credential"]

@@ -130,6 +130,40 @@ def test_old_waiting_jobs_are_closed_without_mail(
     assert status(key) == "done"
 
 
+@pytest.mark.parametrize(
+    "locale, subject, body",
+    [
+        (
+            "vi",
+            "Hàng trong đơn Tori của bạn đã có tại cửa hàng nhận",
+            (
+                "Hàng của bạn đã có tại cửa hàng nhận. "
+                "Mở đơn hàng để chọn hoặc xem giờ nhận."
+            ),
+        ),
+        (
+            "en",
+            "The goods of your Tori order are at the pickup store",
+            (
+                "Your goods are at the pickup store. "
+                "Open your order to choose or check your pickup time."
+            ),
+        ),
+    ],
+)
+def test_pickup_mail_promises_only_that_the_goods_are_there(
+    mailed_order: tuple[UUID, UUID], locale: str, subject: str, body: str
+) -> None:
+    """A transfer sends it too, while the workshop may still work on the goods."""
+    order_id, _ = mailed_order
+    with Session(database_engine()) as db, db.begin():
+        order = db.get_one(Order, order_id)
+        order.snapshot = {**order.snapshot, "request": {"locale": locale}}
+    queue_job(order_id, "invite_pickup", timedelta(minutes=1))
+    [message] = order_mails(order_id)
+    assert (message.subject, message.body) == (subject, body)
+
+
 def test_shipped_mail_follows_the_order_language(
     mailed_order: tuple[UUID, UUID],
 ) -> None:
@@ -140,6 +174,27 @@ def test_shipped_mail_follows_the_order_language(
     [message] = order_mails(order_id)
     assert message.subject == "A shipment of your Tori order has been sent"
     assert message.recipient == "buyer@example.test"
+
+
+@pytest.mark.parametrize(
+    "kind, shipment_status, subject",
+    [
+        ("notify_shipped", "shipped", "Một kiện hàng trong đơn Tori đã được gửi"),
+        ("notify_delivered", "delivered", "Một kiện hàng trong đơn Tori đã được giao"),
+    ],
+)
+def test_parcel_mail_speaks_of_one_parcel_not_of_the_order(
+    mailed_order: tuple[UUID, UUID], kind: str, shipment_status: str, subject: str
+) -> None:
+    """Another parcel of the order can still be in the store."""
+    order_id, shipment_id = mailed_order
+    with Session(database_engine()) as db, db.begin():
+        order = db.get_one(Order, order_id)
+        order.snapshot = {**order.snapshot, "request": {"locale": "vi"}}
+        db.get_one(Shipment, shipment_id).status = shipment_status
+    queue_job(order_id, kind, timedelta(minutes=1), shipment_id=str(shipment_id))
+    [message] = order_mails(order_id)
+    assert message.subject == subject
 
 
 @pytest.mark.parametrize(
@@ -205,7 +260,8 @@ def test_overtaken_ready_mail_is_not_sent(
             assert booked.status_code == 200, booked.text
             done = admin.post(f"/api/admin/orders/{order_id}/collect", headers=headers)
         assert done.status_code == 200, done.text
-    assert purposes(order_id) == ["confirm_order"]
+    # The page of a cancelled order says so: no mail may still call it confirmed.
+    assert purposes(order_id) == ([] if then == "cancel" else ["confirm_order"])
 
 
 def test_a_card_capture_confirms_past_the_inbox_cap(

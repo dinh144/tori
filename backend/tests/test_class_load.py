@@ -13,7 +13,7 @@ import httpx2
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.orm import Session
 from test_checkout import checkout_data, headers, pay_request, pickup_slot
 
@@ -217,3 +217,88 @@ def test_hundred_stock_streams_leave_room_for_checkout(
                 assert await asyncio.to_thread(order) == 201
 
     asyncio.run(asyncio.wait_for(scenario(), 60))
+
+
+def test_a_class_that_opens_the_shop_at_once_gets_every_answer(
+    checkout_data: Goods, server: str
+) -> None:
+    async def scenario() -> list[int]:
+        limits = httpx2.Limits(max_connections=None)
+        # Shorter than the 30 seconds after which a stuck pool gives up.
+        async with httpx2.AsyncClient(
+            base_url=server, timeout=20, limits=limits
+        ) as client:
+            answers = await asyncio.gather(
+                *(client.get("/api/stores") for _ in range(200))
+            )
+            return [answer.status_code for answer in answers]
+
+    assert asyncio.run(scenario()) == [200] * 200
+
+
+def test_slow_photo_uploads_leave_room_for_the_shop(
+    checkout_data: Goods, server: str
+) -> None:
+    async def scenario() -> int:
+        never = asyncio.Event()
+
+        async def photo() -> AsyncIterator[bytes]:
+            yield b"x"
+            await never.wait()
+
+        limits = httpx2.Limits(max_connections=None)
+        async with httpx2.AsyncClient(
+            base_url=server, timeout=10, limits=limits
+        ) as client:
+            uploads = [
+                asyncio.create_task(
+                    client.post(
+                        "/api/webhooks/stripe",
+                        headers={**headers, "Stripe-Signature": "t"},
+                        content=photo(),
+                    )
+                )
+                for _ in range(30)
+            ]
+            await asyncio.sleep(1)
+            assert not any(upload.done() for upload in uploads)
+            answer = await client.get("/api/stores")
+            for upload in uploads:
+                upload.cancel()
+            await asyncio.gather(*uploads, return_exceptions=True)
+            return answer.status_code
+
+    assert asyncio.run(scenario()) == 200
+
+
+@contextmanager
+def statements() -> Iterator[list[str]]:
+    seen: list[str] = []
+
+    def note(*args: object) -> None:
+        seen.append(str(args[2]))
+
+    event.listen(database_engine(), "before_cursor_execute", note)
+    try:
+        yield seen
+    finally:
+        event.remove(database_engine(), "before_cursor_execute", note)
+
+
+def test_pickup_times_are_read_in_one_query(checkout_data: Goods) -> None:
+    client, _, stores = checkout_data
+    for _ in range(3):
+        pickup_slot(stores[0])
+    with statements() as seen:
+        rows = client.get(f"/api/pickup-slots?store_id={stores[0]}").json()
+    assert len(rows) >= 3
+    assert len(seen) == 1, seen
+
+
+def test_the_list_leaves_the_long_records_in_the_database(checkout_data: Goods) -> None:
+    client, _, _ = checkout_data
+    with statements() as seen:
+        assert client.get("/api/products").status_code == 200
+    assert len(seen) == 1, seen
+    assert "products.specs" not in seen[0]
+    assert "products.provenance," not in seen[0]

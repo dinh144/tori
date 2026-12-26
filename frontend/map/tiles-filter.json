@@ -1,0 +1,5 @@
+{
+  "roads": ["all", ["!=", "kind", "path"], ["!=", "kind_detail", "service"], ["!=", "kind", "ferry"]],
+  "landuse": ["in", "kind", "park", "forest", "wood", "grass", "grassland", "garden", "golf_course", "nature_reserve", "cemetery", "recreation_ground", "zoo", "meadow", "scrub", "village_green"],
+  "places": ["in", "kind", "locality", "neighbourhood", "macrohood"]
+}

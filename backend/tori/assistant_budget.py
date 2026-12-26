@@ -1,7 +1,10 @@
+import hmac
 import logging
+import os
+import secrets
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -11,12 +14,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import AuditField, audit_change, changed, fields
 from tori.assistant import Input
 from tori.auth import current_user, require_origin
 from tori.db import Database, database_engine
 from tori.models import (
     Assessment,
+    AssistantAddressKey,
     AssistantDailySpend,
     AssistantDailyTurn,
     AssistantSetting,
@@ -34,6 +38,8 @@ from tori.rates import database_time, local_time
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/assistant")
 DAILY_TURNS = 30
+# One network address may book a quarter of the daily cap, the rest is for the others.
+ADDRESS_SHARE = 4
 KEEP_TURNS = timedelta(days=90)
 
 
@@ -41,6 +47,7 @@ KEEP_TURNS = timedelta(days=90)
 class Reservation:
     day: date
     maximum: int
+    network: UUID
 
 
 def month_spend(db: Session, day: date) -> int:
@@ -65,10 +72,31 @@ def forget_old_turns(engine: Engine) -> None:
         )
 
 
+def drop_days_before(db: Session, day: date) -> None:
+    for table in (AssistantDailyTurn, AssistantAddressKey):
+        db.execute(delete(table).where(table.day < day))
+
+
+def drop_past_days(engine: Engine) -> None:
+    """Counts and the key of a day go soon after it, also when nobody asks again."""
+    with Session(engine) as db, db.begin():
+        db.execute(text("SET LOCAL statement_timeout = '2s'"))
+        drop_days_before(db, database_time(db).astimezone(local_time).date())
+
+
+def address_id(db: Session, day: date, address: str) -> UUID:
+    """A name for the address that only this day's key can make again."""
+    row = db.get(AssistantAddressKey, day)
+    if row is None:  # The caller holds the lock on the settings, so one is made.
+        row = AssistantAddressKey(day=day, key=secrets.token_bytes(32))
+        db.add(row)
+    return UUID(bytes=hmac.digest(row.key, address.encode(), "sha256")[:16])
+
+
 def prune(db: Session, day: date) -> None:
     """Once a day: drop the counts of past days and ended guest sessions."""
     now = func.clock_timestamp()
-    db.execute(delete(AssistantDailyTurn).where(AssistantDailyTurn.day < day))
+    drop_days_before(db, day)
     # A batch a day: old empty carts must not use up the two seconds a visitor waits.
     ended = select(GuestSession.id).where(GuestSession.expires_at <= now)
     empty = list(
@@ -98,7 +126,7 @@ def prune(db: Session, day: date) -> None:
     )
 
 
-def reserve(principal: UUID, maximum: int) -> Reservation | str:
+def reserve(principal: UUID, address: str, maximum: int) -> Reservation | str:
     with Session(database_engine()) as db, db.begin():
         db.execute(text("SET LOCAL statement_timeout = '2s'"))
         # One admission at a time, before the clock is read: two admissions on both
@@ -126,28 +154,52 @@ def reserve(principal: UUID, maximum: int) -> Reservation | str:
             monthly is not None and month_spend(db, day) + maximum > monthly
         ):
             return "budget"
-        usage = db.get(AssistantDailyTurn, (day, principal))
-        if usage is None:
-            db.add(AssistantDailyTurn(day=day, principal=principal, turns=1))
-        elif usage.turns >= DAILY_TURNS:
-            return "turn_limit"
-        else:
-            usage.turns += 1
+        network = address_id(db, day, address)
+        network_turns = int(os.environ.get("TORI_CHAT_PER_DAY", "200"))
+        for who, limit, reason in (
+            (principal, DAILY_TURNS, "turn_limit"),
+            (network, network_turns, "address_limit"),
+        ):
+            usage = db.get(AssistantDailyTurn, (day, who))
+            if (usage.turns if usage else 0) >= limit:
+                return reason
+        # "usage" is now the address's. Its first question is always let in: a quarter of
+        # a small cap can be less than the most that one question may cost.
+        booked = usage.nanodollars if usage else 0
+        if daily is not None and booked and booked + maximum > daily // ADDRESS_SHARE:
+            return "address_limit"
+        db.execute(
+            insert(AssistantDailyTurn)
+            .values([(day, principal, 1, 0), (day, network, 1, maximum)])
+            .on_conflict_do_update(
+                index_elements=[AssistantDailyTurn.day, AssistantDailyTurn.principal],
+                set_={
+                    "turns": AssistantDailyTurn.turns + 1,
+                    "nanodollars": AssistantDailyTurn.nanodollars
+                    + insert(AssistantDailyTurn).excluded.nanodollars,
+                },
+            )
+        )
         spend.nanodollars += maximum
-    return Reservation(day, maximum)
+    return Reservation(day, maximum, network)
 
 
 def settle(reservation: Reservation, charged: int) -> None:
     with Session(database_engine()) as db, db.begin():
         db.execute(text("SET LOCAL statement_timeout = '2s'"))
+        change = charged - reservation.maximum
         db.execute(
             update(AssistantDailySpend)
             .where(AssistantDailySpend.day == reservation.day)
-            .values(
-                nanodollars=AssistantDailySpend.nanodollars
-                - reservation.maximum
-                + charged
+            .values(nanodollars=AssistantDailySpend.nanodollars + change)
+        )
+        db.execute(
+            update(AssistantDailyTurn)
+            .where(
+                AssistantDailyTurn.day == reservation.day,
+                AssistantDailyTurn.principal == reservation.network,
             )
+            .values(nanodollars=AssistantDailyTurn.nanodollars + change)
         )
 
 
@@ -217,6 +269,10 @@ def setting_view(settings: AssistantSetting) -> Setting:
     )
 
 
+def limits(setting: Setting) -> dict[AuditField, Any]:
+    return fields(setting, "enabled", "daily_nanodollars", "monthly_nanodollars")
+
+
 @router.get("")
 def read_setting(request: Request, response: Response, db: Database) -> Setting:
     return setting_view(admin_setting(request, response, db))
@@ -227,10 +283,16 @@ def set_setting(
     data: SettingChange, request: Request, response: Response, db: Database
 ) -> Setting:
     settings = admin_setting(request, response, db, write=True)
+    before = setting_view(settings)
     for name, value in data.model_dump(exclude_unset=True).items():
         setattr(settings, name, value)
     view = setting_view(settings)
-    audit_change(db, current_user(request, response, db).id, "assistant.setting")
+    audit_change(
+        db,
+        current_user(request, response, db).id,
+        "assistant.setting",
+        changes=changed(limits(before), limits(view)),
+    )
     db.commit()
     return view
 

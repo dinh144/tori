@@ -2,15 +2,26 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
+from datetime import datetime, time, timedelta
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, make_url, text
+from sqlalchemy import create_engine, make_url, select, text
+from sqlalchemy.orm import Session
 from test_checkout import origin
 
-from tori.db import database_engine
+from tori.db import Base, database_engine
 from tori.demo import accounts
+from tori.models import (
+    Assessment,
+    Booking,
+    Service,
+    SupportThread,
+    TradeIn,
+    WorkshopDay,
+)
+from tori.rates import local_time
 
 backend = Path(__file__).resolve().parents[1]
 secrets = {variable: f"{variable.lower()}-{uuid4().hex}" for *_, variable in accounts}
@@ -75,3 +86,50 @@ def activity_counts() -> dict[str, int]:
             table: db.scalar(text(f"SELECT count(*) FROM {table}")) or 0
             for table in tables
         }
+
+
+def customer_rows(db: Session, visitor: UUID) -> list[tuple[list[Base], str]]:
+    """Unsaved rows of a real customer without an order, and what the seed calls them."""
+    booking = uuid4()
+    day = db.scalars(select(WorkshopDay).order_by(WorkshopDay.day.desc())).first()
+    service = db.get_one(Service, "repair-assessment")
+    assert day is not None
+    starts = datetime.combine(day.day, time(9), local_time)
+    visit = Booking(
+        id=booking,
+        service_code=service.code,
+        service_revision=service.revision,
+        name=service.name_en,
+        store_id=day.store_id,
+        day=day.day,
+        starts_at=starts,
+        ends_at=starts + timedelta(minutes=30),
+        state="booked",
+        gross_minor=0,
+        discount_minor=0,
+        net_minor=0,
+        policy={},
+    )
+    # A guest books without an account.
+    assessment = Assessment(
+        booking_id=booking,
+        principal=uuid4(),
+        request_key="real",
+        request_data={},
+        response_data={},
+    )
+    trade_in = TradeIn(
+        user_id=visitor,
+        store_id=day.store_id,
+        request_key="real",
+        bike="Bike",
+        condition="Used",
+        status="requested",
+        requested_at=starts,
+        updated_at=starts,
+    )
+    return [
+        ([visit, assessment], "workshop bookings"),
+        ([SupportThread(customer_id=visitor, first_id=uuid4())], "support chats"),
+        ([trade_in], "trade-ins"),
+    ]

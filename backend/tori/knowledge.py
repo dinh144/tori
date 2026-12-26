@@ -14,13 +14,12 @@ from itertools import pairwise
 from pathlib import Path
 
 from pydantic import BaseModel, TypeAdapter
-from sqlalchemy import ColumnElement, Engine, Float, delete, func, or_, select, update
+from sqlalchemy import Float, delete, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.orm import Session
 
 from tori.catalogue import Language
 from tori.models import JournalPost, KnowledgeAnswer, KnowledgeText
-from tori.vectors import closeness, encoder
 
 folder = Path(__file__).resolve().parents[1] / "data" / "assistant"
 
@@ -88,58 +87,17 @@ def add(db: Session, texts: Iterable[tuple[str, str]], *, question: bool) -> Non
         db.execute(insert(KnowledgeText).on_conflict_do_nothing(), rows)
 
 
-def fill_vectors(db: Session) -> int:
-    """Work out the vectors of some texts that have none yet, and tell how many."""
-    if not (embed := encoder()):
-        return 0
-    blank = select(KnowledgeText.id, KnowledgeText.text).where(
-        KnowledgeText.embedding.is_(None)
-    )
-    rows = db.execute(blank.limit(200).with_for_update(skip_locked=True)).all()
-    if rows:
-        db.execute(
-            update(KnowledgeText),
-            [{"id": id, "embedding": embed(_spoken(text))} for id, text in rows],
-        )
-    return len(rows)
-
-
-def learn_meanings(engine: Engine) -> None:
-    more = 1
-    while more:
-        with Session(engine) as db, db.begin():
-            more = fill_vectors(db)
-
-
-def _spoken(text: str) -> str:
-    return f"query: {text.lower()}"  # The model was trained with this word in front.
-
-
 def search(db: Session, question: str, locale: Language, limit: int = 6) -> list[Found]:
     """The answers and the parts of the journal that a question is closest to.
 
-    Letters find what is misspelt or has no accents, meaning finds other words for the
-    same thing. Of 183 real questions both together put the right answer first for 87%,
-    letters alone for 84%. For answers without example questions it is 55% and 44%.
+    It compares letters, which also finds what is misspelt or has no accents.
     """
     distance = KnowledgeText.text.op("<->", return_type=Float)(question)
-    score: ColumnElement[float] = 1 - distance
-    near = [select(KnowledgeText.id).order_by(distance).limit(80)]
-    if embed := encoder():
-        meaning = closeness(KnowledgeText.embedding, embed(_spoken(question)))
-        # Even texts that have nothing in common are about 0.8 alike to the model.
-        both = 0.6 * score + 0.4 * (meaning - 0.8) / 0.2
-        score = func.coalesce(both, score)
-        near.append(
-            select(KnowledgeText.id)
-            .where(KnowledgeText.embedding.is_not(None))
-            .order_by(meaning.desc())
-            .limit(80)
-        )
+    near = select(KnowledgeText.id).order_by(distance).limit(80)
     # Several of the closest texts can lead to the same source.
     texts = (
-        select(KnowledgeText.source, KnowledgeText.text, score.label("score"))
-        .where(or_(*(KnowledgeText.id.in_(ids) for ids in near)))
+        select(KnowledgeText.source, KnowledgeText.text, (1 - distance).label("score"))
+        .where(KnowledgeText.id.in_(near))
         .subquery()
     )
     closest = (

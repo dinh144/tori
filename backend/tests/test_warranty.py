@@ -24,6 +24,7 @@ from test_checkout import (
 )
 from test_size_exchange import act, add_size, asked, bought, done
 
+from tori.account_deletion import erase, lock_history
 from tori.auth import passwords
 from tori.catalogue import BikeDetail
 from tori.db import database_engine
@@ -32,6 +33,7 @@ from tori.models import (
     AdminAuditEvent,
     Bike,
     FrameSerial,
+    HandoverEvent,
     Order,
     OrderClaim,
     OrderHistory,
@@ -517,6 +519,14 @@ def test_warranty_request_runs_from_fault_to_closed(
 
     assert move(owner, "requested", "accepted")[0] == 403
     assert move(wrong_desk, "requested", "accepted")[0] == 404
+    with Session(database_engine()) as db:
+        user_id = db.get_one(OrderClaim, order_id).user_id
+    # The step would stand in the history of an order it does not belong to.
+    foreign = decide.replace(str(order_id), str(test_rewards.past_order(user_id)))
+    wrong_order = desk.post(
+        foreign, headers=headers, json={"previous": "requested", "status": "accepted"}
+    )
+    assert wrong_order.status_code == 404
     assert move(desk, "requested", "refused") == (409, "reason_required")
     assert move(desk, "requested", "repaired") == (409, "warranty_step_unavailable")
     mark = audit_mark()
@@ -636,6 +646,22 @@ def request_service(client: TestClient, order_id: UUID, unit: OrderUnit) -> Any:
 def set_disposition(unit: OrderUnit, value: str) -> None:
     with Session(database_engine()) as db, db.begin():
         db.get_one(OrderUnit, unit.id).disposition = value
+
+
+def test_a_request_goes_to_the_store_that_handed_the_bike_over(shop: Shop) -> None:
+    buyer, _, _, stores = shop
+    order_id = bought(shop)
+    (unit,) = order_units(order_id)
+    with Session(database_engine()) as db, db.begin():
+        # The other store had sent this bike over for the pickup.
+        db.get_one(OrderUnit, unit.id).source_store_id = stores[1]
+    asked = request_service(buyer, order_id, unit)
+    assert asked.status_code == 201, asked.text
+    queues = [
+        {row["id"] for row in staff(store).get("/api/admin/warranty-requests").json()}
+        for store in stores
+    ]
+    assert [asked.json()["request_id"] in queue for queue in queues] == [True, False]
 
 
 def test_a_return_pauses_the_warranty_work_and_a_withdrawal_resumes_it(
@@ -799,6 +825,46 @@ def test_two_stores_racing_for_a_returned_serial_get_one_winner(shop: Shop) -> N
                 db.execute(text("SELECT pg_stat_clear_snapshot()"))
         results = sorted((save.result(timeout=20) for save in saves), key=str)
     assert results == [(200, None), (409, "serial_taken")]
+
+
+def test_staff_words_typed_after_the_account_is_deleted_are_not_kept(
+    shop: Shop,
+) -> None:
+    _, admin, sku, _ = shop
+    order_id = bought(shop)
+    (unit,) = order_units(order_id)
+    serial, fixed = uuid4().hex[:12].upper(), uuid4().hex[:12].upper()
+    with Session(database_engine()) as db, db.begin():
+        user = db.get_one(User, db.get_one(Order, order_id).principal)
+        erase(db, user, *lock_history(db, user))
+    assert put_serial(admin, unit, order_id, serial=serial) == (200, None)
+    why = {"previous": serial, "reason": "Misread, Lan called"}
+    assert put_serial(admin, unit, order_id, serial=fixed, **why) == (200, None)
+    replaced = admin.post(
+        f"/api/admin/orders/{order_id}/handover",
+        headers=headers,
+        json={
+            "bike_unit_id": str(unit.id),
+            "unit_id": str(unit.id),
+            "previous": 0,
+            "kind": "replacement",
+            "substitute_sku": sku,
+            "substitute_lot": "B2",
+            "consent_reference": "Lan agreed by phone",
+        },
+    )
+    assert replaced.status_code == 201, replaced.text
+    with Session(database_engine()) as db:
+        reasons = db.scalars(
+            select(FrameSerial.reason)
+            .where(FrameSerial.unit_id == unit.id)
+            .order_by(FrameSerial.id)
+        ).all()
+        # No words were typed for the first serial, so none are marked as removed.
+        assert reasons == [None, "[deleted]"]
+        facts = db.get_one(HandoverEvent, replaced.json()["id"]).facts
+        assert facts["consent_reference"] == "[deleted]"
+        assert (facts["sku"], facts["lot"]) == (sku, "B2")
 
 
 def test_a_substitute_bike_brings_its_own_brand_and_terms(shop: Shop) -> None:

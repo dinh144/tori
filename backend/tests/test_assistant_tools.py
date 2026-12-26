@@ -1,5 +1,6 @@
 import json
 from collections.abc import Iterator
+from unicodedata import normalize
 from uuid import uuid4
 
 import pytest
@@ -68,6 +69,9 @@ def test_department_and_variant_filters(catalogue: tuple[Session, str]) -> None:
         "wear",
         "electronics",
     }
+    for typed in ("MŨ", normalize("NFD", "mũ")):
+        words = Search(category="kids", keywords=f"{typed} {marker}", size="m")
+        assert search(db, words, "vi") == cards
     assert cards[-1].kind == "helmet" and cards[-1].from_price_vnd is None
     assert (
         search(db, Search(kind="helmet", keywords=marker, max_price_vnd=100_000), "vi")

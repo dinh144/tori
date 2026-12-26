@@ -1,14 +1,32 @@
-from datetime import date, datetime
-from typing import Annotated, Literal
+from datetime import date, datetime, time, timedelta
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    String,
+    and_,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 from starlette.routing import NoMatchFound
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import (
+    AuditField,
+    audit_change,
+    changed,
+    fields,
+    named,
+    store_names,
+)
 from tori.auth import require_origin
 from tori.checkout import CartView, QuoteView, conflict, lock_guest, lock_login_user
 from tori.db import Database
@@ -31,8 +49,10 @@ from tori.models import (
     Shipment,
     ShippingWeightBand,
     Store,
+    TradeIn,
     Transfer,
     User,
+    WorkshopDay,
 )
 from tori.order_access import grant_cookie, has_grant
 from tori.orders import (
@@ -45,9 +65,16 @@ from tori.orders import (
     restore_stock,
     view,
 )
-from tori.rates import calendar_date, database_time
+from tori.rates import calendar_date, database_time, local_time
 from tori.rewards import sync_rewards
-from tori.workshop import earliest_pickup, has_dependent_work, occupied, slot_available
+from tori.trade_in_credit import awaits_old_bike, require_old_bike, sync_trade_in
+from tori.workshop import (
+    earliest_pickup,
+    has_dependent_work,
+    occupied,
+    service_names,
+    slot_available,
+)
 
 router = APIRouter()
 mutation = [Depends(require_origin)]
@@ -63,6 +90,21 @@ class ShipmentView(BaseModel):
     shipped_at: datetime | None
     delivered_at: datetime | None
     cash_delivery_attempts: int
+
+
+class DeliveryContact(BaseModel):
+    address: str
+    phone: str
+
+
+def delivery_contact(order: Order) -> DeliveryContact | None:
+    """Only for the buyer's order page and who may send the parcel."""
+    contact = order.snapshot.get("contact")
+    address = (order.snapshot.get("request") or {}).get("delivery_address")
+    # An erased order keeps a placeholder as its address, but no contact.
+    if not contact or not address:
+        return None
+    return DeliveryContact(address=address, phone=contact["phone"])
 
 
 class TransferView(BaseModel):
@@ -108,12 +150,15 @@ class BookingView(BaseModel):
 
 class PickupView(BookingView):
     starts_at: datetime | None
+    ready: bool
 
 
 class WorkshopView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     name: str
+    name_en: str = ""
+    name_vi: str = ""
     starts_at: datetime
     state: str
     net_minor: int
@@ -124,6 +169,69 @@ class RefundView(BaseModel):
     amount_minor: int
     status: str
     includes_delivery_fee: bool
+
+
+PaymentStatus = Literal[
+    "unpaid",
+    "checking",
+    "deposit_paid",
+    "paid",
+    "no_charge",
+    "partly_refunded",
+    "refunded",
+]
+
+
+def customer_payment_status(
+    order_state: str,
+    total_minor: int,
+    payment: Payment | None,
+    refunds: list[Refund],
+) -> PaymentStatus:
+    """Return a customer-safe payment state without trusting the order state alone."""
+    if payment is None:
+        return "checking"
+    if payment.method == "no_charge" or payment.state == "no_charge":
+        return "no_charge"
+    # The order kept its first payment, so a reversal only sends a second one back.
+    kept = payment.state in ("captured", "deposit_paid", "cash_received", "void")
+    effective_refunds = [
+        refund
+        for refund in refunds
+        if not (kept and refund.operation.startswith("reversal:"))
+    ]
+    # After a deposit the rest was paid in cash: both parts have to be back.
+    paid_minor = (
+        total_minor if payment.state == "cash_received" else payment.expected_minor
+    )
+    succeeded_refunds = [
+        refund for refund in effective_refunds if refund.status == "succeeded"
+    ]
+    if (
+        succeeded_refunds
+        and sum(refund.amount_minor for refund in succeeded_refunds) >= paid_minor
+    ):
+        return "refunded"
+    if payment.state in ("captured", "cash_received"):
+        # The shop keeps the rest, for example the delivery fee; none of it is on its way.
+        if (
+            succeeded_refunds
+            and sum(refund.amount_minor for refund in effective_refunds) < paid_minor
+        ):
+            return "partly_refunded"
+        return "paid"
+    if payment.method in ("cash_pickup", "cash_delivery"):
+        return "unpaid"
+    if payment.state == "deposit_paid":
+        return "deposit_paid"
+    if (
+        order_state == "checking"
+        or payment.review_reason is not None
+        or payment.state == "reversal_due"
+        or effective_refunds
+    ):
+        return "checking"
+    return "unpaid"
 
 
 class CashRefundView(RefundView):
@@ -170,20 +278,39 @@ class AftercareView(BaseModel):
     return_claims: list[ReturnClaimView] = Field(default_factory=list)
 
 
+class TradeInRefusal(BaseModel):
+    """Why the store did not hand over the new bike, in staff's words."""
+
+    problem: str
+    reason: str
+    credit_kept: bool
+
+
 class OrderDetail(BaseModel):
     id: UUID
     state: str
+    cancelled: bool
     revision: int
     server_time: datetime
+    # Unknown for an order from before the time was stored.
+    placed_at: datetime | None
     deadline: datetime
     currency: str
     total_minor: int
+    payment_status: PaymentStatus
     cash: CashPaymentView | None
+    # Agreed at checkout; until the deposit is paid `cash` is still empty.
+    deposit_minor: int
+    collect_by: datetime | None = None
     fee_minor: int
     discount_minor: int
     reward_points: int
     reward_minor: int
+    trade_in_minor: int
+    trade_in_refusal: TradeInRefusal | None
+    bring_old_bike: bool
     refunds: list["RefundView"]
+    delivery: DeliveryContact | None
     shipments: list[ShipmentView]
     transfers: list[TransferView]
     lines: list[LineView]
@@ -291,16 +418,21 @@ class DispatchRequest(BaseModel):
 
 
 def owner_order(
-    db: Database, order_id: UUID, request: Request, *, allow_grant: bool = False
+    db: Database,
+    order_id: UUID,
+    request: Request,
+    *,
+    allow_grant: bool = False,
+    lock: bool = True,
 ) -> Order:
-    user = lock_login_user(request, db)
-    guest = lock_guest(request, db)
+    user = lock_login_user(request, db, lock=lock)
+    guest = lock_guest(request, db, lock=lock)
     principals = {guest.id} if guest else set()
     if user is not None and user.role == "customer":
         principals.add(user.id)
     if not principals and not (allow_grant and request.cookies.get(grant_cookie)):
         raise HTTPException(401, detail={"code": "customer_session_required"})
-    order = locked_order(db, order_id)
+    order = locked_order(db, order_id) if lock else db.get(Order, order_id)
     if order is not None:
         claim = db.get(OrderClaim, order.id)
         if claim is not None:
@@ -311,14 +443,34 @@ def owner_order(
             ):
                 return order
         elif order.principal in principals or (
-            allow_grant and has_grant(db, request, order.id)
+            allow_grant and has_grant(db, request, order.id, lock=lock)
         ):
             return order
     raise HTTPException(404, detail={"code": "order_not_found"})
 
 
-def staff_user(request: Request, db: Database, *, admin_only: bool = False) -> User:
+def account_order(db: Database, order_id: UUID, request: Request) -> Order:
+    """The order, for the signed-in account that owns it; a guest link is not enough."""
+    order = owner_order(db, order_id, request, allow_grant=True)
+    if not owned_by_account(db, order, request):
+        raise HTTPException(401, detail={"code": "order_owner_sign_in_required"})
+    return order
+
+
+def owned_by_account(db: Database, order: Order, request: Request) -> bool:
     user = lock_login_user(request, db)
+    claim = db.get(OrderClaim, order.id)
+    return (
+        user is not None
+        and user.role == "customer"
+        and user.id == (claim.user_id if claim is not None else order.principal)
+    )
+
+
+def staff_user(
+    request: Request, db: Database, *, admin_only: bool = False, lock: bool = True
+) -> User:
+    user = lock_login_user(request, db, lock=lock)
     if user is None or not (
         user.role == "admin" or user.role == "staff" and not admin_only
     ):
@@ -331,8 +483,8 @@ def require_store(actor: User, store_id: int) -> None:
         raise HTTPException(404, detail={"code": "fulfilment_not_found"})
 
 
-def staff_order(db: Database, order_id: UUID) -> Order:
-    order = locked_order(db, order_id)
+def staff_order(db: Database, order_id: UUID, *, lock: bool = True) -> Order:
+    order = locked_order(db, order_id) if lock else db.get(Order, order_id)
     if order is None:
         raise HTTPException(404, detail={"code": "order_not_found"})
     return order
@@ -398,6 +550,77 @@ def pickup_units_active(db: Database, order: Order) -> bool:
     )
 
 
+def order_unit_ids(db: Database, order: Order) -> set[UUID]:
+    return set(
+        db.scalars(
+            select(OrderUnit.id)
+            .join(OrderLine, OrderLine.id == OrderUnit.line_id)
+            .where(OrderLine.order_id == order.id)
+        )
+    )
+
+
+def require_open_pickup(db: Database, order: Order, now: datetime) -> None:
+    """Refuse what can stop a pickup after the goods were announced."""
+    cash = cash_view(order, db.get(Payment, order.id))
+    if cash is not None and cash.state == "cash_due" and now >= order.deadline:
+        raise conflict("cash_deadline_passed")
+    require_fit_cleared(db, order_unit_ids(db, order))
+
+
+def pickup_open(db: Database, order: Order, now: datetime) -> bool:
+    try:
+        require_open_pickup(db, order, now)
+    except HTTPException:
+        return False
+    return True
+
+
+def pickup_announced(
+    db: Database, order: Order, appointment: Appointment, now: datetime
+) -> bool:
+    return (
+        appointment.state == "booked"
+        and db.scalar(
+            select(OrderHistory.id).where(
+                OrderHistory.order_id == order.id, OrderHistory.operation == "ready"
+            )
+        )
+        is not None
+        and pickup_open(db, order, now)
+    )
+
+
+def require_announceable(
+    db: Database, order: Order, appointment: Appointment | None, now: datetime
+) -> None:
+    """Goods wait at the store and nothing would stop their collection now."""
+    require_accepted(order)
+    if (
+        appointment is None
+        or appointment.state != "booked"
+        or not pickup_units_active(db, order)
+        # The arrival of transferred goods already mails the customer.
+        or order_transfers(db, order)
+    ):
+        raise conflict("pickup_not_ready")
+    # The goods still wait after a refund with a booking (a cancelled workshop service)
+    # and after a reversal (a second capture, never the one that paid the order).
+    if db.scalar(
+        select(Refund.id)
+        .where(
+            Refund.order_id == order.id,
+            Refund.booking_id.is_(None),
+            ~Refund.operation.startswith("reversal:"),
+        )
+        .limit(1)
+    ):
+        raise conflict("order_refunded")
+    require_open_pickup(db, order, now)
+    if has_dependent_work(db, order_unit_ids(db, order)):
+        raise conflict("goods_needed_by_booking")
+
+
 def ready_to_book(transfers: list[Transfer], appointment: Appointment | None) -> bool:
     return (
         bool(transfers)
@@ -450,6 +673,82 @@ def record(
         )
     )
     sync_rewards(db, order)
+    sync_trade_in(db, order)
+
+
+def order_cancelled() -> ColumnElement[bool]:
+    """An order of which every item and visit was cancelled, none handed over.
+
+    Goods that could not be delivered are coming back, so their order is cancelled too.
+    A refused handover cancels the order, also when a visit was checked in and stays.
+    """
+    items = select(OrderUnit.id).join(OrderLine).where(OrderLine.order_id == Order.id)
+    return and_(
+        items.exists(),
+        ~items.where(OrderUnit.disposition == "active").exists(),
+        ~exists().where(
+            Shipment.order_id == Order.id,
+            Shipment.status.not_in(("cancelled", "returning", "returned")),
+        ),
+        ~exists().where(
+            Appointment.order_id == Order.id, Appointment.state == "collected"
+        ),
+        or_(
+            ~exists().where(
+                Booking.order_id == Order.id,
+                Booking.state.not_in(("cancelled_by_customer", "cancelled_by_shop")),
+            ),
+            exists().where(
+                OrderHistory.order_id == Order.id,
+                OrderHistory.details.has_key("trade_in_problem"),
+            ),
+        ),
+    )
+
+
+def cancelled_orders(db: Session, order_ids: list[UUID]) -> set[UUID]:
+    return set(
+        db.scalars(select(Order.id).where(Order.id.in_(order_ids), order_cancelled()))
+    )
+
+
+def trade_in_refusal(db: Session, order: Order) -> TradeInRefusal | None:
+    found = db.scalar(
+        select(OrderHistory.details).where(
+            OrderHistory.order_id == order.id,
+            OrderHistory.details.has_key("trade_in_problem"),
+        )
+    )
+    return found and TradeInRefusal(
+        problem=found["trade_in_problem"],
+        reason=found["reason"],
+        credit_kept=bool(found["credit_kept"]),
+    )
+
+
+def last_opening(
+    db: Session, store_id: int, deadline: datetime, now: datetime
+) -> datetime | None:
+    """When the store last closes before a deadline that falls outside its hours."""
+    end = deadline.astimezone(local_time)
+    days = db.scalars(
+        select(WorkshopDay)
+        .where(
+            WorkshopDay.store_id == store_id,
+            WorkshopDay.day.between(now.astimezone(local_time).date(), end.date()),
+        )
+        .order_by(WorkshopDay.day.desc())
+    ).all()
+    # Nobody planned the last day yet, so the store may be open then.
+    if not days or days[0].day != end.date():
+        return None
+    for row in days:
+        midnight = datetime.combine(row.day, time(), local_time)
+        for opens, closes in sorted(row.intervals, reverse=True):
+            closing = midnight + timedelta(minutes=closes)
+            if midnight + timedelta(minutes=opens) < end:
+                return closing if now < closing < end else None
+    return None
 
 
 @router.get("/orders/{order_id}")
@@ -495,39 +794,59 @@ def get_order(
             and ready_to_book(transfers, appointment)
             and pickup_units_active(db, order)
         )
+        refunds = list(
+            db.scalars(
+                select(Refund).where(Refund.order_id == order.id).order_by(Refund.id)
+            )
+        )
+        payment = db.get(Payment, order.id)
+        order_state = view(order, now).state
+        cash = cash_view(order, payment)
+        store_id = pickup_store(order)
         return OrderDetail(
             id=order.id,
-            state=view(order, now).state,
+            state=order_state,
+            cancelled=order.id in cancelled_orders(db, [order.id]),
             revision=order.revision,
             server_time=now,
+            placed_at=order.snapshot.get("reserved_at"),
             deadline=order.deadline,
             currency=order.currency,
             total_minor=order.total_minor,
-            cash=cash_view(db.get(Payment, order.id)),
+            payment_status=customer_payment_status(
+                order_state, order.total_minor, payment, refunds
+            ),
+            cash=cash,
+            deposit_minor=quote.deposit_minor,
+            collect_by=last_opening(db, store_id, order.deadline, now)
+            if store_id and cash and cash.state == "cash_due"
+            else None,
             fee_minor=quote.fee_minor,
             discount_minor=quote.discount_minor,
             reward_points=quote.reward_points,
             reward_minor=quote.reward_minor,
-            refunds=[
-                RefundView.model_validate(refund)
-                for refund in db.scalars(
-                    select(Refund)
-                    .where(Refund.order_id == order.id)
-                    .order_by(Refund.id)
-                )
-            ],
+            refunds=[RefundView.model_validate(refund) for refund in refunds],
+            trade_in_minor=quote.trade_in_minor,
+            trade_in_refusal=trade_in_refusal(db, order)
+            if quote.trade_in_minor
+            else None,
+            delivery=delivery_contact(order),
+            bring_old_bike=order_state != "closed" and awaits_old_bike(db, order),
             shipments=[ShipmentView.model_validate(shipment) for shipment in shipments],
             transfers=[TransferView.model_validate(transfer) for transfer in transfers],
             appointment=PickupView(
                 slot_id=appointment.slot_id,
                 state=appointment.state,
                 starts_at=slot.starts_at if slot else None,
+                ready=pickup_announced(db, order, appointment, now),
             )
             if appointment
             else None,
-            pickup_store_id=pickup_store(order),
+            pickup_store_id=store_id,
             workshop=[
-                WorkshopView.model_validate(booking)
+                WorkshopView.model_validate(booking).model_copy(
+                    update=service_names(db, booking)
+                )
                 for booking in db.scalars(
                     select(Booking)
                     .where(Booking.order_id == order.id)
@@ -691,18 +1010,36 @@ def update_locality(
                 .returning(DeliveryLocality)
             )
             if created is not None:
-                audit_change(db, actor.id, "delivery.coverage")
+                audit_change(
+                    db,
+                    actor.id,
+                    "delivery.coverage",
+                    subject_id=locality,
+                    target=named(created) or locality,
+                    changes=changed(
+                        None, fields(created, "name_vi", "name_en", "active")
+                    ),
+                )
                 return locality_views(db, [created])[0]
         row = db.get(DeliveryLocality, locality, with_for_update=True)
         if row is None:
             raise HTTPException(404, detail={"code": "zone_not_found"})
         if row.revision != data.revision:
             raise conflict("zone_changed", revision=row.revision)
+        target = named(row) or locality
+        before = fields(row, "name_vi", "name_en", "active")
         row.name_vi = data.name_vi
         row.name_en = data.name_en
         row.active = data.active
         row.revision += 1
-        audit_change(db, actor.id, "delivery.coverage")
+        audit_change(
+            db,
+            actor.id,
+            "delivery.coverage",
+            subject_id=locality,
+            target=target,
+            changes=changed(before, fields(row, "name_vi", "name_en", "active")),
+        )
         return locality_views(db, [row])[0]
 
 
@@ -726,8 +1063,17 @@ def stores(db: Database) -> list[StoreView]:
 def pickup_slots(store_id: int, db: Database) -> list[SlotView]:
     if store_id < 1 or store_id > 2_147_483_647:
         raise HTTPException(422, detail={"code": "unknown_store"})
-    rows = db.scalars(
-        select(PickupSlot)
+    taken = (
+        select(func.count())
+        .select_from(Appointment)
+        .where(
+            Appointment.slot_id == PickupSlot.id,
+            Appointment.state.in_(("held", "booked")),
+        )
+        .scalar_subquery()
+    )
+    rows = db.execute(
+        select(PickupSlot, taken)
         .where(
             PickupSlot.store_id == store_id,
             PickupSlot.starts_at > func.clock_timestamp(),
@@ -744,9 +1090,9 @@ def pickup_slots(store_id: int, db: Database) -> list[SlotView]:
             ends_at=slot.ends_at,
             closed=slot.closed,
             capacity=slot.capacity,
-            available=max(0, slot.capacity - occupied(db, slot.id)),
+            available=max(0, slot.capacity - count),
         )
-        for slot in rows
+        for slot, count in rows
     ]
 
 
@@ -774,7 +1120,14 @@ def add_slot(data: SlotEdit, request: Request, db: Database) -> SlotView:
         db.add(slot)
         db.flush()
         db.flush()
-        audit_change(db, actor.id, "pickup.slot", subject_id=slot.id)
+        audit_change(
+            db,
+            actor.id,
+            "pickup.slot",
+            subject_id=slot.id,
+            store_id=slot.store_id,
+            changes=changed(None, fields(slot, "starts_at", "ends_at", "capacity")),
+        )
         return SlotView(
             id=slot.id,
             revision=slot.revision,
@@ -804,6 +1157,7 @@ def update_coverage(
         revision = route.revision if route is not None else 0
         if data.revision != revision:
             raise conflict("zone_changed", revision=revision)
+        before = fields(route, "lead_days", "service_days", "active") if route else None
         if route is None:
             route = DeliveryCoverage(locality=locality, store_id=store_id)
             db.add(route)
@@ -811,7 +1165,17 @@ def update_coverage(
         route.lead_days = data.lead_days
         route.service_days = sorted(data.service_days)
         route.active = data.active
-        audit_change(db, actor.id, "delivery.coverage", store_id=store_id)
+        audit_change(
+            db,
+            actor.id,
+            "delivery.coverage",
+            subject_id=locality,
+            store_id=store_id,
+            target=named(parent) or locality,
+            changes=changed(
+                before, fields(route, "lead_days", "service_days", "active")
+            ),
+        )
         return CoverageView.model_validate(route)
 
 
@@ -840,7 +1204,8 @@ def update_weight_band(
         raise HTTPException(422, detail={"code": "invalid_weight_band"})
     with db.begin():
         actor = staff_user(request, db, admin_only=True)
-        if db.get(DeliveryLocality, locality, with_for_update=True) is None:
+        parent = db.get(DeliveryLocality, locality, with_for_update=True)
+        if parent is None:
             raise HTTPException(404, detail={"code": "zone_not_found"})
         band = db.get(
             ShippingWeightBand, (locality, max_weight_grams), with_for_update=True
@@ -848,6 +1213,7 @@ def update_weight_band(
         revision = band.revision if band is not None and band.active else 0
         if revision != data.revision:
             raise conflict("weight_band_changed", revision=revision)
+        fee = band.fee_vnd if band is not None and band.active else None
         new_max = data.new_max_weight_grams or max_weight_grams
         next_revision = (band.revision if band is not None else 0) + 1
         if new_max != max_weight_grams:
@@ -881,7 +1247,22 @@ def update_weight_band(
         band.fee_vnd = data.fee_vnd
         band.revision = max(next_revision, band.revision + 1)
         band.active = True
-        audit_change(db, actor.id, "delivery.fee")
+        audit_change(
+            db,
+            actor.id,
+            "delivery.fee",
+            subject_id=locality,
+            target=named(parent) or locality,
+            changes={
+                **changed(
+                    {"fee_vnd": fee} if fee is not None else None,
+                    {"fee_vnd": band.fee_vnd},
+                ),
+                "max_weight_grams": [max_weight_grams, new_max]
+                if new_max != max_weight_grams
+                else [new_max],
+            },
+        )
         return PublicWeightBand.model_validate(band)
 
 
@@ -897,7 +1278,8 @@ def remove_weight_band(
         raise HTTPException(422, detail={"code": "invalid_weight_band"})
     with db.begin():
         actor = staff_user(request, db, admin_only=True)
-        if db.get(DeliveryLocality, locality, with_for_update=True) is None:
+        parent = db.get(DeliveryLocality, locality, with_for_update=True)
+        if parent is None:
             raise HTTPException(404, detail={"code": "zone_not_found"})
         band = db.get(
             ShippingWeightBand, (locality, max_weight_grams), with_for_update=True
@@ -908,7 +1290,17 @@ def remove_weight_band(
             raise conflict("weight_band_changed", revision=band.revision)
         band.active = False
         band.revision += 1
-        audit_change(db, actor.id, "delivery.fee_remove")
+        audit_change(
+            db,
+            actor.id,
+            "delivery.fee_remove",
+            subject_id=locality,
+            target=named(parent) or locality,
+            changes={
+                "fee_vnd": [band.fee_vnd, None],
+                "max_weight_grams": [max_weight_grams],
+            },
+        )
     return Response(status_code=204)
 
 
@@ -940,10 +1332,29 @@ def update_slot(
         ):
             raise conflict("slot_in_use")
         terms = data.model_dump(exclude={"revision"})
+        before: dict[AuditField, Any] = {
+            **fields(slot, "starts_at", "ends_at", "capacity", "closed"),
+            "store": store_names(db, slot.store_id),
+        }
         for field, value in terms.items():
             setattr(slot, field, value)
         slot.revision += 1
-        audit_change(db, actor.id, "pickup.slot", subject_id=slot_id)
+        after: dict[AuditField, Any] = {
+            **fields(slot, "starts_at", "ends_at", "capacity", "closed"),
+            "store": store_names(db, slot.store_id),
+        }
+        audit_change(
+            db,
+            actor.id,
+            "pickup.slot",
+            subject_id=slot_id,
+            store_id=slot.store_id,
+            # Its time is the name of a slot, also when that stays.
+            changes={
+                "starts_at": [slot.starts_at.isoformat()],
+                **changed(before, after),
+            },
+        )
         return SlotView(
             id=slot.id, revision=slot.revision, **terms, available=data.capacity - count
         )
@@ -978,31 +1389,47 @@ def dispatch(
         require_accepted(order)
         if shipment.shipped_at is not None and shipment.tracking == data.tracking:
             return ShipmentView.model_validate(shipment)
-        payment = cash_view(db.get(Payment, order.id))
-        if payment is not None and database_time(db) >= order.deadline:
-            raise conflict("cash_deadline_passed")
-        if shipment.status != "preparing":
-            raise conflict("shipment_not_dispatchable", revision=order.revision)
-        unit_ids = set(
-            db.scalars(select(OrderUnit.id).where(OrderUnit.shipment_id == shipment.id))
-        )
-        require_fit_cleared(db, unit_ids)
-        if has_dependent_work(db, unit_ids):
-            raise conflict("goods_needed_by_booking")
-        now = database_time(db)
-        shipment.status = "shipped"
-        shipment.tracking = data.tracking
-        shipment.shipped_at = now
-        record(db, order, f"dispatch:{shipment.id}", actor.id, now)
-        audit_change(db, actor.id, "shipment.dispatch", subject_id=shipment.id)
-        queue(
-            db,
-            order,
-            "notify_shipped",
-            f":{shipment.id}",
-            shipment_id=str(shipment.id),
-        )
+        send_parcel(db, actor, order, shipment, data.tracking)
         return ShipmentView.model_validate(shipment)
+
+
+def send_parcel(
+    db: Database, actor: User, order: Order, shipment: Shipment, tracking: str | None
+) -> None:
+    """The parcel leaves the store; a simulated ride has no tracking number."""
+    payment = cash_view(order, db.get(Payment, order.id))
+    if payment is not None and database_time(db) >= order.deadline:
+        raise conflict("cash_deadline_passed")
+    if shipment.status != "preparing":
+        raise conflict("shipment_not_dispatchable", revision=order.revision)
+    unit_ids = set(
+        db.scalars(select(OrderUnit.id).where(OrderUnit.shipment_id == shipment.id))
+    )
+    require_fit_cleared(db, unit_ids)
+    if has_dependent_work(db, unit_ids):
+        raise conflict("goods_needed_by_booking")
+    now = database_time(db)
+    shipment.status = "shipped"
+    shipment.tracking = tracking
+    shipment.shipped_at = now
+    record(db, order, f"dispatch:{shipment.id}", actor.id, now)
+    audit_change(
+        db,
+        actor.id,
+        "shipment.dispatch",
+        subject_id=shipment.id,
+        store_id=shipment.store_id,
+        order_id=order.id,
+        changes={"state": ["preparing", "shipped"]},
+    )
+    queue(
+        db,
+        order,
+        # Its own kind: the mail worker of an older release would speak of a number.
+        "notify_shipped" if tracking is not None else "notify_shipped_simulated",
+        f":{shipment.id}",
+        shipment_id=str(shipment.id),
+    )
 
 
 @router.post(
@@ -1021,7 +1448,7 @@ def deliver(
         order = staff_order(db, order_id)
         shipment = locked_shipment(db, order_id, shipment_id, actor)
         require_accepted(order)
-        if cash_view(db.get(Payment, order.id)) is not None:
+        if cash_view(order, db.get(Payment, order.id)) is not None:
             raise conflict("cash_confirmation_required")
         if shipment.status == "delivered":
             return ShipmentView.model_validate(shipment)
@@ -1031,7 +1458,15 @@ def deliver(
         shipment.status = "delivered"
         shipment.delivered_at = now
         record(db, order, f"deliver:{shipment.id}", actor.id, now)
-        audit_change(db, actor.id, "shipment.deliver", subject_id=shipment.id)
+        audit_change(
+            db,
+            actor.id,
+            "shipment.deliver",
+            subject_id=shipment.id,
+            store_id=shipment.store_id,
+            order_id=order.id,
+            changes={"state": ["shipped", "delivered"]},
+        )
         queue(
             db,
             order,
@@ -1070,7 +1505,16 @@ def transfer_action(
                     raise conflict("transfer_not_dispatchable")
                 transfer.sent_at = now
                 transfer.status = "in_transit"
-                audit_change(db, actor.id, "transfer.update", subject_id=transfer.id)
+                audit_change(
+                    db,
+                    actor.id,
+                    "transfer.update",
+                    subject_id=transfer.id,
+                    store_id=transfer.source_store_id,
+                    order_id=order.id,
+                    target=store_names(db, transfer.destination_store_id),
+                    changes={"state": ["allocated", "in_transit"]},
+                )
                 record(db, order, f"transfer_dispatch:{transfer.id}", actor.id, now)
         else:
             require_store(actor, transfer.destination_store_id)
@@ -1081,7 +1525,16 @@ def transfer_action(
                 transfer.received_at = now
                 transfer.received_by = actor.id
                 transfer.status = "arrived"
-                audit_change(db, actor.id, "transfer.update", subject_id=transfer.id)
+                audit_change(
+                    db,
+                    actor.id,
+                    "transfer.update",
+                    subject_id=transfer.id,
+                    store_id=transfer.source_store_id,
+                    order_id=order.id,
+                    target=store_names(db, transfer.destination_store_id),
+                    changes={"state": ["in_transit", "arrived"]},
+                )
                 record(db, order, f"transfer_receive:{transfer.id}", actor.id, now)
                 deferred = [
                     (unit, variant, transfer.destination_store_id)
@@ -1097,9 +1550,18 @@ def transfer_action(
         return TransferView.model_validate(transfer)
 
 
+class CollectRequest(BaseModel):
+    # The old bike is here and matches its quote.
+    trade_in_confirmed: bool = False
+
+
 @router.post("/admin/orders/{order_id}/collect", dependencies=mutation)
 def collect(
-    order_id: UUID, request: Request, response: Response, db: Database
+    order_id: UUID,
+    request: Request,
+    response: Response,
+    db: Database,
+    data: CollectRequest | None = None,
 ) -> BookingView:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
@@ -1110,15 +1572,56 @@ def collect(
             raise HTTPException(404, detail={"code": "fulfilment_not_found"})
         require_store(actor, store_id)
         require_accepted(order)
-        if cash_view(db.get(Payment, order.id)) is not None:
+        if cash_view(order, db.get(Payment, order.id)) is not None:
             raise conflict("cash_confirmation_required")
         appointment = db.get(Appointment, order.id, with_for_update=True)
         if appointment is None or appointment.state not in ("booked", "collected"):
             raise conflict("pickup_not_ready")
         if appointment.state == "booked":
+            require_old_bike(db, order, data is not None and data.trade_in_confirmed)
             complete_pickup(db, order, appointment)
-            audit_change(db, actor.id, "order.collect", subject_id=order.id)
+            audit_change(
+                db,
+                actor.id,
+                "order.collect",
+                subject_id=order.id,
+                store_id=store_id,
+                order_id=order.id,
+                changes={"state": ["booked", "collected"]},
+            )
             record(db, order, "collect", actor.id, database_time(db))
+        return BookingView(slot_id=appointment.slot_id, state=appointment.state)
+
+
+@router.post("/admin/orders/{order_id}/ready", dependencies=mutation)
+def announce_ready(
+    order_id: UUID, request: Request, response: Response, db: Database
+) -> BookingView:
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db)
+        # This row lock makes the second of two presses see the first one's record.
+        order = staff_order(db, order_id)
+        store_id = pickup_store(order)
+        if store_id is None:
+            raise HTTPException(404, detail={"code": "fulfilment_not_found"})
+        require_store(actor, store_id)
+        appointment = db.get(Appointment, order.id, with_for_update=True)
+        now = database_time(db)
+        require_announceable(db, order, appointment, now)
+        assert appointment is not None
+        if not pickup_announced(db, order, appointment, now):
+            audit_change(
+                db,
+                actor.id,
+                "order.ready",
+                subject_id=order.id,
+                store_id=store_id,
+                order_id=order.id,
+                changes={"state": ["booked", "ready_to_collect"]},
+            )
+            record(db, order, "ready", actor.id, now)
+            queue(db, order, "invite_pickup")
         return BookingView(slot_id=appointment.slot_id, state=appointment.state)
 
 
@@ -1129,3 +1632,9 @@ def complete_pickup(db: Database, order: Order, appointment: Appointment) -> Non
         raise conflict("goods_needed_by_booking")
     db.get(PickupSlot, appointment.slot_id, with_for_update=True)
     appointment.state = "collected"
+    # The old quote paid for the bike: a higher price still waiting has no use.
+    db.execute(
+        update(TradeIn)
+        .where(TradeIn.order_id == order.id)
+        .values(proposed_vnd=None, proposed_note=None, proposed_by=None)
+    )

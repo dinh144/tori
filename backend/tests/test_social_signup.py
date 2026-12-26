@@ -112,7 +112,7 @@ def flow(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flow]:
         with Session(engine) as db, db.begin():
             emails = [
                 f"{prefix}{key}@example.test" for prefix in ("", "changed-", "old-")
-            ]
+            ] + [f"{key}@example\u3002test"]
             proof_ids = db.scalars(
                 select(MailProof.id).where(MailProof.email.in_(emails))
             )
@@ -171,6 +171,27 @@ def test_unproved_email_requires_explicit_single_use_confirmation(
         assert identity is not None
         user = db.get(User, identity.user_id)
         assert user is not None and user.email_verified_at is not None
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+def test_a_proof_in_the_older_spelling_counts_as_the_same_address(
+    flow: Flow, claimed: bool
+) -> None:
+    assert flow.callback("facebook") == neutral_page
+    old = f"{flow.key}@example\u3002test"
+    with Session(flow.engine) as db, db.begin():
+        db.execute(
+            update(MailProof).where(MailProof.email == flow.email).values(email=old)
+        )
+        if claimed:
+            db.add(User(email=flow.email))
+    message = flow.delivered(old)
+    if claimed:
+        assert message.purpose == "social_existing"
+        return
+    assert confirm(flow.browser, token_from(message)) == (200, True)
+    # The spelling every other sign-in and look-up uses.
+    assert flow.browser.get("/api/me").json()["email"] == flow.email
 
 
 def test_expired_proof_never_creates_account(flow: Flow) -> None:

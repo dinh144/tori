@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { painted } from "./painted";
 
 for (const locale of ["vi", "en"] as const) {
   test(`exports stock, explains bad rows and imports the corrected file in ${locale}`, async ({ page, baseURL }, info) => {
@@ -34,7 +35,10 @@ for (const locale of ["vi", "en"] as const) {
     });
     async function check(name: string) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      if (process.env.TORI_SCREEN_DIR) await page.screenshot({ path: `${process.env.TORI_SCREEN_DIR}/${name}-${locale}-${info.project.name}.png`, fullPage: true });
+      if (process.env.TORI_SCREEN_DIR) {
+        await painted(page);
+        await page.screenshot({ path: `${process.env.TORI_SCREEN_DIR}/${name}-${locale}-${info.project.name}.png`, fullPage: true });
+      }
     }
 
     await choose(good, [store, "no-such-sku", lot, "1", "1", "0"].join(","), [store, sku, lot, "many", revision, held].join(","));
@@ -58,3 +62,15 @@ for (const locale of ["vi", "en"] as const) {
     await expect(page.getByText(vi ? "Dòng 2: Dữ liệu đã thay đổi. Hãy xuất tệp mới." : "Row 2: This item changed. Export a new file.")).toBeVisible();
   });
 }
+
+for (const locale of ["vi", "en"]) test(`a file with wrong columns is told the expected and the missing ones in ${locale}`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/admin/csv/import/stock/preview", (route) => route.fulfill({ json: { rows: 0, changes: [], fingerprint: null,
+    errors: [{ row: 1, code: "invalid_columns", expected: ["store", "sku", "lot", "on_hand", "revision"], missing: ["store", "lot"] }] } }));
+  await page.goto("/admin/csv");
+  await page.getByLabel(locale === "vi" ? "Tệp CSV" : "CSV file").setInputFiles({ name: "stock.csv", mimeType: "text/csv", buffer: Buffer.from("sku,on_hand,revision") });
+  await page.getByRole("button", { name: locale === "vi" ? "Xem trước" : "Preview" }).click();
+  await expect(page.getByText(locale === "vi" ? "Cần đúng các cột: store, sku, lot, on_hand, revision. Còn thiếu: store, lot." : "Expected columns: store, sku, lot, on_hand, revision. Missing: store, lot.")).toBeVisible();
+});

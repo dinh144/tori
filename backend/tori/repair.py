@@ -3,16 +3,20 @@ from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import aliased
 
-from tori.admin_audit import audit_change
+from tori.accents import fold, folded
+from tori.account_mail import notify_account
+from tori.admin_audit import audit_change, changed
 from tori.booking_api import (
     BookingDetail,
     assessment_principals,
     booking_access,
     booking_detail,
+    visit_erased,
 )
 from tori.checkout import conflict
 from tori.db import Database
@@ -23,12 +27,17 @@ from tori.models import (
     Booking,
     HardwareFitEvidence,
     Inventory,
+    ProductTranslation,
     RepairLine,
     RepairQuote,
     RepairStockMovement,
+    Service,
+    Store,
+    User,
+    Variant,
 )
 from tori.orders import lock_inventory, lock_variants
-from tori.rates import Moment, database_time
+from tori.rates import Moment, database_time, local_time
 from tori.workshop import day_key, fits, lock_days, minutes
 
 router = APIRouter()
@@ -108,7 +117,8 @@ def assessment_access(
     db: Database, booking_id: UUID, request: Request, *, staff: bool
 ) -> Booking:
     booking, order = booking_access(db, booking_id, request, staff=staff)
-    if order is not None:
+    # Test rides and the free service are visits too, but never get a repair quote.
+    if order is not None or booking.service_code != "repair-assessment":
         raise HTTPException(404, detail={"code": "assessment_not_found"})
     return booking
 
@@ -150,6 +160,8 @@ def assessments(
         )
         if actor.role != "admin":
             query = query.where(Booking.store_id == actor.store_id)
+        # Kept in the session, so booking_detail does not read them again for each row.
+        _kept = [*db.scalars(select(Store)), *db.scalars(select(Service))]
         return [
             StaffAssessment(
                 **booking_detail(db, booking, staff=True).model_dump(), contact=contact
@@ -351,6 +363,36 @@ def move_parts(
         )
 
 
+def check_report(
+    quote: RepairQuote,
+    work: Booking,
+    report: WorkReport,
+    not_held: Counter[tuple[int, str]],
+    began: datetime,
+    now: datetime,
+) -> None:
+    """Work may start early: the bike is here and the parts are held once the customer agrees."""
+    worked = report.minutes_worked
+    quoted = int(work.policy["quoted_minutes"])
+    # Approval is needed for any work, so no minute can lie before it.
+    since = min(quote.decided_at or work.starts_at, work.starts_at)
+    if not_held:
+        raise conflict("repair_work_parts_not_held")
+    if not worked and (report.finished or report.used_parts):
+        raise conflict("repair_work_minutes_missing")
+    if not worked and now < work.starts_at:
+        raise conflict("repair_work_not_begun", allowed_from=work.starts_at.isoformat())
+    if worked > quoted:
+        raise conflict("repair_work_over_quote", minutes=quoted)
+    if began < since:
+        raise conflict(
+            "repair_work_over_clock",
+            minutes=int((now - since).total_seconds() // 60),
+            since=since.isoformat(),
+            allowed_from=(since + timedelta(minutes=worked)).isoformat(),
+        )
+
+
 def release_work(
     db: Database,
     booking: Booking,
@@ -361,22 +403,20 @@ def release_work(
 ) -> None:
     held = held_parts(movements(db, booking, quote.version))
     stock = lock_inventory(db, {variant for variant, _ in held})
-    lock_days(db, {(work.store_id, work.day)})
+    worked = report.minutes_worked if report else 0
+    began = database_time(db) - timedelta(minutes=worked)
+    began_day = began.astimezone(local_time).date()
+    lock_days(
+        db,
+        {(work.store_id, work.day)}
+        | ({(work.store_id, began_day)} if worked else set()),
+    )
     now = database_time(db)
     if report is None and now >= work.starts_at:
         raise conflict("repair_work_report_required")
-    worked = report.minutes_worked if report else 0
     used = part_counts(report.used_parts) if report else Counter()
-    end = work.starts_at + timedelta(minutes=worked)
-    if report and (
-        now < work.starts_at
-        or end > min(now, work.ends_at)
-        or worked > int(work.policy["quoted_minutes"])
-        or used - held
-        or (used and not worked)
-        or (report.finished and not worked)
-    ):
-        raise conflict("repair_work_invalid")
+    if report:
+        check_report(quote, work, report, used - held, began, now)
     move_parts(
         db,
         booking,
@@ -389,7 +429,10 @@ def release_work(
         stock=stock,
     )
     if worked:
-        work.ends_at = end
+        if began < work.starts_at:
+            # Done early: the bench was busy then, and the planned slot is free again.
+            work.starts_at, work.day = began, began_day
+        work.ends_at = work.starts_at + timedelta(minutes=worked)
         work.state = "completed"
         work.completed_at = now
     else:
@@ -415,6 +458,8 @@ def issue_quote(
         require_store(actor, booking.store_id)
         if booking.state != "completed":
             raise conflict("assessment_not_completed")
+        if visit_erased(db, booking.id):
+            raise conflict("account_deleted")
         quotes = history(db, booking)
         version = quotes[0].version if quotes else 0
         if version != data.previous_version:
@@ -444,35 +489,152 @@ def issue_quote(
             )
             for ordinal, line in enumerate(data.lines)
         )
-        audit_change(db, actor.id, "repair.quote", subject_id=booking.id)
+        total = sum(line.amount_vnd for line in data.lines)
+        old_total = (
+            sum(line.amount_vnd for line in lines_for(db, quotes[0]))
+            if quotes
+            else None
+        )
+        audit_change(
+            db,
+            actor.id,
+            "repair.quote",
+            subject_id=booking.id,
+            store_id=booking.store_id,
+            order_id=booking.order_id,
+            changes={
+                "version": [quote.version],
+                **changed(
+                    {"total_vnd": old_total} if quotes else None, {"total_vnd": total}
+                ),
+            },
+            reason_ref=f"quote:{quote.version}",
+        )
+        # A guest is no user and gets no mail.
+        customer = db.get(User, db.get_one(Assessment, booking.id).principal)
+        if customer is not None:
+            path = f"/workshop/bookings/{booking.id}"
+            notify_account(db, "repair_quote", customer, path=path)
         return staff_quote_view(db, booking, [quote, *quotes])
 
 
 def read_quote(
     booking_id: UUID, request: Request, response: Response, db: Database, *, staff: bool
-) -> QuoteView:
+) -> QuoteView | None:
+    """The newest quote; most visits have none, which is no error."""
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(request, db) if staff else None
         booking = assessment_access(db, booking_id, request, staff=staff)
         if actor:
             require_store(actor, booking.store_id)
-            return staff_quote_view(db, booking, history(db, booking))
-        return quote_view(db, history(db, booking))
+        quotes = history(db, booking)
+        if not quotes:
+            return None
+        if actor:
+            return staff_quote_view(db, booking, quotes)
+        return quote_view(db, quotes)
 
 
 @router.get("/bookings/{booking_id}/quote")
 def get_quote(
     booking_id: UUID, request: Request, response: Response, db: Database
-) -> QuoteView:
+) -> QuoteView | None:
     return read_quote(booking_id, request, response, db, staff=False)
 
 
-@router.get("/admin/bookings/{booking_id}/quote", response_model=StaffQuoteView)
+@router.get("/admin/bookings/{booking_id}/quote", response_model=StaffQuoteView | None)
 def get_staff_quote(
     booking_id: UUID, request: Request, response: Response, db: Database
-) -> QuoteView:
+) -> QuoteView | None:
     return read_quote(booking_id, request, response, db, staff=True)
+
+
+class RepairPart(BaseModel):
+    variant_id: int
+    sku: str
+    name: str
+    options: dict[str, str]
+    lot: str
+    available: int
+    fit_evidence_id: int | None
+    fits: str | None
+
+
+@router.get("/admin/repair-parts/{store_id}")
+def repair_parts(
+    store_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
+    request: Request,
+    response: Response,
+    db: Database,
+    q: Annotated[str, Query(max_length=200)] = "",
+    locale: Literal["vi", "en"] = "vi",
+) -> list[RepairPart]:
+    """Parts on the shelf of this store, once per bike or part they are known to fit."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        require_store(staff_user(request, db), store_id)
+        host = aliased(Variant)
+        query = (
+            select(
+                Inventory,
+                Variant,
+                ProductTranslation.name,
+                HardwareFitEvidence.id,
+                host.sku,
+            )
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .outerjoin(
+                ProductTranslation,
+                and_(
+                    ProductTranslation.product_id == Variant.product_id,
+                    ProductTranslation.locale == locale,
+                ),
+            )
+            .outerjoin(
+                HardwareFitEvidence,
+                and_(
+                    HardwareFitEvidence.attachment_variant_id == Variant.id,
+                    HardwareFitEvidence.attachment_lot == Inventory.lot,
+                    HardwareFitEvidence.withdrawn_at.is_(None),
+                ),
+            )
+            .outerjoin(host, host.id == HardwareFitEvidence.host_variant_id)
+            .where(
+                Inventory.store_id == store_id,
+                Variant.size.is_(None),
+                Inventory.on_hand > Inventory.held,
+            )
+        )
+        for word in fold(q).split():
+            query = query.where(
+                folded(
+                    func.concat_ws(" ", ProductTranslation.name, Variant.sku, host.sku)
+                ).contains(word, autoescape=True)
+            )
+        rows = db.execute(
+            query.order_by(
+                HardwareFitEvidence.id.is_(None),
+                ProductTranslation.name,
+                Variant.sku,
+                Inventory.lot,
+                HardwareFitEvidence.id,
+            ).limit(20)
+        ).all()
+        usable = fit_pairs(db, {str(pin) for *_, pin, _ in rows if pin is not None})
+        return [
+            RepairPart(
+                variant_id=part.id,
+                sku=part.sku,
+                name=name or part.sku,
+                options=part.options,
+                lot=stock.lot,
+                available=stock.on_hand - stock.held,
+                fit_evidence_id=pin if str(pin) in usable else None,
+                fits=fits_sku if str(pin) in usable else None,
+            )
+            for stock, part, name, pin, fits_sku in rows
+        ]
 
 
 @router.post("/bookings/{booking_id}/consent", dependencies=mutation)
@@ -614,5 +776,16 @@ def report_work(
         if work is None or work.state != "booked":
             raise conflict("repair_work_not_active")
         release_work(db, booking, quote, work, actor.id, data)
-        audit_change(db, actor.id, "repair.work", subject_id=booking.id)
+        audit_change(
+            db,
+            actor.id,
+            "repair.work",
+            subject_id=booking.id,
+            store_id=booking.store_id,
+            order_id=booking.order_id,
+            changes={
+                "minutes_worked": [data.minutes_worked],
+                "finished": [data.finished],
+            },
+        )
         return staff_quote_view(db, booking, quotes)

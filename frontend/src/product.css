@@ -13,6 +13,9 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .product-head h1 { margin: 0; font-size: clamp(1.9rem, 2.9vw, 2.9rem); line-height: 1.1; letter-spacing: -.045em; }
 .product-head .back-link { display: inline-flex; align-items: center; min-height: 2.75rem; margin: 0; font-size: .95rem; font-weight: 600; }
 .product-head .link { font-size: .95rem; }
+/* A long name pushes these down onto the dark wheel, where dark text needs the sky behind it. */
+.product-head > :is(.link, .photo-note) { position: relative; }
+:root:not([data-theme="dark"]) .product-head > :is(.link, .photo-note)::before { content: ""; position: absolute; inset: -.5rem; z-index: -1; border-radius: .6rem; background: var(--sky); }
 .photo-note { max-width: 30ch; margin: 0; color: var(--text); font-size: var(--small); }
 .product-wheel { position: relative; }
 .product-tyre { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -37,6 +40,9 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .viewer[data-free] .product-still[data-fit] { transition: opacity .4s, visibility 0s .4s; }
 .viewer[data-free] .product-still[data-fit][data-hidden] { opacity: 0; }
 .model-fit { position: absolute; }
+/* The canvas is wider than the place of the photo; the focus frame goes around that place. */
+.model-fit:has(.model-canvas:focus-visible) { outline: 2px solid var(--text); outline-offset: -2px; }
+.model-fit .model-canvas:focus-visible { outline: none; }
 .viewer[data-free] .model-fit .model { inset: -30%; width: 160%; height: 160%; background: none; opacity: 0; transition: opacity .4s; }
 .viewer[data-free] .model-fit .model.loaded { opacity: 1; }
 .viewer[data-free] .stage-action { position: absolute; right: max(var(--edge), 50vw - var(--page) / 2 + var(--edge)); top: .7rem; z-index: 3; }
@@ -46,21 +52,27 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .media-controls [data-slot="toggle-group-item"].view-thumb { width: 3.5rem; height: 3.5rem; min-width: 0; padding: 0; overflow: hidden; border: 2px solid var(--line); border-radius: 50%; background: #fff; }
 .media-controls [data-slot="toggle-group-item"].view-thumb[aria-pressed="true"] { border-color: var(--text); background: #fff; box-shadow: 0 0 0 1px var(--text); }
 .view-thumb img { width: 82%; height: 82%; object-fit: contain; }
-/* The photo over the whole window */
+.view-thumb img[data-dark] { width: 100%; height: 100%; object-fit: cover; filter: brightness(2.2); }
 .product-still img { cursor: zoom-in; }
-.photo-dialog[role="dialog"] { grid-template-rows: auto minmax(0, 1fr) auto; width: calc(100vw - 1rem); max-width: 90rem; height: calc(100dvh - 1rem); padding: .75rem; }
-.photo-dialog h2 { margin: 0; }
-.photo-area { overflow: auto; overscroll-behavior: contain; border-radius: var(--radius); background: #fff; }
-.photo-area img { display: block; width: 100%; height: 100%; max-width: none; object-fit: contain; cursor: zoom-in; }
-.photo-area[data-closer] img { width: 200%; height: 200%; cursor: zoom-out; }
-.photo-area:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-/* On a phone the photo takes the full width, or it would be no larger than on the page. */
-@media (max-width: 700px) {
-  .photo-dialog[role="dialog"] { width: 100vw; max-width: none; height: 100dvh; padding-inline: 0; border-radius: 0; }
-  .photo-dialog > :not(.photo-area) { padding-inline: var(--edge); }
-  .photo-area { border-radius: 0; }
-}
+.media-row { display: contents; }
 .view-more { width: 3.5rem; height: 3.5rem; padding: 0; border-radius: 50%; }
+.view-video { gap: .35rem; min-height: 2.75rem; padding-inline: .85rem; white-space: nowrap; font-size: var(--small); }
+.view-video svg { width: 1rem; height: 1rem; flex: none; }
+.product-video { position: absolute; inset: 0; z-index: 4; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--wheel); color: var(--on-wheel); border-radius: var(--radius); overflow: hidden; }
+.product-video :is(video, iframe) { width: 100%; height: 100%; border: 0; background: #000; }
+.product-video video { object-fit: contain; }
+.product-video-fallback { display: grid; place-content: center; gap: .6rem; padding: 1.5rem; text-align: center; }
+.product-video-fallback p { margin: 0; }
+.product-video-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; padding: .6rem 1rem; background: var(--wheel); color: var(--on-wheel); font-size: var(--small); }
+.product-video-bar strong { display: block; font-size: .95rem; }
+.product-video-bar small { color: var(--on-wheel-soft); }
+.product-video-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.product-video-actions a { color: var(--on-wheel); font-weight: 600; }
+.product-video-actions button { min-height: 2.5rem; }
+.viewer[data-free] .product-video { inset: auto; left: 50%; top: 50%; translate: -50% -50%; width: min(calc(100% - 2 * var(--edge) - 30rem), 42rem); height: min(calc(100% - 1.5rem), 26rem); }
+@media (max-width: 1100px) {
+  .viewer[data-free] .product-video { position: relative; left: auto; top: auto; translate: none; width: calc(100% - 2 * var(--edge)); height: auto; min-height: 16rem; margin-inline: auto; aspect-ratio: 16 / 9; }
+}
 
 /* Colours */
 .finishes { display: flex; flex-wrap: wrap; gap: .4rem; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -92,7 +104,8 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .product-deal.on-wheel { position: relative; display: grid; justify-items: center; gap: .9rem; padding-inline: var(--edge); background: none; text-align: center; }
 .product-deal:last-child { padding-bottom: 1.8rem; }
 .product-deal p { margin: 0; }
-.size-hint { color: var(--on-wheel-soft); }
+/* The wheel's own rim line passes behind this text on a phone, so the text covers it. */
+.size-hint { padding-inline: .4rem; background: var(--wheel); color: var(--on-wheel-soft); }
 .stock-link { display: inline-block; }
 .size-hint a, .product-deal .stock-link { color: var(--on-wheel); font-weight: 600; }
 .deal-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .8rem clamp(1.5rem, 3.4vw, 3.5rem); }
@@ -112,20 +125,28 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .promises { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem 2.2rem; max-width: 64rem; margin: 0; padding: 0; list-style: none; color: var(--on-wheel-soft); font-size: var(--small); }
 .promises li { max-width: 19rem; }
 .promises b { display: block; color: var(--on-wheel); font-weight: 600; }
+/* One box for both links; a long name pushes it onto the dark wheel, where dark text needs the sky behind it. */
+.product-links { position: relative; display: grid; justify-items: start; gap: .25rem; }
+.product-links .link { padding-block: .7rem; background-position: 0 calc(100% - .45rem); }
+:root:not([data-theme="dark"]) .product-links::before { content: ""; position: absolute; inset: -.5rem; z-index: -1; border-radius: .6rem; background: var(--sky); }
 @media (max-width: 1100px) {
   .product-head { position: static; grid-template-columns: minmax(0, 1fr) auto; width: auto; padding: 0 var(--edge) .6rem; gap: .35rem .6rem; }
-  .product-head > :not(.back-link, .link) { grid-column: 1 / -1; }
-  .product-head > .link { grid-area: 1 / 2; align-self: center; }
+  .product-head > :not(.back-link, .product-links) { grid-column: 1 / -1; }
+  .product-head > .product-links { grid-area: 1 / 2; align-self: center; grid-auto-flow: column; gap: 1rem; }
   .product-head h1 { font-size: clamp(1.9rem, 7vw, 2.8rem); }
   .finishes:not([data-many]) { flex-wrap: nowrap; margin: -.3rem calc(-1 * var(--edge)); padding: .3rem var(--edge); overflow-x: auto; scrollbar-width: none; }
   .finishes:not([data-many]) label { flex: none; }
   .product-photo { height: auto; }
   .viewer[data-free] { display: grid; }
   .viewer[data-free] .stage { position: relative; inset: auto; height: var(--photo); }
-  .viewer[data-free] .media-controls { position: relative; right: auto; top: auto; order: -1; display: flex; flex-wrap: nowrap; width: auto; margin: 0; padding: .2rem var(--edge) .5rem; overflow-x: auto; scrollbar-width: none; }
+  .viewer[data-free] .media-controls { position: relative; right: auto; top: auto; order: -1; grid-template-columns: minmax(0, 1fr); justify-items: start; width: auto; }
+  .viewer[data-free] .media-row { display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 4.2rem; padding: .2rem var(--edge) .5rem; overflow-x: auto; scrollbar-width: none; }
+  .viewer[data-free] .media-controls > :not(.media-row) { order: -1; margin: .2rem var(--edge) 0; }
   .viewer[data-free] .media-controls [data-slot="toggle-group"] { flex-wrap: nowrap; }
-  .media-controls > * { flex: none; }
+  .media-row > * { flex: none; }
   .viewer[data-free] .stage-action { right: var(--edge); top: 0; }
+  /* The only photo of a bike leaves room next to its row; on the stage the button would cover the handlebar. */
+  .viewer[data-free] .beside-row { top: auto; bottom: calc(100% + .875rem); z-index: 4; }
   .viewer[data-free] .no-photo { width: 12rem; }
   .deal-row .price { width: 100%; }
   .near { min-height: 3.2rem; align-content: start; display: flex; flex-wrap: wrap; justify-content: center; gap: .15rem 1.2rem; }

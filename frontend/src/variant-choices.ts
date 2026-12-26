@@ -3,7 +3,9 @@ import type { Locale } from "./api";
 export type Choosable = { sku: string; options: Record<string, string>; purchasable: boolean; available: number };
 export type Choice = { key: string; values: string[] };
 
-export const sizeLetters = ["XXS", "2XS", "XS", "S", "S/M", "M", "ML", "M/L", "L", "XL", "XXL", "2XL"];
+export const sizeLetters = ["XXS", "2XS", "XS", "S", "S/M", "M", "ML", "M/L", "L", "XL", "XXL", "2XL", "XXXL", "3XL"];
+// Makers write one size in two ways; the shop shows one name for both.
+const sameSize: Record<string, string> = { XXS: "2XS", ML: "M/L", XXL: "2XL", XXXL: "3XL" };
 
 /** Smallest first; sizes without a known order keep the shop's. */
 export function sortSizes(sizes: string[]) {
@@ -43,11 +45,11 @@ const sizeNames: Record<string, [string, string]> = {
 
 /** A size as the shop writes it. Brompton sizes are handlebar heights. */
 export function sizeName(size: string, locale: Locale) {
-  return sizeNames[size.replace(/ handlebar$/, "")]?.[locale === "vi" ? 0 : 1] ?? size;
+  return sameSize[size] ?? sizeNames[size.replace(/ handlebar$/, "")]?.[locale === "vi" ? 0 : 1] ?? size;
 }
 
 /** False for what makers write when a product has one size: "OSFM", "Unisize", a colour name. */
-export const isRealSize = (size: string) => size.replace(/ handlebar$/, "") in sizeNames || /^[^(]*\d[^(]*$|^(X{0,2}[SL]|M|M\/?L)$/.test(size);
+export const isRealSize = (size: string) => size.replace(/ handlebar$/, "") in sizeNames || /^[^(]*\d[^(]*$|^(ML|Regular|(X{0,3}[SL]|M)(\/(X{0,3}[SL]|M))?( \(.*)?)$/.test(size);
 const isHandlebar = (size: string) => /^(Low|Mid|High)( handlebar)?$/.test(size);
 const isWidth = (value: string) => /^\d+\s*mm$/.test(value);
 

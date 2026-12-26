@@ -42,13 +42,13 @@
 		# 'unsafe-inline' for the styles that the viewer and the UI library add.
 		# Sign-in at Google and Facebook, and payment at VNPay, are ordinary page moves, which
 		# the policy does not limit. vite preview sends the same line, so the browser tests run under it.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.stripe.com https://*.link.com; connect-src 'self' blob: https://api.stripe.com https://checkout.stripe.com https://link.com https://*.link.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://link.com https://*.link.com; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.stripe.com https://*.link.com; connect-src 'self' blob: https://api.stripe.com https://checkout.stripe.com https://link.com https://*.link.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://link.com https://*.link.com https://www.youtube-nocookie.com https://player.vimeo.com; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 		-Server
 	}
 	# The API caps photos at 8 MiB itself and answers with its own message.
 	@photo {
 		method POST
-		path_regexp ^/api/(admin/products/[^/]+/photos|orders/[^/]+/return-photos)$
+		path_regexp ^/api/(admin/products/[^/]+/photos|orders/[^/]+/return-photos|trade-in-photos)$
 	}
 	handle @photo {
 		request_body {
@@ -63,6 +63,50 @@
 		}
 		reverse_proxy api:8000
 	}
+	# Link previews run no scripts, so the page of a product already names it, and one that is not there is a 404.
+	# Without an answer from the API it is the same page as everywhere else.
+	@product path_regexp ^/(bikes|gear)/[^/]+/?$
+	handle @product {
+		root * /srv
+		header Cache-Control no-cache
+		reverse_proxy api:8000 {
+			method GET
+			rewrite /api/share{path}?
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 2s
+			}
+			@named status 204
+			handle_response @named {
+				rewrite * /index.html
+				templates {
+					between "<!--share" "-->"
+				}
+				file_server
+			}
+			@none status 404
+			handle_response @none {
+				rewrite * /index.html
+				file_server {
+					status 404
+				}
+			}
+			handle_response {
+				rewrite * /index.html
+				file_server
+			}
+		}
+	}
+	handle_errors 502 504 {
+		@page path_regexp ^/(bikes|gear)/
+		handle @page {
+			root * /srv
+			rewrite * /index.html
+			file_server {
+				status 200
+			}
+		}
+	}
 	# Names that change with the content: a hash in the name, or in the query for cut-outs.
 	@kept `path('/assets/*', '/photos/*') || (path('/cutouts/*') && query({'v': '*'}))`
 	handle @kept {
@@ -76,7 +120,7 @@
 	}
 	# A missing file is a 404. Only page addresses fall back to the app.
 	@missing {
-		path *.png *.ico *.txt *.webmanifest *.js *.css
+		path *.png *.ico *.txt *.xml *.webmanifest *.js *.css
 		not file {
 			root /srv
 		}

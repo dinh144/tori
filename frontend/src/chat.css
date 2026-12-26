@@ -76,14 +76,14 @@
   border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: 0 1rem 3rem var(--bench-shadow);
 }
-.chat-panel > header { display: flex; align-items: center; gap: .1rem; padding: .5rem .5rem .5rem 1.1rem; color: var(--on-inverse); background: var(--inverse); }
+.chat-panel > :has(> h2) { display: flex; align-items: center; gap: .1rem; padding: .5rem .5rem .5rem 1.1rem; color: var(--on-inverse); background: var(--inverse); }
 /* Olive by day. The lime of the dark theme would be too much light for a whole band. */
-[data-theme="dark"] .chat-panel > header { color: var(--inverse); background: var(--panel); }
-.chat-panel > header .bird-mark { width: 1.9rem; height: auto; }
-.chat-panel > header h2 { flex: 1; margin: 0 0 0 .55rem; font-size: 1.05rem; letter-spacing: 0; }
-.chat-panel > header :is(button, a) { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; min-height: 0; padding: 0; color: inherit; border: 0; background: none; }
-.chat-panel > header svg:not(.bird-mark) { width: 1.25rem; height: 1.25rem; }
-.chat-panel > header :focus-visible { outline-color: currentColor; outline-offset: -4px; }
+[data-theme="dark"] .chat-panel > :has(> h2) { color: var(--inverse); background: var(--panel); }
+.chat-panel > :has(> h2) .bird-mark { width: 1.9rem; height: auto; }
+.chat-panel > :has(> h2) h2 { flex: 1; margin: 0 0 0 .55rem; font-size: 1.05rem; letter-spacing: 0; }
+.chat-panel > :has(> h2) :is(button, a) { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; min-height: 0; padding: 0; color: inherit; border: 0; background: none; }
+.chat-panel > :has(> h2) svg:not(.bird-mark) { width: 1.25rem; height: 1.25rem; }
+.chat-panel > :has(> h2) :focus-visible { outline-color: currentColor; outline-offset: -4px; }
 .chat-panel > .chat { flex: 1; padding: .75rem 1rem .7rem; }
 
 /* On the page of a product. */
@@ -95,22 +95,36 @@
 /* The footer ends above the bird, so nothing sits under it at the end of a page. */
 #root > .site-footer { padding-bottom: 5.5rem; }
 
+/* What the Tab key reaches scrolls to a place above the bird. Not for the whole page: a pinned button would move it with every press. */
+.site-footer a { scroll-margin-bottom: 5.5rem; }
+
 /* Above the button that stops the film of the home page. */
 @media (min-width: 721px) {
   body:has(.film-switch) .chat-open { bottom: calc(clamp(1.75rem, 7svh, 4.5rem) + 4rem); }
 }
 /* Above the pay bar of the cart, which is as wide as in shop.css. */
 @media (max-width: 860px) {
-  body:has(.cart-checkout) .chat-open { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+  .cart-page .cart-lines :is(a, button) { scroll-margin-bottom: 10rem; }
+  body:has(.cart-page .cart-lines) .chat-open { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+}
+/* The lines and the pay button of the cart end beside the bird. */
+@media (min-width: 721px) and (max-width: 1200px) {
+  .cart-body { padding-right: calc(5.25rem - var(--edge)); }
 }
 @media (max-width: 720px) {
   .chat-panel { inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; }
   .chat-panel > .chat { padding-bottom: max(.7rem, env(safe-area-inset-bottom)); }
-  /* Above the buy button of a product. */
-  body:has(main > .product) .chat-open { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
-  /* The home page opens with links of its own down there, so the bird comes with the scrolling. */
+  /* Above the buy button of a product, and behind it when that scrolls up from its place on the wheel. */
+  body:has(main > .product) .chat-open { z-index: 3; bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+  /* The message below the button makes that bar higher. */
+  body:has(main > .product .purchase > p) .chat-open { bottom: calc(10.75rem + env(safe-area-inset-bottom)); }
+  /* Too narrow for that: each line of the cart ends in buttons, and the review of an order is all text to read. So the bird waits below them, in its room at the end of the footer, and passes behind the pay bar. */
+  #root:has(.cart-page .cart-lines, .checkout-review) { position: relative; }
+  body:has(.cart-page .cart-lines, .checkout-review) .chat-open { position: absolute; z-index: 10; }
+  #root:has(.checkout-review) .site-footer { padding-bottom: 5.5rem; }
+  /* The home page opens with links of its own down there and a visit with its fields, so the bird comes with the scrolling. */
   @supports (animation-timeline: scroll()) {
-    body:has(main > .home) .chat-open { animation: chat-arrive linear both; animation-timeline: scroll(root); animation-range: 0 40svh; }
+    body:has(main > .home, main > .workshop-page > .workshop-form) .chat-open { animation: chat-arrive linear both; animation-timeline: scroll(root); animation-range: 0 40svh; }
     @keyframes chat-arrive { 0%, 50% { visibility: hidden; opacity: 0; } }
   }
 }

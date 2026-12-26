@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { painted } from "./painted";
 
 async function configure(page: Page, baseURL: string, isMobile: boolean) {
   await page.emulateMedia({ colorScheme: isMobile ? "dark" : "light", reducedMotion: "reduce" });
@@ -15,6 +16,7 @@ async function screenshot(page: Page, testInfo: TestInfo, screen: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   const file = `${screen}-${testInfo.project.name}.png`;
   const directory = process.env.TORI_DELIVERY_SCREENSHOTS;
+  await painted(page);
   await page.screenshot({ path: directory ? `${directory}/${file}` : testInfo.outputPath(file), fullPage: true });
 }
 
@@ -24,11 +26,11 @@ test("delivery areas: search, create, update coverage, retire and restore", asyn
   const code = `e2e-delivery-area-${testInfo.project.name}`;
   await page.goto("/admin/delivery-areas");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(text("Delivery areas", "Khu vực giao hàng"));
-  await page.getByRole("button", { name: text("Add locality", "Thêm khu vực") }).press("Enter");
-  await page.getByLabel(text("Locality code (permanent)", "Mã khu vực (không đổi)")).fill(code);
+  await page.getByRole("button", { name: text("Add area", "Thêm khu vực") }).press("Enter");
+  await page.getByLabel(text("Area code (permanent)", "Mã khu vực (không đổi)")).fill(code);
   await page.getByLabel(text("Vietnamese name", "Tên tiếng Việt")).fill("Thành phố Đà Nẵng");
   await page.getByLabel(text("English name", "Tên tiếng Anh")).fill("Da Nang City");
-  await page.getByRole("button", { name: text("Save locality", "Lưu khu vực") }).press("Enter");
+  await page.getByRole("button", { name: text("Save area", "Lưu khu vực") }).press("Enter");
 
   const store = page.getByRole("region", { name: text("Hanoi", "Hà Nội"), exact: false });
   await store.getByLabel(text("Lead time (days)", "Số ngày chuẩn bị")).fill("3");
@@ -37,22 +39,22 @@ test("delivery areas: search, create, update coverage, retire and restore", asyn
   await expect(store.getByRole("button", { name: text("Save coverage", "Lưu phạm vi") })).toBeVisible();
   const localityStatus = page.getByRole("combobox", { name: text("Status", "Trạng thái") }).first();
   await localityStatus.selectOption("false");
-  await page.getByRole("button", { name: text("Save locality", "Lưu khu vực") }).press("Enter");
-  await expect(page.getByText(text("This locality is retired.", "Khu vực đã ngừng."), { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: text("Save area", "Lưu khu vực") }).press("Enter");
+  await expect(page.getByText(text("This area is retired.", "Khu vực đã ngừng."), { exact: false })).toBeVisible();
   await page.getByRole("button", { name: text("Back to list", "Về danh sách") }).press("Enter");
   await page.getByRole("searchbox").fill(code);
   await page.getByRole("combobox", { name: text("Status", "Trạng thái") }).selectOption("inactive");
   await page.getByRole("button", { name: text("Open Da Nang City", "Mở Thành phố Đà Nẵng") }).press("Enter");
   await localityStatus.selectOption("true");
-  await page.getByRole("button", { name: text("Save locality", "Lưu khu vực") }).press("Enter");
-  await expect(page.getByText(text("This locality is retired.", "Khu vực đã ngừng."), { exact: false })).toHaveCount(0);
+  await page.getByRole("button", { name: text("Save area", "Lưu khu vực") }).press("Enter");
+  await expect(page.getByText(text("This area is retired.", "Khu vực đã ngừng."), { exact: false })).toHaveCount(0);
   await expect(store.getByLabel(text("Lead time (days)", "Số ngày chuẩn bị"))).toHaveValue("3");
   await expect(store.getByRole("checkbox", { name: text("Sun", "Chủ nhật"), exact: true })).not.toBeChecked();
   await screenshot(page, testInfo, "delivery-areas");
   // An active area shows at checkout, where later tests count the provinces.
   await localityStatus.selectOption("false");
-  await page.getByRole("button", { name: text("Save locality", "Lưu khu vực") }).press("Enter");
-  await expect(page.getByText(text("This locality is retired.", "Khu vực đã ngừng."), { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: text("Save area", "Lưu khu vực") }).press("Enter");
+  await expect(page.getByText(text("This area is retired.", "Khu vực đã ngừng."), { exact: false })).toBeVisible();
 });
 
 test("shipping fees: create, move a boundary, reject overlap and delete", async ({ page, baseURL, isMobile }, testInfo) => {
@@ -66,7 +68,8 @@ test("shipping fees: create, move a boundary, reject overlap and delete", async 
   await page.goto("/admin/delivery-fees");
   await page.getByRole("searchbox").fill(code);
   await page.getByRole("button", { name: text("View fees for Rates province", "Xem biểu phí Tỉnh biểu phí") }).press("Enter");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(text("Shipping fees", "Phí giao hàng"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(text("Delivery fees", "Phí giao hàng"));
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(text("Rates province", "Tỉnh biểu phí"));
   for (const [max, fee] of [[5000, 65000], [10000, 90000]]) {
     await page.getByRole("button", { name: text("Add weight band", "Thêm khoảng phí") }).press("Enter");
     await page.getByLabel(text("Maximum weight (g)", "Khối lượng tối đa (g)")).fill(String(max));

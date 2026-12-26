@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "f_knowledge_gaps"
-down_revision = "f_knowledge_vectors"
+down_revision = "f_brands_tags"
 branch_labels = None
 depends_on = None
 

@@ -9,11 +9,20 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import vn.tori.shop.data.api.Load
+import vn.tori.shop.feature.account.AccountScreen
+import vn.tori.shop.feature.account.AccountState
+import vn.tori.shop.feature.account.OrderScreen
 import vn.tori.shop.feature.bike.BikeScreen
+import vn.tori.shop.feature.cart.CartScreen
+import vn.tori.shop.feature.cart.CartState
 import vn.tori.shop.feature.catalogue.CatalogueScreen
 import vn.tori.shop.feature.catalogue.CatalogueState
 import vn.tori.shop.feature.catalogue.FilterSheet
 import vn.tori.shop.feature.catalogue.Filters
+import vn.tori.shop.feature.request.Ask
+import vn.tori.shop.feature.request.RequestScreen
+import vn.tori.shop.feature.visit.TestRideScreen
 import vn.tori.shop.ui.theme.ToriTheme
 
 /**
@@ -51,9 +60,28 @@ class ScreenshotTest {
     }
 
     @Test
-    fun bikeLight() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, {}) }
+    fun bikeLight() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}) }
 
     @Test
     @Config(qualifiers = "+night")
-    fun bikeDark() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, {}) }
+    fun bikeDark() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}) }
+
+    @Test
+    fun cartLight() = capture { CartScreen(CartState(cart, cards = cartCards), {}, { _, _ -> }, {}, {}, {}, {}, {}) }
+
+    @Test
+    @Config(qualifiers = "+vi")
+    fun signInVietnamese() = capture { AccountScreen(AccountState(Load.Ready(null)), {}, { _, _ -> }, {}, {}, {}, emptyList(), {}) }
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun orderDark() = capture { OrderScreen(orderOnItsWay, {}, {}, {}, {}, {}, {}, {}, {}) }
+
+    @Test
+    @Config(qualifiers = "+vi")
+    fun testRideVietnamese() = capture { TestRideScreen(ride.copy(time = "2026-12-28T03:15:00Z"), {}, {}, {}, {}, {}, {}, {}, {}) }
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun requestDark() = capture { RequestScreen(request.copy(ask = Ask.FAULTY, unitId = "u1"), {}, {}, {}, {}, {}, {}, {}) }
 }

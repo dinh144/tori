@@ -2,21 +2,28 @@ import hashlib
 import os
 import re
 import secrets
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv6Address, ip_address, ip_network
-from typing import Annotated, Literal
+from threading import Semaphore
+from typing import Annotated, Literal, get_args
 from uuid import UUID, uuid4
 
+from anyio import CapacityLimiter
+from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from tori.address import normalize_email
-from tori.db import Database
+from tori.db import Database, db_session, limiter_of
 from tori.login_providers import (
     FacebookLogin,
     GoogleLogin,
@@ -39,7 +46,37 @@ from tori.models import (
 from tori.models import Session as LoginSession
 
 router = APIRouter()
-passwords = PasswordHash.recommended()
+password_turns = Semaphore(2)
+# Requests with a password: so many have a database turn, so many more wait without one.
+max_password_requests, max_password_queue = 4, 20
+password_requests: RunVar[CapacityLimiter] = RunVar("password_requests")
+
+
+@asynccontextmanager
+async def password_request(count: Callable[[Session], None]) -> AsyncIterator[None]:
+    """`count` applies the limits first, in a database turn that ends before the wait."""
+    async with asynccontextmanager(db_session)() as db:
+        await run_in_threadpool(count, db)
+    limiter = limiter_of(password_requests, max_password_requests)
+    if limiter.statistics().tasks_waiting >= max_password_queue:
+        raise HTTPException(429, "Too many sign-in attempts", {"Retry-After": "10"})
+    async with limiter:
+        yield
+
+
+class TwoAtOnce(Argon2Hasher):
+    """The rest wait. Whoever has a turn only computes, so no turn waits for a lock."""
+
+    def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
+        with password_turns:
+            return super().hash(password, salt=salt)
+
+    def verify(self, password: str | bytes, hash: str | bytes) -> bool:
+        with password_turns:
+            return super().verify(password, hash)
+
+
+passwords = PasswordHash((TwoAtOnce(),))
 dummy_hash = passwords.hash(secrets.token_urlsafe())
 session_cookie = "__Host-tori"
 social_signup_cookie = "__Host-tori-social-signup"
@@ -233,6 +270,43 @@ def end_guest_conversation(db: Session, request: Request) -> UUID | None:
     return guest_id
 
 
+def end_guest_access(db: Session, request: Request) -> None:
+    """The next person on this browser gets no guest orders or bookings. The guest
+    row stays under a token nobody holds, so its mailed order links still work."""
+    guest = request.cookies.get("__Host-tori-guest")
+    if guest:
+        db.execute(
+            update(GuestSession)
+            .where(GuestSession.token_hash == token_hash(guest))
+            .values(token_hash=token_hash(secrets.token_urlsafe(32)))
+        )
+    grant = request.cookies.get("__Host-tori-order")
+    if grant:
+        db.execute(
+            delete(OrderAccessGrant).where(
+                OrderAccessGrant.token_hash == token_hash(grant)
+            )
+        )
+
+
+def next_session_id(token: str) -> UUID:
+    """The id of the session that a sign-in puts in the place of this one."""
+    return UUID(bytes=token_hash(f"next:{token}")[:16])
+
+
+def session_end(db: Session, token: str) -> datetime | None:
+    """When an open session ends, or None once it has ended. It is open too when a
+    sign-in replaced it and the browser never got the new cookie."""
+    found = select(LoginSession.expires_at).where(
+        or_(
+            LoginSession.token_hash == token_hash(token),
+            LoginSession.id == next_session_id(token),
+        ),
+        LoginSession.expires_at > func.now(),
+    )
+    return db.scalar(found)
+
+
 def device_words(agent: str) -> tuple[str | None, str | None]:
     """The browser and system by name. The full text would single out a person."""
 
@@ -261,29 +335,46 @@ def note_use(db: Session, token: str) -> bool:
 def issue_session(
     db: Session, req: Request, res: Response, user: User, *, proved: bool = False
 ) -> Profile:
-    guest_id = end_guest_conversation(db, req)
-    if guest_id is not None:
-        db.execute(delete(CartProposal).where(CartProposal.principal == guest_id))
     old_token = req.cookies.get(session_cookie)
-    if old_token:
-        db.execute(
-            delete(LoginSession).where(LoginSession.token_hash == token_hash(old_token))
-        )
+    replaced = old_token is not None and db.scalar(
+        delete(LoginSession)
+        .where(LoginSession.token_hash == token_hash(old_token))
+        .returning(LoginSession.expires_at > func.now())
+    )
+    ended = (
+        old_token is not None and not replaced and session_end(db, old_token) is None
+    )
+    expires_at = datetime.now(UTC) + session_lifetime
     db.execute(
         delete(LoginSession).where(
             LoginSession.user_id == user.id, LoginSession.expires_at <= func.now()
         )
     )
+    # The sessions go before the guest, as in a cart request; else the two can deadlock.
+    guest_id = end_guest_conversation(db, req)
+    if guest_id is not None:
+        db.execute(delete(CartProposal).where(CartProposal.principal == guest_id))
+        # A browser forgets an expired session's cookie, so the guest ends with it,
+        # a visit booked as a guest too: the account page (logoutHelp) says so.
+        db.execute(
+            update(GuestSession)
+            .where(GuestSession.id == guest_id, GuestSession.expires_at > expires_at)
+            .values(expires_at=expires_at)
+        )
+    if ended:
+        # No guest starts beside a session cookie, so this one is from before the end.
+        end_guest_access(db, req)
     token = secrets.token_urlsafe(32)
     browser, system = device_words(req.headers.get("user-agent", ""))
     db.add(
         LoginSession(
+            id=next_session_id(old_token) if old_token and replaced else uuid4(),
             token_hash=token_hash(token),
             user_id=user.id,
             role=user.role,
             browser=browser,
             system=system,
-            expires_at=datetime.now(UTC) + session_lifetime,
+            expires_at=expires_at,
             proved_at=func.now() if proved else None,
         )
     )
@@ -301,9 +392,19 @@ def issue_session(
     return profile
 
 
+async def login_request(data: Credentials, req: Request) -> AsyncIterator[Credentials]:
+    async with password_request(lambda db: rate_limit(db, req, account=data.email)):
+        yield data
+
+
+# `data` comes before `db` here and in the other password routes: its wait takes no turn.
 @router.post("/auth/login", dependencies=[Depends(require_origin)])
-def login(data: Credentials, req: Request, res: Response, db: Database) -> Profile:
-    rate_limit(db, req, account=data.email)
+def login(
+    data: Annotated[Credentials, Depends(login_request, scope="function")],
+    req: Request,
+    res: Response,
+    db: Database,
+) -> Profile:
     email = normalize_email(data.email)
     # Counted for every address, known or not, so the cap reveals no account.
     failures, window = failure_key(email), half_hour()
@@ -375,22 +476,7 @@ def logout(request: Request, db: Database) -> Response:
             delete(LoginSession).where(LoginSession.token_hash == token_hash(token))
         )
     end_guest_conversation(db, request)
-    # The next person on this browser gets no guest orders or bookings. The guest
-    # row stays under a token nobody holds, so its mailed order links still work.
-    guest = request.cookies.get("__Host-tori-guest")
-    if guest:
-        db.execute(
-            update(GuestSession)
-            .where(GuestSession.token_hash == token_hash(guest))
-            .values(token_hash=token_hash(secrets.token_urlsafe(32)))
-        )
-    grant = request.cookies.get("__Host-tori-order")
-    if grant:
-        db.execute(
-            delete(OrderAccessGrant).where(
-                OrderAccessGrant.token_hash == token_hash(grant)
-            )
-        )
+    end_guest_access(db, request)
     db.commit()
     response = Response(status_code=204)
     for cookie in (session_cookie, "__Host-tori-guest", "__Host-tori-order"):
@@ -465,11 +551,18 @@ def keep_signup_browser(request: Request, response: Response) -> str:
     return token
 
 
+@router.get("/auth/providers")
+def switched_on_providers() -> list[ProviderName]:
+    """The names only: whether a provider is set up, nothing of its settings."""
+    return [name for name in get_args(ProviderName) if login_provider(name)]
+
+
 @router.get("/auth/{provider}/start")
 def oauth_start(
     provider: ProviderName,
     request: Request,
     adapter: Annotated[LoginProvider | None, Depends(login_provider)],
+    next: Literal["checkout"] | None = None,
 ) -> RedirectResponse:
     if adapter is None:
         return oauth_error("provider_unavailable")
@@ -481,7 +574,7 @@ def oauth_start(
     )
     response.set_cookie(
         f"__Host-tori-{provider}",
-        f"{state}.{verifier}",
+        f"{state}.{verifier}.{next or ''}",
         max_age=600,
         secure=True,
         httponly=True,
@@ -506,7 +599,8 @@ def oauth_callback(
     from tori.account_mail import queue_proof, recipient_allowed
 
     cookie_name = f"__Host-tori-{provider}"
-    expected, _, verifier = request.cookies.get(cookie_name, "").partition(".")
+    expected, _, kept = request.cookies.get(cookie_name, "").partition(".")
+    verifier, _, next = kept.partition(".")
     if (
         not verifier
         or not state
@@ -581,7 +675,11 @@ def oauth_callback(
             return response
     if not user.active:
         return oauth_error("account_unavailable", cookie_name)
-    response = RedirectResponse("/", status_code=303, headers=oauth_headers)
+    response = RedirectResponse(
+        "/checkout" if next == "checkout" else "/",
+        status_code=303,
+        headers=oauth_headers,
+    )
     response.delete_cookie(cookie_name, secure=True, httponly=True, samesite="lax")
     issue_session(db, request, response, user)
     return response

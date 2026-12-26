@@ -1,0 +1,13 @@
+/* The photo over the whole window */
+.photo-dialog[role="dialog"] { grid-template-rows: auto minmax(0, 1fr) auto; width: calc(100vw - 1rem); max-width: 90rem; height: calc(100dvh - 1rem); padding: .75rem; }
+.photo-dialog h2 { margin: 0; }
+.photo-area { overflow: auto; overscroll-behavior: contain; border-radius: var(--radius); background: #fff; }
+.photo-area img { display: block; width: 100%; height: 100%; max-width: none; object-fit: contain; cursor: zoom-in; }
+.photo-area[data-closer] img { width: 200%; height: 200%; cursor: zoom-out; }
+.photo-area:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+/* On a phone the photo takes the full width, or it would be no larger than on the page. */
+@media (max-width: 700px) {
+  .photo-dialog[role="dialog"] { width: 100vw; max-width: none; height: 100dvh; padding-inline: 0; border-radius: 0; }
+  .photo-dialog > :not(.photo-area) { padding-inline: var(--edge); }
+  .photo-area { border-radius: 0; }
+}

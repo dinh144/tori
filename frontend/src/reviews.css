@@ -12,10 +12,10 @@
 .reviews form { gap: 1rem; margin-bottom: 1rem; }
 .reviews label { font-weight: 600; }
 .reviews textarea { font: inherit; font-weight: 400; resize: vertical; }
-.reviews small, .reviews article span { color: var(--muted); }
+.reviews small, .review-verified { color: var(--muted); }
 .reviews article { padding-block: .75rem; border-bottom: 1px solid var(--line); }
 .reviews article p { white-space: pre-wrap; margin-block: .65rem; }
-.reviews article strong, .reviews article span, .review-score {
+.reviews article strong, .review-verified, .review-score {
   display: inline-flex;
   align-items: center;
   gap: .4rem;
@@ -23,6 +23,11 @@
 }
 .reviews article strong, .review-score { color: var(--inverse); }
 .review-score { display: flex; font-size: 1.35rem; font-weight: 700; }
+.reviews h3 { font-size: 1rem; margin-bottom: .5rem; }
+.review-samples { color: var(--muted); }
+.review-own { margin-bottom: 1.5rem; }
+.review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .75rem; }
+.review-all { grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; border: 0; }
 @media (max-width: 48rem) {
   .reviews { grid-template-columns: minmax(0, 1fr); }
 }

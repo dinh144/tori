@@ -2,8 +2,9 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const pages = [
-  "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/fit", "/bench",
-  "/cart", "/checkout", "/account/login", "/stores", "/workshop", "/journal", "/assistant", "/support",
+  "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/compare?bike=giant-defy-advanced-2&bike=canyon-grizl-6", "/fit", "/bench",
+  "/cart", "/checkout", "/account/login", "/stores", "/workshop", "/test-ride", "/journal", "/launch", "/assistant", "/support",
+  "/terms", "/shipping", "/returns", "/privacy",
 ];
 
 async function check(page: Page, path: string) {
@@ -11,6 +12,11 @@ async function check(page: Page, path: string) {
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await page.waitForLoadState("networkidle");
   await expect(page.locator("main [data-slot=skeleton]")).toHaveCount(0);
+  await scan(page, path);
+}
+
+/** The page in the state it is in now, in both themes. */
+async function scan(page: Page, path = "") {
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
@@ -34,6 +40,41 @@ async function addToCart(page: Page) {
   await page.goto("/gear/wahoo-rpm-cadence-sensor");
   await page.getByRole("button", { name: "Thêm vào giỏ (không lắp đặt)" }).click();
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+}
+
+test("axe finds no WCAG A or AA fault in the menus, the cart tray, the chat and the checkout errors", async ({ page, isMobile }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await addToCart(page);
+  if (isMobile) {
+    await page.getByRole("button", { name: "Mở menu" }).press("Enter");
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+    await scan(page);
+    await page.keyboard.press("Escape");
+  }
+  await page.getByRole("button", { name: /^Giỏ hàng/ }).press("Enter");
+  await expect(page.getByRole("dialog", { name: "Giỏ hàng" }).getByRole("listitem")).toBeVisible();
+  await scan(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Trò chuyện với Tori" }).press("Enter");
+  await expect(page.getByRole("textbox", { name: "Câu hỏi cho AI" })).toBeVisible();
+  await scan(page);
+  await page.goto("/checkout");
+  await page.getByRole("button", { name: "Tiếp tục" }).press("Enter");
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toBeFocused();
+  await scan(page);
+});
+
+for (const state of ["empty", "failed"]) {
+  test(`axe finds no WCAG A or AA fault when the lists are ${state}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    await page.route(/\/api\/(bikes|gear|products|stores|services|journal|launch)/, async (route) => {
+      if (state === "failed") return route.fulfill({ status: 500, json: {} });
+      const response = await route.fetch();
+      return Array.isArray(await response.json()) ? route.fulfill({ json: [] }) : route.fulfill({ response });
+    });
+    for (const path of ["/bikes", "/riding-gear", "/stores", "/workshop", "/launch"]) await check(page, path);
+  });
 }
 
 // One sign-in per worker and account: every worker has its own API, and sign-ins are limited per minute.
@@ -89,8 +130,8 @@ for (const path of ["/account", "/account/security", "/me/bikes", "/cart", "/che
 
 for (const path of [
   "/admin/orders", "/admin/orders/:id", "/admin/pickup-queue", "/admin/stock", "/admin/pickup-calendar", "/admin/delivery-areas",
-  "/admin/delivery-fees", "/admin/workshop-calendar", "/admin/workshop/assessments", "/admin/support", "/admin/users",
-  "/admin/account-deletions", "/admin/revenue", "/admin/assistant", "/admin/discounts", "/admin/rewards", "/admin/audit",
+  "/admin/delivery-fees", "/admin/workshop-calendar", "/admin/workshop/assessments", "/admin/trade-ins", "/admin/support", "/admin/users",
+  "/admin/account-deletions", "/admin/reviews", "/admin/revenue", "/admin/assistant", "/admin/discounts", "/admin/services", "/admin/refunds", "/admin/launch", "/admin/rewards", "/admin/audit",
   "/admin/csv", "/admin/products", "/admin/products/giant-defy-advanced-2", "/admin/products/giant-defy-advanced-2/photos",
   "/admin/categories", "/admin/journal", "/admin/journal/edit",
 ]) {

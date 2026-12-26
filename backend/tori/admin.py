@@ -1,22 +1,40 @@
 from datetime import datetime
-from typing import Annotated, Literal, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from tori.admin_audit import AuditAction, audit_change
+from tori.accents import fold, folded
+from tori.address import normalize_email
+from tori.admin_audit import (
+    AuditAction,
+    AuditField,
+    audit_change,
+    changed,
+    fields,
+    named,
+    product_names,
+    reasons,
+)
 from tori.auth import current_user, require_origin
 from tori.catalogue import Kind
 from tori.db import Database
 from tori.models import (
     AdminAuditEvent,
+    Brand,
     Inventory,
+    OrderHistory,
+    Payment,
     ProductCategory,
+    ProductTag,
+    ProductTagLink,
     ProductTranslation,
+    Refund,
+    ReturnClaim,
     Store,
     User,
     Variant,
@@ -90,7 +108,14 @@ def create_category(
     if row is None:
         raise HTTPException(409, "Category code already exists")
     result = CategoryView.model_validate(row)
-    audit_change(db, user.id, "category.create", subject_id=row.code)
+    audit_change(
+        db,
+        user.id,
+        "category.create",
+        subject_id=row.code,
+        target=named(row),
+        changes=changed(None, fields(row, "name_vi", "name_en")),
+    )
     db.commit()
     return result
 
@@ -107,9 +132,17 @@ def rename_category(
     code: str, data: CategoryCopy, db: Database, user: Administrator
 ) -> CategoryView:
     row = locked_category(db, code)
+    target, before = named(row), fields(row, "name_vi", "name_en")
     row.name_vi, row.name_en = data.name_vi, data.name_en
     result = CategoryView.model_validate(row)
-    audit_change(db, user.id, "category.rename", subject_id=row.code)
+    audit_change(
+        db,
+        user.id,
+        "category.rename",
+        subject_id=row.code,
+        target=target,
+        changes=changed(before, fields(row, "name_vi", "name_en")),
+    )
     db.commit()
     return result
 
@@ -117,11 +150,26 @@ def rename_category(
 @router.post("/categories/{code}/retire", dependencies=[Depends(require_origin)])
 def retire_category(code: str, db: Database, user: Administrator) -> CategoryView:
     row = locked_category(db, code)
+    was = row.retired
     row.retired = True
     result = CategoryView.model_validate(row)
-    audit_change(db, user.id, "category.retire", subject_id=row.code)
+    audit_change(
+        db,
+        user.id,
+        "category.retire",
+        subject_id=row.code,
+        target=named(row),
+        changes=changed({"retired": was}, {"retired": True}),
+    )
     db.commit()
     return result
+
+
+class AuditRefund(BaseModel):
+    amount_minor: int
+    currency: str
+    # Why staff paid it another way.
+    reason: str | None
 
 
 class AuditEntry(BaseModel):
@@ -135,11 +183,32 @@ class AuditEntry(BaseModel):
     action: str
     subject_id: str | None
     store_id: int | None
+    details: dict[str, int | None] | None
+    # The order that the change belongs to.
+    order_id: UUID | None = None
+    refund: AuditRefund | None = None
+    # The name at the time of the change, in both languages.
+    target: dict[str, str] | None = None
+    # The account whose role changed, by its address of today.
+    person_email: str | None = None
+    # [before, after] or [value]. Empty: nothing had a value. None: not recorded.
+    changes: dict[str, list[JsonValue]] | None = None
+    reason: str | None = None
 
 
 class AuditPage(BaseModel):
     entries: list[AuditEntry]
     next_before: int | None
+
+
+def order_subject(row: AdminAuditEvent) -> UUID | None:
+    """Entries of these kinds have always named the order itself."""
+    if row.subject_id is None or not (
+        row.action.startswith("cash.")
+        or row.action in ("order.collect", "order.handover", "order.ready")
+    ):
+        return None
+    return UUID(row.subject_id)
 
 
 @router.get("/audit")
@@ -148,6 +217,9 @@ def audit_log(
     user: Operator,
     response: Response,
     actor_id: UUID | None = None,
+    actor_email: Annotated[
+        str | None, Query(max_length=320, pattern=r"^[^\x00]*$")
+    ] = None,
     action: AuditAction | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
@@ -166,6 +238,10 @@ def audit_log(
     query = select(AdminAuditEvent).order_by(AdminAuditEvent.id.desc()).limit(limit + 1)
     if actor_id is not None:
         query = query.where(AdminAuditEvent.actor_id == actor_id)
+    if actor_email is not None:
+        query = query.join(User, User.id == AdminAuditEvent.actor_id).where(
+            User.email == normalize_email(actor_email)
+        )
     if action is not None:
         query = query.where(AdminAuditEvent.action == action)
     if since is not None:
@@ -175,18 +251,73 @@ def audit_log(
     if before is not None:
         query = query.where(AdminAuditEvent.id < before)
     rows = list(db.scalars(query))
+    people = {
+        row.id: UUID(row.subject_id)
+        for row in rows
+        if row.subject_id and row.action == "role.change"
+    }
     emails = {
         row.id: row.email
         for row in db.execute(
             select(User.id, User.email).where(
-                User.id.in_({entry.actor_id for entry in rows})
+                User.id.in_({entry.actor_id for entry in rows} | {*people.values()})
             )
         )
     }
+    why = reasons(db, rows)
+    orders = {
+        str(claim_id): order_id
+        for claim_id, order_id in db.execute(
+            select(ReturnClaim.id, ReturnClaim.order_id).where(
+                ReturnClaim.id.in_(
+                    [
+                        UUID(row.subject_id)
+                        for row in rows
+                        if row.subject_id and row.action.startswith("return.")
+                    ]
+                )
+            )
+        )
+    }
+    refunds: dict[str, AuditRefund] = {}
+    for refund, currency, details in db.execute(
+        select(Refund, Payment.currency, OrderHistory.details)
+        .join(Payment, Payment.order_id == Refund.order_id)
+        .outerjoin(
+            OrderHistory,
+            (OrderHistory.order_id == Refund.order_id)
+            & (OrderHistory.operation == func.concat("cash:by_hand:", Refund.id)),
+        )
+        .where(
+            Refund.id.in_(
+                [
+                    UUID(row.subject_id)
+                    for row in rows
+                    if row.subject_id and row.action.startswith("refund.")
+                ]
+            )
+        )
+    ):
+        orders[str(refund.id)] = refund.order_id
+        refunds[str(refund.id)] = AuditRefund(
+            amount_minor=refund.amount_minor,
+            currency=currency,
+            reason=(details or {}).get("reason"),
+        )
     return AuditPage(
         entries=[
             AuditEntry.model_validate(row).model_copy(
-                update={"actor_email": emails.get(row.actor_id)}
+                update={
+                    "actor_email": emails.get(row.actor_id),
+                    "person_email": emails.get(people[row.id])
+                    if row.id in people
+                    else None,
+                    "order_id": row.order_id
+                    or orders.get(row.subject_id or "")
+                    or order_subject(row),
+                    "reason": why.get(row.id),
+                    "refund": refunds.get(row.subject_id or ""),
+                }
             )
             for row in rows[:limit]
         ],
@@ -221,6 +352,21 @@ class ProductUpdate(BaseModel):
         ]
         | None
     ) = None
+    brand_code: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+        ]
+        | None
+    ) = None
+    tags: (
+        list[
+            Annotated[
+                str,
+                StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
+            ]
+        ]
+        | None
+    ) = Field(default=None, max_length=30)
     lifecycle: Literal["draft", "active", "archived"] | None = None
 
 
@@ -236,6 +382,8 @@ class Product(BaseModel):
     lifecycle: str
     provenance: dict[str, JsonValue]
     category: str
+    brand_code: str | None = None
+    tags: list[str] = Field(default_factory=list)
     published: bool
     revision: int
     translations: dict[str, Copy]
@@ -266,11 +414,11 @@ def products(
         query = query.where(CatalogueProduct.kind == kind)
     if category is not None:
         query = query.where(CatalogueProduct.category == category)
-    if search is not None and (term := search.strip()):
+    if search is not None and (term := fold(search.strip())):
         query = query.where(
             or_(
                 CatalogueProduct.slug.icontains(term, autoescape=True),
-                translations.icontains(term, autoescape=True),
+                folded(translations).contains(term, autoescape=True),
             )
         )
     rows = db.execute(query.limit(limit).offset(offset))
@@ -307,12 +455,21 @@ def product_view(
     )
     if user.role == "staff":
         stock = stock.where(Inventory.store_id == user.store_id)
+    tags = list(
+        db.scalars(
+            select(ProductTagLink.tag_code)
+            .where(ProductTagLink.product_id == bike.id)
+            .order_by(ProductTagLink.tag_code)
+        )
+    )
     return Product(
         slug=bike.slug,
         kind=cast(Kind, bike.kind),
         lifecycle=bike.lifecycle,
         provenance=bike.provenance,
         category=bike.category,
+        brand_code=bike.brand_code,
+        tags=tags,
         published=bike.lifecycle == "active",
         revision=bike.revision,
         translations={row.locale: Copy.model_validate(row) for row in copy},
@@ -329,6 +486,37 @@ def product(slug: str, db: Database, user: Operator, locale: Locale = "vi") -> P
     if bike is None:
         raise HTTPException(404, "Product not found")
     return product_view(db, bike, user, locale)
+
+
+def product_facts(db: Session, bike: CatalogueProduct) -> dict[AuditField, Any]:
+    copy = {
+        row.locale: row
+        for row in db.scalars(
+            select(ProductTranslation).where(ProductTranslation.product_id == bike.id)
+        )
+    }
+    vi, en = copy.get("vi"), copy.get("en")
+    tags = db.scalars(
+        select(ProductTag)
+        .join(ProductTagLink, ProductTagLink.tag_code == ProductTag.code)
+        .where(ProductTagLink.product_id == bike.id)
+        .order_by(ProductTag.code)
+    ).all()
+    return {
+        "name_vi": vi and vi.name,
+        "name_en": en and en.name,
+        "description_vi": vi and vi.description,
+        "description_en": en and en.description,
+        "category": named(db.get_one(ProductCategory, bike.category)),
+        "brand": bike.brand_code and db.get_one(Brand, bike.brand_code).name,
+        "tags": {
+            "vi": ", ".join(tag.name_vi for tag in tags),
+            "en": ", ".join(tag.name_en for tag in tags),
+        }
+        if tags
+        else None,
+        "lifecycle": bike.lifecycle,
+    }
 
 
 @router.patch("/products/{slug}", dependencies=[Depends(require_origin)])
@@ -348,6 +536,7 @@ def edit_product(
         raise HTTPException(404, "Product not found")
     if bike.revision != data.revision:
         raise HTTPException(409, "Product was changed")
+    target, before = product_names(db, bike.id), product_facts(db, bike)
     for language, text in (("vi", data.vi), ("en", data.en)):
         row = db.get(ProductTranslation, (bike.id, language))
         if row is None:
@@ -363,11 +552,53 @@ def edit_product(
         if locked_category(db, data.category).retired:
             raise HTTPException(409, "Category retired")
         bike.category = data.category
+    if "brand_code" in data.model_fields_set:
+        if data.brand_code is None:
+            bike.brand_code = None
+        elif data.brand_code != bike.brand_code:
+            brand = db.get(Brand, data.brand_code, with_for_update=True)
+            if brand is None:
+                raise HTTPException(404, "Brand not found")
+            if brand.retired:
+                raise HTTPException(409, "Brand retired")
+            bike.brand_code = data.brand_code
+    if "tags" in data.model_fields_set and data.tags is not None:
+        desired = set(dict.fromkeys(data.tags))
+        current = set(
+            db.scalars(
+                select(ProductTagLink.tag_code).where(
+                    ProductTagLink.product_id == bike.id
+                )
+            )
+        )
+        for tag_code in sorted(desired - current):
+            tag = db.get(ProductTag, tag_code, with_for_update=True)
+            if tag is None:
+                raise HTTPException(404, "Tag not found")
+            if tag.retired:
+                raise HTTPException(409, "Tag retired")
+        removed = current - desired
+        if removed:
+            db.execute(
+                delete(ProductTagLink).where(
+                    ProductTagLink.product_id == bike.id,
+                    ProductTagLink.tag_code.in_(removed),
+                )
+            )
+        for tag_code in sorted(desired - current):
+            db.add(ProductTagLink(product_id=bike.id, tag_code=tag_code))
     if data.lifecycle is not None:
         bike.lifecycle = data.lifecycle
     bike.revision += 1
-    audit_change(db, user.id, "product.edit", subject_id=bike.id)
     db.flush()
+    audit_change(
+        db,
+        user.id,
+        "product.edit",
+        subject_id=bike.id,
+        target=target,
+        changes=changed(before, product_facts(db, bike)),
+    )
     result = product_view(db, bike, user, locale)
     db.commit()
     return result

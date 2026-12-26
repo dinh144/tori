@@ -1,6 +1,6 @@
 // After React Bits LogoLoop (https://reactbits.dev), rewritten as a CSS loop of names; see THIRD_PARTY.md.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { brandLogos } from "./brand-logos";
+import { findBrandLogo } from "./brand-logos";
 
 /** A strip of names that runs sideways. It eases to a stop on the button or under the pointer; reduced motion keeps it still. */
 export function NameLoop({ names, label, pause, play }: { names: string[]; label: string; pause: string; play: string }) {
@@ -29,7 +29,7 @@ export function NameLoop({ names, label, pause, play }: { names: string[]; label
         {/* The second list only fills the gap while the first scrolls out. */}
         {[false, true].map((copy) => <ul key={String(copy)} aria-label={copy ? undefined : label} aria-hidden={copy || undefined}>
           {names.map((name) => {
-            const logo = brandLogos[name];
+            const logo = findBrandLogo(name);
             return <li key={name}>{logo ? <img src={`/brands/${logo[0]}`} width={logo[1]} height={logo[2]} alt={name} loading="lazy" /> : name}</li>;
           })}
         </ul>)}

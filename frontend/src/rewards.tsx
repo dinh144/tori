@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { formatPrice, shopRequest } from "./api";
 import type { Locale } from "./api";
+import { rewardNumber } from "./reward-number";
 
 export type RewardTerms = { earn_vnd: number; redeem_vnd: number; min_points: number; max_percent: number; max_vnd: number; expires_days: number };
 export type Wallet = {
@@ -19,10 +20,6 @@ const kinds = {
   reverse: ["Thu lại điểm do trả hàng", "Taken back after a return"],
   expire: ["Hết hạn", "Expired"],
 };
-
-export function rewardNumber(value: number, locale: Locale) {
-  return new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US").format(value);
-}
 
 function day(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));

@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
@@ -5,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import ColumnElement, and_, delete, func, select
+from sqlalchemy.orm import Session
 
 from tori.account import NewPassword, set_password
 from tori.account_mail import queue_proof
@@ -12,6 +14,7 @@ from tori.auth import (
     count_attempt,
     current_user,
     issue_session,
+    password_request,
     passwords,
     rate_limit,
     require_origin,
@@ -97,13 +100,28 @@ def password_state(user: SignedIn) -> PasswordState:
     return PasswordState(set=user.password_hash is not None)
 
 
+async def change_request(
+    data: PasswordChange, request: Request, response: Response
+) -> AsyncIterator[PasswordChange]:
+    def count(db: Session) -> None:
+        user = current_user(request, response, db)
+        # The same count as signing in: a borrowed session is no way around it.
+        limit_account(db, user, "password", password_tries)
+        rate_limit(db, request, account=user.email)
+
+    async with password_request(count):
+        yield data
+
+
 @router.post("/password", status_code=204, dependencies=mutation)
 def change_password(
-    data: PasswordChange, request: Request, user: SignedIn, db: Database
+    data: Annotated[PasswordChange, Depends(change_request, scope="function")],
+    request: Request,
+    user: SignedIn,
+    db: Database,
 ) -> Response:
-    # The same count as signing in: a borrowed session is no way around it.
-    limit_account(db, user, "password", password_tries)
-    rate_limit(db, request, account=user.email)
+    # Another change may have ended since: read the password again under the lock.
+    db.expire(user)
     user = lock_account(request, db)
     if user.password_hash is None:
         raise conflict("password_not_set")
@@ -112,9 +130,9 @@ def change_password(
         raise HTTPException(400, detail={"code": "wrong_password"})
     set_password(db, user, data)
     queue_proof(db, "password_changed", user.email.lower(), user_id=user.id)
-    # This session as well: someone may hold a copy of its cookie.
-    db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    db.execute(delete(LoginSession).where(other_sessions(request, user)))
     response = Response(status_code=204)
+    # This replaces this session as well: someone may hold a copy of its cookie.
     issue_session(db, request, response, user, proved=True)
     return response
 

@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { painted } from "./painted";
 
 const pictures = async (page: import("@playwright/test").Page, name: string, project: string, info: import("@playwright/test").TestInfo) => {
   const directory = process.env.TORI_HOME_SCREENSHOTS;
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
     const file = `${name}-${project}-${theme}.png`;
+    await painted(page);
     await page.screenshot({ path: directory ? `${directory}/${file}` : info.outputPath(file), animations: "disabled" });
   }
   await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });

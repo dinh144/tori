@@ -9,14 +9,14 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, SerializeAsAny
 from sqlalchemy import DateTime, cast, select, tuple_
 from sqlalchemy.orm import Session
 
 from tori.admin import Operator
-from tori.admin_audit import audit_change
+from tori.admin_audit import audit_change, changed, product_names
 from tori.auth import require_origin
-from tori.db import Database
+from tori.db import Database, LongDatabase
 from tori.fulfilment import require_store, staff_user
 from tori.models import (
     DeskStockMovement,
@@ -31,6 +31,7 @@ from tori.models import (
 )
 from tori.rates import local_time
 from tori.staff_desk import order_scope
+from tori.staff_operations import most_on_hand
 
 router = APIRouter(prefix="/admin/csv")
 Export = Literal["products", "stock", "orders", "workshop-days", "pickup-slots"]
@@ -99,7 +100,7 @@ def csv_response(
 @router.get("/export/{kind}")
 def export_csv(
     kind: Export,
-    db: Database,
+    db: LongDatabase,
     actor: Operator,
     store_id: Annotated[int | None, Query(gt=0, le=max_integer)] = None,
     start: date | None = None,
@@ -242,6 +243,12 @@ class CsvError(BaseModel):
     code: str
 
 
+class ColumnsError(CsvError):
+    code: str = "invalid_columns"
+    expected: tuple[str, ...]
+    missing: list[str]
+
+
 class Change(BaseModel):
     row: int
     sku: str
@@ -254,7 +261,7 @@ class Change(BaseModel):
 class Review(BaseModel):
     rows: int
     changes: list[Change]
-    errors: list[CsvError]
+    errors: list[SerializeAsAny[CsvError]]
     fingerprint: str | None
 
 
@@ -297,7 +304,9 @@ def parse_csv(raw: bytes, kind: Import) -> tuple[list[InputRow], list[CsvError],
             len(candidate) == len(columns) and set(candidate) == set(columns)
             for candidate in allowed
         ):
-            return [], [CsvError(row=1, code="invalid_columns")], 0
+            expected = min(allowed, key=lambda names: len({*names} ^ {*columns}))
+            missing = [name for name in expected if name not in columns]
+            return [], [ColumnsError(row=1, expected=expected, missing=missing)], 0
         while True:
             line = reader.line_num + 1
             values = next(reader, None)
@@ -334,7 +343,7 @@ def parse_csv(raw: bytes, kind: Import) -> tuple[list[InputRow], list[CsvError],
                 revision = integer(data["revision"], 1, max_integer)
                 weight = data.get("weight_grams", "")
                 value = (
-                    integer(data["on_hand"], 0, max_integer)
+                    integer(data["on_hand"], 0, most_on_hand)
                     if kind == "stock"
                     else integer(weight, 1, max_bigint)
                     if weight
@@ -463,9 +472,11 @@ def review_csv(
                 actor.id,
                 "csv.import",
                 subject_id=f"{kind}, rows={len(changes)}, sha256={digest}",
+                changes={"file": [kind], "rows": [len(changes)]},
             )
+        by_id = {variant.id: variant for variant in variants.values()}
         for stock, value in stock_updates:
-            delta = value - stock.on_hand
+            before, delta = stock.on_hand, value - stock.on_hand
             stock.on_hand = value
             stock.revision += 1
             db.add(
@@ -486,6 +497,13 @@ def review_csv(
                 "stock.adjust",
                 subject_id=stock.variant_id,
                 store_id=stock.store_id,
+                target=product_names(
+                    db,
+                    by_id[stock.variant_id].product_id,
+                    by_id[stock.variant_id].sku,
+                ),
+                changes={"on_hand": [before, value], "lot": [stock.lot]},
+                reason_ref=f"stock:{stock.revision}:{stock.lot}",
             )
         product_ids = {variant.product_id for variant, _ in weight_updates}
         products = (
@@ -502,7 +520,7 @@ def review_csv(
             else {}
         )
         for variant, grams in weight_updates:
-            variant.weight_grams = grams
+            weight, variant.weight_grams = variant.weight_grams, grams
             variant.revision += 1
             product = products[variant.product_id]
             sources = product.provenance.get("variant_weight_sources")
@@ -515,7 +533,14 @@ def review_csv(
                         if sku != variant.sku
                     },
                 }
-            audit_change(db, actor.id, "product.edit", subject_id=variant.product_id)
+            audit_change(
+                db,
+                actor.id,
+                "product.edit",
+                subject_id=variant.product_id,
+                target=product_names(db, variant.product_id, variant.sku),
+                changes=changed({"weight_grams": weight}, {"weight_grams": grams}),
+            )
     return Review(
         rows=count,
         changes=changes,

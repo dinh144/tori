@@ -27,7 +27,7 @@ from tori.assistant_shop import (
 )
 from tori.db import database_engine
 from tori.demo import catalogue_path, seed_demo
-from tori.models import Product, Variant
+from tori.models import Product, Service, Variant
 
 pytestmark = test_checkout.pytestmark
 
@@ -312,3 +312,29 @@ def test_the_difference_of_two_prices_is_worked_out(
         "Trek FX 2 Gen 4 costs 5.110.000 VND more than Giant Escape Disc 2"
     ]
     assert price_difference([giant]) == price_difference([giant, giant]) == []
+
+
+def test_a_service_that_is_switched_off_is_not_offered(
+    shop: tuple[Session, list[Goods]],
+) -> None:
+    db, _ = shop
+    service = db.scalars(select(Service).where(Service.price_vnd > 0)).first()
+    assert service is not None and service.name_vi in page(db, "vi").text
+    with db.begin_nested() as step:
+        service.active = False
+        db.flush()
+        assert service.name_vi not in page(db, "vi").text
+        step.rollback()
+
+
+def test_free_visits_name_the_page_where_they_are_booked(
+    shop: tuple[Session, list[Goods]],
+) -> None:
+    db, _ = shop
+    text = page(db, "en").text
+    assert "- Test Ride: free, about 30 minutes, booked on /test-ride\n" in text
+    assert (
+        "- First-Year Service: free, about 30 minutes, "
+        "once for a bike bought here, booked on the order page\n"
+    ) in text
+    assert "- Quick Check: 190.000 VND, about 30 minutes\n" in text

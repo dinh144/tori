@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { Link, useLocation } from "react-router";
-import { formatPrice, getBike, getProducts, priceText, shopRequest } from "./api";
-import type { BikeDetail, Currency, Locale, ProductCard } from "./api";
+import { getBike, getProducts, priceText, shopRequest } from "./api";
+import type { BikeDetail, Currency, Locale, ProductCard, UsdRate } from "./api";
 import { CountUp } from "./count-up";
 import { bikeCutout, cutouts } from "./cutouts";
 import { Film } from "./film";
 import type { HomeMotion } from "./home-motion";
 import { ProductPhoto } from "./media";
 import { NameLoop } from "./name-loop";
-import { RateCredit } from "./rate-credit";
+import { RateCredit, servicePrice } from "./rate-credit";
 import { Turntable, type TurntableHandle } from "./turntable";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, useStores } from "./use-stores";
@@ -66,7 +66,7 @@ export function useBox(element: RefObject<HTMLElement | null>) {
   return box;
 }
 
-type Catalogue = { locale: Locale; products: Map<string, ProductCard>; details: Map<string, BikeDetail | null> };
+type Catalogue = { locale: Locale; products: Map<string, ProductCard>; showcase?: BikeDetail };
 
 function useCatalogue(locale: Locale) {
   const [catalogue, setCatalogue] = useState<Catalogue>();
@@ -79,12 +79,11 @@ function useCatalogue(locale: Locale) {
     void getProducts(locale, signal).then((items) => {
       const products = new Map(items.map((item) => [item.slug, item]));
       if (signal.aborted) return;
-      setCatalogue({ locale, products, details: new Map() });
-      const shown = new Set([...rideBikes(products).map(({ slug }) => slug), ...wheelSizes.map(({ slug }) => slug)]);
-      // The list has no sizes, so the bikes on stage are read in full.
-      for (const slug of shown) if (products.has(slug)) void getBike(slug, locale, signal).catch(() => null).then((bike) => {
-        if (!signal.aborted) setCatalogue((current) => current && { ...current, details: new Map(current.details).set(slug, bike) });
-      });
+      setCatalogue({ locale, products });
+      // The list has no parts, and only the bike in 3D shows them.
+      if (products.has(showcaseSlug)) void getBike(showcaseSlug, locale, signal).then((showcase) => {
+        if (!signal.aborted) setCatalogue({ locale, products, showcase });
+      }, () => {});
     }, () => { if (!signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [locale, attempt]);
@@ -115,11 +114,6 @@ const cardPrice = (card: Price, display: Display) => priceText(card.from_price_v
 function bikePrice(slug: string, catalogue: Catalogue | undefined, display: Display) {
   const card = catalogue?.products.get(slug);
   return card && cardPrice(card, display);
-}
-
-function sizeText(bike: BikeDetail | null | undefined, locale: Locale) {
-  if (!bike) return;
-  return sizeRange([...new Set(bike.variants.flatMap(({ size }) => size ? [size] : []))], locale);
 }
 
 type RideHandle = { turn: (position: number) => void };
@@ -236,7 +230,7 @@ function Ride({ locale, currency, catalogue, failed, retry, still, go, handle }:
           <button type="button" onClick={retry}>{vi ? "Tải lại" : "Try again"}</button>
         </> : products?.has(current.slug) ? <>
           <strong className="num">{price ?? "…"}</strong>
-          <span className="soft">{sizeText(catalogue?.details.get(current.slug), locale) ?? "…"}</span>
+          <span className="soft">{sizeRange(products.get(current.slug)!.sizes, locale)}</span>
           <Link className="link" to={`/bikes/${encodeURIComponent(current.slug)}`}>{vi ? "Xem chiếc này" : "See this bike"}</Link>
         </> : null}
         <Link className="link" to={`/bikes?category=${encodeURIComponent(current.category)}`}>{current.all[locale]}</Link>
@@ -272,10 +266,11 @@ function WheelSizes({ locale, currency, catalogue, roll }: Display & { catalogue
 
   const biggest = bikeCutout("trek-marlin-6-gen-3")!;
   const narrow = width <= 760;
-  const full = narrow ? width * .98 : Math.min(width * .535, height * 1.6);
-  const pixels = full * .196 * 2 / 734;
-  const x = (narrow ? width * .01 : width * .235) + full * biggest.rear;
   const y = height - (narrow ? 150 : 8);
+  // On a narrow page the size buttons lie above the bikes, so the tallest one, with 16-inch wheels, has to end below them.
+  const full = narrow ? Math.min(width * .98, height * 1.04) : Math.min(width * .535, height * 1.6);
+  const pixels = full * .392 / 734;
+  const x = (narrow ? (width - full) / 2 : width * .235) + full * biggest.rear;
   const size = sizes.find(({ label }) => label === picked) ?? sizes.at(-1);
   const card = size && catalogue?.products.get(size.slug);
   if (!size) return null;
@@ -349,12 +344,12 @@ function GearOrbit({ locale, currency, catalogue, failed, handle }: Display & { 
 
 type Service = { code: string; name_en: string; name_vi: string; assessment: boolean; price_vnd: number; minutes: number };
 
-function WorkshopWindow({ locale }: { locale: Locale }) {
+function WorkshopWindow({ locale, currency }: Display) {
   const vi = locale === "vi";
-  const [services, setServices] = useState<Service[] | null>();
+  const [catalogue, setCatalogue] = useState<{ services: Service[]; usd_rate?: UsdRate | null } | null>();
   useEffect(() => {
     let active = true;
-    void shopRequest<{ services: Service[] }>("/services").then((result) => { if (active) setServices(result.services); }, () => { if (active) setServices(null); });
+    void shopRequest<NonNullable<typeof catalogue>>("/services").then((result) => { if (active) setCatalogue(result); }, () => { if (active) setCatalogue(null); });
     return () => { active = false; };
   }, []);
   return <section className="home-workshop" aria-labelledby="workshop-heading">
@@ -362,11 +357,11 @@ function WorkshopWindow({ locale }: { locale: Locale }) {
     <div>
       <h2 id="workshop-heading">{vi ? "Xưởng Tori." : "Tori Workshop."}</h2>
       <p>{vi ? "Chọn việc cần làm, chọn cửa hàng, chọn giờ. Giá và thời gian ghi sẵn." : "Pick a job, a store and a time. Prices and durations are listed up front."}</p>
-      {services === null && <p role="status">{vi ? "Chưa tải được bảng giá xưởng." : "Could not load workshop prices."}</p>}
-      <ul className="jobs">{services?.map((service) => <li key={service.code}><Link to="/workshop">
+      {catalogue === null && <p role="status">{vi ? "Chưa tải được bảng giá xưởng." : "Could not load workshop prices."}</p>}
+      <ul className="jobs">{catalogue?.services.map((service) => <li key={service.code}><Link to="/workshop">
         <strong>{service[`name_${locale}`]}</strong>
         <span>{service.minutes} {vi ? "phút" : "min"}</span>
-        <b className="num">{service.assessment ? (vi ? "Miễn phí" : "Free") : formatPrice(service.price_vnd, locale, "VND")}</b>
+        <b className="num">{servicePrice(service, catalogue.usd_rate, { locale, currency })}</b>
       </Link></li>)}</ul>
       <Link className="button inverse" to="/workshop">{vi ? "Đặt lịch xưởng" : "Book the workshop"} <span className="dot" aria-hidden="true" /></Link>
     </div>
@@ -476,11 +471,11 @@ export function Home({ locale, currency }: Display) {
     <Film locale={locale} reduced={reduced} still={still} onward={() => { if (!go(0)) root.current?.querySelector(".ride")?.scrollIntoView(); }} />
     <Ride locale={locale} currency={currency} catalogue={catalogue} failed={failed} retry={retry} still={still} go={go} handle={ride} />
     {!failed && (!catalogue || showcase) && <Turntable ref={table} slug={showcaseSlug} name={showcase?.name ?? ""} price={bikePrice(showcaseSlug, catalogue, { locale, currency })}
-      bike={catalogue?.details.get(showcaseSlug)} still={still} locale={locale} />}
+      bike={catalogue?.showcase} still={still} locale={locale} />}
     {!failed && <WheelSizes locale={locale} currency={currency} catalogue={catalogue} roll={roll} />}
     <GearOrbit locale={locale} currency={currency} catalogue={catalogue} failed={failed} handle={turnGear} />
     <ShopNumbers locale={locale} catalogue={catalogue} />
-    <WorkshopWindow locale={locale} />
+    <WorkshopWindow locale={locale} currency={currency} />
     <TwinStores locale={locale} />
     {currency === "USD" && <p className="home-rate"><RateCredit locale={locale} rate={catalogue?.products.values().next().value?.usd_rate} /></p>}
   </div>;

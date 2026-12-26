@@ -90,10 +90,24 @@ free to use and change, no credit required; the people and brands in a clip do n
 - Rider from above: cottonbro studio, https://www.pexels.com/video/city-bird-s-eye-view-road-woman-4612892/
 - Rider on the road: Pavel Danilyuk, https://www.pexels.com/video/a-cyclist-on-the-road-5789978/
 
+## 3D viewer
+
+npm packages pinned in `frontend/package.json`; no source is copied.
+
+- `@react-three/fiber` 9.8.2, https://github.com/pmndrs/react-three-fiber. MIT, by Paul Henschel (`license` and `author`
+  of its package.json; the package holds no licence file).
+- `@react-three/xr` 6.6.32, https://github.com/pmndrs/xr, with its core `@pmndrs/xr` 6.6.32. Its package.json points to the
+  LICENSE file in the package, which has the MIT terms: Copyright 2024 Bela Bohlender, and for the core also
+  Copyright 2023 Coconut Capital.
+
+The permission notice at the top of this file has the same terms.
+
 ## 3D models
 
 The files in `frontend/public/models` were made for this project after the makers' product photos.
 The products, names and marks on them belong to the brands. Sides that no photo shows are plain or estimated.
+`sahoo-le-saddle-bag` is scaled to the 240 mm length its dealer gives. `giant-path-mips`, `giant-transfer-long-sleeve-jersey` and
+both pairs of gloves have no published size: they are not in real metres and are not offered in AR.
 Their geometry is Draco-compressed (gltf-transform 4.5.1). `frontend/public/draco` holds the Draco decoder
 (https://github.com/google/draco, Apache-2.0) as shipped with three.js 0.183.2.
 
@@ -103,10 +117,14 @@ Their geometry is Draco-compressed (gltf-transform 4.5.1). `frontend/public/drac
   `fizik-kudo-mips`, `fizik-tempo-argo-r3`, `fizik-tempo-bondcush`, `giant-control-mini-road`,
   `giant-control-tower-1`, `giant-escape-disc-2`, `giant-escape-fender-set`, `giant-flex-key-coil-10`,
   `giant-gateway-sidecar`, `giant-race-day-socks`, `giant-recon-tl-100`, `giant-surelock-flex-combo-8`,
-  `giant-talon-20-lite`, `giant-tire-lever-set`, `giant-tubeless-tire-installation-tool`,
-  `giant-ultra-light-pedals`, `maxxis-ikon-29x2-20`, `maxxis-pursuer-700x28c`, `sahoo-12-in-1-multi-tool`,
-  `specialized-chisel-comp`, `specialized-p-4`, `sram-xx-sl-eagle-transmission-chain`, `topeak-cagemount`,
-  `trek-fx-2-gen-4`, `trek-precaliber-20-7-speed`, `wahoo-elemnt-bolt-3`, `wahoo-rpm-cadence-sensor`.
+  `giant-talon-20-lite`, `giant-tire-lever-set`, `giant-tubeless-tire-installation-tool`, `giant-ultra-light-pedals`,
+  `maxxis-ikon-29x2-20`, `maxxis-pursuer-700x28c`, `sahoo-12-in-1-multi-tool`, `specialized-chisel-comp`,
+  `specialized-p-4`, `sram-xx-sl-eagle-transmission-chain`, `topeak-cagemount`, `trek-fx-2-gen-4`,
+  `trek-precaliber-20-7-speed`, `wahoo-elemnt-bolt-3`, `wahoo-rpm-cadence-sensor`, `brompton-electric-c-line-4-speed`,
+  `brompton-p-line-4-speed`, `brompton-t-line-explore-12-speed`, `giant-talon-1`, `trek-marlin-6-gen-3`,
+  `canyon-grizl-6`, `liv-devote-2`, `specialized-diverge-4-pro-ltd-sram-red-xplr`,
+  `specialized-tarmac-sl9-comp-shimano-105-di2`, `canyon-endurace-cf-6`, `trek-checkpoint-alr-5-gen-3`,
+  `trek-domane-al-2-gen-4`, `giant-defy-advanced-2`.
 - Built from the outline and surface of the maker's photo: `liv-zorya-long-finger-gloves`, `giant-podium-gel-gloves`.
 - Shape started from an image-to-3D model, then rebuilt and textured from the maker's photo:
   `giant-path-mips`, `sahoo-le-saddle-bag`, `giant-transfer-long-sleeve-jersey`. Tools used, none of them shipped here:
@@ -182,11 +200,22 @@ colour. All fetched 2026-12-22.
 - Trek, `trek.svg`: https://www.trekbikes.com/us/en_US/ (header)
 - Wahoo, `wahoo.png`: https://www.wahoofitness.com/media/logo/default/wahoo-fitness-logo-header.png
 
-## Search in the assistant
+## Map of the simulated delivery
 
-The assistant compares questions by meaning with
-[multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small)
-by intfloat, MIT license, revision `614241f`, in its 8-bit ONNX version. The file
-is downloaded, not stored in this repository. The vectors are kept and compared in
-PostgreSQL by [pgvector](https://github.com/pgvector/pgvector), PostgreSQL License,
-from its official Docker image. Added 2026-12-23.
+The map runs without any outside service. `frontend/map/build.sh` makes its files again.
+
+| Part | Version | Origin | License |
+| --- | --- | --- | --- |
+| MapLibre GL JS | 6.23.1 | https://github.com/maplibre/maplibre-gl-js | BSD-3-Clause |
+| pmtiles | 4.5.0 | https://github.com/protomaps/PMTiles | BSD-3-Clause |
+| Map tiles, `frontend/public/map` | Protomaps basemap build 2026-12-22 | https://build.protomaps.com | ODbL 1.0, © OpenStreetMap contributors |
+| Ward centres and streets | Geofabrik extract of Vietnam, 2026-12 | https://download.geofabrik.de/asia/vietnam.html | ODbL 1.0, © OpenStreetMap contributors |
+| Routes, `backend/data/delivery-routes.json` | made once with Valhalla 3.9.3 | https://github.com/valhalla/valhalla | tool MIT, data ODbL 1.0 |
+
+Tools used only to make the files: go-pmtiles 1.31.2 (BSD-3-Clause), tippecanoe 2.79.0
+(BSD-2-Clause), osmium-tool 1.18.0 (GPL-3.0). None of them is part of the site.
+
+## Sign-in provider marks
+
+- Google, `frontend/public/google-g.svg`: multicolor "G" mark per Google Identity branding guidelines, https://developers.google.com/identity/branding-guidelines
+- Facebook, `frontend/public/facebook-f.svg`: official 2023 Facebook icon fetched 2026-12-24 from Wikimedia Commons, https://commons.wikimedia.org/wiki/File:2023_Facebook_icon.svg

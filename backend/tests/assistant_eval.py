@@ -85,7 +85,7 @@ def database_server() -> Iterator[str]:
             "127.0.0.1::5432",
             "--env",
             "POSTGRES_HOST_AUTH_METHOD=trust",
-            "pgvector/pgvector:1.0.0-pg18-trixie",
+            "postgres:18.7",
         ],
         text=True,
     ).strip()

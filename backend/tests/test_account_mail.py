@@ -19,14 +19,20 @@ from sqlalchemy.orm import Session
 
 from tori.account import Mailbox
 from tori.account_mail import (
+    Locale,
     MailMessage,
     MailtrapSandbox,
+    account_mail_text,
+    confirm_order_text,
     deliver_mail,
     is_demo_activity,
     main,
     max_mail_attempts,
+    notices,
     parse_retry_after,
+    paths,
     queue_proof,
+    render_message,
     run_mail_worker,
     throttled_mail_lifetime,
 )
@@ -105,6 +111,12 @@ def queued_mail() -> Iterator[tuple[Engine, str, str]]:
     engine = engine_for(os.environ["TORI_TEST_DATABASE_URL"])
     recipient = f"{uuid4().hex}@example.test"
     with Session(engine) as db, db.begin():
+        # Mail that earlier tests left waiting would be sent in place of this one.
+        db.execute(
+            update(OutboxJob)
+            .where(OutboxJob.status == "pending")
+            .values(next_run_at=func.clock_timestamp() + timedelta(days=1))
+        )
         queue_proof(db, "verify", recipient)
         proof_id = db.scalar(select(MailProof.id).where(MailProof.email == recipient))
         key = f"send_mail_proof:{proof_id}"
@@ -551,7 +563,7 @@ def test_mailtrap_gets_the_order_subject_and_text(
     make_due(engine, key, timedelta(minutes=1))
     assert deliver_mail(engine, adapter)
     [(_, _, data)] = requests
-    assert data["subject"] == "Đơn hàng Tori của bạn đã sẵn sàng để nhận"
+    assert data["subject"] == "Hàng trong đơn Tori của bạn đã có tại cửa hàng nhận"
     assert data["text"].endswith(f"/orders/{order_id}")
     assert "giờ nhận" in data["text"]
 
@@ -602,6 +614,156 @@ def test_checkout_refuses_addresses_order_access_cannot_take(email: str) -> None
         PayRequest.model_validate({**order, "email": email})
 
 
+@pytest.mark.parametrize(
+    "purpose, path, vi_hint, en_hint",
+    [
+        (
+            "verify",
+            "/account/verify#token=secret",
+            "Xác nhận tài khoản",
+            "Verify your Tori account",
+        ),
+        (
+            "reset",
+            "/account/reset#token=secret",
+            "Đặt lại mật khẩu",
+            "Reset your Tori password",
+        ),
+    ],
+)
+def test_account_mail_content_is_bilingual_and_sent_to_mailtrap(
+    sandbox: Sandbox,
+    purpose: str,
+    path: str,
+    vi_hint: str,
+    en_hint: str,
+) -> None:
+    adapter, _, requests = sandbox
+    subject, body = account_mail_text[purpose]
+    link = f"https://tori.test{path}"
+    message = MailMessage("buyer@example.test", purpose, link, subject, body)
+    assert render_message(message) == (subject, f"{body}\n\n{link}")
+    assert message.link not in repr(message)
+    assert message.body not in repr(message)
+    adapter.send(message)
+    [(_, _, data)] = requests
+    assert data["subject"] == subject
+    assert vi_hint in data["subject"] and en_hint in data["subject"]
+    assert "30 phút" in data["text"] and "30 minutes" in data["text"]
+    assert data["text"].endswith(f"\n\n{link}")
+
+
+@pytest.mark.parametrize("purpose", [*paths, *notices])
+def test_every_account_mail_speaks_vietnamese_and_english(
+    queued_mail: tuple[Engine, str, str], sandbox: Sandbox, purpose: str
+) -> None:
+    engine, _, recipient = queued_mail
+    adapter, _, requests = sandbox
+    with Session(engine) as db, db.begin():
+        db.execute(
+            update(MailProof)
+            .where(MailProof.email == recipient)
+            .values(purpose=purpose)
+        )
+    assert deliver_mail(engine, adapter)
+    [(_, _, data)] = requests
+    vietnamese, english = data["subject"].split(" / ")
+    assert not vietnamese.isascii() and english.isascii()
+    vietnamese, english, link = data["text"].split("\n\n")
+    assert not vietnamese.isascii() and english.isascii()
+    # Only a link with a token runs out.
+    assert ("#token=" in link) == (purpose in paths)
+    assert ("30 phút" in vietnamese) == (purpose in paths)
+    assert ("30 minutes" in english) == (purpose in paths)
+
+
+@pytest.mark.parametrize(
+    "locale, subject_hint, body_hint",
+    [
+        ("vi", "Xác nhận đơn hàng", "đặt hàng"),
+        ("en", "confirmed", "order details"),
+    ],
+)
+def test_confirm_order_content_supports_vietnamese_and_english(
+    sandbox: Sandbox,
+    locale: Locale,
+    subject_hint: str,
+    body_hint: str,
+) -> None:
+    adapter, _, requests = sandbox
+    subject, body = confirm_order_text[locale]
+    link = "https://tori.test/orders/00000000-0000-0000-0000-000000000001"
+    adapter.send(
+        MailMessage("buyer@example.test", "confirm_order", link, subject, body)
+    )
+    [(_, _, data)] = requests
+    assert data["subject"] == subject
+    assert subject_hint in data["subject"]
+    assert body_hint in data["text"]
+    assert data["text"].endswith(f"\n\n{link}")
+
+
+@pytest.mark.parametrize(
+    "purpose, expected_path",
+    [("verify", "/account/verify#token="), ("reset", "/account/reset#token=")],
+)
+def test_mailtrap_gets_bilingual_account_mail_content(
+    queued_mail: tuple[Engine, str, str],
+    sandbox: Sandbox,
+    purpose: str,
+    expected_path: str,
+) -> None:
+    engine, key, recipient = queued_mail
+    adapter, _, requests = sandbox
+    if purpose != "verify":
+        with Session(engine) as db, db.begin():
+            db.execute(
+                update(MailProof)
+                .where(MailProof.email == recipient)
+                .values(purpose=purpose)
+            )
+    assert deliver_mail(engine, adapter)
+    assert not deliver_mail(engine, adapter)
+    assert job_state(engine, key) == ("done", 1)
+    expected_subject, _ = account_mail_text[purpose]
+    [(_, _, data)] = requests
+    assert data["to"] == [{"email": recipient}]
+    assert data["subject"] == expected_subject
+    assert "30 phút" in data["text"] and "30 minutes" in data["text"]
+    assert expected_path in data["text"]
+
+
+@pytest.mark.parametrize(
+    "request_locale, expected",
+    [(None, "vi"), ("vi", "vi"), ("en", "en")],
+)
+def test_mailtrap_gets_confirm_order_subject_and_text_by_locale(
+    queued_order_mail: tuple[Engine, str],
+    queued_mail: tuple[Engine, str, str],
+    sandbox: Sandbox,
+    request_locale: str | None,
+    expected: Locale,
+) -> None:
+    engine, key = queued_order_mail
+    adapter, _, requests = sandbox
+    with Session(engine) as db, db.begin():
+        db.execute(delete(OutboxJob).where(OutboxJob.operation_key == queued_mail[1]))
+        job = db.get(OutboxJob, key)
+        assert job is not None and job.order_id is not None
+        order = db.get(Order, job.order_id)
+        assert order is not None
+        if request_locale is not None:
+            order.snapshot = {**order.snapshot, "request": {"locale": request_locale}}
+        order_id = order.id
+    make_due(engine, key, timedelta(minutes=1))
+    assert deliver_mail(engine, adapter)
+    expected_subject, expected_body = confirm_order_text[expected]
+    [(_, _, data)] = requests
+    assert data["subject"] == expected_subject
+    assert expected_body in data["text"]
+    assert data["text"].endswith(f"/orders/{order_id}")
+
+
 @pytest.mark.parametrize("stop", ["\u3002", "\uff0e", "\uff61"])
 def test_signup_checkout_and_booking_agree_on_an_ideographic_stop(stop: str) -> None:
     typed = f"Buyer@Example{stop}com"
@@ -634,4 +796,6 @@ def test_a_guest_order_stored_with_an_ideographic_stop_is_found() -> None:
         GuestSession() if model is GuestSession else None
     )
     assert guest_order(db, order, "buyer@mail.example.test") is order
+    # As in a proof the older release wrote.
+    assert guest_order(db, order, "buyer@mail.example\uff0etest") is order
     assert guest_order(db, order, "other@mail.example.test") is None

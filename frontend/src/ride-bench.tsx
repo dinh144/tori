@@ -1,24 +1,30 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router";
 import { formatPrice, getBench, getBikes } from "./api";
-import type { Locale, ProductCard } from "./api";
-import { addable, points, reasonText, verdicts, zones } from "./bench-data";
+import type { Display, ProductCard, Locale } from "./api";
+import { addable, points, reasonText, specText, verdicts, zones } from "./bench-data";
 import type { BenchItem, Mount } from "./bench-data";
 import type { BenchScene } from "./bench-scene";
 import { AddToCart } from "./cart";
+import { cutouts } from "./cutouts";
+import { ProductPhoto } from "./media";
+import { RateCredit, usdCents } from "./rate-credit";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 
-// The bike the bench opens with: its specs state rack and kickstand mounts.
+// The bike the bench opens with: its specs state rack and kickstand mounts. The drawing stands for it; any other bike shows its photo.
 const firstBike = "trek-fx-2-gen-4";
 
 const motionPreference = "(prefers-reduced-motion: reduce)";
 const phone = "(max-width: 700px)";
 type SceneStatus = "still" | "loading" | "live" | "error";
 
-export function RideBench({ locale }: { locale: Locale }) {
+export function RideBench({ locale, currency }: Display) {
   const vi = locale === "vi";
-  const price = (value: number) => formatPrice(value, locale, "VND");
   const [bikes, setBikes] = useState<ProductCard[]>();
+  const rate = currency === "USD" ? bikes?.[0]?.usd_rate?.vnd_per_usd : undefined;
+  // Each price is rounded by itself, as in the cart.
+  const amount = (vnd: number) => rate ? usdCents(vnd, rate) : vnd;
+  const price = (value: number) => formatPrice(value, locale, rate ? "USD" : "VND");
   const [bikeSlug, setBikeSlug] = useState(firstBike);
   const [bench, setBench] = useState<{ bike: string; items?: BenchItem[] }>();
   const [choice, setChoice] = useState<string>();
@@ -112,14 +118,17 @@ export function RideBench({ locale }: { locale: Locale }) {
     setSceneStatus("loading");
     const start = performance.now();
     let failed = false;
-    function lost() {
-      failed = true;
+    function close() {
       scene.current?.dispose();
       scene.current = null;
       for (const { mount } of points) {
         plane.style.removeProperty("--" + mount + "-x");
         plane.style.removeProperty("--" + mount + "-y");
       }
+    }
+    function lost() {
+      failed = true;
+      close();
       setSceneStatus("error");
     }
     void import("./bench-scene.js").then(({ openScene }) => {
@@ -154,14 +163,15 @@ export function RideBench({ locale }: { locale: Locale }) {
     return () => {
       cancelled = true;
       clearTimeout(loadTimer);
-      scene.current?.dispose();
-      scene.current = null;
+      close();
     };
   }, [opening]);
 
   const bike = bikes?.find(({ slug }) => slug === bikeSlug);
+  const photo = bikeSlug === firstBike ? undefined : cutouts[bikeSlug];
+  const own = photo?.ground && photo.rear && photo.front ? { "--span": 1 / (photo.front - photo.rear), "--middle": (photo.rear + photo.front) / 2, "--ground": photo.ground } as CSSProperties : undefined;
   const selected = items.find(({ slug }) => slug === choice) ?? items[0];
-  const total = (bike?.from_price_vnd ?? 0) + picked.reduce((sum, item) => sum + (item.price_vnd ?? 0), 0);
+  const total = amount(bike?.from_price_vnd ?? 0) + picked.reduce((sum, item) => sum + amount(item.price_vnd ?? 0), 0);
   const parts = Object.keys(zones).map((zone) => [zone, items.filter((item) => !item.visible && item.place === zone)] as const)
     .filter(([, list]) => list.length);
 
@@ -170,6 +180,10 @@ export function RideBench({ locale }: { locale: Locale }) {
     setChosen(new Set());
     setChoice(undefined);
     setFocus(undefined);
+    if (slug !== firstBike) {
+      setOpening(false);
+      setSceneStatus("still");
+    }
   }
 
   function choose(item: BenchItem) {
@@ -194,27 +208,28 @@ export function RideBench({ locale }: { locale: Locale }) {
     return <button type="button" key={item.slug} aria-pressed={ok ? on : undefined} data-fit={item.fit.result}
       data-current={selected?.slug === item.slug} onClick={() => choose(item)}>
       {item.poster_path ? <img src={item.poster_path} alt="" width="44" height="38" loading="lazy" /> : <span />}
-      <span><strong>{item.name}</strong><small>{item.price_vnd === null ? (vi ? "Chưa có giá" : "No price yet") : price(item.price_vnd) + (item.sku ? "" : vi ? " · Hết hàng" : " · Out of stock")}</small></span>
+      <span><strong>{item.name}</strong><small>{item.price_vnd === null ? (vi ? "Chưa có giá" : "No price yet") : price(amount(item.price_vnd)) + (item.sku ? "" : vi ? " · Hết hàng" : " · Out of stock")}</small></span>
       <span aria-hidden="true">{!ok ? "›" : on ? "−" : "+"}</span>
     </button>;
   };
 
   return <>
     <section className="ride-bench" aria-labelledby="bench-heading">
-      <div className="bench-stage" data-mode={sceneStatus} data-intro={intro}>
+      <div className="bench-stage" data-mode={own ? "still" : sceneStatus} data-intro={intro}>
         <div className="bench-inner">
           <div className="bench-intro">
-            <p className="eyebrow">{vi ? "Bàn lắp" : "Ride Bench"} <span>·</span> {bike?.name ?? ""}</p>
+            <p className="eyebrow">{vi ? "Ráp thử" : "Ride Bench"} <span>·</span> {bike?.name ?? ""}</p>
             <h1 id="bench-heading" ref={headline} data-ready={titleReady === locale}>{vi ? "Lắp theo ý bạn." : "Build it your way."}</h1>
           </div>
           <div ref={stage} className="bench-plane">
             <div className="bench-shadow" />
-            <picture className="bench-still">
+            {own ? <div className="bench-own" style={own}><ProductPhoto slug={bikeSlug} name={bike?.name ?? ""} locale={locale} sizes="(max-width: 700px) 90vw, 600px" /></div> : <picture className="bench-still">
               <source media={phone} srcSet="/bench/city-phone.webp" />
               <img src="/bench/city.webp" alt={vi ? "Hình minh họa xe đạp" : "Bicycle illustration"} width="1440" height="454" fetchPriority="high" />
-            </picture>
+            </picture>}
             <div className="bench-canvas" ref={canvas} />
-            {points.map((point) => {
+            {/* The points keep the places of the drawing; on a photo they would hang in the air. The list below has the same items. */}
+            {!own && points.map((point) => {
               const item = picked.find(({ place }) => place === point.mount)
                 ?? items.find(({ place, visible }) => visible && place === point.mount);
               if (!item) return null;
@@ -228,7 +243,7 @@ export function RideBench({ locale }: { locale: Locale }) {
               </div>;
             })}
           </div>
-          <div className="bench-stage-note">
+          {!own && <div className="bench-stage-note">
             <span>{vi ? "Hình minh họa, không phải xe đã chọn" : "Illustration, not the chosen bike"}</span>
             <div>
               {sceneStatus === "still" && <button type="button" onClick={() => { requested.current = true; setOpening(true); }}>{vi ? "Mở 3D" : "Open 3D"}</button>}
@@ -236,7 +251,7 @@ export function RideBench({ locale }: { locale: Locale }) {
               {sceneStatus === "error" && <small role="status">{vi ? "3D không khả dụng." : "3D is unavailable."}</small>}
               {sceneStatus === "live" && <button type="button" ref={rotateButton} onClick={() => scene.current?.rotate()} aria-label={vi ? "Xoay xe 30°" : "Rotate bike 30°"}>↻</button>}
             </div>
-          </div>
+          </div>}
         </div>
       </div>
       <div className="bench-panel">
@@ -260,10 +275,10 @@ export function RideBench({ locale }: { locale: Locale }) {
             <strong>{verdicts[selected.fit.result][locale]} <span>· {selected.name}</span></strong>
             <p>{reasonText(selected.fit.reason, locale)}</p>
             {selected.fit.host_spec && <p><small>{vi ? "Xe" : "Bike"}: {selected.fit.host_spec}</small></p>}
-            {selected.fit.attachment_spec && <p><small>{vi ? "Phụ kiện" : "Item"}: {selected.fit.attachment_spec}</small></p>}
+            {selected.fit.attachment_spec && <p><small>{vi ? "Phụ kiện" : "Item"}: {specText(selected.fit.attachment_spec, locale)}</small></p>}
           </div>}
           <div className="bench-purchase">
-            <div><small>{vi ? "Tổng bộ xe" : "Build total"}</small><strong data-testid="bench-total">{price(total)}</strong></div>
+            <div><small>{vi ? "Tổng bộ xe" : "Build total"}</small><strong data-testid="bench-total">{price(total)}</strong>{rate && <RateCredit locale={locale} rate={bikes?.[0]?.usd_rate} />}</div>
             <div>
               <AddToCart sku={picked.flatMap((item) => item.sku ?? [])} locale={locale} loose label={vi ? "Vào giỏ" : "Add to cart"} />
               <p><small>{vi ? "Giỏ nhận phụ kiện đã chọn, chưa gồm xe. " : "The cart takes the chosen items, not the bike. "}

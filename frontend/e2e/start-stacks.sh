@@ -43,5 +43,12 @@ for ((index = 0; index < workers; index++)); do
     sleep 1
   done
 done
+servers=$(jobs -p)
+# A page that freezes leaves no trace: CPU time tells a script loop from a stuck browser process.
+# Only numbers and the start of the command are kept; the loop ends with this script ($$).
+while sleep 5 && kill -0 $$ 2>/dev/null; do
+  date -u +%T
+  ps -eo pid,etimes,cputimes,stat,wchan:24,args | grep -- "--type=renderer" | grep -v grep | cut -c1-90 || true
+done >e2e-logs/renderers.log &
 echo "All e2e stacks are ready"
-wait
+wait $servers

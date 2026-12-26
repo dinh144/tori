@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
@@ -19,6 +20,7 @@ from tori.rates import RateObservation, RateProvider, charge_minor, refresh_dail
     [
         ('{"VND": 25781.125}', Decimal("25781.125")),
         ('{"VND": -1}', None),
+        ('{"VND": 0}', None),
         ('{"VND": NaN}', None),
         ('{"VND": true}', None),
         ("{}", None),
@@ -46,6 +48,17 @@ def test_provider_parses_published_contract(
         assert ExchangeRateApi().fetch() == RateObservation(
             "ExchangeRate-API", date(2026, 12, 15), expected
         )
+
+
+@pytest.mark.parametrize("wrong", [{"result": "error"}, {"base_code": "EUR"}])
+def test_provider_refuses_an_error_or_another_currency(
+    monkeypatch: pytest.MonkeyPatch, wrong: dict[str, str]
+) -> None:
+    answer = {"result": "success", "base_code": "USD", "rates": {"VND": 25_000}}
+    body = json.dumps({**answer, "time_last_update_unix": 1797292800, **wrong}).encode()
+    monkeypatch.setattr(exchange, "urlopen", lambda url, timeout: BytesIO(body))
+    with pytest.raises(ValueError, match="Invalid exchange-rate response"):
+        ExchangeRateApi().fetch()
 
 
 def test_provider_exposes_network_failure(monkeypatch: pytest.MonkeyPatch) -> None:

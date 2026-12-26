@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { painted } from "./painted";
 
 // The baselines are drawn with CI's Linux fonts, so another machine would only report its own.
 test.skip(!process.env.CI, "screenshots are compared on CI only");
@@ -12,6 +13,7 @@ for (const [name, path] of [["privacy", "/privacy"], ["sign-in", "/account/login
     await page.waitForLoadState("networkidle");
     await expect(page.locator("main [data-slot=skeleton]")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
+    await painted(page);
     await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
   });
 }
