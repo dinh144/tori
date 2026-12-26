@@ -88,15 +88,25 @@ test("a buyer saves a setup and sends it, staff approve then refuse it, and the 
   await page.goto("/launch?section=builds");
   await page.getByRole("combobox", { name: "Xe", exact: true }).selectOption({ index: 1 });
   await expect(page.getByRole("combobox", { name: "Cỡ và màu" })).toBeVisible();
-  await page.getByRole("combobox", { name: "Thêm phụ kiện" }).selectOption({ index: 1 });
+  const extra = page.getByRole("combobox", { name: "Thêm phụ kiện" });
+  await extra.selectOption({ index: 1 });
+  await page.getByRole("button", { name: /^Bỏ: / }).press("Enter");
+  await expect(extra).toBeFocused();
+  await extra.selectOption({ index: 1 });
   await expect(page.getByRole("list", { name: "Phụ kiện đã chọn" }).getByRole("listitem")).toHaveCount(1);
   await page.getByRole("button", { name: "Lưu cấu hình" }).press("Enter");
+  const said = page.locator("[role=status].notice");
+  await expect(said).toHaveText("Đã lưu cấu hình.");
+  await expect(said).toBeFocused();
   await page.getByLabel("Đặt tên cho xe").fill(name);
-  await page.getByLabel("Mô tả").fill("Giỏ mây phía trước để chở đồ.");
+  await page.getByLabel("Mô tả").fill("Giỏ mây phía trước để chở đồ.\nYên da màu nâu.");
   await page.screenshot({ path: info.outputPath("send.png"), fullPage: true });
   await page.getByRole("button", { name: "Gửi để duyệt" }).click();
   const mine = page.getByRole("list", { name: "Xe bạn đã gửi" }).getByRole("listitem").filter({ hasText: name });
   await expect(mine).toContainText("Chờ duyệt");
+  await expect(mine).toContainText("Yên da màu nâu.");
+  await expect(said).toHaveText("Đã gửi xe. Nhân viên đọc trước khi xe được hiện.");
+  await expect(said).toBeFocused();
 
   const visitor = await (await browser.newContext({ baseURL })).newPage();
   const shown = visitor.getByRole("list", { name: "Xe của khách" }).locator(":scope > li").filter({ hasText: name });
@@ -117,6 +127,7 @@ test("a buyer saves a setup and sends it, staff approve then refuse it, and the 
   await visitor.reload();
   await expect(shown).toContainText("Giỏ mây phía trước");
   await expect(shown).not.toContainText("example.test");
+  expect(await shown.innerText()).toContain("chở đồ.\nYên da");  // The line break of the customer.
   expect(await visitor.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(visitor.viewportSize()!.width);
   await visitor.screenshot({ path: info.outputPath("builds.png"), fullPage: true });
   await expect(shown.getByRole("link")).toHaveCount(2);
@@ -133,8 +144,15 @@ test("a buyer saves a setup and sends it, staff approve then refuse it, and the 
   await expect(waiting).toContainText("Không được duyệt");
   await page.reload();
   await expect(mine).toContainText("Lý do: Mô tả có số nhà.");
+  await expect(mine).toContainText("Gỡ xe này rồi gửi lại cấu hình với nội dung mới.");
   await page.getByRole("button", { name: `Gỡ xe: ${name}` }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Hủy" }).click();
+  await expect(mine).toHaveCount(1);
+  await page.getByRole("button", { name: `Gỡ xe: ${name}` }).press("Enter");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Gỡ xe" }).press("Enter");
   await expect(mine).toHaveCount(0);
+  await expect(said).toHaveText("Đã gỡ xe.");
+  await expect(said).toBeFocused();
   await visitor.context().close();
   await staff.context().close();
 });
@@ -185,7 +203,9 @@ test("a failed removal says so beside its own bike, and an ended session leads t
   await page.goto("/launch?section=builds");
   const sent = page.getByRole("list", { name: "Xe bạn đã gửi" }).getByRole("listitem");
   await page.getByRole("button", { name: "Gỡ xe: Xe hai" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Gỡ xe" }).click();
   await expect(sent.filter({ hasText: "Xe hai" }).getByRole("alert")).toHaveText("Chưa gỡ được. Hãy thử lại.");
+  await expect(sent.filter({ hasText: "Xe hai" }).getByRole("alert")).toBeFocused();
   await expect(page.getByRole("alert")).toHaveCount(1);
 
   await page.route("**/api/launch/builds", (route) => route.fulfill({ status: 401, json: { detail: { code: "session_required" } } }));
