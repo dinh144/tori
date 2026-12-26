@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 import { priceText, shopRequest } from "./api";
@@ -9,11 +9,14 @@ import { AddToCart, DepositRule, PickupOnly } from "./cart";
 import { bikeCutout, cutoutFile, cutouts, finishCutout } from "./cutouts";
 import type { BikeCutout, Cutout } from "./cutouts";
 import { useBox, useReducedMotion } from "./home";
+import { lazyPage } from "./lazy-page";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, type Store } from "./use-stores";
 import { choiceName, chooseVariant, isRealSize, pairedVariant, sizeName, variantChoices } from "./variant-choices";
 import "./product.css";
+
+const StockAlert = lazyPage(async () => (await import("./stock-alert")).StockAlert);
 
 type Variant = BikeDetail["variants"][number];
 
@@ -243,6 +246,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
         </> : <p role="status">{vi ? "Chưa có phiên bản để chọn." : "No options available."}</p>}
       </div>
       {variant?.purchasable && <div className="product-buy on-wheel"><AddToCart key={variant.sku} sku={variant.sku} locale={locale} loose={gear && !worn} /></div>}
+      {variant && variant.available < 1 && <div className="product-deal on-wheel"><Suspense><StockAlert key={variant.sku} sku={variant.sku} locale={locale} /></Suspense></div>}
       {variant && <div className="product-deal on-wheel">
         {variant.purchasable ? <ul className="promises">
           <li><b>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</b> {!nearby ? null : soon ? (vi ? `sớm nhất ${day(soon.slot!)}, ${soon.name}` : `from ${day(soon.slot!)}, ${soon.name}`) : (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet")}{" "}{stock}</li>
