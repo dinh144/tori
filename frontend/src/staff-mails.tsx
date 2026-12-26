@@ -27,6 +27,7 @@ const refusals: Record<string, [string, string]> = {
   mail_expired: ["Không gửi lại: liên kết hoặc thông báo trong mail đã hết hạn, đã dùng hoặc không còn dùng được. Khách cần yêu cầu lại.", "Not sent: the link or notice in this mail has expired, was used or no longer works. The customer has to ask again."],
   mail_visit_passed: ["Không gửi lại: lịch hẹn đã qua, đã đổi hoặc đã hủy.", "Not sent: the visit has passed, was moved or was cancelled."],
   mail_outdated: ["Không gửi lại: tin trong mail đã cũ hoặc không còn đúng với đơn hàng.", "Not sent: the news in this mail is old or no longer true for the order."],
+  mail_limit: ["Không gửi lại lúc này: địa chỉ này đã nhận đủ số mail cho phép. Hãy thử lại sau nửa giờ.", "Not sent now: this address already got as many mails as allowed. Try again in half an hour."],
   mail_not_repeatable: ["Không gửi lại loại mail này: khách sẽ tưởng việc đó xảy ra thêm một lần.", "This kind is not sent again: the customer would think it happened a second time."],
 };
 

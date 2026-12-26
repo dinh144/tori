@@ -12,11 +12,13 @@ from sqlalchemy import DateTime, Uuid, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from tori.account_mail import (
+    MailMessage,
     mail_kind,
     mail_kinds,
     order_mail_kinds,
     order_mail_lifetime,
     prepare_message,
+    recipient_allowed,
     reminder_mail_kind,
 )
 from tori.admin import Administrator
@@ -75,6 +77,16 @@ mail_names: dict[str, Names] = {
 }
 # A failed try may still have arrived, and a second copy of these reads as a second event.
 never_repeated = {"notify_missed", "password_changed", "deletion_requested"}
+
+# How the request that asked for a mail counted it for its inbox. The others have no cap.
+inbox_caps = {
+    **dict.fromkeys(
+        ("verify", "access", "claim", "social_signup", "social_existing"), "mail"
+    ),
+    "reset": "reset",
+    "staff_invite": "invite",
+    reminder_mail_kind: "test_ride",
+}
 
 
 class FailedMail(BaseModel):
@@ -188,18 +200,18 @@ def failed_mails(
     ]
 
 
-def still_true(db: Session, job: OutboxJob) -> bool:
+def message_now(db: Session, job: OutboxJob) -> MailMessage | None:
     """Asks what the worker asks before it sends, and keeps nothing of the answer."""
     # Every try moves next_run_at, by which the worker tells the age.
     since = job.payload.get("failing_since")
     oldest = database_time(db) - order_mail_lifetime
     old = since is not None and datetime.fromisoformat(since) < oldest
     if old and job.kind in order_mail_kinds:
-        return False
+        return None
     with db.begin_nested() as check:
         message = prepare_message(db, job)
         check.rollback()
-    return message is not None
+    return message
 
 
 @router.post("/{key}/retry", status_code=204, dependencies=mutation)
@@ -228,13 +240,19 @@ def retry_mail(
         name = mail_name(job, proof)
         if name in never_repeated:
             raise conflict("mail_not_repeatable")
-        if not still_true(db, job):
+        message = message_now(db, job)
+        if message is None:
             raise conflict(
                 {
                     mail_kind: "mail_expired",
                     reminder_mail_kind: "mail_visit_passed",
                 }.get(job.kind, "mail_outdated")
             )
+        cap = inbox_caps.get(name)
+        if job.kind == "confirm_order":
+            cap = f"order_mail:{db.get_one(Order, job.order_id).principal}"
+        if cap and not recipient_allowed(db, message.recipient, cap):
+            raise conflict("mail_limit")
         job.status = "pending"
         job.next_run_at = min(job.next_run_at, database_time(db))
         # The worker gives up after five tries; those before this moment no longer count.

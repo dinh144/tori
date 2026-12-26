@@ -66,7 +66,7 @@ test("each refusal says why nothing was sent", async ({ page }) => {
   let code = "";
   await page.route("**/api/admin/mails/*/retry", (route) => code ? route.fulfill({ status: 409, json: { detail: { code } } }) : route.abort());
   for (const [refusal, words] of [
-    ["mail_not_failed", "đang chờ gửi hoặc đã gửi rồi"], ["mail_changed", "vừa được thử gửi lại"], ["mail_expired", "đã hết hạn"],
+    ["mail_not_failed", "đang chờ gửi hoặc đã gửi rồi"], ["mail_changed", "vừa được thử gửi lại"], ["mail_expired", "đã hết hạn"], ["mail_limit", "Hãy thử lại sau nửa giờ"],
     ["mail_visit_passed", "lịch hẹn đã qua"], ["mail_outdated", "tin trong mail đã cũ"], ["", "Bấm lại không gửi hai lần."],
   ]) {
     code = refusal;

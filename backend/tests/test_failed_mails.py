@@ -28,9 +28,11 @@ from tori.account_mail import (
     account_notices,
     deliver_mail,
     mail_kind,
+    mails_per_recipient,
     max_mail_attempts,
     order_mail_kinds,
     queue_proof,
+    recipient_allowed,
     reminder_mail_kind,
 )
 from tori.db import database_engine
@@ -445,6 +447,34 @@ def test_a_link_that_would_be_refused_is_not_sent(
         with Session(database_engine()) as db, db.begin():
             db.execute(delete(OrderClaim).where(OrderClaim.user_id == owner_id))
             db.execute(delete(MailProof).where(MailProof.order_id == mailed_order[0]))
+
+
+@pytest.mark.parametrize(
+    "purpose, cap",
+    [("verify", "mail"), ("reset", "reset"), ("staff_invite", "invite")],
+)
+def test_a_retry_counts_for_the_inbox(
+    admin: TestClient, purpose: str, cap: str
+) -> None:
+    key, email = proof_job(purpose)
+    with Session(database_engine()) as db, db.begin():
+        for _ in range(mails_per_recipient - 1):
+            assert recipient_allowed(db, email, cap)
+    assert retry(admin, key, 1).status_code == 204
+    change(key, status="failed")
+    assert code(retry(admin, key, 1)) == (409, "mail_limit")
+    assert status(key) == "failed"
+
+
+def test_a_retried_order_confirmation_counts_for_the_inbox(
+    admin: TestClient, mailed_order: Mailed
+) -> None:
+    key = queue_job(mailed_order[0], "confirm_order", timedelta(minutes=20))
+    for _ in range(mails_per_recipient):
+        change(key, status="failed", lease_generation=1)
+        assert retry(admin, key, 1).status_code == 204
+    change(key, status="failed")
+    assert code(retry(admin, key, 1)) == (409, "mail_limit")
 
 
 def test_every_mail_has_a_name_in_both_languages() -> None:
