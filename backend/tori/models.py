@@ -401,6 +401,40 @@ class ProductPhoto(Base):
     retired: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
+class ProductVideo(Base):
+    __tablename__ = "product_videos"
+    __table_args__ = (
+        CheckConstraint("provider IN ('self', 'youtube', 'vimeo')", name="provider"),
+        CheckConstraint("btrim(source_url) <> ''", name="source_url"),
+        CheckConstraint("btrim(embed_url) <> ''", name="embed_url"),
+        CheckConstraint(
+            "char_length(btrim(title_vi)) BETWEEN 1 AND 200", name="title_vi"
+        ),
+        CheckConstraint(
+            "char_length(btrim(title_en)) BETWEEN 1 AND 200", name="title_en"
+        ),
+        CheckConstraint(
+            "char_length(btrim(rights_record)) BETWEEN 1 AND 300", name="rights_record"
+        ),
+        CheckConstraint("revision > 0", name="revision"),
+    )
+
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str] = mapped_column(Text)
+    embed_url: Mapped[str] = mapped_column(Text)
+    title_vi: Mapped[str] = mapped_column(Text)
+    title_en: Mapped[str] = mapped_column(Text)
+    poster_path: Mapped[str | None] = mapped_column(Text)
+    rights_record: Mapped[str] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(server_default="1")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 unverified_lot = "unverified"
 
 

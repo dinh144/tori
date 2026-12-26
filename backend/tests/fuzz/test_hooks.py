@@ -2,8 +2,11 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from random import Random
+from typing import Any
 
-from hooks import admin_only, staff_only
+import pytest
+from hooks import admin_only, amounts, fill, revisions, staff_only
 
 # The three ways the shop speaks to others: card company, mail and sign-in, exchange rate.
 outside = """
@@ -112,3 +115,20 @@ def test_operations_open_to_store_staff() -> None:
         "POST /api/support/threads/{thread_id}/claim",
         "PUT /api/admin/orders/{order_id}/units/{unit_id}/serial",
     }
+
+
+@pytest.mark.parametrize("made_up", ["0", "", "\x00", 0])
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [(name, "revision") for name in revisions]
+    + [(name, "amount_minor") for name in amounts]
+    + [("order_id", "unit_ids"), ("order_id", "shipment_ids")],
+)
+def test_a_made_up_id_is_left_for_the_shop_to_refuse(
+    name: str, key: str, made_up: str | int
+) -> None:
+    for seed in range(5):  # One request in five keeps its random body anyway.
+        ids, body = {name: made_up}, dict[str, Any]({key: "as sent"})
+        fill(Random(seed), "/api/admin/anything", ids, body)
+        assert ids == {name: made_up}
+        assert body == {key: "as sent"}

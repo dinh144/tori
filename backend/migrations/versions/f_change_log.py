@@ -5,7 +5,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "f_change_log"
-down_revision = "f_role_reasons"
+down_revision = "f_product_videos"
 
 
 def upgrade() -> None:
