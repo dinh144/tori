@@ -28,12 +28,12 @@ test("terms, shipping, and returns copy match between Vietnamese and English", (
   }
 });
 
-test("privacy page keeps four sections and names every external recipient in both languages", () => {
-  expect(privacyText.vi.sections.length).toBe(4);
-  expect(privacyText.en.sections.length).toBe(4);
+test("privacy page keeps five sections and names every external recipient in both languages", () => {
+  expect(privacyText.vi.sections.length).toBe(5);
+  expect(privacyText.en.sections.length).toBe(5);
   for (const locale of ["vi", "en"] as const) {
-    const recipients = privacyText[locale].sections[1][1].join(" ");
-    for (const name of ["Stripe", "Mailtrap", "Google", "Facebook", "Anthropic", "AI", "YouTube", "Vimeo"]) {
+    const recipients = privacyText[locale].sections[2][1].join(" ");
+    for (const name of ["Stripe", "SePay", "Mailtrap", "Google", "Facebook", "Anthropic", "AI", "YouTube", "Vimeo"]) {
       expect(recipients).toContain(name);
     }
   }
@@ -49,8 +49,18 @@ test("privacy says which chat texts go to the AI provider and that the filter ca
     en: ["the replies of staff in that chat", "removes the name on your order", "A phone number, address or name typed in another form can still pass", "Details typed in another form and names can still pass"],
   };
   for (const locale of ["vi", "en"] as const) {
-    const recipients = privacyText[locale].sections[1][1].join(" ");
-    for (const words of told[locale]) expect(recipients).toContain(words);
+    const all = privacyText[locale].sections.flatMap(([, items]) => [...items]).join(" ");
+    for (const words of told[locale]) expect(all).toContain(words);
+  }
+});
+
+test("privacy says what popularity, delivery dates, the service date and counter sales rest on", () => {
+  for (const [locale, facts] of [
+    ["vi", ["số đơn đã trả tiền có sản phẩm đó", "dựa vào ngày giao của các đơn trước", "chỉ khi bạn bật gợi ý trong tài khoản", "Đơn mua tại quầy chỉ ghi tên hoặc số điện thoại"]],
+    ["en", ["the paid orders with that product", "the delivery dates of past orders", "only when you turn suggestions on", "at the counter with only a name or phone number"]],
+  ] as const) {
+    const all = privacyText[locale].sections.flatMap(([, items]) => [...items]).join(" ");
+    for (const fact of facts) expect(all).toContain(fact);
   }
 });
 

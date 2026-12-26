@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
+from textwrap import wrap
 
 from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import Float, delete, or_, select
@@ -58,8 +59,11 @@ def refresh(db: Session) -> None:
             (answer.title_vi, answer.body_vi),
             (answer.title_en, answer.body_en),
         ):
+            # The index takes no line over about 2,700 bytes, so a longer one is cut.
             now |= {
-                (f"answer:{answer.key}", f"{title}. {line}") for line in sentences(body)
+                (f"answer:{answer.key}", f"{title}. {part}")
+                for line in sentences(body)
+                for part in wrap(line, 400)
             }
     for post in db.scalars(select(JournalPost).where(JournalPost.state == "published")):
         for title, body in (
