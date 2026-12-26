@@ -377,8 +377,12 @@ def edit_sku(
     if changes:
         row.revision += 1
         flush_sku(db)
-        if product.lifecycle == "active" and "sku" in missing_for_sale(db, product):
-            raise conflict("last_sku")
+        if product.lifecycle == "active":
+            gone = missing_for_sale(db, product)
+            # An imported product may have no price at all; this only keeps the last one.
+            last_price = data.archived and row.price_vnd is not None and "price" in gone
+            if "sku" in gone or last_price:
+                raise conflict("last_sku")
         audit_change(
             db,
             user.id,

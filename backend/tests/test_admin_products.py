@@ -330,6 +330,15 @@ def test_a_quote_from_before_the_change_is_refused(
     assert line["unit_vnd" if change == "price_vnd" else "sku"] == new
 
 
+def test_the_last_sku_with_a_price_stays_on_sale(admin: TestClient) -> None:
+    slug = draft(admin)
+    assert add(admin, slug, size="M", price_vnd=250_000).status_code == 201
+    row = only(admin, slug)
+    assert add(admin, slug, size="L", price_vnd=None).status_code == 201
+    assert publish(admin, slug, without_photo=True).status_code == 200
+    assert code(edit(admin, slug, row, archived=True)) == "last_sku"
+
+
 def test_an_archived_sku_cannot_be_bought(
     admin: TestClient, checkout_data: Data
 ) -> None:
