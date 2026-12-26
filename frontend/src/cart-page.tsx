@@ -25,6 +25,7 @@ const texts = {
     tooMany: (count: number) => `Giỏ sẽ có ${count} món phiên bản này, mỗi phiên bản tối đa ${maxQuantity}. Hãy giảm số lượng trước.`,
     short: (left: number, count: number) => `Phiên bản này còn ${left}, giỏ sẽ có ${count}. Hãy giảm số lượng trước.`,
     joins: (count: number) => `Phiên bản này đã có trong giỏ. Hai dòng sẽ gộp thành một, số lượng ${count}.`,
+    bound: "Phiên bản này trong giỏ dành cho một xe của bạn nên không đổi số lượng được.",
     unknown: "Chưa xem được giá và tồn kho hiện tại. Hãy tải lại trang.",
     save: "Để dành", unsaved: "Trình duyệt không lưu được, món hàng vẫn ở trong giỏ.",
     saved: "Để dành mua sau", savedNote: "Danh sách chỉ có trên trình duyệt này, không giữ hàng và không giữ giá. Đăng xuất sẽ xóa danh sách.",
@@ -37,6 +38,7 @@ const texts = {
     tooMany: (count: number) => `Your cart would hold ${count} of this version, and the most is ${maxQuantity}. Reduce the quantity first.`,
     short: (left: number, count: number) => `Only ${left} of this version left; your cart would hold ${count}. Reduce the quantity first.`,
     joins: (count: number) => `This version is already in your cart. The two lines become one, quantity ${count}.`,
+    bound: "This version in your cart is for one bike of yours, so its quantity cannot change.",
     unknown: "Could not check the current price and stock. Reload the page.",
     save: "Save for later", unsaved: "Your browser could not save it, so the item is still in your cart.",
     saved: "Saved for later", savedNote: "This list is only in this browser and holds neither stock nor price. Signing out clears it.",
@@ -55,6 +57,9 @@ function useProduct(slug: string, locale: Locale) {
   return { product: asked && now.status === "loading" ? last : now, again: () => setAsked((count) => count + 1) };
 }
 const quantityOf = (cart: Cart | undefined, sku: string) => cart?.lines.find((line) => line.sku === sku)?.quantity ?? 0;
+
+/** The shop keeps the quantity of an item for one bike that the customer owns. */
+const isBound = (cart: Cart | undefined, sku: string) => !!cart?.lines.find((line) => line.sku === sku)?.bike_unit_id;
 
 /** In the order of the product page: by colour, then from the small size to the large. */
 function inOrder(variants: BikeDetail["variants"]) {
@@ -75,7 +80,7 @@ function VersionPicker({ line, locale, currency }: Display & { line: CartLine })
   const chosen = sku === line.sku ? undefined : variants.find((variant) => variant.sku === sku);
   const there = quantityOf(cart, sku);
   const count = line.quantity + there;
-  const refused = chosen && (count > maxQuantity ? text.tooMany(count) : count > chosen.available ? text.short(chosen.available, count) : undefined);
+  const refused = chosen && (isBound(cart, sku) ? text.bound : count > maxQuantity ? text.tooMany(count) : count > chosen.available ? text.short(chosen.available, count) : undefined);
   async function apply() {
     if (!await run((now) => changeCartVariant(now.checkout_id, now.revision, line.sku, sku))) again();
   }
@@ -139,7 +144,9 @@ function SavedRow({ line, cart, locale, currency }: Display & { line: SavedLine;
   const known = product.status === "ready" || product.status === "error" && product.missing;
   const data = product.status === "ready" ? product.data : undefined;
   const inCart = quantityOf(cart, line.sku);
-  const { variant, movable, repriced } = savedNow(line, data, inCart, currency);
+  const bound = isBound(cart, line.sku);
+  const { variant, movable: free, repriced } = savedNow(line, data, inCart, currency);
+  const movable = bound ? 0 : free;
   const price = (vnd: number | null, usd: number | null) => priceText(vnd, usd, data?.provenance.price?.converted, { locale, currency });
 
   async function back() {
@@ -159,7 +166,7 @@ function SavedRow({ line, cart, locale, currency }: Display & { line: SavedLine;
       {variant && <p data-short={!variant.available || undefined}>{variant.available ? messages[locale].stock(variant.available) : text.none}</p>}
       {repriced && <p data-short>{text.repriced(price(line.unit_vnd, line.unit_usd_minor))}</p>}
       {movable > 0 && movable < line.quantity && <p>{text.part(movable)}</p>}
-      {!!variant?.purchasable && !movable && <p>{text.full}</p>}
+      {!!variant?.purchasable && !movable && <p>{bound ? text.bound : text.full}</p>}
     </div>
     <div className="cart-deal">
       {variant && <strong>{price(variant.price_vnd, variant.price_usd_minor)}</strong>}

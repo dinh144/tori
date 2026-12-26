@@ -268,3 +268,26 @@ test("a saved line that sells out while the page is open is shown as sold out", 
   await expect(saved(page)).toContainText("Hết hàng");
   await expect(back).toBeDisabled();
 });
+
+test("says that a version bought for one bike cannot take another line", async ({ page }) => {
+  await fill(page, { [`${helmet}1`]: 1, [`${helmet}2`]: 1, [`${helmet}3`]: 1 });
+  await page.route("**/api/cart", async (route) => {
+    const response = await route.fetch();
+    const cart = await response.json();
+    for (const line of cart.lines) if (line.sku === `${helmet}2`) line.bike_unit_id = "00000000-0000-4000-8000-000000000001";
+    await route.fulfill({ response, json: cart });
+  });
+  const bronze = lines(page).filter({ hasText: "Bronze" });
+  await bronze.getByRole("button", { name: /^Để dành/ }).click();
+  await expect(saved(page)).toBeVisible();
+  // The answer to an edit says it too; here the page reads the cart anew.
+  await page.evaluate(() => localStorage.setItem("tori-saved-for-later", localStorage.getItem("tori-saved-for-later")!.replaceAll("MIPS-1", "MIPS-2")));
+  await page.reload();
+  await expect(saved(page)).toContainText("Phiên bản này trong giỏ dành cho một xe của bạn nên không đổi số lượng được.");
+  await expect(saved(page).getByRole("button", { name: /^Chuyển vào giỏ/ })).toBeDisabled();
+  const black = lines(page).filter({ hasText: "Black" });
+  await black.getByRole("button", { name: /^Đổi cỡ, màu/ }).click();
+  await black.getByRole("combobox").selectOption(`${helmet}2`);
+  await expect(black.getByRole("status")).toHaveText("Phiên bản này trong giỏ dành cho một xe của bạn nên không đổi số lượng được.");
+  await expect(black.getByRole("button", { name: "Đổi", exact: true })).toBeDisabled();
+});
