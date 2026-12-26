@@ -80,6 +80,7 @@ def activity_counts() -> dict[str, int]:
         "outbox_jobs",
         "reviews",
         "review_changes",
+        "product_views",
     )
     with database_engine().connect() as db:
         return {

@@ -18,6 +18,7 @@ const words = {
   vi: {
     open: "Trò chuyện với Tori", title: "Trợ lý AI của Tori", close: "Đóng khung chat", fresh: "Chat mới",
     hello: "Bạn cần tìm xe, chọn cỡ, hỏi giá, phí giao hay sửa xe? Mình đọc dữ liệu của cửa hàng rồi trả lời ngay.",
+    kept: "Cửa hàng có thể xem lại câu mình trả lời chưa tốt để dạy mình trả lời đúng hơn. Câu đó bị xóa sau 90 ngày.",
     privacy: "AI có thể sai. Đừng nhập tên, số điện thoại, email, địa chỉ, số giấy tờ hay thông tin thanh toán.",
     log: "Cuộc trò chuyện", question: "Câu hỏi cho AI", hint: "Nhắn cho Tori…", ask: "Gửi câu hỏi", stop: "Dừng trả lời", again: "Hỏi lại",
     ideas: ["Xe đi làm dưới 20 triệu", "Bé 7 tuổi nên đi xe nào?", "Mình cao 1m70 thì đi cỡ nào?", "Ship về Cần Thơ bao nhiêu?", "Mua rồi đổi trả thế nào?"],
@@ -58,6 +59,7 @@ const words = {
   en: {
     open: "Chat with Tori", title: "Tori AI assistant", close: "Close chat", fresh: "New chat",
     hello: "Looking for a bike, your size, a price, delivery or a repair? I read the shop's data and answer right away.",
+    kept: "The shop may review a question I did not answer well, to teach me a better answer. That question is deleted after 90 days.",
     privacy: "AI can be wrong. Do not enter names, phone numbers, email addresses, street addresses, ID numbers, or payment details.",
     log: "Conversation", question: "Question for AI", hint: "Message Tori…", ask: "Send question", stop: "Stop answer", again: "Ask again",
     ideas: ["Commuter bikes under 20 million VND", "Which bike suits a 7-year-old?", "What size should I try at 170 cm?", "How much is delivery to Cần Thơ?", "How do I return something?"],
@@ -450,6 +452,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
         <ul className="chat-choices">{(questions.length ? questions : copy.ideas).map((idea) => <li key={idea}>
           <Button variant="outline" onClick={() => ask(idea)}>{idea}</Button>
         </li>)}</ul>
+        <small>{copy.kept}</small>
       </div>}
       {turns.map((turn, index) => {
         const last = index === turns.length - 1;
