@@ -102,6 +102,25 @@ def lock(admin: TestClient, user_id: UUID, locked: bool = True) -> Response:
     )
 
 
+def change_role(
+    admin: TestClient,
+    user_id: UUID,
+    previous: tuple[str, int | None],
+    role: str,
+    store: int | None = None,
+) -> Response:
+    return admin.put(
+        f"/api/admin/users/{user_id}/role",
+        json={
+            "role": role,
+            "store_id": store,
+            "previous_role": previous[0],
+            "previous_store_id": previous[1],
+            "reason": "Other work",
+        },
+    )
+
+
 def code(answer: Response) -> tuple[int, str]:
     return answer.status_code, answer.json()["detail"]["code"]
 
@@ -285,11 +304,6 @@ def test_a_lock_ends_everything_and_an_unlock_gives_it_back(shop: Shop) -> None:
             select(DeskRoleChange.reason).where(DeskRoleChange.user_id == user_id)
         ).all()
         assert reasons == ["Left the shop"]
-    role = {"role": "customer", "previous_role": "staff", "previous_store_id": store}
-    refused = admin.put(
-        f"/api/admin/users/{user_id}/role", json={**role, "reason": "x"}
-    )
-    assert code(refused) == (409, "account_locked")
     assert lock(admin, user_id, False).json()["store_id"] == store
     assert standing(email) == ("staff", store, True)
     assert sign_in(email).get("/api/admin/desk-stores").status_code == 200
@@ -334,6 +348,70 @@ def test_links_of_a_locked_administrator_end(shop: Shop) -> None:
     assert join(token).json() == invalid
     lock(admin, user_id, False)
     assert join(token).json() == invalid
+
+
+def test_ending_a_role_also_ends_open_invites(shop: Shop) -> None:
+    admin, store = shop
+    email, user_id = account()
+    token = invite(shop, email, "admin")
+    staff = ("staff", store)
+    assert change_role(admin, user_id, ("customer", None), *staff).status_code == 200
+    assert email not in [row["email"] for row in admin.get(invites).json()]
+    assert change_role(admin, user_id, staff, "customer").status_code == 200
+    assert join(token, sign_in(email)).json() == invalid
+    assert standing(email) == ("customer", None, True)
+
+
+@pytest.mark.parametrize("end", ["role", "lock"])
+def test_an_invite_open_beside_a_role_ends_with_it(shop: Shop, end: str) -> None:
+    admin, store = shop
+    email, user_id = account()
+    invite(shop, email, "admin")
+    # The role came by another way, so the invitation is still open.
+    with Session(database_engine()) as db, db.begin():
+        user = db.get_one(User, user_id)
+        user.role, user.store_id = "staff", store
+        # Stored addresses may hold capitals; an invitation never does.
+        user.email = email.upper()
+    if end == "lock":
+        answer = lock(admin, user_id)
+    else:
+        answer = change_role(admin, user_id, ("staff", store), "customer")
+    assert answer.status_code == 200
+    assert email not in [row["email"] for row in admin.get(invites).json()]
+
+
+def test_a_locked_account_can_only_become_a_customer(shop: Shop) -> None:
+    admin, store = shop
+    other = store + 1 if store == 1 else store - 1
+    email, user_id = account("staff", store)
+    staff, now = sign_in(email), ("staff", store)
+    lock(admin, user_id)
+    for refused in (("admin", None), ("staff", other), now):
+        answer = change_role(admin, user_id, now, *refused)
+        assert code(answer) == (409, "account_locked")
+    assert standing(email) == ("staff", store, False)
+    answer = change_role(admin, user_id, now, "customer")
+    assert answer.status_code == 200 and answer.json()["active"] is True
+    assert standing(email) == ("customer", None, True)
+    assert staff.get("/api/me").status_code == 401
+    log = admin.get("/api/admin/audit").json()["entries"]
+    entry = next(row for row in log if row["action"] == "role.change")
+    assert entry["person_email"] == email and entry["reason"] == "Other work"
+    assert entry["changes"]["role"] == ["staff", "customer"]
+    assert entry["changes"]["active"] == [False, True]
+    customer = sign_in(email)
+    assert customer.get("/api/me").json()["role"] == "customer"
+    assert code(customer.get("/api/admin/desk-stores")) == (
+        403,
+        "staff_access_required",
+    )
+    # An inactive customer stays as it is.
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(User, user_id).active = False
+    for role in ("customer", "admin"):
+        answer = change_role(admin, user_id, ("customer", None), role)
+        assert code(answer) == (409, "account_locked")
 
 
 def together(*calls: Callable[[], Response]) -> list[int]:

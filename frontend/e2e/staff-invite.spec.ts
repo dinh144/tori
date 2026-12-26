@@ -50,5 +50,9 @@ test("a person is invited, works, and is signed out by a lock", async ({ page, b
   await expect(row).toContainText("Đã khóa");
   await expect(row.getByRole("button", { name: "Mở khóa" })).toBeVisible();
   expect((await person.request.get("/api/me")).status()).toBe(401);
+  await expect(row.getByLabel("Vai trò").getByRole("option")).toHaveText(["Khách hàng"]);
+  await row.getByLabel("Lý do", { exact: true }).fill("Không làm ở đây nữa");
+  await row.getByRole("button", { name: "Lưu vai trò" }).click();
+  await expect(row).toContainText("Khách hàng · Đang hoạt động");
   await context.close();
 });

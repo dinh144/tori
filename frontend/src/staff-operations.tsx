@@ -52,7 +52,7 @@ const stockRefusals: Record<string, { vi: string; en: string }> = {
   stock_changed: { vi: "Chưa lưu: số lượng của lô này không còn như lúc bạn mở trang, có thể đồng nghiệp vừa ghi nhận. Hãy xem số mới trong danh sách rồi nhập lại nếu vẫn cần.", en: "Not saved: the count of this lot is no longer the one you saw, a colleague may have just recorded a change. Check the new count in the list, then enter yours again if it is still needed." },
   stock_outside_bounds: { vi: "Chưa lưu: không thể bớt nhiều hơn số còn bán được. Hàng đang giữ cho khách phải ở lại kho. Hãy nhập số nhỏ hơn.", en: "Not saved: you cannot take away more than is free to sell. Items held for customers must stay in stock. Enter a smaller number." },
   already_staff: { vi: "Chưa mời: người này đã là nhân viên. Hãy tìm email trong danh sách để đổi vai trò hoặc mở khóa.", en: "Not invited: this person is already on the staff. Find the address in the list to change the role or unlock the account." },
-  account_locked: { vi: "Chưa lưu: tài khoản đang bị khóa. Hãy mở khóa trước rồi đổi vai trò.", en: "Not saved: the account is locked. Unlock it first, then change the role." },
+  account_locked: { vi: "Chưa lưu: tài khoản đang bị khóa, nên chỉ đổi được thành khách hàng. Muốn đổi sang vai trò khác, hãy mở khóa trước.", en: "Not saved: the account is locked, so it can only become a customer. For another role, unlock it first." },
   invalid_stock_delta: { vi: "Chưa lưu: nhập hàng cần số lớn hơn 0. Muốn bớt hàng, hãy chọn “Điều chỉnh” và nhập số âm.", en: "Not saved: receiving goods needs a number above 0. To take goods away, choose “Adjust” and enter a negative number." },
 };
 
@@ -106,14 +106,15 @@ const roles = { customer: ["Khách hàng", "Customer"], staff: ["Nhân viên", "
 
 function UserRole({ row, stores, email, locale, mutation }: { row: User; stores: Store[]; email: string; locale: Locale; mutation: ReturnType<typeof useMutation> }) {
   const vi = locale === "vi";
-  const [role, setRole] = useState(row.role);
+  const [role, setRole] = useState(row.active ? row.role : "customer");
   return <section className="admin-panel"><h2>{row.email}</h2><p>{roles[row.role as keyof typeof roles]?.[vi ? 0 : 1]} · {row.active ? (vi ? "Đang hoạt động" : "Active") : row.role !== "customer" ? (vi ? "Đã khóa" : "Locked") : (vi ? "Ngừng hoạt động" : "Inactive")}</p>
-    {row.email !== email && row.active && <form className="staff-actions" onSubmit={(event) => {
+    {row.email !== email && (row.active || row.role !== "customer") && <form className="staff-actions" onSubmit={(event) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
       void mutation.save(`/admin/users/${row.id}/role`, "PUT", { role, store_id: role === "staff" ? Number(form.get("store")) : null, previous_role: row.role, previous_store_id: row.store_id, reason: form.get("reason") });
     }}>
-      <label>{vi ? "Vai trò" : "Role"}<select value={role} onChange={(event) => setRole(event.target.value)}>{Object.entries(roles).map(([key, label]) => <option value={key} key={key}>{label[vi ? 0 : 1]}</option>)}</select></label>
+      {!row.active && <p>{vi ? "Đổi thành khách hàng sẽ mở lại tài khoản như một khách bình thường." : "Changing to customer opens the account again as an ordinary customer."}</p>}
+      <label>{vi ? "Vai trò" : "Role"}<select value={role} onChange={(event) => setRole(event.target.value)}>{Object.entries(roles).filter(([key]) => row.active || key === "customer").map(([key, label]) => <option value={key} key={key}>{label[vi ? 0 : 1]}</option>)}</select></label>
       {role === "staff" && <label>{vi ? "Cửa hàng" : "Store"}<select name="store" required defaultValue={row.store_id ?? ""}><option value="" disabled>—</option>{stores.map((store) => <option key={store.id} value={store.id}>{vi ? store.name_vi : store.name_en}</option>)}</select></label>}
       <label>{vi ? "Lý do" : "Reason"}<input name="reason" required maxLength={1000} /></label><WaitButton type="submit" busy={mutation.busy} error={mutation.error} place={String(row.id)}>{vi ? "Lưu vai trò" : "Save role"}</WaitButton>
     </form>}

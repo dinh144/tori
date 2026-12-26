@@ -374,6 +374,17 @@ def end_invites(db: Session, which: ColumnElement[bool]) -> list[UUID]:
     )
 
 
+def end_invites_of(db: Session, user: User) -> None:
+    """Those they sent, and those to them, which would give a role back later."""
+    end_invites(
+        db,
+        or_(
+            StaffInvite.invited_by == user.id,
+            MailProof.email == user.email.lower(),
+        ),
+    )
+
+
 class RoleEdit(BaseModel):
     role: Role
     store_id: int | None = Field(default=None, gt=0, le=2_147_483_647)
@@ -399,8 +410,8 @@ def change_role(
             raise conflict("account_deleted")
         if (row.role, row.store_id) != (data.previous_role, data.previous_store_id):
             raise conflict("role_changed")
-        # An inactive customer, or a role that comes back with an unlock, helps nobody.
-        if not row.active:
+        # A locked account keeps its role or becomes an ordinary customer.
+        if not row.active and (row.role == "customer" or data.role != "customer"):
             raise conflict("account_locked")
         if row.role == data.role and row.store_id == data.store_id:
             return user_view(row)
@@ -418,6 +429,7 @@ def change_role(
         )
         db.add(change)
         db.flush()
+        was_active, row.active = row.active, True
         row.role, row.store_id = data.role, data.store_id
         audit_change(
             db,
@@ -429,13 +441,18 @@ def change_role(
                 {
                     "role": change.previous_role,
                     "store": store_names(db, change.previous_store_id),
+                    "active": was_active,
                 },
-                {"role": row.role, "store": store_names(db, row.store_id)},
+                {
+                    "role": row.role,
+                    "store": store_names(db, row.store_id),
+                    "active": row.active,
+                },
             ),
             reason_ref=f"role:{change.id}",
         )
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
-        end_invites(db, StaffInvite.invited_by == row.id)
+        end_invites_of(db, row)
         return user_view(row)
 
 
@@ -489,7 +506,7 @@ def lock_user(
         )
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
         if data.locked:
-            end_invites(db, StaffInvite.invited_by == row.id)
+            end_invites_of(db, row)
         return user_view(row)
 
 
