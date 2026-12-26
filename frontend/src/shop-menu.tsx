@@ -22,6 +22,8 @@ export const entries = [
   ["account", { vi: "Tài khoản", en: "Account" }],
 ] as const;
 
+// The pages whose filters and sort order a search takes along.
+const lists = new Set(["/search", "/bikes", "/riding-gear", "/parts-tools"]);
 const menuOnly = new Set<string>(["assistant", "launch", "account"]);
 
 // The phone menu lists every entry; the wide header keeps the account beside the cart, voting in the footer and the chat in its corner.
@@ -64,7 +66,13 @@ export function SearchBar({ locale }: { locale: Locale }) {
     const q = String(typed ?? "").trim();
     if (!q) return field.current?.focus();
     bar.current?.hidePopover();
-    void navigate(`/search?${new URLSearchParams({ q })}`);
+    // The router's own parameters can be a render behind the filters.
+    const next = new URLSearchParams(lists.has(window.location.pathname) ? window.location.search : "");
+    // A bike type means nothing among all products, and a size only within a kind.
+    next.delete("category");
+    if (!next.has("kind")) next.delete("size");
+    next.set("q", q);
+    void navigate(`/search?${next}`);
   }
   return <>
     <button type="button" popoverTarget="search-bar" aria-label={label}>
