@@ -7744,6 +7744,17 @@ def test_handover_ownership_and_scope(
     assert added.status_code == 201, added.text
     cart = added.json()
     assert [(x["sku"], x["bike_unit_id"]) for x in cart["lines"]] == [(part, bike)]
+    fixed = client.put(
+        f"/api/cart/lines/{part}/variant",
+        json={
+            "checkout_id": cart["checkout_id"],
+            "revision": cart["revision"],
+            "sku": part,
+        },
+        headers=headers,
+    )
+    assert fixed.status_code == 409
+    assert fixed.json()["detail"]["code"] == "bike_item_quantity_fixed"
     proposal = client.post(
         "/api/chat",
         json={"intent": "propose", "sku": part, "quantity": 1},

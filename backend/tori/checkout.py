@@ -739,6 +739,23 @@ def cart_full(db: Session, checkout_id: UUID) -> bool:
     return (lines or 0) >= max_cart_lines
 
 
+def check_buyable(db: Session, cart: Cart, variant: Variant, quantity: int) -> None:
+    if variant.price_vnd is None:
+        raise conflict("price_unverified", sku=variant.sku, revision=cart.revision)
+    stock = (
+        db.scalar(
+            select(func.sum(sellable_quantity()))
+            .select_from(Inventory)
+            .join(Variant, Variant.id == Inventory.variant_id)
+            .join(Product, Product.id == Variant.product_id)
+            .where(Inventory.variant_id == variant.id)
+        )
+        or 0
+    )
+    if quantity > stock:
+        raise conflict("stock_unavailable", sku=variant.sku, revision=cart.revision)
+
+
 def edit_line(
     sku: str,
     expected: CartVersion,
@@ -756,20 +773,7 @@ def edit_line(
             raise HTTPException(404, detail={"code": "unknown_sku"})
         line = db.get(CartLine, (cart.checkout_id, variant.id))
         if quantity:
-            if variant.price_vnd is None:
-                raise conflict("price_unverified", sku=sku, revision=cart.revision)
-            stock = (
-                db.scalar(
-                    select(func.sum(sellable_quantity()))
-                    .select_from(Inventory)
-                    .join(Variant, Variant.id == Inventory.variant_id)
-                    .join(Product, Product.id == Variant.product_id)
-                    .where(Inventory.variant_id == variant.id)
-                )
-                or 0
-            )
-            if quantity > stock:
-                raise conflict("stock_unavailable", sku=sku, revision=cart.revision)
+            check_buyable(db, cart, variant, quantity)
             if line is None:
                 if cart_full(db, cart.checkout_id):
                     raise conflict("cart_full", sku=sku, revision=cart.revision)
@@ -817,6 +821,52 @@ def delete_line(
         response,
         db,
     )
+
+
+class LineVariant(CartVersion):
+    sku: str = Field(min_length=1, max_length=128, pattern=r"^[^\x00]+$")
+
+
+@router.put("/cart/lines/{sku}/variant", dependencies=[Depends(require_origin)])
+def change_line_variant(
+    sku: Sku, data: LineVariant, request: Request, response: Response, db: Database
+) -> CartView:
+    """Move a line to another size or colour of its product; a line that has it takes both quantities."""
+    with db.begin():
+        cart = locked_edit_cart(db, request, response, data)
+        variants = {
+            variant.sku: variant
+            for variant in db.scalars(
+                select(Variant)
+                .where(Variant.sku.in_((sku, data.sku)))
+                .order_by(Variant.id)
+                .with_for_update(read=True)
+            )
+        }
+        old, new = variants.get(sku), variants.get(data.sku)
+        line = db.get(CartLine, (cart.checkout_id, old.id)) if old else None
+        if old is None or new is None or line is None:
+            raise HTTPException(404, detail={"code": "unknown_sku"})
+        if old.product_id != new.product_id:
+            raise HTTPException(422, detail={"code": "other_product"})
+        joined = db.get(CartLine, (cart.checkout_id, new.id))
+        if line.bike_unit_id or (joined and joined.bike_unit_id):
+            raise conflict("bike_item_quantity_fixed")
+        if old.id != new.id:
+            quantity = line.quantity + (joined.quantity if joined else 0)
+            if quantity > max_line_quantity:
+                raise conflict(
+                    "line_quantity_limit", sku=new.sku, revision=cart.revision
+                )
+            check_buyable(db, cart, new, quantity)
+            if joined:
+                joined.quantity = quantity
+                db.delete(line)
+            else:
+                line.variant_id = new.id
+            cart.revision += 1
+            db.flush()
+        return cart_view(db, cart)
 
 
 class ServiceEdit(ServiceSelection, CartVersion):
