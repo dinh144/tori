@@ -54,6 +54,8 @@ function Details({ row, locale, photo }: { row: TradeIn; locale: Locale; photo: 
   const text = language(locale);
   const used = text("Used on an order", "Đã dùng cho đơn hàng");
   return <>
+    {/* The mail about the answer names the request by the same number. */}
+    <p>{text("Request", "Yêu cầu số")} {row.id.slice(0, 8).toUpperCase()}</p>
     <p><strong>{row.bike}</strong> · {text(...states[row.status])}{row.credit_vnd !== null && <> · {formatPrice(row.credit_vnd, locale, "VND")}</>}{row.order_id && <> · {row.order_open ? <Link to={`/admin/orders/${row.order_id}`}>{used}</Link> : used}</>}</p>
     {row.status === "quoted" && !row.order_id && (row.usable ? <>
       {row.expires_at && <p>{text("Valid until", "Có hiệu lực đến")} {new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium", timeStyle: "short" }).format(new Date(row.expires_at))}</p>}

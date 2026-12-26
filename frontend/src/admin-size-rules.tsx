@@ -32,15 +32,14 @@ type BikeSizeRulesResponse = {
   rules: SizeRulePayload[];
 };
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
-
 function defaultMeta() {
   return {
     source_url: "",
     chart_version: "v1",
     region: "VN",
     model_year: String(new Date().getFullYear()),
-    verified_on: todayIso(),
+    // The day somebody read the chart: a person types it.
+    verified_on: "",
   };
 }
 
@@ -228,7 +227,7 @@ export function AdminSizeRules({ locale }: { locale: Locale }) {
               >
                 {bikesState.data.map((bike) => (
                   <option key={bike.slug} value={bike.slug}>
-                    {vi ? bike.name_vi : bike.name_en} ({bike.rule_count} {vi ? "cỡ" : "rules"})
+                    {vi ? bike.name_vi : bike.name_en} ({bike.rule_count} {vi ? "cỡ" : bike.rule_count === 1 ? "size" : "sizes"})
                   </option>
                 ))}
               </NativeSelect>
@@ -307,7 +306,7 @@ export function AdminSizeRules({ locale }: { locale: Locale }) {
               </div>
 
               {validation.ok && validation.sorted.length > 0 && (
-                <div className="size-bar-wrap" aria-label={vi ? "Biểu đồ nối tiếp cỡ xe" : "Size continuity bar"}>
+                <div className="size-bar-wrap" role="region" tabIndex={0} aria-label={vi ? "Biểu đồ nối tiếp cỡ xe" : "Size continuity bar"}>
                   <div className="size-bar">
                     {validation.sorted.map((item) => (
                       <div

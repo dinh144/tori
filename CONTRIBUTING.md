@@ -37,7 +37,7 @@ Chạy `git fetch origin` trước, vì các lệnh frontend so với `origin/ma
 | `frontend/` | `pnpm test:changed` | Unit test có import tệp đã đổi so với `origin/main` |
 | `frontend/` | `pnpm e2e:changed` | Spec trình duyệt đã đổi so với `origin/main`, hoặc có import tệp đã đổi |
 
-- **Backend:** lần đầu chưa có dữ liệu nên chạy hết; hãy ghi tên một tệp test cho nhẹ. Đặt `TORI_TEST_DATABASE_URL` (một database dùng một lần, đã migrate) trước lần đầu: test bị bỏ qua vì thiếu biến này sẽ bị loại luôn ở các lần sau. Muốn làm lại từ đầu thì xoá `backend/.testmondata*`. Đổi tệp không phải Python (SQL, JSON) thì không được phát hiện.
+- **Backend:** lần đầu chưa có dữ liệu nên chạy hết; hãy ghi tên một tệp test cho nhẹ. Trước lần đầu, mở cửa sổ mới **không nạp `.env`**, tạo database dùng một lần và đặt `TORI_TEST_DATABASE_URL` theo [README](README.md#checks-and-tests): test bị bỏ qua vì thiếu biến này sẽ bị loại luôn ở các lần sau. Muốn làm lại từ đầu thì xoá `backend/.testmondata*`. Đổi tệp không phải Python (SQL, JSON) thì không được phát hiện.
 - **Unit test:** đổi `package.json` hoặc cấu hình Vite/Vitest thì chạy lại tất cả.
 - **Test trình duyệt:** chỉ đổi code ứng dụng thì không chọn được spec nào; hãy ghi tên spec, ví dụ `pnpm exec playwright test e2e/cart.spec.ts`. Lệnh này phục vụ thư mục `dist/` có sẵn nên cần `pnpm build` mới, và nếu không có `TORI_E2E_DATABASE_URL` thì nó mở một container Postgres trong Docker. Máy yếu thì để CI chạy.
 
@@ -55,7 +55,7 @@ Cần có Git, Node.js 24 trở lên, [uv](https://docs.astral.sh/uv/getting-sta
 
 Trên Windows, gõ mọi lệnh trong **Git Bash** (có sẵn khi cài Git), không dùng PowerShell hay CMD. Trên macOS dùng Terminal.
 
-1. Lấy code về, rồi cài pnpm: `npm install -g pnpm@12.30.1`
+1. Lấy code về bằng `git clone https://github.com/dinh144/tori.git`, rồi cài pnpm: `npm install -g pnpm@12.30.1`
 2. Ở thư mục `tori`, chạy `cp .env.example .env`, mở tệp `.env` vừa tạo và tự đặt ba mật khẩu `TORI_DEMO_…_PASSWORD`, mỗi mật khẩu ít nhất 12 chữ và số, không có dấu cách hay ký hiệu. Các khóa dịch vụ để trống cũng chạy được.
 3. Chạy cơ sở dữ liệu và máy chủ, để cửa sổ này mở:
 
@@ -65,7 +65,7 @@ Trên Windows, gõ mọi lệnh trong **Git Bash** (có sẵn khi cài Git), kh�
    cd backend
    uv run --locked alembic upgrade head
    uv run --locked python -m tori.demo
-   uv run --locked uvicorn tori.main:app --reload --no-access-log
+   uv run --locked uvicorn tori.main:app --reload --reload-dir tori --no-access-log
    ```
 
 4. Mở cửa sổ thứ hai ở thư mục `tori`:

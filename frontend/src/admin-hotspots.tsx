@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router";
 import type { Locale } from "./api";
 import {
@@ -90,11 +91,11 @@ function mapHotspotError(failure: unknown, vi: boolean): string {
       case "unknown_part_sku":
         return vi
           ? `Mã phụ tùng không hợp lệ: ${String((failure.detail?.skus as string[] | undefined)?.join(", ") ?? "")}`
-          : `Invalid part SKU(s): ${String((failure.detail?.skus as string[] | undefined)?.join(", ") ?? "")}`;
+          : `These part SKUs are not valid: ${String((failure.detail?.skus as string[] | undefined)?.join(", ") ?? "")}`;
       case "unknown_service_code":
         return vi
           ? `Dịch vụ không hợp lệ: ${String((failure.detail?.codes as string[] | undefined)?.join(", ") ?? "")}`
-          : `Invalid service code(s): ${String((failure.detail?.codes as string[] | undefined)?.join(", ") ?? "")}`;
+          : `These service codes are not valid: ${String((failure.detail?.codes as string[] | undefined)?.join(", ") ?? "")}`;
       case "invalid_bike_variant":
         return vi ? "Phiên bản xe không hợp lệ." : "Invalid bike variant.";
       case "invalid_product_media":
@@ -109,6 +110,8 @@ function mapHotspotError(failure: unknown, vi: boolean): string {
   }
   return vi ? "Không thể lưu điểm bấm 3D." : "Could not save 3D hotspot.";
 }
+
+const focus = (node: HTMLElement | null) => node?.focus();
 
 function HotspotForm({
   slug,
@@ -214,7 +217,8 @@ function HotspotForm({
 
   return (
     <form className="admin-panel staff-panels" onSubmit={(e) => void submit(e)} noValidate>
-      <h2>{editing ? (vi ? `Sửa điểm bấm #${editing.id}` : `Edit hotspot #${editing.id}`) : (vi ? "Thêm điểm bấm 3D" : "Add 3D hotspot")}</h2>
+      {/* The pressed button stands far below this form. */}
+      <h2 tabIndex={-1} ref={editing ? focus : undefined}>{editing ? (vi ? `Sửa điểm bấm #${editing.id}` : `Edit hotspot #${editing.id}`) : (vi ? "Thêm điểm bấm 3D" : "Add 3D hotspot")}</h2>
       <fieldset disabled={busy}>
         <div className="catalog-form-grid">
           <label>
@@ -298,7 +302,7 @@ function HotspotForm({
             />
           </label>
           {selectedSkus.length > 0 && (
-            <div className="catalog-badges" aria-label={vi ? "Phụ tùng đã chọn" : "Linked parts"}>
+            <div className="catalog-badges" role="group" aria-label={vi ? "Phụ tùng đã chọn" : "Linked parts"}>
               {selectedSkus.map((sku) => (
                 <span className="service-badge catalog-chip" key={sku}>
                   <span>{sku}</span>
@@ -544,7 +548,7 @@ export function AdminHotspots({ locale }: { locale: Locale }) {
                 editing={editing}
                 vi={vi}
                 onSaved={() => { setEditing(null); setVersion((v) => v + 1); }}
-                onCancel={() => setEditing(null)}
+                onCancel={() => { flushSync(() => setEditing(null)); document.getElementById(`hotspot-edit-${editing?.id}`)?.focus(); }}
               />
 
               <section className="admin-panel staff-panels">
@@ -587,16 +591,17 @@ export function AdminHotspots({ locale }: { locale: Locale }) {
                         )}
                         {spot.services.length > 0 && (
                           <p className="service-table-sub">
-                            {vi ? "Dịch vụ:" : "Services:"} {spot.services.join(", ")}
+                            {vi ? "Dịch vụ:" : "Services:"} {spot.services.map((code) => dataState.data!.service_options.find((service) => service.code === code)?.[vi ? "name_vi" : "name_en"] ?? code).join(", ")}
                           </p>
                         )}
                         <div className="catalog-card-actions">
-                          <Button type="button" variant="outline" disabled={busy} onClick={() => setEditing(spot)}>
-                            {vi ? "Sửa" : "Edit"}
+                          <Button id={`hotspot-edit-${spot.id}`} type="button" variant="outline" disabled={busy} onClick={() => setEditing(spot)}>
+                            {vi ? "Sửa" : "Edit"}<span className="sr-only"> {vi ? spot.vi : spot.en}</span>
                           </Button>
                           <ConfirmButton
                             locale={locale}
                             label={vi ? "Xóa" : "Delete"}
+                            of={vi ? spot.vi : spot.en}
                             title={vi ? "Xóa điểm bấm này?" : "Delete this hotspot?"}
                             text={vi ? `Điểm bấm "${spot.vi}" sẽ bị xóa khỏi xe.` : `Hotspot "${spot.en}" will be removed from this bike.`}
                             disabled={busy}

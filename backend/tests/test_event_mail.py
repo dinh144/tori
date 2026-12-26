@@ -238,7 +238,7 @@ def test_a_trade_in_answer_and_a_refusal_are_mailed_once_each() -> None:
     assert told(email) == [answer]
 
 
-def test_a_trade_in_answer_names_the_request_by_its_day_and_store() -> None:
+def test_a_trade_in_answer_names_the_request_by_its_number_day_and_store() -> None:
     known: list[list[Locale]] = [["vi"], ["en"], ["vi", "en"]]
     for locales in known:
         _, email, user_id = person()
@@ -252,8 +252,10 @@ def test_a_trade_in_answer_names_the_request_by_its_day_and_store() -> None:
             stores["hcmc"]: datetime(2026, 12, 9, 16, 59, tzinfo=UTC),
             stores["hanoi"]: datetime(2026, 12, 9, 17, 0, tzinfo=UTC),
         }
+        numbers = []
         for store, sent_at in asked.items():
             row = trade_in(user_id, store)
+            numbers.append(str(row)[:8].upper())
             with Session(database_engine()) as db, db.begin():
                 db.get_one(TradeIn, row).requested_at = sent_at
             assert decide(desk(store), row, "quote", credit_vnd=1_000_000) == 200
@@ -266,12 +268,14 @@ def test_a_trade_in_answer_names_the_request_by_its_day_and_store() -> None:
             assert payload.keys() <= {"proof_id", "locale", "trade_in_id"}
         lines: list[dict[Locale, str]] = [
             {
-                "vi": "Yêu cầu gửi ngày 09/12/2026, cửa hàng Thành phố Hồ Chí Minh.",
-                "en": "Request sent on 09/12/2026, Ho Chi Minh City store.",
+                "vi": f"Yêu cầu số {numbers[0]}, gửi ngày 09/12/2026, "
+                "cửa hàng Thành phố Hồ Chí Minh.",
+                "en": f"Request {numbers[0]}, sent on 09/12/2026, "
+                "Ho Chi Minh City store.",
             },
             {
-                "vi": "Yêu cầu gửi ngày 10/12/2026, cửa hàng Hà Nội.",
-                "en": "Request sent on 10/12/2026, Hanoi store.",
+                "vi": f"Yêu cầu số {numbers[1]}, gửi ngày 10/12/2026, cửa hàng Hà Nội.",
+                "en": f"Request {numbers[1]}, sent on 10/12/2026, Hanoi store.",
             },
         ]
         texts = event_mail_text["trade_in_answer"]
@@ -280,6 +284,21 @@ def test_a_trade_in_answer_names_the_request_by_its_day_and_store() -> None:
                 f"{line[name]}\n{texts[name][1]}" for name in locales
             )
             assert item.subject == " / ".join(texts[name][0] for name in locales)
+
+
+def test_two_trade_ins_of_one_day_and_store_get_mails_that_differ() -> None:
+    _, email, user_id = person()
+    store = first_store()
+    staff = desk(store)
+    rows = [trade_in(user_id, store) for _ in range(2)]
+    for row in rows:
+        assert decide(staff, row, "quote", credit_vnd=1_000_000, note=secret) == 200
+    first, second = (item.body for item in mails(email))
+    assert first != second
+    for body, row in zip((first, second), rows, strict=True):
+        assert body.count(str(row)[:8].upper()) == 2
+        for typed in ("Old city bike", "Rides well", secret):
+            assert typed not in body
 
 
 def test_a_trade_in_mail_goes_out_when_the_request_is_gone() -> None:
@@ -442,13 +461,14 @@ def test_the_mails_and_their_jobs_hold_no_words_of_the_store_or_personal_data(
     with Session(database_engine()) as db:
         sent_at = db.get_one(TradeIn, row).requested_at
     day = sent_at.astimezone(local_time).strftime("%d/%m/%Y")
+    number = str(row)[:8].upper()
     subject, body = fixed["trade_in_answer"]
     vi, en = body.split("\n\n")
     fixed["trade_in_answer"] = (
         subject,
         (
-            f"Yêu cầu gửi ngày {day}, cửa hàng Hà Nội.\n{vi}\n\n"
-            f"Request sent on {day}, Hanoi store.\n{en}"
+            f"Yêu cầu số {number}, gửi ngày {day}, cửa hàng Hà Nội.\n{vi}\n\n"
+            f"Request {number}, sent on {day}, Hanoi store.\n{en}"
         ),
     )
     assert {item.purpose: (item.subject, item.body) for item in mine} == fixed

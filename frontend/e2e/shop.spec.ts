@@ -179,6 +179,7 @@ test("shop, product, home and cart pages load photos from our own server only", 
   await page.goto("/bikes");
   const card = page.getByRole("listitem").filter({ hasText: "Trek FX 2" }).locator("img").first();
   await expect(card).toHaveAttribute("src", "/cutouts/trek-fx-2-gen-4.webp");
+  await card.scrollIntoViewIfNeeded();
   await expect.poll(() => card.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await page.goto("/gear/shimano-pd-r550");
   await expect(await loaded("Shimano PD-R550")).toHaveAttribute("src", /^\/photos\/shimano-pd-r550\//);
@@ -694,4 +695,12 @@ for (const vi of [true, false]) test(`reads a height in metres and says when it 
     await expect(height).toHaveAccessibleDescription(vi ? "Hãy nhập chiều cao bằng cm, ví dụ 170." : "Enter your height in cm, for example 170.");
   }
   await page.screenshot({ path: test.info().outputPath("height.png") });
+});
+
+test("the product page asks for its 3D model once", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => { if (request.url().endsWith(".glb")) asked.push(new URL(request.url()).pathname); });
+  await page.goto("/bikes/specialized-sirrus-x-2-0");
+  await expect.poll(async () => Number(await page.locator(".viewer .model").getAttribute("data-triangles"))).toBeGreaterThan(1000);
+  expect(asked).toEqual(["/models/specialized-sirrus-x-2-0.glb"]);
 });

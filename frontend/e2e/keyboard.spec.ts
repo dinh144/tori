@@ -31,6 +31,23 @@ test("a filter that only changes the address keeps the focus", async ({ page }) 
   await expect(store).toBeFocused();
 });
 
+test("a filter that is removed or cleared keeps the focus beside the list, on a phone in its sheet", async ({ page, isMobile }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/search?q=giant&colour=black&brand=Giant");
+  await page.getByRole("button", { name: "Bỏ lọc: Hãng Giant" }).press("Enter");
+  await expect(page).toHaveURL(/q=giant&colour=black$/);
+  await expect(page.locator(".list-state")).toBeFocused();
+  if (!isMobile) return;
+  await page.getByRole("button", { name: /^Bộ lọc/ }).press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Bộ lọc" });
+  await expect(sheet.getByRole("group", { name: "Loại sản phẩm" })).toBeVisible();
+  await sheet.getByRole("button", { name: "Xóa bộ lọc" }).press("Enter");
+  await expect(page).toHaveURL(/\/search$/);
+  await expect.poll(() => sheet.evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /^Bộ lọc/ })).toBeFocused();
+});
+
 test("on a slow device the closed cart panel gives the focus back to its button, not to the new page", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await addSensor(page);

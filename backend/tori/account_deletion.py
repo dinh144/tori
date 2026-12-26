@@ -18,7 +18,12 @@ from sqlalchemy import (
     update,
 )
 
-from tori.account_export import guest_visits, linked_orders, under_address, visit_for
+from tori.account_export import (
+    guest_visits,
+    linked_orders,
+    under_address,
+    visit_for,
+)
 from tori.account_mail import cancel_test_ride_reminders, queue_proof
 from tori.account_security import limit_account, mutation, require_recent_sign_in
 from tori.admin_audit import audit_change
@@ -715,7 +720,8 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     db.execute(delete(SupportMessage).where(SupportMessage.thread_id.in_(threads)))
     db.execute(delete(SupportThread).where(SupportThread.id.in_(threads)))
 
-    # Unsent mail finds its proof or its contact gone and is dropped. After the chats,
+    # Unsent mail finds its proof or its contact gone and is dropped, and a back-in-stock
+    # request goes with its proof. After the chats,
     # whose locks wait for a staff reply that is just queueing its mail.
     linked = (
         select(SocialSignupProof.proof_id)

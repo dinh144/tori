@@ -2,14 +2,16 @@
 
 Tori is a bilingual bicycle shop built with FastAPI, PostgreSQL and React.
 
-Use Python 3.12 (uv downloads it), [uv](https://docs.astral.sh/uv/getting-started/installation/),
+Use Git, Python 3.12 (uv downloads it), [uv](https://docs.astral.sh/uv/getting-started/installation/),
 Node.js 24 or newer, pnpm 12 (`npm install -g pnpm@12.30.1`) and Docker Compose, with
 Docker running. On Windows, type the commands in Git Bash. The same steps in Vietnamese
 are in [CONTRIBUTING.md](CONTRIBUTING.md#cài-lần-đầu).
 
-1. In the folder of the repository, copy the settings:
+1. Get the code and, in its folder, copy the settings:
 
    ```sh
+   git clone https://github.com/dinh144/tori.git
+   cd tori
    cp .env.example .env
    ```
 
@@ -28,7 +30,7 @@ are in [CONTRIBUTING.md](CONTRIBUTING.md#cài-lần-đầu).
    set +a
    (cd backend && uv run --locked alembic upgrade head)
    (cd backend && uv run --locked python -m tori.demo)
-   (cd backend && uv run --locked uvicorn tori.main:app --reload --no-access-log)
+   (cd backend && uv run --locked uvicorn tori.main:app --reload --reload-dir tori --no-access-log)
    ```
 
 4. In another terminal, in the folder of the repository, start the storefront. Vite reads
@@ -50,7 +52,9 @@ are in [CONTRIBUTING.md](CONTRIBUTING.md#cài-lần-đầu).
 
 If port 5432 is taken by another PostgreSQL, stop that one first. After a change to `.env`,
 load it again and restart both programs. `docker compose down` stops the database and keeps
-its data; `docker compose down --volumes` deletes the data for a fresh start.
+its data; `docker compose down --volumes` deletes the data for a fresh start. Compose names the
+database after the folder, so a second clone in another folder `tori` gets the data of the first
+one: run that command in the first clone before you start the second.
 
 What works without any key: the catalogue, sign-in with the demo accounts, orders paid in
 cash on receipt (`TORI_CASH_ENABLED=1`, only for signed-in customers), the staff desk and
@@ -65,14 +69,34 @@ Vite proxies `/api` to FastAPI. The health endpoint is `/api/health`.
 Keep Uvicorn access logging off and omit OAuth callback query strings from
 reverse-proxy access logs. They can contain authorization codes and state.
 
-Run backend checks from `backend/` with `uv run --locked ruff check .`,
-`uv run --locked ruff format --check .`, `uv run --locked mypy tori tests migrations`
-and `uv run --locked pytest`. Run the frontend type check and production
-build from `frontend/` with `pnpm build`.
+## Checks and tests
 
-Run the database-backed tests only against a disposable migrated database by
-setting `TORI_TEST_DATABASE_URL` and running `uv run --locked pytest` in
-`backend/`. Google and Facebook sign-in tests inject local fake providers.
+Run backend checks from `backend/` with `uv run --locked ruff check .`,
+`uv run --locked ruff format --check .` and `uv run --locked mypy tori tests migrations`.
+Run the frontend type check and production build from `frontend/` with `pnpm build`, and its
+unit tests with `pnpm test`. The [browser tests](#browser-tests) have their own command.
+
+Run the backend tests in a new terminal where `.env` is not loaded: with its
+`TORI_REFRESH_RATES=1` some of them fail. `uv run --locked pytest` in `backend/` skips every
+test that needs a database, more than half of them. To run them all, create a disposable
+database next to the one of the shop, never the shop's own. In the folder of the repository:
+
+```sh
+docker compose exec postgres createdb -U tori tori_test
+cd backend
+export DATABASE_URL=postgresql+psycopg://tori:replace-for-local-development@127.0.0.1:5432/tori_test
+export TORI_TEST_DATABASE_URL="$DATABASE_URL"
+uv run --locked alembic upgrade head
+uv run --locked pytest -n 4
+```
+
+The password is the one of `.env.example`. `-n 4` runs four tests at a time, each on its own
+copy of the database; allow 10 to 15 minutes. Photo tests are skipped without ImageMagick. Google and Facebook sign-in
+tests inject local fake providers.
+
+The Android app has its own guide, [mobile/README.md](mobile/README.md).
+
+## Sending mail
 
 To send outbox email to a Mailtrap sandbox, export `MAILTRAP_API_TOKEN`,
 `MAILTRAP_SANDBOX_ID`, `DATABASE_URL`, and the public `APP_ORIGIN`, then run
@@ -108,7 +132,7 @@ For a staff desk with something to pick in a local demo, run it with `--activity
 then with `--desk-samples --local-only`: open returns, workshop visits and fit evidence
 that nobody measured. Never use the last one on a public shop, because it would tell
 customers that those parts fit; without `--local-only` it stops and changes nothing.
-`--activity` takes about a minute and prints many lines "Order confirmation dropped by
+`--activity` takes one to three minutes and prints many lines "Order confirmation dropped by
 the inbox cap"; they are expected. Run both before you place an order of your own: they
 stop when somebody else than the demo people has made an order, booking, chat or
 trade-in.
@@ -599,13 +623,10 @@ minutes, so a retired photo stops showing soon; a new upload gets a new address.
 visitor of a photo uploaded before the copies existed makes them; no command is
 needed.
 
-In `compose.prod.yaml`, add `TORI_PRODUCT_PHOTO_DIR: /var/lib/tori/product-photos`
-to the API service's environment and mount a persistent volume there (for example,
-`tori_product_photos:/var/lib/tori/product-photos`, with `tori_product_photos:`
-under top-level `volumes`). Make the mount writable by the API service UID and
-include ImageMagick in the API image. Point every API replica at the same storage
-and configure the reverse proxy to allow 8 MiB request bodies on photo uploads.
-Back up and restore the volume with PostgreSQL. Do not delete retired files:
+`compose.prod.yaml` sets this folder already and keeps it on the volume
+`product_photos`; the API image includes ImageMagick, and the web server allows photo
+uploads of this size. Point every API replica at the same storage. `backup.sh` and
+`restore.sh` handle the volume together with PostgreSQL. Do not delete retired files:
 past orders may still reference them. A failed database commit can leave an
 unreferenced file; verify against the database before cleaning up any file.
 

@@ -68,7 +68,14 @@ from tori.models import (
 )
 from tori.order_access import account_deleted
 from tori.orders import IdempotencyKey, lock_variants
-from tori.rates import Day, Moment, database_time, latest_rate, local_time
+from tori.rates import (
+    Day,
+    Moment,
+    database_time,
+    day_end,
+    latest_rate,
+    local_time,
+)
 from tori.workshop import (
     FittedReturnTerms,
     booking_names,
@@ -607,9 +614,7 @@ def count_assessment(db: Database, request: Request, now: datetime) -> None:
     """Counted in the booking's transaction, so only a booked assessment uses it up."""
     # Two stores offer eight a day: one address can never fill the calendar for good.
     limit = int(os.environ.get("TORI_ASSESSMENTS_PER_DAY", "6"))
-    tomorrow = now.astimezone(local_time).date() + timedelta(days=1)
-    # Named by its end: rate_limit deletes windows that started half an hour ago.
-    window = datetime.combine(tomorrow, time.min, local_time)
+    window = day_end(now)
     key = f"assessment-day:{client_address(request)}"
     if count_attempt(db, key, window) > limit:
         raise HTTPException(

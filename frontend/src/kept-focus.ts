@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-const dialogs = "[role=dialog], [role=alertdialog]";
+const dialogs = "dialog, [role=dialog], [role=alertdialog]";
 const parts = `section, article, form, main, ${dialogs}`;
 
 /** The browser drops the keyboard focus when the focused control goes away or is locked during a request.

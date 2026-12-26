@@ -1,5 +1,6 @@
 """After a purchase: test rides, the free first-year service and trade-in credit."""
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
@@ -59,9 +60,10 @@ from tori.return_photos import count_upload, finish_upload, photo_response
 from tori.staff_desk import order_scope, trade_in_scope
 from tori.trade_in_credit import (
     old_bike_order,
+    old_bike_orders,
+    photos_by_trade_in,
     quote_ends,
     quote_validity,
-    trade_in_photos,
 )
 from tori.workshop import booking_names
 
@@ -105,6 +107,11 @@ class TestRideBike(BaseModel):
     available: int
 
 
+# Every bike of a large shop is megabytes; the page then sends the visitor to the bikes.
+# shortcut: the first in the alphabet, let the visitor search here once that is too few.
+most_rides = 500
+
+
 def bike_stock() -> Select[Variant, Product, int, int]:
     available = func.sum(sellable_quantity())
     return (
@@ -130,12 +137,14 @@ def test_ride_bikes(
     query = (
         bike_stock()
         .where(offered.scalar_subquery())
-        .order_by(Product.slug, Variant.size, Inventory.store_id)
+        .order_by(Product.slug, Variant.size, Inventory.store_id, Variant.id)
     )
     if store_id is not None:
         query = query.where(Inventory.store_id == store_id)
     if product is not None:
         query = query.where(Product.slug == product)
+    else:
+        query = query.limit(most_rides)
     rows = db.execute(query).all()
     if not rows and not db.scalar(offered):
         raise HTTPException(404, detail={"code": "service_unavailable"})
@@ -466,30 +475,49 @@ class StaffTradeIn(TradeInView):
     proposed_note: str | None
 
 
+def trade_in_views(db: Session, rows: Sequence[TradeIn]) -> list[TradeInView]:
+    ids = [row.id for row in rows]
+    photos = photos_by_trade_in(db, ids)
+    received = old_bike_orders(db, ids)
+    now = database_time(db)
+    views = []
+    for row in rows:
+        view = TradeInView.model_validate(row)
+        view.photo_ids = photos[row.id]
+        view.expires_at = quote_ends(row)
+        view.usable = (
+            view.expires_at is not None
+            and row.order_id is None
+            and now < view.expires_at
+        )
+        view.received_order_id = received.get(row.id)
+        views.append(view)
+    return views
+
+
 def trade_in_view(db: Session, row: TradeIn) -> TradeInView:
-    view = TradeInView.model_validate(row)
-    view.photo_ids = trade_in_photos(db, row.id)
-    view.expires_at = quote_ends(row)
-    view.usable = (
-        view.expires_at is not None
-        and row.order_id is None
-        and database_time(db) < view.expires_at
-    )
-    view.received_order_id = old_bike_order(db, row)
-    return view
+    return trade_in_views(db, [row])[0]
 
 
-def staff_view(db: Session, actor: User, row: TradeIn, email: str) -> StaffTradeIn:
-    seen = select(Order.id).where(Order.id == row.order_id)
+def staff_views(
+    db: Session, actor: User, rows: Sequence[tuple[TradeIn, str]]
+) -> list[StaffTradeIn]:
+    seen = select(Order.id).where(Order.id.in_([row.order_id for row, _ in rows]))
     if actor.store_id is not None:
         seen = seen.where(order_scope(actor.store_id))
-    return StaffTradeIn(
-        **trade_in_view(db, row).model_dump(),
-        customer_email=email,
-        order_open=db.scalar(seen) is not None,
-        proposed_vnd=row.proposed_vnd,
-        proposed_note=row.proposed_note,
-    )
+    open_orders = set(db.scalars(seen))
+    return [
+        StaffTradeIn(
+            **view.model_dump(),
+            customer_email=email,
+            order_open=row.order_id in open_orders,
+            proposed_vnd=row.proposed_vnd,
+            proposed_note=row.proposed_note,
+        )
+        for view, (row, email) in zip(
+            trade_in_views(db, [row for row, _ in rows]), rows, strict=True
+        )
+    ]
 
 
 @router.post("/trade-ins", status_code=201, dependencies=mutation)
@@ -566,14 +594,14 @@ def my_trade_ins(
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         user = customer(request, db)
-        return [
-            trade_in_view(db, row)
-            for row in db.scalars(
+        return trade_in_views(
+            db,
+            db.scalars(
                 select(TradeIn)
                 .where(TradeIn.user_id == user.id)
                 .order_by(TradeIn.requested_at.desc(), TradeIn.id)
-            )
-        ]
+            ).all(),
+        )
 
 
 @router.get("/trade-ins/{trade_in_id}/photos/{photo_id}")
@@ -630,7 +658,7 @@ def staff_trade_ins(
         )
         if actor.role != "admin":
             query = query.where(TradeIn.store_id == actor.store_id)
-        return [staff_view(db, actor, row, email) for row, email in db.execute(query)]
+        return staff_views(db, actor, [(row, mail) for row, mail in db.execute(query)])
 
 
 def staff_trade_in(
@@ -762,7 +790,7 @@ def decide_trade_in(
         # Not while a large quote waits for an administrator, nor when one refuses it.
         if not {"submitted", "rejected"} & flags.keys():
             notify_account(db, "trade_in_answer", customer, trade_in_id=row.id)
-        return staff_view(db, actor, row, customer.email)
+        return staff_views(db, actor, [(row, customer.email)])[0]
 
 
 class HandoverRefusal(BaseModel):

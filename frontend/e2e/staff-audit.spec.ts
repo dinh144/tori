@@ -24,6 +24,23 @@ for (const [locale, known] of [["vi", "Sửa sản phẩm"], ["en", "Edit produc
   await expect(rows.nth(3)).toContainText(locale === "vi" ? "Hoàn tiền: 350.000\u00a0₫ · Ref 42" : "Refund: ₫350,000 · Ref 42");
 });
 
+test("a wrong date range is told with both dates", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route((url) => url.pathname === "/api/admin/audit", (route) => route.fulfill({ json: { entries: [], next_before: null } }));
+  await page.goto("/admin/audit");
+  const dates = [page.getByLabel("Từ ngày (giờ Việt Nam)"), page.getByLabel("Đến ngày (giờ Việt Nam)")];
+  await dates[0].fill("2026-12-22");
+  await dates[1].fill("2026-12-21");
+  await page.getByRole("button", { name: "Lọc" }).press("Enter");
+  for (const date of dates) {
+    await expect(date).toHaveAttribute("aria-invalid", "true");
+    await expect(date).toHaveAccessibleDescription("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.");
+  }
+  await dates[1].fill("2026-12-23");
+  await page.getByRole("button", { name: "Lọc" }).press("Enter");
+  await expect(dates[0]).not.toHaveAttribute("aria-invalid");
+});
+
 test("change log filters and pages with the keyboard", async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   const actor = "fc9aa5b0-6da9-4daf-8a83-56dace17bf45";

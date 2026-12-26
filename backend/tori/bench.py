@@ -4,11 +4,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from tori.catalogue import Language, availability, every_card, quantity
+from tori.catalogue import Language, availability, list_catalogue, quantity
 from tori.db import Database
 from tori.hardware_fit import Decision
 from tori.models import Product, Variant
-from tori.spec_fit import placement, specification_fit
+from tori.spec_fit import placeable, placement, specification_fit
 
 router = APIRouter()
 
@@ -34,14 +34,12 @@ def bench(slug: str, db: Database, locale: Language = "vi") -> list[BenchItem]:
     )
     if bike is None:
         raise HTTPException(404, "Bike not found")
-    cards = every_card(db, locale)
+    # One query: each page of the list adds up the stock of the whole shop again.
+    cards = list_catalogue(db, locale, limit=2**31 - 1, categories=placeable)
+    # By category: a list of every item of a full shop is slow to send.
+    fitted = Product.category.in_(placeable) & (Product.kind != "bike")
     products = {
-        product.slug: product
-        for product in db.scalars(
-            select(Product).where(
-                Product.slug.in_([card.slug for card in cards if card.kind != "bike"])
-            )
-        )
+        product.slug: product for product in db.scalars(select(Product).where(fitted))
     }
     # shortcut: one priced variant stands for the item, one with sellable stock when
     # there is one; pick a variant on the bench once an accessory sells in more than
@@ -49,9 +47,10 @@ def bench(slug: str, db: Database, locale: Language = "vi") -> list[BenchItem]:
     priced: dict[int, tuple[str | None, int | None]] = {}
     for product_id, variant_sku, variant_price, stocked in db.execute(
         select(Variant.product_id, Variant.sku, Variant.price_vnd, quantity > 0)
+        .join(Product, Product.id == Variant.product_id)
         .outerjoin(availability, availability.c.variant_id == Variant.id)
         .where(
-            Variant.product_id.in_([product.id for product in products.values()]),
+            fitted,
             Variant.archived.is_(False),
             Variant.price_vnd.is_not(None),
         )

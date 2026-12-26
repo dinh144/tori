@@ -1,5 +1,6 @@
 """Admin endpoints for brands, product tags, bike size rules, and 3D part hotspots."""
 
+from collections import defaultdict
 from datetime import date, datetime
 from decimal import Decimal
 from itertools import pairwise
@@ -15,10 +16,10 @@ from pydantic import (
     TypeAdapter,
     ValidationError,
 )
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from tori.admin import Administrator
 from tori.admin_audit import AuditField, Names, audit_change, changed, named
@@ -496,25 +497,26 @@ def product_names(db: Session, product_id: int, fallback: str) -> tuple[str, str
     return translations.get("vi", fallback), translations.get("en", fallback)
 
 
-def bike_variant_sizes(db: Session, product_id: int) -> list[str]:
-    size_expr = func.nullif(
+def variant_sizes(db: Session, of: ColumnElement[bool]) -> dict[int, list[str]]:
+    """The sizes on sale of each of these products, in order."""
+    size = func.nullif(
         func.btrim(func.coalesce(Variant.size, Variant.options["size"].astext, "")),
         "",
     )
-    return [
-        size
-        for size in db.scalars(
-            select(size_expr)
-            .where(
-                Variant.product_id == product_id,
-                Variant.archived.is_(False),
-                size_expr.is_not(None),
-            )
-            .distinct()
-            .order_by(size_expr)
-        )
-        if size is not None
-    ]
+    sizes = defaultdict[int, list[str]](list)
+    for product_id, name in db.execute(
+        select(Variant.product_id, size)
+        .join(Product, Product.id == Variant.product_id)
+        .where(of, Variant.archived.is_(False), size.is_not(None))
+        .distinct()
+        .order_by(Variant.product_id, size)
+    ):
+        sizes[product_id].append(name)
+    return sizes
+
+
+def bike_variant_sizes(db: Session, product_id: int) -> list[str]:
+    return variant_sizes(db, Product.id == product_id).get(product_id, [])
 
 
 # ---------------------------------------------------------------------------
@@ -680,9 +682,8 @@ def size_rule_facts(db: Session, product_id: int) -> dict[AuditField, Any]:
 def list_bike_size_summaries(
     db: Database, user: Administrator
 ) -> list[BikeSizeSummary]:
-    bikes = list(
-        db.scalars(select(Product).where(Product.kind == "bike").order_by(Product.slug))
-    )
+    vi, en = aliased(ProductTranslation), aliased(ProductTranslation)
+    is_bike = Product.kind == "bike"
     rule_counts = {
         pid: int(count)
         for pid, count in db.execute(
@@ -691,21 +692,32 @@ def list_bike_size_summaries(
             )
         )
     }
-    result: list[BikeSizeSummary] = []
-    for bike in bikes:
-        name_vi, name_en = product_names(db, bike.id, bike.slug)
-        result.append(
-            BikeSizeSummary(
-                slug=bike.slug,
-                name_vi=name_vi,
-                name_en=name_en,
-                category=bike.category,
-                lifecycle=bike.lifecycle,
-                variant_sizes=bike_variant_sizes(db, bike.id),
-                rule_count=int(rule_counts.get(bike.id, 0)),
-            )
+    sizes = variant_sizes(db, is_bike)
+    return [
+        BikeSizeSummary(
+            slug=slug,
+            name_vi=name_vi or slug,
+            name_en=name_en or slug,
+            category=category,
+            lifecycle=lifecycle,
+            variant_sizes=sizes.get(product_id, []),
+            rule_count=rule_counts.get(product_id, 0),
         )
-    return result
+        for product_id, slug, category, lifecycle, name_vi, name_en in db.execute(
+            select(
+                Product.id,
+                Product.slug,
+                Product.category,
+                Product.lifecycle,
+                vi.name,
+                en.name,
+            )
+            .outerjoin(vi, (vi.product_id == Product.id) & (vi.locale == "vi"))
+            .outerjoin(en, (en.product_id == Product.id) & (en.locale == "en"))
+            .where(is_bike)
+            .order_by(Product.slug)
+        )
+    ]
 
 
 @router.get("/admin/bikes/{slug}/size-rules")
