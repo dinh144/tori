@@ -95,17 +95,27 @@ const fitCharts: Record<string, string> = { "giant-defy-advanced-2": "road", "gi
 
 type SizeRange = { size: string; min_cm: number; max_cm: number };
 
-/** The maker's height range per size, for the bikes whose chart the shop holds. */
-function useSizeRanges(slug: string) {
+/** The height range per size: prefers saved admin rules, falls back to the reference chart. */
+function useSizeRanges(slug: string, gear: boolean) {
   const [ranges, setRanges] = useState<SizeRange[]>([]);
   useEffect(() => {
-    const model = fitCharts[slug];
     let active = true;
     setRanges([]);
-    if (model) void shopRequest<{ chart: { ranges: SizeRange[] } }>(`/fit?model=${model}&height_cm=170`)
-      .then(({ chart }) => { if (active) setRanges(chart.ranges); }, () => {});
+    if (gear) return () => { active = false; };
+    const fallback = () => {
+      const model = fitCharts[slug];
+      if (!model) return;
+      void shopRequest<{ chart: { ranges: SizeRange[] } }>(`/fit?model=${model}&height_cm=170`)
+        .then(({ chart }) => { if (active) setRanges(chart.ranges); }, () => {});
+    };
+    void shopRequest<SizeRange[]>(`/bikes/${encodeURIComponent(slug)}/size-rules`)
+      .then((rows) => {
+        if (!active) return;
+        if (rows.length) setRanges(rows);
+        else fallback();
+      }, fallback);
     return () => { active = false; };
-  }, [slug]);
+  }, [slug, gear]);
   const plain = (size: string) => size.replace(/\s*\(.*$/, "").replace("/", "");
   return (size: string) => ranges.find((range) => plain(range.size) === plain(size));
 }
@@ -132,7 +142,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   const { height: crest } = useBox(photo);
   const [moved, setMoved] = useState("");
   const nearby = useNearby(variant?.sku, !gear, locale);
-  const range = useSizeRanges(product.slug);
+  const range = useSizeRanges(product.slug, gear);
 
   const narrow = width <= 1100;
   const radius = narrow ? Math.max(520, width * 1.2) : Math.max(1100, width * .9);
@@ -188,7 +198,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   return <div className="product-top" ref={stage}>
     <div className="product-head">
       {back}
-      <BrandLogo brand={product.provenance.brand} name={product.name} />
+      <BrandLogo brand={product.brand !== undefined ? product.brand : product.provenance.brand} name={product.name} />
       <h1>{product.name}</h1>
       {others.map(({ key, values }) => <fieldset className="finishes" key={key} data-many={values.length > 6 || undefined}>
         <legend>{choiceName(key, values, locale)}: <b>{variant?.options[key]}</b></legend>

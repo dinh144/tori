@@ -29,6 +29,10 @@ const groups: { vi: string; en: string; items: Item[] }[] = [
   { vi: "Hàng bán và nội dung", en: "Products and content", items: [
     ["products", "Sản phẩm", "Products"],
     ["categories", "Danh mục sản phẩm", "Product categories", true],
+    ["brands", "Thương hiệu & nhãn", "Brands & tags", true],
+    ["size-rules", "Quy tắc chọn cỡ", "Size rules", true],
+    ["hotspots", "Điểm bấm 3D", "3D hotspots", true],
+    ["fit-evidence", "Bằng chứng tương thích", "Fit evidence", true],
     ["discounts", "Mã giảm giá", "Discounts", true],
     ["rewards", "Điểm thưởng", "Rewards", true],
     ["journal", "Nhật ký", "Journal", true],

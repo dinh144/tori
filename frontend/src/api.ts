@@ -58,6 +58,7 @@ export interface BikeDetail {
   provenance: { photos?: { url: string; source_url: string; color?: string }[]; price?: { converted?: boolean } | null; brand?: string };
   slug: string;
   name: string;
+  brand?: string | null;
   description: string;
   category: string;
   category_name?: string;

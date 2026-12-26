@@ -182,8 +182,10 @@ def checkout_data(
             Inventory(store_id=store, variant_id=variant.id, on_hand=1)
             for store in stores
         )
-        # Most tests mail buyer@example.test: earlier tests must not use up its cap.
-        db.execute(delete(LoginLimit).where(LoginLimit.client.like("order_mail:%")))
+        # Most tests mail buyer@example.test or rider@example.test: earlier tests must
+        # not use up their caps.
+        for kind in ("order_mail", "test_ride"):
+            db.execute(delete(LoginLimit).where(LoginLimit.client.like(f"{kind}:%")))
         db.commit()
     with TestClient(app, base_url=origin, client=(sku, 5000)) as client:
         yield client, sku, stores

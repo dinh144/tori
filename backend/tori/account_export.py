@@ -345,6 +345,7 @@ def booking_records(db: Database, user: User) -> list[Record]:
                 "contact": contact,
                 "currency": currency,
                 "net_minor": booking.net_minor,
+                "visit": booking.policy.get("visit"),
                 "repair_quote": quote_view(db, quotes) if quotes else None,
             }
         )

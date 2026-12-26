@@ -173,6 +173,46 @@ class ProductCategory(Base):
     retired: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
+class Brand(Base):
+    __tablename__ = "brands"
+    __table_args__ = (
+        CheckConstraint("btrim(name) <> ''", name="name"),
+        CheckConstraint("revision > 0", name="revision"),
+        Index("uq_brands_name_lower", text("lower(name)"), unique=True),
+    )
+
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    retired: Mapped[bool] = mapped_column(server_default=text("false"))
+    revision: Mapped[int] = mapped_column(server_default="1")
+
+
+class ProductTag(Base):
+    __tablename__ = "product_tags"
+    __table_args__ = (
+        CheckConstraint("btrim(name_vi) <> ''", name="name_vi"),
+        CheckConstraint("btrim(name_en) <> ''", name="name_en"),
+        CheckConstraint("revision > 0", name="revision"),
+    )
+
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    name_vi: Mapped[str] = mapped_column(Text)
+    name_en: Mapped[str] = mapped_column(Text)
+    retired: Mapped[bool] = mapped_column(server_default=text("false"))
+    revision: Mapped[int] = mapped_column(server_default="1")
+
+
+class ProductTagLink(Base):
+    __tablename__ = "product_tag_links"
+
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), primary_key=True
+    )
+    tag_code: Mapped[str] = mapped_column(
+        ForeignKey("product_tags.code"), primary_key=True, index=True
+    )
+
+
 class Product(Base):
     __tablename__ = "products"
     __table_args__ = (
@@ -196,6 +236,9 @@ class Product(Base):
     kind: Mapped[str] = mapped_column(Text)
     category: Mapped[str] = mapped_column(
         ForeignKey("product_categories.code"), index=True
+    )
+    brand_code: Mapped[str | None] = mapped_column(
+        ForeignKey("brands.code"), index=True
     )
     bike_id: Mapped[int | None] = mapped_column(
         ForeignKey("bikes.id", ondelete="CASCADE"), unique=True
