@@ -1,4 +1,4 @@
-PARTIAL
+DONE
 
 # N13: review of dinh144/staff2-0102
 
@@ -12,6 +12,8 @@ PR: #173 (claude/staff-0102 into main). Not merged, not deployed.
 4. One existing repair test had lost its input data (its `parametrize` line went to a new test). Restored (c9335984). No other loosened test found.
 5. The common questions spoke of cash as if the shop always takes it. Fixed (262a3f86).
 6. One merge conflict in tokens.css: both sides had the same footer fix; main's version was kept.
+7. checkout.spec still looked for the full order ID on a line of its own (found by CI). It now looks for the labelled line, and its check that a stranger does not see the ID can fail again (98d8a2ce).
+8. An older handover test, also on main, left a visit for today and broke test_public_stock when that ran later. The visit is now dated yesterday.
 
 ## Reviewed, no change needed
 
@@ -23,15 +25,15 @@ PR: #173 (claude/staff-0102 into main). Not merged, not deployed.
 
 ## Checks
 
-- Full backend suite after the merge, before the fixes: 2458 passed, 2 failed (test_backup INT case, test_public_stock week hours). Both pass alone.
+- Full backend suite after the merge, before the fixes: 2458 passed, 2 failed (test_backup INT case, test_public_stock week hours). Both pass alone; the second is explained in 8, the first depends on timing and passed in both CI runs.
 - Backend tests of the change after the fixes: 376 passed. ruff, format and mypy: clean.
 - pnpm build and pnpm test: passed (118 tests before the fixes; the new one passes on its own, the full run is in CI).
 - pnpm lint: the frontend has no lint script; tsc runs in the build.
 - Browser tests of the changed pages (15 files, desktop and phone): all pass after the fixes. Four failed at first because old local servers were still running; they passed on a clean rerun.
-- CI of PR #173: running when this was written.
+- CI of PR #173 at 98d8a2ce: every job green (backend, frontend, six browser jobs, three API fuzz jobs, ci-ok). The first run was red because of 7 and 8.
 
 ## Open
 
 - The branch name cloud-report-n13 was already used by an older report, so this one is on cloud-report-n13-staff.
-- CI result, then the owner's review and merge.
+- The owner's review and merge. The changed pages were tested in the browser but not looked at by eye.
 - Display names for staff, if wanted, need a new field.
