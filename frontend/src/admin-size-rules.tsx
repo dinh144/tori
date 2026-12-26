@@ -32,15 +32,14 @@ type BikeSizeRulesResponse = {
   rules: SizeRulePayload[];
 };
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
-
 function defaultMeta() {
   return {
     source_url: "",
     chart_version: "v1",
     region: "VN",
     model_year: String(new Date().getFullYear()),
-    verified_on: todayIso(),
+    // The day somebody read the chart: a person types it.
+    verified_on: "",
   };
 }
 

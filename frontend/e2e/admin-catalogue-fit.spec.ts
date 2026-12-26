@@ -298,10 +298,13 @@ test("admin validates bike size rules against overlaps and gaps before saving", 
   await page.reload();
   const source = page.getByLabel("URL nguồn");
   await expect(source).toHaveValue("");
+  // Nor is the day: today would claim a check that nobody made
+  await expect(page.getByLabel("Ngày xác minh")).toHaveValue("");
   await page.getByRole("button", { name: "Lấy từ cỡ phiên bản" }).click();
   await expect(page.getByRole("alert")).toContainText("URL nguồn");
   await expect(page.getByRole("button", { name: "Lưu bảng chọn cỡ" })).toBeDisabled();
   await source.fill("https://www.trekbikes.com/size-chart");
+  await page.getByLabel("Ngày xác minh").fill("2026-12-20");
   await page.getByRole("button", { name: "Áp dụng nguồn này cho mọi dòng" }).click();
   // So are the heights; the sizes stand from small to large, whatever order the server sends
   const sizes = page.locator("[data-size-rule-row]").getByRole("combobox");
@@ -330,6 +333,7 @@ test("admin validates bike size rules against overlaps and gaps before saving", 
   await to.nth(2).fill("190");
   await page.getByRole("button", { name: "Lưu bảng chọn cỡ" }).click();
   await expect.poll(() => rules.map((rule) => rule.source_url)).toEqual(Array(3).fill("https://www.trekbikes.com/size-chart"));
+  expect(rules.map((rule) => rule.verified_on)).toEqual(Array(3).fill("2026-12-20"));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(errors).toEqual([]);
   expect(badResponses).toEqual([]);
