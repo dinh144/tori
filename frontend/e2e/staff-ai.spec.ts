@@ -71,7 +71,10 @@ test("Descriptions are saved by a person, and a summary tells what it rests on",
     if (path.endsWith("/review-summary")) return route.fulfill({ json: summary });
     if (path.endsWith("/reviews")) return route.fulfill({ json: [] });
     if (path.endsWith("/skus")) return route.fulfill({ json: { skus: [], missing: [] } });
-    if (route.request().method() === "PATCH") saves.push(route.request().postDataJSON());
+    if (route.request().method() === "PATCH") {
+      saves.push(route.request().postDataJSON());
+      product.revision += 1;
+    }
     return route.fulfill({ json: product });
   });
   await page.goto("/admin/products/city");
@@ -86,6 +89,7 @@ test("Descriptions are saved by a person, and a summary tells what it rests on",
   await words.fill("Aluminium frame.");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(() => saves.map((one) => one.en.description)).toEqual(["Aluminium frame."]);
+  await expect(page.getByText("Draft written by AI, not sent or saved.")).toHaveCount(0);
 
   const button = page.getByRole("button", { name: "Summarise reviews" });
   await button.click();

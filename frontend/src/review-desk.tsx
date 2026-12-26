@@ -57,6 +57,7 @@ export function ReviewDesk({ slug, locale }: { slug: string; locale: Locale }) {
   const vi = locale === "vi";
   const [summary, setSummary] = useState<Summary>();
   return <section className="reviews admin-panel">
+    <div>
     <h2>{vi ? "Đánh giá" : "Reviews"}</h2>
     <DraftButton<Summary> locale={locale} path={"/admin/products/" + encodeURIComponent(slug) + "/review-summary"} body={{ locale }}
       label={vi ? "Tóm tắt đánh giá" : "Summarise reviews"} use={setSummary} />
@@ -68,6 +69,7 @@ export function ReviewDesk({ slug, locale }: { slug: string; locale: Locale }) {
         : vi ? `Cần ít nhất ${summary.minimum} đánh giá thật để tóm tắt, hiện có ${summary.real}.` : `A summary needs at least ${summary.minimum} real reviews; there are ${summary.real} now.`}</p>}
       {summary.samples > 0 && <p>{vi ? `Không tính ${summary.samples} đánh giá mẫu.` : `Sample reviews not counted: ${summary.samples}.`}</p>}
     </div>}
+    </div>
     <ReviewList {...list} locale={locale} />
   </section>;
 }
