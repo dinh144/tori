@@ -70,12 +70,14 @@ export interface BikeDetail {
   photos?: { url: string; alt: string }[];
   video?: OfficialVideo | null;
   specs: Record<string, unknown>;
+  revision: number;
   media: BikeMedia | null;
   demo: boolean;
   usd_rate: UsdRate | null;
   /** The most one card payment takes; an order above it needs a deposit. */
   card_limit_vnd: number;
   variants: {
+    revision: number;
     sku: string;
     options: Record<string, string>;
     size: string | null;

@@ -40,6 +40,7 @@ from tori.models import (
     FrameSerial,
     Identity,
     KnowledgeGap,
+    LaunchBuild,
     LaunchItem,
     LaunchVote,
     MailProof,
@@ -596,6 +597,19 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             .join(LaunchVote)
             .where(LaunchVote.user_id == user.id)
             .order_by(LaunchVote.created_at, LaunchItem.id),
+        ),
+        "builds": records(
+            db,
+            select(
+                LaunchBuild.name,
+                LaunchBuild.body,
+                LaunchBuild.author,
+                LaunchBuild.approved,
+                LaunchBuild.reason,
+                LaunchBuild.created_at,
+            )
+            .where(LaunchBuild.author_id == user.id)
+            .order_by(LaunchBuild.created_at, LaunchBuild.id),
         ),
         # What the assistant could not answer well, as the shop sees it.
         "assistant_questions": records(
