@@ -44,16 +44,16 @@
   {
     "key": "cancel_appointment",
     "title_vi": "Hủy lịch hẹn xưởng",
-    "body_vi": "Mở trang đơn hàng, bấm Quản lý lịch hẹn rồi Hủy lịch hẹn; hủy trước giờ hẹn thì được hoàn toàn bộ tiền dịch vụ. Lịch Đánh giá sửa chữa miễn phí thì bấm Hủy lịch hẹn ở trang lịch hẹn mở ra lúc bạn đặt.",
+    "body_vi": "Mở trang đơn hàng, bấm Quản lý lịch hẹn rồi Hủy lịch hẹn; hủy trước giờ hẹn thì được hoàn toàn bộ tiền dịch vụ. Lịch Đánh giá sửa chữa hoặc thử xe miễn phí thì bấm Hủy lịch hẹn ở trang lịch hẹn mở ra lúc bạn đặt, được đến giờ hẹn.",
     "title_en": "Cancel a workshop appointment",
-    "body_en": "Open the order page, press \"Manage visit\" then \"Cancel booking\"; cancelling before the start refunds the whole service price. For a free Repair Assessment, press \"Cancel booking\" on the booking page that opened when you booked."
+    "body_en": "Open the order page, press \"Manage visit\" then \"Cancel booking\"; cancelling before the start refunds the whole service price. For a free Repair Assessment or test ride, press \"Cancel booking\" on the booking page that opened when you booked, any time before the start."
   },
   {
     "key": "reschedule",
     "title_vi": "Đổi lịch hẹn xưởng sang lúc khác",
-    "body_vi": "Bấm Đổi lịch ở trang lịch hẹn (mở từ đơn hàng bằng Quản lý lịch hẹn, hoặc trang mở ra khi bạn đặt buổi đánh giá miễn phí), được đến 24 giờ trước giờ hẹn. Gần giờ hơn thì web không tự đổi được, bạn nhắn nhân viên nhé.",
+    "body_vi": "Bấm Đổi lịch ở trang lịch hẹn (mở từ đơn hàng bằng Quản lý lịch hẹn, hoặc trang mở ra khi bạn đặt buổi đánh giá hay thử xe miễn phí), được đến 24 giờ trước giờ hẹn. Gần giờ hơn thì web không tự đổi được, bạn nhắn nhân viên nhé. Riêng lịch thử xe tự đổi được đến giờ hẹn, tối đa 3 lần; hết lượt thì bạn nhắn nhân viên.",
     "title_en": "Move a workshop appointment to another day or time",
-    "body_en": "Press \"Reschedule\" on the booking page (reached from your order with \"Manage visit\", or the page that opened when you booked a free assessment) up to 24 hours before the start. Closer than that you cannot move it online, so message our staff."
+    "body_en": "Press \"Reschedule\" on the booking page (reached from your order with \"Manage visit\", or the page that opened when you booked a free assessment or test ride) up to 24 hours before the start. Closer than that you cannot move it online, so message our staff. Only a test ride can be moved online until it starts, at most 3 times; after the third move, message our staff."
   },
   {
     "key": "no_show",
@@ -240,9 +240,9 @@
   {
     "key": "emails",
     "title_vi": "Web gửi email những gì",
-    "body_vi": "Web có thư xác nhận đơn, thư báo hàng đã gửi, đã giao, giao chưa gặp bạn, không giao được, hoặc đã có tại cửa hàng nhận, thư chứa liên kết cho tài khoản hay đơn hàng, và thư báo khi mật khẩu đổi, có yêu cầu xóa tài khoản, hoặc cửa hàng thu hồi xác nhận độ vừa của món đã mua. Cũng có thư báo khi cửa hàng trả lời yêu cầu bảo hành, yêu cầu thu cũ đổi mới hay tin nhắn hỗ trợ, và khi có báo giá sửa chữa nếu bạn đặt lịch bằng tài khoản. Hủy đơn, trả hàng, hoàn tiền và việc đặt hay đổi lịch xưởng không có thư báo riêng, bạn xem ở trang đơn hàng hoặc trang lịch hẹn. Đây là trang chạy thử, thư đi vào hộp thư thử nghiệm nên có thể không tới bạn.",
+    "body_vi": "Web có thư xác nhận đơn, thư báo hàng đã gửi, đã giao, giao chưa gặp bạn, không giao được, hoặc đã có tại cửa hàng nhận, thư chứa liên kết cho tài khoản hay đơn hàng, và thư báo khi mật khẩu đổi, có yêu cầu xóa tài khoản, hoặc cửa hàng thu hồi xác nhận độ vừa của món đã mua. Cũng có thư báo khi cửa hàng trả lời yêu cầu bảo hành, yêu cầu thu cũ đổi mới hay tin nhắn hỗ trợ, và khi có báo giá sửa chữa nếu bạn đặt lịch bằng tài khoản. Hủy đơn, trả hàng, hoàn tiền và việc đặt hay đổi lịch xưởng không có thư báo riêng, bạn xem ở trang đơn hàng hoặc trang lịch hẹn. Riêng lịch thử xe có thư nhắc 24 giờ trước giờ hẹn, hoặc gửi ngay nếu còn chưa tới 24 giờ, khi bạn đặt bằng tài khoản hoặc để lại email. Đây là trang chạy thử, thư đi vào hộp thư thử nghiệm nên có thể không tới bạn.",
     "title_en": "Which emails the shop sends",
-    "body_en": "The site has mail for order confirmation, for shipments sent, delivered, missed or not delivered, for goods that are ready at the pickup store, for account or order links, and when your password changes, an account deletion is requested, or the shop withdraws a fit confirmation for something you ordered. It also mails you when the shop answers a warranty request, a trade-in request or a support message, and when a repair quote is ready if you booked with an account. Cancellations, returns, refunds and making or moving a workshop booking send none; check the order or booking page. This is a test site and mail goes to a test mailbox, so it may not reach you."
+    "body_en": "The site has mail for order confirmation, for shipments sent, delivered, missed or not delivered, for goods that are ready at the pickup store, for account or order links, and when your password changes, an account deletion is requested, or the shop withdraws a fit confirmation for something you ordered. It also mails you when the shop answers a warranty request, a trade-in request or a support message, and when a repair quote is ready if you booked with an account. Cancellations, returns, refunds and making or moving a workshop booking send none; check the order or booking page. A test ride does have a reminder, sent 24 hours before it, or right away when less time is left, if you booked with an account or left an email address. This is a test site and mail goes to a test mailbox, so it may not reach you."
   },
   {
     "key": "password",

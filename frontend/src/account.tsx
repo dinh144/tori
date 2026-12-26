@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { useCart } from "./cart";
 import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
+import { AccountAddresses } from "./account-addresses";
 import { clearRecentlyViewed } from "./recently-viewed";
 import { AccountSecurity } from "./account-security";
 import { orderCode, type Locale } from "./api";
@@ -325,6 +326,67 @@ function PersonalSwitches({ offers: { offers, busy: offersBusy, failed: offersFa
   </section>;
 }
 
+type AccountTestRide = {
+  id: string;
+  store_name_en: string;
+  store_name_vi: string;
+  starts_at: string;
+  ends_at: string;
+  state: string;
+  visit?: Record<string, string> | null;
+};
+
+const rideStates: Record<string, [string, string]> = {
+  booked: ["Booked", "Đã đặt"],
+  checked_in: ["Checked in", "Đã tiếp nhận"],
+  completed: ["Completed", "Đã hoàn tất"],
+  cancelled_by_customer: ["Cancelled", "Đã hủy"],
+  cancelled_by_shop: ["Cancelled by shop", "Xưởng đã hủy"],
+  no_show: ["Missed", "Vắng mặt"],
+  corrected: ["Corrected", "Đã điều chỉnh"],
+};
+
+function rideClock(locale: Locale) {
+  return new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function AccountTestRides({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [rides, setRides] = useState<AccountTestRide[]>();
+  useEffect(() => {
+    let active = true;
+    void api<AccountTestRide[]>("/me/test-rides").then(
+      (data) => { if (active) setRides(data); },
+      () => { if (active) setRides([]); },
+    );
+    return () => { active = false; };
+  }, []);
+  if (!rides?.length) return null;
+  const format = rideClock(locale);
+  return <>
+    <h2>{vi ? "Lịch thử xe của bạn" : "Your test rides"}</h2>
+    <ul className="account-orders">
+      {rides.map((ride) => {
+        const visit = ride.visit;
+        const bike = visit
+          ? [vi ? visit.name_vi || visit.name : visit.name_en || visit.name, visit.size && (vi ? `cỡ ${visit.size}` : `size ${visit.size}`), visit.finish].filter(Boolean).join(" · ")
+          : (vi ? "Thử xe" : "Test ride");
+        const state = rideStates[ride.state];
+        return <li key={ride.id}>
+          <Link to={`/workshop/bookings/${ride.id}`}>{bike}</Link>
+          <span>{vi ? ride.store_name_vi : ride.store_name_en} · {format.formatRange(new Date(ride.starts_at), new Date(ride.ends_at))}</span>
+          <span>{state ? state[vi ? 1 : 0] : ride.state}</span>
+        </li>;
+      })}
+    </ul>
+    <Link to="/test-ride">{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Link>
+  </>;
+}
+
 function AccountHome({ locale }: { locale: Locale }) {
   const { invalidate } = useCart();
   const { forget } = useChat();
@@ -373,6 +435,7 @@ function AccountHome({ locale }: { locale: Locale }) {
     <h1 id="account-title">{copy.account}</h1>
     {failed ? <p role="alert">{copy.error}</p> : (!profile || profile.role === "customer" && !orders) && <Loading locale={locale} />}
     {profile && <><p>{profile.email}</p><p>{copy.logoutHelp}</p><Button variant="outline" onClick={() => void logout()}>{copy.logout}</Button></>}
+    {profile && profile.role === "customer" && <Link to="/account/addresses">{locale === "vi" ? "Sổ địa chỉ" : "Address book"}</Link>}
     {profile && <Link to="/account/security">{locale === "vi" ? "Bảo mật và dữ liệu" : "Security and data"}</Link>}
     <Link to="/me/bikes">{locale === "vi" ? "Xe của tôi" : "My bikes"}</Link>
     {orders && <><PersonalSwitches offers={offers} locale={locale} /><h2>{copy.orders}</h2>{orders.length ? <ul className="account-orders">
@@ -382,7 +445,7 @@ function AccountHome({ locale }: { locale: Locale }) {
         <span>{copy[order.cancelled ? "cancelled" : order.state]} · {new Intl.NumberFormat(locale, { style: "currency", currency: order.currency }).format(order.total_minor / (order.currency === "USD" ? 100 : 1))}{paidState(order, locale) && ` · ${paidState(order, locale)}`}</span>
         {orderName(order, locale) !== orderCode(order.order_id) && <span>{copy.order}: {orderCode(order.order_id)}</span>}
       </li>)}
-    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><RewardWallet offers={offers.offers} locale={locale} /><TradeIns locale={locale} /></>}
+    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><AccountTestRides locale={locale} /><RewardWallet offers={offers.offers} locale={locale} /><TradeIns locale={locale} /></>}
   </section>;
 }
 
@@ -438,6 +501,7 @@ export function Account({ locale }: { locale: Locale }) {
   const location = useLocation();
   if (location.pathname === "/account/social-check") return <SocialCheck locale={locale} />;
   if (location.pathname === "/account/social-confirm") return <SocialConfirmation key={location.key} locale={locale} />;
+  if (location.pathname === "/account/addresses") return <AccountAddresses locale={locale} />;
   if (location.pathname === "/account/security") return <AccountSecurity locale={locale} />;
   const mode = modes.find((entry) => location.pathname === `/account/${entry}`);
   return mode ? <AccountForm key={location.key} locale={locale} mode={mode} /> : <AccountHome locale={locale} />;

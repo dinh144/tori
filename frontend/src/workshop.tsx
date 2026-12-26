@@ -23,7 +23,7 @@ type Store = { id: number; name_en: string; name_vi: string };
 type Service = { code: string; name_en: string; name_vi: string; assessment: boolean; price_vnd: number; minutes: number };
 type Catalogue = { usd_rate?: UsdRate | null; services: Service[]; stores: Store[] };
 type Availability = { starts_at: string[]; service_revision: number };
-type Booking = { id: string; name: string; name_en?: string; name_vi?: string; store_id: number; store_name_en: string; store_name_vi: string; service_code: string; revision: number; state: string; starts_at: string; ends_at: string; visit?: Record<string, string> | null };
+type Booking = { id: string; name: string; name_en?: string; name_vi?: string; store_id: number; store_name_en: string; store_name_vi: string; service_code: string; revision: number; state: string; starts_at: string; ends_at: string; visit?: Record<string, string> | null; reminder_at?: string | null };
 type Part = { variant_id: number; lot: string; quantity: number };
 type Line = { kind: "labour" | "part"; description: string; amount_vnd: number; minutes: number; part?: Part; fit_evidence_id?: number | null };
 type StaffBooking = Booking & { contact: string | null };
@@ -72,6 +72,7 @@ function errorCopy(cause: unknown, text: Text) {
     if (cause.code === "visit_after_deadline") return text("The free service ends before that time. Choose an earlier date.", "Lượt bảo dưỡng miễn phí hết hạn trước giờ đó. Hãy chọn ngày sớm hơn.");
     if (cause.status === 422) return text("Check the phone number or email and the time, then try again.", "Hãy kiểm tra số điện thoại hoặc email và giờ hẹn rồi thử lại.");
     if (cause.code === "staff_reschedule_required") return text("Contact the workshop to move an appointment within 24 hours.", "Vui lòng liên hệ xưởng để dời lịch trong vòng 24 giờ trước hẹn.");
+    if (cause.code === "test_ride_move_limit") return text("You have moved this test ride 3 times, the most you can do online. Message the store on the Support page to move it again.", "Bạn đã đổi lịch thử xe này 3 lần, mức tối đa khi tự đổi. Hãy nhắn cửa hàng ở trang Hỗ trợ để đổi tiếp.");
     if (cause.code === "repair_quote_changed") return text("The quote changed. Review the current version before deciding.", "Báo giá đã thay đổi. Hãy xem phiên bản hiện tại trước khi quyết định.");
     if (cause.code === "repair_parts_unavailable" || cause.code === "repair_fit_unavailable") return text("The listed parts could not be confirmed. Ask the workshop to update the quote.", "Chưa thể xác nhận phụ tùng trong báo giá. Hãy yêu cầu xưởng cập nhật.");
     if (cause.code === "repair_work_report_required") return text("Record completed minutes and used parts before issuing a new quote.", "Hãy ghi số phút đã làm và phụ tùng đã dùng trước khi gửi báo giá mới.");
@@ -261,6 +262,8 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
       <h2>{booking[`name_${locale}`] || booking.name}</h2>
       {booking.visit && <p>{[booking.visit[`name_${locale}`] ?? booking.visit.name, options(booking.visit, locale)].filter(Boolean).join(" · ")}</p>}
       {booking.service_code === "test-ride" && <p>{text("Free.", "Miễn phí.")}</p>}
+      {booking.service_code === "test-ride" && booking.state === "booked" && booking.reminder_at && <p>{text("A reminder email is scheduled for", "Thư nhắc lịch hẹn sẽ gửi vào")} {when(locale, booking.reminder_at, "medium")} ({text("Vietnam time", "giờ Việt Nam")}).</p>}
+      {booking.service_code === "test-ride" && (booking.state === "cancelled_by_customer" || booking.state === "cancelled_by_shop") && <p>{text("No reminder email will be sent for this cancelled ride.", "Thư nhắc cho lịch thử xe đã hủy này sẽ không được gửi.")}</p>}
       {booking.service_code === "first-year-service" && <p>{text("Free first-year service. A missed visit uses it unless the store corrects it.", "Bảo dưỡng năm đầu miễn phí. Nếu vắng mặt, lượt này được tính là đã dùng trừ khi cửa hàng điều chỉnh.")}</p>}
       <p>{booking[`store_name_${locale}`]}</p>
       <p>{clock(locale, "medium").formatRange(new Date(booking.starts_at), new Date(booking.ends_at))} · {text("Vietnam time", "Giờ Việt Nam")}</p>
@@ -487,7 +490,7 @@ export function TestRide({ locale }: { locale: Locale }) {
   return <section className="workshop-page">
     <p className="workshop-kicker">{text("TORI / TEST RIDE", "TORI / THỬ XE")}</p>
     <h1>{text("Book a test ride", "Đặt lịch thử xe")}</h1>
-    <p>{text("Free, 30 minutes, at the store. Choose a bike the store has on the floor today and a time; no account needed.", "Miễn phí, 30 phút, tại cửa hàng. Chọn mẫu xe cửa hàng đang có và giờ hẹn; không cần tài khoản.")}</p>
+    <p>{text("Free, 30 minutes, at the store. Choose a bike the store has on the floor today and a time; no account needed. Enter an email address to receive a reminder before your appointment.", "Miễn phí, 30 phút, tại cửa hàng. Chọn mẫu xe cửa hàng đang có và giờ hẹn; không cần tài khoản. Nhập email để nhận thư nhắc trước giờ hẹn.")}</p>
     {error != null && <p role="alert">{errorCopy(error, text)}</p>}
     {(!bikes || !stores) && error == null && <Loading locale={locale} rows={3} />}
     {bikes && stores && (!bikes.length ? <Nothing next={<Link to="/bikes">{text("See all bikes", "Xem tất cả xe")}</Link>}>{text("No store has this bike to ride right now.", "Hiện chưa cửa hàng nào có mẫu xe này để thử.")}</Nothing> : <>

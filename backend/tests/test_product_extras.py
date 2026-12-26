@@ -15,6 +15,7 @@ from tori.main import app
 from tori.models import (
     AdminAuditEvent,
     Bike,
+    Brand,
     Inventory,
     Product,
     ProductCategory,
@@ -510,6 +511,38 @@ def test_similar_products_filters_orders_and_scopes_by_kind(
     # Missing or archived source product -> 404.
     assert client.get(f"/api/products/missing-{w.unique}/similar").status_code == 404
     assert client.get(f"/api/products/{w.bike_archived}/similar").status_code == 404
+
+
+def test_similar_products_follow_brand_rename_and_retirement(
+    extras_workspace: ExtrasFixture,
+) -> None:
+    w = extras_workspace
+    client = TestClient(app, base_url=origin)
+    code = f"br-{w.unique}"
+
+    def near_brand() -> str | None:
+        rows = client.get(f"/api/products/{w.bike_oos}/similar").json()
+        brand: str | None = next(r for r in rows if r["slug"] == w.bike_near)["brand"]
+        return brand
+
+    near = select(Product).where(Product.slug == w.bike_near)
+    with Session(database_engine()) as db, db.begin():
+        db.add(Brand(code=code, name=f"Old {w.unique}"))
+        db.flush()
+        db.scalars(near).one().brand_code = code
+    try:
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(Brand, code).name = f"New {w.unique}"
+        assert near_brand() == f"New {w.unique}"
+
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(Brand, code).retired = True
+        assert near_brand() is None
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            db.scalars(near).one().brand_code = None
+            db.flush()
+            db.execute(delete(Brand).where(Brand.code == code))
 
 
 def test_product_video_crud_guards_audit_and_public_projection(
