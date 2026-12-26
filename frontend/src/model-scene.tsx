@@ -1,12 +1,12 @@
 import { Component, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import { Canvas, extend, invalidate, useFrame, type RootState } from "@react-three/fiber";
-import { BoxGeometry, DirectionalLight, DoubleSide, Group, LoaderUtils, Mesh, MeshBasicMaterial, NeutralToneMapping, Object3D, PlaneGeometry, PMREMGenerator, ShadowMaterial, Vector3, type PerspectiveCamera, type Texture } from "three";
+import { BoxGeometry, DirectionalLight, DoubleSide, Group, LoaderUtils, LoadingManager, Mesh, MeshBasicMaterial, NeutralToneMapping, Object3D, PlaneGeometry, PMREMGenerator, ShadowMaterial, Vector3, type PerspectiveCamera, type Texture } from "three";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { useLocation } from "react-router";
 import { useCart } from "./cart";
-import { askedModel } from "./live-model";
+import { askedModel, loseWhenDrawn, unlessQuiet } from "./live-model";
 import { frame, nearestTurn, parseOrbit, settle, type Framing, type Orbit } from "./model-camera";
 
 // The elements of this file, src/ar.tsx and the AR library: the production build has no others, see vite.config.ts.
@@ -15,12 +15,16 @@ extend({ BoxGeometry, DirectionalLight, Group, Mesh, MeshBasicMaterial, PlaneGeo
 export type ModelSceneHandle = { turn: (orbit: string) => void };
 
 /** Reads one glTF file. The decoder is served from this host because the CSP blocks the default CDN. */
-async function readModel(src: string) {
-  const draco = new DRACOLoader().setDecoderPath("/draco/");
+async function readModel(src: string, manager: LoadingManager) {
+  const draco = new DRACOLoader(manager).setDecoderPath("/draco/");
   try {
-    const loader = new GLTFLoader().setDRACOLoader(draco);
-    const file = await askedModel(src);
-    const { scene, parser } = await (file ? loader.parseAsync(file, LoaderUtils.extractUrlBase(src)) : loader.loadAsync(src));
+    const loader = new GLTFLoader(manager).setDRACOLoader(draco);
+    const { signal } = manager.abortController;
+    const { scene, parser } = await unlessQuiet(async (heard) => {
+      const file = await askedModel(src, heard, signal);
+      signal.throwIfAborted();
+      return file ? loader.parseAsync(file, LoaderUtils.extractUrlBase(src)) : loader.loadAsync(src, heard);
+    });
     // Words on a tyre or a tube are seen at a flat angle.
     for (const texture of await parser.getDependencies("texture") as Texture[]) texture.anisotropy = 8;
     scene.traverse((part) => {
@@ -31,6 +35,8 @@ async function readModel(src: string) {
     });
     return scene;
   } finally {
+    // A request that hangs would also hold the next try: three.js asks for a file once at a time.
+    manager.abort();
     draco.dispose();
   }
 }
@@ -136,8 +142,10 @@ export function ModelScene({ src, label, nameSide, orbit, fov = 30, decay, shado
 
   useEffect(() => {
     let current = true;
-    readModel(src).then((scene) => { if (current) setModel(scene); }, () => { if (current) onError(); });
-    return () => { current = false; };
+    const manager = new LoadingManager();
+    readModel(src, manager).then((scene) => { if (current) setModel(scene); }, () => { if (current) onError(); });
+    // A page that is left does not go on to unpack its model.
+    return () => { current = false; manager.abort(); };
   }, [src]);
 
   // A cart change that hangs holds the 3D for eight seconds at most.
@@ -197,19 +205,9 @@ export function ModelScene({ src, label, nameSide, orbit, fov = 30, decay, shado
     scene.environment = light.fromScene(new RoomEnvironment(), .04, .1, 100, { size: 128 }).texture;
     light.dispose();
     setCreated(true);
-    // Losing the context waits for all drawing under way, seconds without a graphics card, and the next page would wait with it.
-    // So a page that is left keeps its context until that drawing is done.
+    // React Three Fiber calls it when the page is left.
     const lose = gl.forceContextLoss;
-    gl.forceContextLoss = () => {
-      const context = gl.getContext() as WebGL2RenderingContext;
-      const drawn = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      context.flush();
-      const check = () => {
-        if (drawn && context.getSyncParameter(drawn, context.SYNC_STATUS) === context.UNSIGNALED) setTimeout(check, 50);
-        else lose();
-      };
-      check();
-    };
+    gl.forceContextLoss = () => loseWhenDrawn(gl, lose);
     // Leaving the page also loses the context, after the element is gone.
     gl.domElement.addEventListener("webglcontextlost", () => { if (host.current) onError(); });
     scene.onAfterRender = () => {

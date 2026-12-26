@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import { preload } from "react-dom";
+import type { WebGLRenderer } from "three";
 
 /** How far each bike's camera stands, so that a viewer 1.6 times the photo shows the bike as large as the photo does. */
 export const bikeFieldOfView = 24;
@@ -69,22 +70,44 @@ export const models: Record<string, string> = {
 
 export const modelPath = (name: string) => `/models/${name}.glb`;
 
-const asked = new Map<string, Promise<ArrayBuffer | undefined>>();
+type Asked = { file: Promise<ArrayBuffer | undefined>; heard?: () => void; stop: AbortController };
+const asked = new Map<string, Asked>();
+
+/** Reads the file as it arrives, so that whoever waits for it hears that it still moves. */
+function download(src: string) {
+  const stop = new AbortController();
+  const read = async () => {
+    const response = await fetch(src, { signal: stop.signal });
+    if (!response.ok || !response.body) return undefined;
+    const reader = response.body.getReader();
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      parts.push(part.value);
+      one.heard?.();
+    }
+    return new Blob(parts).arrayBuffer();
+  };
+  const one: Asked = { stop, file: read().catch(() => undefined) };
+  return one;
+}
 
 /** Asks for a model beside the 3D code: otherwise the code, the model and its decoder wait for each other. Our own models need the decoder. */
 export function askForModel(src: string) {
   // Not a preload, which Safari would load a second time for the viewer (WebKit bug 213683).
-  if (!asked.has(src)) asked.set(src, fetch(src).then((response) => response.ok ? response.arrayBuffer() : undefined).catch(() => undefined));
+  if (!asked.has(src)) asked.set(src, download(src));
   // shortcut: three reads the decoder itself, so Safari loads it twice on the first visit; hand it over too if it grows.
   if (src.startsWith("/models/")) for (const path of ["/draco/draco_wasm_wrapper.js", "/draco/draco_decoder.wasm"])
     preload(path, { as: "fetch", crossOrigin: "anonymous" });
 }
 
-/** The file that askForModel asked for, once; undefined when nobody asked or it did not arrive. */
-export function askedModel(src: string) {
-  const file = asked.get(src);
+/** The file that askForModel asked for, once; undefined when nobody asked or it did not arrive. The signal ends the download. */
+export async function askedModel(src: string, heard: () => void, signal: AbortSignal) {
+  const one = asked.get(src);
+  if (!one) return undefined;
   asked.delete(src);
-  return file;
+  one.heard = heard;
+  signal.addEventListener("abort", () => one.stop.abort(), { once: true });
+  return one.file;
 }
 
 /** The visitor asked the browser to save data (Chromium only; the others never say so). */
@@ -110,12 +133,40 @@ export function sideInView(theta: number, phi: number, vi: boolean, ownBike: boo
   return (vi ? `Nhìn từ ${side}` : `View from the ${side}`) + height;
 }
 
+/** The work, or an error once nothing was heard of it for half a minute: a connection can hang, and a decoder cut off on its way never answers. */
+export function unlessQuiet<T>(work: (heard: () => void) => Promise<T>) {
+  return new Promise<T>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const heard = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => reject(new Error("the 3D files do not arrive")), 30_000);
+    };
+    heard();
+    void work(heard).then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+/**
+ * Gives the memory of a drawing back. Losing the context waits for all drawing under way, seconds without a graphics card,
+ * and the next page would wait with it, so the context stays until that drawing is done.
+ */
+export function loseWhenDrawn(gl: WebGLRenderer, lose = () => gl.forceContextLoss()) {
+  const context = gl.getContext() as WebGL2RenderingContext;
+  const drawn = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  context.flush();
+  const check = () => {
+    if (drawn && context.getSyncParameter(drawn, context.SYNC_STATUS) === context.UNSIGNALED) setTimeout(check, 50);
+    else lose();
+  };
+  check();
+}
+
 /** Loads the 3D viewer, and its AR part only for a model in its real size and where the browser can show AR. */
 export async function loadModelScene(sized: boolean) {
-  const [{ ModelScene }, ar] = await Promise.all([
+  const [{ ModelScene }, ar] = await unlessQuiet(() => Promise.all([
     import("./model-scene"),
     !sized ? undefined : navigator.xr?.isSessionSupported("immersive-ar").then((can) => can ? import("./ar") : undefined).catch(() => undefined),
-  ]);
+  ]));
   return { ModelScene, ar };
 }
 
