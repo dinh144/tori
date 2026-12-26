@@ -1,4 +1,4 @@
-"""A finished repair is paid once, in cash, at the store that did it."""
+"""A finished repair is paid in cash, one payment at a time, at the store that did it."""
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +12,7 @@ import test_repair_guards
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import func, inspect, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from test_counter import close_all, close_till, code, open_till, other
 from test_repair_guards import Bench, fitted, labour
@@ -122,21 +123,126 @@ def test_the_payment_is_counted_once_and_moves_no_stock(done: Bench) -> None:
     assert counted["difference_vnd"] == 0
 
 
-def test_two_payments_at_the_same_moment_make_one(done: Bench) -> None:
-    open_till(done.staff, done.store)
+def pay_twice(done: Bench) -> str:
+    """Two staff press at the same moment: one order, the other is told so."""
     with other("second") as second:
         staff_login(second, done.store)
         with ThreadPoolExecutor(2) as pool:
             sent = [
                 pool.submit(pay, done, None, client) for client in (done.staff, second)
             ]
-            answers = sorted(row.result().status_code for row in sent)
-    assert answers == [201, 409]
+            answers = [row.result() for row in sent]
+    (paid,) = [row.json()["order_id"] for row in answers if row.status_code == 201]
+    (told,) = [row.json()["detail"] for row in answers if row.status_code == 409]
+    assert told == {"code": "repair_paid", "order_id": paid}
+    return str(paid)
+
+
+def links(bench: Bench) -> dict[str, bool]:
     with Session(database_engine()) as db:
-        paid = db.get_one(RepairPayment, UUID(done.booking))
-        principal = db.get_one(Assessment, UUID(done.booking)).principal
+        principal = db.get_one(Assessment, UUID(bench.booking)).principal
+        rows = db.scalars(
+            select(RepairPayment).where(
+                RepairPayment.assessment_id == UUID(bench.booking)
+            )
+        ).all()
         orders = db.scalars(select(Order.id).where(Order.principal == principal)).all()
-        assert orders == [paid.order_id]
+        assert {row.order_id for row in rows} == set(orders)
+        return {str(row.order_id): row.replaced for row in rows}
+
+
+def refund(bench: Bench, give: bool = True) -> None:
+    """What the administrator does about a wrong entry: correct it, then hand back."""
+    view = quote(bench)
+    with other("admin") as admin:
+        staff_login(admin, None)
+        undone = admin.post(
+            f"/api/admin/bookings/{view['work_booking_id']}/correct",
+            headers=headers,
+            json={"revision": view["work_revision"], "reason": "Not paid after all"},
+        )
+        assert undone.status_code == 200, undone.text
+        assert undone.json()["refund_minor"] == total
+        if give:
+            hand_back(admin, view["order_id"])
+
+
+def hand_back(admin: Any, order: str) -> None:
+    (due,) = admin.get(f"/api/admin/orders/{order}").json()["cash_refunds"]
+    back = admin.post(
+        f"/api/admin/orders/{order}/cash/refunds/{due['id']}/pay",
+        headers={**headers, "Idempotency-Key": uuid4().hex},
+        json={"amount_minor": total},
+    )
+    assert back.status_code == 200, back.text
+
+
+def test_two_payments_at_the_same_moment_make_one(done: Bench) -> None:
+    open_till(done.staff, done.store)
+    paid = pay_twice(done)
+    assert links(done) == {paid: False}
+
+
+def test_a_fully_refunded_visit_is_paid_again(done: Bench) -> None:
+    shift = open_till(done.staff, done.store)
+    before, stock = store_part(done), moves(done)
+    first = pay(done, "first").json()
+    work = quote(done)["work_booking_id"]
+    refund(done, give=False)
+    # The money is still with the shop: no second payment yet.
+    assert quote(done)["payment"] == "refund_due"
+    assert code(pay(done)) == "repair_paid"
+    with other("admin") as admin:
+        staff_login(admin, None)
+        hand_back(admin, first["order_id"])
+    # The old request, sent again, is still the old sale and makes nothing new.
+    assert pay(done, "first").json() == first
+    assert links(done) == {first["order_id"]: False}
+
+    second = pay_twice(done)
+    assert links(done) == {first["order_id"]: True, second: False}
+    view = quote(done)
+    assert (view["payment"], view["order_id"], view["work_state"]) == (
+        "paid",
+        second,
+        "finished",
+    )
+    assert moves(done) == stock
+    after = store_part(done)
+    assert after["store"] - before["store"] == 2 * total
+    assert after["service"] - before["service"] == 2 * total
+    assert after["returned"] - before["returned"] == total
+    with Session(database_engine()) as db:
+        # The bench was busy once; the first order keeps its price.
+        old, new = (
+            db.get_one(Booking, UUID(key)) for key in (work, view["work_booking_id"])
+        )
+        assert (old.state, old.net_minor, str(old.order_id)) == (
+            "released",
+            total,
+            first["order_id"],
+        )
+        assert (new.state, new.net_minor) == ("completed", total)
+        assert (new.starts_at, new.ends_at) == (old.starts_at, old.ends_at)
+    for order in (first["order_id"], second):
+        slip = done.staff.get(f"/api/admin/orders/{order}/receipt").json()
+        assert len(slip["lines"]) == 2
+    # The second entry can be wrong too.
+    refund(done)
+    third = pay(done)
+    assert third.status_code == 201, third.text
+    assert sorted(links(done).values()) == [False, True, True]
+    counted = close_till(done.staff, done.store, shift, 500_000 + total)
+    assert counted["difference_vnd"] == 0
+
+
+def test_the_database_allows_one_payment_in_force(done: Bench) -> None:
+    open_till(done.staff, done.store)
+    assert pay(done).status_code == 201
+    with Session(database_engine()) as db:
+        db.add(RepairPayment(assessment_id=UUID(done.booking), order_id=uuid4()))
+        with pytest.raises(IntegrityError, match="uq_repair_payments_current"):
+            db.flush()
 
 
 def test_only_a_finished_repair_is_paid_by_its_own_store(bench: Bench) -> None:
@@ -162,7 +268,11 @@ def test_only_a_finished_repair_is_paid_by_its_own_store(bench: Bench) -> None:
         assert pay(bench, client=far).status_code in (403, 404)
     assert pay(bench, client=bench.guest).status_code in (401, 403)
     with Session(database_engine()) as db:
-        assert db.get(RepairPayment, UUID(bench.booking)) is None
+        assert not db.scalar(
+            select(RepairPayment.order_id).where(
+                RepairPayment.assessment_id == UUID(bench.booking)
+            )
+        )
 
 
 def test_a_wrong_payment_goes_back_through_the_refund(done: Bench) -> None:
@@ -182,18 +292,11 @@ def test_a_wrong_payment_goes_back_through_the_refund(done: Bench) -> None:
         again = {**data, "revision": undone.json()["revision"]}
         twice = admin.post(correct, headers=headers, json=again)
         assert code(twice) == "booking_correction_unavailable"
-        (refund,) = admin.get(f"/api/admin/orders/{order}").json()["cash_refunds"]
-        back = admin.post(
-            f"/api/admin/orders/{order}/cash/refunds/{refund['id']}/pay",
-            headers={**headers, "Idempotency-Key": uuid4().hex},
-            json={"amount_minor": total},
-        )
-        assert back.status_code == 200, back.text
+        hand_back(admin, order)
     view = quote(done)
-    # The work stays finished, its parts stay used and the visit is not paid again.
+    # The work stays finished, its parts stay used.
     assert (view["payment"], view["work_state"]) == ("refunded", "finished")
     assert moves(done) == stock
-    assert code(pay(done)) == "repair_paid"
     assert store_part(done)["returned"] - before["returned"] == total
     assert close_till(done.staff, done.store, shift, 500_000)["difference_vnd"] == 0
 

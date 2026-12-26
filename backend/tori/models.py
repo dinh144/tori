@@ -1627,14 +1627,24 @@ class RepairLine(Base):
 
 
 class RepairPayment(Base):
-    """The one order that paid for a finished repair; the primary key allows no second one."""
+    """The orders that paid for a finished repair, at most one of them still in force."""
 
     __tablename__ = "repair_payments"
-
-    assessment_id: Mapped[UUID] = mapped_column(
-        ForeignKey("assessments.booking_id"), primary_key=True
+    __table_args__ = (
+        Index(
+            "uq_repair_payments_current",
+            "assessment_id",
+            unique=True,
+            postgresql_where=text("NOT replaced"),
+        ),
     )
-    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), unique=True)
+
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    assessment_id: Mapped[UUID] = mapped_column(
+        ForeignKey("assessments.booking_id"), index=True
+    )
+    # Fully refunded, and paid again by a later order.
+    replaced: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class RepairStockMovement(Base):

@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from tori.admin_audit import audit_change
 from tori.booking_api import visit_erased
@@ -17,16 +18,28 @@ from tori.checkout import CartView, CheckoutOffer, QuoteRequest, conflict
 from tori.counter import Cash, CounterSold, desk_order, sold_view
 from tori.db import Database
 from tori.fulfilment import counter_sale, mutation, require_store, staff_user
-from tori.models import Assessment, Booking, Order, RepairPayment
+from tori.models import Assessment, Booking, Order, RepairPayment, RepairQuote
 from tori.orders import IdempotencyKey
 from tori.rates import database_time
-from tori.repair import assessment_access, history, lines_for
+from tori.repair import assessment_access, history, lines_for, visit_payment
 
 router = APIRouter(prefix="/admin/bookings")
 
 
 class RepairCash(BaseModel):
     received_minor: Cash
+
+
+def work_again(db: Database, quote: RepairQuote, work: Booking) -> Booking:
+    """The refunded order keeps its work and price; a copy of the work takes the new one."""
+    values = {row.key: getattr(work, row.key) for row in Booking.__table__.columns}
+    copy = Booking(**{**values, "id": uuid4(), "order_id": None})
+    # The bench was busy once: a released booking takes no time in the calendar.
+    work.state = "released"
+    db.add(copy)
+    db.flush()
+    quote.work_booking_id = copy.id
+    return copy
 
 
 @router.post("/{booking_id}/payment", status_code=201, dependencies=mutation)
@@ -47,12 +60,19 @@ def pay_repair(
         digest = hashlib.sha256(
             f"{booking_id}{data.model_dump_json()}".encode()
         ).hexdigest()
-        if paid := db.get(RepairPayment, booking.id):
+        paid = db.scalar(
+            select(RepairPayment).where(
+                RepairPayment.assessment_id == booking.id, ~RepairPayment.replaced
+            )
+        )
+        if paid:
             prior = db.get_one(Order, paid.order_id)
-            sale = counter_sale(db, prior.id)
-            if (prior.request_key, prior.request_digest) != (key, digest) or not sale:
+            if (prior.request_key, prior.request_digest) == (key, digest) and (
+                counter_sale(db, prior.id)
+            ):
+                return sold_view(prior, data.received_minor)
+            if visit_payment(db, booking) != "refunded":
                 raise conflict("repair_paid", order_id=str(prior.id))
-            return sold_view(prior, data.received_minor)
         quotes = history(db, booking)
         if not quotes or quotes[0].decision != "accepted":
             raise conflict("repair_not_approved")
@@ -104,6 +124,10 @@ def pay_repair(
             {"email" if "@" in contact else "phone": contact} if contact else {},
             data.received_minor,
         )
+        if paid:
+            work = work_again(db, quotes[0], work)
+            paid.replaced = True
+            db.flush()
         db.add(RepairPayment(assessment_id=booking.id, order_id=order.id))
         # The work carries the price, so revenue and refunds read it like a paid visit.
         work.order_id, work.gross_minor, work.net_minor = order.id, total, total

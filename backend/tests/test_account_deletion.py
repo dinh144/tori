@@ -73,6 +73,7 @@ from tori.models import (
     Payment,
     Quote,
     Refund,
+    RepairLine,
     RepairQuote,
     ReturnClaim,
     ReturnPhoto,
@@ -1526,7 +1527,7 @@ def set_booking(state: str) -> Change:
     return change
 
 
-def set_repair(decision: str | None, work: str | None) -> Change:
+def set_repair(decision: str | None, work: str | None, price: int = 0) -> Change:
     def change(db: Session, person: Person) -> None:
         visit = db.get(Booking, UUID(person.booking))
         assert visit is not None
@@ -1550,6 +1551,15 @@ def set_repair(decision: str | None, work: str | None) -> Change:
                 reason="Worn chain",
                 decision=decision,
                 work_booking_id=job and job.id,
+            )
+        )
+        db.flush()
+        db.add(
+            RepairLine(
+                assessment_id=visit.id,
+                version=1,
+                ordinal=0,
+                scope={"kind": "labour", "description": "", "amount_vnd": price},
             )
         )
 
@@ -1618,6 +1628,8 @@ cases: list[tuple[Change, list[str]]] = [
     (set_repair(None, None), ["workshop"]),
     (set_repair("accepted", "paused"), ["workshop"]),
     (set_repair("accepted", "finished"), []),
+    (set_repair("accepted", "finished", 50_000), ["unpaid_repair"]),
+    (set_repair("accepted", "paused", 50_000), ["workshop"]),
     (set_repair("refused", None), []),
     (set_points, ["waiting_points"]),
     (set_role, ["staff_account"]),

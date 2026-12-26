@@ -51,6 +51,7 @@ from tori.models import (
     Payment,
     Quote,
     Refund,
+    RepairLine,
     RepairQuote,
     ReturnClaim,
     ReturnPhoto,
@@ -296,6 +297,27 @@ def blockers(db: Database, user: User) -> list[str]:
                     Booking.id.is_not(None)
                     & Booking.reason.is_distinct_from("finished"),
                 )
+            ),
+        ),
+        # Its price is still to be paid at the store; deletion ends the visit.
+        (
+            "unpaid_repair",
+            select(RepairLine.version)
+            .join(
+                RepairQuote,
+                (RepairQuote.assessment_id == RepairLine.assessment_id)
+                & (RepairQuote.version == RepairLine.version),
+            )
+            .join(
+                newest,
+                (newest.c.assessment_id == RepairQuote.assessment_id)
+                & (newest.c.version == RepairQuote.version),
+            )
+            .join(Booking, Booking.id == RepairQuote.work_booking_id)
+            .where(
+                Booking.reason == "finished",
+                Booking.order_id.is_(None),
+                RepairLine.scope["amount_vnd"].as_integer() > 0,
             ),
         ),
     ]
