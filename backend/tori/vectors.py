@@ -6,10 +6,12 @@ still works on letters alone (pg_trgm). Download it once, from backend/:
 """
 
 import hashlib
+import logging
 import os
 from collections.abc import Callable
 from functools import cache
 from pathlib import Path
+from threading import Lock
 from typing import Any
 from urllib.request import urlopen
 
@@ -60,22 +62,47 @@ def closeness(column: Any, vector: Vector) -> ColumnElement[float]:
     return 1 - distance
 
 
-@cache
+one_at_a_time = Lock()
+
+
 def encoder() -> Embed | None:
+    with one_at_a_time:  # Two first questions at once would load the model twice.
+        return _loaded()
+
+
+@cache
+def _loaded() -> Embed | None:
+    """The model, or nothing when its files are missing, damaged or do not load."""
     if not all((folder / name).is_file() for name in files):
         return None
+    try:
+        for name, (_, digest) in files.items():
+            with (folder / name).open("rb") as file:
+                if hashlib.file_digest(file, "sha256").hexdigest() != digest:
+                    raise ValueError(f"{name} is damaged")
+        return _load()
+    except Exception as error:  # noqa: BLE001 - the search goes on with letters alone
+        logging.getLogger(__name__).error(
+            "Search model not loaded: %s: %s", type(error).__name__, error
+        )
+        return None
+
+
+def _load() -> Embed:
     # By default the runtime reports its use to Microsoft.
     os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     import onnxruntime
     from sentencepiece import SentencePieceProcessor
 
     options = onnxruntime.SessionOptions()
-    options.intra_op_num_threads = 2
+    options.intra_op_num_threads = 1  # Leaves the other core to the site.
     session = onnxruntime.InferenceSession(
         str(folder / "model.onnx"), options, providers=["CPUExecutionProvider"]
     )
     pieces = SentencePieceProcessor(model_file=str(folder / "pieces.model"))
     names = {item.name for item in session.get_inputs()}
+    # Twenty long texts at once took 600 MB more. A question takes 10 ms, so it can wait.
+    turn = Lock()
 
     def embed(text: str) -> Vector:
         # The model numbers pieces one higher and uses 0, 2 and 3 for start, end and
@@ -87,7 +114,8 @@ def encoder() -> Embed | None:
             "attention_mask": np.ones_like(ids),
             "token_type_ids": np.zeros_like(ids),
         }
-        output = session.run(None, {k: v for k, v in inputs.items() if k in names})
+        with turn:
+            output = session.run(None, {k: v for k, v in inputs.items() if k in names})
         mean: Vector = output[0][0].mean(axis=0)
         return np.asarray(mean / np.linalg.norm(mean), dtype=np.float32)
 

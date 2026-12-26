@@ -1,9 +1,13 @@
 """The words of the shop, and the search that leads a question to them."""
 
+import hashlib
 import random
 import re
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,7 +15,7 @@ import test_checkout
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from tori import knowledge
+from tori import knowledge, vectors
 from tori.account_mail import test_ride_reminder_lead
 from tori.assistant_ai import CLOSE
 from tori.assistant_rules import Rules
@@ -36,7 +40,7 @@ from tori.knowledge import (
 from tori.models import JournalPost, KnowledgeAnswer, KnowledgeText
 from tori.orders import hold_duration
 from tori.trade_in_credit import quote_validity
-from tori.vectors import Vector, encoder
+from tori.vectors import Embed, Vector, encoder
 
 pytestmark = test_checkout.pytestmark
 
@@ -259,6 +263,62 @@ def test_meaning_finds_what_shares_no_word(
     # A text that has no vector yet is still found by its letters.
     db.execute(update(KnowledgeText).values(embedding=None))
     assert [one.source for one in search(db, question, "vi", 20)] == letters
+
+
+def test_a_failing_model_leaves_the_letters(
+    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    question = "bao lâu thì tiền về lại thẻ"
+    monkeypatch.setattr(knowledge, "encoder", lambda: None)
+    letters = search(db, question, "vi")
+
+    def broken(text: str) -> Vector:
+        raise RuntimeError(text)
+
+    monkeypatch.setattr(knowledge, "encoder", lambda: broken)
+    assert letters and search(db, question, "vi") == letters
+    assert "Search model failed: RuntimeError" in caplog.text
+    assert question not in caplog.text
+
+
+def test_a_damaged_model_is_not_loaded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    for name in vectors.files:
+        (tmp_path / name).write_bytes(b"half a file")
+    monkeypatch.setattr(vectors, "folder", tmp_path)
+    vectors._loaded.cache_clear()
+    try:
+        assert encoder() is None and encoder() is None
+        assert caplog.text.count("model.onnx is damaged") == 1
+    finally:
+        vectors._loaded.cache_clear()
+
+
+def test_the_model_is_loaded_once_for_all_threads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    loads = []
+
+    def load() -> Embed:
+        loads.append(time.sleep(0.05))
+        return about
+
+    for name in vectors.files:
+        (tmp_path / name).write_bytes(b"whole")
+    digest = hashlib.sha256(b"whole").hexdigest()
+    monkeypatch.setattr(vectors, "folder", tmp_path)
+    monkeypatch.setattr(
+        vectors, "files", {name: ("", digest) for name in vectors.files}
+    )
+    monkeypatch.setattr(vectors, "_load", load)
+    vectors._loaded.cache_clear()
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            found = list(pool.map(lambda _: encoder(), range(4)))
+        assert found == [about] * 4 and len(loads) == 1
+    finally:
+        vectors._loaded.cache_clear()
 
 
 @pytest.mark.skipif(encoder() is None, reason="the search model is not downloaded")

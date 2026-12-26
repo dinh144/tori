@@ -246,6 +246,10 @@ help the panel shows the reason, the products, the customer's own last two
 questions and the last answer. Nothing is attached until the customer ticks the
 box, and they can still edit the message before sending it.
 
+`backend/tests/knowledge_eval.py` searches the written answers with the questions of
+`knowledge_questions.txt`, by letters alone and with meaning, and needs the search model.
+Every second question sets the limits; read the result on the others.
+
 `backend/tests/assistant_eval.py` asks 120 questions through the real chat
 route, each on a fresh database copy. From `backend/`, `PYTHONPATH=. uv run
 --locked python tests/assistant_eval.py --fake` checks the questions and their

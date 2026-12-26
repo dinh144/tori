@@ -6,6 +6,7 @@ really ask, and the text that is closest to a new question leads to its source. 
 is then read from its own table, never from a copy here.
 """
 
+import logging
 import re
 from collections import defaultdict
 from collections.abc import Iterable
@@ -21,9 +22,10 @@ from sqlalchemy.orm import Session
 
 from tori.catalogue import Language
 from tori.models import JournalPost, KnowledgeAnswer, KnowledgeText
-from tori.vectors import closeness, encoder
+from tori.vectors import Vector, closeness, encoder
 
 folder = Path(__file__).resolve().parents[1] / "data" / "assistant"
+MEANING = 0.4  # How much it counts in a search, next to the letters.
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,16 @@ def learn_meanings(engine: Engine) -> None:
             more = fill_vectors(db)
 
 
+def _meaning(question: str) -> Vector | None:
+    try:
+        return embed(_spoken(question)) if (embed := encoder()) else None
+    except Exception as error:  # noqa: BLE001 - letters alone still find an answer
+        logging.getLogger(__name__).error(
+            "Search model failed: %s", type(error).__name__
+        )
+        return None
+
+
 def _spoken(text: str) -> str:
     return f"query: {text.lower()}"  # The model was trained with this word in front.
 
@@ -127,10 +139,10 @@ def search(db: Session, question: str, locale: Language, limit: int = 6) -> list
     distance = KnowledgeText.text.op("<->", return_type=Float)(question)
     score: ColumnElement[float] = 1 - distance
     near = [select(KnowledgeText.id).order_by(distance).limit(80)]
-    if embed := encoder():
-        meaning = closeness(KnowledgeText.embedding, embed(_spoken(question)))
+    if (asked_for := _meaning(question)) is not None:
+        meaning = closeness(KnowledgeText.embedding, asked_for)
         # Even texts that have nothing in common are about 0.8 alike to the model.
-        both = 0.6 * score + 0.4 * (meaning - 0.8) / 0.2
+        both = (1 - MEANING) * score + MEANING * (meaning - 0.8) / 0.2
         score = func.coalesce(both, score)
         near.append(
             select(KnowledgeText.id)
