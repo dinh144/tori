@@ -56,6 +56,23 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .product-still img { cursor: zoom-in; }
 .media-row { display: contents; }
 .view-more { width: 3.5rem; height: 3.5rem; padding: 0; border-radius: 50%; }
+.view-video { gap: .35rem; min-height: 2.75rem; padding-inline: .85rem; white-space: nowrap; font-size: var(--small); }
+.view-video svg { width: 1rem; height: 1rem; flex: none; }
+.product-video { position: absolute; inset: 0; z-index: 4; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--wheel); color: var(--on-wheel); border-radius: var(--radius); overflow: hidden; }
+.product-video :is(video, iframe) { width: 100%; height: 100%; border: 0; background: #000; }
+.product-video video { object-fit: contain; }
+.product-video-fallback { display: grid; place-content: center; gap: .6rem; padding: 1.5rem; text-align: center; }
+.product-video-fallback p { margin: 0; }
+.product-video-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; padding: .6rem 1rem; background: var(--wheel); color: var(--on-wheel); font-size: var(--small); }
+.product-video-bar strong { display: block; font-size: .95rem; }
+.product-video-bar small { color: var(--on-wheel-soft); }
+.product-video-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.product-video-actions a { color: var(--on-wheel); font-weight: 600; }
+.product-video-actions button { min-height: 2.5rem; }
+.viewer[data-free] .product-video { inset: auto; left: 50%; top: 50%; translate: -50% -50%; width: min(calc(100% - 2 * var(--edge) - 30rem), 42rem); height: min(calc(100% - 1.5rem), 26rem); }
+@media (max-width: 1100px) {
+  .viewer[data-free] .product-video { position: relative; left: auto; top: auto; translate: none; width: calc(100% - 2 * var(--edge)); height: auto; min-height: 16rem; margin-inline: auto; aspect-ratio: 16 / 9; }
+}
 
 /* Colours */
 .finishes { display: flex; flex-wrap: wrap; gap: .4rem; min-width: 0; margin: 0; padding: 0; border: 0; }

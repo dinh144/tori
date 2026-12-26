@@ -10,6 +10,7 @@ import { BrandLogo } from "./brand-logo";
 import { useChat } from "./chat";
 import { bikeCutout, cutouts } from "./cutouts";
 import { ProductPhoto } from "./media";
+import { RecentlyViewed } from "./product-extras";
 import { dongBound, RateCredit, usdCents } from "./rate-credit";
 import { readPrice } from "./typed-numbers";
 import { pathTitle } from "./page-title";
@@ -249,5 +250,6 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     </ul>}
     {currency === "USD" && <RateCredit locale={locale} rate={items?.[0]?.usd_rate} />}
     {items !== undefined && children}
+    <RecentlyViewed locale={locale} />
   </>;
 }

@@ -20,6 +20,7 @@ import { lazyPage, PageBoundary } from "./lazy-page";
 import { AdminRewards } from "./admin-rewards";
 import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
+import { clearRecentlyViewed } from "./recently-viewed";
 import { StaffOrder, StaffOrders } from "./staff-orders";
 import { AllReviews, ReviewDesk } from "./review-desk";
 import { StaffCategories, type Category } from "./staff-categories";
@@ -323,6 +324,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
     try {
       await request("/logout", { method: "POST" });
       clearDraft();
+      clearRecentlyViewed();
       forget(false);
       setProfile(null);
     } catch {

@@ -13,6 +13,7 @@ export const privacyText = {
         "Nội dung bạn gửi: đánh giá và tên hiển thị nếu bạn ghi, tin nhắn hỗ trợ, lý do trả hàng kèm ảnh, mô tả và ảnh xe cũ khi hỏi thu cũ, yêu cầu bảo hành kèm ảnh, câu hỏi cho trợ lý, cấu hình xe đã lưu và phiếu bầu.",
         "Thiết bị đang đăng nhập: tên trình duyệt, hệ điều hành, lúc đăng nhập và lúc dùng lần cuối. Danh sách này không có vị trí hay địa chỉ mạng.",
         "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần, rồi bị xóa sau khoảng nửa giờ, hoặc một ngày với lịch hẹn miễn phí tại cửa hàng (kiểm tra xe, thử xe, bảo dưỡng năm đầu). Để đếm số câu hỏi cho trợ lý trong ngày, chúng tôi giữ một mã thay cho địa chỉ và xóa mã đó khi hết ngày.",
+        "Mục vừa xem: tối đa 8 sản phẩm bạn vừa mở được lưu ngay trên trình duyệt (không gửi lên máy chủ). Bạn có thể xóa từng mục hoặc xóa tất cả; danh sách cũng tự xóa khi bạn đăng xuất hoặc yêu cầu xóa tài khoản.",
       ]],
       ["Ai nhận được dữ liệu", [
         "Nhân viên cửa hàng xem đơn hàng, lịch hẹn và tin nhắn hỗ trợ để phục vụ bạn.",
@@ -20,6 +21,7 @@ export const privacyText = {
         "Mailtrap nhận địa chỉ email người nhận, tiêu đề, nội dung thư và liên kết xác minh hoặc mở đơn hàng (thư tài khoản và thông báo đơn hàng). Trang đang chạy thử nên thư vào hộp thư thử của nhóm.",
         "Trợ lý AI (Anthropic) nhận câu hỏi bạn gửi và tối đa 6 lượt hỏi gần nhất trong phiên, cùng thông tin sản phẩm công khai; nếu bạn đã đăng nhập và hỏi về đơn hàng, AI chỉ thấy trạng thái và hạn thanh toán của các đơn gần đây, không thấy họ tên, email, số điện thoại, địa chỉ hay đánh giá. Chúng tôi lọc trước số điện thoại, email, liên kết, mã đơn, địa chỉ và số giấy tờ/thẻ, nhưng vẫn có thể sót tên riêng nên đừng nhập thông tin cá nhân.",
         "Google hoặc Facebook chỉ tham gia khi bạn chọn đăng nhập bằng dịch vụ đó. Khi bạn đồng ý, dịch vụ chuyển lại cho chúng tôi mã tài khoản và địa chỉ email của bạn để đăng nhập; chúng tôi không xin danh bạ hay bài đăng.",
+        "YouTube và Vimeo chỉ nhận yêu cầu từ trình duyệt khi bạn bấm xem video chính hãng trên trang sản phẩm; chúng tôi dùng đường dẫn nhúng bảo mật riêng tư (youtube-nocookie.com, Vimeo DNT) và không tải sẵn video khi mở trang.",
       ]],
       ["Thời gian giữ", [
         "Phiên đăng nhập hết hạn sau 7 ngày. Khi phiên kết thúc và bị xóa, câu hỏi cho trợ lý trong phiên đó cũng bị xóa.",
@@ -47,6 +49,7 @@ export const privacyText = {
         "What you send us: reviews with the display name you may add, support messages, reasons and photos for returns, the description and photos of an old bike you want to trade in, warranty requests and their photos, questions to the assistant, saved setups, and votes.",
         "Signed-in devices: browser name, operating system, time of sign-in and last use. The list holds no location and no network address.",
         "Your network address is used only to stop too many tries. It is dropped after about half an hour, or a day for free visits to a store (repair assessment, test ride, first-year service). To count the questions to the assistant in a day, we keep a code in place of the address and delete it when the day ends.",
+        "Recently viewed: up to 8 products you opened are stored only in your browser (never sent to our server). You can remove items or clear the list at any time; it is also cleared when you sign out or request account deletion.",
       ]],
       ["Who receives it", [
         "Shop staff see orders, bookings and support messages so that they can help you.",
@@ -54,6 +57,7 @@ export const privacyText = {
         "Mailtrap receives the recipient email address, subject, message text, and verification or order links for account and order emails. This site runs in test mode, so mail goes to the team's test inbox.",
         "The AI assistant (Anthropic) receives your question and up to 6 recent turns in the session, along with public product data; if you are signed in and ask about orders, it only sees the status and payment due date of recent orders, never your name, email, phone, address, or reviews. We try to strip phone numbers, emails, links, order codes, addresses, and ID or card numbers first, but bare names can still pass, so do not enter private details.",
         "Google or Facebook are only involved if you choose to sign in with them. After you confirm, they share only your account identifier and email address with us for sign-in; we do not ask for contacts or posts.",
+        "YouTube and Vimeo receive a request from your browser only when you click to play an official product video; we use privacy-enhanced embeds (youtube-nocookie.com, Vimeo DNT) and do not load them beforehand.",
       ]],
       ["How long we keep it", [
         "A sign-in ends after 7 days. When it is ended and removed, the questions you asked the assistant in it go too.",
