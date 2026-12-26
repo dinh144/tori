@@ -260,15 +260,6 @@ sudo /snap/amazon-ssm-agent/current/amazon-ssm-agent -register -y -id "$ID" -cod
 sudo snap start amazon-ssm-agent
 ```
 
-Máy đang chạy bản chưa có pgvector (trợ lý tìm câu trả lời theo nghĩa) thì phải đổi ảnh cơ sở dữ liệu một lần. Lần cập nhật đầu tiên, tự động hay bằng tay, sẽ dừng với lỗi `extension "vector" is not available`, còn bản cũ vẫn chạy. Lúc đó làm trên máy, thay `<mã commit>` bằng đủ 40 ký tự của commit vừa cập nhật:
-
-```sh
-cd /srv/tori && ./backup.sh
-docker compose -p tori-prod --env-file .env.prod -f .tori-deploy/releases/<mã commit>/compose.prod.yaml up -d --wait postgres
-```
-
-Trang ngừng vài giây. Ảnh mới vẫn là PostgreSQL 18.7 nên đọc được dữ liệu cũ. Xong thì chạy lại workflow **Deploy** (Actions, Deploy, Run workflow) hoặc lệnh cập nhật ở đầu mục này.
-
 ```sh
 ./rollback.sh
 ```
@@ -340,6 +331,29 @@ Lịch xưởng đang làm dở của đơn đã hủy khi giao xe thì chỉ ho
   ```
 
 - Báo giá lại cho khách có báo giá đã hết hạn mà được báo lại trong lúc chạy bản trước: báo giá đó vẫn mang hạn cũ.
+
+### Đổi ảnh cơ sở dữ liệu sang bản có pgvector (một lần)
+
+Chỉ dành cho máy đã chạy từ trước khi `compose.prod.yaml` dùng ảnh `pgvector/pgvector`. `./deploy.sh` không thay container cơ sở dữ liệu đang chạy, nên sau khi bản có dòng ảnh mới đã lên thì đổi bằng tay. Làm **trước** khi đưa lên bản có migration `f_knowledge_vectors`. Nếu quên, lần cập nhật đó dừng với `extension "vector" is not available`, bản cũ vẫn chạy và dữ liệu không đổi; đổi ảnh xong thì chạy lại.
+
+```sh
+cd /srv/tori && ./backup.sh
+file=.tori-deploy/releases/$(head -n 1 .tori-deploy/active)/compose.prod.yaml
+grep postgres-image: "$file"   # phải có pgvector/pgvector
+docker compose -p tori-prod --env-file .env.prod -f "$file" pull postgres
+flock -n .tori-deploy/deploy.lock docker compose -p tori-prod --env-file .env.prod -f "$file" up -d --no-deps --wait postgres
+```
+
+Trang ngừng vài giây. Ảnh mới vẫn là PostgreSQL 18.7 trên cùng bản Debian và glibc nên dùng tiếp dữ liệu cũ, không cần `REINDEX`. Lệnh sau phải in `t` (thứ tự chữ như cũ) và `1.0.0` (phiên bản pgvector):
+
+```sh
+docker compose -p tori-prod --env-file .env.prod -f "$file" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
+SELECT datcollversion = pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = current_database();
+SELECT default_version FROM pg_available_extensions WHERE name = 'vector';
+SQL
+```
+
+Muốn trở về ảnh cũ thì chạy lại dòng `up` với `compose.prod.yaml` của bản ngay trước (dòng thứ hai của `.tori-deploy/active`), chỉ khi `f_knowledge_vectors` **chưa** chạy: ảnh cũ không có pgvector mà bảng câu trả lời lúc đó cần. `./rollback.sh` chỉ lùi trang, để nguyên ảnh cơ sở dữ liệu.
 
 ## 8. Khôi phục dữ liệu
 

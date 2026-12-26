@@ -81,7 +81,7 @@ Trên Windows, gõ mọi lệnh trong **Git Bash** (có sẵn khi cài Git), kh�
 
 Cổng 5432 đang bị một PostgreSQL khác chiếm thì tắt cái đó trước. Đã có `.env` từ trước ngày 26/12 thì chép thêm các dòng `TORI_…` mới từ `.env.example`, nạp lại rồi chạy lại hai cửa sổ.
 
-Kéo code mới về (`git pull`) thì chạy lại bước 2. Lệnh `docker compose up` tự đổi ảnh cơ sở dữ liệu khi cần, dữ liệu trên máy giữ nguyên. Báo `extension "vector" is not available` là chưa chạy lệnh đó.
+Kéo code mới về (`git pull`) thì chạy lại bước 3. Lệnh `docker compose up` tự đổi ảnh cơ sở dữ liệu khi cần, dữ liệu trên máy giữ nguyên. Báo `extension "vector" is not available` là chưa chạy lệnh đó.
 
 Trợ lý tìm câu trả lời theo chữ. Muốn tìm cả theo nghĩa thì tải mô hình nhỏ một lần (123 MB): `uv run --locked python -m tori.vectors` trong `backend`.
 
