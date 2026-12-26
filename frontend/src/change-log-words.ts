@@ -37,6 +37,7 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "discount.code": { name: ["Sửa mã giảm giá", "Edit discount code"], says: ["đã sửa mã giảm giá {}", "edited the discount code {}"] },
   "reward.rule": { name: ["Sửa quy tắc điểm thưởng", "Edit reward rule"], says: ["đã đổi quy tắc điểm thưởng", "changed the reward rule"] },
   "csv.import": { name: ["Nhập tệp CSV", "Import CSV file"], says: ["đã nhập một tệp CSV", "imported a CSV file"] },
+  "build.review": { name: ["Duyệt xe của khách", "Review a customer build"], says: ["đã xem xét một xe khách ráp từ {sản phẩm}", "reviewed a customer build of {a product}"] },
   "launch.create": { name: ["Thêm mục bình chọn", "Add a voting item"], says: ["đã thêm mục bình chọn {}", "added the voting item {}"] },
   "launch.photo": { name: ["Đổi ảnh mục bình chọn", "Change the photo of a voting item"], says: ["đã đổi ảnh của mục bình chọn {}", "changed the photo of the voting item {}"] },
   "launch.open": { name: ["Mở bình chọn", "Open voting"], says: ["đã mở bình chọn cho {một mẫu xe}", "opened voting for {an item}"] },
@@ -138,7 +139,7 @@ const states: Record<string, Pair> = {
   draft: ["bản nháp", "draft"], published: ["đã đăng", "published"], archived: ["đã lưu trữ", "archived"], active: ["đang bán", "on sale"],
   cancelled_by_shop: ["cửa hàng đã hủy", "cancelled by the shop"], cancelled_by_customer: ["khách đã hủy", "cancelled by the customer"],
   accepted: ["đã tiếp nhận", "accepted"], refused: ["bị từ chối", "refused"], sent_to_brand: ["đã gửi cho hãng", "sent to the brand"], repaired: ["đã sửa xong", "repaired"],
-  due: ["chờ gửi", "due"], blocked: ["bị chặn", "blocked"], needs_review: ["cần xem lại", "needs a review"], succeeded: ["đã trả", "paid"],
+  due: ["chờ gửi", "due"], blocked: ["bị chặn", "blocked"], needs_review: ["cần xem lại", "needs a review"], pending: ["chờ duyệt", "waiting for approval"], approved: ["đã duyệt", "approved"], rejected: ["không được duyệt", "not approved"], succeeded: ["đã trả", "paid"],
 };
 
 export const fields: Record<string, Field> = {

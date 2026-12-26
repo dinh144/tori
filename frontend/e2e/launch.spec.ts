@@ -17,30 +17,14 @@ test("opens from the menu, switches section by keyboard and changes language", a
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Xe của khách", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("list", { name: "Xe của khách" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Đăng nhập tài khoản khách hàng để gửi xe của bạn" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Sản phẩm sắp về" })).toHaveCount(0);
 
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
   await expect(page.getByRole("heading", { name: "Vote with Tori.", level: 1 })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Customer builds", exact: true })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("list", { name: "Customer builds" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in with a customer account to send your bike" })).toBeVisible();
 });
-
-for (const [section, label] of [["builds", "Xe của khách"]]) {
-  test(`labels sample ${section} and offers no dead button`, async ({ page }) => {
-    await page.goto(`/launch?section=${section}`);
-    const cards = page.getByRole("list", { name: label }).getByRole("listitem");
-    await expect(cards).not.toHaveCount(0);
-    for (const card of await cards.all()) {
-      await expect(card.getByText("Mẫu minh họa", { exact: true })).toBeVisible();
-      await expect(card.getByRole("button")).toHaveCount(0);
-      const photo = card.locator("img");
-      await photo.scrollIntoViewIfNeeded();
-      await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
-  });
-}
 
 test("an admin opens an item, a buyer votes and takes it back, and the reason shows after closing", async ({ page, browser, baseURL }, info) => {
   const name = `Áo mưa ${info.project.name} ${info.repeatEachIndex}`;
@@ -94,4 +78,63 @@ test("an admin opens an item, a buyer votes and takes it back, and the reason sh
   await expect(card).toContainText("Lý do: Nhà cung cấp ngừng bán.");
   await expect(card.getByRole("button")).toHaveCount(0);
   await buyer.context().close();
+});
+
+test("a buyer saves a setup and sends it, staff approve then refuse it, and the buyer removes it", async ({ page, browser, baseURL }, info) => {
+  const name = `Xe đi chợ ${info.project.name} ${info.repeatEachIndex}`;
+  const headers = { Origin: baseURL! };
+  const enter = (one: typeof page, email: string) => one.request.post("/api/auth/login", { headers, data: { email, password: "aftercare-fixture" } });
+  expect((await enter(page, `voter-${info.project.name}@example.test`)).status()).toBe(200);
+  await page.goto("/launch?section=builds");
+  await page.getByRole("combobox", { name: "Xe", exact: true }).selectOption({ index: 1 });
+  await expect(page.getByRole("combobox", { name: "Cỡ và màu" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Thêm phụ kiện" }).selectOption({ index: 1 });
+  await expect(page.getByRole("list", { name: "Phụ kiện đã chọn" }).getByRole("listitem")).toHaveCount(1);
+  await page.getByRole("button", { name: "Lưu cấu hình" }).press("Enter");
+  await page.getByLabel("Đặt tên cho xe").fill(name);
+  await page.getByLabel("Mô tả").fill("Giỏ mây phía trước để chở đồ.");
+  await page.screenshot({ path: info.outputPath("send.png"), fullPage: true });
+  await page.getByRole("button", { name: "Gửi để duyệt" }).click();
+  const mine = page.getByRole("list", { name: "Xe bạn đã gửi" }).getByRole("listitem").filter({ hasText: name });
+  await expect(mine).toContainText("Chờ duyệt");
+
+  const visitor = await (await browser.newContext({ baseURL })).newPage();
+  const shown = visitor.getByRole("list", { name: "Xe của khách" }).locator(":scope > li").filter({ hasText: name });
+  await visitor.goto("/launch?section=builds");
+  await expect(visitor.getByRole("heading", { name: "Bình chọn cùng Tori." })).toBeVisible();
+  await expect(visitor.getByRole("status").filter({ hasText: "Đang tải" })).toHaveCount(0);
+  await expect(shown).toHaveCount(0);
+
+  const staff = await (await browser.newContext({ baseURL })).newPage();
+  expect((await enter(staff, "aftercare-staff@example.test")).status()).toBe(200);
+  await staff.goto("/admin/builds");
+  const waiting = staff.getByRole("list", { name: "Xe khách gửi" }).locator(":scope > li").filter({ hasText: name });
+  await expect(waiting).toContainText("Chờ duyệt");
+  await staff.screenshot({ path: info.outputPath("review.png"), fullPage: true });
+  await waiting.getByRole("button", { name: `Duyệt: ${name}` }).click();
+  await expect(waiting).toContainText("Đang hiện");
+
+  await visitor.reload();
+  await expect(shown).toContainText("Giỏ mây phía trước");
+  await expect(shown).not.toContainText("example.test");
+  expect(await visitor.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(visitor.viewportSize()!.width);
+  await visitor.screenshot({ path: info.outputPath("builds.png"), fullPage: true });
+  await expect(shown.getByRole("link")).toHaveCount(2);
+  for (const link of await shown.getByRole("link").all()) {
+    expect((await visitor.request.get(`/api/products/${(await link.getAttribute("href"))!.split("/").pop()}`)).status()).toBe(200);
+  }
+  await shown.getByRole("link").first().click();
+  await expect(visitor).toHaveURL(/\/bikes\//);
+  await expect(visitor.getByRole("heading", { level: 1 })).toBeVisible();
+
+  await waiting.getByText("Từ chối", { exact: true }).click();
+  await waiting.getByLabel("Lý do").fill("Mô tả có số nhà.");
+  await waiting.getByRole("button", { name: "Từ chối xe" }).click();
+  await expect(waiting).toContainText("Không được duyệt");
+  await page.reload();
+  await expect(mine).toContainText("Lý do: Mô tả có số nhà.");
+  await page.getByRole("button", { name: `Gỡ xe: ${name}` }).click();
+  await expect(mine).toHaveCount(0);
+  await visitor.context().close();
+  await staff.context().close();
 });
