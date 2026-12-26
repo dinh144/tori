@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useCart } from "./cart";
 import { useChat } from "./chat";
@@ -395,10 +395,13 @@ function SocialConfirmation({ locale }: { locale: Locale }) {
   </section>;
 }
 
+const StaffInvite = lazy(() => import("./staff-invite"));
+
 export function Account({ locale }: { locale: Locale }) {
   const location = useLocation();
   if (location.pathname === "/account/social-check") return <SocialCheck locale={locale} />;
   if (location.pathname === "/account/social-confirm") return <SocialConfirmation key={location.key} locale={locale} />;
+  if (location.pathname === "/account/staff-invite") return <Suspense fallback={<Loading locale={locale} />}><StaffInvite key={location.key} locale={locale} /></Suspense>;
   if (location.pathname === "/account/security") return <AccountSecurity locale={locale} />;
   const mode = modes.find((entry) => location.pathname === `/account/${entry}`);
   return mode ? <AccountForm key={location.key} locale={locale} mode={mode} /> : <AccountHome locale={locale} />;
