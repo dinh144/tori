@@ -6,11 +6,13 @@ const product = "/bikes/giant-defy-advanced-2";
 /** Sums the layout shifts of a slow visit, without the ones that follow the visitor's own input. */
 async function layoutShift(page: Page, path: string) {
   await page.addInitScript(() => {
-    const shifts: { value: number; nodes: string[] }[] = [];
+    const shifts: { value: number; at: number; nodes: string[] }[] = [];
+    const place = ({ x, y, width, height }: DOMRectReadOnly) => [x, y, width, height].map(Math.round).join(" ");
     Object.assign(window, { shifts });
     new PerformanceObserver((list) => {
-      for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node?: Element }[] })[]) {
-        if (!entry.hadRecentInput) shifts.push({ value: entry.value, nodes: entry.sources.map(({ node }) => node?.outerHTML?.slice(0, 80) ?? "?") });
+      for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node?: Element; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }[] })[]) {
+        if (!entry.hadRecentInput) shifts.push({ value: entry.value, at: Math.round(entry.startTime),
+          nodes: entry.sources.map(({ node, previousRect, currentRect }) => `${place(previousRect)} > ${place(currentRect)} ${node?.outerHTML?.slice(0, 80) ?? node?.textContent}`) });
       }
     }).observe({ type: "layout-shift", buffered: true });
   });
