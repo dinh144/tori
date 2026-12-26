@@ -60,6 +60,7 @@ from tori.rewards import router as rewards_router
 from tori.setups import router as setups_router
 from tori.size_exchange import expire_exchanges
 from tori.staff_desk import router as staff_desk_router
+from tori.staff_invites import router as staff_invites_router
 from tori.staff_operations import router as staff_operations_router
 from tori.support import router as support_router
 from tori.warranty import router as warranty_router
@@ -135,6 +136,7 @@ app.include_router(delivery_trips_router, prefix="/api")
 app.include_router(repair_router, prefix="/api")
 app.include_router(booking_router, prefix="/api")
 app.include_router(staff_desk_router, prefix="/api")
+app.include_router(staff_invites_router, prefix="/api")
 app.include_router(staff_operations_router, prefix="/api")
 app.include_router(revenue_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")

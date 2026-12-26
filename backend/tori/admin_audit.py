@@ -19,6 +19,7 @@ from tori.models import (
     RepairQuote,
     ReturnClaim,
     ReviewChange,
+    StaffInvite,
     Store,
     TradeIn,
 )
@@ -79,6 +80,11 @@ AuditAction = Literal[
     "shipment.deliver",
     "shipment.dispatch",
     "shipment.miss",
+    "staff.invite",
+    "staff.join",
+    "staff.lock",
+    "staff.unlock",
+    "staff.withdraw",
     "support.claim",
     "support.close",
     "support.hours",
@@ -301,6 +307,8 @@ def reason_query(row: AdminAuditEvent) -> Select[Any] | None:
         )
     elif kind == "role":
         reason, where = DeskRoleChange.reason, (DeskRoleChange.id == int(key),)
+    elif kind == "invite":
+        reason, where = StaffInvite.reason, (StaffInvite.proof_id == UUID(key),)
     elif kind == "review":
         reason, where = ReviewChange.reason, (ReviewChange.id == int(key),)
     elif kind == "serial":

@@ -26,6 +26,7 @@ from tori.db import Database
 from tori.models import (
     AdminAuditEvent,
     Inventory,
+    MailProof,
     OrderHistory,
     Payment,
     ProductCategory,
@@ -251,7 +252,21 @@ def audit_log(
     people = {
         row.id: UUID(row.subject_id)
         for row in rows
-        if row.subject_id and row.action == "role.change"
+        if row.subject_id
+        and row.action in ("role.change", "staff.lock", "staff.unlock")
+    }
+    invited = {
+        str(proof_id): email
+        for proof_id, email in db.execute(
+            select(MailProof.id, MailProof.email).where(
+                MailProof.id.in_(
+                    UUID(row.subject_id)
+                    for row in rows
+                    if row.subject_id
+                    and row.action in ("staff.invite", "staff.withdraw")
+                )
+            )
+        )
     }
     emails = {
         row.id: row.email
@@ -308,7 +323,7 @@ def audit_log(
                     "actor_email": emails.get(row.actor_id),
                     "person_email": emails.get(people[row.id])
                     if row.id in people
-                    else None,
+                    else invited.get(row.subject_id or ""),
                     "order_id": row.order_id
                     or orders.get(row.subject_id or "")
                     or order_subject(row),

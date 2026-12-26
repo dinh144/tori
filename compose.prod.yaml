@@ -71,6 +71,8 @@ services:
       TORI_LOW_STOCK_THRESHOLD: ${TORI_LOW_STOCK_THRESHOLD:-0}
       TORI_CASH_ENABLED: ${TORI_CASH_ENABLED:-0}
       TORI_PRODUCT_PHOTO_DIR: /var/lib/tori/product-photos
+      # Only whether mail goes out. Without it an administrator passes on an invitation.
+      TORI_MAIL_ON: ${MAILTRAP_API_TOKEN:+1}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
