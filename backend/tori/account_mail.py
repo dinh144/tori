@@ -44,11 +44,14 @@ from tori.models import (
     RefundUnit,
     Shipment,
     Store,
+    TradeIn,
     User,
 )
 from tori.rates import local_time
 
 proof_lifetime = timedelta(minutes=30)
+# A colleague may read the invitation only on the next working day.
+invite_lifetime = timedelta(hours=72)
 # A notice opens nothing, so it may wait out a slow queue.
 notice_lifetime = timedelta(hours=24)
 mail_kind = "send_mail_proof"
@@ -158,6 +161,19 @@ account_mail_text: dict[str, tuple[str, str]] = {
             "minutes). If you did not request this, you can safely ignore this email."
         ),
     ),
+    "staff_invite": (
+        "Lời mời làm nhân viên Tori / Invitation to the Tori staff",
+        (
+            "Quản trị viên của Tori mời bạn làm nhân viên. Mở liên kết bên dưới để "
+            "nhận lời (liên kết dùng một lần và có hiệu lực trong 72 giờ). Nếu bạn đã "
+            "có tài khoản Tori với email này, hãy đăng nhập trước. Nếu bạn không chờ "
+            "lời mời này, hãy bỏ qua email này và đừng chuyển tiếp nó.\n\n"
+            "An administrator of Tori invites you to join the staff. Open the link "
+            "below to accept (it works once and expires in 72 hours). If you already "
+            "have a Tori account with this email address, sign in first. If you did "
+            "not expect this, ignore this email and do not forward it."
+        ),
+    ),
     "social_existing": (
         "Bạn đã có tài khoản Tori / You already have a Tori account",
         (
@@ -193,6 +209,7 @@ account_mail_text: dict[str, tuple[str, str]] = {
     ),
 }
 # The store answered an account. Only that: its words can be private or withdrawn later.
+# A trade-in answer also names the request by its day and store, never by typed text.
 event_mail_text: dict[str, dict[Locale, tuple[str, str]]] = {
     "trade_in_answer": {
         "vi": (
@@ -481,6 +498,7 @@ paths = {
     "access": "/account/order-access",
     "claim": "/account/claim",
     "social_signup": "/account/social-confirm",
+    "staff_invite": "/account/staff-invite",
 }
 # What happened to an account, for an owner who did not do it, and the store's answers.
 account_notices = ("password_changed", "deletion_requested", *event_mail_text)
@@ -690,6 +708,7 @@ def queue_proof(
     order_id: UUID | None = None,
     locale: Locale | None = None,
     path: str | None = None,
+    trade_in_id: UUID | None = None,
 ) -> UUID:
     proof_id = uuid4()
     db.add(
@@ -700,7 +719,13 @@ def queue_proof(
             user_id=user_id,
             order_id=order_id,
             expires_at=func.clock_timestamp()
-            + (notice_lifetime if purpose in account_notices else proof_lifetime),
+            + (
+                notice_lifetime
+                if purpose in account_notices
+                else invite_lifetime
+                if purpose == "staff_invite"
+                else proof_lifetime
+            ),
         )
     )
     db.add(
@@ -712,6 +737,7 @@ def queue_proof(
                 "proof_id": str(proof_id),
                 **({"locale": locale} if locale else {}),
                 **({"path": path} if path else {}),
+                **({"trade_in_id": str(trade_in_id)} if trade_in_id else {}),
             },
         )
     )
@@ -902,7 +928,12 @@ def test_ride_reminder_message(
 
 
 def notify_account(
-    db: Session, purpose: str, user: User, *, path: str | None = None
+    db: Session,
+    purpose: str,
+    user: User,
+    *,
+    path: str | None = None,
+    trade_in_id: UUID | None = None,
 ) -> None:
     """Tell an account that the store answered, in the language of its newest order."""
     # Imported late: account_export reaches this module through order_access.
@@ -918,7 +949,9 @@ def notify_account(
     # No user_id: its foreign key would wait for the customer, who may be waiting for
     # the row that the store holds. A deletion finds the proof by its address.
     locale = order_locale(newest) if newest else None
-    queue_proof(db, purpose, user.email, locale=locale, path=path)
+    queue_proof(
+        db, purpose, user.email, locale=locale, path=path, trade_in_id=trade_in_id
+    )
 
 
 def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
@@ -1122,9 +1155,22 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         texts = event_mail_text[purpose]
         known = job.payload.get("locale")
         # Both languages while the shop knows none.
-        chosen = [texts[known]] if known else [texts["vi"], texts["en"]]
-        subject = " / ".join(subject for subject, _ in chosen)
-        body = "\n\n".join(body for _, body in chosen)
+        chosen: list[Locale] = [known] if known else ["vi", "en"]
+        subject = " / ".join(texts[locale][0] for locale in chosen)
+        which: dict[Locale, str] = {"vi": "", "en": ""}
+        if trade_in := job.payload.get("trade_in_id"):
+            asked = db.execute(
+                select(TradeIn.requested_at, Store.name_vi, Store.name_en)
+                .join(Store, Store.id == TradeIn.store_id)
+                .where(TradeIn.id == UUID(trade_in))
+            ).one_or_none()
+            if asked is not None:
+                day = f"{asked.requested_at.astimezone(local_time):%d/%m/%Y}"
+                which = {
+                    "vi": f"Yêu cầu gửi ngày {day}, cửa hàng {asked.name_vi}.\n",
+                    "en": f"Request sent on {day}, {asked.name_en} store.\n",
+                }
+        body = "\n\n".join(which[locale] + texts[locale][1] for locale in chosen)
     else:
         subject, body = account_mail_text[purpose]
     if purpose in notices:

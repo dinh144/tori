@@ -1,6 +1,7 @@
 import itertools
 import json
 import os
+import re
 from datetime import datetime
 from typing import Any
 
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tori.colours import names, no_colour, order, plain_colours
 from tori.db import database_engine, db_session
 from tori.demo import catalogue_path, seed_demo
 from tori.main import app
@@ -354,6 +356,10 @@ def test_search_uses_the_brand_customers_see(monkeypatch: pytest.MonkeyPatch) ->
                 ).json()
                 return {row["slug"][10:]: row["brand"] for row in rows}
 
+            def made_by(brand: str) -> set[str]:
+                rows = client.get("/api/products", params={"brand": brand}).json()
+                return {row["slug"][10:] for row in rows}
+
             fallback = {"fallback": "Oldmaker Việt"}
             shown = {"managed": "Hãng Đà Điểu"}
             for q in ("Hãng Đà Điểu", "hang da dieu", "dieu hang", "DIEU item da"):
@@ -361,8 +367,13 @@ def test_search_uses_the_brand_customers_see(monkeypatch: pytest.MonkeyPatch) ->
             # The source record of the managed one names the old maker, but no page does.
             assert find("oldmaker") == find("viet oldmaker") == fallback
 
+            assert made_by("Hãng Đà Điểu") == {"managed"}
+            assert made_by("Oldmaker Việt") == {"fallback"}
+            assert made_by("Oldmaker") == set()
+
             brand.name = "Chim Cánh Cụt"
             db.flush()
+            assert made_by("Hãng Đà Điểu") == set()
             assert find("cut chim") == {"managed": "Chim Cánh Cụt"}
             assert find("hang da dieu") == {}
             assert find("oldmaker") == fallback
@@ -371,6 +382,7 @@ def test_search_uses_the_brand_customers_see(monkeypatch: pytest.MonkeyPatch) ->
             brand.retired = True
             db.flush()
             assert find("chim canh cut") == {}
+            assert made_by("Chim Cánh Cụt") == set()
             assert find("oldmaker") == fallback
             assert find("item") == {"managed": None, "no-text": None, **fallback}
 
@@ -379,6 +391,51 @@ def test_search_uses_the_brand_customers_see(monkeypatch: pytest.MonkeyPatch) ->
         finally:
             app.dependency_overrides = previous
             db.rollback()
+
+
+def test_every_real_finish_has_a_plain_colour() -> None:
+    records = json.loads(catalogue_path.read_bytes())
+    real = {name.lower() for row in records for name in row["colors"] or []}
+    listed = {name for group in names.values() for name in group}
+    # A new name must be looked at, not fall into "other" unseen.
+    assert {name for name in real if not re.match(no_colour, name)} == listed
+    assert not set(names["other"]) & {
+        name for colour in order if colour != "other" for name in names[colour]
+    }
+    assert plain_colours(["Black/Red", "MATT BLACK"]) == ["black", "red"]
+    assert plain_colours(["Racing Green", "Unheard-of"]) == ["green", "other"]
+    assert plain_colours(["", "standard", "150mm"]) == []
+
+
+def test_brand_and_colour_filters(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    with Session(database_engine()) as db:
+        seed_demo(db)
+        db.commit()
+    client = TestClient(app)
+    everything = cards(client, "/api/products")
+    # The list filters by the same colours as its cards name, "other" too.
+    for colour in order:
+        found = cards(client, "/api/products", colour=colour)
+        assert found.keys() == {
+            slug for slug, card in everything.items() if colour in card["colours"]
+        }, colour
+    assert everything["fizik-tempo-argo-r3"]["colours"] == []
+    assert "other" in everything["brompton-p-line-4-speed"]["colours"]
+
+    trek = cards(client, "/api/bikes", brand="Trek")
+    assert len(trek) == 5
+    assert {card["brand"] for card in trek.values()} == {"Trek"}
+    assert cards(client, "/api/bikes", brand="No Such Maker") == {}
+    # Every filter asks about one and the same variant, and pages follow the filters.
+    marlin = {"brand": "Trek", "colour": "purple"}
+    assert list(cards(client, "/api/bikes", **marlin)) == ["trek-marlin-6-gen-3"]
+    first = client.get("/api/products", params={"brand": "Giant", "limit": 5}).json()
+    second = client.get(
+        "/api/products", params={"brand": "Giant", "limit": 5, "offset": 5}
+    ).json()
+    assert len({row["slug"] for row in first + second}) == 10
+    assert client.get("/api/bikes", params={"colour": "mauve"}).status_code == 422
 
 
 def test_catalogue_demo_translations_and_filters(

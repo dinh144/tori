@@ -236,7 +236,8 @@
   gap: 0.5rem;
 }
 
-.catalog-check {
+.catalog-check,
+.admin-panel .catalog-check {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;

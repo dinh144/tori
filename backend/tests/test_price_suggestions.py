@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+from test_admin_products import edit
 from test_checkout import audit_mark, headers, origin, set_price, staff_login
 
 from tori.account_mail import demo_activity_domain
@@ -482,6 +483,30 @@ def test_the_largest_percentage_holds_across_accepted_suggestions(shop: Shop) ->
     set_price(sku, 4_000_000)
     slow = next(line for line in suggested(admin, sku)["lines"] if line["sku"] == sku)
     assert (slow["regular_vnd"], slow["new_vnd"]) == (4_000_000, 3_400_000)
+
+
+def test_a_renamed_sku_keeps_its_regular_price(shop: Shop) -> None:
+    """Staff may correct the code of a size that was never sold."""
+    _, admin, sku, stores = shop
+    slow_bike(sku, stores)
+    row = found(set_limits(admin, max_percent=10), sku)
+    assert row is not None
+    decided = decide(admin, row, "accept")
+    assert decided.status_code == 200
+    item = next(
+        item
+        for item in admin.get(f"/api/admin/products/{sku}/skus").json()["skus"]
+        if item["sku"] == sku
+    )
+    renamed = edit(admin, sku, item, sku=f"{sku}-m")
+    assert renamed.status_code == 200, renamed.text
+    rest(sku, 31)
+    # Another ten percent on top would pass the limit, under the new code too.
+    assert found(admin.get(page_path).json(), sku) is None
+    applied = applied_price(admin, sku)
+    assert applied is not None
+    assert undo(admin, applied).status_code == 200
+    assert prices(sku.upper())[f"{sku}-m".upper()][0] == 6_500_125
 
 
 def test_the_lowest_price_and_goods_left_out_hold(shop: Shop) -> None:

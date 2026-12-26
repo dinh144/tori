@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { ShoppingBag } from "lucide-react";
 import { changeCartLine, formatPrice, getCart, getProducts, priceText, removeCartService, shopRequest, ShopApiError } from "./api";
 import type { Cart, CartLine, Currency, Locale, ProductCard } from "./api";
+import type { CartBike, Misfit } from "./cart-fit";
 import { cutouts, finishCutout } from "./cutouts";
 import { ProductPhoto } from "./media";
 import { SignInToBuy } from "./sign-in-to-buy";
@@ -205,6 +206,29 @@ function useCards(locale: Locale, wanted = true) {
   return cards;
 }
 
+/** Why a part of the cart fits none of its bikes, by the product of the part. Asked only for a cart with both; without an answer nothing is said. */
+export function useMisfits(cart: Cart | undefined, locale: Locale) {
+  const [found, setFound] = useState<{ key: string; parts: Map<string, Misfit> }>();
+  const lines = cart?.lines.filter((line) => line.product_slug) ?? [];
+  const bikes = new Map(lines.filter((line) => line.includes_bike).map((line) => [line.product_slug!, lineName(line, locale)]));
+  const key = bikes.size && lines.some((line) => !line.includes_bike) ? JSON.stringify([locale, [...bikes].sort()]) : "";
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const [language, list] = JSON.parse(key) as [Locale, [string, string][]];
+    void import("./cart-fit").then(({ findMisfits }) => findMisfits(list.map(([slug, name]): CartBike => ({ slug, name })), language, controller.signal)).then((parts) => {
+      if (!controller.signal.aborted) setFound({ key, parts });
+    }, () => {});
+    return () => controller.abort();
+  }, [key]);
+  return key && found?.key === key ? found.parts : undefined;
+}
+
+/** A warning, never a stop: the customer may have another bike. */
+export function MisfitNote({ misfit, locale, onNavigate }: { misfit?: Misfit; locale: Locale; onNavigate?: () => void }) {
+  return misfit && <p role="status" className="notice cart-misfit">{misfit.text} <Link to={`/bench?bike=${encodeURIComponent(misfit.bike)}`} onClick={onNavigate}>{locale === "vi" ? "Xem món vừa với xe này" : "See what fits this bike"}</Link></p>;
+}
+
 /** Both names of each workshop service by its code, asked for only when the cart holds one. */
 function useServiceNames(needed: boolean) {
   const [names, setNames] = useState<Map<string, Record<`name_${Locale}`, string>>>();
@@ -227,6 +251,7 @@ function CartContents({ locale, currency, cards, onNavigate }: Display & { cards
   const list = useRef<HTMLUListElement>(null);
   useReflow(list, cart);
   const serviceNames = useServiceNames(!!cart?.services.length);
+  const misfits = useMisfits(cart, locale);
   return <>
     {busy && cart && <p role="status" className="sr-only">{text.busy}</p>}
     {busy && !cart && <Loading locale={locale} rows={2} />}
@@ -254,6 +279,7 @@ function CartContents({ locale, currency, cards, onNavigate }: Display & { cards
             {shown && line.options.finish && line.options.finish !== "standard" && shown !== line.options.finish && <p>{vi ? `Ảnh màu ${shown}.` : `Photo shows ${shown}.`}</p>}
             <p data-short={available < line.quantity || undefined}>{available < line.quantity ? text.noStock : text.stock(available)}</p>
             {line.weight_grams === null && <PickupOnly locale={locale} />}
+            {!line.includes_bike && <MisfitNote misfit={misfits?.get(line.product_slug ?? "")} locale={locale} onNavigate={onNavigate} />}
             {!unknown && line.quantity > 1 && <p>{price(1)} {text.perUnit}</p>}
           </div>
           <div className="cart-deal">

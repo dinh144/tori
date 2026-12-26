@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from tori.admin import Operator
 from tori.admin_audit import audit_change, changed, product_names
+from tori.admin_products import forget_weight_source
 from tori.auth import require_origin
 from tori.db import Database, LongDatabase
 from tori.fulfilment import require_store, staff_user
@@ -525,16 +526,7 @@ def review_csv(
             weight, variant.weight_grams = variant.weight_grams, grams
             variant.revision += 1
             product = products[variant.product_id]
-            sources = product.provenance.get("variant_weight_sources")
-            if isinstance(sources, dict) and variant.sku in sources:
-                product.provenance = {
-                    **product.provenance,
-                    "variant_weight_sources": {
-                        sku: source
-                        for sku, source in sources.items()
-                        if sku != variant.sku
-                    },
-                }
+            forget_weight_source(product, variant.sku)
             audit_change(
                 db,
                 actor.id,

@@ -46,6 +46,7 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 .cart-line h2 a { text-decoration: none; }
 .cart-line h2 a:hover { text-decoration: underline; }
 .cart-line p { margin: 0; color: var(--muted); font-size: var(--small); }
+.cart-lines .cart-misfit { margin-top: .5rem; color: var(--foreground); }
 .cart-line p[data-short] { color: var(--text); font-weight: 600; }
 .cart-deal { display: grid; grid-template-columns: auto auto; justify-content: end; gap: .5rem .8rem; }
 .cart-deal > button { padding-inline: .7rem; overflow-wrap: normal; white-space: nowrap; }
@@ -102,8 +103,9 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 /* Lists */
 .list-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; padding-block: 1.1rem .4rem; }
 .list-filters-wide { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.6rem; }
-/* The sizes and stores arrive later and take a second row. */
+/* The sizes, stores, brands and colours arrive later and take a second row, for bikes a third. */
 .list-filters-wide[data-loading] { min-height: 6.7rem; align-content: start; }
+.list-filters-wide[data-loading="category"] { min-height: 10.15rem; }
 .list-filters-phone { display: none; }
 .filter-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .filter-sizes > span { margin-right: .4rem; font-weight: 600; }

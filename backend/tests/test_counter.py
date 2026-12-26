@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+from test_admin_products import add, draft, edit, only, publish
 from test_cash import sign_in
 from test_checkout import add_code, headers, order_mails, origin, staff_login
 from test_size_exchange import add_size
@@ -436,6 +437,47 @@ def test_items_are_found_by_name_code_and_bar_code(desk: Desk) -> None:
         == 204
     )
     assert find(barcode) == []
+
+
+@accessory
+def test_a_product_added_by_staff_is_sold_by_its_bar_code(desk: Desk) -> None:
+    client, _, store, _ = desk
+    admin = other()
+    staff_login(admin, None)
+    slug = draft(admin)
+    assert add(admin, slug, price_vnd=price).status_code == 201
+    row = only(admin, slug)
+    barcode = f"B{uuid4().int}"[:13]
+    entry = {"sku": row["sku"], "barcode": barcode}
+    saved = admin.put("/api/admin/barcodes", headers=headers, json=entry)
+    assert saved.status_code == 204, saved.text
+
+    # The till would not know which of the two items such a code means.
+    second = draft(admin)
+    assert code(add(admin, second, sku=barcode.lower())) == "sku_taken"
+    assert add(admin, second).status_code == 201
+    clash = edit(admin, second, only(admin, second), sku=barcode)
+    assert (clash.status_code, code(clash)) == (409, "sku_taken")
+
+    items = f"/api/admin/counter/{store}/items"
+    assert client.get(items, params={"q": barcode}).json() == []  # still a draft
+    assert publish(admin, slug, without_photo=True).status_code == 200
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(Inventory)
+            .where(Inventory.variant_id == row["id"], Inventory.store_id == store)
+            .values(on_hand=1)
+        )
+    (scanned,) = client.get(items, params={"q": barcode}).json()
+    assert (scanned["sku"], scanned["exact"], scanned["available"]) == (
+        row["sku"],
+        True,
+        1,
+    )
+    open_till(client, store)
+    sold(client, store, body(row["sku"]))
+    assert on_hand(row["sku"], store) == (0, 0)
+    assert only(admin, slug)["fixed"] == "sold"
 
 
 def test_the_shift_counts_all_cash_of_the_desk(desk: Desk) -> None:

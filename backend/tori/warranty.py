@@ -49,7 +49,7 @@ from tori.models import (
 from tori.orders import IdempotencyKey, queue
 from tori.rates import database_time, local_time
 from tori.staff_desk import order_scope, warranty_scope
-from tori.warranty_terms import Term, product_terms
+from tori.warranty_terms import Term, maker, product_terms
 
 router = APIRouter()
 
@@ -462,7 +462,8 @@ def update_request(
             raise conflict("reason_required")
         now = database_time(db)
         row.status = data.status
-        row.note = data.note
+        # Without a new message the customer keeps the last one; each stays in the history.
+        row.note = data.note or row.note
         row.updated_at = now
         record(
             db,
@@ -556,7 +557,7 @@ def record_serial(
             raise conflict("bike_not_handed_over")
         product = db.get_one(Product, handed_variant(db, unit, line).product_id)
         # Products without a brand share one empty brand.
-        brand = str(product.provenance.get("brand") or "")
+        brand = maker(product)
         current = last_serial(db, unit.id)
         if current and (current.serial, current.brand) == (data.serial, brand):
             return SerialView(serial=current.serial)

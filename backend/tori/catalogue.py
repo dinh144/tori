@@ -26,6 +26,7 @@ from sqlalchemy.orm import InstrumentedAttribute, defer
 
 from tori.accents import fold, folded
 from tori.availability import StoreCode, sellable_quantity
+from tori.colours import Colour, in_colour, plain_colours
 from tori.db import Database
 from tori.discounts import charge_maximum
 from tori.models import (
@@ -82,6 +83,8 @@ class BikeCard(BaseModel):
     from_price_usd_minor: int | None
     price_converted: bool
     sizes: list[str]
+    # The filter's plain colours, not the maker's names.
+    colours: list[Colour]
     usd_rate: RateView | None
     available: int
     # How well a search found it, 0 is best; None without a search.
@@ -273,6 +276,7 @@ stock_by_variant = (
 availability = stock_by_variant.subquery()
 quantity = func.coalesce(availability.c.quantity, 0)
 size_option = Variant.options["size"].astext
+finish_option = func.lower(Variant.options["finish"].astext)
 visible_variants = Variant.archived.is_(False)
 variant_media_id = (
     select(ProductMedia.id)
@@ -411,6 +415,8 @@ def list_catalogue(
     store: StoreCode | None = None,
     sort: CatalogueSort = "default",
     q: Annotated[str | None, Query(max_length=80)] = None,
+    brand: Annotated[str | None, Query(max_length=180)] = None,
+    colour: Colour | None = None,
 ) -> list[BikeCard]:
     if (
         min_price_vnd is not None
@@ -463,6 +469,7 @@ def list_catalogue(
             price,
             func.sum(on_shelf),
             func.array_agg(size_option.distinct()).filter(size_option != ""),
+            func.array_agg(finish_option.distinct()).filter(finish_option != ""),
             brand_name,
             rank,
         )
@@ -512,6 +519,10 @@ def list_catalogue(
         query = query.where(Product.category == category)
     if size is not None:
         query = query.where(size_option == size)
+    if brand is not None:
+        query = query.where(brand_name == brand)
+    if colour is not None:
+        query = query.where(in_colour(finish_option, colour))
     if min_price_vnd is not None:
         query = query.where(Variant.price_vnd >= min_price_vnd)
     if max_price_vnd is not None:
@@ -540,6 +551,7 @@ def list_catalogue(
             else None,
             price_converted=price_converted(provenance),
             sizes=list(sizes or []),
+            colours=plain_colours(finishes or []),
             usd_rate=rate_view,
             available=stock,
         )
@@ -553,6 +565,7 @@ def list_catalogue(
             price,
             stock,
             sizes,
+            finishes,
             resolved_brand,
             match_rank,
         ) in db.execute(query)
@@ -580,6 +593,8 @@ def list_bikes(
     store: StoreCode | None = None,
     sort: CatalogueSort = "default",
     q: Annotated[str | None, Query(max_length=80)] = None,
+    brand: Annotated[str | None, Query(max_length=180)] = None,
+    colour: Colour | None = None,
 ) -> list[BikeCard]:
     return list_catalogue(
         db,
@@ -595,6 +610,8 @@ def list_bikes(
         store,
         sort=sort,
         q=q,
+        brand=brand,
+        colour=colour,
     )
 
 
@@ -743,6 +760,7 @@ def similar_products(
             func.min(Variant.price_vnd),
             func.sum(quantity),
             func.array_agg(size_option.distinct()).filter(size_option != ""),
+            func.array_agg(finish_option.distinct()).filter(finish_option != ""),
             public_brand_name(),
         )
         .outerjoin(Bike, Product.bike_id == Bike.id)
@@ -800,6 +818,7 @@ def similar_products(
             else None,
             price_converted=price_converted(product.provenance),
             sizes=list(sizes or []),
+            colours=plain_colours(finishes or []),
             usd_rate=rate_view,
             available=stock,
             search_rank=None,
@@ -813,6 +832,7 @@ def similar_products(
             price,
             stock,
             sizes,
+            finishes,
             brand,
         ) in rows
     ]

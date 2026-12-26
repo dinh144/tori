@@ -36,7 +36,7 @@ pytestmark = pytest.mark.skipif(
 checkout_data = test_payment_recovery.checkout_data
 full_cap = test_payment_recovery.full_cap
 stripe_fake = test_payment_recovery.stripe_fake
-only_this_tests_work = test_payment_recovery.only_this_tests_work
+more_stock = test_payment_recovery.more_stock
 page = "/api/admin/refunds"
 
 

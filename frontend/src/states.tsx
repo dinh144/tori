@@ -60,7 +60,7 @@ export function ArticleShape() {
 let pressed = "";
 
 /** The error stands below the button, which can be the last thing on the screen. */
-const show = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
+export const show = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
 
 /** A button that starts a request: locked while `busy`, with a spinner on the one that was pressed.
  * That one also carries the `error`. Give `place` where a new answer replaces the form around the button. */

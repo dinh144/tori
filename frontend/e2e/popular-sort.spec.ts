@@ -66,6 +66,20 @@ test("keeps the popular order when one size has two spellings", async ({ page, b
   expect(await tiles.count()).toBeGreaterThan(1);
 });
 
+test("the popular order keeps the search words, brand and colour", async ({ page, baseURL }) => {
+  const filter = { q: "brompton", brand: "Brompton", colour: "black" };
+  const shown = await (await page.request.get(`/api/bikes?${new URLSearchParams({ ...filter, limit: "100" })}`)).json() as { slug: string }[];
+  expect(shown.length).toBeGreaterThan(2);
+  const seen = shown.at(-1)!.slug;
+  await views(page, baseURL!, seen);
+  const ranked = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/products" && request.url().includes("sort=popular"));
+  await page.goto(`/bikes?${new URLSearchParams({ ...filter, sort: "popular" })}`);
+  expect(Object.fromEntries(new URL((await ranked).url()).searchParams)).toMatchObject(filter);
+  const tiles = page.locator(".shop-list .shop-tile");
+  await expect(tiles).toHaveCount(shown.length);
+  await expect(tiles.first()).toHaveAttribute("href", `/bikes/${seen}`);
+});
+
 for (const [locale, address, count] of [
   ["vi", /Địa chỉ mạng.*lượt xem/, /số lần mỗi trang sản phẩm được mở/],
   ["en", /network address.*page views/, /how often each product page is opened/],

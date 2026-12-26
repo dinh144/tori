@@ -58,7 +58,7 @@ export interface Order {
   can_book: boolean;
   lines: { id: string; sku?: string; unit_minor?: number; name: string; options: Record<string, string>; quantity: number; photos?: { url: string; alt_vi: string; alt_en: string }[] }[];
   units: { id: string; line_id: string; shipment_id: string | null; net_minor: number; disposition: string }[];
-  delivery?: { address: string; phone: string } | null;
+  delivery?: { name: string; address: string; phone: string } | null;
   shipments: { id: string; store_id: number; status: string; promised_on: string; estimate?: Estimate | null; tracking: string | null; cash_delivery_attempts?: number }[];
   transfers: { id: string; status: string }[];
   refunds: { amount_minor: number; status: string; includes_delivery_fee: boolean }[];
@@ -227,7 +227,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
           <p lang="vi">Phiếu đơn hàng — không phải hóa đơn thuế / hóa đơn giá trị gia tăng (GTGT).</p>
         </>}
       </div>}
-      {!result && order.delivery && <p>{vi ? "Giao đến" : "Deliver to"}: <strong>{order.delivery.address} · {order.delivery.phone}</strong></p>}
+      {!result && order.delivery && <p>{vi ? "Giao đến" : "Deliver to"}: <strong>{order.delivery.name} · {order.delivery.address} · {order.delivery.phone}</strong></p>}
       {(order.trade_in_refusal || order.bring_old_bike) && <PartBoundary message={vi ? "Không tải được thông tin xe cũ. Hãy tải lại trang." : "The trade-in details could not load. Reload the page."}><Suspense><TradeInNotice order={order} money={money} time={time} locale={locale} /></Suspense></PartBoundary>}
       {pickupStore && <p>{order.repair ? vi ? "Cửa hàng" : "Store" : text.pickup}: <strong>{storeName(pickupStore, locale)}</strong></p>}
       {order.bank && <PartBoundary message={locale === "vi" ? "Không tải được phần chuyển khoản. Hãy tải lại trang." : "The bank transfer details could not load. Reload the page."}>
@@ -240,7 +240,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
         : locale === "vi"
         ? `Chưa thanh toán. Hãy trả ${money(order.cash.amount_minor)} tiền mặt khi nhận hàng.`
         : `Not paid yet. Pay ${money(order.cash.amount_minor)} in cash when you receive the order.`} {order.cash.method === "cash_delivery"
-        ? locale === "vi" ? "Người giao nhận tiền mặt trước khi đưa hàng. Ngày dự kiến giao có trong chi tiết đơn hàng." : "The courier takes the cash before handing over the parcel. The expected day is in the order details."
+        ? locale === "vi" ? `Người giao nhận tiền mặt trước khi đưa hàng. Ngày dự kiến giao ${result ? "có trong chi tiết đơn hàng" : "nằm ở mục Giao hàng bên dưới"}.` : `The courier takes the cash before handing over the parcel. The expected day is ${result ? "in the order details" : "under Shipments below"}.`
         : <>{locale === "vi" ? "Trả tại quầy của cửa hàng nhận hàng" : "Pay at the counter of the pickup store"}{order.deadline && <>{locale === "vi" ? ", chậm nhất " : ", at the latest "}<time dateTime={order.collect_by ?? order.deadline}>{time(order.collect_by ?? order.deadline)}</time>{locale === "vi" ? ". Sau giờ này đơn bị hủy." : ". After that the order is cancelled."}</>}</>}</p>}
       {deposit > 0 && (order.state === "pending" || order.state === "checking") && <p className="notice" data-tone="info">{vi
         ? `Tiền đặt cọc bằng thẻ là ${money(deposit)}, ${money(order.total_minor - deposit)} còn lại trả tại cửa hàng. Cửa hàng giữ hàng 7 ngày kể từ khi nhận được tiền cọc.`

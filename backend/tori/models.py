@@ -1085,6 +1085,29 @@ class SocialSignupProof(Base):
     browser_token_hash: Mapped[bytes]
 
 
+class StaffInvite(Base):
+    """What a `staff_invite` proof grants. The proof holds the address and the end."""
+
+    __tablename__ = "staff_invites"
+    __table_args__ = (
+        CheckConstraint("role IN ('staff', 'admin')", name="role"),
+        CheckConstraint(
+            "(role = 'staff') = (store_id IS NOT NULL)", name="staff_store"
+        ),
+    )
+
+    proof_id: Mapped[UUID] = mapped_column(
+        ForeignKey("mail_proofs.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(Text)
+    store_id: Mapped[int | None] = mapped_column(ForeignKey("stores.id"))
+    reason: Mapped[str] = mapped_column(Text)
+    invited_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    invited_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
 class OrderAccessGrant(Base):
     __tablename__ = "order_access_grants"
 

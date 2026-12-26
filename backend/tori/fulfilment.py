@@ -124,6 +124,7 @@ class OrderShipmentView(ShipmentView):
 
 
 class DeliveryContact(BaseModel):
+    name: str
     address: str
     phone: str
 
@@ -135,7 +136,9 @@ def delivery_contact(order: Order) -> DeliveryContact | None:
     # An erased order keeps a placeholder as its address, but no contact.
     if not contact or not address:
         return None
-    return DeliveryContact(address=address, phone=contact["phone"])
+    return DeliveryContact(
+        name=contact["name"], address=address, phone=contact["phone"]
+    )
 
 
 class TransferView(BaseModel):
