@@ -60,7 +60,8 @@ export const theme = {
       "--color-on-error-muted": ["#b3261e", "#ffb4ab"],
       "--focus-outline-color": "currentColor",
       "--font-family-body": '"Be Vietnam Pro", system-ui, sans-serif',
-      "--font-family-heading": '"Manrope Variable", system-ui, sans-serif',
+      // Arial is as wide as Manrope: a title keeps its lines when the web font arrives.
+      "--font-family-heading": '"Manrope Variable", Arial, sans-serif',
       // Nothing on the page is smaller than 14 px.
       "--font-size-2xs": ".875rem",
       "--font-size-xs": ".875rem",

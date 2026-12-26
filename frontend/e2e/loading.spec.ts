@@ -18,6 +18,8 @@ async function layoutShift(page: Page, path: string) {
   });
   await page.route("**/api/**", async (route) => { await new Promise((resolve) => setTimeout(resolve, 400)); await route.fallback(); });
   await page.route(/\.(webp|jpe?g|png)(\?|$)/, async (route) => { await new Promise((resolve) => setTimeout(resolve, 700)); await route.continue(); });
+  // The first text always stands in a font of the device, and the web fonts come before the answers: a jump then moves the most.
+  await page.route(/\.woff2$/, async (route) => { await new Promise((resolve) => setTimeout(resolve, 200)); await route.continue(); });
   await page.goto(path);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.waitForLoadState("networkidle");
