@@ -33,6 +33,7 @@ async function sound(page: Page, part: string) {
 
 async function myBikes(page: Page, next: object) {
   await page.route("**/api/me/bikes", (route) => route.fulfill({ json: [card] }));
+  await page.route("**/api/me/repairs", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/me/bikes/*/parts?*", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/me/bikes/next-service", (route) => route.fulfill({ json: [{ ...service, ...next }] }));
   await page.goto("/me/bikes");
