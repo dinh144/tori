@@ -37,6 +37,8 @@ const actions: Record<string, [string, string]> = {
   "photo.reorder": ["Sắp xếp ảnh", "Reorder photos"],
   "photo.alt": ["Sửa mô tả ảnh", "Edit photo alt text"],
   "photo.retire": ["Ngừng dùng ảnh", "Retire photo"],
+  "video.save": ["Lưu video chính hãng", "Save official video"],
+  "video.delete": ["Gỡ video chính hãng", "Delete official video"],
   "assistant.setting": ["Sửa cài đặt trợ lý AI", "Edit AI assistant settings"],
   "cash.pickup": ["Thu tiền khi nhận tại cửa hàng", "Cash at pickup"],
   "cash.delivery": ["Thu tiền khi giao hàng", "Cash on delivery"],

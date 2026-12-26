@@ -43,6 +43,15 @@ export interface BikeMedia {
   orbit?: string;
 }
 
+export interface OfficialVideo {
+  provider: "self" | "youtube" | "vimeo";
+  embed_url: string;
+  source_url: string;
+  title: string;
+  poster_path?: string | null;
+  rights_record: string;
+}
+
 export interface BikeDetail {
   provenance: { photos?: { url: string; source_url: string; color?: string }[]; price?: { converted?: boolean } | null; brand?: string };
   slug: string;
@@ -51,6 +60,7 @@ export interface BikeDetail {
   category: string;
   category_name?: string;
   photos?: { url: string; alt: string }[];
+  video?: OfficialVideo | null;
   specs: Record<string, unknown>;
   media: BikeMedia | null;
   demo: boolean;
@@ -113,6 +123,9 @@ export async function getProducts(locale: Locale, signal: AbortSignal) {
 
 export const getGearDetail = (slug: string, locale: Locale, signal: AbortSignal) =>
   request<GearDetail>(`/products/${encodeURIComponent(slug)}`, locale, signal);
+
+export const getSimilarProducts = (slug: string, locale: Locale, signal: AbortSignal, limit = 4) =>
+  request<ProductCard[]>(`/products/${encodeURIComponent(slug)}/similar`, locale, signal, { limit: String(limit) });
 
 export interface CartLine {
   bike_unit_id: string | null;

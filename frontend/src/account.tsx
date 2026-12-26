@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { useCart } from "./cart";
 import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
+import { clearRecentlyViewed } from "./recently-viewed";
 import { AccountSecurity } from "./account-security";
 import { orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
@@ -261,6 +262,7 @@ function AccountHome({ locale }: { locale: Locale }) {
     }).catch((error: unknown) => {
       if (!active) return;
       if (error === 401) {
+        clearRecentlyViewed();
         forget(false);
         navigate("/account/login", { replace: true });
       }
@@ -273,6 +275,7 @@ function AccountHome({ locale }: { locale: Locale }) {
     try {
       await api("/logout", undefined, "POST");
       clearDraft();
+      clearRecentlyViewed();
       invalidate();
       forget(false); // Answers can hold their orders. The server has deleted its part.
       navigate("/account/login", { replace: true });

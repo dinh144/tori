@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
+import { Printer } from "lucide-react";
 import { formatPrice, orderCode, shopRequest, trackingText } from "./api";
 import type { Currency, Locale } from "./api";
 import { useCart } from "./cart";
@@ -17,6 +18,7 @@ import { storeName, useStores } from "./use-stores";
 import { refundNote, refundStatus } from "./refund-status";
 import { Loading, WaitButton } from "./states";
 import { GuestDone } from "./guest-done";
+import "./order-print.css";
 
 interface Order {
   id: string;
@@ -42,7 +44,7 @@ interface Order {
   pickup_store_id: number | null;
   pickup_earliest_at: string | null;
   can_book: boolean;
-  lines: { id: string; name: string; options: Record<string, string>; quantity: number; photos?: { url: string; alt_vi: string; alt_en: string }[] }[];
+  lines: { id: string; sku?: string; unit_minor?: number; name: string; options: Record<string, string>; quantity: number; photos?: { url: string; alt_vi: string; alt_en: string }[] }[];
   units: { id: string; line_id: string; shipment_id: string | null; net_minor: number; disposition: string }[];
   shipments: { id: string; store_id: number; status: string; promised_on: string; tracking: string | null; cash_delivery_attempts?: number }[];
   transfers: { id: string; status: string }[];
@@ -207,7 +209,11 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
     : status(order.cancelled ? "cancelled" : order.state));
   const time = (value: string) => new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
 
-  return <section className="checkout-page">
+  return <section className="checkout-page order-sheet">
+    {order && !result && <header className="order-print-head" aria-hidden="true">
+      <strong>Tori</strong>
+      <span>Phiếu đơn hàng / Order slip</span>
+    </header>}
     <h1 ref={heading} tabIndex={-1}>{result && order ? headline : text.title}</h1>
     {!order && (failed ? <><p role="alert">{text.unavailable}</p><p><Link to="/account/order-access">{text.find}</Link></p></> : <Loading locale={locale} rows={6} />)}
     {order && <>
@@ -216,6 +222,15 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
         : <p><strong>{text.paymentStatus[order.payment_status][0]}</strong>{paymentStatusNote && ` — ${paymentStatusNote}`}</p>)}
       <p>{text.reference}: <strong>{orderCode(order.id)}</strong><br /><small>{vi ? "Mã đầy đủ, để tìm lại đơn" : "Full ID, to find the order again"}: {order.id}</small></p>
       {order.placed_at && <p>{locale === "vi" ? "Ngày đặt" : "Ordered on"}: <strong>{day(order.placed_at, locale)}</strong></p>}
+      {!result && <div className="order-slip-notice" data-order-slip-notice>
+        {locale === "vi" ? <>
+          <p><strong>Phiếu đơn hàng — không phải hóa đơn thuế / hóa đơn giá trị gia tăng (GTGT).</strong></p>
+          <p lang="en">Order slip — not a tax or VAT invoice.</p>
+        </> : <>
+          <p><strong>Order slip — not a tax or VAT invoice.</strong></p>
+          <p lang="vi">Phiếu đơn hàng — không phải hóa đơn thuế / hóa đơn giá trị gia tăng (GTGT).</p>
+        </>}
+      </div>}
       {order.trade_in_refusal && <RefusedHandover refusal={order.trade_in_refusal} order={order} money={money} time={time} locale={locale} />}
       {pickupStore && <p>{text.pickup}: <strong>{storeName(pickupStore, locale)}</strong></p>}
       {result && order.state === "pending" && <p>{text.pendingPayment}</p>}
@@ -234,7 +249,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       {deposit > 0 && order.state === "closed" && order.refunds.length > 0 && !moneyBack && <p className="notice" data-tone="info">{vi
         ? `Bạn được hoàn lại toàn bộ tiền đặt cọc ${money(deposit)} và không phải trả phần còn lại.`
         : `You get the whole deposit of ${money(deposit)} back and do not have to pay the rest.`}</p>}
-      {order.state === "pending" && order.payment_status === "unpaid" && order.total_minor > 0 && <p><Link to={`/checkout?payment=${encodeURIComponent(order.id)}`}>{text.resume}</Link></p>}
+      {order.state === "pending" && order.payment_status === "unpaid" && order.total_minor > 0 && <p className="no-print"><Link to={`/checkout?payment=${encodeURIComponent(order.id)}`}>{text.resume}</Link></p>}
       <dl className="checkout-totals">
         {!result && <><dt>{text.fee}</dt><dd>{money(order.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(order.discount_minor)}</dd>{!!order.reward_minor && <><dt>{text.rewards} ({rewardNumber(order.reward_points ?? 0, locale)})</dt><dd>{money(order.reward_minor)}</dd></>}{!!order.trade_in_minor && <><dt>{text.tradeIn}</dt><dd>{money(order.trade_in_minor)}</dd></>}</>}
         <dt>{text.total}</dt><dd>{money(order.total_minor)}</dd>
@@ -248,7 +263,8 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
           const quantity = line.quantity - (order.aftercare?.return_claims ?? []).filter((claim) => claim.status === "exchanged" && order.units.some((unit) => unit.id === claim.unit_id && unit.line_id === line.id)).length;
           if (!quantity) return null;
           const photo = line.photos?.[0];
-          return <li key={line.id}>{photo && <img className="me-2 inline-block h-12 w-16 object-contain" src={thumbnail(photo.url)} alt={photo[locale === "vi" ? "alt_vi" : "alt_en"]} loading="lazy" />}{quantity} × {[line.name, optionText(line.options, locale)].filter(Boolean).join(" · ")}</li>;
+          const meta = [line.sku, line.unit_minor !== undefined ? money(line.unit_minor * quantity) : undefined].filter(Boolean).join(" · ");
+          return <li key={line.id} data-print-meta={meta || undefined}>{photo && <img className="me-2 inline-block h-12 w-16 object-contain" src={thumbnail(photo.url)} alt={photo[locale === "vi" ? "alt_vi" : "alt_en"]} loading="lazy" />}{quantity} × {[line.name, optionText(line.options, locale)].filter(Boolean).join(" · ")}</li>;
         })}</ul></>}
         {order.state === "kept" && <FirstService key={version} locale={locale} path={path} />}
         <OrderWarranty path={path} version={version} reload={() => setVersion((current) => current + 1)} locale={locale} />
@@ -279,7 +295,13 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
         }} />}
       </>}
     </>}
-    <Button type="button" onClick={() => setVersion((current) => current + 1)}>{text.refresh}</Button>
-    {order && <GuestDone locale={locale} orders linkOnly={result} />}
+    <div className="order-actions no-print">
+      <Button type="button" onClick={() => setVersion((current) => current + 1)}>{text.refresh}</Button>
+      {order && !result && <Button type="button" variant="outline" onClick={() => window.print()}>
+        <Printer aria-hidden="true" />
+        {locale === "vi" ? "In phiếu đơn hàng" : "Print order slip"}
+      </Button>}
+    </div>
+    {order && <div className="no-print"><GuestDone locale={locale} orders linkOnly={result} /></div>}
   </section>;
 }

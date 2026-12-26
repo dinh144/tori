@@ -74,6 +74,8 @@ AuditAction = Literal[
     "trip.resume",
     "trip.speed",
     "trip.start",
+    "video.delete",
+    "video.save",
     "warranty.update",
     "workshop.day",
 ]
