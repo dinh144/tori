@@ -228,6 +228,7 @@ def test_category_rename_retire_and_keep_references(
         "vi": copy,
         "en": copy,
         "lifecycle": "active",
+        "without_photo": True,
         "category": code,
     }
     assert client.patch(path, headers=headers, json=edit).status_code == 200
@@ -355,7 +356,13 @@ def test_photo_upload_validation_permissions_and_ordering(
         client.patch(
             product_path,
             headers={"Origin": origin},
-            json={"revision": 1, "vi": copy, "en": copy, "lifecycle": "active"},
+            json={
+                "revision": 1,
+                "vi": copy,
+                "en": copy,
+                "lifecycle": "active",
+                "without_photo": True,
+            },
         ).status_code
         == 200
     )

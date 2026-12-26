@@ -4,7 +4,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import and_, case, delete, func, or_, select, text
+from sqlalchemy import (
+    ColumnElement,
+    and_,
+    case,
+    delete,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -20,12 +30,14 @@ from tori.models import (
     DeskRoleChange,
     DeskStockMovement,
     Inventory,
+    MailProof,
     Order,
     OrderClaim,
     Payment,
     Product,
     ProductTranslation,
     Refund,
+    StaffInvite,
     Store,
     User,
     Variant,
@@ -325,6 +337,54 @@ def users(
         return [user_view(row) for row in db.scalars(query)]
 
 
+def access_turn(db: Session) -> None:
+    """Who may work here changes one at a time: first this turn, then any user row."""
+    db.execute(text("SELECT pg_advisory_xact_lock(15021, 20)"))
+
+
+def require_staff_store(db: Session, role: str, store_id: int | None) -> None:
+    if (role == "staff") != (store_id is not None) or (
+        store_id is not None and db.get(Store, store_id) is None
+    ):
+        raise HTTPException(422, detail={"code": "invalid_staff_store"})
+
+
+def require_may_grant(request: Request, db: Session, actor: User) -> None:
+    """Taking access away stays quick; handing it out needs the password just now."""
+    # A Google or Facebook sign-in never counts: a first password must come first.
+    if actor.password_hash is None:
+        raise conflict("password_not_set")
+    require_recent_sign_in(request, db)
+
+
+def end_invites(db: Session, which: ColumnElement[bool]) -> list[UUID]:
+    """The caller has the turn. Returns the open ones that ended."""
+    return list(
+        db.scalars(
+            update(MailProof)
+            .where(
+                MailProof.id == StaffInvite.proof_id,
+                MailProof.used_at.is_(None),
+                MailProof.expires_at > func.clock_timestamp(),
+                which,
+            )
+            .values(used_at=func.clock_timestamp())
+            .returning(MailProof.id)
+        )
+    )
+
+
+def end_invites_of(db: Session, user: User) -> None:
+    """Those they sent, and those to them, which would give a role back later."""
+    end_invites(
+        db,
+        or_(
+            StaffInvite.invited_by == user.id,
+            MailProof.email == user.email.lower(),
+        ),
+    )
+
+
 class RoleEdit(BaseModel):
     role: Role
     store_id: int | None = Field(default=None, gt=0, le=2_147_483_647)
@@ -339,7 +399,7 @@ def change_role(
 ) -> DeskUser:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
-        db.execute(text("SELECT pg_advisory_xact_lock(15021, 20)"))
+        access_turn(db)
         actor = staff_user(request, db, admin_only=True)
         if user_id == actor.id:
             raise conflict("cannot_change_own_role")
@@ -350,20 +410,15 @@ def change_role(
             raise conflict("account_deleted")
         if (row.role, row.store_id) != (data.previous_role, data.previous_store_id):
             raise conflict("role_changed")
+        # A locked account keeps its role or becomes an ordinary customer.
+        if not row.active and (row.role == "customer" or data.role != "customer"):
+            raise conflict("account_locked")
         if row.role == data.role and row.store_id == data.store_id:
             return user_view(row)
-        if (
-            (data.role == "staff") != (data.store_id is not None)
-            or data.store_id is not None
-            and db.get(Store, data.store_id) is None
-        ):
-            raise HTTPException(422, detail={"code": "invalid_staff_store"})
-        # Taking access away stays quick; handing it out needs the password just now.
-        if data.role != "customer":
-            # A Google or Facebook sign-in never counts: a first password must come first.
-            if actor.password_hash is None:
-                raise conflict("password_not_set")
-            require_recent_sign_in(request, db)
+        require_staff_store(db, data.role, data.store_id)
+        # Out of a lock it opens the account again, as an unlock does.
+        if data.role != "customer" or not row.active:
+            require_may_grant(request, db, actor)
         change = DeskRoleChange(
             user_id=row.id,
             actor_id=actor.id,
@@ -375,6 +430,7 @@ def change_role(
         )
         db.add(change)
         db.flush()
+        was_active, row.active = row.active, True
         row.role, row.store_id = data.role, data.store_id
         audit_change(
             db,
@@ -386,12 +442,72 @@ def change_role(
                 {
                     "role": change.previous_role,
                     "store": store_names(db, change.previous_store_id),
+                    "active": was_active,
                 },
-                {"role": row.role, "store": store_names(db, row.store_id)},
+                {
+                    "role": row.role,
+                    "store": store_names(db, row.store_id),
+                    "active": row.active,
+                },
             ),
             reason_ref=f"role:{change.id}",
         )
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
+        end_invites_of(db, row)
+        return user_view(row)
+
+
+class LockEdit(BaseModel):
+    locked: bool
+    reason: Reason
+
+
+@router.put("/users/{user_id}/lock", dependencies=mutation)
+def lock_user(
+    user_id: UUID, data: LockEdit, request: Request, response: Response, db: Database
+) -> DeskUser:
+    """Whoever locks stays an active administrator, so there is always one."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        access_turn(db)
+        actor = staff_user(request, db, admin_only=True)
+        if user_id == actor.id:
+            raise conflict("cannot_lock_self")
+        row = db.get(User, user_id, with_for_update=True)
+        if row is None:
+            raise HTTPException(404, detail={"code": "user_not_found"})
+        if row.role == "customer":
+            raise conflict("not_staff")
+        if row.active is not data.locked:
+            return user_view(row)
+        if not data.locked:
+            require_may_grant(request, db, actor)
+        # The same role before and after: the row holds the reason, and a deletion
+        # of the account clears it there.
+        change = DeskRoleChange(
+            user_id=row.id,
+            actor_id=actor.id,
+            previous_role=row.role,
+            previous_store_id=row.store_id,
+            role=row.role,
+            store_id=row.store_id,
+            reason=data.reason,
+        )
+        db.add(change)
+        db.flush()
+        row.active = not data.locked
+        audit_change(
+            db,
+            actor.id,
+            "staff.lock" if data.locked else "staff.unlock",
+            subject_id=row.id,
+            store_id=row.store_id,
+            changes={"active": [data.locked, row.active]},
+            reason_ref=f"role:{change.id}",
+        )
+        db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
+        if data.locked:
+            end_invites_of(db, row)
         return user_view(row)
 
 
