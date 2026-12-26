@@ -338,8 +338,8 @@ def test_accept_changes_the_price_for_everyone_and_the_log_shows_it(
         events = db.scalars(
             select(AdminAuditEvent).where(AdminAuditEvent.id > mark)
         ).all()
-        assert [(item.action, item.subject_id, item.details) for item in events] == [
-            ("price.accept", sku, {"old_vnd": 6_500_125, "new_vnd": 5_201_000})
+        assert [(item.action, item.subject_id, item.changes) for item in events] == [
+            ("price.accept", sku, {"price_vnd": [6_500_125, 5_201_000]})
         ]
     log = admin.get("/api/admin/audit", params={"action": "price.accept"})
     assert log.json()["entries"][0]["subject_id"] == sku
@@ -386,8 +386,8 @@ def test_an_accepted_price_can_be_undone_once(shop: Shop) -> None:
         events = db.scalars(
             select(AdminAuditEvent).where(AdminAuditEvent.id > mark)
         ).all()
-        assert [(item.action, item.subject_id, item.details) for item in events] == [
-            ("price.undo", sku, {"old_vnd": 5_201_000, "new_vnd": 6_500_125})
+        assert [(item.action, item.subject_id, item.changes) for item in events] == [
+            ("price.undo", sku, {"price_vnd": [5_201_000, 6_500_125]})
         ]
     # It counts as dismissed now: nothing more to undo, and a rest of 30 days.
     assert applied_price(admin, sku) is None
