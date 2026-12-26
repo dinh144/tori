@@ -38,7 +38,13 @@ from test_social_signup import FakeProvider
 
 from tori import account_deletion
 from tori.account import Mailbox
-from tori.account_deletion import blockers, erase, lock_history, page_size
+from tori.account_deletion import (
+    blockers,
+    erase,
+    lock_history,
+    page_size,
+    unpaid_repair_wait,
+)
 from tori.account_export import guest_visits, linked_orders
 from tori.account_mail import queue_proof
 from tori.assistant_ai import guest_owner
@@ -73,11 +79,13 @@ from tori.models import (
     Payment,
     Quote,
     Refund,
+    RepairLine,
     RepairQuote,
     ReturnClaim,
     ReturnPhoto,
     Review,
     ReviewChange,
+    RewardAccount,
     RewardEntry,
     SupportMessage,
     SupportThread,
@@ -178,6 +186,9 @@ def test_confirmed_deletion_removes_the_person_and_keeps_the_accounts(
     page = f"/api/admin/orders/{person.order}"
     order = shop.admin.get(page).json()
 
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(User, person.id).personal_home = True
+        db.get_one(RewardAccount, person.id).offers = True
     requested(person.client)
     row = waiting(shop.admin, person)
     assert row is not None and row["blockers"] == []
@@ -199,6 +210,9 @@ def test_confirmed_deletion_removes_the_person_and_keeps_the_accounts(
         user = db.get(User, person.id)
         assert user is not None and not user.active and user.password_hash is None
         assert user.email == f"deleted-{person.id}@deleted.invalid"
+        # Nor the choices the person made for suggestions and point offers.
+        assert user.personal_home is False
+        assert db.get_one(RewardAccount, person.id).offers is False
         [event] = db.scalars(select(AdminAuditEvent).where(AdminAuditEvent.id > mark))
         assert (event.actor_id, event.action, event.subject_id, event.store_id) == (
             shop.admin_id,
@@ -848,6 +862,14 @@ def test_staff_words_on_a_workshop_visit_go_and_the_rest_stays(shop: Shop) -> No
     other, person = customer_life(shop), customer_life(shop)
     attested = {"kind": "confirmed_not_fitted", "actor_id": str(shop.staff_id)}
     resolved = {"kind": "loose_consent", "actor_id": str(shop.staff_id)}
+    # Paid repair work under the order: its reason is a fixed code, unless somebody
+    # typed one. A visit that is no repair work keeps no reason at all.
+    reasons = {
+        uuid4(): ("Repair", "finished", "finished"),
+        uuid4(): ("Repair", "paused", "paused"),
+        uuid4(): ("Repair", f"finished, call {person.mark}", None),
+        uuid4(): ("Bike check", "finished", None),
+    }
     with Session(database_engine()) as db, db.begin():
         part = db.scalars(select(Variant).where(Variant.sku == shop.sku)).one()
         evidence = HardwareFitEvidence(
@@ -859,6 +881,11 @@ def test_staff_words_on_a_workshop_visit_go_and_the_rest_stays(shop: Shop) -> No
             evidence={},
         )
         db.add(evidence)
+        visit = db.get_one(Booking, UUID(person.booking))
+        values = {row.key: getattr(visit, row.key) for row in Booking.__table__.columns}
+        for work, (name, reason, _) in reasons.items():
+            row = {"id": work, "order_id": person.order, "name": name, "reason": reason}
+            db.add(Booking(**{**values, **row, "state": "completed"}))
         db.flush()
         for buyer in (other, person):
             db.add_all(
@@ -902,6 +929,9 @@ def test_staff_words_on_a_workshop_visit_go_and_the_rest_stays(shop: Shop) -> No
         assert notice.staff_attestation == {**attested, "reason": ""}
         assert notice.resolution == {**resolved, "reason": ""}
         assert notice.reason == "Measured again"
+        assert db.get_one(Booking, UUID(person.booking)).reason is None
+        for work, (_, _, kept) in reasons.items():
+            assert db.get_one(Booking, work).reason == kept
 
 
 @accessory
@@ -1537,7 +1567,9 @@ def set_booking(state: str) -> Change:
     return change
 
 
-def set_repair(decision: str | None, work: str | None) -> Change:
+def set_repair(
+    decision: str | None, work: str | None, price: int = 0, ago: timedelta = timedelta()
+) -> Change:
     def change(db: Session, person: Person) -> None:
         visit = db.get(Booking, UUID(person.booking))
         assert visit is not None
@@ -1548,7 +1580,10 @@ def set_repair(decision: str | None, work: str | None) -> Change:
                 column.key: getattr(visit, column.key)
                 for column in Booking.__table__.columns
             }
-            job = Booking(**{**values, "id": uuid4(), "reason": work})
+            done = database_time(db) - ago
+            job = Booking(
+                **{**values, "id": uuid4(), "reason": work, "completed_at": done}
+            )
             db.add(job)
             db.flush()
         author = db.scalars(select(User.id).where(User.role == "admin").limit(1)).one()
@@ -1561,6 +1596,15 @@ def set_repair(decision: str | None, work: str | None) -> Change:
                 reason="Worn chain",
                 decision=decision,
                 work_booking_id=job and job.id,
+            )
+        )
+        db.flush()
+        db.add(
+            RepairLine(
+                assessment_id=visit.id,
+                version=1,
+                ordinal=0,
+                scope={"kind": "labour", "description": "", "amount_vnd": price},
             )
         )
 
@@ -1610,6 +1654,7 @@ def set_role(db: Session, person: Person) -> None:
     db.execute(update(User).where(User.id == person.id).values(role="admin"))
 
 
+minute = timedelta(minutes=1)
 cases: list[tuple[Change, list[str]]] = [
     (set_order, ["open_order"]),
     (set_payment, ["open_order"]),
@@ -1629,6 +1674,13 @@ cases: list[tuple[Change, list[str]]] = [
     (set_repair(None, None), ["workshop"]),
     (set_repair("accepted", "paused"), ["workshop"]),
     (set_repair("accepted", "finished"), []),
+    (set_repair("accepted", "finished", 50_000), ["unpaid_repair"]),
+    (
+        set_repair("accepted", "finished", 50_000, unpaid_repair_wait - minute),
+        ["unpaid_repair"],
+    ),
+    (set_repair("accepted", "finished", 50_000, unpaid_repair_wait), []),
+    (set_repair("accepted", "paused", 50_000), ["workshop"]),
     (set_repair("refused", None), []),
     (set_points, ["waiting_points"]),
     (set_role, ["staff_account"]),

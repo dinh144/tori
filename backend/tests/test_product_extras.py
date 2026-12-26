@@ -659,19 +659,31 @@ def test_product_video_crud_guards_audit_and_public_projection(
 
     # Verify audit trail captured both actions
     with Session(database_engine()) as db:
-        actions = list(
-            db.scalars(
-                select(AdminAuditEvent.action).where(
-                    AdminAuditEvent.subject_id == str(w.bike_oos_id),
-                    AdminAuditEvent.action.in_(("video.save", "video.delete")),
-                )
+        events = db.scalars(
+            select(AdminAuditEvent)
+            .where(
+                AdminAuditEvent.subject_id == str(w.bike_oos_id),
+                AdminAuditEvent.action.in_(("video.save", "video.delete")),
             )
-        )
-    assert actions.count("video.save") == 2
-    assert actions.count("video.delete") == 1
+            .order_by(AdminAuditEvent.id)
+        ).all()
+    assert [event.action for event in events] == [
+        "video.save",
+        "video.save",
+        "video.delete",
+    ]
+    assert all(event.target for event in events)
+    assert [(event.changes or {}).get("title_vi") for event in events] == [
+        ["Video giới thiệu"],
+        ["Video giới thiệu", "Video Vimeo"],
+        ["Video Vimeo"],
+    ]
     logged = admin.get("/api/admin/audit", params={"action": "video.save"}).json()
     newest = next(
         row for row in logged["entries"] if row["subject_id"] == str(w.bike_oos_id)
     )
     assert newest["target"]
     assert newest["changes"]["source_url"][1] == "https://vimeo.com/123456789"
+    # A deletion keeps everything the video had.
+    assert events[-1].changes is not None
+    assert set(events[-1].changes) >= {"source_url", "title_vi", "rights_record"}

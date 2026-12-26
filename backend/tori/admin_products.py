@@ -33,6 +33,7 @@ from tori.models import (
     Bike,
     Inventory,
     OrderLine,
+    PriceDecision,
     ProductFinish,
     ProductTranslation,
     ReturnClaim,
@@ -191,11 +192,32 @@ def set_options(
     }
 
 
-def check_code(db: Session, sku: str) -> None:
+def check_code(db: Session, sku: str, variant_id: int | None = None) -> None:
+    """The till looks for one code among the SKUs and the bar codes."""
     if db.scalar(
-        select(Variant.id).where(func.lower(Variant.sku) == sku.lower()).limit(1)
+        select(Variant.id)
+        .where(
+            Variant.id.is_distinct_from(variant_id),
+            or_(
+                func.lower(Variant.sku) == sku.lower(),
+                func.lower(Variant.barcode) == sku.lower(),
+            ),
+        )
+        .limit(1)
     ):
         raise conflict("sku_taken")
+
+
+def rename_in_decisions(db: Session, product_id: int, old: str, new: str) -> None:
+    """Else the new code would forget its regular price and be reduced past the limit."""
+    for decision in db.scalars(
+        select(PriceDecision).where(
+            PriceDecision.product_id == product_id, PriceDecision.prices.has_key(old)
+        )
+    ):
+        decision.prices = {
+            new if sku == old else sku: price for sku, price in decision.prices.items()
+        }
 
 
 def flush_sku(db: Session) -> None:
@@ -355,7 +377,9 @@ def edit_sku(
         if fixed:
             raise conflict("sku_fixed", reason=fixed)
         if wanted[0].lower() != row.sku.lower():
-            check_code(db, wanted[0])
+            check_code(db, wanted[0], row.id)
+        if wanted[0] != row.sku:
+            rename_in_decisions(db, product.id, row.sku, wanted[0])
         row.sku = wanted[0]
         set_options(db, product, row, *wanted[1:])
     if data.price_vnd is not None:
