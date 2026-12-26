@@ -62,6 +62,7 @@ from tori.models import (
     DeliveryLocality,
     GuestSession,
     KnowledgeAnswer,
+    KnowledgeGap,
     KnowledgeText,
     LoginLimit,
     Product,
@@ -85,6 +86,7 @@ def fresh_minute(checkout_data: Data) -> None:
     """The tests share one address, so each starts with no requests counted."""
     with Session(database_engine()) as db, db.begin():
         db.execute(delete(LoginLimit))
+        db.execute(delete(KnowledgeGap))
         db.execute(delete(AssistantAddressKey))
 
 
@@ -516,6 +518,10 @@ def test_without_a_model_the_closest_answer_is_shown(
     form = {"locale": "vi", "style": "city", "size": "M", "budget_vnd": 99_000_000}
     events = ask(client, "mua rồi có trả lại được không", filters=form)
     assert of(events, "text") == ["Bạn trả được trong 9 ngày."]
+    ask(client, "coi giùm con ngựa sắt gập đôi", filters=form)
+    with Session(database_engine()) as db:
+        (kept,) = db.scalars(select(KnowledgeGap.question))
+    assert kept == "coi giùm con ngựa sắt gập đôi"
 
 
 def test_without_a_model_haggling_brings_no_unrelated_bikes(

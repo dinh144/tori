@@ -43,6 +43,7 @@ from tori.models import (
     GuestSession,
     HandoverEvent,
     Identity,
+    KnowledgeGap,
     MailProof,
     Order,
     OrderAccessGrant,
@@ -755,6 +756,7 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     db.execute(
         delete(AssistantDailyTurn).where(AssistantDailyTurn.principal == user.id)
     )
+    db.execute(delete(KnowledgeGap).where(KnowledgeGap.user_id == user.id))
     db.execute(delete(Identity).where(Identity.user_id == user.id))
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
     # A guest's chat outlives its session for as long as an order or a visit names it.
@@ -769,6 +771,7 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
         .values(conversation=func.gen_random_uuid())
     )
     db.execute(delete(AssistantExchange).where(AssistantExchange.guest_id.in_(guests)))
+    db.execute(delete(KnowledgeGap).where(KnowledgeGap.guest_id.in_(guests)))
 
     # What it says about the goods stays public, without the name.
     db.execute(

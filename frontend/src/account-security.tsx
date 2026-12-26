@@ -129,7 +129,7 @@ function DataSection({ locale }: { locale: Locale }) {
   const { busy, run, message } = useAction(locale);
   return <section aria-labelledby="data-title">
     <h2 id="data-title">{vi ? "Tải dữ liệu của tôi" : "Download my data"}</h2>
-    <p>{vi ? "Một tệp JSON gồm hồ sơ, địa chỉ, đơn hàng, lịch hẹn, đánh giá, tin nhắn hỗ trợ, điểm thưởng, cấu hình xe đã lưu và phiếu bầu. Tệp được tạo khi bạn bấm và chúng tôi không giữ bản sao." : "One JSON file with your profile, addresses, orders, bookings, reviews, support messages, reward points, saved setups, and votes. It is made when you ask, and we keep no copy."}</p>
+    <p>{vi ? "Một tệp JSON gồm hồ sơ, địa chỉ, đơn hàng, lịch hẹn, đánh giá, tin nhắn hỗ trợ, điểm thưởng, cấu hình xe đã lưu, phiếu bầu và các câu trợ lý trả lời chưa tốt mà cửa hàng còn giữ. Tệp được tạo khi bạn bấm và chúng tôi không giữ bản sao." : "One JSON file with your profile, addresses, orders, bookings, reviews, support messages, reward points, saved setups, votes, and the questions the assistant did not answer well that the shop still keeps. It is made when you ask, and we keep no copy."}</p>
     {message}
     <Button disabled={busy} onClick={() => void run(async () => {
       await download();

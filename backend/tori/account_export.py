@@ -30,6 +30,7 @@ from tori.fulfilment import counter_sale, trade_in_refusal
 from tori.models import (
     Appointment,
     Assessment,
+    AssistantTurn,
     BankTransfer,
     Booking,
     Checkout,
@@ -37,6 +38,7 @@ from tori.models import (
     DeliveryTrip,
     FrameSerial,
     Identity,
+    KnowledgeGap,
     LaunchItem,
     LaunchVote,
     MailProof,
@@ -565,6 +567,19 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             .join(LaunchVote)
             .where(LaunchVote.user_id == user.id)
             .order_by(LaunchVote.created_at, LaunchItem.id),
+        ),
+        # What the assistant could not answer well, as the shop sees it.
+        "assistant_questions": records(
+            db,
+            select(
+                AssistantTurn.at.label("asked_at"),
+                KnowledgeGap.question,
+                KnowledgeGap.before.label("question_before"),
+                KnowledgeGap.answer,
+            )
+            .join(AssistantTurn, AssistantTurn.id == KnowledgeGap.turn_id)
+            .where(KnowledgeGap.user_id == user.id)
+            .order_by(AssistantTurn.at, KnowledgeGap.id),
         ),
     }
 

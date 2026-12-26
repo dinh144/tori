@@ -25,8 +25,9 @@ from tori.after_sale import router as after_sale_router
 from tori.aftercare import router as aftercare_router
 from tori.assistant import router as assistant_router
 from tori.assistant_ai import router as assistant_ai_router
-from tori.assistant_budget import drop_past_days
+from tori.assistant_budget import drop_past_days, forget_old_turns
 from tori.assistant_budget import router as assistant_budget_router
+from tori.assistant_desk import router as assistant_desk_router
 from tori.assistant_questions import router as assistant_questions_router
 from tori.auth import router as auth_router
 from tori.bench import router as bench_router
@@ -94,6 +95,7 @@ async def sweep() -> None:
             expire_exchanges,
             drop_left_photos,
             drop_past_days,
+            forget_old_turns,
         ):
             try:
                 await asyncio.to_thread(job, database_engine())
@@ -166,6 +168,7 @@ app.include_router(revenue_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")
 app.include_router(assistant_ai_router, prefix="/api")
 app.include_router(assistant_budget_router, prefix="/api")
+app.include_router(assistant_desk_router, prefix="/api")
 app.include_router(assistant_questions_router, prefix="/api")
 app.include_router(support_router, prefix="/api")
 app.include_router(reviews_router, prefix="/api")
