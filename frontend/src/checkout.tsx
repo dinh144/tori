@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { formatPrice, getCart, ShopApiError, shopRequest } from "./api";
-import type { Cart, Currency, Locale } from "./api";
+import type { Cart, CartLine, Currency, Locale } from "./api";
 import { CashChoice, cashErrorKey, cashReason, type CashMethod } from "./cash-choice";
 import { SignInToBuy, type PaymentMethods } from "./sign-in-to-buy";
 import { aboveCardLimit, cartProblems, depositInstead, MisfitNote, PickupOnly, pickupOnlyNames, staffCart, useCart, useMisfits } from "./cart";
@@ -99,7 +99,7 @@ const messages = {
     name: "Họ và tên", email: "Email", phone: "Điện thoại", method: "Cách nhận hàng", pickup: "Nhận tại cửa hàng", delivery: "Giao hàng", choose: "Chọn một mục", store: "Cửa hàng", province: "Tỉnh hoặc thành phố", ward: "Phường, xã hoặc đặc khu", placeSearch: "Gõ để tìm", noPlace: "Không tìm thấy", address: "Số nhà, tên đường", promos: "Có mã giảm giá?", code: "Mã giảm giá", addCode: "Thêm mã", removeCode: "Xóa mã", codeLimit: "Dùng được tối đa 3 mã.",
     fix: { name: "Hãy nhập họ và tên.", email: "Hãy nhập đúng email, ví dụ ten@example.com.", phone: "Hãy nhập đúng một số điện thoại, ví dụ 0901234567. Số nước ngoài bắt đầu bằng dấu +.", store: "Hãy chọn cửa hàng.", slot: "Hãy chọn giờ nhận hàng.", province: "Hãy chọn tỉnh hoặc thành phố trong danh sách.", ward: "Hãy chọn phường, xã hoặc đặc khu trong danh sách.", address: "Hãy nhập số nhà và tên đường.", code: "Mã này không dùng được hoặc đã có trong danh sách.", points: "Hãy nhập số điểm trong mức được dùng cho đơn này, hoặc để trống.", tradeIn: "Hãy chọn lại khoản thu cũ hoặc không dùng." }, slots: "Giờ nhận hàng", noSlots: "Chưa có giờ nhận hàng phù hợp. Hãy chọn cửa hàng khác hoặc giao hàng.",
     transfer: (minimum: number, maximum: number) => `Chuyển hàng trong ${minimum}–${maximum} ngày. Chọn giờ nhận sau khi cửa hàng báo hàng đã đến.`,
-    loading: "Đang tải…", retry: "Thử lại", error: "Không thể hoàn tất yêu cầu. Hãy thử lại.", cartError: "Không thể tải giỏ hàng.", changed: "Giỏ hàng hoặc báo giá đã thay đổi. Hãy kiểm tra lại cách nhận hàng.", unavailable: "Lựa chọn này không còn hàng hoặc không còn chỗ. Hãy chọn lại.", rate: "Chưa có tỷ giá USD. Hãy chuyển sang Tiếng Việt · VND để tiếp tục.", stale: "Đang dùng tỷ giá gần nhất có sẵn.", deliveryError: "Không thể giao các sản phẩm này đến khu vực đã chọn. Hãy thử nhận tại cửa hàng.", discountError: "Không thể áp dụng các mã giảm giá đã nhập.", cardUnavailable: "Thanh toán bằng thẻ hiện chưa sẵn sàng. Đơn chưa được đặt và hàng chưa được giữ. Hãy thử lại sau.",
+    loading: "Đang tải…", retry: "Thử lại", error: "Không thể hoàn tất yêu cầu. Hãy thử lại.", cartError: "Không thể tải giỏ hàng.", changed: "Giỏ hàng hoặc báo giá đã thay đổi. Hãy kiểm tra lại cách nhận hàng.", priceMoved: "Giá đã thay đổi.", notPlaced: "Đơn chưa được đặt. Hãy kiểm tra lại đơn trước khi đặt.", moved: (name: string, old: string, now: string) => `${name}: giá cũ ${old}, giá mới ${now}.`, unavailable: "Lựa chọn này không còn hàng hoặc không còn chỗ. Hãy chọn lại.", rate: "Chưa có tỷ giá USD. Hãy chuyển sang Tiếng Việt · VND để tiếp tục.", stale: "Đang dùng tỷ giá gần nhất có sẵn.", deliveryError: "Không thể giao các sản phẩm này đến khu vực đã chọn. Hãy thử nhận tại cửa hàng.", discountError: "Không thể áp dụng các mã giảm giá đã nhập.", cardUnavailable: "Thanh toán bằng thẻ hiện chưa sẵn sàng. Đơn chưa được đặt và hàng chưa được giữ. Hãy thử lại sau.",
     discount: "Giảm giá", fee: "Phí giao hàng", total: "Tổng thanh toán", expiry: "Báo giá có hiệu lực đến", reserved: "Hàng và lịch được giữ trong 30 phút khi bắt đầu thanh toán. Nếu xác nhận đến muộn, đơn chỉ được giữ khi vẫn còn hàng và chỗ; nếu không, khoản thanh toán được hoàn lại toàn bộ.", reservedVisit: "Nếu lịch xưởng trong đơn bắt đầu trong 30 phút đó, hàng và lịch chỉ được giữ đến giờ hẹn.", missedDelivery: "Mỗi kiện được giao tối đa 2 lần. Nếu không gặp bạn cả 2 lần hoặc bạn từ chối nhận, kiện về cửa hàng. Khi hàng về, số tiền bạn đã trả cho các món trong kiện được hoàn vào thẻ, còn phí giao hàng không được hoàn.", pay: "Tiếp tục thanh toán bằng thẻ", free: "Đặt đơn không cần thanh toán", errors: "Hãy kiểm tra lại các thông tin đã nhập.", consent: "Tôi đã đọc và đồng ý với điều kiện trả hàng đối với phụ kiện đã lắp.", noShow: "Phí vắng hẹn", promised: "Dự kiến giao", sentFrom: "gửi từ cửa hàng", workshopOnly: "Đơn này chỉ gồm dịch vụ xưởng.", kept: "Đơn hàng đã được xác nhận", pending: "Đơn hàng đang chờ xác nhận", reference: "Mã đơn hàng", unresolved: "Chưa xác nhận đã thanh toán. Không thanh toán lại cho cùng đơn hàng.",
   },
   en: {
@@ -117,7 +117,7 @@ const messages = {
     name: "Full name", email: "Email", phone: "Phone", method: "Fulfilment method", pickup: "Store pickup", delivery: "Delivery", choose: "Choose an option", store: "Store", province: "Province or city", ward: "Ward, commune or special zone", placeSearch: "Type to search", noPlace: "No match", address: "House number and street", promos: "Have a discount code?", code: "Discount code", addCode: "Add code", removeCode: "Remove code", codeLimit: "You can use up to 3 codes.",
     fix: { name: "Enter your full name.", email: "Enter a valid email, for example name@example.com.", phone: "Enter exactly one phone number, for example 0901234567. Start a number from abroad with +.", store: "Choose a store.", slot: "Choose a pickup time.", province: "Choose a province or city from the list.", ward: "Choose a ward, commune or special zone from the list.", address: "Enter your house number and street.", code: "This code cannot be used or is already in the list.", points: "Enter points within the limits for this order, or leave this empty.", tradeIn: "Choose the trade-in credit again, or do not use it." }, slots: "Pickup time", noSlots: "No eligible pickup times. Choose another store or try delivery.",
     transfer: (minimum: number, maximum: number) => `Transfer takes ${minimum}–${maximum} days. Choose a pickup time once the store confirms arrival.`,
-    loading: "Loading…", retry: "Try again", error: "Could not complete your request. Try again.", cartError: "Could not load your cart.", changed: "Your cart or quote changed. Review fulfilment again.", unavailable: "Stock or appointments are no longer available for this selection. Choose again.", rate: "USD pricing is unavailable. Switch to Tiếng Việt · VND to continue.", stale: "Using the last available exchange rate.", deliveryError: "These items cannot ship to the selected area. Try store pickup.", discountError: "The entered discount codes cannot be applied.", cardUnavailable: "Card payment is not available right now. No order was placed and nothing is held. Try again later.",
+    loading: "Loading…", retry: "Try again", error: "Could not complete your request. Try again.", cartError: "Could not load your cart.", changed: "Your cart or quote changed. Review fulfilment again.", priceMoved: "The price changed.", notPlaced: "No order was placed. Review your order again before you place it.", moved: (name: string, old: string, now: string) => `${name}: old price ${old}, new price ${now}.`, unavailable: "Stock or appointments are no longer available for this selection. Choose again.", rate: "USD pricing is unavailable. Switch to Tiếng Việt · VND to continue.", stale: "Using the last available exchange rate.", deliveryError: "These items cannot ship to the selected area. Try store pickup.", discountError: "The entered discount codes cannot be applied.", cardUnavailable: "Card payment is not available right now. No order was placed and nothing is held. Try again later.",
     discount: "Discount", fee: "Delivery fee", total: "Total", expiry: "Quote valid until", reserved: "Stock and appointments are held for 30 minutes when payment starts. A late confirmation keeps the order only if stock and appointments are still available; otherwise, the whole payment is refunded.", reservedVisit: "If the workshop visit in this order starts within those 30 minutes, stock and appointments are held only until it starts.", missedDelivery: "Each shipment gets at most 2 delivery attempts. If we miss you both times, or you refuse it, it goes back to the store. Once it is back, what you paid for its items is refunded to your card, but the delivery fee is not.", pay: "Continue to card payment", free: "Place order without payment", errors: "Check the details you entered.", consent: "I have read and agree to the fitted-accessory return terms.", noShow: "No-show fee", promised: "Estimated delivery", sentFrom: "sent from the store in", workshopOnly: "This order contains workshop services only.", kept: "Order confirmed", pending: "Order awaiting confirmation", reference: "Order ID", unresolved: "Payment is not confirmed. Do not repay the same order.",
   },
 };
@@ -230,6 +230,8 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   const [cashAsked, setCashAsked] = useState(0);
   // The server takes no cards: the card button is left out.
   const [cardOff, setCardOff] = useState(false);
+  // The cart that the refused order was reviewed with: its prices are the old ones.
+  const [reviewed, setReviewed] = useState<Cart>();
   const pending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const page = useRef<HTMLElement>(null);
@@ -380,6 +382,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
       clearDraft();
       void navigate(orderPath(caught.order), { replace: true });
     } else if (changedErrors.includes(code)) {
+      setReviewed(cart);
       clearOffer();
       requestKey.current = undefined;
       goTo(1);
@@ -593,6 +596,13 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   </div>;
   const failedLine = cart?.lines.find((line) => line.sku === error?.sku);
   const failedName = failedLine && ((locale === "vi" ? failedLine.name_vi : failedLine.name_en) ?? failedLine.sku);
+  const unitPrice = (line: CartLine) => locale === "en" && line.unit_usd_minor !== null ? formatPrice(line.unit_usd_minor, locale, "USD") : line.unit_vnd !== null && formatPrice(line.unit_vnd, locale, "VND");
+  const moved = error?.code === "changed" && liveCart ? liveCart.lines.flatMap((line) => {
+    const before = reviewed?.lines.find((item) => item.sku === line.sku && item.bike_unit_id === line.bike_unit_id);
+    const old = before && before.unit_vnd !== line.unit_vnd && unitPrice(before);
+    const now = unitPrice(line);
+    return old && now ? [text.moved((locale === "vi" ? line.name_vi : line.name_en) ?? line.sku, old, now)] : [];
+  }) : [];
   const money = (amount: number) => formatPrice(amount, locale, quote?.currency ?? "VND");
   return <section className="checkout-page" ref={page}>
     {!requestKey.current && <Link to="/cart">← {text.cart}</Link>}
@@ -600,7 +610,7 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
     <StepList steps={text.steps} current={step} done={locale === "vi" ? "đã xong" : "done"} />
     <h2 tabIndex={-1} ref={heading}>{text.steps[step]}</h2>
     {problems.length ? <p role="alert">{problems.join(" ")} {text.fixCart}</p>
-      : error?.step === step && <p role="alert">{failedName && `${failedName}: `}{error.code === "cash" ? cashReason(error.cash ?? "", locale) : text[error.code]}{error.limit && `: ${error.limit.currency ? formatPrice(error.limit.value, locale, error.limit.currency) : error.limit.value}.`}
+      : error?.step === step && <p role="alert">{failedName && `${failedName}: `}{error.code === "cash" ? cashReason(error.cash ?? "", locale) : moved.length ? [text.priceMoved, ...moved, text.notPlaced].join(" ") : text[error.code]}{error.limit && `: ${error.limit.currency ? formatPrice(error.limit.value, locale, error.limit.currency) : error.limit.value}.`}
         {error.code === "aboveMaximum" && error.limit?.currency === "VND" && ` ${depositInstead(locale)}`}</p>}
     {step < 2 && pickupOnly.length > 0 && <PickupOnly locale={locale} names={pickupOnly} />}
     {!cart ? <p role="status">{notice ? text.cartError : text.loading}</p> : !cart.lines.length && !cart.services.length ? <p>{text.empty}</p> : <>
