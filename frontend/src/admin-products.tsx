@@ -262,7 +262,7 @@ function SkuEdit({ locale, path, row, onSaved, close }: { locale: Locale; path: 
         <WaitButton type="submit" busy={busy}>{vi ? "Lưu" : "Save"}</WaitButton>
         <Button type="button" variant="outline" onClick={close}>{vi ? "Hủy" : "Cancel"}</Button>
       </div>
-      {problem && <p role="alert">{problem}</p>}
+      {problem && <p role="alert" className="mt-3!">{problem}</p>}
     </fieldset>
     <AlertDialog open={!!asking} onOpenChange={(open) => { if (!open) setAsking(undefined); }}>
       <AlertDialogContent>
