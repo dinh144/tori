@@ -146,6 +146,24 @@ def place(buyer: TestClient, shop: Shop, mark: str, method: str | None) -> UUID:
     return UUID(placed.json()["order_id"])
 
 
+def ask_as_guest(db: Session, guest_id: UUID, mark: str) -> None:
+    """A question that the assistant did not answer well, kept for the shop."""
+    turn = AssistantTurn(
+        id=uuid4(), mode="fallback", tools=[], stops=[], milliseconds=1, nanodollars=0
+    )
+    db.add(turn)
+    db.flush()
+    db.add(
+        KnowledgeGap(
+            turn_id=turn.id,
+            guest_id=guest_id,
+            question=f"Do you wrap gifts for {mark}?",
+            answer="Tori has not published that.",
+            reason="unknown",
+        )
+    )
+
+
 def customer_life(shop: Shop) -> Person:
     mark = f"pii-{uuid4().hex[:24]}"
     buyer = visitor(uuid4().hex)

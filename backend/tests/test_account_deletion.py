@@ -1050,6 +1050,7 @@ def test_a_claimed_guest_order_goes_with_the_account(shop: Shop) -> None:
                     product_ids=[],
                 )
             )
+            test_account_data.ask_as_guest(db, guest_id, words)
         thread = SupportThread(order_id=order_id, first_id=uuid4())
         db.add(thread)
         db.flush()
@@ -1063,14 +1064,14 @@ def test_a_claimed_guest_order_goes_with_the_account(shop: Shop) -> None:
                 body=f"I am {mark}",
             )
         )
-    tables = {"assistant_exchanges", "mail_proofs", "support_messages", "quotes"}
-    assert tables <= traces(mark)
+    chat = {"assistant_exchanges", "knowledge_gaps"}
+    assert chat | {"mail_proofs", "support_messages", "quotes"} <= traces(mark)
     requested(client)
     [row] = [row for row in shop.admin.get(desk_url).json() if row["email"] == email]
     done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
     assert done.status_code == 204, done.text
     assert traces(mark) == traces(email) == set()
-    assert traces(kept) == {"assistant_exchanges"}
+    assert traces(kept) == chat
 
 
 @accessory
@@ -1203,14 +1204,17 @@ def test_a_guest_visit_under_the_proven_address_goes_with_the_account(
             )
             for visit, mark in zip(visits, marks, strict=True)
         )
+        for visit_id, mark in zip(visits, marks, strict=True):
+            guest_id = db.get_one(Assessment, visit_id).principal
+            test_account_data.ask_as_guest(db, guest_id, mark)
     done = shop.admin.post(f"{desk_url}/{row['id']}/confirm")
     assert done.status_code == 204, done.text
     with Session(database_engine()) as db:
         mine, theirs, _ = (db.get_one(Assessment, visit) for visit in visits)
         assert mine.request_data["contact"] is None
         assert theirs.request_data["contact"] == other
-    chats = [traces(mark) for mark in marks]
-    assert chats == [set(), {"assistant_exchanges"}, {"assistant_exchanges"}]
+    chat = {"assistant_exchanges", "knowledge_gaps"}
+    assert [traces(mark) for mark in marks] == [set(), chat, chat]
 
     # Only a proven address links a guest visit to a person.
     requested(stranger)

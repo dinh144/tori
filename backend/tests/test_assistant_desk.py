@@ -81,6 +81,26 @@ def test_only_an_administrator_reads_and_teaches(checkout_data: Data) -> None:
     assert refused.status_code == 401
 
 
+def test_a_clerk_neither_reads_nor_teaches(checkout_data: Data) -> None:
+    client, _, stores = checkout_data
+    staff_login(client, stores[0])
+    base = "/api/admin/knowledge"
+    gap = keep("có gói quà không")
+    lesson = {"answer": "gift", "question": "gói quà được không"}
+    for sent in (
+        client.get(f"{base}/gaps"),
+        client.post(f"{base}/gaps", headers=headers, json={"dismiss": [gap]}),
+        client.post(f"{base}/gaps/{gap}", headers=headers, json=lesson),
+        client.get(f"{base}/answers"),
+        client.get(f"{base}/answers/gift"),
+        client.put(f"{base}/answers/gift", headers=headers, json=answer()),
+    ):
+        assert sent.status_code == 403, sent.request.url
+    with Session(database_engine()) as db:
+        assert not db.get_one(KnowledgeGap, gap).resolved
+        assert db.get(KnowledgeAnswer, "gift") is None
+
+
 @pytest.mark.parametrize(
     ("said", "reason"),
     [
