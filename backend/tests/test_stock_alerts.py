@@ -1,11 +1,13 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 import test_checkout
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 from test_account_deletion import traces
 from test_cash import sign_in
@@ -627,3 +629,22 @@ def test_a_deletion_by_the_release_before_ends_the_request(
     assert open_alerts() == 0
     stock(sku, 1)
     assert run_worker() == []
+
+
+def test_a_rollback_keeps_only_confirmed_requests(checkout_data: Shop) -> None:
+    _, sku, _ = checkout_data
+    sure, unsure = f"{uuid4().hex}@example.test", f"{uuid4().hex}@example.test"
+    ask_as_guest(visitor(), sku, sure)
+    assert confirm(link_token(run_worker())) == 200
+    ask_as_guest(visitor(), sku, unsure)
+    script = (Path(__file__).parents[2] / "deploy.sh").read_text()
+    question = re.search(r'^ +f_stock_alerts .*\n +"(.+)"$', script, re.MULTILINE)
+    assert question is not None
+    with Session(database_engine()) as db, db.begin():
+        assert db.scalar(text(question[1])) is False
+    assert traces(unsure) == set()
+    assert (open_alerts(), proofs()) == (1, 1)
+    # The mail of the ended request opens nothing, for the older worker as well.
+    assert run_worker() == []
+    stock(sku, 1)
+    assert [message.recipient for message in run_worker()] == [sure]

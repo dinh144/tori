@@ -100,7 +100,9 @@ if [[ $1 == --rollback ]]; then
     # without the rest of the price, and could not book a deposit that is still unpaid:
     # the customer would be charged without an order or a refund. One from before
     # warranty photos would delete them after a day, as photos never sent. One from
-    # before back-in-stock emails would stop all mail on an unsent confirmation.
+    # before back-in-stock emails would stop all mail on an unsent confirmation: requests
+    # nobody confirmed end here, because waiting for a worker that cannot send would block
+    # the rollback. Keep this one last, so that a refusal above it deletes nothing.
     guards=(
         f_return_exchange 'size exchanges' \
         "SELECT EXISTS (SELECT FROM return_claims WHERE exchange_lot IS NOT NULL OR status = 'exchanged')"
@@ -113,7 +115,7 @@ if [[ $1 == --rollback ]]; then
         f_warranty_photos 'warranty photos' \
         "SELECT EXISTS (SELECT FROM return_photos WHERE warranty_id IS NOT NULL)"
         f_stock_alerts 'unsent back-in-stock confirmations' \
-        "SELECT EXISTS (SELECT FROM outbox_jobs JOIN mail_proofs ON payload->>'proof_id' = mail_proofs.id::text WHERE kind = 'send_mail_proof' AND status IN ('pending', 'leased') AND purpose = 'stock_alert' AND used_at IS NULL AND expires_at > clock_timestamp())"
+        "WITH ended AS (DELETE FROM mail_proofs WHERE purpose = 'stock_alert' AND used_at IS NULL) SELECT false"
     )
     for (( i = 0; i < ${#guards[@]}; i += 3 )); do
         marker=backend/migrations/versions/${guards[i]}.py

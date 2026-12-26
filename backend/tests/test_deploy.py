@@ -116,29 +116,32 @@ def test_the_deploy_entry_works_in_a_fresh_clone(
     assert (server / "new").exists()
 
 
-@pytest.mark.parametrize("waiting", ["t", "f"])
-def test_no_rollback_while_the_older_worker_would_stop_on_a_stock_mail(
-    script: Script, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, waiting: str
+@pytest.mark.parametrize("refused", [False, True])
+def test_a_rollback_ends_the_unconfirmed_stock_requests(
+    script: Script, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refused: bool
 ) -> None:
     active = tmp_path / "state" / "active"
     active.write_text("new\nold\n")
     migrations = tmp_path / "state/releases/new/backend/migrations/versions"
     (migrations / "f_stock_alerts.py").touch()
+    if refused:
+        (migrations / "f_warranty_photos.py").touch()
     docker = tmp_path / "bin" / "docker"
     docker.write_text(
         docker.read_text()
-        + 'case "$*" in *psql*) cat >> "$CALLS"; echo "$WAITING";; esac\n'
+        + 'case "$*" in *psql*) cat >> "$CALLS"; echo "$FOUND";; esac\n'
     )
-    monkeypatch.setenv("WAITING", waiting)
+    monkeypatch.setenv("FOUND", "t" if refused else "f")
     done = script(root / "rollback.sh")
     calls = (tmp_path / "calls").read_text()
-    assert "purpose = 'stock_alert'" in calls
-    # Asked only once nothing can write a new one.
-    assert calls.index("stop api mail-worker") < calls.index("stock_alert")
-    if waiting == "t":
+    if refused:
+        # The release goes on running, so its open links must still work.
         assert done.returncode == 1
         assert "Not rolled back" in done.stderr
+        assert "DELETE" not in calls
         assert active.read_text() == "new\nold\n"
     else:
         assert done.returncode == 0, done.stderr
+        # Only once nothing can write a new one.
+        assert calls.index("stop api mail-worker") < calls.index("DELETE FROM")
         assert active.read_text() == "old\nnew\n"
