@@ -25,6 +25,8 @@ export interface BikeCard {
   sizes: string[];
   usd_rate: UsdRate | null;
   available: number;
+  /** How well a search found it, 0 is best; null without a search. */
+  search_rank?: number | null;
 }
 
 export type GearKind = "accessory" | "helmet" | "part" | "tool" | "wear" | "electronics";
@@ -124,8 +126,8 @@ export const getGear = (kind: GearKind, locale: Locale, signal: AbortSignal, fil
   allCards<GearCard>("/products", locale, signal, { ...filters, kind });
 
 /** Every product of every kind, page by page. */
-export async function getProducts(locale: Locale, signal: AbortSignal) {
-  return allCards<ProductCard>("/products", locale, signal);
+export async function getProducts(locale: Locale, signal: AbortSignal, filters?: Record<string, string>) {
+  return allCards<ProductCard>("/products", locale, signal, filters);
 }
 
 export const getGearDetail = (slug: string, locale: Locale, signal: AbortSignal) =>

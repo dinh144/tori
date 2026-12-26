@@ -134,7 +134,9 @@
       "max_price_vnd": false,
       "min_price_vnd": false,
       "offset": false,
+      "q": false,
       "size": false,
+      "sort": false,
       "store": false
     },
     "/api/bikes/{slug}": {
@@ -168,7 +170,9 @@
       "max_price_vnd": false,
       "min_price_vnd": false,
       "offset": false,
+      "q": false,
       "size": false,
+      "sort": false,
       "store": false
     },
     "/api/products/{slug}": {
@@ -387,6 +391,16 @@
         "revision": {
           "type": "integer"
         },
+        "search_rank": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "sizes": {
           "items": {
             "type": "string"
@@ -422,7 +436,8 @@
         "price_converted",
         "sizes",
         "usd_rate",
-        "available"
+        "available",
+        "search_rank"
       ],
       "type": "object"
     },
