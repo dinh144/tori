@@ -27,11 +27,11 @@ export const privacyText = {
       ["Thời gian giữ", [
         "Phiên đăng nhập hết hạn sau 7 ngày. Khi phiên kết thúc và bị xóa, câu hỏi cho trợ lý trong phiên đó cũng bị xóa.",
         "Đơn hàng, lịch hẹn, đánh giá và tin nhắn hỗ trợ chưa có hạn xóa. Mục dưới cho biết phần nào mất và phần nào ở lại khi bạn xóa tài khoản.",
-        "Máy chủ giữ 7 bản sao lưu mới nhất. Dữ liệu đã xóa còn trong các bản cũ đến khi chúng bị thay.",
+        "Máy chủ giữ 7 bản sao lưu mới nhất và bản cuối cùng của mỗi ngày trong 7 ngày gần nhất có sao lưu. Dữ liệu đã xóa còn trong các bản cũ đến khi chúng bị thay.",
       ]],
       ["Khi bạn xóa tài khoản", [
         "Bạn gửi yêu cầu, quản trị viên xác nhận. Bạn cần đăng nhập trong 15 phút gần đây mới gửi được yêu cầu. Bạn có thể rút yêu cầu trước khi được xác nhận.",
-        "Chúng tôi chưa xác nhận khi còn đơn hàng, yêu cầu trả hàng, yêu cầu bảo hành hoặc hoàn tiền chưa xong, có lịch hẹn hoặc xe ở xưởng, hoặc điểm thưởng đang chờ.",
+        "Chúng tôi chưa xác nhận khi còn đơn hàng, yêu cầu trả hàng, yêu cầu bảo hành hoặc hoàn tiền chưa xong, có lịch hẹn hoặc xe ở xưởng, điểm thưởng đang chờ, hoặc có khoản thu cũ của chiếc xe cửa hàng đã nhận quay lại sau khi bạn gửi yêu cầu.",
         "Bị xóa: email, mật khẩu, họ tên, số điện thoại, địa chỉ, liên kết Google và Facebook, thiết bị đăng nhập, giỏ hàng, cấu hình xe, tin nhắn hỗ trợ, ảnh trả hàng, mô tả và ảnh xe cũ, nội dung và ảnh của yêu cầu bảo hành và thư chưa gửi.",
         "Được giữ nhưng không còn tên: đơn hàng, thanh toán, hoàn tiền, lịch hẹn, các bước bảo hành, số khung xe, khoản thu cũ, sổ điểm và phiếu bầu. Chúng tôi cần các mục này để đối soát và để kết quả bầu không đổi. Lý do và ghi chú nhân viên viết khi xử lý bị xóa. Mã tham chiếu thanh toán do nhân viên nhập được giữ nguyên để tra lại khoản tiền. Mô tả việc sửa xe và vị trí lắp phụ tùng cũng được giữ nguyên; nhân viên được nhắc không ghi tên hay số điện thoại vào đó. Điểm còn lại không dùng được nữa.",
         "Tên hiển thị của đánh giá bị xóa cùng tài khoản, còn nội dung và số sao vẫn hiển thị. Nếu không muốn giữ nội dung đó, hãy tự xóa đánh giá trước ở trang sản phẩm.",
@@ -64,11 +64,11 @@ export const privacyText = {
       ["How long we keep it", [
         "A sign-in ends after 7 days. When it is ended and removed, the questions you asked the assistant in it go too.",
         "Orders, bookings, reviews and support messages have no end date. The next section says what goes and what stays when you delete your account.",
-        "The server keeps the 7 newest backups. Deleted data stays in older ones until they are replaced.",
+        "The server keeps the 7 newest backups and the last one of each of the 7 newest days with a backup. Deleted data stays in older ones until they are replaced.",
       ]],
       ["When you delete your account", [
         "You send a request and an administrator confirms it. Sending it needs a sign-in from the last 15 minutes. You can withdraw it until then.",
-        "We do not confirm while an order, a return, a warranty claim or a refund is open, a visit is booked or your bike is in the workshop, or reward points are on hold.",
+        "We do not confirm while an order, a return, a warranty claim or a refund is open, a visit is booked or your bike is in the workshop, reward points are on hold, or a trade-in credit for a bike the store already has came back after you asked.",
         "Deleted: email, password, name, phone number, addresses, Google and Facebook links, signed-in devices, cart, saved setups, support messages, return photos, the description and photos of an old bike, the text and photos of warranty requests and unsent mail.",
         "Kept without your name: orders, payments, refunds, bookings, warranty steps, frame numbers, trade-in credits, the points ledger and votes. We need these for our accounts and to keep the results of a vote. The reasons and notes staff wrote while handling a case are deleted. Payment references typed by staff stay as they are, so that money can be traced. Descriptions of repair work and of where a part was fitted stay as they are too; staff are reminded not to write a name or phone number there. Points you have left can no longer be used.",
         "The display name of a review is removed with the account; its text and stars stay visible. If you do not want the text to stay, delete the review first on the product page.",
