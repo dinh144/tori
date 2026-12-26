@@ -72,3 +72,12 @@ test("a text in the other language says so, and the sentence stays whole", () =>
     expect(parts.at(-1)).toEqual({ text: "Đếm lại" });
   }
 });
+
+test("a name without an English version is marked as Vietnamese on the English page", () => {
+  const change = { ...entry, action: "knowledge.answer", target: { vi: "Mượn xe chụp ảnh", en: "Mượn xe chụp ảnh" }, changes: { question_count: [2, 1] } };
+  const marked = (locale) => pieces(change, locale).filter(({ lang }) => lang);
+  expect(marked("en")).toEqual([{ text: "Mượn xe chụp ảnh", lang: "vi" }]);
+  expect(marked("vi")).toEqual([]);
+  expect(pieces(change, "en").map(({ text }) => text).join("")).toBe(happened(change, "en"));
+  expect(pieces({ ...change, target: { vi: "Trek Marlin 6", en: "Trek Marlin 6" } }, "en").filter(({ lang }) => lang)).toEqual([]);
+});
