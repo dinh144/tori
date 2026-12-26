@@ -276,7 +276,9 @@ def create_product(
         "product.create",
         subject_id=product.id,
         target=product_names(db, product.id),
-        changes=changed(None, product_facts(db, product)),
+        changes=changed(
+            None, {**product_facts(db, product), "brand": provenance.get("brand")}
+        ),
     )
     result = product_view(db, product, user, locale)
     db.commit()

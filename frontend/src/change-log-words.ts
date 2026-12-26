@@ -129,6 +129,7 @@ export const fields: Record<string, Field> = {
   body_vi: { words: ["nội dung tiếng Việt", "Vietnamese text"], write: quoted }, body_en: { words: ["nội dung tiếng Anh", "English text"], write: quoted },
   alt_vi: { words: ["mô tả ảnh tiếng Việt", "Vietnamese photo text"], write: quoted }, alt_en: { words: ["mô tả ảnh tiếng Anh", "English photo text"], write: quoted },
   category: { words: ["danh mục", "category"] },
+  brand: { words: ["thương hiệu", "brand"] },
   lifecycle: { words: ["trạng thái", "status"], write: words(states) },
   state: { words: ["trạng thái", "status"], write: words(states) },
   active: { words: ["trạng thái", "status"], write: inUse },

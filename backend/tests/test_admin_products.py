@@ -147,6 +147,13 @@ def test_a_brand_keeps_its_first_spelling(admin: TestClient) -> None:
         )
         assert made.status_code == 201, made.text
         assert made.json()["provenance"].get("brand") == kept
+        with Session(database_engine()) as db:
+            logged = db.scalar(
+                select(AdminAuditEvent.changes)
+                .join(Product, AdminAuditEvent.subject_id == cast(Product.id, Text))
+                .where(Product.slug == slug)
+            )
+        assert logged and logged.get("brand") == (kept and [kept])
 
 
 def test_the_address_of_the_form_is_no_product(admin: TestClient) -> None:

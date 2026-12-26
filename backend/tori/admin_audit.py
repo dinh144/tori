@@ -113,6 +113,7 @@ AuditField = Literal[
     "assessment",
     "body_en",
     "body_vi",
+    "brand",
     "cap_bps",
     "capacity",
     "category",
