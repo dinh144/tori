@@ -348,6 +348,7 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
         "profile",
         "addresses",
         "address_book",
+        "stock_alerts",
         "orders",
         "bookings",
         "reviews",

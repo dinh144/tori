@@ -9,16 +9,18 @@ from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from threading import Event
 from typing import Literal, Protocol
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import httpx
-from sqlalchemy import DateTime, Engine, cast, exists, func, or_, select
+from sqlalchemy import DateTime, Engine, cast, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from tori.address import ascii_domain, normalize_email
 from tori.auth import count_attempt, half_hour, token_hash
+from tori.availability import variants_in_stock
 from tori.models import (
     Appointment,
     Assessment,
@@ -32,10 +34,14 @@ from tori.models import (
     OrderUnit,
     OutboxJob,
     Payment,
+    Product,
+    ProductTranslation,
     RefundUnit,
     Shipment,
+    StockAlert,
     Store,
     User,
+    Variant,
 )
 from tori.rates import local_time
 
@@ -44,6 +50,7 @@ proof_lifetime = timedelta(minutes=30)
 notice_lifetime = timedelta(hours=24)
 mail_kind = "send_mail_proof"
 reminder_mail_kind = "remind_test_ride"
+stock_mail_kind = "notify_back_in_stock"
 test_ride_reminder_lead = timedelta(hours=24)
 max_mail_attempts = 5
 mail_send_deadline = 15.0
@@ -149,6 +156,17 @@ account_mail_text: dict[str, tuple[str, str]] = {
             "minutes). If you did not request this, you can safely ignore this email."
         ),
     ),
+    "stock_alert": (
+        "Xác nhận nhận tin có hàng lại / Confirm your back-in-stock email",
+        (
+            "Bạn đã nhờ Tori báo khi một sản phẩm có hàng lại. Mở liên kết bên dưới để "
+            "xác nhận email (liên kết có hiệu lực trong 30 phút). Nếu bạn không thực "
+            "hiện yêu cầu này, hãy bỏ qua email này và bạn sẽ không nhận thêm gì.\n\n"
+            "You asked Tori to tell you when a product is back in stock. Open the link "
+            "below to confirm your email (the link expires in 30 minutes). If you did "
+            "not request this, ignore this email and nothing more will be sent."
+        ),
+    ),
     "social_existing": (
         "Bạn đã có tài khoản Tori / You already have a Tori account",
         (
@@ -180,6 +198,24 @@ account_mail_text: dict[str, tuple[str, str]] = {
             "We received a request to delete your Tori account. The account stays "
             "until the shop confirms it. If this was not you, open the link below to "
             "withdraw the request and change your password."
+        ),
+    ),
+}
+stock_mail_text: dict[Locale, tuple[str, str]] = {
+    "vi": (
+        "Đã có hàng lại: {name}",
+        (
+            "{version} đã có hàng lại tại Tori. Bạn đã nhờ chúng tôi báo tin này, và đây "
+            "là email duy nhất cho lần đăng ký đó. Cửa hàng không giữ hàng cho bạn, nên "
+            "sản phẩm có thể hết trước khi bạn đặt. Mở liên kết bên dưới để xem."
+        ),
+    ),
+    "en": (
+        "Back in stock: {name}",
+        (
+            "{version} is back in stock at Tori. You asked us to tell you, and this is "
+            "the only email for that request. It is not reserved for you and may sell "
+            "out before you order. Open the link below to see it."
         ),
     ),
 }
@@ -472,6 +508,7 @@ paths = {
     "access": "/account/order-access",
     "claim": "/account/claim",
     "social_signup": "/account/social-confirm",
+    "stock_alert": "/account/stock-alert",
 }
 # What happened to an account, for an owner who did not do it, and the store's answers.
 account_notices = ("password_changed", "deletion_requested", *event_mail_text)
@@ -679,6 +716,7 @@ def queue_proof(
     *,
     user_id: UUID | None = None,
     order_id: UUID | None = None,
+    variant_id: int | None = None,
     locale: Locale | None = None,
     path: str | None = None,
 ) -> UUID:
@@ -690,6 +728,7 @@ def queue_proof(
             email=normalize_email(email),
             user_id=user_id,
             order_id=order_id,
+            variant_id=variant_id,
             expires_at=func.clock_timestamp()
             + (notice_lifetime if purpose in account_notices else proof_lifetime),
         )
@@ -912,6 +951,86 @@ def notify_account(
     queue_proof(db, purpose, user.email, locale=locale, path=path)
 
 
+def queue_stock_mail(engine: Engine) -> bool:
+    """Queue the mail of one request whose version can be bought again.
+
+    Asks the stock itself, so no way for goods to come back can be forgotten.
+    """
+    with Session(engine) as db, db.begin():
+        alert = db.scalar(
+            select(StockAlert)
+            .where(
+                ~StockAlert.queued,
+                or_(
+                    StockAlert.wait_until.is_(None),
+                    StockAlert.wait_until <= func.clock_timestamp(),
+                ),
+                StockAlert.variant_id.in_(variants_in_stock()),
+            )
+            .order_by(StockAlert.created_at, StockAlert.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if alert is None:
+            return False
+        window = half_hour()
+        if not recipient_allowed(db, alert.email, "stock_alert"):
+            alert.wait_until = window + timedelta(minutes=30)
+            return True
+        alert.queued = True
+        db.add(
+            OutboxJob(
+                operation_key=f"{stock_mail_kind}:{uuid4()}",
+                kind=stock_mail_kind,
+                payload={"alert_id": str(alert.id)},
+            )
+        )
+    return True
+
+
+def stock_message(db: Session, job: OutboxJob, origin: str) -> MailMessage | None:
+    alert = db.get(StockAlert, UUID(job.payload["alert_id"]), with_for_update=True)
+    if alert is None:
+        return None
+    found = db.execute(
+        select(Product, Variant, ProductTranslation.name)
+        .join(Variant, Variant.product_id == Product.id)
+        .join(ProductTranslation, ProductTranslation.product_id == Product.id)
+        .where(
+            Variant.id == alert.variant_id,
+            Variant.id.in_(variants_in_stock()),
+            ProductTranslation.locale == alert.locale,
+        )
+    ).one_or_none()
+    if found is None:
+        # Sold out or hidden again: the request waits for the next time.
+        alert.queued = False
+        return None
+    product, variant, name = found
+    options = ", ".join(variant.options.values())
+    subject, body = stock_mail_text["en" if alert.locale == "en" else "vi"]
+    return MailMessage(
+        alert.email,
+        stock_mail_kind,
+        origin + product_path(product, variant),
+        subject.format(name=name),
+        body.format(version=f"{name} ({options})" if options else name),
+    )
+
+
+def product_path(product: Product, variant: Variant) -> str:
+    section = "bikes" if product.kind == "bike" else "gear"
+    return f"/{section}/{quote(product.slug)}?sku={quote(variant.sku)}"
+
+
+def close_stock_alert(db: Session, job: OutboxJob) -> None:
+    """Also after a failure: that mail may have arrived, and one is all they asked for."""
+    if job.kind == stock_mail_kind and job.status in ("done", "failed"):
+        db.execute(
+            delete(StockAlert).where(StockAlert.id == UUID(job.payload["alert_id"]))
+        )
+
+
 def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
     with Session(engine) as db, db.begin():
         now = func.clock_timestamp()
@@ -919,7 +1038,13 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
             select(OutboxJob)
             .where(
                 OutboxJob.kind.in_(
-                    (mail_kind, "confirm_order", *order_mail_kinds, reminder_mail_kind)
+                    (
+                        mail_kind,
+                        "confirm_order",
+                        *order_mail_kinds,
+                        reminder_mail_kind,
+                        stock_mail_kind,
+                    )
                 ),
                 OutboxJob.next_run_at <= now,
                 or_(
@@ -927,7 +1052,12 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
                     (OutboxJob.status == "leased") & (OutboxJob.lease_until <= now),
                 ),
             )
-            .order_by(OutboxJob.next_run_at, OutboxJob.operation_key)
+            .order_by(
+                # Many can wait for one product: other mail never stands behind them.
+                OutboxJob.kind == stock_mail_kind,
+                OutboxJob.next_run_at,
+                OutboxJob.operation_key,
+            )
             .limit(1)
             .with_for_update(skip_locked=True)
         )
@@ -936,6 +1066,7 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         if job.lease_generation - uncounted_sends(job) >= max_mail_attempts:
             job.status = "failed"
             job.lease_until = None
+            close_stock_alert(db, job)
             return True
         message = prepare_message(db, job)
         if message is None:
@@ -981,6 +1112,7 @@ def record_send(
     job.lease_until = None
     if error is None or isinstance(error, MailRejected):
         job.status = "done" if error is None else "failed"
+        close_stock_alert(db, job)
         return
     now = db.scalars(select(func.clock_timestamp())).one()
     uncounted = uncounted_sends(job)
@@ -1005,12 +1137,13 @@ def record_send(
         attempts = generation - uncounted
         job.next_run_at = now + backoff(attempts - 1)
         job.status = "pending" if attempts < max_mail_attempts else "failed"
+    close_stock_alert(db, job)
 
 
 def run_mail_worker(engine: Engine, adapter: MailAdapter, stop: Event) -> None:
     while not stop.is_set():
         try:
-            delivered = deliver_mail(engine, adapter)
+            delivered = deliver_mail(engine, adapter) or queue_stock_mail(engine)
         except SQLAlchemyError as error:
             # The error text can hold mail addresses, so log only its type.
             logger.warning("Mail worker database error: %s", type(error).__name__)
@@ -1080,6 +1213,8 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         return None if text is None else MailMessage(email, job.kind, link, *text)
     if job.kind == reminder_mail_kind:
         return test_ride_reminder_message(db, job, origin)
+    if job.kind == stock_mail_kind:
+        return stock_message(db, job, origin)
     proof = db.scalar(
         select(MailProof).where(
             MailProof.id == UUID(job.payload["proof_id"]),

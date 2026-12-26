@@ -64,6 +64,7 @@ from tori.setups import router as setups_router
 from tori.size_exchange import expire_exchanges
 from tori.staff_desk import router as staff_desk_router
 from tori.staff_operations import router as staff_operations_router
+from tori.stock_alerts import router as stock_alerts_router
 from tori.support import router as support_router
 from tori.warranty import router as warranty_router
 
@@ -115,6 +116,7 @@ app.include_router(account_security_router, prefix="/api")
 app.include_router(account_export_router, prefix="/api")
 app.include_router(account_deletion_router, prefix="/api")
 app.include_router(address_book_router, prefix="/api")
+app.include_router(stock_alerts_router, prefix="/api")
 app.include_router(order_access_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(admin_catalogue_fit_router, prefix="/api")

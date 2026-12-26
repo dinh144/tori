@@ -502,6 +502,7 @@ def test_mail_worker_waits_out_database_errors(
         return outcome
 
     monkeypatch.setattr("tori.account_mail.deliver_mail", deliver)
+    monkeypatch.setattr("tori.account_mail.queue_stock_mail", lambda _: False)
     run_mail_worker(engine, MailtrapSandbox("test-token", "123"), Stop())
     assert waits == [5, 1]
     assert "OperationalError" in caplog.text
