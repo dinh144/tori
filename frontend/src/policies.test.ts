@@ -39,6 +39,8 @@ test("privacy page keeps four sections and names every external recipient in bot
   }
   expect(privacyText.vi.sections[0][1].join(" ")).toContain("Mục vừa xem");
   expect(privacyText.en.sections[0][1].join(" ")).toContain("Recently viewed");
+  expect(privacyText.vi.sections[0][1].join(" ")).toContain("Sổ địa chỉ");
+  expect(privacyText.en.sections[0][1].join(" ")).toContain("Address book");
 });
 
 test("privacy names the contact taken for a test ride, how it is counted and when it goes", () => {

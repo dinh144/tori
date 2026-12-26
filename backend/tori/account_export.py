@@ -32,6 +32,7 @@ from tori.models import (
     Assessment,
     Booking,
     Checkout,
+    CustomerAddress,
     DeliveryTrip,
     FrameSerial,
     Identity,
@@ -406,7 +407,9 @@ def address_records(db: Database, user: User) -> list[Record]:
     }
     return [
         {"locality": locality, "address": address}
-        for locality, address in sorted(found)
+        for locality, address in sorted(
+            found, key=lambda pair: (pair[0] or "", pair[1])
+        )
     ]
 
 
@@ -442,6 +445,22 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
         },
         "addresses": address_records(db, user),
+        "address_book": records(
+            db,
+            select(
+                CustomerAddress.label,
+                CustomerAddress.recipient_name,
+                CustomerAddress.phone,
+                CustomerAddress.locality,
+                CustomerAddress.ward,
+                CustomerAddress.street,
+                CustomerAddress.is_default,
+                CustomerAddress.created_at,
+                CustomerAddress.updated_at,
+            )
+            .where(CustomerAddress.user_id == user.id)
+            .order_by(CustomerAddress.created_at, CustomerAddress.id),
+        ),
         "orders": order_records(db, user),
         "bookings": booking_records(db, user),
         "reviews": records(
