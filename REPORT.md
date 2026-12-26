@@ -43,3 +43,8 @@ Each test failed before its fix and passes after. README now lists the new mails
 3. The order page is right at its limit of 339 KB of script; the next addition there will likely go over.
 4. Nobody has looked at the pages by eye; only browser tests ran.
 5. The PR is a draft, so CI starts on it when it is marked ready. No issue number was given for "Closes #".
+
+## Update, 2026-12-26: merged with the newer `main`
+`main` moved to 14b4f007 and clashed with the order page: both sides added a line at the same place. Both are kept.
+The buyer's new printed order slip therefore shows the delivery address and phone too.
+The branch tip is now bc88dd10. Full CI on it, run 51895946384, passed.
