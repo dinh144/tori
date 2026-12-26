@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 import test_checkout
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from test_cash import cash_headers, delivery_zone, sign_in
@@ -260,10 +261,8 @@ def test_the_fee_on_the_product_is_the_fee_at_checkout(
             db.execute(delete(ExchangeRate).where(ExchangeRate.source == f"fake-{sku}"))
 
 
-def compare_fees(client: TestClient, sku: str, fees: dict[str, int | str]) -> None:
-    shown = client.get(
-        "/api/delivery-estimate", params={"sku": sku, "locality": sku}
-    ).json()
+def previews(client: TestClient, sku: str) -> dict[str, Response]:
+    """The checkout's answer for one piece sent to the area, in both languages."""
     cart = client.get("/api/cart").json()
     cart = client.put(
         f"/api/cart/lines/{sku}",
@@ -274,8 +273,8 @@ def compare_fees(client: TestClient, sku: str, fees: dict[str, int | str]) -> No
             "quantity": 1,
         },
     ).json()
-    for locale, field in (("vi", "fee_vnd"), ("en", "fee_usd_minor")):
-        preview = client.post(
+    return {
+        locale: client.post(
             "/api/quotes/preview",
             headers=headers,
             json={
@@ -286,6 +285,17 @@ def compare_fees(client: TestClient, sku: str, fees: dict[str, int | str]) -> No
                 "delivery_address": "Test",
             },
         )
+        for locale in ("vi", "en")
+    }
+
+
+def compare_fees(client: TestClient, sku: str, fees: dict[str, int | str]) -> None:
+    shown = client.get(
+        "/api/delivery-estimate", params={"sku": sku, "locality": sku}
+    ).json()
+    checkouts = previews(client, sku)
+    for locale, field in (("vi", "fee_vnd"), ("en", "fee_usd_minor")):
+        preview = checkouts[locale]
         answer = preview.json()
         checkout = (
             answer["fee_minor"]
@@ -295,6 +305,34 @@ def compare_fees(client: TestClient, sku: str, fees: dict[str, int | str]) -> No
         assert (shown["refusal"] or shown[field]) == checkout == fees[locale]
     assert (shown["estimate"] is None) == isinstance(fees["vi"], str)
     assert ask(client, "no-such-sku", sku) is None
+
+
+@pytest.mark.parametrize(("age", "fee", "status"), [(3, 400, 200), (4, None, 503)])
+def test_a_rate_too_old_for_the_checkout_gives_no_fee_in_dollars(
+    checkout_data: tuple[TestClient, str, list[int]],
+    age: int,
+    fee: int | None,
+    status: int,
+) -> None:
+    client, sku, stores = checkout_data
+    delivery_zone(sku, stores[0])
+    with Session(database_engine()) as db, db.begin():
+        db.add(
+            ExchangeRate(
+                source=f"fake-{sku}",
+                effective_on=today() - timedelta(days=age),
+                vnd_per_usd=Decimal(25000),
+            )
+        )
+    try:
+        shown = client.get(
+            "/api/delivery-estimate", params={"sku": sku, "locality": sku}
+        ).json()
+        assert (shown["fee_vnd"], shown["fee_usd_minor"]) == (100_000, fee)
+        assert previews(client, sku)["en"].status_code == status
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(delete(ExchangeRate).where(ExchangeRate.source == f"fake-{sku}"))
 
 
 def place(client: TestClient, sku: str) -> tuple[UUID, dict[str, object]]:

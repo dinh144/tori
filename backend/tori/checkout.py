@@ -65,7 +65,7 @@ from tori.models import (
 )
 from tori.models import Session as LoginSession
 from tori.point_offers import CustomerOffer, fitting_offer
-from tori.rates import charge_minor, database_time, latest_rate, local_time
+from tori.rates import charge_minor, charge_rate, database_time, latest_rate, local_time
 from tori.rewards import active_rule, balance, earned_points, reward_value
 from tori.trade_in_credit import usable_trade_in
 from tori.workshop import (
@@ -1160,10 +1160,8 @@ def band_for(
 def quote_rate(db: Database, locale: str, now: datetime) -> ExchangeRate | None:
     if locale == "vi":
         return None
-    today = now.astimezone(local_time).date()
-    rate = latest_rate(db, today)
-    # Refreshed daily (rates.refresh_daily): refuse after 3 missed days, not charge.
-    if rate is None or rate.effective_on < today - timedelta(days=3):
+    rate = charge_rate(db, now.astimezone(local_time).date())
+    if rate is None:
         raise HTTPException(
             503,
             detail={"code": "exchange_rate_unavailable"},

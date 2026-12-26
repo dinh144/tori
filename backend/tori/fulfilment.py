@@ -86,8 +86,8 @@ from tori.orders import (
 from tori.rates import (
     calendar_date,
     charge_minor,
+    charge_rate,
     database_time,
-    latest_rate,
     local_time,
 )
 from tori.rewards import sync_rewards
@@ -1062,7 +1062,7 @@ def product_estimate(sku: str, locality: str, db: Database) -> ProductDelivery |
     today = now.astimezone(local_time).date()
     # Checkout sends the item from the same store: the soonest one that has it.
     route = min(routes, key=lambda row: (promised_date(today, row), row.store_id))
-    rate = latest_rate(db, today)
+    rate = charge_rate(db, today)
     return ProductDelivery(
         estimate=estimate(db, route, promised_date(today, route), today, now),
         fee_vnd=band.fee_vnd,
