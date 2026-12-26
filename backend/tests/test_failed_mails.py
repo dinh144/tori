@@ -11,7 +11,7 @@ import test_checkout
 import test_order_mail
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 from test_abuse_limits import at, book, open_days, visitor
 from test_cash import sign_in
@@ -19,6 +19,7 @@ from test_checkout import audit_mark, order_mails, staff_login
 from test_order_mail import queue_job, status
 
 from tori.account_mail import (
+    FakeMailtrap,
     MailAccessDenied,
     MailMessage,
     MailRejected,
@@ -40,8 +41,10 @@ from tori.models import (
     MailProof,
     MailProofToken,
     Order,
+    OrderClaim,
     OutboxJob,
     Shipment,
+    User,
 )
 
 pytestmark = test_checkout.pytestmark
@@ -375,6 +378,73 @@ def test_a_mail_that_reads_as_a_second_event_is_never_repeated(
         assert rows[key]["can_retry"] is False
         assert code(retry(admin, key, tries)) == (409, "mail_not_repeatable")
         assert status(key) == "failed"
+
+
+def test_a_locked_account_gets_no_link(admin: TestClient) -> None:
+    key, email = proof_job("reset")
+    notice, person = proof_job("support_reply")
+    with Session(database_engine()) as db, db.begin():
+        users = [User(email=address, active=False) for address in (email, person)]
+        db.add_all(users)
+        db.flush()
+        [user_id, _] = [user.id for user in users]
+        proof = db.scalars(select(MailProof).where(MailProof.email == email)).one()
+        proof.user_id = user_id
+    for job in (key, notice):
+        assert code(retry(admin, job, 1)) == (409, "mail_expired")
+        assert status(job) == "failed"
+    # Locked after the retry: the worker asks once more.
+    lock(user_id, active=True)
+    assert retry(admin, key, 1).status_code == 204
+    lock(user_id, active=False)
+    assert sent_to(email) == []
+
+
+def lock(user_id: UUID, *, active: bool) -> None:
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(User, user_id).active = active
+
+
+def sent_to(email: str) -> list[MailMessage]:
+    mail = FakeMailtrap()
+    while deliver_mail(database_engine(), mail):
+        pass
+    return [message for message in mail.messages if message.recipient == email]
+
+
+def test_a_link_that_would_be_refused_is_not_sent(
+    admin: TestClient, mailed_order: Mailed
+) -> None:
+    signup, email = proof_job("verify")
+    keys = [signup]
+    with Session(database_engine()) as db, db.begin():
+        owner = User(email=email)  # Signed up with a newer link.
+        db.add(owner)
+        db.flush()
+        for purpose in ("access", "claim"):
+            proof = queue_proof(
+                db,
+                purpose,
+                "buyer@example.test",
+                order_id=mailed_order[0],
+                user_id=owner.id if purpose == "claim" else None,
+            )
+            keys.append(f"{mail_kind}:{proof}")
+        db.flush()
+        owner_id = owner.id
+    for key in keys[1:]:
+        change(key, status="failed", lease_generation=1)
+        assert retry(admin, key, 1).status_code == 204
+        change(key, status="failed", lease_generation=1)
+    with Session(database_engine()) as db, db.begin():
+        db.add(OrderClaim(order_id=mailed_order[0], user_id=owner_id))
+    try:
+        for key in keys:
+            assert code(retry(admin, key, 1)) == (409, "mail_expired")
+    finally:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(delete(OrderClaim).where(OrderClaim.user_id == owner_id))
+            db.execute(delete(MailProof).where(MailProof.order_id == mailed_order[0]))
 
 
 def test_every_mail_has_a_name_in_both_languages() -> None:

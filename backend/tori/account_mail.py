@@ -1115,6 +1115,26 @@ def by_demo_customer() -> ColumnElement[bool]:
     )
 
 
+def proof_opens(db: Session, proof: MailProof) -> bool:
+    """False once the page behind the mail would refuse its reader."""
+    # Imported late: order_access imports this module.
+    from tori.order_access import guest_order
+
+    if proof.purpose in ("access", "claim"):
+        order = db.get(Order, proof.order_id) if proof.order_id else None
+        if order is None or guest_order(db, order, proof.email) is None:
+            return False
+        if proof.purpose == "claim" and order.state != "kept":
+            return False
+        if proof.purpose == "access":
+            return True  # Opens an order, whatever became of an account.
+    same_address = func.lower(User.email) == normalize_email(proof.email)
+    if proof.purpose == "verify":
+        return not db.scalar(select(exists().where(same_address)))
+    locked = or_(User.id == proof.user_id, same_address) & ~User.active
+    return not db.scalar(select(exists().where(locked)))
+
+
 def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
     origin = os.environ.get("APP_ORIGIN", "http://localhost:5173").rstrip("/")
     if job.kind == "confirm_order" or job.kind in order_mail_kinds:
@@ -1158,6 +1178,8 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
     if proof is None or is_demo_activity(proof.email):
         return None
     purpose = proof.purpose
+    if not proof_opens(db, proof):
+        return None
     if (
         purpose == "social_signup"
         and db.scalar(
