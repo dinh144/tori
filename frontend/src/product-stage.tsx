@@ -246,7 +246,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
         </> : <p role="status">{vi ? "Chưa có phiên bản để chọn." : "No options available."}</p>}
       </div>
       {variant?.purchasable && <div className="product-buy on-wheel"><AddToCart key={variant.sku} sku={variant.sku} locale={locale} loose={gear && !worn} /></div>}
-      {variant && variant.available < 1 && <div className="product-deal on-wheel"><Suspense><StockAlert key={variant.sku} sku={variant.sku} locale={locale} /></Suspense></div>}
+      {variant && variant.price_vnd !== null && variant.available < 1 && <div className="product-deal on-wheel"><Suspense><StockAlert key={variant.sku} sku={variant.sku} locale={locale} /></Suspense></div>}
       {variant && <div className="product-deal on-wheel">
         {variant.purchasable ? <ul className="promises">
           <li><b>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</b> {!nearby ? null : soon ? (vi ? `sớm nhất ${day(soon.slot!)}, ${soon.name}` : `from ${day(soon.slot!)}, ${soon.name}`) : (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet")}{" "}{stock}</li>

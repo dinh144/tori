@@ -15,6 +15,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("email", sa.Text(), nullable=False),
         sa.Column("variant_id", sa.Integer(), nullable=False),
+        sa.Column("proof_id", sa.Uuid(), nullable=False),
         sa.Column("locale", sa.Text(), nullable=False),
         sa.Column(
             "created_at",
@@ -35,7 +36,14 @@ def upgrade() -> None:
             name=op.f("fk_stock_alerts_variant_id_variants"),
             ondelete="CASCADE",
         ),
+        sa.ForeignKeyConstraint(
+            ["proof_id"],
+            ["mail_proofs.id"],
+            name=op.f("fk_stock_alerts_proof_id_mail_proofs"),
+            ondelete="CASCADE",
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_stock_alerts")),
+        sa.UniqueConstraint("proof_id", name=op.f("uq_stock_alerts_proof_id")),
         sa.UniqueConstraint(
             "email", "variant_id", name=op.f("uq_stock_alerts_email_variant_id")
         ),

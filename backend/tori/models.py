@@ -984,6 +984,11 @@ class StockAlert(Base):
     variant_id: Mapped[int] = mapped_column(
         ForeignKey("variants.id", ondelete="CASCADE"), index=True
     )
+    # The used proof of the address. A request ends by deleting it, so its links end too,
+    # and so does a deletion of the account by a release that does not know this table.
+    proof_id: Mapped[UUID] = mapped_column(
+        ForeignKey("mail_proofs.id", ondelete="CASCADE"), unique=True
+    )
     locale: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

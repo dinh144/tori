@@ -11,10 +11,12 @@ from test_account_deletion import traces
 from test_cash import sign_in
 from test_checkout import headers, origin, staff_login
 
+from tori import stock_alerts
 from tori.account_mail import (
     FakeMailtrap,
     MailMessage,
     MailRejected,
+    MailThrottled,
     deliver_mail,
     queue_stock_mail,
     stock_mail_kind,
@@ -25,10 +27,12 @@ from tori.main import app
 from tori.models import (
     Inventory,
     LoginLimit,
+    MailProof,
     OutboxJob,
     Product,
     ProductTranslation,
     StockAlert,
+    User,
     Variant,
 )
 from tori.stock_alerts import max_alerts
@@ -42,7 +46,7 @@ type Shop = tuple[TestClient, str, list[int]]
 def quiet_queue(checkout_data: Shop) -> None:
     """Only the mail of the test itself is due, and every version starts sold out."""
     with Session(database_engine()) as db, db.begin():
-        db.execute(delete(StockAlert))
+        db.execute(delete(MailProof).where(MailProof.purpose == "stock_alert"))
         db.execute(update(OutboxJob).values(status="done"))
         db.execute(delete(LoginLimit))
         product_id = db.scalars(
@@ -74,6 +78,27 @@ def stock(sku: str, on_hand: int, held: int = 0) -> None:
         )
 
 
+def more_versions(shop: Shop) -> list[str]:
+    """Three more sold-out versions of the bike."""
+    _, sku, stores = shop
+    with Session(database_engine()) as db, db.begin():
+        first = db.scalars(select(Variant).where(Variant.sku == sku)).one()
+        for size in ("S", "L", "XL"):
+            variant = Variant(
+                product_id=first.product_id,
+                bike_id=first.bike_id,
+                sku=f"{sku}-{size}",
+                size=size,
+                finish="black",
+                options={"size": size, "finish": "black"},
+                price_vnd=first.price_vnd,
+            )
+            db.add(variant)
+            db.flush()
+            db.add(Inventory(store_id=stores[0], variant_id=variant.id, on_hand=0))
+    return [f"{sku}-{size}" for size in ("S", "L", "XL")]
+
+
 def ask(client: TestClient, sku: str, locale: str = "vi") -> None:
     answer = client.post("/api/me/stock-alerts", json={"sku": sku, "locale": locale})
     assert answer.status_code == 204, answer.text
@@ -95,6 +120,27 @@ def open_alerts() -> int:
 def ask_as_guest(client: TestClient, sku: str, email: str) -> None:
     answer = client.post("/api/stock-alerts", json={"sku": sku, "email": email})
     assert (answer.status_code, answer.json()) == (202, {"accepted": True})
+
+
+def confirm(token: str) -> int:
+    body = {"token": token, "locale": "vi"}
+    return visitor().post("/api/stock-alerts/confirm", json=body).status_code
+
+
+def proofs() -> int:
+    with Session(database_engine()) as db:
+        return db.scalars(
+            select(func.count()).where(MailProof.purpose == "stock_alert")
+        ).one()
+
+
+def due_again() -> None:
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(OutboxJob)
+            .where(OutboxJob.status == "pending")
+            .values(next_run_at=func.clock_timestamp())
+        )
 
 
 def link_token(messages: list[MailMessage]) -> str:
@@ -253,12 +299,7 @@ def test_a_mail_that_did_not_leave_is_sent_later(checkout_data: Shop) -> None:
     assert queue_stock_mail(database_engine())
     assert deliver_mail(database_engine(), Broken())
     assert not queue_stock_mail(database_engine())
-    with Session(database_engine()) as db, db.begin():
-        db.execute(
-            update(OutboxJob)
-            .where(OutboxJob.status == "pending")
-            .values(next_run_at=func.clock_timestamp())
-        )
+    due_again()
     assert len(run_worker()) == 1
 
 
@@ -267,27 +308,11 @@ def test_other_mail_goes_first_and_the_inbox_cap_spreads_the_rest(
 ) -> None:
     _, sku, _ = checkout_data
     buyer = visitor()
-    email = sign_in(buyer)
+    sign_in(buyer)
     ask(buyer, sku)
-    with Session(database_engine()) as db, db.begin():
-        first = db.scalars(select(Variant).where(Variant.sku == sku)).one()
-        for size in ("S", "L", "XL"):
-            variant = Variant(
-                product_id=first.product_id,
-                bike_id=first.bike_id,
-                sku=f"{sku}-{size}",
-                size=size,
-                finish="black",
-                options={"size": size, "finish": "black"},
-            )
-            db.add(variant)
-            db.flush()
-            db.add(StockAlert(email=email, variant_id=variant.id, locale="vi"))
-            db.add(
-                Inventory(
-                    store_id=checkout_data[2][0], variant_id=variant.id, on_hand=1
-                )
-            )
+    for other in more_versions(checkout_data):
+        ask(buyer, other)
+        stock(other, 1)
     stock(sku, 1)
     assert queue_stock_mail(database_engine())
     assert visitor().post("/api/auth/email/signup", json={"email": "n@example.test"})
@@ -355,7 +380,8 @@ def test_guest_requests_keep_to_the_existing_limits(checkout_data: Shop) -> None
     ]
     # Over the turn of a minute, one of the two minutes still has too many.
     assert codes[0] == 202 and 429 in codes
-    assert len(run_worker()) == 3
+    # One open link for this address and version is enough.
+    assert len(run_worker()) == 1
     for wrong in ({"email": "nobody"}, {"sku": "a\x00b"}):
         answer = visitor().post("/api/stock-alerts", json={**body, **wrong})
         assert answer.status_code == 422, wrong
@@ -432,3 +458,172 @@ def test_export_and_deletion_cover_the_requests(checkout_data: Shop) -> None:
     assert done.status_code == 204, done.text
     assert open_alerts() == 0
     assert traces(email) == set()
+
+
+def test_nothing_of_a_guest_stays_after_the_one_mail(checkout_data: Shop) -> None:
+    _, sku, _ = checkout_data
+    guest, email = visitor(), f"{uuid4().hex}@example.test"
+    ask_as_guest(guest, sku, email)
+    first = link_token(run_worker())
+    assert confirm(first) == 200
+    # A second link for the same wish leaves no second trace.
+    ask_as_guest(guest, sku, email)
+    assert confirm(link_token(run_worker())) == 200
+    assert (open_alerts(), proofs()) == (1, 1)
+    stock(sku, 1)
+    assert len(run_worker()) == 1
+    assert (open_alerts(), proofs()) == (0, 0)
+    assert traces(email) == set()
+
+
+def test_a_link_nobody_confirmed_is_cleaned_up_after_it_ends(
+    checkout_data: Shop,
+) -> None:
+    _, sku, _ = checkout_data
+    unread, waiting = f"{uuid4().hex}@example.test", f"{uuid4().hex}@example.test"
+    ask_as_guest(visitor(), sku, waiting)
+    assert confirm(link_token(run_worker())) == 200
+    ask_as_guest(visitor(), sku, unread)
+    stock_alerts.drop_unconfirmed(database_engine())
+    assert proofs() == 2
+    with Session(database_engine()) as db, db.begin():
+        db.execute(update(MailProof).values(expires_at=func.clock_timestamp()))
+    stock_alerts.drop_unconfirmed(database_engine())
+    assert traces(unread) == set()
+    assert (open_alerts(), proofs()) == (1, 1)
+
+
+def test_every_link_of_a_guest_also_cancels(checkout_data: Shop) -> None:
+    _, sku, _ = checkout_data
+    guest, email = visitor(), f"{uuid4().hex}@example.test"
+    cancel = "/api/stock-alerts/cancel"
+    tokens = []
+    for _ in range(2):
+        ask_as_guest(guest, sku, email)
+        tokens.append(link_token(run_worker()))
+        assert confirm(tokens[-1]) == 200
+    assert guest.post(cancel, json={"token": "x" * 43}).status_code == 400
+    assert open_alerts() == 1
+    assert guest.post(cancel, json={"token": tokens[0]}).status_code == 204
+    assert guest.post(cancel, json={"token": tokens[1]}).status_code == 400
+    assert traces(email) == set()
+    # Also before it is confirmed.
+    ask_as_guest(guest, sku, email)
+    token = link_token(run_worker())
+    assert guest.post(cancel, json={"token": token}).status_code == 204
+    assert confirm(token) == 400
+    assert traces(email) == set()
+
+
+def test_a_version_without_a_price_cannot_be_bought(checkout_data: Shop) -> None:
+    client, sku, _ = checkout_data
+    buyer = visitor()
+    sign_in(buyer)
+    ask(buyer, sku)
+
+    def price(amount: int | None) -> None:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(
+                update(Variant).where(Variant.sku == sku).values(price_vnd=amount)
+            )
+
+    price(None)
+    stock(sku, 1)
+    (version,) = client.get(f"/api/bikes/{sku}").json()["variants"]
+    assert version["purchasable"] is False
+    assert run_worker() == []
+    for path, body in (
+        ("/api/me/stock-alerts", {"sku": sku, "locale": "vi"}),
+        ("/api/stock-alerts", {"sku": sku, "email": "a@example.test"}),
+    ):
+        assert buyer.post(path, json=body).status_code == 404
+    price(1_000_000)
+    (version,) = client.get(f"/api/bikes/{sku}").json()["variants"]
+    assert version["purchasable"] is True
+    assert len(run_worker()) == 1
+
+
+def test_confirmations_have_their_own_small_cap(checkout_data: Shop) -> None:
+    _, sku, _ = checkout_data
+    email = f"{uuid4().hex}@example.test"
+    for version in (sku, *more_versions(checkout_data)):
+        ask_as_guest(visitor(), version, email)
+    assert len(run_worker()) == 3
+    # The mail this address needs for its orders is not used up.
+    assert visitor().post("/api/auth/email/signup", json={"email": email}).is_success
+    assert [message.purpose for message in run_worker()] == ["verify"]
+    # Neither half an hour nor the clean-up of the limits opens it again that day.
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(MailProof).values(expires_at=func.clock_timestamp()),
+        )
+        db.execute(
+            delete(LoginLimit).where(LoginLimit.window_start <= func.clock_timestamp())
+        )
+    ask_as_guest(visitor(), sku, email)
+    assert run_worker() == []
+
+
+def test_an_uncertain_mail_is_not_sent_again_after_a_sell_out(
+    checkout_data: Shop,
+) -> None:
+    class Failing:
+        def __init__(self, error: Exception) -> None:
+            self.error = error
+
+        def send(self, message: MailMessage) -> None:
+            raise self.error
+
+    _, sku, _ = checkout_data
+    # Refused for sure: the request may wait. No answer: that mail may have arrived.
+    for error, left in ((MailThrottled(None), 1), (OSError(), 0)):
+        buyer = visitor()
+        sign_in(buyer)
+        ask(buyer, sku)
+        stock(sku, 1)
+        assert queue_stock_mail(database_engine())
+        assert deliver_mail(database_engine(), Failing(error))
+        stock(sku, 0)
+        due_again()
+        assert run_worker() == []
+        assert open_alerts() == left
+        stock(sku, 1)
+        assert len(run_worker()) == left
+        stock(sku, 0)
+
+
+def test_quick_stock_changes_do_not_use_up_the_inbox(checkout_data: Shop) -> None:
+    _, sku, _ = checkout_data
+    buyer = visitor()
+    sign_in(buyer)
+    ask(buyer, sku)
+    for _ in range(4):
+        stock(sku, 1)
+        assert queue_stock_mail(database_engine())
+        stock(sku, 0)
+        assert run_worker() == []
+    stock(sku, 1)
+    assert len(run_worker()) == 1
+
+
+@pytest.mark.parametrize("as_guest", [False, True])
+def test_a_deletion_by_the_release_before_ends_the_request(
+    checkout_data: Shop, as_guest: bool
+) -> None:
+    """That release knows the proofs of an address, but not these requests."""
+    _, sku, _ = checkout_data
+    buyer = visitor()
+    email = sign_in(buyer)
+    if as_guest:
+        ask_as_guest(visitor(), sku, email)
+        assert confirm(link_token(run_worker())) == 200
+    else:
+        ask(buyer, sku)
+    with Session(database_engine()) as db, db.begin():
+        db.execute(delete(MailProof).where(MailProof.email == email))
+        db.execute(
+            update(User).where(User.email == email).values(email=f"gone-{uuid4()}@x.y")
+        )
+    assert open_alerts() == 0
+    stock(sku, 1)
+    assert run_worker() == []

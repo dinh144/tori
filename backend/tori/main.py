@@ -66,6 +66,7 @@ from tori.size_exchange import expire_exchanges
 from tori.staff_desk import router as staff_desk_router
 from tori.staff_invites import router as staff_invites_router
 from tori.staff_operations import router as staff_operations_router
+from tori.stock_alerts import drop_unconfirmed
 from tori.stock_alerts import router as stock_alerts_router
 from tori.support import router as support_router
 from tori.warranty import router as warranty_router
@@ -84,6 +85,7 @@ async def sweep() -> None:
             expire_exchanges,
             drop_left_photos,
             drop_past_days,
+            drop_unconfirmed,
         ):
             try:
                 await asyncio.to_thread(job, database_engine())

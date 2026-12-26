@@ -4,21 +4,34 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import Select, delete, func, select
+from sqlalchemy import Engine, Select, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.account import Mailbox, TokenBody, invalid_proof, lock_proof
 from tori.account_export import own_stock_alerts
-from tori.account_mail import Locale, product_path, queue_proof, recipient_allowed
+from tori.account_mail import (
+    Locale,
+    end_stock_alerts,
+    product_path,
+    queue_proof,
+    recipient_allowed,
+)
 from tori.address import normalize_email
-from tori.auth import rate_limit, require_origin
-from tori.availability import sellable_variant, variants_in_stock
+from tori.auth import rate_limit, require_origin, token_hash
+from tori.availability import priced_variant, variants_in_stock
 from tori.checkout import lock_login_user
 from tori.db import Database
-from tori.models import Product, ProductTranslation, StockAlert, Variant
+from tori.models import (
+    MailProof,
+    MailProofToken,
+    Product,
+    ProductTranslation,
+    StockAlert,
+    Variant,
+)
 from tori.order_access import customer
-from tori.rates import database_time
+from tori.rates import database_time, day_end
 
 router = APIRouter()
 mutation = [Depends(require_origin)]
@@ -83,10 +96,11 @@ def views(query: Select[UUID], db: Session) -> list[AlertView]:
 
 
 def sold_out_variant(db: Session, sku: str) -> int:
+    """Without a price a version cannot come back into sale, so it takes no requests."""
     found = db.execute(
         select(Variant.id, Variant.id.in_(variants_in_stock()))
         .join(Product, Product.id == Variant.product_id)
-        .where(Variant.sku == sku, sellable_variant())
+        .where(Variant.sku == sku, priced_variant())
     ).one_or_none()
     if found is None:
         raise HTTPException(404, detail={"code": "variant_not_found"})
@@ -96,26 +110,50 @@ def sold_out_variant(db: Session, sku: str) -> int:
     return variant_id
 
 
-def add_alert(db: Session, email: str, variant_id: int, locale: Locale) -> UUID:
+def add_alert(db: Session, proof: MailProof, locale: Locale) -> UUID:
     """The request of this proven address; a second one leaves the first as it is."""
-    own = select(StockAlert.id).where(
-        StockAlert.email == email, StockAlert.variant_id == variant_id
-    )
-    if (known := db.scalar(own)) is not None:
-        return known
+    mine = StockAlert.email == proof.email
     # shortcut: links confirmed at the same moment can pass the limit by a few, lock the
     # address when that matters
-    count = db.scalar(
-        select(func.count()).select_from(StockAlert).where(StockAlert.email == email)
-    )
-    if (count or 0) >= max_alerts:
+    others = db.scalars(
+        select(func.count()).where(mine, StockAlert.variant_id != proof.variant_id)
+    ).one()
+    if others >= max_alerts:
         raise HTTPException(409, detail={"code": "stock_alert_limit"})
     db.execute(
         insert(StockAlert)
-        .values(email=email, variant_id=variant_id, locale=locale)
+        .values(
+            email=proof.email,
+            variant_id=proof.variant_id,
+            proof_id=proof.id,
+            locale=locale,
+        )
         .on_conflict_do_nothing()
     )
-    return db.scalars(own).one()
+    alert = db.scalars(
+        select(StockAlert).where(mine, StockAlert.variant_id == proof.variant_id)
+    ).one()
+    if alert.proof_id != proof.id:
+        # The first proof carries the request; the new link cancels it as well.
+        db.execute(
+            update(MailProofToken)
+            .where(MailProofToken.proof_id == proof.id)
+            .values(proof_id=alert.proof_id)
+        )
+        db.execute(delete(MailProof).where(MailProof.id == proof.id))
+    return alert.id
+
+
+def drop_unconfirmed(engine: Engine) -> None:
+    """The address behind a link that nobody confirmed in time."""
+    with Session(engine) as db, db.begin():
+        db.execute(
+            delete(MailProof).where(
+                MailProof.purpose == "stock_alert",
+                MailProof.used_at.is_(None),
+                MailProof.expires_at <= func.clock_timestamp(),
+            )
+        )
 
 
 @router.get("/me/stock-alerts")
@@ -139,7 +177,18 @@ def ask(data: AlertInput, request: Request, db: Database) -> Response:
         if user.email_verified_at is None:
             raise HTTPException(403, detail={"code": "email_unverified"})
         variant_id = sold_out_variant(db, data.sku)
-        add_alert(db, normalize_email(user.email), variant_id, data.locale)
+        now = database_time(db)
+        # The account has proven the address, so no mail goes out for this one.
+        proof = MailProof(
+            purpose="stock_alert",
+            email=normalize_email(user.email),
+            variant_id=variant_id,
+            expires_at=now,
+            used_at=now,
+        )
+        db.add(proof)
+        db.flush()
+        add_alert(db, proof, data.locale)
     return Response(status_code=204)
 
 
@@ -147,9 +196,7 @@ def ask(data: AlertInput, request: Request, db: Database) -> Response:
 def cancel(alert_id: UUID, request: Request, db: Database) -> Response:
     with db.begin():
         user = customer(request, db)
-        db.execute(
-            delete(StockAlert).where(StockAlert.id == alert_id, own_stock_alerts(user))
-        )
+        end_stock_alerts(db, (StockAlert.id == alert_id) & own_stock_alerts(user))
     return Response(status_code=204)
 
 
@@ -158,8 +205,20 @@ def ask_as_guest(data: GuestAlert, request: Request, db: Database) -> dict[str, 
     rate_limit(db, request, account=data.email)
     with db.begin():
         variant_id = sold_out_variant(db, data.sku)
-        # The same answer and the same mail, whoever asked before.
-        if recipient_allowed(db, data.email):
+        # The same answer, whether a mail goes out or not. One open link is enough, and
+        # what strangers ask for never uses up the mail an address needs for its orders.
+        db.execute(select(func.pg_advisory_xact_lock(15027, func.hashtext(data.email))))
+        now = database_time(db)
+        link = select(MailProof.id).where(
+            MailProof.purpose == "stock_alert",
+            MailProof.email == data.email,
+            MailProof.variant_id == variant_id,
+            MailProof.used_at.is_(None),
+            MailProof.expires_at > now,
+        )
+        if db.scalar(link.limit(1)) is None and recipient_allowed(
+            db, data.email, "stock_ask", day_end(now)
+        ):
             queue_proof(db, "stock_alert", data.email, variant_id=variant_id)
     return {"accepted": True}
 
@@ -172,7 +231,23 @@ def confirm(data: AlertProof, request: Request, db: Database) -> AlertView:
         if proof.variant_id is None:
             raise invalid_proof()
         proof.used_at = database_time(db)
-        alert_id = add_alert(
-            db, normalize_email(proof.email), proof.variant_id, data.locale
-        )
+        alert_id = add_alert(db, proof, data.locale)
         return views(select(StockAlert.id).where(StockAlert.id == alert_id), db)[0]
+
+
+@router.post("/stock-alerts/cancel", status_code=204, dependencies=mutation)
+def cancel_by_link(data: TokenBody, request: Request, db: Database) -> Response:
+    """The link of the confirmation mail, before and after it is confirmed."""
+    rate_limit(db, request)
+    with db.begin():
+        linked = select(MailProofToken.proof_id).where(
+            MailProofToken.token_hash == token_hash(data.token.get_secret_value())
+        )
+        ended = db.scalar(
+            delete(MailProof)
+            .where(MailProof.purpose == "stock_alert", MailProof.id.in_(linked))
+            .returning(MailProof.id)
+        )
+        if ended is None:
+            raise invalid_proof()
+    return Response(status_code=204)

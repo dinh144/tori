@@ -13,7 +13,17 @@ from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import httpx
-from sqlalchemy import DateTime, Engine, cast, delete, exists, func, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    Engine,
+    cast,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -163,11 +173,13 @@ account_mail_text: dict[str, tuple[str, str]] = {
         "Xác nhận nhận tin có hàng lại / Confirm your back-in-stock email",
         (
             "Bạn đã nhờ Tori báo khi một sản phẩm có hàng lại. Mở liên kết bên dưới để "
-            "xác nhận email (liên kết có hiệu lực trong 30 phút). Nếu bạn không thực "
-            "hiện yêu cầu này, hãy bỏ qua email này và bạn sẽ không nhận thêm gì.\n\n"
+            "xác nhận email trong vòng 30 phút. Sau khi xác nhận, hãy giữ email này: "
+            "chính liên kết đó dùng để hủy, không cần tài khoản. Nếu bạn không thực "
+            "hiện yêu cầu này, hãy bỏ qua email này và bạn sẽ không nhận tin có hàng.\n\n"
             "You asked Tori to tell you when a product is back in stock. Open the link "
-            "below to confirm your email (the link expires in 30 minutes). If you did "
-            "not request this, ignore this email and nothing more will be sent."
+            "below to confirm your email within 30 minutes. Once confirmed, keep this "
+            "email: the same link cancels the request, without an account. If you did "
+            "not request this, ignore this email and no stock email will be sent."
         ),
     ),
     "staff_invite": (
@@ -705,11 +717,14 @@ class FakeMailtrap:
         self.messages.append(message)
 
 
-# Per half hour and recipient, over every address: one inbox cannot be flooded.
+# Per half hour (or the window given) and recipient, over every address: one inbox
+# cannot be flooded.
 mails_per_recipient = 3
 
 
-def recipient_allowed(db: Session, email: str, kind: str = "mail") -> bool:
+def recipient_allowed(
+    db: Session, email: str, kind: str = "mail", window: datetime | None = None
+) -> bool:
     """Counts one mail to email; callers still answer as if it was sent.
 
     Reset links pass kind="reset": other mails then cannot use up the owner's
@@ -724,7 +739,7 @@ def recipient_allowed(db: Session, email: str, kind: str = "mail") -> bool:
         local, domain = local.replace(".", ""), "gmail.com"
     inbox = f"{local}@{domain}"
     key = f"{kind}:{token_hash(inbox).hex()}"
-    return count_attempt(db, key, half_hour()) <= mails_per_recipient
+    return count_attempt(db, key, window or half_hour()) <= mails_per_recipient
 
 
 def queue_proof(
@@ -1006,10 +1021,6 @@ def queue_stock_mail(engine: Engine) -> bool:
         )
         if alert is None:
             return False
-        window = half_hour()
-        if not recipient_allowed(db, alert.email, "stock_alert"):
-            alert.wait_until = window + timedelta(minutes=30)
-            return True
         alert.queued = True
         db.add(
             OutboxJob(
@@ -1022,7 +1033,13 @@ def queue_stock_mail(engine: Engine) -> bool:
 
 
 def stock_message(db: Session, job: OutboxJob, origin: str) -> MailMessage | None:
-    alert = db.get(StockAlert, UUID(job.payload["alert_id"]), with_for_update=True)
+    # Whoever ends a request deletes its proof, so that is the row to lock.
+    alert = db.scalar(
+        select(StockAlert)
+        .join(MailProof, MailProof.id == StockAlert.proof_id)
+        .where(StockAlert.id == UUID(job.payload["alert_id"]))
+        .with_for_update(of=MailProof)
+    )
     if alert is None:
         return None
     found = db.execute(
@@ -1036,8 +1053,20 @@ def stock_message(db: Session, job: OutboxJob, origin: str) -> MailMessage | Non
         )
     ).one_or_none()
     if found is None:
-        # Sold out or hidden again: the request waits for the next time.
+        if job.lease_generation > uncounted_sends(job):
+            # An earlier try got no clear answer, and one mail is all they asked for.
+            end_stock_alerts(db, StockAlert.id == alert.id)
+        else:
+            # Sold out or hidden again: the request waits for the next time.
+            alert.queued = False
+        return None
+    # Counted here, once per mail: a request that sold out again uses nothing up.
+    window = half_hour()
+    if job.lease_generation == 0 and not recipient_allowed(
+        db, alert.email, "stock_alert"
+    ):
         alert.queued = False
+        alert.wait_until = window + timedelta(minutes=30)
         return None
     product, variant, name = found
     options = ", ".join(variant.options.values())
@@ -1056,12 +1085,16 @@ def product_path(product: Product, variant: Variant) -> str:
     return f"/{section}/{quote(product.slug)}?sku={quote(variant.sku)}"
 
 
+def end_stock_alerts(db: Session, which: ColumnElement[bool]) -> None:
+    """The proof goes, and with it the request and its links."""
+    ended = select(StockAlert.proof_id).where(which)
+    db.execute(delete(MailProof).where(MailProof.id.in_(ended)))
+
+
 def close_stock_alert(db: Session, job: OutboxJob) -> None:
     """Also after a failure: that mail may have arrived, and one is all they asked for."""
     if job.kind == stock_mail_kind and job.status in ("done", "failed"):
-        db.execute(
-            delete(StockAlert).where(StockAlert.id == UUID(job.payload["alert_id"]))
-        )
+        end_stock_alerts(db, StockAlert.id == UUID(job.payload["alert_id"]))
 
 
 def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:

@@ -5,11 +5,11 @@ const slug = "specialized-sirrus-x-2-0";
 type Alert = { id: string; sku: string; name_vi: string; name_en: string; options: Record<string, string>; path: string };
 
 /** Every version of the bike is sold out; `alerts` is null for a guest. */
-async function soldOut(page: Page, alerts: Alert[] | null) {
+async function soldOut(page: Page, alerts: Alert[] | null, more = {}) {
   await page.route(`**/api/bikes/${slug}?*`, async (route) => {
     const response = await route.fetch();
     const bike = await response.json();
-    for (const variant of bike.variants) Object.assign(variant, { available: 0, purchasable: false });
+    for (const variant of bike.variants) Object.assign(variant, { available: 0, purchasable: false, ...more });
     await route.fulfill({ response, json: bike });
   });
   const asked: unknown[] = [];
@@ -56,6 +56,15 @@ test("a signed-in customer asks with one click", async ({ page }) => {
   await clean(page);
 });
 
+test("a version without a price takes no requests", async ({ page }) => {
+  await soldOut(page, [], { price_vnd: null, price_usd_minor: null });
+  await page.goto(`/bikes/${slug}`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator(".product-deal").first()).toBeVisible();
+  await expect(page.locator(".stock-alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Báo cho tôi khi có hàng" })).toHaveCount(0);
+});
+
 test("a guest types an address and is told to confirm it", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await soldOut(page, null);
@@ -86,6 +95,20 @@ test("the link in the email confirms on a press, and the account page cancels", 
   await expect(page.getByRole("status")).toContainText("Sirrus X 2.0 · M · Black");
   expect(page.url()).not.toContain("token");
   await clean(page);
+
+  let cancelled: unknown;
+  await page.route("**/api/stock-alerts/cancel", (route) => {
+    cancelled = route.request().postDataJSON();
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/");
+  await page.goto(`/account/stock-alert#token=${"t".repeat(43)}`);
+  const stop = page.getByRole("button", { name: "Hủy yêu cầu" });
+  await expect(stop).toBeVisible();
+  await clean(page);
+  await stop.click();
+  await expect(page.getByRole("status")).toContainText("Đã hủy.");
+  expect(cancelled).toEqual({ token: "t".repeat(43) });
 
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "rider@example.test", role: "customer" } }));
   await page.route("**/api/me/orders", (route) => route.fulfill({ json: [] }));

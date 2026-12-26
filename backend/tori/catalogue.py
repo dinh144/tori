@@ -25,7 +25,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import InstrumentedAttribute, defer
 
 from tori.accents import fold, folded
-from tori.availability import StoreCode, sellable_quantity
+from tori.availability import StoreCode, sellable_quantity, variants_in_stock
 from tori.colours import Colour, in_colour, plain_colours
 from tori.db import Database
 from tori.discounts import charge_maximum
@@ -637,7 +637,13 @@ def product_detail(
     shelf = stock_by_variant.where(Variant.product_id == product.id).subquery()
     on_shelf = func.coalesce(shelf.c.quantity, 0)
     rows = db.execute(
-        select(Variant, on_shelf, ProductFinish.paint_hex, ProductMedia)
+        select(
+            Variant,
+            on_shelf,
+            Variant.id.in_(variants_in_stock()),
+            ProductFinish.paint_hex,
+            ProductMedia,
+        )
         .outerjoin(shelf, shelf.c.variant_id == Variant.id)
         .outerjoin(
             ProductFinish,
@@ -659,13 +665,13 @@ def product_detail(
             price_usd_minor=charge_minor(variant.price_vnd, rate)
             if rate and variant.price_vnd is not None
             else None,
-            purchasable=variant.price_vnd is not None and stock > 0,
+            purchasable=purchasable,
             available=stock,
             pickup_only=variant.weight_grams is None,
             revision=variant.revision,
             media=media_view(media),
         )
-        for variant, stock, paint_hex, media in rows
+        for variant, stock, purchasable, paint_hex, media in rows
     ]
     display_variant = next(
         (item for item in variants if item.available > 0),

@@ -20,7 +20,6 @@ from sqlalchemy import (
 from tori.account_export import (
     guest_visits,
     linked_orders,
-    own_stock_alerts,
     under_address,
     visit_for,
 )
@@ -66,7 +65,6 @@ from tori.models import (
     Setup,
     Shipment,
     SocialSignupProof,
-    StockAlert,
     SupportMessage,
     SupportThread,
     TradeIn,
@@ -669,7 +667,8 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     db.execute(delete(SupportMessage).where(SupportMessage.thread_id.in_(threads)))
     db.execute(delete(SupportThread).where(SupportThread.id.in_(threads)))
 
-    # Unsent mail finds its proof or its contact gone and is dropped. After the chats,
+    # Unsent mail finds its proof or its contact gone and is dropped, and a back-in-stock
+    # request goes with its proof. After the chats,
     # whose locks wait for a staff reply that is just queueing its mail.
     linked = (
         select(SocialSignupProof.proof_id)
@@ -706,7 +705,6 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     db.execute(delete(CartService).where(CartService.checkout_id.in_(checkouts)))
     db.execute(delete(CartLine).where(CartLine.checkout_id.in_(checkouts)))
     db.execute(delete(CustomerAddress).where(CustomerAddress.user_id == user.id))
-    db.execute(delete(StockAlert).where(own_stock_alerts(user)))
     db.execute(delete(Setup).where(Setup.user_id == user.id))
     db.execute(
         delete(AssistantDailyTurn).where(AssistantDailyTurn.principal == user.id)
