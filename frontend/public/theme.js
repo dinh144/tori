@@ -41,7 +41,8 @@
   const checkout = location.pathname === "/checkout" && !location.search;
   const answer = bike && (bike[1] || !location.search) ? `/bikes${bike[1] ?? ""}?${bike[1] ? "" : "limit=100&"}locale=${english ? "en" : "vi"}`
     : order ? order[1] : checkout ? "/cart" : admin ? "/me" : "";
-  if (answer) ask("preload", `/api${answer}`, "fetch");
+  // The page takes this answer itself (src/early.ts): Safari never reuses a preloaded address for fetch (WebKit bug 236009).
+  if (answer) window.early = { address: `/api${answer}`, answer: fetch(`/api${answer}`, { headers: { Accept: "application/json" } }).catch(() => {}) };
 
   // Their code would otherwise wait for the application. The build writes the names of the files, see vite.config.ts.
   const files = JSON.parse(document.currentScript.dataset.pages ?? "{}")[admin ? "admin" : order ? "order" : checkout ? "checkout" : ""] ?? [];

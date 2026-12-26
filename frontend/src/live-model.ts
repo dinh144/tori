@@ -69,10 +69,22 @@ export const models: Record<string, string> = {
 
 export const modelPath = (name: string) => `/models/${name}.glb`;
 
+const asked = new Map<string, Promise<ArrayBuffer | undefined>>();
+
 /** Asks for a model beside the 3D code: otherwise the code, the model and its decoder wait for each other. Our own models need the decoder. */
 export function askForModel(src: string) {
-  for (const path of [src, ...src.startsWith("/models/") ? ["/draco/draco_wasm_wrapper.js", "/draco/draco_decoder.wasm"] : []])
+  // Not a preload, which Safari would load a second time for the viewer (WebKit bug 213683).
+  if (!asked.has(src)) asked.set(src, fetch(src).then((response) => response.ok ? response.arrayBuffer() : undefined).catch(() => undefined));
+  // shortcut: three reads the decoder itself, so Safari loads it twice on the first visit; hand it over too if it grows.
+  if (src.startsWith("/models/")) for (const path of ["/draco/draco_wasm_wrapper.js", "/draco/draco_decoder.wasm"])
     preload(path, { as: "fetch", crossOrigin: "anonymous" });
+}
+
+/** The file that askForModel asked for, once; undefined when nobody asked or it did not arrive. */
+export function askedModel(src: string) {
+  const file = asked.get(src);
+  asked.delete(src);
+  return file;
 }
 
 /** The visitor asked the browser to save data (Chromium only; the others never say so). */
