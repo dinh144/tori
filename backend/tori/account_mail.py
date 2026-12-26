@@ -200,7 +200,8 @@ account_mail_text: dict[str, tuple[str, str]] = {
     ),
 }
 # The store answered an account. Only that: its words can be private or withdrawn later.
-# A trade-in answer also names the request by its day and store, never by typed text.
+# A trade-in answer also names the request by its number, day and store, never by typed
+# text.
 event_mail_text: dict[str, dict[Locale, tuple[str, str]]] = {
     "trade_in_answer": {
         "vi": (
@@ -1147,10 +1148,13 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
                 .where(TradeIn.id == UUID(trade_in))
             ).one_or_none()
             if asked is not None:
+                # The start of its id; the trade-in page shows the same.
+                number = trade_in[:8].upper()
                 day = f"{asked.requested_at.astimezone(local_time):%d/%m/%Y}"
                 which = {
-                    "vi": f"Yêu cầu gửi ngày {day}, cửa hàng {asked.name_vi}.\n",
-                    "en": f"Request sent on {day}, {asked.name_en} store.\n",
+                    "vi": f"Yêu cầu số {number}, gửi ngày {day}, "
+                    f"cửa hàng {asked.name_vi}.\n",
+                    "en": f"Request {number}, sent on {day}, {asked.name_en} store.\n",
                 }
         body = "\n\n".join(which[locale] + texts[locale][1] for locale in chosen)
     else:
