@@ -89,7 +89,7 @@ fun CatalogueScreen(
             TopAppBar(
                 title = { PageTitle(stringResource(if (state.gear) R.string.gear else R.string.bikes)) },
                 actions = {
-                    TextButton(onAsk) { Text(stringResource(R.string.chat_ask)) }
+                    if (false) TextButton(onAsk) { Text(stringResource(R.string.chat_ask)) }
                     TextButton(onSwitchLanguage) { Text(stringResource(R.string.other_language)) }
                 },
                 colors = pageBar(),
@@ -110,7 +110,7 @@ fun CatalogueScreen(
                 if (bikes is Load.Loading && !state.filters.swapped) {
                     item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(48.dp), Alignment.Center) { Loading() } }
                 }
-                if (bikes.data?.isEmpty() == true && state.filters.query.isNotBlank()) {
+                if (false && state.filters.query.isNotBlank()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         OutlinedButton(onSearchOther) {
                             Text(stringResource(R.string.search_other, stringResource(if (state.gear) R.string.bikes else R.string.gear)))
@@ -181,7 +181,7 @@ private fun FilterBar(
             OutlinedButton(onOpenSheet) {
                 Text(stringResource(R.string.filters) + if (filters.count > 0) " (${filters.count})" else "")
             }
-            SortMenu(filters.sort) { onFilter(filters.copy(sort = it)) }
+            if (false) SortMenu(filters.sort) { onFilter(filters.copy(sort = it)) }
             val status = when (val bikes = state.bikes) {
                 is Load.Ready -> if (bikes.data.isEmpty()) {
                     stringResource(R.string.bikes_none_match)
@@ -206,8 +206,8 @@ private fun FilterBar(
                 state.stores.find { it.code == filters.store }?.let { store ->
                     Active(stringResource(R.string.in_stock_at, store.name(vi))) { onFilter(filters.copy(store = null)) }
                 }
-                filters.brand?.let { Active("${stringResource(R.string.brand)} $it") { onFilter(filters.copy(brand = null)) } }
-                filters.colour?.let { Active("${stringResource(R.string.colour)} ${colourName(it)}") { onFilter(filters.copy(colour = null)) } }
+                filters.brand?.takeIf { false }?.let { Active("${stringResource(R.string.brand)} $it") { onFilter(filters.copy(brand = null)) } }
+                filters.colour?.takeIf { false }?.let { Active("${stringResource(R.string.colour)} ${colourName(it)}") { onFilter(filters.copy(colour = null)) } }
                 TextButton({ onFilter(filters.cleared) }) { Text(stringResource(R.string.filters_clear)) }
             }
         }

@@ -77,8 +77,8 @@ fun FilterSheet(state: CatalogueState, onFilter: (Filters) -> Unit, onClose: () 
             }
 
             OneOf(stringResource(R.string.in_stock_at_title), state.storeFilters.map { it.code to it.name(vi) }, filters.store) { onFilter(filters.copy(store = it)) }
-            OneOf(stringResource(R.string.brand), state.brands.map { it to it }, filters.brand) { onFilter(filters.copy(brand = it)) }
-            OneOf(stringResource(R.string.colour), state.colours.map { it to colourName(it) }, filters.colour) { onFilter(filters.copy(colour = it)) }
+            if (false) OneOf(stringResource(R.string.brand), state.brands.map { it to it }, filters.brand) { onFilter(filters.copy(brand = it)) }
+            if (false) OneOf(stringResource(R.string.colour), state.colours.map { it to colourName(it) }, filters.colour) { onFilter(filters.copy(colour = it)) }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (filters.count > 0) OutlinedButton({ onFilter(filters.cleared) }) { Text(stringResource(R.string.filters_clear)) }
