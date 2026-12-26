@@ -270,6 +270,27 @@ def test_a_photo_that_staff_added_replaces_the_source_photo(
     assert mine["parts"][0]["poster"] == poster
 
 
+def test_a_bike_no_longer_sold_shows_a_photo_that_visitors_may_open(
+    checkout_data: Data,
+) -> None:
+    _, sku, _ = checkout_data
+    author = browser()
+    sign_in(author)
+    setup(author, sku)
+    with Session(database_engine()) as db, db.begin():
+        product = db.scalars(select(Product).where(Product.slug == sku)).one()
+        product.provenance = {"photos": [{"url": "/photos/red.webp"}]}
+        product.lifecycle = "archived"
+        db.add(
+            ProductPhoto(
+                product_id=product.id, position=0, alt_vi="Ảnh", alt_en="Photo"
+            )
+        )
+    [mine] = author.get("/api/me/launch-builds").json()["setups"]
+    assert mine["parts"][0]["on_sale"] is False
+    assert mine["parts"][0]["poster"] == "/photos/red.webp"
+
+
 def test_staff_see_every_build_that_the_public_sees(
     checkout_data: Data, staff: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

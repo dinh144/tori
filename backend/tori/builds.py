@@ -146,8 +146,9 @@ def parts_of(db: Session, setups: Iterable[UUID]) -> dict[UUID, list[Part]]:
                 on_sale=product.lifecycle == "active",
                 name_vi=name,
                 name_en=names.get((product.id, "en"), name),
+                # Visitors may open an added photo only while the product is on sale.
                 poster=photo_url(photo_id)
-                if photo_id
+                if photo_id and product.lifecycle == "active"
                 else catalogue_poster(product, options.get("finish")),
                 options=options,
             )
