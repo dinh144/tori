@@ -6,14 +6,14 @@ Các bước dưới đây đã được bấm thử trên bản chạy ở máy
 
 ## Chuẩn bị (làm trước 30 phút)
 
-1. Chạy cửa hàng theo [README](../README.md). Muốn có sẵn đơn cũ và biểu đồ doanh thu, chạy thêm hai lệnh sau trong `backend/`, **trước khi** tự đặt đơn nào. Lệnh đầu mất khoảng một phút. Lệnh thứ hai chỉ dùng ở máy cá nhân, không dùng cho trang công khai.
+1. Chạy cửa hàng theo [README](../README.md). Muốn có sẵn đơn cũ và biểu đồ doanh thu, chạy thêm hai lệnh sau trong `backend/`, **trước khi** tự đặt đơn nào. Lệnh đầu mất một đến ba phút. Lệnh thứ hai chỉ dùng ở máy cá nhân, không dùng cho trang công khai.
 
    ```sh
    uv run --locked python -m tori.demo --activity
    uv run --locked python -m tori.demo --desk-samples --local-only
    ```
 
-2. Mở bốn cửa sổ trình duyệt **tách nhau** (bốn hồ sơ Chrome, hoặc bốn trình duyệt), vì mỗi trình duyệt chỉ giữ một tài khoản. Mật khẩu do trưởng nhóm giữ, không ghi vào tài liệu hay màn hình chiếu.
+2. Mở bốn cửa sổ trình duyệt **tách nhau** (bốn hồ sơ Chrome, hoặc bốn trình duyệt), vì mỗi trình duyệt chỉ giữ một tài khoản. Mật khẩu ở máy cá nhân là ba giá trị `TORI_DEMO_…_PASSWORD` trong tệp `.env`; mật khẩu của trang công khai do trưởng nhóm giữ. Không ghi vào tài liệu hay màn hình chiếu.
 
    | Cửa sổ | Vai trò | Tài khoản |
    | --- | --- | --- |
@@ -44,7 +44,7 @@ Dự phòng: 3D không tải được thì trang vẫn giữ ảnh. Bấm các �
 
 | Bấm | Người xem thấy |
 | --- | --- |
-| Mở `/fit`, giữ mẫu Giant Defy Advanced 2, nhập chiều cao `170`, bấm **Tra cỡ xe** | "Cỡ của bạn: S", khoảng 166–174 cm, có liên kết tới bảng của hãng |
+| Mở `/fit`, giữ mẫu Giant Defy Advanced 2, nhập chiều cao `170`, bấm **Tra cỡ xe** | Vòng tròn ghi "Cỡ của bạn" và chữ **S**, khoảng 166–174 cm, có liên kết tới bảng của hãng |
 | Bấm con chim ở góc phải dưới | Khung "Trợ lý AI của Tori" |
 | Bấm câu gợi ý **Mua rồi đổi trả thế nào?** | Câu trả lời: trả trong 7 ngày, và dòng "Đã xem: …" cho biết lấy từ đâu |
 

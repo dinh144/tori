@@ -304,7 +304,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
       <section aria-labelledby="saved-addresses-title">
         <h2 id="saved-addresses-title">{text.savedHeading}</h2>
         {addresses.length === 0 ? <Nothing>{text.empty}</Nothing> : <ul className="account-addresses">
-          {addresses.map((entry) => <li className="address-card" key={entry.id}>
+          {addresses.map((entry) => { const name = entry.label || `${entry.recipient_name}, ${entry.street}`; return <li className="address-card" key={entry.id}>
             <div className="address-head">
               <strong>{entry.label || entry.recipient_name}</strong>
               {entry.is_default && <span className="address-badge">{text.defaultBadge}</span>}
@@ -312,12 +312,12 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
             <span>{entry.label ? `${entry.recipient_name} · ${entry.phone}` : entry.phone}</span>
             <span>{formatSavedAddress(entry, provinces, locale)}</span>
             <div className="address-actions">
-              {!entry.is_default && <Button type="button" variant="outline" disabled={busy} onClick={() => void makeDefault(entry.id)}>{text.setDefault}</Button>}
-              <Button type="button" variant="outline" disabled={busy} onClick={() => startEdit(entry)}>{text.edit}</Button>
-              <ConfirmButton locale={locale} label={text.delete} title={text.deleteTitle} text={text.deleteText} disabled={busy} onConfirm={() => void removeAddress(entry.id)} />
+              {!entry.is_default && <Button type="button" variant="outline" disabled={busy} onClick={() => void makeDefault(entry.id)}>{text.setDefault}<span className="sr-only"> {name}</span></Button>}
+              <Button id={`edit-${entry.id}`} type="button" variant="outline" disabled={busy} onClick={() => startEdit(entry)}>{text.edit}<span className="sr-only"> {name}</span></Button>
+              <ConfirmButton locale={locale} label={text.delete} of={name} title={text.deleteTitle} text={text.deleteText} disabled={busy} onConfirm={() => void removeAddress(entry.id)} />
             </div>
             {error?.at === entry.id && <p role="alert" ref={show}>{error.text}</p>}
-          </li>)}
+          </li>; })}
         </ul>}
       </section>
       <section aria-labelledby="address-form-title">
@@ -334,7 +334,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
           <label className="address-check"><input type="checkbox" checked={isDefault} onChange={(event) => setChosenDefault(event.target.checked)} /><span>{text.isDefault}</span></label>
           <div className="address-actions">
             <WaitButton type="submit" busy={busy} error={error?.at === "form" ? error.text : undefined}>{editingId ? text.saveChanges : text.save}</WaitButton>
-            {editingId && <Button type="button" variant="outline" disabled={busy} onClick={() => resetForm()}>{text.cancel}</Button>}
+            {editingId && <Button type="button" variant="outline" disabled={busy} onClick={() => { document.getElementById(`edit-${editingId}`)?.focus(); resetForm(); }}>{text.cancel}</Button>}
           </div>
         </form>
       </section>

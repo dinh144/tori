@@ -19,12 +19,14 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    literal_column,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
+from tori.accents import _accents, _unaccented
 from tori.db import Base
 
 # Account deletion writes this in place of personal text, and as the `request_digest`
@@ -831,6 +833,16 @@ class PickupSlot(Base):
     closed: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
+order_search_columns = {
+    "number": "id::text",
+    "email": "snapshot['contact'] ->> 'email'",
+    "phone": "snapshot['contact'] ->> 'phone'",
+    "name": "translate(lower(normalize(snapshot['contact'] ->> 'name')), "
+    f"'{_accents}', '{_unaccented}')",
+    "digits": "regexp_replace(snapshot['contact'] ->> 'phone', '[^0-9]', '', 'g')",
+}
+
+
 class TillShift(Base):
     """The cash of one store from one count to the next."""
 
@@ -893,6 +905,22 @@ class Order(Base):
             "deadline",
             "id",
             postgresql_where=text("state = 'pending'"),
+        ),
+        # The staff list, newest first.
+        Index(
+            "ix_orders_placed_at",
+            text("order_placed_at(snapshot) DESC NULLS LAST"),
+            "id",
+        ),
+        # What staff_desk.order_match searches, written as SQLAlchemy sends it.
+        Index(
+            "ix_orders_search",
+            *(
+                literal_column(part).label(name)
+                for name, part in order_search_columns.items()
+            ),
+            postgresql_using="gin",
+            postgresql_ops=dict.fromkeys(order_search_columns, "gin_trgm_ops"),
         ),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -1058,6 +1086,10 @@ class MailProof(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     order_id: Mapped[UUID | None] = mapped_column(ForeignKey("orders.id"))
+    # What a stock alert asks for.
+    variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("variants.id", ondelete="CASCADE")
+    )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -1069,6 +1101,37 @@ class MailProofToken(Base):
     proof_id: Mapped[UUID] = mapped_column(
         ForeignKey("mail_proofs.id", ondelete="CASCADE"), index=True
     )
+
+
+class StockAlert(Base):
+    """One person's open wish for one mail; the row goes when that mail is sent."""
+
+    __tablename__ = "stock_alerts"
+    __table_args__ = (
+        UniqueConstraint("email", "variant_id"),
+        CheckConstraint("locale IN ('vi', 'en')", name="locale"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    # Always proven, by an account or by a link: a guest and an account of one address
+    # are one person.
+    email: Mapped[str] = mapped_column(Text)
+    variant_id: Mapped[int] = mapped_column(
+        ForeignKey("variants.id", ondelete="CASCADE"), index=True
+    )
+    # The used proof of the address. A request ends by deleting it, so its links end too,
+    # and so does a deletion of the account by a release that does not know this table.
+    proof_id: Mapped[UUID] = mapped_column(
+        ForeignKey("mail_proofs.id", ondelete="CASCADE"), unique=True
+    )
+    locale: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # Its mail is in the outbox.
+    queued: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The inbox had enough mail until then.
+    wait_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SocialSignupProof(Base):

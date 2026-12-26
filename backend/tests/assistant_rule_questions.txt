@@ -1,0 +1,127 @@
+# 120 questions about the rules of the shop: the answers that are right, the fact that each of them must tell ("|"
+# stands between two wordings of it), the question.
+# "~" stands before a question with typing errors or without accents. Names and numbers are made up.
+
+[vi]
+deposit | 10% | đơn hơn 100 triệu thì đặt cọc bao nhiêu phần trăm vậy shop
+deposit | 7 ngày | cọc rồi thì shop giữ xe cho mình mấy hôm
+~ deposit | 10% | dat coc truoc roi toi lay xe tra not dc hok
+~ deposit | không phải chuyển kho | coc giu xe ma xe dang nam o cua hang kia thi co dc ko
+pickup | 24 giờ | đặt xe tối nay thì sáng mai ra lấy luôn được chưa
+pickup | không mất phí | tự ra cửa hàng lấy hàng có tốn thêm đồng nào không
+~ pickup | 3 đến 5 ngày | hang chuyen tu sai gon ra ha noi may ngay moi lay dc
+~ pickup | Giờ nhận hàng | chon gio qua lay hang o buoc nao z
+pickup_only | cân nặng | sao món này lại ghi chỉ nhận tại cửa hàng vậy
+delivery | tối đa 2 lần | shipper tới mà mình đi vắng thì có giao lại không
+delivery | khu vực và tổng cân nặng | phí vận chuyển về Cần Thơ tính kiểu gì
+~ delivery | không tự chọn được ngày giao | minh mun chon ngay giao thu 7 dc hong
+~ delivery | miễn phí giao | mua tren 5tr co dc freeship ko
+~ delivery cancel_order | phí giao thì không|trừ phí giao | khong nhan hang luc ship toi thi co dc tra lai tien ship ko
+late | nhắn nhân viên | quá ngày dự kiến ba hôm rồi mà hàng chưa tới
+change_address | không đổi được địa chỉ | lỡ ghi sai số nhà lúc đặt đơn, sửa giúp mình với
+payment | dưới 1 triệu đồng | mua cái mũ rồi trả tiền cho shipper lúc nhận có được không
+payment | tối đa 3 đơn | một người được đặt tối đa mấy đơn trả tiền mặt
+~ payment | tiền mặt | mua xe dap co cho cod ko shop oi
+~ payment | xác minh email | sao minh ko thay nut tra tien mat o cho thanh toan
+~ payment | Chưa chọn được chuyển khoản | shop cho ck ngan hang hog
+card_safety | không trừ tiền thật | nhập thẻ thật vô đây có bị trừ tiền thật không
+payment_failed | đừng trả thêm | thẻ bị trừ hai lần rồi mà đơn vẫn chưa xác nhận
+hold | 30 phút | đang trả tiền mà chần chừ thì hàng giữ được bao lâu
+~ hold | thêm vào giỏ thì chưa giữ | bo vao gio hang roi co ai mua mat ko
+instalments | đặt cọc | mua xe trả góp hàng tháng được không ạ
+return | 7 ngày | mua về đi thử thấy không thích thì trả trong bao lâu
+return return_shipping | không hoàn phí giao|không được hoàn khi trả hàng | trả hàng lại thì có được hoàn phí ship lúc mua không
+~ return | Yêu cầu trả hàng | mun tra lai hang thi bam vo dau
+return_shipping | ai trả phí gửi về | gửi trả hàng thì bên nào chịu tiền vận chuyển
+~ faulty | tối đa 3 ảnh | hang nhan ve bi tray xuoc, gui hinh cho shop o dau
+faulty | Giao sai hàng | shop gửi nhầm màu cho mình rồi
+fitted_parts | không trả được vì đổi ý | đèn xưởng gắn lên xe rồi giờ không thích nữa trả được không
+withdraw_return | Rút yêu cầu | gửi yêu cầu trả hàng rồi mà giờ muốn giữ lại
+refund_time | tùy ngân hàng | hủy đơn rồi bao giờ tiền về thẻ
+~ refund_time | tiền mặt | tra tien mat ma tra hang thi nhan lai tien kieu gi
+exchange | cùng giá | mua size M bị chật muốn đổi qua size L
+~ exchange | cùng sản phẩm | doi mau xe khac dc ko shop, xe chua di
+exchange | 7 ngày | shop giữ cái mới cho mình bao lâu khi đổi cỡ
+warranty | mục Bảo hành | khung xe được bảo hành mấy năm
+~ warranty | Gửi yêu cầu bảo hành | xe bi loi gui bao hanh lam sao
+trade_in | 1 đến 3 ảnh | mình có chiếc xe cũ muốn bán lại cho shop lấy xe mới
+trade_in | 30 ngày | báo giá thu xe cũ dùng được trong bao lâu
+~ trade_in | không đổi ra tiền mặt | ban xe cu cho shop lay tien mat dc k
+~ trade_in | không giao xe mới | quen mang xe cu toi luc nhan xe moi thi sao
+rewards | 7 ngày đổi ý | điểm thưởng bao lâu mới xài được
+~ rewards | đăng nhập | mua hang co dc tich diem hem
+voucher | tối đa 3 mã | nhập được mấy mã giảm giá trong một đơn
+~ voucher rewards | không dùng cùng điểm thưởng|không dùng cùng mã giảm giá | xai ma giam gia chung voi diem dc ko
+test_ride | miễn phí | đạp thử xe trước khi mua có mất tiền không
+~ test_ride | không cần tài khoản | dang ky chay thu xe co can tao tai khoan k
+~ reschedule | tối đa 3 lần | doi lich thu xe dc may lan
+cancel_appointment | hoàn toàn bộ | bận rồi, muốn bỏ lịch hẹn ở xưởng thì tiền tính sao
+no_show | 30% | quên mất lịch xưởng thì bị trừ bao nhiêu tiền
+~ book | khung giờ | dat lich sua xe o xuong nhu the nao z
+workshop_services | trong năm đầu | mua xe ở đây có được bảo dưỡng miễn phí lần nào không
+store_location | giờ mở cửa | chủ nhật shop có mở cửa không
+~ store_location | Trang Cửa hàng | may gio shop dong cua z
+account_change | Yêu cầu xóa tài khoản | mình muốn xóa luôn tài khoản thì làm thế nào
+~ account_change | Quản trị viên xác nhận | xoa tk roi bao lau moi mat, co rut lai dc ko
+
+[en]
+deposit | 10% | how much do i have to put down to reserve an expensive bike
+deposit | 7 days | how long will you keep the bike after i pay the deposit
+~ deposit | 10% | can i pay a depsoit and the rest wen i pick it up
+~ deposit | must already have the goods | desposit for a bike thats in the other store posible?
+pickup | 24 hours | if i order a bike tonight can i collect it tomorrow morning
+pickup | free of charge | is there a charge for collecting from the shop
+~ pickup | 3 to 5 days | how many days til my order arives at the pickup store from the other one
+pickup | Pickup time | where do i choose the time to come and get my order
+pickup_only | weight | why does this say store pickup only
+delivery | at most 2 delivery attempts | what happens if nobody is home when the courier comes
+delivery | area and the total weight | how is the shipping cost to da nang worked out
+~ delivery | cannot choose the delivery date | can i chose wich day its deliverd
+~ delivery | no free delivery | free shiping over a certain amount?
+delivery cancel_order | not the delivery fee | will i get the shipping fee back if i refuse the parcel
+late | message our staff | my parcel should have been here three days ago
+change_address | cannot change the address | i typed the wrong house number in my order, can it be fixed
+payment | under 1 million VND | can i pay the driver in cash for a helmet
+payment | at most 3 orders | how many cash orders can one person have open
+~ payment | cash | do u take cash on delivry for bikes
+~ payment | confirmed email | i dont see the cash opton at chekout
+payment | Bank transfer | can i just wire the money from my bank account
+card_safety | no real money | will my real card be charged on this website
+payment_failed | do not pay or order again | i got charged twice but the order still says unconfirmed
+hold | 30 minutes | how long do i have to finish paying before the bike goes back on sale
+~ hold | adding to the cart holds nothing | does putin it in my cart reserve it
+instalments | deposit | can i pay for the bike monthly
+return | 7 days | i don't like the bike after all, how many days to send it back
+return return_shipping | not the delivery fee|not refunded on a return | do you refund the original shipping when i return something
+~ return | Request a return | were do i click to retrun an item
+return_shipping | who pays | who covers postage when i send goods back
+~ faulty | up to 3 photos | item arived scrached where can i upload pictures
+faulty | Wrong goods | you sent me the wrong colour
+fitted_parts | cannot be returned for a change of mind | the workshop already mounted my lights, can i still return them
+withdraw_return | Withdraw request | i changed my mind and want to keep the item i asked to return
+refund_time | depends on your bank | when will the money be back on my card after cancelling
+~ refund_time | in cash | i payed cash how do i get my mony back
+exchange | same price | the medium is too small, can i swap it for a large
+~ exchange | same product | exchnage for a diferent color
+exchange | 7 days | how long do you keep the new size for me during an exchange
+warranty | conditions | how many years of warranty on the frame
+~ warranty | Request warranty service | how to clame waranty for a broken part
+trade_in | 1 to 3 photos | i have an old bicycle, can i trade it in for a new one
+trade_in | 30 days | how long is my trade in quote good for
+~ trade_in | never paid out in cash | can i get cash for my old bycicle insted of credit
+trade_in | does not hand over | what if i forget to bring the old bike when i collect the new one
+rewards | 7-day | when can i start using the points i earned
+~ rewards | signed in | do i ern points on evry order
+voucher | up to 3 | how many promo codes can i use on one order
+~ voucher rewards | with reward points|with discount codes | can i combin a discount code with my points
+test_ride | free | does it cost anything to try a bike first
+~ test_ride | no account | do i need an acount to book a test rid
+~ reschedule | at most 3 times | how many times can i resheduel my test ride
+cancel_appointment | refunds the whole | something came up, can i cancel my workshop booking and get my money back
+no_show | 30% | how much do you charge if i miss my workshop appointment
+~ book | choose a service | how do i bok a repair at the workshp
+workshop_services | first year | does a new bike come with a free service
+store_location | opening hours | are you open on sundays
+~ store_location | Stores page | wat time do u close today
+account_change | Request deletion | how do i get rid of my account for good
+~ account_change | administrator | how long til my acount is deletd, can i undo it

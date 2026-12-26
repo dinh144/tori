@@ -216,7 +216,6 @@
   }
 }
 
-.catalog-tabs,
 .catalog-badges,
 .catalog-card-actions {
   display: flex;
@@ -270,7 +269,8 @@
 }
 
 .catalog-chip button {
-  min-height: 0;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
   padding: 0 0.2rem;
   border: 0;
   background: transparent;
@@ -367,7 +367,8 @@
 
 .evidence-details pre {
   max-width: 100%;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   padding: 0.75rem;
   border-radius: var(--radius);
   border: 1px solid var(--line);

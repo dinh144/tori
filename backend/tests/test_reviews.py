@@ -4,6 +4,7 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
+import test_checkout
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -33,6 +34,7 @@ from tori.models import (
 )
 
 __all__ = ["checkout_data", "full_cap"]
+pytestmark = test_checkout.pytestmark
 
 
 @dataclass

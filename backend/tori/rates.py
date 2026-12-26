@@ -47,6 +47,13 @@ def database_time(db: Session) -> datetime:
     return now
 
 
+def day_end(now: datetime) -> datetime:
+    """The window of a daily limit: named by its end, because `rate_limit` deletes
+    windows that started half an hour ago."""
+    tomorrow = now.astimezone(local_time).date() + timedelta(days=1)
+    return datetime.combine(tomorrow, time.min, local_time)
+
+
 def return_cutoff(received: datetime) -> datetime:
     """When a buyer can no longer return goods because they changed their mind."""
     local_day = received.astimezone(local_time).date()

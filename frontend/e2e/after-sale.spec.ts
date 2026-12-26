@@ -250,7 +250,7 @@ test("asks for a trade-in quote with a photo and sees the quoted credit", async 
     if (path === "/trade-ins" && method === "POST") {
       expect(headers["idempotency-key"]).toBeTruthy();
       asked.push(body);
-      rows.push({ id: "t1", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "quoted", credit_vnd: 2_000_000, note: null, order_id: null, requested_at: slot, updated_at: slot, revision: 2, photo_ids: ["photo"], usable: true });
+      rows.push({ id: "1a2b3c4d-0000-4000-8000-000000000001", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "quoted", credit_vnd: 2_000_000, note: null, order_id: null, requested_at: slot, updated_at: slot, revision: 2, photo_ids: ["photo"], usable: true });
       return { status: 201, json: rows[0] };
     }
   });
@@ -262,6 +262,8 @@ test("asks for a trade-in quote with a photo and sees the quoted credit", async 
   await page.getByRole("button", { name: "Ask for a quote" }).click();
   await expect(page.getByText("Request sent. The store's quote will show here.", { exact: true })).toBeVisible();
   await expect(page.getByText(/Old Trek · Quoted · ₫2,000,000/)).toBeVisible();
+  // The mail about the answer names the request by this number.
+  await expect(page.getByText("Request 1A2B3C4D", { exact: true })).toBeVisible();
   await expect(page.getByText("The credit is only for an order you collect at a store. Bring the old bike.", { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("trade-in.png"), fullPage: true });
   expect(asked).toEqual([{ store_id: 1, bike: "Old Trek", condition: "Scratched", photo_ids: ["photo"] }]);
@@ -552,3 +554,19 @@ for (const locale of ["vi", "en"] as const) {
     await page.screenshot({ path: testInfo.outputPath(`desk-order-${locale}.png`), fullPage: true });
   });
 }
+
+test("a list of test rides that was cut short leads to all bikes", async ({ page, baseURL }) => {
+  const bike = { sku: "SIR-M", product: "sirrus", name_en: "Sirrus", name_vi: "Sirrus", size: "M", finish: "Gloss", store_id: 1, available: 1 };
+  let count = 499;
+  await mock(page, baseURL, (path) => {
+    if (path === "/stores") return { json: stores };
+    if (path === "/test-rides/bikes") return { json: Array.from({ length: count }, (_, index) => ({ ...bike, variant_id: index + 1 })) };
+    if (path === "/workshop/availability") return { json: { starts_at: [slot], service_revision: 1 } };
+  });
+  await page.goto("/test-ride");
+  await expect(page.getByLabel("Bike and size")).toBeVisible();
+  await expect(page.getByRole("link", { name: "See all bikes" })).toHaveCount(0);
+  count = 500;
+  await page.reload();
+  await expect(page.getByRole("link", { name: "See all bikes" })).toHaveAttribute("href", "/bikes");
+});

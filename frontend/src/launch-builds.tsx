@@ -202,7 +202,7 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
       <h3>{build.name}</h3>
       <p className="whitespace-pre-line">{build.body}</p>
       {build.reason && <><p>{vi ? "Lý do: " : "Reason: "}{build.reason}</p><p>{vi ? "Gỡ xe này rồi gửi lại cấu hình với nội dung mới." : "Remove this bike, then send the setup again with new text."}</p></>}
-      <ConfirmButton locale={locale} disabled={!!busy} label={vi ? "Gỡ xe" : "Remove bike"} about={build.name} title={vi ? `Gỡ xe ${build.name}?` : `Remove ${build.name}?`}
+      <ConfirmButton locale={locale} disabled={!!busy} label={vi ? "Gỡ xe" : "Remove bike"} of={build.name} title={vi ? `Gỡ xe ${build.name}?` : `Remove ${build.name}?`}
         text={vi ? "Tên và mô tả của xe này sẽ bị xóa. Cấu hình đã lưu vẫn còn để bạn gửi lại." : "The name and description of this bike will be deleted. The saved setup stays, so you can send it again."} onConfirm={() => void remove(build.id)} />
       {kept?.id === build.id && <p role="alert" tabIndex={-1} ref={focus}>{kept.text}</p>}
     </li>)}</ul>}

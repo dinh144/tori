@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router";
 import type { Locale } from "./api";
 import { Input } from "./components/ui/input";
+import { usePageTitle } from "./page-title";
 import { Loading, WaitButton } from "./states";
 
 const words = {
@@ -23,8 +24,11 @@ const words = {
   },
 };
 
+const focus = (node: HTMLElement | null) => node?.focus();
+
 export default function StaffInvite({ locale }: { locale: Locale }) {
   const copy = words[locale];
+  usePageTitle(copy.title);
   const location = useLocation();
   const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token"));
   // Undefined while unknown, null for nobody.
@@ -56,7 +60,7 @@ export default function StaffInvite({ locale }: { locale: Locale }) {
     <h1 id="account-title">{copy.title}</h1>
     {!token ? <p>{copy.missing}</p>
       : status === "unknown" ? <p role="alert">{copy.unknown}</p>
-      : status === "done" ? <p role="status">{email ? copy.joined : copy.created} {email ? <a href="/admin">{copy.desk}</a> : <Link to="/account/login">{copy.login}</Link>}</p>
+      : status === "done" ? <p role="status" tabIndex={-1} ref={focus}>{email ? copy.joined : copy.created} {email ? <a href="/admin">{copy.desk}</a> : <Link to="/account/login">{copy.login}</Link>}</p>
       : email === undefined ? <Loading locale={locale} />
       : <form onSubmit={accept}>
         {email ? <p>{copy.signedIn(email)}</p> : <>

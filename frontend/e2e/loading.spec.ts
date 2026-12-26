@@ -29,6 +29,24 @@ for (const path of ["/bikes", "/riding-gear", product, "/stores", "/workshop", "
   });
 }
 
+for (const path of ["/bikes", "/riding-gear", "/parts-tools"]) {
+  test(`${path} keeps as many rows for its filters as they take`, async ({ page, isMobile }) => {
+    test.skip(isMobile, "a phone has the filters behind one button");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/**", async (route) => { await held; await route.fallback(); });
+    await page.goto(path);
+    const filters = page.locator(".list-filters-wide");
+    await expect(filters).toHaveAttribute("data-loading");
+    await page.evaluate(() => document.fonts.ready);
+    const height = () => filters.evaluate((node) => Math.round(node.getBoundingClientRect().height));
+    const kept = await height();
+    release();
+    await expect(filters).not.toHaveAttribute("data-loading");
+    expect(Math.abs(await height() - kept)).toBeLessThanOrEqual(1);
+  });
+}
+
 test("the staff orders do not jump while the sign-in and the warranty requests are on their way", async ({ page }) => {
   await page.route("**/api/admin/**", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/admin/warranty-requests", (route) => route.fulfill({ json: Array.from({ length: 5 }, (_, id) => ({ id, order_id: id, name: "Giant Escape", status: "requested", requested_at: "2026-12-20T03:00:00Z" })) }));

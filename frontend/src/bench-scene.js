@@ -1,8 +1,9 @@
 import {
-  AmbientLight, Box3, BoxGeometry, CapsuleGeometry, CylinderGeometry, DirectionalLight, Group, Mesh,
+  AmbientLight, Box3, BoxGeometry, CapsuleGeometry, CylinderGeometry, DirectionalLight, Group, LoadingManager, Mesh,
   MeshStandardMaterial, PerspectiveCamera, Scene, TorusGeometry, Vector3, WebGLRenderer,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { loseWhenDrawn, unlessQuiet } from "./live-model";
 
 export async function openScene(host, options) {
   let canvas = document.createElement("canvas");
@@ -32,13 +33,16 @@ export async function openScene(host, options) {
   const rim = new DirectionalLight(0xdeefff, 3.6);
   rim.position.set(-2, 1.6, -3);
   scene.add(root, ambient, key, rim);
-  const loader = new GLTFLoader();
+  const manager = new LoadingManager();
+  const loader = new GLTFLoader(manager);
   let bike, lamp;
   try {
-    [bike, lamp] = await Promise.all(["city", "lamp"].map(async (id) =>
-      (await loader.loadAsync("/bench/" + id + ".glb")).scene));
+    [bike, lamp] = await unlessQuiet((heard) => Promise.all(["city", "lamp"].map(async (id) =>
+      (await loader.loadAsync("/bench/" + id + ".glb", heard)).scene)));
   } catch (error) {
+    manager.abort();
     renderer.dispose();
+    renderer.forceContextLoss();
     throw error;
   }
 
@@ -296,6 +300,7 @@ export async function openScene(host, options) {
         }
       });
       renderer.dispose();
+      loseWhenDrawn(renderer);
       canvas.remove();
       delete host.dataset.opening;
       host.style.removeProperty("--bench-dissolve");

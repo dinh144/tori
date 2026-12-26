@@ -68,11 +68,11 @@ export function StaffAudit({ locale }: { locale: Locale }) {
         <option value="">{vi ? "Tất cả" : "All"}</option>
         {Object.keys(kinds).map((key) => <option key={key} value={key}>{kindName(key, locale)}</option>)}
       </NativeSelect></label>
-      <label>{vi ? "Từ ngày (giờ Việt Nam)" : "From date (Vietnam time)"}<Input type="date" name="since" /></label>
-      <label>{vi ? "Đến ngày (giờ Việt Nam)" : "To date (Vietnam time)"}<Input type="date" name="until" /></label>
+      <label>{vi ? "Từ ngày (giờ Việt Nam)" : "From date (Vietnam time)"}<Input type="date" name="since" aria-invalid={rangeError || undefined} aria-describedby={rangeError ? "audit-range" : undefined} /></label>
+      <label>{vi ? "Đến ngày (giờ Việt Nam)" : "To date (Vietnam time)"}<Input type="date" name="until" aria-invalid={rangeError || undefined} aria-describedby={rangeError ? "audit-range" : undefined} /></label>
       <div><Button type="submit">{vi ? "Lọc" : "Filter"}</Button></div>
     </form>
-    {rangeError && <p role="alert">{vi ? "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu." : "The end date must be on or after the start date."}</p>}
+    {rangeError && <p id="audit-range" role="alert">{vi ? "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu." : "The end date must be on or after the start date."}</p>}
     {error ? <p role="alert">{vi ? "Không thể tải nhật ký." : "Could not load the change log."}</p> : !data ? <Loading locale={locale} rows={8} /> :
       data.entries.length ? <ul className="my-4 grid list-none gap-2 p-0 wrap-anywhere">
         {data.entries.map((entry) => { const store = stores?.find((item) => item.id === entry.store_id); return <li className="admin-panel" key={entry.id}>

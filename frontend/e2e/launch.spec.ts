@@ -151,10 +151,10 @@ test("a buyer saves a setup and sends it, staff approve then refuse it, and the 
   await page.reload();
   await expect(mine).toContainText("Lý do: Mô tả có số nhà.");
   await expect(mine).toContainText("Gỡ xe này rồi gửi lại cấu hình với nội dung mới.");
-  await page.getByRole("button", { name: `Gỡ xe: ${name}` }).click();
+  await page.getByRole("button", { name: `Gỡ xe ${name}` }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Hủy" }).click();
   await expect(mine).toHaveCount(1);
-  await page.getByRole("button", { name: `Gỡ xe: ${name}` }).press("Enter");
+  await page.getByRole("button", { name: `Gỡ xe ${name}` }).press("Enter");
   await page.getByRole("alertdialog").getByRole("button", { name: "Gỡ xe" }).press("Enter");
   await expect(mine).toHaveCount(0);
   await expect(said).toHaveText("Đã gỡ xe.");
@@ -208,7 +208,7 @@ test("a failed removal says so beside its own bike, and an ended session leads t
   await page.route("**/api/launch/builds/b", (route) => route.fulfill({ status: 500, json: {} }));
   await page.goto("/launch?section=builds");
   const sent = page.getByRole("list", { name: "Xe bạn đã gửi" }).getByRole("listitem");
-  await page.getByRole("button", { name: "Gỡ xe: Xe hai" }).click();
+  await page.getByRole("button", { name: "Gỡ xe Xe hai" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Gỡ xe" }).click();
   await expect(sent.filter({ hasText: "Xe hai" }).getByRole("alert")).toHaveText("Chưa gỡ được. Hãy thử lại.");
   await expect(sent.filter({ hasText: "Xe hai" }).getByRole("alert")).toBeFocused();

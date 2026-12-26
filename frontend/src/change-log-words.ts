@@ -134,7 +134,7 @@ type Field = { words: Pair; none?: Pair; write?: Write };
 const tag = (locale: Locale) => locale === "vi" ? "vi-VN" : "en-US";
 const pick = (locale: Locale, [vi, en]: Pair) => locale === "vi" ? vi : en;
 const number = (value: number, locale: Locale) => new Intl.NumberFormat(tag(locale)).format(value);
-const units = (vi: string, en: string): Write => (value: number, locale) => `${number(value, locale)} ${pick(locale, [vi, en])}`;
+const units = (vi: string, en: string): Write => (value: number, locale) => `${number(value, locale)} ${pick(locale, [vi, value === 1 ? en.replace(/s$/, "") : en])}`;
 const money: Write = (value: number, locale) => formatPrice(value, locale, "VND");
 const dollars: Write = (value: number, locale) => `US$${new Intl.NumberFormat(tag(locale), { maximumFractionDigits: 4 }).format(value / 1e9)}`;
 const share: Write = (value: number, locale) => new Intl.NumberFormat(tag(locale), { style: "percent", maximumFractionDigits: 2 }).format(value / 10_000);

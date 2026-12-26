@@ -122,6 +122,18 @@ test("customer manages saved addresses and switches default in Vietnamese and En
   await expect(page.locator(".address-card").first()).toContainText("Công ty");
   await expect(page.locator(".address-card").first()).toContainText("Mặc định");
 
+  // Each button says which address it is for, and a cancelled edit goes back to it.
+  for (const name of ["Đặt làm mặc định Nhà riêng", "Sửa Nhà riêng", "Xóa Nhà riêng", "Sửa Công ty"]) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+  const edit = page.getByRole("button", { name: "Sửa Nhà riêng", exact: true });
+  await edit.press("Enter");
+  await expect(page.getByRole("heading", { name: "Sửa địa chỉ" })).toBeFocused();
+  await page.getByRole("button", { name: "Hủy", exact: true }).press("Enter");
+  await expect(edit).toBeFocused();
+  // The search field of the province is as wide as the others, with its arrow inside.
+  const [field, arrow, phone] = await Promise.all([province, page.locator(".account-panel [data-slot=input-group-button]").first(), page.getByLabel("Số điện thoại")].map((part) => part.boundingBox()));
+  expect(Math.abs(field!.width - phone!.width)).toBeLessThanOrEqual(1);
+  expect(arrow!.x + arrow!.width).toBeLessThanOrEqual(field!.x + field!.width);
+
   await page.locator(".address-card").nth(1).getByRole("button", { name: "Sửa" }).click();
   await page.getByLabel("Số nhà, tên đường").fill("24 Nguyễn Huệ");
   await page.getByRole("button", { name: "Lưu thay đổi" }).click();

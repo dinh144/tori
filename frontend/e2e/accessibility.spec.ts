@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 
 const pages = [
   "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/compare?bike=giant-defy-advanced-2&bike=canyon-grizl-6", "/fit", "/bench", "/search?q=giant", "/search?q=zzzz",
-  "/cart", "/checkout", "/account/login", "/stores", "/workshop", "/test-ride", "/journal", "/launch", "/assistant", "/support",
+  "/cart", "/checkout", "/account/login", "/account/staff-invite#token=none", "/stores", "/workshop", "/test-ride", "/journal", "/launch", "/assistant", "/support",
   "/terms", "/shipping", "/returns", "/privacy",
 ];
 
@@ -138,7 +138,7 @@ for (const path of [
   "/admin/delivery-fees", "/admin/workshop-calendar", "/admin/workshop/assessments", "/admin/trade-ins", "/admin/support", "/admin/users",
   "/admin/account-deletions", "/admin/reviews", "/admin/revenue", "/admin/forecast", "/admin/assistant", "/admin/discounts", "/admin/price-suggestions", "/admin/services", "/admin/refunds", "/admin/launch", "/admin/rewards", "/admin/audit",
   "/admin/csv", "/admin/products", "/admin/products/new", "/admin/products/giant-defy-advanced-2", "/admin/products/giant-defy-advanced-2/photos",
-  "/admin/categories", "/admin/journal", "/admin/journal/edit",
+  "/admin/categories", "/admin/brands", "/admin/size-rules", "/admin/hotspots", "/admin/fit-evidence", "/admin/journal", "/admin/journal/edit",
 ]) {
   test(`axe finds no WCAG A or AA fault for an administrator on ${path}`, async ({ page, baseURL }, info) => {
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });

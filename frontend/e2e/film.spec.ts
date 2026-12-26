@@ -30,7 +30,7 @@ test("the film plays after its poster and can be paused", async ({ page }) => {
   page.on("pageerror", (error) => problems.push(error.message));
   await page.goto("/");
   await expect(video(page)).toHaveAttribute("data-moving", "true");
-  expect(await video(page).evaluate((element: HTMLVideoElement) => [element.muted, element.playsInline, element.paused])).toEqual([true, true, false]);
+  expect(await video(page).evaluate((element: HTMLVideoElement) => [element.muted, element.hasAttribute("playsinline"), element.paused])).toEqual([true, true, false]);
   const pause = page.getByRole("button", { name: "Dừng phim" });
   await expect(pause).toBeInViewport({ ratio: 1 });
   expect((await pause.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -130,6 +130,48 @@ test("a bike page keeps its photo when the 3D model does not load", async ({ pag
   await expect(page.locator(".product-still .cutout")).toBeVisible();
 });
 
+for (const [what, file, answer] of [
+  ["model that never arrives", "**/*.glb", undefined],
+  // What is left of the decoder starts and never answers.
+  ["decoder that is cut off", "**/draco_wasm_wrapper.js", { contentType: "text/javascript", body: "var DracoDecoderModule = (function () {" }],
+] as const) test(`a ${what} ends in the photo and a message, and the 3D opens on the next press`, async ({ page }) => {
+  test.slow();
+  await page.clock.install();
+  await page.route(file, (route) => answer && route.fulfill(answer));
+  const asked = page.waitForRequest(file);
+  await page.goto("/bikes/specialized-sirrus-x-2-0");
+  await asked;
+  await expect(page.locator(".model-canvas")).toBeAttached();
+  // The files that do arrive need their time.
+  await page.waitForLoadState("load");
+  await page.waitForTimeout(2000);
+  const failed = page.getByText("Không tải được mô hình 3D. Bạn vẫn có thể xem ảnh xe.");
+  await page.clock.fastForward(20_000);
+  await expect(failed).toHaveCount(0);
+  await page.clock.fastForward(11_000);
+  await expect(failed).toBeVisible();
+  await expect(page.locator(".product-still .cutout")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Thêm vào giỏ", exact: true })).toBeEnabled();
+  await page.unroute(file);
+  await page.getByRole("button", { name: "Mở mô hình 3D" }).click();
+  await expect(page.locator(".model.loaded")).toBeVisible({ timeout: 30_000 });
+});
+
+test("a page left while its model loads does not unpack that model on the next page", async ({ page }) => {
+  let send = () => {};
+  const sent = new Promise<void>((resolve) => { send = resolve; });
+  await page.route("**/*.glb", async (route) => { await sent; await route.continue(); });
+  let unpacking = 0;
+  page.on("worker", () => { unpacking++; });
+  await page.goto("/bikes/giant-defy-advanced-2?sku=TORI-GIANT-DEFY-ADVANCED-2-2");
+  await expect(page.locator(".model-canvas")).toBeAttached();
+  await page.getByRole("link", { name: "Tìm cỡ", exact: true }).click();
+  await expect(page.getByLabel("Mẫu tham khảo")).toBeVisible();
+  send();
+  await page.waitForTimeout(2500);
+  expect(unpacking).toBe(0);
+});
+
 test("a bike turns from photo to 3D by itself and back by a button", async ({ page }) => {
   test.slow();
   await page.goto("/bikes/specialized-sirrus-x-2-0");
@@ -193,6 +235,29 @@ test("a page left while its 3D is still being drawn does not hold the next page"
   expect(await lost()).toBe(false);
   await page.evaluate(() => { (window as unknown as { drawn: boolean }).drawn = true; });
   await expect.poll(lost).toBe(true);
+});
+
+test("a closed 3D bike leaves the memory", async ({ page }) => {
+  test.slow();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bikes/specialized-sirrus-x-2-0");
+  const browser = await page.context().newCDPSession(page);
+  // The shapes of a model are in buffers beside the heap of the page.
+  const buffers = async () => {
+    await browser.send("HeapProfiler.collectGarbage");
+    return (await browser.send("Runtime.getHeapUsage") as unknown as { backingStorageSize: number }).backingStorageSize / 1e6;
+  };
+  const visit = async () => {
+    await page.getByRole("button", { name: "Mở mô hình 3D" }).click();
+    await expect(page.locator(".model.loaded")).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Quay lại ảnh xe" }).click();
+    await expect(page.locator(".model")).toHaveCount(0);
+  };
+  await visit();
+  const first = await buffers();
+  for (let time = 0; time < 3; time++) await visit();
+  // One bike is about 1.6 MB; the last one may stay.
+  await expect.poll(async () => await buffers() - first, { timeout: 10_000 }).toBeLessThan(1);
 });
 
 test("a bike does not start its 3D while the cart is changing", async ({ page }) => {
