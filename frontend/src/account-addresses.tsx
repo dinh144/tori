@@ -5,11 +5,12 @@ import { Button } from "./components/ui/button";
 import { FieldError } from "./components/ui/field";
 import { Input } from "./components/ui/input";
 import { ConfirmButton } from "./confirm-button";
+import { isOnePhone } from "./one-phone";
 import { usePageTitle } from "./page-title";
 import { PlacePicker, type Province } from "./place-picker";
 import { formatSavedAddress, mergeServedProvinces, type SavedAddress, type ServedZone } from "./saved-addresses";
 import { request, RequestError } from "./staff-request";
-import { Loading, Nothing, WaitButton } from "./states";
+import { Loading, Nothing, show, WaitButton } from "./states";
 
 type AddressField = "recipient_name" | "phone" | "locality" | "ward" | "street";
 
@@ -46,13 +47,13 @@ const copyByLocale = {
     updatedNotice: "Đã cập nhật địa chỉ.",
     defaultNotice: "Đã cập nhật địa chỉ mặc định.",
     deletedNotice: "Đã xóa địa chỉ khỏi sổ.",
+    promotedNotice: (name: string) => `Đã xóa địa chỉ, “${name}” giờ là địa chỉ mặc định.`,
     loadError: "Không thể tải sổ địa chỉ.",
     saveError: "Không thể lưu địa chỉ. Hãy thử lại.",
     limitError: "Bạn đã lưu tối đa 20 địa chỉ. Hãy xóa bớt địa chỉ cũ trước khi thêm mới.",
-    formError: "Hãy kiểm tra lại các thông tin đã nhập.",
     fix: {
       recipient_name: "Hãy nhập họ và tên người nhận.",
-      phone: "Hãy nhập số điện thoại.",
+      phone: "Hãy nhập đúng một số điện thoại, ví dụ 0901234567. Số nước ngoài bắt đầu bằng dấu +.",
       locality: "Hãy chọn tỉnh hoặc thành phố trong danh sách.",
       ward: "Hãy chọn phường, xã hoặc đặc khu trong danh sách.",
       street: "Hãy nhập số nhà và tên đường.",
@@ -90,13 +91,13 @@ const copyByLocale = {
     updatedNotice: "Address updated.",
     defaultNotice: "Default address updated.",
     deletedNotice: "Address removed from your address book.",
+    promotedNotice: (name: string) => `Address removed, “${name}” is now your default address.`,
     loadError: "Could not load your address book.",
     saveError: "Could not save this address. Try again.",
     limitError: "You can save up to 20 addresses. Delete an old one before adding another.",
-    formError: "Check the details you entered.",
     fix: {
       recipient_name: "Enter the recipient's full name.",
-      phone: "Enter a phone number.",
+      phone: "Enter exactly one phone number, for example 0901234567. Start a number from abroad with +.",
       locality: "Choose a province or city from the list.",
       ward: "Choose a ward, commune or special zone from the list.",
       street: "Enter the house number and street.",
@@ -137,10 +138,14 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
   const [wrong, setWrong] = useState<AddressField[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
-  const [error, setError] = useState<string>();
+  // Where the pressed button stands: the form, or the card of one address.
+  const [error, setError] = useState<{ at: string; text: string }>();
 
   const formHeading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  // The pressed button can be gone by now, or stand far below the answer.
+  useEffect(() => { if (notice) status.current?.focus(); }, [notice]);
   const province = provinces.find((item) => item.code === locality) ?? null;
 
   useEffect(() => {
@@ -174,6 +179,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
     setStreet("");
     setIsDefault(nextCount === 0);
     setWrong([]);
+    setError(undefined);
   }
 
   function startEdit(entry: SavedAddress) {
@@ -202,14 +208,14 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
     if (busy || !addresses) return;
     const missing: AddressField[] = [];
     if (!recipientName.trim()) missing.push("recipient_name");
-    if (!phone.trim()) missing.push("phone");
+    if (!isOnePhone(phone)) missing.push("phone");
     if (!province) missing.push("locality");
-    if (province?.wards.length && !ward) missing.push("ward");
+    if (province?.wards.length && !province.wards.includes(ward ?? "")) missing.push("ward");
     if (!street.trim()) missing.push("street");
     if (missing.length) {
       setWrong(missing);
       setNotice(undefined);
-      setError(text.formError);
+      setError(undefined);
       requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return;
     }
@@ -233,15 +239,15 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
         : await request<SavedAddress>("/me/addresses", { method: "POST", body });
       const next = applySavedEntry(addresses, saved);
       setAddresses(next);
-      setNotice(editingId ? text.updatedNotice : text.savedNotice);
       resetForm(next.length);
+      setNotice(editingId ? text.updatedNotice : text.savedNotice);
     } catch (caught) {
       if (caught instanceof RequestError && caught.status === 401) {
         navigate("/account/login", { replace: true });
       } else if (caught instanceof RequestError && caught.code === "address_limit_reached") {
-        setError(text.limitError);
+        setError({ at: "form", text: text.limitError });
       } else {
-        setError(text.saveError);
+        setError({ at: "form", text: text.saveError });
       }
     } finally {
       setBusy(false);
@@ -259,7 +265,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
       setNotice(text.defaultNotice);
     } catch (caught) {
       if (caught instanceof RequestError && caught.status === 401) navigate("/account/login", { replace: true });
-      else setError(text.saveError);
+      else setError({ at: id, text: text.saveError });
     } finally {
       setBusy(false);
     }
@@ -272,14 +278,18 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
     setError(undefined);
     try {
       await request(`/me/addresses/${id}`, { method: "DELETE" });
-      const next = addresses.filter((item) => item.id !== id);
+      const left = addresses.filter((item) => item.id !== id);
+      // The shop chose the new default. The address is gone even if the list does not load.
+      const next = await request<SavedAddress[]>("/me/addresses", { cache: "no-store" }).catch(() => left);
       setAddresses(next);
       if (editingId === id) resetForm(next.length);
       else if (next.length === 0 && !editingId) setIsDefault(true);
-      setNotice(text.deletedNotice);
+      const promoted = next.find((item) => item.is_default && left.some((old) => old.id === item.id && !old.is_default));
+      if (promoted && promoted.id === editingId) setIsDefault(true);
+      setNotice(promoted ? text.promotedNotice(promoted.label ?? promoted.street) : text.deletedNotice);
     } catch (caught) {
       if (caught instanceof RequestError && caught.status === 401) navigate("/account/login", { replace: true });
-      else setError(text.saveError);
+      else setError({ at: id, text: text.saveError });
     } finally {
       setBusy(false);
     }
@@ -289,8 +299,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
     <Link to="/account">← {text.back}</Link>
     <h1 id="address-book-title">{text.title}</h1>
     <p>{text.intro}</p>
-    {notice && <p role="status">{notice}</p>}
-    {error && <p role="alert">{error}</p>}
+    <p role="status" ref={status} tabIndex={-1}>{notice}</p>
     {loadFailed ? <p role="alert">{text.loadError}</p> : !addresses ? <Loading locale={locale} /> : <>
       <section aria-labelledby="saved-addresses-title">
         <h2 id="saved-addresses-title">{text.savedHeading}</h2>
@@ -307,6 +316,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
               <Button type="button" variant="outline" disabled={busy} onClick={() => startEdit(entry)}>{text.edit}</Button>
               <ConfirmButton locale={locale} label={text.delete} title={text.deleteTitle} text={text.deleteText} disabled={busy} onConfirm={() => void removeAddress(entry.id)} />
             </div>
+            {error?.at === entry.id && <p role="alert" ref={show}>{error.text}</p>}
           </li>)}
         </ul>}
       </section>
@@ -323,7 +333,7 @@ export function AccountAddresses({ locale }: { locale: Locale }) {
           <label>{province && !province.wards.length ? text.fullStreet : text.street}<Input {...mark("street")} name="street" autoComplete="street-address" maxLength={400} required value={street} onChange={(event) => { setStreet(event.target.value); fixed("street"); }} /></label>{hint("street")}
           <label className="address-check"><input type="checkbox" checked={isDefault} onChange={(event) => setIsDefault(event.target.checked)} /><span>{text.isDefault}</span></label>
           <div className="address-actions">
-            <WaitButton type="submit" busy={busy}>{editingId ? text.saveChanges : text.save}</WaitButton>
+            <WaitButton type="submit" busy={busy} error={error?.at === "form" ? error.text : undefined}>{editingId ? text.saveChanges : text.save}</WaitButton>
             {editingId && <Button type="button" variant="outline" disabled={busy} onClick={() => resetForm()}>{text.cancel}</Button>}
           </div>
         </form>

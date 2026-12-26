@@ -1,6 +1,9 @@
 """Customer address book routes, isolated per signed-in customer account."""
 
+import json
 from datetime import datetime
+from functools import cache
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -9,6 +12,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from tori.auth import require_origin
+from tori.checkout import cash_phone
 from tori.db import Database
 from tori.models import CustomerAddress, DeliveryLocality
 from tori.order_access import customer
@@ -17,6 +21,7 @@ from tori.rates import database_time
 router = APIRouter(prefix="/me/addresses")
 mutation = [Depends(require_origin)]
 max_addresses = 20
+provinces_path = Path(__file__).parents[1] / "data" / "provinces.json"
 
 
 class AddressInput(BaseModel):
@@ -39,6 +44,13 @@ class AddressInput(BaseModel):
         if not trimmed:
             raise ValueError("Field cannot be blank")
         return trimmed
+
+    @field_validator("phone")
+    @classmethod
+    def reachable(cls, value: str) -> str:
+        if cash_phone(value) is None:
+            raise ValueError("Enter one phone number")
+        return value
 
     @field_validator("label", "ward")
     @classmethod
@@ -65,7 +77,13 @@ class SavedAddress(BaseModel):
     updated_at: datetime
 
 
-def require_active_locality(db: Session, code: str) -> None:
+@cache
+def wards() -> dict[str, list[str]]:
+    places = json.loads(provinces_path.read_text(encoding="utf-8"))
+    return {place["code"]: place["wards"] for place in places}
+
+
+def require_place(db: Session, code: str, ward: str | None) -> None:
     found = db.scalar(
         select(DeliveryLocality.code).where(
             DeliveryLocality.code == code, DeliveryLocality.active
@@ -73,6 +91,9 @@ def require_active_locality(db: Session, code: str) -> None:
     )
     if found is None:
         raise HTTPException(422, detail={"code": "unknown_locality"})
+    # An area that the shop added itself has no list of wards.
+    if code in wards() and ward not in wards()[code]:
+        raise HTTPException(422, detail={"code": "unknown_ward"})
 
 
 def clear_default(db: Session, user_id: UUID) -> None:
@@ -125,7 +146,7 @@ def create_address(data: AddressInput, request: Request, db: Database) -> SavedA
         )
         if count >= max_addresses:
             raise HTTPException(409, detail={"code": "address_limit_reached"})
-        require_active_locality(db, data.locality)
+        require_place(db, data.locality, data.ward)
         if data.is_default:
             clear_default(db, user.id)
         now = database_time(db)
@@ -153,7 +174,7 @@ def update_address(
     with db.begin():
         user = customer(request, db)
         row = owned_address(db, user.id, address_id)
-        require_active_locality(db, data.locality)
+        require_place(db, data.locality, data.ward)
         if data.is_default and not row.is_default:
             clear_default(db, user.id)
         row.label = data.label
@@ -190,8 +211,22 @@ def delete_address(address_id: UUID, request: Request, db: Database) -> Response
         deleted = db.scalar(
             delete(CustomerAddress)
             .where(CustomerAddress.id == address_id, CustomerAddress.user_id == user.id)
-            .returning(CustomerAddress.id)
+            .returning(CustomerAddress.is_default)
         )
         if deleted is None:
             raise HTTPException(404, detail={"code": "address_not_found"})
+        # The lock that customer() took on the account keeps a second change waiting.
+        if deleted:
+            db.execute(
+                update(CustomerAddress)
+                .where(
+                    CustomerAddress.id
+                    == select(CustomerAddress.id)
+                    .where(CustomerAddress.user_id == user.id)
+                    .order_by(CustomerAddress.updated_at.desc(), CustomerAddress.id)
+                    .limit(1)
+                    .scalar_subquery()
+                )
+                .values(is_default=True)
+            )
     return Response(status_code=204)
