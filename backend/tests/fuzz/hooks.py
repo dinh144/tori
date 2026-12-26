@@ -18,6 +18,7 @@ from fastapi.routing import APIRoute
 from hypothesis import strategies as st
 from hypothesis.strategies import SearchStrategy
 from sqlalchemy import text
+from sqlalchemy.exc import DataError
 
 from tori import admin, journal
 from tori.checkout import unwritten_cart
@@ -301,8 +302,14 @@ values = {
 
 
 def rows(query: str, **data: object) -> list[dict[str, Any]]:
-    with database_engine().connect() as db:
-        found = db.execute(text(query), data).mappings().all()
+    ids = {key: str(value) for key, value in data.items()}
+    try:
+        with database_engine().connect() as db:
+            found = db.execute(text(query), ids).mappings().all()
+    except DataError:
+        if not ids:
+            raise
+        return []  # A made-up id, like "0" for a UUID: no such row, the shop must refuse it.
     return [
         {
             key: value if isinstance(value, (int, str)) else str(value)
