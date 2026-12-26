@@ -428,6 +428,14 @@ def test_brand_and_colour_filters(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len({row["slug"] for row in first + second}) == 10
     assert client.get("/api/bikes", params={"colour": "mauve"}).status_code == 422
 
+    # With a colour, a card names the finishes it found, as the maker writes them.
+    [purple] = cards(client, "/api/bikes", **marlin).values()
+    assert purple["finishes"] == ["Purple"]
+    blue = cards(client, "/api/products", colour="blue")["camelbak-podium-620"]
+    assert "Navy Blue" in blue["finishes"]
+    assert set(plain_colours(blue["finishes"])) == {"blue"}
+    assert not any(card["finishes"] for card in everything.values())
+
 
 def test_catalogue_demo_translations_and_filters(
     monkeypatch: pytest.MonkeyPatch,

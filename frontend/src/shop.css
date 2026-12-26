@@ -86,9 +86,9 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 /* Lists */
 .list-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; padding-block: 1.1rem .4rem; }
 .list-filters-wide { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.6rem; }
-/* The sizes, stores, brands and colours arrive later and take a second row, for bikes a third. */
+/* The sizes, stores, brands and colours arrive later and take a second row, for bikes and riding gear a third. */
 .list-filters-wide[data-loading] { min-height: 6.7rem; align-content: start; }
-.list-filters-wide[data-loading="category"] { min-height: 10.15rem; }
+.list-filters-wide[data-loading="3"] { min-height: 10.15rem; }
 .list-filters-phone { display: none; }
 .filter-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .filter-sizes > span { margin-right: .4rem; font-weight: 600; }

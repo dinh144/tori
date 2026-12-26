@@ -8,7 +8,7 @@ import { Input } from "./components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { BrandLogo } from "./brand-logo";
 import { useChat } from "./chat";
-import { bikeCutout, cutouts } from "./cutouts";
+import { bikeCutout, cutouts, finishCutout } from "./cutouts";
 import { ProductPhoto } from "./media";
 import { RecentlyViewed } from "./product-extras";
 import { dongBound, RateCredit, usdCents } from "./rate-credit";
@@ -49,11 +49,14 @@ const colourNames: Record<string, Record<Locale, string>> = {
   purple: { vi: "Tím", en: "Purple" }, pink: { vi: "Hồng", en: "Pink" }, brown: { vi: "Nâu, be", en: "Brown, beige" }, other: { vi: "Màu khác", en: "Other" },
 };
 
+/** The cut-out of a colour that the filter found, or the usual one when no photo shows it. */
+const cardPhoto = ({ slug, finishes }: ProductCard) => finishes?.map((finish) => finishCutout(slug, finish)).find(Boolean) ?? slug;
+
 // The last question this page prepared itself. Kept for the next list, as the unsent question is.
 let written = "";
 
 /** A list of products with its filters in the address, so a reload, a link and the back button keep them. */
-export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, sizesPerGroup, locale, currency, children }: Display & {
+export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, sizesPerGroup, filterRows = 2, locale, currency, children }: Display & {
   title: string;
   /** The address parameter and card field that hold the group. */
   groupBy: "category" | "kind"; groups: ProductGroup[];
@@ -61,7 +64,9 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   stockLabel: string; count: (items: number) => string; stock: (items: number) => string; show: string;
   path: (card: Card) => string; tag: (card: Card) => string; actions?: (card: Card) => ReactNode; transitionName?: (slug: string) => string;
   /** A size means something else on a glove than on a bike: offer sizes only within a group. */
-  sizesPerGroup?: boolean; children?: ReactNode;
+  sizesPerGroup?: boolean;
+  /** How many rows the filters take on a wide screen once they are all there. */
+  filterRows?: 2 | 3; children?: ReactNode;
 }) {
   const copy = text[locale];
   const [address, setAddress] = useSearchParams();
@@ -263,7 +268,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       <p>{copy.hint}</p>
     </WheelTop>
     <div className="list-filters">
-      <div className="list-filters-wide" data-loading={!all || !stores ? groupBy : undefined}>{allButton}
+      <div className="list-filters-wide" data-loading={!all || !stores ? filterRows : undefined}>{allButton}
         {/* A type without a cut-out has no place on the wheel. */}
         {present.filter(({ cutout }) => !cutout).map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
         {fields("wide")}</div>
@@ -311,7 +316,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       {listed.map((card, index) => <li key={card.slug}>
         <Link className="shop-tile" to={path(card)} viewTransition={!!transitionName}>
           <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transitionName?.(card.slug) }}>
-            <ProductPhoto slug={card.slug} path={card.poster_path} name="" locale={locale} upload loading={index < 2 ? "eager" : "lazy"} fetchPriority={index < 2 ? "high" : "auto"} sizes="(max-width: 760px) 38vw, 23vw" />
+            <ProductPhoto slug={cardPhoto(card)} path={card.poster_path} name="" locale={locale} upload loading={index < 2 ? "eager" : "lazy"} fetchPriority={index < 2 ? "high" : "auto"} sizes="(max-width: 760px) 38vw, 23vw" />
           </span>
           <small>{tag(card)}</small>
           <BrandLogo brand={card.brand} name={card.name} />

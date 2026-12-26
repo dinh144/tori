@@ -115,7 +115,8 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
   const path = `/admin/products/${encodeURIComponent(slug)}?locale=${locale}`;
   const { data, setData, error } = useAdminData<Product>(path);
   const categoryList = useAdminData<Category[]>("/admin/categories");
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "conflict" | "error" | "no_photo" | "not_ready">("idle");
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "conflict" | "error" | "no_photo" | "not_ready" | "brand_retired">("idle");
+  const [retiredBrand, setRetiredBrand] = useState("");
   const details = useRef<HTMLFormElement>(null);
   // Publishing without a photo is asked about first; this keeps which button was pressed.
   const [asking, setAsking] = useState<{ publish: boolean }>();
@@ -128,6 +129,7 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
     error: vi ? "Không lưu được thay đổi." : "Could not save changes.",
     no_photo: vi ? "Chưa đăng bán: sản phẩm chưa có ảnh." : "Not published: there is no photo yet.",
     not_ready: vi ? "Chưa đăng bán được. Xem mục còn thiếu ở đầu trang." : "It cannot be published yet. See what is missing at the top of the page.",
+    brand_retired: vi ? `Thương hiệu ${retiredBrand} vừa ngừng dùng. Hãy chọn thương hiệu khác.` : `The brand ${retiredBrand} was just retired. Choose another one.`,
   };
 
   async function save(publish: boolean, withoutPhoto = false) {
@@ -159,7 +161,8 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
     } catch (e) {
       const code = e instanceof RequestError ? e.code : undefined;
       if (code === "no_photo") setAsking({ publish });
-      setSaveStatus(code === "no_photo" || code === "not_ready" ? code : e instanceof RequestError && e.status === 409 ? "conflict" : "error");
+      if (code === "brand_retired") setRetiredBrand(brandList.data?.find((row) => row.code === rawBrand)?.name ?? rawBrand);
+      setSaveStatus(code === "no_photo" || code === "not_ready" || code === "brand_retired" ? code : e instanceof RequestError && e.status === 409 ? "conflict" : "error");
     }
   }
 

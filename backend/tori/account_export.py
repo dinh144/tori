@@ -32,6 +32,7 @@ from tori.models import (
     Assessment,
     AssistantTurn,
     Booking,
+    Brand,
     Checkout,
     CustomerAddress,
     DeliveryTrip,
@@ -266,11 +267,13 @@ def order_records(db: Database, user: User) -> list[Record]:
         select(
             OrderLine.order_id,
             OrderLine.name.label("item"),
-            FrameSerial.brand,
+            # A product that staff added has its serial under the code of its brand.
+            func.coalesce(Brand.name, FrameSerial.brand).label("brand"),
             FrameSerial.serial,
         )
         .join(OrderUnit, OrderUnit.id == FrameSerial.unit_id)
         .join(OrderLine, OrderLine.id == OrderUnit.line_id)
+        .outerjoin(Brand, Brand.code == FrameSerial.brand)
         .where(OrderLine.order_id.in_(owned), FrameSerial.holds)
         .order_by(FrameSerial.id),
     )

@@ -107,7 +107,7 @@ function Catalogue({ locale, currency }: Display) {
     ...bikeGroups.map(([key, cutout, nameVi, nameEn]) => ({ key, cutout, name: names.find(({ code }) => code === key)?.name ?? (vi ? nameVi : nameEn) })),
     ...names.filter(({ code }) => !bikeGroups.some(([key]) => key === code)).map(({ code, name }) => ({ key: code, cutout: "", name })),
   ];
-  return <ProductList title={vi ? "Khám phá xe đạp." : "Shop bikes."} groupBy="category" load={load} locale={locale} currency={currency}
+  return <ProductList title={vi ? "Khám phá xe đạp." : "Shop bikes."} groupBy="category" filterRows={3} load={load} locale={locale} currency={currency}
     groups={groups}
     stockLabel={vi ? "Còn hàng" : "In stock"} count={(items) => vi ? `${items} xe` : `${items} ${items === 1 ? "bike" : "bikes"}`} stock={messages[locale].stock} show={vi ? "Xem xe" : "Show bikes"}
     path={({ slug }) => `/bikes/${encodeURIComponent(slug)}`} tag={({ category, category_name }) => category_name ?? category} transitionName={transitionName}

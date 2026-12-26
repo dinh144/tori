@@ -40,6 +40,18 @@ for (const [locale, brand, colour, filters, drop, clear] of [
   await expect(page).toHaveURL(/\/bikes$/);
 });
 
+test("with a colour filter a card shows the photo of that colour when there is one", async ({ page }) => {
+  const photo = (name: RegExp) => page.locator(".shop-tile").filter({ has: page.getByRole("heading", { name }) }).locator("img").first();
+  await page.goto("/bikes?brand=Trek");
+  await expect(photo(/^Trek Marlin 6/)).toHaveAttribute("src", /\/cutouts\/trek-marlin-6-gen-3\.webp/);
+  await page.goto("/bikes?brand=Trek&colour=purple");
+  await expect(photo(/^Trek Marlin 6/)).toHaveAttribute("src", /\/cutouts\/trek-marlin-6-gen-3--purple\.webp/);
+  await expect.poll(() => photo(/^Trek Marlin 6/).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  // The colour is sold, but no photo shows it: the usual photo stays.
+  await page.goto("/riding-gear?brand=Giant&colour=white");
+  await expect(photo(/Relay Mips/)).toHaveAttribute("src", /\/cutouts\/giant-relay-mips\.webp/);
+});
+
 test("brand and colour work with a search, a sort order and the gear lists", async ({ page, isMobile }) => {
   await page.goto("/search?q=giant&colour=black&sort=price_asc");
   await expect(count(page)).toHaveText(/^\d+ sản phẩm$/);

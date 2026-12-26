@@ -82,6 +82,28 @@ test("a search works together with the filters and the sort order", async ({ pag
   await expect(names(page).filter({ hasText: "Canyon" }).first()).toBeVisible();
 });
 
+test("a new search keeps the chosen sort and filters, and each can be removed", async ({ page }) => {
+  await page.goto("/search?q=giant&kind=bike&sort=price_asc&max_price_vnd=90000000");
+  await expect(count(page)).toHaveText(/^\d+ sản phẩm$/);
+  await search(page, "trek");
+  await expect(page).toHaveURL(/\/search\?q=trek&kind=bike&sort=price_asc&max_price_vnd=90000000$/);
+  await expect(names(page).first()).toHaveText(/^Trek/);
+  await page.getByRole("button", { name: "Bỏ lọc: Xe đạp" }).click();
+  await expect(page).toHaveURL(/\/search\?q=trek&sort=price_asc&max_price_vnd=90000000$/);
+  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await expect(page).toHaveURL("/search");
+
+  // From a list too, but not its bike type and size: they mean nothing among all products.
+  await page.goto("/bikes?category=city&size=M&brand=Giant&sort=price_desc");
+  await expect(count(page)).not.toBeEmpty();
+  await search(page, "giant");
+  await expect(page).toHaveURL(/\/search\?brand=Giant&sort=price_desc&q=giant$/);
+  // Other pages have no such filters.
+  await page.goto("/stores?store=hanoi&sort=price_desc");
+  await search(page, "giant");
+  await expect(page).toHaveURL(/\/search\?q=giant$/);
+});
+
 test("a SKU finds the product with its usual price and stock", async ({ page }) => {
   const card = page.getByRole("link", { name: /Giant Escape Disc 2/ });
   await page.goto("/bikes?q=escape");

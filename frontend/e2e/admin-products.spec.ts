@@ -227,3 +227,28 @@ test("mistakes are shown beside their field and nobody overwrites a colleague un
   await expect(page.getByLabel("Địa chỉ trang")).toBeFocused();
   await expect(page.getByLabel("Địa chỉ trang")).toHaveAccessibleDescription(/Địa chỉ này đã có sản phẩm khác dùng/);
 });
+
+for (const [locale, field, save, words] of [
+  ["vi", "Thương hiệu", "Lưu thay đổi", (name: string) => `Thương hiệu ${name} vừa ngừng dùng. Hãy chọn thương hiệu khác.`],
+  ["en", "Brand", "Save changes", (name: string) => `The brand ${name} was just retired. Choose another one.`],
+] as const) test(`the edit form names a brand that was retired while it was open, in ${locale}`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await signIn(page, "delivery-admin@example.test");
+  const { slug, headers } = await draft(page);
+  const code = `b-${crypto.randomUUID()}`;
+  const name = `Tori ${code.slice(2, 10)}`;
+  const made = await page.request.post("/api/admin/brands", { headers, data: { code, name } });
+  expect(made.status(), await made.text()).toBe(201);
+  await page.goto(`/admin/products/${slug}`);
+  const brand = page.getByLabel(field);
+  await brand.selectOption({ label: name });
+  const retired = await page.request.post(`/api/admin/brands/${code}/retire`, { headers });
+  expect(retired.ok(), await retired.text()).toBe(true);
+  const button = page.getByRole("button", { name: save });
+  await button.click();
+  await expect(page.locator("#product-details").getByRole("alert")).toHaveText(words(name));
+  // Nothing else is lost: another choice can be saved at once.
+  await brand.selectOption("");
+  await button.click();
+  await expect(page.locator("#product-details").getByRole("status")).toBeVisible();
+});

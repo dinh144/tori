@@ -250,7 +250,7 @@ test("asks for a trade-in quote with a photo and sees the quoted credit", async 
     if (path === "/trade-ins" && method === "POST") {
       expect(headers["idempotency-key"]).toBeTruthy();
       asked.push(body);
-      rows.push({ id: "t1", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "quoted", credit_vnd: 2_000_000, note: null, order_id: null, requested_at: slot, updated_at: slot, revision: 2, photo_ids: ["photo"], usable: true });
+      rows.push({ id: "1a2b3c4d-0000-4000-8000-000000000001", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "quoted", credit_vnd: 2_000_000, note: null, order_id: null, requested_at: slot, updated_at: slot, revision: 2, photo_ids: ["photo"], usable: true });
       return { status: 201, json: rows[0] };
     }
   });
@@ -262,6 +262,8 @@ test("asks for a trade-in quote with a photo and sees the quoted credit", async 
   await page.getByRole("button", { name: "Ask for a quote" }).click();
   await expect(page.getByText("Request sent. The store's quote will show here.", { exact: true })).toBeVisible();
   await expect(page.getByText(/Old Trek · Quoted · ₫2,000,000/)).toBeVisible();
+  // The mail about the answer names the request by this number.
+  await expect(page.getByText("Request 1A2B3C4D", { exact: true })).toBeVisible();
   await expect(page.getByText("The credit is only for an order you collect at a store. Bring the old bike.", { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("trade-in.png"), fullPage: true });
   expect(asked).toEqual([{ store_id: 1, bike: "Old Trek", condition: "Scratched", photo_ids: ["photo"] }]);

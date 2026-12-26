@@ -25,6 +25,8 @@ export interface BikeCard {
   sizes: string[];
   /** The filter's plain colours, not the maker's names; missing from a server older than this page. */
   colours?: string[];
+  /** With a colour filter: the maker's names of the finishes it found; missing from a server older than this page. */
+  finishes?: string[];
   usd_rate: UsdRate | null;
   available: number;
   /** How well a search found it, 0 is best; null without a search. */
