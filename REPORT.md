@@ -6,11 +6,11 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 
 | PR | Merge commit | Pushed to | Conflicts | Local checks | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| #141 | `058f6e2` | member's branch | 2 files | all passed | ready once CI is green |
-| #156 | `04a1c96` | `claude/update-pr-156` | none, 1 migration moved | all passed | **not ready**: two small fixes first |
-| #154 | `03da091` | member's branch | 6 files, 1 migration moved | all passed | **not ready**: three "Cần sửa" points of the last review are still open |
-| #157 | `5db988e` | `claude/update-pr-157` | 5 files, 1 migration moved | all passed except pictures | ready once the pictures are redrawn and CI is green |
-| #165 | `be30f0c` | `claude/update-pr-165` | none | all passed | **not ready**: CI was red before this merge, and the mail link fails on another device |
+| #141 | `058f6e2` | member's branch | 2 files | page weight fails | **not ready**: page weight is 1 KB over |
+| #156 | `04a1c96` | `claude/update-pr-156` | none, 1 migration moved | page weight fails | **not ready**: page weight and two small fixes |
+| #154 | `03da091` | member's branch | 6 files, 1 migration moved | page weight fails | **not ready**: page weight, and three "Cần sửa" points of the last review are still open |
+| #157 | `5db988e` | `claude/update-pr-157` | 5 files, 1 migration moved | page weight and pictures fail | **not ready**: page weight and two pictures |
+| #165 | `be30f0c` | `claude/update-pr-165` | none | page weight fails | **not ready**: page weight, and the mail link fails on another device |
 
 ## What the owner needs to do
 
@@ -24,12 +24,25 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 2. **Merge the three pull requests with a migration one at a time.** #156 (`f_brands_tags`), #154 (`f_customer_addresses`) and #157 (`f_product_videos`) each now follow main's head `f_role_reasons`. After one of them is in main, change `down_revision` of the next one to the new head, or `alembic upgrade head` finds two heads.
 3. #141 and #157 both change `product-list.tsx`, #156 and #157 both change `catalogue.py`, and #154, #157 and #165 all change `account.tsx`. Expect small conflicts after each merge.
 
+4. **Decide about the page weight.** Main has a newer test, `frontend/e2e/budget.spec.ts`, which main itself passes with almost no room left. Every one of the five goes over it once merged with main. The test asks to load the code later, or to raise the number in the same change and say why. I did not change any number.
+
+   | PR | Page | Limit (KB) | Now (KB) |
+   | --- | --- | --- | --- |
+   | #141 | order | 339 | 340 |
+   | #156 | `/admin/orders` | 420 | 427 |
+   | #154 | `/checkout` | 361 | 364 |
+   | #157 | `/`, Sirrus page, `/checkout`, order, `/admin/orders` | 340, 482, 361, 339, 420 | 341, 483, 363, 342, 421 |
+   | #165 | order | 339 | 340 |
+
+   The numbers add up as the pull requests go in, so measure again after each merge.
+5. **Fix one test on main.** `test_handover_guards.py::test_a_service_is_recorded_only_with_its_own_finished_visit` leaves a booking at the Hanoi store. If `test_public_stock.py` runs after it in the same worker, `test_stores_tell_their_place_and_the_hours_of_a_week` fails. I reproduced this on plain main. It turned #165 red twice and can hit any pull request.
+
 ## How the checks were run
 
 - Backend: Python 3.12 and PostgreSQL 18.7, as in CI: `ruff check`, `ruff format --check`, `mypy tori tests migrations`, `alembic upgrade head`, `check`, `downgrade base`, `upgrade head`, then pytest.
 - Frontend: `pnpm build` (includes `tsc`) and `pnpm test`. **There is no `pnpm lint`**: `package.json` has no lint script, so nothing was linted beyond `tsc`. Node was 22 here; the project asks for 24, which CI uses.
 - Browser: Playwright on desktop and phone with the Chromium already installed here, which is older than the one the project pins.
-- The full backend suite ran only for #141. The other four ran the suites their change touches plus shared ones (mobile contract, query counts, deploy, races, public stock).
+- The full backend suite ran only for #141. The first round of browser tests left out `budget.spec.ts`; CI showed the failure, and I then ran it on main and on all five. By then #141 and #154 were already pushed. The other four pull requests ran the backend suites their change touches plus shared ones (mobile contract, query counts, deploy, races, public stock).
 - `visual.spec.ts` cannot be compared here: its pictures need CI's fonts.
 
 ---
@@ -45,7 +58,7 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 
 **Checks:** ruff, format, mypy, migrations passed. Full pytest: 2454 passed. `pnpm build` passed, `pnpm test` 118 passed. Browser (faq, states, gear, loading, and the sort, filter and photo tests of shop): 146 passed, 2 skipped.
 
-**CI:** before, `e2e 2` and `e2e 4` were red. The tests that failed (`states.spec.ts`, and `loading.spec.ts` on `/bikes`) pass here now. CI on `058f6e2` was still running when this was written.
+**CI:** before, `e2e 2` and `e2e 4` were red. The tests that failed (`states.spec.ts`, and `loading.spec.ts` on `/bikes`) pass here now. After the merge: everything passes except `budget.spec.ts` (page weight), so `ci-ok` is red.
 
 **Review findings** (none about money, stock or permissions)
 - `frontend/src/product-list.tsx:177`: "Xóa bộ lọc" also clears the sort order, raised in both earlier reviews. Fix: drop `sort: ""` from `clear`, and count `filters` instead of `active` at lines 235, 244 and 253. The member's own test at the end of `shop.spec.ts` expects `sort=` to disappear, so change it too.
@@ -65,7 +78,7 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 > 3. Câu "Không có xe phù hợp" nên nằm trong dòng `role="status"` có sẵn (`product-list.tsx:251`) để trình đọc màn hình đọc được.
 > 4. Dùng `NativeSelect` và `var(--radius)` cho đồng bộ.
 >
-> CI xanh là mình gộp được.
+> CI còn đỏ một chỗ, cần xử lý trước khi gộp: **[Cần sửa]** `budget.spec.ts` báo trang đơn hàng tải 340 KB, mức cho phép là 339 KB. Bạn nâng số đó trong PR và ghi lý do, hoặc bớt code tải lúc đầu.
 
 ---
 
@@ -77,7 +90,7 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 
 **Checks:** ruff, format, mypy, migrations (one head, up, check, down, up) passed. pytest (admin, catalogue, fit, contract and shared suites): 145 passed. `pnpm build` passed, `pnpm test` 129 passed. Browser: 52 passed (the new screens, categories, audit, staff desk).
 
-**CI:** green on the old head `129fb7c`. A CI run on `claude/update-pr-156` was still running when this was written.
+**CI:** green on the old head `129fb7c`. After the merge ([run](https://github.com/dinh144/tori/actions/runs/51870625860)): red on `budget.spec.ts`, and once on `walk-fixes.spec.ts:8` (size finder, desktop). The second one passed 10 of 10 times here, on this branch and on main, so its cause is not known. Watch it on the next run.
 
 **Review findings** (every new admin route asks for an administrator, and every write checks the origin)
 - `frontend/src/admin-fit-evidence.tsx:193`: only the first 50 records are shown, without a word that there are more. An older record cannot be withdrawn unless a search finds it. Fix: send `offset` and add a "Xem thêm" button.
@@ -100,7 +113,9 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 > 3. [Góp ý] Hai người cùng sửa bảng cỡ hoặc điểm bấm thì người lưu sau ghi đè. Nên kiểm tra `revision` như phần thương hiệu.
 > 4. [Góp ý] Trang `/fit` vẫn dùng bảng cỡ cũ, nên có thể gợi ý khác trang sản phẩm.
 >
-> Hai mục đầu xong là mình gộp.
+> 5. **[Cần sửa]** `budget.spec.ts` báo `/admin/orders` tải 427 KB, mức cho phép là 420 KB. Bạn tải bốn trang quản trị mới bằng `lazy` khi mở tới.
+>
+> Ba mục cần sửa xong và CI xanh là mình gộp.
 
 ---
 
@@ -117,7 +132,7 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 
 **Checks:** ruff, format, mypy, migrations passed. pytest (address book, account, export, deletion, checkout and shared suites): 241 passed. `pnpm build` passed, `pnpm test` 120 passed. Browser (address book, motion, checkout, account, security): 146 passed.
 
-**CI:** green on the old head `b2ad642`. CI on `03da091` was still running when this was written.
+**CI:** green on the old head `b2ad642`. After the merge: everything passes except `budget.spec.ts` (page weight), so `ci-ok` is red.
 
 **Review findings** (accounts are kept apart, and orders already placed do not change)
 - `backend/tori/account_export.py:402`: the download leaves out recipient, phone, label and the default mark of a saved address. Incomplete personal data. Fix: a separate `address_book` list with every field, and a test.
@@ -137,6 +152,8 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 > 2. **[Cần sửa]** Trang Quyền riêng tư chưa nhắc tới sổ địa chỉ, cả tiếng Việt và tiếng Anh.
 > 3. **[Cần sửa]** Địa chỉ ở nơi không còn giao thì mất phường mà trang vẫn báo đã điền (`checkout.tsx:336`).
 >
+> 4. **[Cần sửa]** `budget.spec.ts` báo trang thanh toán tải 364 KB, mức cho phép là 361 KB. Bạn tách phần dùng chung khỏi trang sổ địa chỉ, để trang thanh toán không tải cả trang đó.
+>
 > Sửa xong và CI xanh là mình gộp.
 
 ---
@@ -149,7 +166,7 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 - `account-security.tsx`: main's trade-in check when asking for deletion, then the member's clearing of "Vừa xem".
 - `customer-order.tsx`: both imports.
 - `media.tsx`: the member's video together with main's separately loaded large photo and faster 3D.
-- The two pictures of the privacy page changed on both sides and must be redrawn by CI. For now they are main's, so `visual.spec.ts` fails on `/privacy`.
+- The two pictures of the privacy page changed on both sides. CI has redrawn them, but this session's network blocks GitHub's file storage, so I could not fetch them. The branch holds main's pictures, and `visual.spec.ts` fails on `/privacy` until they are replaced: `gh run download 51870623815 -p 'snapshots-*' -D <folder>`, then copy `privacy-desktop-linux.png` and `privacy-phone-linux.png` into `frontend/e2e/visual.spec.ts-snapshots/`
 - `f_product_videos` followed `f_deposit`; it now follows `f_role_reasons`.
 
 **Two breaks that git did not report**
@@ -158,7 +175,7 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 
 **Checks:** ruff, format, mypy, migrations passed. pytest (extras, catalogue, admin, Caddyfile, orders and shared suites): 102 passed. `pnpm build` passed, `pnpm test` 126 passed. Browser: 269 passed, 1 skipped (extras and print, orders, motion, photos, audit, loading, states, security, guest). Shop, photo and content policy: 83 passed, 1 skipped.
 
-**CI:** green on the old head `87ddb18`. A CI run that redraws the pictures was still running when this was written.
+**CI:** green on the old head `87ddb18`. After the merge I only started a run that redraws the pictures ([run](https://github.com/dinh144/tori/actions/runs/51870623815)); it is always red by design. The full browser suite has not run on CI for this merge.
 
 **Review findings** (video routes ask for an administrator, check the origin and accept only YouTube, Vimeo or own files)
 - `frontend/src/staff-product-photos.tsx:311`: "Gỡ video" removes at once, without asking. Fix: the shared `ConfirmButton`.
@@ -177,7 +194,9 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 > 2. Trên phiếu in, số tiền từng dòng là giá trước giảm. Bạn ghi rõ để khách không nhầm với số đã trả.
 > 3. Thêm một test in đơn có giảm giá.
 >
-> CI xanh là mình gộp được.
+> Hai việc cần xong trước khi gộp:
+> - **[Cần sửa]** `budget.spec.ts` báo năm trang vượt mức từ 1 đến 3 KB. Bạn bớt code tải lúc đầu, hoặc nâng số trong PR và ghi lý do.
+> - **[Cần sửa]** Hai ảnh chụp trang Quyền riêng tư cần thay bằng ảnh CI đã vẽ lại. Mình sẽ gửi bạn hai ảnh đó.
 
 ---
 
@@ -189,14 +208,13 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 
 **Checks:** ruff, format, mypy, migrations passed. pytest (reminders, after-sale, mail, export, deletion, limits and shared suites): 278 passed. `pnpm build` passed, `pnpm test` 118 passed. Browser: 108 passed (test ride, after-sale, workshop, account).
 
-**CI:** red on the old head `c49c3d7`, before this merge. One backend test failed: `test_public_stock.py::test_stores_tell_their_place_and_the_hours_of_a_week`. It could not delete a workshop day at the Hanoi store because a booking still used it. Running the new reminder tests and that test in one database passed here, so I did not reproduce it. The new tests do leave bookings behind, but here they were at the other store, so they are not proven to be the cause. A CI run on `claude/update-pr-165` was still running when this was written.
+**CI:** red on the old head `c49c3d7`, and red again after the merge, on `test_public_stock.py`. This is not the member's fault: see point 5 at the top. On the merged branch ([run](https://github.com/dinh144/tori/actions/runs/51870690336)) that test failed. `budget.spec.ts` fails here too, 340 KB against 339 KB. These are the only two failures of that run.
 
 **Review findings** (stock is not touched, double booking is refused, and each customer sees only their own rides)
 - `backend/tori/account_mail.py`, line 643, `test_ride_reminder_message`: the mail tells guests to open the link to view, move or cancel. A guest's booking opens only in the browser that made it, so on another device the page says that it was not found. Fix: say so in the mail for guests and give the store's contact, or send a one-time link as guest orders do.
 - Moving a ride should have a sensible limit per booking, like booking one has. Details are best discussed privately.
 - `frontend/src/account.tsx:268`: if the list cannot load, the section disappears as if there were no rides. Fix: show an error with a reload button.
 - Rides booked before the release get no reminder, because the mail is only queued when booking or moving. Fix: mention it in the pull request, or queue them once.
-- `backend/tests/test_test_ride_reminders.py`: the tests leave bookings and workshop days behind. Fix: remove them at the end of each test, then look at the red CI test again.
 
 **Review text**
 
@@ -205,7 +223,7 @@ Main was `bf03a37`. Nothing was merged into main, deployed, closed or commented 
 > Mình đã gộp `main` mới nhất, không có xung đột. Bản gộp nằm ở nhánh `claude/update-pr-165` của repo chính. Bạn lấy về bằng `git pull --ff-only https://github.com/dinh144/tori.git claude/update-pr-165` rồi `git push` nhé.
 >
 > Nhờ bạn sửa giúp:
-> 1. **[Cần sửa]** CI đỏ ở `test_public_stock.py`: một lịch hẹn còn sót làm test không xóa được ngày làm việc. Mình chưa lặp lại được lỗi trên máy. Bạn cho các test mới tự dọn lịch hẹn đã tạo rồi xem lại.
+> 1. **[Cần sửa]** `budget.spec.ts` báo trang đơn hàng tải 340 KB, mức cho phép là 339 KB. Bạn nâng số đó trong PR và ghi lý do, hoặc bớt code tải lúc đầu. Còn lỗi `test_public_stock.py` là do một test có sẵn trên `main`, mình sẽ sửa, bạn không cần làm gì.
 > 2. **[Cần sửa]** Khách không có tài khoản mở liên kết trong thư trên máy khác sẽ không thấy lịch. Bạn ghi rõ trong thư hoặc gửi liên kết dùng một lần.
 > 3. **[Cần sửa]** Nên có giới hạn số lần đổi lịch cho mỗi lịch hẹn. Mình sẽ nhắn riêng.
 > 4. [Góp ý] Danh sách lịch thử xe tải lỗi thì nên báo lỗi, đừng ẩn đi (`account.tsx:268`).
