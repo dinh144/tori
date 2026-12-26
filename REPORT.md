@@ -61,7 +61,7 @@ Looked for and not found: a second confirmation for one action, a mail sent twic
 | `pnpm lint` | not run: the project has no such script |
 | Browser tests here, 7 files of the joined pages | 368 passed, before the change log fix; the change log, words and budget tests passed after it |
 | After #157, here | migrations up, down three, up, down to base, up; ruff, mypy, build; 137 unit tests; 61 backend tests of the change; 352 browser tests in 7 files, 1 failed: a layout check in `order-states.spec.ts`, then 100 of 100 repeats passed. It measures two elements one after the other |
-| Full CI on 43207001, [run 51899815776](https://github.com/dinh144/tori/actions/runs/51899815776) | still queued when this was written |
+| Full CI on 43207001, [run 51899815776](https://github.com/dinh144/tori/actions/runs/51899815776) | 2612 backend and 1690 browser tests and all 4 API fuzz jobs passed; 2 failed, both the privacy picture |
 | Full CI on 844f97ac, before #177 and #157, [run 51892437301](https://github.com/dinh144/tori/actions/runs/51892437301) | 2532 backend and 1674 browser tests and all 4 API fuzz jobs passed; 2 failed, both the privacy picture |
 
 No test was loosened and no limit raised.
