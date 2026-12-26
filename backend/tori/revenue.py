@@ -20,15 +20,18 @@ from sqlalchemy import (
     Text,
     case,
     cast,
+    column,
     func,
     literal,
     null,
     or_,
     select,
+    true,
     tuple_,
     union,
     union_all,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from tori.account_mail import by_demo_customer
@@ -128,6 +131,15 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
         )
         .scalar_subquery()
     )
+    # In one go: each look into the snapshot unpacks the whole of it again.
+    placed = (
+        func.jsonb_to_record(Order.snapshot)
+        .table_valued(
+            column("quote", JSONB), column("reserved_at", DateTime(timezone=True))
+        )
+        .render_derived(with_types=True)
+        .lateral("placed")
+    )
     sales_query = (
         select(
             CaptureDecision.settlement_key,
@@ -136,7 +148,7 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
             CaptureDecision.amount_minor.label("amount"),
             (
                 func.coalesce(
-                    cast(Order.snapshot["quote"]["deposit_minor"].astext, BigInteger),
+                    cast(placed.c.quote["deposit_minor"].astext, BigInteger),
                     0,
                 )
                 > 0
@@ -146,17 +158,18 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
                 (CaptureDecision.source == "cash", Payment.expected_minor), else_=0
             ).label("start"),
             func.coalesce(
-                cast(Order.snapshot["quote"]["fee_minor"].astext, BigInteger), 0
+                cast(placed.c.quote["fee_minor"].astext, BigInteger), 0
             ).label("fee"),
             # shortcut: no capture time is stored, so a card counts from the order
             # (charged within the 30-minute hold), as in `warranty.purchased`.
             func.coalesce(
                 case((CaptureDecision.source == "cash", collected)),
-                cast(Order.snapshot["reserved_at"].astext, DateTime(timezone=True)),
+                placed.c.reserved_at,
                 Order.deadline,
             ).label("at"),
         )
         .join(Order, Order.id == CaptureDecision.order_id)
+        .join(placed, true())
         .join(Payment, Payment.order_id == CaptureDecision.order_id)
         .where(CaptureDecision.outcome == "sale")
     )

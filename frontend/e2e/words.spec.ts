@@ -21,6 +21,8 @@ const desk = ["orders", "counter", "price-suggestions", "forecast", "returns", "
 
 /** What a reader sees or hears, piece by piece, without the parts marked as another language. */
 async function words(page: Page, path: string, locale: "vi" | "en") {
+  // The page that is open writes its own language as it starts, which can be after it has loaded.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("tori-locale"))).not.toBeNull();
   await page.evaluate((value) => localStorage.setItem("tori-locale", value), locale);
   await page.goto(path);
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();

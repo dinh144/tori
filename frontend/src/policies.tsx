@@ -104,7 +104,7 @@ export const policyCopy = {
           "Chuyến giao hiện ở trang đơn hàng là mô phỏng. Không có hãng vận chuyển nào, và điểm đến trên bản đồ chỉ là khoảng giữa phường, xã, không phải địa chỉ của bạn.",
         ]],
         ["Nhận tại 2 cửa hàng Hà Nội và TP.HCM", [
-          "Nhận tại cửa hàng không mất phí tại hai cửa hàng mẫu: Hà Nội và TP.HCM (địa chỉ cụ thể và giờ mở cửa chưa được công bố).",
+          "Nhận tại cửa hàng không mất phí tại hai cửa hàng mẫu: Hà Nội và TP.HCM (địa chỉ cụ thể chưa được công bố; giờ mở cửa từng ngày có ở trang Cửa hàng).",
           "Khi hàng đã có sẵn tại cửa hàng bạn chọn, bạn chọn khung giờ nhận ngay khi thanh toán (đơn có xe đạp cần ít nhất 24 giờ chuẩn bị trước khi nhận).",
           "Khi cần chuyển hàng từ cửa hàng còn lại, thời gian chuyển dự kiến là 3–5 ngày; bạn chọn giờ nhận sau khi cửa hàng xác nhận hàng đã về.",
           "Đơn dùng khoản thu cũ chỉ nhận tại cửa hàng; hãy mang xe cũ theo khi đến nhận, trừ khi cửa hàng đã nhận xe đó.",
@@ -130,7 +130,7 @@ export const policyCopy = {
           "The delivery trip on the order page is simulated. There is no carrier, and the destination on the map is only the middle of the ward or commune, not your address.",
         ]],
         ["Pickup at our Hanoi and Ho Chi Minh City stores", [
-          "Store pickup is free at the two demo stores: Hanoi and Ho Chi Minh City (physical street addresses and opening hours have not been published).",
+          "Store pickup is free at the two demo stores: Hanoi and Ho Chi Minh City (street addresses have not been published; the opening hours of each day are on the Stores page).",
           "When items are already in stock at your chosen store, you pick a pickup window during checkout (orders including a bicycle require at least 24 hours of preparation before pickup).",
           "When items must transfer from the other store, transfer takes an estimated 3–5 days, and you choose a pickup window after the store confirms arrival.",
           "Orders that use a trade-in credit are store pickup only; bring the old bike when you collect, unless the store already has it.",

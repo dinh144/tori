@@ -5,6 +5,7 @@ import json
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from itertools import batched
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -82,10 +83,11 @@ def csv_response(
         writer = csv.writer(buffer)
         writer.writerow(columns)
         yield "\ufeff" + buffer.getvalue()
-        for row in rows:
+        # A piece per row spent seconds on handing over pieces, not on reading rows.
+        for some in batched(rows, 1000):
             buffer.seek(0)
             buffer.truncate(0)
-            writer.writerow(safe_cell(cell) for cell in row)
+            writer.writerows([safe_cell(cell) for cell in row] for row in some)
             yield buffer.getvalue()
 
     return StreamingResponse(

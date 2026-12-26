@@ -60,7 +60,9 @@ export function startHomeMotion(home: HTMLElement, stage: Stage): HomeMotion {
       .to(picture, { "--scrim": 0, duration: .35 }, 0)
       .to(".film-switch", { autoAlpha: 0, duration: .08 }, .62)
       .to([picture, ring], { x: away, duration: .4, ease: "power2.in" }, .6)
-      .to(ring, { rotation: () => away() / iris() * 180 / Math.PI, duration: .4, ease: "power2.in" }, .6);
+      .to(ring, { rotation: () => away() / iris() * 180 / Math.PI, duration: .4, ease: "power2.in" }, .6)
+      // The film stops when it is off the screen (src/film.tsx). Safari and Firefox do not see that the closed circle has left; this tells them.
+      .set(picture, { display: "none" }, 1);
     ride = ScrollTrigger.create({
       trigger: ".ride", start: () => `top top-=${film.offsetHeight - frame.offsetHeight}`, end: "bottom bottom", onUpdate: place,
     });

@@ -70,3 +70,18 @@ test("terms tell how late and how often each kind of visit can be moved or cance
     for (const rule of rules[locale]) expect(text).toContain(rule);
   }
 });
+
+test("shipping sends to the Stores page for the opening hours, which are published there", () => {
+  expect(policyCopy.shipping.vi.sections[1][1][0]).toContain("giờ mở cửa từng ngày có ở trang Cửa hàng");
+  expect(policyCopy.shipping.en.sections[1][1][0]).toContain("opening hours of each day are on the Stores page");
+});
+
+test("privacy tells how long backups stay and what holds up a deletion", () => {
+  const [vi, en] = (["vi", "en"] as const).map((locale) => privacyText[locale].sections.flatMap(([, items]) => [...items]).join(" "));
+  // backup.sh keeps the seven newest and the last one of each of the seven newest days.
+  expect(vi).toContain("7 bản sao lưu mới nhất và bản cuối cùng của mỗi ngày trong 7 ngày gần nhất");
+  expect(en).toContain("7 newest backups and the last one of each of the 7 newest days");
+  // blockers() in account_deletion.py.
+  expect(vi).toContain("có khoản thu cũ của chiếc xe cửa hàng đã nhận quay lại");
+  expect(en).toContain("a trade-in credit for a bike the store already has came back");
+});

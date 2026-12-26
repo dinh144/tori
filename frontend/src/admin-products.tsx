@@ -341,7 +341,7 @@ function SkuRow({ locale, path, row, onSaved }: { locale: Locale; path: string; 
         {!open && <>
           <Button ref={edit} type="button" variant="outline" disabled={busy} onClick={() => { setProblem(""); setOpen(true); }}>{vi ? "Sửa" : "Edit"}<span className="sr-only"> {row.sku}</span></Button>
           {row.archived ? <Button type="button" variant="outline" disabled={busy} onClick={() => void archive(false)}>{vi ? "Bán lại" : "Sell again"}<span className="sr-only"> {row.sku}</span></Button>
-            : <ConfirmButton locale={locale} disabled={busy} label={vi ? "Lưu trữ" : "Archive"} title={vi ? `Lưu trữ mã hàng ${row.sku}?` : `Archive SKU ${row.sku}?`}
+            : <ConfirmButton locale={locale} disabled={busy} label={vi ? "Lưu trữ" : "Archive"} of={row.sku} title={vi ? `Lưu trữ mã hàng ${row.sku}?` : `Archive SKU ${row.sku}?`}
               text={vi ? "Khách không mua được mã hàng này nữa. Đơn cũ và tồn kho giữ nguyên, và bạn bán lại được bất cứ lúc nào." : "Customers can no longer buy this SKU. Past orders and stock stay, and you can sell it again at any time."} onConfirm={() => void archive(true)} />}
         </>}
       </div>

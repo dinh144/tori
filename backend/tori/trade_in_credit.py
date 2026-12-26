@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import DateTime, cast, or_, select
+from sqlalchemy import DateTime, Text, cast, or_, select
 from sqlalchemy.orm import Session
 
 from tori.models import (
@@ -29,14 +29,20 @@ def quote_ends(row: TradeIn) -> datetime | None:
     return row.expires_at or row.updated_at + quote_validity
 
 
+def photos_by_trade_in(db: Session, ids: list[UUID]) -> dict[UUID, list[UUID]]:
+    photos: dict[UUID, list[UUID]] = {key: [] for key in ids}
+    for photo, trade_in in db.execute(
+        select(ReturnPhoto.id, ReturnPhoto.trade_in_id)
+        .where(ReturnPhoto.trade_in_id.in_(ids))
+        .order_by(ReturnPhoto.created_at, ReturnPhoto.id)
+    ):
+        if trade_in is not None:
+            photos[trade_in].append(photo)
+    return photos
+
+
 def trade_in_photos(db: Session, trade_in_id: UUID) -> list[UUID]:
-    return list(
-        db.scalars(
-            select(ReturnPhoto.id)
-            .where(ReturnPhoto.trade_in_id == trade_in_id)
-            .order_by(ReturnPhoto.created_at, ReturnPhoto.id)
-        )
-    )
+    return photos_by_trade_in(db, [trade_in_id])[trade_in_id]
 
 
 def usable_trade_in(
@@ -72,20 +78,29 @@ def usable_trade_in(
     return row
 
 
-def old_bike_order(db: Session, row: TradeIn) -> UUID | None:
-    """The first collected order with this credit: the store took the old bike with it."""
-    return db.scalar(
-        select(Order.id)
-        .join(Checkout, Checkout.id == Order.checkout_id)
-        .join(Appointment, Appointment.order_id == Order.id)
-        .where(
-            Checkout.user_id == row.user_id,
-            Order.snapshot["quote"]["trade_in_id"].astext == str(row.id),
-            Appointment.state == "collected",
+def old_bike_orders(db: Session, ids: list[UUID]) -> dict[UUID, UUID]:
+    """The first collected order with each credit: the store took the old bike with it."""
+    placed_at = cast(Order.snapshot["reserved_at"].astext, DateTime(timezone=True))
+    return {
+        trade_in: order
+        for trade_in, order in db.execute(
+            select(TradeIn.id, Order.id)
+            .join(Checkout, Checkout.user_id == TradeIn.user_id)
+            .join(Order, Order.checkout_id == Checkout.id)
+            .join(Appointment, Appointment.order_id == Order.id)
+            .where(
+                TradeIn.id.in_(ids),
+                Order.snapshot["quote"]["trade_in_id"].astext == cast(TradeIn.id, Text),
+                Appointment.state == "collected",
+            )
+            .distinct(TradeIn.id)
+            .order_by(TradeIn.id, placed_at)
         )
-        .order_by(cast(Order.snapshot["reserved_at"].astext, DateTime(timezone=True)))
-        .limit(1)
-    )
+    }
+
+
+def old_bike_order(db: Session, row: TradeIn) -> UUID | None:
+    return old_bike_orders(db, [row.id]).get(row.id)
 
 
 def awaits_old_bike(db: Session, order: Order) -> bool:
