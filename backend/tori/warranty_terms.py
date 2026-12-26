@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tori.models import Product, Variant
+from tori.real_catalogue import brand_slug
 
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -66,10 +67,18 @@ def find_terms(brand: object, kind: str, category: str, slug: str) -> list[Term]
     ]
 
 
+def maker(product: Product) -> str:
+    """The brand in the source record; a product that staff added has only a brand code."""
+    recorded = product.provenance.get("brand")
+    code = product.brand_code
+    if recorded or code is None:
+        return str(recorded or "")
+    # Staff may rename a brand or swap two names; its code, the slug of the name, never changes.
+    return next((row.brand for row in records() if brand_slug(row.brand) == code), code)
+
+
 def product_terms(product: Product) -> list[Term]:
-    return find_terms(
-        product.provenance.get("brand"), product.kind, product.category, product.slug
-    )
+    return find_terms(maker(product), product.kind, product.category, product.slug)
 
 
 def variant_terms(db: Session, variant_ids: set[int]) -> dict[str, list[Term]]:
