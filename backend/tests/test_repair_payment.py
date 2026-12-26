@@ -268,14 +268,21 @@ def test_only_a_finished_repair_is_paid_by_its_own_store(bench: Bench) -> None:
         with Session(database_engine()) as db:
             elsewhere = db.scalar(select(Store.id).where(Store.id != bench.store))
         staff_login(far, elsewhere)
+        open_till(far, elsewhere)
         assert pay(bench, client=far).status_code in (403, 404)
-    assert pay(bench, client=bench.guest).status_code in (401, 403)
+    open_till(bench.staff, bench.store)
+    with other("customer") as buyer, other("nobody") as nobody:
+        test_cash.sign_in(buyer, email=f"{uuid4().hex}@example.test")
+        # The guest whose visit it is, a customer, and somebody without a session.
+        for client in (bench.guest, buyer, nobody):
+            assert pay(bench, client=client).status_code == 403
     with Session(database_engine()) as db:
         assert not db.scalar(
             select(RepairPayment.order_id).where(
                 RepairPayment.assessment_id == UUID(bench.booking)
             )
         )
+    close_all()
 
 
 def test_a_wrong_payment_goes_back_through_the_refund(done: Bench) -> None:

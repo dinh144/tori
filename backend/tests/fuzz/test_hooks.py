@@ -47,6 +47,7 @@ def test_operations_open_to_store_staff() -> None:
         "GET /api/admin/workshop-calendar/{store_id}/{day}",
         "GET /api/admin/workshop/assessments",
         "GET /api/admin/zones",
+        "POST /api/admin/bookings/{booking_id}/payment",
         "POST /api/admin/bookings/{booking_id}/quotes",
         "POST /api/admin/bookings/{booking_id}/repair-work",
         "POST /api/admin/bookings/{booking_id}/{action}",
