@@ -22,13 +22,16 @@ from tori.account_mail import (
     Locale,
     MailMessage,
     MailtrapSandbox,
+    MailUnavailable,
     account_mail_text,
     confirm_order_text,
     deliver_mail,
     is_demo_activity,
     main,
     max_mail_attempts,
+    notices,
     parse_retry_after,
+    paths,
     queue_proof,
     render_message,
     run_mail_worker,
@@ -109,6 +112,12 @@ def queued_mail() -> Iterator[tuple[Engine, str, str]]:
     engine = engine_for(os.environ["TORI_TEST_DATABASE_URL"])
     recipient = f"{uuid4().hex}@example.test"
     with Session(engine) as db, db.begin():
+        # Mail that earlier tests left waiting would be sent in place of this one.
+        db.execute(
+            update(OutboxJob)
+            .where(OutboxJob.status == "pending")
+            .values(next_run_at=func.clock_timestamp() + timedelta(days=1))
+        )
         queue_proof(db, "verify", recipient)
         proof_id = db.scalar(select(MailProof.id).where(MailProof.email == recipient))
         key = f"send_mail_proof:{proof_id}"
@@ -283,6 +292,21 @@ def test_mailtrap_failure_is_terminal(
     make_due(engine, key)
     assert not deliver_mail(engine, adapter)
     assert len(requests) == attempts
+
+
+def test_only_a_clear_failure_says_that_nothing_was_sent(sandbox: Sandbox) -> None:
+    adapter, statuses, _ = sandbox
+    message = MailMessage("a@example.test", "verify", "link")
+    statuses.append(503)
+    with pytest.raises(MailUnavailable):
+        adapter.send(message)
+    with pytest.raises(MailUnavailable):
+        MailtrapSandbox("test-token", "123", "http://127.0.0.1:1").send(message)
+    # The connection closes after the mail was handed over.
+    statuses.append(None)
+    with pytest.raises(OSError) as lost:
+        adapter.send(message)
+    assert not isinstance(lost.value, MailUnavailable)
 
 
 def test_throttling_does_not_use_up_attempts(
@@ -494,6 +518,7 @@ def test_mail_worker_waits_out_database_errors(
         return outcome
 
     monkeypatch.setattr("tori.account_mail.deliver_mail", deliver)
+    monkeypatch.setattr("tori.account_mail.queue_stock_mail", lambda _: False)
     run_mail_worker(engine, MailtrapSandbox("test-token", "123"), Stop())
     assert waits == [5, 1]
     assert "OperationalError" in caplog.text
@@ -645,6 +670,32 @@ def test_account_mail_content_is_bilingual_and_sent_to_mailtrap(
     assert data["text"].endswith(f"\n\n{link}")
 
 
+@pytest.mark.parametrize("purpose", [*paths, *notices])
+def test_every_account_mail_speaks_vietnamese_and_english(
+    queued_mail: tuple[Engine, str, str], sandbox: Sandbox, purpose: str
+) -> None:
+    engine, _, recipient = queued_mail
+    adapter, _, requests = sandbox
+    with Session(engine) as db, db.begin():
+        db.execute(
+            update(MailProof)
+            .where(MailProof.email == recipient)
+            .values(purpose=purpose)
+        )
+    assert deliver_mail(engine, adapter)
+    [(_, _, data)] = requests
+    vietnamese, english = data["subject"].split(" / ")
+    assert not vietnamese.isascii() and english.isascii()
+    vietnamese, english, link = data["text"].split("\n\n")
+    assert not vietnamese.isascii() and english.isascii()
+    # Only a link with a token runs out.
+    assert ("#token=" in link) == (purpose in paths)
+    invited = purpose == "staff_invite"
+    assert ("30 phút" in vietnamese) == (purpose in paths and not invited)
+    assert ("30 minutes" in english) == (purpose in paths and not invited)
+    assert ("72 giờ" in vietnamese, "72 hours" in english) == (invited, invited)
+
+
 @pytest.mark.parametrize(
     "locale, subject_hint, body_hint",
     [
@@ -764,4 +815,6 @@ def test_a_guest_order_stored_with_an_ideographic_stop_is_found() -> None:
         GuestSession() if model is GuestSession else None
     )
     assert guest_order(db, order, "buyer@mail.example.test") is order
+    # As in a proof the older release wrote.
+    assert guest_order(db, order, "buyer@mail.example\uff0etest") is order
     assert guest_order(db, order, "other@mail.example.test") is None

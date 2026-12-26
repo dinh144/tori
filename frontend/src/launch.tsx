@@ -1,6 +1,5 @@
 import { useSearchParams } from "react-router";
 import type { Locale } from "./api";
-import { Button } from "./components/ui/button";
 import { Poster } from "./media";
 import type { Section } from "./launch-empty";
 import { LaunchVotes } from "./launch-votes";
@@ -11,11 +10,11 @@ type Item = { image: string; name: Record<Locale, string>; intro: Record<Locale,
 const copy = {
   vi: {
     title: "Bình chọn cùng Tori.", intro: "Bầu cho sản phẩm bạn muốn Tori nhập về và xem xe khách khác tự ráp.",
-    choose: "Chọn mục", products: "Sản phẩm sắp về", builds: "Xe của khách", sample: "Mẫu", soon: "Sắp mở",
+    choose: "Chọn mục", products: "Sản phẩm sắp về", builds: "Xe của khách", sample: "Mẫu minh họa",
   },
   en: {
     title: "Vote with Tori.", intro: "Vote for what Tori should stock next and see bikes other customers built.",
-    choose: "Choose a section", products: "Upcoming products", builds: "Customer builds", sample: "Sample", soon: "Opening soon",
+    choose: "Choose a section", products: "Upcoming products", builds: "Customer builds", sample: "Sample",
   },
 };
 
@@ -37,9 +36,6 @@ function SampleBuilds({ locale }: { locale: Locale }) {
       <span className="eyebrow">{text.sample}</span>
       <h2>{name[locale]}</h2>
       <p>{intro[locale]}</p>
-      <div className="card-actions">
-        <Button variant="outline" disabled aria-label={`${text.soon}: ${name[locale]}`}>{text.soon}</Button>
-      </div>
     </li>)}
   </ul>;
 }

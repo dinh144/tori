@@ -23,8 +23,12 @@ export interface BikeCard {
   /** True when the price is converted from the maker's price abroad; the shop marks it with ≈. */
   price_converted: boolean;
   sizes: string[];
+  /** The filter's plain colours, not the maker's names; missing from a server older than this page. */
+  colours?: string[];
   usd_rate: UsdRate | null;
   available: number;
+  /** How well a search found it, 0 is best; null without a search. */
+  search_rank?: number | null;
 }
 
 export type GearKind = "accessory" | "helmet" | "part" | "tool" | "wear" | "electronics";
@@ -43,18 +47,31 @@ export interface BikeMedia {
   orbit?: string;
 }
 
+export interface OfficialVideo {
+  provider: "self" | "youtube" | "vimeo";
+  embed_url: string;
+  source_url: string;
+  title: string;
+  poster_path?: string | null;
+  rights_record: string;
+}
+
 export interface BikeDetail {
-  provenance: { photos?: { url: string; source_url: string; color?: string }[]; price?: { converted?: boolean } | null; brand?: string };
+  provenance: { photos?: { url: string; source_url: string; color?: string }[]; price?: { converted?: boolean } | null; brand?: string; geometry?: unknown; sources?: unknown };
   slug: string;
   name: string;
+  brand?: string | null;
   description: string;
   category: string;
   category_name?: string;
   photos?: { url: string; alt: string }[];
+  video?: OfficialVideo | null;
   specs: Record<string, unknown>;
   media: BikeMedia | null;
   demo: boolean;
   usd_rate: UsdRate | null;
+  /** The most one card payment takes; an order above it needs a deposit. */
+  card_limit_vnd: number;
   variants: {
     sku: string;
     options: Record<string, string>;
@@ -83,8 +100,20 @@ async function request<T>(path: string, locale: Locale, signal: AbortSignal, fil
   return response.json() as Promise<T>;
 }
 
+async function allCards<Card>(path: string, locale: Locale, signal: AbortSignal, filters?: Record<string, string>) {
+  const cards: Card[] = [];
+  let page: Card[];
+  do {
+    const params = { ...filters, limit: "100", offset: String(cards.length) };
+    if (cards.length === 0) delete (params as Record<string, string>).offset;
+    page = await request<Card[]>(path, locale, signal, params);
+    cards.push(...page);
+  } while (page.length === 100);
+  return cards;
+}
+
 export const getBikes = (locale: Locale, signal: AbortSignal, filters?: Record<string, string>) =>
-  request<ProductCard[]>("/bikes", locale, signal, { limit: "100", ...filters });
+  allCards<ProductCard>("/bikes", locale, signal, filters);
 
 export const getBench = (bike: string, locale: Locale, signal: AbortSignal) =>
   request<BenchItem[]>("/bench/" + encodeURIComponent(bike), locale, signal);
@@ -96,21 +125,22 @@ export const getBike = (slug: string, locale: Locale, signal: AbortSignal) =>
   request<BikeDetail>(`/bikes/${encodeURIComponent(slug)}`, locale, signal);
 
 export const getGear = (kind: GearKind, locale: Locale, signal: AbortSignal, filters: Record<string, string>) =>
-  request<GearCard[]>("/products", locale, signal, { kind, limit: "100", ...filters });
+  allCards<GearCard>("/products", locale, signal, { ...filters, kind });
 
 /** Every product of every kind, page by page. */
-export async function getProducts(locale: Locale, signal: AbortSignal) {
-  const products: ProductCard[] = [];
-  let page: ProductCard[];
-  do {
-    page = await request<ProductCard[]>("/products", locale, signal, { limit: "100", offset: String(products.length) });
-    products.push(...page);
-  } while (page.length === 100);
-  return products;
+export async function getProducts(locale: Locale, signal: AbortSignal, filters?: Record<string, string>) {
+  return allCards<ProductCard>("/products", locale, signal, filters);
 }
 
 export const getGearDetail = (slug: string, locale: Locale, signal: AbortSignal) =>
   request<GearDetail>(`/products/${encodeURIComponent(slug)}`, locale, signal);
+
+/** Tells the shop that a product page was opened, for the popular sort. No cookie goes along. */
+export const countView = (slug: string) =>
+  void fetch(`/api/products/${encodeURIComponent(slug)}/view`, { method: "POST", credentials: "omit" }).catch(() => {});
+
+export const getSimilarProducts = (slug: string, locale: Locale, signal: AbortSignal, limit = 4) =>
+  request<ProductCard[]>(`/products/${encodeURIComponent(slug)}/similar`, locale, signal, { limit: String(limit) });
 
 export interface CartLine {
   bike_unit_id: string | null;
@@ -132,12 +162,13 @@ export interface Cart {
   checkout_id: string;
   revision: number;
   usd_rate: UsdRate | null;
+  card_limit_vnd: number;
   lines: CartLine[];
   services: { id: string; service: string; store_id: number; starts_at: string }[];
 }
 
 export class ShopApiError extends Error {
-  constructor(readonly status: number, readonly code?: string, readonly order?: { id: string; state: string }, readonly sku?: string, readonly fields: string[] = [], readonly limit?: { value: number; currency?: Currency }) {
+  constructor(readonly status: number, readonly code?: string, readonly order?: { id: string; state: string }, readonly sku?: string, readonly fields: string[] = [], readonly limit?: { value: number; currency?: Currency }, readonly reason?: string) {
     super(code ?? `HTTP ${status}`);
   }
 }
@@ -156,7 +187,8 @@ export async function shopRequest<T>(path: string, method = "GET", body?: unknow
       typeof detail?.order_id === "string" && typeof detail?.state === "string" ? { id: detail.order_id, state: detail.state } : undefined,
       typeof detail?.sku === "string" ? detail.sku : undefined,
       Array.isArray(detail) ? detail.map((item) => String(item?.loc?.[1])) : [],
-      typeof detail?.limit === "number" ? { value: detail.limit, currency: detail.currency } : undefined);
+      typeof detail?.limit === "number" ? { value: detail.limit, currency: detail.currency } : undefined,
+      typeof detail?.reason === "string" ? detail.reason : undefined);
   }
   return response.json() as Promise<T>;
 }
@@ -181,10 +213,24 @@ export function formatPrice(minorUnits: number, locale: Locale, currency: Curren
   }).format(units);
 }
 
+/** The order code people say and type: the staff search finds it. */
+export const orderCode = (id: string) => id.slice(0, 8).toUpperCase();
+
+/** The demo history has no tracking numbers and says so in their place, in Vietnamese. */
+export const trackingText = (tracking: string, locale: Locale) => locale === "en" && tracking === "Dữ liệu demo" ? "Demo data" : tracking;
+
+/** The time of day in Vietnam, where the shop is, whatever clock the browser has. */
+export const shopTime = (moment: string, locale: Locale) =>
+  new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(moment));
+
 /** A catalogue price in the buyer's currency, with ≈ when it is converted, or the reason why there is none. */
 export function priceText(vnd: number | null, usdMinor: number | null, converted: boolean | undefined, { locale, currency }: Display) {
   const amount = currency === "VND" ? vnd : usdMinor;
   if (amount !== null) return `${converted ? "≈\u00a0" : ""}${formatPrice(amount, locale, currency)}`;
   if (vnd === null) return locale === "vi" ? "Giá chưa xác minh" : "Price unverified";
   return locale === "vi" ? "Chưa có giá USD." : "USD pricing is unavailable.";
+}
+
+export function rewardNumber(value: number, locale: Locale) {
+  return new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US").format(value);
 }

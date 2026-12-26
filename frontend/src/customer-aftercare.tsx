@@ -6,8 +6,10 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Textarea } from "./components/ui/textarea";
+import { ConfirmButton } from "./confirm-button";
 import { WaitButton } from "./states";
 import { optionText } from "./variant-choices";
+import { storeName, type Store } from "./use-stores";
 import { day } from "./warranty";
 
 export type Aftercare = {
@@ -19,10 +21,13 @@ export type Aftercare = {
 
 type AftercareOrder = {
   revision: number;
+  pickup_store_id: number | null;
   aftercare: Aftercare;
   lines: { id: string; name: string; options: Record<string, string> }[];
   units: { id: string; line_id: string; shipment_id: string | null; net_minor: number; disposition: string }[];
-  shipments: { id: string; promised_on: string }[];
+  shipments: { id: string; store_id: number; status: string; promised_on: string }[];
+  fee_minor: number;
+  cash?: { state: string; deposit_minor?: number } | null;
 };
 
 type Attempt = { endpoint: string; key: string; body?: object; done: "cancelled" | "requested" | "withdrawn" | "exchangeRequested" };
@@ -32,10 +37,10 @@ const exchangeErrors = ["exchange_price_differs", "exchange_out_of_stock", "exch
 const copy = {
   en: {
     cancel: "Cancel goods", pickup: "Cancel all goods for pickup", shipments: "Cancel selected shipments", shipment: "Shipment",
-    cancelTerms: "Cancellation applies only to the selected goods, not workshop visits.", confirm: "I want to cancel these goods",
+    cancelTerms: "Cancellation applies only to the selected goods, not workshop visits.", confirm: "I want to cancel these goods", cancelTitle: "Cancel and get {amount} back?", cancelRefund: "We refund {amount} the way you paid. This cannot be undone: to get these goods again you place a new order.", cancelUnpaidTitle: "Cancel these goods?", cancelUnpaid: "No money was paid for them, so there is nothing to refund. This cannot be undone: to get these goods again you place a new order.", keepGoods: "Keep goods",
     returns: "Request a return", issue: "Return type", choose: "Choose a return type", reason: "Reason for return", send: "Send return request", unit: "Unit",
     terms: "Returns are reviewed before any refund. Delivery fees are not refunded for returns.", cutoff: "Change-of-mind cutoff (exclusive)",
-    claims: "Return requests", cancelled: "Cancellation recorded. Check Refunds for any amount due.", requested: "Return request received. Submitting a request does not issue a refund.",
+    bring: "Next, bring the item to {store}. We inspect it there.", claims: "Return and exchange requests", cancelled: "Cancellation recorded. Check Refunds for any amount due.", cancelledUnpaid: "Cancellation recorded. You have nothing to pay.", requested: "Return request received. Submitting a request does not issue a refund.",
     stale: "The order or its eligibility changed. Review the updated order and select again.", refreshError: "Could not refresh the order. Update its status before trying again.",
     uncertain: "The result could not be confirmed. Retry the same submission to check it without creating a duplicate.", retry: "Retry same submission",
     withdraw: "Withdraw request", withdrawTitle: "Withdraw this request?", withdrawTerms: "The item stays with you and the return deadline does not change. After the deadline you can no longer return it for a change of mind.", keep: "Keep request", withdrawn: "Request withdrawn.",
@@ -52,10 +57,10 @@ const copy = {
   },
   vi: {
     cancel: "Hủy hàng", pickup: "Hủy toàn bộ hàng nhận tại cửa hàng", shipments: "Hủy các kiện hàng đã chọn", shipment: "Kiện hàng",
-    cancelTerms: "Chỉ hủy hàng đã chọn, không hủy lịch hẹn xưởng.", confirm: "Tôi muốn hủy các món hàng này",
+    cancelTerms: "Chỉ hủy hàng đã chọn, không hủy lịch hẹn xưởng.", confirm: "Tôi muốn hủy các món hàng này", cancelTitle: "Hủy và nhận lại {amount}?", cancelRefund: "Chúng tôi hoàn {amount} theo cách bạn đã trả. Không thể hoàn tác: muốn mua lại, bạn phải đặt đơn mới.", cancelUnpaidTitle: "Hủy các món hàng này?", cancelUnpaid: "Chưa có khoản tiền nào được trả cho hàng này nên không có gì phải hoàn. Không thể hoàn tác: muốn mua lại, bạn phải đặt đơn mới.", keepGoods: "Giữ hàng",
     returns: "Yêu cầu trả hàng", issue: "Loại yêu cầu trả hàng", choose: "Chọn loại yêu cầu", reason: "Lý do trả hàng", send: "Gửi yêu cầu trả hàng", unit: "Món",
     terms: "Yêu cầu được xem xét trước khi hoàn tiền. Phí giao hàng không được hoàn khi trả hàng.", cutoff: "Hạn đổi ý (không bao gồm thời điểm này)",
-    claims: "Yêu cầu trả hàng đã gửi", cancelled: "Đã ghi nhận hủy hàng. Xem mục Hoàn tiền để biết số tiền chờ hoàn.", requested: "Đã nhận yêu cầu trả hàng. Việc gửi yêu cầu không đồng nghĩa với hoàn tiền.",
+    bring: "Bước tiếp theo: hãy mang món hàng đến {store} để kiểm tra.", claims: "Yêu cầu trả, đổi hàng đã gửi", cancelled: "Đã ghi nhận hủy hàng. Xem mục Hoàn tiền để biết số tiền chờ hoàn.", cancelledUnpaid: "Đã ghi nhận hủy hàng. Bạn không phải trả tiền.", requested: "Đã nhận yêu cầu trả hàng. Việc gửi yêu cầu không đồng nghĩa với hoàn tiền.",
     stale: "Đơn hàng hoặc điều kiện đã thay đổi. Hãy kiểm tra đơn đã cập nhật và chọn lại.", refreshError: "Không thể tải lại đơn hàng. Hãy cập nhật trạng thái trước khi thử lại.",
     uncertain: "Chưa thể xác nhận kết quả. Hãy gửi lại cùng yêu cầu để kiểm tra mà không tạo yêu cầu trùng lặp.", retry: "Gửi lại cùng yêu cầu",
     withdraw: "Rút yêu cầu", withdrawTitle: "Rút yêu cầu này?", withdrawTerms: "Bạn giữ lại món hàng, hạn trả hàng không thay đổi. Quá hạn đó, bạn không thể trả hàng vì đổi ý nữa.", keep: "Giữ yêu cầu", withdrawn: "Đã rút yêu cầu.",
@@ -78,8 +83,8 @@ async function uploadPhoto(path: string, file: File) {
   return (await response.json() as { id: string }).id;
 }
 
-export function CustomerAftercare({ locale, path, order, money, time, refreshVersion, reload }: {
-  locale: Locale; path: string; order: AftercareOrder; money: (amount: number) => string;
+export function CustomerAftercare({ locale, path, order, stores, money, time, refreshVersion, reload }: {
+  locale: Locale; path: string; order: AftercareOrder; stores?: Store[]; money: (amount: number) => string;
   time: (timestamp: string) => string; refreshVersion: number; reload: () => Promise<void>;
 }) {
   const text = copy[locale];
@@ -110,6 +115,10 @@ export function CustomerAftercare({ locale, path, order, money, time, refreshVer
   const targetMissing = exchanging && !options.some((option) => option.sku === target && option.status === "available");
   const chosenPhotos = issue === "faulty" ? photos : [];
   const photoProblem = chosenPhotos.length > 3 || chosenPhotos.length > 0 && selectedUnits.length > 1;
+  // The amount cancel_order reserves: the fee comes back only when no parcel is left.
+  const refund = order.cash?.state === "cash_due" ? order.cash.deposit_minor ?? 0
+    : order.units.filter((unit) => aftercare.cancel_pickup || selectedShipments.includes(unit.shipment_id ?? "")).reduce((sum, unit) => sum + unit.net_minor, 0)
+      + (order.shipments.length && order.shipments.every((shipment) => shipment.status === "cancelled" || selectedShipments.includes(shipment.id)) ? order.fee_minor : 0);
   const disabled = busy || !!attempt || failedRefresh === refreshVersion;
 
   function startSelection() {
@@ -120,12 +129,18 @@ export function CustomerAftercare({ locale, path, order, money, time, refreshVer
     setConfirmed(false);
   }
 
-  function unitLabel(id: string) {
+  function returnStore(id: string) {
+    const shipment = order.shipments.find((item) => item.id === order.units.find((unit) => unit.id === id)?.shipment_id);
+    const store = stores?.find((item) => item.id === (shipment?.store_id ?? order.pickup_store_id));
+    return store ? storeName(store, locale) : locale === "vi" ? "cửa hàng" : "the store";
+  }
+
+  function unitLabel(id: string, price = true) {
     const unit = order.units.find((item) => item.id === id);
     const line = unit && order.lines.find((item) => item.id === unit.line_id);
     if (!unit || !line) return id;
     const ordinal = order.units.filter((item) => item.line_id === unit.line_id).indexOf(unit) + 1;
-    return [line.name, optionText(line.options, locale), `${text.unit} ${ordinal}`, money(unit.net_minor)].filter(Boolean).join(" · ");
+    return [line.name, optionText(line.options, locale), `${text.unit} ${ordinal}`, price && money(unit.net_minor)].filter(Boolean).join(" · ");
   }
 
   async function submit(next: Attempt) {
@@ -197,14 +212,9 @@ export function CustomerAftercare({ locale, path, order, money, time, refreshVer
 
   return <>
     {(aftercare.cancel_pickup || eligibleShipments.length > 0) && <>
-      <h2>{text.cancel}</h2>
-      <p>{text.cancelTerms}</p>
-      <form className="checkout-fields" onSubmit={(event) => {
-        event.preventDefault();
-        if (!disabled && currentSelection && confirmed && (aftercare.cancel_pickup || selectedShipments.length)) void submit({
-          endpoint: "cancel", done: "cancelled", key: crypto.randomUUID(), body: { revision: order.revision, shipment_ids: selectedShipments },
-        });
-      }}>
+      <h2 className="no-print">{text.cancel}</h2>
+      <p className="no-print">{text.cancelTerms}</p>
+      <div className="checkout-fields no-print">
         <fieldset className="checkout-fields" disabled={disabled}>
           {eligibleShipments.map((shipment) => <label key={shipment.id}>
             <input type="checkbox" checked={selectedShipments.includes(shipment.id)} onChange={(event) => {
@@ -215,13 +225,15 @@ export function CustomerAftercare({ locale, path, order, money, time, refreshVer
           </label>)}
           <label><input type="checkbox" checked={currentSelection && confirmed} onChange={(event) => { startSelection(); setConfirmed(event.target.checked); }} required /> {text.confirm}</label>
         </fieldset>
-        <Button type="submit" disabled={disabled || !currentSelection || !confirmed || (!aftercare.cancel_pickup && !selectedShipments.length)}>{aftercare.cancel_pickup ? text.pickup : text.shipments}</Button>
-      </form>
+        <ConfirmButton locale={locale} disabled={disabled || !currentSelection || !confirmed || (!aftercare.cancel_pickup && !selectedShipments.length)} label={aftercare.cancel_pickup ? text.pickup : text.shipments}
+          title={(refund ? text.cancelTitle : text.cancelUnpaidTitle).replace("{amount}", money(refund))} text={(refund ? text.cancelRefund : text.cancelUnpaid).replace("{amount}", money(refund))} keep={text.keepGoods}
+          onConfirm={() => void submit({ endpoint: "cancel", done: "cancelled", key: crypto.randomUUID(), body: { revision: order.revision, shipment_ids: selectedShipments } })} />
+      </div>
     </>}
     {aftercare.return_units.length > 0 && <>
-      <h2>{text.returns}</h2>
-      <p>{text.terms}</p>
-      <form className="checkout-fields" onSubmit={(event) => {
+      <h2 className="no-print">{text.returns}</h2>
+      <p className="no-print">{text.terms}</p>
+      <form className="checkout-fields no-print" onSubmit={(event) => {
         event.preventDefault();
         if (!disabled && issue && selectedUnits.length && selectedUnits.length <= 100 && reason.trim() && !photoProblem && !targetMissing) void sendReturn();
       }}>
@@ -260,12 +272,13 @@ export function CustomerAftercare({ locale, path, order, money, time, refreshVer
         <Button type="submit" disabled={disabled || !issue || !selectedUnits.length || selectedUnits.length > 100 || !reason.trim() || photoProblem || targetMissing}>{text.send}</Button>
       </form>
     </>}
-    {notice && <p role={successes.includes(notice) ? "status" : "alert"} className="notice" data-tone={successes.includes(notice) ? "success" : undefined}>{text[notice]}</p>}
+    {notice && <p role={successes.includes(notice) ? "status" : "alert"} className="notice" data-tone={successes.includes(notice) ? "success" : undefined}>{text[notice === "cancelled" && order.cash?.state === "void" && !order.cash.deposit_minor ? "cancelledUnpaid" : notice]}</p>}
     {attempt && <WaitButton type="button" busy={busy} onClick={() => void submit(attempt)}>{text.retry}</WaitButton>}
     {aftercare.return_claims.length > 0 && <><h2>{text.claims}</h2><ul>{aftercare.return_claims.map((claim) => <li key={claim.id}>
-      {unitLabel(claim.unit_id)} · {text.statuses[claim.status as keyof typeof text.statuses] ?? claim.status} · {time(claim.requested_at)}
+      {unitLabel(claim.unit_id, !claim.exchange)} · {text.statuses[claim.status as keyof typeof text.statuses] ?? claim.status} · {time(claim.requested_at)}
       {claim.exchange && ` · ${text.exchangeTo} ${optionText(claim.exchange.options, locale)}`}
       {claim.exchange && ["approved", "received"].includes(claim.status) && ` · ${!claim.exchange.reserved ? text.notKept : claim.exchange.expires_at ? `${text.kept} ${time(claim.exchange.expires_at)}` : text.waits}`}
+      {claim.status === "approved" && <p>{text.bring.replace("{store}", returnStore(claim.unit_id))}</p>}
       {["requested", "approved"].includes(claim.status) && <AlertDialog open={withdrawing === claim.id} onOpenChange={(open) => setWithdrawing(open ? claim.id : undefined)}>
         <AlertDialogTrigger render={<Button type="button" variant="outline" className="ms-2" disabled={disabled} />}>{text.withdraw}</AlertDialogTrigger>
         <AlertDialogContent>

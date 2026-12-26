@@ -12,9 +12,11 @@ from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select, text, update
+from sqlalchemy import event, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+from test_account_deletion import wait_until_blocking
+from test_rewards import past_order
 
 from tori.auth import session_cookie, token_hash
 from tori.db import database_engine
@@ -210,6 +212,91 @@ def test_claimed_order_support(
     ]
 
 
+def order_link(order_id: UUID, left: timedelta) -> TestClient:
+    token = uuid4().hex
+    with Session(database_engine()) as db, db.begin():
+        ends = datetime.now(UTC) + left
+        db.add(
+            OrderAccessGrant(
+                token_hash=token_hash(token), order_id=order_id, expires_at=ends
+            )
+        )
+    client = TestClient(
+        app, base_url=origin, headers={"Origin": origin}, client=(token, 5000)
+    )
+    client.cookies.set(grant_cookie, token)
+    return client
+
+
+def test_the_links_of_one_order_share_its_chats_until_they_expire(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_id = test_checkout.create_paid_split_delivery(buyer, sku, stores)
+    hour = timedelta(hours=1)
+    links = [order_link(order_id, hour) for _ in range(2)]
+    order = {"order_id": str(order_id)}
+    opened = [
+        links[0].post(root, json={**message(text), **order}) for text in ("One", "Two")
+    ]
+    assert [answer.status_code for answer in opened] == [200, 200]
+    url = f"{root}/{opened[0].json()['id']}/messages"
+    assert links[1].get(url).json()["messages"][0]["body"] == "One"
+
+    with Session(database_engine()) as db, db.begin():
+        someone = User(email=f"{uuid4().hex}@example.test")
+        db.add(someone)
+        db.flush()
+        user_id = someone.id
+    foreign = order_link(past_order(user_id), hour)
+    assert foreign.get(root).json()["threads"] == []
+    assert foreign.get(url).status_code == 404
+    assert foreign.post(url, json=message("Hello?")).status_code == 404
+
+    # Each link has its own row, so only the lock of the order keeps the third apart.
+    with ThreadPoolExecutor(2) as pool:
+        with Session(database_engine()) as db, db.begin():
+            key = func.hashtext(str(order_id))
+            db.execute(select(func.pg_advisory_xact_lock(15022, key)))
+            thirds = [
+                pool.submit(link.post, root, json={**message("Three"), **order})
+                for link in links
+            ]
+            wait_until_blocking(db, 2)
+        codes = sorted(third.result(timeout=20).status_code for third in thirds)
+    assert codes == [200, 409]
+
+    # The chats of one order leave room for those of every other guest.
+    own = foreign.post(
+        root,
+        json=message("Mine") | {"order_id": str(foreign.get(root).json()["order_id"])},
+    )
+    assert own.status_code == 200, own.text
+
+    late = order_link(order_id, -hour)
+    assert late.get(root).status_code == 401
+    assert late.get(url).status_code == 401
+    assert late.post(url, json=message("Still me")).status_code == 401
+    links[0].post(f"{url.removesuffix('/messages')}/close")
+    # Nobody waits in a closed chat, so nobody can take it.
+    claimed = actor("staff").post(f"{url.removesuffix('/messages')}/claim")
+    assert claimed.status_code == 409
+
+
+def test_two_administrators_cannot_overwrite_each_others_hours() -> None:
+    admins = [actor("admin"), actor("admin")]
+    hours = "/api/support/hours"
+    current = admins[0].get(hours).json()
+    with ThreadPoolExecutor(2) as pool:
+        with Session(database_engine()) as db, db.begin():
+            db.execute(select(func.pg_advisory_xact_lock(15022, 0)))
+            edits = [pool.submit(one.put, hours, json=current) for one in admins]
+            wait_until_blocking(db, 2)
+        codes = sorted(edit.result(timeout=20).status_code for edit in edits)
+    assert codes == [200, 409]
+    assert admins[0].get(hours).json()["revision"] == current["revision"] + 1
+
+
 def test_private_reconnect() -> None:
     owner, other = actor(), actor()
     first = message("Hello")
@@ -219,6 +306,8 @@ def test_private_reconnect() -> None:
     thread = created.json()["id"]
     assert owner.post(root, json=first).json()["id"] == thread
     assert owner.post(root, json={**first, "body": "changed"}).status_code == 409
+    third = actor()
+    assert third.post(root, json=first).json()["id"] != thread
     url = f"{root}/{thread}/messages"
     second = message("Help")
     for _ in range(2):

@@ -6,7 +6,7 @@ x-runtime: &runtime
       max-size: "10m"
       max-file: "3"
 
-x-postgres-image: &postgres-image postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+x-postgres-image: &postgres-image pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
 
 x-api-image: &api-image ${COMPOSE_PROJECT_NAME:-tori-prod}-api:${TORI_RELEASE:-local}
 
@@ -62,23 +62,31 @@ services:
     <<: *runtime
     image: *api-image
     build: ./backend
-    # One photo decode may take 640 MiB.
-    mem_limit: 1g
+    # One photo decode may take 640 MiB, and the search model of the assistant 260 MiB.
+    mem_limit: 1536m
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
       TORI_REFRESH_RATES: ${TORI_REFRESH_RATES:-1}
       TORI_LOW_STOCK_THRESHOLD: ${TORI_LOW_STOCK_THRESHOLD:-0}
       TORI_CASH_ENABLED: ${TORI_CASH_ENABLED:-0}
+      TORI_DEMO_SHOP: ${TORI_DEMO_SHOP:-0}
       TORI_PRODUCT_PHOTO_DIR: /var/lib/tori/product-photos
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      TORI_BANK_BIN: ${TORI_BANK_BIN:-}
+      TORI_BANK_NAME: ${TORI_BANK_NAME:-}
+      TORI_BANK_ACCOUNT: ${TORI_BANK_ACCOUNT:-}
+      TORI_BANK_HOLDER: ${TORI_BANK_HOLDER:-}
+      SEPAY_WEBHOOK_SECRET: ${SEPAY_WEBHOOK_SECRET:-}
+      SEPAY_API_TOKEN: ${SEPAY_API_TOKEN:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
       FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       TORI_CHAT_PER_MINUTE: ${TORI_CHAT_PER_MINUTE:-12}
+      TORI_CHAT_PER_DAY: ${TORI_CHAT_PER_DAY:-200}
       TORI_ORDERS_PER_HALF_HOUR: ${TORI_ORDERS_PER_HALF_HOUR:-10}
       TORI_ASSESSMENTS_PER_DAY: ${TORI_ASSESSMENTS_PER_DAY:-6}
     volumes:

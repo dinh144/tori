@@ -41,12 +41,12 @@ permissions:
 jobs:
   backend:
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # A hung test once held a deploy for 30 minutes; fail fast instead.
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
         env:
           POSTGRES_DB: tori
           POSTGRES_USER: tori
@@ -72,6 +72,12 @@ jobs:
         with:
           version: "0.13.13"
       - run: docker compose -f ../compose.prod.yaml config --quiet --no-interpolate
+      # ImageMagick 6 (Ubuntu 26.04 has 7) with the memory limit of backend/Dockerfile; backend/tests/conftest.py fails without it.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick
+          sudo sed -i 's/name="memory" value="[^"]*"/name="memory" value="640MiB"/' /etc/ImageMagick-6/policy.xml
+          grep -q 'name="memory" value="640MiB"' /etc/ImageMagick-6/policy.xml
       - run: uv python install 3.12
       - run: uv run --locked --python 3.12 ruff check .
       - run: uv run --locked ruff format --check .
@@ -150,7 +156,7 @@ jobs:
           - { part: "3d-2", group: 3d, shard: "2/2" }
     services:
       postgres:
-        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
         env:
           POSTGRES_DB: tori
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -209,6 +215,12 @@ jobs:
           name: playwright-traces-${{ matrix.part }}
           path: frontend/test-results/**/trace.zip
           retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() && (failure() || cancelled()) }}
+        with:
+          name: e2e-logs-${{ matrix.part }}
+          path: frontend/e2e-logs
+          retention-days: 3
 
   # Not a required check: one HTML report and a summary of all shards.
   merge-reports:
@@ -266,23 +278,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - role: guest
+            config: guest.toml
+            flags: >-
+              --checks not_a_server_error,response_schema_conformance,only_own_things,guest_refused_on_staff_operation
           # alice and bob are customers: peers for object-level checks, refused on every staff operation.
           - role: customer
+            config: schemathesis.toml
             flags: >-
-              --checks not_a_server_error,response_schema_conformance,object_level_authorization,customer_refused_on_staff_operation
+              --checks not_a_server_error,response_schema_conformance,object_level_authorization,only_own_things,customer_refused_on_staff_operation
           # An admin passes every staff check.
           - role: admin
+            config: schemathesis.toml
             flags: >-
               --auth-wfc-user admin
               --checks not_a_server_error,response_schema_conformance
           # A store clerk reaches the staff branches an admin and a customer never do, and no admin-only operation.
           - role: staff
+            config: schemathesis.toml
             flags: >-
               --auth-wfc-user staff
-              --checks not_a_server_error,response_schema_conformance,staff_refused_on_admin_operation
+              --checks not_a_server_error,response_schema_conformance,staff_refused_on_admin_operation,staff_changes_only_own_store
     services:
       postgres:
-        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
         env:
           POSTGRES_DB: tori
           POSTGRES_USER: tori
@@ -320,6 +339,11 @@ jobs:
           with database_engine().begin() as connection:
               connection.exec_driver_sql(Path("../frontend/e2e/checkout-fixture.sql").read_text())
               connection.exec_driver_sql(Path("../frontend/e2e/journal-fixture.sql").read_text())
+              # Without a rate every order in English is a planned 503.
+              connection.exec_driver_sql(
+                  "INSERT INTO exchange_rates (source, effective_on, vnd_per_usd)"
+                  " VALUES ('fuzz', current_date, 26000)"
+              )
           PY
       # Photo uploads answer 503 without a storage folder outside the checkout.
       - run: mkdir -p "$RUNNER_TEMP/product-photos"
@@ -327,7 +351,7 @@ jobs:
         env:
           TORI_PRODUCT_PHOTO_DIR: ${{ runner.temp }}/product-photos
         run: >-
-          uv run --locked schemathesis --config-file tests/fuzz/schemathesis.toml run /openapi.json
+          uv run --locked schemathesis --config-file tests/fuzz/${{ matrix.config }} run /openapi.json
           --app tests.fuzz.st_app:app
           --header "Origin: http://localhost:5173"
           ${{ matrix.flags }}

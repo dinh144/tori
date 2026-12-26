@@ -1,6 +1,6 @@
 import hashlib
 from datetime import datetime
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -8,18 +8,20 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from tori.admin_audit import audit_change
+from tori.admin_audit import AuditAction, audit_change, changed
 from tori.checkout import QuoteView, conflict
 from tori.db import Database
 from tori.fulfilment import (
     AftercareView,
     ReturnClaimView,
     ReturnUnitView,
+    asked_at_desk,
     mutation,
     owner_order,
     pickup_store,
     record,
     require_store,
+    staff_order,
     staff_user,
 )
 from tori.models import (
@@ -40,6 +42,7 @@ from tori.models import (
     ReturnClaim,
     ReturnPhoto,
     Shipment,
+    TradeIn,
     Transfer,
     Variant,
 )
@@ -58,7 +61,7 @@ from tori.size_exchange import (
     release_exchange,
     reserve_exchange,
 )
-from tori.workshop import has_dependent_work
+from tori.workshop import booking_names, has_dependent_work
 
 router = APIRouter()
 
@@ -93,13 +96,20 @@ class ClaimUpdate(BaseModel):
 
 
 def action_digest(action: str, data: BaseModel) -> str:
-    excluded = set()
+    # A key from before this field was added still finds its answer.
+    excluded = (
+        {"trade_in_confirmed"}
+        if getattr(data, "trade_in_confirmed", None) is False
+        else set()
+    )
     if isinstance(data, ReturnRequest):
         excluded = {
             field
             for field in ("issue", "revision", "photo_ids", "exchange_sku")
             if getattr(data, field) is None
         }
+    elif getattr(data, "photo_ids", ...) is None:
+        excluded.add("photo_ids")
     return hashlib.sha256(
         (action + data.model_dump_json(exclude=excluded)).encode()
     ).hexdigest()
@@ -124,11 +134,29 @@ def locked_claim(db: Session, order: Order, claim_id: UUID) -> ReturnClaim:
 
 
 def capture_for_refund(db: Session, order: Order) -> CaptureDecision | None:
+    """The payment that refunds use first: of a deposit order the one by card."""
     db.get(Payment, order.id, with_for_update=True)
     return db.scalar(
         select(CaptureDecision)
         .where(CaptureDecision.order_id == order.id, CaptureDecision.outcome == "sale")
+        .order_by(CaptureDecision.source.desc())
+        .limit(1)
         .with_for_update()
+    )
+
+
+def refund_deposit(
+    db: Session, order: Order, payment: Payment, operation: str, units: list[OrderUnit]
+) -> Refund | None:
+    """Close the payment of an order nobody collected: the whole deposit goes back."""
+    payment.state = "void"
+    return reserve_refund(
+        db,
+        order,
+        capture_for_refund(db, order),
+        f"{order.id}:{operation}",
+        units,
+        at_most=payment.expected_minor,
     )
 
 
@@ -142,39 +170,77 @@ def reserve_refund(
     *,
     service_amount: int = 0,
     booking_id: UUID | None = None,
+    at_most: int | None = None,
 ) -> Refund | None:
+    """Reserve what goes back, from the given payment first, then from the other one.
+
+    Returns the first refund; what the given payment cannot cover is a second one.
+    """
     amount = sum(unit.net_minor for unit in units) + delivery_fee + service_amount
+    if at_most is not None:
+        amount = min(amount, at_most)
     if amount == 0:
         return None
     if capture is None:
         raise conflict("payment_not_captured")
-    reserved = (
-        db.scalar(
-            select(func.sum(Refund.amount_minor)).where(
-                Refund.settlement_key == capture.settlement_key
-            )
+    parts: list[tuple[CaptureDecision, int]] = []
+    left = amount
+    others = db.scalars(
+        select(CaptureDecision)
+        .where(
+            CaptureDecision.order_id == order.id,
+            CaptureDecision.outcome == "sale",
+            CaptureDecision.settlement_key != capture.settlement_key,
         )
-        or 0
-    )
-    if reserved + amount > capture.amount_minor:
+        .with_for_update()
+    ).all()
+    for source in (capture, *others):
+        reserved = (
+            db.scalar(
+                select(func.sum(Refund.amount_minor)).where(
+                    Refund.settlement_key == source.settlement_key
+                )
+            )
+            or 0
+        )
+        part = min(left, source.amount_minor - reserved)
+        if part > 0:
+            parts.append((source, part))
+            left -= part
+    if left:
         raise conflict("refund_balance_unavailable")
-    refund = Refund(
-        order_id=order.id,
-        settlement_key=capture.settlement_key,
-        amount_minor=amount,
-        operation=operation,
-        includes_delivery_fee=delivery_fee > 0,
-        booking_id=booking_id,
-        status="cash_due" if capture.source == "cash" else "due",
-    )
-    db.add(refund)
-    db.flush()
-    db.add_all(
-        RefundUnit(unit_id=unit.id, refund_id=refund.id)
-        for unit in units
-        if unit.net_minor
-    )
-    return refund
+    refunds = []
+    owed = {unit.id: unit.net_minor for unit in units}
+    for index, (source, part) in enumerate(parts):
+        refund = Refund(
+            order_id=order.id,
+            settlement_key=source.settlement_key,
+            amount_minor=part,
+            operation=f"{operation}:rest" if index else operation,
+            includes_delivery_fee=delivery_fee > 0 and not index,
+            booking_id=booking_id,
+            status={"cash": "cash_due", "bank": "needs_review"}.get(
+                source.source, "due"
+            ),
+            # Nothing sends money back to a bank account: staff do it by hand.
+            review_reason="bank_refund" if source.source == "bank" else None,
+        )
+        refunds.append(refund)
+        db.add(refund)
+        db.flush()
+        for unit in units:
+            share = min(owed[unit.id], part)
+            if share:
+                owed[unit.id] -= share
+                part -= share
+                db.add(
+                    RefundUnit(
+                        unit_id=unit.id,
+                        refund_id=refund.id,
+                        amount_minor=None if share == unit.net_minor else share,
+                    )
+                )
+    return refunds[0]
 
 
 def lock_fulfilments(
@@ -211,6 +277,153 @@ def pickup_cancellable(units: list[OrderUnit], appointment: Appointment | None) 
     )
 
 
+def cancel_visits(
+    db: Session,
+    order: Order,
+    capture: CaptureDecision | None,
+    actor: UUID,
+    now: datetime,
+) -> int:
+    """Cancel the visits never checked in, also late ones, and reserve their refund."""
+    amount = 0
+    for booking in db.scalars(
+        select(Booking)
+        .where(Booking.order_id == order.id)
+        .order_by(Booking.id)
+        .with_for_update()
+    ).all():
+        if booking.state != "booked":
+            continue
+        booking.state = "cancelled_by_shop"
+        booking.revision += 1
+        reserve_refund(
+            db,
+            order,
+            capture,
+            f"booking:{booking.id}:cancel",
+            [],
+            service_amount=booking.net_minor,
+            booking_id=booking.id,
+        )
+        amount += booking.net_minor
+        operation = f"booking:{booking.id}:cancel:{booking.revision}"
+        record(db, order, operation, actor, now)
+        audit_change(
+            db,
+            actor,
+            "booking.action",
+            subject_id=booking.id,
+            store_id=booking.store_id,
+            order_id=order.id,
+            target=booking_names(db, booking),
+            changes={"state": ["booked", booking.state]},
+        )
+    return amount
+
+
+def cancel_goods(
+    db: Session,
+    order: Order,
+    shipment_ids: list[UUID],
+    actor: UUID,
+    key: str,
+    digest: str,
+    *,
+    details: dict[str, str | int] | None = None,
+    ended_credit: TradeIn | None = None,
+    end_visits: bool = False,
+) -> dict[str, object]:
+    """Release the goods and reserve the refund. The caller holds the order lock.
+
+    A visit that needs the goods stops this, unless end_visits cancels those not checked in.
+    """
+    payment = db.get(Payment, order.id, with_for_update=True)
+    unpaid_cash = payment is not None and payment.state == "cash_due"
+    capture = None if unpaid_cash else capture_for_refund(db, order)
+    shipments, transfers = lock_fulfilments(db, order)
+    units = lock_units(db, order)
+    appointment = db.get(Appointment, order.id, with_for_update=True)
+    selected = set(shipment_ids)
+    fee = 0
+    if shipments:
+        chosen = [shipment for shipment in shipments if shipment.id in selected]
+        if (
+            not chosen
+            or len(chosen) != len(shipment_ids)
+            or any(not shipment_cancellable(shipment) for shipment in chosen)
+        ):
+            raise conflict("shipment_not_cancellable", revision=order.revision)
+        units = [
+            (unit, variant) for unit, variant in units if unit.shipment_id in selected
+        ]
+        for shipment in chosen:
+            shipment.status = "cancelled"
+        if all(
+            shipment.status == "cancelled" and shipment.shipped_at is None
+            for shipment in shipments
+        ):
+            fee = QuoteView.model_validate(order.snapshot["quote"]).fee_minor
+    elif selected or not pickup_cancellable([unit for unit, _ in units], appointment):
+        raise conflict("pickup_not_cancellable", revision=order.revision)
+    now = database_time(db)
+    visit_refund = 0
+    if end_visits:
+        visit_refund = cancel_visits(db, order, capture, actor, now)
+    elif has_dependent_work(db, {unit.id for unit, _ in units}):
+        raise conflict("goods_needed_by_booking")
+    transfer_by_id = {transfer.id: transfer for transfer in transfers}
+    restored: list[tuple[OrderUnit, int, int]] = []
+    for unit, variant in units:
+        transfer = transfer_by_id.get(unit.transfer_id) if unit.transfer_id else None
+        if transfer is not None and transfer.status == "in_transit":
+            unit.disposition = "awaiting_receipt"
+        else:
+            store = (
+                transfer.destination_store_id
+                if transfer is not None and transfer.status == "arrived"
+                else unit.source_store_id
+            )
+            restored.append((unit, variant, store))
+    operation = f"cancel:{order.revision}"
+    goods = [unit for unit, _ in units]
+    refund = None
+    if payment is not None and payment.state == "deposit_paid":
+        refund = refund_deposit(db, order, payment, operation, goods)
+        order.state = "closed"
+    elif not unpaid_cash:
+        refund = reserve_refund(
+            db, order, capture, f"{order.id}:{operation}", goods, fee
+        )
+    restore_stock(db, order, operation, restored)
+    for transfer in transfers:
+        if transfer.status == "allocated":
+            transfer.status = "cancelled"
+    if appointment is not None and appointment.state == "booked":
+        db.get(PickupSlot, appointment.slot_id, with_for_update=True)
+        appointment.state = "released"
+    if unpaid_cash:
+        assert payment is not None
+        payment.state = "void"
+        order.state = "closed"
+    if ended_credit is not None:
+        # Before record, which gives a credit back that the order still holds.
+        assert details is not None
+        ended_credit.status, ended_credit.note = "declined", str(details["reason"])
+        ended_credit.credit_vnd = ended_credit.order_id = None
+        ended_credit.proposed_vnd = ended_credit.proposed_note = None
+        ended_credit.proposed_by = None
+        ended_credit.expires_at, ended_credit.updated_at = None, now
+        ended_credit.revision += 1
+    record(db, order, operation, actor, now, details=details)
+    result: dict[str, object] = {
+        "revision": order.revision,
+        "refund_minor": (refund.amount_minor if refund else 0) + visit_refund,
+        "refund_pending": refund is not None or visit_refund > 0,
+    }
+    db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
+    return result
+
+
 def cancel_order(
     order_id: UUID,
     data: CancelRequest,
@@ -231,87 +444,7 @@ def cancel_order(
             raise conflict("order_changed", revision=order.revision)
         if order.state != "kept":
             raise conflict("order_not_accepted")
-        payment = db.get(Payment, order.id, with_for_update=True)
-        unpaid_cash = payment is not None and payment.state == "cash_due"
-        capture = None if unpaid_cash else capture_for_refund(db, order)
-        shipments, transfers = lock_fulfilments(db, order)
-        units = lock_units(db, order)
-        appointment = db.get(Appointment, order.id, with_for_update=True)
-        selected = set(data.shipment_ids)
-        fee = 0
-        if shipments:
-            chosen = [shipment for shipment in shipments if shipment.id in selected]
-            if (
-                not chosen
-                or len(chosen) != len(data.shipment_ids)
-                or any(not shipment_cancellable(shipment) for shipment in chosen)
-            ):
-                raise conflict("shipment_not_cancellable", revision=order.revision)
-            units = [
-                (unit, variant)
-                for unit, variant in units
-                if unit.shipment_id in selected
-            ]
-            for shipment in chosen:
-                shipment.status = "cancelled"
-            if all(
-                shipment.status == "cancelled" and shipment.shipped_at is None
-                for shipment in shipments
-            ):
-                fee = QuoteView.model_validate(order.snapshot["quote"]).fee_minor
-        elif selected or not pickup_cancellable(
-            [unit for unit, _ in units], appointment
-        ):
-            raise conflict("pickup_not_cancellable", revision=order.revision)
-        if has_dependent_work(db, {unit.id for unit, _ in units}):
-            raise conflict("goods_needed_by_booking")
-        transfer_by_id = {transfer.id: transfer for transfer in transfers}
-        restored: list[tuple[OrderUnit, int, int]] = []
-        for unit, variant in units:
-            transfer = (
-                transfer_by_id.get(unit.transfer_id) if unit.transfer_id else None
-            )
-            if transfer is not None and transfer.status == "in_transit":
-                unit.disposition = "awaiting_receipt"
-            else:
-                store = (
-                    transfer.destination_store_id
-                    if transfer is not None and transfer.status == "arrived"
-                    else unit.source_store_id
-                )
-                restored.append((unit, variant, store))
-        operation = f"cancel:{order.revision}"
-        refund = (
-            None
-            if unpaid_cash
-            else reserve_refund(
-                db,
-                order,
-                capture,
-                f"{order.id}:{operation}",
-                [unit for unit, _ in units],
-                fee,
-            )
-        )
-        restore_stock(db, order, operation, restored)
-        for transfer in transfers:
-            if transfer.status == "allocated":
-                transfer.status = "cancelled"
-        if appointment is not None and appointment.state == "booked":
-            db.get(PickupSlot, appointment.slot_id, with_for_update=True)
-            appointment.state = "released"
-        if unpaid_cash:
-            assert payment is not None
-            payment.state = "void"
-            order.state = "closed"
-        record(db, order, operation, order.principal, database_time(db))
-        result: dict[str, object] = {
-            "revision": order.revision,
-            "refund_minor": refund.amount_minor if refund else 0,
-            "refund_pending": refund is not None,
-        }
-        db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
-        return result
+        return cancel_goods(db, order, data.shipment_ids, order.principal, key, digest)
 
 
 router.add_api_route(
@@ -398,6 +531,27 @@ def claim_photos(db: Session, order_id: UUID) -> dict[UUID | None, list[UUID]]:
     return photos
 
 
+def free_photos(db: Session, order: Order, ids: list[UUID]) -> list[ReturnPhoto]:
+    """Photos of this order that no request has used yet, locked against their removal."""
+    photos = list(
+        db.scalars(
+            select(ReturnPhoto)
+            .where(
+                ReturnPhoto.id.in_(ids),
+                ReturnPhoto.order_id == order.id,
+                ReturnPhoto.claim_id.is_(None),
+                ReturnPhoto.warranty_id.is_(None),
+                ReturnPhoto.content.is_not(None),
+            )
+            .order_by(ReturnPhoto.id)
+            .with_for_update()
+        )
+    )
+    if len(photos) != len(ids):
+        raise conflict("photos_unavailable")
+    return photos
+
+
 def aftercare_view(
     db: Session,
     order: Order,
@@ -470,6 +624,78 @@ def aftercare_view(
     )
 
 
+def open_returns(
+    db: Session, order: Order, data: ReturnRequest, key: str, digest: str, actor: UUID
+) -> dict[str, object]:
+    """The caller holds the order and knows that `actor` may ask for it."""
+    prior = replay(db, order, key, digest)
+    if prior is not None:
+        return prior
+    if data.revision is not None and order.revision != data.revision:
+        raise conflict("order_changed", revision=order.revision)
+    shipments, _ = lock_fulfilments(db, order)
+    ids = set(data.unit_ids)
+    units = [unit for unit, _ in lock_units(db, order) if unit.id in ids]
+    if order.state != "kept" or len(units) != len(data.unit_ids):
+        raise conflict("units_not_returnable")
+    existing = db.scalar(
+        select(ReturnClaim.id)
+        .where(
+            ReturnClaim.unit_id.in_(ids),
+            ReturnClaim.status.in_(active_claim_statuses),
+        )
+        .limit(1)
+    )
+    if existing is not None:
+        raise conflict("return_already_requested")
+    photos: list[ReturnPhoto] = []
+    if data.photo_ids:
+        if data.issue != "faulty" or len(units) != 1:
+            raise HTTPException(422, detail={"code": "photos_need_one_faulty_unit"})
+        photos = free_photos(db, order, data.photo_ids)
+    if data.exchange_sku is not None and (
+        data.issue != "change_of_mind" or len(units) != 1
+    ):
+        raise HTTPException(422, detail={"code": "exchange_needs_one_unit"})
+    now = database_time(db)
+    claims = []
+    voluntary = data.issue in (None, "change_of_mind")
+    if data.issue == "change_of_mind" and fitted_with_terms(db, ids):
+        raise conflict("fitted_change_of_mind_unavailable")
+    receipts = received_units(db, order, shipments, units)
+    for unit in units:
+        received = receipts.get(unit.id)
+        if (
+            unit.disposition != "active"
+            or received is None
+            or (voluntary and now >= return_cutoff(received))
+        ):
+            raise conflict("return_window_unavailable")
+        claims.append(
+            ReturnClaim(
+                unit_id=unit.id,
+                order_id=order.id,
+                status="requested",
+                reason=data.reason,
+                issue=data.issue,
+                requested_at=now,
+                cutoff_at=return_cutoff(received),
+            )
+        )
+    if data.exchange_sku is not None:
+        claims[0].exchange_variant_id = chosen_variant(
+            db, order, units[0], data.exchange_sku
+        )
+    db.add_all(claims)
+    db.flush()
+    for photo in photos:
+        photo.claim_id = claims[0].id
+    result: dict[str, object] = {"claim_ids": [str(claim.id) for claim in claims]}
+    db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
+    record(db, order, f"returns:{claims[0].id}", actor, now)
+    return result
+
+
 @router.post("/orders/{order_id}/returns", status_code=201, dependencies=mutation)
 def request_returns(
     order_id: UUID,
@@ -483,86 +709,41 @@ def request_returns(
     with db.begin():
         order = owner_order(db, order_id, request, allow_grant=True)
         digest = action_digest("return", data)
-        key = f"customer:{key}"
-        prior = replay(db, order, key, digest)
+        return open_returns(db, order, data, f"customer:{key}", digest, order.principal)
+
+
+@router.post("/admin/orders/{order_id}/returns", status_code=201, dependencies=mutation)
+def request_returns_at_desk(
+    order_id: UUID,
+    data: ReturnRequest,
+    request: Request,
+    response: Response,
+    db: Database,
+    key: IdempotencyKey,
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db)
+        order = staff_order(db, order_id)
+        asked_at_desk(db, actor, order)
+        digest = action_digest(f"return:{actor.id}", data)
+        prior = replay(db, order, f"desk:{key}", digest)
         if prior is not None:
             return prior
-        if data.revision is not None and order.revision != data.revision:
-            raise conflict("order_changed", revision=order.revision)
-        shipments, _ = lock_fulfilments(db, order)
-        ids = set(data.unit_ids)
-        units = [unit for unit, _ in lock_units(db, order) if unit.id in ids]
-        if order.state != "kept" or len(units) != len(data.unit_ids):
-            raise conflict("units_not_returnable")
-        existing = db.scalar(
-            select(ReturnClaim.id)
-            .where(
-                ReturnClaim.unit_id.in_(ids),
-                ReturnClaim.status.in_(active_claim_statuses),
+        result = open_returns(db, order, data, f"desk:{key}", digest, actor.id)
+        for claim_id in cast(list[str], result["claim_ids"]):
+            claim = db.get_one(ReturnClaim, UUID(claim_id))
+            unit = db.get_one(OrderUnit, claim.unit_id)
+            audit_change(
+                db,
+                actor.id,
+                "return.requested",
+                subject_id=claim_id,
+                store_id=unit.pickup_store_id,
+                order_id=order.id,
+                target=db.get_one(OrderLine, unit.line_id).name,
+                changes={"state": ["requested"]},
             )
-            .limit(1)
-        )
-        if existing is not None:
-            raise conflict("return_already_requested")
-        photos: list[ReturnPhoto] = []
-        if data.photo_ids:
-            if data.issue != "faulty" or len(units) != 1:
-                raise HTTPException(422, detail={"code": "photos_need_one_faulty_unit"})
-            photos = list(
-                db.scalars(
-                    select(ReturnPhoto)
-                    .where(
-                        ReturnPhoto.id.in_(data.photo_ids),
-                        ReturnPhoto.order_id == order.id,
-                        ReturnPhoto.claim_id.is_(None),
-                        ReturnPhoto.content.is_not(None),
-                    )
-                    .order_by(ReturnPhoto.id)
-                    .with_for_update()
-                )
-            )
-            if len(photos) != len(data.photo_ids):
-                raise conflict("photos_unavailable")
-        if data.exchange_sku is not None and (
-            data.issue != "change_of_mind" or len(units) != 1
-        ):
-            raise HTTPException(422, detail={"code": "exchange_needs_one_unit"})
-        now = database_time(db)
-        claims = []
-        voluntary = data.issue in (None, "change_of_mind")
-        if data.issue == "change_of_mind" and fitted_with_terms(db, ids):
-            raise conflict("fitted_change_of_mind_unavailable")
-        receipts = received_units(db, order, shipments, units)
-        for unit in units:
-            received = receipts.get(unit.id)
-            if (
-                unit.disposition != "active"
-                or received is None
-                or (voluntary and now >= return_cutoff(received))
-            ):
-                raise conflict("return_window_unavailable")
-            claims.append(
-                ReturnClaim(
-                    unit_id=unit.id,
-                    order_id=order.id,
-                    status="requested",
-                    reason=data.reason,
-                    issue=data.issue,
-                    requested_at=now,
-                    cutoff_at=return_cutoff(received),
-                )
-            )
-        if data.exchange_sku is not None:
-            claims[0].exchange_variant_id = chosen_variant(
-                db, order, units[0], data.exchange_sku
-            )
-        db.add_all(claims)
-        db.flush()
-        for photo in photos:
-            photo.claim_id = claims[0].id
-        result: dict[str, object] = {"claim_ids": [str(claim.id) for claim in claims]}
-        db.add(OrderAction(order_id=order.id, key=key, digest=digest, response=result))
-        record(db, order, f"returns:{claims[0].id}", order.principal, now)
         return result
 
 
@@ -607,6 +788,8 @@ def update_claim(
     db: Database,
     key: IdempotencyKey,
 ) -> dict[str, object]:
+    from tori.after_sale import end_first_visit  # it imports this module
+
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(
@@ -655,6 +838,7 @@ def update_claim(
         ):
             raise conflict("return_transition_unavailable")
         operation = f"return:{data.action}:{claim.id}"
+        before = claim.status
         amount = 0
         details: dict[str, str | int] | None = None
         now = database_time(db)
@@ -699,16 +883,16 @@ def update_claim(
         elif data.action == "settle":
             if unit.disposition != "active":
                 raise conflict("return_transition_unavailable")
-            refund = reserve_refund(
-                db, order, capture, f"{order.id}:{operation}", [unit]
-            )
-            amount = refund.amount_minor if refund else 0
+            reserve_refund(db, order, capture, f"{order.id}:{operation}", [unit])
+            amount = unit.net_minor
             if claim.condition == "saleable":
                 restore_stock(
                     db, order, operation, [(unit, variant, store)], inspected=True
                 )
             else:
                 unit.disposition = "quarantined"
+        if data.action == "settle":
+            end_first_visit(db, order, unit, actor.id, now)
         claim.status = next_status
         if data.action == "reject":
             claim.inspection_reason = data.reason
@@ -716,7 +900,17 @@ def update_claim(
         result: dict[str, object] = {"status": next_status}
         if actor.role == "admin":
             result["refund_minor"] = amount
-        audit_change(db, actor.id, "return.update", subject_id=claim.id)
+        audit_change(
+            db,
+            actor.id,
+            cast(AuditAction, f"return.{next_status}"),
+            subject_id=claim.id,
+            store_id=store,
+            order_id=order.id,
+            target=db.get_one(OrderLine, unit.line_id).name,
+            changes=changed({"state": before}, {"state": next_status}),
+            reason_ref="return" if data.action in ("reject", "receive") else None,
+        )
         db.add(
             OrderAction(
                 order_id=order.id, key=scoped_key, digest=digest, response=result

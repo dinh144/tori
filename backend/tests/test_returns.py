@@ -107,6 +107,11 @@ def test_withdrawing_leaves_no_trace_on_points_stock_or_refund(
     claim = second.json()["claim_ids"][0]
     amount = decide_return(admin, order_id, claim, "approve", "receive", "settle")
     assert refunds(order_id) == [amount] == [6_500_125]
+    log = admin.get("/api/admin/audit", params={"limit": 3}).json()["entries"]
+    assert [(row["action"], row["subject_id"], row["order_id"]) for row in log] == [
+        (f"return.{outcome}", claim, str(order_id))
+        for outcome in ("completed", "received", "approved")
+    ]
 
 
 def test_a_withdrawn_claim_moves_neither_the_deadline_nor_the_life_of_points(

@@ -1,17 +1,20 @@
-import { useEffect, useRef, useState } from "react";
-import { ShopApiError, shopRequest } from "./api";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { shopRequest } from "./api";
 import type { Locale } from "./api";
-import { Button } from "./components/ui/button";
-import { Textarea } from "./components/ui/textarea";
+import { FaultPhotos } from "./fault-photos";
+import { PartBoundary } from "./lazy-page";
 import { useAdminData } from "./staff-request";
 import { optionText } from "./variant-choices";
 import "./warranty.css";
+
+// Only an order whose goods arrived needs the form.
+const RequestForm = lazy(async () => ({ default: (await import("./warranty-request")).RequestForm }));
 
 export type Term = {
   part: Record<Locale, string>; term: number | "lifetime"; condition: Record<Locale, string>;
   source_url: string; read_on: string; ends_on?: string | null;
 };
-export type WarrantyRequest = { id: string; status: keyof typeof warrantyStates; fault: string; note: string | null; requested_at: string };
+export type WarrantyRequest = { id: string; status: keyof typeof warrantyStates; fault: string; note: string | null; requested_at: string; photos?: string[] };
 export type Unit = {
   unit_id: string; line_id: string; ordinal: number; name: string; size: string | null;
   received_at: string | null; serial: string | null; saved_with_order: boolean; terms: Term[];
@@ -72,50 +75,24 @@ export function WarrantyDates({ unit, locale }: { unit: Unit; locale: Locale }) 
   </>;
 }
 
-export function RequestList({ requests, locale }: { requests: WarrantyRequest[]; locale: Locale }) {
+/** `path`: the order the photos belong to, on the customer's side or the staff's. */
+export function RequestList({ requests, path, locale }: { requests: WarrantyRequest[]; path: string; locale: Locale }) {
   const vi = locale === "vi";
   return <ul>{requests.map((request) => <li key={request.id}>
     {vi ? "Yêu cầu ngày" : "Request of"} {day(request.requested_at, locale)}: <strong>{warrantyStates[request.status][locale]}</strong>
     <p>{request.fault}</p>
+    {!!request.photos?.length && <FaultPhotos sources={request.photos.map((id) => `/api${path}/return-photos/${id}`)} locale={locale} />}
     {request.note && <p>{vi ? "Cửa hàng" : "Store"}: {request.note}</p>}
   </li>)}</ul>;
 }
 
-function RequestForm({ path, unit, reload, locale }: { path: string; unit: Unit; reload: () => void; locale: Locale }) {
-  const vi = locale === "vi";
-  const key = useRef("");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  return <details><summary>{vi ? "Gửi yêu cầu bảo hành" : "Request warranty service"}</summary>
-    <form className="checkout-fields" onSubmit={async (event) => {
-      event.preventDefault();
-      const fault = new FormData(event.currentTarget).get("fault");
-      // The same text keeps its key, so sending it again never makes a second request.
-      key.current ||= crypto.randomUUID();
-      setBusy(true);
-      setNotice("");
-      try {
-        await shopRequest(`${path}/warranty-requests`, "POST", { unit_id: unit.unit_id, fault }, { "Idempotency-Key": key.current });
-        reload();
-      } catch (error) {
-        const refused = error instanceof ShopApiError && error.status < 500;
-        setNotice(refused ? vi ? "Chưa gửi được yêu cầu cho sản phẩm này. Hãy cập nhật trạng thái đơn." : "This item cannot take a request now. Refresh the order status."
-          : vi ? "Chưa xác nhận được kết quả. Hãy bấm gửi lại." : "The result is not confirmed. Send it again.");
-        setBusy(false);
-      }
-    }}>
-      <label>{vi ? "Mô tả lỗi" : "Describe the fault"}<Textarea name="fault" required maxLength={1000} disabled={busy} onChange={() => { key.current = ""; }} /></label>
-      <p>{vi ? "Cửa hàng sẽ xem và trả lời ngay tại đây. Gửi yêu cầu chưa có nghĩa là được bảo hành." : "The store reviews it and answers here. A request is not yet an accepted warranty."}</p>
-      <Button type="submit" disabled={busy}>{vi ? "Gửi yêu cầu" : "Send request"}</Button>
-      <p role="alert">{notice}</p>
-    </form>
-  </details>;
-}
+const focus = (node: HTMLElement | null) => node?.focus();
 
 export function OrderWarranty({ path, version, reload, locale }: { path: string; version: number; reload: () => void; locale: Locale }) {
   const vi = locale === "vi";
   const [units, setUnits] = useState<Unit[]>();
   const [failed, setFailed] = useState(false);
+  const [sent, setSent] = useState<string>();
   useEffect(() => {
     let active = true;
     void shopRequest<Unit[]>(`${path}/warranty`).then((loaded) => {
@@ -135,8 +112,12 @@ export function OrderWarranty({ path, version, reload, locale }: { path: string;
         {items.length > 1 && <h4>{vi ? "Món" : "Unit"} {unit.ordinal}</h4>}
         <WarrantyDates unit={unit} locale={locale} />
         {unit.size && unit.received_at && <p>{vi ? "Số khung" : "Frame serial"}: {unit.serial ?? (vi ? "chưa ghi nhận" : "not recorded")}</p>}
-        {unit.requests.length > 0 && <RequestList requests={unit.requests} locale={locale} />}
-        {unit.can_request && <RequestForm key={unit.requests.length} path={path} unit={unit} reload={reload} locale={locale} />}
+        {unit.requests.length > 0 && <RequestList requests={unit.requests} path={path} locale={locale} />}
+        {/* The form and its button are gone after sending: the focus moves here and the line is read out. */}
+        {sent === unit.unit_id && !unit.can_request && <p role="status" tabIndex={-1} ref={focus} className="notice" data-tone="success">{vi ? "Đã gửi yêu cầu. Cửa hàng sẽ trả lời ngay tại đây." : "Request sent. The store answers here."}</p>}
+        {unit.can_request && <PartBoundary message={vi ? "Không tải được biểu mẫu bảo hành. Hãy tải lại trang." : "The warranty form could not load. Reload the page."}><Suspense>
+          <RequestForm key={unit.requests.length} path={path} unit={unit} sent={() => { setSent(unit.unit_id); reload(); }} locale={locale} />
+        </Suspense></PartBoundary>}
       </div>)}
       {items[0].terms.length ? <details><summary>{vi ? "Điều kiện bảo hành" : "Warranty terms"}</summary><TermList terms={items[0].terms} locale={locale} /></details>
         : <TermList terms={[]} locale={locale} />}

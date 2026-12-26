@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from tori.admin import Administrator, Operator
-from tori.admin_audit import audit_change
+from tori.admin_audit import audit_change, changed, fields, product_names
 from tori.auth import current_user, require_origin, session_cookie, token_hash
 from tori.catalogue import photo_url
 from tori.checkout import guest_cookie
@@ -197,7 +197,14 @@ def store_photo(
                 **alt.model_dump(),
             )
             db.add(row)
-            audit_change(db, actor_id, "photo.upload", subject_id=row.id)
+            audit_change(
+                db,
+                actor_id,
+                "photo.upload",
+                subject_id=row.id,
+                target=product_names(db, product.id),
+                changes=changed(None, fields(row, "alt_vi", "alt_en")),
+            )
             db.flush()
             result = view(row)
             stored = [root / made.name for made in Path(temporary).iterdir()]
@@ -262,7 +269,16 @@ def reorder(
     for position, photo_id in enumerate(data.ids):
         by_id[photo_id].position = position
     result = [view(by_id[photo_id]) for photo_id in data.ids]
-    audit_change(db, user.id, "photo.reorder", subject_id=product.id)
+    order = [data.previous.index(photo_id) + 1 for photo_id in data.ids]
+    audit_change(
+        db,
+        user.id,
+        "photo.reorder",
+        subject_id=product.id,
+        target=product_names(db, product.id),
+        # The photos by their old places.
+        changes=changed({"photo_order": sorted(order)}, {"photo_order": order}),
+    )
     db.commit()
     return result
 
@@ -282,9 +298,17 @@ def update_alt(
     row = locked_photo(db, slug, photo_id)
     if row.retired:
         raise HTTPException(409, "Photo retired")
+    before = fields(row, "alt_vi", "alt_en")
     row.alt_vi, row.alt_en = alt.alt_vi, alt.alt_en
     result = view(row)
-    audit_change(db, user.id, "photo.alt", subject_id=row.id)
+    audit_change(
+        db,
+        user.id,
+        "photo.alt",
+        subject_id=row.id,
+        target=product_names(db, row.product_id),
+        changes=changed(before, fields(row, "alt_vi", "alt_en")),
+    )
     db.commit()
     return result
 
@@ -294,7 +318,14 @@ def retire(slug: str, photo_id: UUID, db: Database, user: Administrator) -> Phot
     row = locked_photo(db, slug, photo_id)
     row.retired = True
     result = view(row)
-    audit_change(db, user.id, "photo.retire", subject_id=row.id)
+    audit_change(
+        db,
+        user.id,
+        "photo.retire",
+        subject_id=row.id,
+        target=product_names(db, row.product_id),
+        changes=changed(None, fields(row, "alt_vi", "alt_en")),
+    )
     db.commit()
     return result
 
@@ -306,7 +337,7 @@ def may_see_hidden(db: Session, request: Request, photo_id: UUID) -> bool:
         try:
             user = current_user(request, Response(), db)
         except HTTPException:
-            pass
+            return False
     if user is not None and user.role in ("admin", "staff"):
         return True
     principals: list[UUID] = []

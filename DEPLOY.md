@@ -99,13 +99,18 @@ Muốn trang trình diễn trông như đã bán được một thời gian (dan
 docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -m tori.demo --activity
 ```
 
-- Lệnh tạo khoảng 94 đơn trả tiền mặt (nhận tại cửa hàng và giao hàng thu tiền), mỗi đơn đi tới một kết quả: đã nhận, đã giao, đang chờ, khách hủy, khách không nhận, trả hàng và hoàn tiền. Thêm 30 lịch kiểm tra xe miễn phí ở xưởng và 40 lần nhập kho (mỗi lần 3 chiếc), nên không sản phẩm nào hết hàng vì các đơn này.
-- Khách và nhân viên đều là người giả, email `@demo-activity.test`. Mật khẩu được tạo ngẫu nhiên mỗi lần chạy và không được in ra, nên không ai đăng nhập bằng các tài khoản này. Không có đánh giá, số sao hay lượt bán nào được thêm.
+- Nếu cơ sở dữ liệu đã có đơn, lịch xưởng, cuộc trò chuyện hỗ trợ hay xe cũ đổi mới của khách thật (email không phải `@demo-activity.test`), lệnh dừng và không đổi gì; chỉ có tài khoản khách thì không sao. Muốn thêm vẫn được thì ghi thêm `--allow-orders`, sau khi đã sao lưu.
+- Lệnh tạo 400 đơn trả tiền mặt của 60 khách trong 26 tuần (nhận tại cửa hàng và giao hàng thu tiền), mỗi đơn đi tới một kết quả: đã nhận, đã giao đúng hẹn hay trễ hẹn, vắng nhà lần đầu, đang chờ, khách hủy, khách không nhận, trả hàng và hoàn tiền. Thêm 30 lịch kiểm tra xe miễn phí ở xưởng và các lần nhập kho đủ cho số đơn đó, nên không sản phẩm nào hết hàng vì các đơn này.
+- `--until 2026-12-25` đặt ngày cuối của lịch sử (mặc định là hôm nay), `--seed` đổi bộ số ngẫu nhiên, `--orders` đổi số đơn. Cùng ba giá trị này thì ra cùng một lịch sử. Khi chạy lại, hãy ghi đúng ba giá trị của lần đầu. Nếu `--seed`, `--orders` hay danh mục hàng đang bán làm lịch sử khác với các đơn và lần nhập kho demo đã có, lệnh dừng trước khi ghi và không đổi gì.
+- Khách và nhân viên đều là người giả, email `@demo-activity.test`. Mật khẩu được tạo ngẫu nhiên mỗi lần chạy và không được in ra, nên không ai đăng nhập bằng các tài khoản này. Không có lượt bán nào được thêm ngoài các đơn này. Lệnh thêm khoảng 80 đánh giá mẫu của các khách đã nhận hàng; mỗi đánh giá mang nhãn “Đánh giá mẫu” và không tính vào điểm số sao.
+- Lệnh cũng thêm lượt xem trang giả cho 30 ngày trước ngày cuối, để cách sắp xếp "Phổ biến nhất" có dữ liệu. Đơn và lượt xem demo chỉ được tính vào cách sắp xếp này khi đặt `TORI_DEMO_SHOP=1` trong `.env.prod`; mặc định là 0. Các dòng này có `demo = true` trong bảng `product_views`, tách khỏi lượt xem thật; chạy lại không thêm gì. Khách không bao giờ thấy số lượt xem hay số đã bán. Muốn bỏ: `DELETE FROM product_views WHERE demo`.
 - Không gửi thư nào: thư tới `@demo-activity.test` được đánh dấu xong mà không gửi. Không gọi Stripe hay cổng thanh toán nào.
 - Đơn được tạo bằng tiền mặt ngay cả khi máy chủ đặt `TORI_CASH_ENABLED=0`; lệnh chỉ bật tiền mặt bên trong chính nó, khách vẫn không thấy lựa chọn tiền mặt.
-- Các đơn đã xong và các lần nhập kho được lùi ngày, rải trong khoảng 60 ngày qua. Đơn còn đang chờ và lịch xưởng giữ ngày chạy lệnh (lịch xưởng luôn ở tương lai). Nhật ký quản trị và nhật ký giao xe không sửa được, nên vẫn mang ngày chạy lệnh.
-- Vì lần nhập kho demo mang ngày đã lùi (khoảng 59 ngày trước), trong sổ kho chúng đứng trước những lần nhập, xuất kho thật ghi sau ngày đó, kể cả những lần đã ghi trước khi chạy lệnh. Khi đối chiếu sổ kho, đừng đọc thứ tự dòng như thứ tự nhập thật.
-- Đơn dùng chỗ thật: 18 đơn đang chờ nhận giữ chỗ trong các khung giờ nhận hàng sắp tới (mỗi khung 10 chỗ), và 30 lịch xưởng chiếm giờ thật từ 2 đến 15 ngày tới.
+- Sau các đơn là đời sống của những xe đã bán: số khung `DEMO-…`, lần kiểm tra khi giao xe, 25 lần sửa (chỉ có tiền công, vì phụ tùng cần bằng chứng lắp vừa đã được duyệt), 6 yêu cầu bảo hành, 10 cuộc trò chuyện hỗ trợ và 5 xe cũ đổi mới, ở nhiều trạng thái khác nhau.
+- Mọi thứ trên được lùi ngày theo đúng thứ tự: đặt, trả tiền, giao xe, sửa, bảo hành. Đơn còn đang chờ mang ngày đặt từ một đến bốn ngày trước; hạn nhận vẫn ở tương lai, như 30 lịch xưởng. Nhật ký quản trị, nhật ký giao xe, số khung và sổ điểm bị cơ sở dữ liệu chặn sửa, nên vẫn mang ngày chạy lệnh.
+- Cửa hàng đã chạy bản cũ của lệnh này (lịch sử 60 ngày) không nâng lên lịch sử mới được: sổ và nhật ký cũ không sửa hay xóa được, và các mã đơn trùng nhau. Lệnh dừng, không đổi gì. Muốn có lịch sử mới thì sao lưu, tạo cơ sở dữ liệu mới, chạy `alembic upgrade head`, `python -m tori.demo` rồi `python -m tori.demo --activity`. Nếu cửa hàng đã có khách thật thì giữ nguyên dữ liệu cũ.
+- Vì lần nhập kho demo mang ngày đã lùi (trước tuần đầu và trước tuần thứ 14 của lịch sử), trong sổ kho chúng đứng trước những lần nhập, xuất kho thật ghi sau ngày đó, kể cả những lần đã ghi trước khi chạy lệnh. Khi đối chiếu sổ kho, đừng đọc thứ tự dòng như thứ tự nhập thật.
+- Đơn dùng chỗ thật: các đơn đang chờ nhận giữ chỗ trong các khung giờ nhận hàng sắp tới (mỗi khung 10 chỗ), và 30 lịch xưởng chiếm giờ thật từ 2 đến 15 ngày tới.
 - Chạy lại lệnh không thêm gì, chỉ làm nốt các đơn mà lần chạy trước bị dừng giữa chừng. Đơn đang chờ nhận được tính là xong ngay khi tạo, kể cả khi máy chủ đã tự hủy vì quá hạn giữ chỗ, nên chạy lại không coi chúng là dừng giữa chừng. Nếu lệnh in cảnh báo kèm danh sách đơn và thoát với lỗi, các đơn đó chưa tới kết quả dự định. Nếu cảnh báo ghi `skipped`, các mã đó đã bị một đơn hay lịch không do lệnh tạo dùng trước, nên lệnh để nguyên và bỏ qua chúng. Lịch xưởng rơi vào giờ đã kín hay ngày đóng cửa có cảnh báo `skipped` riêng, ghi rõ giờ xưởng kín hoặc đóng cửa. Đơn bị dừng giữa chừng rồi bị máy chủ tự hủy khi quá hạn (hàng đã trả về kho) được để nguyên ở trạng thái hủy, không tính là lỗi; lệnh in một dòng báo số đơn đó. Dữ liệu này không xóa gọn được (sổ kho, nhật ký chỉ ghi thêm), nên hãy sao lưu trước như dòng `./backup.sh` ở trên.
 
 Chạy xong, khóa tài khoản quản trị và hai tài khoản nhân viên giả (trang quản trị chưa có nút khóa tài khoản):
@@ -116,7 +121,7 @@ docker exec tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_D
 
 Phải in `UPDATE 3`. Sau đó chạy lại `--activity` vẫn xong bình thường nếu không còn gì phải làm (đơn đang chờ nhận đã bị hủy vì quá hạn không tính là việc còn dở). Nếu còn việc cần tới tài khoản nhân viên giả (nhập kho, làm nốt đơn bị dừng giữa chừng), lệnh dừng với thông báo `Could not sign in as ...`: mở khóa ba tài khoản (`active = true`), chạy lại, rồi khóa lại như trên.
 
-Cửa hàng đã nạp từ bản cũ (ảnh còn trỏ tới trang của hãng) thì chạy lại lệnh trên một lần sau khi cập nhật: chỉ phần ảnh đổi sang ảnh của Tori, không thêm hàng. Nếu cửa hàng đã có đơn, thêm `--allow-orders` vào cuối lệnh.
+Cửa hàng đã nạp từ bản cũ (ảnh còn trỏ tới trang của hãng) thì chạy lại lệnh trên một lần sau khi cập nhật: chỉ phần ảnh đổi sang ảnh của Tori, không thêm hàng. Nếu cửa hàng đã có đơn, thêm `--allow-orders` vào cuối lệnh. Lệnh này cũng ghi lại đủ tên cỡ bị cắt của mũ Bell Sidetrack II (`UY (50` thành `UY (50 - 57cm)`); chạy nhiều lần vẫn cho cùng kết quả.
 
 Câu trả lời của trợ lý nạp riêng, chạy lại sau mỗi lần cập nhật cũng được (câu nhân viên đã sửa thì giữ nguyên):
 
@@ -143,10 +148,18 @@ Phải in `UPDATE 1`. Quản trị viên và nhân viên nên đăng nhập bằ
 0 3 * * 0 docker builder prune -f --filter until=168h
 ```
 
-Mỗi bản sao lưu là một tệp `.tar` trong `.tori-deploy/backups/`, gồm cơ sở dữ liệu và ảnh sản phẩm. Máy giữ 7 bản mới nhất. Mỗi lần đưa bản mới lên cũng tự sao lưu trước, và tính chung vào 7 bản đó. Các tệp này nằm cùng ổ đĩa với trang, nên hãy chép một bản ra máy khác:
+Mỗi bản sao lưu là một tệp `.tar` trong `.tori-deploy/backups/`, gồm cơ sở dữ liệu và ảnh sản phẩm. Mỗi lần đưa bản mới lên cũng tự sao lưu trước. Máy giữ 7 bản mới nhất, và bản cuối cùng của mỗi ngày trong 7 ngày gần nhất có sao lưu. Các tệp này nằm cùng ổ đĩa với trang, nên hãy chép một bản ra máy khác:
 
 ```sh
 scp ubuntu@<ip-tĩnh>:/srv/tori/.tori-deploy/backups/<tệp>.tar .
+```
+
+Bản sao lưu **không** có tệp `.env.prod`. Trưởng nhóm giữ riêng một bản của tệp đó trong trình quản lý mật khẩu; mất nó là phải tạo lại mọi khóa dịch vụ.
+
+Không ai được báo khi bản sao lưu hằng đêm bị lỗi. Mỗi tuần xem một lần, tệp đầu tiên phải là của đêm qua (giờ UTC trong tên tệp):
+
+```sh
+ls -t .tori-deploy/backups | head -n 3
 ```
 
 ## 6. Bật từng tính năng
@@ -162,10 +175,15 @@ Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hìn
 | Tính năng | Điền vào `.env.prod` | Đăng ký ở trang dịch vụ |
 |---|---|---|
 | Thẻ Stripe | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `VITE_STRIPE_PUBLISHABLE_KEY` | Webhook `https://<SITE>/api/webhooks/stripe` |
+| Chuyển khoản VietQR (SePay chế độ thử) | `TORI_BANK_BIN`, `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER`, `SEPAY_WEBHOOK_SECRET`; không bắt buộc: `SEPAY_API_TOKEN`. `TORI_BANK_ACCOUNT` phải là tài khoản ảo của chế độ thử (`SBSEPAY` và 12 ký tự) | Webhook `https://<SITE>/api/webhooks/sepay`, kiểu HMAC-SHA256, JSON |
 | Gửi mail | `MAILTRAP_API_TOKEN`, `MAILTRAP_SANDBOX_ID` | |
 | Đăng nhập Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://<SITE>/api/auth/google/callback` |
 | Đăng nhập Facebook | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | `https://<SITE>/api/auth/facebook/callback` |
 | Trợ lý | `ANTHROPIC_API_KEY` | Đặt hạn mức chi tiêu cho khóa |
+
+Lời mời nhân viên chưa đi qua mail: Mailtrap chỉ là hộp thư thử, người được mời không nhận được gì, nên quản trị viên thấy liên kết đúng một lần và tự gửi cho người đó. Chỉ khi Tori đã gửi được mail thật tới hộp thư của người nhận mới thêm dòng `TORI_MAIL_ON: "1"` vào `environment` của dịch vụ `api` trong `compose.prod.yaml`; từ đó lời mời đi qua mail và trang không hiện liên kết nữa.
+
+Migration `f_assistant_limits` đặt hạn mức chi tiêu của trợ lý đang để trống thành 2 USD mỗi ngày và 20 USD mỗi tháng. Quản trị viên không muốn có hạn mức thì xóa trống lại ô đó ở `/admin/assistant` sau khi đưa bản này lên.
 
 `VITE_STRIPE_PUBLISHABLE_KEY` (`pk_test_...`) nằm công khai trong trang web, đừng dán nhầm khóa bí mật vào đó.
 
@@ -186,7 +204,44 @@ Tiến trình mail và thanh toán luôn chạy, thiếu khóa thì nằm chờ.
 cd /srv/tori && git pull --ff-only && ./deploy.sh origin/main
 ```
 
-Lệnh này build, sao lưu, cập nhật cơ sở dữ liệu rồi mới đổi phiên bản. Nếu bản mới không khởi động được, bản cũ tự chạy lại. Máy chỉ giữ bản đang chạy và bản ngay trước.
+Lệnh này build, sao lưu, cập nhật cơ sở dữ liệu rồi mới đổi phiên bản. Trang ngừng khoảng 10 giây lúc đổi. Nếu bản mới không khởi động được, bản cũ tự chạy lại. Máy chỉ giữ bản đang chạy và bản ngay trước.
+
+Lệnh báo lỗi thì xem bản nào đang chạy trước khi làm gì khác:
+
+```sh
+head -n 1 .tori-deploy/active
+```
+
+Nếu vẫn là bản cũ thì **đừng** chạy `./rollback.sh`: không có gì để quay lại, và lệnh đó sẽ lùi thêm một bản nữa. Cũng đừng dùng `./deploy.sh <commit cũ>` để quay lại: khi bản mới có migration, lệnh dừng với `Can't locate revision`.
+
+Trước lần đầu đưa lên bản có quy định thu cũ (migration `f_trade_in_rules`), xem hai danh sách sau. Các lệnh này chỉ đọc dữ liệu:
+
+- Đơn **giao tận nơi** đã dùng khoản thu cũ từ trước vẫn được gửi đi mà hệ thống không kiểm tra xe cũ. Nhân viên phải tự xem xe cũ trước khi gửi các đơn này:
+
+  ```sh
+  docker exec -i tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+  SELECT DISTINCT o.id AS don_hang, o.state, t.bike AS xe_cu, t.credit_vnd
+  FROM trade_ins t
+  JOIN orders o ON o.id = t.order_id AND o.state <> 'closed'
+  JOIN shipments s ON s.order_id = o.id AND s.status IN ('reserved', 'preparing')
+  ORDER BY o.id;
+  SQL
+  ```
+
+- Báo giá từ 20.000.000 ₫ mà nhân viên đã gửi khách từ trước vẫn dùng được cho tới khi hết hạn, không cần quản trị viên duyệt. Giá nào không đúng thì quản trị viên báo giá lại hoặc từ chối:
+
+  ```sh
+  docker exec -i tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+  SELECT t.id AS yeu_cau, t.store_id AS cua_hang, t.bike AS xe_cu, t.credit_vnd, t.updated_at
+  FROM trade_ins t
+  WHERE t.status = 'quoted' AND t.order_id IS NULL
+    AND t.credit_vnd >= 20000000 AND t.bike <> '[deleted]'
+    AND (SELECT u.role FROM admin_audit_events e JOIN users u ON u.id = e.actor_id
+         WHERE e.action = 'trade_in.quote' AND e.subject_id = t.id::text
+         ORDER BY e.id DESC LIMIT 1) IS DISTINCT FROM 'admin'
+  ORDER BY t.credit_vnd DESC;
+  SQL
+  ```
 
 Mỗi lần `main` thay đổi, workflow **Deploy** trên GitHub Actions chạy lại toàn bộ CI trên commit đó. Xanh hết thì nó nhận một vai trò AWS ngắn hạn qua GitHub OIDC (không lưu khóa AWS hay khóa SSH nào trên GitHub) và gửi tài liệu **ToriDeploy** của AWS Systems Manager tới máy, kèm mã commit. Máy không cần mở thêm cổng nào: SSM Agent trên máy tự kết nối ra AWS. Tài liệu này (bản trong kho là `deploy-ssm-document.yaml`) chỉ nhận đúng 40 ký tự hex và chỉ chạy `/usr/local/bin/tori-deploy-entry` dưới quyền `ubuntu` (bản trong kho là `deploy-entry.sh`). Lệnh đó lấy `main` từ GitHub, từ chối mọi commit không phải đỉnh hiện tại rồi chạy `./deploy.sh origin/main`. Vai trò AWS chỉ gửi được tài liệu này tới đúng máy này, và chỉ job trong environment `production` (nhánh `main`) mới nhận được vai trò đó.
 
@@ -199,7 +254,7 @@ aws ssm update-document --region ap-southeast-1 --name ToriDeploy --document-for
 aws ssm update-document-default-version --region ap-southeast-1 --name ToriDeploy --document-version <số-phiên-bản-vừa-in>
 ```
 
-Dựng lại máy mới: tạo một hybrid activation trong Systems Manager (giới hạn 1 máy, hết hạn sau 1 giờ, dùng vai trò `ToriSSMHybridNode`), đăng ký SSM Agent (bản snap có sẵn trên Ubuntu của Lightsail), xóa activation, rồi đặt biến `TORI_SSM_NODE_ID` của environment `production` thành mã `mi-...` mới và sửa mã máy trong chính sách của vai trò deploy.
+Dựng lại máy mới: tạo một hybrid activation trong Systems Manager (giới hạn 1 máy, hết hạn sau 1 giờ, dùng vai trò `ToriSSMHybridNode`), đăng ký SSM Agent (bản snap có sẵn trên Ubuntu của Lightsail), xóa activation, cài `tori-deploy-entry` bằng lệnh `sudo install` ở trên, rồi đặt biến `TORI_SSM_NODE_ID` của environment `production` thành mã `mi-...` mới và sửa mã máy trong chính sách của vai trò deploy.
 
 ```sh
 sudo snap stop amazon-ssm-agent
@@ -211,18 +266,29 @@ sudo snap start amazon-ssm-agent
 ./rollback.sh
 ```
 
-Quay lại bản ngay trước. Lệnh này không lùi cơ sở dữ liệu.
+Quay lại bản ngay trước. Lệnh này không lùi cơ sở dữ liệu. Trang ngừng khoảng 10 giây.
+
+Chỉ chạy lệnh này **một lần**. Chạy lần nữa không lùi thêm mà đưa lại chính bản vừa bỏ; nếu bản đó có migration thì lệnh từ chối với `Not rolled back: ... is newer`. Muốn đưa bản mới lên lại thì dùng `./deploy.sh origin/main`, vì chỉ lệnh đó mới sao lưu và cập nhật cơ sở dữ liệu.
 
 Cần biết trước khi quay lại hoặc revert:
 
 - **Revert phải giữ tệp migration.** Cơ sở dữ liệu đã ghi nhận migration đó. Nếu PR revert xóa tệp trong `backend/migrations/versions/`, `alembic upgrade head` báo `Can't locate revision` và bản đó không lên được.
 - **Sau khi quay lại, chỉ gộp bản sửa lỗi vào `main`.** `main` vẫn chứa bản lỗi, nên lần đưa `main` lên tiếp theo sẽ mang bản đó trở lại, dù PR vừa gộp không liên quan.
-- **Trước khi quay lại, đóng các khoản hoàn tiền mà nhân viên trả cho khách bằng cách khác**, theo [README](README.md#close-a-refund-that-staff-repay).
+- **Trước khi quay lại, đóng các khoản hoàn tiền mà nhân viên trả cho khách bằng cách khác**, ở trang quản trị "Khoản hoàn tiền bị giữ" (cách làm: [README](README.md#close-a-refund-that-staff-repay)).
+- **Trước khi quay lại bản chưa có đặt cọc, xử lý hết các đơn đang đặt cọc** (thu phần còn lại hoặc hủy để hoàn cọc). Bản cũ vẫn chạy trên cơ sở dữ liệu mới, nhưng cho giao hàng mà không nhắc thu phần còn lại, không cho khách hủy và không tự đóng đơn quá 7 ngày. Nếu khách trả cọc sau khi đã quay lại, bản cũ báo lỗi `Capture does not match order`: khách mất tiền mà không có đơn và không được hoàn. Vì vậy `./rollback.sh` dừng và báo `Not rolled back` khi còn đơn chưa trả cọc hoặc đã đặt cọc mà chưa trả phần còn lại; bản đang chạy được bật lại. Xem các đơn đó bằng: `SELECT o.id, o.state, p.state FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.state = 'deposit_paid' OR (p.method = 'card' AND p.expected_minor <> o.total_minor AND o.state IN ('pending', 'checking'));`. Đơn `pending` hoặc `checking` là đơn chưa trả cọc: chờ khách trả hoặc đơn tự đóng khi hết giờ giữ hàng (khoảng 30 phút), rồi chạy lại lệnh. Các khoản hoàn tiền mặt (`cash_due`) của đơn đặt cọc cũng cần trả trước.
+- **Sau khi quay lại bản chưa có đặt cọc, chưa hoàn tiền được khi khách trả lại xe của đơn đã đặt cọc và đã nhận.** Lệnh quay lại không dừng vì các đơn này. Bản cũ chỉ hoàn từ một khoản thu (tiền cọc hoặc phần trả tại cửa hàng), mà khoản nào cũng nhỏ hơn giá xe, nên bước "Hoàn tất trả hàng" báo `refund_balance_unavailable` và không lưu gì. Cách xử lý: vẫn nhận xe, kiểm tra và để yêu cầu ở trạng thái đã nhận lại; hẹn khách chờ tiền; khi bản có đặt cọc đã chạy lại, bấm "Hoàn tất trả hàng" lần nữa, tiền sẽ về thẻ trước, phần còn lại trả bằng tiền mặt. **Không** tự hoàn trong Stripe hoặc đưa tiền mặt trong lúc chờ: hệ thống không ghi nhận khoản đó và sẽ hoàn thêm lần nữa. Xem các đơn này bằng: `SELECT p.order_id FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.method = 'card' AND p.state = 'cash_received' AND p.expected_minor <> o.total_minor;`.
+- **Sau khi quay lại bản chưa biết nhận lại kiện hàng đã trả bằng thẻ, kiện đang chuyển về cửa hàng phải chờ.** Lệnh quay lại không dừng vì các kiện này. Bản cũ không có nút nhận lại kiện, nên hàng chưa vào kho và tiền chưa hoàn, nhưng không mất gì. Trang của bản cũ ghi "không phải trả tiền" và chỉ sang mục "Tiền mặt" vốn không có ở đơn này: hãy báo khách là tiền hàng được hoàn sau. Cách xử lý: để riêng kiện hàng; khi bản mới chạy lại, bấm "Đã nhận lại, hoàn tiền hàng" như thường. **Không** tự hoàn trong Stripe hoặc đưa tiền mặt trong lúc chờ: hệ thống không ghi nhận khoản đó và sẽ hoàn thêm lần nữa. Kiện đã nhận lại trước khi quay lại vẫn được hoàn tiền; riêng mail báo hàng về cửa hàng chờ tới khi bản mới chạy lại. Xem các đơn này bằng: `SELECT s.order_id FROM shipments s JOIN payments p ON p.order_id = s.order_id WHERE s.status = 'returning' AND p.method NOT LIKE 'cash%';`.
+- **Đã có ảnh trong yêu cầu bảo hành thì không quay lại bản chưa có tính năng này.** Bản cũ coi các ảnh đó là ảnh chưa gửi và xóa sau 24 giờ. Vì vậy `./rollback.sh` dừng và báo `Not rolled back` khi còn ít nhất một ảnh; bản đang chạy được bật lại. Hãy sửa lỗi rồi đưa bản mới lên bằng `./deploy.sh`. Xem các đơn có ảnh bằng: `SELECT DISTINCT order_id FROM return_photos WHERE warranty_id IS NOT NULL;`.
+- **Trước khi quay lại bản chưa có thư báo cửa hàng trả lời, đợi gửi hết các thư đó.** Bản cũ không biết các loại thư này và dừng gửi mọi thư cho tới khi chúng hết hạn (24 giờ). Lệnh quay lại không tự kiểm tra việc này. Đếm thư còn chờ bằng: `SELECT count(*) FROM outbox_jobs j JOIN mail_proofs p ON j.payload->>'proof_id' = p.id::text WHERE j.status IN ('pending', 'leased') AND p.purpose IN ('trade_in_answer', 'repair_quote', 'support_reply');`. Kết quả là 0 thì quay lại được.
+- **Quay lại bản chưa có email báo hàng về thì các đăng ký chưa xác nhận bị xóa.** Bản cũ không biết thư xác nhận này và sẽ dừng gửi mọi thư. Vì vậy sau khi dừng bản đang chạy, `./rollback.sh` tự xóa các đăng ký đó bằng `DELETE FROM mail_proofs WHERE purpose = 'stock_alert' AND used_at IS NULL;`, kể cả khi thư đã gửi mà khách chưa bấm xác nhận; khách phải đăng ký lại khi bản mới chạy lại. Nếu lệnh từ chối vì lý do khác thì không xóa gì. Các yêu cầu đã xác nhận được giữ nguyên: bản cũ để yên, và khi đưa bản mới lên lại, email báo tin mới được gửi.
+- **Sau khi quay lại bản chưa có lời mời và khóa nhân viên, tài khoản đang bị khóa vẫn bị khóa, và bản cũ không có trang để mở khóa.** Trước khi quay lại, đợi `mail-worker` gửi hết thư đang chờ, vì bản cũ không biết thư mời nhân viên.
 - **Nhiều PR trong một lần đưa lên thì quay lại cùng nhau.** Muốn quay lại được từng PR, hãy đợi PR trước chạy trên trang rồi mới gộp PR sau.
-- **Trước khi đưa lên bản có migration, chép một bản sao lưu ra máy khác** (mục 5). Máy chỉ giữ 7 bản, tính cả bản hằng đêm và bản tạo trước mỗi lần đưa lên, nên bản cũ nhất bị xóa dần.
-- **Bản sao lưu mới hơn bản đang chạy thì cần bản mới đó để khôi phục.** Nếu bản sao lưu có migration mà bản đang chạy không có, `./restore.sh ... --live` dừng và không đổi dữ liệu. Hãy đưa bản mới lên lại rồi mới khôi phục.
+- **Trước khi đưa lên bản có migration, chép một bản sao lưu ra máy khác** (mục 5). Máy chỉ giữ 7 bản mới nhất và bản cuối của mỗi ngày trong 7 ngày, nên bản tạo ngay trước lần đưa lên bị xóa sau vài lần đưa lên nữa.
+- **Bản sao lưu mới hơn bản đang chạy thì cần bản mới đó để khôi phục.** Nếu bản sao lưu có migration mà bản đang chạy không có, `./restore.sh ... --live` dừng với `Can't locate revision` và không đổi dữ liệu. Sau khi quay lại bản cũ, các bản sao lưu tạo trong lúc đó cũng vậy, vì cơ sở dữ liệu không lùi theo. Hãy đưa bản mới lên lại rồi mới khôi phục.
 
 Nếu bản trước chưa có tính năng đổi cỡ, đổi màu, lệnh sẽ dừng và báo `Not rolled back` khi đang giữ hàng để đổi hoặc đã đổi xong ít nhất một món. Bản đó không biết trả lại hàng đang giữ và sẽ cộng điểm sai.
+
+Nếu bản trước chưa có chuyển khoản, lệnh cũng dừng khi còn đơn chuyển khoản đang chờ tiền, khoản hoàn chuyển khoản chưa trả hoặc tiền chuyển khoản chưa rõ của đơn nào. Hãy xóa `SEPAY_WEBHOOK_SECRET` rồi triển khai lại để không có đơn mới, đợi 30 phút, đóng hết các khoản ở trang "Khoản hoàn tiền bị giữ", rồi chạy lại lệnh.
 
 Để không ai duyệt đổi hàng giữa lúc kiểm tra và lúc đổi bản, lệnh dừng `api`, `mail-worker` và `payment-worker` trước khi kiểm tra, nên trang tạm ngừng phục vụ. Nếu lệnh từ chối hoặc kiểm tra bị lỗi, bản đang dùng tự chạy lại. Nếu thấy `Recovery failed`, xem nhật ký dịch vụ.
 
@@ -238,6 +304,140 @@ Nếu bản trước chưa có trang bảo mật tài khoản, lệnh cũng dừ
 - Còn thư báo đổi mật khẩu hoặc báo yêu cầu xóa tài khoản chưa gửi. Bản đó không biết loại thư này và sẽ dừng gửi mọi thư. Cách xử lý: đợi `mail-worker` gửi xong (thư hết hạn sau 24 giờ) rồi chạy lại lệnh.
 - Đã xác nhận xóa ít nhất một tài khoản. Trang nhật ký thay đổi của bản đó sẽ báo lỗi ở dòng xóa tài khoản. Không quay lại bản đó nữa, hãy sửa lỗi rồi đưa bản mới lên bằng `./deploy.sh`.
 
+Nếu bản trước chưa có dịch vụ sau bán hàng, lệnh cũng dừng khi đã có yêu cầu thu cũ nào: bản đó sẽ xóa ảnh xe cũ sau 24 giờ và không trả lại khoản thu cũ khi đơn bị hủy. Không quay lại bản đó nữa, hãy sửa lỗi rồi đưa bản mới lên bằng `./deploy.sh`. Lịch thử xe và lịch bảo dưỡng năm đầu không chặn lệnh này.
+
+Nếu bản trước chưa có phần Tiền mặt trên trang đơn hàng, lệnh cũng không dừng: đơn trả tiền mặt đang giao mô phỏng vẫn xem được và vẫn ghi nhận giao hụt được, nhưng không bắt đầu được lần giao mới và không có chỗ ghi đã thu tiền. Hãy ghi tiền sau khi đưa bản mới lên lại.
+
+Nếu bản trước chưa có giao hàng mô phỏng, lệnh không dừng: các trang của bản đó vẫn chạy, đơn đang giao chỉ không có mã vận đơn. Thư báo giao mô phỏng đã bắt đầu mà chưa gửi thì bản đó để nguyên trong hàng đợi; khi đưa bản mới lên lại, thư chưa quá 24 giờ mới được gửi. Nhưng khi xóa tài khoản, bản đó không xóa tên phường và lý do giao hụt trong bảng `delivery_trips`. Nếu đã xác nhận xóa tài khoản nào trong lúc chạy bản cũ, chạy lệnh sau (trên bản nào cũng được). Lệnh chỉ sửa đơn của tài khoản đã xóa, chạy lại nhiều lần không sao và in ra số dòng đã sửa:
+
+```sh
+docker exec -i tori-prod-postgres-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+UPDATE delivery_trips
+SET place = NULL,
+    failed_reason = CASE WHEN failed_reason IS NOT NULL THEN '[deleted]' END
+FROM shipments JOIN orders ON orders.id = shipments.order_id
+WHERE shipments.id = delivery_trips.shipment_id
+  AND orders.request_digest = '[deleted]'
+  AND (delivery_trips.place IS NOT NULL OR delivery_trips.failed_reason <> '[deleted]');
+SQL
+```
+Nếu bản trước đã có thu cũ nhưng chưa có quy định thu cũ (migration `f_trade_in_rules`), lệnh vẫn chạy và các trang vẫn dùng được. Giá đang chờ quản trị viên duyệt không hiện cho khách và không dùng để mua được. Trong lúc chạy bản đó, hệ thống **không** kiểm tra:
+
+- Xe cũ khi giao xe mới. Nhân viên phải tự xem xe cũ trước khi bấm "Xác nhận đã nhận hàng", và không có nút hủy đơn khi xe cũ không đúng.
+- Hạn 30 ngày của báo giá, và việc khoản thu cũ chỉ dùng cho đơn nhận tại cửa hàng.
+- Báo giá từ 20.000.000 ₫: nhân viên báo là khách dùng được ngay, không chờ duyệt. Nhật ký thay đổi ghi giá đang chờ duyệt như một báo giá thường.
+
+Lịch xưởng đang làm dở của đơn đã hủy khi giao xe thì chỉ hoàn tất được sau khi đưa bản mới lên lại. Khi đã đưa bản mới lên lại, làm thêm hai việc:
+
+- Xóa giá và ghi chú đang chờ duyệt của các yêu cầu đã từ chối hoặc của tài khoản đã xóa, vì bản trước không xóa chúng. Sau đó mở danh sách chờ duyệt và từ chối các giá không còn đúng.
+
+  ```sh
+  docker exec tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE trade_ins SET proposed_vnd = NULL, proposed_note = NULL, proposed_by = NULL WHERE status = '"'declined'"' OR bike = '"'[deleted]'"'"'
+  ```
+
+- Báo giá lại cho khách có báo giá đã hết hạn mà được báo lại trong lúc chạy bản trước: báo giá đó vẫn mang hạn cũ.
+
+Nếu bản trước chưa có ưu đãi điểm, lệnh cũng dừng khi đã tạo ưu đãi nào: bản đó sẽ coi điểm ưu đãi là điểm của đơn và thu lại sai, và trang nhật ký thay đổi sẽ báo lỗi. Không quay lại bản đó nữa, hãy sửa lỗi rồi đưa bản mới lên bằng `./deploy.sh`.
+
+Nếu bản trước chưa có bán hàng tại quầy (migration `f_counter_sales`), lệnh vẫn chạy. Đơn đã bán tại quầy hiện ra như đơn trả tiền mặt đã nhận tại cửa hàng, và doanh thu vẫn đúng. Trong lúc chạy bản đó:
+
+- Không bán tại quầy và không đóng ca được. Ca đang mở vẫn mở; tiền mặt của đơn web ghi trong lúc đó vẫn được tính vào ca khi đưa bản mới lên lại.
+- Khách mua tại quầy mà không để lại email thì chưa yêu cầu trả hàng hay bảo hành được. Hãy ghi lại và nhập sau.
+- Lịch nhận hàng hiện mỗi ca như một khung giờ đã đóng, sức chứa 0. Đừng sửa các khung giờ đó.
+
+Từ bản có thu tiền sửa xe (migration `f_repair_payments`), nhân viên ghi tiền mặt của lần sửa xe ngay trên trang lịch hẹn. **Lần sửa đã xong trước khi đưa bản này lên không được theo dõi**, vì trước đó Tori không ghi khoản thu này. Migration đánh dấu các lần đó (`repair_quotes.payment_untracked`): nhân viên thấy một câu báo và không thu tiền qua Tori được, khách không thấy còn nợ hay đã trả, và chúng không chặn việc xóa tài khoản. Xe đang sửa dở lúc đưa bản lên thì được theo dõi như thường.
+
+Nếu bản trước chưa có thu tiền sửa xe, lệnh quay lại vẫn chạy và không dừng vì các khoản này. Trong lúc chạy bản đó:
+
+- Không ghi được và không hủy được khoản thu tiền sửa xe nào. Các đơn sửa xe đã thu vẫn xem được, doanh thu không đổi.
+- Xe sửa xong trong lúc đó sẽ hiện "Chưa thu" khi đưa bản mới lên lại. Hãy hỏi cửa hàng khách đã trả chưa trước khi thu, để không thu hai lần.
+- Nếu xác nhận xóa tài khoản, bản đó xóa luôn dấu "đã sửa xong", nên sau này lần sửa đó không còn hiện là đã thu. Hãy đợi đưa bản mới lên lại rồi mới xác nhận.
+
+Khi quay lại bản cũ hơn nữa, `./rollback.sh` vẫn dừng với `Not rolled back` nếu đã có ưu đãi điểm, hoặc còn đơn chuyển khoản đang chờ, khoản hoàn chuyển khoản chưa trả hay tiền chuyển khoản chưa rõ của đơn nào (xem ở trên). Đừng dùng `alembic downgrade` để quay lại: lệnh đó từ chối khi đã có ưu đãi điểm, quyết định giá, chuyển khoản, ca bán hàng hoặc mã vạch.
+
+### Đổi ảnh cơ sở dữ liệu sang bản có pgvector (một lần)
+
+Chỉ dành cho máy đã chạy từ trước khi `compose.prod.yaml` dùng ảnh `pgvector/pgvector`. `./deploy.sh` không thay container cơ sở dữ liệu đang chạy nên phải đổi bằng tay, **trước** khi gộp PR có migration `f_knowledge_vectors` vào `main` (gộp là máy chủ tự đưa bản mới lên). Nếu quên, lần cập nhật đó dừng với `extension "vector" is not available`, bản cũ vẫn chạy và dữ liệu không đổi; làm các bước dưới đây rồi đưa bản đó lên lại.
+
+Hai ảnh đều là PostgreSQL 18.7 trên Debian 13 (glibc 2.41), cùng thư mục dữ liệu, cùng người dùng 999. Vì vậy ảnh mới dùng tiếp dữ liệu cũ, thứ tự chữ không đổi và không cần `REINDEX`. Đừng thay bằng ảnh Alpine hay bản Debian khác: các chỉ mục chữ có thể sai mà không báo lỗi.
+
+Làm lần lượt, bước nào ra khác thì dừng ở đó.
+
+1. Xem ảnh đang chạy. Phải là `postgres:18.7@sha256:5bf055c7…`. Hai lệnh sau dùng lại ở bước 6:
+
+   ```sh
+   cd /srv/tori
+   db() { docker exec -i tori-prod-postgres-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${1:-$POSTGRES_DB}" -At' sh "$@"; }
+   counts='SELECT (SELECT count(*) FROM orders), (SELECT count(*) FROM users), (SELECT count(*) FROM knowledge_texts)'
+   docker inspect -f '{{.Config.Image}}' tori-prod-postgres-1
+   db <<<"SELECT datcollversion, pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = current_database()"   # 2.41|2.41
+   ```
+
+2. Sao lưu, rồi nạp thử bản sao lưu vào một cơ sở dữ liệu khác. Hai dòng số phải giống nhau, trừ khi khách vừa đặt thêm đơn. Chép tệp ra máy khác như ở bước 5 của tài liệu này.
+
+   ```sh
+   backup=$(./backup.sh) && echo "$backup"
+   ./restore.sh "$backup" tap_duot
+   db <<<"$counts"; db tap_duot <<<"$counts"
+   docker exec tori-prod-postgres-1 sh -c 'dropdb -U "$POSTGRES_USER" tap_duot'
+   ```
+
+3. Giữ cấu hình cũ cho đường lui, lấy cấu hình mới. Trước khi gộp thì `new` là nhánh của PR, sau khi gộp là `origin/main`. Dòng cuối phải in `postgres:18.7` rồi `pgvector/pgvector`:
+
+   ```sh
+   new=origin/<nhánh của PR>
+   git fetch origin
+   cp ".tori-deploy/releases/$(head -n 1 .tori-deploy/active)/compose.prod.yaml" .tori-deploy/postgres-old.yaml
+   git show "$new:compose.prod.yaml" > .tori-deploy/postgres-new.yaml
+   grep -h postgres-image: .tori-deploy/postgres-old.yaml .tori-deploy/postgres-new.yaml
+   ```
+
+4. Tải ảnh mới trong lúc trang vẫn chạy:
+
+   ```sh
+   docker compose -p tori-prod --env-file .env.prod -f .tori-deploy/postgres-new.yaml pull postgres
+   ```
+
+5. Đổi ảnh. Trang ngừng khoảng 5 giây:
+
+   ```sh
+   use() { flock -n .tori-deploy/deploy.lock docker compose -p tori-prod --env-file .env.prod -f ".tori-deploy/postgres-$1.yaml" up -d --no-deps --wait postgres; }
+   use new
+   ```
+
+6. Kiểm tra. Phải in `pgvector/pgvector:1.0.0-pg18-trixie@…`, `2.41|2.41`, `1.0.0`, các số như ở bước 2, rồi `{"status":"ok"}`:
+
+   ```sh
+   docker inspect -f '{{.Config.Image}}' tori-prod-postgres-1
+   db <<<"SELECT datcollversion, pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = current_database()"
+   db <<<"SELECT default_version FROM pg_available_extensions WHERE name = 'vector'"
+   db <<<"$counts"
+   curl --fail "https://$(sed -n 's/^TORI_SITE=//p' .env.prod)/api/health"
+   docker ps   # hai worker cũng phải đang chạy
+   ```
+
+7. Gộp PR, hoặc đưa bản đó lên lại bằng `./deploy.sh origin/main`. Vài phút sau, hai số của lệnh này phải bằng nhau. Trong lúc đó trợ lý vẫn trả lời, tìm theo chữ:
+
+   ```sh
+   db <<<'SELECT count(*), count(embedding) FROM knowledge_texts'
+   ```
+
+**Đường lui.** Trang có lỗi thì chạy `./rollback.sh` như thường và để nguyên ảnh mới: bản cũ chạy được trên ảnh mới. Chỉ khi chính ảnh mới có lỗi mới cần về ảnh cũ:
+
+- `f_knowledge_vectors` chưa chạy: gõ lại hai lệnh `cd` và `use()` ở trên rồi `use old`.
+- `f_knowledge_vectors` đã chạy: ảnh cũ không đọc được cột vector, và `./backup.sh` cũng sẽ lỗi, nên phải bỏ cột đó trước. Chỉ làm khi đó là migration mới nhất. Lệnh `alembic` dưới đây chỉ xóa các vector, thứ mà API tự tính lại được:
+
+  ```sh
+  ./rollback.sh   # về bản chưa có migration này
+  release=$(sed -n 2p .tori-deploy/active)   # bản vừa rời khỏi
+  TORI_RELEASE=$release docker compose -p tori-prod --env-file .env.prod -f ".tori-deploy/releases/$release/compose.prod.yaml" run --rm --no-deps --pull never api alembic downgrade f_knowledge_vectors-1
+  use old
+  ```
+
+  Muốn đưa bản mới lên lại thì làm lại từ bước 4.
+
+Bản sao lưu tạo sau khi `f_knowledge_vectors` đã chạy chỉ khôi phục được trên ảnh có pgvector.
+
 ## 8. Khôi phục dữ liệu
 
 Tập dượt, không đụng tới trang đang chạy:
@@ -246,19 +446,43 @@ Tập dượt, không đụng tới trang đang chạy:
 ./restore.sh .tori-deploy/backups/<tệp>.tar tap_duot
 ```
 
+`tap_duot` là một bản đầy đủ dữ liệu của khách. Xem xong thì xóa ngay, nếu không lần tập dượt sau sẽ báo `already exists`:
+
+```sh
+docker exec tori-prod-postgres-1 sh -c 'dropdb -U "$POSTGRES_USER" tap_duot'
+```
+
 Khôi phục thật, thay toàn bộ dữ liệu đang chạy và chép lại ảnh còn thiếu:
 
 ```sh
 ./restore.sh .tori-deploy/backups/<tệp>.tar --live
 ```
 
-Trang ngừng vài giây lúc đổi. Cơ sở dữ liệu cũ được giữ lại với tên `before_restore_...` mà lệnh in ra. Kiểm tra trang xong thì xóa nó:
+Trang ngừng khoảng 10 giây lúc đổi. Lệnh in `Restored` khi trang đã trả lời lại; nếu in `Not restored` thì dữ liệu đang chạy còn nguyên.
+
+**Mọi thứ khách và nhân viên làm sau giờ sao lưu biến mất khỏi trang**: đơn hàng, tiền mặt đã ghi, trả hàng, thu cũ, đánh giá, tài khoản mới. Stripe không lùi theo. Cơ sở dữ liệu cũ được giữ lại với tên `before_restore_...` mà lệnh in ra. Trước khi xóa nó, xem các đơn đã mất (thay số và giờ UTC trong tên tệp sao lưu):
+
+```sh
+docker exec -i tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d before_restore_<số>' <<'SQL'
+SELECT h.order_id AS don_hang, min(h.recorded_at) AS dat_luc, o.state, p.method, p.state AS thanh_toan, o.total_minor
+FROM order_history h
+JOIN orders o ON o.id = h.order_id
+LEFT JOIN payments p ON p.order_id = h.order_id
+GROUP BY h.order_id, o.id, p.order_id
+HAVING min(h.recorded_at) > '2026-12-25 16:42:01 UTC'
+ORDER BY dat_luc;
+SQL
+```
+
+Báo cho từng khách và đối chiếu các khoản thu, hoàn trong Stripe từ giờ đó. Thư đang chờ gửi lúc sao lưu có thể được gửi thêm một lần.
+
+Xong thì xóa cơ sở dữ liệu cũ:
 
 ```sh
 docker exec tori-prod-postgres-1 sh -c 'dropdb -U "$POSTGRES_USER" before_restore_<số>'
 ```
 
-Mất cả máy chủ: làm lại bước 1 đến 4 trên máy mới (bỏ qua lệnh nạp danh mục), chép tệp sao lưu vào, rồi chạy `--live`. Chuyển IP tĩnh sang máy mới thì địa chỉ trang không đổi.
+Mất cả máy chủ: làm lại bước 1 đến 4 trên máy mới (bỏ qua mọi lệnh nạp dữ liệu và lệnh tạo quản trị viên), chép tệp sao lưu vào, rồi chạy `--live`. Điền lại các khóa từ bản `.env.prod` đã cất. Bản đưa lên phải mới bằng hoặc mới hơn bản đã tạo tệp sao lưu. Chuyển IP tĩnh sang máy mới thì địa chỉ trang không đổi.
 
 ## 9. Khi khởi động lại máy
 

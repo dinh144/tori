@@ -16,7 +16,7 @@ const messages = {
     open: "Mở phiên thanh toán", retry: "Kiểm tra lại phiên thanh toán", status: "Xem trạng thái đơn hàng",
   },
   en: {
-    title: "Confirm card payment", reference: "Order reference", loading: "Checking the payment session…",
+    title: "Confirm card payment", reference: "Order ID", loading: "Checking the payment session…",
     waiting: "Card payment is not available yet. Check this session again or view your order status. Do not place the order again.",
     open: "Open payment session", retry: "Check payment session again", status: "View order status",
   },
@@ -34,6 +34,10 @@ export function PaymentConfirmation({ orderId, locale, dark, confirmation: Confi
   const resultPath = `${orderPath}/result`;
 
   useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => {
+    // An order paid by bank transfer has no card session: its own page shows the code.
+    void shopRequest<{ bank?: object | null }>(orderPath).then((order) => { if (order.bank) void navigate(resultPath, { replace: true }); }, () => undefined);
+  }, [orderPath, resultPath, navigate]);
 
   async function checkSession() {
     if (pending.current) return;

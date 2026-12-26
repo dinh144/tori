@@ -210,3 +210,18 @@ test("shows the shop's own numbers and a strip of brand names that can be stoppe
   await expect(numbers.getByRole("button")).toHaveCount(0);
   await expect(numbers.getByText(brands[0], { exact: true }).first()).toBeVisible();
 });
+
+test("the bike's facts stand below its light when the page does not move", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "A wide page has them beside the bike.");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const stage = page.locator(".turntable-stage");
+  await expect(stage.getByRole("definition").first()).toBeVisible();
+  const [glow, lit] = await stage.evaluate((element) => [
+    getComputedStyle(element, "::before").content, getComputedStyle(element.querySelector(".turntable-bike")!).backgroundImage]);
+  expect(glow).toBe("none");
+  expect(lit).toContain("radial-gradient");
+  const bike = (await stage.locator(".turntable-bike").boundingBox())!;
+  const facts = (await stage.locator("dl").boundingBox())!;
+  expect(facts.y).toBeGreaterThanOrEqual(bike.y + bike.height);
+});

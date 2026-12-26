@@ -1,22 +1,26 @@
 import { useEffect } from "react";
 import type { Locale } from "./api";
+import { policyLinks } from "./policy-links";
 import { entries } from "./shop-menu";
 
 const names: Record<string, Record<Locale, string>> = {
   ...Object.fromEntries(entries),
+  ...Object.fromEntries(policyLinks),
   admin: { vi: "Quản trị", en: "Admin" },
   assistant: { vi: "Hỏi Tori", en: "Ask Tori" },
-  bench: { vi: "Bàn thử phụ kiện", en: "Accessory bench" },
+  bench: { vi: "Ráp thử", en: "Ride Bench" },
   cart: { vi: "Giỏ hàng", en: "Cart" },
   checkout: { vi: "Thanh toán", en: "Checkout" },
   compare: { vi: "So sánh xe đạp", en: "Compare bikes" },
+  faq: { vi: "Câu hỏi thường gặp", en: "Frequently asked questions" },
   fit: { vi: "Tìm cỡ xe", en: "Find my fit" },
   gear: { vi: "Sản phẩm", en: "Product" },
   journal: { vi: "Nhật ký", en: "Journal" },
   me: { vi: "Xe của tôi", en: "My bikes" },
   orders: { vi: "Đơn hàng", en: "Order" },
-  privacy: { vi: "Quyền riêng tư", en: "Privacy" },
+  search: { vi: "Tìm sản phẩm", en: "Find products" },
   support: { vi: "Hỗ trợ", en: "Support" },
+  "test-ride": { vi: "Đặt lịch thử xe", en: "Book a test ride" },
 };
 
 /** The name of the page an address opens, from its first part; the home page and unknown ones have none. */

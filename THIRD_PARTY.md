@@ -200,7 +200,31 @@ colour. All fetched 2026-12-22.
 - Trek, `trek.svg`: https://www.trekbikes.com/us/en_US/ (header)
 - Wahoo, `wahoo.png`: https://www.wahoofitness.com/media/logo/default/wahoo-fitness-logo-header.png
 
+## Map of the simulated delivery
+
+The map runs without any outside service. `frontend/map/build.sh` makes its files again.
+
+| Part | Version | Origin | License |
+| --- | --- | --- | --- |
+| MapLibre GL JS | 6.23.1 | https://github.com/maplibre/maplibre-gl-js | BSD-3-Clause |
+| pmtiles | 4.5.0 | https://github.com/protomaps/PMTiles | BSD-3-Clause |
+| Map tiles, `frontend/public/map` | Protomaps basemap build 2026-12-22 | https://build.protomaps.com | ODbL 1.0, © OpenStreetMap contributors |
+| Ward centres and streets | Geofabrik extract of Vietnam, 2026-12 | https://download.geofabrik.de/asia/vietnam.html | ODbL 1.0, © OpenStreetMap contributors |
+| Routes, `backend/data/delivery-routes.json` | made once with Valhalla 3.9.3 | https://github.com/valhalla/valhalla | tool MIT, data ODbL 1.0 |
+
+Tools used only to make the files: go-pmtiles 1.31.2 (BSD-3-Clause), tippecanoe 2.79.0
+(BSD-2-Clause), osmium-tool 1.18.0 (GPL-3.0). None of them is part of the site.
+
 ## Sign-in provider marks
 
 - Google, `frontend/public/google-g.svg`: multicolor "G" mark per Google Identity branding guidelines, https://developers.google.com/identity/branding-guidelines
 - Facebook, `frontend/public/facebook-f.svg`: official 2023 Facebook icon fetched 2026-12-24 from Wikimedia Commons, https://commons.wikimedia.org/wiki/File:2023_Facebook_icon.svg
+
+## Search in the assistant
+
+The assistant compares questions by meaning with
+[multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small)
+by intfloat, MIT license, revision `614241f`, in its 8-bit ONNX version. The file
+is downloaded, not stored in this repository. The vectors are kept and compared in
+PostgreSQL by [pgvector](https://github.com/pgvector/pgvector), PostgreSQL License,
+from its official Docker image. Added 2026-12-23.

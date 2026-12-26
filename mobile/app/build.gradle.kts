@@ -34,6 +34,7 @@ android {
         // For testers' phones: the live shop, signed with the debug key and with the testers' 3D menu.
         create("beta") {
             initWith(getByName("debug"))
+            isDebuggable = false
             buildConfigField("String", "ORIGIN", "\"${providers.gradleProperty("tori.origin").getOrElse("https://18-142-200-120.sslip.io")}\"")
         }
         release { buildConfigField("String", "ORIGIN", "\"${providers.gradleProperty("tori.origin").getOrElse("https://tori.invalid")}\"") }

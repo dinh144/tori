@@ -458,6 +458,12 @@ def briefly(product: Goods) -> Goods:
     }
 
 
+_booked_on = {
+    "test-ride": ", booked on /test-ride",
+    "first-year-service": ", once for a bike bought here, booked on the order page",
+}
+
+
 def page(db: Session, locale: Language) -> Page:
     vi = locale == "vi"
     every = goods(db, locale)
@@ -469,7 +475,10 @@ def page(db: Session, locale: Language) -> Page:
         "STORES": [
             f"{names[store.id]} (code {store.code}), with a workshop" for store in shops
         ]
-        + ["Street addresses, opening hours and phone numbers are not published."],
+        + [
+            "Street addresses and phone numbers are not published.",
+            "The opening hours of each day are on /stores, not here.",
+        ],
         "AT A GLANCE, worked out from the products below": at_a_glance(every),
         "PRODUCTS: everything the shop sells. slug | name | type | price | weight | "
         f"how to get it | sizes, colours and stock ({'+'.join(names.values())}) | "
@@ -482,10 +491,10 @@ def page(db: Session, locale: Language) -> Page:
             + ", ".join(f"{r.size} {r.min_cm}-{r.max_cm} cm" for r in chart.ranges)
             for chart, _ in _charted(every)
         ],
-        "WORKSHOP: services to book on /workshop": [
+        "WORKSHOP: services to book on /workshop, unless another page is named": [
             f"{service.name_vi if vi else service.name_en}: "
             f"{vnd(service.price_vnd) if service.price_vnd else 'free'}, "
-            f"about {service.minutes} minutes"
+            f"about {service.minutes} minutes{_booked_on.get(service.code, '')}"
             for service in db.scalars(
                 select(Service).where(Service.active).order_by(Service.price_vnd)
             )

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { chooseVariant, filterSizes, optionText, pairedVariant, sizeName, sizeRange, sortSizes, variantChoices } from "./variant-choices.ts";
+import { chooseVariant, filterSizes, isRealSize, optionText, pairedVariant, sizeName, sizeRange, sortSizes, variantChoices } from "./variant-choices.ts";
 
 const variant = (size, finish, available = 1) => ({ sku: `${size}-${finish}`, options: { size, finish }, available, purchasable: available > 0 });
 const variants = [variant("S", "Red"), variant("M", "Red"), variant("M", "Blue", 0), variant("L", "Blue")];
@@ -39,6 +39,14 @@ test("names the options of a cart line", () => {
   assert.equal(optionText({ size: "OSFM", finish: "150mm" }, "en"), "One size, Width 150mm");
   assert.equal(optionText({ size: "Small" }, "vi"), "Cỡ S");
   assert.equal(optionText({}, "vi"), "");
+});
+
+test("tells a size from the mark of a product with one size", () => {
+  for (const size of ["S/M", "L/XL", "M/L", "ML", "M (54)", "S/M (51-57)", "L (29\")", "Regular", "XXXL", "56", "M/L 53-61CM", "Small", "Low handlebar"]) assert.equal(isRealSize(size), true, size);
+  for (const size of ["OSFM", "Unisize", "One Size", "Black", "Black/Red", "UY (50", "S/", "Matte Black (M)", ""]) assert.equal(isRealSize(size), false, size);
+  assert.equal(optionText({ size: "S/M", finish: "Red" }, "en"), "Size S/M, Red");
+  assert.equal(optionText({ size: "M (54)" }, "vi"), "Cỡ M (54)");
+  assert.equal(sizeRange(["S/M"], "vi"), "Cỡ S/M");
 });
 
 test("turns the sizes of a list into filter buttons", () => {

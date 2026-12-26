@@ -3,7 +3,7 @@
 .support-hours, .support-intro p, .support-shift span { color: var(--muted); }
 .support-layout { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.6fr); gap: 1rem; margin-top: 2rem; }
 .support-layout aside { display: flex; flex-direction: column; gap: .6rem; max-height: 62vh; overflow: auto; padding: .3rem; }
-.support-layout aside button { height: auto; flex-direction: column; white-space: normal; padding: .8rem; }
+.support-layout aside button { flex: none; height: auto; flex-direction: column; white-space: normal; padding: .8rem; }
 .support-room, .support-editor { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: clamp(1rem, 3vw, 1.75rem); }
 .support-room { display: flex; flex-direction: column; gap: 1rem; min-height: 22rem; }
 .support-actions, .support-room form, .support-shift { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
@@ -13,6 +13,7 @@
 .support-intro { margin: auto; text-align: center; max-width: 26rem; }
 .support-intro .bird-mark { color: var(--inverse); width: 4rem; height: 4rem; margin: 1rem auto; }
 .support-intro h2 { font-size: 1.45rem; margin-block: 1rem; }
+.support-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; margin-block: 1.25rem; }
 .support-log { flex: 1; overflow: auto; max-height: 45vh; }
 .support-log article { width: fit-content; max-width: 88%; background: var(--surface); padding: .7rem 1rem; border-radius: var(--radius); margin-bottom: .65rem; white-space: pre-wrap; }
 .support-log [data-own=true] { background: var(--inverse); color: var(--on-inverse); margin-left: auto; }

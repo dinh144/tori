@@ -49,7 +49,7 @@ export function sizeName(size: string, locale: Locale) {
 }
 
 /** False for what makers write when a product has one size: "OSFM", "Unisize", a colour name. */
-export const isRealSize = (size: string) => size.replace(/ handlebar$/, "") in sizeNames || /^[^(]*\d[^(]*$|^(X{0,3}[SL]|M|M\/?L)$/.test(size);
+export const isRealSize = (size: string) => size.replace(/ handlebar$/, "") in sizeNames || /^[^(]*\d[^(]*$|^(ML|Regular|(X{0,3}[SL]|M)(\/(X{0,3}[SL]|M))?( \(.*)?)$/.test(size);
 const isHandlebar = (size: string) => /^(Low|Mid|High)( handlebar)?$/.test(size);
 const isWidth = (value: string) => /^\d+\s*mm$/.test(value);
 

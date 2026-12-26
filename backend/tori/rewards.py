@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from typing import Annotated, NamedTuple
+from typing import Annotated, Any, NamedTuple
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -9,18 +9,20 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.admin import Operator
-from tori.admin_audit import audit_change
+from tori.admin_audit import AuditField, audit_change, changed, fields
 from tori.auth import current_user, require_origin
 from tori.db import Database
 from tori.models import (
     Appointment,
     Booking,
+    BookingUnit,
     ExchangeRate,
     Order,
     OrderHistory,
     OrderLine,
     OrderUnit,
     Payment,
+    PointClaim,
     ReturnClaim,
     RewardAccount,
     RewardEntry,
@@ -28,10 +30,12 @@ from tori.models import (
     Shipment,
     User,
 )
+from tori.point_offers import release_claim
 from tori.rates import database_time, return_cutoff
 
 router = APIRouter()
 max_integer = 2_147_483_647
+open_visits = ("held", "booked", "checked_in")
 
 
 class RuleTerms(BaseModel):
@@ -60,6 +64,7 @@ class WalletEntry(BaseModel):
     points: int
     order_id: UUID | None
     created_at: datetime
+    offer: bool
 
 
 class WaitingPoints(BaseModel):
@@ -138,6 +143,18 @@ def get_rules(db: Database, user: Operator, response: Response) -> list[RuleTerm
     ]
 
 
+def rule_facts(rule: RewardRule) -> dict[AuditField, Any]:
+    return fields(
+        rule,
+        "earn_vnd",
+        "redeem_vnd",
+        "min_points",
+        "max_percent",
+        "max_vnd",
+        "expires_days",
+    )
+
+
 @router.post(
     "/admin/reward-rules", dependencies=[Depends(require_origin)], status_code=201
 )
@@ -145,7 +162,8 @@ def publish_rule(data: RuleTerms, db: Database, user: Operator) -> RuleTerms:
     if user.role != "admin":
         raise HTTPException(403, "Administrator access required")
     db.execute(text("LOCK TABLE reward_rules IN SHARE ROW EXCLUSIVE MODE"))
-    if rule_view(active_rule(db)).revision != data.revision:
+    current = active_rule(db)
+    if rule_view(current).revision != data.revision:
         raise reward_conflict("reward_rule_changed")
     rule = RewardRule(
         version=data.revision + 1,
@@ -153,7 +171,13 @@ def publish_rule(data: RuleTerms, db: Database, user: Operator) -> RuleTerms:
         **data.model_dump(exclude={"revision"}),
     )
     db.add(rule)
-    audit_change(db, user.id, "reward.rule", subject_id=rule.version)
+    audit_change(
+        db,
+        user.id,
+        "reward.rule",
+        subject_id=rule.version,
+        changes=changed(rule_facts(current) if current else None, rule_facts(rule)),
+    )
     result = rule_view(rule)
     db.commit()
     return result
@@ -408,15 +432,17 @@ def sync_rewards(db: Session, order: Order) -> None:
         sum(unit.net_minor for unit in kept),
         db.get(ExchangeRate, rate_id) if rate_id is not None else None,
     )
-    earn = next((row for row in entries if row.kind == "earn"), None)
-    taken = sum(-row.points for row in entries if row.kind == "reverse")
+    earn = next((row for row in entries if row.kind == "earn" and not row.offer), None)
+    taken = sum(
+        -row.points for row in entries if row.kind == "reverse" and not row.offer
+    )
     excess = earn.points - taken - target if earn is not None else 0
     received = [receipt for receipt in receipts if receipt is not None]
-    fresh = (
-        target
-        if earn is None and len(received) == len(receipts) and finished(db, order)
-        else 0
-    )
+    done = len(received) == len(receipts) and finished(db, order)
+    # The last item received decides; a workshop job can finish even later.
+    usable_from = return_cutoff(max(received)) if received else None
+    sync_offer(db, order, rule, kept, returned, entries, done, usable_from)
+    fresh = target if earn is None and done else 0
     if due <= 0 and excess <= 0 and fresh <= 0:
         return
 
@@ -425,8 +451,8 @@ def sync_rewards(db: Session, order: Order) -> None:
     now = database_time(db)
     expire(db, user_id, now)
     if fresh > 0:
-        # The last item received decides; a workshop job can finish even later.
-        usable_at = max(return_cutoff(max(received)), now)
+        assert usable_from is not None
+        usable_at = max(usable_from, now)
         db.add(
             RewardEntry(
                 key=f"earn:{order.id}",
@@ -440,17 +466,7 @@ def sync_rewards(db: Session, order: Order) -> None:
         )
     if excess > 0:
         assert earn is not None
-        # Points that already expired cannot be taken a second time.
-        excess += int(
-            db.scalar(
-                select(func.coalesce(func.sum(RewardEntry.points), 0)).where(
-                    RewardEntry.source == earn.key, RewardEntry.kind == "expire"
-                )
-            )
-            or 0
-        )
-        if excess > 0:
-            entry(db, earn, order.id, "reverse", -excess, taken + excess)
+        take_back(db, earn, order.id, taken, excess)
     if due > 0:
         for source in db.scalars(
             select(RewardEntry)
@@ -471,17 +487,122 @@ def sync_rewards(db: Session, order: Order) -> None:
         expire(db, user_id, now)
 
 
+def take_back(
+    db: Session, earn: RewardEntry, order_id: UUID, taken: int, excess: int
+) -> None:
+    # Points that already expired cannot be taken a second time.
+    excess += int(
+        db.scalar(
+            select(func.coalesce(func.sum(RewardEntry.points), 0)).where(
+                RewardEntry.source == earn.key, RewardEntry.kind == "expire"
+            )
+        )
+        or 0
+    )
+    if excess > 0:
+        entry(db, earn, order_id, "reverse", -excess, taken + excess)
+
+
+def sync_offer(
+    db: Session,
+    order: Order,
+    rule: RewardRule,
+    kept: list[OrderUnit],
+    returned: list[OrderUnit],
+    entries: list[RewardEntry],
+    done: bool,
+    usable_from: datetime | None,
+) -> None:
+    """Book the points of the offer this order took, or take them back."""
+    shown = order.snapshot["quote"].get("point_offer")
+    claim = (
+        db.scalar(select(PointClaim).where(PointClaim.order_id == order.id))
+        if shown
+        else None
+    )
+    if claim is None:
+        return
+    if shown["min_vnd"] is not None:
+        rate_id = order.snapshot["quote"].get("rate_id")
+        paid = earned_points(
+            1,
+            sum(unit.net_minor for unit in kept),
+            db.get(ExchangeRate, rate_id) if rate_id is not None else None,
+        )
+        earned = paid >= shown["min_vnd"]
+        # What was cancelled or returned never comes back into an order.
+        lost = not earned
+    else:
+        # The service was done, and what it fitted stayed with the customer.
+        earned = (
+            db.scalar(
+                select(Booking.id)
+                .where(
+                    Booking.order_id == order.id,
+                    Booking.service_code == shown["service_code"],
+                    Booking.state == "completed",
+                    ~select(BookingUnit)
+                    .where(
+                        BookingUnit.booking_id == Booking.id,
+                        BookingUnit.fitted,
+                        BookingUnit.unit_id.in_([unit.id for unit in returned]),
+                    )
+                    .exists(),
+                )
+                .limit(1)
+            )
+            is not None
+        )
+        lost = not earned and not db.scalar(
+            select(Booking.id)
+            .where(
+                Booking.order_id == order.id,
+                Booking.service_code == shown["service_code"],
+                Booking.state.in_(open_visits),
+            )
+            .limit(1)
+        )
+    earned = earned and order.state == "kept"
+    bonus = next((row for row in entries if row.kind == "earn" and row.offer), None)
+    if bonus is None and earned and done:
+        assert rule.expires_days is not None
+        db.get(RewardAccount, claim.user_id, with_for_update=True)
+        now = database_time(db)
+        usable_at = max(usable_from or now, now)
+        db.add(
+            RewardEntry(
+                key=f"offer:{claim.offer_id}:{order.id}",
+                order_id=order.id,
+                user_id=claim.user_id,
+                kind="earn",
+                points=claim.points,
+                usable_at=usable_at,
+                expires_at=usable_at + timedelta(days=rule.expires_days),
+            )
+        )
+    elif bonus is None and (lost or order.state == "closed"):
+        release_claim(db, claim)
+    elif (
+        bonus is not None
+        and not earned
+        and not any(row.kind == "reverse" and row.offer for row in entries)
+    ):
+        db.get(RewardAccount, claim.user_id, with_for_update=True)
+        expire(db, claim.user_id, database_time(db))
+        take_back(db, bonus, order.id, 0, bonus.points)
+
+
 def finished(db: Session, order: Order) -> bool:
     payment = db.get(Payment, order.id)
     return (
         order.state == "kept"
         and payment is not None
-        and payment.state in ("captured", "cash_received")
+        and payment.state in ("captured", "cash_received", "no_charge")
         and db.scalar(
             select(Booking.id)
             .where(
                 Booking.order_id == order.id,
-                Booking.state.in_(("held", "booked", "checked_in")),
+                Booking.state.in_(open_visits),
             )
             .limit(1)
         )

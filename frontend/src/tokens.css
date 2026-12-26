@@ -256,8 +256,11 @@ button[data-slot="button"][data-variant="link"] { padding-inline: 0; background:
 .language [data-slot="native-select-wrapper"] { position: absolute; inset: 0; }
 .language:has(select:focus-visible) { outline: 2px solid currentColor; outline-offset: -2px; }
 .language:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+/* The library's grey of a switch that is off is hard to tell from the page. */
+.astryx-switch:where(:not([data-checked])) { box-shadow: inset 0 0 0 1.5px var(--border); }
+.astryx-switch:where(:not([data-checked])) .astryx-switch-thumb { background: var(--border); }
 .theme { position: relative; justify-content: center; }
-.theme .astryx-switch { justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; background: none; }
+.theme .astryx-switch { justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; background: none; box-shadow: none; }
 .theme .astryx-switch-thumb {
   inset: auto;
   transform: none;
@@ -268,6 +271,11 @@ button[data-slot="button"][data-variant="link"] { padding-inline: 0; background:
   background: linear-gradient(90deg, currentColor 50%, transparent 0);
 }
 .theme .astryx-switch[data-checked] .astryx-switch-thumb { rotate: 180deg; }
+.settings > button[popovertarget] svg { width: 1.45rem; height: 1.45rem; }
+.search-bar { inset: 0 0 auto; width: 100%; max-width: none; margin: 0; padding: 1.1rem max(var(--edge), 50% - 24rem); border: 0; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.search-bar:popover-open { display: flex; align-items: center; gap: .5rem; }
+.search-bar > :first-child { flex: 1; min-width: 0; }
+.search-bar::backdrop { background: #0005; }
 .phone-menu { display: none; }
 .phone-menu > button svg { width: 1.5rem; height: 1.5rem; }
 .phone-menu-popup { inset: 0; margin: 0; border: 0; width: 100%; max-width: none; max-height: none; height: 100dvh; padding: 5.5rem var(--edge) 2rem; overflow-y: auto; overscroll-behavior: contain; background: var(--wheel); color: var(--on-wheel); outline: none; }
@@ -347,7 +355,7 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .variants legend { margin-bottom: .4rem; }
 .price, .admin-stock { font-variant-numeric: tabular-nums; }
 .purchase p { margin: .65rem 0 0; }
-.settings .cart-trigger .cart-trigger-icon { display: none; }
+.settings .cart-trigger .cart-trigger-icon, .cart-trigger-count { display: none; }
 .cart-tray { height: 100dvh; }
 .cart-tray-items { overflow-y: auto; padding-inline: 1rem; }
 .cart-tray [data-slot="sheet-header"] > button, .cart-tray [data-slot="sheet-footer"] > a { align-self: start; }
@@ -363,13 +371,17 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .step-dot { display: grid; place-items: center; width: 2rem; height: 2rem; border: 2px solid var(--line); border-radius: 50%; font-weight: 700; }
 .checkout-steps [aria-current="step"] { color: var(--text); font-weight: 700; }
 .checkout-steps :is([aria-current="step"], [data-done]) .step-dot { border-color: var(--inverse); background: var(--inverse); color: var(--surface); }
+.checkout-page > .checkout-fields + button { margin-top: .8rem; }
 .checkout-fields { display: grid; gap: .8rem; margin: 0; padding: 0; border: 0; min-width: 0; justify-items: start; }
 .checkout-fields > :is(label, fieldset) { width: 100%; }
+.checkout-fields + button { margin-top: .75rem; }
+.checkout-fields label:has(> :is([type="checkbox"], [type="radio"])) { flex-wrap: nowrap; }
+.checkout-fields label > :is([type="checkbox"], [type="radio"]) { flex: none; }
 .checkout-fields label:has([data-slot]) { display: grid; gap: .25rem; }
-.checkout-fields [data-slot="input-group"] { height: auto; border: 0; background: transparent; box-shadow: none; }
-.checkout-fields [data-slot="input-group"] input { padding-inline-end: 2.5rem; }
-.checkout-fields [data-slot="input-group-addon"] { position: absolute; inset-inline-end: .5rem; }
-.checkout-fields [data-slot="input-group-button"] { min-height: 0; padding: .3rem; background: transparent; border: 0; }
+:is(.checkout-fields, .admin-panel, .desk-picker) [data-slot="input-group"] { height: auto; border: 0; background: transparent; box-shadow: none; }
+:is(.checkout-fields, .admin-panel, .desk-picker) [data-slot="input-group"] input { padding-inline-end: 2.5rem; }
+:is(.checkout-fields, .admin-panel, .desk-picker) [data-slot="input-group-addon"] { position: absolute; inset-inline-end: .5rem; }
+:is(.checkout-fields, .admin-panel, .desk-picker) [data-slot="input-group-button"] { min-height: 0; padding: .3rem; background: transparent; border: 0; }
 .checkout-totals { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; width: 100%; }
 .checkout-totals dd { margin: 0; text-align: end; }
 .checkout-policies { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--small); }
@@ -394,7 +406,10 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
   .settings { gap: 0; margin-inline-end: -.55rem; }
   .settings .cart-trigger { min-width: 2.75rem; padding-inline: .3rem; }
   .settings .cart-trigger .cart-trigger-icon { display: block; }
-  .cart-trigger-label { display: none; }
+  /* Still the name of the button: with an aria-label, axe misses the number of the badge in "(1)". */
+  .cart-trigger-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .settings .cart-trigger { position: relative; }
+  .cart-trigger-count { display: block; position: absolute; top: .1rem; right: 0; min-width: 1.15rem; padding-inline: .25rem; border-radius: 1rem; color: var(--on-inverse); background: var(--inverse); font-size: .7rem; font-weight: 700; line-height: 1.15rem; text-align: center; }
 }
 @media (max-width: 374px) {
   .site-header { padding-inline: 1rem; }
@@ -403,7 +418,11 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 }
 
 .admin-shell { display: grid; min-height: 100dvh; grid-template-columns: 14rem minmax(0, 1fr); grid-template-rows: 1fr auto; color: var(--text); background: var(--surface); }
-@media (min-width: 761px) { .admin-sidebar { position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; } }
+@media (min-width: 761px) {
+  .admin-sidebar { grid-row: 1 / -1; position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; }
+  /* Beside the menu, which would lie over it. */
+  .admin-shell .site-footer { grid-column: 2; }
+}
 .admin-sidebar { padding: 1rem; border-inline-end: 1px solid var(--line); background: var(--panel); }
 .admin-sidebar .admin-nav { margin: 1.1rem 0; }
 .admin-sidebar .admin-menu { display: none; }
@@ -427,11 +446,14 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .admin-product-list { border-radius: var(--radius); background: var(--panel); overflow: hidden; }
 .admin-product-list li + li, .admin-stock li + li { border-block-start: 1px solid var(--line); }
 .admin-product-list a { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .7rem; padding: .8rem 1rem; text-decoration: none; overflow-wrap: anywhere; }
+/* Beside the side menu a tablet has no room for the name, the state and the price in one row. */
+@media (max-width: 1100px) { .admin-product-list.staff-list a { grid-template-columns: minmax(0, 1fr); gap: .2rem; } }
 .admin-product-list a:hover { background: var(--surface); }
 .admin-product-list span, .admin-stock small { color: var(--muted); }
 .admin-editor { display: grid; grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr); align-items: start; gap: 1rem; }
 .admin-panel { background: var(--panel); border-radius: var(--radius); padding: var(--s-3); }
 .admin-panel label { display: grid; gap: .3rem; margin-bottom: .75rem; font-size: .9rem; }
+.staff-actions label { margin-bottom: 0; }
 .admin-panel fieldset { border: 0; padding: 0; margin: 0 0 .75rem; }
 .admin-panel legend { color: var(--muted); padding: 0; margin-bottom: .45rem; }
 .admin-panel :is(input, textarea):not([type="checkbox"], [type="radio"]) { width: 100%; background: var(--surface); }
@@ -440,10 +462,14 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .admin-stock li { display: flex; justify-content: space-between; gap: .6rem; padding: .6rem 0; overflow-wrap: anywhere; }
 .admin-stock small { display: block; }
 .admin-login { max-width: 24rem; }
+.demo-label { display: inline-block; margin-block-end: .5rem; padding: .1rem .6rem; border: 1px solid var(--border); border-radius: var(--round); font-size: var(--small); font-weight: 600; }
+.forecast { width: 100%; margin-block: 1rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.forecast :is(th, td) { padding: .6rem .5rem; text-align: start; vertical-align: top; overflow-wrap: break-word; }
+.forecast tbody tr { border-block-start: 1px solid var(--line); }
+.forecast small { display: block; color: var(--muted); }
 @media (max-width: 760px) {
   .admin-shell, .admin-editor { grid-template-columns: minmax(0, 1fr); }
   .admin-shell { grid-template-rows: auto 1fr auto; }
-  .admin-product-list.staff-list a { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
   .admin-sidebar { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; border-inline-end: 0; border-block-end: 1px solid var(--line); }
   .admin-sidebar:has(.admin-menu) .admin-nav { display: none; }
   .admin-sidebar .admin-menu { display: inline-flex; order: -1; }

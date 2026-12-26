@@ -325,3 +325,18 @@ def test_google_settings_and_missing_provider(monkeypatch: pytest.MonkeyPatch) -
     assert login_provider("google") == GoogleLogin(
         "client-id", "client-secret-placeholder", google_callback
     )
+
+
+def test_the_sign_in_page_learns_only_which_providers_are_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "FACEBOOK_APP_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FACEBOOK_APP_SECRET", "app-secret-placeholder")
+    with TestClient(app, base_url=origin) as client:
+        assert client.get("/api/auth/providers").json() == []
+        monkeypatch.setenv("FACEBOOK_APP_ID", "app-id")
+        assert client.get("/api/auth/providers").json() == ["facebook"]
+        monkeypatch.setenv("GOOGLE_CLIENT_ID", "client-id")
+        monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "client-secret-placeholder")
+        assert client.get("/api/auth/providers").json() == ["google", "facebook"]

@@ -1,14 +1,16 @@
 import os
+import re
 import secrets
+import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from tori.auth import (
@@ -19,13 +21,17 @@ from tori.auth import (
     token_hash,
 )
 from tori.availability import sellable_quantity
+from tori.bank_transfer import bank_account
 from tori.catalogue import RateView
 from tori.db import Database
+from tori.delivery_estimate import StoreEstimate, estimate
 from tori.discounts import (
     AppliedCode,
     DiscountTerms,
     allocate_discount,
+    charge_maximum,
     check_charge,
+    deposit_for,
     discount_total,
     load_discounts,
     normalize_code,
@@ -42,6 +48,9 @@ from tori.models import (
     GuestSession,
     Inventory,
     Order,
+    OrderLine,
+    OrderUnit,
+    Payment,
     PickupSlot,
     Product,
     ProductTranslation,
@@ -55,8 +64,10 @@ from tori.models import (
     unverified_lot,
 )
 from tori.models import Session as LoginSession
-from tori.rates import charge_minor, database_time, latest_rate, local_time
+from tori.point_offers import CustomerOffer, fitting_offer
+from tori.rates import charge_minor, charge_rate, database_time, latest_rate, local_time
 from tori.rewards import active_rule, balance, earned_points, reward_value
+from tori.trade_in_credit import usable_trade_in
 from tori.workshop import (
     CartServiceView,
     FittedReturnTerms,
@@ -76,14 +87,30 @@ router = APIRouter()
 guest_cookie = "__Host-tori-guest"
 max_line_quantity = 10
 max_cart_lines = 10
+max_open_orders = 3
+max_open_units = 2
 unwritten_cart = UUID(int=0)
 CashMethod = Literal["cash_pickup", "cash_delivery"]
-PaymentMethod = Literal["card", "no_charge", "cash_pickup", "cash_delivery"]
+# None stands for a card.
+ChosenMethod = CashMethod | Literal["bank_transfer"]
+PaymentMethod = Literal[
+    "card", "no_charge", "cash_pickup", "cash_delivery", "bank_transfer"
+]
 
 
 class PaymentMethods(BaseModel):
+    card: bool
     cash_methods: list[CashMethod]
     cash_sign_in_required: bool
+    bank_transfer: bool
+
+
+def pays_cash(method: str | None) -> bool:
+    return method in get_args(CashMethod)
+
+
+# From the capture of the deposit; then the order closes and the deposit goes back.
+deposit_hold = timedelta(days=7)
 
 
 def cash_enabled() -> bool:
@@ -101,8 +128,10 @@ def payment_methods(
         except HTTPException:
             user = None
     return PaymentMethods(
+        card=bool(os.environ.get("STRIPE_SECRET_KEY")),
         cash_methods=["cash_pickup", "cash_delivery"] if cash_enabled() else [],
         cash_sign_in_required=user is None or user.role != "customer",
+        bank_transfer=bank_account() is not None,
     )
 
 
@@ -138,6 +167,7 @@ class CartView(BaseModel):
     revision: int
     server_time: datetime
     usd_rate: RateView | None = None
+    card_limit_vnd: int = charge_maximum
     lines: list[CartItem]
     services: list[CartServiceView] = Field(default_factory=list)
 
@@ -157,12 +187,13 @@ class CartEdit(CartVersion):
 class QuoteRequest(CartRevision):
     checkout_id: UUID
     locale: Literal["vi", "en"]
-    payment_method: CashMethod | None = None
+    payment_method: ChosenMethod | None = None
     pickup_store_id: int | None = Field(default=None, gt=0, le=2_147_483_647)
     pickup_slot_id: int | None = Field(default=None, gt=0, le=2_147_483_647)
     delivery_locality: str | None = Field(default=None, min_length=1, max_length=128)
     delivery_address: str | None = Field(default=None, min_length=1, max_length=500)
     reward_points: int = Field(default=0, strict=True, ge=0, le=2_147_483_647)
+    trade_in_id: UUID | None = None
 
     discount_codes: list[Annotated[str, Field(max_length=80)]] = Field(
         default_factory=list, max_length=3
@@ -243,6 +274,10 @@ class CheckoutOffer(BaseModel):
     reward_vnd: int = 0
     reward_minor: int = 0
     reward_earn_points: int = 0
+    trade_in_id: UUID | None = None
+    trade_in_minor: int = 0
+    # Above the limit of one charge: paid online now, the rest at the store.
+    deposit_minor: int = 0
     transfer_days: tuple[int, int] | None
     allocations: list[Allocation]
     total_minor: int
@@ -255,6 +290,10 @@ class CheckoutOffer(BaseModel):
 class QuoteView(CheckoutOffer):
     quote_id: UUID
     expires_at: datetime
+    # What the customer was shown. Later deliveries change it, never the quote.
+    delivery_estimates: list[StoreEstimate] = Field(default_factory=list)
+    # Extra points this order takes; placing it fails when the offer is gone.
+    point_offer: CustomerOffer | None = None
 
 
 class PreviewView(CheckoutOffer):
@@ -269,11 +308,14 @@ def conflict(code: str, **recovery: int | str) -> HTTPException:
     return HTTPException(409, detail={"code": code, **recovery})
 
 
-def lock_login_user(request: Request, db: Database) -> User | None:
+def lock_login_user(
+    request: Request, db: Database, *, lock: bool = True
+) -> User | None:
+    """The signed-in user. Without the lock it only reads: no wait, no time of use."""
     token = request.cookies.get(session_cookie)
     if not token:
         return None
-    user = db.scalar(
+    found = (
         select(User)
         .join(LoginSession, User.id == LoginSession.user_id)
         .where(
@@ -282,34 +324,145 @@ def lock_login_user(request: Request, db: Database) -> User | None:
             LoginSession.role == User.role,
             User.active,
         )
-        .with_for_update(of=User)
     )
+    user = db.scalar(found.with_for_update(of=User) if lock else found)
     if user is None:
         raise HTTPException(401, detail={"code": "session_required"})
-    note_use(db, token)
+    if lock:
+        note_use(db, token)
     return user
 
 
-def require_cash_customer(request: Request, db: Database) -> None:
+def require_cash_customer(request: Request, db: Database) -> UUID:
     user = lock_login_user(request, db)
     if user is None or user.role != "customer":
         raise HTTPException(401, detail={"code": "cash_sign_in_required"})
     if user.email_verified_at is None:
         raise HTTPException(403, detail={"code": "cash_email_unverified"})
+    return user.id
 
 
-def lock_guest(request: Request, db: Database) -> GuestSession | None:
+def cash_phone(value: str) -> str | None:
+    """The one form of one phone number, or none when the text is anything else.
+
+    0901..., +84 901... and 0084901... agree. A number from abroad starts with + or 00.
+    """
+    number = ""
+    for char in value:
+        if char.isdecimal():
+            number += str(int(char))
+        elif char == "+":
+            number += char
+        # Dashes of any kind, and the invisible marks that phones copy with a number.
+        elif not (
+            char.isspace()
+            or char in "()."
+            or unicodedata.category(char) in ("Pd", "Cf")
+        ):
+            return None
+    found = re.fullmatch(
+        r"(?:(?:\+|00)?84)?0?(2\d{9}|[35789]\d{8})", number
+    ) or re.fullmatch(r"(?:\+|00)((?!84)[1-9]\d{7,14})", number)
+    return found and found[1]
+
+
+def limit_open_orders(
+    db: Database,
+    owner: UUID,
+    cart: Cart,
+    phone: str | None = None,
+    *,
+    deposit: bool = False,
+    guest: bool = False,
+) -> None:
+    """Refuse a fourth open order that is not paid in full, or a third unit of one item.
+
+    Cash and deposit orders count together, a deposit order also before its deposit is
+    paid. A new visit makes a new guest, so the units of a guest count per phone too.
+    The caller holds the lock of the account or guest.
+    """
+    kind = "deposit" if deposit else "cash"
+    open_orders = (
+        select(Order)
+        .join(Payment)
+        .where(
+            # Another order from this cart waits for the first: that has its own answer.
+            Order.checkout_id != cart.checkout_id,
+            or_(
+                Payment.state.in_(("cash_due", "deposit_paid")),
+                and_(
+                    Payment.method == "card",
+                    Payment.expected_minor != Order.total_minor,
+                    Order.state.in_(("pending", "checking")),
+                ),
+            ),
+        )
+    )
+
+    def limit_units(orders: Select[UUID]) -> None:
+        held = (
+            select(func.count(OrderUnit.id))
+            .join(OrderLine)
+            .where(
+                OrderLine.order_id.in_(orders),
+                OrderLine.variant_id == CartLine.variant_id,
+            )
+            .scalar_subquery()
+        )
+        if db.scalars(
+            select(CartLine.variant_id)
+            .where(
+                CartLine.checkout_id == cart.checkout_id,
+                CartLine.quantity + held > max_open_units,
+            )
+            .limit(1)
+        ).first():
+            raise conflict(f"{kind}_item_limit")
+
+    mine = open_orders.where(Order.principal == owner)
+    if db.scalars(mine.with_only_columns(func.count())).one() >= max_open_orders:
+        raise conflict(f"{kind}_order_limit")
+    limit_units(mine.with_only_columns(Order.id))
+    if phone is None:
+        return
+    number = cash_phone(phone)
+    if number is None:
+        raise HTTPException(
+            422,
+            detail=[
+                {
+                    "type": "value_error",
+                    "loc": ["body", "phone"],
+                    "msg": "Enter one phone number",
+                }
+            ],
+        )
+    # Held to the end: orders of others with this number wait and then see ours.
+    db.execute(select(func.pg_advisory_xact_lock(15026, func.hashtext(number))))
+    # shortcut: reads every open order, add a column when there are thousands.
+    phones = db.execute(
+        open_orders.with_only_columns(
+            Order.id, Order.snapshot["contact"]["phone"].astext
+        )
+    )
+    same_phone = [row for row, typed in phones if cash_phone(typed or "") == number]
+    if len(same_phone) >= max_open_orders:
+        raise conflict(f"{kind}_phone_limit")
+    if guest:
+        limit_units(select(Order.id).where(Order.id.in_(same_phone)))
+
+
+def lock_guest(
+    request: Request, db: Database, *, lock: bool = True
+) -> GuestSession | None:
     guest_token = request.cookies.get(guest_cookie)
     if not guest_token:
         return None
-    return db.scalar(
-        select(GuestSession)
-        .where(
-            GuestSession.token_hash == token_hash(guest_token),
-            GuestSession.expires_at > func.clock_timestamp(),
-        )
-        .with_for_update()
+    found = select(GuestSession).where(
+        GuestSession.token_hash == token_hash(guest_token),
+        GuestSession.expires_at > func.clock_timestamp(),
     )
+    return db.scalar(found.with_for_update() if lock else found)
 
 
 def set_guest_cookie(response: Response, token: str, lifetime: timedelta) -> None:
@@ -779,8 +932,10 @@ def project_checkout(
     *,
     preview: bool,
 ) -> tuple[Checkout, CartView, CheckoutOffer, PickupSlot | None, datetime | None]:
-    if data.payment_method is not None:
-        require_cash_customer(request, db)
+    # A preview leaves a guest's checkout with the guest, so ask the session who it is.
+    payer = (
+        require_cash_customer(request, db) if pays_cash(data.payment_method) else None
+    )
     checkout = active_checkout(request, response, db, create=not preview)
     if checkout.id != data.checkout_id:
         raise HTTPException(404, detail={"code": "checkout_not_found"})
@@ -789,7 +944,9 @@ def project_checkout(
     validate_targets(db, checkout, cart)
     snapshot = cart_view(db, cart)
     now = snapshot.server_time
-    rate = checkout_rate(db, data, now)
+    rate = checkout_rate(db, data, snapshot, now)
+    if payer is not None:
+        limit_open_orders(db, payer, cart)
     services = service_offers(db, snapshot, data, rate)
     keys = {day_key(service.store_id, service.starts_at) for service in services}
     bind_fit(
@@ -807,6 +964,17 @@ def project_checkout(
         or data.reward_points > balance(db, checkout.user_id, now)
     ):
         raise conflict("reward_balance_changed", revision=cart.revision)
+    credit = (
+        usable_trade_in(
+            db,
+            checkout.user_id,
+            data.trade_in_id,
+            cart.revision,
+            pickup=data.pickup_store_id is not None,
+        )
+        if data.trade_in_id is not None
+        else None
+    )
     offer = quote_view(
         data,
         snapshot,
@@ -817,7 +985,12 @@ def project_checkout(
         now,
         services,
         rule,
+        trade_in_vnd=credit.credit_vnd if credit is not None else None,
     )
+    if offer.deposit_minor:
+        owner = checkout.user_id or checkout.guest_id
+        assert owner is not None
+        limit_open_orders(db, owner, cart, deposit=True)
     slot = None
     earliest = None
     if data.pickup_store_id is not None:
@@ -838,6 +1011,8 @@ def project_checkout(
                     db, slot, now, earliest, data.pickup_store_id
                 ):
                     raise conflict("slot_unavailable", revision=cart.revision)
+                if offer.deposit_minor and slot.ends_at > now + deposit_hold:
+                    raise conflict("deposit_slot_too_late", revision=cart.revision)
     return checkout, snapshot, offer, slot, earliest
 
 
@@ -868,6 +1043,7 @@ def preview_quote(
                     slot.id
                     for slot in slots
                     if slot_available(db, slot, now, earliest, data.pickup_store_id)
+                    and not (offer.deposit_minor and slot.ends_at > now + deposit_hold)
                 ),
                 None,
             )
@@ -895,15 +1071,44 @@ def create_quote(
         )
         db.add(quote)
         db.flush()
+        now = snapshot.server_time
+        today = now.astimezone(local_time).date()
+        planned = {row.store_id: row.promised_on for row in offer.delivery_routes}
         view = QuoteView(
-            **offer.model_dump(), quote_id=quote.id, expires_at=quote.expires_at
+            **offer.model_dump(),
+            quote_id=quote.id,
+            expires_at=quote.expires_at,
+            delivery_estimates=[
+                StoreEstimate(
+                    store_id=route.store_id,
+                    **estimate(
+                        db, route, planned[route.store_id], today, now
+                    ).model_dump(),
+                )
+                for route in delivery_routes(db, data.delivery_locality)
+                if route.store_id in planned
+            ],
+            point_offer=fitting_offer(
+                db,
+                checkout.user_id,
+                {service.service for service in offer.services},
+                earned_points(
+                    1,
+                    offer.total_minor
+                    - offer.fee_minor
+                    - sum(service.net_minor for service in offer.services),
+                    db.get(ExchangeRate, offer.rate_id) if offer.rate_id else None,
+                ),
+                now,
+            )
+            if checkout.user_id is not None and offer.reward_rule_version is not None
+            else None,
         )
         quote.snapshot = {
             "principal": str(checkout.user_id or checkout.guest_id),
             "request": data.model_dump(mode="json"),
             "cart": snapshot.model_dump(mode="json"),
             "quote": view.model_dump(mode="json"),
-            "stock_lots": [item.lot_quantities() for item in offer.allocations],
             "fit_pairs": fit_snapshot(offer.services),
             "slot_window": [slot.starts_at.isoformat(), slot.ends_at.isoformat()]
             if slot
@@ -932,26 +1137,31 @@ def delivery_routes(db: Database, locality: str | None) -> list[DeliveryCoverage
     )
 
 
-def shipping_bands(db: Database, locality: str | None) -> list[ShippingWeightBand]:
+def shipping_bands(
+    db: Database, locality: str | None, *, lock: bool = True
+) -> list[ShippingWeightBand]:
     if locality is None:
         return []
-    return list(
-        db.scalars(
-            select(ShippingWeightBand)
-            .where(ShippingWeightBand.locality == locality, ShippingWeightBand.active)
-            .order_by(ShippingWeightBand.max_weight_grams)
-            .with_for_update(read=True)
-        )
+    query = (
+        select(ShippingWeightBand)
+        .where(ShippingWeightBand.locality == locality, ShippingWeightBand.active)
+        .order_by(ShippingWeightBand.max_weight_grams)
     )
+    return list(db.scalars(query.with_for_update(read=True) if lock else query))
+
+
+def band_for(
+    weight_grams: int, bands: list[ShippingWeightBand]
+) -> ShippingWeightBand | None:
+    """The first of the ascending bands that holds this weight."""
+    return next((row for row in bands if weight_grams <= row.max_weight_grams), None)
 
 
 def quote_rate(db: Database, locale: str, now: datetime) -> ExchangeRate | None:
     if locale == "vi":
         return None
-    today = now.astimezone(local_time).date()
-    rate = latest_rate(db, today)
-    # Refreshed daily (rates.refresh_daily): refuse after 3 missed days, not charge.
-    if rate is None or rate.effective_on < today - timedelta(days=3):
+    rate = charge_rate(db, now.astimezone(local_time).date())
+    if rate is None:
         raise HTTPException(
             503,
             detail={"code": "exchange_rate_unavailable"},
@@ -961,11 +1171,21 @@ def quote_rate(db: Database, locale: str, now: datetime) -> ExchangeRate | None:
 
 
 def checkout_rate(
-    db: Database, data: QuoteRequest, now: datetime
+    db: Database, data: QuoteRequest, cart: CartView, now: datetime
 ) -> ExchangeRate | None:
+    if data.payment_method == "bank_transfer":
+        if bank_account() is None:
+            raise conflict("bank_transfer_disabled")
+        return None
     if data.payment_method is not None:
         if not cash_enabled():
             raise conflict("cash_disabled")
+        return None
+    # Deposits and the cash that follows them are only in VND, in either language.
+    # shortcut: a fee or service that alone lifts the total past the limit stays in USD.
+    if sum(item.quantity * (item.unit_vnd or 0) for item in cart.lines) > (
+        charge_maximum
+    ):
         return None
     return quote_rate(db, data.locale, now)
 
@@ -1066,6 +1286,7 @@ def quote_view(
     reward_rule: RewardRule | None = None,
     *,
     delivery_day: date | None = None,
+    trade_in_vnd: int | None = None,
 ) -> CheckoutOffer:
     if not cart.lines and not services:
         raise conflict("cart_empty", revision=cart.revision)
@@ -1238,9 +1459,7 @@ def quote_view(
                     "delivery_weight_missing", sku=item.sku, revision=cart.revision
                 )
             weight_grams += item.weight_grams * item.quantity
-        band = next(
-            (row for row in bands if weight_grams <= row.max_weight_grams), None
-        )
+        band = band_for(weight_grams, bands)
         if band is None:
             raise conflict("delivery_weight_unserved", revision=cart.revision)
         weight_band = WeightBandView(
@@ -1265,13 +1484,37 @@ def quote_view(
         )
         if not reward_minor:
             raise conflict("reward_below_minimum", revision=cart.revision)
+    # Trade-in credit goes on the bikes alone and never past their price.
+    bikes = {item.sku for item in cart.lines if item._product_kind == "bike"}
+    trade_in_minor = 0
+    if data.trade_in_id is not None:
+        assert trade_in_vnd is not None
+        if data.discount_codes or data.reward_points:
+            raise conflict("trade_in_with_discount", revision=cart.revision)
+        trade_in_minor = min(
+            charge_minor(trade_in_vnd, rate),
+            sum(
+                item.quantity * item.unit_minor
+                for item in allocations
+                if item.sku in bikes
+            ),
+        )
+        if not trade_in_minor:
+            raise conflict("trade_in_needs_bike", revision=cart.revision)
     if reward_rule is not None and reward_rule.earn_vnd is not None:
         reward_earn = earned_points(
-            reward_rule.earn_vnd, gross_minor - saving - reward_minor, rate
+            reward_rule.earn_vnd,
+            gross_minor - saving - reward_minor - trade_in_minor,
+            rate,
         )
     shares = allocate_discount(
-        [(item.unit_minor, item.quantity) for item in allocations],
-        saving + reward_minor,
+        [
+            (item.unit_minor, item.quantity)
+            if not trade_in_minor or item.sku in bikes
+            else (0, 0)
+            for item in allocations
+        ],
+        saving + reward_minor + trade_in_minor,
     )
     for allocation, (base, extra) in zip(allocations, shares, strict=True):
         allocation.unit_discount_minor = base
@@ -1280,39 +1523,39 @@ def quote_view(
         gross_minor
         - saving
         - reward_minor
+        - trade_in_minor
         + fee_minor
         + sum(row.net_minor for row in services)
     )
-    currency: Literal["VND", "USD"] = (
-        "USD" if data.locale == "en" and data.payment_method is None else "VND"
-    )
+    currency: Literal["VND", "USD"] = "VND" if rate is None else "USD"
+    deposit_minor = 0
     if data.payment_method is None:
+        if currency == "VND" and deposit_for(total) > charge_maximum:
+            # No store or way of delivery makes this payable, so it has its own answer.
+            raise conflict("deposit_above_maximum")
+        if (
+            currency == "VND"
+            and total > charge_maximum
+            and data.pickup_store_id is not None
+            and not transfer
+            and not services
+        ):
+            deposit_minor = deposit_for(total)
         check_charge(
-            total,
+            deposit_minor or total,
             currency,
-            len(positive_lines(allocations))
+            1
+            if deposit_minor
+            else len(positive_lines(allocations))
             + int(fee_minor > 0)
             + sum(row.net_minor > 0 for row in services),
         )
-    elif (
-        total <= 0
-        or services
-        or not allocations
-        or (
-            data.payment_method == "cash_pickup"
-            and (data.pickup_store_id is None or transfer)
-        )
-        or (
-            data.payment_method == "cash_delivery"
-            and (
-                data.delivery_locality is None
-                or len(origins) != 1
-                or total >= 1_000_000
-                or any(item._product_kind != "accessory" for item in cart.lines)
-            )
-        )
-    ):
-        raise conflict("cash_ineligible", revision=cart.revision)
+    elif data.payment_method == "bank_transfer":
+        # Above it an order needs a deposit, which only the card way asks for.
+        if not 0 < total <= charge_maximum:
+            raise conflict("bank_transfer_ineligible", revision=cart.revision)
+    elif reason := cash_refusal(cart, data, allocations, services, total, transfer):
+        raise conflict("cash_ineligible", revision=cart.revision, reason=reason)
     return CheckoutOffer(
         checkout_id=data.checkout_id,
         cart_revision=cart.revision,
@@ -1338,6 +1581,9 @@ def quote_view(
         reward_minor=reward_minor,
         reward_vnd=reward_vnd,
         reward_earn_points=reward_earn,
+        trade_in_id=data.trade_in_id,
+        trade_in_minor=trade_in_minor,
+        deposit_minor=deposit_minor,
         total_minor=total,
         payment_method=data.payment_method,
         services=services,
@@ -1347,6 +1593,32 @@ def quote_view(
         if physical_destination
         else "service",
     )
+
+
+def cash_refusal(
+    cart: CartView,
+    data: QuoteRequest,
+    allocations: list[Allocation],
+    services: list[ServiceOffer],
+    total: int,
+    transfer: bool,
+) -> str | None:
+    if total <= 0 or not allocations:
+        return "nothing_to_collect"
+    if services:
+        return "services"
+    if data.payment_method == "cash_pickup":
+        return "transfer" if data.pickup_store_id is None or transfer else None
+    if any(item._product_kind != "accessory" for item in cart.lines):
+        return "delivery_goods"
+    if total >= 1_000_000:
+        return "delivery_total"
+    if (
+        data.delivery_locality is None
+        or len({item.store_id for item in allocations}) != 1
+    ):
+        return "delivery_split"
+    return None
 
 
 def positive_lines(allocations: list[Allocation]) -> dict[tuple[str, int], int]:

@@ -325,3 +325,16 @@ def test_a_service_that_is_switched_off_is_not_offered(
         db.flush()
         assert service.name_vi not in page(db, "vi").text
         step.rollback()
+
+
+def test_free_visits_name_the_page_where_they_are_booked(
+    shop: tuple[Session, list[Goods]],
+) -> None:
+    db, _ = shop
+    text = page(db, "en").text
+    assert "- Test Ride: free, about 30 minutes, booked on /test-ride\n" in text
+    assert (
+        "- First-Year Service: free, about 30 minutes, "
+        "once for a bike bought here, booked on the order page\n"
+    ) in text
+    assert "- Quick Check: 190.000 VND, about 30 minutes\n" in text

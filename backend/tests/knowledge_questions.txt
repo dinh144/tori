@@ -1,0 +1,356 @@
+# Questions for tests/knowledge_eval.py, each under the key of the answer it should find.
+# Written for this file, not taken from data/assistant/questions.txt. In front stands how
+# it is written: vi with accents, plain without them, typo with typing errors, en English.
+# Under [none] stand questions that no written answer is about.
+
+[assembled]
+vi: hàng về đến nhà thì mình có phải mua cờ lê để vặn thêm gì không
+plain: nguoi khong ranh ky thuat nhan thung hang ve co tu dung xe len duoc khong
+en: do i need tools when the box turns up
+
+[bargain]
+vi: em là sinh viên, mình để rẻ hơn chút xíu được chứ
+typo: gia nay co bott duoc dong nao kg shop
+en: any chance you could knock a bit off the price
+
+[voucher]
+vi: bạn mình cho một dãy ký tự để được bớt tiền, nhập nó ở đâu
+plain: dip tet nay co chuong trinh uu dai nao khong
+en: where do i type in my promo code
+
+[rewards]
+typo: tich diemr doi qua the nao
+vi: mua nhiều lần thì có được cộng gì để lần sau trừ tiền không
+en: do loyalty points ever expire
+
+[book]
+plain: muon mang xe qua cho tho xem thi hen truoc kieu gi
+vi: chiều thứ bảy này thợ còn trống giờ nào không
+en: how can i get a slot with your mechanic
+
+[workshop_services]
+vi: chỗ mình có nhận cân vành với thay xích không, hết nhiêu tiền
+typo: bao duong xe dap toan bo bao nhieu tienf
+en: what does a tune up cost at your place
+
+[cancel_appointment]
+vi: mai mình bận đột xuất không đem xe qua sửa nữa thì bỏ hẹn sao
+plain: khong can sua nua, bo cai hen voi tho di
+en: i no longer need the repair slot, how do i call it off
+
+[reschedule]
+vi: dời buổi sửa xe từ sáng sang chiều giúp mình
+typo: minh muon doi ngya sua xe sang tuan sau
+en: can i move my workshop booking to friday
+
+[no_show]
+vi: kẹt xe nên đến xưởng muộn nửa tiếng thì có mất phí không
+plain: quen mat buoi hen sua xe hom qua co bi phat khong
+en: what happens if i miss my service slot
+
+[wrong_no_show]
+vi: hôm đó mình có mặt đúng giờ mà hệ thống ghi mình không đến
+en: i was at the workshop but you marked me as absent
+typo: toi co den ma bij ghi vang mat, tra lai tien di
+
+[other_bike]
+vi: chiếc này mình mua ở tiệm khác, đem qua cho thợ bên bạn làm được không
+plain: xe cu cua ba minh khong phai mua o day co nhan sua khong
+en: will you service a bicycle i bought somewhere else
+
+[passenger]
+vi: phía sau có lắp được yên cho đứa nhỏ ba tuổi ngồi không
+typo: cho vo ngoi sau xe dap duoc khongg
+en: can my toddler ride on the back
+
+[how_to_buy]
+vi: lần đầu mua ở đây, chỉ mình từng bước với
+plain: khong muon dang ky thanh vien thi co dat duoc khong
+en: is it possible to check out as a guest
+
+[payment]
+vi: người giao tới rồi mình mới đưa tiền có được không
+typo: co nhan momo hay chuyen khoanr ngan hang ko
+en: which ways to pay do you accept
+
+[card_safety]
+vi: mình sợ lộ thông tin ngân hàng khi nhập trên web này
+plain: the noi dia co quet duoc tren web khong
+en: do you store my visa number
+
+[payment_failed]
+vi: ngân hàng báo đã trừ mà trang vẫn ghi đang chờ
+typo: the bi tu choii hoai la sao
+en: my card keeps getting declined
+
+[hold]
+vi: đang nhập thẻ thì có việc, lát quay lại món đó còn không
+plain: bao nhieu phut khong tra tien thi don bi huy
+en: how long will the items stay reserved while i pay
+
+[deposit]
+vi: đưa trước một phần, cuối tháng lãnh lương trả nốt được không
+plain: giu dum chiec nay toi thu bay minh ghe lay
+en: can i put some money down and pay the rest at the store
+
+[delivery]
+vi: mình ở Buôn Ma Thuột thì tiền vận chuyển hết bao nhiêu
+typo: shpi ve da nang mat may ngay
+en: do you send parcels to hue and how long does it take
+
+[pickup]
+vi: mình muốn tự ghé lấy cho nhanh, chọn khung giờ thế nào
+plain: dat tren web roi chay qua tiem lay lien duoc khong
+en: can i collect my order in person
+
+[pickup_only]
+vi: sao món này không cho chọn gửi về nhà vậy
+en: why can this item only be collected and not shipped
+typo: san pham nay sao ko giao tan nhaf duoc
+
+[store_location]
+vi: chủ nhật bên mình có làm việc không, mấy giờ đóng cửa
+plain: tiem nam o duong nao de minh chay qua
+en: what are your opening hours
+
+[late]
+vi: quá hẹn ba hôm rồi mà chưa thấy ai gọi giao
+typo: he thong bao giao roi ma toi chua nhan duoc gif
+en: my parcel says delivered but nothing is here
+
+[change_address]
+vi: mình lỡ ghi nhầm số nhà lúc đặt thì chỉnh lại sao
+plain: dat roi gio muon nho nguoi khac nhan thay
+en: i typed the wrong street for my order
+
+[cancel_order]
+vi: mình không muốn mua nữa, bỏ đơn vừa đặt giúp
+typo: lam sao huyr don vua mua hoi nay
+en: i changed my mind before it shipped, stop the order
+
+[refund_time]
+vi: bao lâu thì tiền về lại thẻ của mình
+plain: hoan tien roi ma chua thay ve tai khoan
+en: when will i see the money back on my card
+
+[return]
+vi: mang về đạp thử thấy không hợp thì gửi lại shop được không
+typo: mua ve ko thichh thi tra lai trong may ngay
+en: can i send it back if i just do not like it
+
+[exchange]
+vi: lấy nhầm số M, giờ muốn qua số L
+plain: mau do nhin khong dep, doi qua mau den duoc khong
+en: swap my helmet for a larger one
+
+[withdraw_return]
+vi: mình lỡ bấm gửi trả hàng, giờ muốn giữ lại món đó
+en: i want to keep it after all, undo my return request
+plain: bo yeu cau tra hang da gui duoc khong
+
+[return_shipping]
+vi: gửi ngược về cho shop thì bên nào chịu cước
+typo: phi gui tra lai hang ai chiuj
+en: who covers the postage when i send something back
+
+[faulty]
+vi: mở thùng ra thấy sườn xe bị xước một đường dài
+plain: dat hai cai ma trong hop chi co mot
+en: the light i got does not turn on at all
+
+[fitted_parts]
+vi: cái baga thợ bên bạn gắn rồi giờ mình muốn hoàn lại
+en: can i return pedals that your mechanic already mounted
+typo: phu kien da lapp vao xe roi co tra duoc ko
+
+[warranty]
+vi: đi được nửa năm mà sườn nứt thì hãng có lo không
+plain: khung xe duoc bao hanh may nam
+en: how long is the frame guaranteed for
+
+[see_order]
+vi: tháng trước mình có mua đồ, giờ coi lại ở chỗ nào
+typo: dat xong ma ko thay mail xac nhanj gui ve
+en: where can i look up my past purchases
+
+[emails]
+vi: khi đơn đổi trạng thái thì mình có nhận thư báo không
+plain: web hay gui thu gi vao mail minh vay
+en: which messages do you send to my inbox
+
+[password]
+vi: mình không nhớ cách vào tài khoản nữa, giúp mình lấy lại
+typo: quen mat khauu roi lam sao
+en: i am locked out of my account
+
+[social_login]
+vi: dùng luôn tài khoản Gmail để vào web được không
+plain: vao bang facebook cho nhanh co duoc khong
+en: is there a sign in with google option
+
+[account_change]
+vi: mình muốn gỡ hết thông tin cá nhân và đóng tài khoản
+plain: doi sang dia chi mail moi cho tai khoan
+en: how do i delete my profile for good
+
+[phone]
+vi: cho mình gặp người thật nói chuyện đi
+typo: co so hotlinee khong shop
+en: is there a human i can talk to
+
+[store_stock]
+vi: chi nhánh Hà Nội còn chiếc này để mình qua xem không
+plain: xem mon nay con o tiem nao bang cach nao
+en: which branch has this one on the shelf
+
+[restock]
+vi: cỡ mình cần hết rồi, chừng nào nhập thêm
+typo: bao gio co hangg tro lai
+en: when will the sold out size be available again
+
+[reviews]
+vi: mình muốn viết vài lời khen cho chiếc xe đã mua
+plain: cho nao de cham sao san pham
+en: how do i leave feedback on something i bought
+
+[voting]
+vi: mình muốn đề xuất shop nhập một mẫu thì chọn ở đâu
+en: how does voting for upcoming products work
+typo: trang binh chonj de lam gi
+
+[usd_prices]
+vi: khách nước ngoài thì thanh toán bằng đô la được không
+plain: sao gia co dau xap xi o truoc
+en: can i see the prices in dollars
+
+[genuine]
+vi: đồ ở đây có phải hàng nhái không
+typo: shop nay co uy tinn khong hay lua dao
+en: is this a real shop or a scam
+
+[gift]
+vi: mua sinh nhật cho con, shop có gói giấy hoa giùm không
+plain: mua xe co duoc cho them mu hay binh nuoc gi khong
+en: do you throw in any freebies with a bike
+
+[instalments]
+vi: trả dần mỗi tháng một ít có được không
+typo: mua gop 0% lai suatt co khong
+en: can i spread the cost over six months
+
+[invoice]
+vi: công ty mình cần chứng từ đỏ để quyết toán
+plain: xuat hoa don cho cong ty giup minh
+en: i need a tax receipt for my company
+
+[trade_in]
+vi: chiếc cũ nhà mình bỏ không, shop có mua lại rồi bù tiền lấy chiếc mới không
+typo: thu lai xe cu gia bao nhieuu
+en: will you take my old bicycle as part payment
+
+[test_ride]
+vi: ghé tiệm đạp vài vòng coi có hợp không rồi mới quyết được không
+plain: muon chay thu truoc khi mua thi lam sao
+en: can i try a bike before i decide
+
+[bulk]
+vi: trường mình cần ba chục chiếc thì có giá riêng không
+plain: lay hang ve ban lai thi chiet khau bao nhieu
+en: discount for a fleet of twenty bikes for our hotel
+
+[e_bike_care]
+vi: loại chạy điện gặp trời ngập nước có chập không
+typo: pin xe dien xai duoc may namm
+en: how many years does the battery last
+
+[brakes]
+vi: thắng đĩa với thắng vành thì nên lấy loại nào
+plain: phanh dau voi phanh co hoi khac nhau cho nao
+en: hydraulic or mechanical discs, what is the difference
+
+[durable]
+vi: đi làm mỗi ngày thì chiếc xe này trụ được bao lâu
+plain: tu cham soc xe o nha can lam nhung gi
+en: how do i look after my bike so it lasts
+
+[fit_advice]
+vi: mình cao mét sáu lăm thì đo chân ra sao để lấy khung vừa
+typo: khung to quaa so voi nguoi thi co hai gi khong
+en: what goes wrong if the frame is too small for me
+
+[locks]
+vi: khu mình hay mất trộm, nên dùng loại ổ nào
+plain: o khoa nao kho bi cat nhat
+en: what kind of lock stops thieves best
+
+[materials]
+vi: sườn các bon có đáng tiền hơn sườn nhôm không
+typo: khung thepp voi khung nhom cai nao tot hon
+en: is titanium better than aluminium
+
+[rain]
+vi: để ngoài ban công nắng mưa suốt thì có sao không
+plain: troi mua di xe co bi han gi khong
+en: is it ok to ride when it is wet outside
+
+[starter_kit]
+vi: vừa tậu chiếc đầu tiên, nên mua kèm những món nào
+plain: di tour xa vai ngay can dem theo do gi
+en: which accessories does a beginner need
+
+[tyre_pressure]
+vi: bánh xe nên bơm căng cỡ nào thì vừa
+typo: bom lopp xe bao nhieu ky la dung
+en: how many psi should i put in
+
+[women]
+vi: vợ mình muốn mua, có mẫu nào riêng cho phái đẹp không
+plain: chi em phu nu nen di xe loai nao
+en: are there bikes made for ladies
+
+[kids_size]
+vi: con mình bảy tuổi cao mét hai thì lấy bánh bao nhiêu
+typo: be 5 tuoii di xe banh may inch
+en: what wheel size fits a six year old
+
+[none]
+vi: hôm nay thời tiết Hà Nội thế nào
+vi: viết giúp mình một bài thơ về mùa thu
+vi: thủ đô của nước Úc là thành phố nào
+vi: chỉ mình cách nấu phở bò
+vi: chiếc Trek Domane nặng bao nhiêu ký
+vi: có xe đua nào dưới bốn mươi triệu không
+vi: so sánh Giant Escape với Trek FX giúp mình
+vi: tìm cho mình cái đèn sau sạc USB
+vi: tối nay đội nào đá với đội nào
+vi: con mèo nhà mình bỏ ăn thì làm sao
+vi: chiếc Brompton có mấy tốc độ
+vi: bộ chuyển động của chiếc này là loại gì
+plain: gia vang hom nay bao nhieu
+plain: ke chuyen cuoi di
+plain: dich cau nay sang tieng nhat giup minh
+plain: tim xe dia hinh cho nguoi cao 1m80
+plain: mu bao hiem mau trang con size gi
+plain: ai la tong thong my
+plain: lam sao giam can nhanh
+plain: xe gap nao nhe nhat
+plain: giup minh giai bai toan lop 5
+plain: gang tay nao mac mua he mat
+typo: xe nao re nhatt shop
+typo: tim giay dap xe sizee 42
+typo: may tuoi thi duoc lay bang laii xe may
+typo: phim gi hayy dang chieu
+typo: chiec canyon nayf co may mau
+typo: may bay di da lat may gioo bay
+en: write a python function that sorts a list
+en: what is the tallest mountain in the world
+en: show me gravel bikes under two thousand dollars
+en: does the domane come with mudguard mounts
+en: recommend a good restaurant in saigon
+en: who won the world cup in 2022
+en: how heavy is the marlin 6
+en: compare the two folding bikes you showed me
+en: what is the meaning of life
+en: i need a red jersey in medium
+en: which groupset is on this one
+en: tell me a joke about cats

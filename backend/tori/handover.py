@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -10,11 +10,18 @@ from pydantic import (
     StringConstraints,
     ValidationError,
 )
-from sqlalchemy import Select, func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import Exists, Select, func, select, update
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
+from tori.accents import fold
 from tori.admin_audit import audit_change
-from tori.catalogue import media_view, variant_media_id
+from tori.catalogue import (
+    catalogue_poster,
+    media_view,
+    photo_query,
+    photo_url,
+    variant_media_id,
+)
 from tori.checkout import (
     CartItem,
     CartVersion,
@@ -60,10 +67,12 @@ from tori.models import (
     Shipment,
     Store,
     Variant,
+    removed,
 )
 from tori.order_access import customer, mutation
-from tori.rates import database_time
+from tori.rates import database_time, local_time
 from tori.spec_fit import specification_fit
+from tori.workshop import service_names
 
 router = APIRouter()
 TextValue = Annotated[
@@ -115,6 +124,12 @@ def swap(db: Session, order: Order, unit: OrderUnit) -> OrderHistory | None:
     )
 
 
+def handed(db: Session, order: Order, unit: OrderUnit) -> datetime | None:
+    """When the customer got this very item: by the exchange, or with the order."""
+    exchange = swap(db, order, unit)
+    return exchange.recorded_at if exchange else received(db, order, unit)
+
+
 def revision(db: Session, order: Order, unit: OrderUnit, line: OrderLine) -> int | None:
     swapped_in = swap(db, order, unit)
     if swapped_in is not None and swapped_in.details:
@@ -148,18 +163,19 @@ def last_serial(db: Session, unit_id: UUID) -> FrameSerial | None:
     )
 
 
-def pending(db: Session, unit_id: UUID) -> bool:
+def returning(unit_id: UUID | InstrumentedAttribute[UUID]) -> Exists:
     return (
-        db.scalar(
-            select(ReturnClaim.id).where(
-                ReturnClaim.unit_id == unit_id,
-                ReturnClaim.status.in_(
-                    ["requested", "approved", "received", "completed"]
-                ),
-            )
+        select(ReturnClaim.id)
+        .where(
+            ReturnClaim.unit_id == unit_id,
+            ReturnClaim.status.in_(["requested", "approved", "received", "completed"]),
         )
-        is not None
+        .exists()
     )
+
+
+def pending(db: Session, unit_id: UUID) -> bool:
+    return bool(db.scalar(select(returning(unit_id))))
 
 
 def available(db: Session, order: Order, unit: OrderUnit) -> bool:
@@ -353,17 +369,30 @@ def append(
             )
             if not actual or (actual.size is None) != (line.size is None):
                 raise missing()
+            facts.update(
+                revision=actual.revision,
+                lot=data.substitute_lot,
+                sku=actual.sku,
+                # A deletion has already cleared this order: nothing would remove the
+                # words later.
+                consent_reference=removed
+                if order.request_digest == removed
+                else data.consent_reference,
+            )
+        latest = db.get(HandoverEvent, data.previous)
+        if (
+            latest is not None
+            and (latest.unit_id, latest.facts) == (unit.id, facts)
+            and latest.recorded_at.astimezone(local_time).date()
+            == database_time(db).astimezone(local_time).date()
+        ):
+            return {"id": latest.id}  # A second press on the same day adds nothing.
+        if any(substitution):
             # The frame that went back is no longer this customer's.
             db.execute(
                 update(FrameSerial)
                 .where(FrameSerial.unit_id == unit.id, FrameSerial.holds)
                 .values(holds=False)
-            )
-            facts.update(
-                revision=actual.revision,
-                lot=data.substitute_lot,
-                sku=actual.sku,
-                consent_reference=data.consent_reference,
             )
         event = HandoverEvent(
             bike_unit_id=bike.id,
@@ -374,7 +403,16 @@ def append(
         )
         db.add(event)
         db.flush()
-        audit_change(db, actor.id, "order.handover", subject_id=order.id)
+        audit_change(
+            db,
+            actor.id,
+            "order.handover",
+            subject_id=order.id,
+            store_id=store,
+            order_id=order.id,
+            target=line.name,
+            changes={"handover": [data.kind]},
+        )
         return {"id": event.id}
 
 
@@ -388,6 +426,28 @@ def owned_orders(user_id: UUID) -> Select[Order]:
         )
         .order_by(Order.id)
     )
+
+
+def shop_photo(db: Session, line: OrderLine) -> dict[str, Any] | None:
+    """The photo a bike was sold with, else the one that the shop shows now."""
+    product = db.scalars(
+        select(Product).join(Variant).where(Variant.id == line.variant_id)
+    ).one()
+    if line.photos:
+        path: str | None = line.photos[0]["url"]
+    elif photo := db.scalar(photo_query(product.id).limit(1)):
+        path = photo_url(photo.id)
+    else:
+        path = catalogue_poster(product, line.finish)
+    if not path:
+        return None
+    return {
+        "poster_path": path,
+        "angle_paths": [],
+        "glb_path": None,
+        "usdz_path": None,
+        "reference_size": None,
+    }
 
 
 def card(
@@ -427,7 +487,9 @@ def card(
         "revision": revision(db, order, bike, line),
         "received_at": when,
         "active": active,
-        "media": media_view(media) if media and media.photo_reviewed_at else None,
+        "media": media_view(media)
+        if media and media.photo_reviewed_at
+        else shop_photo(db, line),
         "events": [
             dict(
                 id=e.id,
@@ -451,10 +513,67 @@ def cards(db: Session, order: Order, active: bool) -> list[dict[str, Any]]:
         .where(OrderLine.order_id == order.id, OrderLine.size.is_not(None))
         .order_by(OrderLine.id, OrderUnit.ordinal)
     ):
-        when = received(db, order, bike)
+        when = handed(db, order, bike)
         if when and (not active or bike.disposition == "active"):
             result.append(card(db, order, bike, line, when))
     return result
+
+
+class CompletedVisit(BaseModel):
+    id: UUID
+    name_en: str
+    name_vi: str
+    starts_at: datetime
+    customer_name: str | None
+
+
+@router.get("/admin/units/{unit_id}/completed-visits")
+def completed_visits(
+    unit_id: UUID,
+    request: Request,
+    response: Response,
+    db: SessionDep,
+    q: Annotated[str, Query(max_length=320)] = "",
+) -> list[CompletedVisit]:
+    """The visits that `append` takes as evidence for this unit."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        actor = staff_user(request, db)
+        unit = db.get(OrderUnit, unit_id)
+        if unit is None:
+            raise missing()
+        store = handover_store(unit)
+        require_store(actor, store)
+        name = Order.snapshot["contact"]["name"].astext
+        rows = db.execute(
+            select(Booking, name)
+            .join(BookingUnit, BookingUnit.booking_id == Booking.id)
+            .join(Order, Order.id == Booking.order_id)
+            .where(
+                BookingUnit.unit_id == unit_id,
+                Booking.store_id == store,
+                Booking.completed_at.is_not(None),
+            )
+            .order_by(Booking.starts_at.desc(), Booking.id)
+        )
+        visits = [
+            CompletedVisit(
+                id=booking.id,
+                **service_names(db, booking),
+                starts_at=booking.starts_at,
+                customer_name=customer,
+            )
+            for booking, customer in rows
+        ]
+        # One unit has a handful of visits, so they are searched here.
+        return [
+            visit
+            for visit in visits
+            if fold(q.strip())
+            in fold(
+                f"{visit.id} {visit.name_vi} {visit.name_en} {visit.customer_name or ''}"
+            )
+        ]
 
 
 @router.get("/orders/{order_id}/handover")

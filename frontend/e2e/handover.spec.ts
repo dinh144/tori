@@ -42,6 +42,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
     await page.goto("/me/bikes");
     await expect(page.getByText(vi ? "Chưa có xác nhận lắp đặt." : "Installation unconfirmed.")).toBeVisible();
+    await expect(page.getByText(`TORI-GIANT-ESCAPE-DISC-2-3 · #1 · ${vi ? "Cỡ M, Asphalt Green" : "Size M, Asphalt Green"}`, {exact:true})).toBeVisible();
     await page.getByRole("button",{name:vi?"Van":"Valve",exact:true}).press("Enter");
     await expect(page.getByText(vi?/loại van/:/valve type/)).toBeVisible();
     // Before inspection staff see only the specification line, no verdict and no store check.
@@ -75,6 +76,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       return r.fulfill({status:201,json:{id:8}});
     });
     await page.goto("/admin/orders/" + order);
+    await expect(page.getByLabel("Vị trí lắp")).toHaveAccessibleDescription("Đừng ghi tên hay số điện thoại của khách.");
     await page.getByLabel("Vị trí lắp").fill("pedal");
     await page.getByRole("button",{name:"Ghi nhận lắp đặt"}).press("Enter");
     await expect(page.getByRole("region", { name: "Thông báo" }).getByText("Đã lưu thay đổi.")).toBeVisible();
@@ -86,17 +88,29 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.route("**/api/me", r => r.fulfill({json:{email:"staff@example.test",role:"staff"}}));
     await page.route("**/api/admin/orders/" + order, r => r.fulfill({json:{
       id:order, state:"kept", payment_reviews:[], operator_store_id:1, shipments:[], transfers:[], returns:[], pickup:null,
-      units:[{id:bike, sku:"TORI-GIANT-ESCAPE-DISC-2-3", size:"M", name:"Giant Escape Disc 2", last_event_id:7, disposition:"active"},
-        {id:"part-unit", sku:"TORI-WAHOO-RPM-CADENCE-SENSOR-1", size:null,name:"Wahoo RPM Cadence Sensor", disposition:"active"}],
+      units:[{id:bike, sku:"TORI-GIANT-ESCAPE-DISC-2-3", size:"M", name:"Giant Escape Disc 2", last_event_id:7, disposition:"active", can_hand_over:true},
+        {id:"part-unit", sku:"TORI-WAHOO-RPM-CADENCE-SENSOR-1", size:null,name:"Wahoo RPM Cadence Sensor", disposition:"active", can_hand_over:true}],
     }}));
     await page.route("**/api/admin/orders/*/handover", r => {
       expect(r.request().postDataJSON()).toEqual({kind:"loose",bike_unit_id:bike,unit_id:"part-unit",previous:7});
       return r.fulfill({status:201,json:{id:8}});
     });
     await page.goto("/admin/orders/" + order);
+    await expect(page.getByText("TORI-GIANT-ESCAPE-DISC-2-3 · Cỡ M · ")).toBeVisible();
+    for (const [work, field] of [["installed", "Vị trí lắp"], ["replacement", "Mã xác nhận đồng ý"]]) {
+      await page.getByLabel("Thực tế bàn giao").selectOption(work);
+      await expect(page.getByLabel(field)).toHaveAccessibleDescription("Đừng ghi tên hay số điện thoại của khách.");
+    }
     await page.getByLabel("Thực tế bàn giao").selectOption("loose");
     await page.getByRole("button",{name:"Ghi nhận bàn giao"}).press("Enter");
     await expect(page.getByRole("region", { name: "Thông báo" }).getByText("Đã lưu thay đổi.")).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   });
 }
+
+test("a bike without a lot shows no revision and lot line", async ({page}) => {
+  await page.route("**/api/me/bikes", r => r.fulfill({json:[{...card, lot:"unverified"}, {...card, bike_unit_id:order, revision:null, lot:"B12"}]}));
+  await page.route("**/api/me/bikes/*/parts?*", r => r.fulfill({json:[]}));
+  await page.goto("/me/bikes");
+  await expect(page.locator(".buy-panel p").filter({hasText: /Phiên bản|Lô/})).toHaveText(["Lô B12"]);
+});

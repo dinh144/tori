@@ -4,7 +4,7 @@ import argparse
 import os
 import sys
 from collections.abc import Mapping
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, TypeAdapter
@@ -86,7 +86,7 @@ def seed_journal(db: Session) -> int:
             copy[f"description_{locale}"] = description
             copy[f"body_{locale}"] = body.strip()
         product_id = db.scalar(select(Product.id).where(Product.slug == product))
-        cover = photos(db, product_id)[:1] if product_id is not None else []
+        cover = photos(db, {product_id})[:1] if product_id is not None else []
         created = db.scalar(
             insert(JournalPost)
             .values(
@@ -210,7 +210,7 @@ def main() -> None:
     parser.add_argument(
         "--allow-orders",
         action="store_true",
-        help="add missing demonstration data to a database that already has orders",
+        help="add demonstration data to a database that already has orders",
     )
     parser.add_argument(
         "--journal-only",
@@ -227,16 +227,77 @@ def main() -> None:
         action="store_true",
         help="add labelled demo orders, workshop bookings and stock receipts once",
     )
+    parser.add_argument(
+        "--desk-samples",
+        action="store_true",
+        help="after --activity, on a local demo only: open returns, visits and "
+        "made-up fit evidence for the staff desk; needs --local-only",
+    )
+    parser.add_argument(
+        "--local-only",
+        action="store_true",
+        help="with --desk-samples: confirm that this is no public shop",
+    )
+    parser.add_argument(
+        "--until",
+        type=date.fromisoformat,
+        help="with --activity: the day the history ends, YYYY-MM-DD (default today)",
+    )
+    parser.add_argument(
+        "--seed", type=int, default=2026, help="with --activity: the random seed"
+    )
+    parser.add_argument(
+        "--orders",
+        type=int,
+        choices=range(1, 501),
+        metavar="1-500",
+        default=400,
+        help="with --activity: the size of the history in orders",
+    )
     args = parser.parse_args()
-    if args.activity:
-        from tori.demo_activity import seed_activity
+    if args.desk_samples:
+        # A public demo shop looks the same in the database: only a person can tell.
+        if not args.local_only:
+            parser.error("--desk-samples needs --local-only: never on a public shop")
+        from tori.demo_activity import real_rows
+        from tori.demo_desk import seed_desk
 
-        added, stuck, taken, full = seed_activity(database_engine())
+        with Session(database_engine()) as db, db.begin():
+            if found := real_rows(db):
+                raise SystemExit(
+                    f"This database has {found} of real customers, so nothing was "
+                    "changed."
+                )
+            pairs, bikes = seed_desk(db)
+        print(
+            f"Demonstration data only: added {pairs} fit pairs nobody measured, and "
+            f"{bikes} bikes with a workshop visit and an open return."
+        )
+        return
+    if args.activity:
+        from tori.demo_activity import real_rows, seed_activity
+
+        with Session(database_engine()) as db:
+            if not args.allow_orders and (found := real_rows(db)):
+                raise SystemExit(
+                    f"This database has {found} of real customers, so nothing was "
+                    "changed. Use --allow-orders to add the demo activity anyway."
+                )
+        added, stuck, taken, full = seed_activity(
+            database_engine(), args.until, args.seed, args.orders
+        )
         print("Demonstration data only: demo customers, orders and bookings.")
         print(
             f"Added {added['orders']} orders, {added['bookings']} workshop bookings, "
             f"{added['stock_moves']} stock receipts."
         )
+        print(
+            f"Added {added['handovers']} bike handovers, {added['repairs']} repairs "
+            f"({added['repair_payments']} of them paid), "
+            f"{added['warranties']} warranty requests, {added['chats']} support chats, "
+            f"{added['trade_ins']} trade-ins, {added['reviews']} sample reviews."
+        )
+        print(f"Added {added['view_days']} days of simulated product views.")
         if added["resumed"]:
             print(f"Finished {added['resumed']} half-done orders.")
         if added["expired"]:
@@ -246,7 +307,7 @@ def main() -> None:
             )
         if stuck:
             print(
-                "Warning: these demo orders did not reach their planned state: "
+                "Warning: these demo items did not reach their planned state: "
                 + ", ".join(stuck),
                 file=sys.stderr,
             )

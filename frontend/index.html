@@ -8,19 +8,34 @@
     <link rel="icon" sizes="48x48" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Tori</title>
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tori" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <!-- Caddy runs the "share" comments on product pages: the API's tags take the place of these. -->
+    <!--share if placeholder "http.reverse_proxy.header.X-Share" -->
+    <!--share placeholder "http.reverse_proxy.header.X-Share" | b64dec -->
+    <!--share else -->
+    <title>Tori</title>
     <meta property="og:title" content="Tori" />
     <meta property="og:description" content="Tori, cửa hàng xe đạp: xe, đồ đi xe, phụ tùng và xưởng. Đồ án môn học." />
     <meta property="og:url" content="%SITE_ORIGIN%/" />
     <meta property="og:image" content="%SITE_ORIGIN%/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <!--share end -->
     <script src="/theme.js"></script>
+    <!-- What stands on the screen until the application draws over it. The colours are the page and text colours of src/theme.ts. -->
+    <style>
+      .starting { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; font: 1rem/1.55 system-ui, sans-serif; color-scheme: light dark; color: light-dark(#20282d, #f5f8f9); background: light-dark(#f6f8f9, #171c20); }
+      [data-theme="light"] .starting { color-scheme: light; }
+      [data-theme="dark"] .starting { color-scheme: dark; }
+      .starting strong { font-size: 1.75rem; letter-spacing: -.07em; }
+      .starting p { margin: 0; }
+      :root:lang(vi) .starting :lang(en), :root:lang(en) .starting :lang(vi) { display: none; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="starting"><strong>Tori</strong><p lang="vi">Đang tải…</p><p lang="en">Loading…</p></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

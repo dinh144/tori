@@ -20,7 +20,14 @@ from tori.account_mail import (
     mails_per_recipient,
     recipient_allowed,
 )
-from tori.auth import account_failures, half_hour, passwords, session_cookie, token_hash
+from tori.auth import (
+    account_failures,
+    failure_key,
+    half_hour,
+    passwords,
+    session_cookie,
+    token_hash,
+)
 from tori.db import database_engine
 from tori.main import app
 from tori.models import LoginLimit, MailProof, MailProofToken, OutboxJob, User
@@ -397,8 +404,9 @@ def test_stored_ideographic_stops_become_dots_without_merging_accounts(
         assert [proof.email for proof in proofs] == [*wanted, f"{mark}new@a.b.test"]
 
 
+@pytest.mark.parametrize("queued", ["before the migration", "during the deploy"])
 def test_links_and_accounts_from_before_the_dots_still_sign_in(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, queued: str
 ) -> None:
     origin = "https://tori.test"
     monkeypatch.setenv("APP_ORIGIN", origin)
@@ -412,6 +420,17 @@ def test_links_and_accounts_from_before_the_dots_still_sign_in(
         member = User(email=old["reset"], password_hash=passwords.hash("old-password"))
         db.add(member)
         db.flush()
+        if queued == "during the deploy":
+            # The older release still writes its spelling once the accounts have dots.
+            dot_stored_addresses(db)
+        # A reset ends the lock on the spelling the sign-in looks up.
+        db.add(
+            LoginLimit(
+                client=failure_key(old["reset"].replace("\u3002", ".")),
+                window_start=half_hour(),
+                attempts=account_failures,
+            )
+        )
         for name, email in old.items():
             proof = MailProof(
                 purpose=name,
@@ -424,7 +443,8 @@ def test_links_and_accounts_from_before_the_dots_still_sign_in(
             db.add(
                 MailProofToken(token_hash=token_hash(tokens[name]), proof_id=proof.id)
             )
-        dot_stored_addresses(db)
+        if queued == "before the migration":
+            dot_stored_addresses(db)
     for name, email in old.items():
         with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as client:
             for path, data in (

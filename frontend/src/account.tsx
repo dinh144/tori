@@ -1,15 +1,43 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useCart } from "./cart";
 import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
+import { StockAlertConfirm, StockAlertList } from "./stock-alert";
+import { AccountAddresses } from "./account-addresses";
+import { clearRecentlyViewed } from "./recently-viewed";
 import { AccountSecurity } from "./account-security";
-import type { Locale } from "./api";
+import { orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import { Switch } from "./components/ui/switch";
+import { useOffers, type OffersState } from "./point-offers";
 import { RewardWallet } from "./rewards";
+import { refundStatus } from "./refund-status";
+import { request, useAdminData } from "./staff-request";
+import { TradeIns } from "./trade-in";
 import { Loading, Nothing, WaitButton } from "./states";
+import { day } from "./warranty";
 import "./account.css";
+
+/** The day, the first item and the number of items; the code alone where an old order has none of them. */
+function orderName(order: AccountOrder, locale: Locale) {
+  const count = order.item_count ?? 0;
+  return [
+    order.placed_at && day(order.placed_at, locale),
+    locale === "vi" ? order.name_vi : order.name_en,
+    count > 0 && (locale === "vi" ? `${count} sản phẩm` : `${count} ${count === 1 ? "item" : "items"}`),
+  ].filter(Boolean).join(" · ") || orderCode(order.order_id);
+}
+
+/** What is paid; the state of the order already says it while a payment is awaited or checked. */
+const paidStates: Record<string, Record<Locale, string>> = {
+  unpaid: { en: "Not paid", vi: "Chưa trả" }, deposit_paid: { en: "Deposit paid", vi: "Đã đặt cọc" }, paid: { en: "Paid", vi: "Đã trả" },
+  partly_refunded: { en: "Partly refunded", vi: "Đã hoàn một phần" }, refunded: { en: "Refunded", vi: "Đã hoàn tiền" },
+};
+const paidState = (order: AccountOrder, locale: Locale) => order.payment_status === "unpaid" && (order.state !== "kept" || order.cancelled) ? undefined
+  : order.payment_status === "refund_due" || order.cancelled && (order.payment_status === "paid" || order.payment_status === "deposit_paid") ? refundStatus("due", locale)
+  : paidStates[order.payment_status ?? ""]?.[locale];
 
 export type AccountMode = "login" | "signup" | "verify" | "forgot" | "reset" | "order-access" | "claim";
 
@@ -17,13 +45,15 @@ const labels = {
   en: {
     account: "Your account", login: "Sign in", signup: "Create an account", verify: "Verify your email", forgot: "Forgot your password?",
     reset: "Set a new password", "order-access": "Find a guest order", claim: "Claim a guest order", email: "Email address", password: "Password",
-    newPassword: "New password", order: "Order ID", send: "Send email", open: "Open order", confirm: "Claim this order", next: "Continue",
+    newPassword: "New password", order: "Order ID", fullOrder: "Full order ID", send: "Send email", open: "Open order", confirm: "Claim this order", next: "Continue",
     requested: "If these details match, a link will arrive by email. Open it in your browser to continue.",
     changed: "Password saved. You can now sign in.", error: "Could not complete this request. Check your details or request a new link.",
+    wrongLogin: "The email address or password is not right. Try again, or choose “Forgot your password?” below.", failedLogin: "Could not sign you in. Try again in a few minutes.", tooMany: "Could not complete this request. Try again in a few minutes.",
     missing: "Open the link from your email to continue.", clear: "Remove guest access from this browser", cleared: "Guest access removed.",
+    claimFirst: "Sign in first. Then enter the email address and the ID of the order. A link to confirm arrives at that address.",
     claimHelp: "Sign in to the account that requested this link before you confirm.", logout: "Sign out",
-    logoutHelp: "When you sign out, this browser forgets the orders, visits and cart made without an account, and a visit booked without an account cannot be opened online again.",
-    orders: "Your orders", none: "You have no orders yet.", pending: "Payment pending", checking: "Checking payment", kept: "Confirmed", closed: "Closed",
+    logoutHelp: "When you sign out, or when your sign-in ends after 7 days, this browser forgets the orders, visits and cart made without an account, and a visit booked without an account cannot be opened online again. You can reopen an order with its full order ID and your email. For a visit, ask the store.",
+    orders: "Your orders", none: "You have no orders yet.", pending: "Payment pending", checking: "Checking payment", kept: "Confirmed", closed: "Closed", cancelled: "Cancelled",
     socialHeading: "Or continue with", continueGoogle: "Continue with Google", continueFacebook: "Continue with Facebook",
     socialCheckTitle: "Check your email to continue",
     socialCheckBody: "We sent a link to your inbox. Open it in this browser to finish creating your account, or use your usual sign-in if this email already has an account.",
@@ -37,13 +67,15 @@ const labels = {
   vi: {
     account: "Tài khoản của bạn", login: "Đăng nhập", signup: "Tạo tài khoản", verify: "Xác minh email", forgot: "Quên mật khẩu?",
     reset: "Đặt mật khẩu mới", "order-access": "Tìm đơn hàng mua không cần tài khoản", claim: "Thêm đơn hàng vào tài khoản", email: "Địa chỉ email", password: "Mật khẩu",
-    newPassword: "Mật khẩu mới", order: "Mã đơn hàng", send: "Gửi email", open: "Mở đơn hàng", confirm: "Thêm đơn hàng này", next: "Tiếp tục",
+    newPassword: "Mật khẩu mới", order: "Mã đơn hàng", fullOrder: "Mã đơn hàng đầy đủ", send: "Gửi email", open: "Mở đơn hàng", confirm: "Thêm đơn hàng này", next: "Tiếp tục",
     requested: "Nếu thông tin khớp, bạn sẽ nhận được liên kết qua email. Hãy mở liên kết trong trình duyệt để tiếp tục.",
     changed: "Đã lưu mật khẩu. Bạn có thể đăng nhập ngay.", error: "Không thể hoàn tất yêu cầu. Hãy kiểm tra thông tin hoặc yêu cầu liên kết mới.",
+    wrongLogin: "Email hoặc mật khẩu chưa đúng. Hãy thử lại, hoặc chọn “Quên mật khẩu?” bên dưới.", failedLogin: "Chưa đăng nhập được. Hãy thử lại sau ít phút.", tooMany: "Chưa thực hiện được yêu cầu. Hãy thử lại sau ít phút.",
     missing: "Hãy mở liên kết trong email để tiếp tục.", clear: "Xóa quyền xem đơn hàng trên trình duyệt này", cleared: "Đã xóa quyền xem đơn hàng.",
+    claimFirst: "Hãy đăng nhập trước. Sau đó nhập email và mã của đơn hàng. Liên kết xác nhận sẽ được gửi đến email đó.",
     claimHelp: "Hãy đăng nhập vào tài khoản đã yêu cầu liên kết này trước khi xác nhận.", logout: "Đăng xuất",
-    logoutHelp: "Khi bạn đăng xuất, trình duyệt này sẽ quên đơn hàng, lịch hẹn và giỏ hàng tạo khi chưa đăng nhập, và lịch hẹn đặt không cần tài khoản sẽ không mở lại được trên web.",
-    orders: "Đơn hàng của bạn", none: "Bạn chưa có đơn hàng nào.", pending: "Chờ thanh toán", checking: "Đang kiểm tra thanh toán", kept: "Đã xác nhận", closed: "Đã đóng",
+    logoutHelp: "Khi bạn đăng xuất hoặc khi phiên đăng nhập hết hạn sau 7 ngày, trình duyệt này sẽ quên đơn hàng, lịch hẹn và giỏ hàng tạo khi chưa đăng nhập, và lịch hẹn đặt không cần tài khoản sẽ không mở lại được trên web. Đơn hàng mở lại được bằng mã đơn hàng đầy đủ và email đã đặt. Về lịch hẹn, bạn hãy liên hệ cửa hàng.",
+    orders: "Đơn hàng của bạn", none: "Bạn chưa có đơn hàng nào.", pending: "Chờ thanh toán", checking: "Đang kiểm tra thanh toán", kept: "Đã xác nhận", closed: "Đã đóng", cancelled: "Đã hủy",
     socialHeading: "Hoặc tiếp tục bằng", continueGoogle: "Tiếp tục với Google", continueFacebook: "Tiếp tục với Facebook",
     socialCheckTitle: "Kiểm tra email để tiếp tục",
     socialCheckBody: "Chúng tôi đã gửi liên kết tới hộp thư của bạn. Hãy mở liên kết trong trình duyệt này để hoàn tất tạo tài khoản, hoặc đăng nhập bằng cách thông thường nếu email đã có tài khoản.",
@@ -81,7 +113,7 @@ const oauthErrors: Record<Locale, Record<string, string>> = {
 
 const modes = ["login", "signup", "verify", "forgot", "reset", "order-access", "claim"] as const;
 type OrderReference = { order_id: string };
-type AccountOrder = OrderReference & { state: "pending" | "checking" | "kept" | "closed"; currency: "VND" | "USD"; total_minor: number };
+type AccountOrder = OrderReference & { state: "pending" | "checking" | "kept" | "closed"; cancelled?: boolean; payment_status?: string; has_bike?: boolean; placed_at?: string | null; name_en?: string | null; name_vi?: string | null; item_count?: number; currency: "VND" | "USD"; total_minor: number };
 
 async function api<T>(path: string, body?: Record<string, FormDataEntryValue | string>, method = body ? "POST" : "GET"): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -93,6 +125,49 @@ async function api<T>(path: string, body?: Record<string, FormDataEntryValue | s
   return (response.status === 204 || response.status === 202 ? undefined : await response.json()) as T;
 }
 
+/** After sign-up: where the email went. It reads the same for an address that already has an account, so nobody learns who has one. */
+function SignupSent({ locale, email, change }: { locale: Locale; email: string; change: () => void }) {
+  const vi = locale === "vi";
+  const [sent, setSent] = useState(1);
+  const [early, setEarly] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const status = useRef<HTMLParagraphElement>(null);
+
+  // The button that was pressed is gone or locked by now.
+  useEffect(() => { status.current?.focus(); }, []);
+  useEffect(() => {
+    if (!early) return;
+    const timer = window.setTimeout(() => setEarly(false), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [early]);
+
+  async function again() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await api("/auth/email/signup", { email });
+      setSent(sent + 1);
+    } catch {
+      setFailed(true);
+    } finally {
+      setEarly(true);
+      setBusy(false);
+      status.current?.focus();
+    }
+  }
+
+  return <>
+    <p role="status" ref={status} tabIndex={-1} className="notice [overflow-wrap:anywhere]" data-tone="info">{sent > 1 && (vi ? "Đã yêu cầu gửi lại. " : "Requested again. ")}{vi ? "Nếu địa chỉ này chưa có tài khoản, một liên kết sẽ được gửi đến " : "If this address has no account yet, a link will arrive at "}<strong>{email}</strong>{vi ? ". Hãy mở liên kết để đặt mật khẩu. Nếu đã có tài khoản, hãy đăng nhập hoặc đặt lại mật khẩu." : ". Open it to set your password. If it already has one, sign in or reset the password."}</p>
+    <p>{vi ? "Chưa thấy email? Hãy xem cả thư rác và kiểm tra địa chỉ ở trên." : "No email yet? Look in your spam folder too, and check the address above."}</p>
+    {failed && <p role="alert">{labels[locale].tooMany}</p>}
+    {/* The server sends one inbox three emails in half an hour. */}
+    {sent < 3 ? <WaitButton type="button" busy={busy} disabled={early} onClick={() => void again()}>{early ? vi ? "Gửi lại được sau 30 giây" : "Send again in 30 seconds" : vi ? "Gửi lại email" : "Send the email again"}</WaitButton>
+      : <p>{vi ? "Nếu vẫn chưa thấy, hãy thử lại sau 30 phút." : "If it still does not arrive, try again in 30 minutes."}</p>}
+    <Button variant="outline" onClick={change}>{vi ? "Dùng địa chỉ khác" : "Use another address"}</Button>
+  </>;
+}
+
 function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   const { invalidate } = useCart();
   const { forget } = useChat();
@@ -101,8 +176,10 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   const location = useLocation();
   const [token, setToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token"));
   const [notice, setNotice] = useState<"requested" | "changed" | "cleared" | null>(null);
+  const [sentTo, setSentTo] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"error" | "tooMany" | "wrongLogin" | "failedLogin" | null>(null);
+  const [providers, setProviders] = useState<string[]>([]);
   const passwordProof = mode === "verify" || mode === "reset";
   const email = mode === "login" || mode === "signup" || mode === "forgot" || (!token && (mode === "order-access" || mode === "claim"));
   const order = !token && (mode === "order-access" || mode === "claim");
@@ -119,12 +196,19 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
       window.history.replaceState(window.history.state, "", location.pathname);
       setToken(nextToken);
       setNotice(null);
-      setFailed(false);
+      setFailed(null);
     }
     readMailLink();
     window.addEventListener("hashchange", readMailLink);
     return () => window.removeEventListener("hashchange", readMailLink);
   }, [location.pathname]);
+
+  useEffect(() => {
+    // Without an answer the page keeps the password form only: a button that cannot work helps nobody.
+    if (mode === "login") api<string[]>("/auth/providers").then(setProviders).catch(() => setProviders([]));
+  }, [mode]);
+
+  const refused = (status: unknown) => status === 429 || status === 503 ? "tooMany" : "error";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -132,13 +216,16 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     const body = Object.fromEntries(new FormData(event.currentTarget));
     if (token) body.token = token;
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       if (mode === "login") {
         await api("/auth/login", body);
         forget(false); // The tab may still show the talk of somebody before them.
         invalidate();
-        navigate(location.state?.next === "/account/security" ? "/account/security" : "/account", { replace: true });
+        const { next, ...rest } = location.state ?? {};
+        // The way back to the staff chat keeps what the visitor wanted to send.
+        if (next === "/support") navigate(next, { replace: true, state: rest });
+        else navigate(next === "/account/security" || next === "/checkout" ? next : "/account", { replace: true });
       } else if (mode === "reset") {
         await api("/auth/email/reset", body);
         forget(false);
@@ -149,10 +236,12 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
         navigate(`/orders/${result.order_id}`, { replace: true });
       } else {
         await api(mode === "claim" ? "/order-claims/request" : mode === "order-access" ? "/order-access" : `/auth/email/${mode}`, body);
-        setNotice(passwordProof ? "changed" : "requested");
+        if (mode === "signup") setSentTo(String(body.email));
+        else setNotice(passwordProof ? "changed" : "requested");
       }
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      // The same words for an unknown address and a wrong password.
+      setFailed(mode !== "login" ? refused(error) : error === 401 ? "wrongLogin" : "failedLogin");
     } finally {
       setBusy(false);
     }
@@ -160,12 +249,12 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
 
   async function revoke() {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       await api("/order-access", undefined, "DELETE");
       setNotice("cleared");
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailed(refused(error));
     } finally {
       setBusy(false);
     }
@@ -174,34 +263,129 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   return <section className="account-panel" aria-labelledby="account-title">
     <h1 id="account-title">{copy[mode]}</h1>
     {mode === "login" && location.state?.reason === "recent_sign_in_required" && <p role="status">{locale === "vi" ? "Để tải dữ liệu hoặc xóa tài khoản, bạn cần đăng nhập lại bằng mật khẩu. Sau đó bạn sẽ quay về trang bảo mật. Nếu bạn đăng nhập bằng Google hoặc Facebook, hãy đặt mật khẩu ở trang bảo mật trước." : "To download your data or delete your account, sign in again with your password. You will then return to the security page. If you sign in with Google or Facebook, set a password on the security page first."}</p>}
-    {mode === "claim" && <p>{copy.claimHelp} <Link target="_blank" rel="noreferrer" to="/account/login">{copy.login}</Link></p>}
+    {mode === "claim" && <p>{token ? copy.claimHelp : copy.claimFirst} <Link target="_blank" rel="noreferrer" to="/account/login">{copy.login}</Link></p>}
     {notice && <p role="status" className="notice" data-tone={notice === "requested" ? "info" : "success"}>{copy[notice]}</p>}
-    {(failed || oauthErrorMessage) && <p role="alert">{failed ? copy.error : oauthErrorMessage}</p>}
+    {(failed || oauthErrorMessage) && <p role="alert">{failed ? copy[failed] : oauthErrorMessage}</p>}
     {missing && <p className="notice" data-tone="info">{copy.missing}</p>}
-    {!missing && notice !== "changed" && notice !== "requested" && <form onSubmit={submit}>
-      {email && <label>{copy.email}<Input type="email" name="email" autoComplete="email" maxLength={254} required /></label>}
-      {order && <label>{copy.order}<Input name="order_id" maxLength={36} required /></label>}
+    {sentTo && <SignupSent locale={locale} email={sentTo} change={() => setSentTo("")} />}
+    {!missing && !sentTo && notice !== "changed" && notice !== "requested" && <form onSubmit={submit}>
+      {email && <label>{copy.email}<Input type="email" name="email" autoFocus={sentTo === ""} autoComplete="email" maxLength={254} required /></label>}
+      {order && <label>{copy.fullOrder}<Input name="order_id" maxLength={36} required /></label>}
+      {passwordProof && <p id="password-rule">{locale === "vi" ? "Mật khẩu cần ít nhất 12 ký tự." : "The password needs at least 12 characters."}</p>}
       {(passwordProof || mode === "login") && <label>{copy[passwordProof ? "newPassword" : "password"]}
-        <Input type="password" name="password" autoComplete={passwordProof ? "new-password" : "current-password"} required minLength={passwordProof ? 12 : 1} maxLength={256} />
+        <Input type="password" name="password" autoComplete={passwordProof ? "new-password" : "current-password"} aria-describedby={passwordProof ? "password-rule" : undefined} required minLength={passwordProof ? 12 : 1} maxLength={256} />
       </label>}
       <WaitButton type="submit" busy={busy}>{token && mode === "claim" ? copy.confirm : token && mode === "order-access" ? copy.open : mode === "login" ? copy.login : passwordProof ? copy.next : copy.send}</WaitButton>
     </form>}
-    {mode === "login" && <div className="social-login">
+    {mode === "login" && providers.length > 0 && <div className="social-login">
       <p className="social-login-heading">{copy.socialHeading}</p>
-      <a className="button social-button" href="/api/auth/google/start">
+      {providers.includes("google") && <a className="button social-button" href={`/api/auth/google/start${location.state?.next === "/checkout" ? "?next=checkout" : ""}`}>
         <img className="social-logo social-logo-google" src="/google-g.svg" alt="" width={20} height={20} />
         <span>{copy.continueGoogle}</span>
-      </a>
-      <a className="button social-button" href="/api/auth/facebook/start">
+      </a>}
+      {providers.includes("facebook") && <a className="button social-button" href={`/api/auth/facebook/start${location.state?.next === "/checkout" ? "?next=checkout" : ""}`}>
         <img className="social-logo" src="/facebook-f.svg" alt="" width={20} height={20} />
         <span>{copy.continueFacebook}</span>
-      </a>
+      </a>}
     </div>}
     {mode === "order-access" && !token && <WaitButton type="button" variant="outline" busy={busy} onClick={() => void revoke()}>{copy.clear}</WaitButton>}
     <nav aria-label={copy.account}>
       {(["login", "signup", "forgot", "order-access"] as const).filter((item) => item !== mode).map((item) => <Link key={item} to={`/account/${item}`}>{copy[item]}</Link>)}
     </nav>
   </section>;
+}
+
+function PersonalSwitches({ offers: { offers, busy: offersBusy, failed: offersFailed, choose: chooseOffers }, locale }: { offers: OffersState; locale: Locale }) {
+  const vi = locale === "vi";
+  const { data, error, setData } = useAdminData<{ on: boolean }>("/me/home");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function choose(on: boolean) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await request("/me/home", { method: "PUT", body: JSON.stringify({ on }) });
+      setData({ on });
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  // Not a word about offers while the shop runs none, unless there is a choice to take back.
+  const offersShown = !offers || offers.enabled || offers.available;
+  return <section aria-labelledby="personal-title">
+    <h2 id="personal-title">{offersShown ? vi ? "Gợi ý và ưu đãi" : "Suggestions and offers" : vi ? "Gợi ý" : "Suggestions"}</h2>
+    <p>{vi ? "Phần này tắt cho đến khi bạn bật. Khi bật, trang chủ dùng đơn hàng và xe của bạn để gợi ý đồ hợp xe và nhắc lịch bảo dưỡng, trang “Xe của tôi” ước tính ngày bảo dưỡng tới, và giỏ hàng dùng xe của bạn để gợi ý đồ lắp vừa. Chỉ bạn thấy phần này." : "This is off until you turn it on. Then the home page uses your orders and bikes to suggest gear that fits and to remind you of a service, “My bikes” estimates the next service date, and the cart uses your bikes to suggest items that fit them. Only you see it."}</p>
+    {/* Until the answer is there the switch is hidden, not shown as off. */}
+    <label className="account-switch"><span className={data ? "contents" : "invisible"}><Switch checked={!!data?.on} loading={busy} onCheckedChange={(on) => void choose(on)} /></span> {vi ? "Dùng đơn hàng và xe của tôi để gợi ý" : "Use my orders and bikes for suggestions"}</label>
+    {offersShown && <div className={`grid w-full gap-4 ${offers ? "" : "invisible"}`}>
+    <p>{vi ? "Ưu đãi điểm cũng tắt cho đến khi bạn bật. Ưu đãi dựa vào ngày bạn đặt đơn, nhận xe và đưa xe vào xưởng. Mỗi lúc có nhiều nhất một ưu đãi, ở phần Điểm thưởng bên dưới." : "Point offers are also off until you turn them on. They go by the dates of your orders, of receiving your bike and of your workshop visits. There is at most one at a time, under Reward points below."}</p>
+    <label className="account-switch"><span className={offers ? "contents" : "invisible"}><Switch checked={!!offers?.enabled} loading={offersBusy} onCheckedChange={(on) => void chooseOffers(on)} /></span> {vi ? "Cho tôi xem ưu đãi điểm cá nhân" : "Show me personal point offers"}</label>
+    </div>}
+    {(failed || error || offersFailed) && <p role="alert">{vi ? "Không thể đọc hoặc lưu lựa chọn này. Hãy thử lại." : "Could not read or save this choice. Try again."}</p>}
+  </section>;
+}
+
+type AccountTestRide = {
+  id: string;
+  store_name_en: string;
+  store_name_vi: string;
+  starts_at: string;
+  ends_at: string;
+  state: string;
+  visit?: Record<string, string> | null;
+};
+
+const rideStates: Record<string, [string, string]> = {
+  booked: ["Booked", "Đã đặt"],
+  checked_in: ["Checked in", "Đã tiếp nhận"],
+  completed: ["Completed", "Đã hoàn tất"],
+  cancelled_by_customer: ["Cancelled", "Đã hủy"],
+  cancelled_by_shop: ["Cancelled by shop", "Xưởng đã hủy"],
+  no_show: ["Missed", "Vắng mặt"],
+  corrected: ["Corrected", "Đã điều chỉnh"],
+};
+
+function rideClock(locale: Locale) {
+  return new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function AccountTestRides({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [rides, setRides] = useState<AccountTestRide[]>();
+  useEffect(() => {
+    let active = true;
+    void api<AccountTestRide[]>("/me/test-rides").then(
+      (data) => { if (active) setRides(data); },
+      () => { if (active) setRides([]); },
+    );
+    return () => { active = false; };
+  }, []);
+  if (!rides?.length) return null;
+  const format = rideClock(locale);
+  return <>
+    <h2>{vi ? "Lịch thử xe của bạn" : "Your test rides"}</h2>
+    <ul className="account-orders">
+      {rides.map((ride) => {
+        const visit = ride.visit;
+        const bike = visit
+          ? [vi ? visit.name_vi || visit.name : visit.name_en || visit.name, visit.size && (vi ? `cỡ ${visit.size}` : `size ${visit.size}`), visit.finish].filter(Boolean).join(" · ")
+          : (vi ? "Thử xe" : "Test ride");
+        const state = rideStates[ride.state];
+        return <li key={ride.id}>
+          <Link to={`/workshop/bookings/${ride.id}`}>{bike}</Link>
+          <span>{vi ? ride.store_name_vi : ride.store_name_en} · {format.formatRange(new Date(ride.starts_at), new Date(ride.ends_at))}</span>
+          <span>{state ? state[vi ? 1 : 0] : ride.state}</span>
+        </li>;
+      })}
+    </ul>
+    <Link to="/test-ride">{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Link>
+  </>;
 }
 
 function AccountHome({ locale }: { locale: Locale }) {
@@ -212,6 +396,7 @@ function AccountHome({ locale }: { locale: Locale }) {
   const [profile, setProfile] = useState<{ email: string; role: string }>();
   const [orders, setOrders] = useState<AccountOrder[]>();
   const [failed, setFailed] = useState(false);
+  const offers = useOffers(profile?.role === "customer");
 
   useEffect(() => {
     let active = true;
@@ -225,6 +410,7 @@ function AccountHome({ locale }: { locale: Locale }) {
     }).catch((error: unknown) => {
       if (!active) return;
       if (error === 401) {
+        clearRecentlyViewed();
         forget(false);
         navigate("/account/login", { replace: true });
       }
@@ -237,6 +423,7 @@ function AccountHome({ locale }: { locale: Locale }) {
     try {
       await api("/logout", undefined, "POST");
       clearDraft();
+      clearRecentlyViewed();
       invalidate();
       forget(false); // Answers can hold their orders. The server has deleted its part.
       navigate("/account/login", { replace: true });
@@ -249,15 +436,17 @@ function AccountHome({ locale }: { locale: Locale }) {
     <h1 id="account-title">{copy.account}</h1>
     {failed ? <p role="alert">{copy.error}</p> : (!profile || profile.role === "customer" && !orders) && <Loading locale={locale} />}
     {profile && <><p>{profile.email}</p><p>{copy.logoutHelp}</p><Button variant="outline" onClick={() => void logout()}>{copy.logout}</Button></>}
+    {profile && profile.role === "customer" && <Link to="/account/addresses">{locale === "vi" ? "Sổ địa chỉ" : "Address book"}</Link>}
     {profile && <Link to="/account/security">{locale === "vi" ? "Bảo mật và dữ liệu" : "Security and data"}</Link>}
     <Link to="/me/bikes">{locale === "vi" ? "Xe của tôi" : "My bikes"}</Link>
-    {orders && <><h2>{copy.orders}</h2>{orders.length ? <ul className="account-orders">
+    {orders && <><PersonalSwitches offers={offers} locale={locale} /><h2>{copy.orders}</h2>{orders.length ? <ul className="account-orders">
       {orders.map((order) => <li key={order.order_id}>
-        <Link to={`/orders/${order.order_id}`}>{order.order_id}</Link>
-        {order.state === "kept" && <Link to={`/orders/${order.order_id}/handover`}>{locale === "vi" ? "Phiếu bàn giao" : "Handover Card"}</Link>}
-        <span>{copy[order.state]} · {new Intl.NumberFormat(locale, { style: "currency", currency: order.currency }).format(order.total_minor / (order.currency === "USD" ? 100 : 1))}</span>
+        <Link to={`/orders/${order.order_id}`}>{orderName(order, locale)}</Link>
+        {order.state === "kept" && !order.cancelled && order.has_bike !== false && <span><Link to={`/orders/${order.order_id}/handover`}>{locale === "vi" ? "Phiếu bàn giao" : "Handover Card"}</Link></span>}
+        <span>{copy[order.cancelled ? "cancelled" : order.state]} · {new Intl.NumberFormat(locale, { style: "currency", currency: order.currency }).format(order.total_minor / (order.currency === "USD" ? 100 : 1))}{paidState(order, locale) && ` · ${paidState(order, locale)}`}</span>
+        {orderName(order, locale) !== orderCode(order.order_id) && <span>{copy.order}: {orderCode(order.order_id)}</span>}
       </li>)}
-    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><RewardWallet locale={locale} /></>}
+    </ul> : <Nothing next={<Link to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>}>{copy.none}</Nothing>}<Link to="/account/claim">{copy.claim}</Link><AccountTestRides locale={locale} /><StockAlertList locale={locale} /><RewardWallet offers={offers.offers} locale={locale} /><TradeIns locale={locale} /></>}
   </section>;
 }
 
@@ -309,10 +498,15 @@ function SocialConfirmation({ locale }: { locale: Locale }) {
   </section>;
 }
 
+const StaffInvite = lazy(() => import("./staff-invite"));
+
 export function Account({ locale }: { locale: Locale }) {
   const location = useLocation();
   if (location.pathname === "/account/social-check") return <SocialCheck locale={locale} />;
   if (location.pathname === "/account/social-confirm") return <SocialConfirmation key={location.key} locale={locale} />;
+  if (location.pathname === "/account/stock-alert") return <StockAlertConfirm key={location.key} locale={locale} />;
+  if (location.pathname === "/account/staff-invite") return <Suspense fallback={<Loading locale={locale} />}><StaffInvite key={location.key} locale={locale} /></Suspense>;
+  if (location.pathname === "/account/addresses") return <AccountAddresses locale={locale} />;
   if (location.pathname === "/account/security") return <AccountSecurity locale={locale} />;
   const mode = modes.find((entry) => location.pathname === `/account/${entry}`);
   return mode ? <AccountForm key={location.key} locale={locale} mode={mode} /> : <AccountHome locale={locale} />;

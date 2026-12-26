@@ -47,6 +47,13 @@ def database_time(db: Session) -> datetime:
     return now
 
 
+def day_end(now: datetime) -> datetime:
+    """The window of a daily limit: named by its end, because `rate_limit` deletes
+    windows that started half an hour ago."""
+    tomorrow = now.astimezone(local_time).date() + timedelta(days=1)
+    return datetime.combine(tomorrow, time.min, local_time)
+
+
 def return_cutoff(received: datetime) -> datetime:
     """When a buyer can no longer return goods because they changed their mind."""
     local_day = received.astimezone(local_time).date()
@@ -66,6 +73,14 @@ def latest_rate(db: Session, today: date) -> ExchangeRate | None:
         )
         .limit(1)
     )
+
+
+def charge_rate(db: Session, today: date) -> ExchangeRate | None:
+    """The latest rate, or none after 3 missed days of refresh_daily: nobody pays by it."""
+    rate = latest_rate(db, today)
+    if rate is None or rate.effective_on < today - timedelta(days=3):
+        return None
+    return rate
 
 
 def refresh_rate(engine: Engine, adapter: RateProvider) -> bool:

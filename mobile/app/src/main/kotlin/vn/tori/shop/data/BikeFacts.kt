@@ -16,7 +16,6 @@ import vn.tori.shop.data.api.load
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
-import java.time.OffsetDateTime
 import java.util.Locale
 
 private class Part(val vi: String, val en: String, vararg names: String) {
@@ -43,6 +42,31 @@ fun mainParts(specs: JsonObject, vi: Boolean): List<Pair<String, String>> = part
     }?.let { (if (vi) part.vi else part.en) to it }
 }
 
+private class GearSpec(val key: String, val vi: String, val en: String, val unit: String? = null)
+
+private val gearSpecs = listOf(
+    GearSpec("vents", "Lỗ thông gió", "Vents"),
+    GearSpec("shell", "Vỏ", "Shell"),
+    GearSpec("adjustment", "Chỉnh cỡ", "Adjustment"),
+    GearSpec("material", "Chất liệu", "Material"),
+    GearSpec("capacity_ml", "Dung tích", "Capacity", "ml"),
+    GearSpec("capacity_l", "Dung tích", "Capacity", "l"),
+    GearSpec("quantity", "Số lượng", "Quantity"),
+    GearSpec("functions", "Chức năng", "Functions"),
+    GearSpec("display", "Màn hình", "Display"),
+    GearSpec("storage_gb", "Bộ nhớ", "Storage", "GB"),
+    GearSpec("battery_life_hours_max", "Pin dùng tối đa", "Battery life up to", "h"),
+    GearSpec("battery", "Pin", "Battery"),
+    GearSpec("connectivity", "Kết nối", "Connection"),
+)
+
+/** What buyers of gear look at first; the other names are the shop's own and mean little to them. */
+fun gearFacts(specs: JsonObject, vi: Boolean): List<Pair<String, String>> = gearSpecs.mapNotNull { spec ->
+    specs[spec.key]?.let { specValue(it, vi) }?.let { value ->
+        (if (vi) spec.vi else spec.en) to if (spec.unit == null) value else "$value ${spec.unit}"
+    }
+}
+
 /** Everything the maker lists, under the maker's own names. */
 fun allSpecs(specs: JsonObject, vi: Boolean): List<Pair<String, String>> =
     specs.mapNotNull { (key, value) -> specValue(value, vi)?.let { key to it } }
@@ -65,9 +89,9 @@ data class Nearby(val stores: List<StoreStock>, val leadDays: Int?) {
 }
 
 /** Stock and pickup times per store, and how soon a delivery is ready. Fails only when the stores are unknown. */
-suspend fun nearby(api: ToriApi, sku: String, now: Instant = Instant.now()): Nearby = coroutineScope {
+suspend fun nearby(api: ToriApi, sku: String, now: Instant = Instant.now(), bike: Boolean = true): Nearby = coroutineScope {
     // The shop needs a day to build up a bike, as checkout does.
-    val ready = now + Duration.ofDays(1)
+    val ready = if (bike) now + Duration.ofDays(1) else now
     val zones = async { load { api.zones() }.data }
     val stores = api.stores().map { store ->
         async {
@@ -77,7 +101,7 @@ suspend fun nearby(api: ToriApi, sku: String, now: Instant = Instant.now()): Nea
                 store,
                 count = stock?.let { it.entries.find { entry -> entry.sku == sku }?.available ?: 0 },
                 slot = slots.await().orEmpty().filter { it.available > 0 }
-                    .map { OffsetDateTime.parse(it.startsAt).toInstant() }.filter { it >= ready }.minOrNull(),
+                    .mapNotNull { instantOf(it.startsAt) }.filter { it >= ready }.minOrNull(),
             )
         }
     }.awaitAll()

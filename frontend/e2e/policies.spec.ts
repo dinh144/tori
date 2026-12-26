@@ -43,7 +43,7 @@ for (const locale of ["vi", "en"] as const) {
       await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
       await page.goto(policy.path);
       await expect(page.getByRole("heading", { level: 1, name: policy.heading[locale], exact: true })).toBeVisible();
-      if (policy.path === "/privacy") await expect(page.getByRole("heading", { level: 2 })).toHaveCount(4);
+      if (policy.path === "/privacy") await expect(page.getByRole("heading", { level: 2 })).toHaveCount(5);
       const article = page.locator("article.privacy-page");
       for (const phrase of policy.checks[locale]) {
         await expect(article).toContainText(phrase);
@@ -87,3 +87,13 @@ for (const locale of ["vi", "en"] as const) {
     await expect(page.getByRole("heading", { level: 1, name: policyPages[0].heading[locale], exact: true })).toBeVisible();
   });
 }
+
+for (const [locale, service, tradeIn] of [["vi", "Xem đơn hàng của bạn", "Gửi xe cũ"], ["en", "See your orders", "Trade in a bike"]] as const) test(`the workshop and bike pages tell of the first-year service and the trade-in (${locale})`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  for (const path of ["/workshop", "/bikes/brompton-c-line-4-speed"]) {
+    await page.goto(path);
+    const main = page.getByRole("main");
+    await expect(main.getByRole("link", { name: service }), path).toHaveAttribute("href", "/account");
+    await expect(main.getByRole("link", { name: tradeIn }), path).toHaveAttribute("href", "/account/trade-in");
+  }
+});

@@ -1,15 +1,20 @@
 import { startTransition, useEffect, useOptimistic, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
-import { formatPrice, priceText } from "./api";
+import { Link, useLocation, useSearchParams } from "react-router";
+import { formatPrice, getProducts, priceText } from "./api";
 import type { Display, Locale, ProductCard } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { BrandLogo } from "./brand-logo";
+import { useChat } from "./chat";
 import { bikeCutout, cutouts } from "./cutouts";
 import { ProductPhoto } from "./media";
+import { RecentlyViewed } from "./product-extras";
 import { dongBound, RateCredit, usdCents } from "./rate-credit";
+import { readPrice } from "./typed-numbers";
+import { pathTitle } from "./page-title";
+import { ReloadOrHome } from "./lazy-page";
 import { useReflow } from "./reflow";
 import { CardShapes, Nothing } from "./states";
 import { storeName, useStores } from "./use-stores";
@@ -21,24 +26,42 @@ export type ProductGroup = { key: string; name: string; cutout: string };
 const text = {
   vi: {
     loading: "Đang tải…", error: "Không thể tải sản phẩm. Chưa xác nhận được tồn kho.", empty: "Không có sản phẩm phù hợp.", hint: "Chọn trên vành để lọc theo loại.",
-    filters: "Bộ lọc", all: "Tất cả", size: "Cỡ", price: "Giá", from: "Giá từ", to: "Giá tối đa", swapped: "Giá từ đang cao hơn giá tối đa.",
+    filters: "Bộ lọc", all: "Tất cả", size: "Cỡ", price: "Giá", from: "Giá từ", to: "Giá tối đa", swapped: "Giá từ đang cao hơn giá tối đa.", unread: "Hãy nhập giá bằng số, ví dụ 30.000.000 hoặc 30tr.",
     clear: "Xóa bộ lọc", drop: "Bỏ lọc", soldOut: "Hết hàng", at: "Còn hàng tại", where: "tại", above: "Từ", below: "Đến",
+    sort: "Sắp xếp", defaultSort: "Mặc định", popular: "Phổ biến nhất", ascending: "Giá thấp đến cao", descending: "Giá cao đến thấp",
+    noBikes: "Không có xe phù hợp.", filtering: "Đang lọc theo", noFilters: "Hiện không có xe trong danh mục.",
+    brand: "Hãng", colour: "Màu", search: "Từ khóa", other: "Thử ít chữ hơn, tên hãng, loại hàng hoặc mã hàng (SKU).",
   },
   en: {
     loading: "Loading…", error: "Could not load products. Stock is unconfirmed.", empty: "No matching products.", hint: "Pick a type on the wheel.",
-    filters: "Filters", all: "All", size: "Size", price: "Price", from: "Minimum price", to: "Maximum price", swapped: "The minimum price is above the maximum.",
+    filters: "Filters", all: "All", size: "Size", price: "Price", from: "Minimum price", to: "Maximum price", swapped: "The minimum price is above the maximum.", unread: "Enter the price as a number, for example 1200.",
     clear: "Clear filters", drop: "Remove filter", soldOut: "Out of stock", at: "In stock in", where: "in", above: "From", below: "Up to",
+    sort: "Sort by", defaultSort: "Default", popular: "Most popular", ascending: "Price: low to high", descending: "Price: high to low",
+    noBikes: "No matching bikes.", filtering: "Current filters", noFilters: "There are currently no bikes in the catalogue.",
+    brand: "Brand", colour: "Colour", search: "Keywords", other: "Try fewer words, a brand, a type of product or a SKU.",
   },
 };
 
+// The server's plain colours in the order of the filter.
+const colourNames: Record<string, Record<Locale, string>> = {
+  black: { vi: "Đen", en: "Black" }, white: { vi: "Trắng", en: "White" }, grey: { vi: "Xám, bạc", en: "Grey, silver" }, red: { vi: "Đỏ", en: "Red" },
+  orange: { vi: "Cam", en: "Orange" }, yellow: { vi: "Vàng", en: "Yellow" }, green: { vi: "Xanh lá", en: "Green" }, blue: { vi: "Xanh dương", en: "Blue" },
+  purple: { vi: "Tím", en: "Purple" }, pink: { vi: "Hồng", en: "Pink" }, brown: { vi: "Nâu, be", en: "Brown, beige" }, other: { vi: "Màu khác", en: "Other" },
+};
+
+// The last question this page prepared itself. Kept for the next list, as the unsent question is.
+let written = "";
+
 /** A list of products with its filters in the address, so a reload, a link and the back button keep them. */
-export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, locale, currency, children }: Display & {
+export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, sizesPerGroup, locale, currency, children }: Display & {
   title: string;
   /** The address parameter and card field that hold the group. */
   groupBy: "category" | "kind"; groups: ProductGroup[];
   load: (group: string | undefined, filters: Record<string, string>, signal: AbortSignal) => Promise<Card[]>;
   stockLabel: string; count: (items: number) => string; stock: (items: number) => string; show: string;
-  path: (card: Card) => string; tag: (card: Card) => string; actions?: (card: Card) => ReactNode; transitionName?: (slug: string) => string; children?: ReactNode;
+  path: (card: Card) => string; tag: (card: Card) => string; actions?: (card: Card) => ReactNode; transitionName?: (slug: string) => string;
+  /** A size means something else on a glove than on a bike: offer sizes only within a group. */
+  sizesPerGroup?: boolean; children?: ReactNode;
 }) {
   const copy = text[locale];
   const [address, setAddress] = useSearchParams();
@@ -48,7 +71,13 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const amount = (name: string) => (params.get(name) ?? "").replace(/\D/g, "").slice(0, 15);
   const min = amount("min_price_vnd");
   const max = amount("max_price_vnd");
+  const q = (params.get("q") ?? "").trim().slice(0, 80);
   const inStock = params.get("in_stock") === "true";
+  const sort = (["popular", "price_asc", "price_desc"] as const).find((name) => name === params.get("sort")) ?? "default";
+  const brand = (params.get("brand") ?? "").trim().slice(0, 180);
+  const asked = params.get("colour") ?? "";
+  // The server refuses a colour it does not know.
+  const colour = Object.hasOwn(colourNames, asked) ? asked : "";
   const stores = useStores();
   const code = params.get("store") ?? "";
   // A store the shop does not have is no filter; until the stores are known the address is taken as it is.
@@ -56,39 +85,74 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const place = stores?.find((item) => item.code === store);
   const swapped = !!min && !!max && Number(min) > Number(max);
 
-  const [everything, setEverything] = useState<{ locale: Locale; items: Card[] }>();
+  const [everything, setEverything] = useState<{ locale: Locale; q: string; items: Card[] }>();
   const [result, setResult] = useState<{ key: string; items: Card[] | null }>();
-  const all = everything?.locale === locale ? everything.items : undefined;
-  const sizes = filterSizes(all?.filter((card) => !group || card[groupBy] === group).flatMap((card) => card.sizes) ?? [], locale);
+  const all = everything?.locale === locale && everything.q === q ? everything.items : undefined;
+  const sizes = filterSizes(all?.filter((card) => group ? card[groupBy] === group : !sizesPerGroup).flatMap((card) => card.sizes) ?? [], locale);
   // Makers write one size in more than one way ("S", "Small"); the button stands for all of them.
   const chosen = sizes.find(({ values }) => values.includes(size));
-  const wanted = size ? chosen?.values ?? [size] : [undefined];
-  const key = JSON.stringify([title, group, wanted, min, max, inStock, store]);
+  const wanted: (string | undefined)[] = size ? chosen?.values ?? [size] : [undefined];
+  const key = JSON.stringify([title, group, wanted, min, max, inStock, store, sort, q, brand, colour]);
+  const filtered = !!(group || size || min || max || inStock || store || brand || colour);
 
   useEffect(() => {
     if (swapped) return;
     const controller = new AbortController();
     const [, , each] = JSON.parse(key) as [string, string, (string | null)[]];
-    void Promise.all(each.map((value) => load(group, {
+    // A list can join several kinds or size spellings; the order over the whole shop puts the joined cards in line.
+    const ranking = sort === "popular" ? getProducts(locale, controller.signal, { sort, ...(q ? { q } : {}), ...(brand ? { brand } : {}), ...(colour ? { colour } : {}) }) : undefined;
+    void Promise.all([ranking, ...each.map((value) => load(group, {
       ...(value ? { size: value } : {}),
       ...(min ? { min_price_vnd: min } : {}),
       ...(max ? { max_price_vnd: max } : {}),
       ...(inStock ? { in_stock: "true" } : {}),
       ...(store ? { store } : {}),
-    }, controller.signal))).then((lists) => {
-      if (!controller.signal.aborted) setResult({ key, items: [...new Map(lists.flat().map((card) => [card.slug, card])).values()] });
+      ...(sort !== "default" ? { sort } : {}),
+      ...(q ? { q } : {}),
+      ...(brand ? { brand } : {}),
+      ...(colour ? { colour } : {}),
+    }, controller.signal))]).then(([ranked, ...lists]) => {
+      if (controller.signal.aborted) return;
+      const cards = new Map<string, Card>();
+      for (const card of (lists as Card[][]).flat()) {
+        const previous = cards.get(card.slug);
+        if (!previous || (card.from_price_vnd !== null && (previous.from_price_vnd === null || card.from_price_vnd < previous.from_price_vnd))) {
+          cards.set(card.slug, card);
+        }
+      }
+      const items = [...cards.values()];
+      // A list can combine several kinds or size spellings; order the combined cards too.
+      if (ranked) {
+        const places = new Map(ranked.map(({ slug }, place) => [slug, place]));
+        const place = ({ slug }: Card) => places.get(slug) ?? ranked.length;
+        items.sort((a, b) => place(a) - place(b));
+      } else if (q || sort !== "default") items.sort((a, b) => {
+        if (sort !== "default") {
+          const x = a.from_price_vnd, y = b.from_price_vnd;
+          if (x === null && y !== null) return 1;
+          if (y === null && x !== null) return -1;
+          if (x !== null && y !== null && x !== y) return sort === "price_asc" ? x - y : y - x;
+        }
+        const better = (a.search_rank ?? 0) - (b.search_rank ?? 0);
+        if (better) return better;
+        return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
+      });
+      setResult({ key, items });
+      if (!filtered) setEverything({ locale, q, items });
     }, () => {
       if (!controller.signal.aborted) setResult({ key, items: null });
     });
     return () => controller.abort();
-  }, [key, load, group, min, max, inStock, store, swapped]);
+  }, [key, load, group, min, max, inStock, store, sort, q, brand, colour, swapped, filtered, locale]);
 
-  // After the list itself, which takes the answer that theme.js asked for.
+  // Without a filter the list itself is everything; a search is a list of its own.
+  const missing = filtered && !all;
   useEffect(() => {
+    if (!missing) return;
     const controller = new AbortController();
-    void load(undefined, {}, controller.signal).then((items) => { if (!controller.signal.aborted) setEverything({ locale, items }); }, () => {});
+    void load(undefined, q ? { q } : {}, controller.signal).then((items) => { if (!controller.signal.aborted) setEverything({ locale, q, items }); }, () => {});
     return () => controller.abort();
-  }, [load, locale]);
+  }, [load, locale, missing, q]);
 
   function set(changes: Record<string, string>) {
     // The router's own parameters are those of the last render: two quick choices would lose the first.
@@ -114,21 +178,46 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const dollars = (value: string) => Math.round(usdCents(Number(value), rate!) / 100);
   const price = (value: string) => rate ? formatPrice(dollars(value) * 100, locale, "USD") : formatPrice(Number(value), locale, "VND");
   const typed = (value: string, side: "from" | "to") => {
-    const digits = value.replace(/\D/g, "");
+    const digits = readPrice(value);
     return digits && rate ? String(dongBound(Number(digits), rate, side)) : digits;
   };
+  // The text as typed ("30tr") stays in its field for as long as the filter is the one it gave.
+  const [drafts, setDrafts] = useState<Record<string, { text: string; value: string; unit: string; wrong?: boolean }>>({});
+  const live = (name: string, value: string) => drafts[name]?.value === value && drafts[name].unit === unit ? drafts[name] : undefined;
   const active: [string, string][] = [
+    ...(q ? [["q", `${copy.search} “${q}”`] as [string, string]] : []),
     ...(group ? [[groupBy, groups.find((item) => item.key === group)!.name] as [string, string]] : []),
     ...(size ? [["size", `${copy.size} ${chosen?.label ?? size}`] as [string, string]] : []),
+    ...(brand ? [["brand", `${copy.brand} ${brand}`] as [string, string]] : []),
+    ...(colour ? [["colour", `${copy.colour}: ${colourNames[colour][locale]}`] as [string, string]] : []),
     ...(min ? [["min_price_vnd", `${copy.above} ${price(min)}`] as [string, string]] : []),
     ...(max ? [["max_price_vnd", `${copy.below} ${price(max)}`] as [string, string]] : []),
     ...(inStock ? [["in_stock", stockLabel] as [string, string]] : []),
     ...(place ? [["store", `${copy.at} ${storeName(place, locale)}`] as [string, string]] : []),
+    ...(sort !== "default" ? [["sort", { popular: copy.popular, price_asc: copy.ascending, price_desc: copy.descending }[sort]] as [string, string]] : []),
   ];
-  const clear = () => set({ [groupBy]: "", size: "", min_price_vnd: "", max_price_vnd: "", in_stock: "", store: "" });
+  const { draft, setDraft, setOpen } = useChat();
+  const { pathname } = useLocation();
+  function askAssistant() {
+    const wish = `${pathTitle(pathname, locale)}: ${active.map(([, label]) => label).join(", ")}.`;
+    // What the visitor typed and has not sent stays.
+    if (!draft.trim() || draft === written) {
+      written = `${wish} ${locale === "vi" ? "Tori có sản phẩm nào gần với yêu cầu này không?" : "Which of your products come closest to this?"}`;
+      setDraft(written);
+    }
+    setOpen(true);
+  }
+  const clear = () => { setDrafts({}); set({ [groupBy]: "", size: "", min_price_vnd: "", max_price_vnd: "", in_stock: "", store: "", sort: "", q: "", brand: "", colour: "" }); };
+  const filters = active.filter(([name]) => name !== "sort");
+  const empty = items !== undefined && items !== null && items.length === 0;
   // A group without products leaves the wheel; a size of another group would only give an empty list.
-  const present = groups.filter(({ key }) => !all || all.some((card) => card[groupBy] === key));
+  const present = groups.filter(({ key }) => !all?.length || all.some((card) => card[groupBy] === key));
   const pickGroup = (key: string) => set({ [groupBy]: key, size: "" });
+
+  // Only what is left in the list with the other choices, and always the one chosen now.
+  const rest = (all ?? []).filter((card) => (!group || card[groupBy] === group) && (!size || card.sizes.some((value) => wanted.includes(value))) && (!inStock || card.available > 0));
+  const brands = [...new Set([brand, ...rest.filter((card) => !colour || card.colours?.includes(colour)).map((card) => card.brand ?? "")])].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const colours = Object.keys(colourNames).filter((name) => name === colour || rest.some((card) => (!brand || card.brand === brand) && card.colours?.includes(name)));
 
   const sizeButtons = (sizes.length > 0 || size) && <div className="filter-sizes" role="group" aria-label={copy.size}>
     <span aria-hidden="true">{copy.size}</span>
@@ -138,8 +227,20 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     {where === "sheet" && sizeButtons}
     <fieldset className="filter-price">
       <legend>{`${copy.price} (${unit})`}</legend>
-      {([["min_price_vnd", copy.above, copy.from, min, "from"], ["max_price_vnd", copy.below, copy.to, max, "to"]] as const).map(([name, short, label, value, side]) =>
-        <label key={name}><span aria-hidden="true">{short}</span> <Input value={value && rate ? dollars(value) : value} aria-label={`${label} (${unit})`} aria-invalid={swapped || undefined} aria-describedby={swapped ? `${where}-swapped` : undefined} inputMode="numeric" maxLength={rate ? 9 : 15} onChange={(event) => set({ [name]: typed(event.target.value, side) })} /></label>)}
+      {([["min_price_vnd", copy.above, copy.from, min, "from"], ["max_price_vnd", copy.below, copy.to, max, "to"]] as const).map(([name, short, label, value, side]) => {
+        const draft = live(name, value);
+        const change = (text: string, value: string, wrong = false) => {
+          setDrafts({ ...drafts, [name]: { text, value, unit, wrong } });
+          set({ [name]: value });
+        };
+        const leave = () => { if (draft && typed(draft.text, side) === undefined) change(draft.text, "", true); };
+        return <label key={name}><span aria-hidden="true">{short}</span> <Input value={draft?.text ?? (value && rate ? dollars(value) : value)} aria-label={`${label} (${unit})`}
+          aria-invalid={swapped || draft?.wrong || undefined} aria-describedby={draft?.wrong ? `${where}-unread` : swapped ? `${where}-swapped` : undefined} inputMode="numeric" maxLength={rate ? 9 : 15}
+          // Half a word ("30t") is no price yet: the filter stays as it is until the field is left.
+          onChange={(event) => change(event.target.value, typed(event.target.value, side) ?? value)}
+          onBlur={leave} onKeyDown={(event) => { if (event.key === "Enter") leave(); }} /></label>;
+      })}
+      {(live("min_price_vnd", min)?.wrong || live("max_price_vnd", max)?.wrong) && <p id={`${where}-unread`} role="alert">{copy.unread}</p>}
       {swapped && <p id={`${where}-swapped`} role="alert">{copy.swapped}</p>}
     </fieldset>
     <label><input type="checkbox" checked={inStock} onChange={(event) => set({ in_stock: event.target.checked ? "true" : "" })} /> {stockLabel}</label>
@@ -148,6 +249,17 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       {stores.map((item) => <Button variant="outline" key={item.code} aria-pressed={item.code === store} onClick={() => set({ store: item.code === store ? "" : item.code })}>{storeName(item, locale)}</Button>)}
     </div>}
     {where === "wide" && sizeButtons}
+    {([["brand", copy.brand, brand, brands.map((name) => [name, name])], ["colour", copy.colour, colour, colours.map((name) => [name, colourNames[name][locale]])]] as const).map(([name, label, value, options]) =>
+      options.length > 0 && <label className="catalogue-sort" key={name}>{label} <select value={value} onChange={(event) => set({ [name]: event.target.value })}>
+        <option value="">{copy.all}</option>
+        {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+      </select></label>)}
+    <label className="catalogue-sort">{copy.sort} <select value={sort} onChange={(event) => set({ sort: event.target.value === "default" ? "" : event.target.value })}>
+      <option value="default">{copy.defaultSort}</option>
+      <option value="popular">{copy.popular}</option>
+      <option value="price_asc">{copy.ascending}</option>
+      <option value="price_desc">{copy.descending}</option>
+    </select></label>
   </>;
   const allButton = <Button variant="outline" aria-pressed={!group} onClick={() => pickGroup("")}>{copy.all}</Button>;
 
@@ -157,8 +269,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       <p>{copy.hint}</p>
     </WheelTop>
     <div className="list-filters">
-      {/* Keyword search (issue #8) belongs at the start of this row and the price sort (issue #2) at its end. */}
-      <div className="list-filters-wide" data-loading={!all || !stores || undefined}>{allButton}
+      <div className="list-filters-wide" data-loading={!all || !stores ? groupBy : undefined}>{allButton}
         {/* A type without a cut-out has no place on the wheel. */}
         {present.filter(({ cutout }) => !cutout).map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
         {fields("wide")}</div>
@@ -180,13 +291,28 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
         </Sheet>
       </div>
       <div className="list-state">
-        <p role="status">{swapped ? "" : items === undefined ? copy.loading : items === null ? copy.error : items.length ? count(items.length) : copy.empty}</p>
+        <p role="status">{swapped ? "" : items === undefined ? copy.loading : items === null ? copy.error : items.length ? count(items.length) : ""}</p>
         {active.map(([name, label]) => <Button variant="outline" key={name} className="filter-chip" aria-label={`${copy.drop}: ${label}`} onClick={() => set({ [name]: "" })}>{label} <span aria-hidden="true">×</span></Button>)}
-        {active.length > 0 && <Button variant="ghost" className="filter-clear" onClick={clear}>{copy.clear}</Button>}
+        {active.length > 0 && !empty && <Button variant="ghost" className="filter-clear" onClick={clear}>{copy.clear}</Button>}
       </div>
     </div>
+    {items === null && !swapped && <ReloadOrHome locale={locale} />}
     {!swapped && items === undefined && !listed?.length && <CardShapes count={Math.min(result?.items?.length || 8, 12)} />}
-    {items?.length === 0 && !swapped && active.length > 0 && <Nothing next={<Button onClick={clear}>{locale === "vi" ? "Xem tất cả" : "Show all"}</Button>}>{locale === "vi" ? "Bỏ bớt bộ lọc để thấy thêm sản phẩm." : "Remove a filter to see more products."}</Nothing>}
+    {empty && <section className="catalogue-empty" aria-label={groupBy === "category" ? copy.noBikes : copy.empty}>
+      <Nothing next={<>
+        {filters.length > 0 && <p>{copy.filtering} {filters.map(([, label]) => label).join(" · ")}</p>}
+        {filters.some(([name]) => name !== "q") && <p>{locale === "vi" ? "Bỏ bớt bộ lọc để thấy thêm sản phẩm." : "Remove a filter to see more products."}</p>}
+        {q && <p>{copy.other}</p>}
+        {active.length > 0 && <div className="toolbar justify-center">
+          <Button onClick={clear}>{locale === "vi" ? "Xem tất cả" : "Show all"}</Button>
+          <Button variant="outline" onClick={clear}>{copy.clear}</Button>
+          <Button variant="outline" onClick={askAssistant}>{locale === "vi" ? "Hỏi trợ lý AI" : "Ask the AI assistant"}</Button>
+          <Link className="link" to="/faq">{locale === "vi" ? "Câu hỏi thường gặp" : "Frequently asked questions"}</Link>
+        </div>}
+      </>}>
+        <span role="status">{groupBy === "category" ? (filters.length ? copy.noBikes : copy.noFilters) : copy.empty}</span>
+      </Nothing>
+    </section>}
     {!!listed?.length && <ul className="shop-list" aria-label={title} aria-busy={items === undefined || undefined} ref={list}>
       {listed.map((card, index) => <li key={card.slug}>
         <Link className="shop-tile" to={path(card)} viewTransition={!!transitionName}>
@@ -205,5 +331,6 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     </ul>}
     {currency === "USD" && <RateCredit locale={locale} rate={items?.[0]?.usd_rate} />}
     {items !== undefined && children}
+    <RecentlyViewed locale={locale} />
   </>;
 }

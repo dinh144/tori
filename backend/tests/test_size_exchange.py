@@ -118,7 +118,7 @@ def bought(shop: Shop, quantity: int = 1, **data: int) -> UUID:
 def ask(
     buyer: TestClient,
     order_id: UUID,
-    target: str,
+    target: str | None,
     *,
     key: str | None = None,
     **changes: object,
@@ -137,7 +137,7 @@ def ask(
     )
 
 
-def asked(buyer: TestClient, order_id: UUID, target: str) -> str:
+def asked(buyer: TestClient, order_id: UUID, target: str | None) -> str:
     result = ask(buyer, order_id, target)
     assert result.status_code == 201, result.text
     return str(result.json()["claim_ids"][0])
@@ -528,8 +528,43 @@ def test_a_delivered_item_is_swapped_from_the_store_that_sent_it(
     done(act(admin, order_id, claim, "exchange"))
     assert on_hand(large) == [(1, 0), (0, 0)]
     detail = buyer.get(f"/api/orders/{order_id}").json()
-    assert {row["shipment_id"] for row in detail["units"]} == {shipment["id"]}
+    # The old unit keeps its parcel: a list of its goods must look at the disposition.
+    assert {(row["shipment_id"], row["disposition"]) for row in detail["units"]} == {
+        (shipment["id"], "restored"),
+        (shipment["id"], "active"),
+    }
     assert len(detail["aftercare"]["return_units"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "actions"),
+    [
+        ("approved", ["approve"]),
+        ("rejected", ["reject"]),
+        ("received", ["approve", "receive"]),
+        ("completed", ["approve", "receive", "settle"]),
+        ("exchanged", ["approve", "receive", "exchange"]),
+    ],
+)
+def test_the_change_log_shows_and_filters_every_outcome_of_a_claim(
+    shop: Shop, large: str, status: str, actions: list[str]
+) -> None:
+    buyer, admin, _, _ = shop
+    order_id = bought(shop)
+    claim = asked(buyer, order_id, large)
+    for action in actions:
+        data = passed if action == "receive" else {}
+        result = done(act(admin, order_id, claim, action, **data))
+    assert result["status"] == status
+    for action_filter in ({}, {"action": f"return.{status}"}):
+        log = admin.get("/api/admin/audit", params={**action_filter, "limit": 1})
+        assert log.status_code == 200, log.text
+        [entry] = log.json()["entries"]
+        assert (entry["action"], entry["subject_id"], entry["order_id"]) == (
+            f"return.{status}",
+            claim,
+            str(order_id),
+        )
 
 
 def test_the_database_refuses_stock_held_by_a_closed_claim(

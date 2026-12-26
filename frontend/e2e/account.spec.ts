@@ -30,6 +30,83 @@ test("signup and verification wait for deliberate submission", async ({ page }) 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+for (const [locale, field, send, sent, wait, again, repeated, later, change, rule] of [
+  ["vi", "Địa chỉ email", "Gửi email", "Nếu địa chỉ này chưa có tài khoản, một liên kết sẽ được gửi đến lan@exmaple.test.", "Gửi lại được sau 30 giây", "Gửi lại email", "Đã yêu cầu gửi lại.", "hãy thử lại sau 30 phút", "Dùng địa chỉ khác", "Mật khẩu cần ít nhất 12 ký tự."],
+  ["en", "Email address", "Send email", "If this address has no account yet, a link will arrive at lan@exmaple.test.", "Send again in 30 seconds", "Send the email again", "Requested again.", "try again in 30 minutes", "Use another address", "The password needs at least 12 characters."],
+] as const) test(`sign-up names the address, sends again after a wait and shows the password rule (${locale})`, async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  const asked: unknown[] = [];
+  await page.route("**/api/auth/email/signup", (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ status: 202, json: { accepted: true } });
+  });
+  await page.goto("/account/signup");
+  await page.getByLabel(field).fill("lan@exmaple.test");
+  await page.getByRole("button", { name: send }).click();
+  await expect(page.getByRole("status")).toContainText(sent);
+  // The button that was pressed is gone or locked, so the answer takes the focus.
+  await expect(page.getByRole("status")).toBeFocused();
+  for (const count of [2, 3]) {
+    await expect(page.getByRole("button", { name: wait })).toBeDisabled();
+    await page.clock.fastForward(30_000);
+    await page.getByRole("button", { name: again }).click();
+    await expect(page.getByRole("status")).toContainText(repeated);
+    await expect(page.getByRole("status")).toBeFocused();
+    await expect.poll(() => asked).toEqual(Array(count).fill({ email: "lan@exmaple.test" }));
+  }
+  // The server sends no fourth email in this half hour, so the page offers none.
+  await expect(page.getByText(later)).toBeVisible();
+  await expect(page.getByRole("button", { name: wait })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("button", { name: change }).click();
+  await expect(page.getByLabel(field)).toBeFocused();
+  await page.goto(`/account/verify#token=${token}`);
+  await expect(page.getByText(rule)).toBeVisible();
+  await expect(page.locator("input[name=password]")).toHaveAccessibleDescription(rule);
+});
+
+for (const [locale, field, words] of [
+  ["vi", "Mật khẩu mới", "Chưa thực hiện được yêu cầu. Hãy thử lại sau ít phút."],
+  ["en", "New password", "Could not complete this request. Try again in a few minutes."],
+] as const) for (const mode of ["verify", "reset"]) {
+  test(`${mode} after too many tries asks to wait, not for a new link (${locale})`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.route(`**/api/auth/email/${mode}`, (route) => route.fulfill({ status: 429, json: { detail: "Too many sign-in attempts" } }));
+    await page.goto(`/account/${mode}#token=${token}`);
+    await page.getByLabel(field, { exact: true }).fill("a secure test password");
+    await page.getByLabel(field, { exact: true }).press("Enter");
+    await expect(page.getByRole("alert")).toHaveText(words);
+  });
+}
+
+for (const [locale, address, order_, words] of [
+  ["vi", "Địa chỉ email", "Mã đơn hàng đầy đủ", "Chưa thực hiện được yêu cầu. Hãy thử lại sau ít phút."],
+  ["en", "Email address", "Full order ID", "Could not complete this request. Try again in a few minutes."],
+] as const) for (const [mode, path] of [
+  ["forgot", "auth/email/forgot"], ["signup", "auth/email/signup"], ["order-access", "order-access"], ["claim", "order-claims/request"],
+] as const) {
+  test(`${mode} asks to wait when the server is busy (${locale})`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    let status = 429;
+    await page.route(`**/api/${path}`, (route) => route.fulfill({ status, json: {} }));
+    await page.goto(`/account/${mode}`);
+    const field = page.getByLabel(address, { exact: true });
+    await field.fill("test@example.test");
+    if (mode === "order-access" || mode === "claim") await page.getByLabel(order_, { exact: true }).fill(order);
+    const alert = page.getByRole("alert");
+    for (status of [429, 503]) {
+      const answer = page.waitForResponse(`**/api/${path}`);
+      await field.press("Enter");
+      await answer;
+      await expect(alert).toHaveText(words);
+    }
+    status = 422;
+    await field.press("Enter");
+    await expect(alert).not.toHaveText(words);
+  });
+}
+
 test("reset and guest recovery work without exposing tokens during navigation", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
@@ -64,6 +141,21 @@ test("reset and guest recovery work without exposing tokens during navigation", 
   await expect(page).toHaveURL(new RegExp(`/orders/${order}$`));
 });
 
+for (const [locale, ends, again] of [
+  ["vi", "Khi bạn đăng xuất hoặc khi phiên đăng nhập hết hạn sau 7 ngày", "Đơn hàng mở lại được bằng mã đơn hàng đầy đủ và email đã đặt. Về lịch hẹn, bạn hãy liên hệ cửa hàng."],
+  ["en", "When you sign out, or when your sign-in ends after 7 days", "You can reopen an order with its full order ID and your email. For a visit, ask the store."],
+] as const) {
+  test(`account says when guest visits close and how to reach them again (${locale})`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "test@example.test", role: "customer" } }));
+    await page.route("**/api/me/orders", (route) => route.fulfill({ json: [] }));
+    await page.goto("/account");
+    const help = page.locator("p", { hasText: ends });
+    await expect(help).toBeVisible();
+    await expect(help).toContainText(again);
+  });
+}
+
 test("account lists owned orders and claiming uses separate confirmation", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
   await page.route("**/api/auth/login", (route) => route.fulfill({ json: { email: "test@example.test", role: "customer" } }));
@@ -80,7 +172,7 @@ test("account lists owned orders and claiming uses separate confirmation", async
   await page.getByLabel("Email address").fill("test@example.test");
   await page.getByLabel("Password", { exact: true }).fill("a secure test password");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: order })).toHaveAttribute("href", `/orders/${order}`);
+  await expect(page.getByRole("link", { name: order.slice(0, 8).toUpperCase() })).toHaveAttribute("href", `/orders/${order}`);
   await expect(page.getByText("a visit booked without an account cannot be opened online again")).toBeVisible();
   await page.getByRole("link", { name: "Claim a guest order" }).click();
   await page.getByLabel("Email address").fill("test@example.test");
@@ -102,6 +194,7 @@ test("social sign-in buttons load local marks and use normal links", async ({ pa
     if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") externalRequests.push(request.url());
   });
 
+  await page.route("**/api/auth/providers", (route) => route.fulfill({ json: ["google", "facebook"] }));
   await page.goto("/account/login");
   for (const [locale, theme, googleText, facebookText] of [
     ["vi", "light", "Tiếp tục với Google", "Tiếp tục với Facebook"],
@@ -124,6 +217,21 @@ test("social sign-in buttons load local marks and use normal links", async ({ pa
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   expect(externalRequests).toEqual([]);
+});
+
+test("the sign-in page shows only the providers that are switched on", async ({ page }) => {
+  let on: string[] | null = ["facebook"];
+  await page.route("**/api/auth/providers", (route) => on ? route.fulfill({ json: on }) : route.fulfill({ status: 500 }));
+  await page.goto("/account/login");
+  await expect(page.getByRole("link", { name: "Tiếp tục với Facebook" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Tiếp tục với Google" })).toHaveCount(0);
+  for (on of [[], null]) {
+    const answered = page.waitForResponse("**/api/auth/providers");
+    await page.reload();
+    await answered;
+    await expect(page.getByRole("button", { name: "Đăng nhập" })).toBeVisible();
+    await expect(page.locator(".social-login")).toHaveCount(0);
+  }
 });
 
 test("social sign-in errors are explained in Vietnamese and English", async ({ page }) => {

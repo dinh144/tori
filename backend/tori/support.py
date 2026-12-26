@@ -1,19 +1,22 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import DateTime, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
 
-from tori.admin_audit import audit_change
+from tori.account_mail import notify_account, order_locale, queue_proof
+from tori.admin_audit import AuditField, audit_change, changed
 from tori.auth import count_attempt, require_origin, token_hash
 from tori.checkout import lock_login_user
 from tori.db import Database
+from tori.fulfilment import order_cancelled
 from tori.models import (
+    Order,
     OrderAccessGrant,
     OrderClaim,
     SupportHours,
@@ -23,6 +26,7 @@ from tori.models import (
 )
 from tori.order_access import grant_cookie
 from tori.rates import database_time, local_time
+from tori.staff_desk import order_scope
 
 router = APIRouter(prefix="/support")
 mutation = [Depends(require_origin)]
@@ -48,6 +52,11 @@ class Thread(BaseModel):
     created_at: datetime
     assigned: bool
     closed: bool
+    # Only for the desk, and only when its store may open the order.
+    customer_name: str | None = None
+    order_id: UUID | None = None
+    # An account's chat names no order: this one is the newest its desk may open.
+    newest_order: bool = False
 
 
 class Inbox(BaseModel):
@@ -74,6 +83,7 @@ class History(BaseModel):
 class Actor:
     id: UUID
     role: str
+    store_id: int | None = None
 
     @property
     def operator(self) -> bool:
@@ -91,7 +101,7 @@ class Actor:
 def actor(request: Request, db: Database) -> Actor:
     user = lock_login_user(request, db)
     if user:
-        return Actor(user.id, user.role)
+        return Actor(user.id, user.role, user.store_id)
     token = request.cookies.get(grant_cookie)
     if token:
         grant = db.scalar(
@@ -152,6 +162,50 @@ def require_bot_allowed(db: Session, customer_id: UUID, thread_id: UUID) -> None
         raise HTTPException(409, "bot_paused")
 
 
+def desk_contacts(
+    db: Session, person: Actor, threads: list[SupportThread]
+) -> dict[UUID, tuple[str | None, UUID | None]]:
+    """Per thread the name and number of its order, else of the customer's newest one.
+
+    An order that was never paid or was cancelled counts only when no other is left.
+    """
+    if not person.operator:
+        return {}
+    unpaid = or_(
+        Order.state == "closed",
+        (Order.state == "pending") & (Order.deadline <= func.clock_timestamp()),
+    )
+    placed_at = cast(Order.snapshot["reserved_at"].astext, DateTime(timezone=True))
+    query = (
+        select(
+            SupportThread.id,
+            Order.snapshot["contact"]["name"].astext,
+            Order.id,
+        )
+        .select_from(Order)
+        .outerjoin(OrderClaim)
+        .join(
+            SupportThread,
+            or_(
+                SupportThread.order_id == Order.id,
+                SupportThread.customer_id
+                == func.coalesce(OrderClaim.user_id, Order.principal),
+            ),
+        )
+        .where(SupportThread.id.in_([thread.id for thread in threads]))
+        .distinct(SupportThread.id)
+        .order_by(
+            SupportThread.id,
+            or_(unpaid, order_cancelled()),
+            placed_at.desc().nulls_last(),
+            Order.id,
+        )
+    )
+    if person.store_id is not None:
+        query = query.where(order_scope(person.store_id))
+    return {thread: (name, order) for thread, name, order in db.execute(query)}
+
+
 @router.get("/threads")
 def inbox(person: Principal, db: Database) -> Inbox:
     helping = and_(
@@ -193,6 +247,8 @@ def inbox(person: Principal, db: Database) -> Inbox:
         query = query.order_by(
             SupportThread.closed, SupportThread.created_at.desc()
         ).limit(inbox_size)
+    rows = db.execute(query).all()
+    contacts = desk_contacts(db, person, [row for row, *_ in rows])
     items = [
         Thread(
             id=row.id,
@@ -200,8 +256,11 @@ def inbox(person: Principal, db: Database) -> Inbox:
             assigned=helper is not None,
             closed=row.closed,
             position=position,
+            customer_name=contacts.get(row.id, (None, None))[0],
+            order_id=contacts.get(row.id, (None, None))[1],
+            newest_order=row.id in contacts and row.order_id is None,
         )
-        for row, position, helper in db.execute(query)
+        for row, position, helper in rows
     ]
     items.sort(key=lambda item: (item.created_at, item.id))
     opened, upcoming = availability(
@@ -214,6 +273,25 @@ def inbox(person: Principal, db: Database) -> Inbox:
         open=opened,
         next_open=upcoming,
     )
+
+
+def mail_reply(db: Session, thread: SupportThread) -> None:
+    claim = db.get(OrderClaim, thread.order_id) if thread.order_id else None
+    owner = claim.user_id if claim else thread.customer_id
+    if owner is not None:
+        return notify_account(db, "support_reply", db.get_one(User, owner))
+    order = db.get_one(Order, thread.order_id)
+    contact = order.snapshot.get("contact")
+    email = contact.get("email") if isinstance(contact, dict) else None
+    if isinstance(email, str) and email:
+        # A guest opens the chat through the order. No order_id: see notify_account.
+        queue_proof(
+            db,
+            "support_reply",
+            email,
+            locale=order_locale(order),
+            path=f"/orders/{order.id}",
+        )
 
 
 def append(db: Session, thread: SupportThread, person: Actor, data: Send) -> Thread:
@@ -236,14 +314,15 @@ def append(db: Session, thread: SupportThread, person: Actor, data: Send) -> Thr
             if count_attempt(db, f"support:{person.id}", window) > max_messages:
                 raise HTTPException(429, "too_many_messages", {"Retry-After": "600"})
         last = db.scalar(
-            select(func.max(SupportMessage.seq)).where(
-                SupportMessage.thread_id == thread.id
-            )
+            select(SupportMessage)
+            .where(SupportMessage.thread_id == thread.id)
+            .order_by(SupportMessage.seq.desc())
+            .limit(1)
         )
         db.add(
             SupportMessage(
                 thread_id=thread.id,
-                seq=(last or 0) + 1,
+                seq=(last.seq if last else 0) + 1,
                 sender_id=person.id,
                 staff=person.operator,
                 client_id=data.client_id,
@@ -252,6 +331,9 @@ def append(db: Session, thread: SupportThread, person: Actor, data: Send) -> Thr
         )
         if person.operator:
             audit_change(db, person.id, "support.reply", subject_id=thread.id)
+            # One mail per answer: the next waits until the customer has written again.
+            if last is not None and not last.staff:
+                mail_reply(db, thread)
     result = view(db, thread)
     db.commit()
     return result
@@ -316,7 +398,13 @@ def send(thread_id: UUID, person: Principal, data: Send, db: Database) -> Thread
 def close(thread_id: UUID, person: Principal, db: Database) -> Thread:
     thread = participant(db, thread_id, person)
     if person.operator and not thread.closed:
-        audit_change(db, person.id, "support.close", subject_id=thread.id)
+        audit_change(
+            db,
+            person.id,
+            "support.close",
+            subject_id=thread.id,
+            changes={"closed": [False, True]},
+        )
     thread.closed = True
     result = view(db, thread)
     db.commit()
@@ -352,6 +440,17 @@ class Shift(BaseModel, extra="forbid"):
         return self
 
 
+weekdays: tuple[AuditField, ...] = (
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+)
+
+
 class Hours(BaseModel, extra="forbid"):
     revision: int = Field(ge=0)
     week: list[Shift | None] = Field(min_length=7, max_length=7)
@@ -384,6 +483,21 @@ def availability(hours: Hours, now: datetime) -> tuple[bool, datetime | None]:
     return False, None
 
 
+def open_times(hours: Hours) -> dict[AuditField, Any]:
+    """Each weekday, and the days with hours of their own."""
+
+    def span(shift: Shift | None) -> str | None:
+        return f"{shift.start}–{shift.end}" if shift else None
+
+    return {
+        **{day: span(shift) for day, shift in zip(weekdays, hours.week, strict=True)},
+        "holidays": {
+            day.isoformat(): span(shift)
+            for day, shift in sorted(hours.holidays.items())
+        },
+    }
+
+
 @router.get("/hours")
 def read_hours(person: Principal, db: Database) -> Hours:
     if person.role != "admin":
@@ -396,7 +510,8 @@ def edit_hours(data: Hours, person: Principal, db: Database) -> Hours:
     if person.role != "admin":
         raise HTTPException(403, "admin_required")
     db.execute(select(func.pg_advisory_xact_lock(15022, 0)))
-    if schedule(db).revision != data.revision:
+    before = schedule(db)
+    if before.revision != data.revision:
         raise HTTPException(409, "hours_changed")
     data.revision += 1
     db.merge(
@@ -406,6 +521,11 @@ def edit_hours(data: Hours, person: Principal, db: Database) -> Hours:
             schedule=data.model_dump(mode="json", exclude={"revision"}),
         )
     )
-    audit_change(db, person.id, "support.hours")
+    audit_change(
+        db,
+        person.id,
+        "support.hours",
+        changes=changed(open_times(before), open_times(data)),
+    )
     db.commit()
     return data

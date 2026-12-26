@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Link, useSearchParams } from "react-router";
 import { formatPrice, getBench, getBikes } from "./api";
 import type { Display, ProductCard, Locale } from "./api";
 import { addable, points, reasonText, specText, verdicts, zones } from "./bench-data";
 import type { BenchItem, Mount } from "./bench-data";
 import type { BenchScene } from "./bench-scene";
 import { AddToCart } from "./cart";
+import { cutouts } from "./cutouts";
+import { ProductPhoto } from "./media";
 import { RateCredit, usdCents } from "./rate-credit";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 
-// The bike the bench opens with: its specs state rack and kickstand mounts.
+// The bike the bench opens with: its specs state rack and kickstand mounts. The drawing stands for it; any other bike shows its photo.
 const firstBike = "trek-fx-2-gen-4";
 
 const motionPreference = "(prefers-reduced-motion: reduce)";
@@ -23,13 +25,16 @@ export function RideBench({ locale, currency }: Display) {
   // Each price is rounded by itself, as in the cart.
   const amount = (vnd: number) => rate ? usdCents(vnd, rate) : vnd;
   const price = (value: number) => formatPrice(value, locale, rate ? "USD" : "VND");
-  const [bikeSlug, setBikeSlug] = useState(firstBike);
+  // The cart links to the bench of its bike.
+  const [params] = useSearchParams();
+  const linked = params.get("bike");
+  const [bikeSlug, setBikeSlug] = useState(linked || firstBike);
   const [bench, setBench] = useState<{ bike: string; items?: BenchItem[] }>();
   const [choice, setChoice] = useState<string>();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [focus, setFocus] = useState<Mount>();
   const [sceneStatus, setSceneStatus] = useState<SceneStatus>("still");
-  const [opening, setOpening] = useState(() => !matchMedia(phone).matches && !matchMedia(motionPreference).matches);
+  const [opening, setOpening] = useState(() => bikeSlug === firstBike && !matchMedia(phone).matches && !matchMedia(motionPreference).matches);
   const [intro, setIntro] = useState(opening);
   const [titleReady, setTitleReady] = useState<Locale>();
   const canvas = useRef<HTMLDivElement>(null);
@@ -116,14 +121,17 @@ export function RideBench({ locale, currency }: Display) {
     setSceneStatus("loading");
     const start = performance.now();
     let failed = false;
-    function lost() {
-      failed = true;
+    function close() {
       scene.current?.dispose();
       scene.current = null;
       for (const { mount } of points) {
         plane.style.removeProperty("--" + mount + "-x");
         plane.style.removeProperty("--" + mount + "-y");
       }
+    }
+    function lost() {
+      failed = true;
+      close();
       setSceneStatus("error");
     }
     void import("./bench-scene.js").then(({ openScene }) => {
@@ -158,12 +166,13 @@ export function RideBench({ locale, currency }: Display) {
     return () => {
       cancelled = true;
       clearTimeout(loadTimer);
-      scene.current?.dispose();
-      scene.current = null;
+      close();
     };
   }, [opening]);
 
   const bike = bikes?.find(({ slug }) => slug === bikeSlug);
+  const photo = bikeSlug === firstBike ? undefined : cutouts[bikeSlug];
+  const own = photo?.ground && photo.rear && photo.front ? { "--span": 1 / (photo.front - photo.rear), "--middle": (photo.rear + photo.front) / 2, "--ground": photo.ground } as CSSProperties : undefined;
   const selected = items.find(({ slug }) => slug === choice) ?? items[0];
   const total = amount(bike?.from_price_vnd ?? 0) + picked.reduce((sum, item) => sum + amount(item.price_vnd ?? 0), 0);
   const parts = Object.keys(zones).map((zone) => [zone, items.filter((item) => !item.visible && item.place === zone)] as const)
@@ -174,6 +183,17 @@ export function RideBench({ locale, currency }: Display) {
     setChosen(new Set());
     setChoice(undefined);
     setFocus(undefined);
+    if (slug !== firstBike) {
+      setOpening(false);
+      setSceneStatus("still");
+    }
+  }
+
+  // The link can be followed on the bench itself, from the open cart.
+  const [followed, setFollowed] = useState(linked);
+  if (linked !== followed) {
+    setFollowed(linked);
+    if (linked) pickBike(linked);
   }
 
   function choose(item: BenchItem) {
@@ -205,20 +225,21 @@ export function RideBench({ locale, currency }: Display) {
 
   return <>
     <section className="ride-bench" aria-labelledby="bench-heading">
-      <div className="bench-stage" data-mode={sceneStatus} data-intro={intro}>
+      <div className="bench-stage" data-mode={own ? "still" : sceneStatus} data-intro={intro}>
         <div className="bench-inner">
           <div className="bench-intro">
-            <p className="eyebrow">{vi ? "Bàn lắp" : "Ride Bench"} <span>·</span> {bike?.name ?? ""}</p>
+            <p className="eyebrow">{vi ? "Ráp thử" : "Ride Bench"} <span>·</span> {bike?.name ?? ""}</p>
             <h1 id="bench-heading" ref={headline} data-ready={titleReady === locale}>{vi ? "Lắp theo ý bạn." : "Build it your way."}</h1>
           </div>
           <div ref={stage} className="bench-plane">
             <div className="bench-shadow" />
-            <picture className="bench-still">
+            {own ? <div className="bench-own" style={own}><ProductPhoto slug={bikeSlug} name={bike?.name ?? ""} locale={locale} sizes="(max-width: 700px) 90vw, 600px" /></div> : <picture className="bench-still">
               <source media={phone} srcSet="/bench/city-phone.webp" />
               <img src="/bench/city.webp" alt={vi ? "Hình minh họa xe đạp" : "Bicycle illustration"} width="1440" height="454" fetchPriority="high" />
-            </picture>
+            </picture>}
             <div className="bench-canvas" ref={canvas} />
-            {points.map((point) => {
+            {/* The points keep the places of the drawing; on a photo they would hang in the air. The list below has the same items. */}
+            {!own && points.map((point) => {
               const item = picked.find(({ place }) => place === point.mount)
                 ?? items.find(({ place, visible }) => visible && place === point.mount);
               if (!item) return null;
@@ -232,7 +253,7 @@ export function RideBench({ locale, currency }: Display) {
               </div>;
             })}
           </div>
-          <div className="bench-stage-note">
+          {!own && <div className="bench-stage-note">
             <span>{vi ? "Hình minh họa, không phải xe đã chọn" : "Illustration, not the chosen bike"}</span>
             <div>
               {sceneStatus === "still" && <button type="button" onClick={() => { requested.current = true; setOpening(true); }}>{vi ? "Mở 3D" : "Open 3D"}</button>}
@@ -240,7 +261,7 @@ export function RideBench({ locale, currency }: Display) {
               {sceneStatus === "error" && <small role="status">{vi ? "3D không khả dụng." : "3D is unavailable."}</small>}
               {sceneStatus === "live" && <button type="button" ref={rotateButton} onClick={() => scene.current?.rotate()} aria-label={vi ? "Xoay xe 30°" : "Rotate bike 30°"}>↻</button>}
             </div>
-          </div>
+          </div>}
         </div>
       </div>
       <div className="bench-panel">

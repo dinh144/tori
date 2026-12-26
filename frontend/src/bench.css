@@ -95,6 +95,14 @@ main:has(.ride-bench) { max-width: none; padding-inline: 0; }
 .bench-stage[data-mode="live"] .bench-still { opacity: 0; transition: opacity .27s ease-out; }
 .bench-stage[data-mode="live"] .bench-still-part { visibility: hidden; }
 .bench-plane:has(.bench-canvas[data-opening="true"]) .bench-point { visibility: hidden; }
+/* The photo stands with its wheels where the drawing has them. */
+.bench-own {
+  position: absolute; left: 49.5%; bottom: 7cqh;
+  width: calc(min(81cqh, var(--axles, 25.6cqw)) * var(--span));
+  translate: calc(var(--middle) * -100%) calc((1 - var(--ground)) * 100%);
+  pointer-events: none;
+}
+.bench-own img { display: block; width: 100%; height: auto; }
 .bench-shadow {
   position: absolute;
   inset: 78% 22% 1%;
@@ -276,6 +284,7 @@ main:has(.ride-bench) { max-width: none; padding-inline: 0; }
   .bench-point[data-mount="fender"] { --dx: .9rem; --label-offset: 3rem; }
   .bench-point button { min-height: 2.75rem; padding-inline: .45rem; font-size: .64rem; }
   .bench-shadow { inset: 65% 7% 10%; }
+  .bench-own { --axles: 49.3cqw; }
   .bench-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bench-items button { font-size: .72rem; min-height: 3rem; }
   .bench-items button img { width: 1.6rem; }

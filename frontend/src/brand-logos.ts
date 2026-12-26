@@ -15,3 +15,13 @@ export const brandLogos: Record<string, [string, number, number]> = {
   Trek: ["trek.svg", 135, 16],
   Wahoo: ["wahoo.png", 129, 32],
 };
+
+const brandLogosByLower = new Map(
+  Object.entries(brandLogos).map(([key, value]) => [key.toLowerCase(), value]),
+);
+
+/** Case-insensitive logo lookup; actual renames show the new name instead of a stale wordmark. */
+export function findBrandLogo(brand?: string | null): [string, number, number] | undefined {
+  const key = brand?.trim().toLowerCase();
+  return key ? brandLogosByLower.get(key) : undefined;
+}

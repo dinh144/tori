@@ -5,7 +5,10 @@ import { getGear, getGearDetail } from "./api";
 import type { Display, GearDetail, GearKind } from "./api";
 import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
+import { RecentlyViewed, SimilarProducts } from "./product-extras";
+import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
+import { PageFailed } from "./lazy-page";
 import { gearEntries } from "./shop-menu";
 import { ProductQuestions } from "./chat";
 import { ProductWarranty } from "./warranty";
@@ -18,21 +21,21 @@ const sections = {
   "parts-tools": ["part", "tool"],
 } satisfies Record<string, GearKind[]>;
 
-const names = {
+export const names = {
   accessory: { vi: "Phụ kiện", en: "Accessories" },
   helmet: { vi: "Mũ bảo hiểm", en: "Helmets" },
-  wear: { vi: "Trang phục", en: "Apparel" },
+  wear: { vi: "Trang phục", en: "Clothing" },
   electronics: { vi: "Thiết bị điện tử", en: "Electronics" },
   part: { vi: "Phụ tùng", en: "Parts" },
   tool: { vi: "Dụng cụ", en: "Tools" },
 };
 
-const copy = {
-  vi: { error: "Không thể tải sản phẩm. Chưa xác nhận được tồn kho.", missing: "Không tìm thấy sản phẩm.", filter: "Chỉ hiện hàng có sẵn", stock: (count: number) => `Còn ${count} sản phẩm`, count: (count: number) => `${count} sản phẩm`, show: "Xem sản phẩm" },
-  en: { error: "Could not load products. Stock is unconfirmed.", missing: "Product not found.", filter: "In stock only", stock: (count: number) => `${count} in stock`, count: (count: number) => `${count} ${count === 1 ? "product" : "products"}`, show: "Show products" },
+export const copy = {
+  vi: { missing: "Không tìm thấy sản phẩm.", filter: "Chỉ hiện hàng có sẵn", stock: (count: number) => `Còn ${count} sản phẩm`, count: (count: number) => `${count} sản phẩm`, show: "Xem sản phẩm" },
+  en: { missing: "Product not found.", filter: "In stock only", stock: (count: number) => `${count} in stock`, count: (count: number) => `${count} ${count === 1 ? "product" : "products"}`, show: "Show products" },
 };
 
-const onWheel: Record<GearKind, string> = {
+export const onWheel: Record<GearKind, string> = {
   accessory: "camelbak-podium-620", helmet: "fizik-kudo-mips", wear: "giant-podium-gel-gloves",
   electronics: "wahoo-elemnt-bolt-3", part: "fizik-tempo-argo-r3", tool: "giant-control-tower-1",
 };
@@ -66,22 +69,33 @@ export function GearPage({ locale, currency }: Display) {
   }, [key, slug, locale]);
 
   const product = result?.key === key ? result.product : undefined;
+  const readyProduct = typeof product === "object" && product.kind !== "bike" ? product : undefined;
+  useEffect(() => {
+    if (!readyProduct) return;
+    const defaultVariant = firstVariant(readyProduct);
+    const { media } = finishPhotos(readyProduct, defaultVariant?.finish, defaultVariant?.media);
+    recordRecentlyViewed(toViewedProduct(readyProduct, readyProduct.kind, locale, media?.poster_path ?? readyProduct.photos?.[0]?.url ?? null));
+  }, [readyProduct, locale]);
   usePageTitle(typeof product === "object" ? product.name : product === "missing" ? text.missing : undefined);
   if (product === undefined) return <ProductShape locale={locale} />;
-  if (product === "error") return <p role="alert">{text.error}</p>;
-  if (product === "missing" || product.kind === "bike") return <h1>{text.missing}</h1>;
+  if (product === "error") return <PageFailed locale={locale} />;
+  if (product === "missing" || product.kind === "bike") return <><h1>{text.missing}</h1><p><Link className="button" to="/riding-gear">{gearEntries[0][1][locale]}</Link> <Link className="button" to="/parts-tools">{gearEntries[1][1][locale]}</Link></p></>;
 
   const variant = (selection?.slug === slug && product.variants.find((item) => item.sku === selection.sku))
     || firstVariant(product);
   const { media, shown } = finishPhotos(product, variant?.finish, variant?.media);
   const [path, name] = product.kind === "part" || product.kind === "tool" ? gearEntries[1] : gearEntries[0];
+  const outOfStock = !variant || variant.available < 1;
+  const allOutOfStock = product.variants.every((item) => item.available < 1);
   return <>
     <article className="product">
       <ProductStage product={product} variant={variant} choose={(sku) => setSelection({ slug, sku })} shown={shown} gear worn={product.kind === "wear"} locale={locale} currency={currency}
         back={<Link className="back-link" to={`/${path}?kind=${product.kind}`}>← {names[product.kind][locale]}<span className="sr-only">, {name[locale]}</span></Link>}
-        photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} name={product.name} locale={locale} gear stand={stand} />} />
+        photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} video={product.video} name={product.name} locale={locale} gear stand={stand} />} />
+      <SimilarProducts slug={product.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
       <ProductFacts product={product} gear locale={locale} />
       <ProductWarranty slug={product.slug} locale={locale} />
+      <RecentlyViewed locale={locale} excludeSlug={product.slug} />
     </article>
     <ProductQuestions locale={locale} slug={product.slug} />
     <ProductReviews key={slug} slug={slug} locale={locale} />

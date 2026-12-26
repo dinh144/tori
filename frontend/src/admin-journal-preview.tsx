@@ -21,8 +21,8 @@ export function AdminJournalPreview({ locale }: { locale: Locale }) {
       <div>
         <Label htmlFor="journal-preview-language">{vi ? "Ngôn ngữ xem trước" : "Preview language"}</Label>
         <NativeSelect id="journal-preview-language" value={language} onChange={(event) => setLanguage(event.target.value === "vi" ? "vi" : "en")}>
-          <NativeSelectOption value="vi">Tiếng Việt</NativeSelectOption>
-          <NativeSelectOption value="en">English</NativeSelectOption>
+          <NativeSelectOption lang="vi" value="vi">Tiếng Việt</NativeSelectOption>
+          <NativeSelectOption lang="en" value="en">English</NativeSelectOption>
         </NativeSelect>
       </div>
     </div>

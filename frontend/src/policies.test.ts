@@ -28,13 +28,45 @@ test("terms, shipping, and returns copy match between Vietnamese and English", (
   }
 });
 
-test("privacy page keeps four sections and names every external recipient in both languages", () => {
-  expect(privacyText.vi.sections.length).toBe(4);
-  expect(privacyText.en.sections.length).toBe(4);
+test("privacy page keeps five sections and names every external recipient in both languages", () => {
+  expect(privacyText.vi.sections.length).toBe(5);
+  expect(privacyText.en.sections.length).toBe(5);
   for (const locale of ["vi", "en"] as const) {
-    const recipients = privacyText[locale].sections[1][1].join(" ");
-    for (const name of ["Stripe", "Mailtrap", "Google", "Facebook", "Anthropic", "AI"]) {
+    const recipients = privacyText[locale].sections[2][1].join(" ");
+    for (const name of ["Stripe", "SePay", "Mailtrap", "Google", "Facebook", "Anthropic", "AI", "YouTube", "Vimeo"]) {
       expect(recipients).toContain(name);
     }
+  }
+  expect(privacyText.vi.sections[0][1].join(" ")).toContain("Mục vừa xem");
+  expect(privacyText.en.sections[0][1].join(" ")).toContain("Recently viewed");
+  expect(privacyText.vi.sections[0][1].join(" ")).toContain("Sổ địa chỉ");
+  expect(privacyText.en.sections[0][1].join(" ")).toContain("Address book");
+});
+
+test("privacy says what popularity, delivery dates, the service date and counter sales rest on", () => {
+  for (const [locale, facts] of [
+    ["vi", ["số đơn đã trả tiền có sản phẩm đó", "dựa vào ngày giao của các đơn trước", "chỉ khi bạn bật gợi ý trong tài khoản", "Đơn mua tại quầy chỉ ghi tên hoặc số điện thoại"]],
+    ["en", ["the paid orders with that product", "the delivery dates of past orders", "only when you turn suggestions on", "at the counter with only a name or phone number"]],
+  ] as const) {
+    const all = privacyText[locale].sections.flatMap(([, items]) => [...items]).join(" ");
+    for (const fact of facts) expect(all).toContain(fact);
+  }
+});
+
+test("privacy names the contact taken for a test ride, how it is counted and when it goes", () => {
+  for (const [locale, word] of [["vi", "thử xe"], ["en", "test ride"]] as const) {
+    const lines = privacyText[locale].sections.flatMap(([, items]) => [...items]).filter((line) => line.includes(word));
+    expect(lines.length, locale).toBe(3);
+  }
+});
+
+test("terms tell how late and how often each kind of visit can be moved or cancelled", () => {
+  const rules = {
+    vi: ["lịch thử xe trên web đến giờ hẹn, tối đa 3 lần", "lịch hẹn khác tự đổi được đến 24 giờ trước", "Lịch nào cũng hủy được đến giờ hẹn"],
+    en: ["move a test ride online until it starts, at most 3 times", "any other visit online up to 24 hours before", "cancel any visit until it starts"],
+  };
+  for (const locale of ["vi", "en"] as const) {
+    const text = policyCopy.terms[locale].sections.flatMap(([, items]) => [...items]).join(" ");
+    for (const rule of rules[locale]) expect(text).toContain(rule);
   }
 });

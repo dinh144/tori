@@ -1,18 +1,23 @@
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { createServer } from "vite";
+import { build, preview, type InlineConfig } from "vite";
+import { painted } from "./painted";
 
-const paymentTest = test.extend({
-  baseURL: async ({ baseURL }, use, info) => {
+/** The shop built with `config`, as customers get it. A development server compiles the page while the test's time runs. */
+const builtTest = (name: string, config: InlineConfig) => test.extend<object, { outDir: string }>({
+  outDir: [async ({}, use, info) => {
+    const outDir = `node_modules/.e2e-${name}-${info.parallelIndex}`;
+    await build({ ...config, logLevel: "error", build: { outDir, reportCompressedSize: false } });
+    await use(outDir);
+  }, { scope: "worker" }],
+  baseURL: async ({ baseURL, outDir }, use) => {
     if (!baseURL || new URL(baseURL).hostname !== "127.0.0.1") throw new Error("Expected the loopback Playwright preview URL");
-    const server = await createServer({
-      // Parallel workers would otherwise rewrite one shared dependency cache under each other.
-      cacheDir: `node_modules/.vite-e2e-${info.parallelIndex}`,
-      resolve: { alias: { "./card-confirmation": resolve("e2e/payment-confirmation.fixture.tsx") } },
-      server: { host: "127.0.0.1", port: 0, proxy: { "/api": { target: baseURL, headers: { origin: baseURL } } } },
+    const server = await preview({
+      logLevel: "error",
+      build: { outDir },
+      preview: { host: "127.0.0.1", port: 0, proxy: { "/api": { target: baseURL, headers: { origin: baseURL } } } },
     });
     try {
-      await server.listen();
       await use(server.resolvedUrls!.local[0]);
     } finally {
       await server.close();
@@ -20,23 +25,8 @@ const paymentTest = test.extend({
   },
 });
 
-const stripeTest = test.extend({
-  baseURL: async ({ baseURL }, use, info) => {
-    if (!baseURL || new URL(baseURL).hostname !== "127.0.0.1") throw new Error("Expected the loopback Playwright preview URL");
-    const server = await createServer({
-      // Parallel workers would otherwise rewrite one shared dependency cache under each other.
-      cacheDir: `node_modules/.vite-e2e-${info.parallelIndex}`,
-      define: { "import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY": JSON.stringify("pk_test_browser_fixture") },
-      server: { host: "127.0.0.1", port: 0, proxy: { "/api": { target: baseURL, headers: { origin: baseURL } } } },
-    });
-    try {
-      await server.listen();
-      await use(server.resolvedUrls!.local[0]);
-    } finally {
-      await server.close();
-    }
-  },
-});
+const paymentTest = builtTest("payment", { resolve: { alias: { "./card-confirmation": resolve("e2e/payment-confirmation.fixture.tsx") } } });
+const stripeTest = builtTest("stripe", { define: { "import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY": JSON.stringify("pk_test_browser_fixture") } });
 
 async function addPickupItem(page: Page) {
   await page.goto("/gear/wahoo-rpm-cadence-sensor");
@@ -137,7 +127,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   await expect(place).toBeEnabled();
   await place.click();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
-  await expect(page.getByText(firstOrder, { exact: true })).toBeVisible();
+  await expect(page.getByText(`Mã đầy đủ, để tìm lại đơn: ${firstOrder}`, { exact: true })).toBeVisible();
   await expect(page).toHaveURL(`/orders/${firstOrder}/result`);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
@@ -157,7 +147,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
     expect((await stranger.request.get(orderURL)).status()).toBe(404);
     await stranger.goto(url);
     await expect(stranger.getByText(/Không thể mở đơn hàng/)).toBeVisible();
-    await expect(stranger.getByText(firstOrder, { exact: true })).toHaveCount(0);
+    await expect(stranger.getByText(firstOrder)).toHaveCount(0);
   } finally {
     await stranger.close();
   }
@@ -177,7 +167,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   const secondOrder = (await second.json()).order_id;
   expect(secondOrder).not.toBe(firstOrder);
   await expect(page).toHaveURL(`/orders/${secondOrder}/result`);
-  await expect(page.getByText(secondOrder, { exact: true })).toBeVisible();
+  await expect(page.getByText(`Mã đầy đủ, để tìm lại đơn: ${secondOrder}`, { exact: true })).toBeVisible();
   expect((await page.request.get(`/api/orders/${firstOrder}`)).status()).toBe(200);
 });
 
@@ -381,6 +371,7 @@ paymentTest("duplicate capture does not consume stock twice", async ({ page, bas
   await page.getByRole("link", { name: "Xem chi tiết đơn hàng" }).click();
   await page.evaluate(() => history.replaceState(history.state, "", "?status=paid"));
   await expect(page.getByRole("status")).toHaveText("Đơn hàng đang chờ xác nhận");
+  await expect(page.getByText("Chưa trả", { exact: true })).toBeVisible();
   const resume = page.getByRole("link", { name: "Tiếp tục thanh toán bằng thẻ" });
   await expect(resume).toBeVisible();
   await page.route(`**/api${orderPath}`, async (route) => {
@@ -476,6 +467,7 @@ paymentTest("cancels a captured pickup order and safely retries a lost response"
   });
   await page.getByRole("checkbox", { name: "Tôi muốn hủy các món hàng này" }).check();
   await cancel.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Hủy toàn bộ hàng nhận tại cửa hàng" }).click();
   await page.getByRole("button", { name: "Gửi lại cùng yêu cầu" }).click();
   await expect(page.getByText("Đã hủy hàng nhận tại cửa hàng", { exact: true })).toBeVisible();
   await expect(page.getByText(/Chờ hoàn tiền — chưa hoàn/)).toBeVisible();
@@ -486,6 +478,29 @@ paymentTest("cancels a captured pickup order and safely retries a lost response"
   const detail = await (await page.request.get(`/api${path}`)).json();
   expect(detail.refunds).toEqual([{ amount_minor: detail.total_minor, status: "due", includes_delivery_fee: false }]);
   expect((await (await page.request.get("/api/products/wahoo-rpm-cadence-sensor")).json()).variants[0].available).toBe(stock);
+});
+
+stripeTest("says before a card payment what happens to a parcel nobody takes, and only for a delivery", async ({ page }) => {
+  // Two ways through checkout on a development server that may have just started.
+  test.setTimeout(60_000);
+  await reviewPickup(page);
+  const notes = {
+    vi: "Mỗi kiện được giao tối đa 2 lần. Nếu không gặp bạn cả 2 lần hoặc bạn từ chối nhận, kiện về cửa hàng. Khi hàng về, số tiền bạn đã trả cho các món trong kiện được hoàn vào thẻ, còn phí giao hàng không được hoàn.",
+    en: "Each shipment gets at most 2 delivery attempts. If we miss you both times, or you refuse it, it goes back to the store. Once it is back, what you paid for its items is refunded to your card, but the delivery fee is not.",
+  };
+  await expect(page.getByRole("button", { name: "Tiếp tục thanh toán bằng thẻ" })).toBeVisible();
+  await expect(page.getByText(notes.vi)).toHaveCount(0);
+  await page.getByRole("button", { name: "Quay lại" }).click();
+  await page.getByRole("combobox", { name: "Cách nhận hàng" }).selectOption("delivery");
+  await page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" }).fill("ho chi minh");
+  await page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" }).press("Enter");
+  await page.getByRole("combobox", { name: "Phường, xã hoặc đặc khu" }).fill("sai gon");
+  await page.getByRole("option", { name: "Phường Sài Gòn", exact: true }).click();
+  await page.getByRole("textbox", { name: "Số nhà, tên đường" }).fill("12 Lê Lợi");
+  await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
+  await expect(page.getByText(notes.vi)).toBeVisible();
+  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await expect(page.getByText(notes.en)).toBeVisible();
 });
 
 test("picks a province, then one of its wards, and quotes that delivery area", async ({ page, isMobile }, testInfo) => {
@@ -506,8 +521,12 @@ test("picks a province, then one of its wards, and quotes that delivery area", a
   await expect(province).toHaveValue("Thành phố Đà Nẵng");
   await ward.fill("hai chau");
   await page.getByRole("option", { name: "Phường Hải Châu", exact: true }).click();
-  await province.fill("ho chi minh");
+  // Typed after a tap, as a customer does: the text replaces the chosen place.
+  await province.click();
+  await page.keyboard.type("ho chi minh");
+  await expect(province).toHaveValue("ho chi minh");
   await province.press("Enter");
+  await expect(province).toHaveValue("Thành phố Hồ Chí Minh");
   await expect(ward).toHaveValue("");
   await page.getByRole("textbox", { name: "Số nhà, tên đường" }).fill(" 12 Lê Lợi ");
   await review.click();
@@ -524,6 +543,8 @@ test("picks a province, then one of its wards, and quotes that delivery area", a
   });
   await expect(page.getByText("Giao hàng · 12 Lê Lợi, Phường Sài Gòn, Thành phố Hồ Chí Minh")).toBeVisible();
   await expect(page.getByText("20.000", { exact: false }).first()).toBeVisible();
+  // The store sends the parcel; it is not where the parcel goes.
+  await expect(page.getByText(/^Giao từ Thành phố Hồ Chí Minh\s*Dự kiến nhận: \d{1,2}\D+\d{1,2}/)).toBeVisible();
 });
 
 test("delivers to an area the shop added itself, which has no list of wards", async ({ page }) => {
@@ -757,6 +778,11 @@ for (const locale of ["vi", "en"] as const) {
     await page.screenshot({ path: testInfo.outputPath("contact-errors.png"), fullPage: true, animations: "disabled" });
     await name.fill("Buyer");
     await expect(name).not.toHaveAttribute("aria-invalid", "true");
+    await phone.fill("123");
+    await email.fill("buyer@example.test");
+    await next.click();
+    await expect(phone).toBeFocused();
+    await expect(phone).toHaveAccessibleDescription(vi ? "Hãy nhập đúng một số điện thoại, ví dụ 0901234567. Số nước ngoài bắt đầu bằng dấu +." : "Enter exactly one phone number, for example 0901234567. Start a number from abroad with +.");
     await phone.fill("0900000000");
     await email.fill("buyer@example");
     await next.click();
@@ -799,6 +825,7 @@ test("names a sold-out item in the cart and in checkout, and does not offer chec
   await page.goto("/cart");
   await expect(page.getByText(/Wahoo RPM.* đã hết hàng\./)).toBeVisible();
   await expect(page.getByRole("link", { name: "Tiếp tục thanh toán" })).toHaveCount(0);
+  await painted(page);
   await page.screenshot({ path: testInfo.outputPath("cart-sold-out.png"), fullPage: true, animations: "disabled" });
   await page.goto("/checkout");
   await expect(page.getByRole("alert")).toHaveText(/Wahoo RPM.* đã hết hàng\. Hãy sửa giỏ hàng rồi tiếp tục\./);
@@ -820,6 +847,7 @@ test("says that a bike without an official weight is pickup only before the deli
   await page.goto("/bikes/giant-escape-disc-2");
   const note = page.getByText("Chưa có cân nặng chính thức để tính phí giao hàng.");
   await expect(note).toBeVisible();
+  await painted(page);
   await page.screenshot({ path: testInfo.outputPath("pickup-only-product.png"), animations: "disabled" });
   await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
@@ -830,6 +858,43 @@ test("says that a bike without an official weight is pickup only before the deli
   await enterContact(page);
   await expect(page.getByText("Chỉ nhận tại cửa hàng: Giant Escape Disc 2.")).toBeVisible();
   await expect(page.getByRole("option", { name: "Giao hàng", exact: true })).toBeDisabled();
+});
+
+test("a province typed before the delivery areas have loaded is chosen when they arrive", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/zones", async (route) => { await held; await route.continue(); });
+  await addPickupItem(page);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cách nhận hàng" }).selectOption("delivery");
+  const province = page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" });
+  await province.fill("da nang");
+  await expect(page.getByText("Đang tải…", { exact: true })).toBeVisible();
+  await expect(page.getByText("Không tìm thấy", { exact: true })).toHaveCount(0);
+  await province.press("Enter");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(province).toHaveValue("da nang");
+  answer();
+  await expect(province).toHaveValue("Thành phố Đà Nẵng");
+  await expect(page.getByRole("combobox", { name: "Phường, xã hoặc đặc khu" })).toBeVisible();
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(province).toBeFocused();
+});
+
+test("text changed after Enter is not chosen when the delivery areas arrive", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/zones", async (route) => { await held; await route.continue(); });
+  await addPickupItem(page);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cách nhận hàng" }).selectOption("delivery");
+  const province = page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" });
+  await province.fill("da nang");
+  await province.press("Enter");
+  await province.fill("ho chi minh");
+  answer();
+  await expect(page.getByRole("option", { name: "Thành phố Hồ Chí Minh", exact: true })).toBeVisible();
+  await expect(province).toHaveValue("ho chi minh");
 });
 
 test("delivers a bike on the maker's weight for the model", async ({ page }) => {
@@ -849,7 +914,7 @@ test("delivers a bike on the maker's weight for the model", async ({ page }) => 
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toBeFocused();
   await expect(page.getByText(/350\.000/)).toBeVisible();
-  await expect(page.locator("time").first()).toHaveText(/^\d{1,2} thg \d{1,2}, \d{4}$/);
+  await expect(page.getByText(/^Dự kiến nhận: \d{1,2}\/\d{1,2}[^:]* – \d{1,2}\/\d{1,2}[^:]*$/)).toBeVisible();
   await page.goBack();
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Tỉnh hoặc thành phố" })).toHaveValue("Thành phố Đà Nẵng");
@@ -894,6 +959,7 @@ test("a wrong field that is not on the page does not take the focus when it show
   const arrived = new Promise<void>((resolve) => { release = resolve; });
   const wallet = { balance: 100, waiting: [], next_expiry: null, entries: [],
     terms: { earn_vnd: 10000, redeem_vnd: 1000, min_points: 1, max_percent: 50, max_vnd: 1000000, expires_days: 365 } };
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: { cash_methods: [], cash_sign_in_required: false } }));
   await page.route("**/api/me/rewards", async (route) => { await arrived; await route.fulfill({ json: wallet }); });
   await page.route("**/api/quotes/preview", (route) => route.fulfill({ status: 422, json: { detail: [{ loc: ["body", "reward_points"] }] } }));
   await addPickupItem(page);
@@ -923,7 +989,7 @@ for (const locale of ["vi", "en"] as const) {
     let detail: object = {};
     await page.route("**/api/quotes/preview", (route) => route.fulfill({ status: 409, json: { detail } }));
     for (const [answer, message] of [
-      [{ code: "charge_above_maximum", limit: 99_999_999, currency: vi ? "VND" : "USD" }, vi ? /^Tổng thanh toán vượt quá mức tối đa của một lần thanh toán bằng thẻ: 99\.999\.999\s₫\.$/ : /^The total is above the most that one card payment allows: \$999,999\.99\.$/],
+      [{ code: "charge_above_maximum", limit: 99_999_999, currency: vi ? "VND" : "USD" }, vi ? /^Tổng thanh toán vượt quá mức tối đa của một lần thanh toán bằng thẻ: 99\.999\.999\s₫\. Để đặt cọc 10% và trả phần còn lại tại cửa hàng, hãy chọn nhận tại cửa hàng đang có đủ hàng và bỏ dịch vụ sửa xe khỏi giỏ\.$/ : /^The total is above the most that one card payment allows: \$999,999\.99\.$/],
       [{ code: "charge_below_minimum", limit: vi ? 10_000 : 50, currency: vi ? "VND" : "USD" }, vi ? /^Tổng thanh toán thấp hơn mức tối thiểu của một lần thanh toán bằng thẻ: 10\.000\s₫\.$/ : /^The total is below the least that one card payment allows: \$0\.50\.$/],
       [{ code: "charge_too_many_lines", limit: 100 }, vi ? /vượt quá mức tối đa của một lần thanh toán bằng thẻ: 100\.$/ : /than one card payment allows: 100\.$/],
       [{ code: "workshop_goods_unavailable" }, vi ? /và được nhận tại đó hoặc giao từ đó\./ : /and collected there or delivered from it\./],
@@ -960,9 +1026,58 @@ test("the server names the card limit for a bike above it", async ({ page }, tes
   await page.goto("/bikes/brompton-t-line-explore-12-speed");
   await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+  // A store takes a deposit for what it has. Each one has two of this bike, so the third has to come from the other.
+  const cart = await (await page.request.get("/api/cart")).json();
+  const more = await page.request.put(`/api/cart/lines/${cart.lines[0].sku}`, { headers: { Origin: new URL(page.url()).origin }, data: { checkout_id: cart.checkout_id, revision: cart.revision, quantity: 3 } });
+  expect(more.ok(), await more.text()).toBe(true);
   await enterContact(page);
   await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveText(/một lần thanh toán bằng thẻ: 99\.999\.999\s₫\.$/);
+  await expect(page.getByRole("alert")).toHaveText(/một lần thanh toán bằng thẻ: 99\.999\.999\s₫\. Để đặt cọc 10% và trả phần còn lại tại cửa hàng, hãy chọn nhận tại cửa hàng đang có đủ hàng và bỏ dịch vụ sửa xe khỏi giỏ\.$/);
   await page.screenshot({ path: testInfo.outputPath("above-card-limit-real.png"), fullPage: true, animations: "disabled" });
+});
+
+test("a quoted trade-in credit goes with the quote and shows on the review", async ({ page }, testInfo) => {
+  const credit = { id: "00000000-0000-4000-8000-000000000001", store_id: 1, bike: "Trek cũ", condition: "Trầy", status: "quoted", credit_vnd: 50000, note: null, order_id: null, requested_at: "2099-01-01T00:00:00Z", updated_at: "2099-01-01T00:00:00Z", revision: 2, photo_ids: [], usable: true };
+  // Trade-in credit is for members: the checkout asks for it once the points wallet answers.
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: { cash_methods: [], cash_sign_in_required: false } }));
+  await page.route("**/api/me/rewards", (route) => route.fulfill({ json: { balance: 0, terms: null, waiting: [], next_expiry: null, entries: [] } }));
+  await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: [credit] }));
+  const sent: unknown[] = [];
+  // The fixture cart holds no bike, so the real API would refuse the credit: it answers without it and the credit is added back.
+  for (const path of ["**/api/quotes/preview", "**/api/quotes"]) await page.route(path, async (route) => {
+    const { trade_in_id, ...body } = route.request().postDataJSON();
+    sent.push(trade_in_id);
+    const response = await route.fetch({ postData: JSON.stringify(body) });
+    const offer = await response.json();
+    await route.fulfill({ response, json: response.ok() ? { ...offer, trade_in_minor: 50000, total_minor: offer.total_minor - 50000 } : offer });
+  });
+  // Two bikes on the page: the customer reads what a return of one of them gives back.
+  await page.route("**/api/cart", async (route) => {
+    const response = await route.fetch();
+    const cart = await response.json();
+    await route.fulfill({ response, json: { ...cart, lines: cart.lines?.map((line: object) => ({ ...line, includes_bike: true, quantity: 2 })) } });
+  });
+  await addPickupItem(page);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
+  await page.getByRole("combobox", { name: "Khoản thu cũ" }).selectOption(credit.id);
+  await expect(page.getByText(/Nếu bạn trả lại một xe, bạn được hoàn số tiền đã trả cho xe đó, không gồm phần thu cũ, và khoản thu cũ vẫn tính là đã dùng/)).toBeVisible();
+  await expect(page.getByText(/^Mang xe cũ khi đến nhận xe mới\. /)).toBeVisible();
+  // Nobody checks the old bike at the customer's door: no credit there, and the page says why.
+  const method = page.getByRole("combobox", { name: "Cách nhận hàng" });
+  await method.selectOption("delivery");
+  await expect(page.getByText(/^Khoản thu cũ chỉ dùng cho đơn nhận tại cửa hàng, vì nhân viên phải kiểm tra xe cũ/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Khoản thu cũ" })).toHaveCount(0);
+  await method.selectOption("pickup");
+  await expect(page.getByText(/^Mang xe cũ khi đến nhận xe mới\. /)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Có mã giảm giá?" })).toBeDisabled();
+  const review = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
+  await review.click();
+  await page.getByRole("combobox", { name: "Giờ nhận hàng" }).selectOption({ index: 1 });
+  await review.click();
+  await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toBeFocused();
+  await expect(page.getByText("Trừ khoản thu cũ")).toBeVisible();
+  expect(sent).toEqual([credit.id, credit.id]);
+  await page.screenshot({ path: testInfo.outputPath("trade-in-checkout.png"), fullPage: true });
 });

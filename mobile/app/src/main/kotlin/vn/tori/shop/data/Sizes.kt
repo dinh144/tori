@@ -2,14 +2,16 @@ package vn.tori.shop.data
 
 // The rules of frontend/src/variant-choices.ts; change both together.
 
-private val letters = listOf("XXS", "2XS", "XS", "S", "S/M", "M", "ML", "M/L", "L", "XL", "XXL", "2XL")
+private val letters = listOf("XXS", "2XS", "XS", "S", "S/M", "M", "ML", "M/L", "L", "XL", "XXL", "2XL", "XXXL", "3XL")
+// Makers write one size in two ways; the shop shows one name for both.
+private val sameSize = mapOf("XXS" to "2XS", "ML" to "M/L", "XXL" to "2XL", "XXXL" to "3XL")
 private val order = listOf("Low", "Small", "Mid", "Medium", "High", "Large")
 private val names = mapOf(
     "Low" to ("Thấp" to "Low"), "Mid" to ("Vừa" to "Mid"), "High" to ("Cao" to "High"),
     "Small" to ("S" to "S"), "Medium" to ("M" to "M"), "Large" to ("L" to "L"),
 )
 private val leadingNumber = Regex("""^\s*\d+(\.\d+)?""")
-private val realSize = Regex("""^[^(]*\d[^(]*$|^(X{0,2}[SL]|M|M/?L)$""")
+private val realSize = Regex("""^[^(]*\d[^(]*$|^(ML|Regular|(X{0,3}[SL]|M)(/(X{0,3}[SL]|M))?( \(.*)?)$""")
 private val handlebar = Regex("""^(Low|Mid|High)( handlebar)?$""")
 
 private fun plain(size: String) = size.removeSuffix(" handlebar")
@@ -24,7 +26,8 @@ fun sortSizes(sizes: List<String>): List<String> {
 }
 
 /** A size as the shop writes it. Brompton sizes are handlebar heights. */
-fun sizeName(size: String, vi: Boolean): String = names[plain(size)]?.let { if (vi) it.first else it.second } ?: size
+fun sizeName(size: String, vi: Boolean): String =
+    sameSize[size] ?: names[plain(size)]?.let { if (vi) it.first else it.second } ?: size
 
 /** False for what makers write when a product has one size: "OSFM", "Unisize", a colour name. */
 fun isRealSize(size: String) = plain(size) in names || realSize.containsMatchIn(size)

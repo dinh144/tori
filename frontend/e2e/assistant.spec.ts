@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { chatServer, done } from "./chat-stream";
+import { painted } from "./painted";
 
 for (const locale of ["vi", "en"] as const) {
   for (const theme of ["light", "dark"] as const) {
@@ -22,6 +23,7 @@ for (const locale of ["vi", "en"] as const) {
       await expect(page.getByText(vi ? "Giỏ hàng đang trống." : "Your cart is empty.")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.locator(".cart-trigger")).toHaveAccessibleName(vi ? "Giỏ hàng (0)" : "Cart (0)");
+      await painted(page);
       await page.screenshot({ path: info.outputPath("review.png"), fullPage: true });
       await confirm.press("Enter");
       await expect(page.getByRole("status")).toHaveText(vi ? "Đã thêm vào giỏ" : "Added to cart");
@@ -50,7 +52,7 @@ for (const locale of ["vi", "en"] as const) {
 }
 
 const bottle = { slug: "camelbak-podium-620", name: "CamelBak Podium", kind: "accessory", category: "bottle", poster_path: null, from_price_vnd: 249000, available: 3 };
-const offer = { id: "fake-proposal", sku: "PODIUM-620", name: "CamelBak Podium", options: { finish: "black" }, unit_vnd: 249000, quantity: 1, previous_quantity: 0, expires_at: "2027-01-01T10:30:00Z" };
+const offer = { id: "fake-proposal", sku: "PODIUM-620", name: "CamelBak Podium", options: { size: "OSFM", finish: "black" }, unit_vnd: 249000, quantity: 1, previous_quantity: 0, expires_at: "2027-01-01T10:30:00Z" };
 
 for (const locale of ["vi", "en"] as const) {
   test(`Tori AI streams, stops, and presents server cards in ${locale}`, async ({ page }, info) => {
@@ -99,6 +101,7 @@ for (const locale of ["vi", "en"] as const) {
     await expect(panel.locator("[aria-live=polite]")).toContainText(vi ? "AI đã trả lời" : "AI replied");
     const confirm = panel.getByRole("button", { name: vi ? "Xác nhận thêm vào giỏ" : "Confirm add to cart" });
     await expect(confirm).toBeEnabled();
+    await expect(panel.getByText(vi ? "CamelBak Podium, Một cỡ, black" : "CamelBak Podium, One size, black", { exact: true })).toBeVisible();
     expect(confirmations).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await confirm.press("Enter");
@@ -112,6 +115,7 @@ for (const locale of ["vi", "en"] as const) {
     await expect(summary).not.toBeChecked();
     const preview = await panel.locator("blockquote p").allTextContents();
     await summary.press("Space");
+    await painted(page);
     await page.screenshot({ path: info.outputPath("product-chat.png") });
     await panel.locator(".chat-handover").getByRole("link", { name: vi ? "Trò chuyện với nhân viên" : "Talk to staff" }).press("Enter");
     const handoff = await page.evaluate(() => history.state.usr.shoppingChat);
@@ -139,6 +143,7 @@ test("bike pages suggest questions that the record answers", async ({ page }, in
   await expect(page.getByRole("dialog").getByText("What brakes does this bike have?")).toBeVisible();
   await expect.poll(asked).toMatchObject([{ message: "What brakes does this bike have?", product_ids: ["canyon-grizl-6"] }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await painted(page);
   await page.screenshot({ path: info.outputPath("bike-chat.png") });
 });
 
@@ -160,9 +165,11 @@ for (const ending of ["error event", "lost connection", "failure notice", "silen
     await expect(proposed).toBeVisible();
     await expect(card).toBeVisible();
     if (ending === "silence") {
-      await page.clock.runFor(29_000);
+      // The fake clock also moves with real time: stop it, so that a slow machine cannot pass the 30 seconds early.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+      await page.clock.runFor(25_000);
       await expect(proposed).toBeVisible();
-      await page.clock.runFor(2_000);
+      await page.clock.runFor(5_000);
     } else if (ending === "error event") await hear("error", { code: "broken" });
     else if (ending === "lost connection") await hear(null);
     else {
@@ -184,7 +191,77 @@ test("a busy minute asks the visitor to wait", async ({ page }) => {
   await question.press("Enter");
   const panel = page.locator(".assistant-main");
   await expect(panel.locator("p:not(.sr-only)", { hasText: "Hãy đợi một phút" })).toBeVisible();
+  await expect(panel.getByRole("link", { name: /Giant Escape Disc 2/ })).toBeVisible();
   await expect(panel.getByText("AI chưa thể trả lời")).toHaveCount(0);
+});
+
+for (const ending of ["Stop", "the deadline"] as const) {
+  test(`${ending} ends the wait for the bikes of a busy minute`, async ({ page }) => {
+    await page.clock.install();
+    await page.route("**/api/chat/stream", (route) => route.fulfill({ status: 429, json: { detail: "Too many questions" } }));
+    await page.route("**/api/recommendations", () => undefined); // Never answers.
+    await page.goto("/assistant");
+    const question = page.getByRole("textbox", { name: "Câu hỏi cho AI" });
+    await question.fill("Tìm xe đi phố");
+    const asked = page.waitForRequest("**/api/recommendations");
+    await question.press("Enter");
+    await asked;
+    const panel = page.locator(".assistant-main");
+    const stop = panel.getByRole("button", { name: "Dừng trả lời" });
+    await expect(stop).toBeVisible();
+    if (ending === "Stop") await stop.click();
+    else await page.clock.runFor(31_000);
+    await expect(stop).toHaveCount(0);
+    await expect(panel.locator("p:not(.sr-only)", { hasText: "Hãy đợi một phút" })).toBeVisible();
+  });
+}
+
+for (const [code, vi, en] of [
+  ["turn_limit", "Hôm nay bạn đã dùng hết lượt hỏi AI", "You have used all your AI questions for today"],
+  ["address_limit", "Hôm nay mạng bạn đang dùng đã hết lượt hỏi AI", "The network you are on has used all its AI questions for today"],
+  ["budget", "AI đang tạm nghỉ", "The AI is taking a break"],
+] as const) {
+  for (const locale of ["vi", "en"] as const) {
+    test(`the ${code} notice says why and keeps the matching bikes in ${locale}`, async ({ page }) => {
+      await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
+      const events: [string, unknown][] = [
+        ["notice", { code }],
+        ["cards", { items: [{ slug: "giant-escape-disc-2", name: "Giant Escape Disc 2", kind: "bike", category: "city", poster_path: null, from_price_vnd: 14790000, available: null }], comparison: false }],
+        ["done", { mode: "fallback", product_ids: [], sources: [], turn_id: "t" }],
+      ];
+      await page.route("**/api/chat/stream", (route) => route.fulfill({
+        contentType: "text/event-stream", body: events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(""),
+      }));
+      await page.goto("/assistant");
+      const question = page.getByRole("textbox", { name: locale === "vi" ? "Câu hỏi cho AI" : "Question for AI" });
+      await question.fill("Giant Escape");
+      await question.press("Enter");
+      const panel = page.locator(".assistant-main");
+      const line = locale === "vi" ? vi : en;
+      await expect(panel.locator("p:not(.sr-only)", { hasText: line })).toBeVisible();
+      await expect(panel.locator("[aria-live=polite]")).toContainText(line);
+      await expect(panel.getByRole("link", { name: "Giant Escape Disc 2" })).toBeVisible();
+      await expect(panel.getByRole("button", { name: locale === "vi" ? "Hỏi lại" : "Ask again" })).toHaveCount(0);
+
+      // The same limit, when the shop has an answer of its own.
+      const answer = locale === "vi" ? "Phí giao tính theo cân nặng." : "Delivery is charged by weight.";
+      events.splice(1, 0, ["text", answer]);
+      await question.fill("Ship?");
+      await question.press("Enter");
+      await expect(panel.locator(".chat-turn").last().getByText(answer, { exact: true })).toBeVisible();
+      await expect(panel.locator(".chat-turn").last().locator("small", { hasText: line })).toBeVisible();
+      await expect(panel.locator("[aria-live=polite]")).toContainText(line);
+      await expect(panel.locator("[aria-live=polite]")).toContainText(answer);
+    });
+  }
+}
+
+test("the bike filter names size and colour as the shop does", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  await page.goto("/assistant");
+  await page.getByLabel(/Ngân sách tối đa/).fill("14790000");
+  await page.getByRole("button", { name: "Tìm xe", exact: true }).click();
+  await expect(page.getByText("Còn hàng: Cỡ M, Asphalt Green · TORI-GIANT-ESCAPE-DISC-2-3", { exact: true })).toBeVisible();
 });
 
 test("no-model chat falls back to the current bike filter", async ({ page }) => {
@@ -196,9 +273,11 @@ test("no-model chat falls back to the current bike filter", async ({ page }) => 
   await question.fill("Show me a bike");
   await question.press("Enter");
   const panel = page.getByRole("region", { name: "Chat with Tori AI" });
-  await expect(panel.locator("[aria-live=polite]")).toContainText("Try the bike filter or ask staff");
+  await expect(panel.locator("[aria-live=polite]")).toContainText("None matches this question yet, so try the bike filter or ask staff.");
   await expect(panel.getByRole("link", { name: /Giant Escape Disc 2/ })).toBeVisible();
   await expect(panel.getByRole("link", { name: /Talk to staff/ })).toHaveAttribute("href", "/support");
+  // The bike comes once for each colour in stock; staff read its name once.
+  await expect(panel.getByText(/^Products viewed: Giant Escape Disc 2$/)).toBeVisible();
 });
 
 for (const locale of ["vi", "en"] as const) {
@@ -221,17 +300,20 @@ for (const locale of ["vi", "en"] as const) {
     } }));
     await page.goto("/admin/assistant");
     await expect(page.getByRole("row")).toHaveCount(3);
-    await expect(page.getByRole("row").nth(1)).toContainText("search_products, get_products");
-    await expect(page.getByRole("row").nth(2)).toContainText(vi ? "Dự phòng (unavailable)" : "Fallback (unavailable)");
+    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "tìm sản phẩm, đọc sản phẩm" : "product search, product details");
+    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "gọi công cụ, trả lời xong" : "used a tool, finished");
+    await expect(page.getByRole("table")).not.toContainText(/[a-z]_[a-z]/);
+    await expect(page.getByRole("row").nth(2)).toContainText(vi ? "Dự phòng (AI không trả lời)" : "Fallback (AI unavailable)");
     await expect(page.getByRole("row").nth(1)).toContainText(vi ? "ưu đãi, giá" : "offer, price");
     await expect(page.getByText(vi ? /Có câu bị thay 1/ : /Corrected answers 1/)).toBeVisible();
-    await expect(page.getByText("US$0.0340")).toBeVisible();
+    await expect(page.getByText(vi ? "US$0,0340" : "US$0.0340")).toBeVisible();
     const monthly = page.getByLabel(vi ? /mỗi tháng/ : /Monthly/);
     const save = page.getByRole("button", { name: vi ? "Lưu mức chi" : "Save caps" });
     await expect(monthly).toHaveValue("");
     await monthly.fill("4.5");
     await save.press("Enter");
     await expect.poll(() => setting).toEqual({ enabled: true, daily_nanodollars: null, monthly_nanodollars: 4.5e9 });
+    await expect(page.getByRole("status").filter({ hasText: vi ? /^Đã lưu mức chi\. .*mỗi tháng: US\$4,50\.$/ : /^Caps saved\. .*per month: US\$4\.50\.$/ })).toBeVisible();
     await expect(save).toBeEnabled();
     await monthly.fill("");
     await save.press("Enter");
@@ -240,6 +322,7 @@ for (const locale of ["vi", "en"] as const) {
     await page.getByRole("switch").press("Enter");
     await expect(page.getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await painted(page);
     await page.screenshot({ path: info.outputPath("admin-assistant.png"), fullPage: true });
   });
 }

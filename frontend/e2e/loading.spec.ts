@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { painted } from "./painted";
 
 const product = "/bikes/giant-defy-advanced-2";
 
@@ -13,7 +14,7 @@ async function layoutShift(page: Page, path: string) {
       }
     }).observe({ type: "layout-shift", buffered: true });
   });
-  await page.route("**/api/**", async (route) => { await new Promise((resolve) => setTimeout(resolve, 400)); await route.continue(); });
+  await page.route("**/api/**", async (route) => { await new Promise((resolve) => setTimeout(resolve, 400)); await route.fallback(); });
   await page.route(/\.(webp|jpe?g|png)(\?|$)/, async (route) => { await new Promise((resolve) => setTimeout(resolve, 700)); await route.continue(); });
   await page.goto(path);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -27,6 +28,14 @@ for (const path of ["/bikes", "/riding-gear", product, "/stores", "/workshop", "
     expect(shifts.reduce((total, { value }) => total + value, 0), JSON.stringify(shifts, null, 1)).toBeLessThan(0.1);
   });
 }
+
+test("the staff orders do not jump while the sign-in and the warranty requests are on their way", async ({ page }) => {
+  await page.route("**/api/admin/**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/admin/warranty-requests", (route) => route.fulfill({ json: Array.from({ length: 5 }, (_, id) => ({ id, order_id: id, name: "Giant Escape", status: "requested", requested_at: "2026-12-20T03:00:00Z" })) }));
+  await page.route("**/api/me", async (route) => { await new Promise((resolve) => setTimeout(resolve, 400)); await route.fulfill({ json: { email: "staff@example.test", role: "staff" } }); });
+  const shifts = await layoutShift(page, "/admin/orders");
+  expect(shifts.reduce((total, { value }) => total + value, 0), JSON.stringify(shifts, null, 1)).toBeLessThan(0.1);
+});
 
 test("home, list and product load no code of the account, checkout, admin, bench or 3D pages", async ({ page }) => {
   const scripts: string[] = [];
@@ -74,5 +83,27 @@ test("the first screen of a product shows its price and the buy button", async (
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(height);
   }
+  await painted(page);
   await page.screenshot({ path: testInfo.outputPath("product-first-screen.png"), animations: "disabled" });
 });
+
+for (const [colorScheme, language, line, other] of [["light", "vi", "Đang tải…", "Loading…"], ["dark", "en", "Loading…", "Đang tải…"]] as const) {
+  test(`the first HTML names the shop in ${colorScheme}, ${language}, before the application is there`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), language);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => { await held; await route.continue(); });
+    await page.goto("/bikes", { waitUntil: "commit" });
+    const start = page.locator(".starting");
+    await expect(start.getByText("Tori", { exact: true })).toBeVisible();
+    await expect(start.getByText(line)).toBeVisible();
+    await expect(start.getByText(other)).toBeHidden();
+    const colours = (node: Element) => [getComputedStyle(node).color, getComputedStyle(node).backgroundColor];
+    const first = await start.evaluate(colours);
+    release();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(start).toHaveCount(0);
+    expect(await page.locator("body").evaluate(colours)).toEqual(first);
+  });
+}

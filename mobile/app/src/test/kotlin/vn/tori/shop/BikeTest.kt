@@ -1,11 +1,8 @@
 package vn.tori.shop
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -41,14 +38,13 @@ import vn.tori.shop.feature.bike.BikeViewModel
 import vn.tori.shop.feature.bike.Moved
 import java.time.Instant
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class BikeTest {
     private val server = MockWebServer()
     private val answers = mutableMapOf<String, String>()
 
     @Before
     fun start() {
-        Dispatchers.setMain(Dispatchers.Unconfined)
+        startMain()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val body = answers[request.target.substringBefore("&locale")]
@@ -61,7 +57,6 @@ class BikeTest {
     @After
     fun stop() {
         server.close()
-        Dispatchers.resetMain()
     }
 
     private val api by lazy { toriApi(server.url("/").toString()) }
@@ -110,7 +105,7 @@ class BikeTest {
         answers["/api/stores"] = """[{"id":1,"code":"hcmc","name_vi":"Thành phố Hồ Chí Minh","name_en":"HCMC"},{"id":2,"code":"hanoi","name_vi":"Hà Nội","name_en":"Hanoi"}]"""
         answers["/api/stock?store=hcmc&sku=x"] = """{"entries":[{"sku":"x","available":2}]}"""
         answers["/api/stock?store=hanoi&sku=x"] = """{"entries":[]}"""
-        answers["/api/pickup-slots?store_id=1"] = """[{"starts_at":"2026-12-23T07:59:00Z","available":1},
+        answers["/api/pickup-slots?store_id=1"] = """[{"starts_at":"soon","available":1},{"starts_at":"2026-12-23T07:59:00Z","available":1},
             {"starts_at":"2026-12-23T09:00:00Z","available":0},{"starts_at":"2026-12-24T16:00:00+07:00","available":3}]"""
         answers["/api/pickup-slots?store_id=2"] = """[{"starts_at":"2026-12-23T08:00:00Z","available":1}]"""
         answers["/api/zones"] = """[{"lead_days":3},{"lead_days":2}]"""
@@ -148,7 +143,7 @@ class BikeTest {
     @Test
     fun `a bike that is gone is not a connection problem`() {
         val state: BikeState = BikeViewModel(api, "gone").apply { show("vi") }.settled()
-        assertEquals(Load.Failed(LoadError.MISSING), state.bike)
+        assertEquals(Load.Failed(LoadError.MISSING, status = 404), state.bike)
         assertNull(state.bike.data)
     }
 }

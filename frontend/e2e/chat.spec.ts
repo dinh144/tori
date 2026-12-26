@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chatServer, done } from "./chat-stream";
+import { underBird, underBirdToTheEnd } from "./under-bird";
 
 const escape = { slug: "giant-escape-disc-2", kind: "bike", category: "city", name: "Giant Escape Disc 2", poster_path: null, from_price_vnd: 14790000, available: 4 };
 const open = (page: Page) => page.getByRole("button", { name: "Trò chuyện với Tori" });
@@ -37,7 +38,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await hear("done", { ...done, product_ids: ["giant-escape-disc-2"], sources: ["Giant Escape Disc 2"] });
     await expect(panel.locator("[aria-live=polite]")).toHaveText("AI đã trả lời. Cỡ M còn 3 chiếc.");
     await expect(panel.getByText("Đã xem: Giant Escape Disc 2", { exact: true })).toBeVisible();
-    await expect(panel.getByText("Giant Escape Disc 2, M, Asphalt Green")).toBeVisible();
+    await expect(panel.getByText("Giant Escape Disc 2, Cỡ M, Asphalt Green")).toBeVisible();
     await page.screenshot({ path: info.outputPath("panel.png") });
     expect(confirmed).toBeUndefined();
     await confirm.press("Enter");
@@ -200,14 +201,13 @@ test("the bird lies on no button of a page that opens", async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole("heading").first()).toBeVisible();
     await page.waitForLoadState("networkidle");
-    expect(await page.locator(".chat-open").evaluate((bird) => {
-      const seen = (one: Element) => one.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-      const at = bird.getBoundingClientRect();
-      return seen(bird) ? [...document.querySelectorAll("a, button, input, select")].filter((other) => {
-        const box = other.getBoundingClientRect();
-        return other !== bird && seen(other) && box.left < at.right && box.right > at.left && box.top < at.bottom && box.bottom > at.top;
-      }).map((other) => other.textContent) : [];
-    }), path).toEqual([]);
+    expect(await underBird(page), path).toEqual([]);
+  }
+  for (const [path, ready] of [["/test-ride", page.getByRole("combobox", { name: "Xe và cỡ" })], ["/checkout", page.getByRole("button", { name: "Tiếp tục", exact: true })]] as const) {
+    await page.goto(path);
+    await expect(ready).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(await underBirdToTheEnd(page), path).toEqual([]);
   }
   // It is there as soon as somebody reads on.
   await page.goto("/");
@@ -290,3 +290,27 @@ test("scrolls to the newest question also in a long talk", async ({ page }) => {
   await hear("done", done);
   await expect(panelOf(page).getByText("Câu mới nhất")).toBeInViewport();
 });
+
+for (const [code, vi] of [["no_model", true], ["disabled", false]] as const) {
+  test(`a shop whose AI is off says so in place of busy (${code})`, async ({ page }) => {
+    await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), vi ? "vi" : "en");
+    const { hear } = await chatServer(page);
+    await page.goto("/gear");
+    await page.getByRole("button", { name: vi ? "Trò chuyện với Tori" : "Chat with Tori" }).click();
+    const panel = page.getByRole("dialog");
+    const question = panel.getByRole("textbox");
+    const off = vi ? "Trợ lý AI đang tắt, cửa hàng trả lời bằng các câu có sẵn." : "The AI assistant is off, so the shop shows its stored answers.";
+    await question.fill("?");
+    await question.press("Enter");
+    await hear("notice", { code });
+    await hear("text", "7.");
+    await hear("done", { ...done, mode: "fallback" });
+    await expect(panel.getByText(`${off} ${vi ? "Đây là câu trả lời có sẵn gần nhất của cửa hàng." : "This is the closest answer that the shop has ready."}`, { exact: true })).toBeVisible();
+    await question.fill("??");
+    await question.press("Enter");
+    await hear("notice", { code });
+    await hear("done", { ...done, mode: "fallback" });
+    await expect(panel.getByRole("alert")).toHaveText(`${off} ${vi ? "Chưa có câu nào khớp với câu hỏi này, bạn hãy dùng bộ lọc xe hoặc hỏi nhân viên." : "None matches this question yet, so try the bike filter or ask staff."}`);
+    await expect(panel.getByRole("button", { name: vi ? "Hỏi lại" : "Ask again" })).toHaveCount(0);
+  });
+}

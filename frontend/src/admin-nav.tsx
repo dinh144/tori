@@ -10,37 +10,55 @@ type Item = [path: string, vi: string, en: string, adminOnly?: boolean];
 const groups: { vi: string; en: string; items: Item[] }[] = [
   { vi: "Bán hàng", en: "Sales", items: [
     ["orders", "Đơn hàng", "Orders"],
+    ["counter", "Bán tại quầy", "Counter sales"],
     ["pickup-queue", "Hàng chờ nhận tại cửa hàng", "Pickup queue"],
     ["pickup-calendar", "Lịch nhận hàng", "Pickup calendar"],
+    ["returns", "Trả và đổi hàng", "Returns and exchanges"],
     ["support", "Hỗ trợ", "Support"],
   ] },
   { vi: "Xưởng", en: "Workshop", items: [
-    ["workshop/assessments", "Lịch kiểm tra xe", "Repair assessments"],
+    ["workshop/assessments", "Lịch hẹn miễn phí", "Free visits"],
     ["workshop-calendar", "Lịch xưởng", "Workshop calendar"],
-    ["services", "Dịch vụ sửa xe", "Repair services", true],
+    ["trade-ins", "Thu cũ đổi mới", "Trade-ins"],
+    ["services", "Dịch vụ xưởng", "Workshop services", true],
   ] },
   { vi: "Kho và giao hàng", en: "Stock and delivery", items: [
     ["stock", "Kho hàng", "Inventory"],
     ["delivery-areas", "Khu vực giao hàng", "Delivery areas"],
-    ["delivery-fees", "Phí giao hàng", "Shipping fees"],
+    ["delivery-fees", "Phí giao hàng", "Delivery fees"],
   ] },
   { vi: "Hàng bán và nội dung", en: "Products and content", items: [
     ["products", "Sản phẩm", "Products"],
     ["categories", "Danh mục sản phẩm", "Product categories", true],
+    ["brands", "Thương hiệu & nhãn", "Brands & tags", true],
+    ["size-rules", "Quy tắc chọn cỡ", "Size rules", true],
+    ["hotspots", "Điểm bấm 3D", "3D hotspots", true],
+    ["fit-evidence", "Bằng chứng tương thích", "Fit evidence", true],
     ["discounts", "Mã giảm giá", "Discounts", true],
+    ["price-suggestions", "Gợi ý giá", "Price suggestions", true],
     ["rewards", "Điểm thưởng", "Rewards", true],
     ["journal", "Nhật ký", "Journal", true],
+    ["reviews", "Đánh giá", "Reviews", true],
     ["launch", "Bình chọn", "Voting", true],
   ] },
   { vi: "Quản lý", en: "Management", items: [
     ["revenue", "Doanh thu", "Revenue", true],
+    ["refunds", "Khoản hoàn tiền bị giữ", "Held refunds", true],
+    ["forecast", "Dự báo bán hàng", "Sales forecast", true],
     ["users", "Người dùng", "Users", true],
     ["account-deletions", "Yêu cầu xóa tài khoản", "Account deletions", true],
     ["assistant", "Trợ lý AI", "AI assistant", true],
+    ["knowledge", "Dạy trợ lý", "Teach the assistant", true],
     ["audit", "Nhật ký thay đổi", "Change log", true],
     ["csv", "Dữ liệu CSV", "CSV data"],
   ] },
 ];
+
+/** The menu name of the page at this address. */
+export function pageName(address: string, locale: Locale) {
+  const path = address.replace("/admin/", "").replace(/\?.*/, "");
+  return groups.flatMap(({ items }) => items).find(([item]) => item === path)?.[locale === "vi" ? 1 : 2];
+}
 
 type Props = { locale: Locale; role: string | undefined; counts: Record<string, number | undefined> };
 

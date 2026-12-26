@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { painted } from "./painted";
 
 const earlier = "fc9aa5b0-6da9-4daf-8a83-56dace17bf45";
 const later = "fc9aa5b0-6da9-4daf-8a83-56dace17bf46";
@@ -27,13 +28,13 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
       const level = new URL(route.request().url()).searchParams.get("level");
       const items = [
         { sku: "TEST-A", sellable: 0, level: "zero" },
-        { sku: "TEST-B", sellable: 2, level: "low" },
+        { sku: "TEST-B", sellable: 2, level: "low", name: "Fizik Kudo MIPS", options: { size: "M", finish: "White" } },
         { sku: "TEST-C", sellable: null, level: "unrecorded" },
       ];
       return route.fulfill({ json: { low_threshold: 2, items: level ? items.filter((item) => item.level === level) : items } });
     });
     await page.route((url) => url.pathname === "/api/admin/stock/1", (route) => route.fulfill({ json: [
-      { sku: "TEST-B", lot: "TEST-LOT", on_hand: 3, held: 1, revision: 2 },
+      { sku: "TEST-B", lot: "TEST-LOT", on_hand: 3, held: 1, revision: 2, name: "Fizik Kudo MIPS", options: { size: "M", finish: "White" } },
     ] }));
 
     const fitsViewport = () => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -44,6 +45,7 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     await expect(page.getByText("TEST-A")).toBeVisible();
     await expect(page.getByText("× 2", { exact: false })).toBeVisible();
     await fitsViewport();
+    await painted(page);
     await page.screenshot({ path: testInfo.outputPath("pickup-queue.png"), fullPage: true });
     await links.first().focus();
     await links.first().press("Enter");
@@ -59,11 +61,14 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     await page.getByLabel(vi ? "Mức tồn kho" : "Stock level").selectOption("low");
     await expect(page.getByText(vi ? "Sắp hết hàng · 2" : "Low stock · 2", { exact: true })).toBeVisible();
     await expect(page.getByText("TEST-A", { exact: true })).toHaveCount(0);
+    const goods = vi ? "Cỡ M, White" : "Size M, White";
+    await expect(page.getByRole("listitem").filter({ hasText: "TEST-B" })).toContainText(`Fizik Kudo MIPS · ${goods}`);
     const lot = page.getByRole("button", { name: vi ? "Xem lô TEST-B" : "View lots TEST-B" });
     await lot.focus();
     await lot.press("Enter");
     await expect(page.getByLabel(vi ? "Lọc lô theo SKU" : "Filter lots by SKU")).toBeFocused();
     await expect(page.getByRole("heading", { name: "TEST-B · TEST-LOT" })).toBeVisible();
+    await expect(page.locator(".admin-panel").filter({ hasText: "TEST-B · TEST-LOT" })).toContainText(`Fizik Kudo MIPS · ${goods}`);
   });
 }
 
@@ -93,6 +98,7 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
     await expect(page.locator('time[datetime="2030-01-04T02:00:00Z"]')).toBeVisible();
     await expect(collected).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await painted(page);
     await page.screenshot({ path: testInfo.outputPath("cash-unpaid.png"), fullPage: true });
     await page.getByRole("link", { name: new RegExp(earlier) }).click();
     await expect(page.getByRole("heading", { name: vi ? "Nhận tại cửa hàng" : "Pickup", exact: true })).toBeVisible();

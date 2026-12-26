@@ -56,27 +56,34 @@ Cần có Git, Node.js 24 trở lên, [uv](https://docs.astral.sh/uv/getting-sta
 Trên Windows, gõ mọi lệnh trong **Git Bash** (có sẵn khi cài Git), không dùng PowerShell hay CMD. Trên macOS dùng Terminal.
 
 1. Lấy code về, rồi cài pnpm: `npm install -g pnpm@12.30.1`
-2. Ở thư mục `tori`, chạy cơ sở dữ liệu và máy chủ, để cửa sổ này mở:
+2. Ở thư mục `tori`, chạy `cp .env.example .env`, mở tệp `.env` vừa tạo và tự đặt ba mật khẩu `TORI_DEMO_…_PASSWORD`, mỗi mật khẩu ít nhất 12 chữ và số, không có dấu cách hay ký hiệu. Các khóa dịch vụ để trống cũng chạy được.
+3. Chạy cơ sở dữ liệu và máy chủ, để cửa sổ này mở:
 
    ```sh
-   cp .env.example .env
    docker compose up -d --wait
    set -a; . ./.env; set +a
    cd backend
    uv run --locked alembic upgrade head
    uv run --locked python -m tori.demo
-   uv run --locked uvicorn tori.main:app --reload
+   uv run --locked uvicorn tori.main:app --reload --no-access-log
    ```
 
-3. Mở cửa sổ thứ hai ở thư mục `tori`:
+4. Mở cửa sổ thứ hai ở thư mục `tori`:
 
    ```sh
+   set -a; . ./.env; set +a
    cd frontend
    pnpm install --frozen-lockfile
    pnpm dev
    ```
 
-4. Mở địa chỉ mà `pnpm dev` in ra, thấy danh sách xe là xong.
+5. Mở <http://localhost:5173> (đừng dùng `127.0.0.1`, sẽ không đăng nhập được), thấy danh sách xe ở mục **Xe đạp** là xong. Đăng nhập bằng các tài khoản trong [bảng của README](README.md#demo-data-and-accounts); trang nhân viên ở `/admin`.
+
+Cổng 5432 đang bị một PostgreSQL khác chiếm thì tắt cái đó trước. Đã có `.env` từ trước ngày 26/12 thì chép thêm các dòng `TORI_…` mới từ `.env.example`, nạp lại rồi chạy lại hai cửa sổ.
+
+Kéo code mới về (`git pull`) thì chạy lại bước 3. Lệnh `docker compose up` tự đổi ảnh cơ sở dữ liệu khi cần, dữ liệu trên máy giữ nguyên. Báo `extension "vector" is not available` là chưa chạy lệnh đó.
+
+Trợ lý tìm câu trả lời theo chữ. Muốn tìm cả theo nghĩa thì tải mô hình nhỏ một lần (123 MB): `uv run --locked python -m tori.vectors` trong `backend`.
 
 Đã lấy code về Windows trước ngày 22/12 thì xóa thư mục cũ và lấy lại (nhớ đẩy nhánh đang làm lên trước), để các tệp có đúng kiểu xuống dòng.
 

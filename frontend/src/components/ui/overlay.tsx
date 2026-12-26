@@ -2,6 +2,7 @@ import * as React from "react"
 import { createPortal } from "react-dom"
 
 import { Button } from "@/components/ui/button"
+import { PartBoundary } from "@/lazy-page"
 
 /** The parts that Dialog and Sheet share: who opens and closes the window, and its name. */
 type Overlay = { open: boolean; setOpen: (open: boolean) => void; name: string; setName: (name: string) => void; describedBy?: string; setDescribed: (described: boolean) => void }
@@ -51,8 +52,11 @@ function PageHidden({ when }: { when: boolean }) {
   return null
 }
 
-/** Draws a window in the body, so that the styles of the place that opens it do not reach it. */
-export const inBody = (overlay: React.ReactNode, open: boolean) => createPortal(<React.Suspense>{overlay}<PageHidden when={open} /></React.Suspense>, document.body)
+/** Draws a window in the body, so that the styles of the place that opens it do not reach it. If its code cannot load, that place says so. */
+export const inBody = (overlay: React.ReactNode, open: boolean) => <PartBoundary message={document.documentElement.lang === "en"
+  ? "This window could not open. Copy what you typed, then reload the page." : "Không mở được cửa sổ này. Hãy chép lại phần đã nhập rồi tải lại trang."}>
+  {createPortal(<React.Suspense>{overlay}<PageHidden when={open} /></React.Suspense>, document.body)}
+</PartBoundary>
 
 type PartProps = Omit<React.ComponentProps<"button">, "ref"> & { render?: React.ReactElement }
 

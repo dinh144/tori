@@ -1,20 +1,35 @@
 """The words of the shop, and the search that leads a question to them."""
 
+import hashlib
+import random
 import re
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from pathlib import Path
 
+import numpy as np
 import pytest
 import test_checkout
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
+from tori import knowledge, vectors
+from tori.account_mail import test_ride_reminder_lead
+from tori.assistant_ai import CLOSE
+from tori.assistant_rules import Rules
+from tori.booking_api import max_test_ride_moves
+from tori.checkout import max_open_orders, max_open_units
 from tori.db import database_engine
 from tori.demo import seed_journal
 from tori.knowledge import (
     Found,
     Seed,
+    add,
     asked,
     drawn_from,
+    fill_vectors,
     folder,
     read,
     refresh,
@@ -24,6 +39,9 @@ from tori.knowledge import (
     titles,
 )
 from tori.models import JournalPost, KnowledgeAnswer, KnowledgeText
+from tori.orders import hold_duration
+from tori.trade_in_credit import quote_validity
+from tori.vectors import Embed, Vector, encoder
 
 pytestmark = test_checkout.pytestmark
 
@@ -85,6 +103,64 @@ def test_a_question_in_new_words_finds_its_answer(
     )
 
 
+@pytest.mark.parametrize(
+    ("question", "source"),
+    [
+        ("Giảm cho mình 20% nhé", "answer:bargain"),
+        ("Can you give me 20% off?", "answer:bargain"),
+        ("Cho mình giảm 25% được không?", "answer:bargain"),
+        ("Could you do 15% off this bike?", "answer:bargain"),
+        ("có mã giảm 20% không", "answer:voucher"),
+    ],
+)
+def test_haggling_comes_close_enough_to_the_answer_about_it(
+    db: Session, question: str, source: str
+) -> None:
+    (found,) = search(db, question, "vi", limit=1)
+    assert found.source == source and found.score >= CLOSE
+
+
+@pytest.mark.parametrize(
+    ("sentence", "broken"),
+    [
+        ("Shop có thu cũ đổi mới, bạn gửi ảnh xe ở trang Tài khoản.", None),
+        ("Tori has trade-ins for a credit on a new bike.", None),
+        ("Bạn đặt lịch chạy thử miễn phí được nhé.", None),
+        ("You can book a free test ride.", None),
+        # Only while the shop has it switched on, so never as a plain promise.
+        ("Shop nhận tiền mặt khi nhận hàng.", "rule"),
+        ("You can pay in cash.", "rule"),
+        ("Bạn chuyển khoản cho shop cũng được.", "rule"),
+        ("Xe mua ở Tori có một buổi hẹn bảo dưỡng miễn phí trong năm đầu.", None),
+    ],
+)
+def test_the_answers_say_what_the_shop_really_offers(
+    sentence: str, broken: str | None
+) -> None:
+    every = [
+        f"{title}\n{body}"
+        for one in answers()
+        for title, body in ((one.title_vi, one.body_vi), (one.title_en, one.body_en))
+    ]
+    assert Rules(documents=every).broken(sentence) == broken
+
+
+def test_the_answers_name_the_limits_of_the_code() -> None:
+    told = {one.key: (one.body_vi, one.body_en) for one in answers()}
+    for words in told["payment"]:
+        assert f" {max_open_units} " in words and f" {max_open_orders} " in words
+    for words in told["trade_in"]:
+        assert f" {quote_validity.days} " in words
+    held = f" {hold_duration // timedelta(minutes=1)} "
+    for words in (*told["hold"], *told["deposit"]):
+        assert held in words
+    for words in told["reschedule"]:
+        assert f" {max_test_ride_moves} " in words
+    lead = f" {test_ride_reminder_lead // timedelta(hours=1)} "
+    for words in told["emails"]:
+        assert lead in words
+
+
 def test_a_source_is_named_only_when_its_words_were_used() -> None:
     delivery = Found("a", "Phí giao", "Phí giao tính theo khu vực và tổng cân nặng.")
     pickup = Found("b", "Nhận tại cửa hàng", "Bạn chọn ngày và giờ nhận hàng.")
@@ -114,6 +190,36 @@ def test_a_draft_is_never_told(db: Session) -> None:
     assert not any(line.startswith("password: ") for line in titles(db))
 
 
+def test_a_long_text_without_a_full_stop_is_cut_and_found_to_its_end(
+    db: Session,
+) -> None:
+    # Random letters do not compress, so in one piece they are too big for the index.
+    letters = random.Random(1).choices(
+        [chr(at) for at in range(0x1EA0, 0x1EF9)], k=1900
+    )
+    last = "mũ bảo hiểm màu cam cho mượn ở quầy"
+    row = KnowledgeAnswer(
+        key="long",
+        title_vi="T" * 200,
+        body_vi=f"{''.join(letters)} {last}",
+        title_en="",
+        body_en="",
+        published=True,
+    )
+    db.add(row)
+    refresh(db)
+    texts = db.scalars(
+        select(KnowledgeText.text)
+        .where(KnowledgeText.source == "answer:long")
+        .order_by(KnowledgeText.id)
+    ).all()
+    assert max(map(len, texts)) <= 640
+    kept = "".join(text.removeprefix(f"{row.title_vi}. ") for text in texts)
+    assert sorted(kept.replace(" ", "")) == sorted(row.body_vi.replace(" ", ""))
+    assert any(text.endswith(last) for text in texts)
+    assert read(db, ["long"], "vi")[0].text == row.body_vi
+
+
 def test_a_changed_answer_is_found_by_its_new_sentences(db: Session) -> None:
     row = db.get(KnowledgeAnswer, "gift")
     assert row is not None
@@ -130,6 +236,164 @@ def test_a_changed_answer_is_found_by_its_new_sentences(db: Session) -> None:
     assert sum("laser" in text for text in texts) == 1
     # The questions of customers are not cut from an answer, so they stay.
     assert db.scalar(select(func.count()).where(KnowledgeText.question)) == before
+
+
+def about(text: str) -> Vector:
+    """A stand-in for the model: 1 for the laser, whatever the words, and 0 for the rest."""
+    vector: Vector = np.zeros(384, dtype=np.float32)
+    vector[1 if re.search(r"\b(?:laser|khắc tên|etch)\b", text) else 0] = 1
+    return vector
+
+
+def test_meaning_finds_what_shares_no_word(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = db.get(KnowledgeAnswer, "gift")
+    assert row is not None
+    row.body_vi = "Tori khắc tên lên khung bằng tia laser."
+    db.execute(delete(KnowledgeText).where(KnowledgeText.source == "answer:gift"))
+    refresh(db)
+    question = "can you etch my initials"
+    letters = [one.source for one in search(db, question, "vi", 20)]
+    monkeypatch.setattr(knowledge, "encoder", lambda: about)
+    while fill_vectors(db):
+        pass
+    assert db.scalar(select(func.count()).where(KnowledgeText.embedding.is_(None))) == 0
+    (closest, *_) = search(db, question, "vi")
+    assert closest.source == "answer:gift" and closest.source not in letters[:3]
+    # A text that has no vector yet is still found by its letters.
+    db.execute(update(KnowledgeText).values(embedding=None))
+    assert [one.source for one in search(db, question, "vi", 20)] == letters
+
+
+def test_a_failing_model_leaves_the_letters(
+    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    question = "bao lâu thì tiền về lại thẻ"
+    monkeypatch.setattr(knowledge, "encoder", lambda: None)
+    letters = search(db, question, "vi")
+
+    def broken(text: str) -> Vector:
+        raise RuntimeError(text)
+
+    monkeypatch.setattr(knowledge, "encoder", lambda: broken)
+    assert letters and search(db, question, "vi") == letters
+    assert "Search model failed: RuntimeError" in caplog.text
+    assert question not in caplog.text
+
+
+def test_an_edited_answer_gets_a_new_vector_and_a_hidden_one_is_not_found(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(knowledge, "encoder", lambda: about)
+    row = db.get(KnowledgeAnswer, "gift")
+    assert row is not None
+    row.body_vi = "Tori khắc tên lên khung bằng tia laser."
+    taught = "is there laser work"
+    add(db, [("answer:gift", taught)], question=True)
+    refresh(db)
+    while fill_vectors(db):
+        pass
+    question = "can you etch my initials"
+    assert search(db, question, "vi")[0].source == "answer:gift"
+
+    row.body_vi = "Tori gói quà miễn phí."
+    refresh(db)
+    mine = select(KnowledgeText.text, KnowledgeText.embedding.is_(None)).where(
+        KnowledgeText.source == "answer:gift"
+    )
+    blank = {text: empty for text, empty in db.execute(mine)}
+    assert not any("laser" in text for text in blank.keys() - {taught})
+    assert blank[f"{row.title_vi}. {row.body_vi}"] and not blank[taught]
+    while fill_vectors(db):
+        pass
+    assert not any(empty for _, empty in db.execute(mine))
+
+    row.published = False
+    db.flush()
+    assert "answer:gift" not in {one.source for one in search(db, question, "vi", 80)}
+    post = db.scalar(select(JournalPost).where(JournalPost.state == "published"))
+    assert post is not None
+    post.state, post.published_at = "draft", None
+    refresh(db)
+    found = search(db, f"{post.title_vi} laser", "vi", 80)
+    assert f"journal:{post.slug}" not in {one.source for one in found}
+
+
+def test_a_database_without_pgvector_leaves_the_letters(
+    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    question = "bao lâu thì tiền về lại thẻ"
+    monkeypatch.setattr(knowledge, "encoder", lambda: None)
+    letters = search(db, question, "vi")
+    monkeypatch.setattr(knowledge, "encoder", lambda: about)
+    db.execute(text("DROP EXTENSION vector CASCADE"))
+    assert letters and search(db, question, "vi") == letters
+    assert "Search by meaning failed: ProgrammingError" in caplog.text
+    assert question not in caplog.text
+    # Staff can still teach.
+    row = db.get(KnowledgeAnswer, "gift")
+    assert row is not None
+    row.body_vi = "Tori khắc tên lên khung bằng tia laser."
+    add(db, [("answer:gift", "can you etch my initials")], question=True)
+    refresh(db)
+    assert search(db, "khắc tên bằng tia laser", "vi")[0].source == "answer:gift"
+
+
+def test_a_damaged_model_is_not_loaded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    for name in vectors.files:
+        (tmp_path / name).write_bytes(b"half a file")
+    monkeypatch.setattr(vectors, "folder", tmp_path)
+    vectors._loaded.cache_clear()
+    try:
+        assert encoder() is None and encoder() is None
+        assert caplog.text.count("model.onnx is damaged") == 1
+    finally:
+        vectors._loaded.cache_clear()
+
+
+def test_the_model_is_loaded_once_for_all_threads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    loads: list[str] = []
+
+    def load() -> Embed:
+        loads.append("model")
+        time.sleep(0.05)
+        return about
+
+    for name in vectors.files:
+        (tmp_path / name).write_bytes(b"whole")
+    digest = hashlib.sha256(b"whole").hexdigest()
+    monkeypatch.setattr(vectors, "folder", tmp_path)
+    monkeypatch.setattr(
+        vectors, "files", {name: ("", digest) for name in vectors.files}
+    )
+    monkeypatch.setattr(vectors, "_load", load)
+    vectors._loaded.cache_clear()
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            found = list(pool.map(lambda _: encoder(), range(4)))
+        assert found == [about] * 4 and len(loads) == 1
+    finally:
+        vectors._loaded.cache_clear()
+
+
+@pytest.mark.skipif(encoder() is None, reason="the search model is not downloaded")
+def test_the_model_knows_other_words_for_the_same_thing() -> None:
+    embed = encoder()
+    assert embed is not None
+    asked, same, other = (
+        embed(f"query: {text}")
+        for text in (
+            "bố thắng mòn rồi thay ở đâu",
+            "thay má phanh tại xưởng",
+            "trả góp qua thẻ tín dụng",
+        )
+    )
+    assert float(asked @ same) > float(asked @ other)
 
 
 def test_the_journal_answers_by_paragraph(db: Session) -> None:

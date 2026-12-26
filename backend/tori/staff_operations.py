@@ -4,10 +4,23 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import and_, case, delete, func, select, text
+from sqlalchemy import (
+    ColumnElement,
+    and_,
+    case,
+    delete,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
-from tori.admin_audit import audit_change
+from tori.accents import fold, folded
+from tori.account_security import require_recent_sign_in
+from tori.admin_audit import audit_change, changed, product_names, store_names
 from tori.availability import sellable_quantity, sellable_variant
 from tori.checkout import conflict
 from tori.db import Database
@@ -17,14 +30,21 @@ from tori.models import (
     DeskRoleChange,
     DeskStockMovement,
     Inventory,
+    MailProof,
+    Order,
+    OrderClaim,
     Payment,
     Product,
+    ProductTranslation,
     Refund,
+    StaffInvite,
     Store,
     User,
     Variant,
 )
 from tori.models import Session as LoginSession
+from tori.order_access import account_deleted
+from tori.revenue import is_demo_sale
 
 router = APIRouter(prefix="/admin")
 Reason = Annotated[
@@ -40,6 +60,10 @@ class DeskStore(BaseModel):
     id: int
     name_vi: str
     name_en: str
+
+
+# Below what the column holds: goods sold before can always come back.
+most_on_hand = 2_000_000_000
 
 
 @router.get("/desk-stores")
@@ -64,11 +88,19 @@ class DeskStock(BaseModel):
     revision: int
 
 
+class DeskLot(DeskStock):
+    name: str | None
+    options: dict[str, str]
+
+
+Locale = Literal["vi", "en"]
 StockLevel = Literal["zero", "low", "unrecorded", "available"]
 
 
 class StockBalance(BaseModel):
     sku: str
+    name: str | None
+    options: dict[str, str]
     sellable: int | None
     level: StockLevel
 
@@ -85,6 +117,7 @@ def stock_balances(
     response: Response,
     db: Database,
     level: StockLevel | None = None,
+    locale: Locale = "vi",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> StockBalances:
     response.headers["Cache-Control"] = "no-store"
@@ -99,6 +132,8 @@ def stock_balances(
         balances = (
             select(
                 Variant.sku.label("sku"),
+                ProductTranslation.name,
+                Variant.options,
                 sellable.label("sellable"),
                 case(
                     (sellable.is_(None), "unrecorded"),
@@ -109,13 +144,20 @@ def stock_balances(
             )
             .join(Product, Product.id == Variant.product_id)
             .outerjoin(
+                ProductTranslation,
+                and_(
+                    ProductTranslation.product_id == Variant.product_id,
+                    ProductTranslation.locale == locale,
+                ),
+            )
+            .outerjoin(
                 Inventory,
                 and_(
                     Inventory.variant_id == Variant.id, Inventory.store_id == store_id
                 ),
             )
             .where(sellable_variant())
-            .group_by(Variant.sku)
+            .group_by(Variant.id, ProductTranslation.name)
             .subquery()
         )
         query = select(balances)
@@ -124,8 +166,10 @@ def stock_balances(
         return StockBalances(
             low_threshold=threshold,
             items=[
-                StockBalance(sku=sku, sellable=count, level=label)
-                for sku, count, label in db.execute(
+                StockBalance(
+                    sku=sku, name=name, options=options, sellable=count, level=label
+                )
+                for sku, name, options, count, label in db.execute(
                     query.order_by(balances.c.sku).offset(offset).limit(50)
                 )
             ],
@@ -139,21 +183,29 @@ def stock(
     response: Response,
     db: Database,
     sku: Annotated[str | None, Query(max_length=200)] = None,
+    locale: Locale = "vi",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
-) -> list[DeskStock]:
+) -> list[DeskLot]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         require_store(staff_user(request, db), store_id)
         query = (
-            select(Inventory, Variant.sku)
+            select(Inventory, Variant.sku, ProductTranslation.name, Variant.options)
             .join(Variant, Variant.id == Inventory.variant_id)
+            .outerjoin(
+                ProductTranslation,
+                and_(
+                    ProductTranslation.product_id == Variant.product_id,
+                    ProductTranslation.locale == locale,
+                ),
+            )
             .where(Inventory.store_id == store_id)
         )
         if sku:
             query = query.where(Variant.sku == sku)
         return [
-            stock_view(row, code)
-            for row, code in db.execute(
+            DeskLot(**stock_view(row, code).model_dump(), name=name, options=options)
+            for row, code, name, options in db.execute(
                 query.order_by(Variant.sku, Inventory.lot).offset(offset).limit(50)
             )
         ]
@@ -210,9 +262,9 @@ def change_stock(
         if data.revision == 0 and data.action != "receive":
             raise conflict("stock_changed")
         next_count = row.on_hand + data.delta
-        if not row.held <= next_count <= 2_147_483_647:
+        if not row.held <= next_count <= most_on_hand:
             raise conflict("stock_outside_bounds")
-        row.on_hand = next_count
+        before, row.on_hand = row.on_hand, next_count
         row.revision += 1
         db.add(
             DeskStockMovement(
@@ -232,6 +284,9 @@ def change_stock(
             "stock.receive" if data.action == "receive" else "stock.adjust",
             subject_id=variant.id,
             store_id=store_id,
+            target=product_names(db, variant.product_id, variant.sku),
+            changes={"on_hand": [before, next_count], "lot": [row.lot]},
+            reason_ref=f"stock:{row.revision}:{row.lot}",
         )
         return stock_view(row, data.sku)
 
@@ -260,16 +315,74 @@ def users(
     response: Response,
     db: Database,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    q: Annotated[str, Query(max_length=320)] = "",
 ) -> list[DeskUser]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         staff_user(request, db, admin_only=True)
-        return [
-            user_view(row)
-            for row in db.scalars(
-                select(User).order_by(User.email, User.id).offset(offset).limit(25)
+        query = select(User).order_by(User.email, User.id).offset(offset).limit(25)
+        if term := q.strip():
+            # An account has no name of its own; its orders hold the customer's.
+            name = folded(Order.snapshot["contact"]["name"].astext)
+            named = select(Order.id).where(name.contains(fold(term), autoescape=True))
+            query = query.where(
+                or_(
+                    User.email.icontains(term, autoescape=True),
+                    named.where(Order.principal == User.id).exists(),
+                    named.join(OrderClaim)
+                    .where(OrderClaim.user_id == User.id)
+                    .exists(),
+                )
             )
-        ]
+        return [user_view(row) for row in db.scalars(query)]
+
+
+def access_turn(db: Session) -> None:
+    """Who may work here changes one at a time: first this turn, then any user row."""
+    db.execute(text("SELECT pg_advisory_xact_lock(15021, 20)"))
+
+
+def require_staff_store(db: Session, role: str, store_id: int | None) -> None:
+    if (role == "staff") != (store_id is not None) or (
+        store_id is not None and db.get(Store, store_id) is None
+    ):
+        raise HTTPException(422, detail={"code": "invalid_staff_store"})
+
+
+def require_may_grant(request: Request, db: Session, actor: User) -> None:
+    """Taking access away stays quick; handing it out needs the password just now."""
+    # A Google or Facebook sign-in never counts: a first password must come first.
+    if actor.password_hash is None:
+        raise conflict("password_not_set")
+    require_recent_sign_in(request, db)
+
+
+def end_invites(db: Session, which: ColumnElement[bool]) -> list[UUID]:
+    """The caller has the turn. Returns the open ones that ended."""
+    return list(
+        db.scalars(
+            update(MailProof)
+            .where(
+                MailProof.id == StaffInvite.proof_id,
+                MailProof.used_at.is_(None),
+                MailProof.expires_at > func.clock_timestamp(),
+                which,
+            )
+            .values(used_at=func.clock_timestamp())
+            .returning(MailProof.id)
+        )
+    )
+
+
+def end_invites_of(db: Session, user: User) -> None:
+    """Those they sent, and those to them, which would give a role back later."""
+    end_invites(
+        db,
+        or_(
+            StaffInvite.invited_by == user.id,
+            MailProof.email == user.email.lower(),
+        ),
+    )
 
 
 class RoleEdit(BaseModel):
@@ -286,39 +399,115 @@ def change_role(
 ) -> DeskUser:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
-        db.execute(text("SELECT pg_advisory_xact_lock(15021, 20)"))
+        access_turn(db)
         actor = staff_user(request, db, admin_only=True)
         if user_id == actor.id:
             raise conflict("cannot_change_own_role")
         row = db.get(User, user_id, with_for_update=True)
         if row is None:
             raise HTTPException(404, detail={"code": "user_not_found"})
+        if account_deleted(db, row.id):
+            raise conflict("account_deleted")
         if (row.role, row.store_id) != (data.previous_role, data.previous_store_id):
             raise conflict("role_changed")
+        # A locked account keeps its role or becomes an ordinary customer.
+        if not row.active and (row.role == "customer" or data.role != "customer"):
+            raise conflict("account_locked")
         if row.role == data.role and row.store_id == data.store_id:
             return user_view(row)
-        if (
-            (data.role == "staff") != (data.store_id is not None)
-            or data.store_id is not None
-            and db.get(Store, data.store_id) is None
-        ):
-            raise HTTPException(422, detail={"code": "invalid_staff_store"})
-        db.add(
-            DeskRoleChange(
-                user_id=row.id,
-                actor_id=actor.id,
-                previous_role=row.role,
-                previous_store_id=row.store_id,
-                role=data.role,
-                store_id=data.store_id,
-                reason=data.reason,
-            )
+        require_staff_store(db, data.role, data.store_id)
+        # Out of a lock it opens the account again, as an unlock does.
+        if data.role != "customer" or not row.active:
+            require_may_grant(request, db, actor)
+        change = DeskRoleChange(
+            user_id=row.id,
+            actor_id=actor.id,
+            previous_role=row.role,
+            previous_store_id=row.store_id,
+            role=data.role,
+            store_id=data.store_id,
+            reason=data.reason,
         )
+        db.add(change)
+        db.flush()
+        was_active, row.active = row.active, True
         row.role, row.store_id = data.role, data.store_id
         audit_change(
-            db, actor.id, "role.change", subject_id=row.id, store_id=row.store_id
+            db,
+            actor.id,
+            "role.change",
+            subject_id=row.id,
+            store_id=row.store_id,
+            changes=changed(
+                {
+                    "role": change.previous_role,
+                    "store": store_names(db, change.previous_store_id),
+                    "active": was_active,
+                },
+                {
+                    "role": row.role,
+                    "store": store_names(db, row.store_id),
+                    "active": row.active,
+                },
+            ),
+            reason_ref=f"role:{change.id}",
         )
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
+        end_invites_of(db, row)
+        return user_view(row)
+
+
+class LockEdit(BaseModel):
+    locked: bool
+    reason: Reason
+
+
+@router.put("/users/{user_id}/lock", dependencies=mutation)
+def lock_user(
+    user_id: UUID, data: LockEdit, request: Request, response: Response, db: Database
+) -> DeskUser:
+    """Whoever locks stays an active administrator, so there is always one."""
+    response.headers["Cache-Control"] = "no-store"
+    with db.begin():
+        access_turn(db)
+        actor = staff_user(request, db, admin_only=True)
+        if user_id == actor.id:
+            raise conflict("cannot_lock_self")
+        row = db.get(User, user_id, with_for_update=True)
+        if row is None:
+            raise HTTPException(404, detail={"code": "user_not_found"})
+        if row.role == "customer":
+            raise conflict("not_staff")
+        if row.active is not data.locked:
+            return user_view(row)
+        if not data.locked:
+            require_may_grant(request, db, actor)
+        # The same role before and after: the row holds the reason, and a deletion
+        # of the account clears it there.
+        change = DeskRoleChange(
+            user_id=row.id,
+            actor_id=actor.id,
+            previous_role=row.role,
+            previous_store_id=row.store_id,
+            role=row.role,
+            store_id=row.store_id,
+            reason=data.reason,
+        )
+        db.add(change)
+        db.flush()
+        row.active = not data.locked
+        audit_change(
+            db,
+            actor.id,
+            "staff.lock" if data.locked else "staff.unlock",
+            subject_id=row.id,
+            store_id=row.store_id,
+            changes={"active": [data.locked, row.active]},
+            reason_ref=f"role:{change.id}",
+        )
+        db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
+        if data.locked:
+            end_invites_of(db, row)
         return user_view(row)
 
 
@@ -329,37 +518,43 @@ class Revenue(BaseModel):
     net_minor: int
 
 
+def all_time_revenue(db: Session, demo: bool) -> list[Revenue]:
+    refunds = (
+        select(Refund.settlement_key, func.sum(Refund.amount_minor).label("amount"))
+        .where(Refund.status == "succeeded")
+        .group_by(Refund.settlement_key)
+        .subquery()
+    )
+    totals = (
+        select(
+            Payment.currency,
+            func.sum(CaptureDecision.amount_minor),
+            func.coalesce(func.sum(refunds.c.amount), 0),
+        )
+        .join(CaptureDecision, CaptureDecision.order_id == Payment.order_id)
+        .outerjoin(refunds, refunds.c.settlement_key == CaptureDecision.settlement_key)
+        .where(CaptureDecision.outcome == "sale")
+        .group_by(Payment.currency)
+        .order_by(Payment.currency)
+    )
+    if not demo:
+        totals = totals.where(~is_demo_sale())
+    return [
+        Revenue(
+            currency=currency,
+            captured_sales_minor=int(sales),
+            settled_sale_refunds_minor=int(credits),
+            net_minor=int(sales) - int(credits),
+        )
+        for currency, sales, credits in db.execute(totals)
+    ]
+
+
 @router.get("/revenue")
-def revenue(request: Request, response: Response, db: Database) -> list[Revenue]:
+def revenue(
+    request: Request, response: Response, db: Database, demo: bool = True
+) -> list[Revenue]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         staff_user(request, db, admin_only=True)
-        refunds = (
-            select(Refund.settlement_key, func.sum(Refund.amount_minor).label("amount"))
-            .where(Refund.status == "succeeded")
-            .group_by(Refund.settlement_key)
-            .subquery()
-        )
-        totals = (
-            select(
-                Payment.currency,
-                func.sum(CaptureDecision.amount_minor),
-                func.coalesce(func.sum(refunds.c.amount), 0),
-            )
-            .join(CaptureDecision, CaptureDecision.order_id == Payment.order_id)
-            .outerjoin(
-                refunds, refunds.c.settlement_key == CaptureDecision.settlement_key
-            )
-            .where(CaptureDecision.outcome == "sale")
-            .group_by(Payment.currency)
-            .order_by(Payment.currency)
-        )
-        return [
-            Revenue(
-                currency=currency,
-                captured_sales_minor=int(sales),
-                settled_sale_refunds_minor=int(credits),
-                net_minor=int(sales) - int(credits),
-            )
-            for currency, sales, credits in db.execute(totals)
-        ]
+        return all_time_revenue(db, demo)

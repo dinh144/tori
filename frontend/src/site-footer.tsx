@@ -11,6 +11,7 @@ const links = [
   ["launch", { vi: "Bình chọn", en: "Vote" }],
   ["me/bikes", { vi: "Xe của tôi", en: "My bikes" }],
   ["journal", { vi: "Nhật ký", en: "Journal" }],
+  ["faq", { vi: "Câu hỏi thường gặp", en: "FAQ" }],
   ...policyLinks,
 ] as const;
 

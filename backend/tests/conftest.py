@@ -4,10 +4,11 @@ Tests commit, use threads with their own connections and run migrations, so they
 cannot share one database or roll back per test. The controller clones the database
 once per worker before that worker starts, so nothing is connected to the template
 while it is copied; each worker then points its environment at its own clone.
-Without xdist this file does nothing.
+Without xdist this file only checks that CI can decode photos.
 """
 
 import os
+import shutil
 from typing import Any
 
 import pytest
@@ -48,6 +49,8 @@ def pytest_configure_node(node: Any) -> None:  # xdist WorkerController, untyped
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    if os.environ.get("CI") and not (shutil.which("magick") or shutil.which("convert")):
+        raise pytest.UsageError("CI needs ImageMagick: photo tests must not skip there")
     worker = os.environ.get("PYTEST_XDIST_WORKER")
     if worker is None or "TORI_TEST_DATABASE_URL" not in os.environ:
         return

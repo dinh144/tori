@@ -20,6 +20,8 @@ if [[ $(git rev-parse FETCH_HEAD) != "$sha" ]]; then
     exit 1
 fi
 # The same refs ~/work/bin/tori-deploy pushes from the laptop, then the same command.
+# main is checked out here; git refuses to move it unless it may update the files too.
+git config receive.denyCurrentBranch updateInstead
 git push -q . "$sha:refs/heads/main" "$sha:refs/remotes/origin/main"
 
 # Output goes to a file first: a cancelled run must not stop a deployment half-way.
