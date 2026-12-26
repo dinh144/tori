@@ -43,6 +43,11 @@ test("a product goes from a draft to an order, a new price and the archive", asy
   const sku = `DEN-${tag}`.toUpperCase();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page, "delivery-admin@example.test");
+  const headers = { origin: new URL(page.url()).origin };
+  const brand = await page.request.post("/api/admin/brands", { headers, data: { code: `b-${tag}`, name: `Tori Test ${tag}` } });
+  expect(brand.status(), await brand.text()).toBe(201);
+  const label = await page.request.post("/api/admin/tags", { headers, data: { code: `t-${tag}`, name_vi: `Đi đêm ${tag}`, name_en: `Night ${tag}` } });
+  expect(label.status(), await label.text()).toBe(201);
 
   await page.goto("/admin/products");
   await page.getByRole("link", { name: "Thêm sản phẩm" }).click();
@@ -52,12 +57,15 @@ test("a product goes from a draft to an order, a new price and the archive", asy
   await page.getByRole("group", { name: "English" }).getByLabel("Tên").fill(`Front light ${tag}`);
   await page.getByLabel("Nhóm sản phẩm").selectOption({ label: "Phụ kiện" });
   await page.getByLabel("Danh mục").selectOption({ index: 1 });
-  await page.getByLabel("Thương hiệu").fill("Tori Test");
+  await page.getByLabel("Thương hiệu").selectOption({ label: `Tori Test ${tag}` });
+  await page.getByLabel(`Đi đêm ${tag}`).check();
   await shot(page, "new");
   await page.getByRole("button", { name: "Lưu bản nháp" }).click();
 
   // What is missing is named and leads to its place; there is no way to publish yet.
   await expect(page).toHaveURL(`/admin/products/${slug}`);
+  await expect(page.getByLabel("Thương hiệu")).toHaveValue(`b-${tag}`);
+  await expect(page.getByLabel(`Đi đêm ${tag}`)).toBeChecked();
   const sale = page.getByRole("region", { name: "Đăng bán" });
   await expect(sale.getByText("Bản nháp: khách chưa thấy sản phẩm này.")).toBeVisible();
   await expect(sale.getByRole("button", { name: "Đăng bán" })).toHaveCount(0);

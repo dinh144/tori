@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, JsonValue
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import ColumnElement, Select, case, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import InstrumentedAttribute, defer
 
@@ -18,6 +18,7 @@ from tori.db import Database
 from tori.discounts import charge_maximum
 from tori.models import (
     Bike,
+    Brand,
     ExchangeRate,
     Inventory,
     Product,
@@ -25,6 +26,8 @@ from tori.models import (
     ProductFinish,
     ProductMedia,
     ProductPhoto,
+    ProductTag,
+    ProductTagLink,
     ProductTranslation,
     ProductVideo,
     Store,
@@ -105,6 +108,7 @@ class BikeDetail(BaseModel):
     category: str
     category_name: str
     name: str
+    brand: str | None = None
     description: str
     demo: bool
     revision: int
@@ -136,6 +140,11 @@ class PublicCategory(BaseModel):
     name: str
 
 
+class PublicTag(BaseModel):
+    code: str
+    name: str
+
+
 def photo_url(photo_id: UUID) -> str:
     return f"/api/catalogue/photos/{photo_id}"
 
@@ -155,18 +164,68 @@ def category_label(locale: Language) -> InstrumentedAttribute[str]:
     return ProductCategory.name_vi if locale == "vi" else ProductCategory.name_en
 
 
+def tag_label(locale: Language) -> InstrumentedAttribute[str]:
+    return ProductTag.name_vi if locale == "vi" else ProductTag.name_en
+
+
+def public_brand_name() -> ColumnElement[str | None]:
+    """Single source of truth for a product's public brand name.
+
+    Products linked to a Brand row always follow that row (showing its current
+    name while active and hiding it while retired); only unlinked legacy rows
+    fall back to provenance["brand"].
+    """
+    provenance_brand = case(
+        (
+            func.jsonb_typeof(Product.provenance["brand"]) == "string",
+            func.nullif(func.btrim(Product.provenance["brand"].astext), ""),
+        ),
+        else_=None,
+    )
+    return case(
+        (
+            Product.brand_code.is_not(None),
+            case((Brand.retired.is_(False), Brand.name), else_=None),
+        ),
+        else_=provenance_brand,
+    )
+
+
 @router.get("/catalogue/brands")
 def public_brands(db: Database) -> list[str]:
-    """Makers of the products on sale, as their source records name them."""
-    brand = Product.provenance["brand"].as_string()
-    return list(
-        db.scalars(
-            select(brand)
-            .where(Product.lifecycle == "active", brand.is_not(None))
+    """Active makers of the products on sale, falling back to source records."""
+    brand_name = public_brand_name()
+    return [
+        name
+        for name in db.scalars(
+            select(brand_name)
+            .select_from(Product)
+            .outerjoin(Brand, Product.brand_code == Brand.code)
+            .where(Product.lifecycle == "active", brand_name.is_not(None))
             .distinct()
-            .order_by(brand)
+            .order_by(brand_name)
+        )
+        if name is not None
+    ]
+
+
+@router.get("/catalogue/tags")
+def public_tags(db: Database, locale: Language = "vi") -> list[PublicTag]:
+    products = (
+        select(ProductTagLink.product_id)
+        .join(Product, Product.id == ProductTagLink.product_id)
+        .where(
+            ProductTagLink.tag_code == ProductTag.code,
+            Product.lifecycle == "active",
         )
     )
+    label = tag_label(locale)
+    rows = db.execute(
+        select(ProductTag.code, label)
+        .where(ProductTag.retired.is_(False), products.exists())
+        .order_by(label, ProductTag.code)
+    )
+    return [PublicTag(code=code, name=name) for code, name in rows]
 
 
 @router.get("/catalogue/categories")
@@ -305,14 +364,13 @@ def list_catalogue(
     )
     # Not the whole source record and specs: they are four times what the cards need.
     source = func.jsonb_build_object(
-        "brand",
-        Product.provenance["brand"],
         "photos",
         Product.provenance["photos"],
         "price",
         Product.provenance["price"],
         type_=JSONB,
     )
+    brand_name = public_brand_name()
     query = (
         select(
             Product,
@@ -324,9 +382,11 @@ def list_catalogue(
             price,
             func.sum(on_shelf),
             func.array_agg(size_option.distinct()).filter(size_option != ""),
+            brand_name,
         )
         .options(defer(Product.provenance), defer(Product.specs))
         .outerjoin(Bike, Product.bike_id == Bike.id)
+        .outerjoin(Brand, Product.brand_code == Brand.code)
         .join(ProductCategory, Product.category == ProductCategory.code)
         .join(ProductTranslation, ProductTranslation.product_id == Product.id)
         .join(Variant, Variant.product_id == Product.id)
@@ -336,7 +396,14 @@ def list_catalogue(
             ProductTranslation.locale == locale,
             visible_variants,
         )
-        .group_by(Product.id, Bike.demo, ProductTranslation.name, label)
+        .group_by(
+            Product.id,
+            Bike.demo,
+            ProductTranslation.name,
+            label,
+            Brand.name,
+            Brand.retired,
+        )
         .order_by(*([ordering] if sort != "default" else []), Product.slug)
         .limit(limit)
         .offset(offset)
@@ -362,7 +429,7 @@ def list_catalogue(
             category=product.category,
             category_name=category_name,
             name=name,
-            brand=brand if isinstance(brand := provenance.get("brand"), str) else None,
+            brand=resolved_brand,
             demo=bool(demo),
             revision=product.revision,
             poster_path=photo_url(photo_id)
@@ -387,6 +454,7 @@ def list_catalogue(
             price,
             stock,
             sizes,
+            resolved_brand,
         ) in db.execute(query)
     ]
 
@@ -427,9 +495,17 @@ router.add_api_route("/products", list_catalogue, methods=["GET"])
 def product_detail(
     slug: str, db: Database, locale: Language, *, bikes_only: bool = False
 ) -> BikeDetail:
+    brand_name = public_brand_name()
     query = (
-        select(Product, Bike.demo, ProductTranslation, category_label(locale))
+        select(
+            Product,
+            Bike.demo,
+            ProductTranslation,
+            category_label(locale),
+            brand_name,
+        )
         .outerjoin(Bike, Product.bike_id == Bike.id)
+        .outerjoin(Brand, Product.brand_code == Brand.code)
         .join(ProductCategory, Product.category == ProductCategory.code)
         .join(ProductTranslation, ProductTranslation.product_id == Product.id)
         .where(
@@ -443,7 +519,7 @@ def product_detail(
     result = db.execute(query).one_or_none()
     if result is None:
         raise HTTPException(404, "Product not found")
-    product, demo, translation, category_name = result
+    product, demo, translation, category_name, resolved_brand = result
     photo_rows = db.scalars(photo_query(product.id))
     rate = catalogue_rate(db, locale)
     # Only this product's stock, not a sum over the whole shop.
@@ -504,6 +580,7 @@ def product_detail(
         category=product.category,
         category_name=category_name,
         name=translation.name,
+        brand=resolved_brand,
         description=translation.description,
         demo=bool(demo),
         revision=product.revision,
@@ -557,8 +634,10 @@ def similar_products(
             func.min(Variant.price_vnd),
             func.sum(quantity),
             func.array_agg(size_option.distinct()).filter(size_option != ""),
+            public_brand_name(),
         )
         .outerjoin(Bike, Product.bike_id == Bike.id)
+        .outerjoin(Brand, Product.brand_code == Brand.code)
         .join(ProductCategory, Product.category == ProductCategory.code)
         .join(ProductTranslation, ProductTranslation.product_id == Product.id)
         .join(Variant, Variant.product_id == Product.id)
@@ -572,7 +651,14 @@ def similar_products(
             visible_variants,
             quantity > 0,
         )
-        .group_by(Product.id, Bike.demo, ProductTranslation.name, label)
+        .group_by(
+            Product.id,
+            Bike.demo,
+            ProductTranslation.name,
+            label,
+            Brand.name,
+            Brand.retired,
+        )
         .limit(limit)
     )
     if source_price is not None:
@@ -593,9 +679,7 @@ def similar_products(
             category=product.category,
             category_name=category_name,
             name=name,
-            brand=brand
-            if isinstance(brand := product.provenance.get("brand"), str)
-            else None,
+            brand=brand,
             demo=bool(demo),
             revision=product.revision,
             poster_path=photo_url(photo_id)
@@ -619,6 +703,7 @@ def similar_products(
             price,
             stock,
             sizes,
+            brand,
         ) in rows
     ]
 

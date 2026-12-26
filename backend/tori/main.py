@@ -16,7 +16,9 @@ from tori.account import router as account_router
 from tori.account_deletion import router as account_deletion_router
 from tori.account_export import router as account_export_router
 from tori.account_security import router as account_security_router
+from tori.address_book import router as address_book_router
 from tori.admin import router as admin_router
+from tori.admin_catalogue_fit import router as admin_catalogue_fit_router
 from tori.admin_csv import router as admin_csv_router
 from tori.admin_products import router as admin_products_router
 from tori.after_sale import router as after_sale_router
@@ -113,8 +115,10 @@ app.include_router(account_router, prefix="/api")
 app.include_router(account_security_router, prefix="/api")
 app.include_router(account_export_router, prefix="/api")
 app.include_router(account_deletion_router, prefix="/api")
+app.include_router(address_book_router, prefix="/api")
 app.include_router(order_access_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
+app.include_router(admin_catalogue_fit_router, prefix="/api")
 app.include_router(photo_router, prefix="/api")
 app.include_router(product_video_router, prefix="/api")
 app.include_router(admin_csv_router, prefix="/api")
@@ -174,6 +178,11 @@ async def private_response(
             "/api/chat",
             "/api/recommendations",
             "/api/support",
+            "/api/admin/brands",
+            "/api/admin/tags",
+            "/api/admin/size-rules",
+            "/api/admin/bikes/",
+            "/api/admin/fit-rules",
             "/api/admin/reviews/",
             "/api/admin/journal",
             "/api/journal",

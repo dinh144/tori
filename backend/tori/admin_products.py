@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from tori.admin import (
     Administrator,
     Copy,
+    ListCode,
     Locale,
     Missing,
     Product,
@@ -20,6 +21,8 @@ from tori.admin import (
     missing_for_sale,
     product_facts,
     product_view,
+    set_brand,
+    set_tags,
 )
 from tori.admin_audit import AuditField, audit_change, changed, product_names
 from tori.auth import require_origin
@@ -65,7 +68,8 @@ class ProductCreate(BaseModel):
     )
     kind: Kind
     category: str = Field(min_length=1, max_length=80)
-    brand: Option = ""
+    brand_code: ListCode | None = None
+    tags: list[ListCode] = Field(default=[], max_length=30)
     vi: Copy
     en: Copy
 
@@ -231,16 +235,6 @@ def create_product(
         raise conflict("category_retired")
     if data.slug == "new":  # /admin/products/new is the form that adds a product.
         raise conflict("slug_taken")
-    provenance = {}
-    if data.brand:
-        # One maker, one spelling: the shop lists and filters by this name.
-        known = CatalogueProduct.provenance["brand"].as_string()
-        provenance["brand"] = (
-            db.scalar(
-                select(known).where(func.lower(known) == data.brand.lower()).limit(1)
-            )
-            or data.brand
-        )
     bike_id = None
     if data.kind == "bike":
         bike_id = db.scalar(
@@ -258,7 +252,6 @@ def create_product(
             kind=data.kind,
             category=data.category,
             bike_id=bike_id,
-            provenance=provenance,
         )
         .on_conflict_do_nothing(index_elements=[CatalogueProduct.slug])
         .returning(CatalogueProduct)
@@ -269,6 +262,8 @@ def create_product(
         ProductTranslation(product_id=product.id, locale=code, **copy.model_dump())
         for code, copy in (("vi", data.vi), ("en", data.en))
     )
+    set_brand(db, product, data.brand_code)
+    set_tags(db, product, data.tags)
     db.flush()
     audit_change(
         db,
@@ -276,9 +271,7 @@ def create_product(
         "product.create",
         subject_id=product.id,
         target=product_names(db, product.id),
-        changes=changed(
-            None, {**product_facts(db, product), "brand": provenance.get("brand")}
-        ),
+        changes=changed(None, product_facts(db, product)),
     )
     result = product_view(db, product, user, locale)
     db.commit()

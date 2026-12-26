@@ -31,6 +31,7 @@ import { Toaster } from "./components/ui/toast";
 import { NativeSelect } from "./components/ui/native-select";
 import { StaffPickupQueue } from "./staff-pickup-queue";
 import { StaffCalendar, StaffStock, StaffUsers } from "./staff-operations";
+import type { Brand, Tag } from "./admin-brands-tags";
 import { AdminDiscounts } from "./admin-discounts";
 import { AdminServices } from "./admin-services";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -49,12 +50,18 @@ const StaffAudit = lazyPage(async () => (await import("./staff-audit")).StaffAud
 const AdminProductNew = lazyPage(async () => (await import("./admin-products")).AdminProductNew);
 const ProductSale = lazyPage(async () => (await import("./admin-products")).ProductSale);
 const AdminLaunch = lazyPage(async () => (await import("./admin-launch")).AdminLaunch);
+const AdminBrandsTags = lazyPage(async () => (await import("./admin-brands-tags")).AdminBrandsTags);
+const AdminSizeRules = lazyPage(async () => (await import("./admin-size-rules")).AdminSizeRules);
+const AdminHotspots = lazyPage(async () => (await import("./admin-hotspots")).AdminHotspots);
+const AdminFitEvidence = lazyPage(async () => (await import("./admin-fit-evidence")).AdminFitEvidence);
 
 type Profile = { email: string; role: string };
 type Card = { slug: string; name: string; kind: string; category: string; published: boolean; lifecycle: string };
 type Translation = { name: string; description: string };
 type Product = Omit<Card, "name"> & {
   revision: number;
+  brand_code?: string | null;
+  tags?: string[];
   provenance: { id?: string; price?: { vnd: number; source: { accessed_on: string } } | null; official_logo?: object | null };
   translations: Partial<Record<Locale, Translation>>;
   stock: { sku: string; store: string; available: number }[];
@@ -112,6 +119,8 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
   // Publishing without a photo is asked about first; this keeps which button was pressed.
   const [asking, setAsking] = useState<{ publish: boolean }>();
   const readonly = role !== "admin";
+  const brandList = useAdminData<Brand[]>(readonly ? null : "/admin/brands");
+  const tagList = useAdminData<Tag[]>(readonly ? null : "/admin/tags");
   const messages = {
     saved: vi ? "Đã lưu." : "Saved.",
     conflict: vi ? "Sản phẩm đã thay đổi. Tải lại trang trước khi lưu." : "The product changed. Reload before saving.",
@@ -127,11 +136,22 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
     function translation(language: Locale) {
       return { name: form.get(`${language}-name`), description: form.get(`${language}-description`) };
     }
+    const rawBrand = String(form.get("brand_code") ?? "").trim();
+    const extra: Record<string, unknown> = {};
+    if (brandList.data) extra.brand_code = rawBrand || null;
+    if (tagList.data) extra.tags = form.getAll("tags").map(String);
     try {
       const updated = await request<Product>(path, {
         method: "PATCH",
-        body: JSON.stringify({ revision: data.revision, vi: translation("vi"), en: translation("en"),
-          category: form.get("category"), lifecycle: publish ? "active" : form.get("lifecycle"), without_photo: withoutPhoto }),
+        body: JSON.stringify({
+          revision: data.revision,
+          vi: translation("vi"),
+          en: translation("en"),
+          category: form.get("category"),
+          lifecycle: publish ? "active" : form.get("lifecycle"),
+          without_photo: withoutPhoto,
+          ...extra,
+        }),
       });
       setData(updated);
       setSaveStatus("saved");
@@ -153,7 +173,13 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
     {error ? <p role="alert">{vi ? "Không tải được sản phẩm." : "Could not load product."}</p>
       : data ? <>
         <h1>{data.translations[locale]?.name ?? data.slug}</h1>
-        {!readonly && <Link className="back-link" to={`/admin/products/${encodeURIComponent(slug)}/photos`}>{vi ? "Ảnh sản phẩm" : "Product photos"} ↗</Link>}
+        {!readonly && <div className="catalog-badges">
+          <Link className="back-link" to={`/admin/products/${encodeURIComponent(slug)}/photos`}>{vi ? "Ảnh sản phẩm" : "Product photos"} ↗</Link>
+          {data.kind === "bike" && <>
+            <Link className="back-link" to={`/admin/size-rules?bike=${encodeURIComponent(slug)}`}>{vi ? "Quy tắc chọn cỡ" : "Size rules"} ↗</Link>
+            <Link className="back-link" to={`/admin/hotspots?bike=${encodeURIComponent(slug)}`}>{vi ? "Điểm bấm 3D" : "3D hotspots"} ↗</Link>
+          </>}
+        </div>}
         {!readonly && <PartBoundary message={vi ? "Không tải được phần mã hàng và giá. Hãy tải lại trang." : "The SKUs and prices could not load. Reload the page."}><Suspense fallback={<Loading locale={locale} rows={3} />}>
           <ProductSale key={slug} locale={locale} product={data} form="product-details" busy={saveStatus === "saving"} error={saveStatus === "saving" || saveStatus === "idle" || saveStatus === "saved" ? undefined : messages[saveStatus]}
             noPhoto={!!asking} answerNoPhoto={(publish) => { setAsking(undefined); if (publish && asking) void save(asking.publish, true); }} onStock={() => void readStock()} />
@@ -168,6 +194,26 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
               <option value={data.category}>{categoryList.data?.find((row) => row.code === data.category)?.[vi ? "name_vi" : "name_en"] ?? data.category}</option>
               {categoryList.data?.filter((row) => !row.retired && row.code !== data.category).map((row) => <option key={row.code} value={row.code}>{row[vi ? "name_vi" : "name_en"]}</option>)}
             </NativeSelect></label>
+            {!readonly && brandList.data && <label>{vi ? "Thương hiệu" : "Brand"}<NativeSelect name="brand_code" defaultValue={data.brand_code ?? ""} disabled={saveStatus === "saving"}>
+              <option value="">{vi ? "Chưa gán" : "Unassigned"}</option>
+              {data.brand_code && !brandList.data.some((row) => !row.retired && row.code === data.brand_code) && (
+                <option value={data.brand_code}>
+                  {brandList.data.find((row) => row.code === data.brand_code)?.name ?? data.brand_code}
+                </option>
+              )}
+              {brandList.data.filter((row) => !row.retired).map((row) => <option key={row.code} value={row.code}>{row.name}</option>)}
+            </NativeSelect></label>}
+            {!readonly && tagList.data && tagList.data.length > 0 && <fieldset disabled={saveStatus === "saving"}>
+              <legend>{vi ? "Nhãn sản phẩm" : "Product tags"}</legend>
+              <div className="catalog-badges">
+                {tagList.data.filter((row) => !row.retired || data.tags?.includes(row.code)).map((row) => (
+                  <label className="catalog-check" key={row.code}>
+                    <input type="checkbox" name="tags" value={row.code} defaultChecked={data.tags?.includes(row.code) ?? false} />
+                    <span>{row[vi ? "name_vi" : "name_en"]}{row.retired ? (vi ? " (ngừng dùng)" : " (retired)") : ""}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>}
             <label>{vi ? "Trạng thái" : "Status"}<select name="lifecycle" defaultValue={data.lifecycle} disabled={readonly || saveStatus === "saving"}>
               <option value="draft">{vi ? "Bản nháp" : "Draft"}</option>
               <option value="active">{vi ? "Đã đăng" : "Published"}</option>
@@ -404,6 +450,10 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/products/:slug" element={<ProductEditor locale={locale} role={profile.role} />} />
           <Route path="/admin/products/:slug/photos" element={profile.role === "admin" ? <StaffProductPhotos locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/categories" element={profile.role === "admin" ? <StaffCategories locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/brands" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/brands"><AdminBrandsTags locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/size-rules" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/size-rules"><AdminSizeRules locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/hotspots" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/hotspots"><AdminHotspots locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/fit-evidence" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/fit-evidence"><AdminFitEvidence locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           {profile.role === "admin" && <Route path="/admin/journal" element={<AdminJournalList locale={locale} />} />}
           {profile.role === "admin" && <Route path="/admin/journal/edit/:slug?" element={<AdminJournalEditor locale={locale} />} />}
           {profile.role === "admin" && <Route path="/admin/journal/preview/:slug" element={<AdminJournalPreview locale={locale} />} />}

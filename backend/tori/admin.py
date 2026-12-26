@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -26,12 +26,15 @@ from tori.db import Database
 from tori.models import (
     AdminAuditEvent,
     Bike,
+    Brand,
     Inventory,
     OrderHistory,
     Payment,
     ProductCategory,
     ProductMedia,
     ProductPhoto,
+    ProductTag,
+    ProductTagLink,
     ProductTranslation,
     Refund,
     ReturnClaim,
@@ -341,6 +344,12 @@ class Copy(BaseModel):
     description: str = Field(max_length=5_000)
 
 
+# Of a brand or a tag.
+ListCode = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
+
+
 class ProductUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -353,6 +362,8 @@ class ProductUpdate(BaseModel):
         ]
         | None
     ) = None
+    brand_code: ListCode | None = None
+    tags: list[ListCode] | None = Field(default=None, max_length=30)
     lifecycle: Literal["draft", "active", "archived"] | None = None
     # The administrator was asked: the shop will say that there is no photo.
     without_photo: bool = False
@@ -370,6 +381,8 @@ class Product(BaseModel):
     lifecycle: str
     provenance: dict[str, JsonValue]
     category: str
+    brand_code: str | None = None
+    tags: list[str] = Field(default_factory=list)
     published: bool
     revision: int
     translations: dict[str, Copy]
@@ -442,12 +455,21 @@ def product_view(
     )
     if user.role == "staff":
         stock = stock.where(Inventory.store_id == user.store_id)
+    tags = list(
+        db.scalars(
+            select(ProductTagLink.tag_code)
+            .where(ProductTagLink.product_id == bike.id)
+            .order_by(ProductTagLink.tag_code)
+        )
+    )
     return Product(
         slug=bike.slug,
         kind=cast(Kind, bike.kind),
         lifecycle=bike.lifecycle,
         provenance=bike.provenance,
         category=bike.category,
+        brand_code=bike.brand_code,
+        tags=tags,
         published=bike.lifecycle == "active",
         revision=bike.revision,
         translations={row.locale: Copy.model_validate(row) for row in copy},
@@ -474,12 +496,25 @@ def product_facts(db: Session, bike: CatalogueProduct) -> dict[AuditField, Any]:
         )
     }
     vi, en = copy.get("vi"), copy.get("en")
+    tags = db.scalars(
+        select(ProductTag)
+        .join(ProductTagLink, ProductTagLink.tag_code == ProductTag.code)
+        .where(ProductTagLink.product_id == bike.id)
+        .order_by(ProductTag.code)
+    ).all()
     return {
         "name_vi": vi and vi.name,
         "name_en": en and en.name,
         "description_vi": vi and vi.description,
         "description_en": en and en.description,
         "category": named(db.get_one(ProductCategory, bike.category)),
+        "brand": bike.brand_code and db.get_one(Brand, bike.brand_code).name,
+        "tags": {
+            "vi": ", ".join(tag.name_vi for tag in tags),
+            "en": ", ".join(tag.name_en for tag in tags),
+        }
+        if tags
+        else None,
         "lifecycle": bike.lifecycle,
     }
 
@@ -523,6 +558,41 @@ def missing_for_sale(db: Session, bike: CatalogueProduct) -> list[Missing]:
     return [name for name, done in ready.items() if not done]
 
 
+def set_brand(db: Session, bike: CatalogueProduct, code: str | None) -> None:
+    if code is not None and code != bike.brand_code:
+        brand = db.get(Brand, code, with_for_update=True)
+        if brand is None:
+            raise HTTPException(404, detail={"code": "brand_not_found"})
+        if brand.retired:
+            raise HTTPException(409, detail={"code": "brand_retired"})
+    bike.brand_code = code
+
+
+def set_tags(db: Session, bike: CatalogueProduct, codes: list[str]) -> None:
+    desired = set(codes)
+    current = set(
+        db.scalars(
+            select(ProductTagLink.tag_code).where(ProductTagLink.product_id == bike.id)
+        )
+    )
+    for tag_code in sorted(desired - current):
+        tag = db.get(ProductTag, tag_code, with_for_update=True)
+        if tag is None:
+            raise HTTPException(404, detail={"code": "tag_not_found"})
+        if tag.retired:
+            raise HTTPException(409, detail={"code": "tag_retired"})
+    removed = current - desired
+    if removed:
+        db.execute(
+            delete(ProductTagLink).where(
+                ProductTagLink.product_id == bike.id,
+                ProductTagLink.tag_code.in_(removed),
+            )
+        )
+    for tag_code in sorted(desired - current):
+        db.add(ProductTagLink(product_id=bike.id, tag_code=tag_code))
+
+
 @router.patch("/products/{slug}", dependencies=[Depends(require_origin)])
 def edit_product(
     slug: str,
@@ -556,6 +626,10 @@ def edit_product(
         if locked_category(db, data.category).retired:
             raise HTTPException(409, "Category retired")
         bike.category = data.category
+    if "brand_code" in data.model_fields_set:
+        set_brand(db, bike, data.brand_code)
+    if data.tags is not None:
+        set_tags(db, bike, data.tags)
     publishing = data.lifecycle == "active" and bike.lifecycle != "active"
     if data.lifecycle is not None:
         bike.lifecycle = data.lifecycle

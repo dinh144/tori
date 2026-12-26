@@ -135,25 +135,78 @@ def test_a_taken_address_code_or_option_is_refused(admin: TestClient) -> None:
     assert code(add(admin, slug, colour="Đỏ")) == "options_taken"
 
 
-def test_a_brand_keeps_its_first_spelling(admin: TestClient) -> None:
-    brand = f"Maker {uuid4().hex}"
-    for typed, kept in ((f" {brand} ", brand), (brand.upper(), brand), ("", None)):
+def test_a_new_product_takes_its_brand_and_tags_from_the_lists(
+    admin: TestClient,
+) -> None:
+    mark = uuid4().hex
+    brand, tag = f"Maker {mark}", {"vi": f"Mới {mark}", "en": f"New {mark}"}
+    lists = {
+        "brands": {"code": f"b-{mark}", "name": brand},
+        "tags": {"code": f"t-{mark}", "name_vi": tag["vi"], "name_en": tag["en"]},
+    }
+    for path, row in lists.items():
+        made = admin.post(f"/api/admin/{path}", headers=headers, json=row)
+        assert made.status_code == 201, made.text
+
+    def create(**more: Any) -> tuple[str, Response]:
         slug = f"p-{uuid4().hex}"
-        body = {"slug": slug, "kind": "part", "category": "city", "brand": typed}
-        made = admin.post(
+        body = {"slug": slug, "kind": "part", "category": "city", **more}
+        return slug, admin.post(
             "/api/admin/products",
             headers=headers,
             json={**body, "vi": words, "en": words},
         )
-        assert made.status_code == 201, made.text
-        assert made.json()["provenance"].get("brand") == kept
-        with Session(database_engine()) as db:
-            logged = db.scalar(
-                select(AdminAuditEvent.changes)
-                .join(Product, AdminAuditEvent.subject_id == cast(Product.id, Text))
-                .where(Product.slug == slug)
-            )
-        assert logged and logged.get("brand") == (kept and [kept])
+
+    slug, made = create(brand_code=f"b-{mark}", tags=[f"t-{mark}", f"t-{mark}"])
+    assert made.status_code == 201, made.text
+    assert (made.json()["brand_code"], made.json()["tags"]) == (
+        f"b-{mark}",
+        [f"t-{mark}"],
+    )
+    with Session(database_engine()) as db:
+        logged = db.scalar(
+            select(AdminAuditEvent.changes)
+            .join(Product, AdminAuditEvent.subject_id == cast(Product.id, Text))
+            .where(Product.slug == slug)
+        )
+    assert logged and (logged["brand"], logged["tags"]) == ([brand], [tag])
+
+    # Free text is no brand, and what is unknown or retired leaves no draft behind.
+    assert create(brand=brand)[1].status_code == 422
+    slug, refused = create(brand_code=f"no-{mark}")
+    assert refused.status_code == 404
+    assert create(tags=[f"no-{mark}"])[1].status_code == 404
+    for path, row in lists.items():
+        retired = admin.post(f"/api/admin/{path}/{row['code']}/retire", headers=headers)
+        assert retired.status_code == 200
+    assert code(create(brand_code=f"b-{mark}")[1]) == "brand_retired"
+    assert code(create(tags=[f"t-{mark}"])[1]) == "tag_retired"
+    assert admin.get(f"/api/admin/products/{slug}").status_code == 404
+
+
+def test_size_rules_and_hotspots_find_a_new_bike(admin: TestClient) -> None:
+    slug = draft(admin, "bike")
+    assert add(admin, slug, size="M", colour="Đỏ").status_code == 201
+    listed = {row["slug"]: row for row in admin.get("/api/admin/size-rules").json()}
+    assert (listed[slug]["lifecycle"], listed[slug]["variant_sizes"]) == (
+        "draft",
+        ["M"],
+    )
+    rule = {
+        "size": "M",
+        "min_cm": 160,
+        "max_cm": 175,
+        "source_url": "https://example.com/chart",
+        "chart_version": "1",
+        "region": "VN",
+        "model_year": 2026,
+        "verified_on": "2026-12-01",
+    }
+    path = f"/api/admin/bikes/{slug}"
+    kept = admin.put(f"{path}/size-rules", headers=headers, json={"rules": [rule]})
+    assert kept.status_code == 200, kept.text
+    spots = admin.get(f"{path}/hotspots")
+    assert spots.status_code == 200 and only(admin, slug)["sku"] in spots.text
 
 
 def test_the_address_of_the_form_is_no_product(admin: TestClient) -> None:

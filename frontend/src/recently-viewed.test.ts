@@ -158,6 +158,8 @@ describe("recently-viewed", () => {
     const viewed = toViewedProduct(detail, "bike", "en", "/cutouts/trek-fx-2.webp");
     expect(viewed.slug).toBe("trek-fx-2");
     expect(viewed.brand).toBe("Trek");
+    expect(toViewedProduct({ ...detail, brand: "Trek Vietnam" }, "bike", "en").brand).toBe("Trek Vietnam");
+    expect(toViewedProduct({ ...detail, brand: null }, "bike", "en").brand).toBeNull();
     expect(viewed.names).toEqual({ en: "Trek FX 2" });
     expect(viewed.categories).toEqual({ en: "City" });
     expect(viewed).not.toHaveProperty("from_price_vnd");

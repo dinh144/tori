@@ -11,6 +11,7 @@ import { NativeSelect } from "./components/ui/native-select";
 import { Textarea } from "./components/ui/textarea";
 import { ConfirmButton } from "./confirm-button";
 import { bigPriceChange, emptySku, keepTyped, readSku, skuChanges, skuFields, slugFrom, typedSku, type Sku, type SkuField, type SkuValues, type TypedSku } from "./sku-form";
+import type { Brand, Tag } from "./admin-brands-tags";
 import type { Category } from "./staff-categories";
 import { kinds } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -47,12 +48,14 @@ export function AdminProductNew({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const navigate = useNavigate();
   const categories = useAdminData<Category[]>("/admin/categories");
-  const brands = useAdminData<string[]>("/catalogue/brands");
+  const brands = useAdminData<Brand[]>("/admin/brands");
+  const tags = useAdminData<Tag[]>("/admin/tags");
   const [name, setName] = useState("");
   const [slug, setSlug] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [wrong, setWrong] = useState<{ field?: "slug" | "category"; text: string }>();
+  const [wrong, setWrong] = useState<{ field?: "slug" | "category" | "brand"; text: string }>();
   const categoryError = useId();
+  const brandError = useId();
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,7 +63,7 @@ export function AdminProductNew({ locale }: { locale: Locale }) {
     const form = event.currentTarget;
     const text = (field: string) => String(new FormData(form).get(field)).trim();
     const words = (language: Locale) => ({ name: text(`${language}-name`), description: text(`${language}-description`) });
-    const body = { slug: text("slug"), kind: text("kind"), category: text("category"), brand: text("brand"), vi: words("vi"), en: words("en") };
+    const body = { slug: text("slug"), kind: text("kind"), category: text("category"), brand_code: text("brand_code") || null, tags: new FormData(form).getAll("tags"), vi: words("vi"), en: words("en") };
     setBusy(true);
     setWrong(undefined);
     try {
@@ -73,6 +76,8 @@ export function AdminProductNew({ locale }: { locale: Locale }) {
         setBusy(false);
         setWrong(code === "slug_taken" ? { field: "slug", text: vi ? "Địa chỉ này đã có sản phẩm khác dùng. Hãy đổi địa chỉ khác." : "Another product already uses this address. Choose another one." }
           : code === "category_retired" ? { field: "category", text: vi ? "Danh mục này vừa ngừng dùng. Hãy chọn danh mục khác." : "This category was just retired. Choose another one." }
+          : code?.startsWith("brand_") ? { field: "brand", text: vi ? "Thương hiệu này vừa ngừng dùng. Hãy chọn thương hiệu khác." : "This brand was just retired. Choose another one." }
+          : code?.startsWith("tag_") ? { text: vi ? "Một nhãn vừa ngừng dùng. Hãy bỏ chọn nhãn đó." : "One of the tags was just retired. Clear it and save again." }
           : { text: notSaved(vi) });
       });
     }
@@ -101,12 +106,29 @@ export function AdminProductNew({ locale }: { locale: Locale }) {
             </NativeSelect></label>
             {wrong?.field === "category" && <FieldError id={categoryError} role={undefined}>{wrong.text}</FieldError>}
           </div>
-          <TextField name="brand" label={vi ? "Thương hiệu" : "Brand"} maxLength={60} list="known-brands" autoComplete="off" hint={vi ? "Để trống nếu không có." : "Leave empty if there is none."} />
-          <datalist id="known-brands">{brands.data?.map((brand) => <option key={brand} value={brand} />)}</datalist>
+          <div className="mb-3 min-w-0">
+            <label className="mb-1!">{vi ? "Thương hiệu" : "Brand"}<NativeSelect name="brand_code" defaultValue="" aria-invalid={wrong?.field === "brand" || undefined} aria-describedby={wrong?.field === "brand" ? `${brandError}-hint ${brandError}` : `${brandError}-hint`}>
+              <option value="">{vi ? "Chưa gán" : "Unassigned"}</option>
+              {brands.data?.filter((row) => !row.retired).map((row) => <option key={row.code} value={row.code}>{row.name}</option>)}
+            </NativeSelect></label>
+            <small id={`${brandError}-hint`} className="block text-(--muted)">{brands.error
+              ? vi ? "Không tải được thương hiệu. Bạn có thể gán sau khi lưu." : "Could not load the brands. You can assign one after saving."
+              : vi ? "Chưa có trong danh sách thì thêm ở trang Thương hiệu & nhãn, rồi gán sau." : "If it is not listed, add it on the Brands & tags page and assign it later."}</small>
+            {wrong?.field === "brand" && <FieldError id={brandError} role={undefined}>{wrong.text}</FieldError>}
+          </div>
           <TextField name="slug" label={vi ? "Địa chỉ trang" : "Page address"} required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={slug ?? slugFrom(name)} autoCapitalize="none" spellCheck={false}
             onChange={(event) => { setSlug(event.target.value); setWrong(undefined); }} error={wrong?.field === "slug" ? wrong.text : undefined}
             hint={vi ? "Chữ thường không dấu, số và dấu gạch ngang. Không đổi được sau khi lưu." : "Lower case letters, digits and hyphens. It cannot change once saved."} />
         </div>
+        {tags.data?.some((row) => !row.retired) && <fieldset>
+          <legend>{vi ? "Nhãn sản phẩm" : "Product tags"}</legend>
+          <div className="catalog-badges">
+            {tags.data.filter((row) => !row.retired).map((row) => <label className="catalog-check" key={row.code}>
+              <input type="checkbox" name="tags" value={row.code} />
+              <span>{row[vi ? "name_vi" : "name_en"]}</span>
+            </label>)}
+          </div>
+        </fieldset>}
         <WaitButton type="submit" busy={busy} error={wrong?.field ? undefined : wrong?.text}>{vi ? "Lưu bản nháp" : "Save draft"}</WaitButton>
       </fieldset></form>}
   </>;

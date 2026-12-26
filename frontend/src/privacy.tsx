@@ -10,6 +10,7 @@ export const privacyText = {
       ["Dữ liệu chúng tôi giữ", [
         "Tài khoản: địa chỉ email và mật khẩu ở dạng không đọc ngược lại được. Nếu bạn đăng nhập bằng Google hoặc Facebook, chúng tôi giữ mã tài khoản của bạn ở dịch vụ đó.",
         "Đơn hàng và lịch hẹn: họ tên, số điện thoại, email, địa chỉ giao hàng, món hàng, số tiền và số khung của xe đã mua; với lịch thử xe hoặc kiểm tra xe là số điện thoại hoặc email bạn để lại.",
+        "Sổ địa chỉ: tối đa 20 địa chỉ bạn tự lưu, gồm tên gợi nhớ, họ tên và số điện thoại người nhận, địa chỉ giao hàng. Bạn sửa hoặc xóa được bất cứ lúc nào; sổ này cũng bị xóa cùng tài khoản.",
         "Nội dung bạn gửi: đánh giá và tên hiển thị nếu bạn ghi, tin nhắn hỗ trợ, lý do trả hàng kèm ảnh, mô tả và ảnh xe cũ khi hỏi thu cũ, yêu cầu bảo hành kèm ảnh, câu hỏi cho trợ lý, cấu hình xe đã lưu và phiếu bầu.",
         "Thiết bị đang đăng nhập: tên trình duyệt, hệ điều hành, lúc đăng nhập và lúc dùng lần cuối. Danh sách này không có vị trí hay địa chỉ mạng.",
         "Địa chỉ mạng chỉ dùng để chặn việc thử quá nhiều lần, rồi bị xóa sau khoảng nửa giờ, hoặc một ngày với lịch hẹn miễn phí tại cửa hàng (kiểm tra xe, thử xe, bảo dưỡng năm đầu). Để đếm số câu hỏi cho trợ lý trong ngày, chúng tôi giữ một mã thay cho địa chỉ và xóa mã đó khi hết ngày.",
@@ -46,6 +47,7 @@ export const privacyText = {
       ["What we keep", [
         "Account: your email address and your password in a form that cannot be read back. If you sign in with Google or Facebook, we keep your account number at that service.",
         "Orders and bookings: name, phone number, email, delivery address, items, amounts and the frame number of a bike you bought; for a test ride or repair assessment, the phone number or email you leave.",
+        "Address book: up to 20 addresses you choose to save, each with its label, the recipient's name and phone number, and the delivery address. You can change or delete them at any time; the book is also deleted with your account.",
         "What you send us: reviews with the display name you may add, support messages, reasons and photos for returns, the description and photos of an old bike you want to trade in, warranty requests and their photos, questions to the assistant, saved setups, and votes.",
         "Signed-in devices: browser name, operating system, time of sign-in and last use. The list holds no location and no network address.",
         "Your network address is used only to stop too many tries. It is dropped after about half an hour, or a day for free visits to a store (repair assessment, test ride, first-year service). To count the questions to the assistant in a day, we keep a code in place of the address and delete it when the day ends.",
