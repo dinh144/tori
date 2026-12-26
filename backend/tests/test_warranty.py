@@ -26,6 +26,7 @@ from test_checkout import (
 from test_size_exchange import act, add_size, asked, bought, done
 
 from tori.account_deletion import erase, lock_history
+from tori.admin_audit import reasons
 from tori.auth import passwords
 from tori.catalogue import BikeDetail
 from tori.db import database_engine
@@ -621,8 +622,12 @@ def test_warranty_request_runs_from_fault_to_closed(
     assert move(desk, "accepted", "sent_to_brand", "Sent on Monday") == (200, None)
     row = seen(owner, mine)["requests"][0]
     assert (row["status"], row["note"]) == ("sent_to_brand", "Sent on Monday")
+    # A step without a message keeps the answer the customer already has.
     assert move(desk, "sent_to_brand", "repaired") == (200, None)
-    assert move(desk, "repaired", "closed") == (200, None)
+    row = seen(owner, mine)["requests"][0]
+    assert (row["status"], row["note"]) == ("repaired", "Sent on Monday")
+    assert move(desk, "repaired", "closed", "Collect it today") == (200, None)
+    assert seen(owner, mine)["requests"][0]["note"] == "Collect it today"
     assert move(desk, "closed", "accepted") == (409, "warranty_step_unavailable")
     assert request_id not in {row["id"] for row in desk.get(queue).json()}
     with Session(database_engine()) as db:
@@ -643,12 +648,22 @@ def test_warranty_request_runs_from_fault_to_closed(
         ]
         assert steps[2].details == {"note": "Sent on Monday"}
         audited = db.scalars(
-            select(AdminAuditEvent.subject_id).where(
+            select(AdminAuditEvent)
+            .where(
                 AdminAuditEvent.id > mark,
                 AdminAuditEvent.action == "warranty.update",
             )
+            .order_by(AdminAuditEvent.id)
         ).all()
-        assert audited == [request_id] * 4
+        assert [event.subject_id for event in audited] == [request_id] * 4
+        # The change log still tells each message at the step it was sent with.
+        said = reasons(db, audited)
+        assert [said.get(event.id) for event in audited] == [
+            None,
+            "Sent on Monday",
+            None,
+            "Collect it today",
+        ]
 
     # A closed request leaves room for the next fault; a refusal tells the reason.
     assert seen(owner, mine)["can_request"]

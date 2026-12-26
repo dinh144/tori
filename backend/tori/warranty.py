@@ -418,7 +418,8 @@ def update_request(
             raise conflict("reason_required")
         now = database_time(db)
         row.status = data.status
-        row.note = data.note
+        # Without a new message the customer keeps the last one; each stays in the history.
+        row.note = data.note or row.note
         row.updated_at = now
         record(
             db,
