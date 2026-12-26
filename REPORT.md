@@ -2,7 +2,7 @@ DONE
 
 # Release 02/01: seven branches joined (26/12)
 
-Pull request **#178** (`claude/release-0102` into `main`), ready for review, last commit c359764a. Not merged, not deployed, no other pull request closed.
+Pull request **#178** (`claude/release-0102` into `main`), merged by the owner on 26 December as 68d289ba, last commit c359764a. This job merged, deployed and closed nothing.
 
 Full CI is green on that commit, `ci-ok` included.
 
@@ -21,7 +21,7 @@ The repository has no AGENTS.md or CLAUDE.md, so CONTRIBUTING.md was followed.
 | claude/walk-0102 | 8bd0abe2 | in, was green |
 | claude/ideas-0102 | | out, as asked |
 
-`main` moved five times during the work: #172 (money tests), #177 (lighter scripts) and #157 (product videos, printed order slip, recently viewed) , #179 (fuzz hook) and #141 (price sorting). All five are merged in.
+`main` moved five times during the work: #172 (money tests), #177 (lighter scripts) and #157 (product videos, printed order slip, recently viewed), #179 (fuzz hook) and #141 (price sorting). All five are merged in.
 
 ## Conflicts and answers
 
@@ -69,7 +69,7 @@ No test was loosened and no limit raised.
 ## To do
 
 1. Done: the two privacy pictures were redrawn through `update_snapshots` and pushed from the owner's account (8d569ff3). Both were looked at: the page now names warranty photos, next to the recently viewed items and videos of #157. The other six pictures did not change.
-2. The pull request is marked ready. Wait for its own `ci-ok`, then merge. #173, #174 and #176 are contained in #178; closing them is left to the owner.
+2. Done: merged. #173, #174 and #176 are contained in #178; closing them is left to the owner.
 
 ## Risks
 
