@@ -76,25 +76,47 @@ fun FilterSheet(state: CatalogueState, onFilter: (Filters) -> Unit, onClose: () 
                 Text(stringResource(R.string.in_stock))
             }
 
-            if (state.storeFilters.isNotEmpty()) {
-                Title(stringResource(R.string.in_stock_at_title))
-                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.storeFilters.forEach { store ->
-                        val chosen = store.code == filters.store
-                        Choice(store.name(vi), chosen, { onFilter(filters.copy(store = if (chosen) null else store.code)) })
-                    }
-                }
-            }
+            OneOf(stringResource(R.string.in_stock_at_title), state.storeFilters.map { it.code to it.name(vi) }, filters.store) { onFilter(filters.copy(store = it)) }
+            OneOf(stringResource(R.string.brand), state.brands.map { it to it }, filters.brand) { onFilter(filters.copy(brand = it)) }
+            OneOf(stringResource(R.string.colour), state.colours.map { it to colourName(it) }, filters.colour) { onFilter(filters.copy(colour = it)) }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (filters.count > 0) OutlinedButton({ onFilter(Filters(query = filters.query)) }) { Text(stringResource(R.string.filters_clear)) }
+                if (filters.count > 0) OutlinedButton({ onFilter(filters.cleared) }) { Text(stringResource(R.string.filters_clear)) }
                 Button(onClose) {
-                    Text(stringResource(if (state.gear) R.string.products_show else R.string.bikes_show) + (state.shown.data?.let { " (${it.size})" } ?: ""))
+                    Text(stringResource(if (state.gear) R.string.products_show else R.string.bikes_show) + (state.bikes.data?.let { " (${it.size})" } ?: ""))
                 }
             }
         }
     }
 }
+
+/** A filter with one value of a list, as key and name; a second tap takes it back. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OneOf(title: String, options: List<Pair<String, String>>, chosen: String?, onChoose: (String?) -> Unit) {
+    if (options.isEmpty()) return
+    Title(title)
+    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (key, name) -> Choice(name, key == chosen, { onChoose(key.takeIf { it != chosen }) }) }
+    }
+}
+
+/** The names of frontend/src/product-list.tsx; change both together. */
+@Composable
+fun colourName(colour: String): String = when (colour) {
+    "black" -> R.string.colour_black
+    "white" -> R.string.colour_white
+    "grey" -> R.string.colour_grey
+    "red" -> R.string.colour_red
+    "orange" -> R.string.colour_orange
+    "yellow" -> R.string.colour_yellow
+    "green" -> R.string.colour_green
+    "blue" -> R.string.colour_blue
+    "purple" -> R.string.colour_purple
+    "pink" -> R.string.colour_pink
+    "brown" -> R.string.colour_brown
+    else -> R.string.colour_other
+}.let { stringResource(it) }
 
 @Composable
 private fun Title(text: String) = Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)

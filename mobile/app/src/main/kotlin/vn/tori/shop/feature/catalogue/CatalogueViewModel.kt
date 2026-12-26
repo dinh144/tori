@@ -20,7 +20,9 @@ import vn.tori.shop.data.api.ToriApi
 import vn.tori.shop.data.api.data
 import vn.tori.shop.data.api.load
 import vn.tori.shop.data.filterSizes
-import vn.tori.shop.data.search
+
+/** [key] is the server's word. Without one the list has the shop's own order, and a search its best match first. */
+enum class Sort(val key: String) { PRICE_UP("price_asc"), PRICE_DOWN("price_desc") }
 
 data class Filters(
     val category: String? = null,
@@ -30,11 +32,18 @@ data class Filters(
     val maxPrice: Long? = null,
     val inStock: Boolean = false,
     val store: String? = null,
-    /** Typed words. The app looks for them in the list it has; it is not counted as a filter. */
+    val brand: String? = null,
+    /** One of [plainColours]. */
+    val colour: String? = null,
+    /** Typed words: a name, a brand or a SKU. Neither they nor the order are counted as a filter. */
     val query: String = "",
+    val sort: Sort? = null,
 ) {
     val swapped get() = minPrice != null && maxPrice != null && minPrice > maxPrice
-    val count get() = listOf(category != null, sizes.isNotEmpty(), minPrice != null, maxPrice != null, inStock, store != null).count { it }
+    val count get() = listOf(category != null, sizes.isNotEmpty(), minPrice != null, maxPrice != null, inStock, store != null, brand != null, colour != null).count { it }
+
+    /** Without the filters; what was typed and the order stay. */
+    val cleared get() = Filters(query = query, sort = sort)
 }
 
 data class CatalogueState(
@@ -47,15 +56,29 @@ data class CatalogueState(
     /** Gear is grouped by kind, bikes by type. */
     val gear: Boolean = false,
 ) {
-    /** The bikes that match, with the typed words too. */
-    val shown: Load<List<BikeCard>> get() = if (bikes is Load.Ready) Load.Ready(search(bikes.data, filters.query)) else bikes
-
     /** The types that have a bike, as key and name; types the shop added itself come last. */
     val categories get() = all.associate { it.category to it.categoryName }.toList()
         .sortedBy { (key) -> categoryOrder.indexOf(key).takeIf { it >= 0 } ?: categoryOrder.size }
 
     fun sizeFilters(vi: Boolean): List<SizeFilter> =
         filterSizes(all.filter { filters.category == null || it.category == filters.category }.flatMap { it.sizes.orEmpty() }, vi)
+
+    /** What is left with the other choices, as on the web. */
+    private val rest get() = all.filter { card ->
+        (filters.category == null || card.category == filters.category) &&
+            (filters.sizes.isEmpty() || card.sizes.orEmpty().any { it in filters.sizes }) &&
+            (!filters.inStock || card.available > 0)
+    }
+
+    /** The brands to choose from, and always the one chosen now. */
+    val brands get() = if (all.all { it.colours == null }) emptyList() else {
+        (rest.filter { filters.colour == null || filters.colour in it.colours.orEmpty() }.mapNotNull { it.brand } + listOfNotNull(filters.brand))
+            .distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
+
+    val colours get() = plainColours.filter { colour ->
+        colour == filters.colour || rest.any { (filters.brand == null || it.brand == filters.brand) && colour in it.colours.orEmpty() }
+    }
 
     /** The server that lists sizes is also the first one that can filter by store. */
     val storeFilters get() = if (all.any { it.sizes != null }) stores else emptyList()
@@ -70,6 +93,9 @@ private val gearKinds = linkedMapOf(
     "part" to ("Phụ tùng" to "Parts"),
     "tool" to ("Dụng cụ" to "Tools"),
 )
+
+/** The server's plain colours in the order of the filter, see backend/tori/colours.py. */
+val plainColours = listOf("black", "white", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "other")
 
 // The order of the wheel on the web: smallest to largest load.
 private val categoryOrder = listOf("kids", "city", "road", "gravel", "mtb", "folding", "e-bike") + gearKinds.keys
@@ -92,8 +118,8 @@ class CatalogueViewModel(private val api: ToriApi, private val gear: Boolean = f
     fun filter(filters: Filters) {
         val old = mutableState.value.filters
         mutableState.update { it.copy(filters = filters) }
-        if (old == filters.copy(query = old.query)) return
-        val typing = old.minPrice != filters.minPrice || old.maxPrice != filters.maxPrice
+        if (old.copy(query = old.query.trim()) == filters.copy(query = filters.query.trim())) return
+        val typing = old.minPrice != filters.minPrice || old.maxPrice != filters.maxPrice || old.query != filters.query
         reload(if (typing) 400 else 0)
     }
 
@@ -113,7 +139,7 @@ class CatalogueViewModel(private val api: ToriApi, private val gear: Boolean = f
                     return@launch
                 }
             }
-            val bikes = if (filters.count == 0) Load.Ready(mutableState.value.all) else load { matching(locale, filters) }
+            val bikes = if (filters.copy(query = filters.query.trim()) == Filters()) Load.Ready(mutableState.value.all) else load { matching(locale, filters) }
             mutableState.update { it.copy(bikes = bikes) }
             if (mutableState.value.stores.isEmpty()) {
                 // Without the stores only their filter is missing.
@@ -126,17 +152,39 @@ class CatalogueViewModel(private val api: ToriApi, private val gear: Boolean = f
     private suspend fun matching(locale: String, filters: Filters): List<BikeCard> = coroutineScope {
         filters.sizes.ifEmpty { listOf(null) }.map { size ->
             async { ask(locale, filters, size) }
-        }.awaitAll().flatten().distinctBy { it.slug }
+        }.awaitAll().flatten().groupBy { it.slug }.values
+            // Another size of the same bike can cost less.
+            .map { same -> same.minWith(compareBy(nullsLast()) { it.fromPriceVnd }) }
+            .let { cards -> order(filters)?.let(cards::sortedWith) ?: cards }
+    }
+
+    /** The server orders each list; several kinds or sizes come as several lists. Null keeps the shop's order. */
+    private fun order(filters: Filters): Comparator<BikeCard>? {
+        val match = compareBy<BikeCard> { it.searchRank ?: 0 }.thenBy { it.slug }
+        return when (filters.sort) {
+            Sort.PRICE_UP -> compareBy<BikeCard, Long?>(nullsLast()) { it.fromPriceVnd }.then(match)
+            Sort.PRICE_DOWN -> compareBy<BikeCard, Long?>(nullsLast(reverseOrder())) { it.fromPriceVnd }.then(match)
+            null -> match.takeIf { filters.query.isNotBlank() }
+        }
     }
 
     private suspend fun ask(locale: String, filters: Filters, size: String?): List<BikeCard> {
         val inStock = if (filters.inStock) true else null
-        if (!gear) return api.bikes(locale, filters.category, size, filters.minPrice, filters.maxPrice, inStock, filters.store)
+        val query = filters.query.trim().ifEmpty { null }
+        val sort = filters.sort?.key
+        if (!gear) {
+            return api.bikes(
+                locale, filters.category, size, filters.minPrice, filters.maxPrice, inStock, filters.store,
+                query, sort, filters.brand, filters.colour,
+            )
+        }
         return coroutineScope {
             gearKinds.filterKeys { filters.category == null || it == filters.category }.map { (kind, names) ->
                 async {
-                    api.products(locale, kind, size, filters.minPrice, filters.maxPrice, inStock, filters.store)
-                        .map { it.copy(category = kind, categoryName = if (locale == "vi") names.first else names.second) }
+                    api.products(
+                        locale, kind, size, filters.minPrice, filters.maxPrice, inStock, filters.store,
+                        query, sort, filters.brand, filters.colour,
+                    ).map { it.copy(category = kind, categoryName = if (locale == "vi") names.first else names.second) }
                 }
             }.awaitAll().flatten()
         }

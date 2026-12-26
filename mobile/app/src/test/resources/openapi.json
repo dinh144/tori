@@ -84,6 +84,7 @@
     "DELETE /api/cart/services/{service_id}": {
       "$ref": "#/components/schemas/CartView"
     },
+    "DELETE /api/chat/history": null,
     "POST /api/auth/login": {
       "$ref": "#/components/schemas/Profile"
     },
@@ -91,6 +92,10 @@
     "POST /api/bookings/test-rides": {
       "$ref": "#/components/schemas/BookingDetail"
     },
+    "POST /api/chat/proposals/{proposal_id}/confirm": {
+      "type": "object"
+    },
+    "POST /api/chat/stream": null,
     "POST /api/logout": null,
     "POST /api/orders/{order_id}/return-photos": {
       "$ref": "#/components/schemas/PhotoReference"
@@ -115,6 +120,12 @@
     "POST /api/bookings/test-rides": {
       "$ref": "#/components/schemas/TestRideRequest"
     },
+    "POST /api/chat/proposals/{proposal_id}/confirm": {
+      "$ref": "#/components/schemas/Confirmation"
+    },
+    "POST /api/chat/stream": {
+      "$ref": "#/components/schemas/ChatMessage"
+    },
     "POST /api/orders/{order_id}/returns": {
       "$ref": "#/components/schemas/ReturnRequest"
     },
@@ -127,7 +138,9 @@
   },
   "parameters": {
     "/api/bikes": {
+      "brand": false,
       "category": false,
+      "colour": false,
       "in_stock": false,
       "limit": false,
       "locale": false,
@@ -162,7 +175,9 @@
       "store_id": true
     },
     "/api/products": {
+      "brand": false,
       "category": false,
+      "colour": false,
       "in_stock": false,
       "kind": false,
       "limit": false,
@@ -205,11 +220,16 @@
     "DELETE /api/cart/services/{service_id}": {
       "service_id": true
     },
+    "DELETE /api/chat/history": {},
     "POST /api/auth/login": {},
     "POST /api/bookings/assessment-session": {},
     "POST /api/bookings/test-rides": {
       "Idempotency-Key": true
     },
+    "POST /api/chat/proposals/{proposal_id}/confirm": {
+      "proposal_id": true
+    },
+    "POST /api/chat/stream": {},
     "POST /api/logout": {},
     "POST /api/orders/{order_id}/return-photos": {
       "order_id": true
@@ -267,6 +287,9 @@
         "order_id": {
           "type": "string"
         },
+        "payment_status": {
+          "type": "string"
+        },
         "placed_at": {
           "anyOf": [
             {
@@ -288,6 +311,7 @@
         "order_id",
         "state",
         "cancelled",
+        "payment_status",
         "has_bike",
         "placed_at",
         "name_en",
@@ -345,6 +369,12 @@
         },
         "category_name": {
           "type": "string"
+        },
+        "colours": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "demo": {
           "type": "boolean"
@@ -435,6 +465,7 @@
         "from_price_usd_minor",
         "price_converted",
         "sizes",
+        "colours",
         "usd_rate",
         "available",
         "search_rank"
@@ -443,6 +474,16 @@
     },
     "BikeDetail": {
       "properties": {
+        "brand": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "card_limit_vnd": {
           "type": "integer"
         },
@@ -507,6 +548,16 @@
             "$ref": "#/components/schemas/VariantView"
           },
           "type": "array"
+        },
+        "video": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/OfficialVideo"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -617,6 +668,16 @@
         },
         "refund_minor": {
           "type": "integer"
+        },
+        "reminder_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "revision": {
           "type": "integer"
@@ -962,6 +1023,68 @@
       ],
       "type": "object"
     },
+    "ChatMessage": {
+      "properties": {
+        "filters": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Preferences"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locale": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "product_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "thread_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "viewing": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "message",
+        "locale"
+      ],
+      "type": "object"
+    },
+    "Confirmation": {
+      "properties": {
+        "confirmed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "confirmed"
+      ],
+      "type": "object"
+    },
     "Credentials": {
       "properties": {
         "email": {
@@ -1044,6 +1167,25 @@
       "required": [
         "server_time",
         "deliveries"
+      ],
+      "type": "object"
+    },
+    "DeliveryContact": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "phone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "address",
+        "phone"
       ],
       "type": "object"
     },
@@ -1363,6 +1505,43 @@
       ],
       "type": "object"
     },
+    "OfficialVideo": {
+      "properties": {
+        "embed_url": {
+          "type": "string"
+        },
+        "poster_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "rights_record": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "embed_url",
+        "source_url",
+        "title",
+        "rights_record"
+      ],
+      "type": "object"
+    },
     "OrderDetail": {
       "properties": {
         "aftercare": {
@@ -1397,11 +1576,31 @@
             }
           ]
         },
+        "collect_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "currency": {
           "type": "string"
         },
         "deadline": {
           "type": "string"
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DeliveryContact"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "deposit_minor": {
           "type": "integer"
@@ -1540,6 +1739,7 @@
         "trade_in_refusal",
         "bring_old_bike",
         "refunds",
+        "delivery",
         "shipments",
         "transfers",
         "lines",
@@ -1592,6 +1792,29 @@
         "state",
         "starts_at",
         "ready"
+      ],
+      "type": "object"
+    },
+    "Preferences": {
+      "properties": {
+        "budget_vnd": {
+          "type": "integer"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "size": {
+          "type": "string"
+        },
+        "style": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "locale",
+        "style",
+        "size",
+        "budget_vnd"
       ],
       "type": "object"
     },

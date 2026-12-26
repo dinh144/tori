@@ -33,10 +33,13 @@ paths = (
     "PUT /api/cart/lines/{sku}",
     "DELETE /api/cart/lines/{sku}",
     "DELETE /api/cart/services/{service_id}",
+    "DELETE /api/chat/history",
     "POST /api/auth/login",
     "POST /api/logout",
     "POST /api/bookings/assessment-session",
     "POST /api/bookings/test-rides",
+    "POST /api/chat/proposals/{proposal_id}/confirm",
+    "POST /api/chat/stream",
     "POST /api/orders/{order_id}/returns",
     "POST /api/orders/{order_id}/return-photos",
     "POST /api/orders/{order_id}/warranty-requests",
@@ -57,13 +60,10 @@ def bare(node: Any) -> Any:
 
 
 def answer(call: dict[str, Any]) -> Any:
-    """The schema of a successful answer; null when it has no body."""
+    """The schema of a successful answer; null when it has no body or is a stream."""
     done = next(item for code, item in call["responses"].items() if code[0] == "2")
-    return (
-        bare(done["content"]["application/json"]["schema"])
-        if done.get("content")
-        else None
-    )
+    content = done.get("content", {}).get("application/json")
+    return bare(content["schema"]) if content else None
 
 
 def contract() -> dict[str, Any]:

@@ -58,7 +58,10 @@ import vn.tori.shop.ui.common.pageBar
 import vn.tori.shop.ui.common.shopDay
 import vn.tori.shop.ui.common.shopTime
 
-/** [onOpenWeb] opens a page of the website in the phone's browser; the mail with the link leads there too. */
+/**
+ * [onOpenAddresses] opens the address book inside the app, where the customer is signed in; the checkout offers its addresses.
+ * [onOpenWeb] opens a page of the website in the phone's browser; the mail with the link leads there too.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountScreen(
@@ -68,6 +71,7 @@ fun AccountScreen(
     onSignOut: () -> Unit,
     onOpenOrder: (id: String) -> Unit,
     onOpenWeb: (path: String) -> Unit,
+    onOpenAddresses: () -> Unit,
     visits: List<Visit>,
     onOpenVisit: (Visit) -> Unit,
 ) {
@@ -85,7 +89,10 @@ fun AccountScreen(
                     SignIn(state, onSignIn, onOpenWeb)
                 } else {
                     Text(user.email, style = MaterialTheme.typography.titleMedium)
-                    if (user.role == "customer") Orders(state.orders, onRefresh, onOpenOrder) else Text(stringResource(R.string.staff_account))
+                    if (user.role == "customer") {
+                        Orders(state.orders, onRefresh, onOpenOrder)
+                        OutlinedButton(onOpenAddresses) { Text(stringResource(R.string.addresses)) }
+                    } else Text(stringResource(R.string.staff_account))
                     state.error?.let { Problem(it) }
                     Soft(stringResource(R.string.sign_out_note))
                     OutlinedButton(onSignOut, enabled = !state.busy) { Text(stringResource(R.string.sign_out)) }

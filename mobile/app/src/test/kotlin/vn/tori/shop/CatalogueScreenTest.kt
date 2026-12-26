@@ -4,11 +4,13 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,6 +25,7 @@ import vn.tori.shop.feature.catalogue.CatalogueScreen
 import vn.tori.shop.feature.catalogue.CatalogueState
 import vn.tori.shop.feature.catalogue.FilterSheet
 import vn.tori.shop.feature.catalogue.Filters
+import vn.tori.shop.feature.catalogue.Sort
 import vn.tori.shop.ui.theme.ToriTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -35,10 +38,12 @@ class CatalogueScreenTest {
     private var opened: String? = null
     private var retried = false
     private var closed = false
+    private var asked = false
+    private var searchedOther = false
 
     private fun show(state: CatalogueState) = rule.setContent {
         ToriTheme {
-            CatalogueScreen(state, { filtered += it }, { retried = true }, {}, { opened = it.slug }, onOpen3dSample = null)
+            CatalogueScreen(state, { filtered += it }, { retried = true }, {}, { opened = it.slug }, onAsk = { asked = true }, onSearchOther = { searchedOther = true }, onOpen3dSample = null)
         }
     }
 
@@ -76,15 +81,58 @@ class CatalogueScreenTest {
     }
 
     @Test
-    fun `typed words narrow the list and can be cleared, and clearing the filters keeps them`() {
-        show(catalogue().copy(filters = Filters(inStock = true, query = "road")))
-        rule.onNodeWithText("1 bike").assertIsDisplayed()
-        rule.onNodeWithText("Sample City 3").assertDoesNotExist()
-        rule.onNodeWithText("Search by name or maker").performTextInput("x")
+    fun `typed words filter and can be cleared, and clearing the filters keeps them and the order`() {
+        show(catalogue().copy(filters = Filters(inStock = true, query = "road", sort = Sort.PRICE_UP)))
+        rule.onNodeWithText("Search by name, brand or SKU").performTextInput("x")
         rule.onNodeWithContentDescription("Clear the search").performClick()
         rule.onNodeWithText("Clear filters").performClick()
-        assertEquals(listOf("", "road"), filtered.drop(1).map { it.query })
         assertTrue("x" in filtered.first().query)
+        assertEquals(Filters(query = "road", sort = Sort.PRICE_UP), filtered.last())
+        assertEquals("", filtered[1].query)
+    }
+
+    @Test
+    fun `the order is chosen from a menu that marks the present one`() {
+        show(catalogue().copy(filters = Filters(sort = Sort.PRICE_UP)))
+        rule.onNodeWithContentDescription("Sort by: Price: low to high").performClick()
+        rule.onNode(hasText("Price: low to high") and isSelected()).assertIsDisplayed()
+        rule.onNodeWithText("Price: high to low").performClick()
+        rule.onNodeWithContentDescription("Sort by: Price: low to high").performClick()
+        rule.onNodeWithText("Default").performClick()
+        assertEquals(listOf(Filters(sort = Sort.PRICE_DOWN), Filters()), filtered)
+    }
+
+    @Test
+    fun `brand and colour are chosen in the sheet and removed in the list`() {
+        val coloured = cards().map { it.copy(brand = "Sample", colours = listOf("black", "red")) }
+        show(catalogue().copy(all = coloured))
+        rule.onNodeWithText("Filters").performClick()
+        rule.onNodeWithText("Sample").performScrollTo().performClick()
+        rule.onNodeWithText("Red").performScrollTo().performClick()
+        assertEquals(listOf(Filters(brand = "Sample"), Filters(colour = "red")), filtered)
+    }
+
+    @Test
+    fun `a brand and a colour in use are removed one at a time`() {
+        show(catalogue().copy(filters = Filters(brand = "Sample", colour = "red")))
+        rule.onNodeWithText("Filters (2)").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Remove filter: Brand Sample").performClick()
+        rule.onNodeWithContentDescription("Remove filter: Colour Red").performClick()
+        assertEquals(listOf(Filters(colour = "red"), Filters(brand = "Sample")), filtered)
+    }
+
+    @Test
+    fun `words that find no bike can be looked for in the gear`() {
+        show(catalogue().copy(filters = Filters(query = "helmet"), bikes = Load.Ready(emptyList())))
+        rule.onNodeWithText("Search in Gear").performClick()
+        assertTrue(searchedOther)
+    }
+
+    @Test
+    fun `the assistant is one tap away`() {
+        show(catalogue())
+        rule.onNodeWithText("Ask AI").performClick()
+        assertTrue(asked)
     }
 
     @Test

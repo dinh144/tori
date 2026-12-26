@@ -10,6 +10,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.create
@@ -22,6 +23,8 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
+import java.util.concurrent.TimeUnit
 
 // ContractTest compares this file with the backend. Fields the app does not show are left out.
 
@@ -35,6 +38,10 @@ interface ToriApi {
         @Query("max_price_vnd") maxPriceVnd: Long? = null,
         @Query("in_stock") inStock: Boolean? = null,
         @Query("store") store: String? = null,
+        @Query("q") query: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("brand") brand: String? = null,
+        @Query("colour") colour: String? = null,
         // shortcut: 100 is the server's maximum, load by page once the shop has more bikes than that
         @Query("limit") limit: Int = 100,
     ): List<BikeCard>
@@ -52,6 +59,10 @@ interface ToriApi {
         @Query("max_price_vnd") maxPriceVnd: Long? = null,
         @Query("in_stock") inStock: Boolean? = null,
         @Query("store") store: String? = null,
+        @Query("q") query: String? = null,
+        @Query("sort") sort: String? = null,
+        @Query("brand") brand: String? = null,
+        @Query("colour") colour: String? = null,
         @Query("offset") offset: Int? = null,
         @Query("limit") limit: Int = 100,
     ): List<BikeCard>
@@ -139,7 +150,21 @@ interface ToriApi {
 
     @GET("api/bookings/{booking_id}")
     suspend fun booking(@Path("booking_id") id: String): Booking
+
+    /** Answers bit by bit, see readChat. */
+    @Streaming
+    @POST(CHAT)
+    suspend fun askAssistant(@Body question: ChatQuestion): ResponseBody
+
+    @DELETE("api/chat/history")
+    suspend fun forgetChat()
+
+    /** Puts what the assistant offered into the cart. */
+    @POST("api/chat/proposals/{proposal_id}/confirm")
+    suspend fun confirmOffer(@Path("proposal_id") id: String, @Body yes: Confirmation): JsonObject
 }
+
+private const val CHAT = "api/chat/stream"
 
 @Serializable
 data class UsdRate(val source: String, @SerialName("effective_on") val effectiveOn: String)
@@ -160,6 +185,10 @@ data class BikeCard(
     val sizes: List<String>? = null,
     val kind: String = "bike",
     val brand: String? = null,
+    /** The plain colours of the filter. Null from a server that does not list them yet; it does not know the brand filter either. */
+    val colours: List<String>? = null,
+    /** How well a search found it, 0 is best. */
+    @SerialName("search_rank") val searchRank: Int? = null,
 )
 
 @Serializable
@@ -512,10 +541,55 @@ data class Booking(
     val visit: Map<String, String>? = null,
 )
 
+/** [productIds] are the products talked about, [viewing] the one whose page is open. */
+@Serializable
+data class ChatQuestion(
+    val message: String,
+    val locale: String,
+    @SerialName("product_ids") val productIds: List<String>,
+    val viewing: String? = null,
+)
+
+@Serializable
+data class Confirmation(val confirmed: Boolean)
+
+// What comes in the stream is not in openapi.json; change it together with frontend/src/assistant-stream.ts.
+
+@Serializable
+data class ChatCard(
+    val slug: String,
+    val kind: String,
+    val name: String,
+    @SerialName("from_price_vnd") val fromPriceVnd: Long?,
+    val available: Int?,
+)
+
+@Serializable
+data class ChatCards(val items: List<ChatCard>)
+
+@Serializable
+data class ChatNotice(val code: String)
+
+@Serializable
+data class ChatDone(@SerialName("product_ids") val productIds: List<String>)
+
+/** Something the visitor asked to put in the cart. Nothing changes before they confirm it. */
+@Serializable
+data class Offer(
+    val id: String,
+    val sku: String,
+    val name: String,
+    val options: Map<String, String>,
+    @SerialName("unit_vnd") val unitVnd: Long,
+    val quantity: Int,
+    @SerialName("previous_quantity") val previousQuantity: Int,
+    @SerialName("expires_at") val expiresAt: String,
+)
+
 /** Pictures and 3D files: the server sends a path on its own origin or a full address on a maker's site. */
 fun assetUrl(origin: String, path: String): String? = origin.toHttpUrl().resolve(path)?.toString()
 
-private val json = Json { ignoreUnknownKeys = true }
+internal val json = Json { ignoreUnknownKeys = true }
 
 /** [cookies] keep the guest's cart and the sign-in; without them every call is a new visitor. */
 fun toriApi(origin: String, cookies: CookieJar = CookieJar.NO_COOKIES): ToriApi = Retrofit.Builder()
@@ -523,7 +597,9 @@ fun toriApi(origin: String, cookies: CookieJar = CookieJar.NO_COOKIES): ToriApi 
     .client(
         OkHttpClient.Builder().cookieJar(cookies).addInterceptor { chain ->
             // The server refuses a change without its own origin, and names the device in the list of sign-ins.
-            chain.proceed(
+            // The assistant thinks for up to 20 seconds, longer than OkHttp waits by itself.
+            val patient = if (chain.request().url.encodedPath == "/$CHAT") chain.withReadTimeout(30, TimeUnit.SECONDS) else chain
+            patient.proceed(
                 chain.request().newBuilder().header("Origin", origin.trimEnd('/')).header("User-Agent", "Tori Android").build(),
             )
         }.build(),

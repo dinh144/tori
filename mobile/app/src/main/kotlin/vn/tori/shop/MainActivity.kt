@@ -57,10 +57,13 @@ import vn.tori.shop.feature.ar.ArScreen
 import vn.tori.shop.feature.bike.Bike3dScreen
 import vn.tori.shop.feature.bike.BikeScreen
 import vn.tori.shop.feature.bike.BikeViewModel
+import vn.tori.shop.feature.assistant.AssistantScreen
+import vn.tori.shop.feature.assistant.AssistantViewModel
 import vn.tori.shop.feature.cart.CartScreen
 import vn.tori.shop.feature.cart.CartViewModel
 import vn.tori.shop.feature.catalogue.CatalogueScreen
 import vn.tori.shop.feature.catalogue.CatalogueViewModel
+import vn.tori.shop.feature.catalogue.Filters
 import vn.tori.shop.feature.request.MAX_PHOTOS
 import vn.tori.shop.feature.request.Outcome
 import vn.tori.shop.feature.request.RequestScreen
@@ -131,6 +134,10 @@ private data class TestRide(val slug: String, val sku: String?) : NavKey
 @Serializable
 private data class Appointment(val id: String) : NavKey
 
+/** The chat with the shop's assistant; [viewing] is the product it was opened from. */
+@Serializable
+private data class Assistant(val viewing: String? = null) : NavKey
+
 /** A page of the website inside the app, with the app's cart and sign-in. */
 @Serializable
 private data class Web(val path: String, val title: Int) : NavKey
@@ -141,7 +148,11 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
     val app = context.applicationContext as App
     val api = app.api
     val cart = viewModel { CartViewModel(api) }
-    val account = viewModel { AccountViewModel(api, app::owner, onSignOut = app::forgetVisits, onSession = cart::restart) }
+    val assistant = viewModel { AssistantViewModel(api, onCart = cart::refresh) }
+    val account = viewModel { AccountViewModel(api, app::owner, onSignOut = app::forgetVisits, onSession = {
+        cart.restart()
+        assistant.clear()
+    }) }
     val cartState by cart.state.collectAsStateWithLifecycle()
 
     val backStack = rememberNavBackStack(Main(Tab.BIKES))
@@ -175,7 +186,13 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
                         when (key.tab) {
                             Tab.BIKES, Tab.GEAR -> {
                                 val gear = key.tab == Tab.GEAR
-                                CatalogueRoute(gear, onOpen = { backStack.add(Product(it.slug, gear)) }, ::open3d)
+                                CatalogueRoute(
+                                    gear,
+                                    onOpen = { backStack.add(Product(it.slug, gear)) },
+                                    onAsk = { backStack.add(Assistant()) },
+                                    onOther = { select(if (gear) Tab.BIKES else Tab.GEAR) },
+                                    ::open3d,
+                                )
                             }
                             Tab.CART -> CartRoute(
                                 cart,
@@ -183,10 +200,10 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
                                 onSelect = ::select,
                                 onCheckout = { backStack.add(Web("/checkout", R.string.checkout_title)) },
                             )
-                            Tab.ACCOUNT -> AccountRoute(account, onOpenOrder = { backStack.add(Order(it)) }, onOpenWeb = context::openShopPage, onOpenVisit = ::openVisit)
+                            Tab.ACCOUNT -> AccountRoute(account, onOpenOrder = { backStack.add(Order(it)) }, onOpenWeb = context::openShopPage, onOpenAddresses = { backStack.add(Web("/account/addresses", R.string.addresses)) }, onOpenVisit = ::openVisit)
                         }
                     }
-                    entry<Product> { key -> ProductRoute(key.slug, key.gear, cart, ::back, ::open3d, onOpenCart = { select(Tab.CART) }, onTestRide = { backStack.add(TestRide(key.slug, it)) }) }
+                    entry<Product> { key -> ProductRoute(key.slug, key.gear, cart, ::back, ::open3d, onOpenCart = { select(Tab.CART) }, onTestRide = { backStack.add(TestRide(key.slug, it)) }, onAsk = { backStack.add(Assistant(key.slug)) }) }
                     entry<Bike3d> { key -> Bike3dScreen(key.model, key.name, ::back, onOpenAr = { backStack.add(BikeAr(key.model)) }) }
                     entry<BikeAr> { key -> ArScreen(key.model, ::back) }
                     entry<Order> { key -> 
@@ -205,6 +222,20 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
                     entry<Appointment> { key ->
                         VisitRoute(key.id, ::back, onOpenPage = { backStack.add(Web("/workshop/bookings/${Uri.encode(key.id)}", R.string.visit)) })
                     }
+                    entry<Assistant> { key ->
+                        val chat by assistant.state.collectAsStateWithLifecycle()
+                        val locale = stringResource(R.string.api_locale)
+                        AssistantScreen(
+                            chat, ::back,
+                            onAsk = { assistant.ask(it, locale, key.viewing) },
+                            onRestart = assistant::restart,
+                            onOpen = { slug, gear -> backStack.add(Product(slug, gear)) },
+                            onConfirm = assistant::confirm,
+                            onDismiss = assistant::dismiss,
+                            onOpenCart = { select(Tab.CART) },
+                            onStaff = { backStack.add(Web("/support", R.string.chat_staff)) },
+                        )
+                    }
                     entry<Web> { key ->
                         DisposableEffect(Unit) {
                             fun cookies() = CookieManager.getInstance().getCookie(BuildConfig.ORIGIN)
@@ -221,9 +252,10 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
 }
 
 @Composable
-private fun CatalogueRoute(gear: Boolean, onOpen: (BikeCard) -> Unit, onOpen3dSample: (model: String, name: String) -> Unit) {
+private fun CatalogueRoute(gear: Boolean, onOpen: (BikeCard) -> Unit, onAsk: () -> Unit, onOther: () -> Unit, onOpen3dSample: (model: String, name: String) -> Unit) {
     val api = (LocalContext.current.applicationContext as App).api
     val catalogue = viewModel(key = "catalogue-$gear") { CatalogueViewModel(api, gear) }
+    val other = viewModel(key = "catalogue-${!gear}") { CatalogueViewModel(api, !gear) }
     val state by catalogue.state.collectAsStateWithLifecycle()
     val locale = stringResource(R.string.api_locale)
     LaunchedEffect(locale) { catalogue.show(locale) }
@@ -232,10 +264,14 @@ private fun CatalogueRoute(gear: Boolean, onOpen: (BikeCard) -> Unit, onOpen3dSa
         onFilter = catalogue::filter,
         onRetry = { catalogue.reload() },
         onSwitchLanguage = {
-            val other = if (locale == "vi") "en" else "vi"
-            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(other))
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(if (locale == "vi") "en" else "vi"))
         },
         onOpen = onOpen,
+        onAsk = onAsk,
+        onSearchOther = {
+            other.filter(Filters(query = state.filters.query))
+            onOther()
+        },
         // Until the shop's data has 3D models, testers need another way to reach 3D and AR.
         onOpen3dSample = onOpen3dSample.takeIf { BuildConfig.BUILD_TYPE != "release" && !gear },
     )
@@ -250,6 +286,7 @@ private fun ProductRoute(
     onOpen3d: (model: String, name: String) -> Unit,
     onOpenCart: () -> Unit,
     onTestRide: (sku: String?) -> Unit,
+    onAsk: () -> Unit,
 ) {
     val api = (LocalContext.current.applicationContext as App).api
     // shortcut: kept per product until the app closes; add lifecycle-viewmodel-navigation3 when a page holds more than text
@@ -269,6 +306,7 @@ private fun ProductRoute(
         onAdd = cart::add,
         onOpenCart = onOpenCart,
         onTestRide = { onTestRide(state.variant?.sku) },
+        onAsk = onAsk,
     )
 }
 
@@ -292,13 +330,13 @@ private fun CartRoute(cart: CartViewModel, onOpen: (slug: String, gear: Boolean)
 }
 
 @Composable
-private fun AccountRoute(account: AccountViewModel, onOpenOrder: (String) -> Unit, onOpenWeb: (String) -> Unit, onOpenVisit: (Visit) -> Unit) {
+private fun AccountRoute(account: AccountViewModel, onOpenOrder: (String) -> Unit, onOpenWeb: (String) -> Unit, onOpenAddresses: () -> Unit, onOpenVisit: (Visit) -> Unit) {
     val app = LocalContext.current.applicationContext as App
     val visits by app.visits.all.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { app.visits.refresh(app.api) }
     val state by account.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { account.refresh() }
-    AccountScreen(state, account::refresh, account::signIn, account::signOut, onOpenOrder, onOpenWeb, visits, onOpenVisit)
+    AccountScreen(state, account::refresh, account::signIn, account::signOut, onOpenOrder, onOpenWeb, onOpenAddresses, visits, onOpenVisit)
 }
 
 @Composable
