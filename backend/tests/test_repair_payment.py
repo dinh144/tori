@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -343,6 +343,17 @@ def test_the_visit_of_an_account_waits_for_its_payment(done: Bench) -> None:
             "code": "deletion_blocked",
             "reasons": ["unpaid_repair"],
         }
+        with Session(database_engine()) as db:
+            finished = db.scalars(
+                select(Booking.completed_at).where(
+                    Booking.id == UUID(quote(done)["work_booking_id"])
+                )
+            ).one()
+        assert finished is not None
+        rows = admin.get("/api/admin/account-deletions").json()
+        (waits,) = [row for row in rows if row["email"] == email]
+        until = datetime.fromisoformat(waits["unpaid_repair_until"])
+        assert until == finished + timedelta(days=30)
 
         open_till(done.staff, done.store)
         order = pay(done).json()["order_id"]
@@ -352,6 +363,17 @@ def test_the_visit_of_an_account_waits_for_its_payment(done: Bench) -> None:
         assert row["name_en"] == "Repair"
         shown = buyer.get(f"/api/orders/{order}")
         assert shown.status_code == 200, shown.text
+        repair = shown.json()["repair"]
+        assert repair["visit_id"] == done.booking
+        assert [(row["kind"], row["amount_vnd"]) for row in repair["lines"]] == [
+            ("labour", 150_000),
+            ("part", 50_000),
+        ]
+        assert done.staff.get(f"/api/admin/orders/{order}").json()["repair"] == repair
+        listed = "/api/admin/workshop/assessments?view=completed&visit="
+        (found,) = done.staff.get(listed + done.booking).json()
+        assert (found["id"], found["payment"]) == (done.booking, "paid")
+        assert done.staff.get(listed + order).json() == []
         points = buyer.get("/api/me/rewards").json()
         assert (points["balance"], points["waiting"]) == (0, [])
 

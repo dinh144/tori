@@ -35,6 +35,7 @@ from tori.db import Database
 from tori.delivery_estimate import DeliveryEstimate, estimate, shipment_estimate
 from tori.models import (
     Appointment,
+    Assessment,
     Booking,
     BookingUnit,
     DeliveryCoverage,
@@ -52,6 +53,8 @@ from tori.models import (
     PointClaim,
     Product,
     Refund,
+    RepairLine,
+    RepairPayment,
     RewardEntry,
     Shipment,
     ShippingWeightBand,
@@ -293,6 +296,20 @@ class TradeInRefusal(BaseModel):
     credit_kept: bool
 
 
+class RepairWork(BaseModel):
+    kind: Literal["part", "labour"]
+    description: str
+    amount_vnd: int
+
+
+class OrderRepair(BaseModel):
+    """What a payment for a finished repair paid for, instead of goods."""
+
+    # None for a reader who cannot open the visit.
+    visit_id: UUID | None
+    lines: list[RepairWork]
+
+
 class OrderDetail(BaseModel):
     id: UUID
     state: str
@@ -329,6 +346,7 @@ class OrderDetail(BaseModel):
     can_book: bool
     aftercare: AftercareView
     workshop_management: bool
+    repair: OrderRepair | None
 
 
 class SlotRequest(BaseModel):
@@ -706,6 +724,32 @@ def counter_sale(db: Session, order_id: UUID) -> OrderHistory | None:
     )
 
 
+def order_repair(db: Session, order_id: UUID) -> OrderRepair | None:
+    paid = db.get(RepairPayment, order_id)
+    if paid is None:
+        return None
+    # Finished work takes no newer quote, so the newest one is what was paid.
+    newest = (
+        select(func.max(RepairLine.version))
+        .where(RepairLine.assessment_id == paid.assessment_id)
+        .scalar_subquery()
+    )
+    return OrderRepair(
+        visit_id=paid.assessment_id,
+        lines=[
+            RepairWork.model_validate(scope)
+            for scope in db.scalars(
+                select(RepairLine.scope)
+                .where(
+                    RepairLine.assessment_id == paid.assessment_id,
+                    RepairLine.version == newest,
+                )
+                .order_by(RepairLine.ordinal)
+            )
+        ],
+    )
+
+
 def asked_at_desk(db: Session, actor: User, order: Order) -> None:
     """Staff ask for the buyer only where the buyer may have no way to ask."""
     store = pickup_store(order)
@@ -824,6 +868,13 @@ def get_order(
         slot = db.get(PickupSlot, appointment.slot_id) if appointment else None
         now = database_time(db)
         quote = QuoteView.model_validate(order.snapshot["quote"])
+        repair = order_repair(db, order.id)
+        if repair is not None:
+            visit = db.get_one(Assessment, repair.visit_id)
+            readers = (lock_login_user(request, db), lock_guest(request, db))
+            # The email link opens the order, but not the visit.
+            if visit.principal not in [row.id for row in readers if row]:
+                repair.visit_id = None
         try:
             request.app.url_path_for("get_booking", booking_id=order.id)
             workshop_management = True
@@ -903,6 +954,7 @@ def get_order(
             units=[UnitView.model_validate(unit) for unit in units],
             aftercare=aftercare_view(db, order, shipments, units, appointment, now),
             workshop_management=workshop_management,
+            repair=repair,
             can_book=can_book,
             pickup_earliest_at=order_pickup_earliest(db, order, now)
             if can_book

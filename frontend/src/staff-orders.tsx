@@ -21,6 +21,7 @@ import { storeName, useStores, type Store } from "./use-stores";
 import { Loading, Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 import { CounterAftercare, type CounterFacts } from "./counter-aftercare";
+import { OrderRepair, type RepairFacts } from "./order-repair";
 import { ReceivedBike, refusals, StaffCash } from "./staff-cash";
 import { BikePhotos } from "./trade-in";
 import { NoNamesHint } from "./no-names-hint";
@@ -34,6 +35,7 @@ type Order = Summary & {
   customer_name?: string | null;
   operator_store_id: number | null;
   counter?: CounterFacts | null;
+  repair?: RepairFacts | null;
   shipments: { id: string; store_id: number; status: string; promised_on: string; tracking: string | null; cash_delivery_attempts?: number }[];
   transfers: { id: string; source_store_id: number; destination_store_id: number; status: string }[];
   checks?: { id: number; recorded_at: string; recorded_by: string; bike_unit_id: string; kind: keyof typeof actions; sku: string; position: string | null; service: string | null }[];
@@ -233,12 +235,13 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
       {data.customer_name?.trim() && <p><strong>{data.customer_name}</strong></p>}
       {!!data.payment_reviews.length && <p role="alert">{reviewText(data.payment_reviews, locale)}</p>}
       <StaffCash locale={locale} path={path} order={data} missed={trips.seen?.deliveries.some(({ trip }) => trip.state === "failed")} reload={async () => { setData(await request<Order>(path)); setActed((count) => count + 1); }} />
-      {data.counter && <CounterAftercare locale={locale} path={path} facts={data.counter} units={data.units} reload={async () => { setData(await request<Order>(path)); }} />}
-      <section className="admin-panel"><h2>{vi ? "Sản phẩm" : "Items"}</h2>
+      {data.counter && <CounterAftercare locale={locale} repair={!!data.repair} path={path} facts={data.counter} units={data.units} reload={async () => { setData(await request<Order>(path)); }} />}
+      {data.repair ? <section className="admin-panel"><OrderRepair locale={locale} repair={data.repair} visit={(id) => `/admin/workshop/assessments?visit=${id}`} /></section>
+      : <section className="admin-panel"><h2>{vi ? "Sản phẩm" : "Items"}</h2>
         {data.units.length ? <ul>{data.units.map((unit) => <li key={unit.id}>
           <strong>{unit.name}</strong> · {[unit.sku, optionText({ size: unit.size ?? "", finish: unit.finish ?? "" }, locale), statusLabel(unitState(unit, data), locale)].filter(Boolean).join(" · ")}
         </li>)}</ul> : <p>{vi ? "Không có sản phẩm được phân công." : "No assigned items."}</p>}
-      </section>
+      </section>}
       {data.trade_in && <TradeInPanel credit={data.trade_in} store={storeOf(data.trade_in.store_id)} locale={locale} />}
       {!!data.checks?.length && <section className="admin-panel"><h2>{vi ? "Đã ghi nhận khi bàn giao" : "Recorded at handover"}</h2>
         <ul>{data.checks.map((check) => <li key={check.id}><strong>{actions[check.kind][locale]}</strong> · {[check.sku, check.position, check.service, `${vi ? "xe" : "bike"} ${check.bike_unit_id.slice(0, 8)}`].filter(Boolean).join(" · ")}<br />
@@ -269,7 +272,7 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
         {row.status === "allocated" && (role === "admin" || data.operator_store_id === row.source_store_id) && <WaitButton busy={busy} error={problem} onClick={() => void act(`/transfers/${row.id}/dispatch`)}>{vi ? "Gửi hàng chuyển kho" : "Dispatch transfer"}</WaitButton>}
         {row.status === "in_transit" && (role === "admin" || data.operator_store_id === row.destination_store_id) && <WaitButton busy={busy} error={problem} onClick={() => void act(`/transfers/${row.id}/receive`)}>{vi ? "Nhận hàng chuyển kho" : "Receive transfer"}</WaitButton>}
       </section>)}
-      {data.pickup && <section className="admin-panel"><h2>{vi ? "Nhận tại cửa hàng" : "Pickup"}</h2>
+      {data.pickup && !data.repair && <section className="admin-panel"><h2>{vi ? "Nhận tại cửa hàng" : "Pickup"}</h2>
         {/* starts_at is the booked slot, not the time of the collection. */}
         <p ref={pickupStatus} tabIndex={-1}>{statusLabel(data.pickup.ready ? "ready_to_collect" : data.pickup.state, locale)}{!["collected", "released"].includes(data.pickup.state) && ` · ${new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(data.pickup.starts_at))}`}</p>
         {data.pickup.state === "booked" && <div className="staff-actions">

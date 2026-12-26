@@ -24,7 +24,7 @@ const problems: Record<string, { vi: string; en: string }> = {
 };
 
 /** A buyer at the desk may have left no email, so staff ask for a return or the warranty in their place. */
-export function CounterAftercare({ locale, path, facts, units, reload }: { locale: Locale; path: string; facts: CounterFacts; units: Unit[]; reload: () => Promise<void> }) {
+export function CounterAftercare({ locale, repair, path, facts, units, reload }: { repair: boolean; locale: Locale; path: string; facts: CounterFacts; units: Unit[]; reload: () => Promise<void> }) {
   const vi = locale === "vi";
   const open = units.filter((unit) => facts.return_units.some((row) => row.unit_id === unit.id));
   const [chosen, setChosen] = useState("");
@@ -57,7 +57,7 @@ export function CounterAftercare({ locale, path, facts, units, reload }: { local
   }
 
   return <section className="admin-panel" aria-labelledby="counter-sale">
-    <h2 id="counter-sale">{vi ? "Bán tại quầy" : "Counter sale"}</h2>
+    <h2 id="counter-sale">{repair ? vi ? "Thu tiền sửa xe" : "Repair payment" : vi ? "Bán tại quầy" : "Counter sale"}</h2>
     <p>{day(facts.sold_at, locale)} · {vi ? "khách đưa" : "received"} {formatPrice(facts.received_minor, locale, "VND")}</p>
     <div className="staff-actions"><Button variant="outline" render={<Link to={`${path}/receipt`} />}>{vi ? "Xem và in phiếu" : "View and print receipt"}</Button></div>
     {!!open.length && <form className="staff-actions" onSubmit={(event) => void ask(event)}>

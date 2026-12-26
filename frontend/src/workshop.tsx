@@ -312,7 +312,10 @@ export function AssessmentDesk({ locale, admin, refused }: { locale: Locale; adm
   const [bookings, setBookings] = useState<StaffBooking[]>();
   const [selected, setSelected] = useState<StaffBooking>();
   const [error, setError] = useState<unknown>();
-  const [view, setView] = useState("active");
+  // A link from the order of a finished repair names its visit.
+  const [params] = useSearchParams();
+  const linked = params.get("visit");
+  const [view, setView] = useState(linked ? "completed" : "active");
   const [offset, setOffset] = useState(0);
   const latest = useRef("");
   // A full page of 50 may have more behind it, so it gives no number.
@@ -323,6 +326,9 @@ export function AssessmentDesk({ locale, admin, refused }: { locale: Locale; adm
     return read<StaffBooking[]>(path).then((rows) => { if (latest.current === path) { setBookings(rows); setError(undefined); } }).catch(setError);
   };
   useEffect(() => { setBookings(undefined); setError(undefined); refresh(); }, [view, offset]);
+  useEffect(() => {
+    if (linked) read<StaffBooking[]>(`/admin/workshop/assessments?view=completed&visit=${encodeURIComponent(linked)}`).then(([found]) => { if (found) setSelected(found); }).catch(setError);
+  }, [linked]);
   return <section className="workshop-page">
     <h1>{text("Free visits", "Lịch hẹn miễn phí")}</h1>
     <p>{text("Repair assessments, test rides and first-year services.", "Đánh giá sửa chữa, đạp thử xe và bảo dưỡng năm đầu.")}</p>

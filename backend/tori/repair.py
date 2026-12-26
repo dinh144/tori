@@ -150,6 +150,7 @@ def assessments(
     db: Database,
     view: AssessmentGroup = "active",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    visit: UUID | None = None,
 ) -> list[StaffAssessment]:
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
@@ -168,6 +169,8 @@ def assessments(
         )
         if actor.role != "admin":
             query = query.where(Booking.store_id == actor.store_id)
+        if visit is not None:
+            query = query.where(Booking.id == visit)
         # Kept in the session, so booking_detail does not read them again for each row.
         _kept = [*db.scalars(select(Store)), *db.scalars(select(Service))]
         return [

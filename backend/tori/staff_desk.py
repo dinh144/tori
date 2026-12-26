@@ -29,6 +29,7 @@ from tori.fulfilment import (
     BookingView,
     CashRefundView,
     ExchangeView,
+    OrderRepair,
     PaymentStatus,
     RefundView,
     ReturnUnitView,
@@ -38,6 +39,7 @@ from tori.fulfilment import (
     counter_sale,
     customer_payment_status,
     order_cancelled,
+    order_repair,
     pickup_announced,
     require_announceable,
     require_store,
@@ -221,6 +223,7 @@ class DeskCounterSale(BaseModel):
 class DeskOrder(DeskOrderSummary):
     customer_name: str | None
     counter: DeskCounterSale | None
+    repair: OrderRepair | None
     operator_store_id: int | None
     cash: CashPaymentView | None
     cash_deadline: datetime | None
@@ -647,6 +650,7 @@ def order_detail(
             ),
             operator_store_id=store_id,
             counter=desk_counter_sale(db, order, now),
+            repair=order_repair(db, order.id),
             cash=cash,
             cash_deadline=order.deadline if cash is not None else None,
             cash_refunds=[

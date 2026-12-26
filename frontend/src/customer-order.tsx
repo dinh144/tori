@@ -3,7 +3,8 @@ import { Link, useParams } from "react-router";
 import { formatPrice, orderCode, rewardNumber, shopRequest, trackingText } from "./api";
 import type { Currency, Locale } from "./api";
 import type { BankPayment } from "./bank-pay";
-import { lazyPage, PartBoundary } from "./lazy-page";
+import { extraPart, lazyPage, PartBoundary } from "./lazy-page";
+import type { RepairFacts } from "./order-repair";
 import { useCart } from "./cart";
 import { hasLeft, TripCard, TripNotes, TripUnknown, useTrips } from "./delivery-trip";
 import { CustomerAftercare } from "./customer-aftercare";
@@ -22,6 +23,7 @@ import { GuestDone } from "./guest-done";
 
 // Its code draws the QR code; only an order paid by bank transfer needs it.
 const BankPay = lazyPage(async () => (await import("./bank-pay")).BankPay);
+const OrderRepair = extraPart(async () => (await import("./order-repair")).OrderRepair);
 
 interface Order {
   id: string;
@@ -57,6 +59,8 @@ interface Order {
   workshop: { id: string; name: string; name_en?: string; name_vi?: string; starts_at: string; state: string; net_minor: number }[];
   aftercare: Aftercare;
   workshop_management: boolean;
+  /** Set when the order paid for a repair: it has no goods and nothing to collect. */
+  repair?: RepairFacts | null;
 }
 
 const copy = {
@@ -222,9 +226,9 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       {moneyBack ? <p><strong>{moneyBack.amount}</strong> — {moneyBack.how}</p> : !result && (order.state === "checking" && order.payment_status === "checking" ? <p>{paymentStatusNote}</p>
         : <p><strong>{text.paymentStatus[order.payment_status][0]}</strong>{paymentStatusNote && ` — ${paymentStatusNote}`}</p>)}
       <p>{text.reference}: <strong>{orderCode(order.id)}</strong><br /><small>{vi ? "Mã đầy đủ, để tìm lại đơn" : "Full ID, to find the order again"}: {order.id}</small></p>
-      {order.placed_at && <p>{locale === "vi" ? "Ngày đặt" : "Ordered on"}: <strong>{day(order.placed_at, locale)}</strong></p>}
+      {order.placed_at && <p>{order.repair ? vi ? "Ngày trả tiền" : "Paid on" : vi ? "Ngày đặt" : "Ordered on"}: <strong>{day(order.placed_at, locale)}</strong></p>}
       {order.trade_in_refusal && <RefusedHandover refusal={order.trade_in_refusal} order={order} money={money} time={time} locale={locale} />}
-      {pickupStore && <p>{text.pickup}: <strong>{storeName(pickupStore, locale)}</strong></p>}
+      {pickupStore && <p>{order.repair ? vi ? "Cửa hàng" : "Store" : text.pickup}: <strong>{storeName(pickupStore, locale)}</strong></p>}
       {order.bank && <PartBoundary message={locale === "vi" ? "Không tải được phần chuyển khoản. Hãy tải lại trang." : "The bank transfer details could not load. Reload the page."}>
         <Suspense fallback={<Loading locale={locale} />}><BankPay bank={order.bank} deadline={order.deadline} path={path} locale={locale} onChange={reload} /></Suspense></PartBoundary>}
       {result && order.state === "pending" && !order.bank && <p>{text.pendingPayment}</p>}
@@ -253,6 +257,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
         {!result && !!order.offer_points && <><dt>{text.offerPoints}</dt><dd>{rewardNumber(order.offer_points, locale)}</dd></>}
       </dl>
       {result ? <p><Link to={path}>{text.details}</Link></p> : <>
+        {order.repair && <OrderRepair locale={locale} repair={order.repair} visit={(id) => `/workshop/bookings/${id}`} />}
         {order.lines.length > 0 && <><h2>{text.goods}</h2><ul>{order.lines.map((line) => {
           // A swapped item stays on its line in the records; the customer has the new one.
           const quantity = line.quantity - (order.aftercare?.return_claims ?? []).filter((claim) => claim.status === "exchanged" && order.units.some((unit) => unit.id === claim.unit_id && unit.line_id === line.id)).length;
@@ -273,7 +278,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
             {trips.seen && ride ? <TripCard locale={locale} path={path} row={ride} seen={trips.seen} name={rideName} cash={order.cash?.state === "cash_due" ? money(order.cash.amount_minor) : undefined} /> : <TripUnknown locale={locale} shipment={shipment} name={rideName} {...trips} />}</li>;
         })}</ul><TripNotes locale={locale} {...trips} /></>}
         {order.transfers.length > 0 && <><h2>{text.transfers}</h2><ul>{order.transfers.map((transfer) => <li key={transfer.id}>{status(transfer.status)}</li>)}</ul></>}
-        {(order.appointment || order.can_book) && <><h2>{text.pickup}</h2>
+        {!order.repair && (order.appointment || order.can_book) && <><h2>{text.pickup}</h2>
           {order.appointment && <p>{status(order.appointment.ready ? "ready" : order.appointment.state)}{order.appointment.starts_at && !["collected", "released"].includes(order.appointment.state) && ` · ${time(order.appointment.starts_at)}`}</p>}
           {order.can_book && (slots?.length ? <form className="checkout-fields" onSubmit={(event) => { event.preventDefault(); void bookPickup(); }}>
             <label>{text.choose}<NativeSelect value={slot} onChange={(event) => setSlot(event.target.value)} disabled={booking} required>
@@ -284,7 +289,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
           </form> : slotsFailed ? <p role="alert">{locale === "vi" ? "Không tải được giờ nhận hàng. Hãy cập nhật đơn hàng để thử lại." : "Could not load the pickup times. Refresh the order to try again."}</p> : slots ? <p>{text.noSlots}</p> : <Loading locale={locale} rows={1} />)}
           {bookFailed && <p role="alert">{text.retry}</p>}
         </>}
-        {order.workshop.length > 0 && <><h2>{text.workshop}</h2><ul>{order.workshop.map((visit) => <li key={visit.id}>{visit[`name_${locale}`] || visit.name} · {time(visit.starts_at)} · {status(visit.state)} · {money(visit.net_minor)}{order.workshop_management && visit.state === "booked" && <> · <Link to={`/workshop/bookings/${visit.id}`}>{locale === "vi" ? "Quản lý lịch hẹn" : "Manage visit"}</Link></>}</li>)}</ul></>}
+        {!order.repair && order.workshop.length > 0 && <><h2>{text.workshop}</h2><ul>{order.workshop.map((visit) => <li key={visit.id}>{visit[`name_${locale}`] || visit.name} · {time(visit.starts_at)} · {status(visit.state)} · {money(visit.net_minor)}{order.workshop_management && visit.state === "booked" && <> · <Link to={`/workshop/bookings/${visit.id}`}>{locale === "vi" ? "Quản lý lịch hẹn" : "Manage visit"}</Link></>}</li>)}</ul></>}
         {order.refunds.length > 0 && <><h2>{text.refunds}</h2><ul>{order.refunds.map((refund, index) => <li key={index}>{money(refund.amount_minor)} · {refundStatus(refund.status, locale)}{refund.includes_delivery_fee && ` · ${locale === "vi" ? "Bao gồm phí giao hàng" : "Includes delivery fee"}`}</li>)}</ul></>}
         {order.aftercare && <CustomerAftercare locale={locale} path={path} order={order} stores={stores} money={money} time={time} refreshVersion={version} reload={async () => {
           setOrder(await shopRequest<Order>(path));

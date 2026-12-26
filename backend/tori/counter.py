@@ -47,6 +47,7 @@ from tori.discounts import AppliedCode, load_discounts
 from tori.fulfilment import (
     counter_sale,
     mutation,
+    order_repair,
     record,
     require_store,
     staff_user,
@@ -64,8 +65,6 @@ from tori.models import (
     Product,
     ProductTranslation,
     Quote,
-    RepairLine,
-    RepairPayment,
     Store,
     TillShift,
     User,
@@ -753,39 +752,11 @@ class Receipt(CounterSold):
     store_name_vi: str
     store_name_en: str
     sold_at: datetime
+    # Set when the order paid for a repair.
+    repair_visit: UUID | None
     lines: list[ReceiptLine]
     discount_minor: int
     discount_codes: list[str]
-
-
-def repair_lines(db: Database, order_id: UUID) -> list[ReceiptLine]:
-    """Labour and parts of the repair this order paid: the newest quote, never changed again."""
-    newest = (
-        select(func.max(RepairLine.version))
-        .where(RepairLine.assessment_id == RepairPayment.assessment_id)
-        .correlate(RepairPayment)
-        .scalar_subquery()
-    )
-    scopes: list[dict[str, Any]] = list(
-        db.scalars(
-            select(RepairLine.scope)
-            .join(
-                RepairPayment, RepairPayment.assessment_id == RepairLine.assessment_id
-            )
-            .where(RepairPayment.order_id == order_id, RepairLine.version == newest)
-            .order_by(RepairLine.ordinal)
-        )
-    )
-    return [
-        ReceiptLine(
-            name=scope["description"],
-            sku="",
-            options={},
-            quantity=1,
-            unit_minor=scope["amount_vnd"],
-        )
-        for scope in scopes
-    ]
 
 
 @router.get("/orders/{order_id}/receipt")
@@ -813,6 +784,7 @@ def receipt(
                 select(OrderLine).where(OrderLine.order_id == order.id)
             )
         }
+        repair = order_repair(db, order.id)
         return Receipt(
             **sold_view(order, facts["received_minor"]).model_dump(),
             store_id=store.id,
@@ -829,7 +801,17 @@ def receipt(
                 )
                 for item in offer.allocations
             ]
-            or repair_lines(db, order.id),
+            or [
+                ReceiptLine(
+                    name=line.description,
+                    sku="",
+                    options={},
+                    quantity=1,
+                    unit_minor=line.amount_vnd,
+                )
+                for line in (repair.lines if repair else [])
+            ],
+            repair_visit=repair.visit_id if repair else None,
             discount_minor=offer.discount_minor,
             discount_codes=[row.code for row in offer.discounts],
         )

@@ -8,7 +8,7 @@ import "./counter.css";
 
 type Receipt = {
   order_id: string; store_name_vi: string; store_name_en: string; sold_at: string; total_minor: number; received_minor: number; change_minor: number;
-  discount_minor: number; discount_codes: string[];
+  repair_visit: string | null; discount_minor: number; discount_codes: string[];
   lines: { name: string; sku: string; options: Record<string, string>; quantity: number; unit_minor: number }[];
 };
 
@@ -18,14 +18,16 @@ export function CounterReceipt({ locale }: { locale: Locale }) {
   const { orderId } = useParams();
   const { data, error } = useAdminData<Receipt>(`/admin/orders/${encodeURIComponent(orderId ?? "")}/receipt`);
   const money = (value: number) => formatPrice(value, locale, "VND");
+  const repair = data?.repair_visit;
   return <>
     <div className="staff-actions counter-screen">
-      <Button variant="outline" render={<Link to="/admin/counter" />}>{vi ? "Bán tại quầy" : "Counter sales"}</Button>
+      {repair ? <Button variant="outline" render={<Link to={`/admin/workshop/assessments?visit=${repair}`} />}>{vi ? "Lịch sửa xe" : "Repair visit"}</Button>
+        : <Button variant="outline" render={<Link to="/admin/counter" />}>{vi ? "Bán tại quầy" : "Counter sales"}</Button>}
       <Button variant="outline" render={<Link to={`/admin/orders/${orderId}`} />}>{vi ? "Mở đơn hàng" : "Open the order"}</Button>
       {data && <Button onClick={() => window.print()}>{vi ? "In hoặc lưu PDF" : "Print or save as PDF"}</Button>}
     </div>
     {!data ? <LoadStatus locale={locale} error={error} /> : <article className="admin-panel counter-receipt">
-      <h1>{vi ? "Phiếu bán hàng" : "Sales receipt"}</h1>
+      <h1>{repair ? vi ? "Phiếu thu tiền sửa xe" : "Repair receipt" : vi ? "Phiếu bán hàng" : "Sales receipt"}</h1>
       <p><strong>Tori</strong> · {vi ? data.store_name_vi : data.store_name_en}<br />
         <time dateTime={data.sold_at}>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(data.sold_at))}</time></p>
       <p>{vi ? "Mã đơn hàng" : "Order ID"}<br /><span className="wrap-anywhere">{data.order_id}</span></p>
@@ -39,7 +41,7 @@ export function CounterReceipt({ locale }: { locale: Locale }) {
         <dt>{vi ? "Tiền mặt khách đưa" : "Cash received"}</dt><dd>{money(data.received_minor)}</dd>
         <dt>{vi ? "Thối lại" : "Change"}</dt><dd>{money(data.change_minor)}</dd>
       </dl>
-      <p>{vi ? "Hãy giữ phiếu này: cửa hàng tìm đơn theo mã đơn hàng khi trả hàng hoặc bảo hành. Phiếu này không phải là hóa đơn giá trị gia tăng." : "Keep this receipt: the store finds the order by its ID for a return or the warranty. This is not a VAT invoice."}</p>
+      <p>{repair ? vi ? "Hãy giữ phiếu này: cửa hàng tìm lần sửa xe theo mã đơn hàng. Phiếu này không phải là hóa đơn giá trị gia tăng." : "Keep this receipt: the store finds the repair by the order ID. This is not a VAT invoice." : vi ? "Hãy giữ phiếu này: cửa hàng tìm đơn theo mã đơn hàng khi trả hàng hoặc bảo hành. Phiếu này không phải là hóa đơn giá trị gia tăng." : "Keep this receipt: the store finds the order by its ID for a return or the warranty. This is not a VAT invoice."}</p>
     </article>}
   </>;
 }
