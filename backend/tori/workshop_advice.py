@@ -46,6 +46,7 @@ class Problem(Input):
 
 class Suggestion(BaseModel):
     service: str | None
+    answered: bool  # False when no reply came: "none fits" is then not known.
 
 
 @dataclass
@@ -92,6 +93,7 @@ async def suggest_service(
         except SQLAlchemyError:
             admission = "unavailable"
     code: str | None = None
+    said = ""
     reason: str | None = None
     stops: list[str] = []
     cost = 0
@@ -157,4 +159,4 @@ async def suggest_service(
                 nanodollars=cost,
             ),
         )
-    return Suggestion(service=code)
+    return Suggestion(service=code, answered=bool(said))

@@ -73,7 +73,7 @@ def test_a_service_on_offer_is_suggested_and_private_data_stays_here(
     server = use(monkeypatch, Server([[" fit-basics\n"]]))
     response = ask(client, "yên cao quá, gọi 0901234567")
     assert response.status_code == 200, response.text
-    assert response.json() == {"service": "fit-basics"}
+    assert response.json() == {"service": "fit-basics", "answered": True}
     assert response.headers["cache-control"] == "no-store"
     (sent,) = server.requests
     assert "0901234567" not in json.dumps(sent)
@@ -91,7 +91,7 @@ def test_any_other_reply_is_no_suggestion(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, reply: str
 ) -> None:
     use(monkeypatch, Server([[reply]]))
-    assert ask(client).json() == {"service": None}
+    assert ask(client).json() == {"service": None, "answered": reply != ""}
 
 
 def test_a_service_that_is_switched_off_is_not_suggested(
@@ -102,7 +102,7 @@ def test_a_service_that_is_switched_off_is_not_suggested(
             update(Service).where(Service.code == "fit-basics").values(active=False)
         )
     server = use(monkeypatch, Server([["fit-basics"]]))
-    assert ask(client).json() == {"service": None}
+    assert ask(client).json() == {"service": None, "answered": True}
     assert "fit-basics" not in server.requests[0]["system"]
 
 
@@ -110,12 +110,12 @@ def test_a_provider_that_fails_or_is_slow_gives_none_and_is_charged_in_full(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     use(monkeypatch, Server([["fit-basics"]], status=529))
-    assert ask(client).json() == {"service": None}
+    assert ask(client).json() == {"service": None, "answered": False}
     most = assistant_ai.MAX_ROUND_COST
     assert last_turn() == ("fallback", "unavailable", most)
     monkeypatch.setattr(workshop_advice, "DEADLINE", 0.05)
     use(monkeypatch, Server([["fit-basics"]], delay=1))
-    assert ask(client).json() == {"service": None}
+    assert ask(client).json() == {"service": None, "answered": False}
     assert last_turn() == ("fallback", "timeout", most)
     assert spent() == 2 * most
 
@@ -124,7 +124,7 @@ def test_without_a_key_or_when_switched_off_or_over_the_cap_nothing_is_asked(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    assert ask(client).json() == {"service": None}
+    assert ask(client).json() == {"service": None, "answered": False}
     assert last_turn() == ("fallback", "no_model", 0)
     server = use(monkeypatch, Server([["fit-basics"]]))
     with Session(database_engine()) as db:
@@ -141,7 +141,7 @@ def test_without_a_key_or_when_switched_off_or_over_the_cap_nothing_is_asked(
         ):
             with Session(database_engine()) as db, db.begin():
                 db.execute(update(AssistantSetting).values(**change))
-            assert ask(client).json() == {"service": None}
+            assert ask(client).json() == {"service": None, "answered": False}
             assert last_turn() == ("fallback", reason, 0)
     finally:
         with Session(database_engine()) as db, db.begin():
