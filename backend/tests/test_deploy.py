@@ -114,3 +114,31 @@ def test_the_deploy_entry_works_in_a_fresh_clone(
     assert git(server, "rev-parse", "HEAD", "origin/main").split() == [tip, tip]
     # The next run uses these files, so they are the new ones too.
     assert (server / "new").exists()
+
+
+@pytest.mark.parametrize("waiting", ["t", "f"])
+def test_no_rollback_while_the_older_worker_would_stop_on_a_stock_mail(
+    script: Script, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, waiting: str
+) -> None:
+    active = tmp_path / "state" / "active"
+    active.write_text("new\nold\n")
+    migrations = tmp_path / "state/releases/new/backend/migrations/versions"
+    (migrations / "f_stock_alerts.py").touch()
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(
+        docker.read_text()
+        + 'case "$*" in *psql*) cat >> "$CALLS"; echo "$WAITING";; esac\n'
+    )
+    monkeypatch.setenv("WAITING", waiting)
+    done = script(root / "rollback.sh")
+    calls = (tmp_path / "calls").read_text()
+    assert "purpose = 'stock_alert'" in calls
+    # Asked only once nothing can write a new one.
+    assert calls.index("stop api mail-worker") < calls.index("stock_alert")
+    if waiting == "t":
+        assert done.returncode == 1
+        assert "Not rolled back" in done.stderr
+        assert active.read_text() == "new\nold\n"
+    else:
+        assert done.returncode == 0, done.stderr
+        assert active.read_text() == "old\nnew\n"
