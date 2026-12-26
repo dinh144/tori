@@ -119,3 +119,42 @@ WHERE variants.sku IN (
     'TORI-RAPHA-WOMENS-CORE-BIB-SHORTS-1', 'TORI-GIANT-ULTRA-LIGHT-PEDALS-1',
     'TORI-CASTELLI-ENTRATA-2-BIBSHORT-1', 'TORI-GIANT-TRANSFER-LONG-SLEEVE-JERSEY-1'
 );
+
+-- Finished repairs that are not paid yet, two per browser size: one of an account, one of a guest whose session
+-- token is 'repair-guest-<size>'. The shop only takes a work report after the planned time, so a test cannot make them.
+WITH visitor AS (
+    SELECT md5('repair-' || owner || '-' || size)::uuid AS id, owner, size
+    FROM (VALUES ('desktop'), ('phone')) AS sizes(size) CROSS JOIN (VALUES ('account'), ('guest')) AS owners(owner)
+), account AS (
+    INSERT INTO users (id, email, password_hash, role, email_verified_at)
+    SELECT visitor.id, 'repair-' || size || '@example.test', password_hash, 'customer', now()
+    FROM visitor CROSS JOIN users WHERE owner = 'account' AND email = 'aftercare-staff@example.test'
+), guest AS (
+    INSERT INTO guest_sessions (id, token_hash, expires_at)
+    SELECT id, sha256(convert_to('repair-guest-' || size, 'UTF8')), now() + interval '30 days' FROM visitor WHERE owner = 'guest'
+), place AS (
+    SELECT store_id, day FROM workshop_days JOIN stores ON stores.id = store_id WHERE code = 'hcmc' ORDER BY day LIMIT 1
+), visit AS (
+    INSERT INTO bookings (id, service_code, service_revision, name, store_id, day, starts_at, ends_at, completed_at, state, gross_minor, discount_minor, net_minor, policy)
+    SELECT visitor.id, 'repair-assessment', 1, 'Fixture', store_id, day, now() - interval '3 hours', now() - interval '150 minutes', now() - interval '150 minutes', 'completed', 0, 0, 0, '{}'
+    FROM visitor CROSS JOIN place
+), work AS (
+    INSERT INTO bookings (id, service_code, service_revision, name, store_id, day, starts_at, ends_at, completed_at, state, reason, gross_minor, discount_minor, net_minor, policy)
+    SELECT md5('work-' || visitor.id)::uuid, 'repair-assessment', 1, 'Repair', store_id, day, now() - interval '2 hours', now() - interval '1 hour', now() - interval '1 hour', 'completed', 'finished', 0, 0, 0, '{}'
+    FROM visitor CROSS JOIN place
+), assessment AS (
+    INSERT INTO assessments (booking_id, principal, request_key, request_data, response_data)
+    SELECT id, id, 'repair-fixture', jsonb_build_object('contact', CASE owner WHEN 'guest' THEN 'khach-sua-xe-' ELSE 'repair-' END || size || '@example.test'), '{}' FROM visitor
+), quote AS (
+    INSERT INTO repair_quotes (assessment_id, version, author_id, issued_at, reason, starts_at, decision, decided_at, decided_by, work_booking_id)
+    SELECT visitor.id, 1, users.id, now() - interval '140 minutes', 'Má phanh sau đã mòn', now() - interval '2 hours', 'accepted', now() - interval '130 minutes', visitor.id, md5('work-' || visitor.id)::uuid
+    FROM visitor CROSS JOIN users WHERE email = 'aftercare-staff@example.test'
+)
+INSERT INTO repair_lines (assessment_id, version, ordinal, scope)
+SELECT visitor.id, 1, ordinal, scope
+FROM visitor CROSS JOIN (
+    SELECT 0 AS ordinal, '{"kind": "labour", "description": "Thay má phanh và căn chỉnh phanh sau", "amount_vnd": 150000, "minutes": 60}'::jsonb AS scope
+    UNION ALL
+    SELECT 1, jsonb_build_object('kind', 'part', 'description', 'Má phanh đĩa Shimano B05S-RX', 'amount_vnd', 185000, 'minutes', 0, 'part', jsonb_build_object('variant_id', id, 'lot', 'E2E', 'quantity', 1), 'fit_evidence_id', 1)
+    FROM variants WHERE sku = 'TORI-WAHOO-RPM-CADENCE-SENSOR-1'
+) AS line;
