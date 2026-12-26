@@ -68,6 +68,8 @@ assert _spec and _spec.loader
 _local = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_local)
 app.dependency_overrides[payment_adapter] = _local.local_session
+# Bank transfer is off without settings, and its webhook then answers 503 to everything.
+os.environ.update(_local.bank_settings)
 
 
 class NoRefundYet:

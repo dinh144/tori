@@ -51,7 +51,8 @@ for (const locale of locales) test(`the account list says which orders are cance
   await expect(list.last()).toContainText(locale === "vi" ? "Đã hủy · " : "Cancelled · ");
   const card = list.getByRole("link", { name: locale === "vi" ? "Phiếu bàn giao" : "Handover Card" });
   await expect(card).toHaveCount(1);
-  const [number, below] = [await list.first().getByRole("link").first().boundingBox(), await card.boundingBox()];
+  // Both at the same moment: a font that arrives between two measures moves the list.
+  const [number, below] = await list.first().getByRole("link").evaluateAll((links) => links.map((link) => link.getBoundingClientRect().toJSON()));
   expect(below!.y).toBeGreaterThanOrEqual(number!.y + number!.height - 1);
 });
 

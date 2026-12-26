@@ -264,6 +264,7 @@ MIT, whose notice at the top of this file applies, unless another license is nam
 | `embla-carousel-react` | 8.6.0 | by David Jerleke; the package holds no license file |
 | `input-otp` | 1.5.0 | Copyright (c) 2024 Guilherme Rodz |
 | `lucide-react` | 1.94.0 | ISC, Copyright (c) 2026 Lucide Icons and Contributors; parts MIT, Copyright (c) 2013-present Cole Bemis |
+| `qrcode.react` | 4.2.0 | ISC, Copyright (c) 2015, Paul O’Shannessy; contains QR Code generator by Project Nayuki, MIT |
 | `react`, `react-dom` | 19.3.1 | Copyright (c) Meta Platforms, Inc. and affiliates |
 | `react-day-picker` | 10.0.3 | Copyright (c) 2014-2026 Giampaolo Bellavite and contributors |
 | `react-resizable-panels` | 4.27.3 | Copyright (c) 2018 Brian Vaughn |

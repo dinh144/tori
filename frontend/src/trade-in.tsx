@@ -8,11 +8,10 @@ import { NativeSelect, NativeSelectOption } from "./components/ui/native-select"
 import { Textarea } from "./components/ui/textarea";
 import { FileDrop } from "./file-drop";
 import { Loading, Nothing, WaitButton } from "./states";
+import { collectNote, handoverNote, language, type TradeIn } from "./trade-in-note";
 import { useStores } from "./use-stores";
 import { ViewTabs } from "./view-tabs";
 
-export type TradeIn = { id: string; store_id: number; bike: string; condition: string; status: "requested" | "quoted" | "declined"; credit_vnd: number | null; note: string | null;
-  order_id: string | null; requested_at: string; expires_at?: string | null; revision: number; photo_ids: string[]; usable: boolean; received_order_id?: string | null; customer_email?: string; order_open?: boolean; proposed_vnd?: number | null; proposed_note?: string | null };
 
 const states: Record<TradeIn["status"], [string, string]> = { requested: ["Waiting for a quote", "Đang chờ báo giá"], quoted: ["Quoted", "Đã báo giá"], declined: ["Declined", "Đã từ chối"] };
 const failures: Record<string, [string, string]> = {
@@ -26,7 +25,6 @@ const failures: Record<string, [string, string]> = {
   trade_in_reason_required: ["Write the reason.", "Hãy ghi lý do."],
 };
 
-const language = (locale: Locale) => (english: string, vietnamese: string) => locale === "en" ? english : vietnamese;
 const failure = (cause: unknown, locale: Locale) => {
   const text = language(locale);
   const known = cause instanceof ShopApiError ? failures[cause.code ?? ""] : undefined;
@@ -35,17 +33,6 @@ const failure = (cause: unknown, locale: Locale) => {
   if (cause instanceof ShopApiError && cause.status === 429) return text("You have uploaded too many photos. Try again in a minute.", "Bạn đã tải lên quá nhiều ảnh. Hãy thử lại sau một phút.");
   return text("Could not complete this request. Nothing was changed; try again.", "Không thể hoàn tất yêu cầu. Chưa có gì thay đổi, hãy thử lại.");
 };
-// Staff check the old bike when the customer collects the new one, so the credit needs a pickup order.
-const collectNote = (locale: Locale, pickup?: boolean, received?: boolean) => received
-  ? language(locale)("The credit is only for an order you collect at a store. The store already has the old bike.", "Khoản thu cũ chỉ dùng cho đơn nhận tại cửa hàng. Cửa hàng đã nhận xe cũ.")
-  : pickup ? language(locale)("Bring the old bike when you come to collect the new one.", "Mang xe cũ khi đến nhận xe mới.")
-  : language(locale)("The credit is only for an order you collect at a store. Bring the old bike.", "Khoản thu cũ chỉ dùng cho đơn nhận tại cửa hàng. Hãy mang theo xe cũ.");
-/** `pickup`: the customer is placing an order to collect at a store. `received`: an earlier order brought the old bike. */
-export const handoverNote = (locale: Locale, pickup?: boolean, received?: boolean) => {
-  const text = language(locale);
-  return `${collectNote(locale, pickup, received)} ` + text("The credit is for bikes on one order, never cash.", "Khoản thu cũ chỉ trừ vào giá xe trên một đơn hàng, không đổi ra tiền mặt.");
-};
-
 async function upload(file: File) {
   const send = () => fetch("/api/trade-in-photos", { method: "POST", credentials: "same-origin", body: file, headers: { "Content-Type": "application/octet-stream" } });
   let response = await send();

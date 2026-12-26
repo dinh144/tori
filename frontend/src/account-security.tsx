@@ -1,14 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
-import { formatPrice, type Locale } from "./api";
+import { formatPrice, type Locale, rewardNumber } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { ConfirmButton } from "./confirm-button";
 import { clearRecentlyViewed } from "./recently-viewed";
-import { rewardNumber } from "./reward-number";
 import type { Wallet } from "./rewards";
 import { request, RequestError, requestError, useAdminData } from "./staff-request";
-import type { TradeIn } from "./trade-in";
+import type { TradeIn } from "./trade-in-note";
 
 /** One action at a time, its result in words, and the sign-in page once the session has ended. */
 function useAction(locale: Locale) {
@@ -172,7 +171,7 @@ function DeletionSection({ locale }: { locale: Locale }) {
     </> : <>
       <p>{vi ? "Chúng tôi xóa email, họ tên, số điện thoại, địa chỉ, tin nhắn và thiết bị đăng nhập của bạn. Đơn hàng và thanh toán được giữ lại nhưng không còn tên." : "We delete your email, name, phone number, addresses, messages and signed-in devices. Orders and payments stay without your name."} <Link to="/privacy">{vi ? "Xem chi tiết" : "Read the details"}</Link></p>
       {loss && <p><strong>{loss}</strong></p>}
-      <p>{vi ? "Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, yêu cầu bảo hành, hoàn tiền, lịch xưởng hoặc điểm đang chờ, và không có khoản thu cũ nào quay lại sau khi bạn gửi yêu cầu." : "A request is confirmed only when no order, return, warranty claim, refund, workshop visit or waiting points are open, and no trade-in credit has come back since you asked."}</p>
+      <p>{vi ? "Yêu cầu chỉ được xác nhận khi không còn đơn hàng, trả hàng, yêu cầu bảo hành, hoàn tiền, lịch xưởng, tiền sửa xe chưa trả (trong 30 ngày sau khi sửa xong) hoặc điểm đang chờ, và không có khoản thu cũ nào quay lại sau khi bạn gửi yêu cầu." : "A request is confirmed only when no order, return, warranty claim, refund, workshop visit, unpaid repair (for 30 days after the work was finished) or waiting points are open, and no trade-in credit has come back since you asked."}</p>
       <ConfirmButton locale={locale} disabled={busy} label={vi ? "Yêu cầu xóa tài khoản" : "Request deletion"} title={vi ? "Gửi yêu cầu xóa tài khoản?" : "Ask us to delete your account?"}
         text={`${loss ? `${loss} ` : ""}${vi ? "Bạn có thể rút yêu cầu cho đến khi quản trị viên xác nhận. Hãy tải dữ liệu trước nếu bạn cần giữ lại." : "You can withdraw it until an administrator confirms. Download your data first if you want to keep it."}`}
         onConfirm={() => void run(async () => {

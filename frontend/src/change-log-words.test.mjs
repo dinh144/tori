@@ -39,6 +39,7 @@ test("a change reads as a sentence with names, both values and the reason", () =
 });
 
 test("values are written the way the shop writes them", () => {
+  expect(say({ action: "price.accept", changes: { price_vnd: [6500000, 5200000] } })).toContain("đã áp dụng giá đề xuất cho Xe A (A-1): giá từ 6.500.000 ₫ thành 5.200.000 ₫.");
   expect(say({ action: "service.edit", changes: { price_vnd: [90000, 120000], active: [true, false] } })).toContain("giá từ 90.000 ₫ thành 120.000 ₫; trạng thái từ đang dùng thành ngừng dùng");
   expect(say({ action: "discount.policy", target: null, changes: { cap_bps: [1500, 2000] } }, "en")).toBe("an@example.test changed the discount limit: limit from 15% to 20%.");
   expect(say({ action: "assistant.setting", target: null, changes: { daily_nanodollars: [7e9, null] } }, "en")).toContain("daily limit from US$7 to no limit");

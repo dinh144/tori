@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { formatPrice, type Display, type Locale, type UsdRate } from "./api";
 import { RateCredit, servicePrice } from "./rate-credit";
@@ -13,6 +13,7 @@ import { saved } from "./staff-saved";
 import { NoNamesHint } from "./no-names-hint";
 import { ConfirmButton } from "./confirm-button";
 import { GuestDone } from "./guest-done";
+import { lazyPage } from "./lazy-page";
 import { Ownership } from "./ownership";
 import { usePageTitle } from "./page-title";
 import "./workshop.css";
@@ -26,10 +27,15 @@ type Availability = { starts_at: string[]; service_revision: number };
 type Booking = { id: string; name: string; name_en?: string; name_vi?: string; store_id: number; store_name_en: string; store_name_vi: string; service_code: string; revision: number; state: string; starts_at: string; ends_at: string; visit?: Record<string, string> | null; reminder_at?: string | null };
 type Part = { variant_id: number; lot: string; quantity: number };
 type Line = { kind: "labour" | "part"; description: string; amount_vnd: number; minutes: number; part?: Part; fit_evidence_id?: number | null };
-type StaffBooking = Booking & { contact: string | null };
+type StaffBooking = Booking & { contact: string | null; payment?: Payment };
+type Payment = "none" | "due" | "paid" | "refund_due" | "refunded";
 type Quote = { version: number; reason: string; starts_at: string | null; total_vnd: number; old_total_vnd: number | null; delta_vnd: number | null;
-  previous_accepted_version: number | null; lines: Line[]; added: Line[]; removed: Line[]; decision: string | null; complete: boolean; work_state: string | null; minutes_remaining: number };
+  previous_accepted_version: number | null; lines: Line[]; added: Line[]; removed: Line[]; decision: string | null; complete: boolean; work_state: string | null; minutes_remaining: number; payment?: Payment; order_id?: string | null; work_booking_id?: string | null; work_revision?: number | null };
 type StaffQuote = Quote & { held_parts: Part[]; consumed_parts: Part[] };
+
+// Loaded when a repair is finished: most visits never take money.
+const RepairPayment = lazyPage(async () => (await import("./repair-payment")).RepairPayment);
+const RepairDue = lazyPage(async () => (await import("./repair-due")).RepairDue);
 
 class ApiError extends Error {
   constructor(public status: number, public code?: string, public detail?: unknown) { super(`${status}: ${code ?? "request_failed"}`); }
@@ -140,7 +146,10 @@ export function Workshop({ locale, currency }: Display) {
   const text = language(locale);
   const navigate = useNavigate();
   const [catalogue, setCatalogue] = useState<Catalogue>();
-  const [selected, setSelected] = useState<Service>();
+  const [params] = useSearchParams();
+  const [picked, setSelected] = useState<Service>();
+  // A link from a bike may name the service.
+  const selected = picked ?? catalogue?.services.find((service) => service.code === params.get("service"));
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const replay = useRef<{ payload: string; key: string } | null>(null);
@@ -190,6 +199,10 @@ export const bookingStates: Record<string, [string, string]> = {
   booked: ["Booked", "Đã đặt"], checked_in: ["Checked in", "Đã tiếp nhận"], completed: ["Completed", "Đã hoàn tất"],
   cancelled_by_customer: ["Cancelled", "Đã hủy"], cancelled_by_shop: ["Cancelled by shop", "Xưởng đã hủy"],
   no_show: ["Missed", "Vắng mặt"], corrected: ["Corrected", "Đã điều chỉnh"], released: ["Released", "Đã giải phóng"],
+};
+
+const paymentStates: Record<string, [string, string]> = {
+  due: ["Not paid", "Chưa thu"], paid: ["Paid", "Đã thu"], refund_due: ["Refund due", "Chờ hoàn tiền"], refunded: ["Refunded", "Đã hoàn tiền"],
 };
 
 function partIdentity(part: Part, text: Text) {
@@ -278,7 +291,9 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
     </article>}
     {booking?.service_code === "repair-assessment" && <article className="workshop-panel">
       <h2>{text("Repair quote", "Báo giá sửa chữa")}</h2>
-      {quote ? <><QuoteSummary locale={locale} quote={quote} />{!quote.decision && <div className="workshop-actions">
+      {quote ? <><QuoteSummary locale={locale} quote={quote} />
+      {quote.payment && quote.payment !== "none" && <Suspense fallback={null}><RepairDue locale={locale} payment={quote.payment} total={quote.total_vnd} order={quote.order_id} /></Suspense>}
+      {!quote.decision && <div className="workshop-actions">
         <WaitButton busy={busy} disabled={!quote.complete} onClick={() => act(async () => {
           try { setQuote(await post<Quote>(`${path}/consent`, { version: quote.version, decision: "accepted" })); }
           catch (cause) { await refresh(); throw cause; }
@@ -295,12 +310,15 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
 }
 
 /** `refused` comes from the staff pages, so customers do not load its texts. */
-export function AssessmentDesk({ locale, refused }: { locale: Locale; refused: Refused }) {
+export function AssessmentDesk({ locale, admin, refused }: { locale: Locale; admin: boolean; refused: Refused }) {
   const text = language(locale);
   const [bookings, setBookings] = useState<StaffBooking[]>();
   const [selected, setSelected] = useState<StaffBooking>();
   const [error, setError] = useState<unknown>();
-  const [view, setView] = useState("active");
+  // A link from the order of a finished repair names its visit.
+  const [params] = useSearchParams();
+  const linked = params.get("visit");
+  const [view, setView] = useState(linked ? "completed" : "active");
   const [offset, setOffset] = useState(0);
   const latest = useRef("");
   // A full page of 50 may have more behind it, so it gives no number.
@@ -311,6 +329,9 @@ export function AssessmentDesk({ locale, refused }: { locale: Locale; refused: R
     return read<StaffBooking[]>(path).then((rows) => { if (latest.current === path) { setBookings(rows); setError(undefined); } }).catch(setError);
   };
   useEffect(() => { setBookings(undefined); setError(undefined); refresh(); }, [view, offset]);
+  useEffect(() => {
+    if (linked) read<StaffBooking[]>(`/admin/workshop/assessments?view=completed&visit=${encodeURIComponent(linked)}`).then(([found]) => { if (found) setSelected(found); }).catch(setError);
+  }, [linked]);
   return <section className="workshop-page">
     <h1>{text("Free visits", "Lịch hẹn miễn phí")}</h1>
     <p>{text("Repair assessments, test rides and first-year services.", "Đánh giá sửa chữa, đạp thử xe và bảo dưỡng năm đầu.")}</p>
@@ -321,18 +342,18 @@ export function AssessmentDesk({ locale, refused }: { locale: Locale; refused: R
         views={[["active", text("To do", "Cần làm")], ["completed", text("Inspected", "Đã kiểm tra")], ["closed", text("Cancelled or missed", "Đã hủy hoặc vắng")]]}>
       {!bookings ? error == null && <Loading locale={locale} /> : !bookings.length && <Nothing next={text("Choose another list above.", "Chọn danh sách khác ở trên.")}>{text("Nothing here.", "Không có lịch nào.")}</Nothing>}
       {bookings?.map((booking) => <Button key={booking.id} variant="outline" aria-pressed={booking.id === selected?.id} onClick={() => setSelected(booking)}>
-        {when(locale, booking.starts_at, "medium")} · {booking[`name_${locale}`] || booking.name} · {bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")} · {booking.contact ?? booking.id.slice(0, 8)}
+        <span>{when(locale, booking.starts_at, "medium")} · {booking[`name_${locale}`] || booking.name} · {bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")} · {booking.contact ?? booking.id.slice(0, 8)}{booking.payment && paymentStates[booking.payment] && <> · <strong className="whitespace-nowrap">{text(...paymentStates[booking.payment])}</strong></>}</span>
       </Button>)}
       <PageButtons locale={locale} offset={offset} go={setOffset} size={50} more={bookings?.length === 50} />
       </ViewTabs>
     </article>
-    {selected && <AssessmentEditor key={selected.id} locale={locale} refused={refused} initial={selected} onChange={refresh} />}
+    {selected && <AssessmentEditor key={selected.id} locale={locale} admin={admin} refused={refused} initial={selected} onChange={refresh} />}
   </section>;
 }
 
 type Refused = (cause: unknown, locale: Locale) => string | undefined;
 
-function AssessmentEditor({ locale, refused, initial, onChange }: { locale: Locale; refused: Refused; initial: StaffBooking; onChange: () => void }) {
+function AssessmentEditor({ locale, admin, refused, initial, onChange }: { locale: Locale; admin: boolean; refused: Refused; initial: StaffBooking; onChange: () => void }) {
   const text = language(locale);
   const path = `/admin/bookings/${initial.id}`;
   const [booking, setBooking] = useState<Booking>(initial);
@@ -358,7 +379,9 @@ function AssessmentEditor({ locale, refused, initial, onChange }: { locale: Loca
     !lines.length && text("labour or a part", "công việc hoặc phụ tùng"),
     lines.some((line) => line.part && line.fit_evidence_id == null) && text("the fit evidence of a part", "bằng chứng lắp vừa của phụ tùng"),
   ].filter(Boolean);
-  const editable = repair && booking.state === "completed" && quote !== undefined;
+  // A finished repair takes no new quote.
+  const finished = quote?.work_state === "finished";
+  const editable = repair && booking.state === "completed" && quote !== undefined && !finished;
   return <article className="workshop-panel">
     <h2 ref={title} tabIndex={-1}>{repair ? text("Repair assessment", "Đánh giá sửa chữa") : initial[`name_${locale}`] || initial.name} {booking.id.slice(0, 8)}</h2>
     {initial.visit && <p>{[initial.visit[`name_${locale}`] ?? initial.visit.name, options(initial.visit, locale), initial.visit.sku].filter(Boolean).join(" · ")}</p>}
@@ -378,13 +401,16 @@ function AssessmentEditor({ locale, refused, initial, onChange }: { locale: Loca
       <h3>{text("Parts already consumed", "Phụ tùng đã sử dụng")}</h3>
       <ul>{quote.consumed_parts.map((part) => <li key={JSON.stringify([part.variant_id, part.lot])}>{partIdentity(part, text)} · ×{part.quantity}</li>)}</ul>
     </>}
+    {quote && finished && <Suspense fallback={<Loading locale={locale} rows={2} />}><RepairPayment locale={locale} admin={admin} visit={booking.id} store={booking.store_id} quote={quote}
+      reload={async () => { setQuote(await readQuote<StaffQuote>(path)); onChange(); }} /></Suspense>}
+    {quote?.decision === "accepted" && quote.work_state !== "finished" && <p>{text("Payment opens when the repair is finished.", "Thu tiền được khi xe đã sửa xong.")}</p>}
     {quote?.work_state === "booked" && <form key={quote.version} className="workshop-panel workshop-form" onSubmit={(event) => {
       event.preventDefault(); const fields = new FormData(event.currentTarget);
       const used_parts = quote.held_parts.flatMap((part, index) => {
         const quantity = Number(fields.get(`used-${index}`));
         return Array.from({ length: Math.ceil(quantity / 100) }, (_, chunk) => ({ ...part, quantity: Math.min(100, quantity - chunk * 100) }));
       });
-      act(async () => setQuote(await post<StaffQuote>(`${path}/repair-work`, { version: quote.version, minutes_worked: Number(fields.get("minutes")), finished: fields.has("finished"), used_parts })));
+      act(async () => { setQuote(await post<StaffQuote>(`${path}/repair-work`, { version: quote.version, minutes_worked: Number(fields.get("minutes")), finished: fields.has("finished"), used_parts })); onChange(); });
     }}>
       <h3>{text("Record actual work", "Ghi công việc đã làm")}</h3>
       <label>{text("Minutes worked", "Số phút đã làm")}<Input name="minutes" type="number" min={0} max={quote.minutes_remaining} defaultValue={0} required /></label>

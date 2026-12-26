@@ -60,7 +60,7 @@ export interface OfficialVideo {
 }
 
 export interface BikeDetail {
-  provenance: { photos?: { url: string; source_url: string; color?: string }[]; price?: { converted?: boolean } | null; brand?: string };
+  provenance: { photos?: { url: string; source_url: string; color?: string }[]; price?: { converted?: boolean } | null; brand?: string; geometry?: unknown; sources?: unknown };
   slug: string;
   name: string;
   brand?: string | null;
@@ -139,6 +139,10 @@ export async function getProducts(locale: Locale, signal: AbortSignal, filters?:
 
 export const getGearDetail = (slug: string, locale: Locale, signal: AbortSignal) =>
   request<GearDetail>(`/products/${encodeURIComponent(slug)}`, locale, signal);
+
+/** Tells the shop that a product page was opened, for the popular sort. No cookie goes along. */
+export const countView = (slug: string) =>
+  void fetch(`/api/products/${encodeURIComponent(slug)}/view`, { method: "POST", credentials: "omit" }).catch(() => {});
 
 export const getSimilarProducts = (slug: string, locale: Locale, signal: AbortSignal, limit = 4) =>
   request<ProductCard[]>(`/products/${encodeURIComponent(slug)}/similar`, locale, signal, { limit: String(limit) });
@@ -230,4 +234,8 @@ export function priceText(vnd: number | null, usdMinor: number | null, converted
   if (amount !== null) return `${converted ? "≈\u00a0" : ""}${formatPrice(amount, locale, currency)}`;
   if (vnd === null) return locale === "vi" ? "Giá chưa xác minh" : "Price unverified";
   return locale === "vi" ? "Chưa có giá USD." : "USD pricing is unavailable.";
+}
+
+export function rewardNumber(value: number, locale: Locale) {
+  return new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US").format(value);
 }

@@ -47,11 +47,12 @@ from tori.models import (
     Store,
     Variant,
 )
+from tori.popularity import popularity
 from tori.rates import charge_minor, database_time, latest_rate, local_time
 
 router = APIRouter()
 Language = Literal["vi", "en"]
-CatalogueSort = Literal["default", "price_asc", "price_desc"]
+CatalogueSort = Literal["default", "popular", "price_asc", "price_desc"]
 
 
 class RateView(BaseModel):
@@ -504,8 +505,15 @@ def list_catalogue(
         .limit(limit)
         .offset(offset)
     )
-    # A price order the customer chose comes before how good a match is.
-    if sort != "default":
+    # An order the customer chose comes before how good a match is.
+    if sort == "popular":
+        popular = popularity()
+        query = (
+            query.outerjoin(popular, popular.c.product_id == Product.id)
+            .group_by(popular.c.score)
+            .order_by(func.coalesce(popular.c.score, 0).desc())
+        )
+    elif sort != "default":
         query = query.order_by(ordering)
     if matches is not None:
         query = (
@@ -574,6 +582,13 @@ def list_catalogue(
             match_rank,
         ) in db.execute(query)
     ]
+
+
+def every_card(
+    db: Database, locale: Language, *, in_stock: bool = False
+) -> list[BikeCard]:
+    # One query: each page of the list adds up the stock of the whole shop again.
+    return list_catalogue(db, locale, in_stock=in_stock, limit=2**31 - 1)
 
 
 @router.get("/bikes")

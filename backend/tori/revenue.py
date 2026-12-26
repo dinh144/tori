@@ -34,7 +34,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
-from tori.account_mail import demo_activity_domain
+from tori.account_mail import by_demo_customer
 from tori.db import Database
 from tori.fulfilment import staff_user
 from tori.models import (
@@ -52,7 +52,6 @@ from tori.models import (
     ReturnClaim,
     Shipment,
     Store,
-    User,
     Variant,
 )
 from tori.rates import database_time, local_time
@@ -112,15 +111,6 @@ class RevenueReport(BaseModel):
     # The shop holds paid demo orders, also when they are left out here.
     has_demo: bool
     currencies: list[CurrencyReport]
-
-
-def by_demo_customer() -> ColumnElement[bool]:
-    """Holds for an order that a customer of `python -m tori.demo --activity` placed."""
-    return Order.principal.in_(
-        select(User.id).where(
-            func.lower(User.email).endswith("@" + demo_activity_domain)
-        )
-    )
 
 
 def is_demo_sale() -> ColumnElement[bool]:

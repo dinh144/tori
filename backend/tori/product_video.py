@@ -276,6 +276,7 @@ def delete_product_video(slug: str, db: Database, user: Administrator) -> Respon
     )
     if row is None:
         raise HTTPException(404, detail={"code": "video_not_found"})
+    changes = changed(None, fields(row, *logged))
     db.delete(row)
     db.flush()
     audit_change(
@@ -284,7 +285,7 @@ def delete_product_video(slug: str, db: Database, user: Administrator) -> Respon
         "video.delete",
         subject_id=product.id,
         target=product_names(db, product.id),
-        changes={"source_url": [row.source_url]},
+        changes=changes,
     )
     db.commit()
     return Response(status_code=204, headers={"Cache-Control": "no-store"})

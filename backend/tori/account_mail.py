@@ -12,7 +12,16 @@ from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 import httpx
-from sqlalchemy import DateTime, Engine, cast, exists, func, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    Engine,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -1081,6 +1090,15 @@ def is_demo_activity(email: str) -> bool:
     return email.lower().endswith("@" + demo_activity_domain)
 
 
+def by_demo_customer() -> ColumnElement[bool]:
+    """Holds for an order that a customer of `python -m tori.demo --activity` placed."""
+    return Order.principal.in_(
+        select(User.id).where(
+            func.lower(User.email).endswith("@" + demo_activity_domain)
+        )
+    )
+
+
 def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
     origin = os.environ.get("APP_ORIGIN", "http://localhost:5173").rstrip("/")
     if job.kind == "confirm_order" or job.kind in order_mail_kinds:
@@ -1173,6 +1191,15 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
     )
 
 
+def refund_way(text: str, payment: Payment | None) -> str:
+    """The texts name the card; money that came by bank transfer goes back that way."""
+    if payment is None or payment.method != "bank_transfer":
+        return text
+    return text.replace("vào thẻ", "vào tài khoản ngân hàng").replace(
+        "your card", "your bank account"
+    )
+
+
 def not_accepted_mail(
     db: Session, job: OutboxJob, order: Order, locale: Locale
 ) -> tuple[str, str] | None:
@@ -1202,7 +1229,7 @@ def not_accepted_mail(
             return None
         subject, body = not_delivered_text[locale]
         words["why"] = not_delivered_why[locale, job.payload["action"]]
-        words["after"] = not_delivered_money[locale, pays]
+        words["after"] = refund_way(not_delivered_money[locale, pays], payment)
     return subject, body.format(**words)
 
 
@@ -1287,6 +1314,7 @@ def order_mail(db: Session, job: OutboxJob, order: Order) -> tuple[str, str] | N
                 )
             ):
                 money = goods_refund[locale]
+                money = refund_way(money, db.get(Payment, order.id))
     subject, body = order_mail_text[text][locale]
     return subject, body.format(
         names=", ".join(dict.fromkeys(names)),

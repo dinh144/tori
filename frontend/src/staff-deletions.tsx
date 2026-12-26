@@ -4,7 +4,7 @@ import { ConfirmButton } from "./confirm-button";
 import { LoadStatus, PageButtons } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
 
-type Deletion = { id: string; email: string; requested_at: string; blockers: string[] };
+type Deletion = { id: string; email: string; requested_at: string; blockers: string[]; unpaid_repair_until: string | null };
 
 // The server's page size: requests it can confirm come first.
 const pageSize = 50;
@@ -15,6 +15,7 @@ const reasons: Record<string, [string, string]> = {
   open_warranty: ["Yêu cầu bảo hành chưa xử lý xong", "A warranty claim is still open"],
   pending_refund: ["Còn khoản hoàn tiền chưa hoàn tất", "A refund is not finished"],
   workshop: ["Có lịch hẹn hoặc xe đang ở xưởng", "A workshop visit is booked or the bike is in the workshop"],
+  unpaid_repair: ["Xe đã sửa xong nhưng chưa thu tiền sửa. Lý do này hết hạn lúc", "A finished repair is not paid yet. This reason ends on"],
   waiting_points: ["Có điểm thưởng đang chờ, chưa dùng được", "Reward points are on hold and not usable yet"],
   trade_in_credit: ["Khoản thu cũ quay lại sau khi khách gửi yêu cầu và vẫn dùng được, còn xe cũ thì cửa hàng đã nhận. Hãy báo khách dùng khoản này, hoặc rút yêu cầu rồi gửi lại để bỏ nó", "A trade-in credit came back after the request and is still usable, and the store has the old bike. Tell the customer to use it, or to withdraw the request and ask again to give it up"],
   staff_account: ["Đây là tài khoản nhân viên. Hãy đổi vai trò về khách hàng trước", "This is a staff account. Change its role to customer first"],
@@ -22,6 +23,7 @@ const reasons: Record<string, [string, string]> = {
 
 export function StaffDeletions({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
+  const time = new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -53,8 +55,8 @@ export function StaffDeletions({ locale }: { locale: Locale }) {
     {!data ? <LoadStatus locale={locale} error={error} /> : !data.length ? <p>{vi ? "Không có yêu cầu nào đang chờ." : "No requests are waiting."}</p> : <div className="staff-panels">
       {data.map((row) => <section className="admin-panel" key={row.id} aria-label={row.email}>
         <h2>{row.email}</h2>
-        <p>{vi ? "Gửi lúc" : "Requested"}: {new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(row.requested_at))}</p>
-        {row.blockers.length > 0 && <><p>{vi ? "Chưa thể xác nhận vì:" : "Cannot be confirmed yet:"}</p><ul>{row.blockers.map((code) => <li key={code}>{reasons[code]?.[vi ? 0 : 1] ?? code}</li>)}</ul></>}
+        <p>{vi ? "Gửi lúc" : "Requested"}: {time.format(new Date(row.requested_at))}</p>
+        {row.blockers.length > 0 && <><p>{vi ? "Chưa thể xác nhận vì:" : "Cannot be confirmed yet:"}</p><ul>{row.blockers.map((code) => <li key={code}>{reasons[code]?.[vi ? 0 : 1] ?? code}{code === "unpaid_repair" && row.unpaid_repair_until && ` ${time.format(new Date(row.unpaid_repair_until))}`}</li>)}</ul></>}
         <div className="staff-actions"><ConfirmButton locale={locale} disabled={busy || row.blockers.length > 0} onConfirm={() => void confirm(row)}
           label={vi ? "Xác nhận xóa" : "Confirm deletion"} title={vi ? "Xóa dữ liệu của khách này?" : "Delete this customer's data?"}
           text={vi ? `${row.email} sẽ mất tài khoản. Không thể hoàn tác.` : `${row.email} will lose the account. This cannot be undone.`} /></div>

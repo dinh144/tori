@@ -292,10 +292,12 @@ def main() -> None:
             f"{added['stock_moves']} stock receipts."
         )
         print(
-            f"Added {added['handovers']} bike handovers, {added['repairs']} repairs, "
+            f"Added {added['handovers']} bike handovers, {added['repairs']} repairs "
+            f"({added['repair_payments']} of them paid), "
             f"{added['warranties']} warranty requests, {added['chats']} support chats, "
             f"{added['trade_ins']} trade-ins, {added['reviews']} sample reviews."
         )
+        print(f"Added {added['view_days']} days of simulated product views.")
         if added["resumed"]:
             print(f"Finished {added['resumed']} half-done orders.")
         if added["expired"]:
