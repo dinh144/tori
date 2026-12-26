@@ -6,11 +6,13 @@ import { Button } from "./components/ui/button";
 import { NativeSelect } from "./components/ui/native-select";
 import { Textarea } from "./components/ui/textarea";
 import { Entry, type Review } from "./reviews";
+import { DraftButton } from "./staff-draft";
 import { request, useAdminData } from "./staff-request";
 import { Loading, Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 
 type Managed = Review & { hidden: boolean; slug: string; product: string };
+type Summary = { text: string | null; real: number; used: number; samples: number; minimum: number; left_out: number };
 const pageSize = 20;
 
 type ListProps = { data: Managed[] | undefined; setData: (rows: Managed[]) => void; error: boolean; locale: Locale; link?: boolean };
@@ -52,8 +54,20 @@ function ReviewList({ data, setData, error, locale, link }: ListProps) {
 
 export function ReviewDesk({ slug, locale }: { slug: string; locale: Locale }) {
   const list = useAdminData<Managed[]>("/admin/products/" + encodeURIComponent(slug) + "/reviews");
+  const vi = locale === "vi";
+  const [summary, setSummary] = useState<Summary>();
   return <section className="reviews admin-panel">
-    <h2>{locale === "vi" ? "Đánh giá" : "Reviews"}</h2>
+    <h2>{vi ? "Đánh giá" : "Reviews"}</h2>
+    <DraftButton<Summary> locale={locale} path={"/admin/products/" + encodeURIComponent(slug) + "/review-summary"} body={{ locale }}
+      label={vi ? "Tóm tắt đánh giá" : "Summarise reviews"} use={setSummary} />
+    {summary && <div role="status" className="my-4">
+      {summary.text && <><p className="whitespace-pre-line">{summary.text}</p>
+        <p><strong>{vi ? `AI tóm tắt từ ${summary.used} đánh giá thật${summary.used < summary.real ? ` mới nhất trong ${summary.real}` : ""}.` : `Written by AI from ${summary.used < summary.real ? `the newest ${summary.used} of ${summary.real}` : summary.used} real reviews.`}</strong></p></>}
+      {!summary.text && <p>{!summary.real && summary.samples
+        ? vi ? "Chỉ có đánh giá mẫu, chưa có đánh giá thật nào để tóm tắt." : "There are only sample reviews, no real ones to summarise."
+        : vi ? `Cần ít nhất ${summary.minimum} đánh giá thật để tóm tắt, hiện có ${summary.real}.` : `A summary needs at least ${summary.minimum} real reviews; there are ${summary.real} now.`}</p>}
+      {summary.samples > 0 && <p>{vi ? `Không tính ${summary.samples} đánh giá mẫu.` : `Sample reviews not counted: ${summary.samples}.`}</p>}
+    </div>}
     <ReviewList {...list} locale={locale} />
   </section>;
 }
