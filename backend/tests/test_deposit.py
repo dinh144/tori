@@ -13,6 +13,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+import test_checkout
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, update
@@ -79,6 +80,7 @@ from tori.rates import database_time, local_time
 from tori.revenue import money
 from tori.warranty import purchased
 
+pytestmark = test_checkout.pytestmark
 price = 120_158_574
 deposit = 12_016_000
 rest = price - deposit

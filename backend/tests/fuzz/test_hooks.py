@@ -106,6 +106,10 @@ def test_operations_open_to_store_staff() -> None:
     }
 
 
+@pytest.mark.skipif(
+    "DATABASE_URL" not in os.environ,
+    reason="Set DATABASE_URL to a migrated disposable PostgreSQL database",
+)
 @pytest.mark.parametrize("made_up", ["0", "", "\x00", 0])
 @pytest.mark.parametrize(
     ("name", "key"),
