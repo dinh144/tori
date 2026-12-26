@@ -34,6 +34,8 @@ test("a person is invited, works, and is signed out by a lock", async ({ page, b
   await shot(person, "accept");
   await person.getByRole("button", { name: "Nhận lời mời" }).click();
   await expect(person.getByRole("status")).toContainText("Đã tạo tài khoản nhân viên");
+  await expect(person.getByRole("status")).toBeFocused();
+  await expect(person).toHaveTitle("Nhận lời mời làm nhân viên | Tori");
   await person.getByRole("status").getByRole("link", { name: "Đăng nhập" }).click();
   await person.locator("input[type=email]").fill(email);
   await person.locator("input[type=password]").fill(password);

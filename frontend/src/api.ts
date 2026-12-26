@@ -1,4 +1,5 @@
 import type { BenchItem } from "./bench-data";
+import { ask } from "./early";
 export type Locale = "vi" | "en";
 export type Currency = "VND" | "USD";
 export type Display = { locale: Locale; currency: Currency };
@@ -25,6 +26,8 @@ export interface BikeCard {
   sizes: string[];
   /** The filter's plain colours, not the maker's names; missing from a server older than this page. */
   colours?: string[];
+  /** With a colour filter: the maker's names of the finishes it found; missing from a server older than this page. */
+  finishes?: string[];
   usd_rate: UsdRate | null;
   available: number;
   /** How well a search found it, 0 is best; null without a search. */
@@ -91,7 +94,7 @@ export type GearDetail = BikeDetail & { kind: GearKind | "bike" };
 
 async function request<T>(path: string, locale: Locale, signal: AbortSignal, filters?: Record<string, string>): Promise<T> {
   const query = new URLSearchParams({ ...filters, locale });
-  const response = await fetch(`/api${path}?${query}`, {
+  const response = await ask(`/api${path}?${query}`, {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
     signal,
@@ -100,20 +103,22 @@ async function request<T>(path: string, locale: Locale, signal: AbortSignal, fil
   return response.json() as Promise<T>;
 }
 
-async function allCards<Card>(path: string, locale: Locale, signal: AbortSignal, filters?: Record<string, string>) {
-  const cards: Card[] = [];
+/** Every card. `first` gets the first page when more follow, so a page can show it at once. */
+async function allCards<Card>(path: string, locale: Locale, signal: AbortSignal, filters?: Record<string, string>, first?: (cards: Card[]) => void) {
+  const cards = await request<Card[]>(path, locale, signal, { ...filters, limit: "100" });
+  if (cards.length < 100) return cards;
+  first?.([...cards]);
   let page: Card[];
+  // The server adds up the stock of the whole shop for each page, so the rest comes in few, large ones.
   do {
-    const params = { ...filters, limit: "100", offset: String(cards.length) };
-    if (cards.length === 0) delete (params as Record<string, string>).offset;
-    page = await request<Card[]>(path, locale, signal, params);
+    page = await request<Card[]>(path, locale, signal, { ...filters, limit: "500", offset: String(cards.length) });
     cards.push(...page);
-  } while (page.length === 100);
+  } while (page.length === 500);
   return cards;
 }
 
-export const getBikes = (locale: Locale, signal: AbortSignal, filters?: Record<string, string>) =>
-  allCards<ProductCard>("/bikes", locale, signal, filters);
+export const getBikes = (locale: Locale, signal: AbortSignal, filters?: Record<string, string>, first?: (cards: ProductCard[]) => void) =>
+  allCards("/bikes", locale, signal, filters, first);
 
 export const getBench = (bike: string, locale: Locale, signal: AbortSignal) =>
   request<BenchItem[]>("/bench/" + encodeURIComponent(bike), locale, signal);
@@ -124,12 +129,12 @@ export const getBikeCategories = (locale: Locale, signal: AbortSignal) =>
 export const getBike = (slug: string, locale: Locale, signal: AbortSignal) =>
   request<BikeDetail>(`/bikes/${encodeURIComponent(slug)}`, locale, signal);
 
-export const getGear = (kind: GearKind, locale: Locale, signal: AbortSignal, filters: Record<string, string>) =>
-  allCards<GearCard>("/products", locale, signal, { ...filters, kind });
+export const getGear = (kind: GearKind, locale: Locale, signal: AbortSignal, filters: Record<string, string>, first?: (cards: GearCard[]) => void) =>
+  allCards("/products", locale, signal, { ...filters, kind }, first);
 
 /** Every product of every kind, page by page. */
-export async function getProducts(locale: Locale, signal: AbortSignal, filters?: Record<string, string>) {
-  return allCards<ProductCard>("/products", locale, signal, filters);
+export async function getProducts(locale: Locale, signal: AbortSignal, filters?: Record<string, string>, first?: (cards: ProductCard[]) => void) {
+  return allCards("/products", locale, signal, filters, first);
 }
 
 export const getGearDetail = (slug: string, locale: Locale, signal: AbortSignal) =>
@@ -174,7 +179,7 @@ export class ShopApiError extends Error {
 }
 
 export async function shopRequest<T>(path: string, method = "GET", body?: unknown, headers?: Record<string, string>): Promise<T> {
-  const response = await fetch(`/api${path}`, {
+  const response = await ask(`/api${path}`, {
     method,
     credentials: "same-origin",
     headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },

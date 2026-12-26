@@ -1,6 +1,7 @@
 import os
 import re
 from base64 import b64encode
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from html import escape
@@ -8,7 +9,7 @@ from textwrap import shorten
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, JsonValue
 from sqlalchemy import (
     ColumnElement,
@@ -85,6 +86,8 @@ class BikeCard(BaseModel):
     sizes: list[str]
     # The filter's plain colours, not the maker's names.
     colours: list[Colour]
+    # With a colour filter: the maker's names of the finishes it found.
+    finishes: list[str]
     usd_rate: RateView | None
     available: int
     # How well a search found it, 0 is best; None without a search.
@@ -276,7 +279,8 @@ stock_by_variant = (
 availability = stock_by_variant.subquery()
 quantity = func.coalesce(availability.c.quantity, 0)
 size_option = Variant.options["size"].astext
-finish_option = func.lower(Variant.options["finish"].astext)
+finish_name = Variant.options["finish"].astext
+finish_option = func.lower(finish_name)
 visible_variants = Variant.archived.is_(False)
 variant_media_id = (
     select(ProductMedia.id)
@@ -401,6 +405,10 @@ def search_matches(words: list[str]) -> Subquery:
     )
 
 
+def all_categories() -> None:
+    """Keeps `categories` out of the query string: only code of the shop narrows by it."""
+
+
 def list_catalogue(
     db: Database,
     locale: Language = "vi",
@@ -410,13 +418,14 @@ def list_catalogue(
     min_price_vnd: Annotated[int | None, Query(ge=0, le=2**63 - 1)] = None,
     max_price_vnd: Annotated[int | None, Query(ge=0, le=2**63 - 1)] = None,
     in_stock: bool = False,
-    limit: Annotated[int, Query(ge=1, le=100)] = 24,
+    limit: Annotated[int, Query(ge=1, le=500)] = 24,
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     store: StoreCode | None = None,
     sort: CatalogueSort = "default",
     q: Annotated[str | None, Query(max_length=80)] = None,
     brand: Annotated[str | None, Query(max_length=180)] = None,
     colour: Colour | None = None,
+    categories: Annotated[Sequence[str] | None, Depends(all_categories)] = None,
 ) -> list[BikeCard]:
     if (
         min_price_vnd is not None
@@ -469,7 +478,7 @@ def list_catalogue(
             price,
             func.sum(on_shelf),
             func.array_agg(size_option.distinct()).filter(size_option != ""),
-            func.array_agg(finish_option.distinct()).filter(finish_option != ""),
+            func.array_agg(finish_name.distinct()).filter(finish_name != ""),
             brand_name,
             rank,
         )
@@ -517,6 +526,8 @@ def list_catalogue(
         query = query.where(Product.kind == kind)
     if category is not None:
         query = query.where(Product.category == category)
+    if categories is not None:
+        query = query.where(Product.category.in_(categories))
     if size is not None:
         query = query.where(size_option == size)
     if brand is not None:
@@ -552,6 +563,7 @@ def list_catalogue(
             price_converted=price_converted(provenance),
             sizes=list(sizes or []),
             colours=plain_colours(finishes or []),
+            finishes=list(finishes or []) if colour is not None else [],
             usd_rate=rate_view,
             available=stock,
         )
@@ -588,7 +600,7 @@ def list_bikes(
     min_price_vnd: Annotated[int | None, Query(ge=0, le=2**63 - 1)] = None,
     max_price_vnd: Annotated[int | None, Query(ge=0, le=2**63 - 1)] = None,
     in_stock: bool = False,
-    limit: Annotated[int, Query(ge=1, le=100)] = 24,
+    limit: Annotated[int, Query(ge=1, le=500)] = 24,
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     store: StoreCode | None = None,
     sort: CatalogueSort = "default",
@@ -825,6 +837,7 @@ def similar_products(
             price_converted=price_converted(product.provenance),
             sizes=list(sizes or []),
             colours=plain_colours(finishes or []),
+            finishes=[],
             usd_rate=rate_view,
             available=stock,
             search_rank=None,

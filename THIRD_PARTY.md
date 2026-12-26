@@ -75,8 +75,8 @@ MIT License, Copyright (c) 2021 Thang Le Quoc. The permission notice above appli
 
 ## Motion on the home page
 
-- GSAP 3.15.1 with ScrollTrigger, https://gsap.com. Standard "no charge" license, text in
-  `frontend/public/licenses/gsap.txt`.
+- GSAP 3.15.1 with ScrollTrigger, https://gsap.com. Standard "no charge" license,
+  https://gsap.com/standard-license; `frontend/public/licenses/gsap.txt` holds that link, not the text.
 - Lenis 1.3.32, https://github.com/darkroomengineering/lenis. MIT license, text in
   `frontend/public/licenses/lenis.txt`.
 
@@ -94,6 +94,8 @@ free to use and change, no credit required; the people and brands in a clip do n
 
 npm packages pinned in `frontend/package.json`; no source is copied.
 
+- `three` 0.183.2, https://github.com/mrdoob/three.js. MIT, Copyright © 2010-2026 three.js authors, text in
+  `frontend/public/licenses/three-license.txt`.
 - `@react-three/fiber` 9.8.2, https://github.com/pmndrs/react-three-fiber. MIT, by Paul Henschel (`license` and `author`
   of its package.json; the package holds no licence file).
 - `@react-three/xr` 6.6.32, https://github.com/pmndrs/xr, with its core `@pmndrs/xr` 6.6.32. Its package.json points to the
@@ -109,7 +111,8 @@ The products, names and marks on them belong to the brands. Sides that no photo 
 `sahoo-le-saddle-bag` is scaled to the 240 mm length its dealer gives. `giant-path-mips`, `giant-transfer-long-sleeve-jersey` and
 both pairs of gloves have no published size: they are not in real metres and are not offered in AR.
 Their geometry is Draco-compressed (gltf-transform 4.5.1). `frontend/public/draco` holds the Draco decoder
-(https://github.com/google/draco, Apache-2.0) as shipped with three.js 0.183.2.
+(https://github.com/google/draco, Apache-2.0, text in `frontend/public/licenses/apache-2.0.txt`) as shipped, unchanged,
+with three.js 0.183.2.
 
 - Modelled in Blender for this project: `specialized-sirrus-x-2-0`, `giant-recon-hl-900`,
   `giant-illuminator-light-combo`, `bontrager-handlebar-water-bottle-cage-clamp`, `brompton-c-line-4-speed`,
@@ -141,10 +144,12 @@ in Manrope next to `cutouts/canyon-grizl-6.webp`, Canyon's product photo (see be
 
 ## Product photos
 
-The pictures in `frontend/public/cutouts` are the manufacturers' product photos with
-the background removed. The pictures in `frontend/public/photos` are resized copies of the
+The pictures in `frontend/public/cutouts` are the makers' and shops' product photos with
+the background removed. `drivetrain.webp`, beside the workshop on the home page, is a part of Giant's photo of the
+Defy Advanced 2 in Spruce. The pictures in `frontend/public/photos` are resized copies of the
 makers' and shops' product photos; `backend/data/catalogue-real.json` records where each came
-from (`source_url`). All of them belong to the brands and are not covered by the licenses above.
+from (`source_url`): Ride Plus, Giant Vietnam, TL Vietnam, Brompton, Canyon, Giant, Liv, Shimano, Specialized and
+Topeak. All of them belong to the brands and are not covered by the licenses above.
 
 ## Single parts borrowed from component registries
 
@@ -206,7 +211,7 @@ The map runs without any outside service. `frontend/map/build.sh` makes its file
 
 | Part | Version | Origin | License |
 | --- | --- | --- | --- |
-| MapLibre GL JS | 6.23.1 | https://github.com/maplibre/maplibre-gl-js | BSD-3-Clause |
+| MapLibre GL JS | 6.23.1 | https://github.com/maplibre/maplibre-gl-js | BSD-3-Clause, text in `frontend/public/licenses/maplibre.txt` |
 | pmtiles | 4.5.0 | https://github.com/protomaps/PMTiles | BSD-3-Clause |
 | Map tiles, `frontend/public/map` | Protomaps basemap build 2026-12-22 | https://build.protomaps.com | ODbL 1.0, © OpenStreetMap contributors |
 | Ward centres and streets | Geofabrik extract of Vietnam, 2026-12 | https://download.geofabrik.de/asia/vietnam.html | ODbL 1.0, © OpenStreetMap contributors |
@@ -219,3 +224,96 @@ Tools used only to make the files: go-pmtiles 1.31.2 (BSD-3-Clause), tippecanoe 
 
 - Google, `frontend/public/google-g.svg`: multicolor "G" mark per Google Identity branding guidelines, https://developers.google.com/identity/branding-guidelines
 - Facebook, `frontend/public/facebook-f.svg`: official 2023 Facebook icon fetched 2026-12-24 from Wikimedia Commons, https://commons.wikimedia.org/wiki/File:2023_Facebook_icon.svg
+
+## Fonts
+
+- Manrope, on the website from `@fontsource-variable/manrope` 5.3.2 and in the Android app. SIL Open Font License 1.1,
+  Copyright 2019 The Manrope Project Authors (https://github.com/googlefonts/manrope).
+- Be Vietnam Pro, on the website from `@fontsource/be-vietnam-pro` 5.3.1 and in the Android app. SIL Open Font License 1.1,
+  Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro).
+
+The license texts are in `frontend/public/licenses` and `mobile/licenses`.
+
+## Exchange rate
+
+Dollar prices use the daily rate of ExchangeRate-API, https://www.exchangerate-api.com. The website links to it
+beside such prices and the Android app names it.
+
+## Sources of the texts and figures
+
+- Journal articles, `backend/data/journal`: each one lists its sources at its end.
+- Warranty terms, `backend/data/warranties.json`: our own summary of each maker's page, with its address and the day it was read.
+- Product facts, prices and weights, `backend/data/catalogue-real.json` and `backend/data/weights.csv`: address and day beside each entry.
+- Size charts, `backend/tori/fit.py`: Giant's US sizing guides, read 15 December 2026.
+
+## Other libraries of the website
+
+The libraries not named above that `frontend/package.json` asks for, with the license and notice in each package.
+MIT, whose notice at the top of this file applies, unless another license is named.
+
+| Library | Version | Notice |
+| --- | --- | --- |
+| `@base-ui/react` | 1.10.0 | Copyright (c) 2019 Material-UI SAS |
+| `@shadcn/react` | 0.3.1 | Copyright (c) 2023 shadcn |
+| `@stripe/react-stripe-js` | 8.0.1 | Copyright (c) 2017 Stripe |
+| `@stripe/stripe-js` | 10.5.1 | Copyright (c) 2017 Stripe |
+| `class-variance-authority` | 0.7.1 | Apache-2.0, by Joe Bell |
+| `cmdk` | 1.1.1 | Copyright (c) 2022 Paco Coursey |
+| `cn` | 0.5.2 | Copyright (c) 2026 shadcn |
+| `date-fns` | 4.4.0 | Copyright (c) 2021 Sasha Koss and Lesha Koss |
+| `embla-carousel-react` | 8.6.0 | by David Jerleke; the package holds no license file |
+| `input-otp` | 1.5.0 | Copyright (c) 2024 Guilherme Rodz |
+| `lucide-react` | 1.94.0 | ISC, Copyright (c) 2026 Lucide Icons and Contributors; parts MIT, Copyright (c) 2013-present Cole Bemis |
+| `qrcode.react` | 4.2.0 | ISC, Copyright (c) 2015, Paul O’Shannessy; contains QR Code generator by Project Nayuki, MIT |
+| `react`, `react-dom` | 19.3.1 | Copyright (c) Meta Platforms, Inc. and affiliates |
+| `react-day-picker` | 10.0.3 | Copyright (c) 2014-2026 Giampaolo Bellavite and contributors |
+| `react-resizable-panels` | 4.27.3 | Copyright (c) 2018 Brian Vaughn |
+| `react-router` | 8.5.5 | Copyright (c) React Training LLC 2015-2019, Remix Software Inc. 2020-2021, Shopify Inc. 2022-2023 |
+| `recharts` | 3.11.3 | Copyright (c) 2015-present recharts |
+| `shiki` | 4.7.0 | Copyright (c) 2021 Pine Wu, Copyright (c) 2023 Anthony Fu |
+| `tailwindcss` | 4.3.5 | Copyright (c) Tailwind Labs, Inc. |
+| `tw-animate-css` | 1.5.0 | Copyright (c) 2025 Wombosvideo |
+
+Used only to build and test: Vite, Vitest, `@vitejs/plugin-react`, `@tailwindcss/vite`, PostCSS, fast-check,
+`@fast-check/vitest` and the `@types` packages (MIT); Playwright, TypeScript and `gltf-validator` (Apache-2.0);
+`@axe-core/playwright` (MPL-2.0).
+
+## Libraries of the server
+
+Python packages pinned in `backend/pyproject.toml`; no source is copied. License and author as each package states them.
+
+| Library | Version | License | Author |
+| --- | --- | --- | --- |
+| Alembic | 1.20.1 | MIT | Mike Bayer |
+| anthropic | 2.24.0 | Apache-2.0 | Anthropic |
+| FastAPI | 0.168.4 | MIT | Sebastián Ramírez |
+| HTTPX | 0.29.0 | BSD-3-Clause | Tom Christie |
+| idna | 3.22 | BSD-3-Clause | Kim Davies |
+| psycopg | 3.3.10 | LGPL-3.0-only | Daniele Varrazzo |
+| PyJWT | 2.15.1 | MIT | Jose Padilla |
+| pwdlib | 0.4.2 | MIT | pwdlib |
+| SQLAlchemy | 2.1.10 | MIT | Mike Bayer |
+| stripe | 17.2.0 | MIT | Stripe |
+| Uvicorn | 0.58.0 | BSD-3-Clause | Tom Christie |
+
+Used only to test: mypy, pytest with its plugins, Ruff and Schemathesis (MIT), diff-cover (Apache-2.0), Hypothesis (MPL-2.0).
+
+## Libraries of the Android app
+
+From `mobile/gradle/libs.versions.toml`; no source is copied except Gradle's own start scripts and wrapper in `mobile`
+(Apache-2.0). License as the published package states it.
+
+| Library | Version | License | Author |
+| --- | --- | --- | --- |
+| SceneView (`arsceneview`) | 4.82.1 | Apache-2.0 | Thomas Gorisse |
+| Retrofit | 3.0.0 | Apache-2.0 | Square, Inc. |
+| OkHttp, with MockWebServer for tests | 5.5.1 | Apache-2.0 | Square, Inc. |
+| Coil | 3.7.0 | Apache-2.0 | Coil Contributors |
+| Kotlin | 2.5.0 | Apache-2.0 | Kotlin Team, JetBrains |
+| kotlinx.serialization | 1.13.0 | Apache-2.0 | JetBrains Team |
+| kotlinx.coroutines, for tests | 1.11.0 | Apache-2.0 | JetBrains Team |
+| JUnit, for tests | 4.13.2 | EPL-1.0 | David Saff and others |
+| Robolectric, for tests | 4.18.1 | MIT | Brett Chabot and others |
+| Roborazzi, for tests | 1.83.0 | Apache-2.0 | takahirom |
+
+The app also uses Google's AndroidX and Jetpack Compose libraries and ARCore (`com.google.ar:core` 1.58.0).

@@ -324,14 +324,12 @@ def users(
         if term := q.strip():
             # An account has no name of its own; its orders hold the customer's.
             name = folded(Order.snapshot["contact"]["name"].astext)
-            named = select(Order.id).where(name.contains(fold(term), autoescape=True))
+            named = name.contains(fold(term), autoescape=True)
             query = query.where(
                 or_(
                     User.email.icontains(term, autoescape=True),
-                    named.where(Order.principal == User.id).exists(),
-                    named.join(OrderClaim)
-                    .where(OrderClaim.user_id == User.id)
-                    .exists(),
+                    User.id.in_(select(Order.principal).where(named)),
+                    User.id.in_(select(OrderClaim.user_id).join(Order).where(named)),
                 )
             )
         return [user_view(row) for row in db.scalars(query)]

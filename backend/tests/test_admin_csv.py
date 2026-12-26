@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import hashlib
 import io
@@ -16,7 +17,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_checkout import audit_mark, headers, origin, pay_request, staff_login
 
-from tori.admin_csv import fingerprint, limit_bytes, limit_rows, literal, safe_cell
+from tori.admin_csv import (
+    csv_response,
+    fingerprint,
+    limit_bytes,
+    limit_rows,
+    literal,
+    safe_cell,
+)
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
@@ -454,3 +462,15 @@ def test_two_imports_of_one_file_change_the_stock_once(
             )
         ).all()
         assert moves == [6, 6]
+
+
+def test_an_export_keeps_every_row_in_few_pieces() -> None:
+    async def pieces() -> list[str]:
+        answer = csv_response("stock", ("n", "name"), ((n, "=x") for n in range(2500)))
+        return [str(piece) async for piece in answer.body_iterator]
+
+    sent = asyncio.run(pieces())
+    # The header, then up to a thousand rows at a time.
+    assert len(sent) == 4
+    rows = list(csv.reader(io.StringIO("".join(sent).removeprefix("\ufeff"))))
+    assert rows == [["n", "name"], *([str(n), "'=x"] for n in range(2500))]

@@ -13,10 +13,12 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+import test_checkout
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
+from test_abuse_limits import at, open_days
 from test_after_sale import credit_order, credit_purchase, quoted_credit, refuse
 from test_cash import (
     cash_headers,
@@ -54,6 +56,7 @@ from tori.models import (
     Appointment,
     CaptureDecision,
     ExchangeRate,
+    Inventory,
     Order,
     OrderLine,
     OrderUnit,
@@ -67,11 +70,18 @@ from tori.models import (
     Variant,
     WorkshopDay,
 )
-from tori.orders import close_without_capture, decide_capture, expire_due
+from tori.orders import (
+    close_without_capture,
+    decide_capture,
+    expire_due,
+    expire_order,
+    locked_order,
+)
 from tori.rates import database_time, local_time
 from tori.revenue import money
 from tori.warranty import purchased
 
+pytestmark = test_checkout.pytestmark
 price = 120_158_574
 deposit = 12_016_000
 rest = price - deposit
@@ -237,6 +247,60 @@ def test_quote_splits_only_above_the_limit_and_only_for_pickup(
     status, refused = quote(pickup_store_id=store, pickup_slot_id=late_id)
     assert status == 409
     assert refused["detail"]["code"] == "deposit_slot_too_late"  # type: ignore[index]
+
+
+def test_a_deposit_needs_the_goods_at_the_store_and_no_workshop_visit(
+    shop: tuple[TestClient, str, int],
+) -> None:
+    client, sku, store = shop
+    pay_request(
+        client, sku, 1, pickup_store_id=store, pickup_slot_id=pickup_slot(store)
+    )
+
+    def deposit_of() -> object:
+        cart = client.get("/api/cart").json()
+        answer = client.post(
+            "/api/quotes/preview",
+            headers=headers,
+            json={
+                "checkout_id": cart["checkout_id"],
+                "revision": cart["revision"],
+                "locale": "vi",
+                "pickup_store_id": store,
+            },
+        ).json()
+        return answer.get("deposit_minor") or answer["detail"]["code"]
+
+    def stock_here(quantity: int) -> None:
+        with Session(database_engine()) as db, db.begin():
+            here = select(Variant.id).where(Variant.sku == sku)
+            db.execute(
+                update(Inventory)
+                .where(Inventory.variant_id.in_(here), Inventory.store_id == store)
+                .values(on_hand=quantity)
+            )
+
+    assert deposit_of() == deposit
+    stock_here(0)
+    # The other store would send it, and then it is too dear for one charge.
+    assert deposit_of() == "charge_above_maximum"
+    stock_here(1)
+    assert deposit_of() == deposit
+    (day,) = open_days(store, 1)
+    cart = client.get("/api/cart").json()
+    added = client.post(
+        "/api/cart/services",
+        headers=headers,
+        json={
+            "checkout_id": cart["checkout_id"],
+            "revision": cart["revision"],
+            "service": "quick-check",
+            "store_id": store,
+            "starts_at": at(day, 0),
+        },
+    )
+    assert added.status_code == 201, added.text
+    assert deposit_of() == "charge_above_maximum"
 
 
 @pytest.fixture
@@ -1104,6 +1168,66 @@ def test_racing_guests_share_the_three_deposit_orders_of_one_phone(
         for answer in answers
         if answer.status_code == 409
     ] == ["deposit_phone_limit"]
+
+
+def test_an_order_whose_payment_is_being_checked_still_counts(
+    shop: tuple[TestClient, str, int],
+) -> None:
+    _, sku, store = shop
+    phone = f"09{uuid4().int % 10**8:08d}"
+    answers = []
+    for number, item in enumerate([sku, *twins(sku, store, 3)]):
+        with TestClient(app, base_url=origin, client=(f"{number}-{sku}", 1)) as guest:
+            body = {**bike_request(guest, item, store), "phone": phone}
+            answer = guest.post("/api/orders", headers=cash_headers("check"), json=body)
+        answers.append(answer)
+        if number < 3:
+            assert answer.status_code == 201, answer.text
+            with Session(database_engine()) as db, db.begin():
+                # The time to pay is over, but the provider has not answered yet.
+                order = db.get_one(Order, UUID(answer.json()["order_id"]))
+                order.state = "checking"
+    assert answers[-1].json()["detail"]["code"] == "deposit_phone_limit"
+
+
+def test_a_paid_deposit_holds_the_bike_until_its_deadline(
+    shop: tuple[TestClient, str, int],
+) -> None:
+    client, sku, store = shop
+    order_id = order_bike(client, sku, store)
+    assert capture(order_id) == "sale"
+
+    def expire() -> bool:
+        with Session(database_engine()) as db, db.begin():
+            return expire_order(db, order_id)
+
+    # The sweep chose it, but a new look under the lock decides.
+    assert not expire()
+    assert state(order_id) == ("kept", "deposit_paid") and refunds(order_id) == []
+    make_overdue(order_id)
+    assert expire()
+    assert state(order_id) == ("closed", "void")
+
+
+def test_a_refund_from_two_payments_names_the_delivery_fee_once(
+    shop: tuple[TestClient, str, int], desk: TestClient
+) -> None:
+    client, sku, store = shop
+    order_id = order_bike(client, sku, store)
+    capture(order_id)
+    assert collect(desk, order_id) == 200
+    with Session(database_engine()) as db:
+        order = locked_order(db, order_id)
+        assert order is not None
+        card = capture_for_refund(db, order)
+        reserve_refund(db, order, card, "fee", [], delivery_fee=deposit + 1)
+        parts = db.execute(
+            select(Refund.amount_minor, Refund.includes_delivery_fee)
+            .where(Refund.order_id == order_id)
+            .order_by(Refund.amount_minor.desc())
+        ).all()
+        assert [tuple(row) for row in parts] == [(deposit, True), (1, False)]
+        db.rollback()
 
 
 def test_racing_guests_of_one_phone_share_the_two_units_of_an_item(

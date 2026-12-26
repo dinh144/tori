@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
 
 import { getBike, getBikeCategories, getBikes } from "./api";
-import type { Currency, Locale } from "./api";
+import type { ProductCard, Currency, Locale } from "./api";
 import { finishPhotos } from "./media";
 import { pathTitle, tabTitle, usePageTitle } from "./page-title";
 import { ProductList } from "./product-list";
@@ -100,15 +100,15 @@ const bikeGroups = [
 
 function Catalogue({ locale, currency }: Display) {
   const vi = locale === "vi";
-  const load = useCallback((group: string | undefined, filters: Record<string, string>, signal: AbortSignal) =>
-    getBikes(locale, signal, { ...(group ? { category: group } : {}), ...filters }), [locale]);
+  const load = useCallback((group: string | undefined, filters: Record<string, string>, signal: AbortSignal, first?: (cards: ProductCard[]) => void) =>
+    getBikes(locale, signal, { ...(group ? { category: group } : {}), ...filters }, first), [locale]);
   const categories = useResource(useCallback((signal) => getBikeCategories(locale, signal), [locale]));
   const names = categories.status === "ready" ? categories.data : [];
   const groups = [
     ...bikeGroups.map(([key, cutout, nameVi, nameEn]) => ({ key, cutout, name: names.find(({ code }) => code === key)?.name ?? (vi ? nameVi : nameEn) })),
     ...names.filter(({ code }) => !bikeGroups.some(([key]) => key === code)).map(({ code, name }) => ({ key: code, cutout: "", name })),
   ];
-  return <ProductList title={vi ? "Khám phá xe đạp." : "Shop bikes."} groupBy="category" load={load} locale={locale} currency={currency}
+  return <ProductList title={vi ? "Khám phá xe đạp." : "Shop bikes."} groupBy="category" filterRows={3} load={load} locale={locale} currency={currency}
     groups={groups}
     stockLabel={vi ? "Còn hàng" : "In stock"} count={(items) => vi ? `${items} xe` : `${items} ${items === 1 ? "bike" : "bikes"}`} stock={messages[locale].stock} show={vi ? "Xem xe" : "Show bikes"}
     path={({ slug }) => `/bikes/${encodeURIComponent(slug)}`} tag={({ category, category_name }) => category_name ?? category} transitionName={transitionName}

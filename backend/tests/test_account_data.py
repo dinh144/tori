@@ -20,6 +20,7 @@ from tori.db import database_engine
 from tori.main import app
 from tori.models import (
     AssistantTurn,
+    Brand,
     Checkout,
     FrameSerial,
     Identity,
@@ -454,6 +455,31 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
         "$argon2",
     ):
         assert foreign not in text
+
+
+@accessory
+def test_export_names_the_brand_of_a_frame_not_its_code(shop: Shop) -> None:
+    person = customer_life(shop)
+    serial = warranty_life(shop, person)
+    code = f"b-{uuid4().hex}"
+    with Session(database_engine()) as db, db.begin():
+        db.add(Brand(code=code, name=f"Maker {code}"))
+        # A product that staff added has only a code, and the serial is kept under it.
+        old = db.scalars(select(FrameSerial).filter_by(serial=serial)).one()
+        old.holds = False
+        db.flush()
+        db.add(
+            FrameSerial(
+                unit_id=old.unit_id,
+                brand=code,
+                serial=serial,
+                actor_id=old.actor_id,
+                store_id=old.store_id,
+            )
+        )
+    data = person.client.post(export_url).json()
+    [frame] = [frame for order in data["orders"] for frame in order["frame_serials"]]
+    assert (frame["brand"], frame["serial"]) == (f"Maker {code}", serial)
 
 
 @accessory

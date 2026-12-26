@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { validateBytes } from "gltf-validator";
 import { Box3, Matrix4, Quaternion, Vector3 } from "three";
-import { test } from "vitest";
-import { modelPath, models, sideInView } from "./live-model.ts";
+import { test, vi } from "vitest";
+import { askedModel, askForModel, modelPath, models, sideInView, unlessQuiet } from "./live-model.ts";
 
 test("every model in the map is a valid glTF binary file under 2.5 MB and 60,000 triangles", async () => {
   for (const name of Object.keys(models)) {
@@ -70,4 +70,52 @@ test("a turn is told by the side in view, in both languages", () => {
   assert.deepEqual(names(false), ["front", "right", "back", "left", "back"].map((side) => `View from the ${side}`));
   assert.equal(sideInView(PI, .3, true, true), "Nhìn từ bên trái, từ trên xuống");
   assert.equal(sideInView(0, 2.5, true, false), "Nhìn từ phía trước, từ dưới lên");
+});
+
+test("a slow load goes on while bytes arrive, and fails after half a minute without any", async () => {
+  vi.useFakeTimers();
+  try {
+    let bytes, state = "loading";
+    unlessQuiet((heard) => { bytes = heard; return new Promise(() => {}); }).catch(() => { state = "failed"; });
+    for (let part = 0; part < 5; part++) { await vi.advanceTimersByTimeAsync(29_000); bytes(); }
+    assert.equal(state, "loading");
+    await vi.advanceTimersByTimeAsync(30_000);
+    assert.equal(state, "failed");
+    assert.equal(await unlessQuiet(async () => "model"), "model");
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(vi.getTimerCount(), 0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a model asked for early tells of its bytes, is handed over once, and stops with the page", async () => {
+  let send;
+  const signals = [];
+  vi.stubGlobal("fetch", async (_, { signal }) => {
+    signals.push(signal);
+    return new Response(new ReadableStream({ start(body) { send = body; signal.addEventListener("abort", () => body.error(signal.reason)); } }));
+  });
+  try {
+    const heard = vi.fn();
+    askForModel("/one.glb");
+    const file = askedModel("/one.glb", heard, new AbortController().signal);
+    for (const part of ["gl", "TF"]) {
+      await vi.waitFor(() => assert.ok(send));
+      send.enqueue(new TextEncoder().encode(part));
+    }
+    await vi.waitFor(() => assert.equal(heard.mock.calls.length, 2));
+    send.close();
+    assert.equal(new TextDecoder().decode(await file), "glTF");
+    assert.equal(await askedModel("/one.glb", heard, new AbortController().signal), undefined);
+
+    const page = new AbortController();
+    askForModel("/two.glb");
+    const left = askedModel("/two.glb", heard, page.signal);
+    page.abort();
+    assert.equal(await left, undefined);
+    assert.ok(signals[1].aborted);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

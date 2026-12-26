@@ -492,6 +492,9 @@ const options = (item: { size?: string | null; finish?: string | null }, locale:
 
 type RideBike = { variant_id: number; sku: string; product: string; name_en: string; name_vi: string; size: string | null; finish: string | null; store_id: number };
 
+/** The most rows the API sends when no bike is named (after_sale.most_rides). */
+const mostRides = 500;
+
 export function TestRide({ locale }: { locale: Locale }) {
   const text = language(locale);
   const [params] = useSearchParams();
@@ -525,6 +528,7 @@ export function TestRide({ locale }: { locale: Locale }) {
           {here.map((item) => <NativeSelectOption key={item.variant_id} value={item.variant_id}>{[item[`name_${locale}`], options(item, locale)].filter(Boolean).join(" · ")}</NativeSelectOption>)}
         </NativeSelect></label>
       </div>
+      {!product && bikes.length >= mostRides && <p>{text("This list shows only the first bikes. For another one, open its page and choose Test ride.", "Danh sách này chỉ gồm các xe đầu tiên. Muốn thử xe khác, hãy mở trang của xe đó rồi chọn Đặt lịch thử xe.")} <Link to="/bikes">{text("See all bikes", "Xem tất cả xe")}</Link></p>}
       {bike && <SlotPicker key={chosen} locale={locale} service="test-ride" stores={[]} storeId={chosen} askContact busy={busy} onPick={async (store_id, starts_at, service_revision, contact) => {
         setBusy(true);
         try { await book({ store_id, starts_at, service_revision, variant_id: bike.variant_id, contact }); } finally { setBusy(false); }

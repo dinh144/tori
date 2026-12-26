@@ -256,6 +256,41 @@ test.describe("manual WebGL opening", () => {
   }
 });
 
+test("a bench model that never arrives ends in a message beside the drawing", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install();
+  await page.route("**/bench/city.glb", () => {});
+  const asked = page.waitForRequest("**/bench/city.glb");
+  await page.goto("/bench");
+  await page.getByRole("button", { name: "Mở 3D" }).click();
+  await asked;
+  await expect(page.getByText("Đang mở 3D…")).toBeVisible();
+  await page.clock.fastForward(31_000);
+  await expect(page.getByText("3D không khả dụng.")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Hình minh họa xe đạp" })).toBeVisible();
+});
+
+test("the bench gives its 3D memory back when the visitor leaves", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    const contexts: WebGL2RenderingContext[] = Object.assign(window, { contexts: [] }).contexts;
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+      const context = Reflect.apply(getContext, this, [type, ...args]);
+      if (type === "webgl2" && context) contexts.push(context);
+      return context;
+    } as typeof getContext;
+  });
+  const live = () => page.evaluate(() => (Reflect.get(window, "contexts") as WebGL2RenderingContext[]).filter((context) => !context.isContextLost()).length);
+  await page.goto("/bench");
+  await page.getByRole("button", { name: "Mở 3D" }).click();
+  await expect(page.getByRole("button", { name: "Xoay xe 30°" })).toBeVisible({ timeout: 12_000 });
+  expect(await live()).toBeGreaterThan(0);
+  await page.locator(".bench-workshop").getByRole("link", { name: "Tìm cỡ xe" }).click();
+  await expect(page.getByLabel("Mẫu tham khảo")).toBeVisible();
+  await expect.poll(live).toBe(0);
+});
+
 test("unlocks the mount buttons when the opening misses its next frame", async ({ page, isMobile }) => {
   test.skip(isMobile, "Phones start on the still without the opening animation");
   test.setTimeout(60_000);
