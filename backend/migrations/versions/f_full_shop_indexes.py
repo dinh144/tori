@@ -3,7 +3,7 @@
 from alembic import op
 
 revision = "f_full_shop_indexes"
-down_revision = "f_repair_payments"
+down_revision = "f_stock_alerts"
 branch_labels = None
 depends_on = None
 
