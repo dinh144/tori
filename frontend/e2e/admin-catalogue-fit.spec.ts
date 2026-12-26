@@ -177,6 +177,7 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
   await expect(trekCard).toHaveCount(0);
 
   // Switch to Tags tab
+  await expect(page.getByText("Nhãn chỉ dùng trong trang quản lý, khách không thấy.")).toBeVisible();
   await page.getByRole("tab", { name: "Nhãn sản phẩm" }).click();
   const popularCard = page.locator('[data-tag-card="pho-bien"]');
   await popularCard.getByRole("button", { name: "Xóa" }).click();

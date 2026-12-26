@@ -408,8 +408,8 @@ export function AdminBrandsTags({ locale }: { locale: Locale }) {
       <h1>{vi ? "Thương hiệu & nhãn" : "Brands & tags"}</h1>
       <p>
         {vi
-          ? "Ngừng dùng sẽ ẩn thương hiệu hoặc nhãn khỏi bộ lọc cửa hàng và giữ nguyên dữ liệu sản phẩm cũ. Mục đang được sản phẩm dùng sẽ không thể xóa."
-          : "Retiring hides a brand or tag from storefront filters while keeping existing product assignments. Items in use cannot be deleted."}
+          ? "Ngừng dùng một thương hiệu sẽ ẩn tên thương hiệu đó trên trang sản phẩm và trong bộ lọc của cửa hàng. Nhãn chỉ dùng trong trang quản lý, khách không thấy. Thương hiệu hoặc nhãn đã ngừng dùng vẫn giữ trên sản phẩm cũ nhưng không gắn thêm được cho sản phẩm khác. Mục đang được sản phẩm dùng sẽ không thể xóa."
+          : "Retiring a brand hides its name on product pages and in the shop's filters. Tags are for the staff pages only; customers do not see them. A retired brand or tag stays on the products that have it but cannot be added to others. Items in use cannot be deleted."}
       </p>
 
       <div className="catalog-tabs" role="tablist" aria-label={vi ? "Phân loại quản trị" : "Catalogue classification"}>
