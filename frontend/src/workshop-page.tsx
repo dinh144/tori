@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { Display, Locale, UsdRate } from "./api";
-import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
 import { Textarea } from "./components/ui/textarea";
 import { suggestService, unsafeToRide } from "./fault-words";
@@ -36,10 +35,11 @@ function FaultField({ locale, services, selected, onChoose, words, onWords, warn
     <label className="w-full">{text("What is wrong with the bike?", "Xe bị gì?")}<Textarea rows={2} maxLength={500} autoComplete="off" value={words} onChange={(event) => onWords(event.target.value)} onBlur={onLeave} aria-describedby="fault-safety fault-privacy" /></label>
     <p id="fault-safety">{text("If the brakes, steering, wheels, fork or frame feel wrong, or you are not sure, do not ride the bike. Bring it in or call the store.", "Nếu thấy phanh, tay lái, bánh xe, phuộc hoặc khung có gì không ổn, hoặc bạn không chắc, đừng đạp xe. Hãy mang xe đến xưởng hoặc gọi cho cửa hàng.")}</p>
     <p id="fault-privacy">{text("We do not keep these words and staff do not see them, so tell the store when you arrive.", "Tori không lưu nội dung này và nhân viên không thấy, nên hãy kể lại với cửa hàng khi bạn đến.")}</p>
-    {warned && <Alert id="fault-warning" variant="destructive">
-      <AlertTitle className="text-base font-bold">{text("Do not ride it. Bring it in.", "Đừng đạp xe này. Hãy mang xe đến xưởng.")}</AlertTitle>
-      <AlertDescription className="text-base">{text("A fault in the brakes, steering, wheels, fork or frame can make you fall.", "Lỗi ở phanh, tay lái, bánh xe, phuộc hoặc khung có thể khiến bạn ngã.")}</AlertDescription>
-    </Alert>}
+    {/* Not the Alert component: its classes would go into the styles that every page loads. */}
+    {warned && <div id="fault-warning" role="alert" className="grid w-full gap-0.5 rounded-lg border px-2.5 py-2 text-left text-destructive">
+      <strong>{text("Do not ride it. Bring it in.", "Đừng đạp xe này. Hãy mang xe đến xưởng.")}</strong>
+      <p>{text("A fault in the brakes, steering, wheels, fork or frame can make you fall.", "Lỗi ở phanh, tay lái, bánh xe, phuộc hoặc khung có thể khiến bạn ngã.")}</p>
+    </div>}
     <div role="status">{suggested && <p>{text("Suggested service:", "Dịch vụ gợi ý:")} <strong>{suggested[`name_${locale}`]}</strong>. {text("You can choose another one below.", "Bạn có thể chọn dịch vụ khác bên dưới.")}</p>}
       {answered && !answered.code && <p>{text("The assistant has no other suggestion.", "Trợ lý không có gợi ý khác.")}</p>}</div>
     <div className="workshop-actions">
