@@ -92,7 +92,7 @@ test("the receipt fills an 80 mm roll without the browser's own header and margi
   await page.route("**/api/admin/orders/*/receipt", (route) => route.fulfill({ json: {
     order_id: "0190a1b2-0000-7000-8000-000000000000", store_name_vi: "Tori Quận 1", store_name_en: "Tori District 1", sold_at: "2026-12-25T03:00:00Z",
     total_minor: 1_290_000, received_minor: 1_300_000, change_minor: 10_000, discount_minor: 0, discount_codes: [],
-    lines: [{ name: "Cảm biến guồng chân Wahoo RPM", sku, options: {}, quantity: 1, unit_minor: 1_290_000 }],
+    lines: [{ name: "Cảm biến guồng chân Wahoo RPM", sku, options: {}, quantity: 1, unit_minor: 1_290_000, total_minor: 1_290_000 }],
   } }));
   await page.goto("/admin/orders/0190a1b2-0000-7000-8000-000000000000/receipt");
   await expect(page.getByRole("heading", { name: "Phiếu bán hàng" })).toBeVisible();

@@ -3,7 +3,14 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    AliasPath,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+)
 from sqlalchemy import (
     ColumnElement,
     String,
@@ -333,6 +340,8 @@ class RepairWork(BaseModel):
     kind: Literal["part", "labour"]
     description: str
     amount_vnd: int
+    # The scope of labour holds no part.
+    quantity: int = Field(1, validation_alias=AliasPath("part", "quantity"))
 
 
 class OrderRepair(BaseModel):

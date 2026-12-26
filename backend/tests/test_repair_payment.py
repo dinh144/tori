@@ -24,6 +24,7 @@ from tori.models import (
     AccountDeletion,
     Assessment,
     Booking,
+    Inventory,
     Order,
     OrderHistory,
     RepairPayment,
@@ -126,6 +127,31 @@ def test_the_payment_is_counted_once_and_moves_no_stock(done: Bench) -> None:
     assert {r["id"]: r["payment"] for r in rows}[done.booking] == "paid"
     counted = close_till(done.staff, done.store, shift, 500_000 + total)
     assert counted["difference_vnd"] == 0
+
+
+@pytest.mark.parametrize(("amount", "unit"), [(50_000, 25_000), (50_001, None)])
+def test_the_receipt_counts_the_parts(
+    bench: Bench, amount: int, unit: int | None
+) -> None:
+    close_all()
+    open_till(bench.staff, bench.store)
+    part = {**bench.part, "quantity": 2}
+    with Session(database_engine()) as db, db.begin():
+        key = (bench.store, part["variant_id"], part["lot"])
+        db.get_one(Inventory, key).on_hand = 2
+    line = {**fitted(part, bench.pin), "amount_vnd": amount}
+    assert bench.accept(labour(60), line) == (200, "")
+    bench.began(timedelta(hours=2))
+    assert bench.report(60, used_parts=[part], finished=True) == (200, "")
+    order = pay(bench).json()["order_id"]
+    slip = bench.staff.get(f"/api/admin/orders/{order}/receipt").json()
+    assert [
+        (row["quantity"], row["unit_minor"], row["total_minor"])
+        for row in slip["lines"]
+    ] == [(1, 150_000, 150_000), (2, unit, amount)]
+    shown = bench.staff.get(f"/api/admin/orders/{order}").json()
+    assert [row["quantity"] for row in shown["repair"]["lines"]] == [1, 2]
+    close_all()
 
 
 def pay_twice(done: Bench) -> str:

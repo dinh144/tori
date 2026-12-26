@@ -9,7 +9,7 @@ import "./counter.css";
 type Receipt = {
   order_id: string; store_name_vi: string; store_name_en: string; sold_at: string; total_minor: number; received_minor: number; change_minor: number;
   repair_visit: string | null; discount_minor: number; discount_codes: string[];
-  lines: { name: string; sku: string; options: Record<string, string>; quantity: number; unit_minor: number }[];
+  lines: { name: string; sku: string; options: Record<string, string>; quantity: number; unit_minor: number | null; total_minor: number }[];
 };
 
 /** The slip of a counter sale. The browser prints it on paper or as a PDF, as often as it is needed. */
@@ -33,7 +33,7 @@ export function CounterReceipt({ locale }: { locale: Locale }) {
       <p>{vi ? "Mã đơn hàng" : "Order ID"}<br /><span className="wrap-anywhere">{data.order_id}</span></p>
       <ul>{data.lines.map((line, index) => <li key={index}>
         <strong>{line.name}</strong><small>{[line.sku, optionText(line.options, locale)].filter(Boolean).join(" · ")}</small>
-        <span>{line.quantity} × {money(line.unit_minor)}</span><span>{money(line.quantity * line.unit_minor)}</span>
+        <span>{line.unit_minor === null ? `×${line.quantity}` : `${line.quantity} × ${money(line.unit_minor)}`}</span><span>{money(line.total_minor)}</span>
       </li>)}</ul>
       <dl>
         {!!data.discount_minor && <><dt>{vi ? "Giảm giá" : "Discount"} {data.discount_codes.join(", ")}</dt><dd>−{money(data.discount_minor)}</dd></>}

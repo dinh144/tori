@@ -772,7 +772,9 @@ class ReceiptLine(BaseModel):
     sku: str
     options: dict[str, str]
     quantity: int
-    unit_minor: int
+    # None when a repair quoted one sum for several parts that does not divide.
+    unit_minor: int | None
+    total_minor: int
 
 
 class Receipt(CounterSold):
@@ -826,6 +828,7 @@ def receipt(
                     options=lines[item.sku].options,
                     quantity=item.quantity,
                     unit_minor=item.unit_minor,
+                    total_minor=item.quantity * item.unit_minor,
                 )
                 for item in offer.allocations
             ]
@@ -834,8 +837,11 @@ def receipt(
                     name=line.description,
                     sku="",
                     options={},
-                    quantity=1,
-                    unit_minor=line.amount_vnd,
+                    quantity=line.quantity,
+                    unit_minor=None
+                    if line.amount_vnd % line.quantity
+                    else line.amount_vnd // line.quantity,
+                    total_minor=line.amount_vnd,
                 )
                 for line in (repair.lines if repair else [])
             ],
