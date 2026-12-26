@@ -1626,6 +1626,17 @@ class RepairLine(Base):
     scope: Mapped[dict[str, Any]] = mapped_column(JSONB)
 
 
+class RepairPayment(Base):
+    """The one order that paid for a finished repair; the primary key allows no second one."""
+
+    __tablename__ = "repair_payments"
+
+    assessment_id: Mapped[UUID] = mapped_column(
+        ForeignKey("assessments.booking_id"), primary_key=True
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), unique=True)
+
+
 class RepairStockMovement(Base):
     __tablename__ = "repair_stock_movements"
     __table_args__ = (

@@ -870,6 +870,12 @@ def change_booking(
         ):
             words = ""  # Nothing would remove them later.
         entitlement = 0
+        paid_repair = (
+            action == "correct"
+            and order is not None
+            and booking.name == "Repair"
+            and booking.state == "completed"
+        )
         if action in ("accept-loose", "record-fit-remedy"):
             if order is None or notice is None or not unresolved:
                 raise conflict("fit_withdrawal_resolution_unavailable")
@@ -997,9 +1003,14 @@ def change_booking(
         elif action == "correct":
             if not data.reason or not data.reason.strip():
                 raise HTTPException(422, detail={"code": "booking_reason_required"})
-            if booking.state != "no_show":
+            if paid_repair:
+                # The work was done and its parts are used: only the money goes back.
+                if db.scalar(select(Refund.id).where(Refund.booking_id == booking.id)):
+                    raise conflict("booking_correction_unavailable")
+            elif booking.state != "no_show":
                 raise conflict("booking_correction_unavailable")
-            booking.state = "corrected"
+            else:
+                booking.state = "corrected"
             entitlement = booking.net_minor
 
         reserved = (
@@ -1022,16 +1033,20 @@ def change_booking(
                 service_amount=refund_minor,
                 booking_id=booking.id,
             )
-        if action != "accept-loose":
+        if action != "accept-loose" and not paid_repair:
             booking.reason = words or None
         booking.revision += 1
         if order is not None:
             record(
                 db,
                 order,
-                f"booking:{booking.id}:{action}:{booking.revision}",
+                # "cash:" lets account deletion remove the reason.
+                f"cash:correct:{booking.id}"
+                if paid_repair
+                else f"booking:{booking.id}:{action}:{booking.revision}",
                 actor.id if actor else order.principal,
                 now,
+                details={"reason": data.reason or ""} if paid_repair else None,
             )
         else:
             assessment = db.get(Assessment, booking.id)

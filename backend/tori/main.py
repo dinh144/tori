@@ -58,6 +58,7 @@ from tori.product_photos import router as photo_router
 from tori.public_stock import router as public_stock_router
 from tori.rates import refresh_daily
 from tori.repair import router as repair_router
+from tori.repair_payment import router as repair_payment_router
 from tori.return_photos import drop_left_photos
 from tori.return_photos import router as return_photos_router
 from tori.revenue import router as revenue_router
@@ -147,6 +148,7 @@ app.include_router(counter_router, prefix="/api")
 app.include_router(held_refunds_router, prefix="/api")
 app.include_router(delivery_trips_router, prefix="/api")
 app.include_router(repair_router, prefix="/api")
+app.include_router(repair_payment_router, prefix="/api")
 app.include_router(booking_router, prefix="/api")
 app.include_router(staff_desk_router, prefix="/api")
 app.include_router(staff_operations_router, prefix="/api")

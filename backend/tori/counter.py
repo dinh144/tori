@@ -64,6 +64,8 @@ from tori.models import (
     Product,
     ProductTranslation,
     Quote,
+    RepairLine,
+    RepairPayment,
     Store,
     TillShift,
     User,
@@ -565,6 +567,96 @@ def sold_view(order: Order, received: int) -> CounterSold:
     )
 
 
+def desk_order(
+    db: Database,
+    actor: User,
+    shift: TillShift,
+    buyer: UUID,
+    request: tuple[str, str],
+    priced: tuple[QuoteRequest, CartView, CheckoutOffer],
+    contact: dict[str, str],
+    received: int,
+) -> Order:
+    """An order paid in cash and collected at once; it moves no stock."""
+    terms, cart, offer = priced
+    checkout_id, now = cart.checkout_id, cart.server_time
+    customer = db.get(User, buyer)
+    if customer is None and db.get(GuestSession, buyer) is None:
+        # Nobody holds this token: the buyer reaches the order by email or not at all.
+        db.add(
+            GuestSession(
+                id=buyer,
+                token_hash=token_hash(secrets.token_urlsafe(32)),
+                expires_at=now,
+            )
+        )
+        db.flush()
+    owner = {"user_id": buyer} if customer else {"guest_id": buyer}
+    db.add(Checkout(id=checkout_id, **owner, is_current=False))
+    db.flush()
+    saved = Quote(checkout_id=checkout_id, cart_revision=1, expires_at=now, snapshot={})
+    db.add(saved)
+    db.flush()
+    saved.snapshot = {
+        "principal": str(buyer),
+        "request": terms.model_dump(mode="json"),
+        "cart": cart.model_dump(mode="json"),
+        "quote": QuoteView(
+            **offer.model_dump(), quote_id=saved.id, expires_at=now
+        ).model_dump(mode="json"),
+        "stock_lots": [item.lot_quantities() for item in offer.allocations],
+        "fit_pairs": {},
+        "slot_window": None,
+    }
+    variant_ids = {item.variant_id for item in cart.lines}
+    order = Order(
+        checkout_id=checkout_id,
+        quote_id=saved.id,
+        principal=buyer,
+        request_key=request[0],
+        request_digest=request[1],
+        state="kept",
+        deadline=now,
+        currency=offer.currency,
+        total_minor=offer.total_minor,
+        snapshot={
+            **saved.snapshot,
+            "reserved_at": now.isoformat(),
+            **({"contact": contact} if contact else {}),
+            "warranties": {
+                sku: [row.model_dump(mode="json") for row in rows]
+                for sku, rows in variant_terms(db, variant_ids).items()
+            },
+        },
+    )
+    db.add(order)
+    db.flush()
+    payment = Payment(
+        order_id=order.id,
+        currency=offer.currency,
+        expected_minor=offer.total_minor,
+        method="cash_pickup",
+        state="cash_due",
+    )
+    db.add(payment)
+    db.add(Appointment(order_id=order.id, slot_id=shift.slot_id, state="collected"))
+    snapshot_fulfilment(db, order, cart, offer, terms.locale)
+    confirm_cash(db, order, payment, offer.total_minor)
+    record(
+        db,
+        order,
+        "collect",
+        actor.id,
+        now,
+        details={
+            "store_id": shift.store_id,
+            "amount_minor": offer.total_minor,
+            "received_minor": received,
+        },
+    )
+    return order
+
+
 @router.post("/counter/{store_id}/sales", status_code=201, dependencies=mutation)
 def sell(
     store_id: StoreId,
@@ -601,69 +693,17 @@ def sell(
             raise conflict("counter_price_changed", total_minor=offer.total_minor)
         if data.received_minor < offer.total_minor:
             raise conflict("cash_short", total_minor=offer.total_minor)
-        now = cart.server_time
-        # Nobody holds this token: the buyer reaches the order by email or not at all.
-        db.add(
-            GuestSession(
-                id=buyer,
-                token_hash=token_hash(secrets.token_urlsafe(32)),
-                expires_at=now,
-            )
-        )
-        db.flush()
-        db.add(Checkout(id=checkout_id, guest_id=buyer, is_current=False))
-        db.flush()
-        saved = Quote(
-            checkout_id=checkout_id, cart_revision=1, expires_at=now, snapshot={}
-        )
-        db.add(saved)
-        db.flush()
-        saved.snapshot = {
-            "principal": str(buyer),
-            "request": terms.model_dump(mode="json"),
-            "cart": cart.model_dump(mode="json"),
-            "quote": QuoteView(
-                **offer.model_dump(), quote_id=saved.id, expires_at=now
-            ).model_dump(mode="json"),
-            "stock_lots": [item.lot_quantities() for item in offer.allocations],
-            "fit_pairs": {},
-            "slot_window": None,
-        }
         contact = data.model_dump(include={"name", "email", "phone"})
-        contact = {field: value for field, value in contact.items() if value}
-        variant_ids = {item.variant_id for item in cart.lines}
-        order = Order(
-            checkout_id=checkout_id,
-            quote_id=saved.id,
-            principal=buyer,
-            request_key=key,
-            request_digest=digest.hexdigest(),
-            state="kept",
-            deadline=now,
-            currency=offer.currency,
-            total_minor=offer.total_minor,
-            snapshot={
-                **saved.snapshot,
-                "reserved_at": now.isoformat(),
-                **({"contact": contact} if contact else {}),
-                "warranties": {
-                    sku: [row.model_dump(mode="json") for row in rows]
-                    for sku, rows in variant_terms(db, variant_ids).items()
-                },
-            },
+        order = desk_order(
+            db,
+            actor,
+            shift,
+            buyer,
+            (key, digest.hexdigest()),
+            (terms, cart, offer),
+            {field: value for field, value in contact.items() if value},
+            data.received_minor,
         )
-        db.add(order)
-        db.flush()
-        payment = Payment(
-            order_id=order.id,
-            currency=offer.currency,
-            expected_minor=offer.total_minor,
-            method="cash_pickup",
-            state="cash_due",
-        )
-        db.add(payment)
-        db.add(Appointment(order_id=order.id, slot_id=shift.slot_id, state="collected"))
-        snapshot_fulfilment(db, order, cart, offer, data.locale)
         counts: Counter[tuple[int, int, str]] = Counter()
         for part in offer.allocations:
             assert part.variant_id is not None
@@ -671,19 +711,6 @@ def sell(
                 counts[part.store_id, part.variant_id, lot] += quantity
         for stock_key, quantity in sorted(counts.items()):
             move(db, order, inventory[stock_key], "consume", -quantity, 0)
-        confirm_cash(db, order, payment, offer.total_minor)
-        record(
-            db,
-            order,
-            "collect",
-            actor.id,
-            now,
-            details={
-                "store_id": store_id,
-                "amount_minor": offer.total_minor,
-                "received_minor": data.received_minor,
-            },
-        )
         if data.email:
             queue_confirmation(db, order)
         audit_change(
@@ -731,6 +758,36 @@ class Receipt(CounterSold):
     discount_codes: list[str]
 
 
+def repair_lines(db: Database, order_id: UUID) -> list[ReceiptLine]:
+    """Labour and parts of the repair this order paid: the newest quote, never changed again."""
+    newest = (
+        select(func.max(RepairLine.version))
+        .where(RepairLine.assessment_id == RepairPayment.assessment_id)
+        .correlate(RepairPayment)
+        .scalar_subquery()
+    )
+    scopes: list[dict[str, Any]] = list(
+        db.scalars(
+            select(RepairLine.scope)
+            .join(
+                RepairPayment, RepairPayment.assessment_id == RepairLine.assessment_id
+            )
+            .where(RepairPayment.order_id == order_id, RepairLine.version == newest)
+            .order_by(RepairLine.ordinal)
+        )
+    )
+    return [
+        ReceiptLine(
+            name=scope["description"],
+            sku="",
+            options={},
+            quantity=1,
+            unit_minor=scope["amount_vnd"],
+        )
+        for scope in scopes
+    ]
+
+
 @router.get("/orders/{order_id}/receipt")
 def receipt(
     order_id: UUID, request: Request, response: Response, db: Database
@@ -771,7 +828,8 @@ def receipt(
                     unit_minor=item.unit_minor,
                 )
                 for item in offer.allocations
-            ],
+            ]
+            or repair_lines(db, order.id),
             discount_minor=offer.discount_minor,
             discount_codes=[row.code for row in offer.discounts],
         )

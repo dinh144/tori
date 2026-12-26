@@ -32,6 +32,7 @@ AuditAction = Literal[
     "cash.pickup",
     "cash.refund",
     "counter.sale",
+    "repair.payment",
     "csv.import",
     "category.create",
     "category.rename",
