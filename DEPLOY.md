@@ -352,6 +352,8 @@ Nếu bản trước chưa có thu tiền sửa xe, lệnh quay lại vẫn ch�
 - Xe sửa xong trong lúc đó sẽ hiện "Chưa thu" khi đưa bản mới lên lại. Hãy hỏi cửa hàng khách đã trả chưa trước khi thu, để không thu hai lần.
 - Nếu xác nhận xóa tài khoản, bản đó xóa luôn dấu "đã sửa xong", nên sau này lần sửa đó không còn hiện là đã thu. Hãy đợi đưa bản mới lên lại rồi mới xác nhận.
 
+Nếu bản trước chưa có tên và số điện thoại trên tài khoản (migration `f_customer_profile`), lệnh dừng và báo `Not rolled back` khi có khách đã lưu một trong hai mục đó: khi xóa tài khoản, bản đó để lại tên và số điện thoại, và tệp tải dữ liệu của bản đó thiếu hai mục này. Không quay lại bản đó nữa, hãy sửa lỗi rồi đưa bản mới lên bằng `./deploy.sh`.
+
 Khi quay lại bản cũ hơn nữa, `./rollback.sh` vẫn dừng với `Not rolled back` nếu đã có ưu đãi điểm, hoặc còn đơn chuyển khoản đang chờ, khoản hoàn chuyển khoản chưa trả hay tiền chuyển khoản chưa rõ của đơn nào (xem ở trên). Đừng dùng `alembic downgrade` để quay lại: lệnh đó từ chối khi đã có ưu đãi điểm, quyết định giá, chuyển khoản, ca bán hàng hoặc mã vạch.
 
 ## 8. Khôi phục dữ liệu

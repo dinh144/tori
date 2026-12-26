@@ -12,12 +12,13 @@ import test_handover_guards
 import test_repair_guards
 import test_rewards
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 from test_abuse_limits import visitor
 from test_account_data import customer_life
 from test_account_deletion import confirm, requested
 from test_after_sale import guest_visit
+from test_bank_transfer_attacks import guard
 from test_cash import sign_in
 from test_checkout import origin, staff_login
 from test_handover_guards import Desk
@@ -257,3 +258,35 @@ def test_only_finished_repair_visits_are_history(bench: Bench) -> None:
             with Session(database_engine()) as db, db.begin():
                 db.get_one(Booking, UUID(bench.booking)).state = state
             assert repairs(owner) == [], state
+
+
+def test_a_rollback_stops_while_an_account_has_a_name_or_phone(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    """The older release would leave them behind when it deletes the account."""
+    question = text(guard("f_customer_profile"))
+    with member() as client:
+        email = client.get("/api/me").json()["email"]
+
+        def stops() -> bool:
+            with Session(database_engine()) as db:
+                # Other tests leave accounts behind: only this one counts.
+                db.execute(
+                    text(
+                        "CREATE TEMP TABLE users ON COMMIT DROP AS"
+                        " SELECT * FROM public.users WHERE email = :email"
+                    ),
+                    {"email": email},
+                )
+                return bool(db.scalar(question))
+
+        assert not stops()
+        for mine in (
+            {"display_name": "Lan", "phone": None},
+            {"display_name": None, "phone": "0901234567"},
+        ):
+            assert client.put(url, json=mine).status_code == 200
+            assert stops()
+        cleared = {"display_name": None, "phone": None}
+        assert client.put(url, json=cleared).status_code == 200
+        assert not stops()

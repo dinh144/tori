@@ -103,7 +103,8 @@ if [[ $1 == --rollback ]]; then
     # before point offers would take the points of an offer for those of the order and
     # take part of them back, and its audit page fails on an offer. One from before bank
     # transfers refuses the report of the money, never closes such an order and cannot
-    # close its refund.
+    # close its refund. One from before the name and phone on the account would leave
+    # both behind when it deletes the account.
     guards=(
         f_return_exchange 'size exchanges' \
         "SELECT EXISTS (SELECT FROM return_claims WHERE exchange_lot IS NOT NULL OR status = 'exchanged')"
@@ -119,6 +120,8 @@ if [[ $1 == --rollback ]]; then
         "SELECT EXISTS (SELECT FROM point_offers)"
         f_bank_transfer 'open bank transfer orders, refunds or unknown transfers' \
         "SELECT EXISTS (SELECT FROM payments JOIN orders ON orders.id = payments.order_id WHERE method = 'bank_transfer' AND orders.state IN ('pending', 'checking')) OR EXISTS (SELECT FROM refunds WHERE settlement_key LIKE 'bank:%' AND status <> 'succeeded') OR EXISTS (SELECT FROM bank_transfers WHERE outcome = 'unmatched')"
+        f_customer_profile 'saved names or phone numbers of customers' \
+        "SELECT EXISTS (SELECT FROM users WHERE display_name IS NOT NULL OR phone IS NOT NULL)"
     )
     for (( i = 0; i < ${#guards[@]}; i += 3 )); do
         marker=backend/migrations/versions/${guards[i]}.py
