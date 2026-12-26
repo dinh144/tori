@@ -48,6 +48,7 @@ const actions: Record<string, [string, string]> = {
   "cash.delivery": ["Thu tiền khi giao hàng", "Cash on delivery"],
   "cash.refund": ["Hoàn tiền mặt", "Cash refund"],
   "counter.sale": ["Bán tại quầy", "Counter sale"],
+  "repair.payment": ["Thu tiền sửa xe", "Repair payment"],
   "till.open": ["Mở ca bán hàng", "Open a shift"],
   "till.close": ["Đóng ca bán hàng", "Close a shift"],
   "variant.barcode": ["Gắn mã vạch", "Link a bar code"],

@@ -29,7 +29,7 @@ export function CounterReceipt({ locale }: { locale: Locale }) {
       <p><strong>Tori</strong> · {vi ? data.store_name_vi : data.store_name_en}<br />
         <time dateTime={data.sold_at}>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(data.sold_at))}</time></p>
       <p>{vi ? "Mã đơn hàng" : "Order ID"}<br /><span className="wrap-anywhere">{data.order_id}</span></p>
-      <ul>{data.lines.map((line) => <li key={line.sku}>
+      <ul>{data.lines.map((line, index) => <li key={index}>
         <strong>{line.name}</strong><small>{[line.sku, optionText(line.options, locale)].filter(Boolean).join(" · ")}</small>
         <span>{line.quantity} × {money(line.unit_minor)}</span><span>{money(line.quantity * line.unit_minor)}</span>
       </li>)}</ul>
