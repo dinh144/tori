@@ -582,10 +582,25 @@ def handover(order_id: UUID, request: Request, db: SessionDep) -> list[dict[str,
 @router.get("/me/bikes")
 def bikes(request: Request, db: SessionDep) -> list[dict[str, Any]]:
     return [
-        bike
+        bike | {"visits": bike_visits(db, bike)}
         for order in db.scalars(owned_orders(customer(request, db).id))
         for bike in cards(db, order, True)
     ]
+
+
+def bike_visits(db: Session, bike: dict[str, Any]) -> list[Any]:
+    """Visits that name the bike itself or a part recorded on it."""
+    from tori.repair import service_visits  # its imports lead back to this module
+
+    units = {bike["bike_unit_id"], *(event["unit_id"] for event in bike["events"])}
+    return service_visits(
+        db,
+        Booking.id.in_(
+            select(BookingUnit.booking_id).where(BookingUnit.unit_id.in_(units))
+        )
+        # The free first-year service names its bike here.
+        | (Booking.policy["visit"]["unit_id"].astext == str(bike["bike_unit_id"])),
+    )
 
 
 def owned_bike(

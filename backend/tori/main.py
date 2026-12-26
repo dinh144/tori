@@ -53,6 +53,7 @@ from tori.payments import router as payments_router
 from tori.pricing_api import router as pricing_router
 from tori.product_photos import router as photo_router
 from tori.product_video import router as product_video_router
+from tori.profile import router as profile_router
 from tori.public_stock import router as public_stock_router
 from tori.rates import refresh_daily
 from tori.repair import router as repair_router
@@ -117,6 +118,7 @@ app.include_router(account_security_router, prefix="/api")
 app.include_router(account_export_router, prefix="/api")
 app.include_router(account_deletion_router, prefix="/api")
 app.include_router(address_book_router, prefix="/api")
+app.include_router(profile_router, prefix="/api")
 app.include_router(order_access_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(admin_catalogue_fit_router, prefix="/api")

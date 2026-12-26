@@ -8,6 +8,7 @@ import { Viewer } from "./media";
 import { request, useAdminData } from "./staff-request";
 import { Loading, Nothing, WaitButton } from "./states";
 import { optionText } from "./variant-choices";
+import { day } from "./warranty";
 import "./handover.css";
 
 type Fit = "fits" | "fits_by_specification" | "unknown" | "does_not_fit";
@@ -28,13 +29,27 @@ export const actions = {
   replacement: { vi: "Thay thế", en: "Replacement" },
 };
 
+type Visit = { id: string; starts_at: string; store_vi: string; store_en: string; name_vi: string; name_en: string; accepted_quote_vnd: number | null };
+
 type Card = {
   bike_unit_id: string; order_id: string; name: string; sku: string; size: string; finish: string;
   lot: string; serial?: string | null; revision: number | null; ordinal: number; received_at: string; active: boolean; media: BikeMedia | null;
   events: { id: number; kind: keyof typeof actions; position: string | null; sku: string; service?: string; lot: string; recorded_at: string }[];
   returns: { status: string; requested_at: string; unit_id: string }[];
   notices: { reason: string; withdrawn_at: string }[];
+  // Only in the customer's own list.
+  visits?: Visit[];
 };
+
+/** A repair says what was agreed, never what was paid: the shop does not record that money. */
+function Visits({ visits, labelledBy, locale }: { visits: Visit[]; labelledBy: string; locale: Locale }) {
+  const vi = locale === "vi";
+  return <ul className="account-orders" aria-labelledby={labelledBy}>{visits.map((visit) => <li key={visit.id}>
+    <small>{day(visit.starts_at, locale)}</small><br />
+    <Link to={"/workshop/bookings/" + visit.id}>{visit[`name_${locale}`]}</Link> · {visit[`store_${locale}`]}
+    {visit.accepted_quote_vnd !== null && ` · ${vi ? "Báo giá đã đồng ý" : "Accepted quote"}: ${formatPrice(visit.accepted_quote_vnd, locale, "VND")}`}
+  </li>)}</ul>;
+}
 
 function AddItem({ bike, locale, sku }: { bike: string; locale: Locale; sku?: string }) {
   const { invalidate } = useCart();
@@ -104,7 +119,8 @@ export function Bikes({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const { orderId } = useParams();
   const { data, error, status } = useAdminData<Card[]>(orderId ? "/orders/" + encodeURIComponent(orderId) + "/handover" : "/me/bikes");
-  const date = (value: string) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
+  const { data: repairs, error: repairsFailed } = useAdminData<Visit[]>(!orderId && data ? "/me/repairs" : null);
+  const date = (value: string) => day(value, locale);
   const states: Record<string, string> = { requested: "Đã yêu cầu", approved: "Đã duyệt", received: "Đã nhận lại", completed: "Hoàn tất", rejected: "Đã từ chối", withdrawn: "Đã rút", exchanged: "Đã đổi" };
   return <section className="bike-book">
     <Link to="/account">← {vi ? "Tài khoản" : "Account"}</Link>
@@ -130,12 +146,23 @@ export function Bikes({ locale }: { locale: Locale }) {
             <strong>{actions[e.kind][locale]}</strong> · {[e.service ?? e.sku, e.position, e.lot !== "unverified" && e.lot].filter(Boolean).join(" · ")}</p>)}
           {card.returns.map((r, i) => <p key={i}>{date(r.requested_at)} · {vi ? "Trả hàng" : "Return"} · {vi ? states[r.status] : r.status}</p>)}
           {card.notices.map((n, i) => <p key={i}>{date(n.withdrawn_at)} · {vi ? "Thu hồi xác nhận độ vừa" : "Fit withdrawn"} · {n.reason}</p>)}
+          {card.visits && <>
+            <h3 id={"visits-" + card.bike_unit_id}>{vi ? "Lịch sử bảo dưỡng" : "Service history"}</h3>
+            {card.visits.length ? <Visits visits={card.visits} labelledBy={"visits-" + card.bike_unit_id} locale={locale} />
+              : <p>{vi ? "Chưa ghi nhận lần bảo dưỡng nào cho xe này." : "No workshop visits recorded for this bike."}</p>}
+          </>}
           {active && <AddItem bike={card.bike_unit_id} locale={locale} />}
           <Link to={"/orders/" + card.order_id}>{vi ? "Bảo hành và yêu cầu bảo hành" : "Warranty and warranty requests"}</Link>
           {!orderId && <> · <Link to={"/orders/" + card.order_id + "/handover"}>{vi ? "Phiếu bàn giao" : "Handover Card"}</Link></>}
         </div>
       </article>;
     })}
+    {repairsFailed && <p role="alert">{vi ? "Không tải được các lần sửa xe. Hãy tải lại trang." : "Could not load your repair visits. Reload the page."}</p>}
+    {!!repairs?.length && <section aria-labelledby="repairs-title">
+      <h2 id="repairs-title">{vi ? "Các lần sửa xe" : "Repair visits"}</h2>
+      <p>{vi ? "Lịch sửa xe chưa ghi là xe nào, nên các lần này đứng riêng." : "A repair booking does not record which bike it was for, so these visits stand apart."}</p>
+      <Visits visits={repairs} labelledBy="repairs-title" locale={locale} />
+    </section>}
     <Link to="/account/claim">{vi ? "Thêm đơn hàng vào tài khoản" : "Claim a guest order"}</Link>
   </section>;
 }

@@ -444,6 +444,8 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
         "profile": {
             "email": user.email,
             "email_verified_at": user.email_verified_at,
+            "display_name": user.display_name,
+            "phone": user.phone,
             "created_at": user.created_at,
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
         },

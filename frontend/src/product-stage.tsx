@@ -10,6 +10,7 @@ import { bikeCutout, cutoutFile, cutouts, finishCutout } from "./cutouts";
 import type { BikeCutout, Cutout } from "./cutouts";
 import { useBox, useReducedMotion } from "./home";
 import { RateCredit } from "./rate-credit";
+import { ShareButton } from "./share-button";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, type Store } from "./use-stores";
 import { choiceName, chooseVariant, isRealSize, pairedVariant, sizeName, variantChoices } from "./variant-choices";
@@ -243,14 +244,15 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
         </> : <p role="status">{vi ? "Chưa có phiên bản để chọn." : "No options available."}</p>}
       </div>
       {variant?.purchasable && <div className="product-buy on-wheel"><AddToCart key={variant.sku} sku={variant.sku} locale={locale} loose={gear && !worn} /></div>}
-      {variant && <div className="product-deal on-wheel">
-        {variant.purchasable ? <ul className="promises">
+      <div className="product-deal on-wheel">
+        {variant && (variant.purchasable ? <ul className="promises">
           <li><b>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</b> {!nearby ? null : soon ? (vi ? `sớm nhất ${day(soon.slot!)}, ${soon.name}` : `from ${day(soon.slot!)}, ${soon.name}`) : (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet")}{" "}{stock}</li>
           {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> {nearby.lead === undefined ? (vi ? "chưa mở khu vực giao" : "no delivery area open yet") : vi ? `chuẩn bị từ ${nearby.lead} ngày, phí tính theo khu vực khi thanh toán` : `ready from ${nearby.lead} ${nearby.lead === 1 ? "day" : "days"}, the fee depends on your area at checkout`}</li>}
           {/* The terms stand here because /support asks for a sign-in; link the public policy page when it exists. */}
           <li><b>{vi ? "Đổi ý" : "Changed your mind"}</b> {vi ? "trả hàng trong 7 ngày sau ngày nhận, trừ món xưởng đã lắp theo yêu cầu" : "return it within 7 days of receipt, except items the workshop fitted for you"}</li>
-        </ul> : stock}
-      </div>}
+        </ul> : stock)}
+        <ShareButton name={product.name} locale={locale} />
+      </div>
     </div>
   </div>;
 }

@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import and_, func, select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.orm import aliased
 
 from tori.accents import fold, folded
@@ -36,9 +36,10 @@ from tori.models import (
     User,
     Variant,
 )
+from tori.order_access import customer
 from tori.orders import lock_inventory, lock_variants
 from tori.rates import Moment, database_time, local_time
-from tori.workshop import day_key, fits, lock_days, minutes
+from tori.workshop import day_key, fits, lock_days, minutes, service_names
 
 router = APIRouter()
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
@@ -192,6 +193,60 @@ def lines_for(db: Database, quote: RepairQuote) -> list[Scope]:
         )
     )
     return [Scope.model_validate(value) for value in values]
+
+
+class ServiceVisit(BaseModel):
+    """A finished workshop visit. Money for repairs is not recorded: no word on it."""
+
+    id: UUID
+    starts_at: datetime
+    store_en: str
+    store_vi: str
+    name_en: str
+    name_vi: str
+    accepted_quote_vnd: int | None
+
+
+def service_visits(db: Database, which: ColumnElement[bool]) -> list[ServiceVisit]:
+    found = []
+    for booking, store in db.execute(
+        select(Booking, Store)
+        .join(Store, Store.id == Booking.store_id)
+        .where(Booking.state == "completed", which)
+        .order_by(Booking.starts_at.desc(), Booking.id)
+    ):
+        accepted = next(
+            (quote for quote in history(db, booking) if quote.decision == "accepted"),
+            None,
+        )
+        found.append(
+            ServiceVisit(
+                id=booking.id,
+                starts_at=booking.starts_at,
+                store_en=store.name_en,
+                store_vi=store.name_vi,
+                **service_names(db, booking),
+                accepted_quote_vnd=sum(
+                    line.amount_vnd for line in lines_for(db, accepted)
+                )
+                if accepted
+                else None,
+            )
+        )
+    return found
+
+
+@router.get("/me/repairs")
+def my_repairs(request: Request, db: Database) -> list[ServiceVisit]:
+    """A repair is booked without naming a bike, so it stands beside the bikes."""
+    user = customer(request, db)
+    return service_visits(
+        db,
+        Booking.id.in_(
+            select(Assessment.booking_id).where(Assessment.principal == user.id)
+        )
+        & (Booking.service_code == "repair-assessment"),
+    )
 
 
 def quote_parts(lines: list[Scope]) -> Counter[PartKey]:

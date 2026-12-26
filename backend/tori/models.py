@@ -81,6 +81,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(Text)
     password_hash: Mapped[str | None] = mapped_column(Text)
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    display_name: Mapped[str | None] = mapped_column(Text)
+    phone: Mapped[str | None] = mapped_column(Text)
     role: Mapped[str] = mapped_column(Text, server_default="customer")
     active: Mapped[bool] = mapped_column(server_default=text("true"))
     store_id: Mapped[int | None] = mapped_column(ForeignKey("stores.id"))
