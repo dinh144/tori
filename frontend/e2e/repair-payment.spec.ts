@@ -53,6 +53,9 @@ test("staff take the cash of a finished repair once, an admin refunds it, and it
   await page.getByRole("radio", { name: "Đã kiểm tra" }).or(page.getByRole("tab", { name: "Đã kiểm tra" })).click();
   const row = page.getByRole("button", { name: `repair-${test.info().project.name}@example.test` });
   await expect(row).toContainText("Chưa thu");
+  // The words stay whole on a narrow screen.
+  expect(await row.getByText("Chưa thu", { exact: true }).evaluate((label) => label.getClientRects().length)).toBe(1);
+  expect((await row.getByText("Chưa thu", { exact: true }).boundingBox())!.height).toBeLessThan(30);
   await row.click();
   await expect(page.getByText("Chưa thu được tiền: cửa hàng chưa mở ca bán hàng.")).toBeVisible();
   await looks(page, "staff-no-shift");
