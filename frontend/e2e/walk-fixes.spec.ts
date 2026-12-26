@@ -242,10 +242,10 @@ for (const [locale, wrong, broken] of [
   await page.goto("/account/login");
   await page.locator("input[name=email]").fill("buyer@example.test");
   await page.locator("input[name=password]").fill("a wrong password");
-  await page.locator("form button[type=submit]").click();
+  await page.locator("main form button[type=submit]").click();
   await expect(page.getByRole("alert")).toHaveText(wrong);
   status = 429;
-  await page.locator("form button[type=submit]").click();
+  await page.locator("main form button[type=submit]").click();
   await expect(page.getByRole("alert")).toHaveText(broken);
 });
 
