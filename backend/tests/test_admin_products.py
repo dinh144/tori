@@ -135,6 +135,33 @@ def test_a_taken_address_code_or_option_is_refused(admin: TestClient) -> None:
     assert code(add(admin, slug, colour="Đỏ")) == "options_taken"
 
 
+@pytest.mark.parametrize("kind", ["accessory", "bike"])
+def test_versions_that_read_the_same_are_refused(admin: TestClient, kind: str) -> None:
+    slug = draft(admin, kind)
+    assert add(admin, slug, size="M/L", colour="Đen nhám").status_code == 201
+    for size, colour in (
+        ("M/L", "đen nhám"),
+        ("m / l", "Đen nhám"),
+        ("M/L", "Den Nham"),
+        ("M/L", "Đen  nhám"),
+        ("M/L", "Đennhám"),
+    ):
+        assert code(add(admin, slug, size=size, colour=colour)) == "options_taken"
+    # Another size, or the same words shared out otherwise, is another version.
+    assert add(admin, slug, size="L", colour="Đen nhám").status_code == 201
+    assert add(admin, slug, size="M/L Đen", colour="nhám").status_code == 201
+
+    rows = admin.get(f"/api/admin/products/{slug}/skus").json()["skus"]
+    first, other = (
+        next(row for row in rows if row["size"] == size) for size in ("M/L", "L")
+    )
+    clash = edit(admin, slug, other, size="m/l", colour="đen nhám")
+    assert code(clash) == "options_taken"
+    # A version may change its own spelling, and its price without a look at the rest.
+    assert edit(admin, slug, first, colour="Đen Nhám").status_code == 200
+    assert edit(admin, slug, other, price_vnd=210_000).status_code == 200
+
+
 def test_a_new_product_takes_its_brand_and_tags_from_the_lists(
     admin: TestClient,
 ) -> None:
@@ -167,7 +194,8 @@ def test_a_new_product_takes_its_brand_and_tags_from_the_lists(
         logged = db.scalar(
             select(AdminAuditEvent.changes)
             .join(Product, AdminAuditEvent.subject_id == cast(Product.id, Text))
-            .where(Product.slug == slug)
+            # A version can have the same number as the product.
+            .where(Product.slug == slug, AdminAuditEvent.action == "product.create")
         )
     assert logged and (logged["brand"], logged["tags"]) == ([brand], [tag])
 
