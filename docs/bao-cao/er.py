@@ -51,7 +51,6 @@ areas = {
         "part_hotspots": "Điểm gắn phụ tùng trên ảnh hoặc mô hình",
         "hardware_fit_evidence": "Bằng chứng hai biến thể lắp vừa nhau",
         "journal_posts": "Bài nhật ký song ngữ",
-        "product_views": "Số lượt xem trang sản phẩm theo ngày, có dấu dữ liệu mẫu",
         "launch_items": "Món cửa hàng cân nhắc nhập, để khách bỏ phiếu",
         "launch_votes": "Phiếu của khách, mỗi người một phiếu cho mỗi món",
     },
@@ -78,10 +77,6 @@ areas = {
         "reward_rules": "Các phiên bản luật điểm thưởng",
         "reward_accounts": "Ví điểm",
         "reward_entries": "Sổ điểm chỉ ghi thêm",
-        "point_offers": "Ưu đãi điểm cá nhân, có ngân sách điểm",
-        "point_claims": "Điểm của một ưu đãi đã dành cho một đơn",
-        "price_limits": "Giới hạn cho gợi ý giảm giá (một dòng)",
-        "price_decisions": "Gợi ý giảm giá đã nhận hoặc bỏ qua",
     },
     "don-hang": {
         "orders": "Đơn hàng và ảnh chụp điều khoản lúc đặt",
@@ -106,8 +101,6 @@ areas = {
         "refund_attempts": "Từng lần gửi lệnh hoàn tới Stripe",
         "event_inbox": "Sự kiện Stripe đã nhận, chờ xử lý",
         "outbox_jobs": "Việc gửi ra ngoài: phiên Stripe, thư",
-        "bank_transfers": "Tiền chuyển khoản SePay đã báo, không xóa",
-        "till_shifts": "Ca thu ngân tại quầy, có số đếm và chênh lệch",
     },
     "sau-ban": {
         "return_claims": "Yêu cầu trả hoặc đổi một chiếc hàng",
