@@ -30,6 +30,8 @@ zones: dict[str, tuple[str, Interface]] = {
     "brake-pads": ("brakes", "brake_pad"),
     "chain": ("drivetrain", "chain"),
 }
+# The categories that `placement` finds a place for.
+placeable = (*mounts, *zones, "cable")
 bsd_by_size = {
     "700": 622,
     "29": 622,

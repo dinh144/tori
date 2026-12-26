@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { getGear, getGearDetail } from "./api";
-import type { Display, GearDetail, GearKind } from "./api";
+import type { GearCard, Display, GearDetail, GearKind } from "./api";
 import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
 import { RecentlyViewed, SimilarProducts } from "./product-extras";
@@ -43,8 +43,10 @@ export const onWheel: Record<GearKind, string> = {
 export function GearCatalogue({ section, title, locale, currency }: Display & { section: keyof typeof sections; title: string }) {
   const text = copy[locale];
   const kinds: GearKind[] = sections[section];
-  const load = useCallback(async (group: string | undefined, filters: Record<string, string>, signal: AbortSignal) =>
-    (await Promise.all((sections[section] as GearKind[]).filter((kind) => !group || kind === group).map((kind) => getGear(kind, locale, signal, filters)))).flat(), [section, locale]);
+  const load = useCallback(async (group: string | undefined, filters: Record<string, string>, signal: AbortSignal, first?: (cards: GearCard[]) => void) =>
+    (await Promise.all((sections[section] as GearKind[]).filter((kind) => !group || kind === group).map((kind, index, { length }) =>
+      // Among several kinds only the first one's cards already stand where the whole list has them.
+      getGear(kind, locale, signal, filters, length === 1 || (!index && !filters.sort && !filters.q) ? first : undefined)))).flat(), [section, locale]);
   return <ProductList title={title} groupBy="kind" filterRows={section === "riding-gear" ? 3 : 2} load={load} locale={locale} currency={currency}
     groups={kinds.map((key) => ({ key, cutout: onWheel[key], name: names[key][locale] }))}
     stockLabel={text.filter} count={text.count} stock={text.stock} show={text.show}

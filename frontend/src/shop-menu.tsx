@@ -70,6 +70,8 @@ export function SearchBar({ locale }: { locale: Locale }) {
     const next = new URLSearchParams(lists.has(window.location.pathname) ? window.location.search : "");
     // A bike type means nothing among all products, and a size only within a kind.
     next.delete("category");
+    // Another list starts at its top again (src/product-list.tsx).
+    next.delete("shown");
     if (!next.has("kind")) next.delete("size");
     next.set("q", q);
     void navigate(`/search?${next}`);

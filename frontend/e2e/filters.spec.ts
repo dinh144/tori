@@ -146,3 +146,38 @@ test("the order review repeats the warning and takes the order", async ({ page }
   await expect(page.locator(".checkout-review button[type=submit]")).toBeVisible();
   await noOverflow(page);
 });
+
+test("a list of hundreds shows its first page at once and draws the rest on request", async ({ page }) => {
+  const card = { kind: "bike", category: "road", category_name: "Đường trường", brand: "Trek", demo: true, revision: 1, poster_path: null, from_price_vnd: 9_000_000, from_price_usd_minor: null, price_converted: false, sizes: ["M"], colours: ["black"], usd_rate: null, available: 3, search_rank: null };
+  const cards = Array.from({ length: 650 }, (_, index) => ({ ...card, slug: `bike-${index + 1}`, name: `Xe số ${index + 1}` }));
+  const asked: string[] = [];
+  let release = () => {};
+  const rest = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/api\/bikes\?/, async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get("offset") ?? 0);
+    if (!params.has("brand")) asked.push(`${offset}+${params.get("limit")}`);
+    if (offset) await rest;
+    await route.fulfill({ json: cards.slice(offset, offset + Number(params.get("limit"))) }).catch(() => {});
+  });
+  const tiles = page.locator(".shop-list a.shop-tile");
+  await page.goto("/bikes");
+  await expect(tiles).toHaveCount(100);
+  await expect(count(page)).toHaveText("Đang tải…");
+  release();
+  await expect(count(page)).toHaveText("650 xe");
+  await expect(tiles).toHaveCount(100);
+  expect(asked).toEqual(["0+100", "100+500", "600+500"]);
+  await page.getByRole("button", { name: "Xem thêm (còn 550)" }).click();
+  await expect(tiles).toHaveCount(200);
+  await expect(tiles.nth(100)).toBeFocused();
+  await expect(page).toHaveURL(/\/bikes\?shown=200$/);
+  // The way back from a product keeps what was opened; another list starts over.
+  await page.reload();
+  await expect(tiles).toHaveCount(200);
+  await page.goto("/bikes?shown=200&in_stock=true");
+  await expect(tiles).toHaveCount(200);
+  await page.getByRole("button", { name: "Bỏ lọc: Còn hàng" }).click();
+  await expect(page).toHaveURL(/\/bikes$/);
+  await expect(tiles).toHaveCount(100);
+});

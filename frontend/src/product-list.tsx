@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useOptimistic, useRef, useState } from "react";
+import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { formatPrice, priceText } from "./api";
@@ -31,6 +31,7 @@ const text = {
     sort: "Sắp xếp", defaultSort: "Mặc định", ascending: "Giá thấp đến cao", descending: "Giá cao đến thấp",
     noBikes: "Không có xe phù hợp.", filtering: "Đang lọc theo", noFilters: "Hiện không có xe trong danh mục.",
     brand: "Hãng", colour: "Màu", search: "Từ khóa", other: "Thử ít chữ hơn, tên hãng, loại hàng hoặc mã hàng (SKU).",
+    more: (left: number) => `Xem thêm (còn ${left})`,
   },
   en: {
     loading: "Loading…", error: "Could not load products. Stock is unconfirmed.", empty: "No matching products.", hint: "Pick a type on the wheel.",
@@ -39,6 +40,7 @@ const text = {
     sort: "Sort by", defaultSort: "Default", ascending: "Price: low to high", descending: "Price: high to low",
     noBikes: "No matching bikes.", filtering: "Current filters", noFilters: "There are currently no bikes in the catalogue.",
     brand: "Brand", colour: "Colour", search: "Keywords", other: "Try fewer words, a brand, a type of product or a SKU.",
+    more: (left: number) => `Show more (${left} left)`,
   },
 };
 
@@ -52,6 +54,9 @@ const colourNames: Record<string, Record<Locale, string>> = {
 /** The cut-out of a colour that the filter found, or the usual one when no photo shows it. */
 const cardPhoto = ({ slug, finishes }: ProductCard) => finishes?.map((finish) => finishCutout(slug, finish)).find(Boolean) ?? slug;
 
+// Drawing hundreds of tiles freezes a phone for seconds.
+const tilesAtOnce = 100;
+
 // The last question this page prepared itself. Kept for the next list, as the unsent question is.
 let written = "";
 
@@ -60,7 +65,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   title: string;
   /** The address parameter and card field that hold the group. */
   groupBy: "category" | "kind"; groups: ProductGroup[];
-  load: (group: string | undefined, filters: Record<string, string>, signal: AbortSignal) => Promise<Card[]>;
+  load: (group: string | undefined, filters: Record<string, string>, signal: AbortSignal, first?: (cards: Card[]) => void) => Promise<Card[]>;
   stockLabel: string; count: (items: number) => string; stock: (items: number) => string; show: string;
   path: (card: Card) => string; tag: (card: Card) => string; actions?: (card: Card) => ReactNode; transitionName?: (slug: string) => string;
   /** A size means something else on a glove than on a bike: offer sizes only within a group. */
@@ -115,7 +120,10 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       ...(q ? { q } : {}),
       ...(brand ? { brand } : {}),
       ...(colour ? { colour } : {}),
-    }, controller.signal))).then((lists) => {
+    }, controller.signal, each.length > 1 ? undefined : (cards) => {
+      // The space makes it another key that reads the same: these cards show while the page still loads.
+      if (!controller.signal.aborted) setResult({ key: `${key} `, items: cards });
+    }))).then((lists) => {
       if (controller.signal.aborted) return;
       const cards = new Map<string, Card>();
       for (const card of lists.flat()) {
@@ -157,7 +165,8 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   function set(changes: Record<string, string>) {
     // The router's own parameters are those of the last render: two quick choices would lose the first.
     const next = new URLSearchParams(window.location.search);
-    for (const [name, value] of Object.entries(changes)) {
+    // Another list starts at its top again.
+    for (const [name, value] of Object.entries({ shown: "", ...changes })) {
       if (value) next.set(name, value);
       else next.delete(name);
     }
@@ -171,7 +180,17 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   // The last answer stays on the page until the next one is here, so its products can glide to their new places.
   const listed = items === undefined && !swapped && result && JSON.parse(result.key)[0] === title ? result.items : items;
   const list = useRef<HTMLUListElement>(null);
-  useReflow(list, listed, true);
+  // In the address, so the way back from a product leads to the same tile.
+  const shown = Math.max(tilesAtOnce, Number(params.get("shown")) || 0);
+  const tiles = useMemo(() => listed?.slice(0, shown), [listed, shown]);
+  const more = (listed?.length ?? 0) - shown;
+  useReflow(list, tiles, true);
+  const added = useRef(0);
+  useEffect(() => {
+    // The button may be gone now: go on at the first new product.
+    if (added.current) list.current?.children[added.current]?.querySelector("a")?.focus({ preventScroll: true });
+    added.current = 0;
+  }, [shown]);
   // The address keeps dong, so a link means the same in both languages; the fields show the currency of the page.
   const rate = currency === "USD" ? (all ?? result?.items)?.[0]?.usd_rate?.vnd_per_usd : undefined;
   const unit = rate ? "USD" : "VND";
@@ -314,7 +333,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       </Nothing>
     </section>}
     {!!listed?.length && <ul className="shop-list" aria-label={title} aria-busy={items === undefined || undefined} ref={list}>
-      {listed.map((card, index) => <li key={card.slug}>
+      {tiles!.map((card, index) => <li key={card.slug}>
         <Link className="shop-tile" to={path(card)} viewTransition={!!transitionName}>
           <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transitionName?.(card.slug) }}>
             <ProductPhoto slug={cardPhoto(card)} path={card.poster_path} name="" locale={locale} upload loading={index < 2 ? "eager" : "lazy"} fetchPriority={index < 2 ? "high" : "auto"} sizes="(max-width: 760px) 38vw, 23vw" />
@@ -329,6 +348,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
         {actions?.(card)}
       </li>)}
     </ul>}
+    {more > 0 && <p className="toolbar justify-center"><Button variant="outline" onClick={() => { added.current = shown; set({ shown: String(shown + tilesAtOnce) }); }}>{copy.more(more)}</Button></p>}
     {currency === "USD" && <RateCredit locale={locale} rate={items?.[0]?.usd_rate} />}
     {items !== undefined && children}
     <RecentlyViewed locale={locale} />

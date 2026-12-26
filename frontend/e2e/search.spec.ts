@@ -93,8 +93,8 @@ test("a new search keeps the chosen sort and filters, and each can be removed", 
   await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
   await expect(page).toHaveURL("/search");
 
-  // From a list too, but not its bike type and size: they mean nothing among all products.
-  await page.goto("/bikes?category=city&size=M&brand=Giant&sort=price_desc");
+  // From a list too, but not its bike type, size and length: they mean nothing among all products.
+  await page.goto("/bikes?category=city&size=M&brand=Giant&sort=price_desc&shown=200");
   await expect(count(page)).not.toBeEmpty();
   await search(page, "giant");
   await expect(page).toHaveURL(/\/search\?brand=Giant&sort=price_desc&q=giant$/);
