@@ -296,9 +296,9 @@
   {
     "key": "voting",
     "title_vi": "Trang Bình chọn",
-    "body_vi": "Ở trang Bình chọn, mục Sản phẩm sắp về, bạn bấm Bầu cho món muốn Tori nhập về; đổi ý thì bấm Rút phiếu khi mục đó còn mở. Muốn bầu thì bạn đăng nhập tài khoản khách hàng đã xác minh email. Mỗi món ghi số phiếu, mục tiêu và hạn bầu. Phần Xe của khách chưa mở, các xe đang hiện ở đó chỉ là mẫu.",
+    "body_vi": "Ở trang Bình chọn, mục Sản phẩm sắp về, bạn bấm Bầu cho món muốn Tori nhập về; đổi ý thì bấm Rút phiếu khi mục đó còn mở. Muốn bầu thì bạn đăng nhập tài khoản khách hàng đã xác minh email. Mỗi món ghi số phiếu, mục tiêu và hạn bầu. Ở mục Xe của khách, bạn xem xe khách khác tự ráp, và gửi cấu hình đã lưu của mình khi đã đăng nhập; xe chỉ hiện sau khi nhân viên duyệt.",
     "title_en": "The Vote page",
-    "body_en": "On the Vote page, under \"Upcoming products\", press \"Vote\" for what you want Tori to stock; you can withdraw the vote while that item is open. To vote, sign in with a customer account whose email is verified. Each item shows its votes, its goal and its closing time. \"Customer builds\" is not open yet, and the bikes shown there are only samples."
+    "body_en": "On the Vote page, under \"Upcoming products\", press \"Vote\" for what you want Tori to stock; you can withdraw the vote while that item is open. To vote, sign in with a customer account whose email is verified. Each item shows its votes, its goal and its closing time. Under \"Customer builds\" you see bikes other customers put together, and once signed in you can send a setup you saved; it shows only after staff approve it."
   },
   {
     "key": "usd_prices",
