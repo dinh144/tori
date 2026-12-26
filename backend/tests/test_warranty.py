@@ -192,6 +192,79 @@ def test_product_shows_brand_terms_or_says_none(
     assert not {"warranty", "warranties"} & BikeDetail.model_fields.keys()
 
 
+@pytest.mark.parametrize(
+    ("code", "name", "other", "other_name"),
+    [("giant", "Giant", "trek", "Trek"), ("jett", "Jett", "giant", "Giant")],
+)
+def test_a_renamed_brand_keeps_its_terms_and_frame_numbers(
+    shop: Shop, code: str, name: str, other: str, other_name: str
+) -> None:
+    """Giant and Trek have published terms, Jett has none."""
+    buyer, admin, sku, _ = shop
+    path = f"/api/products/{sku}/warranty"
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            insert(Brand)
+            .values([{"code": code, "name": name}, {"code": other, "name": other_name}])
+            .on_conflict_do_nothing()
+        )
+
+    def list_under(brand: str) -> None:
+        with Session(database_engine()) as db, db.begin():
+            product = db.scalars(select(Product).where(Product.slug == sku)).one()
+            product.provenance, product.brand_code = {}, brand
+
+    def rename(brand: str, to: str) -> None:
+        rows = admin.get("/api/admin/brands").json()
+        (revision,) = [row["revision"] for row in rows if row["code"] == brand]
+        result = admin.patch(
+            f"/api/admin/brands/{brand}",
+            headers=headers,
+            json={"name": to, "revision": revision},
+        )
+        assert result.status_code == 200, result.text
+
+    list_under(code)
+    terms = buyer.get(path).json()
+    assert bool(terms) == (code == "giant")
+    first = bought(shop)
+    (unit,) = order_units(first)
+    serial = uuid4().hex[:12].upper()
+    assert put_serial(admin, unit, first, serial=serial)[0] == 200
+
+    def check() -> None:
+        """What the page shows, a new order saves and the frame number allows."""
+        assert buyer.get(path).json() == terms
+        order_id = bought(shop)
+        with Session(database_engine()) as db:
+            assert db.get_one(Order, order_id).snapshot["warranties"] == {sku: terms}
+        (sold,) = order_units(order_id)
+        assert put_serial(admin, sold, order_id, serial=serial) == (409, "serial_taken")
+        # The first bike still has the brand it was sold with.
+        assert put_serial(admin, unit, first, serial=serial)[0] == 200
+
+    try:
+        rename(code, f"{name} Bicycles")
+        check()
+        rename(code, name)
+        check()
+        rename(code, "Between two names")
+        rename(other, name)
+        rename(code, other_name)
+        check()
+        # The other brand did not take anything over with the name.
+        list_under(other)
+        assert buyer.get(path).json() != terms
+        order_id = bought(shop)
+        (sold,) = order_units(order_id)
+        assert put_serial(admin, sold, order_id, serial=serial)[0] == 200
+    finally:
+        # Other tests look brands up by name.
+        rename(code, "Between two names")
+        rename(other, other_name)
+        rename(code, name)
+
+
 def test_order_keeps_the_terms_it_was_placed_with(
     checkout_data: tuple[TestClient, str, list[int]],
 ) -> None:

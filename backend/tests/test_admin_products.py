@@ -184,6 +184,39 @@ def test_a_new_product_takes_its_brand_and_tags_from_the_lists(
     assert admin.get(f"/api/admin/products/{slug}").status_code == 404
 
 
+def test_a_new_product_is_found_only_while_it_is_published(admin: TestClient) -> None:
+    mark = uuid4().hex
+    brand = {"code": f"b-{mark}", "name": f"Hãng{mark}"}
+    made = admin.post("/api/admin/brands", headers=headers, json=brand)
+    assert made.status_code == 201, made.text
+    slug, names = f"p-{uuid4().hex}", {**words, "name": f"Đèn{mark}"}
+    body = {"slug": slug, "kind": "accessory", "category": "city"}
+    made = admin.post(
+        "/api/admin/products",
+        headers=headers,
+        json={**body, "brand_code": brand["code"], "vi": names, "en": names},
+    )
+    assert made.status_code == 201, made.text
+    assert add(admin, slug, sku=f"sku-{mark}").status_code == 201
+
+    def found() -> list[list[str]]:
+        return [
+            [
+                row["slug"]
+                for row in admin.get("/api/products", params={"q": word}).json()
+            ]
+            for word in (f"den{mark}", f"sku-{mark}", f"hang{mark}")
+        ]
+
+    assert found() == [[], [], []]
+    live = publish(admin, slug, vi=names, en=names, without_photo=True)
+    assert live.status_code == 200, live.text
+    assert found() == [[slug], [slug], [slug]]
+    gone = publish(admin, slug, vi=names, en=names, revision=2, lifecycle="archived")
+    assert gone.status_code == 200, gone.text
+    assert found() == [[], [], []]
+
+
 def test_size_rules_and_hotspots_find_a_new_bike(admin: TestClient) -> None:
     slug = draft(admin, "bike")
     assert add(admin, slug, size="M", colour="Đỏ").status_code == 201
