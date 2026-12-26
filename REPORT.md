@@ -1,4 +1,4 @@
-PARTIAL
+DONE
 
 # Borrowed material and its credits (26/12/2026)
 
@@ -76,7 +76,7 @@ Direct ones with version, licence and author are in `THIRD_PARTY.md`. Summary:
 - No page, picture or model was changed. The contributors table was left to the team.
 
 ## Checks
-Type check clean, 178 unit tests passed, build passed (before the edit). CI run 51932968891 on 5f83b585 (started by hand, because a push alone starts none) was still running when this was written.
+Type check clean, 178 unit tests passed, build passed (before the edit). CI run 51932968891 on 5f83b585 is green, `ci-ok` included (started by hand, because a push alone starts none).
 Every one of the 322 photo files has a catalogue entry with a source (330 entries, some share a file; the brand numbers above count entries), and all 54 product models are named in `THIRD_PARTY.md`.
 The unmerged branches `dinh144/vnpay` and `nqv1208/assistant-vectors` also edit `THIRD_PARTY.md`; expect a small conflict there. Licence pages on the web were not opened, because facts had to come from the repository and packages.
 
@@ -91,4 +91,4 @@ The unmerged branches `dinh144/vnpay` and `nqv1208/assistant-vectors` also edit 
 
 **Cần trưởng nhóm quyết định:** ảnh sản phẩm và logo chưa có ghi nhận về quyền sử dụng; ba mô hình 3D chỉ được dùng cho bài học, không dùng cho cửa hàng thật; chưa rõ ai làm ảnh và mô hình trong `pilot` và `bench`.
 
-**Đã kiểm tra:** kiểm tra kiểu và 178 unit test đều đạt. CI 51932968891 đang chạy.
+**Đã kiểm tra:** kiểm tra kiểu và 178 unit test đều đạt. CI 51932968891 xanh toàn bộ.
