@@ -13,11 +13,16 @@ from sqlalchemy import (
     func,
     or_,
     select,
-    union,
     update,
 )
 
-from tori.account_export import guest_visits, linked_orders, under_address, visit_for
+from tori.account_export import (
+    guest_visits,
+    guests_of,
+    linked_orders,
+    own_bookings,
+    under_address,
+)
 from tori.account_mail import cancel_test_ride_reminders, queue_proof
 from tori.account_security import limit_account, mutation, require_recent_sign_in
 from tori.admin_audit import audit_change
@@ -166,20 +171,6 @@ def received_credits(db: Database, rows: Iterable[TradeIn]) -> dict[UUID, int | 
         and ends > now
         and old_bike_order(db, row) is not None
     }
-
-
-def own_bookings(user: User, orders: Select[UUID] | list[UUID]) -> Select[UUID]:
-    return (
-        select(Booking.id)
-        .outerjoin(Assessment, Assessment.booking_id == Booking.id)
-        .where(
-            or_(
-                Booking.order_id.in_(orders),
-                visit_for(orders),
-                Assessment.principal == user.id,
-            )
-        )
-    )
 
 
 def blockers(db: Database, user: User) -> list[str]:
@@ -707,11 +698,7 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     db.execute(delete(KnowledgeGap).where(KnowledgeGap.user_id == user.id))
     db.execute(delete(Identity).where(Identity.user_id == user.id))
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
-    # A guest's chat outlives its session for as long as an order or a visit names it.
-    guests = union(
-        select(Order.principal).where(Order.id.in_(owned)),
-        select(Assessment.principal).where(Assessment.booking_id.in_(bookings)),
-    )
+    guests = guests_of(owned, bookings)
     # An answer still being written belongs to the old conversation and is not stored.
     db.execute(
         update(GuestSession)

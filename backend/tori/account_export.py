@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request, Response
 from sqlalchemy import (
     ColumnElement,
+    CompoundSelect,
     Select,
     SQLColumnExpression,
     Text,
@@ -18,6 +19,7 @@ from sqlalchemy import (
     func,
     or_,
     select,
+    union,
 )
 from sqlalchemy.dialects.postgresql import array
 
@@ -121,6 +123,33 @@ def visit_for(orders: Select[UUID] | list[UUID]) -> ColumnElement[bool]:
     return and_(
         Assessment.principal.not_in(select(User.id)),
         order_id.in_(select(cast(Order.id, Text)).where(Order.id.in_(orders))),
+    )
+
+
+def own_bookings(user: User, orders: Select[UUID] | list[UUID]) -> Select[UUID]:
+    return (
+        select(Booking.id)
+        .outerjoin(Assessment, Assessment.booking_id == Booking.id)
+        .where(
+            or_(
+                Booking.order_id.in_(orders),
+                visit_for(orders),
+                Assessment.principal == user.id,
+            )
+        )
+    )
+
+
+def guests_of(
+    orders: Select[UUID] | list[UUID], *bookings: Select[UUID] | list[UUID]
+) -> CompoundSelect[UUID]:
+    """A guest's chat outlives its session for as long as an order or a visit names it."""
+    return union(
+        select(Order.principal).where(Order.id.in_(orders)),
+        *(
+            select(Assessment.principal).where(Assessment.booking_id.in_(some))
+            for some in bookings
+        ),
     )
 
 
@@ -441,6 +470,8 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             .order_by(Setup.created_at, Setup.id)
         )
     ]
+    linked = linked_orders(user)
+    guests = guests_of(linked, own_bookings(user, linked), guest_visits(user))
     return {
         "exported_at": now,
         "profile": {
@@ -533,7 +564,12 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
                 KnowledgeGap.answer,
             )
             .join(AssistantTurn, AssistantTurn.id == KnowledgeGap.turn_id)
-            .where(KnowledgeGap.user_id == user.id)
+            .where(
+                or_(
+                    KnowledgeGap.user_id == user.id,
+                    KnowledgeGap.guest_id.in_(guests),
+                )
+            )
             .order_by(AssistantTurn.at, KnowledgeGap.id),
         ),
     }

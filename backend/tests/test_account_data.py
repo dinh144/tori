@@ -19,6 +19,7 @@ from test_rewards import past_order
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    Assessment,
     AssistantTurn,
     Checkout,
     FrameSerial,
@@ -563,6 +564,17 @@ def test_export_holds_what_a_guest_did_under_the_proven_address(shop: Shop) -> N
         )
         assert booked.status_code == 201, booked.text
         visits.append(booked.json()["id"])
+    # What each guest asked the assistant before the order or the visit.
+    asked = f"pii-{uuid4().hex[:24]}"
+    with Session(database_engine()) as db, db.begin():
+        for guest_id, mark in (
+            (db.get_one(Order, order).principal, f"{asked} order"),
+            (db.get_one(Order, theirs_order).principal, other),
+            (db.get_one(Order, claimed).principal, other),
+            (db.get_one(Assessment, UUID(visits[0])).principal, f"{asked} visit"),
+            (db.get_one(Assessment, UUID(visits[1])).principal, other),
+        ):
+            ask_as_guest(db, guest_id, mark)
 
     response = client.post(export_url)
     assert response.status_code == 200, response.text
@@ -577,6 +589,10 @@ def test_export_holds_what_a_guest_did_under_the_proven_address(shop: Shop) -> N
     assert other not in response.text
     [thread] = data["support"]
     assert [row["body"] for row in thread["messages"]] == [f"About the order {mine}"]
+    assert [row["question"] for row in data["assistant_questions"]] == [
+        f"Do you wrap gifts for {asked} order?",
+        f"Do you wrap gifts for {asked} visit?",
+    ]
     assert client.get(photos[order]).content == b"photo"
     for foreign in (photos[theirs_order], photos[claimed]):
         assert client.get(foreign).status_code == 404
