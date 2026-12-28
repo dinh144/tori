@@ -5,7 +5,7 @@ Chạy đủ trên **2 thiết bị**: máy tính (Windows / trình duyệt desk
 
 ## Thông tin phiên kiểm tra
 - Địa chỉ kiểm tra: `https://18-142-200-120.sslip.io` (hoặc tên miền hiện tại)
-- Bản đầu (`74eeb15`) chưa bật trả thẻ, trả tiền mặt, gửi mail, đăng nhập Google/Facebook và trợ lý AI. Sau đó, chủ dự án đã bật thanh toán thử bằng thẻ Stripe. Trước khi kiểm tra, xem ghi chú deploy hoặc hỏi người phụ trách deploy để biết bản đang chạy phải bật cách thanh toán nào. Ghi rõ từng cách bật hay tắt trong báo cáo. Chỉ ghi **Chưa áp dụng (N/A)** nếu cách đó được chủ động tắt. Nếu một cách phải bật mà không thấy hoặc không dùng được, ghi **Lỗi**.
+- Bản hiện tại đã bật thanh toán thử bằng thẻ Stripe (chỉ dùng thẻ thử `4242 4242 4242 4242`, ngày hết hạn bất kỳ trong tương lai, CVC bất kỳ — không dùng thẻ thật). Các tính năng có thể chưa bật ở từng đợt deploy (trả tiền mặt, gửi mail, đăng nhập Google/Facebook, trợ lý AI) cần đối chiếu theo ghi chú deploy hiện tại hoặc hỏi người phụ trách deploy. Ghi rõ từng cách thanh toán bật hay tắt trong báo cáo. Chỉ ghi **Chưa áp dụng (N/A)** nếu tính năng đó được chủ động tắt. Nếu một cách phải bật mà không thấy hoặc không dùng được, ghi **Lỗi**.
 
 ---
 
@@ -29,7 +29,7 @@ Chạy đủ trên **2 thiết bị**: máy tính (Windows / trình duyệt desk
 - [ ] Đi tới bước **Thanh toán**:
   - Nếu không có cách thanh toán nào cần bật, trang phải báo rõ lý do không thể thanh toán, không tải mãi, không báo lỗi khó hiểu và không trắng trang.
   - Nếu phải bật trả thẻ, đặt đơn thử và trả toàn bộ bằng [thẻ thử Stripe trong kịch bản demo](kich-ban-demo.md#người-3-khách-mua-hàng-400600-cửa-sổ-b). Không dùng thẻ thật. Trả tiền mặt, đặt cọc hoặc chỉ thấy mã đơn đều không tính là đạt mục trả thẻ. Trang kết quả phải hiện cả **Đơn hàng đã được xác nhận** và **Đã trả**. Nếu đơn đang chờ xác nhận hoặc hệ thống đang kiểm tra thanh toán, ghi riêng là **Chờ xác nhận**, không ghi **Đạt** và không thanh toán lại cho đơn đó.
-  - Nếu phải bật trả tiền mặt, đặt một đơn thử riêng. Kiểm tra đơn đã được xác nhận và số tiền còn phải trả khi nhận hàng.
+  - Nếu phải bật trả tiền mặt, đăng nhập tài khoản khách đã xác nhận email, chỉ mua phụ kiện và chọn nhận tại cửa hàng (xem thêm ghi chú dự phòng trong [kịch bản demo](kich-ban-demo.md#người-3-khách-mua-hàng-400600-cửa-sổ-b)). Khách vãng lai chưa đăng nhập sẽ chỉ thấy câu *"Hãy đăng nhập nếu bạn muốn trả tiền khi nhận hàng."* nên đừng ghi **Lỗi** khi thử không đăng nhập. Khi đã đủ điều kiện, đặt một đơn thử riêng rồi kiểm tra đơn đã được xác nhận và số tiền còn phải trả khi nhận hàng.
 
 ### 4. Các công cụ hỗ trợ mua xe
 - [ ] **Tìm cỡ (Size finder):** nhập chiều cao/thông số → trả về cỡ gợi ý hợp lý, có thể chuyển tiếp sang xem xe.
@@ -45,6 +45,7 @@ Chạy đủ trên **2 thiết bị**: máy tính (Windows / trình duyệt desk
 - [ ] *(Khi đã bật)* Đăng nhập bằng Google / Facebook.
 
 ### 6. Khu vực quản trị (`/admin`)
+Tài khoản và mật khẩu thử (khách, nhân viên, quản trị) trên trang công khai do trưởng nhóm giữ và cấp riêng khi kiểm tra — tuyệt đối không ghi vào tệp này hay vào Issue.
 - [ ] Tài khoản khách thường truy cập `/admin` → bị chặn đúng quyền.
 - [ ] Đăng nhập tài khoản quản trị/nhân viên → mở được màn hình quản trị, xem được danh sách đơn hàng/dịch vụ, không báo lỗi console hay trắng trang.
 
@@ -74,9 +75,10 @@ Chỉ dùng thông tin khách hàng và liên hệ giả cho đơn thử. Với 
 | 2. Danh sách xe, lọc, chi tiết, chọn cỡ | Đạt / Lỗi | Đạt / Lỗi | |
 | 3. Giỏ hàng & bước thanh toán | Đạt / Lỗi | Đạt / Lỗi | |
 | 3a. Trả toàn bộ bằng thẻ thử | Đạt / Lỗi / Chờ xác nhận / N/A | Đạt / Lỗi / Chờ xác nhận / N/A | Chỉ ghi trạng thái đơn và thanh toán, không ghi mã đơn |
+| 3b. Đặt đơn trả tiền mặt | Đạt / Lỗi / N/A | Đạt / Lỗi / N/A | |
 | 4. Tìm cỡ, so sánh 2 xe, ráp thử | Đạt / Lỗi | Đạt / Lỗi | |
-| 5. Đăng nhập & tài khoản | Đạt / N/A | Đạt / N/A | |
-| 6. Khu vực quản trị (`/admin`) | Đạt / N/A | Đạt / N/A | |
+| 5. Đăng nhập & tài khoản | Đạt / Lỗi / N/A | Đạt / Lỗi / N/A | |
+| 6. Khu vực quản trị (`/admin`) | Đạt / Lỗi / N/A | Đạt / Lỗi / N/A | |
 
 #### Chỗ lỗi, chậm hoặc khó hiểu
 1. **[Thiết bị - Mục số]** Mô tả ngắn vấn đề + cách lặp lại.
