@@ -74,9 +74,30 @@ def note(db: Session, user_id: UUID, kind: Kind, reference: UUID | None) -> None
         db.add(Notice(id=uuid4(), user_id=user_id, kind=kind, reference=reference))
 
 
+push_kinds: set[str] = {
+    "order_confirmed",
+    "order_shipped",
+    "order_delivered",
+    "order_ready",
+}
+
+
 def note_order(db: Session, order: Order, job: str) -> None:
     """The notice that goes with a mail of an order, for the account that owns it."""
     if kind := order_mail_notices.get(job):
         with db.no_autoflush:
             claim = db.get(OrderClaim, order.id)
-        note(db, claim.user_id if claim else order.principal, kind, order.id)
+        user_id = claim.user_id if claim else order.principal
+        note(db, user_id, kind, order.id)
+        if kind in push_kinds:
+            from tori.push import push_to_user
+
+            push_to_user(
+                db,
+                user_id,
+                {
+                    "kind": kind,
+                    "order_id": str(order.id),
+                    "order_code": str(order.id)[:8].upper(),
+                },
+            )

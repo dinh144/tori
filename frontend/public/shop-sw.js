@@ -42,6 +42,41 @@ const offline = `<!doctype html>
 // A new release takes over at once; with nothing stored there is nothing an open page could lose.
 addEventListener("install", () => skipWaiting());
 
+addEventListener("push", (event) => {
+  const data = event.data?.json() ?? {};
+  const kind = data.kind ?? "";
+  let locale;
+  try { locale = /** @type {string | null} */ (self.indexedDB ? null : null); } catch { /* ignore */ }
+  // Locale from the last page visit is not available in the SW; use Vietnamese.
+  const titles = {
+    order_confirmed: "Đơn hàng đã xác nhận",
+    order_shipped: "Đơn hàng đã gửi",
+    order_delivered: "Đơn hàng đã giao",
+    order_ready: "Đơn hàng sẵn sàng nhận",
+  };
+  const title = titles[kind] ?? "Tori";
+  const code = data.order_code ? ` #${data.order_code}` : "";
+  event.waitUntil(
+    self.registration.showNotification(title + code, {
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      tag: `order-${data.order_id ?? ""}`,
+      data: { url: data.order_id ? `/me/orders/${data.order_id}` : "/me/orders" },
+    })
+  );
+});
+
+addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url ?? "/me/orders";
+  event.waitUntil(clients.matchAll({ type: "window" }).then((all) => {
+    for (const client of all) {
+      if (new URL(client.url).pathname === url && "focus" in client) return client.focus();
+    }
+    return clients.openWindow(url);
+  }));
+});
+
 addEventListener("fetch", (event) => {
   // The desk pages have their own worker and their own words.
   if (event.request.mode !== "navigate" || /^\/admin(\/|$)/i.test(new URL(event.request.url).pathname)) return;
