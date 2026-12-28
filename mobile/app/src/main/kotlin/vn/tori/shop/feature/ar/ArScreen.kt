@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,6 +80,8 @@ private fun Placement(model: String, onRetry: () -> Unit) {
 
     val phase = state.phase
     val searching = phase == PlacementPhase.SCANNING || phase == PlacementPhase.NO_SURFACE
+    var cameraPermissionGranted by remember { mutableStateOf(false) }
+    var arSessionAvailable by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         AutoPlacementScene(
             assetReady = bike != null,
@@ -88,12 +91,21 @@ private fun Placement(model: String, onRetry: () -> Unit) {
             modelLoader = loader,
             coaching = !searching,
             onPlaced = { Log.i(TAG, "placed on plane=${it.planeOrNull?.type} at y=${it.pose.ty()}") },
+            onSessionResumed = {
+                cameraPermissionGranted = true
+                arSessionAvailable = true
+            },
+            onSessionPaused = { arSessionAvailable = false },
+            onCameraPermissionStateChanged = { cameraPermissionGranted = it == null },
+            onARCoreAvailability = { arSessionAvailable = it == null },
             onSessionFailed = { Log.w(TAG, "AR session failed", it) },
         ) { placed ->
             bike?.let { AutoPlacementModel(placed, state, it, size = PlacementSize.RealWorld) }
         }
         ArSurfaceGuide(
             phase,
+            cameraPermissionGranted = cameraPermissionGranted,
+            arSessionAvailable = arSessionAvailable,
             onRetry = { state.keepScanning(SystemClock.uptimeMillis()) },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
         )
@@ -101,7 +113,14 @@ private fun Placement(model: String, onRetry: () -> Unit) {
 }
 
 @Composable
-internal fun ArSurfaceGuide(phase: PlacementPhase, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ArSurfaceGuide(
+    phase: PlacementPhase,
+    cameraPermissionGranted: Boolean,
+    arSessionAvailable: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!cameraPermissionGranted || !arSessionAvailable) return
     if (phase != PlacementPhase.SCANNING && phase != PlacementPhase.NO_SURFACE) return
     val timedOut = phase == PlacementPhase.NO_SURFACE
     Surface(
