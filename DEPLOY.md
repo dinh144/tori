@@ -385,8 +385,8 @@ Làm lần lượt, bước nào ra khác thì dừng ở đó.
 3. Giữ cấu hình cũ cho đường lui, lấy cấu hình mới. Trước khi gộp thì `new` là nhánh của PR, sau khi gộp là `origin/main`. Dòng cuối phải in `postgres:18.7` rồi `pgvector/pgvector`:
 
    ```sh
-   new=origin/<nhánh của PR>
    git fetch origin
+   new=origin/main
    cp ".tori-deploy/releases/$(head -n 1 .tori-deploy/active)/compose.prod.yaml" .tori-deploy/postgres-old.yaml
    git show "$new:compose.prod.yaml" > .tori-deploy/postgres-new.yaml
    grep -h postgres-image: .tori-deploy/postgres-old.yaml .tori-deploy/postgres-new.yaml
