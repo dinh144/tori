@@ -9,11 +9,11 @@ import logging
 import os
 import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
-from urllib.parse import urlparse
 from uuid import UUID
 
 import httpx
 import jwt
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ec import (
     ECDH,
     SECP256R1,
@@ -32,6 +32,8 @@ from sqlalchemy.orm import Session
 from tori.models import PushSubscription
 
 log = logging.getLogger(__name__)
+
+_PUSH_HOSTS = frozenset({"fcm.googleapis.com", "updates.push.services.mozilla.com"})
 
 _private_key: EllipticCurvePrivateKey | None = None
 _public_key_bytes: bytes = b""
@@ -59,9 +61,26 @@ def vapid_public_key() -> str:
     return urlsafe_b64encode(_public_key_bytes).rstrip(b"=").decode()
 
 
-def _vapid_token(endpoint: str) -> str:
+def validate_push_endpoint(endpoint: str) -> httpx.URL:
+    if "#" in endpoint or any(character.isspace() for character in endpoint):
+        raise ValueError("Unsupported push endpoint")
+    try:
+        url = httpx.URL(endpoint)
+    except httpx.InvalidURL:
+        raise ValueError("Unsupported push endpoint") from None
+    authority = endpoint.partition("://")[2].partition("/")[0].partition("?")[0]
+    if (
+        url.scheme != "https"
+        or url.host not in _PUSH_HOSTS
+        or authority.lower() not in (url.host, f"{url.host}:443")
+    ):
+        raise ValueError("Unsupported push endpoint")
+    return url
+
+
+def _vapid_token(endpoint: httpx.URL) -> str:
     assert _private_key is not None
-    audience = f"{urlparse(endpoint).scheme}://{urlparse(endpoint).netloc}"
+    audience = f"https://{endpoint.host}"
     return jwt.encode(
         {"aud": audience, "exp": int(time.time()) + 3600, "sub": _vapid_subject},
         _private_key,
@@ -112,15 +131,19 @@ def send_push(endpoint: str, p256dh: str, auth: str, payload: dict[str, str]) ->
     if _private_key is None:
         return True  # No VAPID key: skip silently.
     try:
+        url = validate_push_endpoint(endpoint)
+    except ValueError:
+        return True
+    try:
         body, _ = _encrypt(
             json.dumps(payload, ensure_ascii=False).encode(),
             _pad(p256dh),
             _pad(auth),
         )
-        token = _vapid_token(endpoint)
+        token = _vapid_token(url)
         pub_b64 = urlsafe_b64encode(_public_key_bytes).rstrip(b"=").decode()
         response = httpx.post(
-            endpoint,
+            url,
             content=body,
             headers={
                 "Content-Encoding": "aes128gcm",
@@ -129,10 +152,12 @@ def send_push(endpoint: str, p256dh: str, auth: str, payload: dict[str, str]) ->
                 "Authorization": f"vapid t={token}, k={pub_b64}",
             },
             timeout=10,
+            follow_redirects=False,
+            trust_env=False,
         )
         return response.status_code not in (404, 410)
-    except Exception:
-        log.exception("push to %s failed", endpoint[:60])
+    except (ValueError, UnsupportedAlgorithm, jwt.PyJWTError, httpx.HTTPError):
+        log.warning("Web Push delivery failed")
         return True  # Keep the subscription on transient errors.
 
 

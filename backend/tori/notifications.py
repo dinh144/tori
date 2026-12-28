@@ -4,7 +4,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, select, update
 
 from tori.auth import require_origin
@@ -12,7 +12,7 @@ from tori.checkout import lock_login_user
 from tori.db import Database
 from tori.models import Notice, PushSubscription
 from tori.notices import kept
-from tori.push import vapid_public_key
+from tori.push import validate_push_endpoint, vapid_public_key
 from tori.rates import database_time
 
 router = APIRouter()
@@ -98,6 +98,12 @@ class Subscribe(BaseModel):
     model_config = ConfigDict(extra="forbid")
     endpoint: str = Field(max_length=600)
     keys: PushKeys
+
+    @field_validator("endpoint")
+    @classmethod
+    def supported_endpoint(cls, endpoint: str) -> str:
+        validate_push_endpoint(endpoint)
+        return endpoint
 
 
 class PushStatus(BaseModel):
