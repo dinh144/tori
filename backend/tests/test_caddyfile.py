@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi.routing import APIRoute
 
-from tori import after_sale, launch, product_photos, return_photos
+from tori import after_sale, launch, product_photos, return_photos, reviews, support
 
 
 def test_every_photo_upload_passes_the_larger_limit_of_the_proxy() -> None:
@@ -30,13 +30,15 @@ def test_every_photo_upload_passes_the_larger_limit_of_the_proxy() -> None:
             launch.admin,
             product_photos.router,
             return_photos.router,
+            reviews.router,
+            support.router,
         )
         for route in router.routes
         if isinstance(route, APIRoute)
         and "read_body" in route.endpoint.__code__.co_names
         for method in route.methods or ()
     ]
-    assert len(uploads) == 4
+    assert len(uploads) == 6
     assert [upload for upload in uploads if not large(*upload)] == []
     # Everything else keeps the small limit.
     assert not large("POST", "/api/trade-ins")

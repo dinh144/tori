@@ -7,7 +7,11 @@
 .support-room, .support-editor { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: clamp(1rem, 3vw, 1.75rem); }
 .support-room { display: flex; flex-direction: column; gap: 1rem; min-height: 22rem; }
 .support-actions, .support-room form, .support-shift { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.support-room form { align-items: flex-end; border-top: 1px solid var(--line); padding-top: 1rem; }
+.support-room form { flex-wrap: wrap; align-items: flex-end; border-top: 1px solid var(--line); padding-top: 1rem; }
+.support-room form textarea { flex: 1 1 12rem; }
+.support-room .photo-picker { flex-basis: 100%; }
+.support-step { margin: 0; }
+.support-step:empty { position: absolute; }
 .support-room textarea { border-color: var(--border); max-height: 10rem; min-width: 0; font: inherit; }
 .support-room button, .support-editor [data-slot=button] { min-height: 2.75rem; padding-inline: 1rem; }
 .support-intro { margin: auto; text-align: center; max-width: 26rem; }
@@ -33,3 +37,5 @@
   .support-layout aside { max-height: 10rem; }
   .support-shift strong { min-width: 65%; }
 }
+/* The small photos are their whole button. */
+.support-log button { padding: 0; }

@@ -10,7 +10,7 @@ import "./favourites.css";
 export const favouritePath = (slug: string) => `/me/favourites/${encodeURIComponent(slug)}`;
 
 // Null for a guest; no customer for staff, who get no hearts.
-type Saved = { customer: boolean; slugs: string[] } | null;
+export type Saved = { customer: boolean; slugs: string[] } | null;
 
 const listeners = new Set<() => void>();
 let version = 0;
@@ -21,15 +21,21 @@ let loadedFor = "";
 
 // Once for all hearts of a page, and again after each navigation, also back to the same page:
 // somebody may have signed in or out in between.
-function load(visit: string) {
+function load(visit: string, initial?: NonNullable<Saved>) {
   if (visit === loadedFor) return;
   loadedFor = visit;
   const slugs = store.loading();
+  if (initial) {
+    saved = initial;
+    slugs(initial.slugs);
+    return;
+  }
   request<Saved>("/me/favourites/slugs").then((answer) => {
+    if (visit !== loadedFor) return;
     saved = answer;
     slugs(answer?.slugs ?? []);
     changed();
-  }, () => { loadedFor = ""; });
+  }, () => { if (visit === loadedFor) loadedFor = ""; });
 }
 
 const subscribe = (listener: () => void) => {
@@ -37,12 +43,12 @@ const subscribe = (listener: () => void) => {
   return () => { listeners.delete(listener); };
 };
 
-export function HeartButton({ slug, name, locale }: { slug: string; name: string; locale: Locale }) {
+export function HeartButton({ slug, name, locale, initial }: { slug: string; name: string; locale: Locale; initial?: NonNullable<Saved> }) {
   const vi = locale === "vi";
   const { key, pathname, search } = useLocation();
   const navigate = useNavigate();
   useSyncExternalStore(subscribe, () => version);
-  useEffect(() => load(key), [key]);
+  useEffect(() => load(key, initial), [key, initial]);
   const [error, setError] = useState("");
   const toSignIn = useCallback(() => void navigate("/account/login", { state: { next: pathname + search } }), [navigate, pathname, search]);
   const button = useRef<HTMLButtonElement>(null);

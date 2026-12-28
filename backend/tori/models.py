@@ -93,6 +93,22 @@ class User(Base):
     personal_home: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
+class AssistantPreference(Base):
+    """What a customer lets the assistant remember. The row is the switch: off has none."""
+
+    __tablename__ = "assistant_preferences"
+    __table_args__ = (
+        CheckConstraint("height_cm BETWEEN 100 AND 250", name="height"),
+        CheckConstraint("budget_vnd BETWEEN 100000 AND 1000000000", name="budget"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    height_cm: Mapped[int | None]
+    budget_vnd: Mapped[int | None]
+
+
 class AccountDeletion(Base):
     __tablename__ = "account_deletions"
     __table_args__ = (
@@ -318,6 +334,19 @@ class ProductView(Base):
     # True for simulated views of the demo seed, which stand apart from real ones.
     demo: Mapped[bool] = mapped_column(primary_key=True, server_default=text("false"))
     views: Mapped[int]
+
+
+class SearchMiss(Base):
+    """Words that found nothing on one day. Nothing here points to who searched."""
+
+    __tablename__ = "search_misses"
+    __table_args__ = (CheckConstraint("times > 0", name="times"),)
+
+    day: Mapped[date] = mapped_column(primary_key=True)
+    # Folded: without case, accents and signs, so spellings count together.
+    words: Mapped[str] = mapped_column(Text, primary_key=True)
+    spelling: Mapped[str] = mapped_column(Text)
+    times: Mapped[int]
 
 
 class SizeRule(Base):
@@ -1589,16 +1618,26 @@ class ReturnPhoto(Base):
     __tablename__ = "return_photos"
     __table_args__ = (
         CheckConstraint(
-            "(claim_id IS NULL AND trade_in_id IS NULL AND warranty_id IS NULL) OR "
-            "content IS NOT NULL",
+            "(claim_id IS NULL AND trade_in_id IS NULL AND warranty_id IS NULL "
+            "AND review_id IS NULL AND thread_id IS NULL) OR content IS NOT NULL",
             name="sent",
         ),
         CheckConstraint(
             "(claim_id IS NULL OR order_id IS NOT NULL) AND "
             "(order_id IS NULL OR trade_in_id IS NULL) AND "
-            "(warranty_id IS NULL OR (order_id IS NOT NULL AND claim_id IS NULL))",
+            "(warranty_id IS NULL OR (order_id IS NOT NULL AND claim_id IS NULL)) AND "
+            "(review_id IS NULL OR "
+            "(order_id IS NULL AND trade_in_id IS NULL AND thread_id IS NULL)) AND "
+            "(thread_id IS NULL OR (order_id IS NULL AND trade_in_id IS NULL)) AND "
+            "(thread_id IS NULL) = (message_seq IS NULL)",
             name="subject",
         ),
+        ForeignKeyConstraint(
+            ["thread_id", "message_seq"],
+            ["support_messages.thread_id", "support_messages.seq"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_return_photos_thread_id", "thread_id", "message_seq"),
         Index("ix_return_photos_owner_id", "owner_id", "created_at"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -1614,6 +1653,12 @@ class ReturnPhoto(Base):
     warranty_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("warranty_requests.id"), index=True
     )
+    # A photo of a review or of a chat message; the table holds every private photo.
+    review_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    thread_id: Mapped[UUID | None]
+    message_seq: Mapped[int | None]
     owner_id: Mapped[UUID] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # In the database, not in the folder of public product photos.

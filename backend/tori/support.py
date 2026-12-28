@@ -4,28 +4,41 @@ from datetime import date, datetime, time, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import DateTime, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
+from tori.account_export import linked_orders
 from tori.account_mail import notify_account, order_locale, queue_proof
+from tori.account_security import require_recent_sign_in
 from tori.admin_audit import AuditField, audit_change, changed
 from tori.auth import count_attempt, require_origin, token_hash
 from tori.checkout import lock_login_user
-from tori.db import Database
+from tori.db import Database, LongDatabase
 from tori.fulfilment import order_cancelled
 from tori.models import (
     Order,
     OrderAccessGrant,
     OrderClaim,
+    ReturnPhoto,
     SupportHours,
     SupportMessage,
     SupportThread,
     User,
 )
 from tori.order_access import grant_cookie
+from tori.product_photos import read_body
 from tori.rates import database_time, local_time
+from tori.return_photos import (
+    PhotoReference,
+    attach,
+    finish_upload,
+    new_upload,
+    photo_ids,
+    photo_response,
+)
 from tori.staff_desk import order_scope
 
 router = APIRouter(prefix="/support")
@@ -39,7 +52,14 @@ inbox_size = 50
 class Send(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     client_id: UUID
-    body: str = Field(min_length=1, max_length=2000, pattern=r"^[^\x00]+$")
+    body: str = Field(max_length=2000, pattern=r"^[^\x00]*$")
+    photo_ids: list[UUID] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="after")
+    def something(self) -> "Send":
+        if not self.body and not self.photo_ids:
+            raise ValueError("Write a message or add a photo")
+        return self
 
 
 class Start(Send):
@@ -72,6 +92,7 @@ class Message(BaseModel):
     staff: bool
     body: str
     sent_at: datetime
+    photo_ids: list[UUID] = []
 
 
 class History(BaseModel):
@@ -303,7 +324,13 @@ def append(db: Session, thread: SupportThread, person: Actor, data: Send) -> Thr
         )
     )
     if prior:
-        if prior.body != data.body:
+        sent = db.scalars(
+            select(ReturnPhoto.id).where(
+                ReturnPhoto.thread_id == thread.id,
+                ReturnPhoto.message_seq == prior.seq,
+            )
+        )
+        if prior.body != data.body or set(sent) != set(data.photo_ids):
             raise HTTPException(409, "message_changed")
     else:
         if thread.closed:
@@ -319,16 +346,26 @@ def append(db: Session, thread: SupportThread, person: Actor, data: Send) -> Thr
             .order_by(SupportMessage.seq.desc())
             .limit(1)
         )
+        seq = (last.seq if last else 0) + 1
         db.add(
             SupportMessage(
                 thread_id=thread.id,
-                seq=(last.seq if last else 0) + 1,
+                seq=seq,
                 sender_id=person.id,
                 staff=person.operator,
                 client_id=data.client_id,
                 body=data.body,
             )
         )
+        if data.photo_ids:
+            db.flush()
+            attach(
+                db,
+                photo_owner(db, person),
+                set(data.photo_ids),
+                thread_id=thread.id,
+                message_seq=seq,
+            )
         if person.operator:
             audit_change(db, person.id, "support.reply", subject_id=thread.id)
             # One mail per answer: the next waits until the customer has written again.
@@ -383,9 +420,63 @@ def messages(
         .order_by(SupportMessage.seq)
         .limit(100)
     )
-    return History(
-        thread=view(db, thread),
-        messages=[Message.model_validate(row, from_attributes=True) for row in rows],
+    found = [Message.model_validate(row, from_attributes=True) for row in rows]
+    photos = photo_ids(
+        db,
+        ReturnPhoto.message_seq,
+        ReturnPhoto.thread_id == thread_id,
+        ReturnPhoto.message_seq.in_([message.seq for message in found]),
+    )
+    for message in found:
+        message.photo_ids = photos.get(message.seq, [])
+    return History(thread=view(db, thread), messages=found)
+
+
+def photo_owner(db: Session, person: Actor) -> UUID:
+    """A guest is known by their order; photos count and are kept per person."""
+    if person.role != "guest":
+        return person.id
+    claim = db.get(OrderClaim, person.id)
+    return claim.user_id if claim else db.get_one(Order, person.id).principal
+
+
+@router.post("/photos", status_code=201, dependencies=mutation)
+async def upload(request: Request, db: LongDatabase) -> PhotoReference:
+    def start() -> UUID:
+        with db.begin():
+            person = actor(request, db)
+            if person.role not in ("guest", "customer", "staff", "admin"):
+                raise HTTPException(403, "customer_required")
+            return new_upload(db, photo_owner(db, person))
+
+    # The row comes first, so that every attempt counts towards the limit.
+    photo_id = await run_in_threadpool(start)
+    content = await read_body(request)
+    await run_in_threadpool(finish_upload, db, photo_id, content)
+    return PhotoReference(id=photo_id)
+
+
+@router.get("/threads/{thread_id}/photos/{photo_id}")
+def photo(thread_id: UUID, photo_id: UUID, request: Request, db: Database) -> Response:
+    person = actor(request, db)
+    try:
+        participant(db, thread_id, person)
+    except HTTPException:
+        # A guest order's chat under the proven address: as in the export, only right
+        # after a sign-in.
+        user = db.get(User, person.id) if person.role == "customer" else None
+        order_id = db.scalar(
+            select(SupportThread.order_id).where(SupportThread.id == thread_id)
+        )
+        if not (user and db.scalar(linked_orders(user).where(Order.id == order_id))):
+            raise
+        require_recent_sign_in(request, db)
+    return photo_response(
+        db.scalar(
+            select(ReturnPhoto.content).where(
+                ReturnPhoto.id == photo_id, ReturnPhoto.thread_id == thread_id
+            )
+        )
     )
 
 

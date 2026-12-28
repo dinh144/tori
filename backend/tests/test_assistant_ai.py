@@ -54,6 +54,7 @@ from tori.models import (
     AssistantDailySpend,
     AssistantDailyTurn,
     AssistantExchange,
+    AssistantPreference,
     AssistantSetting,
     AssistantTurn,
     Cart,
@@ -2326,3 +2327,213 @@ def test_the_first_turn_of_a_day_prunes_old_rows(
         db.execute(delete(AssistantDailySpend))
     assert not isinstance(assistant_budget.reserve(uuid4(), "192.0.2.1", 0), str)
     assert left() == ({kept}, {"current!", "has-cart"})
+
+
+preferences = "/api/me/assistant"
+
+
+def remember_numbers(
+    client: TestClient, height: int | None, budget: int | None
+) -> None:
+    for body in ({"on": True}, {"on": True, "height_cm": height, "budget_vnd": budget}):
+        saved = client.put(preferences, headers=headers, json=body)
+        assert saved.status_code == 200, saved.text
+
+
+def mine(client: TestClient) -> UUID:
+    token = client.cookies.get(session_cookie)
+    assert token is not None
+    with Session(database_engine()) as db:
+        return db.scalars(
+            select(LoginSession.user_id).where(
+                LoginSession.token_hash == token_hash(token)
+            )
+        ).one()
+
+
+def sent_now(server: Server) -> dict[str, Any]:
+    newest = json.loads(server.requests[0]["messages"][-1]["content"])
+    assert isinstance(newest, dict)
+    return newest
+
+
+def asked(monkeypatch: pytest.MonkeyPatch, client: TestClient, message: str) -> Server:
+    server = Server([["Bạn cần tìm gì?"]])
+    use_server(monkeypatch, server)
+    ask(client, message)
+    return server
+
+
+def test_saved_numbers_are_for_the_signed_in_customer_only(shop: Data) -> None:
+    client, _, _ = shop
+    assert client.get(preferences).status_code == 401
+    refused = client.put(preferences, headers=headers, json={"on": True})
+    assert refused.status_code == 401
+    login(client)
+    off = {"on": False, "height_cm": None, "budget_vnd": None}
+    assert client.get(preferences).json() == off
+    # Numbers are kept only while the switch is on: a stale page cannot turn it on.
+    stale = client.put(
+        preferences, headers=headers, json={"on": True, "height_cm": 172}
+    )
+    assert stale.status_code == 409
+    for wrong in (
+        {"height_cm": 99},
+        {"height_cm": 251},
+        {"height_cm": "172"},
+        {"budget_vnd": 99_999},
+        {"budget_vnd": 1_000_000_001},
+        {"note": "x"},
+    ):
+        body = {"on": True, **wrong}
+        assert client.put(preferences, headers=headers, json=body).status_code == 422
+    remember_numbers(client, 172, 15_000_000)
+    kept = {"on": True, "height_cm": 172, "budget_vnd": 15_000_000}
+    assert client.get(preferences).json() == kept
+    # Turning it on again from a stale page keeps what is there.
+    assert client.put(preferences, headers=headers, json={"on": True}).json() == kept
+    emptied = client.put(
+        preferences, headers=headers, json={**kept, "budget_vnd": None}
+    )
+    assert emptied.json() == {**kept, "budget_vnd": None}
+    assert client.put(preferences, headers=headers, json={"on": False}).json() == off
+    with Session(database_engine()) as db:
+        kept_rows = select(func.count()).select_from(AssistantPreference)
+        assert db.scalar(kept_rows.join(User).where(User.id == mine(client))) == 0
+    assert client.put(preferences, headers=headers, json={"on": True}).json() == {
+        **off,
+        "on": True,
+    }
+
+
+def test_saved_numbers_reach_the_model_only_for_their_owner_while_on(
+    shop: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = shop
+    login(client)
+    question = "Xe nào hợp với mình?"
+    assert "saved_by_the_visitor" not in sent_now(asked(monkeypatch, client, question))
+    remember_numbers(client, 172, 15_000_000)
+    newest = sent_now(asked(monkeypatch, client, question))
+    saved = newest["saved_by_the_visitor"]
+    assert (saved["height_cm"], saved["budget_vnd"]) == (172, 15_000_000)
+    assert "bạn đã lưu" in saved["use"]
+    assert [one["height_cm"] for one in newest["sizes_for_height"]] == [172]
+    assert "for_this_budget" in newest
+
+    with TestClient(app, base_url=origin) as other:
+        for _ in ("guest", "another customer"):
+            newest = sent_now(asked(monkeypatch, other, question))
+            assert "saved_by_the_visitor" not in newest
+            assert "sizes_for_height" not in newest
+            assert "172" not in json.dumps(newest)
+            login(other)
+
+    client.put(preferences, headers=headers, json={"on": False})
+    newest = sent_now(asked(monkeypatch, client, question))
+    assert "saved_by_the_visitor" not in newest and "sizes_for_height" not in newest
+    assert "for_this_budget" not in newest
+
+
+@pytest.mark.parametrize(
+    ("said", "height"),
+    [
+        ("mình cao 1m60", [160]),
+        ("chiều cao của mình là 168", [168]),
+        ("con mình cao 120cm", None),
+        ("bé nhà mình cao 95", None),
+        ("I'm 5 ft 4", None),
+    ],
+)
+def test_a_height_or_budget_named_in_the_chat_wins(
+    shop: Data,
+    monkeypatch: pytest.MonkeyPatch,
+    said: str,
+    height: list[int] | None,
+) -> None:
+    client, _, _ = shop
+    login(client)
+    remember_numbers(client, 172, 15_000_000)
+    # What they told a turn ago still counts before what they saved.
+    for message in (f"{said}, xe dưới 9 triệu", "xe nào hợp?"):
+        newest = sent_now(asked(monkeypatch, client, message))
+        assert "saved_by_the_visitor" not in newest
+        told = newest.get("sizes_for_height")
+        assert (told and [one["height_cm"] for one in told]) == height
+
+
+@pytest.mark.parametrize(
+    ("question", "reply"),
+    [
+        ("mua xe cho con 8 tuổi, tư vấn giúp", "Bạn cần tìm gì?"),
+        ("chọn xe cho vợ mình", "Bạn cần tìm gì?"),
+        ("can you recommend a bike for my daughter?", "What are you looking for?"),
+    ],
+)
+def test_account_preferences_do_not_apply_to_another_rider(
+    shop: Data, monkeypatch: pytest.MonkeyPatch, question: str, reply: str
+) -> None:
+    client, _, _ = shop
+    login(client)
+    remember_numbers(client, 172, 15_000_000)
+    for message, answer in (
+        (question, reply),
+        ("tư vấn xe nào hợp?", "Bạn cần tìm gì?"),
+    ):
+        server = Server([[answer]])
+        use_server(monkeypatch, server)
+        assert of(ask(client, message), "done")[0]["mode"] == "model"
+        newest = sent_now(server)
+        assert "saved_by_the_visitor" not in newest
+        assert "sizes_for_height" not in newest
+        assert "for_this_budget" not in newest
+
+
+@pytest.mark.parametrize(
+    ("message", "height", "budget"),
+    [
+        ("cảm ơn shop nhé", False, False),
+        ("Mua rồi đổi trả thế nào?", True, False),
+        ("doi tra the nao", True, False),
+        ("Tư vấn giúp mình với", True, True),
+        ("có xe nào đi làm không", True, True),
+        ("what height is size 54?", True, None),
+        ("xe này cao 2 bậc", True, None),
+        ("giá cao 150 triệu à", True, None),
+        ("xe cao cấp 105 còn không", True, None),
+        ("mình cao cỡ 1m7", False, None),
+        ("bé cao tầm 95", False, None),
+    ],
+)
+def test_saved_numbers_go_only_with_questions_they_help(
+    shop: Data,
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+    height: bool,
+    budget: bool | None,
+) -> None:
+    client, _, _ = shop
+    login(client)
+    remember_numbers(client, 172, 15_000_000)
+    newest = sent_now(asked(monkeypatch, client, message))
+    saved = newest.get("saved_by_the_visitor", {})
+    assert ("height_cm" in saved) == height
+    if budget is not None:
+        assert ("budget_vnd" in saved, "for_this_budget" in newest) == (budget, budget)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Theo chiều cao 172 cm bạn đã lưu, mình chưa có bảng cỡ cho xe này.",
+        "Theo ngân sách 15.000.000 ₫ bạn đã lưu, shop chưa có xe phù hợp.",
+    ],
+)
+def test_saved_numbers_count_as_told_by_the_visitor(
+    shop: Data, monkeypatch: pytest.MonkeyPatch, sentence: str
+) -> None:
+    client, _, _ = shop
+    login(client)
+    remember_numbers(client, 172, 15_000_000)
+    use_server(monkeypatch, Server([[sentence]]))
+    assert of(ask(client, "Xe nào hợp với mình?"), "text") == [sentence]

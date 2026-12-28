@@ -6,13 +6,16 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
 import { Switch } from "./components/ui/switch";
+import { FaultPhotos } from "./fault-photos";
+import type { PhotoPicker } from "./photo-picker";
+import { maxPhotos, PhotoFailed, photoReason, uploadAgain, uploadPhotos, usePhotos } from "./photo-upload";
 import { DraftButton } from "./staff-draft";
 import { Loading, Nothing, useNavCount, WaitButton } from "./states";
 import "./support.css";
 
 type Thread = { id: string; created_at: string; assigned: boolean; closed: boolean; position: number | null; customer_name?: string | null; order_id?: string | null; newest_order?: boolean };
 type Inbox = { role: string; order_id: string | null; threads: Thread[]; open: boolean; next_open: string | null };
-type Message = { seq: number; staff: boolean; body: string; sent_at: string };
+type Message = { seq: number; staff: boolean; body: string; sent_at: string; photo_ids?: string[] };
 type Shift = { start: string; end: string } | null;
 type Hours = { revision: number; week: Shift[]; holidays: Record<string, Shift> };
 
@@ -39,7 +42,14 @@ export function Support({ locale }: { locale: Locale }) {
     ? state.shoppingChat.filter((line: unknown) => typeof line === "string").join("\n").slice(0, 2000) : "");
   const [refresh, update] = useState(0);
   const [sent, countSent] = useState(0);
-  const pending = useRef<{ body: string; client_id: string } | null>(null);
+  const pending = useRef<{ key: string; client_id: string } | null>(null);
+  const chosen = usePhotos();
+  const sendingNow = useRef(false);
+  const [step, setStep] = useState("");
+  const [photoError, setPhotoError] = useState("");
+  // Loaded late: its styles would else count on every page of the staff.
+  const [Picker, setPicker] = useState<typeof PhotoPicker>();
+  useEffect(() => { void import("./photo-picker").then(found => setPicker(() => found.PhotoPicker), () => {}); }, []);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const arrived = useRef(false);
@@ -59,6 +69,9 @@ export function Support({ locale }: { locale: Locale }) {
     setUnread(false);
     setDraft("");
     setFailed("");
+    setPhotoError("");
+    setStep("");
+    chosen.clear();
     pending.current = null;
   }
 
@@ -126,22 +139,37 @@ export function Support({ locale }: { locale: Locale }) {
   async function act(action: "claim" | "close" | "messages") {
     const sending = action === "messages";
     const body = draft.trim();
-    if (busy || (sending && !body)) return;
-    if (sending && pending.current?.body !== body) pending.current = { body, client_id: crypto.randomUUID() };
+    // Two presses in one frame both see the old state.
+    if (busy || sendingNow.current || (sending && !body && !chosen.photos.length)) return;
+    // The same words and photos keep their key, so sending again never makes a second message.
+    const key = JSON.stringify([body, chosen.photos.map(photo => photo.key)]);
+    if (sending && pending.current?.key !== key) pending.current = { key, client_id: crypto.randomUUID() };
+    sendingNow.current = true;
     setBusy(true);
     setFailed("");
+    setPhotoError("");
+    if (sending) chosen.setRefused([]);
     try {
       const path = selected ? "threads/" + selected + "/" + action : "threads";
-      const result = await request<Thread>(path, !sending ? {} : selected ? pending.current : { ...pending.current, order_id: inbox?.order_id });
+      const message = sending && { client_id: pending.current!.client_id, body, photo_ids: await uploadPhotos("/api/support/photos", chosen, vi, setStep) };
+      const result = await request<Thread>(path, !message ? {} : selected ? message : { ...message, order_id: inbox?.order_id });
       if (sending) {
         pending.current = null;
         setDraft("");
+        chosen.clear();
         countSent(n => n + 1);
       }
       choose(result.closed && operator ? "" : result.id);
     } catch (error) {
+      if (error instanceof PhotoFailed) {
+        setPhotoError(`${error.file}: ${photoReason(error.status, vi)} ${vi ? "Tin nhắn chưa được gửi, nội dung vẫn còn." : "The message was not sent, and your text is still here."}`);
+        return;
+      }
+      if (error === 409 && sending) uploadAgain(chosen);
       setFailed(error === 429 ? "messages" : error === 409 && sending && !selected ? "threads" : "retry");
     } finally {
+      sendingNow.current = false;
+      setStep("");
       setBusy(false);
       update(n => n + 1);
     }
@@ -206,7 +234,9 @@ export function Support({ locale }: { locale: Locale }) {
           {thread && <div className="support-log" role="log" ref={log} tabIndex={0} onScroll={event => scrolled(event.currentTarget)}>
             {messages.map(m => <article key={m.seq} data-own={m.staff === operator}>
               <small>{m.staff ? (vi ? "Nhân viên" : "Team") : (vi ? "Khách hàng" : "Customer")} · {format.format(new Date(m.sent_at))}</small>
-              <div>{m.body}</div>
+              {m.body && <div>{m.body}</div>}
+              {!!m.photo_ids?.length && <FaultPhotos locale={locale} sources={m.photo_ids.map(id => `/api/support/threads/${selected}/photos/${id}`)}
+                label={index => vi ? `Ảnh ${index + 1} của tin nhắn lúc ${format.format(new Date(m.sent_at))}` : `Photo ${index + 1} of the message of ${format.format(new Date(m.sent_at))}`} />}
             </article>)}
           </div>}
           {thread && unread && <Button type="button" className="support-new" onClick={() => { toEnd(); log.current?.focus(); }}>↓ {vi ? "Tin nhắn mới" : "New message"}</Button>}
@@ -215,8 +245,13 @@ export function Support({ locale }: { locale: Locale }) {
             use={({ text }) => { let before = ""; setDraft((old: string) => { before = old; return text; }); return () => setDraft(before); }} />}
           {!thread?.closed && (!operator || thread?.assigned) && <form onSubmit={event => { event.preventDefault(); void act("messages"); }}>
             <Textarea aria-label={vi ? "Tin nhắn" : "Message"} placeholder={vi ? "Viết tin nhắn…" : "Write a message…"} maxLength={2000} value={draft} readOnly={busy} onChange={event => setDraft(event.target.value)} />
-            <WaitButton type="submit" busy={busy} disabled={!draft.trim()}>{vi ? "Gửi" : "Send"}</WaitButton>
+            <WaitButton type="submit" busy={busy} disabled={!draft.trim() && !chosen.photos.length}>{vi ? "Gửi" : "Send"}</WaitButton>
+            {Picker && <Picker compact chosen={chosen} vi={vi} disabled={busy} label={vi ? "Tệp ảnh gửi kèm" : "Photo files to attach"}
+              hint={vi ? `Tối đa ${maxPhotos} ảnh JPEG hoặc PNG, mỗi ảnh 8 MiB.` : `Up to ${maxPhotos} JPEG or PNG photos, 8 MiB each.`}
+              changed={announcement => { setPhotoError(""); setStep(announcement); }} />}
           </form>}
+          <p role="status" className="support-step">{step}</p>
+          {photoError && <p role="alert">{photoError}</p>}
           {failed === "threads" && <p role="alert">{vi ? "Bạn đang có ba cuộc trò chuyện chưa kết thúc. Hãy viết tiếp trong một cuộc, hoặc kết thúc bớt rồi gửi lại." : "You already have three open conversations. Write in one of them, or end one and send again."}</p>}
           {failed === "messages" && <p role="alert">{vi ? "Bạn đã gửi nhiều tin trong ít phút. Hãy đợi 10 phút rồi gửi lại; tin đang viết vẫn còn đây." : "You sent many messages in a few minutes. Wait 10 minutes, then send again; your draft stays here."}</p>}
           {failed === "retry" && <p role="alert">{vi ? "Không thể hoàn tất. Kiểm tra cuộc trò chuyện và thử lại." : "Could not complete the request. Check the conversation and retry."}</p>}

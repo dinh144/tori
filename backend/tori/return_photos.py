@@ -1,11 +1,13 @@
+from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import Engine, delete, func, or_, select
+from sqlalchemy import ColumnElement, Engine, delete, func, or_, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -83,6 +85,55 @@ def count_upload(db: Session, owner_id: UUID) -> datetime:
     if count_attempt(db, f"photo:{owner_id}", minute) > uploads_per_minute:
         raise HTTPException(429, {"code": "photo_rate"}, {"Retry-After": "60"})
     return now
+
+
+def new_upload(db: Session, owner_id: UUID) -> UUID:
+    """A photo of no order yet: of a trade-in, a review or a chat message."""
+    photo = ReturnPhoto(
+        order_id=None, owner_id=owner_id, created_at=count_upload(db, owner_id)
+    )
+    db.add(photo)
+    db.flush()
+    return photo.id
+
+
+def attach(db: Session, owner_id: UUID, ids: set[UUID], **subject: Any) -> None:
+    """Give photos that nothing uses yet to a review or a chat message."""
+    if not ids:
+        return
+    photos = db.scalars(
+        select(ReturnPhoto)
+        .where(
+            ReturnPhoto.id.in_(ids),
+            ReturnPhoto.owner_id == owner_id,
+            ReturnPhoto.order_id.is_(None),
+            ReturnPhoto.trade_in_id.is_(None),
+            ReturnPhoto.review_id.is_(None),
+            ReturnPhoto.thread_id.is_(None),
+            ReturnPhoto.content.is_not(None),
+        )
+        .order_by(ReturnPhoto.id)
+        .with_for_update()
+    ).all()
+    if len(photos) != len(ids):
+        raise conflict("photos_unavailable")
+    for photo in photos:
+        for field, value in subject.items():
+            setattr(photo, field, value)
+
+
+def photo_ids(
+    db: Session, column: Any, *filters: ColumnElement[bool]
+) -> dict[Any, list[UUID]]:
+    """The photos of several reviews or messages, in the order they were chosen."""
+    found: dict[Any, list[UUID]] = defaultdict(list)
+    for subject, photo in db.execute(
+        select(column, ReturnPhoto.id)
+        .where(*filters)
+        .order_by(ReturnPhoto.created_at, ReturnPhoto.id)
+    ):
+        found[subject].append(photo)
+    return found
 
 
 def finish_upload(db: Session, photo_id: UUID, content: bytes) -> None:
@@ -180,6 +231,8 @@ def drop_left_photos(engine: Engine) -> None:
                 ReturnPhoto.claim_id.is_(None),
                 ReturnPhoto.trade_in_id.is_(None),
                 ReturnPhoto.warranty_id.is_(None),
+                ReturnPhoto.review_id.is_(None),
+                ReturnPhoto.thread_id.is_(None),
                 ReturnPhoto.created_at < func.clock_timestamp() - kept_for,
             )
         )

@@ -53,6 +53,7 @@ for (const [path, script, prepare] of budgets) test(`${path} loads at most ${scr
   const files = await Promise.all([...loaded].map(async ([name, size]) => ({ name, size: await size })));
   const sum = (type: string) => Math.ceil(files.filter(({ name }) => name.endsWith(type)).reduce((total, { size }) => total + size, 0) / 1024);
   const list = files.sort((a, b) => b.size - a.size).slice(0, 12).map(({ name, size }) => `${name} ${Math.ceil(size / 1024)}`).join("\n");
+  if (path.includes("sirrus")) expect(files.filter(({ name }) => /\/assets\/(?:favourites|notices)-.*\.js$/.test(name))).toEqual([]);
   expect(sum(".js"), list).toBeLessThanOrEqual(script);
   expect(sum(".css"), list).toBeLessThanOrEqual(styles);
 });

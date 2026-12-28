@@ -192,6 +192,19 @@ address counts once per product and day; known bots do not count. For that limit
 the API keeps keyed digests in memory, drops them with the first view of the next
 day, and never stores them. The limit is per API process and starts again with it.
 
+## Searches that find nothing
+
+A list page that comes back empty sends the searched words to `POST /api/search-misses`.
+The API keeps them only if the words alone, without filters, find no product.
+`search_misses` holds the words, the day and a count. Case, accents and signs do not make
+another phrase. A search that holds a phone number, an email, an order code or an address
+(`assistant_privacy.py`) is dropped whole, and so is one of more than eight words. A bare
+name, or a short address without accents, is not recognised. An address counts once per
+phrase and day, as for page views, and a day takes at most 1,000 new phrases. Rows
+older than 90 days are deleted. Administrators see, under the sales forecast, the phrases of
+the last 30 or 90 days that were counted twice or more, which can be one person on two
+days, and still find nothing.
+
 ## Shopping assistant
 
 Customers ask the assistant from the bird on every shop page, from the question box on a
@@ -648,6 +661,16 @@ person can upload 20 photos in 24 hours; the API removes photos that no request
 used after 24 hours. Photos in a request are kept with it until the account is
 deleted. `rollback.sh` refuses a release from before warranty photos while the
 database holds one: that release would delete it after 24 hours.
+
+### Photos in reviews and support chats
+
+A review and a chat message each take up to three photos. They go through the same
+decoder, limits (the 20 in 24 hours are one count for every kind), clean-up and table
+(`return_photos`) as the photos above. A review photo is public while the review is
+shown; hiding or deleting the review stops it at once, as nothing caches it, and only
+its author and an administrator still see the photos of a hidden one. A chat photo opens
+for the customer of the thread and for the staff member who holds it. Deleting an account
+removes both. `rollback.sh` refuses an older release while the database holds one.
 
 ### Exchanges for another size or colour
 

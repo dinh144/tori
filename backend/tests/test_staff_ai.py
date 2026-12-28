@@ -317,17 +317,20 @@ def specified(sku: str, specs: dict[str, JsonValue]) -> None:
 def test_a_description_rests_on_the_specifications(
     shop: Shop, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = f"/api/admin/products/{shop.sku}/description-draft"
+    slug = f"city-27-{shop.sku}"
+    with Session(database_engine()) as db, db.begin():
+        db.execute(update(Product).where(Product.slug == shop.sku).values(slug=slug))
+    path = f"/api/admin/products/{slug}/description-draft"
     server = model(
         monkeypatch,
         "Khung nhôm, phanh đĩa dầu. Đi được 90 km mỗi ngày.\n===\n"
         "Aluminium frame with hydraulic disc brakes. It has 27 speeds.",
     )
-    specified(shop.sku, {})
+    specified(slug, {})
     empty = shop.admin.post(path, headers=headers)
     assert (empty.status_code, empty.json()["detail"]["code"]) == (409, "no_specs")
     assert not server.requests
-    specified(shop.sku, {"Frame": "Aluminium alloy", "Brakes": "Hydraulic disc"})
+    specified(slug, {"Frame": "Aluminium alloy", "Brakes": "Hydraulic disc"})
     reply = shop.admin.post(path, headers=headers)
     assert reply.json() == {
         "vi": "Khung nhôm, phanh đĩa dầu.",
@@ -339,7 +342,7 @@ def test_a_description_rests_on_the_specifications(
         kept = db.scalars(
             select(ProductTranslation.description)
             .join(Product)
-            .where(Product.slug == shop.sku)
+            .where(Product.slug == slug)
         )
         assert set(kept) == {"Lời cũ chưa kiểm"}
     with TestClient(shop.admin.app, base_url=test_checkout.origin) as clerk:

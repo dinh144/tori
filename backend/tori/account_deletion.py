@@ -35,6 +35,7 @@ from tori.models import (
     Assessment,
     AssistantDailyTurn,
     AssistantExchange,
+    AssistantPreference,
     Booking,
     CartLine,
     CartProposal,
@@ -821,6 +822,9 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     user.email_verified_at = None
     user.active = False
     user.personal_home = False
+    db.execute(
+        delete(AssistantPreference).where(AssistantPreference.user_id == user.id)
+    )
     db.execute(
         update(RewardAccount)
         .where(RewardAccount.user_id == user.id)

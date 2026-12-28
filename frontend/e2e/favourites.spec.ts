@@ -57,6 +57,28 @@ test("the heart is a toggle, and two quick presses end as it shows", async ({ pa
   await page.screenshot({ path: info.outputPath("product.png") });
 });
 
+test("the guest product heart works by keyboard and does not move the heading", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/me/favourites/slugs", async (route) => {
+    await held;
+    await route.fulfill({ json: null });
+  });
+  await page.goto(`/bikes/${slug}`);
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const top = () => heading.evaluate((node) => node.getBoundingClientRect().top);
+  const before = await top();
+  release();
+  const heart = page.getByRole("button", { name });
+  await expect(heart).toHaveAttribute("aria-pressed", "false");
+  expect(await top()).toBeCloseTo(before);
+  await heart.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/account\/login$/);
+});
+
 test("the saved products have a page, and can be removed there", async ({ page, request }, info) => {
   const [first] = await (await request.get("/api/bikes?limit=1")).json();
   const list = { cards: [{ ...first, kind: "bike" }], gone: [{ slug: "old-frame", name: "Khung cũ" }] };

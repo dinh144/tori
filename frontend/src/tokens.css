@@ -473,6 +473,7 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .forecast :is(th, td) { padding: .6rem .5rem; text-align: start; vertical-align: top; overflow-wrap: break-word; }
 .forecast tbody tr { border-block-start: 1px solid var(--line); }
 .forecast small { display: block; color: var(--muted); }
+.misses th { overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .admin-shell, .admin-editor { grid-template-columns: minmax(0, 1fr); }
   .admin-shell { grid-template-rows: auto 1fr auto; }

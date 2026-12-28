@@ -56,7 +56,7 @@ from tori.order_access import account_deleted
 from tori.orders import IdempotencyKey
 from tori.product_photos import read_body
 from tori.rates import database_time
-from tori.return_photos import count_upload, finish_upload, photo_response
+from tori.return_photos import finish_upload, new_upload, photo_response
 from tori.staff_desk import order_scope, trade_in_scope
 from tori.trade_in_credit import (
     old_bike_order,
@@ -418,12 +418,7 @@ def customer(request: Request, db: Session) -> User:
 def start_trade_in_photo(db: Session, request: Request) -> UUID:
     with db.begin():
         user = customer(request, db)
-        photo = ReturnPhoto(
-            order_id=None, owner_id=user.id, created_at=count_upload(db, user.id)
-        )
-        db.add(photo)
-        db.flush()
-        return photo.id
+        return new_upload(db, user.id)
 
 
 class PhotoReference(BaseModel):
@@ -561,6 +556,8 @@ def request_trade_in(
                     ReturnPhoto.owner_id == user.id,
                     ReturnPhoto.order_id.is_(None),
                     ReturnPhoto.trade_in_id.is_(None),
+                    ReturnPhoto.review_id.is_(None),
+                    ReturnPhoto.thread_id.is_(None),
                     ReturnPhoto.content.is_not(None),
                 )
                 .with_for_update()

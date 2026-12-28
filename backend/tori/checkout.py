@@ -20,7 +20,7 @@ from tori.auth import (
     session_lifetime,
     token_hash,
 )
-from tori.availability import sellable_quantity
+from tori.availability import priced_variant, sellable_quantity
 from tori.bank_transfer import bank_account
 from tori.catalogue import RateView
 from tori.db import Database
@@ -44,6 +44,7 @@ from tori.models import (
     Checkout,
     DeliveryCoverage,
     DeliveryLocality,
+    DiscountPolicy,
     ExchangeRate,
     GuestSession,
     Inventory,
@@ -1016,6 +1017,95 @@ def project_checkout(
     return checkout, snapshot, offer, slot, earliest
 
 
+def first_pickup_slot(
+    db: Database, store_id: int | None, now: datetime, earliest: datetime, deposit: int
+) -> PickupSlot | None:
+    slots = db.scalars(
+        select(PickupSlot)
+        .where(
+            PickupSlot.store_id == store_id,
+            PickupSlot.starts_at >= earliest,
+            PickupSlot.starts_at > now,
+            ~PickupSlot.closed,
+            PickupSlot.capacity > 0,
+        )
+        .order_by(PickupSlot.starts_at, PickupSlot.id)
+    )
+    return next(
+        (
+            slot
+            for slot in slots
+            if slot_available(db, slot, now, earliest, store_id)
+            and not (deposit and slot.ends_at > now + deposit_hold)
+        ),
+        None,
+    )
+
+
+class PickupEstimate(BaseModel):
+    store_id: int
+    available: int
+    starts_at: datetime | None = None
+    transfer_days: tuple[int, int] | None = None
+
+
+@router.get("/pickup-estimate/{sku}")
+def pickup_estimate(
+    sku: Annotated[str, Path(min_length=1, max_length=120)],
+    db: Database,
+    response: Response,
+    locale: Literal["vi", "en"] = "vi",
+) -> list[PickupEstimate]:
+    response.headers["Cache-Control"] = "no-store"
+    rows = db.execute(
+        select(Variant, Product, Inventory, sellable_quantity())
+        .join(Product, Variant.product_id == Product.id)
+        .outerjoin(Inventory, Inventory.variant_id == Variant.id)
+        .where(Variant.sku == sku, priced_variant())
+        .order_by(Inventory.store_id, Inventory.lot)
+    )
+    items = goods_view(
+        (1, variant, product, stock, available, None, None)
+        for variant, product, stock, available in rows
+    )
+    if not items:
+        return []
+    item = items[0]
+    now = database_time(db)
+    cart = CartView(
+        checkout_id=unwritten_cart, revision=1, server_time=now, lines=items
+    )
+    earliest = earliest_pickup(now, now, item.includes_bike, [])
+    counts = {stock.store_id: stock.available for stock in item.stock}
+    discounts = DiscountTerms(db.get_one(DiscountPolicy, 1), [])
+    in_stock = any(counts.values())
+    estimates = []
+    for store_id in db.scalars(select(Store.id).order_by(Store.id)):
+        row = PickupEstimate(store_id=store_id, available=counts.get(store_id, 0))
+        estimates.append(row)
+        if not in_stock:
+            continue
+        data = QuoteRequest(
+            checkout_id=cart.checkout_id,
+            revision=cart.revision,
+            locale=locale,
+            pickup_store_id=store_id,
+        )
+        rate = checkout_rate(db, data, cart, now)
+        try:
+            offer = quote_view(data, cart, rate, [], [], discounts, now, [])
+        except HTTPException as error:
+            if error.status_code != 409:
+                raise
+            continue
+        row.transfer_days = offer.transfer_days
+        if row.transfer_days is None:
+            slot = first_pickup_slot(db, store_id, now, earliest, offer.deposit_minor)
+            if slot is not None:
+                row.starts_at = slot.starts_at
+    return estimates
+
+
 @router.post("/quotes/preview", dependencies=[Depends(require_origin)])
 def preview_quote(
     data: QuoteRequest, request: Request, response: Response, db: Database
@@ -1026,30 +1116,16 @@ def preview_quote(
         )
         first_slot = None
         if earliest is not None:
-            now = snapshot.server_time
-            slots = db.scalars(
-                select(PickupSlot)
-                .where(
-                    PickupSlot.store_id == data.pickup_store_id,
-                    PickupSlot.starts_at >= earliest,
-                    PickupSlot.starts_at > now,
-                    ~PickupSlot.closed,
-                    PickupSlot.capacity > 0,
-                )
-                .order_by(PickupSlot.starts_at, PickupSlot.id)
-            )
-            first_slot = next(
-                (
-                    slot.id
-                    for slot in slots
-                    if slot_available(db, slot, now, earliest, data.pickup_store_id)
-                    and not (offer.deposit_minor and slot.ends_at > now + deposit_hold)
-                ),
-                None,
+            first_slot = first_pickup_slot(
+                db,
+                data.pickup_store_id,
+                snapshot.server_time,
+                earliest,
+                offer.deposit_minor,
             )
         return PreviewView(
             **offer.model_dump(),
-            first_pickup_slot_id=first_slot,
+            first_pickup_slot_id=first_slot.id if first_slot is not None else None,
             pickup_earliest_at=earliest,
         )
 

@@ -45,7 +45,7 @@ function ReviewList({ data, setData, error, locale, link }: ListProps) {
       {data?.length === 0 && <Nothing next={vi ? "Đánh giá hiện ở đây khi khách đã nhận hàng viết đánh giá." : "Reviews appear here once customers who received the product write them."}>{vi ? "Chưa có đánh giá." : "No reviews yet."}</Nothing>}
       {data?.map(item => <form key={item.id + item.hidden} onSubmit={event => change(event, item)}>
         {link && <Link to={"/admin/products/" + item.slug}>{item.product}</Link>}
-        <Entry review={item} vi={vi} />
+        <Entry review={item} vi={vi} photosFrom="/api/admin/review-photos/" />
         {item.hidden && <p><Badge variant="secondary">{vi ? "Đang ẩn" : "Hidden"}</Badge></p>}
         <label>{vi ? "Lý do thay đổi" : "Reason for change"}<Textarea name="reason" required maxLength={500} disabled={saving} /></label>
         <WaitButton type="submit" busy={saving} error={failed === item.id ? vi ? "Không thể cập nhật đánh giá." : "Could not update reviews." : ""}>{item.hidden ? (vi ? "Hiện lại đánh giá" : "Restore review") : (vi ? "Ẩn đánh giá" : "Hide review")}</WaitButton>

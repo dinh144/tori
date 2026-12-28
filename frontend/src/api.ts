@@ -146,6 +146,10 @@ export const getGearDetail = (slug: string, locale: Locale, signal: AbortSignal)
 export const countView = (slug: string) =>
   void fetch(`/api/products/${encodeURIComponent(slug)}/view`, { method: "POST", credentials: "omit" }).catch(() => {});
 
+/** A search came back empty. The shop checks the words itself and keeps them without saying who asked. */
+export const countMiss = (q: string) =>
+  void fetch("/api/search-misses", { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q }) }).catch(() => {});
+
 export const getSimilarProducts = (slug: string, locale: Locale, signal: AbortSignal, limit = 4) =>
   request<ProductCard[]>(`/products/${encodeURIComponent(slug)}/similar`, locale, signal, { limit: String(limit) });
 

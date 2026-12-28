@@ -1,17 +1,18 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
-from sqlalchemy import ColumnElement, Select, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from tori.admin_audit import audit_change, product_names
 from tori.auth import count_attempt, half_hour, require_origin
 from tori.checkout import lock_login_user
-from tori.db import Database
+from tori.db import Database, LongDatabase
 from tori.fulfilment import staff_user
 from tori.models import (
     Appointment,
@@ -22,6 +23,7 @@ from tori.models import (
     OrderUnit,
     PickupSlot,
     Product,
+    ReturnPhoto,
     Review,
     ReviewChange,
     Shipment,
@@ -29,7 +31,16 @@ from tori.models import (
     removed,
 )
 from tori.order_access import account_deleted, customer
+from tori.product_photos import read_body
 from tori.rates import database_time
+from tori.return_photos import (
+    PhotoReference,
+    attach,
+    finish_upload,
+    new_upload,
+    photo_ids,
+    photo_response,
+)
 
 router = APIRouter()
 writes_per_half_hour = 20
@@ -56,6 +67,8 @@ class ReviewInput(ReviewText):
     display_name: Annotated[
         str | None, Field(max_length=40), AfterValidator(public_name)
     ] = None
+    # Every photo the review is to show; left out, an edit keeps them.
+    photo_ids: list[UUID] | None = Field(default=None, max_length=3)
 
 
 class Submission(ReviewInput):
@@ -66,6 +79,7 @@ class OwnReview(ReviewText):
     id: UUID
     display_name: str | None
     hidden: bool
+    photo_ids: list[UUID] = []
     reason: str | None = None
 
 
@@ -74,6 +88,7 @@ class PublicReview(ReviewText):
     display_name: str | None
     sample: bool
     created_at: datetime
+    photo_ids: list[UUID] = []
 
 
 class Rating(BaseModel):
@@ -91,6 +106,73 @@ class ReviewPage(BaseModel):
 class Purchase(BaseModel):
     line_id: UUID
     sku: str
+
+
+def photos_of(db: Database, rows: list[Review]) -> dict[UUID, list[UUID]]:
+    ids = [row.id for row in rows]
+    return photo_ids(db, ReturnPhoto.review_id, ReturnPhoto.review_id.in_(ids))
+
+
+def set_photos(db: Database, review: Review, ids: list[UUID]) -> None:
+    mine = ReturnPhoto.review_id == review.id
+    had = set(db.scalars(select(ReturnPhoto.id).where(mine)))
+    db.execute(delete(ReturnPhoto).where(mine, ReturnPhoto.id.not_in(ids)))
+    attach(db, review.author_id, set(ids) - had, review_id=review.id)
+
+
+def view[Shape: (PublicReview, OwnReview)](
+    db: Database, shape: type[Shape], rows: list[Review]
+) -> list[Shape]:
+    photos = photos_of(db, rows)
+    return [
+        shape.model_validate(row, from_attributes=True).model_copy(
+            update={"photo_ids": photos.get(row.id, [])}
+        )
+        for row in rows
+    ]
+
+
+@router.post("/review-photos", status_code=201, dependencies=[Depends(require_origin)])
+async def upload(request: Request, db: LongDatabase) -> PhotoReference:
+    def start() -> UUID:
+        with db.begin():
+            return new_upload(db, customer(request, db).id)
+
+    # The row comes first, so that every attempt counts towards the limit.
+    photo_id = await run_in_threadpool(start)
+    content = await read_body(request)
+    await run_in_threadpool(finish_upload, db, photo_id, content)
+    return PhotoReference(id=photo_id)
+
+
+def review_photo(db: Database, photo_id: UUID, *filters: Any) -> Response:
+    return photo_response(
+        db.scalar(
+            select(ReturnPhoto.content)
+            .join(Review, Review.id == ReturnPhoto.review_id)
+            .where(ReturnPhoto.id == photo_id, *filters)
+        )
+    )
+
+
+# Never cached: a hidden or deleted review takes its photos along at once.
+@router.get("/review-photos/{photo_id}")
+def public_photo(photo_id: UUID, db: Database) -> Response:
+    return review_photo(db, photo_id, Review.shown, Review.deleted_at.is_(None))
+
+
+@router.get("/me/review-photos/{photo_id}")
+def own_photo(photo_id: UUID, request: Request, db: Database) -> Response:
+    with db.begin():
+        author = customer(request, db).id
+        return review_photo(db, photo_id, *written_by(author))
+
+
+@router.get("/admin/review-photos/{photo_id}")
+def moderated_photo(photo_id: UUID, request: Request, db: Database) -> Response:
+    with db.begin():
+        staff_user(request, db, admin_only=True)
+        return review_photo(db, photo_id)
 
 
 def received_lines(slug: str, author: UUID) -> Select[OrderLine]:
@@ -187,7 +269,7 @@ def reviews(
     return ReviewPage(
         real=Rating(count=count, average=average),
         samples=samples,
-        items=[PublicReview.model_validate(row, from_attributes=True) for row in rows],
+        items=view(db, PublicReview, list(rows)),
     )
 
 
@@ -215,13 +297,14 @@ def publish(
             raise HTTPException(404, detail={"code": "purchase_not_found"})
         saved = db.scalar(
             insert(Review)
-            .values(author_id=author, **data.model_dump())
+            .values(author_id=author, **data.model_dump(exclude={"photo_ids"}))
             .on_conflict_do_nothing(index_elements=[Review.line_id, Review.author_id])
             .returning(Review)
         )
         if saved is None:
             raise HTTPException(409, detail={"code": "already_reviewed"})
-        return PublicReview.model_validate(saved, from_attributes=True)
+        set_photos(db, saved, data.photo_ids or [])
+        return view(db, PublicReview, [saved])[0]
 
 
 def written_by(author: UUID) -> tuple[ColumnElement[bool], ...]:
@@ -242,7 +325,12 @@ def own_reviews(slug: str, request: Request, db: Database) -> list[OwnReview]:
         .where(Product.slug == slug, *written_by(user.id))
         .order_by(Review.created_at.desc(), Review.id)
     )
-    return [own_view(db, row) for row in rows]
+    result = view(db, OwnReview, list(rows))
+    for review in result:
+        if review.hidden:
+            last = last_change(db, review.id)
+            review.reason = last.reason if last and last.for_author else None
+    return result
 
 
 def last_change(db: Session, review_id: UUID) -> ReviewChange | None:
@@ -252,14 +340,6 @@ def last_change(db: Session, review_id: UUID) -> ReviewChange | None:
         .order_by(ReviewChange.id.desc())
         .limit(1)
     ).first()
-
-
-def own_view(db: Session, review: Review) -> OwnReview:
-    view = OwnReview.model_validate(review, from_attributes=True)
-    if review.hidden:
-        last = last_change(db, review.id)
-        view.reason = last.reason if last and last.for_author else None
-    return view
 
 
 def own_review(db: Database, author: UUID, review_id: UUID) -> Review:
@@ -284,9 +364,11 @@ def edit(
         # Else an administrator could restore words nobody has checked.
         if review.hidden:
             raise HTTPException(409, detail={"code": "review_hidden"})
-        for field, value in data.model_dump().items():
+        for field, value in data.model_dump(exclude={"photo_ids"}).items():
             setattr(review, field, value)
-        return OwnReview.model_validate(review, from_attributes=True)
+        if data.photo_ids is not None:
+            set_photos(db, review, data.photo_ids)
+        return view(db, OwnReview, [review])[0]
 
 
 @router.delete(
@@ -297,6 +379,7 @@ def edit(
 def take_back(review_id: UUID, request: Request, db: Database) -> Response:
     with db.begin():
         review = own_review(db, customer(request, db).id, review_id)
+        set_photos(db, review, [])
         if db.scalar(select(exists().where(ReviewChange.review_id == review_id))):
             # The empty row keeps the log, and keeps the same purchase from posting
             # again what an administrator took down.
@@ -334,14 +417,13 @@ def managed(*filters: ColumnElement[bool]) -> Select[Review, str, str]:
 def managed_reviews(
     db: Database, query: Select[Review, str, str]
 ) -> list[ManagedReview]:
+    found = db.execute(query).all()
+    shown = view(db, PublicReview, [row for row, *_ in found])
     return [
         ManagedReview(
-            **PublicReview.model_validate(row, from_attributes=True).model_dump(),
-            hidden=not row.shown,
-            slug=slug,
-            product=product,
+            **public.model_dump(), hidden=not row.shown, slug=slug, product=product
         )
-        for row, slug, product in db.execute(query)
+        for public, (row, slug, product) in zip(shown, found, strict=True)
     ]
 
 

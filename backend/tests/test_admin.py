@@ -432,6 +432,14 @@ def test_photo_upload_validation_permissions_and_ordering(
         product.lifecycle = "draft"
     assert visitor.get(before["url"]).status_code == 404
     assert client.get(before["url"]).status_code == 200
+    assert client.get(path).status_code == 200
+    for role, gallery_status in (("staff", 403), ("customer", 403)):
+        viewer = TestClient(app, base_url=origin, client=(f"{unique}-{role}", 5000))
+        sign_in(viewer, unique, role)
+        assert viewer.get(path).status_code == gallery_status
+        for photo in (before, after):
+            assert viewer.get(photo["url"]).status_code == 404
+            assert viewer.get(f"{photo['url']}/320.webp").status_code == 404
 
 
 def test_photo_writes_are_admin_only_and_reject_other_formats(

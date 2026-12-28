@@ -48,7 +48,7 @@
 	# The API caps photos at 8 MiB itself and answers with its own message.
 	@photo {
 		method POST
-		path_regexp ^/api/(admin/products/[^/]+/photos|orders/[^/]+/return-photos|trade-in-photos)$
+		path_regexp ^/api/(admin/products/[^/]+/photos|orders/[^/]+/return-photos|trade-in-photos|review-photos|support/photos)$
 	}
 	handle @photo {
 		request_body {

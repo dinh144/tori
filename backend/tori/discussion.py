@@ -515,6 +515,23 @@ def moderate(
             if ref is None and kind == "build" and not data.hidden:
                 raise conflict("no_open_report")
             apply(db, actor, kind, key, data, ref)
+            # A build loses the reason when restored; record it in report.close.
+            # Posts and reviews keep the reason through apply(), so only builds need this.
+            if ref and kind == "build":
+                audit_change(
+                    db,
+                    actor.id,
+                    "report.close",
+                    subject_id=key,
+                    target=current["where"],
+                    changes={
+                        "state": [
+                            "hidden" if data.was_hidden else "shown",
+                            "hidden" if data.hidden else "shown",
+                        ]
+                    },
+                    reason_ref=ref,
+                )
         else:  # Nothing changed: record why.
             if ref is None:
                 raise conflict("content_changed")

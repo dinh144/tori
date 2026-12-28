@@ -497,13 +497,16 @@ def description_task(
     entry = recorded(db, product)
     facts = Grounding()
     facts.read(entry)
+    evidence = {key: value for key, value in entry.items() if key != "slug"}
+    if evidence["name"] == entry["slug"]:
+        evidence["name"] = None
     task = Task(
         "draft_description",
         user.id,
         client_address(request),
         DESCRIPTION,
         {"product": entry},
-        checked(facts, json.dumps(entry, ensure_ascii=False)),
+        checked(facts, json.dumps(evidence, ensure_ascii=False)),
         owner_of(request),
     )
     db.commit()

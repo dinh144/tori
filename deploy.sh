@@ -122,6 +122,8 @@ if [[ $1 == --rollback ]]; then
         "SELECT EXISTS (SELECT FROM point_offers)"
         f_bank_transfer 'open bank transfer orders, refunds or unknown transfers' \
         "SELECT EXISTS (SELECT FROM payments JOIN orders ON orders.id = payments.order_id WHERE method = 'bank_transfer' AND orders.state IN ('pending', 'checking')) OR EXISTS (SELECT FROM refunds WHERE settlement_key LIKE 'bank:%' AND status <> 'succeeded') OR EXISTS (SELECT FROM bank_transfers WHERE outcome = 'unmatched')"
+        f_review_chat_photos 'photos of reviews and chats' \
+        "SELECT EXISTS (SELECT FROM return_photos WHERE review_id IS NOT NULL OR thread_id IS NOT NULL)"
         f_stock_alerts 'unsent back-in-stock confirmations' \
         "WITH ended AS (DELETE FROM mail_proofs WHERE purpose = 'stock_alert' AND used_at IS NULL) SELECT false"
     )

@@ -1,7 +1,7 @@
 import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { formatPrice, getProducts, priceText, shopRequest } from "./api";
+import { countMiss, formatPrice, getProducts, priceText, shopRequest } from "./api";
 import type { Display, Locale, ProductCard } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -268,6 +268,8 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const clear = () => { setDrafts({}); set({ [groupBy]: "", size: "", min_price_vnd: "", max_price_vnd: "", in_stock: "", store: "", sort: "", q: "", brand: "", colour: "" }); };
   const filters = active.filter(([name]) => name !== "sort");
   const empty = items !== undefined && items !== null && items.length === 0;
+  // Only the words that were sent, never each letter: the search field asks on submit.
+  useEffect(() => { if (q && empty) countMiss(q); }, [q, empty]);
   // A group without products leaves the wheel; a size of another group would only give an empty list.
   const present = groups.filter(({ key }) => !all?.length || all.some((card) => card[groupBy] === key));
   const pickGroup = (key: string) => set({ [groupBy]: key, size: "" });

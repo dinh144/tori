@@ -1,7 +1,7 @@
 import { Bell, BellOff, BellRing } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { orderCode } from "./api";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
@@ -9,7 +9,7 @@ import { request, RequestError } from "./staff-request";
 import "./notices.css";
 
 type Notice = { id: string; kind: string; reference: string | null; created_at: string; read: boolean };
-type Notices = { unread: number; items: Notice[] } | null;
+export type Notices = { unread: number; items: Notice[] } | null;
 
 const order = (vi: string, en: string) => ({ vi: (code: string) => `Đơn ${code}: ${vi}`, en: (code: string) => `Order ${code}: ${en}`, path: (id: string) => `/orders/${id}` });
 const page = (vi: string, en: string, path: (id: string) => string) => ({ vi: () => vi, en: () => en, path });
@@ -104,39 +104,23 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
 }
 
 /** The bell of a signed-in customer; guests and staff get nothing. */
-export function NoticeBell({ locale }: { locale: Locale }) {
+export function CustomerBell({ locale, data, setData, cancel, load }: {
+  locale: Locale; data: NonNullable<Notices>; setData: Dispatch<SetStateAction<Notices>>; cancel: () => void; load: () => void;
+}) {
   const vi = locale === "vi";
-  const { pathname } = useLocation();
   const navigate = useNavigate();
-  const [data, setData] = useState<Notices>(null);
   const [fresh, setFresh] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
-  const asked = useRef<AbortController>(null);
   const panel = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
 
-  const load = useCallback(() => {
-    asked.current?.abort();
-    const controller = asked.current = new AbortController();
-    // Without an answer the bell stays as it is.
-    request<Notices>("/me/notices", { signal: controller.signal }).then((answer) => {
-      if (!controller.signal.aborted) setData(answer);
-    }, () => {});
-  }, []);
-  useEffect(load, [load, pathname]);
-  useEffect(() => {
-    window.addEventListener("focus", load);
-    return () => { window.removeEventListener("focus", load); asked.current?.abort(); };
-  }, [load]);
-
-  if (!data) return null;
   const label = vi ? "Thông báo" : "Notifications";
 
   function read(ids: string[]) {
     if (!ids.length) return;
     setFailed(false);
     // An answer on its way was asked before this and would bring the count back.
-    asked.current?.abort();
+    cancel();
     setData((now) => now && { unread: now.items.filter((one) => !one.read && !ids.includes(one.id)).length, items: now.items.map((one) => ids.includes(one.id) ? { ...one, read: true } : one) });
     request("/me/notices/read", { method: "POST", body: JSON.stringify({ ids }) }).catch((failure: unknown) => {
       if (failure instanceof RequestError && failure.status === 401) {

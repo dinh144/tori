@@ -28,6 +28,7 @@ from tori.assistant_ai import router as assistant_ai_router
 from tori.assistant_budget import drop_past_days, forget_old_turns
 from tori.assistant_budget import router as assistant_budget_router
 from tori.assistant_desk import router as assistant_desk_router
+from tori.assistant_preferences import router as assistant_preferences_router
 from tori.assistant_questions import router as assistant_questions_router
 from tori.auth import router as auth_router
 from tori.bench import router as bench_router
@@ -74,6 +75,8 @@ from tori.revenue import router as revenue_router
 from tori.reviews import router as reviews_router
 from tori.rewards import router as rewards_router
 from tori.rides import router as rides_router
+from tori.search_misses import drop_old_misses
+from tori.search_misses import router as search_misses_router
 from tori.sepay import fetch_missed
 from tori.sepay import router as sepay_router
 from tori.setups import router as setups_router
@@ -106,6 +109,7 @@ async def sweep() -> None:
             drop_past_days,
             drop_past_alerts,
             forget_old_turns,
+            drop_old_misses,
         ):
             try:
                 await asyncio.to_thread(job, database_engine())
@@ -150,6 +154,7 @@ app.include_router(admin_csv_router, prefix="/api")
 app.include_router(admin_products_router, prefix="/api")
 app.include_router(catalogue_router, prefix="/api")
 app.include_router(popularity_router, prefix="/api")
+app.include_router(search_misses_router, prefix="/api")
 app.include_router(public_stock_router, prefix="/api")
 app.include_router(fit_router, prefix="/api")
 app.include_router(hardware_fit_router, prefix="/api")
@@ -180,6 +185,7 @@ app.include_router(assistant_router, prefix="/api")
 app.include_router(assistant_ai_router, prefix="/api")
 app.include_router(assistant_budget_router, prefix="/api")
 app.include_router(assistant_desk_router, prefix="/api")
+app.include_router(assistant_preferences_router, prefix="/api")
 app.include_router(assistant_questions_router, prefix="/api")
 app.include_router(support_router, prefix="/api")
 app.include_router(staff_ai_router, prefix="/api")

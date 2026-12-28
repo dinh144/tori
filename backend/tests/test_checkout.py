@@ -6881,6 +6881,103 @@ def test_local_pickup_lead_by_goods(
             )
 
 
+@pytest.mark.parametrize("deposit", [False, True])
+def test_product_pickup_estimate_matches_checkout(
+    checkout_data: tuple[TestClient, str, list[int]],
+    deposit: bool,
+) -> None:
+    client, sku, stores = checkout_data
+    with Session(database_engine()) as db, db.begin():
+        variant = db.scalar(select(Variant).where(Variant.sku == sku))
+        assert variant is not None
+        if deposit:
+            variant.price_vnd = 100_000_000
+        db.execute(
+            delete(Inventory).where(
+                Inventory.variant_id == variant.id, Inventory.store_id == stores[1]
+            )
+        )
+        start = database_time(db) + timedelta(days=8)
+        slot = PickupSlot(
+            store_id=stores[0],
+            starts_at=start,
+            ends_at=start + timedelta(hours=1),
+            capacity=1,
+        )
+        db.add(slot)
+        db.flush()
+        late_id = slot.id
+    old_slots = client.get("/api/pickup-slots", params={"store_id": stores[0]}).json()
+    assert any(row["id"] == late_id and row["available"] == 1 for row in old_slots)
+    estimate = client.get(f"/api/pickup-estimate/{sku}", params={"locale": "vi"})
+    assert "set-cookie" not in estimate.headers
+    cart = client.get("/api/cart").json()
+    assert not cart["lines"]
+    cart = client.put(
+        f"/api/cart/lines/{sku}",
+        headers=headers,
+        json={
+            "checkout_id": cart["checkout_id"],
+            "revision": cart["revision"],
+            "quantity": 1,
+        },
+    ).json()
+    rows = []
+    for store in stores:
+        preview = client.post(
+            "/api/quotes/preview",
+            headers=headers,
+            json={
+                "checkout_id": cart["checkout_id"],
+                "revision": cart["revision"],
+                "locale": "vi",
+                "pickup_store_id": store,
+            },
+        )
+        if store == stores[1] and deposit:
+            assert preview.status_code == 409, preview.text
+            rows.append(
+                {
+                    "store_id": store,
+                    "available": 0,
+                    "starts_at": None,
+                    "transfer_days": None,
+                }
+            )
+            continue
+        assert preview.status_code == 200, preview.text
+        offer = preview.json()
+        first = next(
+            (
+                row["starts_at"]
+                for row in old_slots
+                if row["id"] == offer["first_pickup_slot_id"]
+            ),
+            None,
+        )
+        if store == stores[0]:
+            assert (
+                offer["first_pickup_slot_id"] != late_id
+                if deposit
+                else first is not None
+            )
+        else:
+            assert (
+                offer["transfer_days"] == [3, 5]
+                and offer["first_pickup_slot_id"] is None
+            )
+        rows.append(
+            {
+                "store_id": store,
+                "available": int(store == stores[0]),
+                "starts_at": first,
+                "transfer_days": offer["transfer_days"],
+            }
+        )
+    assert estimate.status_code == 200, estimate.text
+    assert estimate.json() == rows
+
+
 @pytest.mark.parametrize(
     "checkout_data, recorded_fitted, issue, expected",
     [

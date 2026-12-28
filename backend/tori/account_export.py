@@ -31,6 +31,7 @@ from tori.fulfilment import counter_sale, trade_in_refusal
 from tori.models import (
     Appointment,
     Assessment,
+    AssistantPreference,
     AssistantTurn,
     BankTransfer,
     Booking,
@@ -409,6 +410,15 @@ def support_records(db: Database, user: User) -> list[Record]:
             .order_by(SupportThread.created_at, SupportThread.id)
         )
     )
+    attached = defaultdict(list)
+    for thread_id, seq, photo_id in db.execute(
+        select(ReturnPhoto.thread_id, ReturnPhoto.message_seq, ReturnPhoto.id)
+        .where(ReturnPhoto.thread_id.in_([thread.id for thread in threads]))
+        .order_by(ReturnPhoto.created_at, ReturnPhoto.id)
+    ):
+        attached[thread_id, seq].append(
+            f"/api/support/threads/{thread_id}/photos/{photo_id}"
+        )
     messages = defaultdict(list)
     for message in db.scalars(
         select(SupportMessage)
@@ -420,6 +430,7 @@ def support_records(db: Database, user: User) -> list[Record]:
                 "from": "shop" if message.staff else "you",
                 "sent_at": message.sent_at,
                 "body": message.body,
+                "photos": attached[message.thread_id, message.seq],
             }
         )
     return [
@@ -507,6 +518,17 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
             "personal_home": user.personal_home,
         },
+        "assistant_memory": next(
+            iter(
+                records(
+                    db,
+                    select(
+                        AssistantPreference.height_cm, AssistantPreference.budget_vnd
+                    ).where(AssistantPreference.user_id == user.id),
+                )
+            ),
+            None,
+        ),
         "staff_invitations": records(
             db,
             select(
@@ -565,6 +587,18 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
                 (~Review.shown).label("hidden"),
                 Review.sample.label("sample"),
                 Review.created_at,
+                select(
+                    func.coalesce(
+                        func.array_agg(
+                            func.concat("/api/me/review-photos/", ReturnPhoto.id)
+                        ),
+                        array([], type_=Text),
+                    )
+                )
+                .where(ReturnPhoto.review_id == Review.id)
+                .correlate(Review)
+                .scalar_subquery()
+                .label("photos"),
             )
             .join(OrderLine, OrderLine.id == Review.line_id)
             .where(Review.author_id == user.id, Review.deleted_at.is_(None))

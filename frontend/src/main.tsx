@@ -30,6 +30,7 @@ import { Home } from "./home";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { NoticeBell } from "./notice-bell";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Switch } from "./components/ui/switch";
 // The styles of the lazy pages stay here: tokens.css must come after them.
@@ -41,8 +42,6 @@ import "./tokens.css";
 import "virtual:theme.css";
 import "./motion.css";
 
-// The bell is nothing to a guest and to the desk: its code and styles load beside the shop.
-const NoticeBell = extraPart(async () => (await import("./notices")).NoticeBell);
 const Discussion = extraPart(async () => (await import("./discussion")).Discussion);
 const Admin = lazyPage(async () => (await import("./admin")).Admin);
 const Account = lazyPage(async () => (await import("./account")).Account);

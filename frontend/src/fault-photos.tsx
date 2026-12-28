@@ -1,15 +1,15 @@
 import { useRef, useState } from "react";
 import type { Locale } from "./api";
 
-/** Small photos of a fault; a press shows one over the whole window. */
-export function FaultPhotos({ sources, locale }: { sources: string[]; locale: Locale }) {
+/** Small private photos, of a fault unless `label` names them otherwise; a press shows one over the whole window. */
+export function FaultPhotos({ sources, locale, label }: { sources: string[]; locale: Locale; label?: (index: number) => string }) {
   const vi = locale === "vi";
   const [dialog, setDialog] = useState<typeof import("./large-photo")>();
   const [shown, setShown] = useState(0);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const name = (index: number) => vi ? `Ảnh lỗi ${index + 1}` : `Fault photo ${index + 1}`;
+  const name = label ?? ((index: number) => vi ? `Ảnh lỗi ${index + 1}` : `Fault photo ${index + 1}`);
 
   function enlarge(pressed: HTMLButtonElement, index: number) {
     button.current = pressed;

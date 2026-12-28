@@ -19,6 +19,7 @@ from test_rewards import past_order
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    AssistantPreference,
     AssistantTurn,
     Brand,
     Checkout,
@@ -238,6 +239,7 @@ def customer_life(shop: Shop) -> Person:
             [
                 Identity(provider="google", subject=f"google-{mark}", user_id=user_id),
                 RewardAccount(user_id=user_id),
+                AssistantPreference(user_id=user_id, height_cm=172),
                 setup := Setup(
                     user_id=user_id, request_key=uuid4(), request_digest="test"
                 ),
@@ -272,6 +274,19 @@ def customer_life(shop: Shop) -> Person:
                         content=b"photo",
                     )
                     for claim_id in (UUID(claim), None)
+                ),
+                ReturnPhoto(
+                    review_id=UUID(reviewed.json()["id"]),
+                    owner_id=user_id,
+                    created_at=now,
+                    content=b"review",
+                ),
+                ReturnPhoto(
+                    thread_id=UUID(thread),
+                    message_seq=1,
+                    owner_id=user_id,
+                    created_at=now,
+                    content=b"chat",
                 ),
                 SetupItem(
                     setup_id=setup.id,
@@ -387,12 +402,14 @@ def test_export_holds_the_customers_own_data_and_nothing_else(shop: Shop) -> Non
         "notices",
         "rides",
         "assistant_questions",
+        "assistant_memory",
         "questions_and_comments",
         "reports",
     }
     assert data["profile"]["email"] == person.email
     assert data["profile"]["sign_in_with"] == ["password", "google"]
     assert data["profile"]["personal_home"] is False
+    assert data["assistant_memory"] == {"height_cm": 172, "budget_vnd": None}
     address = f"12 Hidden Street {person.mark}"
     assert data["addresses"] == [{"locality": shop.sku, "address": address}]
 

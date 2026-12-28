@@ -520,7 +520,7 @@ test("keeps colour and size apart and marks a pair that is not made", async ({ p
   await expect(page.getByText(/Spruce không có cỡ XL\. Đang chọn/)).toBeVisible();
   await expect(sizes.getByRole("radio", { name: "XL, không có" })).toBeDisabled();
   await sizes.getByRole("radio", { name: "L, tạm hết" }).check();
-  await expect(page.getByRole("status")).toHaveText("Hết hàng");
+  await expect(page.getByRole("status").filter({ hasText: "Hết hàng" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Thêm vào giỏ", exact: true })).toHaveCount(0);
 });
 

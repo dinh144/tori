@@ -11,13 +11,13 @@ import type { BikeCutout, Cutout } from "./cutouts";
 import { useBox, useReducedMotion } from "./home";
 import type { Zone } from "./delivery-estimate";
 import { extraPart } from "./lazy-page";
+import { ProductHeart } from "./product-heart";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, type Store } from "./use-stores";
 import { choiceName, chooseVariant, isRealSize, pairedVariant, sizeName, variantChoices } from "./variant-choices";
 import "./product.css";
 
-const HeartButton = extraPart(async () => (await import("./favourites")).HeartButton);
 const StockAlert = extraPart(async () => (await import("./stock-alert")).StockAlert);
 const ProductDelivery = extraPart(async () => (await import("./delivery-estimate")).ProductDelivery);
 
@@ -65,35 +65,30 @@ export function firstVariant({ slug, variants }: BikeDetail): Variant | undefine
 // A low, wide screen gets a smaller photo, so that size and price stay above the pinned buy button.
 const photoHeight = (width: number) => Math.min(400, Math.max(240, Math.min(width * .62, innerHeight * .34)));
 
-type Slot = { starts_at: string; available: number };
-type Nearby = { stores: { name: string; count?: number; slot?: string }[]; zones?: Zone[] };
+type PickupEstimate = { store_id: number; available: number; starts_at: string | null; transfer_days: [number, number] | null };
+type Nearby = { pickup?: (PickupEstimate & { name: string })[]; zones?: Zone[] };
 
 /** Stock and pickup times per store, and the areas the shop delivers to. Every part may be missing; none is guessed. */
-function useNearby(sku: string | undefined, bike: boolean, locale: Locale) {
+function useNearby(sku: string | undefined, locale: Locale) {
   const [nearby, setNearby] = useState<{ key: string } & Nearby>();
   const key = `${sku}:${locale}`;
   useEffect(() => {
     if (!sku) return;
     let active = true;
-    // The shop needs a day to build up a bike, as checkout does.
-    const ready = Date.now() + (bike ? 24 * 3600_000 : 0);
     const orNothing = <T,>(work: Promise<T>) => work.catch(() => undefined);
-    void Promise.all([shopRequest<Store[]>("/stores"), orNothing(shopRequest<Zone[]>("/zones"))]).then(async ([stores, zones]) => {
-      const rows = await Promise.all(stores.map(async (store) => {
-        const [stock, slots] = await Promise.all([
-          orNothing(shopRequest<{ entries: { sku: string; available: number }[] }>(`/stock?${new URLSearchParams({ store: store.code, sku, locale })}`)),
-          orNothing(shopRequest<Slot[]>(`/pickup-slots?store_id=${store.id}`)),
-        ]);
-        return {
-          name: storeName(store, locale),
-          count: stock && (stock.entries.find((entry) => entry.sku === sku)?.available ?? 0),
-          slot: slots?.find(({ starts_at, available }) => available > 0 && Date.parse(starts_at) >= ready)?.starts_at,
-        };
-      }));
-      if (active) setNearby({ key, stores: rows, zones });
-    }, () => {});
+    void Promise.all([
+      orNothing(shopRequest<Store[]>("/stores")),
+      orNothing(shopRequest<PickupEstimate[]>(`/pickup-estimate/${encodeURIComponent(sku)}?${new URLSearchParams({ locale })}`)),
+      orNothing(shopRequest<Zone[]>("/zones")),
+    ]).then(([stores, estimates, zones]) => {
+      const pickup = stores && estimates?.flatMap((estimate) => {
+        const store = stores.find(({ id }) => id === estimate.store_id);
+        return store ? [{ ...estimate, name: storeName(store, locale) }] : [];
+      });
+      if (active) setNearby({ key, pickup, zones });
+    });
     return () => { active = false; };
-  }, [key, sku, bike, locale]);
+  }, [key, sku, locale]);
   return nearby?.key === key ? nearby : undefined;
 }
 
@@ -147,7 +142,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   const { width } = useBox(stage);
   const { height: crest } = useBox(photo);
   const [moved, setMoved] = useState("");
-  const nearby = useNearby(variant?.sku, !gear, locale);
+  const nearby = useNearby(variant?.sku, locale);
   const range = useSizeRanges(product.slug, gear);
   useEffect(() => countView(product.slug), [product.slug]);
 
@@ -199,7 +194,9 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
 
   const missing = variant && sizes ? sizes.values.filter((value) => !pairedVariant(product.variants, variant, "size", value)) : [];
   const height = size && range(size);
-  const soon = nearby?.stores.filter(({ count, slot }) => slot && count).sort((a, b) => a.slot!.localeCompare(b.slot!))[0];
+  const soon = nearby?.pickup?.flatMap(({ starts_at, name }) => starts_at ? [{ starts_at, name }] : [])
+    .sort((first, second) => Date.parse(first.starts_at) - Date.parse(second.starts_at))[0];
+  const transfer = nearby?.pickup?.find(({ transfer_days }) => transfer_days)?.transfer_days;
   const day = (value: string) => new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { weekday: "short", day: "numeric", month: vi ? "numeric" : "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
   const stock = variant && <Link className="stock-link" to={`/stores?${new URLSearchParams({ sku: variant.sku })}`}>{vi ? "Xem tồn kho theo cửa hàng" : "Check stock by store"}</Link>;
   return <div className="product-top" ref={stage}>
@@ -207,7 +204,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
       {back}
       <div className="product-brand">
         <BrandLogo brand={product.brand !== undefined ? product.brand : product.provenance.brand} name={product.name} />
-        <HeartButton slug={product.slug} name={product.name} locale={locale} />
+        <ProductHeart slug={product.slug} name={product.name} locale={locale} />
       </div>
       <h1>{product.name}</h1>
       {others.map(({ key, values }) => <fieldset className="finishes" key={key} data-many={values.length > 6 || undefined}>
@@ -246,7 +243,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
             <p className="price" data-none={(currency === "VND" ? variant.price_vnd : variant.price_usd_minor) === null || undefined}>{priceText(variant.price_vnd, variant.price_usd_minor, product.provenance.price?.converted, { locale, currency })}</p>
             <div className="near">
               <p role="status">{variant.available < 1 ? (vi ? "Hết hàng" : "Out of stock") : vi ? `Còn ${variant.available} ${gear ? "sản phẩm" : "xe"}` : `${variant.available} in stock`}</p>
-              {nearby?.stores.map(({ name, count }) => count !== undefined && <span key={name} data-in={count > 0}>{name} {count ? (vi ? `còn ${count}` : count) : (vi ? "tạm hết" : "none")}</span>)}
+              {nearby?.pickup?.map(({ store_id, name, available }) => <span key={store_id} data-in={available > 0}>{name} {available ? (vi ? `còn ${available}` : available) : (vi ? "tạm hết" : "none")}</span>)}
             </div>
           </div>
           {currency === "USD" && <RateCredit locale={locale} rate={product.usd_rate} />}
@@ -256,7 +253,10 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
       {variant && variant.price_vnd !== null && variant.available < 1 && <div className="product-deal on-wheel"><StockAlert key={variant.sku} sku={variant.sku} locale={locale} /></div>}
       {variant && <div className="product-deal on-wheel">
         {variant.purchasable ? <ul className="promises">
-          <li><b>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</b> {!nearby ? null : soon ? (vi ? `sớm nhất ${day(soon.slot!)}, ${soon.name}` : `from ${day(soon.slot!)}, ${soon.name}`) : (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet")}{" "}{stock}</li>
+          <li><b>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</b>{" "}
+            {soon ? (vi ? `dự kiến sớm nhất ${day(soon.starts_at)}, ${soon.name}` : `estimated from ${day(soon.starts_at)}, ${soon.name}`)
+              : nearby?.pickup && !transfer ? (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet") : null}{" "}
+            {transfer && (vi ? `Chuyển hàng giữa các cửa hàng dự kiến ${transfer[0]}–${transfer[1]} ngày; chọn giờ sau khi hàng đến.` : `Estimated store transfer: ${transfer[0]}–${transfer[1]} days; choose a time after arrival.`)}{" "}{stock}</li>
           {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> <ProductDelivery variant={variant} limit={product.card_limit_vnd} zones={nearby.zones ?? []} locale={locale} currency={currency} /></li>}
           {/* The terms stand here because /support asks for a sign-in; link the public policy page when it exists. */}
           <li><b>{vi ? "Đổi ý" : "Changed your mind"}</b> {vi ? "trả hàng trong 7 ngày sau ngày nhận, trừ món xưởng đã lắp theo yêu cầu" : "return it within 7 days of receipt, except items the workshop fitted for you"}</li>

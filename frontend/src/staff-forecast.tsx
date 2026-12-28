@@ -1,8 +1,10 @@
+import { useState } from "react";
 import type { Locale } from "./api";
 import { DemoLabel } from "./demo-label";
 import { LoadStatus } from "./staff-desk-controls";
 import { useAdminData } from "./staff-request";
 import { Nothing } from "./states";
+import { ViewTabs } from "./view-tabs";
 
 type Check = { periods: number; sold: number; forecast_error: number; last_month_error: number; inside: number };
 type Kind = "bike" | "accessory" | "helmet" | "part" | "tool" | "wear" | "electronics";
@@ -53,5 +55,37 @@ export function StaffForecast({ locale, kinds }: { locale: Locale; kinds: Record
             : "These orders are simulated. The result shows how the rule works, not what a real shop would sell."}</p>}
         </section>
       </>}
+    <SearchMisses locale={locale} />
   </>;
+}
+
+type Miss = { words: string; times: number; last: string };
+
+/** What to stock, or which name to add: the words that customers searched and found nothing for. */
+function SearchMisses({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [days, setDays] = useState<"30" | "90">("30");
+  const { data, error } = useAdminData<Miss[]>(`/admin/search-misses?days=${days}`);
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" });
+  return <section aria-labelledby="misses-heading">
+    <h2 id="misses-heading">{vi ? "Khách tìm mà không có" : "Searched for, not found"}</h2>
+    <p>{vi ? "Những từ khách tìm từ 2 lần trở lên mà cửa hàng chưa có kết quả nào. Khi từ đó tìm ra sản phẩm, nó rời danh sách."
+      : "Words searched at least twice that find no product. A phrase leaves the list once the words find something."}</p>
+    <ViewTabs label={vi ? "Thời gian" : "Period"} value={days} choose={setDays} views={[["30", vi ? "30 ngày" : "30 days"], ["90", vi ? "90 ngày" : "90 days"]]}>
+      {!data ? <LoadStatus locale={locale} error={error} />
+        : !data.length ? <Nothing>{vi ? "Chưa có gì trong thời gian này." : "Nothing in this period."}</Nothing>
+        : <table className="admin-panel forecast misses">
+          <thead><tr>
+            <th scope="col">{vi ? "Khách tìm" : "Searched for"}</th>
+            <th scope="col">{vi ? "Số lần" : "Times"}</th>
+            <th scope="col">{vi ? "Gần nhất" : "Last"}</th>
+          </tr></thead>
+          <tbody>{data.map(({ words, times, last }) => <tr key={words}>
+            <th scope="row">{words}</th>
+            <td>{new Intl.NumberFormat(locale).format(times)}</td>
+            <td>{date.format(new Date(last))}</td>
+          </tr>)}</tbody>
+        </table>}
+    </ViewTabs>
+  </section>;
 }

@@ -40,6 +40,7 @@ from tori.assistant_memory import (
     remember,
     report,
 )
+from tori.assistant_preferences import saved
 from tori.assistant_privacy import model_text, shows_contact
 from tori.assistant_rules import Kind, amounts_in, negated
 from tori.assistant_shop import (
@@ -153,6 +154,29 @@ _option = re.compile(
     re.IGNORECASE,
 )
 _height = re.compile(r"\b(1[3-9]\d|2[0-4]\d)\s*cm\b", re.IGNORECASE)
+# A height that they name, also a child's or in feet: what they saved gives way to it.
+# Not "cao 2 bậc", "giá cao 150 triệu" or "what height is size 54".
+_own_height = re.compile(
+    r"\b[12]\d\d\s*cm\b"
+    r"|\b(?:cao(?! (?:cấp|su|nhất|hơn))|tall|height)\b(?:(?!\bsize\b)[^.?!\d]){0,20}"
+    r"(?:[12]\s*(?:m|mét|met)(?!\w*[a-zà-ỹ])|[12][.,]\d|(?P<cm>[5-9]\d|[12]\d\d)"
+    r"(?![.,]?\d|\s*(?:tr|triệu|trieu|k|nghìn|ngàn|đồng|đ|vnd|%|₫)(?!\w)))"
+    r"|\b[3-7]\s*(?:ft|feet|foot|')\s*\d",
+    re.IGNORECASE,
+)
+# They want help to choose, whether or not they name what.
+_choosing = re.compile(
+    r"\b(?:tư vấn|tu van|gợi ý|goi y|chọn|hợp|(?:nên|muốn|cần|nen|muon|can) mua|tìm"
+    r"|recommend|suggest|looking for|should i (?:buy|get))\b",
+    re.IGNORECASE,
+)
+_other_rider = re.compile(
+    r"\b(?:cho (?:con|bé|be|vợ|vo|chồng|chong|bạn gái|ban gai|bạn trai|ban trai)"
+    r"|(?:con|bé|be|vợ|vo|chồng|chong|bạn gái|ban gai|bạn trai|ban trai)"
+    r" (?:mình|minh|tôi|toi|em|nhà mình|nha minh)"
+    r"|my (?:son|daughter|kid|child|wife|husband|partner|girlfriend|boyfriend))\b",
+    re.IGNORECASE,
+)
 # "Bạn muốn mình thêm vào giỏ không?" - "ừ".
 _cart_offer = re.compile(r"\b(?:giỏ|cart|basket)\b[^.?!]*\?\s*$", re.IGNORECASE)
 _agreed = re.compile(
@@ -427,6 +451,12 @@ def heights(turn: Turn) -> list[int]:
     for said in (turn.message, *(one.question for one in reversed(turn.history))):
         if told := [int(found[1]) for found in _height.finditer(said)]:
             return told
+        if told := [
+            int(found["cm"])
+            for found in _own_height.finditer(said)
+            if found["cm"] and 130 <= int(found["cm"]) < 250
+        ]:
+            return told
     return []
 
 
@@ -488,6 +518,8 @@ def read_up(turn: Turn) -> tuple[str, dict[str, JsonValue]]:
             if len(asked) > 1:
                 turn.comparison = details(db, Details(product_ids=asked), locale).cards
             turn.facts.compared = asked if len(asked) > 1 else [*asked, *last][:3]
+        row = saved(db, turn.customer_id)
+        height, budget = (row.height_cm, row.budget_vnd) if row else (None, None)
         now = database_time(db).astimezone(local_time)
         staff, opens = staff_availability(schedule(db), now)
     recent = turn.recent_products()
@@ -539,9 +571,28 @@ def read_up(turn: Turn) -> tuple[str, dict[str, JsonValue]]:
     amount, purpose = next(
         ((max(sums), one) for one in said if (sums := amounts_in(one))), (0, "")
     )
+    tall = heights(turn)
+    # What they saved fills only what the talk has not told, and a thank-you needs neither.
+    remembered: dict[str, int] = {}
+    chatting = bool(_small_talk.fullmatch(turn.message))
+    other_rider = (height or budget) and any(map(_other_rider.search, said))
+    if height and not (
+        other_rider or chatting or tall or any(map(_own_height.search, said))
+    ):
+        tall = [height]
+        remembered["height_cm"] = height
+        turn.facts.hear(f"Chiều cao {height} cm")
+    # A question about returns or delivery is not one of money.
+    choosing = asked or of_a_kind(turn.message, every) or _choosing.search(turn.message)
+    if budget and choosing and not (other_rider or amount):
+        amount = remembered["budget_vnd"] = budget
+        turn.facts.hear(f"Ngân sách {amount:,} VND".replace(",", "."))
     if amount and (chosen := for_money(purpose, every, group)):
         within = in_budget(chosen, every, amount)
-        if any(cast(int, one["from_price_vnd"]) <= amount for one in chosen):
+        # A sum saved earlier is no reason to keep quiet about what costs more.
+        if "budget_vnd" not in remembered and any(
+            cast(int, one["from_price_vnd"]) <= amount for one in chosen
+        ):
             # Whatever costs more is only of use to those who find nothing.
             within = {
                 key: told for key, told in within.items() if "above" not in key
@@ -560,7 +611,7 @@ def read_up(turn: Turn) -> tuple[str, dict[str, JsonValue]]:
         newest["not_sold_here_so_say_that_first"] = list(strange)
     if there := wanted_at(said, shop.places):
         newest["delivery_to_there"] = [sent(place, read) for place in there[:2]]
-    if tall := heights(turn):
+    if tall:
         newest["sizes_for_height"] = [sizes_for(every, one) for one in tall[:3]]
         for one, key in product(tall[:3], charts):
             turn.facts.read(find_fit(key, one).model_dump(mode="json"))
@@ -569,6 +620,13 @@ def read_up(turn: Turn) -> tuple[str, dict[str, JsonValue]]:
             "They want this in the cart. Unless its size is still open, find the "
             "SKU with get_products and call propose_cart_item now, without asking again."
         )
+    if remembered:
+        newest["saved_by_the_visitor"] = {
+            **remembered,
+            "use": "They saved these in their account. What they say in the chat "
+            "counts first. When the answer rests on one, say that it is the saved one, "
+            'as in "theo chiều cao 172 cm bạn đã lưu" or "going by the height you saved".',
+        }
     # Last, because models heed most what stands at the end.
     newest["question"] = turn.message
     newest["answer"] = (

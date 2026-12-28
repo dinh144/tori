@@ -289,6 +289,11 @@ def without_own_site(text: str) -> str:
     return re.sub(own, " ", text, flags=re.IGNORECASE)
 
 
+def holds_private(text: str) -> bool:
+    """Something that `model_text` would remove."""
+    return bool(_private.search(_visible(text)))
+
+
 def shows_contact(sentence: str) -> bool:
     """A phone or account number, an email, or a link that leaves this site."""
     text = _visible(sentence).translate(str.maketrans("", "", "*`~"))
