@@ -1,5 +1,5 @@
 import { interfaceLabels } from "./admin-catalogue-fit-helpers";
-import { formatPrice, orderCode, type Locale } from "./api";
+import { formatPrice, orderCode, type Locale, type MakerNote } from "./api";
 import { statusLabel } from "./staff-status";
 
 type Pair = [vi: string, en: string];
@@ -43,6 +43,12 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "reward.rule": { name: ["Sửa quy tắc điểm thưởng", "Edit reward rule"], says: ["đã đổi quy tắc điểm thưởng", "changed the reward rule"] },
   "csv.import": { name: ["Nhập tệp CSV", "Import CSV file"], says: ["đã nhập một tệp CSV", "imported a CSV file"] },
   "build.review": { name: ["Duyệt xe của khách", "Review a customer build"], says: ["đã xem xét một xe khách ráp từ {sản phẩm}", "reviewed a customer build of {a product}"] },
+  "ride.create": { name: ["Tạo chuyến đạp chung", "Create group ride"], says: ["đã tạo chuyến đạp chung {}", "created the group ride {}"] },
+  "ride.change": { name: ["Sửa chuyến đạp chung", "Change group ride"], says: ["đã sửa chuyến đạp chung {}", "changed the group ride {}"] },
+  "ride.cancel": { name: ["Hủy chuyến đạp chung", "Cancel group ride"], says: ["đã hủy chuyến đạp chung {}", "cancelled the group ride {}"] },
+  "question.answer": { name: ["Trả lời câu hỏi về sản phẩm", "Answer a product question"], says: ["đã trả lời một câu hỏi về {sản phẩm}", "answered a question about {a product}"] },
+  "post.moderate": { name: ["Ẩn, hiện câu hỏi và bình luận", "Hide or show a question or comment"], says: ["đã ẩn hoặc hiện lại một câu hỏi, bình luận ở {một trang}", "hid or restored a question or comment on {a page}"] },
+  "report.close": { name: ["Đóng báo cáo nội dung", "Close a content report"], says: ["đã đóng báo cáo về một nội dung ở {một trang}, giữ nguyên nội dung", "closed the reports about something on {a page} and left it as it was"] },
   "launch.create": { name: ["Thêm mục bình chọn", "Add a voting item"], says: ["đã thêm mục bình chọn {}", "added the voting item {}"] },
   "launch.photo": { name: ["Đổi ảnh mục bình chọn", "Change the photo of a voting item"], says: ["đã đổi ảnh của mục bình chọn {}", "changed the photo of the voting item {}"] },
   "launch.open": { name: ["Mở bình chọn", "Open voting"], says: ["đã mở bình chọn cho {một mẫu xe}", "opened voting for {an item}"] },
@@ -156,6 +162,7 @@ const states: Record<string, Pair> = {
   cancelled_by_shop: ["cửa hàng đã hủy", "cancelled by the shop"], cancelled_by_customer: ["khách đã hủy", "cancelled by the customer"],
   accepted: ["đã tiếp nhận", "accepted"], refused: ["bị từ chối", "refused"], sent_to_brand: ["đã gửi cho hãng", "sent to the brand"], repaired: ["đã sửa xong", "repaired"],
   due: ["chờ gửi", "due"], blocked: ["bị chặn", "blocked"], needs_review: ["cần xem lại", "needs a review"], pending: ["chờ duyệt", "waiting for approval"], approved: ["đã duyệt", "approved"], rejected: ["không được duyệt", "not approved"], succeeded: ["đã trả", "paid"],
+  waiting: ["chờ trả lời", "waiting for an answer"], answered: ["đã trả lời", "answered"], shown: ["đang hiện", "shown"], hidden: ["đang ẩn", "hidden"],
   unmatched: ["chưa rõ", "unknown"], returned_to_payer: ["đã trả lại người gửi", "sent back to the payer"], not_an_order: ["không phải tiền của đơn nào", "not for an order"],
 };
 
@@ -163,6 +170,8 @@ export const fields: Record<string, Field> = {
   name_vi: { words: ["tên tiếng Việt", "Vietnamese name"], write: quoted }, name_en: { words: ["tên tiếng Anh", "English name"], write: quoted },
   title_vi: { words: ["tiêu đề tiếng Việt", "Vietnamese title"], write: quoted }, title_en: { words: ["tiêu đề tiếng Anh", "English title"], write: quoted },
   description_vi: { words: ["mô tả tiếng Việt", "Vietnamese description"], write: quoted }, description_en: { words: ["mô tả tiếng Anh", "English description"], write: quoted },
+  box_contents: { words: ["đồ trong hộp", "box contents"] },
+  assembly: { words: ["ghi chú lắp ráp", "assembly notes"] },
   intro_vi: { words: ["giới thiệu tiếng Việt", "Vietnamese introduction"], write: quoted }, intro_en: { words: ["giới thiệu tiếng Anh", "English introduction"], write: quoted },
   body_vi: { words: ["nội dung tiếng Việt", "Vietnamese text"], write: quoted }, body_en: { words: ["nội dung tiếng Anh", "English text"], write: quoted },
   alt_vi: { words: ["mô tả ảnh tiếng Việt", "Vietnamese photo text"], write: quoted }, alt_en: { words: ["mô tả ảnh tiếng Anh", "English photo text"], write: quoted },
@@ -225,6 +234,8 @@ export const fields: Record<string, Field> = {
   max_percent: { words: ["phần đơn hàng trả bằng điểm tối đa", "largest share paid with points"], write: (value: number) => `${value}%` },
   max_vnd: { words: ["số tiền giảm tối đa", "largest reduction"], write: money },
   expires_days: { words: ["hạn dùng điểm", "points last"], none: ["không hết hạn", "no end"], write: units("ngày", "days") },
+  km: { words: ["quãng đường", "distance"], write: units("km", "km") },
+  level: { words: ["độ khó", "level"], write: words({ easy: ["dễ", "easy"], medium: ["vừa", "medium"], hard: ["khó", "hard"] }) },
   capacity: { words: ["số lượt nhận", "places"] },
   minutes: { words: ["thời gian", "duration"], write: units("phút", "minutes") },
   price_vnd: { words: ["giá", "price"], write: money },
@@ -267,10 +278,32 @@ function written(field: Field, value: unknown, locale: Locale): string {
 const between = (label: string, before: string, after: string, locale: Locale) =>
   locale === "vi" ? `${label} từ ${before} thành ${after}` : `${label} from ${before} to ${after}`;
 
+const makerFields: Record<keyof MakerNote, Field> = {
+  vi: { words: ["nội dung tiếng Việt", "Vietnamese text"], write: quoted },
+  en: { words: ["nội dung tiếng Anh", "English text"], write: quoted },
+  source_url: { words: ["liên kết của hãng", "maker’s link"], write: quoted },
+  accessed_on: { words: ["ngày tra cứu", "date checked"], write: day },
+};
+
+function makerEdits(values: unknown[]) {
+  const [before, after] = (values.length > 1 ? values : [null, values[0]]) as (MakerNote | null)[];
+  return (Object.keys(makerFields) as (keyof MakerNote)[]).flatMap((key) => {
+    const oldValue = before?.[key] || null;
+    const newValue = after?.[key] || null;
+    return oldValue === newValue ? [] : [{ key, oldValue, newValue }];
+  });
+}
+
 function phrases(name: string, values: unknown[], locale: Locale): string[] {
   const field = fields[name];
   if (!field) return [];
   const label = pick(locale, field.words);
+  if (name === "box_contents" || name === "assembly") {
+    return makerEdits(values).map(({ key, oldValue, newValue }) => {
+      const part = makerFields[key];
+      return between(`${label} — ${pick(locale, part.words)}`, written(part, oldValue, locale), written(part, newValue, locale), locale);
+    });
+  }
   if (name === "holidays") {
     const [before, after] = (values.length > 1 ? values : [{}, values[0]]) as Record<string, string | null>[];
     const hours = (days: typeof before, date: string) => date in days ? days[date] ?? pick(locale, shut) : pick(locale, ["như thường lệ", "as usual"]);
@@ -292,6 +325,12 @@ export const kindName = (action: string, locale: Locale) => kinds[action] ? pick
 /** The sentence of `happened` in pieces: a text in the other language names it, and staff's own words stand alone. */
 export function pieces(entry: Change, locale: Locale): { text: string; lang?: Locale }[] {
   const marked: { text: string; lang?: Locale }[] = Object.entries(entry.changes ?? {}).flatMap(([name, values]) => {
+    if (name === "box_contents" || name === "assembly") {
+      return makerEdits(values).flatMap(({ key, oldValue, newValue }) =>
+        (key === "vi" || key === "en") && key !== locale
+          ? [oldValue, newValue].flatMap((value) => value ? [{ text: quoted(value as never, locale), lang: key }] : [])
+          : []);
+    }
     const lang = name.endsWith("_vi") ? "vi" : name.endsWith("_en") ? "en" : locale;
     return lang === locale ? [] : values.filter((value) => typeof value === "string" && value).map((value) => ({ text: quoted(value as never, locale), lang }));
   });

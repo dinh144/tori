@@ -109,10 +109,13 @@ for (const [locale, lines] of [
     { ...entry, id: 3, action: "trade_in.quote", details: { old_vnd: 2_000_000, new_vnd: 1_500_000 } },
     { ...entry, id: 2, action: "trade_in.quote", details: { old_vnd: null, new_vnd: 2_000_000 } },
     { ...entry, id: 1, action: "product.edit", details: null },
+    // Refused before it had an amount.
+    { ...entry, id: 0, action: "trade_in.decline", details: { old_vnd: null, new_vnd: null } },
   ] } }));
   await page.goto("/admin/audit");
   const rows = page.getByRole("listitem").filter({ hasText: "staff@example.test" });
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(6);
+  await expect(rows.nth(5)).not.toContainText(locale === "vi" ? "Khoản thu cũ" : "Trade-in credit");
   await expect(rows.nth(0).getByText("future.action", { exact: true })).toBeVisible();
   // Only the trade-in rows carry amounts.
   await expect(rows.getByText("→")).toHaveCount(3);

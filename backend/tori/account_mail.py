@@ -37,6 +37,7 @@ from tori.models import (
     Booking,
     DeliveryTrip,
     FitNotice,
+    GroupRide,
     MailProof,
     MailProofToken,
     Order,
@@ -47,6 +48,7 @@ from tori.models import (
     Product,
     ProductTranslation,
     RefundUnit,
+    RideSignup,
     Shipment,
     StockAlert,
     Store,
@@ -54,6 +56,7 @@ from tori.models import (
     User,
     Variant,
 )
+from tori.notices import Kind, note
 from tori.rates import local_time
 
 proof_lifetime = timedelta(minutes=30)
@@ -64,6 +67,7 @@ notice_lifetime = timedelta(hours=24)
 mail_kind = "send_mail_proof"
 reminder_mail_kind = "remind_test_ride"
 stock_mail_kind = "notify_back_in_stock"
+ride_mail_kind = "notify_ride"
 test_ride_reminder_lead = timedelta(hours=24)
 max_mail_attempts = 5
 mail_send_deadline = 15.0
@@ -981,11 +985,86 @@ def test_ride_reminder_message(
     return MailMessage(email, reminder_mail_kind, link, subject, body)
 
 
+def queue_ride_mails(db: Session, ride: GroupRide) -> None:
+    """Tell who signed up. The mail is written when it is sent, from the ride as it is
+    then, so an unsent one also carries the newest change."""
+    unsent = set(
+        db.scalars(
+            select(OutboxJob.payload["user_id"].astext)
+            .where(
+                OutboxJob.kind == ride_mail_kind,
+                OutboxJob.payload["ride_id"].astext == str(ride.id),
+                OutboxJob.status == "pending",
+            )
+            .with_for_update()
+        )
+    )
+    # Changes never use up the mail an address needs to hear that a ride is off.
+    cap = "ride_cancelled" if ride.cancel_reason else "ride_changed"
+    people = db.execute(
+        select(User.id, User.email)
+        .join(RideSignup)
+        .where(RideSignup.ride_id == ride.id, User.active)
+        .order_by(User.id)
+    )
+    for user_id, email in people.all():
+        if str(user_id) in unsent:
+            continue
+        if not recipient_allowed(db, email, cap):
+            logger.warning("Ride mail dropped by the inbox cap: ride=%s", ride.id)
+            continue
+        db.add(
+            OutboxJob(
+                operation_key=f"{ride_mail_kind}:{uuid4()}",
+                kind=ride_mail_kind,
+                payload={"ride_id": str(ride.id), "user_id": str(user_id)},
+            )
+        )
+
+
+def ride_message(db: Session, job: OutboxJob, origin: str) -> MailMessage | None:
+    ride_id, user_id = UUID(job.payload["ride_id"]), UUID(job.payload["user_id"])
+    ride = db.get(GroupRide, ride_id)
+    user = db.get(User, user_id)
+    if (
+        ride is None
+        or ride.starts_at <= db.scalars(select(func.clock_timestamp())).one()
+        or db.get(RideSignup, (ride_id, user_id)) is None
+        or user is None
+        or not user.active
+        or is_demo_activity(user.email)
+    ):
+        return None
+    store = db.get_one(Store, ride.store_id)
+    when = f"{ride.starts_at.astimezone(local_time):%H:%M %d/%m/%Y}"
+    vi = f"Chuyến đạp chung “{ride.name_vi}”"
+    en = f"The group ride “{ride.name_en}”"
+    if ride.cancel_reason is not None:
+        subject = "Chuyến đạp chung đã hủy / Group ride cancelled"
+        body = (
+            f"{vi} lúc {when} (giờ Việt Nam), xuất phát từ {store.name_vi}, đã bị "
+            f"hủy.\nLý do: {ride.cancel_reason}\n\n"
+            f"{en} on {when} (Vietnam time), from {store.name_en}, is cancelled.\n"
+            f"Reason: {ride.cancel_reason}"
+        )
+    else:
+        subject = "Chuyến đạp chung đã đổi / Group ride changed"
+        body = (
+            f"{vi} đã đổi giờ hoặc nơi xuất phát: {when} (giờ Việt Nam), từ "
+            f"{store.name_vi}. Nếu bạn không đi được, hãy hủy đăng ký trước giờ xuất "
+            "phát.\n\n"
+            f"{en} has a new time or starting place: {when} (Vietnam time), from "
+            f"{store.name_en}. If you cannot come, cancel your signup before it starts."
+        )
+    return MailMessage(user.email, ride_mail_kind, f"{origin}/rides", subject, body)
+
+
 def notify_account(
     db: Session,
-    purpose: str,
+    purpose: Kind,
     user: User,
     *,
+    reference: UUID | None = None,
     path: str | None = None,
     trade_in_id: UUID | None = None,
 ) -> None:
@@ -1006,6 +1085,7 @@ def notify_account(
     queue_proof(
         db, purpose, user.email, locale=locale, path=path, trade_in_id=trade_in_id
     )
+    note(db, user.id, purpose, reference or trade_in_id)
 
 
 def queue_stock_mail(engine: Engine) -> bool:
@@ -1119,6 +1199,7 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
                         *order_mail_kinds,
                         reminder_mail_kind,
                         stock_mail_kind,
+                        ride_mail_kind,
                     )
                 ),
                 OutboxJob.next_run_at <= now,
@@ -1306,6 +1387,8 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         return test_ride_reminder_message(db, job, origin)
     if job.kind == stock_mail_kind:
         return stock_message(db, job, origin)
+    if job.kind == ride_mail_kind:
+        return ride_message(db, job, origin)
     proof = db.scalar(
         select(MailProof).where(
             MailProof.id == UUID(job.payload["proof_id"]),

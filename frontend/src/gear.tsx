@@ -14,6 +14,7 @@ import { ProductQuestions } from "./chat";
 import { ProductWarranty } from "./warranty";
 import { ProductReviews } from "./reviews";
 import { ProductShape } from "./states";
+import { Discussion } from "./discussion";
 import { usePageTitle } from "./page-title";
 
 const sections = {
@@ -100,6 +101,7 @@ export function GearPage({ locale, currency }: Display) {
       <RecentlyViewed locale={locale} excludeSlug={product.slug} />
     </article>
     <ProductQuestions locale={locale} slug={product.slug} />
+    <Discussion key={`talk-${slug}`} topic="product" id={slug} locale={locale} />
     <ProductReviews key={slug} slug={slug} locale={locale} />
   </>;
 }

@@ -3,6 +3,8 @@ import { Link } from "react-router";
 import { BadgeCheck, Star } from "lucide-react";
 import type { Locale } from "./api";
 import { ConfirmButton } from "./confirm-button";
+import { extraPart } from "./lazy-page";
+import { usePhotos } from "./photo-choice";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -13,18 +15,28 @@ import { Loading, WaitButton } from "./states";
 import "./reviews.css";
 
 type Props = { slug: string; locale: Locale };
-export type Review = { id: string; rating: number; body: string; display_name: string | null; sample: boolean; created_at: string };
+export type Review = { id: string; rating: number; body: string; display_name: string | null; sample: boolean; created_at: string; photo_ids?: string[] };
 type Page = { real: { count: number; average: number | null }; samples: number; items: Review[] };
-type Own = { id: string; rating: number; body: string; display_name: string | null; hidden: boolean };
+type Own = { id: string; rating: number; body: string; display_name: string | null; hidden: boolean; photo_ids?: string[]; reason?: string | null };
 type Purchase = { line_id: string; sku: string };
 const pageSize = 10;
+const FaultPhotos = extraPart(async () => (await import("./fault-photos")).FaultPhotos);
+const ReportButton = extraPart(async () => (await import("./discussion")).ReportButton);
 
-export function Entry({ review, vi }: { review: Review; vi: boolean }) {
+function Photos({ review, vi, from = "/api/review-photos/" }: { review: { display_name: string | null; photo_ids?: string[] }; vi: boolean; from?: string }) {
+  if (!review.photo_ids?.length) return null;
+  const by = review.display_name ?? (vi ? "người mua" : "a buyer");
+  return <FaultPhotos locale={vi ? "vi" : "en"} sources={review.photo_ids.map((id) => from + id)}
+    label={(index) => vi ? `Ảnh ${index + 1} trong đánh giá của ${by}` : `Photo ${index + 1} in the review by ${by}`} />;
+}
+
+export function Entry({ review, vi, photosFrom }: { review: Review; vi: boolean; photosFrom?: string }) {
   return <article>
     <strong><Star size={17} fill="currentColor" aria-hidden /> {review.rating}/5</strong>
     {review.sample ? <Badge variant="warning">{vi ? "Đánh giá mẫu" : "Sample review"}</Badge>
       : <span className="review-verified"><BadgeCheck size={17} aria-hidden /> {vi ? "Đã mua hàng" : "Verified buyer"}</span>}
     <p dir="auto">{review.body}</p>
+    <Photos review={review} vi={vi} from={photosFrom} />
     <small><bdi>{review.display_name ?? (vi ? "Người mua" : "Buyer")}</bdi> · <time dateTime={review.created_at}>
       {new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(review.created_at))}</time></small>
   </article>;
@@ -67,15 +79,24 @@ export function ProductReviews({ slug, locale }: Props) {
   const [editing, setEditing] = useState<string>();
   // Its edit button takes the focus back when the form closes.
   const [edited, setEdited] = useState<string>();
-  const [status, setStatus] = useState<"idle" | "failed" | "sending" | "saved" | "changed" | "deleted" | "error" | "stale" | "limit">("idle");
+  const [status, setStatus] = useState<"idle" | "failed" | "sending" | "saved" | "changed" | "deleted" | "error" | "stale" | "conflict" | "limit">("idle");
+  // Loaded with the answer that shows a form, so nothing moves when it comes.
+  const [photoPart, setPhotoPart] = useState<typeof import("./review-photos")>();
+  const chosen = usePhotos();
+  const [uploading, setUploading] = useState(false);
+  const busy = useRef(false);
+  const [step, setStep] = useState("");
+  const [photoError, setPhotoError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     void Promise.all([
       request<Purchase[] | null>("/me" + path + "/review-lines", { signal }),
       request<Own[]>("/me" + path + "/reviews", { signal }),
-    ]).then(([items, written]) => {
+    ]).then(async ([items, written]) => {
+      const found = items?.length || written.length ? await import("./review-photos") : undefined;
       if (signal.aborted) return;
+      if (found) setPhotoPart(found);
       setLines(items);
       setOwn(written);
     }, () => {
@@ -84,18 +105,41 @@ export function ProductReviews({ slug, locale }: Props) {
     return () => controller.abort();
   }, [path, version]);
 
-  async function send(done: "saved" | "changed" | "deleted", target: string, options: RequestInit) {
-    if (status === "sending") return;
+  async function send(done: "saved" | "changed" | "deleted", target: string, method: string, words?: object) {
+    // Two presses in one frame both see the old state.
+    if (busy.current) return;
+    busy.current = true;
     setStatus("sending");
+    setPhotoError("");
+    chosen.setRefused([]);
     try {
-      await request(target, options);
+      let body: string | undefined;
+      if (words) {
+        setUploading(true);
+        const photo_ids = photoPart ? await photoPart.uploadPhotos("/api/review-photos", chosen, vi, setStep) : [];
+        // An edit names them even when none is left; a new review only when it has some.
+        body = JSON.stringify({ ...words, ...((photo_ids.length || method === "PATCH") && { photo_ids }) });
+      }
+      await request(target, { method, body });
+      chosen.clear();
       setEditing(undefined);
       setOffset(0);
       setVersion(version + 1);
       setStatus(done);
     } catch (reason) {
-      const code = reason instanceof RequestError ? reason.status : 0;
-      setStatus(code === 429 ? "limit" : [401, 404, 409].includes(code) ? "stale" : "error");
+      if (photoPart && reason instanceof photoPart.PhotoFailed) {
+        setPhotoError(photoPart.notSent(reason, vi));
+        setStatus("idle");
+        return;
+      }
+      const { status: code, code: why } = reason instanceof RequestError ? reason : { status: 0, code: undefined };
+      const lost = why === "photos_unavailable"; // Uploaded again on the next press.
+      if (lost) photoPart?.uploadAgain(chosen);
+      setStatus(code === 429 ? "limit" : lost ? "conflict" : [401, 404, 409].includes(code) ? "stale" : "error");
+    } finally {
+      busy.current = false;
+      setUploading(false);
+      setStep("");
     }
   }
 
@@ -108,8 +152,21 @@ export function ProductReviews({ slug, locale }: Props) {
       return;
     }
     const words = { rating: Number(form.get("rating")), body, display_name: String(form.get("display_name")).trim() || null };
-    if (review) void send("changed", "/me/reviews/" + review.id, { method: "PATCH", body: JSON.stringify(words) });
-    else if (lines?.length) void send("saved", path + "/reviews", { method: "POST", body: JSON.stringify({ line_id: form.get("line") ?? lines[0].line_id, ...words }) });
+    if (review) void send("changed", "/me/reviews/" + review.id, "PATCH", words);
+    else if (lines?.length) void send("saved", path + "/reviews", "POST", { line_id: form.get("line") ?? lines[0].line_id, ...words });
+  }
+
+  const sending = status === "sending" || uploading;
+  const photoFields = photoPart && <photoPart.ReviewPhotos chosen={chosen} vi={vi} disabled={sending} step={step} error={photoError}
+    changed={(announcement) => { setPhotoError(""); setStep(announcement); }} />;
+
+  function edit(review?: Own) {
+    setStatus("idle");
+    setPhotoError("");
+    setStep("");
+    chosen.clear(review?.photo_ids?.map((id) => ({ key: id, id, preview: "/api/me/review-photos/" + id })));
+    setEditing(review?.id);
+    if (review) setEdited(review.id);
   }
 
   function turn(next: number) {
@@ -117,7 +174,6 @@ export function ProductReviews({ slug, locale }: Props) {
     list.current?.focus();
   }
 
-  const sending = status === "sending";
   const total = data ? data.real.count + data.samples : 0;
   return <section className="reviews" aria-labelledby="review-title">
     <div>
@@ -134,18 +190,21 @@ export function ProductReviews({ slug, locale }: Props) {
         <h3>{vi ? "Đánh giá của bạn" : "Your review"}</h3>
         {editing === review.id ? <form onSubmit={event => submit(event, review)}>
           <Fields vi={vi} review={review} disabled={sending} />
+          {photoFields}
           <div className="review-actions">
             <WaitButton type="submit" busy={sending}>{vi ? "Lưu đánh giá" : "Save review"}</WaitButton>
-            <Button type="button" variant="outline" disabled={sending} onClick={() => setEditing(undefined)}>{vi ? "Hủy" : "Cancel"}</Button>
+            <Button type="button" variant="outline" disabled={sending} onClick={() => edit()}>{vi ? "Hủy" : "Cancel"}</Button>
           </div>
         </form> : <>
           <p dir="auto">{review.rating}/5 · {review.body}</p>
+          {!review.hidden && <Photos review={review} vi={vi} from="/api/me/review-photos/" />}
           {review.hidden && <p>{vi ? "Cửa hàng đã ẩn đánh giá này. Bạn vẫn có thể xóa." : "The shop has hidden this review. You can still delete it."}</p>}
+          {review.hidden && review.reason && <p>{vi ? "Lý do: " : "Reason: "}{review.reason}</p>}
           <div className="review-actions">
-            {!review.hidden && <Button type="button" variant="outline" disabled={sending} autoFocus={edited === review.id} onClick={() => { setStatus("idle"); setEditing(review.id); setEdited(review.id); }}>{vi ? "Sửa đánh giá" : "Edit review"}</Button>}
+            {!review.hidden && <Button type="button" variant="outline" disabled={sending} autoFocus={edited === review.id} onClick={() => edit(review)}>{vi ? "Sửa đánh giá" : "Edit review"}</Button>}
             <ConfirmButton locale={locale} disabled={sending} label={vi ? "Xóa đánh giá" : "Delete review"} title={vi ? "Xóa đánh giá của bạn?" : "Delete your review?"}
               text={vi ? "Nội dung bị xóa hẳn và không còn hiện ở trang sản phẩm." : "Its text is erased and no longer shown on the product page."}
-              onConfirm={() => void send("deleted", "/me/reviews/" + review.id, { method: "DELETE" })} />
+              onConfirm={() => void send("deleted", "/me/reviews/" + review.id, "DELETE")} />
           </div>
         </>}
       </div>)}
@@ -155,12 +214,14 @@ export function ProductReviews({ slug, locale }: Props) {
             <NativeSelectOption key={line.line_id} value={line.line_id}>{index + 1} · {line.sku}</NativeSelectOption>)}</NativeSelect>
         </label>}
         <Fields vi={vi} disabled={sending} />
+        {photoFields}
         <WaitButton type="submit" busy={sending} disabled={status === "stale"}>{vi ? "Đăng đánh giá" : "Publish review"}</WaitButton>
       </form> : null}
       {status === "saved" && <p role="status" className="notice" data-tone="success">{vi ? "Đã đăng đánh giá." : "Review published."}</p>}
       {status === "changed" && <p role="status" className="notice" data-tone="success">{vi ? "Đã lưu đánh giá." : "Review saved."}</p>}
       {status === "deleted" && <p role="status" className="notice" data-tone="success">{vi ? "Đã xóa đánh giá." : "Review deleted."}</p>}
       {status === "stale" && <p role="alert">{vi ? "Hãy tải lại trang để kiểm tra lần mua này." : "Reload to check this purchase again."}</p>}
+      {status === "conflict" && <p role="alert">{vi ? "Chưa lưu được. Hãy bấm gửi lại; nếu vẫn không được, tải lại trang." : "Could not save. Send again; if that fails, reload the page."}</p>}
       {status === "limit" && <p role="alert">{vi ? "Bạn đã gửi nhiều lần. Hãy thử lại sau 30 phút." : "Too many changes. Try again in 30 minutes."}</p>}
       {status === "error" && <p role="alert">{vi ? "Chưa lưu được. Hãy kiểm tra nội dung, tên hiển thị và thử lại." : "Could not save. Check your review and display name, then try again."}</p>}
       {status === "failed" && <p role="alert">{vi ? "Không kiểm tra được lần mua." : "Could not check your purchases."}</p>}
@@ -169,7 +230,10 @@ export function ProductReviews({ slug, locale }: Props) {
       {error || Array.isArray(answer) ? <p role="alert">{vi ? "Không tải được đánh giá." : "Could not load reviews."}</p>
         : !page ? <Loading locale={locale} rows={2} />
         : !page.items.length ? <p>{vi ? "Chưa có đánh giá nào cho sản phẩm này." : "No reviews for this product yet."}</p>
-        : page.items.map(review => <Entry key={review.id} review={review} vi={vi} />)}
+        : page.items.map(review => <div key={review.id}>
+          <Entry review={review} vi={vi} />
+          <ReportButton kind="review" id={review.id} of={review.display_name ?? (vi ? "Người mua" : "Buyer")} locale={locale} />
+        </div>)}
       {total > pageSize && <nav className="review-actions" aria-label={vi ? "Trang đánh giá" : "Review pages"}>
         <Button variant="outline" disabled={!offset} onClick={() => turn(offset - pageSize)}>{vi ? "Trang trước" : "Previous"}</Button>
         <span>{offset / pageSize + 1} / {Math.ceil(total / pageSize)}</span>

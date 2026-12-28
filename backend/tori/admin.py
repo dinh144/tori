@@ -21,7 +21,7 @@ from tori.admin_audit import (
     reasons,
 )
 from tori.auth import current_user, require_origin
-from tori.catalogue import Kind, catalogue_poster
+from tori.catalogue import Kind, MakerNote, catalogue_poster
 from tori.db import Database
 from tori.models import (
     AdminAuditEvent,
@@ -44,6 +44,7 @@ from tori.models import (
     Variant,
 )
 from tori.models import Product as CatalogueProduct
+from tori.rates import database_time, local_time
 
 router = APIRouter(prefix="/admin")
 Locale = Literal["vi", "en"]
@@ -371,6 +372,8 @@ class ProductUpdate(BaseModel):
     revision: int = Field(ge=1)
     vi: Copy
     en: Copy
+    box_contents: MakerNote | None = None
+    assembly: MakerNote | None = None
     category: (
         Annotated[
             str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
@@ -401,6 +404,8 @@ class Product(BaseModel):
     published: bool
     revision: int
     translations: dict[str, Copy]
+    box_contents: MakerNote | None = None
+    assembly: MakerNote | None = None
     stock: list[Stock]
 
 
@@ -488,6 +493,12 @@ def product_view(
         published=bike.lifecycle == "active",
         revision=bike.revision,
         translations={row.locale: Copy.model_validate(row) for row in copy},
+        box_contents=MakerNote.model_validate(bike.box_contents)
+        if bike.box_contents is not None
+        else None,
+        assembly=MakerNote.model_validate(bike.assembly)
+        if bike.assembly is not None
+        else None,
         stock=[
             Stock(sku=sku, store=store, available=available)
             for sku, store, available in db.execute(stock)
@@ -522,6 +533,8 @@ def product_facts(db: Session, bike: CatalogueProduct) -> dict[AuditField, Any]:
         "name_en": en and en.name,
         "description_vi": vi and vi.description,
         "description_en": en and en.description,
+        "box_contents": bike.box_contents,
+        "assembly": bike.assembly,
         "category": named(db.get_one(ProductCategory, bike.category)),
         "brand": bike.brand_code and db.get_one(Brand, bike.brand_code).name,
         "tags": {
@@ -626,6 +639,25 @@ def edit_product(
     if bike.revision != data.revision:
         raise HTTPException(409, "Product was changed")
     target, before = product_names(db, bike.id), product_facts(db, bike)
+    if bike.kind != "bike" and (
+        data.box_contents is not None or data.assembly is not None
+    ):
+        raise HTTPException(422, "Maker notes are for bikes only")
+    notes = [note for note in (data.box_contents, data.assembly) if note is not None]
+    if notes:
+        today = database_time(db).astimezone(local_time).date()
+        if any(note.accessed_on > today for note in notes):
+            raise HTTPException(422, detail={"code": "maker_source_future"})
+    if "box_contents" in data.model_fields_set:
+        bike.box_contents = (
+            data.box_contents.model_dump(mode="json")
+            if data.box_contents is not None
+            else None
+        )
+    if "assembly" in data.model_fields_set:
+        bike.assembly = (
+            data.assembly.model_dump(mode="json") if data.assembly is not None else None
+        )
     for language, text in (("vi", data.vi), ("en", data.en)):
         row = db.get(ProductTranslation, (bike.id, language))
         if row is None:

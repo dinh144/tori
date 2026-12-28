@@ -19,7 +19,7 @@ import { ProductReviews } from "./reviews";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
-import { lazyPage, PageBoundary, PageFailed } from "./lazy-page";
+import { extraPart, lazyPage, PageBoundary, PageFailed } from "./lazy-page";
 import { PhoneMenu, SearchBar, ShopMenu, gearEntries } from "./shop-menu";
 import { CartPage, CartProvider, CartTray } from "./cart";
 import { Look } from "./look";
@@ -30,6 +30,7 @@ import { Home } from "./home";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { NoticeBell } from "./notice-bell";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Switch } from "./components/ui/switch";
 // The styles of the lazy pages stay here: tokens.css must come after them.
@@ -41,6 +42,7 @@ import "./tokens.css";
 import "virtual:theme.css";
 import "./motion.css";
 
+const Discussion = extraPart(async () => (await import("./discussion")).Discussion);
 const Admin = lazyPage(async () => (await import("./admin")).Admin);
 const Account = lazyPage(async () => (await import("./account")).Account);
 const Privacy = lazyPage(async () => (await import("./privacy")).Privacy);
@@ -50,7 +52,7 @@ const Returns = lazyPage(async () => (await import("./policies")).Returns);
 const Faq = lazyPage(async () => (await import("./faq")).Faq);
 const Assistant = lazyPage(async () => (await import("./assistant")).Assistant);
 const Support = lazyPage(async () => (await import("./support")).Support);
-const Workshop = lazyPage(async () => (await import("./workshop")).Workshop);
+const Workshop = lazyPage(async () => (await import("./workshop-page")).Workshop);
 const WorkshopBooking = lazyPage(async () => (await import("./workshop")).WorkshopBooking);
 const TestRide = lazyPage(async () => (await import("./workshop")).TestRide);
 const CheckoutPage = lazyPage(async () => (await import("./checkout")).CheckoutPage);
@@ -66,6 +68,8 @@ const Stores = lazyPage(async () => (await import("./stores")).Stores);
 const JournalList = lazyPage(async () => (await import("./journal-list")).JournalList);
 const JournalArticle = lazyPage(async () => (await import("./journal-article")).JournalArticle);
 const Launch = lazyPage(async () => (await import("./launch")).Launch);
+const FavouritesPage = lazyPage(async () => (await import("./favourites-page")).FavouritesPage);
+const Rides = lazyPage(async () => (await import("./group-rides")).Rides);
 const RideBench = lazyPage(async () => (await import("./ride-bench")).RideBench);
 
 const messages = {
@@ -167,6 +171,7 @@ function BikePage({ locale, currency }: Display) {
         </>} />
     </article>
     <ProductQuestions locale={locale} slug={bike.slug} />
+    <Discussion key={`talk-${slug}`} topic="product" id={slug} locale={locale} />
     <ProductReviews key={slug} slug={slug} locale={locale} />
   </>;
 }
@@ -229,6 +234,7 @@ function App() {
           </label>
           <NavLink to="/account">{locale === "vi" ? "Tài khoản" : "Account"}</NavLink>
           <SearchBar locale={locale} />
+          <NoticeBell locale={locale} />
           <CartTray locale={locale} currency={currency} />
           <PhoneMenu locale={locale} />
         </div>
@@ -239,6 +245,7 @@ function App() {
           <Route path="/bench" element={<RideBench locale={locale} currency={currency} />} />
           <Route path="/bikes" element={<Catalogue locale={locale} currency={currency} />} />
           <Route path="/bikes/:slug" element={<BikePage locale={locale} currency={currency} />} />
+          <Route path="/favourites" element={<FavouritesPage locale={locale} currency={currency} />} />
           <Route path="/compare" element={<Comparison locale={locale} currency={currency} />} />
           <Route path="/fit" element={<FitFinder locale={locale} />} />
           <Route path="/account/*" element={<Account locale={locale} />} />
@@ -265,6 +272,7 @@ function App() {
           <Route path="/journal" element={<JournalList locale={locale} />} />
           <Route path="/journal/:slug" element={<JournalArticle locale={locale} />} />
           <Route path="/launch" element={<Launch locale={locale} />} />
+          <Route path="/rides" element={<Rides locale={locale} />} />
           <Route path="/me/bikes" element={<Bikes locale={locale} />} />
           <Route path="/orders/:orderId/handover" element={<Bikes locale={locale} />} />
           <Route path="*" element={<Missing locale={locale}>{copy.unknown}</Missing>} />

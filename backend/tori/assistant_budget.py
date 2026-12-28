@@ -127,7 +127,9 @@ def prune(db: Session, day: date) -> None:
     )
 
 
-def reserve(principal: UUID, address: str, maximum: int) -> Reservation | str:
+def reserve(
+    principal: UUID | None, address: str, maximum: int, turns: int | None = None
+) -> Reservation | str:
     with Session(database_engine()) as db, db.begin():
         db.execute(text("SET LOCAL statement_timeout = '2s'"))
         # One admission at a time, before the clock is read: two admissions on both
@@ -157,21 +159,25 @@ def reserve(principal: UUID, address: str, maximum: int) -> Reservation | str:
             return "budget"
         network = address_id(db, day, address)
         network_turns = int(os.environ.get("TORI_CHAT_PER_DAY", "200"))
-        for who, limit, reason in (
-            (principal, DAILY_TURNS, "turn_limit"),
-            (network, network_turns, "address_limit"),
-        ):
-            usage = db.get(AssistantDailyTurn, (day, who))
-            if (usage.turns if usage else 0) >= limit:
-                return reason
-        # "usage" is now the address's. Its first question is always let in: a quarter of
-        # a small cap can be less than the most that one question may cost.
+        rows = []
+        if principal is not None:
+            usage = db.get(AssistantDailyTurn, (day, principal))
+            if (usage.turns if usage else 0) >= (
+                DAILY_TURNS if turns is None else turns
+            ):
+                return "turn_limit"
+            rows.append((day, principal, 1, 0))
+        usage = db.get(AssistantDailyTurn, (day, network))
+        if (usage.turns if usage else 0) >= network_turns:
+            return "address_limit"
+        # An address's first question is always let in: a quarter of a small cap can be
+        # less than the most that one question may cost.
         booked = usage.nanodollars if usage else 0
         if daily is not None and booked and booked + maximum > daily // ADDRESS_SHARE:
             return "address_limit"
         db.execute(
             insert(AssistantDailyTurn)
-            .values([(day, principal, 1, 0), (day, network, 1, maximum)])
+            .values([*rows, (day, network, 1, maximum)])
             .on_conflict_do_update(
                 index_elements=[AssistantDailyTurn.day, AssistantDailyTurn.principal],
                 set_={

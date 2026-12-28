@@ -13,6 +13,7 @@ from sqlalchemy import (
     SQLColumnExpression,
     Text,
     and_,
+    case,
     cast,
     false,
     func,
@@ -30,20 +31,26 @@ from tori.fulfilment import counter_sale, trade_in_refusal
 from tori.models import (
     Appointment,
     Assessment,
+    AssistantPreference,
     AssistantTurn,
     BankTransfer,
     Booking,
     Brand,
     Checkout,
+    ContentReport,
     CustomerAddress,
     DeliveryTrip,
+    DiscussionPost,
+    Favourite,
     FrameSerial,
+    GroupRide,
     Identity,
     KnowledgeGap,
     LaunchBuild,
     LaunchItem,
     LaunchVote,
     MailProof,
+    Notice,
     Order,
     OrderClaim,
     OrderLine,
@@ -51,6 +58,7 @@ from tori.models import (
     Payment,
     PickupSlot,
     PointClaim,
+    Product,
     ProductTranslation,
     Quote,
     Refund,
@@ -59,6 +67,7 @@ from tori.models import (
     Review,
     RewardAccount,
     RewardEntry,
+    RideSignup,
     Setup,
     SetupItem,
     Shipment,
@@ -401,6 +410,15 @@ def support_records(db: Database, user: User) -> list[Record]:
             .order_by(SupportThread.created_at, SupportThread.id)
         )
     )
+    attached = defaultdict(list)
+    for thread_id, seq, photo_id in db.execute(
+        select(ReturnPhoto.thread_id, ReturnPhoto.message_seq, ReturnPhoto.id)
+        .where(ReturnPhoto.thread_id.in_([thread.id for thread in threads]))
+        .order_by(ReturnPhoto.created_at, ReturnPhoto.id)
+    ):
+        attached[thread_id, seq].append(
+            f"/api/support/threads/{thread_id}/photos/{photo_id}"
+        )
     messages = defaultdict(list)
     for message in db.scalars(
         select(SupportMessage)
@@ -412,6 +430,7 @@ def support_records(db: Database, user: User) -> list[Record]:
                 "from": "shop" if message.staff else "you",
                 "sent_at": message.sent_at,
                 "body": message.body,
+                "photos": attached[message.thread_id, message.seq],
             }
         )
     return [
@@ -499,6 +518,17 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             "sign_in_with": [*(["password"] if user.password_hash else []), *providers],
             "personal_home": user.personal_home,
         },
+        "assistant_memory": next(
+            iter(
+                records(
+                    db,
+                    select(
+                        AssistantPreference.height_cm, AssistantPreference.budget_vnd
+                    ).where(AssistantPreference.user_id == user.id),
+                )
+            ),
+            None,
+        ),
         "staff_invitations": records(
             db,
             select(
@@ -557,6 +587,18 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
                 (~Review.shown).label("hidden"),
                 Review.sample.label("sample"),
                 Review.created_at,
+                select(
+                    func.coalesce(
+                        func.array_agg(
+                            func.concat("/api/me/review-photos/", ReturnPhoto.id)
+                        ),
+                        array([], type_=Text),
+                    )
+                )
+                .where(ReturnPhoto.review_id == Review.id)
+                .correlate(Review)
+                .scalar_subquery()
+                .label("photos"),
             )
             .join(OrderLine, OrderLine.id == Review.line_id)
             .where(Review.author_id == user.id, Review.deleted_at.is_(None))
@@ -598,6 +640,17 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             .where(LaunchVote.user_id == user.id)
             .order_by(LaunchVote.created_at, LaunchItem.id),
         ),
+        "rides": records(
+            db,
+            select(
+                GroupRide.name_vi.label("name"),
+                GroupRide.starts_at,
+                RideSignup.created_at.label("signed_up_at"),
+            )
+            .join(RideSignup)
+            .where(RideSignup.user_id == user.id)
+            .order_by(GroupRide.starts_at, GroupRide.id),
+        ),
         "builds": records(
             db,
             select(
@@ -610,6 +663,45 @@ def account_data(db: Database, user: User, now: datetime) -> Record:
             )
             .where(LaunchBuild.author_id == user.id)
             .order_by(LaunchBuild.created_at, LaunchBuild.id),
+        ),
+        "favourites": records(
+            db,
+            select(Product.slug.label("product"), Favourite.created_at)
+            .join(Favourite)
+            .where(Favourite.user_id == user.id)
+            .order_by(Favourite.created_at, Product.slug),
+        ),
+        "notices": records(
+            db,
+            select(Notice.kind, Notice.reference, Notice.created_at, Notice.read_at)
+            .where(Notice.user_id == user.id)
+            .order_by(Notice.created_at, Notice.id),
+        ),
+        "questions_and_comments": records(
+            db,
+            select(
+                DiscussionPost.body,
+                DiscussionPost.author,
+                DiscussionPost.answer,
+                DiscussionPost.hidden,
+                case((DiscussionPost.hidden, DiscussionPost.moderation_reason)).label(
+                    "reason"
+                ),
+                Product.slug.label("product"),
+                DiscussionPost.journal_slug.label("article"),
+                LaunchBuild.name.label("build"),
+                DiscussionPost.created_at,
+            )
+            .outerjoin(Product, Product.id == DiscussionPost.product_id)
+            .outerjoin(LaunchBuild, LaunchBuild.id == DiscussionPost.build_id)
+            .where(DiscussionPost.author_id == user.id)
+            .order_by(DiscussionPost.created_at, DiscussionPost.id),
+        ),
+        "reports": records(
+            db,
+            select(ContentReport.reason, ContentReport.note, ContentReport.created_at)
+            .where(ContentReport.reporter_id == user.id)
+            .order_by(ContentReport.created_at, ContentReport.id),
         ),
         # What the assistant could not answer well, as the shop sees it.
         "assistant_questions": records(

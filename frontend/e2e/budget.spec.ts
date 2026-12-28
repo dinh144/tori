@@ -28,9 +28,10 @@ async function ordered(page: Page) {
 const budgets: [path: string, script: number, prepare?: (page: Page) => Promise<void>][] = [
   ["/", 340],
   ["/bikes", 295],
-  ["/bikes/specialized-sirrus-x-2-0", 482],
+  ["/bikes/specialized-sirrus-x-2-0", 484],
   ["/checkout", 361],
-  [`/orders/${order}`, 339, ordered],
+  // The notification bell of the header: 1 KB over 339.
+  [`/orders/${order}`, 340, ordered],
   ["/admin/orders", 420, signedIn],
 ];
 const styles = 56;
@@ -40,7 +41,10 @@ for (const [path, script, prepare] of budgets) test(`${path} loads at most ${scr
   const loaded = new Map<string, Promise<number>>();
   page.on("response", (response) => {
     const { pathname } = new URL(response.url());
-    if (/\.(js|css)$/.test(pathname)) loaded.set(pathname, response.body().then((body) => brotliCompressSync(body).length));
+    if (!/\.(js|css)$/.test(pathname)) return;
+    const size = response.body().then((body) => brotliCompressSync(body).length);
+    size.catch(() => {}); // A file that arrives after the count may still be unread when the test ends.
+    loaded.set(pathname, size);
   });
   await page.goto(path);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -49,6 +53,7 @@ for (const [path, script, prepare] of budgets) test(`${path} loads at most ${scr
   const files = await Promise.all([...loaded].map(async ([name, size]) => ({ name, size: await size })));
   const sum = (type: string) => Math.ceil(files.filter(({ name }) => name.endsWith(type)).reduce((total, { size }) => total + size, 0) / 1024);
   const list = files.sort((a, b) => b.size - a.size).slice(0, 12).map(({ name, size }) => `${name} ${Math.ceil(size / 1024)}`).join("\n");
+  if (path.includes("sirrus")) expect(files.filter(({ name }) => /\/assets\/(?:favourites|notices)-.*\.js$/.test(name))).toEqual([]);
   expect(sum(".js"), list).toBeLessThanOrEqual(script);
   expect(sum(".css"), list).toBeLessThanOrEqual(styles);
 });

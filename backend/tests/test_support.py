@@ -140,6 +140,13 @@ def test_downgrade_refuses_support_data_but_allows_empty_tables() -> None:
         Operations.context(MigrationContext.configure(connection)),
     ):
         connection.execute(text("DELETE FROM support_hours"))
+        # A later revision hangs photos on the messages and is downgraded before.
+        connection.execute(
+            text(
+                "ALTER TABLE return_photos DROP CONSTRAINT "
+                "fk_return_photos_thread_id_message_seq_support_messages"
+            )
+        )
         with (
             pytest.raises(DBAPIError, match="Cannot discard support data"),
             connection.begin_nested(),

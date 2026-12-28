@@ -4,7 +4,6 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-
 from tori.auth import require_origin
 from tori.db import Database
 from tori.fulfilment import owner_order

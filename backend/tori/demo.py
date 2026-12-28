@@ -6,6 +6,7 @@ import sys
 from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import func, select
@@ -19,6 +20,7 @@ from tori.knowledge import refresh, seed_knowledge
 from tori.models import (
     DeliveryCoverage,
     DeliveryLocality,
+    GroupRide,
     JournalPost,
     Order,
     PickupSlot,
@@ -171,6 +173,71 @@ def seed_calendar(db: Session, stores: dict[str, int]) -> int:
                     )
                 )
                 added += 1
+    return added
+
+
+# Days from today, store, then the words.
+rides = (
+    (
+        6,
+        "hcmc",
+        ("Vòng sông sáng sớm", "Early river loop"),
+        (
+            "Đạp chậm dọc sông, nghỉ một lần uống nước. Xe nào đi cũng được.",
+            "An unhurried ride by the river with one stop for water. Any bike will do.",
+        ),
+        (90, 20, "easy"),
+    ),
+    (
+        10,
+        "hanoi",
+        ("Quanh Hồ Tây", "Around West Lake"),
+        (
+            "Một vòng hồ lúc trời mát, giữ tốc độ đều.",
+            "One lap of the lake in the cool of the morning at a steady pace.",
+        ),
+        (75, 17, "easy"),
+    ),
+    (
+        20,
+        "hcmc",
+        ("Đường dài cuối tuần", "Weekend long ride"),
+        (
+            "Quãng đường dài, mang theo hai bình nước và ruột dự phòng.",
+            "A long distance: bring two bottles and a spare tube.",
+        ),
+        (210, 65, "hard"),
+    ),
+)
+
+
+def seed_rides(db: Session, stores: dict[str, int]) -> int:
+    """A ride already added keeps its date, so loading again adds nothing."""
+    today = database_time(db).astimezone(local_time).date()
+    added = 0
+    for number, (ahead, store, name, about, facts) in enumerate(rides):
+        minutes, km, level = facts
+        created = db.scalar(
+            insert(GroupRide)
+            .values(
+                id=uuid5(NAMESPACE_URL, f"tori:demo-ride:{number}"),
+                store_id=stores[store],
+                name_vi=name[0],
+                name_en=name[1],
+                about_vi=about[0],
+                about_en=about[1],
+                starts_at=datetime.combine(
+                    today + timedelta(days=ahead), time(6), local_time
+                ),
+                minutes=minutes,
+                km=km,
+                level=level,
+                places=12,
+            )
+            .on_conflict_do_nothing()
+            .returning(GroupRide.id)
+        )
+        added += created is not None
     return added
 
 
@@ -354,6 +421,7 @@ def main() -> None:
         answers = seed_knowledge(db)
         areas = seed_delivery(db, stores)
         slots = seed_calendar(db, stores)
+        outings = seed_rides(db, stores)
         try:
             report = seed_accounts(db, stores, os.environ)
         except ValueError as error:
@@ -361,6 +429,7 @@ def main() -> None:
     print("Demonstration data only: stock, fees, times and accounts are not real.")
     print(f"Added {products} products, {areas} delivery areas, {slots} pickup times.")
     print(f"Added {articles} journal articles.")
+    print(f"Added {outings} group rides.")
     print(f"Loaded {answers} answers for the assistant.")
     print("\n".join(report))
 

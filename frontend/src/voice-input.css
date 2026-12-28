@@ -1,0 +1,12 @@
+/* Beside the send button, where the browser can write down speech. */
+.chat-form:has(.chat-mic) textarea { padding-right: 6.75rem; }
+.chat-form .chat-mic { right: 3.25rem; color: var(--muted); background: none; border-color: transparent; }
+.chat-form .chat-mic[aria-pressed="true"] { color: var(--on-inverse); background: var(--inverse); }
+/* Over the talk, so that nothing moves. */
+.chat .chat-voice { position: absolute; right: 0; bottom: calc(100% + .35rem); max-width: 100%; font-size: .85rem; line-height: 1.45; }
+/* An alert keeps the look that states.css gives every alert. */
+.chat .chat-voice:not([role="alert"]) { padding: .55rem .85rem; background: var(--panel); border: 1px solid var(--inverse); border-radius: var(--radius); }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-mic[aria-pressed="true"] svg { animation: chat-listen .8s ease-in-out infinite alternate; }
+  @keyframes chat-listen { to { transform: scale(.75); } }
+}

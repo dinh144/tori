@@ -46,7 +46,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
         env:
           POSTGRES_DB: tori
           POSTGRES_USER: tori
@@ -156,7 +156,7 @@ jobs:
           - { part: "3d-2", group: 3d, shard: "2/2" }
     services:
       postgres:
-        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
         env:
           POSTGRES_DB: tori
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -301,7 +301,7 @@ jobs:
               --checks not_a_server_error,response_schema_conformance,staff_refused_on_admin_operation,staff_changes_only_own_store
     services:
       postgres:
-        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
         env:
           POSTGRES_DB: tori
           POSTGRES_USER: tori

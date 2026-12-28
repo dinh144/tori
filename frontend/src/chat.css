@@ -102,11 +102,6 @@
 @media (min-width: 721px) {
   body:has(.film-switch) .chat-open { bottom: calc(clamp(1.75rem, 7svh, 4.5rem) + 4rem); }
 }
-/* Above the pay bar of the cart, which is as wide as in shop.css. */
-@media (max-width: 860px) {
-  .cart-page .cart-lines :is(a, button) { scroll-margin-bottom: 10rem; }
-  body:has(.cart-page .cart-lines) .chat-open { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
-}
 /* The lines and the pay button of the cart end beside the bird. */
 @media (min-width: 721px) and (max-width: 1200px) {
   .cart-body { padding-right: calc(5.25rem - var(--edge)); }

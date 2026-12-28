@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router";
 import type { Locale } from "./api";
+import { Discussion } from "./discussion";
 import { JournalBody, JournalLoad, useJournal, useJournalMetadata, type Article } from "./journal";
 import { ArticleShape } from "./states";
 
@@ -13,5 +14,6 @@ export function JournalArticle({ locale }: { locale: Locale }) {
     <Link className="back-link" to="/journal">← {title}</Link>
     {result?.error !== undefined && <h1>{title}</h1>}
     {result?.data ? <JournalBody copy={result.data} cover={result.data.cover_url} /> : <JournalLoad locale={locale} error={result?.error}><ArticleShape /></JournalLoad>}
+    {result?.data && slug && <Discussion key={slug} topic="journal" id={slug} locale={locale} />}
   </section>;
 }

@@ -14,7 +14,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from tori.admin import Administrator, Operator
+from tori.admin import Administrator
 from tori.admin_audit import audit_change, changed, fields, product_names
 from tori.auth import current_user, require_origin, session_cookie, token_hash
 from tori.catalogue import photo_url
@@ -226,7 +226,7 @@ def store_photo(
 
 
 @router.get("/admin/products/{slug}/photos")
-def gallery(slug: str, db: Database, user: Operator) -> list[PhotoView]:
+def gallery(slug: str, db: Database, user: Administrator) -> list[PhotoView]:
     return [
         view(row) for row in photos(db, find_product(db, slug).id, include_retired=True)
     ]
@@ -331,14 +331,14 @@ def retire(slug: str, photo_id: UUID, db: Database, user: Administrator) -> Phot
 
 
 def may_see_hidden(db: Session, request: Request, photo_id: UUID) -> bool:
-    """Staff, or whoever may open an order that shows this photo (see owner_order)."""
+    """Catalogue admins, or whoever may open an order that shows this photo."""
     user = None
     if request.cookies.get(session_cookie):
         try:
             user = current_user(request, Response(), db)
         except HTTPException:
             return False
-    if user is not None and user.role in ("admin", "staff"):
+    if user is not None and user.role == "admin":
         return True
     principals: list[UUID] = []
     owns = []

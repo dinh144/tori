@@ -10,7 +10,15 @@ from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    HttpUrl,
+    JsonValue,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import (
     ColumnElement,
     Select,
@@ -31,6 +39,7 @@ from tori.colours import Colour, in_colour, plain_colours
 from tori.db import Database
 from tori.discounts import charge_maximum
 from tori.models import (
+    AdminAuditEvent,
     Bike,
     Brand,
     ExchangeRate,
@@ -122,6 +131,53 @@ class MediaView(BaseModel):
     reference_size: str | None
 
 
+class MakerNote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vi: Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)] = ""
+    en: Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)] = ""
+    source_url: HttpUrl
+    accessed_on: date
+
+    @field_validator("accessed_on", mode="before")
+    @classmethod
+    def calendar_date(cls, value: object) -> object:
+        if (
+            not isinstance(value, str)
+            or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None
+        ):
+            raise ValueError("Use a calendar date in YYYY-MM-DD format")
+        return value
+
+    @model_validator(mode="after")
+    def has_text(self) -> "MakerNote":
+        if not (self.vi or self.en):
+            raise ValueError("A maker note needs text in at least one language")
+        return self
+
+
+class PublicMakerNote(BaseModel):
+    text: str
+    source_url: HttpUrl
+    accessed_on: date
+
+
+def public_maker_note(
+    raw: dict[str, JsonValue] | None, locale: Language
+) -> PublicMakerNote | None:
+    if raw is None:
+        return None
+    note = MakerNote.model_validate(raw)
+    text = note.vi if locale == "vi" else note.en
+    return (
+        PublicMakerNote(
+            text=text, source_url=note.source_url, accessed_on=note.accessed_on
+        )
+        if text
+        else None
+    )
+
+
 class BikeDetail(BaseModel):
     kind: Kind
     provenance: dict[str, JsonValue]
@@ -131,6 +187,8 @@ class BikeDetail(BaseModel):
     name: str
     brand: str | None = None
     description: str
+    box_contents: PublicMakerNote | None = None
+    assembly: PublicMakerNote | None = None
     demo: bool
     revision: int
     specs: dict[str, Any]
@@ -228,6 +286,28 @@ def public_brands(db: Database) -> list[str]:
         )
         if name is not None
     ]
+
+
+@router.get("/catalogue/brand-name")
+def current_brand_name(
+    db: Database, name: Annotated[str, Query(max_length=180)]
+) -> str | None:
+    """The brand behind a filter address that may hold a name from before a rename."""
+    shown = public_brands(db)
+    if name in shown:
+        return name
+    # Only the change log remembers the old names.
+    renamed = db.scalar(
+        select(Brand.name)
+        .join(AdminAuditEvent, AdminAuditEvent.subject_id == Brand.code)
+        .where(
+            AdminAuditEvent.action == "brand.update",
+            AdminAuditEvent.changes["name"][0].astext == name,
+        )
+        .order_by(AdminAuditEvent.id.desc())
+        .limit(1)
+    )
+    return renamed if renamed in shown else None
 
 
 @router.get("/catalogue/tags")
@@ -406,7 +486,7 @@ def search_matches(words: list[str]) -> Subquery:
 
 
 def all_categories() -> None:
-    """Keeps `categories` out of the query string: only code of the shop narrows by it."""
+    """Keeps a parameter out of the query string: only code of the shop narrows by it."""
 
 
 def list_catalogue(
@@ -426,6 +506,7 @@ def list_catalogue(
     brand: Annotated[str | None, Query(max_length=180)] = None,
     colour: Colour | None = None,
     categories: Annotated[Sequence[str] | None, Depends(all_categories)] = None,
+    slugs: Annotated[Sequence[str] | None, Depends(all_categories)] = None,
 ) -> list[BikeCard]:
     if (
         min_price_vnd is not None
@@ -528,6 +609,8 @@ def list_catalogue(
         query = query.where(Product.category == category)
     if categories is not None:
         query = query.where(Product.category.in_(categories))
+    if slugs is not None:
+        query = query.where(Product.slug.in_(slugs))
     if size is not None:
         query = query.where(size_option == size)
     if brand is not None:
@@ -726,6 +809,12 @@ def product_detail(
         name=translation.name,
         brand=resolved_brand,
         description=translation.description,
+        box_contents=public_maker_note(product.box_contents, locale)
+        if product.kind == "bike"
+        else None,
+        assembly=public_maker_note(product.assembly, locale)
+        if product.kind == "bike"
+        else None,
         demo=bool(demo),
         revision=product.revision,
         specs=product.specs,

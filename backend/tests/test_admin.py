@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from struct import pack, unpack
 from typing import Any
@@ -20,7 +21,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from tori import product_photos
+from tori import admin, product_photos
 from tori.admin_audit import audit_change
 from tori.auth import passwords
 from tori.db import database_engine
@@ -432,6 +433,14 @@ def test_photo_upload_validation_permissions_and_ordering(
         product.lifecycle = "draft"
     assert visitor.get(before["url"]).status_code == 404
     assert client.get(before["url"]).status_code == 200
+    assert client.get(path).status_code == 200
+    for role, gallery_status in (("staff", 403), ("customer", 403)):
+        viewer = TestClient(app, base_url=origin, client=(f"{unique}-{role}", 5000))
+        sign_in(viewer, unique, role)
+        assert viewer.get(path).status_code == gallery_status
+        for photo in (before, after):
+            assert viewer.get(photo["url"]).status_code == 404
+            assert viewer.get(f"{photo['url']}/320.webp").status_code == 404
 
 
 def test_photo_writes_are_admin_only_and_reject_other_formats(
@@ -602,6 +611,87 @@ def test_flat_backend_container_can_use_external_photo_storage(
     monkeypatch.setattr(product_photos, "__file__", "/app/tori/product_photos.py")
     monkeypatch.setenv("TORI_PRODUCT_PHOTO_DIR", str(tmp_path))
     assert product_photos.storage_root() == tmp_path
+
+
+def test_bike_maker_notes_are_sourced_localized_and_optional(
+    workspace: tuple[str, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        admin, "database_time", lambda db: datetime(2026, 12, 27, 18, tzinfo=UTC)
+    )
+    unique, path, slug = workspace
+    client = TestClient(app, base_url=origin, client=(unique, 5000))
+    visitor = TestClient(app, base_url=origin)
+    public = f"/api/bikes/{slug}"
+    headers = {"Origin": origin}
+    copy = {"name": "Test bike", "description": ""}
+    body = {
+        "revision": 1,
+        "vi": copy,
+        "en": copy,
+        "lifecycle": "active",
+        "without_photo": True,
+    }
+    box = {
+        "vi": "Nội dung thử nghiệm trong hộp",
+        "en": "Fixture box contents",
+        "source_url": "https://maker.example.test/model/manual",
+        "accessed_on": "2026-12-28",
+    }
+    assembly = {**box, "vi": "", "en": "Fixture assembly notes"}
+    sign_in(client, unique, "staff")
+    assert (
+        client.patch(
+            path, json={**body, "box_contents": box}, headers=headers
+        ).status_code
+        == 403
+    )
+    sign_in(client, unique, "admin")
+    assert client.get(path).json()["box_contents"] is None
+    for invalid in (
+        {"en": box["en"]},
+        {**box, "source_url": "javascript:alert(1)"},
+        {**box, "accessed_on": "not a date"},
+        {**box, "accessed_on": 0},
+        {**box, "accessed_on": "0"},
+        {**box, "vi": " ", "en": " "},
+    ):
+        assert (
+            client.patch(
+                path, json={**body, "box_contents": invalid}, headers=headers
+            ).status_code
+            == 422
+        )
+    for field in ("box_contents", "assembly"):
+        future = client.patch(
+            path,
+            json={**body, field: {**box, "accessed_on": "2026-12-29"}},
+            headers=headers,
+        )
+        assert (
+            future.status_code == 422
+            and future.json()["detail"]["code"] == "maker_source_future"
+        )
+    saved = client.patch(
+        path, json={**body, "box_contents": box, "assembly": assembly}, headers=headers
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["box_contents"] == box and saved.json()["assembly"] == assembly
+    for locale in ("vi", "en"):
+        row = visitor.get(public, params={"locale": locale}).json()
+        source = {key: box[key] for key in ("source_url", "accessed_on")}
+        assert row["box_contents"] == {**source, "text": box[locale]}
+        assert row["assembly"] == (
+            {**source, "text": assembly["en"]} if locale == "en" else None
+        )
+    preserved = client.patch(path, json={**body, "revision": 2}, headers=headers)
+    assert preserved.status_code == 200 and preserved.json()["box_contents"] == box
+    cleared = client.patch(
+        path, json={**body, "revision": 3, "box_contents": None}, headers=headers
+    )
+    assert cleared.status_code == 200 and cleared.json()["assembly"] == assembly
+    assert visitor.get(public).json()["box_contents"] is None
 
 
 def test_staff_stock_is_store_scoped_and_catalogue_edits_are_admin_only(

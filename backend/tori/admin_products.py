@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tori.accents import fold
 from tori.admin import (
     Administrator,
     Copy,
@@ -174,9 +175,21 @@ def sku_facts(row: Variant) -> dict[AuditField, Any]:
     }
 
 
+def read_alike(options: dict[str, str]) -> list[str]:
+    return ["".join(fold(options.get(key, "")).split()) for key in ("size", "finish")]
+
+
 def set_options(
     db: Session, product: CatalogueProduct, row: Variant, size: str, colour: str
 ) -> None:
+    """The caller has the product lock, so no other version comes in between."""
+    wanted = read_alike({"size": size, "finish": colour})
+    # Two versions that already read alike may still get another code.
+    if row.options is None or read_alike(row.options) != wanted:
+        others = select(Variant.options).where(Variant.product_id == product.id)
+        with db.no_autoflush:
+            if any(read_alike(options) == wanted for options in db.scalars(others)):
+                raise conflict("options_taken")
     bike = product.bike_id is not None
     if colour or bike:
         db.execute(

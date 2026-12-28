@@ -227,6 +227,15 @@ Tools used only to make the files: go-pmtiles 1.31.2 (BSD-3-Clause), tippecanoe 
 - Google, `frontend/public/google-g.svg`: multicolor "G" mark per Google Identity branding guidelines, https://developers.google.com/identity/branding-guidelines
 - Facebook, `frontend/public/facebook-f.svg`: official 2023 Facebook icon fetched 2026-12-24 from Wikimedia Commons, https://commons.wikimedia.org/wiki/File:2023_Facebook_icon.svg
 
+## Search in the assistant
+
+The assistant compares questions by meaning with
+[multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small)
+by intfloat, MIT license, revision `614241f`, in its 8-bit ONNX version. The file
+is downloaded, not stored in this repository. The vectors are kept and compared in
+PostgreSQL by [pgvector](https://github.com/pgvector/pgvector), PostgreSQL License,
+from its official Docker image. Added 2026-12-23.
+
 ## Fonts
 
 - Manrope, on the website from `@fontsource-variable/manrope` 5.3.2 and in the Android app. SIL Open Font License 1.1,

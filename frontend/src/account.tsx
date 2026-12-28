@@ -5,6 +5,7 @@ import { useChat } from "./chat";
 import { clearDraft } from "./checkout-draft";
 import { StockAlertConfirm, StockAlertList } from "./stock-alert";
 import { AccountAddresses } from "./account-addresses";
+import { AssistantMemory } from "./assistant-memory";
 import { clearRecentlyViewed } from "./recently-viewed";
 import { AccountSecurity } from "./account-security";
 import { orderCode, type Locale } from "./api";
@@ -225,7 +226,13 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
         const { next, ...rest } = location.state ?? {};
         // The way back to the staff chat keeps what the visitor wanted to send.
         if (next === "/support") navigate(next, { replace: true, state: rest });
-        else navigate(next === "/account/security" || next === "/checkout" ? next : "/account", { replace: true });
+        // And back to the product or list where a heart was pressed.
+        else if (next === "/account/security" || next === "/checkout" || /^\/(bikes|gear|riding-gear|parts-tools|search|favourites)([/?]|$)/.test(next)) navigate(next, { replace: true });
+        else {
+          // Signed in already: the account page reports it if this request fails.
+          const role = await api<{ role: string }>("/me").then((user) => user.role, () => "customer");
+          navigate(role === "customer" ? "/account" : "/admin", { replace: true });
+        }
       } else if (mode === "reset") {
         await api("/auth/email/reset", body);
         forget(false);
@@ -436,10 +443,13 @@ function AccountHome({ locale }: { locale: Locale }) {
     <h1 id="account-title">{copy.account}</h1>
     {failed ? <p role="alert">{copy.error}</p> : (!profile || profile.role === "customer" && !orders) && <Loading locale={locale} />}
     {profile && <><p>{profile.email}</p><p>{copy.logoutHelp}</p><Button variant="outline" onClick={() => void logout()}>{copy.logout}</Button></>}
+    {profile && profile.role !== "customer" && <Link to="/admin">{locale === "vi" ? "Mở trang quản lý" : "Open the staff pages"}</Link>}
     {profile && profile.role === "customer" && <Link to="/account/addresses">{locale === "vi" ? "Sổ địa chỉ" : "Address book"}</Link>}
     {profile && <Link to="/account/security">{locale === "vi" ? "Bảo mật và dữ liệu" : "Security and data"}</Link>}
     <Link to="/me/bikes">{locale === "vi" ? "Xe của tôi" : "My bikes"}</Link>
-    {orders && <><PersonalSwitches offers={offers} locale={locale} /><h2>{copy.orders}</h2>{orders.length ? <ul className="account-orders">
+    {profile && profile.role === "customer" && <Link to="/favourites">{locale === "vi" ? "Sản phẩm yêu thích" : "Favourites"}</Link>}
+    {orders && <Link to="/rides">{locale === "vi" ? "Chuyến đạp chung" : "Group rides"}</Link>}
+    {orders && <><PersonalSwitches offers={offers} locale={locale} /><AssistantMemory locale={locale} /><h2>{copy.orders}</h2>{orders.length ? <ul className="account-orders">
       {orders.map((order) => <li key={order.order_id}>
         <Link to={`/orders/${order.order_id}`}>{orderName(order, locale)}</Link>
         {order.state === "kept" && !order.cancelled && order.has_bike !== false && <span><Link to={`/orders/${order.order_id}/handover`}>{locale === "vi" ? "Phiếu bàn giao" : "Handover Card"}</Link></span>}

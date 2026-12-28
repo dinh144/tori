@@ -32,6 +32,12 @@ test("staff cannot see or access new admin catalogue and fit pages", async ({ pa
     if (url.pathname === "/api/admin/orders" || url.pathname === "/api/admin/desk-stores" || url.pathname === "/api/admin/warranty-requests") {
       return route.fulfill({ json: [] });
     }
+    if (url.pathname === "/api/admin/suggestions") {
+      return route.fulfill({ json: { orders: 0, demo_orders: 0 } });
+    }
+    if (url.pathname === "/api/admin/payment-reviews") {
+      return route.fulfill({ json: { count: 0 } });
+    }
     if (/^\/api\/admin\/(brands|tags|size-rules|bikes\/|fit-rules)/.test(url.pathname)) {
       blockedCalls.push(url.pathname);
       return route.fulfill({ status: 403, json: { detail: "Forbidden" } });
@@ -177,6 +183,7 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
   await expect(trekCard).toHaveCount(0);
 
   // Switch to Tags tab
+  await expect(page.getByText("Nhãn chỉ dùng trong trang quản lý, khách không thấy.")).toBeVisible();
   await page.getByRole("tab", { name: "Nhãn sản phẩm" }).click();
   const popularCard = page.locator('[data-tag-card="pho-bien"]');
   await popularCard.getByRole("button", { name: "Xóa" }).click();

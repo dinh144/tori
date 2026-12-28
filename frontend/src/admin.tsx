@@ -12,7 +12,7 @@ import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
 import { DeliveryAreas } from "./delivery-areas";
 import { DeliveryFees } from "./delivery-fees";
-import type { Locale } from "./api";
+import type { Locale, MakerNote } from "./api";
 import { AdminMenu, AdminNav } from "./admin-nav";
 import { AdminCsv } from "./admin-csv";
 import { lazyPage, PageBoundary, PartBoundary } from "./lazy-page";
@@ -34,6 +34,7 @@ import { StaffCalendar, StaffStock, StaffUsers } from "./staff-operations";
 import type { Brand, Tag } from "./admin-brands-tags";
 import { AdminDiscounts } from "./admin-discounts";
 import { AdminServices } from "./admin-services";
+import { DraftButton } from "./staff-draft";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { day } from "./warranty";
 import { workRefused } from "./staff-repair";
@@ -50,7 +51,9 @@ const StaffAudit = lazyPage(async () => (await import("./staff-audit")).StaffAud
 const StaffKnowledge = lazyPage(async () => (await import("./staff-knowledge")).StaffKnowledge);
 const AdminProductNew = lazyPage(async () => (await import("./admin-products")).AdminProductNew);
 const ProductSale = lazyPage(async () => (await import("./admin-products")).ProductSale);
+const AdminCommunity = lazyPage(async () => (await import("./admin-community")).AdminCommunity);
 const AdminBuilds = lazyPage(async () => (await import("./admin-builds")).AdminBuilds);
+const AdminRides = lazyPage(async () => (await import("./admin-rides")).AdminRides);
 const AdminLaunch = lazyPage(async () => (await import("./admin-launch")).AdminLaunch);
 const AdminPointOffers = lazyPage(async () => (await import("./admin-point-offers")).AdminPointOffers);
 const AdminPrices = lazyPage(async () => (await import("./admin-prices")).AdminPrices);
@@ -72,6 +75,8 @@ type Product = Omit<Card, "name"> & {
   tags?: string[];
   provenance: { id?: string; price?: { vnd: number; source: { accessed_on: string } } | null; official_logo?: object | null };
   translations: Partial<Record<Locale, Translation>>;
+  box_contents?: MakerNote | null;
+  assembly?: MakerNote | null;
   stock: { sku: string; store: string; available: number }[];
 };
 
@@ -122,18 +127,21 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
   const path = `/admin/products/${encodeURIComponent(slug)}?locale=${locale}`;
   const { data, setData, error } = useAdminData<Product>(path);
   const categoryList = useAdminData<Category[]>("/admin/categories");
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "conflict" | "error" | "no_photo" | "not_ready" | "brand_retired">("idle");
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "conflict" | "error" | "no_photo" | "not_ready" | "brand_retired" | "maker_source" | "maker_source_future">("idle");
   const [retiredBrand, setRetiredBrand] = useState("");
   const details = useRef<HTMLFormElement>(null);
   // Publishing without a photo is asked about first; this keeps which button was pressed.
   const [asking, setAsking] = useState<{ publish: boolean }>();
   const readonly = role !== "admin";
+  const shopToday = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
   const brandList = useAdminData<Brand[]>(readonly ? null : "/admin/brands");
   const tagList = useAdminData<Tag[]>(readonly ? null : "/admin/tags");
   const messages = {
     saved: vi ? "Đã lưu." : "Saved.",
     conflict: vi ? "Sản phẩm đã thay đổi. Tải lại trang trước khi lưu." : "The product changed. Reload before saving.",
     error: vi ? "Không lưu được thay đổi." : "Could not save changes.",
+    maker_source: vi ? "Với mỗi ghi chú, hãy nhập nội dung, liên kết của hãng và ngày tra cứu." : "For each note, enter text, the maker’s link, and the date you checked it.",
+    maker_source_future: vi ? "Ngày tra cứu không được sau ngày hôm nay." : "The date checked cannot be after today.",
     no_photo: vi ? "Chưa đăng bán: sản phẩm chưa có ảnh." : "Not published: there is no photo yet.",
     not_ready: vi ? "Chưa đăng bán được. Xem mục còn thiếu ở đầu trang." : "It cannot be published yet. See what is missing at the top of the page.",
     brand_retired: vi ? `Thương hiệu ${retiredBrand} vừa ngừng dùng. Hãy chọn thương hiệu khác.` : `The brand ${retiredBrand} was just retired. Choose another one.`,
@@ -148,6 +156,18 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
     }
     const rawBrand = String(form.get("brand_code") ?? "").trim();
     const extra: Record<string, unknown> = {};
+    if (data.kind === "bike") {
+      for (const key of ["box_contents", "assembly"] as const) {
+        const read = (field: keyof MakerNote) => String(form.get(`${key}-${field}`) ?? "").trim();
+        const note = { vi: read("vi"), en: read("en"), source_url: read("source_url"), accessed_on: read("accessed_on") };
+        if (!Object.values(note).some(Boolean)) { extra[key] = null; continue; }
+        if (!(note.vi || note.en) || !/^https?:\/\//i.test(note.source_url) || !note.accessed_on) {
+          setSaveStatus("maker_source");
+          return;
+        }
+        extra[key] = note;
+      }
+    }
     if (brandList.data) extra.brand_code = rawBrand || null;
     if (tagList.data) extra.tags = form.getAll("tags").map(String);
     try {
@@ -169,7 +189,7 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
       const code = e instanceof RequestError ? e.code : undefined;
       if (code === "no_photo") setAsking({ publish });
       if (code === "brand_retired") setRetiredBrand(brandList.data?.find((row) => row.code === rawBrand)?.name ?? rawBrand);
-      setSaveStatus(code === "no_photo" || code === "not_ready" || code === "brand_retired" ? code : e instanceof RequestError && e.status === 409 ? "conflict" : "error");
+      setSaveStatus(code === "no_photo" || code === "not_ready" || code === "brand_retired" || code === "maker_source_future" ? code : e instanceof RequestError && e.status === 409 ? "conflict" : "error");
     }
   }
 
@@ -244,6 +264,26 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
                 <label><span lang={locale}>{vi ? "Mô tả" : "Description"}</span><textarea name={`${language}-description`} defaultValue={value.description} maxLength={5000} readOnly={readonly} /></label>
               </fieldset>;
             })}
+            {!readonly && <DraftButton<{ vi: string; en: string; left_out: number }> locale={locale} disabled={saveStatus === "saving"} path={`/admin/products/${encodeURIComponent(slug)}/description-draft`}
+              label={vi ? "Soạn nháp mô tả" : "Draft the descriptions"} use={(draft) => {
+                const undo = (["vi", "en"] as const).map((language) => {
+                  const box = details.current?.elements.namedItem(`${language}-description`) as HTMLTextAreaElement;
+                  const before = box.value;
+                  box.value = draft[language];
+                  return () => { box.value = before; };
+                });
+                return () => undo.forEach((back) => back());
+              }} />}
+            {!readonly && data.kind === "bike" && <>
+              <p>{vi ? "Chỉ dùng trang hoặc tài liệu của hãng cho đúng mẫu xe. Chưa rõ thì để trống." : "Use only the maker’s page or manual for this model. Leave unknown details blank."}</p>
+              {(["box_contents", "assembly"] as const).map((key) => <fieldset key={key}>
+                <legend>{key === "box_contents" ? (vi ? "Trong hộp có gì" : "Box contents") : (vi ? "Lắp ráp" : "Assembly")}</legend>
+                <label>{vi ? "Nội dung tiếng Việt" : "Vietnamese text"}<textarea name={`${key}-vi`} lang="vi" defaultValue={data[key]?.vi} maxLength={5000} /></label>
+                <label>{vi ? "Nội dung tiếng Anh" : "English text"}<textarea name={`${key}-en`} lang="en" defaultValue={data[key]?.en} maxLength={5000} /></label>
+                <label>{vi ? "Liên kết của hãng" : "Maker’s link"}<input name={`${key}-source_url`} type="url" defaultValue={data[key]?.source_url} maxLength={2083} /></label>
+                <label>{vi ? "Ngày tra cứu" : "Date checked"}<input name={`${key}-accessed_on`} type="date" max={shopToday} defaultValue={data[key]?.accessed_on} /></label>
+              </fieldset>)}
+            </>}
             {!readonly && <WaitButton type="submit" busy={saveStatus === "saving"} disabled={saveStatus === "conflict"}>{vi ? "Lưu thay đổi" : "Save changes"}</WaitButton>}
             {saveStatus !== "idle" && saveStatus !== "saving" && <p role={saveStatus === "saved" ? "status" : "alert"} className="notice" data-tone={saveStatus === "saved" ? "success" : undefined}>{messages[saveStatus]}</p>}
           </form>
@@ -272,6 +312,8 @@ const logWords: Record<string, [string, string]> = {
   unavailable: ["AI không trả lời", "AI unavailable"], session_required: ["phiên đã hết hạn", "session ended"],
   search_products: ["tìm sản phẩm", "product search"], get_products: ["đọc sản phẩm", "product details"], read_answers: ["đọc câu trả lời có sẵn", "shop answers"],
   check_part_fit: ["kiểm tra độ vừa", "fit check"], get_my_orders: ["xem đơn của khách", "customer's orders"], propose_cart_item: ["đề xuất vào giỏ", "cart proposal"], handover_to_staff: ["chuyển nhân viên", "hand over to staff"],
+  suggest_service: ["gợi ý dịch vụ xưởng", "workshop suggestion"],
+  draft_reply: ["soạn nháp trả lời", "reply draft"], draft_description: ["soạn nháp mô tả", "description draft"], summarise_reviews: ["tóm tắt đánh giá", "review summary"], unfounded: ["không khớp dữ liệu", "not backed by data"], promised: ["chỉ có lời hứa thay cửa hàng", "only promises"],
   tool_use: ["gọi công cụ", "used a tool"], end_turn: ["trả lời xong", "finished"], max_tokens: ["quá dài", "too long"], refusal: ["từ chối", "refused"], none: ["không rõ", "unknown"],
 };
 const logWord = (code: string, locale: Locale) => logWords[code]?.[locale === "vi" ? 0 : 1] ?? code.replaceAll("_", " ");
@@ -474,7 +516,9 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           {profile.role === "admin" && <Route path="/admin/journal" element={<AdminJournalList locale={locale} />} />}
           {profile.role === "admin" && <Route path="/admin/journal/edit/:slug?" element={<AdminJournalEditor locale={locale} />} />}
           {profile.role === "admin" && <Route path="/admin/journal/preview/:slug" element={<AdminJournalPreview locale={locale} />} />}
+          <Route path="/admin/community" element={<PageBoundary locale={locale} path="/admin/community"><AdminCommunity locale={locale} /></PageBoundary>} />
           <Route path="/admin/builds" element={<PageBoundary locale={locale} path="/admin/builds"><AdminBuilds locale={locale} /></PageBoundary>} />
+          <Route path="/admin/rides" element={<PageBoundary locale={locale} path="/admin/rides"><AdminRides locale={locale} /></PageBoundary>} />
           <Route path="/admin/launch" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/launch"><AdminLaunch locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/rewards" element={profile.role === "admin" ? <><AdminRewards locale={locale} /><PageBoundary locale={locale} path="/admin/rewards"><AdminPointOffers locale={locale} /></PageBoundary></> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
           <Route path="/admin/csv" element={<AdminCsv locale={locale} canImport={profile.role === "admin"} />} />

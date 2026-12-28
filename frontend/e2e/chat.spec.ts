@@ -251,7 +251,7 @@ test("the next person in this tab does not see the talk", async ({ page }) => {
   await page.getByLabel("Địa chỉ email").fill("delivery-admin@example.test");
   await page.getByLabel("Mật khẩu").fill("aftercare-fixture");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL(/\/account$/);
+  await expect(page).toHaveURL(/\/admin\/orders$/); // Staff land at the desk.
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("tori-talk"))).not.toContain("Đơn của tôi");
 });
 

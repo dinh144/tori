@@ -1,0 +1,8 @@
+.settings .bell { position: relative; }
+.bell > span { position: absolute; top: .1rem; right: 0; min-width: 1.15rem; padding-inline: .25rem; border-radius: 1rem; color: var(--on-inverse); background: var(--inverse); font-size: .7rem; font-weight: 700; line-height: 1.15rem; text-align: center; }
+.notices { inset: 4rem var(--edge) auto auto; width: min(26rem, 100% - 2 * var(--edge)); max-height: calc(100dvh - 5rem); margin: 0; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
+.notices h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+.notices ul { margin: .5rem 0 0; padding: 0; list-style: none; }
+.notices li { display: grid; padding-block: .6rem; border-top: 1px solid var(--line); }
+.notices li[data-new] { font-weight: 600; }
+.notices small { color: var(--muted); font-weight: 400; }

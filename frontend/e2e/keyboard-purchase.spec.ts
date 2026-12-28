@@ -32,8 +32,8 @@ async function tabTo(page: Page, target: Locator, key = "Tab", most = 90) {
   throw new Error(`${target} was not reached with ${most} presses of ${key}`);
 }
 
-async function press(page: Page, target: Locator) {
-  await tabTo(page, target);
+async function press(page: Page, target: Locator, most?: number) {
+  await tabTo(page, target, "Tab", most);
   await page.keyboard.press("Enter");
 }
 
@@ -71,7 +71,8 @@ test("a bike is found, chosen and brought to the review with the keyboard alone"
   await expect(main).toBeFocused();
   await expect(main.locator(".shop-tile").first()).toBeVisible();
 
-  await press(page, main.locator('.shop-tile[href="/bikes/trek-marlin-6-gen-3"]'));
+  // Each tile of the list has a link, a heart and a comparison.
+  await press(page, main.locator('.shop-tile[href="/bikes/trek-marlin-6-gen-3"]'), 130);
   await expect(page).toHaveURL(/\/bikes\/trek-marlin-6-gen-3/);
   await expect(main).toBeFocused();
   const colours = main.locator('input[name="product-finish"]');

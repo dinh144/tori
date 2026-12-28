@@ -192,6 +192,19 @@ address counts once per product and day; known bots do not count. For that limit
 the API keeps keyed digests in memory, drops them with the first view of the next
 day, and never stores them. The limit is per API process and starts again with it.
 
+## Searches that find nothing
+
+A list page that comes back empty sends the searched words to `POST /api/search-misses`.
+The API keeps them only if the words alone, without filters, find no product.
+`search_misses` holds the words, the day and a count. Case, accents and signs do not make
+another phrase. A search that holds a phone number, an email, an order code or an address
+(`assistant_privacy.py`) is dropped whole, and so is one of more than eight words. A bare
+name, or a short address without accents, is not recognised. An address counts once per
+phrase and day, as for page views, and a day takes at most 1,000 new phrases. Rows
+older than 90 days are deleted. Administrators see, under the sales forecast, the phrases of
+the last 30 or 90 days that were counted twice or more, which can be one person on two
+days, and still find nothing.
+
 ## Shopping assistant
 
 Customers ask the assistant from the bird on every shop page, from the question box on a
@@ -235,7 +248,17 @@ An answer is made in four steps, so that the model only has to write:
 `data/assistant/answers.json` holds the written answers and `questions.txt` the ways in which
 people ask for them. `python -m tori.demo` loads both (`--answers-only` on a shop that has
 orders) and never overwrites an answer that staff have edited. The search compares letters
-(`pg_trgm`), with and without accents, which also finds what is misspelt.
+(`pg_trgm`), with and without accents, which finds what is misspelt, and meaning (`pgvector`),
+which finds other words for the same thing. The model for meaning is small and runs in the API
+process. Download it once (123 MB) from `backend/`; without it the search works on letters
+alone:
+
+```sh
+uv run --locked python -m tori.vectors
+```
+
+The API works out the vectors of new texts in the background. The first time keeps one CPU
+core busy for one to two minutes; until then texts without a vector are found by their letters.
 
 The assistant uses the public catalogue, current stock, recorded fit rules, and
 a minimal view of the signed-in customer's own orders. It never receives account
@@ -290,6 +313,10 @@ the turn and its session lets only that session rate it. For staff
 help the panel shows the reason, the products, the customer's own last two
 questions and the last answer. Nothing is attached until the customer ticks the
 box, and they can still edit the message before sending it.
+
+`backend/tests/knowledge_eval.py` searches the written answers with the questions of
+`knowledge_questions.txt`, by letters alone and with meaning, and needs the search model.
+Every second question sets the limits; read the result on the others.
 
 `backend/tests/assistant_eval.py` asks 120 questions through the real chat
 route, each on a fresh database copy. From `backend/`, `PYTHONPATH=. uv run
@@ -458,8 +485,9 @@ idle and shows as unhealthy until the next deployment; the site is not affected.
 An empty provider key leaves that feature off.
 
 Actions are pinned by commit and images by digest. When you change a version,
-change its pin in the same commit; `postgres` is pinned in `compose.yaml`,
-`compose.prod.yaml`, `ci.yml` and `frontend/e2e/start-api.sh`.
+change its pin in the same commit; the database image, PostgreSQL 18.7 with
+pgvector, is pinned in `compose.yaml`, `compose.prod.yaml`, `ci.yml` and
+`frontend/e2e/start-api.sh`.
 
 ## Withdrawn workshop fits
 
@@ -648,6 +676,16 @@ person can upload 20 photos in 24 hours; the API removes photos that no request
 used after 24 hours. Photos in a request are kept with it until the account is
 deleted. `rollback.sh` refuses a release from before warranty photos while the
 database holds one: that release would delete it after 24 hours.
+
+### Photos in reviews and support chats
+
+A review and a chat message each take up to three photos. They go through the same
+decoder, limits (the 20 in 24 hours are one count for every kind), clean-up and table
+(`return_photos`) as the photos above. A review photo is public while the review is
+shown; hiding or deleting the review stops it at once, as nothing caches it, and only
+its author and an administrator still see the photos of a hidden one. A chat photo opens
+for the customer of the thread and for the staff member who holds it. Deleting an account
+removes both. `rollback.sh` refuses an older release while the database holds one.
 
 ### Exchanges for another size or colour
 

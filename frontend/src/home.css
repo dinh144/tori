@@ -105,7 +105,7 @@ main:has(> .home) { padding: 0; }
   .wheel-sizes-head p { justify-self: start; }
   .scale { height: 34rem; }
   .scale-glow { background: radial-gradient(75% 34% at 50% 52%, #a8bac4 0, #6d828f7a 45%, #0000 85%); }
-  .picks { display: flex; right: 0; bottom: auto; gap: 1.1rem; }
+  .picks { display: flex; flex-wrap: wrap; right: 0; bottom: auto; gap: 0 1.1rem; }
   .picks button, .picks button[aria-pressed="true"] { min-height: 2.75rem; font-size: 2rem; }
   .picks button[aria-pressed="true"] { translate: none; }
   .tell { left: var(--edge); justify-items: start; max-width: none; text-align: left; }
@@ -183,12 +183,12 @@ main:has(> .home) { padding: 0; }
 @media (max-width: 760px) {
   .twin-bike { display: grid; gap: 1.5rem; margin: var(--s-4) var(--edge) 0; padding-bottom: var(--s-5); }
   .twin-bike svg { display: none; }
-  .city { position: static; translate: none; place-content: center; width: min(100%, 19rem); aspect-ratio: 1; border: 10px solid; border-radius: 50%; }
+  .city { position: static; min-width: 0; translate: none; place-content: center; width: min(100%, 19rem); aspect-ratio: 1; border: 10px solid; border-radius: 50%; }
   .city:last-child { justify-self: end; }
 }
 .home-numbers { padding: var(--s-6) 0 0; overflow: hidden; }
 .home-numbers h2 { padding-inline: var(--edge); }
-.home .counts { display: flex; gap: clamp(var(--s-3), 7vw, var(--s-6)); padding: var(--s-4) var(--edge); }
+.home .counts { display: flex; flex-wrap: wrap; gap: clamp(var(--s-3), 7vw, var(--s-6)); padding: var(--s-4) var(--edge); }
 .counts li { display: grid; }
 .counts strong { font: 800 var(--h-hero) / 1 var(--display); letter-spacing: -.05em; font-variant-numeric: proportional-nums lining-nums; }
 .counts li > span { color: var(--muted); }

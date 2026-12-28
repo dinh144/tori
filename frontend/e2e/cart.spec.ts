@@ -168,3 +168,14 @@ test("the cart tray marks a converted price from the moment it opens", async ({ 
   await page.getByRole("button", { name: "Giỏ hàng (1)", exact: true }).click();
   await expect(page.getByRole("dialog").locator(".cart-deal strong")).toHaveText(/^≈\s52\.413\.780\s*₫$/);
 });
+
+for (const [quantity, available, advice] of [
+  [1, 0, "Hãy xóa món đó để thanh toán."], [2, 0, "Hãy xóa món đó để thanh toán."], [2, 1, "Hãy giảm số lượng hoặc xóa món đó để thanh toán."],
+] as const) test(`${quantity} in the cart with ${available} left says what helps`, async ({ page }) => {
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "fc9aa5b0-6da9-4daf-8a83-56dace17bf45", revision: 1, usd_rate: null, card_limit_vnd: 99_999_999, services: [],
+    lines: [{ bike_unit_id: null, sku: "GONE", product_slug: null, name_vi: "Đèn", name_en: "Light", options: {}, quantity, unit_vnd: 500_000, unit_usd_minor: null, weight_grams: 100, includes_bike: false, stock: [{ store_id: 1, available }] }],
+  } }));
+  await page.goto("/cart");
+  await expect(page.locator(".cart-summary").getByRole("status")).toHaveText(new RegExp(`\\. ${advice}$`));
+});

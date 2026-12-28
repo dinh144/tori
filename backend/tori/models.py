@@ -28,6 +28,7 @@ from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from tori.accents import _accents, _unaccented
 from tori.db import Base
+from tori.vectors import Embedding, Vector
 
 # Account deletion writes this in place of personal text, and as the `request_digest`
 # of the orders it has cleared.
@@ -91,6 +92,22 @@ class User(Base):
     )
     # The customer agreed to suggestions from their own orders and bikes.
     personal_home: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+class AssistantPreference(Base):
+    """What a customer lets the assistant remember. The row is the switch: off has none."""
+
+    __tablename__ = "assistant_preferences"
+    __table_args__ = (
+        CheckConstraint("height_cm BETWEEN 100 AND 250", name="height"),
+        CheckConstraint("budget_vnd BETWEEN 100000 AND 1000000000", name="budget"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    height_cm: Mapped[int | None]
+    budget_vnd: Mapped[int | None]
 
 
 class AccountDeletion(Base):
@@ -257,6 +274,12 @@ class Product(Base):
     provenance: Mapped[dict[str, JsonValue]] = mapped_column(
         JSONB, server_default=text("'{}'")
     )
+    box_contents: Mapped[dict[str, JsonValue] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
+    assembly: Mapped[dict[str, JsonValue] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
     lifecycle: Mapped[str] = mapped_column(Text, server_default="draft")
     revision: Mapped[int] = mapped_column(server_default="1")
 
@@ -318,6 +341,19 @@ class ProductView(Base):
     # True for simulated views of the demo seed, which stand apart from real ones.
     demo: Mapped[bool] = mapped_column(primary_key=True, server_default=text("false"))
     views: Mapped[int]
+
+
+class SearchMiss(Base):
+    """Words that found nothing on one day. Nothing here points to who searched."""
+
+    __tablename__ = "search_misses"
+    __table_args__ = (CheckConstraint("times > 0", name="times"),)
+
+    day: Mapped[date] = mapped_column(primary_key=True)
+    # Folded: without case, accents and signs, so spellings count together.
+    words: Mapped[str] = mapped_column(Text, primary_key=True)
+    spelling: Mapped[str] = mapped_column(Text)
+    times: Mapped[int]
 
 
 class SizeRule(Base):
@@ -1589,16 +1625,26 @@ class ReturnPhoto(Base):
     __tablename__ = "return_photos"
     __table_args__ = (
         CheckConstraint(
-            "(claim_id IS NULL AND trade_in_id IS NULL AND warranty_id IS NULL) OR "
-            "content IS NOT NULL",
+            "(claim_id IS NULL AND trade_in_id IS NULL AND warranty_id IS NULL "
+            "AND review_id IS NULL AND thread_id IS NULL) OR content IS NOT NULL",
             name="sent",
         ),
         CheckConstraint(
             "(claim_id IS NULL OR order_id IS NOT NULL) AND "
             "(order_id IS NULL OR trade_in_id IS NULL) AND "
-            "(warranty_id IS NULL OR (order_id IS NOT NULL AND claim_id IS NULL))",
+            "(warranty_id IS NULL OR (order_id IS NOT NULL AND claim_id IS NULL)) AND "
+            "(review_id IS NULL OR "
+            "(order_id IS NULL AND trade_in_id IS NULL AND thread_id IS NULL)) AND "
+            "(thread_id IS NULL OR (order_id IS NULL AND trade_in_id IS NULL)) AND "
+            "(thread_id IS NULL) = (message_seq IS NULL)",
             name="subject",
         ),
+        ForeignKeyConstraint(
+            ["thread_id", "message_seq"],
+            ["support_messages.thread_id", "support_messages.seq"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_return_photos_thread_id", "thread_id", "message_seq"),
         Index("ix_return_photos_owner_id", "owner_id", "created_at"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -1614,6 +1660,12 @@ class ReturnPhoto(Base):
     warranty_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("warranty_requests.id"), index=True
     )
+    # A photo of a review or of a chat message; the table holds every private photo.
+    review_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    thread_id: Mapped[UUID | None]
+    message_seq: Mapped[int | None]
     owner_id: Mapped[UUID] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # In the database, not in the folder of public product photos.
@@ -2129,6 +2181,8 @@ class KnowledgeText(Base):
     )
     # Written by a person. The sentences are cut from their source again when it changes.
     question: Mapped[bool]
+    # shortcut: compared one by one, 3 ms for 6,000 texts. Add an HNSW index past 100,000.
+    embedding: Mapped[Vector | None] = mapped_column(Embedding())
 
 
 class KnowledgeGap(Base):
@@ -2221,6 +2275,8 @@ class ReviewChange(Base):
     actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     hidden: Mapped[bool]
     reason: Mapped[str] = mapped_column(Text)
+    # Older reasons were written for staff alone, so their authors never get them.
+    for_author: Mapped[bool] = mapped_column(server_default=text("false"))
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -2364,6 +2420,137 @@ class LaunchBuild(Base):
     )
 
 
+class GroupRide(Base):
+    """Cancelled once it has a reason; a ride is never deleted."""
+
+    __tablename__ = "group_rides"
+    __table_args__ = (
+        CheckConstraint("level IN ('easy', 'medium', 'hard')", name="level"),
+        CheckConstraint("minutes > 0 AND km > 0 AND places > 0", name="positive"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    store_id: Mapped[int] = mapped_column(ForeignKey("stores.id"))
+    name_vi: Mapped[str] = mapped_column(Text)
+    name_en: Mapped[str] = mapped_column(Text)
+    about_vi: Mapped[str] = mapped_column(Text)
+    about_en: Mapped[str] = mapped_column(Text)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    minutes: Mapped[int]
+    km: Mapped[int]
+    level: Mapped[str] = mapped_column(Text)
+    places: Mapped[int]
+    revision: Mapped[int] = mapped_column(server_default="1")
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class RideSignup(Base):
+    __tablename__ = "ride_signups"
+
+    ride_id: Mapped[UUID] = mapped_column(
+        ForeignKey("group_rides.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class DiscussionPost(Base):
+    """A question about a product, or a comment under an article or a build."""
+
+    __tablename__ = "discussion_posts"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(product_id, journal_slug, build_id) = 1", name="place"
+        ),
+        CheckConstraint("char_length(body) BETWEEN 1 AND 1000", name="body"),
+        CheckConstraint(
+            "(answer IS NULL) = (answered_by IS NULL)"
+            " AND (answer IS NULL) = (answered_at IS NULL)"
+            " AND (answer IS NULL OR product_id IS NOT NULL)",
+            name="answer",
+        ),
+        CheckConstraint(
+            "(moderation_reason IS NULL) = (moderated_by IS NULL)"
+            " AND (moderation_reason IS NULL) = (moderated_at IS NULL)"
+            " AND (NOT hidden OR moderation_reason IS NOT NULL)",
+            name="moderated",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    author_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True
+    )
+    journal_slug: Mapped[str | None] = mapped_column(
+        ForeignKey("journal_posts.slug", ondelete="CASCADE"), index=True
+    )
+    build_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("launch_builds.id", ondelete="CASCADE"), index=True
+    )
+    # Only what the author typed for the public; never taken from the account.
+    author: Mapped[str | None] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str | None] = mapped_column(Text)
+    answered_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    hidden: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Why staff last hid or restored it; the author reads it while hidden.
+    moderation_reason: Mapped[str | None] = mapped_column(Text)
+    moderated_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    moderated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ContentReport(Base):
+    """Someone says that a post, a review or a build is bad. Open until decided."""
+
+    __tablename__ = "content_reports"
+    __table_args__ = (
+        CheckConstraint("num_nonnulls(post_id, review_id, build_id) = 1", name="what"),
+        CheckConstraint(
+            "reason IN ('spam', 'abuse', 'personal', 'misleading', 'other')",
+            name="reason",
+        ),
+        CheckConstraint("char_length(note) BETWEEN 1 AND 500", name="note"),
+        CheckConstraint(
+            "(decided_at IS NULL) = (decided_by IS NULL)"
+            " AND (decided_at IS NULL) = (decision_reason IS NULL)",
+            name="decided",
+        ),
+        UniqueConstraint("reporter_id", "post_id"),
+        UniqueConstraint("reporter_id", "review_id"),
+        UniqueConstraint("reporter_id", "build_id"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    reporter_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    post_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("discussion_posts.id", ondelete="CASCADE"), index=True
+    )
+    review_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    build_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("launch_builds.id", ondelete="CASCADE"), index=True
+    )
+    reason: Mapped[str] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_reason: Mapped[str | None] = mapped_column(Text)
+
+
 class HandoverEvent(Base):
     __tablename__ = "handover_events"
 
@@ -2387,3 +2574,33 @@ class PartHotspot(Base):
     media_id: Mapped[int] = mapped_column(ForeignKey("product_media.id"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     details: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class Favourite(Base):
+    __tablename__ = "favourites"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class Notice(Base):
+    """One line behind the bell; the page makes its words from kind and reference."""
+
+    __tablename__ = "notices"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    # No foreign key, see `notices.note`; a deletion of the account deletes the rows.
+    user_id: Mapped[UUID] = mapped_column(Uuid, index=True)
+    kind: Mapped[str] = mapped_column(Text)
+    reference: Mapped[UUID | None] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

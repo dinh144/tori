@@ -1,4 +1,11 @@
 FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+# The search model of the assistant. Its revision and checksums stand in tori/vectors.py, too.
+# A stage of its own: another change here never downloads it again while the build cache lives.
+# The mode also applies to the folder, which the API user must be able to open.
+FROM scratch AS model
+ADD --chmod=755 --checksum=sha256:dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88 https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx/model_qint8_avx512_vnni.onnx /embeddings/model.onnx
+ADD --chmod=755 --checksum=sha256:cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865 https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/sentencepiece.bpe.model /embeddings/pieces.model
+
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 
 WORKDIR /app
@@ -12,6 +19,7 @@ RUN sed -i 's/name="memory" value="256MiB"/name="memory" value="640MiB"/' /etc/I
     && grep -q 'name="memory" value="640MiB"' /etc/ImageMagick-6/policy.xml
 COPY pyproject.toml uv.lock ./
 RUN --mount=from=uv,source=/uv,target=/bin/uv uv sync --locked --no-dev --no-install-project --compile-bytecode
+COPY --from=model /embeddings embeddings
 COPY alembic.ini ./
 COPY data data
 COPY migrations migrations

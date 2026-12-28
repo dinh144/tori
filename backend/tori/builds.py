@@ -32,6 +32,7 @@ from tori.models import (
     Setup,
     SetupItem,
 )
+from tori.notices import Kind, note
 from tori.order_access import customer
 from tori.rates import database_time
 
@@ -279,25 +280,31 @@ def queue(request: Request, response: Response, db: Database) -> list[Build]:
 @router.patch("/staff/launch/builds/{build_id}", status_code=204, dependencies=write)
 def review(build_id: UUID, data: Review, request: Request, db: Database) -> Response:
     with db.begin():
-        actor = staff_user(request, db)
-        row = db.get(LaunchBuild, build_id, with_for_update=True)
-        if row is None:
-            raise HTTPException(404, detail={"code": "build_not_found"})
-        before = state_of(row)
-        if before != data.state:  # Someone else decided after this page was loaded.
-            raise conflict("build_changed")
-        now = database_time(db)  # Read first: a query would store half the change.
-        bike = parts_of(db, [row.setup_id])[row.setup_id][0]
-        row.approved, row.reason = data.approved, data.reason
-        row.reviewed_by, row.reviewed_at = actor.id, now
-        audit_change(
-            db,
-            actor.id,
-            "build.review",
-            subject_id=build_id,
-            # The bike, not the name of the build: a customer wrote that one.
-            target={"vi": bike.name_vi, "en": bike.name_en},
-            changes={"state": [before, state_of(row)]},
-            reason_ref=f"build:{now.isoformat()}" if data.reason else None,
-        )
+        decide(db, staff_user(request, db).id, build_id, data)
     return Response(status_code=204)
+
+
+def decide(db: Session, actor_id: UUID, build_id: UUID, data: Review) -> None:
+    """Also used by the queue of reports. The caller holds the transaction."""
+    row = db.get(LaunchBuild, build_id, with_for_update=True)
+    if row is None:
+        raise HTTPException(404, detail={"code": "build_not_found"})
+    before = state_of(row)
+    if before != data.state:  # Someone else decided after this page was loaded.
+        raise conflict("build_changed")
+    now = database_time(db)  # Read first: a query would store half the change.
+    bike = parts_of(db, [row.setup_id])[row.setup_id][0]
+    row.approved, row.reason = data.approved, data.reason
+    row.reviewed_by, row.reviewed_at = actor_id, now
+    audit_change(
+        db,
+        actor_id,
+        "build.review",
+        subject_id=build_id,
+        # The bike, not the name of the build: a customer wrote that one.
+        target={"vi": bike.name_vi, "en": bike.name_en},
+        changes={"state": [before, state_of(row)]},
+        reason_ref=f"build:{now.isoformat()}" if data.reason else None,
+    )
+    kind: Kind = "build_approved" if data.approved else "build_refused"
+    note(db, row.author_id, kind, build_id)

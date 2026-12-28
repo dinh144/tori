@@ -147,6 +147,23 @@ test("the order review repeats the warning and takes the order", async ({ page }
   await noOverflow(page);
 });
 
+for (const [locale, gone, all] of [["vi", "Bộ lọc theo hãng “Trekk” không còn nữa.", "Xem tất cả"], ["en", "The brand filter “Trekk” no longer exists.", "Show all"]] as const)
+  test(`the old name of a brand leads to the new one, and a lost one says so, in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    let now: string | null = "Trek";
+    await page.route("**/api/catalogue/brand-name?*", (route) => route.fulfill({ json: now }));
+    await page.goto("/bikes?brand=Trekk&sort=price_asc");
+    await expect(page).toHaveURL(/\/bikes\?brand=Trek&sort=price_asc$/);
+    await expect(count(page)).toHaveText(/^5 /);
+
+    now = null;
+    await page.goto("/bikes?brand=Trekk");
+    await expect(page.locator(".catalogue-empty").getByRole("status")).toContainText(gone);
+    await noOverflow(page);
+    await page.getByRole("button", { name: all }).click();
+    await expect(count(page)).toHaveText(/^25 /);
+  });
+
 test("a list of hundreds shows its first page at once and draws the rest on request", async ({ page }) => {
   const card = { kind: "bike", category: "road", category_name: "Đường trường", brand: "Trek", demo: true, revision: 1, poster_path: null, from_price_vnd: 9_000_000, from_price_usd_minor: null, price_converted: false, sizes: ["M"], colours: ["black"], usd_rate: null, available: 3, search_rank: null };
   const cards = Array.from({ length: 650 }, (_, index) => ({ ...card, slug: `bike-${index + 1}`, name: `Xe số ${index + 1}` }));

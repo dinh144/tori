@@ -78,6 +78,9 @@ for (const locale of ["vi", "en"]) {
       await words.fill(body);
       await page.keyboard.press("Tab");
       await page.keyboard.type("Lan");
+      // The photos come between the name and the button that publishes.
+      await page.keyboard.press("Tab");
+      await expect(section.getByRole("button", { name: vi ? "Chọn ảnh" : "Choose photos" })).toBeFocused();
       await page.keyboard.press("Tab");
       await page.keyboard.press("Enter");
       const entries = section.locator("article");

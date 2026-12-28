@@ -80,6 +80,7 @@ from tori.models import (
     Variant,
     WorkshopDay,
 )
+from tori.notices import note_order
 from tori.point_offers import reserve_offer
 from tori.rates import database_time, local_time
 from tori.rewards import reserve_rewards, sync_rewards
@@ -342,6 +343,7 @@ def queue(
             payload=payload,
         )
     )
+    note_order(db, order, kind)
 
 
 def queue_confirmation(db: Session, order: Order) -> None:
@@ -356,6 +358,7 @@ def queue_confirmation(db: Session, order: Order) -> None:
     if not isinstance(email, str) or recipient_allowed(db, email, kind):
         queue(db, order, "confirm_order")
     else:
+        note_order(db, order, "confirm_order")  # The cap is about the inbox only.
         logging.getLogger(__name__).warning(
             "Order confirmation dropped by the inbox cap: order=%s", order.id
         )

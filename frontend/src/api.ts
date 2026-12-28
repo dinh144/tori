@@ -59,12 +59,18 @@ export interface OfficialVideo {
   rights_record: string;
 }
 
+type MakerSource = { source_url: string; accessed_on: string };
+export type MakerNote = MakerSource & Record<Locale, string>;
+type PublicMakerNote = MakerSource & { text: string };
+
 export interface BikeDetail {
   provenance: { photos?: { url: string; source_url: string; color?: string }[]; price?: { converted?: boolean } | null; brand?: string; geometry?: unknown; sources?: unknown };
   slug: string;
   name: string;
   brand?: string | null;
   description: string;
+  box_contents?: PublicMakerNote | null;
+  assembly?: PublicMakerNote | null;
   category: string;
   category_name?: string;
   photos?: { url: string; alt: string }[];
@@ -145,6 +151,10 @@ export const getGearDetail = (slug: string, locale: Locale, signal: AbortSignal)
 /** Tells the shop that a product page was opened, for the popular sort. No cookie goes along. */
 export const countView = (slug: string) =>
   void fetch(`/api/products/${encodeURIComponent(slug)}/view`, { method: "POST", credentials: "omit" }).catch(() => {});
+
+/** A search came back empty. The shop checks the words itself and keeps them without saying who asked. */
+export const countMiss = (q: string) =>
+  void fetch("/api/search-misses", { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q }) }).catch(() => {});
 
 export const getSimilarProducts = (slug: string, locale: Locale, signal: AbortSignal, limit = 4) =>
   request<ProductCard[]>(`/products/${encodeURIComponent(slug)}/similar`, locale, signal, { limit: String(limit) });

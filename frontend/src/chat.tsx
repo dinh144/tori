@@ -13,6 +13,10 @@ import { Textarea } from "./components/ui/textarea";
 import { ProductPhoto } from "./media";
 import { optionText } from "./variant-choices";
 import "./chat.css";
+import { extraPart } from "./lazy-page";
+
+// After the chat itself: only some browsers can use it.
+const VoiceInput = extraPart(async () => (await import("./voice-input")).VoiceInput);
 
 const words = {
   vi: {
@@ -130,6 +134,7 @@ type With = { locale: Locale; threadId?: string; filters?: Filters; instead?: nu
 
 const store = "tori-talk";
 const kept = 20;
+const limit = 640; // Characters in one question.
 
 function saved(): Talk {
   try {
@@ -278,7 +283,7 @@ function useChatState() {
   }
 
   return {
-    turns, busy, confirming, status, announcement, flow, viewing, open, setOpen, draft, setDraft, ask, confirm, rate, forget,
+    turns, busy, confirming, status, announcement, announce, flow, viewing, open, setOpen, draft, setDraft, ask, confirm, rate, forget,
     stop: () => controller.current?.abort(),
     dismiss: (at: number) => change(at, { proposal: undefined }),
   };
@@ -502,7 +507,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
       })}
     </div>
     <form className="chat-form" onSubmit={(event) => { event.preventDefault(); write(); }}>
-      <Textarea ref={input} aria-label={copy.question} placeholder={copy.hint} rows={1} maxLength={640} enterKeyHint="send" value={draft}
+      <Textarea ref={input} aria-label={copy.question} placeholder={copy.hint} rows={1} maxLength={limit} enterKeyHint="send" value={draft}
         aria-describedby="chat-privacy"
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
@@ -511,6 +516,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
           event.preventDefault();
           write();
         }} />
+      <VoiceInput locale={locale} draft={draft} setDraft={setDraft} limit={limit} question={shown} announce={chat.announce} />
       {busy ? <Button type="button" aria-label={copy.stop} title={copy.stop} onClick={(event) => { chat.stop(); event.currentTarget.form?.querySelector("textarea")?.focus(); }}><Square aria-hidden="true" /></Button>
         : <Button type="submit" aria-label={copy.ask} title={copy.ask} disabled={paused || chat.confirming || !draft.trim()}><ArrowUp aria-hidden="true" /></Button>}
     </form>

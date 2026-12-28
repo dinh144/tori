@@ -1,30 +1,26 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { formatPrice, type Display, type Locale, type UsdRate } from "./api";
-import { RateCredit, servicePrice } from "./rate-credit";
+import { formatPrice, type Locale } from "./api";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { useStores } from "./use-stores";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { DeskPicker, PageButtons } from "./staff-desk-controls";
-import { Bars, Loading, Nothing, useNavCount, WaitButton } from "./states";
+import { Loading, Nothing, useNavCount, WaitButton } from "./states";
 import { ViewTabs } from "./view-tabs";
 import { saved } from "./staff-saved";
 import { NoNamesHint } from "./no-names-hint";
 import { ConfirmButton } from "./confirm-button";
 import { GuestDone } from "./guest-done";
 import { lazyPage } from "./lazy-page";
-import { Ownership } from "./ownership";
 import { usePageTitle } from "./page-title";
 import "./workshop.css";
 import { optionText } from "./variant-choices";
 
 type Text = (english: string, vietnamese: string) => string;
-type Store = { id: number; name_en: string; name_vi: string };
-type Service = { code: string; name_en: string; name_vi: string; assessment: boolean; price_vnd: number; minutes: number };
-type Catalogue = { usd_rate?: UsdRate | null; services: Service[]; stores: Store[] };
+export type Store = { id: number; name_en: string; name_vi: string };
 type Availability = { starts_at: string[]; service_revision: number };
-type Booking = { id: string; name: string; name_en?: string; name_vi?: string; store_id: number; store_name_en: string; store_name_vi: string; service_code: string; revision: number; state: string; starts_at: string; ends_at: string; visit?: Record<string, string> | null; reminder_at?: string | null };
+export type Booking = { id: string; name: string; name_en?: string; name_vi?: string; store_id: number; store_name_en: string; store_name_vi: string; service_code: string; revision: number; state: string; starts_at: string; ends_at: string; visit?: Record<string, string> | null; reminder_at?: string | null };
 type Part = { variant_id: number; lot: string; quantity: number };
 type Line = { kind: "labour" | "part"; description: string; amount_vnd: number; minutes: number; part?: Part; fit_evidence_id?: number | null };
 type StaffBooking = Booking & { contact: string | null; payment?: Payment };
@@ -41,7 +37,7 @@ class ApiError extends Error {
   constructor(public status: number, public code?: string, public detail?: unknown) { super(`${status}: ${code ?? "request_failed"}`); }
 }
 
-async function read<T>(path: string, options?: RequestInit): Promise<T> {
+export async function read<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, options);
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
@@ -51,11 +47,11 @@ async function read<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json();
 }
 
-function post<T>(path: string, data: object, key?: string): Promise<T> {
+export function post<T>(path: string, data: object, key?: string): Promise<T> {
   return read(path, { method: "POST", headers: { "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) }, body: JSON.stringify(data) });
 }
 
-const language = (locale: Locale): Text => (english, vietnamese) => locale === "en" ? english : vietnamese;
+export const language = (locale: Locale): Text => (english, vietnamese) => locale === "en" ? english : vietnamese;
 // Repair quotes are paid at the store, in dong.
 const money = (locale: Locale, amount: number) => formatPrice(amount, locale, "VND");
 const localDay = (time: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(time);
@@ -67,7 +63,7 @@ const when = (locale: Locale, date: string, dateStyle?: "medium") => clock(local
 
 const switchedOff = (text: Text) => text("The workshop is not taking bookings for this service right now.", "Xưởng hiện tạm ngừng nhận lịch cho dịch vụ này.");
 
-function errorCopy(cause: unknown, text: Text) {
+export function errorCopy(cause: unknown, text: Text) {
   if (cause instanceof ApiError) {
     if (cause.code === "service_unavailable") return switchedOff(text);
     if (cause.code === "workshop_unavailable") return text("That time is no longer available. Choose another time.", "Khung giờ đó không còn trống. Vui lòng chọn giờ khác.");
@@ -87,14 +83,6 @@ function errorCopy(cause: unknown, text: Text) {
   }
   return text("We couldn’t complete that request. Refresh and try again.", "Không thể hoàn tất yêu cầu. Hãy tải lại trang rồi thử lại.");
 }
-
-const scopes: Record<string, [string, string]> = {
-  "quick-check": ["Pressure, wheels, brakes, shifting and minor adjustments.", "Kiểm tra áp suất, bánh xe, phanh, chuyển số và tinh chỉnh nhẹ."],
-  "ride-ready": ["Drivetrain cleaning and lubrication; brake and gear adjustments.", "Vệ sinh và bôi trơn bộ truyền động; chỉnh phanh và bộ số."],
-  "repair-assessment": ["Inspection only. Review a separate quote before any repair begins.", "Chỉ kiểm tra tình trạng xe. Xem báo giá riêng trước khi xưởng sửa chữa."],
-  "fit-basics": ["Saddle and reach adjustment.", "Điều chỉnh yên và tầm với."],
-  "build-check": ["Assembly and safety check.", "Lắp ráp và kiểm tra an toàn."],
-};
 
 export function SlotPicker({ locale, service, stores, storeId, bookingId, from, askContact, onPick, busy }: { locale: Locale; service: string; stores: Store[]; storeId?: number; bookingId?: string; from?: string; askContact?: boolean; onPick: (store: number, start: string, revision: number, contact: string) => Promise<void>; busy: boolean }) {
   const text = language(locale);
@@ -140,59 +128,6 @@ export function SlotPicker({ locale, service, stores, storeId, bookingId, from, 
     {error != null && <p role="alert">{errorCopy(error, text)} <button type="button" onClick={() => setAttempt(attempt + 1)}>{text("Refresh times", "Cập nhật giờ")}</button></p>}
     <WaitButton type="submit" busy={busy} disabled={!chosen}>{text("Confirm time", "Xác nhận giờ hẹn")}</WaitButton>
   </form>;
-}
-
-export function Workshop({ locale, currency }: Display) {
-  const text = language(locale);
-  const navigate = useNavigate();
-  const [catalogue, setCatalogue] = useState<Catalogue>();
-  const [params] = useSearchParams();
-  const [picked, setSelected] = useState<Service>();
-  // A link from a bike may name the service.
-  const selected = picked ?? catalogue?.services.find((service) => service.code === params.get("service"));
-  const [error, setError] = useState<unknown>();
-  const [busy, setBusy] = useState(false);
-  const replay = useRef<{ payload: string; key: string } | null>(null);
-  const picker = useRef<HTMLHeadingElement>(null);
-  // On a phone the times open far below the pressed button.
-  useEffect(() => { if (selected) picker.current?.focus(); }, [selected]);
-  useEffect(() => { read<Catalogue>("/services").then(setCatalogue).catch(setError); }, []);
-  return <section className="workshop-page">
-    <p className="workshop-kicker">{text("TORI / SERVICE", "TORI / DỊCH VỤ")}</p>
-    <h1>{text("Workshop", "Xưởng xe")}</h1>
-    <p>{text("Book a service at your local Tori workshop. Not sure what your bike needs? Start with a free repair assessment.", "Đặt lịch tại xưởng Tori. Chưa rõ xe cần làm gì? Hãy bắt đầu bằng buổi đánh giá sửa chữa miễn phí.")} <Link to="/test-ride">{text("Want to try a bike first? Book a free test ride.", "Muốn thử xe trước? Đặt lịch thử xe miễn phí.")}</Link></p>
-    {error != null && <p role="alert">{errorCopy(error, text)}</p>}
-    {!catalogue && error == null && <Loading locale={locale}><div className="workshop-services">{[1, 2, 3, 4, 5].map((item) =>
-      <div className="workshop-panel workshop-shape" key={item}><Bars widths={[45, 70, 95, 80]} /></div>)}</div></Loading>}
-    <div className="workshop-services">{catalogue?.services.map((service) => <article className="workshop-panel" key={service.code}>
-      <p className="workshop-kicker">{service.minutes} {text("min", "phút")} · {servicePrice(service, catalogue.usd_rate, { locale, currency })}</p>
-      <h2>{service[`name_${locale}`]}</h2><p>{scopes[service.code] ? text(...scopes[service.code]) : null}</p>
-      <Button variant={service.assessment ? "default" : "outline"} aria-pressed={service.code === selected?.code} onClick={() => setSelected(service)}>{text("Choose", "Chọn")} {service[`name_${locale}`]}</Button>
-    </article>)}</div>
-    {currency === "USD" && <RateCredit locale={locale} rate={catalogue?.usd_rate} />}
-    {selected && catalogue && <section aria-label={text("Select an appointment", "Chọn lịch hẹn")}>
-      <h2 ref={picker} tabIndex={-1}>{selected[`name_${locale}`]}</h2>
-      <p>{selected.assessment ? text("No payment to book. If you approve repairs, settle the quote at the store.", "Không cần thanh toán khi đặt lịch. Nếu đồng ý sửa chữa, bạn thanh toán tại cửa hàng.") : text("Prepaid at checkout. Parts and work outside the stated scope are not included. Cancel before the start for a full refund; a no-show keeps a 30% fee.", "Thanh toán trước bằng thẻ khi đặt đơn. Không bao gồm phụ tùng và công việc ngoài phạm vi nêu trên. Hủy trước giờ hẹn được hoàn toàn bộ; nếu vắng mặt, xưởng giữ 30%.")}</p>
-      <SlotPicker key={selected.code} locale={locale} service={selected.code} stores={catalogue.stores} askContact={selected.assessment} busy={busy} onPick={async (store_id, starts_at, service_revision, contact) => {
-        setBusy(true);
-        try {
-          if (selected.assessment) {
-            await post("/bookings/assessment-session", {});
-            const body = { store_id, starts_at, service_revision, contact };
-            const payload = JSON.stringify(body);
-            if (replay.current?.payload !== payload) replay.current = { payload, key: crypto.randomUUID() };
-            const booking = await post<Booking>("/bookings/assessments", body, replay.current.key);
-            navigate(`/workshop/bookings/${booking.id}`);
-          } else {
-            const cart = await read<{ checkout_id: string; revision: number }>("/cart");
-            await post("/cart/services", { checkout_id: cart.checkout_id, revision: cart.revision, store_id, starts_at, service: selected.code });
-            navigate("/cart");
-          }
-        } finally { setBusy(false); }
-      }} />
-    </section>}
-    <Ownership locale={locale} />
-  </section>;
 }
 
 export const bookingStates: Record<string, [string, string]> = {

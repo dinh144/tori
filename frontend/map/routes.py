@@ -68,14 +68,20 @@ for store, (province, home, box) in CITIES.items():
     places, metres = {}, []
     door = None
     for name, (lng, lat) in wards[province].items():
-        if not (west + MARGIN < lng < east - MARGIN and south + MARGIN < lat < north - MARGIN):
+        if not (
+            west + MARGIN < lng < east - MARGIN
+            and south + MARGIN < lat < north - MARGIN
+        ):
             continue
         # A ride to the store's own ward ends a little away from the door.
         answer = engine.route(
             {
                 "locations": [
                     {"lon": start[0], "lat": start[1]},
-                    {"lon": lng + (0.004 if name == home else 0), "lat": lat + (0.004 if name == home else 0)},
+                    {
+                        "lon": lng + (0.004 if name == home else 0),
+                        "lat": lat + (0.004 if name == home else 0),
+                    },
                 ],
                 "costing": "bicycle",
                 "costing_options": {"bicycle": {"bicycle_type": "City"}},
@@ -90,8 +96,20 @@ for store, (province, home, box) in CITIES.items():
         door = door or line[0]
         places[name] = encode(thin(line))
         metres.append(answer["trip"]["summary"]["length"] * 1000)
-    out[store] = {"province": province, "store": [round(value, 5) for value in door], "bounds": box, "places": places}
-    print(store, len(places), "routes, metres", round(min(metres)), round(sum(metres) / len(metres)), round(max(metres)))
+    out[store] = {
+        "province": province,
+        "store": [round(value, 5) for value in door],
+        "bounds": box,
+        "places": places,
+    }
+    print(
+        store,
+        len(places),
+        "routes, metres",
+        round(min(metres)),
+        round(sum(metres) / len(metres)),
+        round(max(metres)),
+    )
 with open("/work/delivery-routes.json", "w", encoding="utf-8") as file:
     json.dump(out, file, ensure_ascii=False, indent=0)
     file.write("\n")

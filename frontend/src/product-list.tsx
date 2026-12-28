@@ -1,7 +1,7 @@
 import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { formatPrice, getProducts, priceText } from "./api";
+import { countMiss, formatPrice, getProducts, priceText, shopRequest } from "./api";
 import type { Display, Locale, ProductCard } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -14,12 +14,14 @@ import { RecentlyViewed } from "./product-extras";
 import { dongBound, RateCredit, usdCents } from "./rate-credit";
 import { readPrice } from "./typed-numbers";
 import { pathTitle } from "./page-title";
-import { ReloadOrHome } from "./lazy-page";
+import { extraPart, ReloadOrHome } from "./lazy-page";
 import { useReflow } from "./reflow";
 import { CardShapes, Nothing } from "./states";
 import { storeName, useStores } from "./use-stores";
 import { filterSizes, sizeRange } from "./variant-choices";
 import { WheelTop } from "./wheel-top";
+
+const HeartButton = extraPart(async () => (await import("./favourites")).HeartButton);
 
 export type ProductGroup = { key: string; name: string; cutout: string };
 
@@ -30,7 +32,7 @@ const text = {
     clear: "Xóa bộ lọc", drop: "Bỏ lọc", soldOut: "Hết hàng", at: "Còn hàng tại", where: "tại", above: "Từ", below: "Đến",
     sort: "Sắp xếp", defaultSort: "Mặc định", popular: "Phổ biến nhất", ascending: "Giá thấp đến cao", descending: "Giá cao đến thấp",
     noBikes: "Không có xe phù hợp.", filtering: "Đang lọc theo", noFilters: "Hiện không có xe trong danh mục.",
-    brand: "Hãng", colour: "Màu", search: "Từ khóa", other: "Thử ít chữ hơn, tên hãng, loại hàng hoặc mã hàng (SKU).",
+    brand: "Hãng", colour: "Màu", search: "Từ khóa", other: "Thử ít chữ hơn, tên hãng, loại hàng hoặc mã hàng (SKU).", lostBrand: (name: string) => `Bộ lọc theo hãng “${name}” không còn nữa.`,
     more: (left: number) => `Xem thêm (còn ${left})`,
   },
   en: {
@@ -39,7 +41,7 @@ const text = {
     clear: "Clear filters", drop: "Remove filter", soldOut: "Out of stock", at: "In stock in", where: "in", above: "From", below: "Up to",
     sort: "Sort by", defaultSort: "Default", popular: "Most popular", ascending: "Price: low to high", descending: "Price: high to low",
     noBikes: "No matching bikes.", filtering: "Current filters", noFilters: "There are currently no bikes in the catalogue.",
-    brand: "Brand", colour: "Colour", search: "Keywords", other: "Try fewer words, a brand, a type of product or a SKU.",
+    brand: "Brand", colour: "Colour", search: "Keywords", other: "Try fewer words, a brand, a type of product or a SKU.", lostBrand: (name: string) => `The brand filter “${name}” no longer exists.`,
     more: (left: number) => `Show more (${left} left)`,
   },
 };
@@ -59,6 +61,21 @@ const tilesAtOnce = 100;
 
 // The last question this page prepared itself. Kept for the next list, as the unsent question is.
 let written = "";
+
+/** One product of a list: photo, name, price and stock, all one link. */
+export function ProductTile({ card, path, tag, stock, transition, eager = false, locale, currency }: Display & { card: ProductCard; path: string; tag: string; stock: string; transition?: string; eager?: boolean }) {
+  return <Link className="shop-tile" to={path} viewTransition={!!transition}>
+    <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transition }}>
+      <ProductPhoto slug={cardPhoto(card)} path={card.poster_path} name="" locale={locale} upload loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} sizes="(max-width: 760px) 38vw, 23vw" />
+    </span>
+    <small>{tag}</small>
+    <BrandLogo brand={card.brand} name={card.name} />
+    <h2>{card.name}</h2>
+    <strong>{priceText(card.from_price_vnd, card.from_price_usd_minor, card.price_converted, { locale, currency })}</strong>
+    {!!card.sizes.length && <small>{sizeRange(card.sizes, locale)}</small>}
+    <small data-in={card.available > 0}>{stock}</small>
+  </Link>;
+}
 
 /** A list of products with its filters in the address, so a reload, a link and the back button keep them. */
 export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, sizesPerGroup, filterRows = 2, locale, currency, children }: Display & {
@@ -181,6 +198,23 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     });
   }
 
+  // No product here carries the brand of the address: it may have another name now, or be gone from the shop.
+  const lost = !!brand && !!all && !all.some((card) => card.brand === brand);
+  const [now, setNow] = useState<{ asked: string; name: string | null }>();
+  useEffect(() => {
+    if (!lost) return;
+    let active = true;
+    const answer = (name: string | null) => {
+      if (!active) return;
+      setNow({ asked: brand, name });
+      if (name && name !== brand) set({ brand: name });
+    };
+    // Without an answer the list only says that nothing fits.
+    void shopRequest<string | null>(`/catalogue/brand-name?${new URLSearchParams({ name: brand })}`).then(answer, () => answer(brand));
+    return () => { active = false; };
+  }, [brand, lost]);
+  const known = now?.asked === brand ? now : undefined;
+
   const items = swapped ? undefined : result?.key === key ? result.items : undefined;
   // The last answer stays on the page until the next one is here, so its products can glide to their new places.
   const listed = items === undefined && !swapped && result && JSON.parse(result.key)[0] === title ? result.items : items;
@@ -234,6 +268,8 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const clear = () => { setDrafts({}); set({ [groupBy]: "", size: "", min_price_vnd: "", max_price_vnd: "", in_stock: "", store: "", sort: "", q: "", brand: "", colour: "" }); };
   const filters = active.filter(([name]) => name !== "sort");
   const empty = items !== undefined && items !== null && items.length === 0;
+  // Only the words that were sent, never each letter: the search field asks on submit.
+  useEffect(() => { if (q && empty) countMiss(q); }, [q, empty]);
   // A group without products leaves the wheel; a size of another group would only give an empty list.
   const present = groups.filter(({ key }) => !all?.length || all.some((card) => card[groupBy] === key));
   const pickGroup = (key: string) => set({ [groupBy]: key, size: "" });
@@ -323,7 +359,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     </div>
     {items === null && !swapped && <ReloadOrHome locale={locale} />}
     {!swapped && items === undefined && !listed?.length && <CardShapes count={Math.min(result?.items?.length || 8, 12)} />}
-    {empty && <section className="catalogue-empty" aria-label={groupBy === "category" ? copy.noBikes : copy.empty}>
+    {empty && (!lost || known) && <section className="catalogue-empty" aria-label={groupBy === "category" ? copy.noBikes : copy.empty}>
       <Nothing next={<>
         {filters.length > 0 && <p>{copy.filtering} {filters.map(([, label]) => label).join(" · ")}</p>}
         {filters.some(([name]) => name !== "q") && <p>{locale === "vi" ? "Bỏ bớt bộ lọc để thấy thêm sản phẩm." : "Remove a filter to see more products."}</p>}
@@ -335,22 +371,14 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
           <Link className="link" to="/faq">{locale === "vi" ? "Câu hỏi thường gặp" : "Frequently asked questions"}</Link>
         </div>}
       </>}>
-        <span role="status">{groupBy === "category" ? (filters.length ? copy.noBikes : copy.noFilters) : copy.empty}</span>
+        <span role="status">{groupBy === "category" ? (filters.length ? copy.noBikes : copy.noFilters) : copy.empty}{lost && known?.name === null && ` ${copy.lostBrand(brand)}`}</span>
       </Nothing>
     </section>}
     {!!listed?.length && <ul className="shop-list" aria-label={title} aria-busy={items === undefined || undefined} ref={list}>
       {tiles!.map((card, index) => <li key={card.slug}>
-        <Link className="shop-tile" to={path(card)} viewTransition={!!transitionName}>
-          <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transitionName?.(card.slug) }}>
-            <ProductPhoto slug={cardPhoto(card)} path={card.poster_path} name="" locale={locale} upload loading={index < 2 ? "eager" : "lazy"} fetchPriority={index < 2 ? "high" : "auto"} sizes="(max-width: 760px) 38vw, 23vw" />
-          </span>
-          <small>{tag(card)}</small>
-          <BrandLogo brand={card.brand} name={card.name} />
-          <h2>{card.name}</h2>
-          <strong>{priceText(card.from_price_vnd, card.from_price_usd_minor, card.price_converted, { locale, currency })}</strong>
-          {!!card.sizes.length && <small>{sizeRange(card.sizes, locale)}</small>}
-          <small data-in={card.available > 0}>{card.available > 0 ? stock(card.available) : copy.soldOut}{place && ` ${copy.where} ${storeName(place, locale)}`}</small>
-        </Link>
+        <ProductTile card={card} path={path(card)} tag={tag(card)} stock={`${card.available > 0 ? stock(card.available) : copy.soldOut}${place ? ` ${copy.where} ${storeName(place, locale)}` : ""}`}
+          transition={transitionName?.(card.slug)} eager={index < 2} locale={locale} currency={currency} />
+        <HeartButton slug={card.slug} name={card.name} locale={locale} />
         {actions?.(card)}
       </li>)}
     </ul>}

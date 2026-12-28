@@ -566,7 +566,9 @@ def issue_quote(
         customer = db.get(User, db.get_one(Assessment, booking.id).principal)
         if customer is not None:
             path = f"/workshop/bookings/{booking.id}"
-            notify_account(db, "repair_quote", customer, path=path)
+            notify_account(
+                db, "repair_quote", customer, path=path, reference=booking.id
+            )
         return staff_quote_view(db, booking, [quote, *quotes])
 
 

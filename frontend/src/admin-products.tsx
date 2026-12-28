@@ -144,7 +144,7 @@ const wrongWords = {
   weight: ["Nhập số gam nguyên, từ 1 đến 300.000. Ví dụ: 8500.", "Enter whole grams from 1 to 300,000. For example: 8500."],
   empty: ["Đã có thì sửa được nhưng không bỏ trống được.", "It can change, but it cannot be emptied again."],
   sku_taken: ["Mã này đã có mã hàng khác dùng.", "Another SKU already uses this code."],
-  options_taken: ["Sản phẩm này đã có mã hàng cùng cỡ và màu.", "This product already has a SKU with this size and colour."],
+  options_taken: ["Sản phẩm này đã có mã hàng cùng cỡ và màu, kể cả khi chỉ khác chữ hoa, dấu hoặc khoảng trắng.", "This product already has a SKU with this size and colour, even if only capitals, accents or spaces differ."],
 } satisfies Record<string, [string, string]>;
 type SkuError = keyof typeof wrongWords;
 

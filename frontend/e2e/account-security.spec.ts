@@ -354,7 +354,7 @@ test("the privacy page is reached from every page and fits", async ({ page }, in
     await expect(page.getByRole("article")).toContainText(locale === "vi" ? "mô tả và ảnh xe cũ khi hỏi thu cũ" : "the description and photos of an old bike you want to trade in");
     await expect(page.getByText(locale === "vi" ? "Mã tham chiếu thanh toán do nhân viên nhập được giữ nguyên để tra lại khoản tiền." : "Payment references typed by staff stay as they are, so that money can be traced.")).toBeVisible();
     // A review can carry a name its author chose: say what happens to it.
-    await expect(page.getByRole("listitem").filter({ hasText: locale === "vi" ? "Tên hiển thị của đánh giá bị xóa cùng tài khoản" : "The display name of a review is removed with the account" }))
+    await expect(page.getByRole("listitem").filter({ hasText: locale === "vi" ? "Tên hiển thị và ảnh của đánh giá bị xóa cùng tài khoản" : "The display name and the photos of a review are removed with the account" }))
       .toContainText(locale === "vi" ? "xóa đánh giá trước" : "delete the review first");
     await expect(page.getByText(locale === "vi" ? "vốn không kèm tên" : "never showed a name")).toHaveCount(0);
     await expect(page.getByText(locale === "vi" ? "Mô tả việc sửa xe và vị trí lắp phụ tùng cũng được giữ nguyên; nhân viên được nhắc không ghi tên hay số điện thoại vào đó." : "Descriptions of repair work and of where a part was fitted stay as they are too; staff are reminded not to write a name or phone number there.")).toBeVisible();

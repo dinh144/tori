@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 import test_checkout
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from test_checkout import (
@@ -24,6 +24,8 @@ from tori.auth import passwords
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    AccountDeletion,
+    ContentReport,
     Inventory,
     LoginLimit,
     OrderLine,
@@ -31,6 +33,7 @@ from tori.models import (
     ReviewChange,
     User,
     Variant,
+    removed,
 )
 
 __all__ = ["checkout_data", "full_cap"]
@@ -159,7 +162,9 @@ def test_only_the_author_edits_and_deletes(shop: Shop) -> None:
 
     changed = shop.buyer.patch(path, headers=headers, json=edit)
     assert changed.status_code == 200, changed.text
-    assert [{**edit, "id": review_id, "hidden": False}] == shop.own()
+    assert shop.own() == [
+        {**edit, "id": review_id, "hidden": False, "photo_ids": [], "reason": None}
+    ]
     assert shop.buyer.get(shop.path).json()["real"] == {"count": 1, "average": 2.0}
 
     assert shop.buyer.delete(path, headers=headers).status_code == 204
@@ -331,3 +336,68 @@ def test_reviews_come_in_pages_and_staff_can_filter_them(shop: Shop) -> None:
     assert listed(sample=True) == []
     page = shop.admin.get(desk, params={"limit": 1}).json()
     assert (len(page["items"]), page["more"]) == (1, True)
+
+
+def test_a_reported_review_is_hidden_by_an_administrator_and_its_author_reads_why(
+    shop: Shop,
+) -> None:
+    review_id = str(shop.write(shop.buy())[1]["id"])
+    report = {"reason": "abuse", "note": "Lời lẽ khó nghe"}
+    reported = shop.buyer.post(
+        f"/api/reports/review/{review_id}", headers=headers, json=report
+    )
+    assert reported.status_code == 204, reported.text
+    decision = {"hidden": True, "was_hidden": False, "reason": "Có lời xúc phạm"}
+    path = f"/api/staff/content/review/{review_id}"
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as store:
+        staff_login(store, shop.stores[0])
+        (row,) = (
+            one
+            for one in store.get("/api/staff/community").json()["reports"]
+            if one["id"] == review_id
+        )
+        assert (row["open"], row["allowed"], row["reports"]) == (True, False, [report])
+        refused = store.patch(path, headers=headers, json=decision)
+        assert refused.status_code == 403
+    done = shop.admin.patch(path, headers=headers, json=decision)
+    assert done.status_code == 204, done.text
+    assert shop.admin.get(shop.path).json()["items"] == []
+    (own,) = shop.own()
+    assert (own["hidden"], own["reason"]) == (True, "Có lời xúc phạm")
+
+
+def test_a_reason_from_before_authors_could_read_it_stays_with_the_staff(
+    shop: Shop,
+) -> None:
+    review_id = str(shop.write(shop.buy())[1]["id"])
+    assert shop.moderate(review_id, hidden=True) == 204
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(ReviewChange)
+            .where(ReviewChange.review_id == UUID(review_id))
+            .values(for_author=False)
+        )
+    (own,) = shop.own()
+    assert (own["hidden"], own["reason"]) == (True, None)
+
+
+def test_a_report_on_a_review_of_a_deleted_account_keeps_no_words_of_staff(
+    shop: Shop,
+) -> None:
+    review_id = str(shop.write(shop.buy())[1]["id"])
+    with Session(database_engine()) as db, db.begin():
+        gone = {"user_id": shop.author, "confirmed_by": shop.author}
+        db.add(AccountDeletion(**gone, confirmed_at=func.now()))
+    reported = shop.admin.post(
+        f"/api/reports/review/{review_id}", headers=headers, json={"reason": "spam"}
+    )
+    assert reported.status_code == 204, reported.text
+    kept = shop.admin.patch(
+        f"/api/staff/content/review/{review_id}",
+        headers=headers,
+        json={"hidden": False, "was_hidden": False, "reason": "Người viết đã xin lỗi"},
+    )
+    assert kept.status_code == 204, kept.text
+    with Session(database_engine()) as db:
+        report = select(ContentReport).where(ContentReport.review_id == UUID(review_id))
+        assert db.scalars(report).one().decision_reason == removed

@@ -1,0 +1,12 @@
+.photo-picker { min-width: 0; margin: 0; padding: 0; border: 0; }
+.photo-picker legend { padding: 0; }
+.photo-picker ul { display: grid; gap: .75rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.photo-picker li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .75rem; align-items: center; }
+.photo-picker img { width: 6rem; height: 6rem; border-radius: var(--radius); background: var(--stage); object-fit: contain; }
+.photo-picker li p { margin: 0 0 .5rem; }
+.photo-picker progress { display: block; width: 100%; margin-bottom: .5rem; accent-color: var(--inverse); }
+/* In a chat the box for dropping takes too much room: the button alone, and drop or paste on it. */
+.photo-picker[data-compact] > div { flex-direction: row; margin: 0; padding: 0; border-color: transparent; }
+.photo-picker[data-compact] > div > p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.photo-picker[data-compact] li { grid-template-columns: 4rem minmax(0, 1fr); }
+.photo-picker[data-compact] img { width: 4rem; height: 4rem; }

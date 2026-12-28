@@ -6,6 +6,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
 import { ConfirmButton } from "./confirm-button";
+import { Discussion, ReportButton } from "./discussion";
 import { EmptySection } from "./launch-empty";
 import { Poster } from "./media";
 import { request, RequestError, useAdminData } from "./staff-request";
@@ -226,6 +227,19 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
   </section>;
 }
 
+/** Comments load only when asked for: the list holds up to 60 bikes. */
+function BuildTalk({ build, locale }: { build: PublicBuild; locale: Locale }) {
+  const vi = locale === "vi";
+  const [opened, setOpened] = useState(false);
+  return <>
+    <details onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
+      <summary>{vi ? "Bình luận" : "Comments"}<span className="sr-only">: {build.name}</span></summary>
+      {opened && <Discussion topic="build" id={build.id} locale={locale} />}
+    </details>
+    <ReportButton kind="build" id={build.id} of={build.name} label={vi ? "Báo cáo xe này" : "Report this bike"} locale={locale} />
+  </>;
+}
+
 export function LaunchBuilds({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const [asked, setAsked] = useState(0);
@@ -234,7 +248,7 @@ export function LaunchBuilds({ locale }: { locale: Locale }) {
     {error ? <p role="alert" className="catalogue">{vi ? "Không tải được xe của khách." : "Could not load the customer builds."}</p>
       : !data ? <Loading locale={locale}><CardShapes count={3} /></Loading>
       : !data.length ? <EmptySection section="builds" locale={locale} />
-      : <ul className="catalogue cards" aria-label={vi ? "Xe của khách" : "Customer builds"}>{data.map((build) => <li className="card bike-card" key={build.id}><BuildBody build={build} locale={locale} /></li>)}</ul>}
+      : <ul className="catalogue cards" aria-label={vi ? "Xe của khách" : "Customer builds"}>{data.map((build) => <li className="card bike-card" key={build.id}><BuildBody build={build} locale={locale} /><BuildTalk build={build} locale={locale} /></li>)}</ul>}
     <MyBuilds locale={locale} changed={() => setAsked((count) => count + 1)} />
   </>;
 }
