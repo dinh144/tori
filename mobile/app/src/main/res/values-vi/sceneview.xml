@@ -17,9 +17,9 @@
     <string name="sceneview_bad_state_message">AR gặp lỗi và mất dấu.\nHãy mở lại chế độ xem AR.</string>
     <string name="sceneview_camera_in_use_body">Một màn hình AR khác đang dùng camera. Màn hình này sẽ tự chạy tiếp khi camera rảnh.</string>
     <string name="sceneview_camera_in_use_title">Camera đang được dùng</string>
-    <string name="sceneview_camera_permission_body">AR dùng camera để nhìn không gian quanh bạn. Không có gì được ghi lại hay tải lên.</string>
-    <string name="sceneview_camera_permission_body_fallback">Cho phép dùng camera để bắt đầu AR. Nếu không thấy hộp thoại, bạn có thể bật quyền trong Cài đặt.</string>
-    <string name="sceneview_camera_permission_body_settings">Quyền camera của ứng dụng đang tắt. Bật lại trong Cài đặt để bắt đầu AR.</string>
+    <string name="sceneview_camera_permission_body">Cho phép dùng camera để đặt xe trong phòng, hoặc quay lại để tiếp tục xem sản phẩm.</string>
+    <string name="sceneview_camera_permission_body_fallback">Cho phép dùng camera để đặt xe trong phòng. Nếu không thấy hộp thoại, hãy bật quyền camera trong Cài đặt hoặc quay lại để tiếp tục xem sản phẩm.</string>
+    <string name="sceneview_camera_permission_body_settings">Quyền camera đang tắt. Hãy bật quyền trong Cài đặt để đặt xe trong phòng, hoặc quay lại để tiếp tục xem sản phẩm.</string>
     <string name="sceneview_camera_permission_grant">Cho phép dùng camera</string>
     <string name="sceneview_camera_permission_required">Cần quyền camera</string>
     <string name="sceneview_camera_permission_settings">Mở Cài đặt</string>

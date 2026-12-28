@@ -38,6 +38,10 @@
     <string name="demo">Mẫu thử</string>
     <string name="bike_view_3d">Xem 3D</string>
     <string name="bike_3d_hint">Kéo để xoay xe, chụm hai ngón để phóng to.</string>
+    <string name="ar_find_floor">Tìm chỗ đặt xe trên sàn</string>
+    <string name="ar_floor_hint">Hướng camera vào một khoảng trống trên sàn rồi từ từ đưa điện thoại qua hai bên. Xe sẽ tự xuất hiện.</string>
+    <string name="ar_floor_not_found">Chưa tìm thấy sàn</string>
+    <string name="ar_floor_retry_hint">Thử ở chỗ sáng hơn hoặc hướng camera vào phần sàn có hoa văn.</string>
     <string name="ar_notice">Chế độ xem trong phòng chạy trên Google Play Services for AR (ARCore), do Google cung cấp và tuân theo</string>
     <string name="ar_notice_link">Chính sách quyền riêng tư của Google</string>
     <string name="photo_failed">Chưa tải được ảnh</string>

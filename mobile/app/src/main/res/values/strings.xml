@@ -41,6 +41,10 @@
     <string name="bike_3d_hint">Drag to turn the bike, pinch to zoom.</string>
     <string name="ar_notice">The room view runs on Google Play Services for AR (ARCore), which is provided by Google and governed by the</string>
     <string name="ar_notice_link">Google Privacy Policy</string>
+    <string name="ar_find_floor">Find a spot on the floor</string>
+    <string name="ar_floor_hint">Point your camera at a clear spot on the floor and slowly move your phone side to side. The bike will appear on its own.</string>
+    <string name="ar_floor_not_found">No floor found yet</string>
+    <string name="ar_floor_retry_hint">Try a brighter spot or aim at a floor with some texture.</string>
     <string name="photo_failed">The photo did not load</string>
     <string name="photo_none">No photo yet</string>
     <string name="photo_of">Photo %1$d of %2$d: %3$s</string>

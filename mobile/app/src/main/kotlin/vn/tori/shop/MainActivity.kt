@@ -187,7 +187,15 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
                         }
                     }
                     entry<Product> { key -> ProductRoute(key.slug, key.gear, cart, ::back, ::open3d, onOpenCart = { select(Tab.CART) }, onTestRide = { backStack.add(TestRide(key.slug, it)) }) }
-                    entry<Bike3d> { key -> Bike3dScreen(key.model, key.name, ::back, onOpenAr = { backStack.add(BikeAr(key.model)) }) }
+                    entry<Bike3d> { key ->
+                        Bike3dScreen(key.model, key.name, ::back, onOpenAr = {
+                            if (backStack.getOrNull(backStack.lastIndex - 1) is Product) {
+                                backStack[backStack.lastIndex] = BikeAr(key.model)
+                            } else {
+                                backStack.add(BikeAr(key.model))
+                            }
+                        })
+                    }
                     entry<BikeAr> { key -> ArScreen(key.model, ::back) }
                     entry<Order> { key -> 
                         OrderRoute(
