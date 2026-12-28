@@ -29,6 +29,20 @@ for (const path of ["/bikes", "/riding-gear", product, "/stores", "/workshop", "
   });
 }
 
+test("the bikes heading keeps its height when Manrope loads", async ({ page }) => {
+  let releaseFonts = () => {};
+  const held = new Promise<void>((resolve) => { releaseFonts = resolve; });
+  await page.route(/manrope-.*\.woff2$/, async (route) => { await held; await route.continue(); });
+  await page.goto("/bikes", { waitUntil: "domcontentloaded" });
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toBeVisible();
+  const height = () => heading.evaluate((node) => node.getBoundingClientRect().height);
+  const before = await height();
+  releaseFonts();
+  await page.evaluate(() => document.fonts.ready);
+  expect(Math.abs(await height() - before)).toBeLessThanOrEqual(1);
+});
+
 for (const path of ["/bikes", "/riding-gear", "/parts-tools"]) {
   test(`${path} keeps as many rows for its filters as they take`, async ({ page, isMobile }) => {
     test.skip(isMobile, "a phone has the filters behind one button");
