@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "f_push_subscriptions"
-down_revision = "f_assistant_preferences"
+down_revision = "f_pre_owned_bikes"
 
 
 def upgrade() -> None:
