@@ -28,6 +28,7 @@ from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from tori.accents import _accents, _unaccented
 from tori.db import Base
+from tori.vectors import Embedding, Vector
 
 # Account deletion writes this in place of personal text, and as the `request_digest`
 # of the orders it has cleared.
@@ -272,6 +273,12 @@ class Product(Base):
     )
     provenance: Mapped[dict[str, JsonValue]] = mapped_column(
         JSONB, server_default=text("'{}'")
+    )
+    box_contents: Mapped[dict[str, JsonValue] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
+    assembly: Mapped[dict[str, JsonValue] | None] = mapped_column(
+        JSONB(none_as_null=True)
     )
     lifecycle: Mapped[str] = mapped_column(Text, server_default="draft")
     revision: Mapped[int] = mapped_column(server_default="1")
@@ -1713,6 +1720,47 @@ class TradeIn(Base):
     revision: Mapped[int] = mapped_column(server_default="1")
 
 
+class PreOwnedBike(Base):
+    __tablename__ = "pre_owned_bikes"
+    __table_args__ = (
+        UniqueConstraint("inspected_by", "request_key"),
+        CheckConstraint(
+            "condition_grade IN ('like_new', 'good', 'fair')", name="grade"
+        ),
+        CheckConstraint("btrim(condition_vi) <> ''", name="condition_vi"),
+        CheckConstraint("btrim(condition_en) <> ''", name="condition_en"),
+        CheckConstraint(
+            "jsonb_typeof(inspection_checks) = 'object'", name="inspection_checks"
+        ),
+        CheckConstraint("warranty_months BETWEEN 0 AND 36", name="warranty_months"),
+        CheckConstraint("revision > 0", name="revision"),
+        Index(
+            "uq_pre_owned_bikes_trade_in_id",
+            "trade_in_id",
+            unique=True,
+            postgresql_where=text("trade_in_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), unique=True)
+    variant_id: Mapped[int] = mapped_column(ForeignKey("variants.id"), unique=True)
+    trade_in_id: Mapped[UUID | None] = mapped_column(ForeignKey("trade_ins.id"))
+    store_id: Mapped[int] = mapped_column(ForeignKey("stores.id"), index=True)
+    unit_code: Mapped[str] = mapped_column(Text, unique=True)
+    condition_grade: Mapped[str] = mapped_column(Text)
+    condition_vi: Mapped[str] = mapped_column(Text)
+    condition_en: Mapped[str] = mapped_column(Text)
+    inspection_checks: Mapped[dict[str, str]] = mapped_column(JSONB)
+    frame_serial: Mapped[str | None] = mapped_column(Text)
+    warranty_months: Mapped[int] = mapped_column(server_default="6")
+    inspected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    inspected_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    request_key: Mapped[str | None] = mapped_column(Text)
+    request_digest: Mapped[str | None] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(server_default="1")
+
+
 class OrderAction(Base):
     __tablename__ = "order_actions"
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), primary_key=True)
@@ -2174,6 +2222,8 @@ class KnowledgeText(Base):
     )
     # Written by a person. The sentences are cut from their source again when it changes.
     question: Mapped[bool]
+    # shortcut: compared one by one, 3 ms for 6,000 texts. Add an HNSW index past 100,000.
+    embedding: Mapped[Vector | None] = mapped_column(Embedding())
 
 
 class KnowledgeGap(Base):

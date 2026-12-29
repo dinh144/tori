@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import type { Photos, Picked } from "./photo-choice";
 import { RequestError } from "./staff-request";
+
+export * from "./photo-choice";
 
 // The server's limits, checked in the browser first so a wrong file is named before anything is sent.
 export const maxBytes = 8 * 1024 * 1024;
@@ -22,28 +24,6 @@ export function sendPhoto<T>(url: string, file: File, progress: (percent: number
     xhr.send(file);
   });
 }
-
-export const maxPhotos = 3;
-/** A photo chosen for a form. One without a file is on the server already, one with an id has arrived. */
-export type Picked = { key: string; file?: File; preview: string; id?: string; progress?: number };
-
-const forget = (photos: Picked[]) => photos.forEach((photo) => { if (photo.file) URL.revokeObjectURL(photo.preview); });
-
-/** The photos of one form. They stay while sending fails; `clear` drops them. */
-export function usePhotos() {
-  const [photos, setPhotos] = useState<Picked[]>([]);
-  const [refused, setRefused] = useState<string[]>([]);
-  const latest = useRef(photos);
-  latest.current = photos;
-  useEffect(() => () => forget(latest.current), []);
-  function clear(next: Picked[] = []) {
-    forget(latest.current);
-    setPhotos(next);
-    setRefused([]);
-  }
-  return { photos, setPhotos, refused, setRefused, clear };
-}
-export type Photos = ReturnType<typeof usePhotos>;
 
 export class PhotoFailed extends Error {
   constructor(readonly file: string, readonly status: number) { super(); }

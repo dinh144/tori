@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ask } from "./early";
+import { counterTransport } from "./counter-transport";
 
 export class RequestError extends Error {
   constructor(
@@ -24,13 +25,22 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
   const headers = new Headers(options?.headers);
   headers.set("Accept", "application/json");
   if (options?.body) headers.set("Content-Type", "application/json");
-  const response = await ask(`/api${path}`, { ...options, headers });
+  const response = import.meta.env.MODE === "counter"
+    ? await counterTransport(path, options)
+    : await ask(`/api${path}`, { ...options, headers });
   if (!response.ok) throw await requestError(response);
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
 
 export function useAdminData<T>(path: string | null) {
   const [result, setResult] = useState<{ path: string; asked: string; data?: T; error?: number }>();
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (import.meta.env.MODE !== "counter" || path === null) return;
+    const refresh = () => setRetry((version) => version + 1);
+    window.addEventListener("counter-retry", refresh);
+    return () => window.removeEventListener("counter-retry", refresh);
+  }, [path]);
   // `v` only asks for the same data again, so what is on the page stays until the answer comes.
   const same = path?.replace(/[?&]v=\d+$/, "") ?? null;
   useEffect(() => {
@@ -42,7 +52,7 @@ export function useAdminData<T>(path: string | null) {
       if (!controller.signal.aborted) setResult({ path: same!, asked: path, error: failure instanceof RequestError ? failure.status : 0 });
     });
     return () => controller.abort();
-  }, [path]);
+  }, [path, retry]);
   return {
     data: result?.path === same ? result.data : undefined,
     error: result?.path === same && result.error !== undefined,

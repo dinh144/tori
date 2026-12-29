@@ -1,0 +1,5 @@
+.bike-quick-look { position: relative; display: grid; gap: .75rem; margin: 0 0 1.5rem; }
+.bike-quick-look a { display: block; border-radius: var(--radius); }
+.bike-quick-look a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.bike-quick-look img { position: relative; z-index: 1; display: block; width: 100%; height: auto; border-radius: inherit; }
+.bike-quick-look .button { justify-content: center; text-align: center; }

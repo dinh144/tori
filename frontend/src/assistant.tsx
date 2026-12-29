@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { formatPrice, shopTime, type Locale } from "./api";
+import { RecallWarning } from "./recall";
 import { BirdMark } from "./bird-mark";
 import { useCart } from "./cart";
 import { Handover, NewChat, Talk, type Filters } from "./chat";
@@ -153,6 +154,7 @@ export function Assistant({ locale }: { locale: Locale }) {
             <h2><Link to={"/bikes/" + bike.slug}>{bike.name}</Link></h2>
             <p>{vi ? "Còn hàng" : "In stock"}: {optionText(item.options, locale)} · {bike.sku}</p>
             <strong>{money(item.unit_vnd)}</strong>
+            <RecallWarning slug={bike.slug} locale={locale} />
             {review ? <>
               <p>{vi ? "Thêm 1 xe · Tổng số xe này trong giỏ" : "Add 1 · New quantity in cart"} {review.previous_quantity + review.quantity}</p>
               <small>{vi ? "Xác nhận trước " : "Confirm before "}{shopTime(review.expires_at, locale)}</small>

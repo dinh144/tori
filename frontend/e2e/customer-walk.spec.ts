@@ -38,6 +38,30 @@ for (const [path, name] of [["/cart", "Wahoo RPM Cadence Sensor"], ["/bikes", "X
   });
 }
 
+test("Tab keeps the cart drawer quantity controls visible in a short viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 203 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/cart");
+  await addToCart(page, "TORI-WAHOO-RPM-CADENCE-SENSOR-1");
+  await page.reload();
+  const trigger = page.getByRole("button", { name: "Giỏ hàng (1)", exact: true });
+  await expect(trigger).toBeVisible();
+  for (let press = 0; press < 30 && !await trigger.evaluate((element) => element === document.activeElement); press += 1) await page.keyboard.press("Tab");
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Enter");
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByRole("link", { name: "Wahoo RPM Cadence Sensor" })).toBeVisible();
+  for (const [role, name] of [["button", /^Đóng$/], ["link", /^Wahoo RPM Cadence Sensor$/], ["button", /^Giảm số lượng:/], ["button", /^Tăng số lượng:/], ["button", /^Xóa:/]] as const) {
+    await page.keyboard.press("Tab");
+    const control = drawer.getByRole(role, { name });
+    await expect(control).toBeFocused();
+    await expect.poll(() => control.evaluate((element) => {
+      const { left, width, top, bottom } = element.getBoundingClientRect();
+      return [top + 2, bottom - 2].every((y) => element.contains(document.elementFromPoint(left + width / 2, y)));
+    })).toBe(true);
+  }
+});
+
 test("the bikes of the wheel sizes stand below the size buttons on a small window", async ({ page }) => {
   await page.setViewportSize(zoomed);
   await page.emulateMedia({ reducedMotion: "reduce" });

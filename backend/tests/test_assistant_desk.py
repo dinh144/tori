@@ -6,16 +6,19 @@ from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
+import numpy as np
 import pytest
 import test_checkout
 from fake_claude import Server
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import QueuePool
 from test_assistant import login
 from test_assistant_ai import ask, of, use_server
 from test_checkout import headers, origin, staff_login
 
+from tori import knowledge
 from tori.account_deletion import erase
 from tori.assistant_budget import forget_old_turns
 from tori.db import database_engine
@@ -29,6 +32,7 @@ from tori.models import (
     LoginLimit,
     User,
 )
+from tori.vectors import Vector
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
@@ -113,6 +117,29 @@ def test_an_answer_without_information_is_kept_for_staff(
     assert gap["reason"] == reason and gap["answer"] == said
     assert gap["before"] == "Chào shop"
     assert "gói quà" in gap["question"] and "0912" not in gap["question"]
+
+
+def test_the_search_model_works_while_no_connection_is_held(
+    checkout_data: Data, admin: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = checkout_data
+    pool = database_engine().pool
+    assert isinstance(pool, QueuePool)
+    held: list[int] = []
+
+    def embed(text: str) -> Vector:
+        held.append(pool.checkedout())
+        return np.ones(384, dtype=np.float32)
+
+    monkeypatch.setattr(knowledge, "encoder", lambda: embed)
+    use_server(monkeypatch, Server([["Bạn xem trang Cửa hàng nhé."]]))
+    ask(client, "Có gói quà không?")
+    assert held == [0]
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    ask(client, "Có cho mượn xe không?")
+    before = len(held)
+    assert len(gaps(admin)) == 1 and len(held) == before + 1
+    assert not any(held)
 
 
 def test_a_rating_brings_the_question_to_staff_and_takes_it_back(

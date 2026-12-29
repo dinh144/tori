@@ -5,7 +5,7 @@ import { Textarea } from "./components/ui/textarea";
 import { PhotoPicker } from "./photo-picker";
 import { maxPhotos, PhotoFailed, photoReason, uploadAgain, uploadPhotos, usePhotos } from "./photo-upload";
 import { WaitButton } from "./states";
-import type { Unit } from "./warranty";
+import type { Unit } from "./warranty-requests";
 
 export function RequestForm({ path, unit, sent, locale }: { path: string; unit: Unit; sent: () => void; locale: Locale }) {
   const vi = locale === "vi";

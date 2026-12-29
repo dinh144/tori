@@ -3,10 +3,8 @@ import { Link } from "react-router";
 import { BadgeCheck, Star } from "lucide-react";
 import type { Locale } from "./api";
 import { ConfirmButton } from "./confirm-button";
-import { FaultPhotos } from "./fault-photos";
 import { extraPart } from "./lazy-page";
-import type { PhotoPicker } from "./photo-picker";
-import { maxPhotos, PhotoFailed, photoReason, uploadAgain, uploadPhotos, usePhotos } from "./photo-upload";
+import { usePhotos } from "./photo-choice";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -22,6 +20,7 @@ type Page = { real: { count: number; average: number | null }; samples: number; 
 type Own = { id: string; rating: number; body: string; display_name: string | null; hidden: boolean; photo_ids?: string[]; reason?: string | null };
 type Purchase = { line_id: string; sku: string };
 const pageSize = 10;
+const FaultPhotos = extraPart(async () => (await import("./fault-photos")).FaultPhotos);
 const ReportButton = extraPart(async () => (await import("./discussion")).ReportButton);
 
 function Photos({ review, vi, from = "/api/review-photos/" }: { review: { display_name: string | null; photo_ids?: string[] }; vi: boolean; from?: string }) {
@@ -82,7 +81,7 @@ export function ProductReviews({ slug, locale }: Props) {
   const [edited, setEdited] = useState<string>();
   const [status, setStatus] = useState<"idle" | "failed" | "sending" | "saved" | "changed" | "deleted" | "error" | "stale" | "conflict" | "limit">("idle");
   // Loaded with the answer that shows a form, so nothing moves when it comes.
-  const [Picker, setPicker] = useState<typeof PhotoPicker>();
+  const [photoPart, setPhotoPart] = useState<typeof import("./review-photos")>();
   const chosen = usePhotos();
   const [uploading, setUploading] = useState(false);
   const busy = useRef(false);
@@ -95,9 +94,9 @@ export function ProductReviews({ slug, locale }: Props) {
       request<Purchase[] | null>("/me" + path + "/review-lines", { signal }),
       request<Own[]>("/me" + path + "/reviews", { signal }),
     ]).then(async ([items, written]) => {
-      const found = items?.length || written.length ? (await import("./photo-picker")).PhotoPicker : undefined;
+      const found = items?.length || written.length ? await import("./review-photos") : undefined;
       if (signal.aborted) return;
-      if (found) setPicker(() => found);
+      if (found) setPhotoPart(found);
       setLines(items);
       setOwn(written);
     }, () => {
@@ -117,7 +116,7 @@ export function ProductReviews({ slug, locale }: Props) {
       let body: string | undefined;
       if (words) {
         setUploading(true);
-        const photo_ids = await uploadPhotos("/api/review-photos", chosen, vi, setStep);
+        const photo_ids = photoPart ? await photoPart.uploadPhotos("/api/review-photos", chosen, vi, setStep) : [];
         // An edit names them even when none is left; a new review only when it has some.
         body = JSON.stringify({ ...words, ...((photo_ids.length || method === "PATCH") && { photo_ids }) });
       }
@@ -128,14 +127,14 @@ export function ProductReviews({ slug, locale }: Props) {
       setVersion(version + 1);
       setStatus(done);
     } catch (reason) {
-      if (reason instanceof PhotoFailed) {
-        setPhotoError(`${reason.file}: ${photoReason(reason.status, vi)} ${vi ? "Đánh giá chưa được gửi, nội dung vẫn còn." : "The review was not sent, and your text is still here."}`);
+      if (photoPart && reason instanceof photoPart.PhotoFailed) {
+        setPhotoError(photoPart.notSent(reason, vi));
         setStatus("idle");
         return;
       }
       const { status: code, code: why } = reason instanceof RequestError ? reason : { status: 0, code: undefined };
       const lost = why === "photos_unavailable"; // Uploaded again on the next press.
-      if (lost) uploadAgain(chosen);
+      if (lost) photoPart?.uploadAgain(chosen);
       setStatus(code === 429 ? "limit" : lost ? "conflict" : [401, 404, 409].includes(code) ? "stale" : "error");
     } finally {
       busy.current = false;
@@ -158,13 +157,8 @@ export function ProductReviews({ slug, locale }: Props) {
   }
 
   const sending = status === "sending" || uploading;
-  const photoFields = Picker && <>
-    <Picker chosen={chosen} vi={vi} disabled={sending} legend={vi ? "Ảnh (không bắt buộc)" : "Photos (optional)"} label={vi ? "Tệp ảnh cho đánh giá" : "Photo files of the review"}
-      hint={vi ? `Tối đa ${maxPhotos} ảnh JPEG hoặc PNG, mỗi ảnh tối đa 8 MiB. Mọi người đều xem được: đừng chụp mặt người khác, giấy tờ hay địa chỉ.` : `Up to ${maxPhotos} JPEG or PNG photos, 8 MiB each at most. Everyone can see them: leave out other people, documents and addresses.`}
-      changed={(announcement) => { setPhotoError(""); setStep(announcement); }} />
-    <p role="status">{step}</p>
-    {photoError && <p role="alert">{photoError}</p>}
-  </>;
+  const photoFields = photoPart && <photoPart.ReviewPhotos chosen={chosen} vi={vi} disabled={sending} step={step} error={photoError}
+    changed={(announcement) => { setPhotoError(""); setStep(announcement); }} />;
 
   function edit(review?: Own) {
     setStatus("idle");

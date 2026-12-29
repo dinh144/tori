@@ -13,7 +13,7 @@ type Receipt = {
 };
 
 /** The slip of a counter sale. The browser prints it on paper or as a PDF, as often as it is needed. */
-export function CounterReceipt({ locale }: { locale: Locale }) {
+export function CounterReceipt({ locale, desktop = false }: { locale: Locale; desktop?: boolean }) {
   const vi = locale === "vi";
   const { orderId } = useParams();
   const { data, error } = useAdminData<Receipt>(`/admin/orders/${encodeURIComponent(orderId ?? "")}/receipt`);
@@ -21,9 +21,9 @@ export function CounterReceipt({ locale }: { locale: Locale }) {
   const repair = data?.repair_visit;
   return <>
     <div className="staff-actions counter-screen">
-      {repair ? <Button variant="outline" render={<Link to={`/admin/workshop/assessments?visit=${repair}`} />}>{vi ? "Lịch sửa xe" : "Repair visit"}</Button>
+      {repair && !desktop ? <Button variant="outline" render={<Link to={`/admin/workshop/assessments?visit=${repair}`} />}>{vi ? "Lịch sửa xe" : "Repair visit"}</Button>
         : <Button variant="outline" render={<Link to="/admin/counter" />}>{vi ? "Bán tại quầy" : "Counter sales"}</Button>}
-      <Button variant="outline" render={<Link to={`/admin/orders/${orderId}`} />}>{vi ? "Mở đơn hàng" : "Open the order"}</Button>
+      {!desktop && <Button variant="outline" render={<Link to={`/admin/orders/${orderId}`} />}>{vi ? "Mở đơn hàng" : "Open the order"}</Button>}
       {data && <Button onClick={() => window.print()}>{vi ? "In hoặc lưu PDF" : "Print or save as PDF"}</Button>}
     </div>
     {!data ? <LoadStatus locale={locale} error={error} /> : <article className="admin-panel counter-receipt">

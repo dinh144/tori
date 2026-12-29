@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.intOrNull
 import vn.tori.shop.R
 import vn.tori.shop.data.api.Delivery
 import vn.tori.shop.data.api.Load
@@ -267,12 +268,16 @@ private fun Warranty(order: OrderDetail, warranty: Load<List<UnitWarranty>>) {
                 else if (!unit.savedWithOrder) Soft(stringResource(R.string.warranty_today))
                 if (unit.receivedAt != null) {
                     unit.terms.forEach { term ->
-                        val ends = when {
-                            term.endsOn != null -> stringResource(R.string.warranty_until, shopDay(term.endsOn, vi))
-                            term.lifetime -> stringResource(R.string.warranty_lifetime)
-                            else -> stringResource(R.string.warranty_unknown)
+                        if (term.term.intOrNull == 0) {
+                            Text(stringResource(R.string.warranty_no_shop))
+                        } else {
+                            val ends = when {
+                                term.endsOn != null -> stringResource(R.string.warranty_until, shopDay(term.endsOn, vi))
+                                term.lifetime -> stringResource(R.string.warranty_lifetime)
+                                else -> stringResource(R.string.warranty_unknown)
+                            }
+                            Text("${if (vi) term.part.vi else term.part.en}: $ends")
                         }
-                        Text("${if (vi) term.part.vi else term.part.en}: $ends")
                     }
                 }
                 unit.requests.forEach { request ->

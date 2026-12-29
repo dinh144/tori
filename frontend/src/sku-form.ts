@@ -3,7 +3,7 @@ import { readPrice } from "./typed-numbers";
 
 export type Sku = {
   id: number; sku: string; size: string; colour: string; price_vnd: number | null; weight_grams: number | null;
-  archived: boolean; revision: number; fixed: "sold" | "imported" | null;
+  archived: boolean; revision: number; fixed: "sold" | "imported" | "pre_owned" | null;
 };
 export type SkuValues = Pick<Sku, "sku" | "size" | "colour" | "price_vnd" | "weight_grams">;
 export type SkuField = keyof SkuValues;

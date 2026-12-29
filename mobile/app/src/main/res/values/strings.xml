@@ -77,6 +77,10 @@
     <string name="pickup_only">Store pickup only</string>
     <string name="pickup_only_text">There is no official weight to work out a delivery fee.</string>
     <string name="add_to_cart">Add to cart</string>
+    <string name="recall_title">Recall notice · 10 December 2026</string>
+    <string name="recall_text">The US and Canadian recall covers certain 2026 and 2027 Trek Marlin 4, 5, 6 and 7 bikes. It is unclear whether bikes sold in Vietnam are included. The head tube can crack and the fork can separate from the frame, risking a fall and serious injury. Check the serial number before riding. If recalled, stop riding immediately and contact an authorized Trek dealer for a free replacement bike.</string>
+    <string name="recall_check">Check the serial number (WTU) at Trek</string>
+    <string name="recall_source">CPSC notice 27-126</string>
     <string name="added_to_cart">Added to your cart.</string>
     <string name="cart">Cart</string>
     <string name="cart_count">Cart (%1$d)</string>
@@ -245,6 +249,7 @@
     <string name="warranty_received">Received on %1$s</string>
     <string name="warranty_not_received">No handover date recorded</string>
     <string name="warranty_none">No recorded warranty, ask the store.</string>
+    <string name="warranty_no_shop">No shop warranty</string>
     <string name="warranty_today">This order did not save its warranty terms. This is today\'s record; ask the store to confirm it.</string>
     <string name="warranty_until">until %1$s</string>
     <string name="warranty_lifetime">no end date</string>

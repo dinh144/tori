@@ -1,0 +1,4 @@
+.admin-shell.counter-desktop { grid-template-columns: minmax(0, 1fr); }
+.counter-desktop > .admin-main { align-content: start; }
+.counter-desktop > .admin-main > header { align-items: center; }
+.counter-desktop-signin { width: 100%; max-width: 28rem; }

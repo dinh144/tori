@@ -1,0 +1,7 @@
+{
+  "identifier": "counter",
+  "description": "Only the bundled counter window can use the shop bridge.",
+  "local": true,
+  "windows": ["counter"],
+  "permissions": ["allow-counter-request"]
+}

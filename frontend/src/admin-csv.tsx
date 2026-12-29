@@ -35,6 +35,8 @@ const errors: Record<string, [string, string]> = {
   unknown_sku: ["SKU không tồn tại.", "The SKU does not exist."],
   unknown_stock: ["Không tìm thấy lô tồn kho tại cửa hàng.", "This stock lot does not exist at the store."],
   stock_below_held: ["Tồn kho không thể thấp hơn số lượng đang giữ.", "Stock cannot be lower than the held quantity."],
+  pre_owned_single_unit: ["Mỗi mã xe cũ chỉ có một chiếc tại cửa hàng đã kiểm tra xe.", "Each pre-owned code allows only one bike at the store that inspected it."],
+  pre_owned_return_required: ["Chỉ có thể nhập lại xe đã bán sau khi hoàn tất quy trình trả hàng.", "A sold bike can go back into stock only through the return process."],
   row_changed: ["Dữ liệu đã thay đổi. Hãy xuất tệp mới.", "This item changed. Export a new file."],
   revision_exhausted: ["Không thể tăng phiên bản của mục này.", "This item cannot take a new revision."],
 };

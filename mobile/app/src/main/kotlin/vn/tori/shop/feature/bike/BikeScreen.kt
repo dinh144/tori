@@ -43,6 +43,12 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import vn.tori.shop.R
 import vn.tori.shop.data.Nearby
@@ -192,11 +198,13 @@ private fun Wheel(
 ) {
     val vi = isVietnamese()
     val variant = state.variant
+    val recalled = !state.gear && bike.slug == "trek-marlin-6-gen-3"
     OnWheel {
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Padded {
                 if (variant == null) {
                     Text(stringResource(R.string.variants_none))
+                    if (recalled) RecallNotice()
                     return@Padded
                 }
                 questions(bike.variants).find { it.key == "size" }?.let { Sizes(bike, it, variant, state.moved, onChoose) }
@@ -222,6 +230,7 @@ private fun Wheel(
                         }
                     }
                 }
+                if (recalled) RecallNotice()
                 if (variant.purchasable) {
                     buy(variant)
                     state.nearby.data?.let { Promises(it, variant.pickupOnly, bike.cardLimitVnd?.takeIf { limit -> (variant.priceVnd ?: 0) > limit }) }
@@ -231,6 +240,29 @@ private fun Wheel(
                 if (!state.gear) OutlinedButton(onTestRide, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ride_title)) }
             }
         }
+    }
+}
+
+@Composable
+private fun RecallNotice() {
+    val check = stringResource(R.string.recall_check)
+    val source = stringResource(R.string.recall_source)
+    val linkStyle = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(R.string.recall_title),
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(stringResource(R.string.recall_text))
+        Text(buildAnnotatedString {
+            withLink(LinkAnnotation.Url("https://www.trekbikes.com/us/en_US/marlin-recall-inquiry/", linkStyle)) { append(check) }
+            append(" · ")
+            withLink(LinkAnnotation.Url(
+                "https://www.cpsc.gov/Recalls/2027/Trek-Bicycle-Recalls-Marlin-Bicycles-Due-to-Risk-of-Serious-Injury-from-Fall-Hazard",
+                linkStyle,
+            )) { append(source) }
+        })
     }
 }
 

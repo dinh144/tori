@@ -363,6 +363,10 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .cart-tray { height: 100dvh; }
 .cart-tray-items { overflow-y: auto; padding-inline: 1rem; }
 .cart-tray [data-slot="sheet-header"] > button, .cart-tray [data-slot="sheet-footer"] > a { align-self: start; }
+@media (max-height: 20rem) {
+  .cart-tray { height: auto; }
+  .cart-tray-items { overflow: visible; }
+}
 .checkout-page { width: 100%; max-width: 38rem; margin-inline: auto; overflow-wrap: anywhere; }
 .brand-mark { display: flex; align-items: center; min-height: 1.5rem; color: var(--muted); font-size: .875rem; font-weight: 700; }
 .brand-mark img { max-width: 100%; height: auto; filter: brightness(0); opacity: .75; }

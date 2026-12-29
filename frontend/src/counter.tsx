@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import type { FormEvent } from "react";
 import { Link } from "react-router";
 import { formatPrice, type Locale } from "./api";
+import { RecallWarning } from "./recall";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -56,7 +57,7 @@ const useOnline = () => useSyncExternalStore(watchNetwork, () => navigator.onLin
 const time = (value: string, locale: Locale) => new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
 const itemName = (item: CounterItem, locale: Locale) => (locale === "vi" ? item.name_vi : item.name_en) ?? item.sku;
 
-export function CounterSales({ locale, email, admin }: { locale: Locale; email: string; admin: boolean }) {
+export function CounterSales({ locale, email, admin, desktop = false }: { locale: Locale; email: string; admin: boolean; desktop?: boolean }) {
   const vi = locale === "vi";
   const { data: stores, error } = useAdminData<Store[]>("/admin/desk-stores");
   const [chosen, setChosen] = useState<number>();
@@ -65,18 +66,18 @@ export function CounterSales({ locale, email, admin }: { locale: Locale; email: 
     <h1>{vi ? "Bán tại quầy" : "Counter sales"}</h1>
     {!stores || store === undefined ? <LoadStatus locale={locale} error={error} /> : <>
       {stores.length > 1 && <div className="staff-actions"><StoreSelect stores={stores} value={store} setValue={setChosen} locale={locale} /></div>}
-      <Desk key={`${email} ${store}`} locale={locale} store={store} place={`tori-counter ${email} ${store}`} admin={admin} />
+      <Desk key={`${email} ${store}`} locale={locale} store={store} place={`tori-counter ${email} ${store}`} admin={admin} desktop={desktop} />
     </>}
   </>;
 }
 
-function Desk({ locale, store, place, admin }: { locale: Locale; store: number; place: string; admin: boolean }) {
+function Desk({ locale, store, place, admin, desktop }: { locale: Locale; store: number; place: string; admin: boolean; desktop: boolean }) {
   const [version, setVersion] = useState(0);
   const { data, error, setData } = useAdminData<Till>(`/admin/till/${store}?v=${version}`);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
   if (!data) return <LoadStatus locale={locale} error={error} />;
   return <div className="staff-panels counter">
-    {data.shift && <Sale locale={locale} store={store} place={place} admin={admin} reload={reload} />}
+    {data.shift && <Sale locale={locale} store={store} place={place} admin={admin} reload={reload} desktop={desktop} />}
     <TillCount key={data.shift?.id ?? "closed"} locale={locale} store={store} shift={data.shift} setTill={setData} reload={reload} />
     <PastShifts locale={locale} shifts={data.past} />
   </div>;
@@ -159,7 +160,7 @@ function PastShifts({ locale, shifts }: { locale: Locale; shifts: Shift[] }) {
   </section>;
 }
 
-function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: number; place: string; admin: boolean; reload: () => void }) {
+function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale; store: number; place: string; admin: boolean; reload: () => void; desktop: boolean }) {
   const vi = locale === "vi";
   const online = useOnline();
   const [cart, setCart] = useState<CounterCart>(() => loadCart(place));
@@ -279,7 +280,7 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
       <p>{vi ? "Tổng" : "Total"} {money(sold.total_minor)} · {vi ? "khách đưa" : "received"} {money(sold.received_minor)}</p>
       <div className="staff-actions">
         <Button render={<Link to={`/admin/orders/${sold.order_id}/receipt`} />}>{vi ? "In phiếu" : "Print receipt"}</Button>
-        <Button variant="outline" render={<Link to={`/admin/orders/${sold.order_id}`} />}>{vi ? "Mở đơn hàng" : "Open the order"}</Button>
+        {!desktop && <Button variant="outline" render={<Link to={`/admin/orders/${sold.order_id}`} />}>{vi ? "Mở đơn hàng" : "Open the order"}</Button>}
         <Button variant="outline" onClick={() => { setSold(undefined); search.current?.focus(); }}>{vi ? "Khách tiếp theo" : "Next customer"}</Button>
       </div>
     </section>}
@@ -293,7 +294,7 @@ function Sale({ locale, store, place, admin, reload }: { locale: Locale; store: 
         <h2 id="counter-cart">{vi ? "Giỏ hàng" : "Cart"}</h2>
         {!cart.lines.length ? <p>{vi ? "Chưa có món nào. Quét hoặc tìm một món để thêm." : "Nothing yet. Scan or search for an item to add it."}</p> : <>
           <ul className="counter-lines">{cart.lines.map((line) => <li key={line.sku}>
-            <div><strong>{itemName(line, locale)}</strong><small>{[line.sku, optionText(line.options, locale), money(now?.units?.[line.sku] ?? line.unit_vnd)].filter(Boolean).join(" · ")}</small></div>
+            <div><strong>{itemName(line, locale)}</strong><RecallWarning slug={line.slug} locale={locale} /><small>{[line.sku, optionText(line.options, locale), money(now?.units?.[line.sku] ?? line.unit_vnd)].filter(Boolean).join(" · ")}</small></div>
             <label><span className="sr-only">{vi ? "Số lượng" : "Quantity"} {line.sku}</span><NativeSelect value={line.quantity} disabled={cart.sent} onChange={(event) => { const quantity = Number(event.target.value); edit((old) => ({ ...old, lines: old.lines.map((row) => row.sku === line.sku ? { ...row, quantity } : row) })); }}>
               {Array.from({ length: maxQuantity }, (_, index) => <NativeSelectOption key={index} value={index + 1}>{index + 1}</NativeSelectOption>)}
             </NativeSelect></label>
@@ -443,7 +444,7 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
     {!!unread.length && <div role="alert" className="notice">{unread.map(({ text }, index) => <p key={index}>{text}</p>)}
       <Button variant="outline" onClick={() => { setMissed((old) => old.filter((row) => !unread.includes(row))); input.current?.focus(); }}>{vi ? "Đã xem" : "Got it"}</Button></div>}
     {found && (found.items.length ? <ul className="counter-lines">{found.items.map((item) => <li key={item.sku}>
-      <div><strong>{itemName(item, locale)}</strong><small>{[item.sku, optionText(item.options, locale), formatPrice(item.unit_vnd, locale, "VND"), item.available ? `${vi ? "còn" : "in stock"} ${item.available}` : vi ? "hết hàng ở cửa hàng này" : "out of stock at this store"].filter(Boolean).join(" · ")}</small></div>
+      <div><strong>{itemName(item, locale)}</strong><RecallWarning slug={item.slug} locale={locale} /><small>{[item.sku, optionText(item.options, locale), formatPrice(item.unit_vnd, locale, "VND"), item.available ? `${vi ? "còn" : "in stock"} ${item.available}` : vi ? "hết hàng ở cửa hàng này" : "out of stock at this store"].filter(Boolean).join(" · ")}</small></div>
       <Button variant="outline" disabled={locked || !item.available} aria-label={`${vi ? "Thêm" : "Add"} ${item.sku}`} onClick={() => { put(item, found.term); input.current?.focus(); }}>{vi ? "Thêm" : "Add"}</Button>
     </li>)}</ul> : <>
       <p>{vi ? `Không tìm thấy “${found.term}”.` : `Nothing found for “${found.term}”.`}</p>

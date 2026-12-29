@@ -34,10 +34,12 @@ from tori.models import (
     Order,
     OrderClaim,
     Payment,
+    PreOwnedBike,
     Product,
     ProductTranslation,
     Refund,
     StaffInvite,
+    StockMovement,
     Store,
     User,
     Variant,
@@ -228,6 +230,37 @@ class StockEdit(BaseModel):
     reason: Reason
 
 
+def pre_owned_stock_error(
+    db: Session, variant_id: int, changes: list[tuple[int, int]]
+) -> str | None:
+    resale_store = db.scalar(
+        select(PreOwnedBike.store_id).where(PreOwnedBike.variant_id == variant_id)
+    )
+    if resale_store is None:
+        return None
+    if any(store != resale_store and delta > 0 for store, delta in changes):
+        return "pre_owned_single_unit"
+    on_hand = (
+        db.scalar(
+            select(func.coalesce(func.sum(Inventory.on_hand), 0)).where(
+                Inventory.variant_id == variant_id
+            )
+        )
+        or 0
+    )
+    if on_hand + sum(delta for _, delta in changes) > 1:
+        return "pre_owned_single_unit"
+    if any(delta > 0 for _, delta in changes):
+        sold = db.scalar(
+            select(func.sum(StockMovement.physical_delta)).where(
+                StockMovement.variant_id == variant_id
+            )
+        )
+        if sold is not None and sold < 0:
+            return "pre_owned_return_required"
+    return None
+
+
 @router.post("/stock/{store_id}", dependencies=mutation)
 def change_stock(
     store_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
@@ -240,7 +273,9 @@ def change_stock(
     with db.begin():
         actor = staff_user(request, db)
         require_store(actor, store_id)
-        variant = db.scalar(select(Variant).where(Variant.sku == data.sku))
+        variant = db.scalar(
+            select(Variant).where(Variant.sku == data.sku).with_for_update()
+        )
         if variant is None or db.get(Store, store_id) is None:
             raise HTTPException(404, detail={"code": "stock_not_found"})
         if data.delta == 0 or data.action == "receive" and data.delta < 0:
@@ -264,6 +299,9 @@ def change_stock(
         next_count = row.on_hand + data.delta
         if not row.held <= next_count <= most_on_hand:
             raise conflict("stock_outside_bounds")
+        error = pre_owned_stock_error(db, variant.id, [(store_id, data.delta)])
+        if error is not None:
+            raise conflict(error)
         before, row.on_hand = row.on_hand, next_count
         row.revision += 1
         db.add(

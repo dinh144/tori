@@ -115,6 +115,10 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .product-deal.on-wheel { position: relative; display: grid; justify-items: center; gap: .9rem; padding-inline: var(--edge); background: none; text-align: center; }
 .product-deal:last-child { padding-bottom: 1.8rem; }
 .product-deal p { margin: 0; }
+.recall { max-width: 42rem; padding: .8rem 1rem; border-radius: var(--radius); background: #ffedbc; color: #392100; text-align: left; }
+.recall p { margin-block: .4rem; }
+.recall a { color: inherit; font-weight: 700; text-decoration: underline; }
+.product-wheel:has(.recall) .product-buy { position: static; }
 /* The wheel's own rim line passes behind this text on a phone, so the text covers it. */
 .size-hint { padding-inline: .4rem; background: var(--wheel); color: var(--on-wheel-soft); }
 .stock-link { display: inline-block; }
@@ -178,6 +182,7 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .product-facts dt { color: var(--muted); }
 .product-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .product-facts details { margin-top: 1rem; }
+.product-facts .maker-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .stock-alert { display: grid; gap: var(--s-2); justify-items: center; margin-top: var(--s-2); }
 .stock-alert label { display: grid; gap: var(--s-1); width: min(100%, 24rem); }
 .product-facts summary { min-height: 2.75rem; padding-block: .6rem; font-weight: 600; cursor: pointer; }

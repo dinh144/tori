@@ -6,8 +6,9 @@ import { Input } from "./components/ui/input";
 import { useAdminData } from "./staff-request";
 import { Loading, WaitButton } from "./states";
 import { optionText } from "./variant-choices";
-import { day, RequestList, WarrantyDates, warrantyStates } from "./warranty";
-import type { Unit, WarrantyRequest } from "./warranty";
+import { day } from "./warranty";
+import { RequestList, WarrantyDates, warrantyStates } from "./warranty-requests";
+import type { Unit, WarrantyRequest } from "./warranty-requests";
 import { NoNamesHint } from "./no-names-hint";
 
 type Status = WarrantyRequest["status"];

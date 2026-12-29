@@ -4,10 +4,12 @@ import { Link, useSearchParams } from "react-router";
 import { getBike, getBikes, priceText } from "./api";
 import type { BikeDetail, Display } from "./api";
 import { bikeParts, namedSpecs } from "./bike-facts";
+import { CompareThree, comparePair, comparePairSearch } from "./compare-three";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Skeleton } from "./components/ui/skeleton";
 import { Switch } from "./components/ui/switch";
 import { ReloadOrHome } from "./lazy-page";
+import { ProductPhoto } from "./media";
 import { RateCredit } from "./rate-credit";
 import { Loading, Nothing } from "./states";
 import { useResource } from "./use-resource";
@@ -36,6 +38,9 @@ export function Comparison({ locale, currency }: Display) {
   const [differences, setDifferences] = useState(false);
   const [everything, setEverything] = useState(false);
   const columns = details.status === "ready" ? details.data : [];
+  const curated = slugs.length === 2 && slugs.every((slug) => comparePair.some((entry) => entry.slug === slug));
+  const pair = curated && columns.length === 2 && columns.every(({ slug, bike }, index) => bike && slug === slugs[index])
+    ? columns.flatMap(({ bike }) => bike ? [bike] : []) : [];
   const named = new Map(everything ? columns.flatMap(({ bike }) => bike ? [[bike, namedSpecs(bike.specs, locale)] as const] : []) : []);
   const facts = [...new Set([...named.values()].flatMap((lines) => [...lines.keys()]))].sort((a, b) => a.localeCompare(b, locale));
   const rows = [
@@ -83,6 +88,10 @@ export function Comparison({ locale, currency }: Display) {
       : <Loading locale={locale}><div className="compare-selectors">{[1, 2, 3].map((item) => <Skeleton key={item} className="loading-row" />)}</div></Loading>}
     {!slugs.length && catalogue.status === "ready" && <Nothing next={vi ? "Chọn xe trong các ô ở trên để bắt đầu." : "Pick a bike in the fields above to begin."}>{vi ? "Chưa có xe nào để so sánh." : "No bikes to compare yet."}</Nothing>}
     {slugs.length > 0 && catalogue.status === "ready" && details.status === "loading" && <Loading locale={locale} rows={8} />}
+    {pair.length === 2 && <CompareThree key={selection} bikes={pair} locale={locale} />}
+    {!curated && catalogue.status === "ready" && comparePair.every(({ slug }) => catalogue.data.some((bike) => bike.slug === slug)) && <p className="compare-pair-link">
+      <Link className="link" to={comparePairSearch}>{vi ? "Thử so sánh 3D: Giant Escape Disc 2 và Trek FX 2 Gen 4" : "Try 3D comparison: Giant Escape Disc 2 and Trek FX 2 Gen 4"}</Link>
+    </p>}
     {!!columns.length && <>
       <div className="compare-options">
         {columns.length > 1 && <label><Switch checked={differences} onCheckedChange={setDifferences} /> {vi ? "Chỉ hiện điểm khác" : "Only show differences"}</label>}
@@ -92,6 +101,10 @@ export function Comparison({ locale, currency }: Display) {
       <table role="table" className="comparison" aria-label={title} style={{ "--bikes": columns.length } as CSSProperties}>
         <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col" className="sr-only">{vi ? "Thông tin" : "Details"}</th>
           {columns.map(({ slug, bike }) => <th role="columnheader" scope="col" key={slug}>
+            {bike?.pre_owned && <span className="shop-photo" data-plain>
+              <ProductPhoto slug={slug} path={bike.photos?.[0]?.url ?? bike.provenance.photos?.[0]?.url}
+                name={bike.name} locale={locale} upload sizes="(max-width: 760px) 40vw, 25vw" />
+            </span>}
             {bike ? <Link to={`/bikes/${encodeURIComponent(slug)}`}>{bike.name}</Link> : (vi ? "Xe không có sẵn" : "Bike unavailable")}
           </th>)}
         </tr></thead>

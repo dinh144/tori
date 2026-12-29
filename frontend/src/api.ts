@@ -11,6 +11,23 @@ export interface UsdRate {
   vnd_per_usd?: string;
 }
 
+export type PreOwnedGrade = "like_new" | "good" | "fair";
+export type InspectionStatus = "excellent" | "good" | "fair" | "replaced";
+
+export interface PreOwnedCard {
+  unit_code: string;
+  condition_grade: PreOwnedGrade;
+  store_id: number;
+  warranty_months: number;
+}
+
+export interface PreOwnedDetail extends PreOwnedCard {
+  condition: string;
+  inspection_checks: Record<"frame" | "brakes" | "drivetrain" | "wheels" | "tyres", InspectionStatus>;
+  frame_serial: string | null;
+  inspected_at: string;
+}
+
 export interface BikeCard {
   poster_path?: string | null;
   slug: string;
@@ -32,6 +49,7 @@ export interface BikeCard {
   available: number;
   /** How well a search found it, 0 is best; null without a search. */
   search_rank?: number | null;
+  pre_owned?: PreOwnedCard | null;
 }
 
 export type GearKind = "accessory" | "helmet" | "part" | "tool" | "wear" | "electronics";
@@ -59,12 +77,19 @@ export interface OfficialVideo {
   rights_record: string;
 }
 
+type MakerSource = { source_url: string; accessed_on: string };
+export type MakerNote = MakerSource & Record<Locale, string>;
+type PublicMakerNote = MakerSource & { text: string };
+
 export interface BikeDetail {
+  recall?: { title: string; text: string; check: string; inquiry: string; source: string } | null;
   provenance: { photos?: { url: string; source_url: string; color?: string }[]; price?: { converted?: boolean } | null; brand?: string; geometry?: unknown; sources?: unknown };
   slug: string;
   name: string;
   brand?: string | null;
   description: string;
+  box_contents?: PublicMakerNote | null;
+  assembly?: PublicMakerNote | null;
   category: string;
   category_name?: string;
   photos?: { url: string; alt: string }[];
@@ -76,6 +101,7 @@ export interface BikeDetail {
   usd_rate: UsdRate | null;
   /** The most one card payment takes; an order above it needs a deposit. */
   card_limit_vnd: number;
+  pre_owned?: PreOwnedDetail | null;
   variants: {
     revision: number;
     sku: string;

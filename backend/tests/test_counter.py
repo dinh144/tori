@@ -22,6 +22,7 @@ from test_cash import sign_in
 from test_checkout import add_code, headers, order_mails, origin, staff_login
 from test_size_exchange import add_size
 
+from tori.auth import session_cookie
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
@@ -372,6 +373,29 @@ def test_only_the_own_store_and_only_staff(desk: Desk) -> None:
             f"/api/admin/till/{store}", headers={"Origin": "https://bad.test"}, json={}
         ).status_code
         == 403
+    )
+
+
+def test_counter_session_accepts_the_shop_origin_and_revokes_the_cookie(
+    desk: Desk,
+) -> None:
+    client, _, store, _ = desk
+    token = client.cookies[session_cookie]
+    path = f"/api/admin/till/{store}"
+    assert other().get(path).status_code == 403
+    assert client.get("/api/me").json()["role"] == "staff"
+    assert client.get(path).status_code == 200
+    assert (
+        client.post("/api/logout", headers={"Origin": origin + "/"}).status_code == 403
+    )
+    assert client.get(path).status_code == 200
+    assert client.post("/api/logout", headers=headers).status_code == 204
+    assert session_cookie not in client.cookies
+    assert (
+        other()
+        .get("/api/me", headers={"Cookie": f"{session_cookie}={token}"})
+        .status_code
+        == 401
     )
 
 

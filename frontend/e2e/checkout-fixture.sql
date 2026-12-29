@@ -10,6 +10,10 @@ WHERE variant_id IN (SELECT id FROM variants WHERE sku IN
         'TORI-BONTRAGER-HANDLEBAR-WATER-BOTTLE-CAGE-CLAMP-1'))
     AND store_id = (SELECT id FROM stores WHERE code = 'hcmc');
 
+UPDATE inventory SET on_hand = 0
+WHERE variant_id = (SELECT id FROM variants WHERE sku = 'TORI-SAHOO-12-IN-1-MULTI-TOOL-1')
+    AND store_id = (SELECT id FROM stores WHERE code = 'hanoi');
+
 INSERT INTO delivery_localities (code) VALUES ('e2e-aftercare');
 INSERT INTO delivery_coverage (locality, store_id, lead_days)
 SELECT 'e2e-aftercare', id, 1 FROM stores WHERE code = 'hcmc';

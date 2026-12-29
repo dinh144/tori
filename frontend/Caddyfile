@@ -130,7 +130,7 @@
 	}
 	# A missing file is a 404. Only page addresses fall back to the app.
 	@missing {
-		path *.png *.ico *.txt *.xml *.webmanifest *.js *.css
+		path *.png *.ico *.txt *.xml *.webmanifest *.js *.css *.usdz
 		not file {
 			root /srv
 		}
@@ -146,6 +146,7 @@
 		}
 		header @static Cache-Control "public, max-age=86400"
 		header /*.webmanifest Content-Type application/manifest+json
+		header /pilot/road.usdz Content-Type model/vnd.usdz+zip
 		header ?Cache-Control no-cache
 		try_files {path} /index.html
 		file_server

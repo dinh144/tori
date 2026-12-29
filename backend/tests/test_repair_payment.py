@@ -3,6 +3,7 @@
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -11,9 +12,12 @@ import pytest
 import test_cash
 import test_checkout
 import test_repair_guards
-from alembic import command
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from sqlalchemy import func, inspect, select, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from test_counter import close_all, close_till, code, open_till, other
@@ -338,23 +342,29 @@ def test_a_wrong_payment_goes_back_through_the_refund(done: Bench) -> None:
 def test_downgrade_keeps_the_orders(done: Bench) -> None:
     open_till(done.staff, done.store)
     order = UUID(pay(done).json()["order_id"])
-    config = Config("alembic.ini")
-    command.downgrade(config, "f_bank_transfer")
-    try:
-        assert not inspect(database_engine()).has_table("repair_payments")
-        with Session(database_engine()) as db:
-            assert db.scalar(select(Booking.net_minor).where(Booking.order_id == order))
-    finally:
-        command.upgrade(config, "head")
+    with without_repair_payments() as connection:
+        assert not inspect(connection).has_table("repair_payments")
+        assert connection.scalar(
+            select(Booking.net_minor).where(Booking.order_id == order)
+        )
     # The link is back, so the visit is still paid only once.
     assert code(pay(done)) == "repair_paid"
 
 
-def release_again() -> None:
-    """What the release with repair payments does to the shop as it is now."""
-    config = Config("alembic.ini")
-    command.downgrade(config, "f_bank_transfer")
-    command.upgrade(config, "head")
+@contextmanager
+def without_repair_payments() -> Iterator[Connection]:
+    """Exercise only this revision, leaving later schemas and their data in place."""
+    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
+        "f_repair_payments"
+    )
+    assert revision is not None
+    with (
+        database_engine().begin() as connection,
+        Operations.context(MigrationContext.configure(connection)),
+    ):
+        revision.module.downgrade()
+        yield connection
+        revision.module.upgrade()
 
 
 def test_a_repair_from_before_the_release_is_not_tracked(done: Bench) -> None:
@@ -363,7 +373,8 @@ def test_a_repair_from_before_the_release_is_not_tracked(done: Bench) -> None:
         test_cash.sign_in(buyer, email=email)
         staff_login(admin, None)
         user_id = give_visit(done, email)
-        release_again()
+        with without_repair_payments():
+            pass
 
         open_till(done.staff, done.store)
         seen = quote(done)
@@ -402,7 +413,8 @@ def test_a_repair_from_before_the_release_is_not_tracked(done: Bench) -> None:
 def test_work_in_progress_during_the_release_is_tracked(bench: Bench) -> None:
     close_all()
     assert bench.accept(labour(60)) == (200, "")
-    release_again()
+    with without_repair_payments():
+        pass
     bench.began(timedelta(hours=2))
     assert bench.report(60, finished=True) == (200, "")
     seen = quote(bench)

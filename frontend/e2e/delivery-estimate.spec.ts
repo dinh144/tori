@@ -3,6 +3,29 @@ import { painted } from "./painted";
 
 const sku = "TORI-WAHOO-RPM-CADENCE-SENSOR-1";
 
+test("shows a receipt estimate before adding an item stocked by only one store", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2027-01-02T20:00:00+07:00"));
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  await page.goto("/gear/sahoo-12-in-1-multi-tool");
+
+  const area = page.getByLabel("Khu vực giao");
+  await expect(page.getByRole("button", { name: /^Thêm vào giỏ/ })).toBeEnabled();
+  await expect(area).toHaveValue("ho-chi-minh");
+  const estimate = page.getByText(/^Dự kiến nhận: \d/);
+  await expect(estimate).toBeVisible();
+  const defaultEstimate = await estimate.innerText();
+  await expect(page.getByText("Đây là ước tính, không phải cam kết.")).toBeVisible();
+  expect((await (await page.request.get("/api/cart")).json()).lines).toEqual([]);
+
+  await area.selectOption("ha-noi");
+  await expect(estimate).toBeVisible();
+  await expect(estimate).not.toHaveText(defaultEstimate);
+  await page.reload();
+  await expect(area).toHaveValue("ha-noi");
+  await expect(estimate).toBeVisible();
+  await expect(estimate).not.toHaveText(defaultEstimate);
+});
+
 async function check(page: Page, name: string, size: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (process.env.TORI_SCREEN_DIR) {

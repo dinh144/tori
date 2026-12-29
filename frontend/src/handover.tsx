@@ -1,12 +1,9 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router";
-import { formatPrice, type Locale } from "./api";
-import { useCart } from "./cart";
+import { formatPrice } from "./api";
 import { Button } from "./components/ui/button";
-import { Input } from "./components/ui/input";
 import { Viewer } from "./media";
-import { request, useAdminData } from "./staff-request";
-import { Loading, Nothing, WaitButton } from "./states";
+import { useAdminData } from "./staff-request";
 import "./handover.css";
 
 type Fit = "fits" | "fits_by_specification" | "unknown" | "does_not_fit";
@@ -19,42 +16,8 @@ type Point = {
   services: { code: string; vi: string; en: string }[];
 };
 
-export const actions = {
-  inspection: { vi: "Kiểm tra xe", en: "Inspection" },
-  installed: { vi: "Đã lắp", en: "Installed" },
-  loose: { vi: "Giao rời", en: "Supplied loose" },
-  service: { vi: "Dịch vụ đã làm", en: "Completed service" },
-  replacement: { vi: "Thay thế", en: "Replacement" },
-};
-
-export function AddItem({ bike, locale, sku }: { bike: string; locale: Locale; sku?: string }) {
-  const { invalidate } = useCart();
-  const vi = locale === "vi";
-  const [state, setState] = useState<"idle" | "busy" | "error" | "added">("idle");
-  return <form className="bike-item" onSubmit={async event => {
-    event.preventDefault();
-    const item = sku ?? String(new FormData(event.currentTarget).get("sku")).trim();
-    setState("busy");
-    try {
-      const { checkout_id, revision } = await request<{ checkout_id: string; revision: number }>("/cart");
-      await request("/me/bikes/" + bike + "/items", {
-        method: "POST", body: JSON.stringify({ sku: item, checkout_id, revision, loose: true }),
-      });
-      invalidate();
-      setState("added");
-    } catch { setState("error"); }
-  }}>
-    {!sku && <label>{vi ? "Mã sản phẩm mới" : "New item SKU"}
-      <Input name="sku" required maxLength={128} onChange={() => setState("idle")} disabled={state === "busy"} />
-    </label>}
-    <WaitButton type="submit" busy={state === "busy"} disabled={state === "added"}>{vi ? "Thêm vào giỏ, giao rời" : "Add loose to cart"}</WaitButton>
-    {state === "added" && <p role="status" className="notice" data-tone="success">{vi ? "Đã thêm sản phẩm. Không tính lại tiền xe." : "Item added. The bike won’t be charged again."}</p>}
-    {state === "error" && <p role="alert">{vi ? "Không thể thêm. Hãy kiểm tra mã, giỏ hàng và trạng thái xe." : "Could not add this item. Check the SKU, cart and bike status."}</p>}
-  </form>;
-}
-
-export function PartViewer({ path, bike, stage = (photos) => photos(), ...viewer }: ComponentProps<typeof Viewer> & {
-  path: string | null; bike?: string; stage?: (photos: (stand?: ComponentProps<typeof Viewer>["stand"]) => ReactNode) => ReactNode;
+export function PartViewer({ path, addItem, stage = (photos) => photos(), ...viewer }: ComponentProps<typeof Viewer> & {
+  path: string | null; addItem?: (sku: string) => ReactNode; stage?: (photos: (stand?: ComponentProps<typeof Viewer>["stand"]) => ReactNode) => ReactNode;
 }) {
   const { locale } = viewer;
   const vi = locale === "vi";
@@ -82,7 +45,7 @@ export function PartViewer({ path, bike, stage = (photos) => photos(), ...viewer
           {item.specification && <p>{specified[item.specification]}</p>}
           {item.previews.map(p => <p key={p.store}>{p.store} · {formatPrice(p.total_minor, locale, p.currency)}
             {p.transfer && (vi ? " · Chuyển kho " : " · Transfer ") + p.transfer.join("–") + (vi ? " ngày" : " days")}</p>)}
-          {!item.available ? <p>{vi ? "Chưa thể mua" : "Unavailable"}</p> : bike && <AddItem bike={bike} sku={item.sku} locale={locale} />}
+          {!item.available ? <p>{vi ? "Chưa thể mua" : "Unavailable"}</p> : addItem?.(item.sku)}
         </div>)}
         {point.services.map(service => <p key={service.code}><Link to={"/workshop?service=" + encodeURIComponent(service.code)}>{service[locale]}</Link></p>)}
       </div>}

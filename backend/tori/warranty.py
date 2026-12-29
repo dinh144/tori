@@ -155,7 +155,7 @@ class SerialView(BaseModel):
 
 
 def ends_on(start: datetime | None, term: int | Literal["lifetime"]) -> date | None:
-    if start is None or term == "lifetime":
+    if start is None or term in ("lifetime", 0):
         return None
     first = start.astimezone(local_time).date()
     years, month = divmod(first.month - 1 + term, 12)
@@ -170,7 +170,7 @@ def product_warranty(slug: str, db: Database) -> list[Term]:
     )
     if product is None:
         raise HTTPException(404, "Product not found")
-    return product_terms(product)
+    return product_terms(db, product)
 
 
 def purchased(db: Session, order: Order, unit: OrderUnit) -> datetime | None:
@@ -240,7 +240,7 @@ def unit_warranty(
 ) -> UnitWarranty:
     product = db.get_one(Product, handed_variant(db, unit, line).product_id)
     saved = saved_terms(db, order, product.id)
-    terms = product_terms(product) if saved is None else saved
+    terms = product_terms(db, product) if saved is None else saved
     exchange = swap(db, order, unit)
     start = exchange.recorded_at if exchange else received(db, order, unit)
     bought = purchased(db, order, unit)

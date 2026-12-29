@@ -106,6 +106,17 @@ The permission notice at the top of this file has the same terms.
 
 ## 3D models
 
+`frontend/public/pilot/road.usdz` is Tori's own unbranded road-bike demonstrator,
+converted from the associated `road.glb` first shipped in commit `0d3311d7`.
+The GLB matches `pilot/before-round3/road.glb` in the December 15, 2026 bicycle
+pilot records (`bike-shop-3d/pilot/before-round3/report.md`, `build.py`, and
+`bikes/road.json`). The frame, fork and components were generated from original
+parametric geometry. Published road-bike dimensions informed the proportions;
+no product shape was traced and there are no vendor marks, textures or meshes.
+The demo is in real metres with a design wheelbase of 0.9966 m, and is not a
+representation of any retail SKU. Both formats use the same geometry. The
+USDZ is 2,465,507 bytes and 52,572 triangles; its measured wheelbase is 0.99664 m.
+
 The files in `frontend/public/models` were made for this project after the makers' product photos.
 The products, names and marks on them belong to the brands. Sides that no photo shows are plain or estimated.
 `sahoo-le-saddle-bag` is scaled to the 240 mm length its dealer gives. `giant-path-mips`, `giant-transfer-long-sleeve-jersey` and
@@ -226,6 +237,15 @@ Tools used only to make the files: go-pmtiles 1.31.2 (BSD-3-Clause), tippecanoe 
 
 - Google, `frontend/public/google-g.svg`: multicolor "G" mark per Google Identity branding guidelines, https://developers.google.com/identity/branding-guidelines
 - Facebook, `frontend/public/facebook-f.svg`: official 2023 Facebook icon fetched 2026-12-24 from Wikimedia Commons, https://commons.wikimedia.org/wiki/File:2023_Facebook_icon.svg
+
+## Search in the assistant
+
+The assistant compares questions by meaning with
+[multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small)
+by intfloat, MIT license, revision `614241f`, in its 8-bit ONNX version. The file
+is downloaded, not stored in this repository. The vectors are kept and compared in
+PostgreSQL by [pgvector](https://github.com/pgvector/pgvector), PostgreSQL License,
+from its official Docker image. Added 2026-12-23.
 
 ## Fonts
 

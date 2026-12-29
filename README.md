@@ -248,7 +248,17 @@ An answer is made in four steps, so that the model only has to write:
 `data/assistant/answers.json` holds the written answers and `questions.txt` the ways in which
 people ask for them. `python -m tori.demo` loads both (`--answers-only` on a shop that has
 orders) and never overwrites an answer that staff have edited. The search compares letters
-(`pg_trgm`), with and without accents, which also finds what is misspelt.
+(`pg_trgm`), with and without accents, which finds what is misspelt, and meaning (`pgvector`),
+which finds other words for the same thing. The model for meaning is small and runs in the API
+process. Download it once (123 MB) from `backend/`; without it the search works on letters
+alone:
+
+```sh
+uv run --locked python -m tori.vectors
+```
+
+The API works out the vectors of new texts in the background. The first time keeps one CPU
+core busy for one to two minutes; until then texts without a vector are found by their letters.
 
 The assistant uses the public catalogue, current stock, recorded fit rules, and
 a minimal view of the signed-in customer's own orders. It never receives account
@@ -303,6 +313,10 @@ the turn and its session lets only that session rate it. For staff
 help the panel shows the reason, the products, the customer's own last two
 questions and the last answer. Nothing is attached until the customer ticks the
 box, and they can still edit the message before sending it.
+
+`backend/tests/knowledge_eval.py` searches the written answers with the questions of
+`knowledge_questions.txt`, by letters alone and with meaning, and needs the search model.
+Every second question sets the limits; read the result on the others.
 
 `backend/tests/assistant_eval.py` asks 120 questions through the real chat
 route, each on a fresh database copy. From `backend/`, `PYTHONPATH=. uv run
@@ -471,8 +485,9 @@ idle and shows as unhealthy until the next deployment; the site is not affected.
 An empty provider key leaves that feature off.
 
 Actions are pinned by commit and images by digest. When you change a version,
-change its pin in the same commit; `postgres` is pinned in `compose.yaml`,
-`compose.prod.yaml`, `ci.yml` and `frontend/e2e/start-api.sh`.
+change its pin in the same commit; the database image, PostgreSQL 18.7 with
+pgvector, is pinned in `compose.yaml`, `compose.prod.yaml`, `ci.yml` and
+`frontend/e2e/start-api.sh`.
 
 ## Withdrawn workshop fits
 

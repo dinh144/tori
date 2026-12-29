@@ -83,6 +83,32 @@ test("a name without an English version is marked as Vietnamese on the English p
   expect(pieces({ ...change, target: { vi: "Trek Marlin 6", en: "Trek Marlin 6" } }, "en").filter(({ lang }) => lang)).toEqual([]);
 });
 
+const makerNote = { vi: "", en: "Fixture note", source_url: "https://maker.example.test/old", accessed_on: "2026-12-27" };
+
+test("maker-note audit shows source and date corrections without unchanged copy", () => {
+  const source = { action: "product.edit", changes: { assembly: [makerNote, { ...makerNote, source_url: "https://maker.example.test/new" }] } };
+  expect(say(source, "en")).toContain("assembly notes — maker’s link from “https://maker.example.test/old” to “https://maker.example.test/new”");
+  expect(say(source, "vi")).toContain("ghi chú lắp ráp — liên kết của hãng từ “https://maker.example.test/old” thành “https://maker.example.test/new”");
+  expect(say(source, "en")).not.toContain(makerNote.en);
+  const date = { ...source, changes: { assembly: [makerNote, { ...makerNote, accessed_on: "2026-12-28" }] } };
+  expect(say(date, "en")).toContain("assembly notes — date checked from Dec 27, 2026 to Dec 28, 2026");
+  expect(say(date, "en")).not.toContain(makerNote.source_url);
+});
+
+test("maker-note audit keeps an edit visible and language-tagged in the other locale", () => {
+  for (const [key, locale, text, label] of [
+    ["en", "vi", "Updated fixture", "đồ trong hộp — nội dung tiếng Anh"],
+    ["vi", "en", "Nội dung đã sửa", "box contents — Vietnamese text"],
+  ]) {
+    const change = { ...entry, action: "product.edit", changes: { box_contents: [makerNote, { ...makerNote, [key]: text }] } };
+    const parts = pieces(change, locale);
+    expect(parts.map((part) => part.text).join("")).toBe(happened(change, locale));
+    expect(parts.filter((part) => part.lang)).toContainEqual({ text: `“${text}”`, lang: key });
+    expect(say(change, locale)).toContain(label);
+    expect(say(change, locale)).not.toContain(makerNote.source_url);
+  }
+});
+
 test("one day is not one days", () => {
   const days = (count, locale) => say({ action: "delivery.coverage", changes: { lead_days: [count] } }, locale);
   expect(days(1, "en")).toContain("lead time 1 day.");

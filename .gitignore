@@ -2,6 +2,10 @@
 .env.prod
 .tori-deploy/
 .venv/
+/frontend/dist-counter/
+/frontend/src-tauri/gen/
+/frontend/src-tauri/icons/
+/frontend/src-tauri/target/
 __pycache__/
 .pytest_cache/
 .mypy_cache/
@@ -15,6 +19,7 @@ frontend/blob-report/
 frontend/e2e-logs/
 backend/.schemathesis/
 backend/assistant-eval/
+backend/embeddings/
 .testmondata*
 coverage.xml
 .coverage

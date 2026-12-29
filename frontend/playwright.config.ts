@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 // 3D, motion and zoom specs miss their timeouts next to other workers, so CI runs them in a job of their own:
 // TORI_E2E_GROUP=3d runs only those with one worker, TORI_E2E_GROUP=rest runs all others, unset runs everything.
-const heavy = /\/(bench|content-policy|film|home|photo|shop)\.spec\.ts$/;
+const heavy = /\/(bench|compare-three|content-policy|film|home|photo|shop)\.spec\.ts$/;
 const group = process.env.TORI_E2E_GROUP;
 // e2e/start-stacks.sh starts one API, database and preview per worker; a larger --workers has no stack.
 const workers = group === "3d" ? 1 : 4;

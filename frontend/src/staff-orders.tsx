@@ -6,7 +6,7 @@ import { statusLabel } from "./staff-status";
 import { DeskPicker } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { pageName } from "./admin-nav";
-import { actions } from "./handover";
+import { actions } from "./handover-actions";
 import { refundStatus } from "./refund-status";
 import { OpenWarrantyRequests, StaffWarranty } from "./staff-warranty";
 import { day } from "./warranty";

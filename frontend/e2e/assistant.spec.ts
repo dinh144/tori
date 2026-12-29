@@ -52,7 +52,7 @@ for (const locale of ["vi", "en"] as const) {
 }
 
 const bottle = { slug: "camelbak-podium-620", name: "CamelBak Podium", kind: "accessory", category: "bottle", poster_path: null, from_price_vnd: 249000, available: 3 };
-const offer = { id: "fake-proposal", sku: "PODIUM-620", name: "CamelBak Podium", options: { size: "OSFM", finish: "black" }, unit_vnd: 249000, quantity: 1, previous_quantity: 0, expires_at: "2027-01-01T10:30:00Z" };
+const offer = { slug: bottle.slug, id: "fake-proposal", sku: "PODIUM-620", name: "CamelBak Podium", options: { size: "OSFM", finish: "black" }, unit_vnd: 249000, quantity: 1, previous_quantity: 0, expires_at: "2027-01-01T10:30:00Z" };
 
 for (const locale of ["vi", "en"] as const) {
   test(`Tori AI streams, stops, and presents server cards in ${locale}`, async ({ page }, info) => {
@@ -326,3 +326,24 @@ for (const locale of ["vi", "en"] as const) {
     await page.screenshot({ path: info.outputPath("admin-assistant.png"), fullPage: true });
   });
 }
+
+test("Marlin recall in recommendations and chat proposals", async ({ page }, info) => {
+  const bike = { ...offer, slug: "trek-marlin-6-gen-3", sku: "TORI-TREK-MARLIN-6-GEN-3-1", name: "Trek Marlin 6 Gen 3", options: { size: "XS", finish: "Lava" }, unit_vnd: 22900000 };
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  const { hear } = await chatServer(page);
+  await page.route("**/api/chat", (route) => route.fulfill({ json: [bike] }));
+  await page.goto("/assistant");
+  await page.getByLabel(/Maximum budget/).fill("25000000");
+  await page.getByRole("button", { name: "Find a bike" }).click();
+  await expect(page.getByRole("article").getByText(/Check the WTU serial number/)).toBeVisible();
+  await page.goto("/bikes");
+  await page.getByRole("button", { name: "Chat with Tori" }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("textbox", { name: "Question for AI" }).fill("Add the Marlin to my cart");
+  await panel.getByRole("button", { name: "Send question" }).click();
+  await hear("proposal", bike);
+  await hear("done", done);
+  await expect(panel.getByText(/Check the WTU serial number/)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Confirm add to cart" })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("chat.png") });
+});

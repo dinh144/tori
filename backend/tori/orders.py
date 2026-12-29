@@ -68,6 +68,7 @@ from tori.models import (
     OutboxJob,
     Payment,
     PickupSlot,
+    PreOwnedBike,
     Product,
     ProductPhoto,
     ProductTranslation,
@@ -304,6 +305,7 @@ def restore_stock(
         )
     )
     quantities: Counter[tuple[int, int, str]] = Counter()
+    destinations: dict[int, int] = {}
     for unit, variant, store in items:
         assert unit.disposition in ("active", "awaiting_receipt")
         if unit.id in mounted:
@@ -311,9 +313,22 @@ def restore_stock(
             continue
         unit.disposition = "restored"
         quantities[store, variant, unit.lot] += 1
+        if store != unit.source_store_id:
+            destinations[variant] = store
     if not quantities:
         return
     variants = {variant for _, variant, _ in quantities}
+    if destinations:
+        for listing in db.scalars(
+            select(PreOwnedBike)
+            .where(PreOwnedBike.variant_id.in_(destinations))
+            .order_by(PreOwnedBike.variant_id)
+            .with_for_update()
+        ):
+            store = destinations[listing.variant_id]
+            if listing.store_id != store:
+                listing.store_id = store
+                listing.revision += 1
     lock_variants(db, variants)
     inventory = lock_inventory(db, variants)
     for key, amount in sorted(quantities.items()):

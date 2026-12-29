@@ -1,4 +1,5 @@
-# Questions for tests/test_knowledge_search.py, each under the key of the answer it should find.
+# Questions for tests/test_knowledge_search.py and tests/knowledge_eval.py, each under the key
+# of the answer it should find.
 # Written for this file, not taken from data/assistant/questions.txt. In front stands how
 # it is written: vi with accents, plain without them, typo with typing errors, en English.
 # Under [none] stand questions that no written answer is about.

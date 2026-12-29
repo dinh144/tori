@@ -5,7 +5,7 @@ import { DepositRule, PickupOnly } from "./cart";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { DeliveryRange, type Estimate } from "./delivery-range";
 
-export type Zone = { locality: string; name_vi: string | null; name_en: string | null; lead_days: number };
+export type Zone = { locality: string; name_vi: string | null; name_en: string | null; lead_days: number; store_id: number };
 
 type Variant = BikeDetail["variants"][number];
 type Delivery = {
@@ -22,14 +22,15 @@ const refusals: Record<Exclude<NonNullable<Delivery["refusal"]>, "delivery_weigh
 };
 
 /** The fee and the range for one piece, for an area the visitor names; the nearest area until then. */
-export function ProductDelivery({ variant, limit, zones, locale, currency }: Display & { variant: Variant; limit: number; zones: Zone[] }) {
+export function ProductDelivery({ variant, limit, zones, stockedStores, locale, currency }: Display & { variant: Variant; limit: number; zones: Zone[]; stockedStores?: number[] }) {
   const { sku } = variant;
   const vi = locale === "vi";
   const areas = new Map(zones.flatMap((zone) => {
     const name = vi ? zone.name_vi : zone.name_en;
     return name ? [[zone.locality, name] as const] : [];
   }));
-  const nearest = zones.filter(({ locality }) => areas.has(locality)).sort((a, b) => a.lead_days - b.lead_days)[0]?.locality;
+  const namedRoutes = zones.filter(({ locality }) => areas.has(locality)).sort((a, b) => a.lead_days - b.lead_days);
+  const nearest = (namedRoutes.find(({ store_id }) => stockedStores?.includes(store_id)) ?? namedRoutes[0])?.locality;
   const [chosen, setChosen] = useState(() => { try { return localStorage.getItem(chosenArea); } catch { return null; } });
   const area = chosen && areas.has(chosen) ? chosen : nearest;
   const [answer, setAnswer] = useState<{ key: string; delivery: Delivery | null }>();

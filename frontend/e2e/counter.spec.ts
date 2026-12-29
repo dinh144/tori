@@ -418,3 +418,19 @@ test("no scan is lost while earlier answers are out: the order stays, and what w
   await expect(scan).toBeFocused();
   await closeTill(page);
 });
+
+test("Marlin recall in counter search and after a scan", async ({ page }, info) => {
+  await signIn(page, "aftercare-staff@example.test");
+  const store = await closeTill(page);
+  await page.request.post(`/api/admin/till/${store}`, { headers: headers(page), data: { opening_vnd: 0 } });
+  await page.goto("/admin/counter");
+  const scan = page.getByLabel(words.vi.scan);
+  await scan.fill("Marlin");
+  await scan.press("Enter");
+  await expect(page.getByText(/Kiểm tra số sê-ri WTU/).first()).toBeVisible();
+  await scan.fill("TORI-TREK-MARLIN-6-GEN-3-1");
+  await scan.press("Enter");
+  await expect(page.getByRole("region", { name: words.vi.cart }).getByText(/Kiểm tra số sê-ri WTU/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("counter.png"), fullPage: true });
+  await closeTill(page);
+});

@@ -42,6 +42,7 @@ from tori.models import (
     Order,
     OrderLine,
     OrderUnit,
+    PreOwnedBike,
     Product,
     ProductTranslation,
     ReturnClaim,
@@ -59,11 +60,13 @@ from tori.rates import database_time
 from tori.return_photos import finish_upload, new_upload, photo_response
 from tori.staff_desk import order_scope, trade_in_scope
 from tori.trade_in_credit import (
+    first_old_bike_receipts,
     old_bike_order,
-    old_bike_orders,
+    old_bike_receipts,
     photos_by_trade_in,
     quote_ends,
     quote_validity,
+    resales_by_trade_in,
 )
 from tori.workshop import booking_names
 
@@ -334,6 +337,9 @@ def bike_units(db: Session, order: Order) -> list[tuple[OrderUnit, OrderLine]]:
                 OrderLine.order_id == order.id,
                 Product.kind == "bike",
                 OrderUnit.disposition == "active",
+                ~select(PreOwnedBike.id)
+                .where(PreOwnedBike.product_id == Product.id)
+                .exists(),
             )
             .order_by(OrderLine.id, OrderUnit.ordinal)
         )
@@ -459,6 +465,9 @@ class TradeInView(BaseModel):
     usable: bool = False
     # The order the store took the old bike with.
     received_order_id: UUID | None = None
+    received_store_id: int | None = None
+    resale_slug: str | None = None
+    resale_code: str | None = None
 
 
 class StaffTradeIn(TradeInView):
@@ -470,10 +479,19 @@ class StaffTradeIn(TradeInView):
     proposed_note: str | None
 
 
-def trade_in_views(db: Session, rows: Sequence[TradeIn]) -> list[TradeInView]:
+def trade_in_views(
+    db: Session,
+    rows: Sequence[TradeIn],
+    *,
+    receipts: dict[UUID, tuple[UUID, int]] | None = None,
+) -> list[TradeInView]:
+    if not rows:
+        return []
     ids = [row.id for row in rows]
     photos = photos_by_trade_in(db, ids)
-    received = old_bike_orders(db, ids)
+    if receipts is None:
+        receipts = old_bike_receipts(db, ids)
+    resales = resales_by_trade_in(db, ids)
     now = database_time(db)
     views = []
     for row in rows:
@@ -485,7 +503,12 @@ def trade_in_views(db: Session, rows: Sequence[TradeIn]) -> list[TradeInView]:
             and row.order_id is None
             and now < view.expires_at
         )
-        view.received_order_id = received.get(row.id)
+        received = receipts.get(row.id)
+        view.received_order_id = received[0] if received else None
+        view.received_store_id = received[1] if received else None
+        resale = resales.get(row.id)
+        view.resale_slug = resale[0] if resale else None
+        view.resale_code = resale[1] if resale else None
         views.append(view)
     return views
 
@@ -495,12 +518,19 @@ def trade_in_view(db: Session, row: TradeIn) -> TradeInView:
 
 
 def staff_views(
-    db: Session, actor: User, rows: Sequence[tuple[TradeIn, str]]
+    db: Session,
+    actor: User,
+    rows: Sequence[tuple[TradeIn, str]],
+    *,
+    receipts: dict[UUID, tuple[UUID, int]] | None = None,
 ) -> list[StaffTradeIn]:
-    seen = select(Order.id).where(Order.id.in_([row.order_id for row, _ in rows]))
-    if actor.store_id is not None:
-        seen = seen.where(order_scope(actor.store_id))
-    open_orders = set(db.scalars(seen))
+    order_ids = [row.order_id for row, _ in rows if row.order_id is not None]
+    open_orders: set[UUID] = set()
+    if order_ids:
+        seen = select(Order.id).where(Order.id.in_(order_ids))
+        if actor.store_id is not None:
+            seen = seen.where(order_scope(actor.store_id))
+        open_orders = set(db.scalars(seen))
     return [
         StaffTradeIn(
             **view.model_dump(),
@@ -510,7 +540,9 @@ def staff_views(
             proposed_note=row.proposed_note,
         )
         for view, (row, email) in zip(
-            trade_in_views(db, [row for row, _ in rows]), rows, strict=True
+            trade_in_views(db, [row for row, _ in rows], receipts=receipts),
+            rows,
+            strict=True,
         )
     ]
 
@@ -620,7 +652,7 @@ def customer_trade_in_photo(
         )
 
 
-TradeInGroup = Literal["requested", "waiting", "quoted", "declined"]
+TradeInGroup = Literal["requested", "waiting", "quoted", "declined", "received"]
 
 
 @router.get("/admin/trade-ins")
@@ -637,12 +669,6 @@ def staff_trade_ins(
         query = (
             select(TradeIn, User.email)
             .join(User, User.id == TradeIn.user_id)
-            .where(
-                # Nobody can decide while an order holds the credit.
-                TradeIn.proposed_vnd.is_not(None) & TradeIn.order_id.is_(None)
-                if view == "waiting"
-                else TradeIn.status == view
-            )
             # Oldest request first: it has waited longest for an answer.
             .order_by(
                 TradeIn.requested_at
@@ -653,6 +679,30 @@ def staff_trade_ins(
             .offset(offset)
             .limit(50)
         )
+        if view == "received":
+            receipt = first_old_bike_receipts().subquery()
+            query = query.join(receipt, receipt.c.trade_in_id == TradeIn.id)
+            if actor.role != "admin":
+                query = query.where(receipt.c.store_id == actor.store_id)
+            received = list(
+                db.execute(query.add_columns(receipt.c.order_id, receipt.c.store_id))
+            )
+            return staff_views(
+                db,
+                actor,
+                [(row, mail) for row, mail, _, _ in received],
+                receipts={
+                    row.id: (order_id, store_id)
+                    for row, _, order_id, store_id in received
+                },
+            )
+        if view == "waiting":
+            # Nobody can decide while an order holds the credit.
+            query = query.where(
+                TradeIn.proposed_vnd.is_not(None), TradeIn.order_id.is_(None)
+            )
+        else:
+            query = query.where(TradeIn.status == view)
         if actor.role != "admin":
             query = query.where(TradeIn.store_id == actor.store_id)
         return staff_views(db, actor, [(row, mail) for row, mail in db.execute(query)])

@@ -303,6 +303,7 @@ def close_shift(
 
 
 class CounterItem(BaseModel):
+    slug: str
     sku: str
     name_vi: str | None
     name_en: str | None
@@ -334,7 +335,7 @@ def items(
         )
         available = func.coalesce(func.sum(sellable_quantity()), 0)
         rows = db.execute(
-            select(Variant, vi.name, en.name, available, exact)
+            select(Variant, Product.slug, vi.name, en.name, available, exact)
             .join(Product, Product.id == Variant.product_id)
             .outerjoin(vi, (vi.product_id == Product.id) & (vi.locale == "vi"))
             .outerjoin(en, (en.product_id == Product.id) & (en.locale == "en"))
@@ -352,12 +353,13 @@ def items(
                     folded(en.name.expression).contains(fold(term), autoescape=True),
                 ),
             )
-            .group_by(Variant.id, vi.name, en.name)
+            .group_by(Variant.id, Product.slug, vi.name, en.name)
             .order_by(exact.desc(), (available > 0).desc(), Variant.sku)
             .limit(20)
         )
         return [
             CounterItem(
+                slug=slug,
                 sku=variant.sku,
                 name_vi=name_vi,
                 name_en=name_en,
@@ -366,7 +368,7 @@ def items(
                 available=count,
                 exact=whole,
             )
-            for variant, name_vi, name_en, count, whole in rows
+            for variant, slug, name_vi, name_en, count, whole in rows
         ]
 
 

@@ -8,7 +8,7 @@ import { bikeCutout, cutouts } from "./cutouts";
 import { Film } from "./film";
 import type { HomeMotion } from "./home-motion";
 import { ProductPhoto } from "./media";
-import { NameLoop } from "./name-loop";
+import { extraPart } from "./lazy-page";
 import { RateCredit, servicePrice } from "./rate-credit";
 import { Turntable, type TurntableHandle } from "./turntable";
 import { Tyre, type TyreHandle } from "./tyre";
@@ -16,6 +16,8 @@ import { PersonalHome } from "./personal-home";
 import { storeName, useStores } from "./use-stores";
 import { sizeRange } from "./variant-choices";
 import "./home.css";
+
+const NameLoop = extraPart(async () => (await import("./name-loop")).NameLoop);
 
 type Text = Record<Locale, string>;
 type Display = { locale: Locale; currency: Currency };

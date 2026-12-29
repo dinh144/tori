@@ -3,6 +3,7 @@ package vn.tori.shop
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -83,10 +84,34 @@ class BikeScreenTest {
     @Test
     fun `back and add to cart reach their actions`() {
         show()
+        rule.onNodeWithText("Recall notice · 10 December 2026").assertDoesNotExist()
         rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithText("Add to cart").performScrollTo().performClick()
         rule.onNodeWithText("Book a free test ride").performScrollTo().performClick()
         assertEquals(listOf("back", "add SC3-Green-S", "ride"), done)
+    }
+
+    @Test
+    fun `the Marlin recall links sit above the working add to cart button`() {
+        show(bikeState().copy(bike = Load.Ready(bike.copy(slug = "trek-marlin-6-gen-3"))))
+        rule.onNodeWithText("Recall notice · 10 December 2026").performScrollTo().assertIsDisplayed()
+        val links = rule.onNodeWithText("Check the serial number (WTU) at Trek · CPSC notice 27-126")
+        links.performScrollTo().assertIsDisplayed()
+        val buy = rule.onNodeWithText("Add to cart").performScrollTo()
+        assertTrue(links.getUnclippedBoundsInRoot().bottom <= buy.getUnclippedBoundsInRoot().top)
+        buy.performClick()
+        assertEquals(listOf("add SC3-Green-S"), done)
+    }
+
+    @Test
+    @Config(qualifiers = "+vi")
+    fun `the Vietnamese Marlin recall is shown even without a variant`() {
+        val marlin = bike.copy(slug = "trek-marlin-6-gen-3", variants = emptyList())
+        show(bikeState().copy(bike = Load.Ready(marlin), variant = null))
+        rule.onNodeWithText("Thông báo thu hồi · 10/12/2026").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Kiểm tra số sê-ri (WTU) tại Trek · Thông báo CPSC 27-126")
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Thêm vào giỏ").assertDoesNotExist()
     }
 
     @Test

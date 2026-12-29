@@ -21,7 +21,7 @@ from tori.admin_audit import AuditField, audit_change, changed, fields
 from tori.auth import current_user, require_origin
 from tori.db import Database
 from tori.journal import administrator
-from tori.knowledge import add, refresh, search
+from tori.knowledge import add, meaning_of, refresh, search
 from tori.models import (
     AssistantExchange,
     AssistantTurn,
@@ -217,7 +217,9 @@ def gaps(db: Database, before: Id | None = None) -> list[Gap]:
     )
     if before is not None:
         waiting = waiting.where(KnowledgeGap.id < before)
-    rows = db.execute(waiting.order_by(KnowledgeGap.id.desc()).limit(50))
+    rows = db.execute(waiting.order_by(KnowledgeGap.id.desc()).limit(50)).all()
+    db.close()  # Others can have the connection while the search model works.
+    vectors = [meaning_of(gap.question, "vi") for gap, _ in rows]
     return [
         Gap(
             id=gap.id,
@@ -229,14 +231,15 @@ def gaps(db: Database, before: Id | None = None) -> list[Gap]:
             closest=next(
                 (
                     found.source.removeprefix("answer:")
-                    for found in search(db, gap.question, "vi")
-                    # A guess that is far off would only be confirmed by mistake.
-                    if found.source.startswith("answer:") and found.score > 0.4
+                    for found in search(db, gap.question, "vi", vector=vector)
+                    # A guess that is far off would only be confirmed by mistake. On the
+                    # questions of tests/knowledge_eval.py 82 of 93 guesses are right.
+                    if found.source.startswith("answer:") and found.score > 0.48
                 ),
                 None,
             ),
         )
-        for gap, at in rows
+        for (gap, at), vector in zip(rows, vectors, strict=True)
     ]
 
 

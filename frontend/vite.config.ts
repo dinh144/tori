@@ -128,6 +128,13 @@ const earlyPages: Plugin = {
 };
 
 export default defineConfig(({ mode, isPreview }) => {
+  if (mode === "counter") return {
+    root: "desktop",
+    publicDir: false,
+    plugins: [react(), tailwindcss(), themeCss],
+    resolve: { tsconfigPaths: true },
+    build: { outDir: "../dist-counter", emptyOutDir: true, assetsInlineLimit: 0, target: "safari13" },
+  };
   // The production build passes the host Caddy serves; without it the tags stay relative.
   const site = loadEnv(mode, ".", "TORI_SITE").TORI_SITE ?? "";
   const siteOrigin = !site || site.includes("://") ? site : `https://${site}`;

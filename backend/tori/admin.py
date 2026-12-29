@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import ColumnElement, SQLColumnExpression
 
 from tori.accents import fold, folded
 from tori.address import normalize_email
@@ -21,7 +22,7 @@ from tori.admin_audit import (
     reasons,
 )
 from tori.auth import current_user, require_origin
-from tori.catalogue import Kind, catalogue_poster
+from tori.catalogue import Kind, MakerNote, catalogue_poster
 from tori.db import Database
 from tori.models import (
     AdminAuditEvent,
@@ -31,6 +32,7 @@ from tori.models import (
     MailProof,
     OrderHistory,
     Payment,
+    PreOwnedBike,
     ProductCategory,
     ProductMedia,
     ProductPhoto,
@@ -39,11 +41,13 @@ from tori.models import (
     ProductTranslation,
     Refund,
     ReturnClaim,
+    StockMovement,
     Store,
     User,
     Variant,
 )
 from tori.models import Product as CatalogueProduct
+from tori.rates import database_time, local_time
 
 router = APIRouter(prefix="/admin")
 Locale = Literal["vi", "en"]
@@ -371,6 +375,8 @@ class ProductUpdate(BaseModel):
     revision: int = Field(ge=1)
     vi: Copy
     en: Copy
+    box_contents: MakerNote | None = None
+    assembly: MakerNote | None = None
     category: (
         Annotated[
             str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
@@ -401,6 +407,8 @@ class Product(BaseModel):
     published: bool
     revision: int
     translations: dict[str, Copy]
+    box_contents: MakerNote | None = None
+    assembly: MakerNote | None = None
     stock: list[Stock]
 
 
@@ -488,6 +496,12 @@ def product_view(
         published=bike.lifecycle == "active",
         revision=bike.revision,
         translations={row.locale: Copy.model_validate(row) for row in copy},
+        box_contents=MakerNote.model_validate(bike.box_contents)
+        if bike.box_contents is not None
+        else None,
+        assembly=MakerNote.model_validate(bike.assembly)
+        if bike.assembly is not None
+        else None,
         stock=[
             Stock(sku=sku, store=store, available=available)
             for sku, store, available in db.execute(stock)
@@ -522,6 +536,8 @@ def product_facts(db: Session, bike: CatalogueProduct) -> dict[AuditField, Any]:
         "name_en": en and en.name,
         "description_vi": vi and vi.description,
         "description_en": en and en.description,
+        "box_contents": bike.box_contents,
+        "assembly": bike.assembly,
         "category": named(db.get_one(ProductCategory, bike.category)),
         "brand": bike.brand_code and db.get_one(Brand, bike.brand_code).name,
         "tags": {
@@ -583,6 +599,40 @@ def set_brand(db: Session, bike: CatalogueProduct, code: str | None) -> None:
     bike.brand_code = code
 
 
+def has_unrestored_sale(
+    variant_id: SQLColumnExpression[int] | int,
+) -> ColumnElement[bool]:
+    return (
+        select(StockMovement.variant_id)
+        .where(StockMovement.variant_id == variant_id)
+        .group_by(StockMovement.variant_id)
+        .having(func.sum(StockMovement.physical_delta) < 0)
+        .exists()
+    )
+
+
+def require_sale_ready(
+    db: Session, product: CatalogueProduct, *, without_photo: bool = False
+) -> None:
+    if (
+        product.provenance.get("pre_owned")
+        and db.scalar(
+            select(PreOwnedBike.id).where(
+                PreOwnedBike.product_id == product.id,
+                has_unrestored_sale(PreOwnedBike.variant_id),
+            )
+        )
+        is not None
+    ):
+        raise HTTPException(409, detail={"code": "pre_owned_sold"})
+    missing = missing_for_sale(db, product)
+    if without_photo and "photo" in missing and not product.provenance.get("pre_owned"):
+        missing.remove("photo")
+    if missing:
+        code = "no_photo" if missing == ["photo"] else "not_ready"
+        raise HTTPException(422, detail={"code": code, "missing": missing})
+
+
 def set_tags(db: Session, bike: CatalogueProduct, codes: list[str]) -> None:
     desired = set(codes)
     current = set(
@@ -626,6 +676,25 @@ def edit_product(
     if bike.revision != data.revision:
         raise HTTPException(409, "Product was changed")
     target, before = product_names(db, bike.id), product_facts(db, bike)
+    if bike.kind != "bike" and (
+        data.box_contents is not None or data.assembly is not None
+    ):
+        raise HTTPException(422, "Maker notes are for bikes only")
+    notes = [note for note in (data.box_contents, data.assembly) if note is not None]
+    if notes:
+        today = database_time(db).astimezone(local_time).date()
+        if any(note.accessed_on > today for note in notes):
+            raise HTTPException(422, detail={"code": "maker_source_future"})
+    if "box_contents" in data.model_fields_set:
+        bike.box_contents = (
+            data.box_contents.model_dump(mode="json")
+            if data.box_contents is not None
+            else None
+        )
+    if "assembly" in data.model_fields_set:
+        bike.assembly = (
+            data.assembly.model_dump(mode="json") if data.assembly is not None else None
+        )
     for language, text in (("vi", data.vi), ("en", data.en)):
         row = db.get(ProductTranslation, (bike.id, language))
         if row is None:
@@ -651,12 +720,7 @@ def edit_product(
     bike.revision += 1
     db.flush()
     if publishing:
-        missing = missing_for_sale(db, bike)
-        if data.without_photo and "photo" in missing:
-            missing.remove("photo")
-        if missing:
-            code = "no_photo" if missing == ["photo"] else "not_ready"
-            raise HTTPException(422, detail={"code": code, "missing": missing})
+        require_sale_ready(db, bike, without_photo=data.without_photo)
     if bike.bike_id is not None:
         # The assistant suggests only bikes that this older row calls published.
         db.get_one(Bike, bike.bike_id).published = bike.lifecycle == "active"

@@ -34,6 +34,7 @@ from tori.models import (
     Bike,
     Inventory,
     OrderLine,
+    PreOwnedBike,
     PriceDecision,
     ProductFinish,
     ProductTranslation,
@@ -115,7 +116,7 @@ class SkuView(BaseModel):
     archived: bool
     revision: int
     # Why the code, size and colour can no longer change.
-    fixed: Literal["sold", "imported"] | None
+    fixed: Literal["sold", "imported", "pre_owned"] | None
 
 
 class Skus(BaseModel):
@@ -141,6 +142,7 @@ def sku_list(db: Session, product: CatalogueProduct) -> Skus:
     )
     # The importer checks its weight records against these codes and options.
     imported = "id" in product.provenance
+    pre_owned = product.provenance.get("pre_owned")
     return Skus(
         skus=[
             SkuView(
@@ -152,7 +154,13 @@ def sku_list(db: Session, product: CatalogueProduct) -> Skus:
                 weight_grams=row.weight_grams,
                 archived=row.archived,
                 revision=row.revision,
-                fixed="sold" if was_sold else "imported" if imported else None,
+                fixed="pre_owned"
+                if pre_owned
+                else "sold"
+                if was_sold
+                else "imported"
+                if imported
+                else None,
             )
             for row, was_sold in db.execute(
                 select(Variant, sold)
@@ -327,6 +335,11 @@ def create_sku(slug: str, data: SkuCreate, db: Database, user: Administrator) ->
     # Adding takes nothing from the other administrator, so it leaves the revision.
     if product.revision != data.revision:
         raise conflict("product_changed", revision=product.revision)
+    if (
+        db.scalar(select(PreOwnedBike.id).where(PreOwnedBike.product_id == product.id))
+        is not None
+    ):
+        raise conflict("pre_owned_single_unit")
     check_code(db, data.sku)
     row = Variant(
         product_id=product.id,
@@ -354,6 +367,11 @@ def create_sku(slug: str, data: SkuCreate, db: Database, user: Administrator) ->
     result = sku_list(db, product)
     db.commit()
     return result
+
+
+def require_price_confirmation(old: int | None, new: int, confirmed: bool) -> None:
+    if old and 2 * abs(new - old) > old and not confirmed:
+        raise conflict("big_price_change", price_vnd=old)
 
 
 @router.patch("/products/{slug}/skus/{variant_id}", dependencies=mutation)
@@ -396,9 +414,7 @@ def edit_sku(
         row.sku = wanted[0]
         set_options(db, product, row, *wanted[1:])
     if data.price_vnd is not None:
-        old = row.price_vnd
-        if old and 2 * abs(data.price_vnd - old) > old and not data.big_change:
-            raise conflict("big_price_change", price_vnd=old)
+        require_price_confirmation(row.price_vnd, data.price_vnd, data.big_change)
         row.price_vnd = data.price_vnd
     if data.weight_grams is not None and data.weight_grams != row.weight_grams:
         row.weight_grams = data.weight_grams

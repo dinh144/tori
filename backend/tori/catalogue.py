@@ -2,7 +2,7 @@ import os
 import re
 from base64 import b64encode
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from html import escape
 from textwrap import shorten
@@ -10,7 +10,15 @@ from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    HttpUrl,
+    JsonValue,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import (
     ColumnElement,
     Select,
@@ -36,6 +44,7 @@ from tori.models import (
     Brand,
     ExchangeRate,
     Inventory,
+    PreOwnedBike,
     Product,
     ProductCategory,
     ProductFinish,
@@ -71,6 +80,20 @@ class RateView(BaseModel):
 Kind = Literal["bike", "accessory", "helmet", "part", "tool", "wear", "electronics"]
 
 
+class PreOwnedCard(BaseModel):
+    unit_code: str
+    condition_grade: str
+    store_id: int
+    warranty_months: int
+
+
+class PreOwnedDetail(PreOwnedCard):
+    condition: str
+    inspection_checks: dict[str, str]
+    frame_serial: str | None
+    inspected_at: datetime
+
+
 class BikeCard(BaseModel):
     kind: Kind
     slug: str
@@ -93,6 +116,7 @@ class BikeCard(BaseModel):
     available: int
     # How well a search found it, 0 is best; None without a search.
     search_rank: int | None
+    pre_owned: PreOwnedCard | None = None
 
 
 class VariantView(BaseModel):
@@ -123,7 +147,94 @@ class MediaView(BaseModel):
     reference_size: str | None
 
 
+class MakerNote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vi: Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)] = ""
+    en: Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)] = ""
+    source_url: HttpUrl
+    accessed_on: date
+
+    @field_validator("accessed_on", mode="before")
+    @classmethod
+    def calendar_date(cls, value: object) -> object:
+        if (
+            not isinstance(value, str)
+            or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None
+        ):
+            raise ValueError("Use a calendar date in YYYY-MM-DD format")
+        return value
+
+    @model_validator(mode="after")
+    def has_text(self) -> "MakerNote":
+        if not (self.vi or self.en):
+            raise ValueError("A maker note needs text in at least one language")
+        return self
+
+
+class PublicMakerNote(BaseModel):
+    text: str
+    source_url: HttpUrl
+    accessed_on: date
+
+
+def public_maker_note(
+    raw: dict[str, JsonValue] | None, locale: Language
+) -> PublicMakerNote | None:
+    if raw is None:
+        return None
+    note = MakerNote.model_validate(raw)
+    text = note.vi if locale == "vi" else note.en
+    return (
+        PublicMakerNote(
+            text=text, source_url=note.source_url, accessed_on=note.accessed_on
+        )
+        if text
+        else None
+    )
+
+
+class Recall(BaseModel):
+    title: str
+    text: str
+    check: str
+    inquiry: str = "https://www.trekbikes.com/us/en_US/marlin-recall-inquiry/"
+    source: str = (
+        "https://www.cpsc.gov/Recalls/2027/Trek-Bicycle-Recalls-Marlin-Bicycles-"
+        "Due-to-Risk-of-Serious-Injury-from-Fall-Hazard"
+    )
+
+
+marlin_recall = {
+    "vi": Recall(
+        title="Thông báo thu hồi · 10/12/2026",
+        text=(
+            "Tại Mỹ và Canada, một số xe Trek Marlin 4, 5, 6 và 7 đời 2026–2027 "
+            "thuộc diện thu hồi. Chưa rõ xe bán tại Việt Nam có thuộc diện này không. "
+            "Ống cổ khung có thể nứt khiến phuộc trước tách khỏi khung, gây té ngã "
+            "và chấn thương nghiêm trọng. Hãy kiểm tra số sê-ri trước khi đi xe. Nếu xe "
+            "thuộc diện thu hồi, ngừng đi xe ngay và liên hệ đại lý Trek ủy quyền để đổi "
+            "xe miễn phí."
+        ),
+        check="Kiểm tra số sê-ri (WTU) tại Trek",
+    ),
+    "en": Recall(
+        title="Recall notice · 10 December 2026",
+        text=(
+            "The US and Canadian recall covers certain 2026 and 2027 Trek Marlin "
+            "4, 5, 6 and 7 bikes. It is unclear whether bikes sold in Vietnam are "
+            "included. The head tube can crack and the fork can separate from the "
+            "frame, risking a fall and serious injury. Check the serial number before "
+            "riding. If recalled, stop riding immediately and contact an authorized Trek "
+            "dealer for a free replacement bike."
+        ),
+        check="Check the serial number (WTU) at Trek",
+    ),
+}
+
+
 class BikeDetail(BaseModel):
+    recall: Recall | None = None
     kind: Kind
     provenance: dict[str, JsonValue]
     slug: str
@@ -132,6 +243,8 @@ class BikeDetail(BaseModel):
     name: str
     brand: str | None = None
     description: str
+    box_contents: PublicMakerNote | None = None
+    assembly: PublicMakerNote | None = None
     demo: bool
     revision: int
     specs: dict[str, Any]
@@ -141,6 +254,18 @@ class BikeDetail(BaseModel):
     media: MediaView | None
     photos: list["PublicPhoto"]
     video: "OfficialVideo | None" = None
+    pre_owned: PreOwnedDetail | None = None
+
+
+def pre_owned_card(row: PreOwnedBike | None) -> PreOwnedCard | None:
+    if row is None:
+        return None
+    return PreOwnedCard(
+        unit_code=row.unit_code,
+        condition_grade=row.condition_grade,
+        store_id=row.store_id,
+        warranty_months=row.warranty_months,
+    )
 
 
 class OfficialVideo(BaseModel):
@@ -448,6 +573,7 @@ def list_catalogue(
     q: Annotated[str | None, Query(max_length=80)] = None,
     brand: Annotated[str | None, Query(max_length=180)] = None,
     colour: Colour | None = None,
+    pre_owned: bool | None = None,
     categories: Annotated[Sequence[str] | None, Depends(all_categories)] = None,
     slugs: Annotated[Sequence[str] | None, Depends(all_categories)] = None,
 ) -> list[BikeCard]:
@@ -505,10 +631,12 @@ def list_catalogue(
             func.array_agg(finish_name.distinct()).filter(finish_name != ""),
             brand_name,
             rank,
+            PreOwnedBike,
         )
         .options(defer(Product.provenance), defer(Product.specs))
         .outerjoin(Bike, Product.bike_id == Bike.id)
         .outerjoin(Brand, Product.brand_code == Brand.code)
+        .outerjoin(PreOwnedBike, PreOwnedBike.product_id == Product.id)
         .join(ProductCategory, Product.category == ProductCategory.code)
         .join(ProductTranslation, ProductTranslation.product_id == Product.id)
         .join(Variant, Variant.product_id == Product.id)
@@ -525,6 +653,7 @@ def list_catalogue(
             label,
             Brand.name,
             Brand.retired,
+            PreOwnedBike.id,
         )
         .limit(limit)
         .offset(offset)
@@ -560,6 +689,10 @@ def list_catalogue(
         query = query.where(brand_name == brand)
     if colour is not None:
         query = query.where(in_colour(finish_option, colour))
+    if pre_owned is True:
+        query = query.where(PreOwnedBike.id.is_not(None))
+    elif pre_owned is False:
+        query = query.where(PreOwnedBike.id.is_(None))
     if min_price_vnd is not None:
         query = query.where(Variant.price_vnd >= min_price_vnd)
     if max_price_vnd is not None:
@@ -592,6 +725,7 @@ def list_catalogue(
             finishes=list(finishes or []) if colour is not None else [],
             usd_rate=rate_view,
             available=stock,
+            pre_owned=pre_owned_card(resale),
         )
         for (
             product,
@@ -606,6 +740,7 @@ def list_catalogue(
             finishes,
             resolved_brand,
             match_rank,
+            resale,
         ) in db.execute(query)
     ]
 
@@ -633,6 +768,7 @@ def list_bikes(
     q: Annotated[str | None, Query(max_length=80)] = None,
     brand: Annotated[str | None, Query(max_length=180)] = None,
     colour: Colour | None = None,
+    pre_owned: bool | None = None,
 ) -> list[BikeCard]:
     return list_catalogue(
         db,
@@ -650,6 +786,7 @@ def list_bikes(
         q=q,
         brand=brand,
         colour=colour,
+        pre_owned=pre_owned,
     )
 
 
@@ -667,9 +804,11 @@ def product_detail(
             ProductTranslation,
             category_label(locale),
             brand_name,
+            PreOwnedBike,
         )
         .outerjoin(Bike, Product.bike_id == Bike.id)
         .outerjoin(Brand, Product.brand_code == Brand.code)
+        .outerjoin(PreOwnedBike, PreOwnedBike.product_id == Product.id)
         .join(ProductCategory, Product.category == ProductCategory.code)
         .join(ProductTranslation, ProductTranslation.product_id == Product.id)
         .where(
@@ -683,7 +822,7 @@ def product_detail(
     result = db.execute(query).one_or_none()
     if result is None:
         raise HTTPException(404, "Product not found")
-    product, demo, translation, category_name, resolved_brand = result
+    product, demo, translation, category_name, resolved_brand, resale = result
     photo_rows = db.scalars(photo_query(product.id))
     rate = catalogue_rate(db, locale)
     # Only this product's stock, not a sum over the whole shop.
@@ -744,6 +883,7 @@ def product_detail(
         else None
     )
     return BikeDetail(
+        recall=marlin_recall[locale] if product.slug == "trek-marlin-6-gen-3" else None,
         kind=cast(Kind, product.kind),
         provenance=product.provenance,
         slug=product.slug,
@@ -752,6 +892,12 @@ def product_detail(
         name=translation.name,
         brand=resolved_brand,
         description=translation.description,
+        box_contents=public_maker_note(product.box_contents, locale)
+        if product.kind == "bike"
+        else None,
+        assembly=public_maker_note(product.assembly, locale)
+        if product.kind == "bike"
+        else None,
         demo=bool(demo),
         revision=product.revision,
         specs=product.specs,
@@ -764,6 +910,22 @@ def product_detail(
             for row in photo_rows
         ],
         video=video,
+        pre_owned=(
+            PreOwnedDetail(
+                unit_code=resale.unit_code,
+                condition_grade=resale.condition_grade,
+                store_id=resale.store_id,
+                warranty_months=resale.warranty_months,
+                condition=resale.condition_vi
+                if locale == "vi"
+                else resale.condition_en,
+                inspection_checks=resale.inspection_checks,
+                frame_serial=resale.frame_serial,
+                inspected_at=resale.inspected_at,
+            )
+            if resale is not None
+            else None
+        ),
         variants=variants,
     )
 
@@ -806,9 +968,11 @@ def similar_products(
             func.array_agg(size_option.distinct()).filter(size_option != ""),
             func.array_agg(finish_option.distinct()).filter(finish_option != ""),
             public_brand_name(),
+            PreOwnedBike,
         )
         .outerjoin(Bike, Product.bike_id == Bike.id)
         .outerjoin(Brand, Product.brand_code == Brand.code)
+        .outerjoin(PreOwnedBike, PreOwnedBike.product_id == Product.id)
         .join(ProductCategory, Product.category == ProductCategory.code)
         .join(ProductTranslation, ProductTranslation.product_id == Product.id)
         .join(Variant, Variant.product_id == Product.id)
@@ -829,6 +993,7 @@ def similar_products(
             label,
             Brand.name,
             Brand.retired,
+            PreOwnedBike.id,
         )
         .limit(limit)
     )
@@ -867,6 +1032,7 @@ def similar_products(
             usd_rate=rate_view,
             available=stock,
             search_rank=None,
+            pre_owned=pre_owned_card(resale),
         )
         for (
             product,
@@ -879,6 +1045,7 @@ def similar_products(
             sizes,
             finishes,
             brand,
+            resale,
         ) in rows
     ]
 

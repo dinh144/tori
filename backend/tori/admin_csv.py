@@ -2,10 +2,11 @@ import csv
 import hashlib
 import io
 import json
+from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from itertools import batched
+from itertools import batched, chain
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -34,7 +35,7 @@ from tori.models import (
 )
 from tori.rates import local_time
 from tori.staff_desk import order_scope
-from tori.staff_operations import most_on_hand
+from tori.staff_operations import most_on_hand, pre_owned_stock_error
 
 router = APIRouter(prefix="/admin/csv")
 Export = Literal["products", "stock", "orders", "workshop-days", "pickup-slots"]
@@ -416,7 +417,7 @@ def review_csv(
                 for stock in db.scalars(stock_query)
             }
     changes: list[Change] = []
-    stock_updates: list[tuple[Inventory, int]] = []
+    stock_rows: dict[int, list[tuple[int, Inventory, int]]] = defaultdict(list)
     weight_updates: list[tuple[Variant, int | None]] = []
     for row in rows:
         variant = variants.get(row.sku)
@@ -466,9 +467,17 @@ def review_csv(
         )
         if isinstance(target, Inventory):
             assert row.value is not None
-            stock_updates.append((target, row.value))
+            stock_rows[target.variant_id].append((row.line, target, row.value))
         else:
             weight_updates.append((target, row.value))
+    for variant_id, edits in stock_rows.items():
+        error = pre_owned_stock_error(
+            db,
+            variant_id,
+            [(stock.store_id, value - stock.on_hand) for _, stock, value in edits],
+        )
+        if error is not None:
+            errors.extend(CsvError(row=line, code=error) for line, _, _ in edits)
     if apply and not errors:
         if changes:
             digest = hashlib.sha256(raw).hexdigest()
@@ -480,7 +489,7 @@ def review_csv(
                 changes={"file": [kind], "rows": [len(changes)]},
             )
         by_id = {variant.id: variant for variant in variants.values()}
-        for stock, value in stock_updates:
+        for _, stock, value in chain.from_iterable(stock_rows.values()):
             before, delta = stock.on_hand, value - stock.on_hand
             stock.on_hand = value
             stock.revision += 1

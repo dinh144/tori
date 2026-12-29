@@ -1,10 +1,15 @@
 import { Link, useParams } from "react-router";
 import type { BikeMedia, Locale } from "./api";
-import { actions, AddItem, PartViewer } from "./handover";
+import { PartViewer } from "./handover";
+import { actions } from "./handover-actions";
+import { extraPart } from "./lazy-page";
 import { NextService, type NextServiceDue } from "./next-service";
 import { useAdminData } from "./staff-request";
 import { Loading, Nothing } from "./states";
 import { optionText } from "./variant-choices";
+import "./my-bikes.css";
+
+const AddItem = extraPart(async () => (await import("./my-bike-item")).AddItem);
 
 type Card = {
   bike_unit_id: string; order_id: string; name: string; sku: string; size: string; finish: string;
@@ -32,7 +37,8 @@ export function Bikes({ locale }: { locale: Locale }) {
       const active = card.active && !card.returns.some(r => r.unit_id === card.bike_unit_id && !["rejected", "withdrawn"].includes(r.status));
       const due = active ? service.data?.find(row => row.bike_unit_id === card.bike_unit_id) : undefined;
       return <article className="detail" key={card.bike_unit_id}>
-        <PartViewer media={card.media ?? undefined} name={card.name} locale={locale} bike={active ? card.bike_unit_id : undefined}
+        <PartViewer media={card.media ?? undefined} name={card.name} locale={locale}
+          addItem={active ? (sku) => <AddItem bike={card.bike_unit_id} sku={sku} locale={locale} /> : undefined}
           path={active ? "/me/bikes/" + card.bike_unit_id + "/parts" : null} />
         <div className="buy-panel">
           <div className="eyebrow">{vi ? "Đã nhận" : "Received"} · {date(card.received_at)}</div>

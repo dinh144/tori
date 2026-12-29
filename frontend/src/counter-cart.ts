@@ -1,7 +1,7 @@
 import type { Locale } from "./api";
 import { readPrice } from "./typed-numbers";
 
-export type CounterItem = { sku: string; name_vi: string | null; name_en: string | null; options: Record<string, string>; unit_vnd: number; available: number; exact?: boolean };
+export type CounterItem = { slug?: string; sku: string; name_vi: string | null; name_en: string | null; options: Record<string, string>; unit_vnd: number; available: number; exact?: boolean };
 export type CounterCart = {
   /** Names this one sale to the server, so it is recorded once however often it is sent. */
   key: string;

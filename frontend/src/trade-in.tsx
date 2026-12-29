@@ -1,16 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { formatPrice, ShopApiError, shopRequest } from "./api";
 import type { Locale } from "./api";
+import type { ResaleDraft } from "./admin-pre-owned";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Textarea } from "./components/ui/textarea";
 import { FileDrop } from "./file-drop";
+import { PageButtons } from "./staff-desk-controls";
+import { useAdminData } from "./staff-request";
 import { Loading, Nothing, WaitButton } from "./states";
 import { collectNote, handoverNote, language, type TradeIn } from "./trade-in-note";
 import { useStores } from "./use-stores";
 import { ViewTabs } from "./view-tabs";
+
+const PreOwnedDesk = lazy(async () => ({ default: (await import("./admin-pre-owned")).PreOwnedDesk }));
 
 
 const states: Record<TradeIn["status"], [string, string]> = { requested: ["Waiting for a quote", "Đang chờ báo giá"], quoted: ["Quoted", "Đã báo giá"], declined: ["Declined", "Đã từ chối"] };
@@ -82,6 +87,7 @@ export function TradeIns({ locale }: { locale: Locale }) {
   return <section aria-labelledby="trade-in-title">
     <h2 id="trade-in-title">{text("Trade in your bike", "Thu cũ đổi mới")}</h2>
     <p>{text("Send photos of your old bike. The store quotes a credit for a new bike, valid for 30 days. After that you can ask again.", "Gửi ảnh xe cũ. Cửa hàng báo giá khoản thu cũ để trừ vào giá xe mới, có hiệu lực 30 ngày. Hết hạn, bạn có thể gửi yêu cầu lại.")} {handoverNote(locale)}</p>
+    <p><Link className="link" to="/pre-owned">{text("Browse inspected pre-owned bikes", "Xem xe cũ đã kiểm tra đang bán")}</Link></p>
     {!rows ? <Loading locale={locale} rows={2} /> : !rows.length ? null
       : <ul>{rows.map((row) => <li key={row.id}><Details row={row} locale={locale} photo={(id) => `/api/trade-ins/${row.id}/photos/${id}`} /></li>)}</ul>}
     <form className="checkout-fields" onSubmit={async (event) => {
@@ -117,16 +123,17 @@ export function TradeIns({ locale }: { locale: Locale }) {
 export function TradeInDesk({ locale, admin }: { locale: Locale; admin: boolean }) {
   const text = language(locale);
   const [view, setView] = useState("requested");
-  const [rows, setRows] = useState<TradeIn[]>();
-  const [failed, setFailed] = useState(false);
+  const [resaleDraft, setResaleDraft] = useState<ResaleDraft>();
+  const [offset, setOffset] = useState(0);
+  const [version, setVersion] = useState(0);
+  const { data: rows, error: failed, refreshing } = useAdminData<TradeIn[]>(view === "resale" ? null : `/admin/trade-ins?view=${view}&offset=${offset}&v=${version}`);
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
   const status = useRef<HTMLParagraphElement>(null);
   // An answered row leaves the list and takes the pressed button with it.
   useEffect(() => { if (notice) status.current?.focus(); }, [notice]);
   const [busy, setBusy] = useState(false);
-  const load = () => shopRequest<TradeIn[]>(`/admin/trade-ins?view=${view}`).then((loaded) => { setRows(loaded); setFailed(false); }, () => setFailed(true));
-  useEffect(() => { setRows(undefined); void load(); }, [view]);
+  const chooseView = (next: string) => { setOffset(0); setView(next); };
   async function decide(row: TradeIn, action: string, body: object) {
     setBusy(true); setProblem(""); setNotice("");
     try {
@@ -134,19 +141,25 @@ export function TradeInDesk({ locale, admin }: { locale: Locale; admin: boolean 
       setNotice(action === "quote" && next.proposed_vnd != null ? text("Sent to an administrator. The customer sees nothing yet.", "Đã gửi quản trị viên duyệt. Khách chưa thấy gì.") : text("Saved.", "Đã lưu."));
     } catch (cause) {
       (cause instanceof ShopApiError && cause.code === "trade_in_changed" ? setNotice : setProblem)(failure(cause, locale));
-    } finally { setBusy(false); await load(); }
+    } finally { setBusy(false); setVersion((value) => value + 1); }
   }
   return <section className="admin-panel">
     <h1>{text("Trade-ins", "Thu cũ đổi mới")}</h1>
     <p>{text("Quote a credit from the photos. The customer can use it once, on bikes only. Check the old bike against the photos at pickup. From {amount} on, an administrator decides before the customer sees the quote.", "Báo giá thu cũ dựa trên ảnh. Khách dùng được một lần, chỉ cho xe đạp. Khi khách nhận xe, đối chiếu xe cũ với ảnh. Từ {amount} trở lên, quản trị viên phải duyệt trước khi khách thấy báo giá.").replace("{amount}", formatPrice(20_000_000, locale, "VND"))}</p>
     <p role="status" ref={status} tabIndex={-1}>{notice}</p>
     {failed && <p role="alert">{text("Could not load the trade-ins.", "Không tải được yêu cầu thu cũ.")}</p>}
-    <ViewTabs label={text("Which requests", "Nhóm yêu cầu")} value={view} choose={setView}
-      views={[["requested", text("To quote", "Cần báo giá")], ["waiting", text("To approve", "Chờ duyệt")], ["quoted", text("Quoted", "Đã báo giá")], ["declined", text("Declined", "Đã từ chối")]]}>
+    <ViewTabs label={text("Which requests", "Nhóm yêu cầu")} value={view} choose={chooseView}
+      views={[["requested", text("To quote", "Cần báo giá")], ["waiting", text("To approve", "Chờ duyệt")], ["quoted", text("Quoted", "Đã báo giá")], ["declined", text("Declined", "Đã từ chối")], ["received", text("Received bikes", "Xe cũ đã nhận")], ["resale", text("Pre-owned resale", "Xe cũ bán lại")]]}>
+      {view === "resale" ? <Suspense fallback={<Loading locale={locale} />}><PreOwnedDesk locale={locale} admin={admin} draft={resaleDraft} clearDraft={() => setResaleDraft(undefined)} /></Suspense> : <>
       {!rows ? !failed && <Loading locale={locale} /> : !rows.length && <Nothing>{text("Nothing here.", "Không có yêu cầu nào.")}</Nothing>}
       {rows?.map((row) => <article key={`${row.id}:${row.revision}`} className="bike-item">
         <p>{row.customer_email}</p>
         <Details row={row} locale={locale} photo={(id) => `/api/admin/trade-ins/${row.id}/photos/${id}`} />
+        {row.received_order_id && (row.resale_code && row.resale_slug ? <p className="notice" data-tone="info">
+          {text("Listed for resale as", "Đã đăng bán lại với mã")} <strong>{row.resale_code}</strong> ·{" "}
+          <Link className="link" to={`/bikes/${encodeURIComponent(row.resale_slug)}`}>{text("View listing", "Xem trang bán")}</Link> ·{" "}
+          <Link className="link" to={`/admin/products/${encodeURIComponent(row.resale_slug)}`}>{text("Photos & product", "Ảnh & sản phẩm")}</Link>
+        </p> : <p><Button type="button" variant="outline" onClick={() => { setResaleDraft({ trade_in_id: row.id, store_id: row.received_store_id ?? row.store_id }); setView("resale"); }}>{text("List for resale", "Đăng bán lại xe cũ")}</Button></p>)}
         {row.proposed_vnd != null ? <>
           <p className="notice" data-tone="info">{text("Waiting for an administrator", "Chờ quản trị viên duyệt")}: {formatPrice(row.proposed_vnd, locale, "VND")}{row.proposed_note && ` · ${row.proposed_note}`}</p>
           {admin && !row.order_id && <form onSubmit={(event) => {
@@ -178,6 +191,8 @@ export function TradeInDesk({ locale, admin }: { locale: Locale; admin: boolean 
           </div>
         </form>}
       </article>)}
+      {view === "received" && <PageButtons locale={locale} offset={offset} go={setOffset} size={50} more={rows?.length === 50 && !refreshing && !busy} />}
+      </>}
     </ViewTabs>
   </section>;
 }

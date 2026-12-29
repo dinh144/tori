@@ -159,6 +159,7 @@ function SkuFields({ locale, typed, wrong, onType, fixed }: { locale: Locale; ty
   return <>
     {fixed && <p id={reason} className="notice" data-tone="info">{fixed === "sold"
       ? vi ? "Mã, cỡ và màu đã khóa vì mã hàng này đã bán: đơn cũ vẫn cần đúng tên này. Giá và khối lượng vẫn sửa được." : "The code, size and colour are locked because this SKU was sold: past orders still need this name. Price and weight can change."
+      : fixed === "pre_owned" ? vi ? "Mã, cỡ và màu đã khóa vì mã hàng này gắn với một chiếc xe cũ đã kiểm tra." : "The code, size and colour are locked because this SKU identifies one inspected pre-owned bike."
       : vi ? "Mã, cỡ và màu đã khóa vì mã hàng này lấy từ dữ liệu của hãng. Giá và khối lượng vẫn sửa được." : "The code, size and colour are locked because this SKU comes from the maker's data. Price and weight can change."}</p>}
     <div role="group" aria-describedby={fixed ? reason : undefined} className="grid gap-x-4 sm:grid-cols-3">
       {field("sku", undefined, { ...locked, required: true, maxLength: 64, autoCapitalize: "characters", spellCheck: false })}

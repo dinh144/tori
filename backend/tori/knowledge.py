@@ -6,24 +6,40 @@ really ask, and the text that is closest to a new question leads to its source. 
 is then read from its own table, never from a copy here.
 """
 
+import logging
 import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
 from textwrap import wrap
+from typing import Literal
 
 from pydantic import BaseModel, TypeAdapter
-from sqlalchemy import Float, delete, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Engine,
+    Float,
+    Row,
+    Select,
+    delete,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import distinct_on, insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from tori.accents import fold
 from tori.catalogue import Language
 from tori.models import JournalPost, KnowledgeAnswer, KnowledgeText
+from tori.vectors import Vector, closeness, encoder
 
 folder = Path(__file__).resolve().parents[1] / "data" / "assistant"
+MEANING = 0.6  # How much it counts in a search, next to the letters.
 
 
 @dataclass(frozen=True)
@@ -72,9 +88,10 @@ def refresh(db: Session) -> None:
             (post.title_en, post.body_en),
         ):
             now |= {(f"journal:{post.slug}", part) for part in sections(title, body)}
+    cut = select(KnowledgeText.id, KnowledgeText.source, KnowledgeText.text)
     known = {
-        (row.source, row.text): row.id
-        for row in db.scalars(select(KnowledgeText).where(~KnowledgeText.question))
+        (source, text): id
+        for id, source, text in db.execute(cut.where(~KnowledgeText.question))
     }
     db.execute(
         delete(KnowledgeText).where(
@@ -92,21 +109,52 @@ def add(db: Session, texts: Iterable[tuple[str, str]], *, question: bool) -> Non
         db.execute(insert(KnowledgeText).on_conflict_do_nothing(), rows)
 
 
-def search(db: Session, question: str, locale: Language, limit: int = 6) -> list[Found]:
-    """The answers and the parts of the journal that a question is closest to.
+def fill_vectors(db: Session) -> int:
+    """Work out the vectors of some texts that have none yet, and tell how many."""
+    if not (embed := encoder()):
+        return 0
+    blank = select(KnowledgeText.id, KnowledgeText.text).where(
+        KnowledgeText.embedding.is_(None)
+    )
+    rows = db.execute(blank.limit(200).with_for_update(skip_locked=True)).all()
+    if rows:
+        db.execute(
+            update(KnowledgeText),
+            [{"id": id, "embedding": embed(_spoken(text))} for id, text in rows],
+        )
+    return len(rows)
 
-    It compares letters, which also finds what is misspelt. Half of the score leaves the
-    accents out on both sides: many people type without them.
-    """
-    distances = [
-        KnowledgeText.text.op("<->", return_type=Float)(question),
-        KnowledgeText.plain.op("<->", return_type=Float)(fold(question)),
-    ]
-    distance = (distances[0] + distances[1]) / 2
-    near = [select(KnowledgeText.id).order_by(one).limit(80) for one in distances]
+
+def learn_meanings(engine: Engine) -> None:
+    more = 1
+    while more:
+        with Session(engine) as db, db.begin():
+            more = fill_vectors(db)
+
+
+def meaning_of(question: str, locale: Language) -> Vector | None:
+    """Its vector for a search. Work it out before a connection is taken."""
+    if locale == "vi" and fold(question) == question.lower():
+        return None
+    try:
+        return embed(_spoken(question)) if (embed := encoder()) else None
+    except Exception as error:  # noqa: BLE001 - letters alone still find an answer
+        logging.getLogger(__name__).error(
+            "Search model failed: %s", type(error).__name__
+        )
+        return None
+
+
+def _spoken(text: str) -> str:
+    return f"query: {text.lower()}"  # The model was trained with this word in front.
+
+
+def _closest(
+    db: Session, score: ColumnElement[float], near: list[Select[int]], limit: int
+) -> Sequence[Row[str, str, float]]:
     # Several of the closest texts can lead to the same source.
     texts = (
-        select(KnowledgeText.source, KnowledgeText.text, (1 - distance).label("score"))
+        select(KnowledgeText.source, KnowledgeText.text, score.label("score"))
         .where(or_(*(KnowledgeText.id.in_(ids) for ids in near)))
         .subquery()
     )
@@ -116,10 +164,55 @@ def search(db: Session, question: str, locale: Language, limit: int = 6) -> list
         .order_by(texts.c.source, texts.c.score.desc())
         .subquery()
     )
-    # More than asked for: what is not published falls out below.
-    rows = db.execute(
+    # More than asked for: what is not published falls out in the end.
+    return db.execute(
         select(closest).order_by(closest.c.score.desc()).limit(limit + 4)
     ).all()
+
+
+def search(
+    db: Session,
+    question: str,
+    locale: Language,
+    limit: int = 6,
+    *,
+    vector: Vector | None | Literal[False] = False,
+) -> list[Found]:
+    """The answers and the parts of the journal that a question is closest to.
+
+    It compares letters, which also finds what is misspelt. Half of the score leaves the
+    accents out on both sides: many people type without them. Then it compares meaning,
+    but not for Vietnamese without accents, which the model does not read well.
+    Pass None to use only letters when a precomputed vector is unavailable.
+    """
+    distances = [
+        KnowledgeText.text.op("<->", return_type=Float)(question),
+        KnowledgeText.plain.op("<->", return_type=Float)(fold(question)),
+    ]
+    letters: ColumnElement[float] = 1 - (distances[0] + distances[1]) / 2
+    near = [select(KnowledgeText.id).order_by(one).limit(80) for one in distances]
+    rows = None
+    asked_for = meaning_of(question, locale) if vector is False else vector
+    if asked_for is not None:
+        meaning = closeness(KnowledgeText.embedding, asked_for)
+        # Even texts that have nothing in common are about 0.8 alike to the model.
+        both = (1 - MEANING) * letters + MEANING * (meaning - 0.8) / 0.2
+        alike = (
+            select(KnowledgeText.id)
+            .where(KnowledgeText.embedding.is_not(None))
+            .order_by(meaning.desc())
+            .limit(80)
+        )
+        try:
+            with db.begin_nested():
+                score = func.coalesce(both, letters)
+                rows = _closest(db, score, [*near, alike], limit)
+        except DBAPIError as error:  # The database has lost its pgvector.
+            logging.getLogger(__name__).error(
+                "Search by meaning failed: %s", type(error).__name__
+            )
+    if rows is None:
+        rows = _closest(db, letters, near, limit)
     answers = {one.source: one for one in read(db, [row[0] for row in rows], locale)}
     found = []
     for source, text, points in rows:

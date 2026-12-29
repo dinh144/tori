@@ -66,7 +66,7 @@ export function firstVariant({ slug, variants }: BikeDetail): Variant | undefine
 const photoHeight = (width: number) => Math.min(400, Math.max(240, Math.min(width * .62, innerHeight * .34)));
 
 type PickupEstimate = { store_id: number; available: number; starts_at: string | null; transfer_days: [number, number] | null };
-type Nearby = { pickup?: (PickupEstimate & { name: string })[]; zones?: Zone[] };
+type Nearby = { pickup?: (PickupEstimate & { name: string })[]; zones?: Zone[]; stockedStores?: number[] };
 
 /** Stock and pickup times per store, and the areas the shop delivers to. Every part may be missing; none is guessed. */
 function useNearby(sku: string | undefined, locale: Locale) {
@@ -85,7 +85,8 @@ function useNearby(sku: string | undefined, locale: Locale) {
         const store = stores.find(({ id }) => id === estimate.store_id);
         return store ? [{ ...estimate, name: storeName(store, locale) }] : [];
       });
-      if (active) setNearby({ key, pickup, zones });
+      const stockedStores = estimates?.filter(({ available }) => available > 0).map(({ store_id }) => store_id);
+      if (active) setNearby({ key, pickup, zones, stockedStores });
     });
     return () => { active = false; };
   }, [key, sku, locale]);
@@ -137,6 +138,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   shown?: string; back: ReactNode; extra?: ReactNode; photos: (stand: (cutout: Cutout) => CSSProperties) => ReactNode;
 }) {
   const vi = locale === "vi";
+  const { recall } = product;
   const stage = useRef<HTMLDivElement>(null);
   const photo = useRef<HTMLDivElement>(null);
   const { width } = useBox(stage);
@@ -248,6 +250,11 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
           </div>
           {currency === "USD" && <RateCredit locale={locale} rate={product.usd_rate} />}
         </> : <p role="status">{vi ? "Chưa có phiên bản để chọn." : "No options available."}</p>}
+        {recall && <section className="recall" aria-label={recall.title}>
+          <strong>{recall.title}</strong>
+          <p>{recall.text}</p>
+          <a href={recall.inquiry}>{recall.check}</a> · <a href={recall.source}>{vi ? "Thông báo CPSC 27-126" : "CPSC notice 27-126"}</a>
+        </section>}
       </div>
       {variant?.purchasable && <div className="product-buy on-wheel"><AddToCart key={variant.sku} sku={variant.sku} locale={locale} loose={gear && !worn} /></div>}
       {variant && variant.price_vnd !== null && variant.available < 1 && <div className="product-deal on-wheel"><StockAlert key={variant.sku} sku={variant.sku} locale={locale} /></div>}
@@ -257,7 +264,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
             {soon ? (vi ? `dự kiến sớm nhất ${day(soon.starts_at)}, ${soon.name}` : `estimated from ${day(soon.starts_at)}, ${soon.name}`)
               : nearby?.pickup && !transfer ? (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet") : null}{" "}
             {transfer && (vi ? `Chuyển hàng giữa các cửa hàng dự kiến ${transfer[0]}–${transfer[1]} ngày; chọn giờ sau khi hàng đến.` : `Estimated store transfer: ${transfer[0]}–${transfer[1]} days; choose a time after arrival.`)}{" "}{stock}</li>
-          {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> <ProductDelivery variant={variant} limit={product.card_limit_vnd} zones={nearby.zones ?? []} locale={locale} currency={currency} /></li>}
+          {(variant.price_vnd ?? 0) > product.card_limit_vnd ? <li><DepositRule locale={locale} limit={product.card_limit_vnd} /></li> : variant.pickup_only ? <li><PickupOnly locale={locale} /></li> : nearby && <li><b>{vi ? "Giao tận nơi" : "Delivery"}</b> <ProductDelivery variant={variant} limit={product.card_limit_vnd} zones={nearby.zones ?? []} stockedStores={nearby.stockedStores} locale={locale} currency={currency} /></li>}
           {/* The terms stand here because /support asks for a sign-in; link the public policy page when it exists. */}
           <li><b>{vi ? "Đổi ý" : "Changed your mind"}</b> {vi ? "trả hàng trong 7 ngày sau ngày nhận, trừ món xưởng đã lắp theo yêu cầu" : "return it within 7 days of receipt, except items the workshop fitted for you"}</li>
         </ul> : stock}
@@ -272,11 +279,21 @@ export function ProductFacts({ product, size, gear = false, locale }: { product:
   const specs = product.specs ?? {};
   const facts = mainFacts(specs, gear, locale);
   const all = gear ? [] : [...namedSpecs(specs, locale)];
-  if (!product.description && !facts.length) return null;
+  const notes = gear ? [] : [
+    { note: product.box_contents, title: vi ? "Trong hộp có gì" : "Box contents" },
+    { note: product.assembly, title: vi ? "Lắp ráp" : "Assembly" },
+  ];
+  if (!product.description && !facts.length && !notes.some(({ note }) => note)) return null;
   return <section className="product-facts" aria-labelledby="facts-heading">
     <h2 id="facts-heading">{gear ? (vi ? "Thông tin." : "Details.") : (vi ? "Bên trong chiếc xe." : "Inside the bike.")}</h2>
     <div>
       {product.description && <p>{product.description}</p>}
+      {notes.map(({ note, title }) => note && <section key={title}>
+        <h3>{title}</h3>
+        <p className="maker-note">{note.text}</p>
+        <a className="link" href={note.source_url} target="_blank" rel="noopener noreferrer">{vi ? "Nguồn của hãng" : "Maker’s source"}</a>{" · "}
+        <time dateTime={note.accessed_on}>{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(note.accessed_on))}</time>
+      </section>)}
       {!!facts.length && <dl>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
       {all.length > facts.length && <details>
         <summary>{vi ? `Mọi thông số của hãng (${all.length})` : `Every specification from the maker (${all.length})`}</summary>

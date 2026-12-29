@@ -3,6 +3,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { ArrowUp, Headset, Square, SquarePen, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { Link, useMatch } from "react-router";
 import { formatPrice, shopTime, type Locale } from "./api";
+import { RecallWarning } from "./recall";
 import { readAssistant, type AssistantCard, type AssistantProposal } from "./assistant-stream";
 import { mainFacts } from "./bike-facts";
 import { BirdMark } from "./bird-mark";
@@ -478,6 +479,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input }: {
                 <p>{[proposal.name, optionText(proposal.options, locale)].filter(Boolean).join(", ")}</p>
                 <p>{proposal.quantity} × {formatPrice(proposal.unit_vnd, locale, "VND")}</p>
                 <p>{copy.total}: {proposal.previous_quantity + proposal.quantity}</p>
+                <RecallWarning slug={proposal.slug} locale={locale} />
                 <small>{copy.expires} {shopTime(proposal.expires_at, locale)}</small>
                 <div className="chat-choices">
                   <Button disabled={chat.confirming || busy} onClick={() => void chat.confirm(index, proposal.id)}>{copy.confirm}</Button>

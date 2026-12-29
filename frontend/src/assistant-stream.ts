@@ -3,6 +3,7 @@ export type AssistantCard = {
   from_price_vnd: number | null; available: number | null; specs?: Record<string, unknown> | null;
 };
 export type AssistantProposal = {
+  slug: string;
   id: string; sku: string; name: string; options: Record<string, string>; unit_vnd: number;
   quantity: number; previous_quantity: number; expires_at: string;
 };

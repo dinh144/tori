@@ -59,6 +59,11 @@ function fromLocalInput(raw: string): string | null {
   return trimmed.length === 16 ? `${trimmed}:00+07:00` : `${trimmed}+07:00`;
 }
 
+function submillisecondMicros(iso: string): number {
+  const fraction = iso.match(/:\d{2}\.(\d+)/)?.[1] ?? "";
+  return Number(fraction.padEnd(6, "0").slice(3, 6));
+}
+
 function formatTime(iso: string | null, locale: Locale): string {
   if (!iso) return locale === "vi" ? "Không giới hạn" : "No end date";
   return new Intl.DateTimeFormat(locale, {
@@ -78,6 +83,7 @@ function validateAndBuildPayload(
   kind: DiscountKind,
   revision: number,
   vi: boolean,
+  existing?: CodeView,
 ): { payload?: CodeUpdate; error?: string } {
   const rawValue = String(form.get("value") ?? "").trim();
   let value: number;
@@ -93,13 +99,21 @@ function validateAndBuildPayload(
     }
   }
 
-  const startsAt = fromLocalInput(String(form.get("starts_at") ?? ""));
+  const startInput = String(form.get("starts_at") ?? "");
+  const endInput = String(form.get("ends_at") ?? "");
+  const startsAt = existing && startInput === toLocalInput(existing.starts_at)
+    ? existing.starts_at : fromLocalInput(startInput);
   if (!startsAt) {
     return { error: vi ? "Vui lòng chọn ngày bắt đầu." : "Please choose a start date." };
   }
-  const endsAt = fromLocalInput(String(form.get("ends_at") ?? ""));
-  if (endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
-    return { error: vi ? "Ngày kết thúc phải sau ngày bắt đầu." : "End date must be after start date." };
+  const endsAt = existing && endInput === toLocalInput(existing.ends_at)
+    ? existing.ends_at : fromLocalInput(endInput);
+  if (endsAt) {
+    const durationMs = Date.parse(endsAt) - Date.parse(startsAt);
+    const positive = durationMs > 0 || (durationMs === 0 && submillisecondMicros(endsAt) > submillisecondMicros(startsAt));
+    if (!positive) {
+      return { error: vi ? "Ngày kết thúc phải sau ngày bắt đầu." : "End date must be after start date." };
+    }
   }
 
   return {
@@ -119,6 +133,7 @@ function CodeRow({
   row,
   locale,
   busy,
+  locked,
   notice,
   onSave,
   onToggle,
@@ -126,6 +141,7 @@ function CodeRow({
   row: CodeView;
   locale: Locale;
   busy: boolean;
+  locked: boolean;
   notice?: Notice;
   onSave: (code: string, payload: CodeUpdate) => Promise<void>;
   onToggle: (row: CodeView) => Promise<void>;
@@ -138,8 +154,9 @@ function CodeRow({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (locked) return;
     setClientError("");
-    const result = validateAndBuildPayload(new FormData(event.currentTarget), kind, row.revision, vi);
+    const result = validateAndBuildPayload(new FormData(event.currentTarget), kind, row.revision, vi, row);
     if (result.error || !result.payload) {
       setClientError(result.error ?? "");
       return;
@@ -156,7 +173,7 @@ function CodeRow({
           {row.active ? (vi ? "Đang hoạt động" : "Active") : (vi ? "Đã tắt" : "Inactive")} ·{" "}
           {row.stackable ? (vi ? "Cho cộng dồn" : "Stackable") : (vi ? "Không cộng dồn" : "Non-stackable")}
         </span>
-        <WaitButton type="button" busy={busy} onClick={() => void onToggle(row)}>
+        <WaitButton type="button" busy={busy} disabled={locked} onClick={() => void onToggle(row)}>
           {row.active ? (vi ? "Tắt mã" : "Disable") : (vi ? "Bật lại" : "Enable")}
         </WaitButton>
       </div>
@@ -208,7 +225,7 @@ function CodeRow({
           <input name="active" type="checkbox" defaultChecked={row.active} />
           {vi ? "Đang bật" : "Active"}
         </label>
-        <WaitButton type="submit" busy={busy}>
+        <WaitButton type="submit" busy={busy} disabled={locked}>
           {vi ? "Lưu thay đổi" : "Save changes"}
         </WaitButton>
       </form>
@@ -252,7 +269,7 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
 
   async function savePolicy(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!policy.data) return;
+    if (busyKey !== null || !policy.data) return;
     const raw = String(new FormData(event.currentTarget).get("cap_percent") ?? "").trim();
     const capBps = percentToBps(raw);
     if (!Number.isFinite(capBps) || capBps < 0 || capBps > 10_000) {
@@ -298,6 +315,7 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
 
   async function createCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busyKey !== null) return;
     setCreateNotice(null);
     const form = new FormData(event.currentTarget);
     const normalizedCode = String(form.get("code") ?? "").normalize("NFKC").trim().toUpperCase();
@@ -359,6 +377,7 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
   }
 
   async function updateCode(code: string, payload: CodeUpdate) {
+    if (busyKey !== null) return;
     setBusyKey(code);
     setRowNotices((prev) => {
       const next = { ...prev };
@@ -456,7 +475,7 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
                   defaultValue={bpsToPercent(policy.data.cap_bps)}
                 />
               </label>
-              <WaitButton type="submit" busy={busyKey === "policy"}>
+              <WaitButton type="submit" busy={busyKey === "policy"} disabled={busyKey !== null}>
                 {vi ? "Lưu trần giảm giá" : "Save cap"}
               </WaitButton>
             </form>
@@ -514,7 +533,7 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
               <input name="active" type="checkbox" defaultChecked />
               {vi ? "Đang bật" : "Active"}
             </label>
-            <WaitButton type="submit" busy={busyKey === "create"}>
+            <WaitButton type="submit" busy={busyKey === "create"} disabled={busyKey !== null}>
               {vi ? "Tạo mã" : "Create code"}
             </WaitButton>
           </form>
@@ -554,6 +573,7 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
               row={row}
               locale={locale}
               busy={busyKey === row.code}
+              locked={busyKey !== null}
               notice={rowNotices[row.code]}
               onSave={updateCode}
               onToggle={toggleCode}

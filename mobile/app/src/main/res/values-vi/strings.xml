@@ -76,6 +76,10 @@
     <string name="pickup_only">Chỉ nhận tại cửa hàng</string>
     <string name="pickup_only_text">Chưa có cân nặng chính thức để tính phí giao hàng.</string>
     <string name="add_to_cart">Thêm vào giỏ</string>
+    <string name="recall_title">Thông báo thu hồi · 10/12/2026</string>
+    <string name="recall_text">Tại Mỹ và Canada, một số xe Trek Marlin 4, 5, 6 và 7 đời 2026–2027 thuộc diện thu hồi. Chưa rõ xe bán tại Việt Nam có thuộc diện này không. Ống cổ khung có thể nứt khiến phuộc trước tách khỏi khung, gây té ngã và chấn thương nghiêm trọng. Hãy kiểm tra số sê-ri trước khi đi xe. Nếu xe thuộc diện thu hồi, ngừng đi xe ngay và liên hệ đại lý Trek ủy quyền để đổi xe miễn phí.</string>
+    <string name="recall_check">Kiểm tra số sê-ri (WTU) tại Trek</string>
+    <string name="recall_source">Thông báo CPSC 27-126</string>
     <string name="added_to_cart">Đã thêm vào giỏ hàng.</string>
     <string name="cart">Giỏ hàng</string>
     <string name="cart_count">Giỏ hàng (%1$d)</string>
@@ -244,6 +248,7 @@
     <string name="warranty_received">Nhận hàng ngày %1$s</string>
     <string name="warranty_not_received">Chưa ghi nhận ngày bàn giao</string>
     <string name="warranty_none">Chưa ghi nhận bảo hành, hãy hỏi cửa hàng.</string>
+    <string name="warranty_no_shop">Không kèm bảo hành cửa hàng</string>
     <string name="warranty_today">Đơn này không lưu điều kiện bảo hành. Dưới đây là thông tin hiện tại, hãy hỏi cửa hàng để xác nhận.</string>
     <string name="warranty_until">đến %1$s</string>
     <string name="warranty_lifetime">không có ngày kết thúc</string>

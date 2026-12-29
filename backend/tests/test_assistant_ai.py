@@ -842,6 +842,7 @@ def test_proposal_requires_explicit_confirm(
     (proposed,) = of(ask(client, "Thêm xe vào giỏ"), "proposal")
     assert proposed["unit_vnd"] == 6_500_125
     assert proposed["name"] == f"Tori {sku}"
+    assert proposed["slug"] == sku
     assert client.get("/api/cart").json()["lines"] == []
     path = f"/api/chat/proposals/{proposed['id']}/confirm"
     assert (

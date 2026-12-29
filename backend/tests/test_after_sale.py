@@ -1399,6 +1399,50 @@ def test_a_credit_whose_old_bike_the_store_took_comes_back_usable(
     assert left == timedelta(days=30)
 
 
+def test_received_queue_only_shows_the_store_that_took_the_old_bike(shop: Shop) -> None:
+    buyer, admin, sku, stores = shop
+    source, destination = stores[:2]
+    set_stock(sku, source, 5)
+    set_stock(sku, destination, 5)
+    reused = quoted_credit(sku, source, 2_000_000)
+    first = credit_purchase(buyer, sku, source, reused)
+    capture(first)
+    collect_checked(admin, first)
+    assert return_unit(buyer, admin, first, 0, "faulty") == 4_500_125
+    second = credit_purchase(buyer, sku, destination, reused)
+    capture(second)
+    assert (
+        admin.post(f"/api/admin/orders/{second}/collect", headers=headers).status_code
+        == 200
+    )
+    local = quoted_credit(sku, source, 2_000_000)
+    third = credit_purchase(buyer, sku, destination, local)
+    capture(third)
+    collect_checked(admin, third)
+    receipts = {
+        str(reused): (str(first), source),
+        str(local): (str(third), destination),
+    }
+    path = "/api/admin/trade-ins?view=received"
+    for store in (None, source, destination):
+        with TestClient(
+            app, base_url=origin, client=(f"receipt-{sku}-{store}", 5000)
+        ) as desk:
+            staff_login(desk, store)
+            response = desk.get(path)
+            assert response.status_code == 200, response.text
+            shown = {
+                row["id"]: (row["received_order_id"], row["received_store_id"])
+                for row in response.json()
+                if row["id"] in receipts
+            }
+            assert shown == {
+                key: receipt
+                for key, receipt in receipts.items()
+                if store is None or receipt[1] == store
+            }
+
+
 def bought_again(shop: Shop, **terms: str) -> tuple[UUID, UUID, UUID]:
     """The store took the old bike with a first order, whose bike came back; the
     credit then pays for a second order, whose quote has since run out."""
