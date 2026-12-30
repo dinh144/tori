@@ -1,11 +1,10 @@
 """Tests for the natural-language revenue query endpoint."""
 
-import json
 
 import pytest
 from fastapi.testclient import TestClient
-
 from test_checkout import headers, origin, staff_login
+
 from tori.main import app
 
 
