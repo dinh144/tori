@@ -29,9 +29,11 @@ export function ScanLabel({ locale }: { locale: Locale }) {
     setBusy(true);
     setError("");
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const response = await fetch("/api/scan-label", { method: "POST", body: form });
+      const response = await fetch("/api/scan-label", {
+        method: "POST",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
       if (!response.ok) throw await requestError(response);
       const answer: Result = await response.json();
       setResult(answer);

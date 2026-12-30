@@ -10,7 +10,7 @@ import logging
 import os
 
 import anthropic
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import aliased
@@ -35,11 +35,12 @@ class ScanResult(BaseModel):
 
 
 @router.post("/scan-label")
-async def scan_label(file: UploadFile, request: Request, db: Database) -> ScanResult:
+async def scan_label(request: Request, db: Database) -> ScanResult:
     """Read a product label from a photo and find the product."""
-    if file.content_type not in ("image/jpeg", "image/png"):
+    media_type = request.headers.get("content-type", "")
+    if media_type not in ("image/jpeg", "image/png"):
         raise HTTPException(422, detail={"code": "unsupported_format"})
-    data = await file.read()
+    data = await request.body()
     if len(data) > MAX_BYTES:
         raise HTTPException(422, detail={"code": "file_too_large"})
 
@@ -49,7 +50,6 @@ async def scan_label(file: UploadFile, request: Request, db: Database) -> ScanRe
 
     # Ask Claude to read the label.
     image_b64 = base64.standard_b64encode(data).decode()
-    media_type = file.content_type or "image/jpeg"
 
     prompt = (
         "Read the product label in this photo. "
