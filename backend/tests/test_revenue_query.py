@@ -18,6 +18,7 @@ def admin() -> TestClient:
 def customer() -> TestClient:
     from test_checkout import customer as make_customer
 
+    client: TestClient
     client, _ = make_customer()
     return client
 
