@@ -24,6 +24,7 @@ from tori.admin_products import router as admin_products_router
 from tori.after_sale import router as after_sale_router
 from tori.aftercare import router as aftercare_router
 from tori.assistant import router as assistant_router
+from tori.assistant_ai import internal_router as assistant_internal_router
 from tori.assistant_ai import router as assistant_ai_router
 from tori.assistant_budget import drop_past_days, forget_old_turns
 from tori.assistant_budget import router as assistant_budget_router
@@ -186,6 +187,7 @@ app.include_router(staff_operations_router, prefix="/api")
 app.include_router(revenue_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")
 app.include_router(assistant_ai_router, prefix="/api")
+app.include_router(assistant_internal_router)
 app.include_router(assistant_budget_router, prefix="/api")
 app.include_router(assistant_desk_router, prefix="/api")
 app.include_router(assistant_preferences_router, prefix="/api")

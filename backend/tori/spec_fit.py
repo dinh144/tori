@@ -17,6 +17,7 @@ mounts: dict[str, tuple[str, Interface]] = {
     "phone-mount": ("handlebar", "handlebar_clamp"),
     "bottle-cage-mount": ("handlebar", "handlebar_clamp"),
     "front-light": ("lamp", "handlebar_clamp"),
+    "rear-light": ("rear_light", "seatpost_clamp"),
     "bottle-cage": ("bottle", "bottle_cage_mount"),
     "rear-rack": ("rack", "rack_mount"),
     "kickstand": ("kickstand", "kickstand_mount"),

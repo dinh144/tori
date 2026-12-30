@@ -164,6 +164,10 @@ ls -t .tori-deploy/backups | head -n 3
 
 ## 6. Bật từng tính năng
 
+The internal CopilotKit chat transport is off by default. Set `TORI_CHAT_RUNTIME=on` (or `off`) in `.env.prod` and recreate only the API from the active release's Compose file with `up -d --no-deps --no-build --pull never api`. If the runtime fails, FastAPI continues the same answer directly without running it twice. The runtime has no published port, no external network, and no enabled telemetry, channels, or inspector. FastAPI admits at most four simultaneous runtime streams, one per visitor address (IPv6 `/64`).
+
+Các công cụ trong khung chat của cửa hàng có công tắc riêng và mặc định tắt. Khi chủ cửa hàng đồng ý, đặt `TORI_CHAT_SHOP_TOOLS=on` cùng với `TORI_CHAT_RUNTIME=on`, rồi tạo lại API như trên. Khi bật, khách có thể chọn ảnh JPEG/PNG (tối đa 4 MiB và 4096 pixel mỗi chiều) và mở các trang cửa hàng mà không thay đổi dữ liệu, với tùy chọn Hoàn tác. API gửi ảnh JPEG đã xóa siêu dữ liệu và thu nhỏ đến nhà cung cấp AI đã cấu hình; Tori không lưu ảnh hoặc cuộc trò chuyện có ảnh vào lịch sử chat. Hai điểm cuối API dùng chung các giới hạn chat và ngân sách mô hình hiện có. Tắt công tắc công cụ chat để trở về khung chat ban đầu.
+
 Mở `nano .env.prod`, điền dòng cần bật, lưu lại rồi chạy:
 
 ```sh

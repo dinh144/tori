@@ -1,4 +1,5 @@
-import type { Mount } from "./bench-data";
+import type { Preview } from "./bench-data";
+import type { HandlebarPreview } from "./bench-mounts";
 
 export interface BenchScene {
   update(): void;
@@ -8,8 +9,11 @@ export interface BenchScene {
 
 export function openScene(host: HTMLElement, options: {
   manual: boolean;
+  slug: string;
+  signal: AbortSignal;
   startedAt?: number;
-  current(): { mounted: ReadonlySet<Mount>; reduced: boolean; focus?: Mount };
-  anchor(id: Mount, x: number, y: number): void;
+  current(): { lamp: boolean; rear_light: boolean; reduced: boolean; preview?: Preview; handlebar?: HandlebarPreview };
+  lampUnavailable(light: Preview): void;
+  handlebarUnavailable(slug: HandlebarPreview): void;
   lost(): void;
 }): Promise<BenchScene | undefined>;

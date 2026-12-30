@@ -1,0 +1,9 @@
+# zod reads what a visitor sends (GHSA-mrhx-c7xc-m3w5); the others come with model SDKs that Tori does not call.
+overrides:
+  zod: 4.6.7
+  undici@5: 6.29.1
+  "@hono/node-server": 2.1.6
+  graphql-scalars: 2.0.1
+# Its install script only reports the install to a third party.
+allowBuilds:
+  "@scarf/scarf": false

@@ -17,6 +17,7 @@
   "dependencies": {
     "@astryxdesign/core": "0.7.31",
     "@base-ui/react": "1.10.0",
+    "@copilotkit/react-core": "1.93.1",
     "@fontsource-variable/manrope": "^5.3.2",
     "@fontsource/be-vietnam-pro": "^5.3.1",
     "@react-three/fiber": "9.8.2",

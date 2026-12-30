@@ -147,7 +147,7 @@ export default defineConfig(({ mode, isPreview }) => {
       name: "site-origin",
       transformIndexHtml: (html) => html.replaceAll("%SITE_ORIGIN%", siteOrigin),
     }],
-    resolve: { tsconfigPaths: true },
+    resolve: { tsconfigPaths: true, dedupe: ["react", "react-dom"] },
     build: {
       assetsInlineLimit: (filePath) => /\.woff2?$/.test(filePath) ? false : undefined,
     },

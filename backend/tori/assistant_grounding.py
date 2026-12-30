@@ -862,6 +862,16 @@ class Grounding(Rules):
         slugs = [mention.slugs for mention in self._mentions(text)]
         return list(dict.fromkeys(next(iter(one)) for one in slugs if len(one) == 1))
 
+    def sources(self, answer: list[str]) -> list[str]:
+        return list(
+            dict.fromkeys(
+                self.products[slug].name
+                for sentence in answer
+                if self._claims(clear_amounts(in_digits(sentence)))
+                for slug in self.named(sentence)
+            )
+        )
+
     def unbacked(self, sentence: str) -> Kind | None:
         """What the sentence states that no record of this turn backs."""
         if len(sentence) > 1000:  # An answer has at most 80 words.

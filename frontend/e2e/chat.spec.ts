@@ -68,6 +68,18 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
+test("shows the Marlin recall on a chat cart proposal", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { hear } = await chatServer(page);
+  await page.goto("/bikes/giant-escape-disc-2");
+  await open(page).click();
+  await field(page).fill("Thêm Trek Marlin 6 vào giỏ");
+  await field(page).press("Enter");
+  await hear("proposal", { id: "marlin-offer", sku: "TORI-2", slug: "trek-marlin-6-gen-3", name: "Trek Marlin 6 Gen 3", options: {}, unit_vnd: 15000000, quantity: 1, previous_quantity: 0, expires_at: "2027-01-01T10:30:00Z" });
+  await hear("done", done);
+  await expect(panelOf(page).getByText("Thu hồi một số xe Trek Marlin · Kiểm tra số sê-ri WTU với Trek trước khi đi xe")).toBeVisible();
+});
+
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test("an answer runs in like water, motion " + reducedMotion, async ({ page }) => {
     await page.emulateMedia({ reducedMotion });
@@ -184,6 +196,15 @@ test("a comparison lists the parts that buyers compare, once the words are there
   await expect(table.getByRole("rowheader")).toHaveText(["Giá", "Tồn kho", "Khung", "Phanh", "Yên"]);
   await expect(table.getByRole("row", { name: "Phanh" }).getByRole("cell")).toHaveText(["Tektro HD-R280", "Tektro HD-R290"]);
   await expect(table.getByRole("row", { name: "Yên" }).getByRole("cell")).toHaveText(["—", "Bontrager"]);
+  const scrolling = table.getByRole("group", { name: "So sánh sản phẩm" });
+  expect(await scrolling.evaluate((clip) => {
+    const transcript = clip.closest(".chat-log")!.getBoundingClientRect();
+    const frame = clip.getBoundingClientRect();
+    clip.scrollLeft = clip.scrollWidth;
+    const right = clip.querySelector("thead th:last-child")!.getBoundingClientRect().right;
+    clip.scrollLeft = 0;
+    return { insideTranscript: frame.left >= transcript.left && frame.right <= transcript.right, lastColumnReachable: right <= frame.right + 1 };
+  })).toEqual({ insideTranscript: true, lastColumnReachable: true });
   await page.screenshot({ path: info.outputPath("comparison.png") });
   await table.getByRole("link", { name: "Xem bảng so sánh đầy đủ" }).click();
   await expect(page).toHaveURL(/\/compare\?bike=giant-escape-disc-2&bike=trek-fx-2-gen-4$/);
@@ -196,8 +217,8 @@ test("the bird lies on no button of a page that opens", async ({ page }) => {
   await page.goto("/bikes/giant-escape-disc-2");
   await page.getByRole("button", { name: "Thêm vào giỏ" }).click();
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
-  await page.emulateMedia({ reducedMotion: null });
   for (const path of ["/", "/bikes/giant-escape-disc-2", "/gear", "/cart"]) {
+    await page.emulateMedia({ reducedMotion: path.startsWith("/bikes/") ? "reduce" : null });
     await page.goto(path);
     await expect(page.getByRole("heading").first()).toBeVisible();
     await page.waitForLoadState("networkidle");

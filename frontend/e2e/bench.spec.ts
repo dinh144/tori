@@ -105,7 +105,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     test("keeps the headline clear during live accessory reveals", async ({ page }) => {
       const models: string[] = [];
       page.on("request", (request) => {
-        if (/\/bench\/[^/]+\.glb$/.test(request.url())) models.push(request.url());
+        if (/\/(?:bench|models)\/[^/]+\.glb$/.test(request.url())) models.push(request.url());
       });
       let releaseFonts: () => void = () => {};
       const fontsReady = new Promise<void>((resolve) => { releaseFonts = resolve; });
@@ -168,13 +168,16 @@ for (const colorScheme of ["light", "dark"] as const) {
         } as typeof getContext;
       });
       await page.goto("/bench");
-      await expect(page.getByRole("img", { name: "Hình minh họa xe đạp" })).toBeVisible();
+      await expect(page.getByRole("img", { name: "Trek FX 2 Gen 4" })).toBeVisible();
       await expect(page.locator(".bench-canvas canvas")).toHaveCount(0);
       await page.getByRole("button", { name: "Mở 3D" }).click();
       await expect(page.getByText("3D không khả dụng.")).toBeVisible();
+      await page.getByRole("button", { name: "Đèn sau", exact: true }).click();
+      await expect(page.locator("#bench-cue")).toContainText("Chưa có vị trí lắp để xem trên xe này.");
+      await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Baga sau", exact: true }).click();
       await expect(page.getByTestId("bench-verdict")).toContainText("Hợp theo thông số");
-      await expect(page.getByRole("img", { name: "Hình minh họa xe đạp" })).toBeVisible();
+      await expect(page.getByRole("img", { name: "Trek FX 2 Gen 4" })).toBeVisible();
       for (const language of ["vi", "en"]) {
         await page.locator(".site-header select").selectOption(language);
         await expect(page.locator("#bench-heading")).toHaveCSS("opacity", "1");
@@ -256,18 +259,18 @@ test.describe("manual WebGL opening", () => {
   }
 });
 
-test("a bench model that never arrives ends in a message beside the drawing", async ({ page }) => {
+test("a bench model that never arrives ends in a message beside the selected photo", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.install();
-  await page.route("**/bench/city.glb", () => {});
-  const asked = page.waitForRequest("**/bench/city.glb");
+  await page.route("**/models/trek-fx-2-gen-4.glb", () => {});
+  const asked = page.waitForRequest("**/models/trek-fx-2-gen-4.glb");
   await page.goto("/bench");
   await page.getByRole("button", { name: "Mở 3D" }).click();
   await asked;
   await expect(page.getByText("Đang mở 3D…")).toBeVisible();
   await page.clock.fastForward(31_000);
   await expect(page.getByText("3D không khả dụng.")).toBeVisible();
-  await expect(page.getByRole("img", { name: "Hình minh họa xe đạp" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Trek FX 2 Gen 4" })).toBeVisible();
 });
 
 test("the bench gives its 3D memory back when the visitor leaves", async ({ page }) => {
@@ -408,24 +411,177 @@ test("keeps the light opening headline at 3:1 in rendered frames", async ({ page
   }
 });
 
-for (const vi of [true, false]) test(`shows the photo of the chosen bike instead of the drawing in ${vi ? "vi" : "en"}`, async ({ page }) => {
-  await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), vi ? "vi" : "en");
-  await page.emulateMedia({ reducedMotion: "reduce" });
+for (const vi of [true, false]) test(`shows the chosen photo and no model in Data Saver (${vi ? "vi" : "en"})`, async ({ page }) => {
+  await page.addInitScript((locale) => {
+    localStorage.setItem("tori-locale", locale);
+    Object.defineProperty(navigator, "connection", { value: { saveData: true } });
+  }, vi ? "vi" : "en");
+  const models: string[] = [];
+  page.on("request", (request) => { if (request.url().endsWith(".glb")) models.push(request.url()); });
   await page.goto("/bench");
-  const drawing = page.getByRole("img", { name: vi ? "Hình minh họa xe đạp" : "Bicycle illustration" });
   const bikes = page.getByLabel(vi ? "Xe của bạn" : "Your bike");
-  await expect(drawing).toBeVisible();
-  for (const [slug, name] of [["giant-escape-disc-2", /^Giant Escape Disc 2/], ["brompton-g-line-8-speed", /^Brompton G Line/]] as const) {
+  for (const [slug, name] of [["trek-fx-2-gen-4", /^Trek FX 2 Gen 4/], ["brompton-g-line-8-speed", /^Brompton G Line/], ["canyon-strive-on-cfr", /^Canyon Strive:ON CFR/]] as const) {
     await bikes.selectOption(slug);
     const photo = page.locator(".bench-stage").getByRole("img", { name });
-    await expect(photo).toBeInViewport({ ratio: .99 });
-    await expect(drawing).toHaveCount(0);
-    await expect(page.locator(".bench-point")).toHaveCount(0);
-    await expect(page.getByText(vi ? "Hình minh họa, không phải xe đã chọn" : "Illustration, not the chosen bike")).toHaveCount(0);
+    await expect(photo).toBeVisible();
     await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
-    await page.screenshot({ path: test.info().outputPath(`${slug}.png`) });
+    await expect(page.locator(".bench-stage button")).toHaveCount(0);
   }
-  await bikes.selectOption("trek-fx-2-gen-4");
-  await expect(drawing).toBeVisible();
-  await expect(page.locator(".bench-point button").first()).toBeVisible();
+  await expect(page.getByText(vi ? "Xe này chưa có mô hình 3D." : "This bike has no 3D model yet.")).toBeVisible();
+  expect(models).toEqual([]);
+});
+
+test("swaps five selected bike models and releases their WebGL contexts", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "exercise consecutive swaps on the phone profile");
+  await page.addInitScript(() => {
+    const contexts: WebGL2RenderingContext[] = Object.assign(window, { contexts: [] }).contexts;
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+      const context = Reflect.apply(getContext, this, [type, ...args]);
+      if (type === "webgl2" && context) contexts.push(context);
+      return context;
+    } as typeof getContext;
+  });
+  const requested: string[] = [];
+  page.on("request", (request) => { if (request.url().endsWith(".glb")) requested.push(new URL(request.url()).pathname); });
+  await page.goto("/bench");
+  await page.getByRole("button", { name: "Mở 3D" }).click();
+  const bikes = page.getByLabel("Xe của bạn");
+  const stage = page.locator(".bench-stage");
+  const sequence = ["trek-fx-2-gen-4", "trek-domane-al-2-gen-4", "brompton-g-line-8-speed", "giant-escape-disc-2", "canyon-neuron-5", "specialized-sirrus-x-2-0"];
+  for (const slug of sequence) {
+    if (slug !== sequence[0]) await bikes.selectOption(slug);
+    await expect(stage).toHaveAttribute("data-mode", "live");
+    await expect(stage.locator("canvas")).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, "contexts").filter((context: WebGL2RenderingContext) => !context.isContextLost()).length)).toBe(1);
+  }
+  expect(requested).toEqual(sequence.map((slug) => `/models/${slug}.glb`));
+  await bikes.selectOption("canyon-strive-on-cfr");
+  await expect(stage.getByRole("img", { name: /^Canyon Strive:ON CFR/ })).toBeVisible();
+  await expect(stage.locator("canvas, button")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, "contexts").every((context: WebGL2RenderingContext) => context.isContextLost()))).toBe(true);
+  expect(requested).toHaveLength(sequence.length);
+});
+
+test("previews both shop lights without purchasing either", async ({ page }) => {
+  const models: string[] = [];
+  page.on("request", (request) => { if (request.url().endsWith(".glb")) models.push(new URL(request.url()).pathname); });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bench");
+  await expect(page.getByTestId("bench-verdict")).toBeVisible();
+  const total = await page.getByTestId("bench-total").innerText();
+  const panel = page.locator(".bench-panel");
+  const top = (await panel.boundingBox())!.y;
+  const rear = page.getByRole("button", { name: "Đèn sau", exact: true });
+  const light = page.getByRole("button", { name: "Đèn trước", exact: true });
+  const cue = page.locator("#bench-cue");
+  const back = page.getByRole("button", { name: "Toàn xe", exact: true });
+  await rear.press("Space");
+  await expect(back).toBeFocused();
+  await expect(back).toHaveAccessibleDescription(/Recon TL 100.*Chưa rõ.*cọc yên/);
+  await expect(page.locator('.bench-canvas[data-detail="true"] canvas')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(rear).toBeFocused();
+  await light.press("Enter");
+  await expect(page.locator('.bench-canvas[data-detail="true"] canvas')).toBeVisible();
+  await expect(back).toBeFocused();
+  await expect(cue).toContainText(/Recon HL 900.*ghi đông/);
+  await expect.poll(() => models).toEqual(["/models/trek-fx-2-gen-4.glb", "/models/giant-recon-tl-100.glb", "/models/giant-recon-hl-900.glb"]);
+  await expect(page.getByTestId("bench-total")).toHaveText(total);
+  await expect(page.locator(".bench-items [aria-pressed=true]")).toHaveCount(0);
+  expect((await panel.boundingBox())!.y).toBe(top);
+  await page.keyboard.press("Escape");
+  await expect(light).toBeFocused();
+  await expect(light).toHaveAttribute("aria-pressed", "true");
+  await expect(cue).toBeEmpty();
+  await expect(page.locator(".bench-canvas")).toHaveAttribute("data-detail", "false");
+  await expect(page.locator(".bench-light-glow:not([hidden])")).toHaveCount(2);
+  await page.setViewportSize({ width: 768, height: 900 });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    for (const language of ["vi", "en"]) {
+      await page.locator(".site-header select").selectOption(language);
+      for (const mount of ["rear_light", "lamp"]) {
+        const trigger = page.locator(`.bench-point[data-mount="${mount}"] button`).first();
+        await trigger.click();
+        await expect(trigger).toHaveAttribute("aria-expanded", "true");
+        await expect(cue).toContainText(mount === "rear_light" ? /seatpost|cọc yên/ : /handlebar|ghi đông/);
+        const boxes = await page.locator(".bench-stage button:visible, #bench-cue").evaluateAll((nodes) =>
+          nodes.map((node) => node.getBoundingClientRect().toJSON()));
+        for (const [index, a] of boxes.entries()) {
+          expect(a.right).toBeLessThanOrEqual(768);
+          for (const b of boxes.slice(index + 1)) {
+            expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top).toBeTruthy();
+          }
+        }
+        await trigger.click();
+        await expect(trigger).toHaveAttribute("aria-pressed", "true");
+      }
+    }
+  }
+  const trigger = page.getByRole("button", { name: "Front light", exact: true });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await trigger.click();
+  const canvas = page.locator(".bench-canvas");
+  await expect(canvas).toHaveAttribute("data-detail", "true");
+  await page.locator(".bench-remove").press("Enter");
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-pressed", "false");
+  expect(await page.evaluate(() => getComputedStyle(document.activeElement!).visibility)).toBe("visible");
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => getComputedStyle(document.activeElement!).visibility)).toBe("visible");
+  await expect(canvas).toHaveAttribute("data-detail", "false");
+  await expect(page.locator(".bench-light-glow:not([hidden])")).toHaveCount(1);
+  await expect(page.locator(".bench-items [aria-pressed=true]")).toHaveCount(0);
+  expect(models).toHaveLength(3);
+});
+
+test("keeps the flight clear of the headline and loads only the verified Escape handlebar previews", async ({ page, isMobile }) => {
+  await page.goto("/bench?bike=giant-escape-disc-2");
+  const canvas = page.locator(".bench-canvas");
+  const controls = page.locator(".bench-controls");
+  await expect(controls.locator(".bench-point > button")).toHaveCount(8);
+  if (isMobile) {
+    const bounds = (await canvas.boundingBox())!;
+    for (const chip of await controls.locator("button").all()) {
+      const box = (await chip.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+  }
+  await page.getByRole("button", { name: "Mở 3D" }).click();
+  await expect(canvas.locator("canvas")).toBeVisible({ timeout: 12_000 });
+  const models: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith(".glb")) models.push(path);
+  });
+  const verdict = page.getByTestId("bench-verdict");
+  await page.getByRole("button", { name: /^Bontrager Handlebar Water Bottle Cage Clamp/ }).click();
+  await expect(verdict).toContainText("Hợp theo thông số");
+  await expect.poll(() => models).toEqual(["/models/bontrager-handlebar-water-bottle-cage-clamp.glb"]);
+  const total = await page.getByTestId("bench-total").innerText();
+  const topeak = page.getByRole("button", { name: /^Topeak CAGEMOUNT/ });
+  await topeak.click();
+  await expect(topeak).not.toHaveAttribute("aria-pressed");
+  await expect(topeak).toContainText("Chưa có giá");
+  await expect(page.getByTestId("bench-total")).toHaveText(total);
+  await expect.poll(() => models).toEqual(["/models/bontrager-handlebar-water-bottle-cage-clamp.glb", "/models/topeak-cagemount.glb"]);
+  await page.getByRole("button", { name: "Đèn trước", exact: true }).click();
+  await expect(canvas).toHaveAttribute("data-detail", "true");
+  await expect(canvas).toHaveCSS("mask-image", "linear-gradient(rgba(0, 0, 0, 0), rgb(0, 0, 0) 10%, rgb(0, 0, 0) 87%, rgba(0, 0, 0, 0))");
+  await expect(page.locator("#bench-heading")).toHaveCSS("opacity", "0");
+  const camera = (await canvas.boundingBox())!;
+  expect((await page.locator("#bench-cue").boundingBox())!.y).toBeGreaterThanOrEqual(camera.y + camera.height);
+  await page.keyboard.press("Escape");
+  await expect(canvas).toHaveAttribute("data-detail", "false");
+  await expect(canvas).toHaveCSS("mask-image", "none");
+  await expect(page.locator("#bench-heading")).toHaveCSS("opacity", "1");
+  await page.getByLabel("Xe của bạn").selectOption("trek-fx-2-gen-4");
+  await expect(canvas.locator("canvas")).toBeVisible();
+  await topeak.click();
+  await expect(verdict).toContainText("Chưa rõ");
+  expect(models.filter((path) => path.endsWith("topeak-cagemount.glb"))).toHaveLength(1);
 });

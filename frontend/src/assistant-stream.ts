@@ -12,10 +12,11 @@ export type AssistantEvent =
   | { name: "text"; data: string }
   | { name: "cards"; data: { items: AssistantCard[]; comparison: boolean } }
   | { name: "proposal"; data: AssistantProposal }
+  | { name: "action"; data: unknown }
   | { name: "notice"; data: { code: string; reason?: string } }
   | { name: "done"; data: { mode: "model" | "fallback" | "handover"; product_ids: string[]; sources: string[]; turn_id: string } };
 
-const eventNames = new Set(["status", "text", "cards", "proposal", "notice", "done"]);
+const eventNames = new Set(["status", "text", "cards", "proposal", "action", "notice", "done"]);
 
 export async function readAssistant(response: Response, show: (event: AssistantEvent) => void) {
   if (!response.ok) {

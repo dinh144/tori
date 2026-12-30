@@ -29,10 +29,11 @@
 .chat-goods a { font-weight: 600; }
 .chat-goods p { display: flex; flex-wrap: wrap; gap: .1rem .75rem; font-variant-numeric: tabular-nums; }
 
-.chat-comparison { overflow-x: auto; }
+.chat-comparison { width: 100%; min-width: 0; }
+.chat-comparison-scroll { overflow-x: auto; }
 .chat-comparison table { border-collapse: collapse; font-size: .9rem; text-align: left; }
 .chat-comparison caption { padding-bottom: .35rem; font-weight: 700; text-align: left; }
-.chat-comparison :is(th, td) { min-width: 7.5rem; padding: .45rem .75rem .45rem 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+.chat-comparison :is(th, td) { min-width: 6.25rem; padding: .45rem .75rem .45rem 0; vertical-align: top; border-bottom: 1px solid var(--line); }
 .chat-comparison td span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .chat-comparison .link { display: inline-block; margin-top: .75rem; }
 .chat-comparison tbody th { min-width: 5.5rem; font-weight: 500; color: var(--muted); }

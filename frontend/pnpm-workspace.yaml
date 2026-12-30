@@ -2,3 +2,4 @@
 allowBuilds:
   '@astryxdesign/cli': false
   '@astryxdesign/core': false
+  '@scarf/scarf': false

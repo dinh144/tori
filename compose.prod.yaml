@@ -86,12 +86,14 @@ services:
       FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       TORI_CHAT_PER_MINUTE: ${TORI_CHAT_PER_MINUTE:-12}
+      TORI_CHAT_RUNTIME: ${TORI_CHAT_RUNTIME:-off}
+      TORI_CHAT_SHOP_TOOLS: ${TORI_CHAT_SHOP_TOOLS:-off}
       TORI_CHAT_PER_DAY: ${TORI_CHAT_PER_DAY:-200}
       TORI_ORDERS_PER_HALF_HOUR: ${TORI_ORDERS_PER_HALF_HOUR:-10}
       TORI_ASSESSMENTS_PER_DAY: ${TORI_ASSESSMENTS_PER_DAY:-6}
     volumes:
       - product_photos:/var/lib/tori/product-photos
-    networks: [default, database]
+    networks: [default, database, chat]
     depends_on:
       postgres:
         condition: service_healthy
@@ -101,6 +103,13 @@ services:
       timeout: 10s
       start_period: 60s
       start_interval: 2s
+
+  copilot:
+    <<: *runtime
+    image: ${COMPOSE_PROJECT_NAME:-tori-prod}-copilot:${TORI_RELEASE:-local}
+    build: ./copilot-runtime
+    mem_limit: 256m
+    networks: [chat]
 
   mail-worker:
     <<: *worker
@@ -159,6 +168,8 @@ services:
       - product_photos:/photos
 
 networks:
+  chat:
+    internal: true
   database:
     internal: true
 

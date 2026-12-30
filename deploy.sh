@@ -38,6 +38,10 @@ start() {
 start_workers() {
     compose "$1" up -d --no-deps --no-build --pull never --force-recreate mail-worker payment-worker ||
         echo 'Could not start the workers; check their logs.' >&2
+    if compose "$1" config --services | grep -qx copilot; then
+        compose "$1" up -d --no-deps --no-build --pull never copilot ||
+            echo 'Could not start the chat runtime; the shop uses its own chat.' >&2
+    fi
 }
 
 # Keep only the active and the previous release.
@@ -47,7 +51,8 @@ prune() {
         case ${path##*/} in "$target" | "$previous") ;; *) rm -rf -- "$path" ;; esac
     done
     docker image ls --format '{{.Repository}}:{{.Tag}}' \
-        --filter "reference=$COMPOSE_PROJECT_NAME-api" --filter "reference=$COMPOSE_PROJECT_NAME-web" |
+        --filter "reference=$COMPOSE_PROJECT_NAME-api" --filter "reference=$COMPOSE_PROJECT_NAME-web" \
+        --filter "reference=$COMPOSE_PROJECT_NAME-copilot" |
         while read -r image; do
             case ${image##*:} in "$target" | "$previous") ;; *) docker image rm "$image" ;; esac
         done
@@ -153,6 +158,7 @@ else
         staging=
     fi
     compose "$target" build api web
+    compose "$target" build copilot || echo 'Could not build the chat runtime; the shop uses its own chat.' >&2
     if [[ $target != "$current" ]]; then
         compose "${current:-$target}" up -d --no-recreate --wait --wait-timeout 90 postgres
         ./backup.sh

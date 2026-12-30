@@ -30,6 +30,9 @@ def test_bench_places_catalogue_items_on_a_catalogue_bike(
     response = client.get("/api/bench/trek-fx-2-gen-4")
     assert response.status_code == 200
     items = {item["slug"]: item for item in response.json()}
+    rear_light = items["giant-recon-tl-100"]
+    assert (rear_light["place"], rear_light["visible"]) == ("rear_light", True)
+    assert rear_light["price_vnd"] and rear_light["fit"]["result"] == "unknown"
     rack = items["jett-alloy-rear-rack"]
     assert (rack["place"], rack["visible"]) == ("rack", True)
     assert rack["fit"]["result"] == "fits_by_specification"

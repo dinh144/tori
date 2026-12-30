@@ -16,16 +16,18 @@ export interface BenchItem {
   fit: { result: FitResult; reason: string; host_spec: string | null; attachment_spec: string | null };
 }
 
-/** Mount points drawn on the bike, in the order of the 3D anchors in bench-scene.js. */
+/** Controls for the illustrated bike. */
 export const points = [
   { mount: "handlebar", vi: "Ghi đông", en: "Handlebar" },
-  { mount: "lamp", vi: "Đầu xe", en: "Front end" },
+  { mount: "lamp", vi: "Đèn trước", en: "Front light" },
+  { mount: "rear_light", vi: "Đèn sau", en: "Rear light" },
   { mount: "bottle", vi: "Khung xe", en: "Frame" },
   { mount: "rack", vi: "Baga sau", en: "Rear rack" },
   { mount: "kickstand", vi: "Chân chống", en: "Kickstand" },
   { mount: "child_seat", vi: "Ghế trẻ em", en: "Child seat" },
   { mount: "fender", vi: "Chắn bùn", en: "Mudguards" },
 ] as const;
+export type Preview = "lamp" | "rear_light";
 export type Mount = (typeof points)[number]["mount"];
 
 export const zones: Record<string, Localized> = {

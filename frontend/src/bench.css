@@ -12,12 +12,13 @@ main:has(.ride-bench) { max-width: none; padding-inline: 0; }
   background: radial-gradient(ellipse at 52% 44%, var(--stage), var(--surface) 78%);
 }
 .bench-inner {
+  --bench-height: clamp(29rem, 42vw, 38rem);
   position: relative;
   width: min(100%, 90rem);
-  height: clamp(29rem, 42vw, 38rem);
   margin-inline: auto;
   isolation: isolate;
 }
+.bench-view { position: relative; height: var(--bench-height); }
 .bench-stage::before {
   position: absolute;
   inset: 0;
@@ -59,6 +60,10 @@ main:has(.ride-bench) { max-width: none; padding-inline: 0; }
   word-spacing: .06em;
 }
 .bench-intro h1[data-ready="false"] { opacity: 0; }
+.bench-inner:is([data-flying="true"], :has(.bench-canvas[data-detail="true"])) .bench-intro h1 { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .bench-intro h1[data-ready="true"] { transition: opacity .14s ease; }
+}
 .bench-stage[data-intro="true"] .bench-intro {
   color: var(--bench-lit);
   animation: bench-type 2.3s cubic-bezier(.45, 0, .31, 1) both;
@@ -92,74 +97,70 @@ main:has(.ride-bench) { max-width: none; padding-inline: 0; }
 .bench-still { pointer-events: none; }
 .bench-still img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .bench-stage[data-mode="live"] .bench-canvas { visibility: visible; opacity: var(--bench-dissolve, 1); }
+.bench-canvas[data-detail="true"] { mask-image: linear-gradient(transparent, black 10%, black 87%, transparent); }
 .bench-stage[data-mode="live"] .bench-still { opacity: 0; transition: opacity .27s ease-out; }
 .bench-stage[data-mode="live"] .bench-still-part { visibility: hidden; }
-.bench-plane:has(.bench-canvas[data-opening="true"]) .bench-point { visibility: hidden; }
+.bench-inner:has(.bench-canvas[data-opening="true"]) .bench-point { visibility: hidden; }
+.bench-controls {
+  position: absolute;
+  z-index: 3;
+  inset: calc(var(--bench-height) * .22) 0 auto;
+  height: calc(var(--bench-height) * .75);
+  container-type: size;
+  pointer-events: none;
+}
+@media (min-width: 701px) {
+  .bench-inner:has(.bench-point) { padding-bottom: 4.75rem; }
+}
 /* The photo stands with its wheels where the drawing has them. */
-.bench-own {
-  position: absolute; left: 49.5%; bottom: 7cqh;
+.bench-still.bench-own {
+  inset: auto auto 7cqh 49.5%;
   width: calc(min(81cqh, var(--axles, 25.6cqw)) * var(--span));
+  height: auto;
   translate: calc(var(--middle) * -100%) calc((1 - var(--ground)) * 100%);
   pointer-events: none;
 }
-.bench-own img { display: block; width: 100%; height: auto; }
+.bench-own img { height: auto; }
 .bench-shadow {
   position: absolute;
   inset: 78% 22% 1%;
   background: radial-gradient(ellipse at center, var(--bench-shadow), transparent 67%);
   transform: skewX(-15deg);
-}
-.bench-point {
-  --dy: max(var(--label-offset), calc(var(--label-floor, 0px) - var(--y)));
+}.bench-point {
   position: absolute;
-  left: var(--x);
-  top: var(--y);
-  width: 0;
-  height: 0;
+  inset: 0;
+  pointer-events: none;
 }
-.bench-point[data-mount="handlebar"] { --x: var(--handlebar-x); --y: var(--handlebar-y); --dx: 1.65rem; --label-offset: -.5rem; }
-.bench-point[data-mount="lamp"] { --x: var(--lamp-x); --y: var(--lamp-y); --dx: 2.25rem; --label-offset: 1.45rem; }
-.bench-point[data-mount="bottle"] { --x: var(--bottle-x); --y: var(--bottle-y); --dx: -1.65rem; --label-offset: .1rem; }
-.bench-point[data-mount="rack"] { --x: var(--rack-x); --y: var(--rack-y); --dx: -1.65rem; --label-offset: .1rem; }
-.bench-point[data-mount="kickstand"] { --x: var(--kickstand-x); --y: var(--kickstand-y); --dx: -1.65rem; --label-offset: .6rem; }
-.bench-point[data-mount="child_seat"] { --x: var(--child_seat-x); --y: var(--child_seat-y); --dx: -1.65rem; --label-offset: -.5rem; }
-.bench-point[data-mount="fender"] { --x: var(--fender-x); --y: var(--fender-y); --dx: 1.65rem; --label-offset: .1rem; }
+.bench-point[data-mount="handlebar"] { --x: var(--handlebar-x); --y: var(--handlebar-y); --row: 0; }
+.bench-point[data-mount="lamp"] { --x: var(--lamp-x); --y: var(--lamp-y); --row: 1; }
+.bench-point[data-mount="rear_light"] { --row: 2; }
+.bench-point[data-mount="fender"] { --x: var(--fender-x); --y: var(--fender-y); --row: 3; }
+.bench-point[data-mount="child_seat"] { --x: var(--child_seat-x); --y: var(--child_seat-y); --row: 0; }
+.bench-point[data-mount="rack"] { --x: var(--rack-x); --y: var(--rack-y); --row: 1; }
+.bench-point[data-mount="bottle"] { --x: var(--bottle-x); --y: var(--bottle-y); --row: 2; }
+.bench-point[data-mount="kickstand"] { --x: var(--kickstand-x); --y: var(--kickstand-y); --row: 3; }
 .bench-point button {
   position: absolute;
-  left: var(--dx);
-  top: var(--dy);
-  transform: translateY(-50%);
+  pointer-events: auto;
+  left: calc(50% + min(74cqh, 33cqw));
+  top: calc(max(19cqh, var(--label-floor)) + var(--row) * 3.2rem);
   display: flex;
   gap: .42rem;
   white-space: nowrap;
   font-size: .72rem;
   line-height: 1.1;
-  min-height: 2.3rem;
+  min-height: 2.75rem;
   padding: .38rem .65rem;
 }
-.bench-point:is([data-mount="bottle"], [data-mount="rack"], [data-mount="kickstand"], [data-mount="child_seat"]) button { transform: translate(-100%, -50%); }
-.bench-leader::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: hypot(var(--dx), var(--dy));
-  border-top: 1px solid var(--muted);
-  transform: rotate(atan2(var(--dy), var(--dx)));
-  transform-origin: left center;
+.bench-point:is([data-mount="bottle"], [data-mount="rack"], [data-mount="kickstand"], [data-mount="child_seat"]) button {
+  left: calc(50% - min(74cqh, 33cqw));
+  transform: translateX(-100%);
 }
 .bench-point button[data-current="true"]:not([aria-pressed="true"]) { border-color: var(--inverse); }
-.bench-leader {
-  position: absolute;
-  width: .42rem;
-  height: .42rem;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: var(--inverse);
-  outline: 2px solid var(--panel);
-}
 .bench-still-part {
   position: absolute;
+  left: var(--x);
+  top: var(--y);
   width: clamp(1rem, 3vw, 2.6rem);
   height: auto;
   transform: translate(-50%, -50%);
@@ -182,6 +183,7 @@ main:has(.ride-bench) { max-width: none; padding-inline: 0; }
   background: var(--panel);
 }
 .bench-stage-note button { pointer-events: auto; font-size: .8rem; }
+.bench-stage-note > div { margin-inline-start: auto; }
 .bench-panel { padding-block: 1rem .5rem; }
 .bench-panel h2 { margin: 0 0 .55rem; font-size: 1.16rem; }
 .bench-bike { display: flex; align-items: center; gap: .75rem; margin-bottom: 1rem; }
@@ -258,22 +260,39 @@ main:has(.ride-bench) { max-width: none; padding-inline: 0; }
   .bench-stage[data-mode="live"] .bench-still { transition: none; }
   .bench-stage::after, .bench-stage .bench-intro, .bench-stage[data-intro="true"] .bench-still { animation: none; }
 }
+@media (min-width: 701px) and (max-width: 950px) {
+  .bench-stage-note { bottom: .2rem; }
+}
 @media (max-width: 700px) {
-  .bench-inner { height: 22rem; }
+  .bench-inner { --bench-height: clamp(20rem, 76vw, 27rem); }
   .bench-intro { inset-block-start: 1.4rem; }
   .bench-intro h1 { font-size: clamp(2.5rem, 10vw, 4.3rem); }
-  .bench-plane { inset: 25% 0 8%; --handlebar-x: 61.06%; --lamp-x: 65.77%; --bottle-x: 55.43%;
+  .bench-plane { inset: 32% 0 11%; --handlebar-x: 61.06%; --lamp-x: 65.77%; --bottle-x: 55.43%;
     --rack-x: 21.73%; --kickstand-x: 34.08%; --child_seat-x: 20.91%; --fender-x: 74.7%; }
-  .bench-point[data-mount="handlebar"] { --dx: .9rem; --label-offset: 0rem; }
-  .bench-point[data-mount="lamp"] { --dx: 1.15rem; --label-offset: 2.75rem; }
-  .bench-point[data-mount="bottle"] { --dx: -.9rem; --label-offset: 1.05rem; }
-  .bench-point:is([data-mount="rack"], [data-mount="child_seat"]) { --dx: .9rem; }
-  .bench-point:is([data-mount="rack"], [data-mount="child_seat"]) button { transform: translateY(-50%); }
-  .bench-point[data-mount="kickstand"] { --dx: -.9rem; }
-  .bench-point[data-mount="fender"] { --dx: .9rem; --label-offset: 3rem; }
-  .bench-point button { min-height: 2.75rem; padding-inline: .45rem; font-size: .64rem; }
-  .bench-shadow { inset: 65% 7% 10%; }
-  .bench-own { --axles: 49.3cqw; }
+  .bench-controls {
+    position: relative;
+    inset: auto;
+    container-type: normal;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .35rem;
+    height: auto;
+    min-height: 7rem;
+    padding: .35rem .5rem .65rem;
+  }
+  .bench-controls .bench-point { position: static; }
+  .bench-controls .bench-point button {
+    position: static;
+    transform: none;
+    width: 100%;
+    white-space: normal;
+    justify-content: center;
+    align-items: center;
+    padding-inline: .25rem;
+  }
+  .bench-stage-note { bottom: .25rem; }
+  .bench-shadow { inset: 61% 24% 21%; }
+  .bench-own { --axles: 62cqw; }
   .bench-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bench-items button { font-size: .72rem; min-height: 3rem; }
   .bench-items button img { width: 1.6rem; }
@@ -281,4 +300,48 @@ main:has(.ride-bench) { max-width: none; padding-inline: 0; }
   .bench-purchase { justify-content: space-between; }
   .bench-goods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bench-workshop { grid-template-columns: 1fr; }
+}
+
+.bench-controls:not(:has(.bench-point)) { display: none; }
+.bench-inner:is([data-preview], :has([data-detail="true"])) .bench-controls {
+  container-type: normal;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  padding: .35rem 1rem .65rem;
+}
+@media (min-width: 701px) {
+  .bench-inner:is([data-preview], :has([data-detail="true"])) .bench-controls {
+    inset: var(--bench-height) 0 0;
+    height: auto;
+  }
+}
+@media (max-width: 700px) {
+  .bench-inner:is([data-preview], :has([data-detail="true"])) .bench-controls { align-content: center; }
+}
+.bench-inner:is([data-preview], :has([data-detail="true"])) {
+  .bench-point:not(:has([aria-expanded="true"], :focus)) { display: none; }
+  .bench-point { position: static; display: flex; gap: .35rem; }
+  .bench-point button { position: static; transform: none; width: auto; }
+}
+#bench-cue:empty { display: none; }
+#bench-cue:not(:empty) {
+  padding: .35rem;
+  text-align: center;
+  font-size: clamp(.75rem, 1.25vw, 1rem);
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+.bench-light-glow {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, #fff9, #ffec8a55 28%, transparent 70%);
+  pointer-events: none;
+}
+.bench-light-glow[data-light="rear_light"] {
+  background: radial-gradient(circle, #ff9d9dee, #ff384f75 28%, transparent 70%);
 }

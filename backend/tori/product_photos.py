@@ -118,6 +118,14 @@ def reencode(content: bytes, output: Path, copies: tuple[int, ...] = ()) -> None
 
     A copy is a WebP of that width beside it.
     """
+    _reencode(content, str(output), copies)
+
+
+def reencode_chat_photo(content: bytes) -> bytes:
+    return _reencode(content, "-", ())
+
+
+def _reencode(content: bytes, output: str, copies: tuple[int, ...]) -> bytes:
     if content.startswith(b"\x89PNG\r\n\x1a\n"):
         coder = "png"
     elif content.startswith(b"\xff\xd8\xff"):
@@ -127,48 +135,52 @@ def reencode(content: bytes, output: Path, copies: tuple[int, ...] = ()) -> None
     command = shutil.which("magick") or shutil.which("convert")
     if command is None:
         raise HTTPException(503, "Product photo decoder unavailable")
+    path = Path(output)
     smaller = [
         argument
         for width in copies
         for argument in (
             *("-resize", f"{width}x>"),
-            *("-write", f"webp:{output.with_name(f'{output.stem}-{width}.webp')}"),
+            *("-write", f"webp:{path.with_name(f'{path.stem}-{width}.webp')}"),
         )
     ]
     # Never queue: a waiting request keeps its database connection.
     if not decoder.acquire(blocking=False):
         raise HTTPException(503, "Another photo is being processed")
     try:
-        subprocess.run(
-            [
-                command,
-                # A 4096 x 4096 input needs 640 MiB on ImageMagick 7 HDRI.
-                *("-limit", "memory", "640MiB"),
-                *("-limit", "map", "0"),
-                *("-limit", "disk", "0"),
-                *("-limit", "width", "4096"),
-                *("-limit", "height", "4096"),
-                *("-limit", "thread", "1"),
-                "-regard-warnings",
-                f"{coder}:-[0]",
-                *("-resize", "2048x2048>"),
-                "-auto-orient",
-                "-strip",
-                *("-colorspace", "sRGB"),
-                *("-background", "white"),
-                *("-alpha", "remove"),
-                *("-alpha", "off"),
-                *("-quality", "85"),
-                *("-write", f"jpeg:{output}"),
-                *("-quality", "75"),
-                *smaller,
-                "null:",
-            ],
-            input=content,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=True,
-            timeout=20,
+        return (
+            subprocess.run(
+                [
+                    command,
+                    # A 4096 x 4096 input needs 640 MiB on ImageMagick 7 HDRI.
+                    *("-limit", "memory", "640MiB"),
+                    *("-limit", "map", "0"),
+                    *("-limit", "disk", "0"),
+                    *("-limit", "width", "4096"),
+                    *("-limit", "height", "4096"),
+                    *("-limit", "thread", "1"),
+                    "-regard-warnings",
+                    f"{coder}:-[0]",
+                    *("-resize", "1024x1024>" if output == "-" else "2048x2048>"),
+                    "-auto-orient",
+                    "-strip",
+                    *("-colorspace", "sRGB"),
+                    *("-background", "white"),
+                    *("-alpha", "remove"),
+                    *("-alpha", "off"),
+                    *("-quality", "85"),
+                    *("-write", f"jpeg:{output}"),
+                    *("-quality", "75"),
+                    *smaller,
+                    "null:",
+                ],
+                input=content,
+                stdout=subprocess.PIPE if output == "-" else subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=5 if output == "-" else 20,
+            ).stdout
+            or b""
         )
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         raise HTTPException(422, "Invalid or oversized image") from error

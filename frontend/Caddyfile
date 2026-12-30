@@ -66,6 +66,36 @@
 		}
 		reverse_proxy api:8000
 	}
+	@chat_private path /internal/chat/* /api/copilotkit /api/copilotkit/*
+	handle @chat_private {
+		respond 404
+	}
+	@chat path /api/chat/stream /api/chat/stream/
+	@chat_photo path /api/chat/photo /api/chat/photo/
+	handle @chat_photo {
+		request_body {
+			max_size 4202496
+		}
+		reverse_proxy api:8000 {
+			stream_timeout 35s
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 8s
+			}
+		}
+	}
+	handle @chat {
+		request_body {
+			max_size 32768
+		}
+		reverse_proxy api:8000 {
+			stream_timeout 35s
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 8s
+			}
+		}
+	}
 	@api path /api /api/*
 	handle @api {
 		request_body {
