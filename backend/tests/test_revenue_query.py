@@ -14,22 +14,14 @@ def admin() -> TestClient:
     return client
 
 
-@pytest.fixture
-def customer() -> TestClient:
-    from test_checkout import customer as make_customer
-
-    client: TestClient
-    client, _ = make_customer()
-    return client
-
-
-def test_only_admins_can_ask(customer: TestClient) -> None:
-    response = customer.post(
-        "/api/admin/revenue/ask",
-        headers=headers,
-        json={"question": "tuần này bán được bao nhiêu"},
-    )
-    assert response.status_code == 403
+def test_guests_cannot_ask() -> None:
+    with TestClient(app, base_url=origin) as guest:
+        response = guest.post(
+            "/api/admin/revenue/ask",
+            headers=headers,
+            json={"question": "tuần này bán được bao nhiêu"},
+        )
+        assert response.status_code == 403
 
 
 def test_question_too_long(admin: TestClient) -> None:
