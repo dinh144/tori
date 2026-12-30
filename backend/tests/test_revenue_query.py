@@ -1,6 +1,5 @@
 """Tests for the natural-language revenue query endpoint."""
 
-
 import pytest
 from fastapi.testclient import TestClient
 from test_checkout import headers, origin, staff_login
