@@ -51,6 +51,7 @@ const Shipping = lazyPage(async () => (await import("./policies")).Shipping);
 const Returns = lazyPage(async () => (await import("./policies")).Returns);
 const Faq = lazyPage(async () => (await import("./faq")).Faq);
 const Assistant = lazyPage(async () => (await import("./assistant")).Assistant);
+const ScanLabel = lazyPage(async () => (await import("./scan-label")).ScanLabel);
 const Support = lazyPage(async () => (await import("./support")).Support);
 const Workshop = lazyPage(async () => (await import("./workshop-page")).Workshop);
 const WorkshopBooking = lazyPage(async () => (await import("./workshop")).WorkshopBooking);
@@ -263,6 +264,7 @@ function App() {
           <Route path="/privacy" element={<Privacy locale={locale} />} />
           <Route path="/faq" element={<Faq locale={locale} />} />
           <Route path="/assistant" element={<Assistant key={locale} locale={locale} />} />
+          <Route path="/scan" element={<ScanLabel locale={locale} />} />
           <Route path="/support" element={<Support locale={locale} />} />
           <Route path="/trade-in" element={<Navigate to="/account/trade-in" replace />} />
           <Route path="/workshop" element={<Workshop locale={locale} currency={currency} />} />
