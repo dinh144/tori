@@ -50,11 +50,11 @@ from tori.fit import router as fit_router
 from tori.fit_withdrawal import router as fit_withdrawal_router
 from tori.fulfilment import router as fulfilment_router
 from tori.handover import router as handover_router
-from tori.label_scan import router as label_scan_router
 from tori.hardware_fit import router as hardware_fit_router
 from tori.held_refunds import router as held_refunds_router
 from tori.journal import router as journal_router
 from tori.knowledge import learn_meanings
+from tori.label_scan import router as label_scan_router
 from tori.launch import router as launch_router
 from tori.maintenance import router as maintenance_router
 from tori.notifications import router as notices_router

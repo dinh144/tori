@@ -15,9 +15,9 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import aliased
 
+from tori.accents import fold, folded
 from tori.assistant_ai import MODEL, provider
 from tori.auth import require_origin
-from tori.accents import fold, folded
 from tori.db import Database
 from tori.models import Product, ProductTranslation, Variant
 
