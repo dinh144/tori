@@ -11,6 +11,8 @@ from test_checkout import (
 
 from tori.main import app
 
+__all__ = ["checkout_data"]
+
 
 def test_guests_cannot_ask(checkout_data: tuple[TestClient, str, list[int]]) -> None:
     with TestClient(app, base_url=origin) as guest:
