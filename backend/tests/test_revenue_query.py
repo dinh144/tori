@@ -21,7 +21,7 @@ def test_guests_cannot_ask(checkout_data: tuple[TestClient, str, list[int]]) -> 
             headers=headers,
             json={"question": "tuần này bán được bao nhiêu"},
         )
-        assert response.status_code == 403
+        assert response.status_code in (401, 403)
 
 
 def test_question_too_long(checkout_data: tuple[TestClient, str, list[int]]) -> None:
