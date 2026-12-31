@@ -2,7 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from test_checkout import Data, checkout_data, headers, origin, staff_login
+from test_checkout import Data, headers, origin, staff_login
 
 from tori.main import app
 
