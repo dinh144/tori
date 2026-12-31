@@ -2,7 +2,12 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from test_checkout import checkout_data, headers, origin, staff_login  # noqa: F401, F811
+from test_checkout import (
+    checkout_data,
+    headers,
+    origin,
+    staff_login,
+)
 
 from tori.main import app
 
@@ -29,7 +34,8 @@ def test_question_too_long(checkout_data: tuple[TestClient, str, list[int]]) -> 
 
 
 def test_no_key_returns_503(
-    checkout_data: tuple[TestClient, str, list[int]], monkeypatch: pytest.MonkeyPatch
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     admin = TestClient(app, base_url=origin)
