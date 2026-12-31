@@ -2,12 +2,13 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from test_checkout import Data, headers, origin, staff_login
+from test_checkout import checkout_data as checkout_data
+from test_checkout import headers, origin, staff_login
 
 from tori.main import app
 
 
-def test_guests_cannot_ask(checkout_data: Data) -> None:
+def test_guests_cannot_ask(checkout_data: tuple[TestClient, str, list[int]]) -> None:
     with TestClient(app, base_url=origin) as guest:
         response = guest.post(
             "/api/admin/revenue/ask",
@@ -17,7 +18,7 @@ def test_guests_cannot_ask(checkout_data: Data) -> None:
         assert response.status_code == 403
 
 
-def test_question_too_long(checkout_data: Data) -> None:
+def test_question_too_long(checkout_data: tuple[TestClient, str, list[int]]) -> None:
     admin = TestClient(app, base_url=origin)
     staff_login(admin, None)
     response = admin.post(
@@ -29,7 +30,7 @@ def test_question_too_long(checkout_data: Data) -> None:
 
 
 def test_no_key_returns_503(
-    checkout_data: Data, monkeypatch: pytest.MonkeyPatch
+    checkout_data: tuple[TestClient, str, list[int]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     admin = TestClient(app, base_url=origin)
