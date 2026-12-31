@@ -2,8 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from test_checkout import checkout_data as checkout_data
-from test_checkout import headers, origin, staff_login
+from test_checkout import checkout_data, headers, origin, staff_login  # noqa: F811
 
 from tori.main import app
 
