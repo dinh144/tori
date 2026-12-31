@@ -69,7 +69,7 @@ TOOLS = [
 ]
 
 
-@router.post("/revenue/ask")
+@router.post("/revenue/ask", responses={503: {"description": "AI unavailable"}})
 async def ask_revenue(
     data: Query, request: Request, db: Database, user: Administrator
 ) -> RevenueAnswer:
