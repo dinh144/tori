@@ -174,4 +174,3 @@ def push_to_user(db: Session, user_id: UUID, payload: dict[str, str]) -> None:
             gone.append(sub.id)
     if gone:
         db.execute(delete(PushSubscription).where(PushSubscription.id.in_(gone)))
-
