@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
-import { WaitButton } from "./states";
 import { requestError, RequestError } from "./staff-request";
 
 type Result = { found: boolean; slug?: string; name?: string; message?: string };
@@ -19,10 +18,12 @@ export function ScanLabel({ locale }: { locale: Locale }) {
   function pick(files: FileList | null) {
     const file = files?.[0];
     if (!file) return;
+    if (preview) URL.revokeObjectURL(preview);
     setPreview(URL.createObjectURL(file));
     setResult(undefined);
     setError("");
     send(file);
+    if (input.current) input.current.value = "";
   }
 
   async function send(file: File) {
@@ -41,7 +42,7 @@ export function ScanLabel({ locale }: { locale: Locale }) {
       if (reason instanceof RequestError) {
         const code = reason.code;
         if (code === "unsupported_format") setError(vi ? "Chỉ hỗ trợ ảnh JPEG hoặc PNG." : "Only JPEG or PNG photos are supported.");
-        else if (code === "file_too_large") setError(vi ? "Ảnh quá lớn, tối đa 8 MB." : "Photo too large, 8 MB max.");
+        else if (code === "file_too_large") setError(vi ? "Ảnh quá lớn, tối đa 4 MB." : "Photo too large, 4 MB max.");
         else if (code === "ai_unavailable") setError(vi ? "Trợ lý AI đang tắt." : "The AI assistant is off.");
         else setError(vi ? "Có lỗi, hãy thử lại." : "Something went wrong. Try again.");
       } else {
@@ -51,19 +52,19 @@ export function ScanLabel({ locale }: { locale: Locale }) {
     setBusy(false);
   }
 
-  return <main className="scan-label">
+  return <main style={{ maxWidth: "40rem", margin: "0 auto", padding: "1rem" }}>
     <h1>{vi ? "Chụp nhãn tìm sản phẩm" : "Scan a label to find a product"}</h1>
     <p>{vi ? "Chụp ảnh nhãn, mã vạch hoặc hộp sản phẩm. Ảnh không được lưu lại." : "Take a photo of the label, barcode or box. The photo is not saved."}</p>
 
-    <div className="scan-actions">
+    <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
       <Button onClick={() => input.current?.click()}>
         <Camera aria-hidden /> {vi ? "Chụp ảnh hoặc chọn từ thư viện" : "Take a photo or choose one"}
       </Button>
-      <input ref={input} type="file" accept="image/jpeg,image/png" capture="environment" hidden
+      <input ref={input} type="file" accept="image/jpeg,image/png" hidden
         onChange={(e) => pick(e.target.files)} />
     </div>
 
-    {preview && <img src={preview} alt={vi ? "Ảnh đã chọn" : "Chosen photo"} className="scan-preview" />}
+    {preview && <img src={preview} alt={vi ? "Ảnh đã chọn" : "Chosen photo"} style={{ maxWidth: "100%", marginTop: "1rem", borderRadius: ".5rem" }} />}
 
     {busy && <p aria-busy="true">{vi ? "Đang đọc nhãn…" : "Reading the label…"}</p>}
 
