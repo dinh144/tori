@@ -12,6 +12,8 @@ from typing import Literal
 import anthropic
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import Date, cast, func, select
+from starlette.concurrency import run_in_threadpool
 
 from tori.admin import Administrator
 from tori.assistant_ai import MODEL, provider
@@ -91,7 +93,7 @@ async def ask_revenue(
                 tools=TOOLS,  # type: ignore[arg-type]
                 messages=[{"role": "user", "content": data.question}],
             )
-        except (anthropic.APITimeoutError, anthropic.APIConnectionError):
+        except anthropic.APIError:
             raise HTTPException(503, detail={"code": "ai_unavailable"})
 
     # Find the tool call.
@@ -110,15 +112,16 @@ async def ask_revenue(
     period_str = args.get("period", "30d")
     period: Period = period_str if period_str in ("30d", "12w", "6m") else "30d"  # type: ignore[assignment]
 
-    # Run the actual query.
-    with db.begin():
-        from sqlalchemy import Date, cast, func, select
+    # Run the actual query in a thread (sync DB).
+    def _query() -> tuple[date, object]:
+        with db.begin():
+            today_row = db.scalar(
+                select(cast(func.timezone(local_time.key, func.now()), Date))
+            )
+            today = today_row if isinstance(today_row, date) else date.today()
+            return today, revenue_report(db, today, period, demo=False)
 
-        today_row = db.scalar(
-            select(cast(func.timezone(local_time.key, func.now()), Date))
-        )
-        today = today_row if isinstance(today_row, date) else date.today()
-        report = revenue_report(db, today, period, demo=False)
+    _, report = await run_in_threadpool(_query)
 
     # Sum across currencies (the shop uses VND).
     total_net = sum(c.current.net_minor for c in report.currencies)

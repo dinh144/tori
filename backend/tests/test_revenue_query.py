@@ -14,14 +14,25 @@ from tori.main import app
 __all__ = ["checkout_data"]
 
 
-def test_guests_cannot_ask(checkout_data: tuple[TestClient, str, list[int]]) -> None:
+def test_guests_get_401(checkout_data: tuple[TestClient, str, list[int]]) -> None:
     with TestClient(app, base_url=origin) as guest:
         response = guest.post(
             "/api/admin/revenue/ask",
             headers=headers,
             json={"question": "tuần này bán được bao nhiêu"},
         )
-        assert response.status_code in (401, 403)
+        assert response.status_code == 401
+
+
+def test_staff_get_403(checkout_data: tuple[TestClient, str, list[int]]) -> None:
+    staff = TestClient(app, base_url=origin)
+    staff_login(staff, checkout_data[2][0])
+    response = staff.post(
+        "/api/admin/revenue/ask",
+        headers=headers,
+        json={"question": "tuần này bán được bao nhiêu"},
+    )
+    assert response.status_code == 403
 
 
 def test_question_too_long(checkout_data: tuple[TestClient, str, list[int]]) -> None:
