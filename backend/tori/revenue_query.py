@@ -20,7 +20,7 @@ from tori.assistant_ai import MODEL, provider
 from tori.auth import require_origin
 from tori.db import Database
 from tori.rates import local_time
-from tori.revenue import Period, revenue_report
+from tori.revenue import Period, RevenueReport, revenue_report
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_origin)])
@@ -113,7 +113,7 @@ async def ask_revenue(
     period: Period = period_str if period_str in ("30d", "12w", "6m") else "30d"  # type: ignore[assignment]
 
     # Run the actual query in a thread (sync DB).
-    def _query() -> tuple[date, object]:
+    def _query() -> tuple[date, RevenueReport]:
         with db.begin():
             today_row = db.scalar(
                 select(cast(func.timezone(local_time.key, func.now()), Date))
