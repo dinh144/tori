@@ -8,6 +8,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.models import Notice, Order, OrderClaim, OutboxJob, User
@@ -90,11 +91,13 @@ def note_order(db: Session, order: Order, job: str) -> None:
         user_id = claim.user_id if claim else order.principal
         note(db, user_id, kind, order.id)
         if kind in push_kinds:
-            db.add(
-                OutboxJob(
+            db.execute(
+                insert(OutboxJob)
+                .values(
                     operation_key=f"push:{order.id}:{kind}",
                     kind=f"push_{kind}",
                     order_id=order.id,
                     payload={"kind": kind, "user_id": str(user_id)},
                 )
+                .on_conflict_do_nothing()
             )

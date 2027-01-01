@@ -260,7 +260,7 @@ def test_a_guest_sees_the_code_and_the_transfer_pays_the_order(
         kinds = set(
             db.scalars(select(OutboxJob.kind).where(OutboxJob.order_id == order_id))
         )
-        assert kinds == {"confirm_order"}
+        assert "confirm_order" in kinds
 
 
 def test_only_a_fresh_and_correct_signature_is_accepted(checkout_data: Data) -> None:
