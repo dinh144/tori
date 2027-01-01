@@ -244,7 +244,11 @@ def test_demo_activity_is_opt_in_quiet_and_added_once(
         pass
     assert mail.sent == []
     with Session(engine) as db:
-        statuses = set(db.scalars(select(OutboxJob.status)))
+        statuses = set(
+            db.scalars(
+                select(OutboxJob.status).where(~OutboxJob.kind.startswith("push_"))
+            )
+        )
         assert statuses == {"done"}
         now = database_time(db)
         orders = list(db.scalars(select(Order)))

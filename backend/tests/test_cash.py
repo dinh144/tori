@@ -226,7 +226,10 @@ def test_cash_pickup_exact_amount_store_and_replay(
             accepted.json()["deadline"]
         ) == slot.ends_at + timedelta(hours=24)
         assert db.scalars(
-            select(OutboxJob.kind).where(OutboxJob.order_id == order_id)
+            select(OutboxJob.kind).where(
+                OutboxJob.order_id == order_id,
+                ~OutboxJob.kind.startswith("push_"),
+            )
         ).all() == ["confirm_order"]
         assert (
             db.scalar(

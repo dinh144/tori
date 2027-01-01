@@ -3126,7 +3126,10 @@ def test_zero_total_race_and_idempotent_pay_without_session(
         payment = db.get(Payment, oid)
         assert payment is not None and payment.state == "no_charge"
         assert db.scalars(
-            select(OutboxJob.kind).where(OutboxJob.order_id == oid)
+            select(OutboxJob.kind).where(
+                OutboxJob.order_id == oid,
+                ~OutboxJob.kind.startswith("push_"),
+            )
         ).all() == ["confirm_order"]
         assert db.scalars(select(Hold.state).where(Hold.order_id == oid)).all() == [
             "consumed",

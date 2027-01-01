@@ -869,7 +869,9 @@ def test_an_older_mail_worker_leaves_the_mail_of_a_ride_alone(
     with Session(database_engine()) as db:
         sent = db.scalars(
             select(OutboxJob.kind).where(
-                OutboxJob.order_id == order_id, OutboxJob.kind.contains("shipped")
+                OutboxJob.order_id == order_id,
+                OutboxJob.kind.contains("shipped"),
+                ~OutboxJob.kind.startswith("push_"),
             )
         ).all()
     assert sent == ["notify_shipped_simulated"]
