@@ -53,7 +53,10 @@ def _load_vapid() -> None:
     _vapid_subject = os.environ.get("VAPID_SUBJECT", os.environ.get("APP_ORIGIN", ""))
 
 
-_load_vapid()
+try:
+    _load_vapid()
+except (ValueError, UnsupportedAlgorithm):
+    log.warning("VAPID_PRIVATE_KEY is malformed; push notifications are off")
 
 
 def vapid_public_key() -> str:
@@ -109,9 +112,9 @@ def _encrypt(
 
     salt = os.urandom(16)
     # Content encryption key
-    cek = HKDF(SHA256(), 16, salt, b"Content-Encoding: aes128gcm\x00\x01").derive(ikm)
+    cek = HKDF(SHA256(), 16, salt, b"Content-Encoding: aes128gcm\x00").derive(ikm)
     # Nonce
-    nonce = HKDF(SHA256(), 12, salt, b"Content-Encoding: nonce\x00\x01").derive(ikm)
+    nonce = HKDF(SHA256(), 12, salt, b"Content-Encoding: nonce\x00").derive(ikm)
 
     padded = data + b"\x02"
     encrypted = AESGCM(cek).encrypt(nonce, padded, None)

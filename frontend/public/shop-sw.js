@@ -45,14 +45,13 @@ addEventListener("install", () => skipWaiting());
 addEventListener("push", (event) => {
   const data = event.data?.json() ?? {};
   const kind = data.kind ?? "";
-  let locale;
-  try { locale = /** @type {string | null} */ (self.indexedDB ? null : null); } catch { /* ignore */ }
-  // Locale from the last page visit is not available in the SW; use Vietnamese.
+  const locale = data.locale ?? "vi";
+  const vi = locale === "vi";
   const titles = {
-    order_confirmed: "Đơn hàng đã xác nhận",
-    order_shipped: "Đơn hàng đã gửi",
-    order_delivered: "Đơn hàng đã giao",
-    order_ready: "Đơn hàng sẵn sàng nhận",
+    order_confirmed: vi ? "Đơn hàng đã xác nhận" : "Order confirmed",
+    order_shipped: vi ? "Đơn hàng đã gửi" : "Order shipped",
+    order_delivered: vi ? "Đơn hàng đã giao" : "Order delivered",
+    order_ready: vi ? "Đơn hàng sẵn sàng nhận" : "Order ready for pickup",
   };
   const title = titles[kind] ?? "Tori";
   const code = data.order_code ? ` #${data.order_code}` : "";
@@ -61,14 +60,14 @@ addEventListener("push", (event) => {
       icon: "/icon-192.png",
       badge: "/icon-192.png",
       tag: `order-${data.order_id ?? ""}`,
-      data: { url: data.order_id ? `/me/orders/${data.order_id}` : "/me/orders" },
+      data: { url: data.order_id ? `/orders/${data.order_id}` : "/account" },
     })
   );
 });
 
 addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = event.notification.data?.url ?? "/me/orders";
+  const url = event.notification.data?.url ?? "/account";
   event.waitUntil(clients.matchAll({ type: "window" }).then((all) => {
     for (const client of all) {
       if (new URL(client.url).pathname === url && "focus" in client) return client.focus();

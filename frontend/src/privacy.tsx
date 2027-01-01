@@ -10,7 +10,7 @@ export const privacyText = {
     sections: [
       ["Dữ liệu chúng tôi giữ", [
         "Sản phẩm yêu thích và thông báo: tối đa 100 sản phẩm bạn lưu, đến khi bạn bỏ lưu; và tối đa 50 thông báo mới nhất, mỗi cái chỉ gồm loại, đơn hoặc yêu cầu được nói tới, thời điểm và bạn đã đọc chưa. Cả hai bị xóa cùng tài khoản.",
-        "Thông báo đẩy: nếu bạn bật, chúng tôi giữ địa chỉ gửi tin của trình duyệt và khóa mã hóa để gửi tin báo đơn hàng. Chúng tôi chỉ gửi khi đơn sẵn sàng, đã gửi hoặc đã giao. Bạn tắt lúc nào cũng được; khi tắt hoặc đăng xuất thì chúng tôi xóa luôn.",
+        "Thông báo đẩy: nếu bạn bật, chúng tôi giữ địa chỉ gửi tin của trình duyệt và khóa mã hóa để gửi tin báo đơn hàng. Chúng tôi chỉ gửi khi đơn đã xác nhận, sẵn sàng, đã gửi hoặc đã giao. Bạn tắt lúc nào cũng được; khi tắt hoặc đăng xuất thì chúng tôi xóa luôn.",
         "Tài khoản: địa chỉ email và mật khẩu ở dạng không đọc ngược lại được. Nếu bạn đăng nhập bằng Google hoặc Facebook, chúng tôi giữ mã tài khoản của bạn ở dịch vụ đó.",
         "Đơn hàng và lịch hẹn: họ tên, số điện thoại, email, địa chỉ giao hàng, món hàng, số tiền và số khung của xe đã mua; với lịch thử xe hoặc kiểm tra xe là số điện thoại hoặc email bạn để lại.",
         "Sổ địa chỉ: tối đa 20 địa chỉ bạn tự lưu, gồm tên gợi nhớ, họ tên và số điện thoại người nhận, địa chỉ giao hàng. Bạn sửa hoặc xóa được bất cứ lúc nào; sổ này cũng bị xóa cùng tài khoản.",
@@ -62,7 +62,7 @@ export const privacyText = {
     sections: [
       ["What we keep", [
         "Favourites and notifications: up to 100 products you save, until you remove them; and up to your 50 newest notifications, each only its type, the order or request it is about, its time and whether you have read it. Both are deleted with your account.",
-        "Push notifications: if you turn them on, we keep your browser's push endpoint and an encryption key to send order alerts. We only send when an order is ready, shipped or delivered. You can turn them off at any time; turning them off or signing out deletes the endpoint.",
+        "Push notifications: if you turn them on, we keep your browser's push endpoint and an encryption key to send order alerts. We only send when an order is confirmed, ready, shipped or delivered. You can turn them off at any time; turning them off or signing out deletes the endpoint.",
         "Account: your email address and your password in a form that cannot be read back. If you sign in with Google or Facebook, we keep your account number at that service.",
         "Orders and bookings: name, phone number, email, delivery address, items, amounts and the frame number of a bike you bought; for a test ride or repair assessment, the phone number or email you leave.",
         "Address book: up to 20 addresses you choose to save, each with its label, the recipient's name and phone number, and the delivery address. You can change or delete them at any time; the book is also deleted with your account.",

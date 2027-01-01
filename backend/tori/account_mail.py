@@ -56,7 +56,7 @@ from tori.models import (
     User,
     Variant,
 )
-from tori.notices import Kind, note
+from tori.notices import Kind, note, push_kinds
 from tori.rates import local_time
 
 proof_lifetime = timedelta(minutes=30)
@@ -1303,10 +1303,57 @@ def record_send(
     close_stock_alert(db, job)
 
 
+push_job_kinds = tuple(f"push_{k}" for k in push_kinds)
+
+
+def deliver_push(engine: Engine) -> bool:
+    from tori.push import push_to_user
+
+    with Session(engine) as db, db.begin():
+        now = func.clock_timestamp()
+        job = db.scalar(
+            select(OutboxJob)
+            .where(
+                OutboxJob.kind.in_(push_job_kinds),
+                OutboxJob.next_run_at <= now,
+                or_(
+                    OutboxJob.status == "pending",
+                    (OutboxJob.status == "leased") & (OutboxJob.lease_until <= now),
+                ),
+            )
+            .order_by(OutboxJob.next_run_at, OutboxJob.operation_key)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if job is None:
+            return False
+        assert job.order_id is not None
+        user_id = UUID(job.payload["user_id"])
+        kind = job.payload["kind"]
+        order_code = str(job.order_id)[:8].upper()
+        push_to_user(
+            db,
+            user_id,
+            {
+                "kind": kind,
+                "order_id": str(job.order_id),
+                "order_code": order_code,
+                "locale": "vi",
+            },
+        )
+        job.status = "done"
+        job.lease_until = None
+    return True
+
+
 def run_mail_worker(engine: Engine, adapter: MailAdapter, stop: Event) -> None:
     while not stop.is_set():
         try:
-            delivered = deliver_mail(engine, adapter) or queue_stock_mail(engine)
+            delivered = (
+                deliver_mail(engine, adapter)
+                or deliver_push(engine)
+                or queue_stock_mail(engine)
+            )
         except SQLAlchemyError as error:
             # The error text can hold mail addresses, so log only its type.
             logger.warning("Mail worker database error: %s", type(error).__name__)

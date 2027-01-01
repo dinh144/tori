@@ -184,6 +184,15 @@ Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hìn
 | Đăng nhập Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://<SITE>/api/auth/google/callback` |
 | Đăng nhập Facebook | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | `https://<SITE>/api/auth/facebook/callback` |
 | Trợ lý | `ANTHROPIC_API_KEY` | Đặt hạn mức chi tiêu cho khóa |
+| Thông báo đẩy | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Tạo khóa bằng lệnh bên dưới |
+
+Tạo khóa VAPID (chỉ chạy một lần, dán kết quả vào `VAPID_PRIVATE_KEY`):
+
+```sh
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api python -c "from cryptography.hazmat.primitives.asymmetric.ec import generate_private_key, SECP256R1; from base64 import urlsafe_b64encode; k=generate_private_key(SECP256R1()); print(urlsafe_b64encode(k.private_numbers().private_value.to_bytes(32,'big')).rstrip(b'=').decode())"
+```
+
+`VAPID_SUBJECT` là email liên hệ dạng `mailto:ban@gmail.com` hoặc địa chỉ trang. Không có thì để trống, dùng `APP_ORIGIN`.
 
 Lời mời nhân viên chưa đi qua mail: Mailtrap chỉ là hộp thư thử, người được mời không nhận được gì, nên quản trị viên thấy liên kết đúng một lần và tự gửi cho người đó. Chỉ khi Tori đã gửi được mail thật tới hộp thư của người nhận mới thêm dòng `TORI_MAIL_ON: "1"` vào `environment` của dịch vụ `api` trong `compose.prod.yaml`; từ đó lời mời đi qua mail và trang không hiện liên kết nữa.
 

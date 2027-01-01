@@ -91,6 +91,8 @@ services:
       TORI_CHAT_PER_DAY: ${TORI_CHAT_PER_DAY:-200}
       TORI_ORDERS_PER_HALF_HOUR: ${TORI_ORDERS_PER_HALF_HOUR:-10}
       TORI_ASSESSMENTS_PER_DAY: ${TORI_ASSESSMENTS_PER_DAY:-6}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     volumes:
       - product_photos:/var/lib/tori/product-photos
     networks: [default, database, chat]
@@ -120,6 +122,8 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
       MAILTRAP_API_TOKEN: ${MAILTRAP_API_TOKEN:-}
       MAILTRAP_SANDBOX_ID: ${MAILTRAP_SANDBOX_ID:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
 
   payment-worker:
     <<: *worker

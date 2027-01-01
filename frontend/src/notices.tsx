@@ -43,7 +43,13 @@ function PushToggle({ locale }: { locale: Locale }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    request<PushInfo>("/me/push").then(setInfo, () => {});
+    (async () => {
+      const server = await request<PushInfo>("/me/push").catch(() => null);
+      if (!server?.supported) return;
+      const reg = await navigator.serviceWorker?.ready;
+      const sub = await reg?.pushManager?.getSubscription();
+      setInfo({ ...server, subscribed: !!sub });
+    })();
   }, []);
 
   if (!info?.supported || !("serviceWorker" in navigator) || !("PushManager" in window)) return null;
@@ -56,8 +62,13 @@ function PushToggle({ locale }: { locale: Locale }) {
       if (info.subscribed) {
         const reg = await navigator.serviceWorker.ready;
         const sub = await reg.pushManager.getSubscription();
-        await sub?.unsubscribe();
-        await request("/me/push/unsubscribe", { method: "POST" });
+        if (sub) {
+          await request("/me/push/unsubscribe", {
+            method: "POST",
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          });
+          await sub.unsubscribe();
+        }
         setInfo({ ...info, subscribed: false });
       } else {
         const permission = await Notification.requestPermission();

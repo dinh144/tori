@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from tori.models import Notice, Order, OrderClaim, User
+from tori.models import Notice, Order, OrderClaim, OutboxJob, User
 
 kept = 50
 Kind = Literal[
@@ -90,14 +90,11 @@ def note_order(db: Session, order: Order, job: str) -> None:
         user_id = claim.user_id if claim else order.principal
         note(db, user_id, kind, order.id)
         if kind in push_kinds:
-            from tori.push import push_to_user
-
-            push_to_user(
-                db,
-                user_id,
-                {
-                    "kind": kind,
-                    "order_id": str(order.id),
-                    "order_code": str(order.id)[:8].upper(),
-                },
+            db.add(
+                OutboxJob(
+                    operation_key=f"push:{order.id}:{kind}",
+                    kind=f"push_{kind}",
+                    order_id=order.id,
+                    payload={"kind": kind, "user_id": str(user_id)},
+                )
             )

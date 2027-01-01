@@ -153,13 +153,23 @@ def subscribe(data: Subscribe, request: Request, db: Database) -> Response:
     return Response(status_code=204)
 
 
+class Unsubscribe(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    endpoint: str = Field(max_length=600)
+
+
 @router.post(
     "/me/push/unsubscribe", status_code=204, dependencies=[Depends(require_origin)]
 )
-def unsubscribe(request: Request, db: Database) -> Response:
+def unsubscribe(data: Unsubscribe, request: Request, db: Database) -> Response:
     with db.begin():
         user = lock_login_user(request, db, lock=False)
         if user is None or user.role != "customer":
             raise HTTPException(401, detail={"code": "customer_session_required"})
-        db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
+        db.execute(
+            delete(PushSubscription).where(
+                PushSubscription.user_id == user.id,
+                PushSubscription.endpoint == data.endpoint,
+            )
+        )
     return Response(status_code=204)

@@ -23,8 +23,8 @@ from tori.auth import (
 )
 from tori.checkout import conflict, lock_login_user
 from tori.db import Database
+from tori.models import PushSubscription, User
 from tori.models import Session as LoginSession
-from tori.models import User
 
 router = APIRouter(prefix="/me")
 mutation = [Depends(require_origin)]
@@ -130,6 +130,7 @@ def change_password(
         raise HTTPException(400, detail={"code": "wrong_password"})
     set_password(db, user, data)
     queue_proof(db, "password_changed", user.email.lower(), user_id=user.id)
+    db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
     db.execute(delete(LoginSession).where(other_sessions(request, user)))
     response = Response(status_code=204)
     # This replaces this session as well: someone may hold a copy of its cookie.
@@ -178,6 +179,7 @@ def list_sessions(request: Request, db: Database) -> list[SignedInDevice]:
 def end_other_sessions(request: Request, db: Database) -> Response:
     with db.begin():
         user = lock_account(request, db)
+        db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
         db.execute(delete(LoginSession).where(other_sessions(request, user)))
     return Response(status_code=204)
 

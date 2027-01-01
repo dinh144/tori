@@ -41,7 +41,6 @@ from tori.models import (
     LoginLimit,
     MailProof,
     OrderAccessGrant,
-    PushSubscription,
     SocialSignupProof,
     User,
 )
@@ -480,16 +479,9 @@ def logout(request: Request, db: Database) -> Response:
     # The session goes before the guest, as in a cart request; else the two can deadlock.
     token = request.cookies.get(session_cookie)
     if token:
-        session = db.scalar(
-            select(LoginSession).where(LoginSession.token_hash == token_hash(token))
+        db.execute(
+            delete(LoginSession).where(LoginSession.token_hash == token_hash(token))
         )
-        if session:
-            db.execute(
-                delete(PushSubscription).where(
-                    PushSubscription.user_id == session.user_id
-                )
-            )
-            db.execute(delete(LoginSession).where(LoginSession.id == session.id))
     end_guest_conversation(db, request)
     end_guest_access(db, request)
     db.commit()
