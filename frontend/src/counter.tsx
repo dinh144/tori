@@ -181,7 +181,7 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
   const sending = useRef(false);
   const wanted = String(new URLSearchParams([["locale", locale], ...cart.lines.flatMap(({ sku, quantity }) => [["sku", sku], ["quantity", String(quantity)]]), ...cart.codes.map((code) => ["discount_code", code])]));
 
-  useEffect(() => saveCart(place, cart), [place, cart]);
+  useEffect(() => { saveCart(place, cart); }, [place, cart]);
   // Two tabs show one cart: with a key each kept from before, the sale of the second would count as the first one again.
   useEffect(() => {
     const changed = (event: StorageEvent) => {
@@ -253,13 +253,17 @@ function Sale({ locale, store, place, admin, reload, desktop }: { locale: Locale
 
   async function pay() {
     if (sending.current || !canPay || total === undefined) return;
+    const sent = { ...cart, sent: true };
+    // Before the request: a page closed now must still ask what became of it.
+    if (!saveCart(place, sent)) {
+      setAsking(false);
+      setProblem(vi ? "Không thể lưu giao dịch này trên thiết bị. Hãy khôi phục bộ nhớ trước khi thử lại." : "Cannot save this sale on this device. Restore storage before trying again.");
+      return;
+    }
     sending.current = true;
     setAsking(false);
     setBusy(true);
     setProblem("");
-    const sent = { ...cart, sent: true };
-    // Before the request: a page closed now must still ask what became of it.
-    saveCart(place, sent);
     setCart(() => sent);
     try {
       finish(await request<Sold>(`/admin/counter/${store}/sales`, {

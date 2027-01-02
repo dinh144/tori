@@ -1,3 +1,4 @@
+import os
 import secrets
 from base64 import b32encode
 from collections.abc import AsyncIterator
@@ -120,12 +121,20 @@ class TwoStepDisable(TwoStepCode):
     password: SecretStr = Field(min_length=1, max_length=256)
 
 
+def two_step_enrollment_open() -> bool:
+    return os.environ.get("TORI_TWO_STEP_ENROLLMENT") == "on"
+
+
 @router.get("/two-step")
 def two_step_state(request: Request, db: Database) -> dict[str, bool]:
     user = lock_account(request, db)
     factor = db.get(TwoStepFactor, user.id) if user.role in staff_roles else None
     return {
-        "available": user.role in staff_roles and two_step_cipher() is not None,
+        "available": (
+            user.role in staff_roles
+            and two_step_enrollment_open()
+            and two_step_cipher() is not None
+        ),
         "enabled": factor is not None and factor.last_accepted_step is not None,
     }
 
@@ -134,7 +143,7 @@ def two_step_state(request: Request, db: Database) -> dict[str, bool]:
 def setup_two_step(request: Request, db: Database) -> TwoStepSetup:
     user = lock_account(request, db)
     cipher = two_step_cipher()
-    if user.role not in staff_roles or cipher is None:
+    if user.role not in staff_roles or not two_step_enrollment_open() or cipher is None:
         raise HTTPException(403, detail={"code": "two_step_unavailable"})
     require_recent_sign_in(request, db)
     two_step_limit(db, request, user.id, "setup")
@@ -161,7 +170,7 @@ def confirm_two_step(
     address_key = lock_two_step_address(db, request)
     user = lock_account(request, db)
     cipher = two_step_cipher()
-    if user.role not in staff_roles or cipher is None:
+    if user.role not in staff_roles or not two_step_enrollment_open() or cipher is None:
         raise HTTPException(403, detail={"code": "two_step_unavailable"})
     require_recent_sign_in(request, db)
     factor = db.get(TwoStepFactor, user.id)

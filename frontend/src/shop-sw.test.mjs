@@ -44,3 +44,30 @@ it("keeps separate parcel alerts and reuses the tag when the same alert is retri
   expect(second).not.toBe(first);
   expect(retry).toBe(first);
 });
+
+it.each([true, false])("refreshes an open order before focusing it (%s)", async (navigates) => {
+  const handlers = new Map();
+  const path = "/orders/own-order";
+  const focus = vi.fn();
+  const client = {
+    url: `https://tori.test${path}`,
+    navigate: vi.fn(async () => navigates ? { focus } : null),
+    focus: vi.fn(),
+  };
+  const close = vi.fn();
+  const clients = { matchAll: vi.fn().mockResolvedValue([client]), openWindow: vi.fn() };
+  runInNewContext(script, { addEventListener: (type, handler) => handlers.set(type, handler), clients, URL });
+  const waitUntil = vi.fn();
+  handlers.get("notificationclick")({ notification: { close, data: { url: path } }, waitUntil });
+  await waitUntil.mock.calls[0][0];
+  expect(close).toHaveBeenCalledOnce();
+  expect(client.navigate).toHaveBeenCalledWith(path);
+  expect(client.focus).not.toHaveBeenCalled();
+  if (navigates) {
+    expect(focus).toHaveBeenCalledOnce();
+    expect(clients.openWindow).not.toHaveBeenCalled();
+  } else {
+    expect(focus).not.toHaveBeenCalled();
+    expect(clients.openWindow).toHaveBeenCalledWith(path);
+  }
+});

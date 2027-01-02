@@ -9,6 +9,10 @@ from uuid import UUID, uuid4
 import pytest
 import test_checkout
 import test_rewards
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
@@ -489,11 +493,33 @@ def test_workshop_reminder_follows_visit(
     key = reminder_key(bid, 2)
     job = job_row(key)
     assert job is not None and contact not in repr(job.payload)
+    assert job.kind == "remind_workshop"
     with TestClient(app, base_url=origin) as stranger:
         start_guest(stranger)
         assert stranger.get(f"/api/bookings/{bid}").status_code == 404
 
     engine = database_engine()
+    if outcome == "send":
+        migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
+            "f_workshop_reminders"
+        )
+        assert migration is not None
+        with (
+            engine.begin() as connection,
+            Operations.context(MigrationContext.configure(connection)),
+        ):
+            migration.module.downgrade()
+            assert (
+                connection.execute(
+                    select(OutboxJob.kind).where(OutboxJob.operation_key == key)
+                ).scalar_one()
+                == "remind_test_ride"
+            )
+            migration.module.upgrade()
+        migrated = job_row(key)
+        assert migrated is not None and migrated.kind == "remind_workshop"
+        assert migrated.status == job.status and migrated.next_run_at == job.next_run_at
+
     if outcome == "cancel":
         make_due(key)
         with Session(engine) as db, db.begin():
@@ -541,6 +567,7 @@ def test_workshop_reminder_follows_visit(
             release.set()
         assert worker.result(timeout=10)
     (msg,) = isolated_mail.messages
+    assert msg.purpose == "remind_workshop"
     assert msg.recipient == contact
     assert msg.link == f"{origin}/workshop/bookings/{bid}"
     assert msg.subject == "Nhắc lịch hẹn tại xưởng Tori / Tori workshop visit reminder"

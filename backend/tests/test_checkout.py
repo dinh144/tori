@@ -36,8 +36,8 @@ from tori.account_mail import (
     MailMessage,
     deliver_mail,
     deliver_push,
-    reminder_mail_kind,
     visit_reminder_message,
+    workshop_reminder_mail_kind,
 )
 from tori.assistant_tools import Search, search
 from tori.auth import passwords, session_cookie, token_hash
@@ -6036,7 +6036,8 @@ def test_mixed_capture_rechecks_workshop_requirements(
         assert (
             db.scalar(
                 select(OutboxJob).where(
-                    OutboxJob.order_id == order_id, OutboxJob.kind == reminder_mail_kind
+                    OutboxJob.order_id == order_id,
+                    OutboxJob.kind == workshop_reminder_mail_kind,
                 )
             )
             is None
@@ -6094,7 +6095,8 @@ def test_mixed_capture_rechecks_workshop_requirements(
         assert booking.state == ("booked" if result == "sale" else "expired")
         reminders = db.scalars(
             select(OutboxJob).where(
-                OutboxJob.order_id == order_id, OutboxJob.kind == reminder_mail_kind
+                OutboxJob.order_id == order_id,
+                OutboxJob.kind == workshop_reminder_mail_kind,
             )
         ).all()
         if result == "sale":
