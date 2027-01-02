@@ -245,7 +245,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
           <a href={recall.inquiry}>{recall.check}</a> · <a href={recall.source}>{vi ? "Thông báo CPSC 27-126" : "CPSC notice 27-126"}</a>
         </section>}
       {restriction && <div className="product-restriction">{restriction}</div>}
-      {variant?.purchasable && !unpriced && <div className="product-buy"><AddToCart key={variant.sku} sku={variant.sku} locale={locale} loose={gear && !worn} /></div>}
+      {variant?.purchasable && !unpriced && <div className="product-buy"><AddToCart key={variant.sku} sku={variant.sku} locale={locale} loose={gear && !worn} showMark={!gear} /></div>}
       {variant && !unpriced && variant.available < 1 && <StockAlert key={variant.sku} sku={variant.sku} locale={locale} />}
       {unpriced && <>
         <p>{vi ? "Chưa có giá xác minh nên chưa thể đặt mua." : "Ordering is unavailable until the price is verified."}</p>

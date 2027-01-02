@@ -180,6 +180,10 @@ as a package.
   `LogoLoop`): React Bits, https://github.com/DavidHDev/react-bits. MIT + Commons Clause
   License Condition v1.0, Copyright (c) 2026 David Haz. They are part of the shop and are not
   to be sold as components.
+- The cart confirmation in `frontend/src/cart.tsx` and `frontend/src/cart-status-mark.ts`
+  (after `StatusMark`): React Bits, https://github.com/DavidHDev/react-bits. MIT + Commons
+  Clause License Condition v1.0, Copyright (c) 2026 David Haz. It is part of the shop and is
+  not to be sold as a component.
 
 Dice UI (MIT): Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal in the Software
