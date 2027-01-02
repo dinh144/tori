@@ -236,7 +236,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
     </> : <>
       <PageHeader title={text.title} headingRef={heading} />
       {failed === "transport" ? <><p role="alert">{vi ? "Không tải được đơn hàng." : "Could not load the order."}</p>{refresh}</>
-        : <><p role="status" className="order-loading">{vi ? "Đang kiểm tra đơn hàng…" : "Checking order…"}</p><Loading locale={locale} rows={3} /></>}
+        : <><p className="order-loading">{vi ? "Đang kiểm tra đơn hàng…" : "Checking order…"}</p><Loading locale={locale} rows={3} /></>}
     </>}
   </section>;
 
