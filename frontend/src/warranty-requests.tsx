@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { shopRequest } from "./api";
 import type { Locale } from "./api";
 import { FaultPhotos } from "./fault-photos";
@@ -50,7 +51,10 @@ export function RequestList({ requests, path, locale }: { requests: WarrantyRequ
 
 const focus = (node: HTMLElement | null) => node?.focus();
 
-export function OrderWarranty({ path, version, reload, locale }: { path: string; version: number; reload: () => void; locale: Locale }) {
+export function OrderWarranty({ path, version, reload, locale, goods, lines }: {
+  path: string; version: number; reload: () => void; locale: Locale; goods: string;
+  lines: { id: string; content: ReactNode; printMeta?: string }[];
+}) {
   const vi = locale === "vi";
   const [units, setUnits] = useState<Unit[]>();
   const [failed, setFailed] = useState(false);
@@ -62,13 +66,17 @@ export function OrderWarranty({ path, version, reload, locale }: { path: string;
     }, () => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [path, version]);
-  if (failed) return <p>{vi ? "Không tải được thông tin bảo hành. Hãy cập nhật trạng thái." : "Could not load the warranty. Refresh the status."}</p>;
-  if (!units?.length) return null;
-  const lines = [...new Set(units.map((unit) => unit.line_id))].map((id) => units.filter((unit) => unit.line_id === id));
-  return <>
-    <h2>{vi ? "Bảo hành" : "Warranty"}</h2>
-    {lines.map((items) => <section className="order-warranty" key={items[0].line_id}>
-      <h3>{items[0].name}{items[0].size && ` · ${optionText({ size: items[0].size }, locale)}`}</h3>
+  const byLine = new Map<string, Unit[]>();
+  for (const unit of failed ? [] : units ?? []) {
+    const group = byLine.get(unit.line_id);
+    if (group) group.push(unit);
+    else byLine.set(unit.line_id, [unit]);
+  }
+  const unmatched = [...byLine].filter(([id]) => !lines.some((line) => line.id === id));
+  const warranty = vi ? "Bảo hành" : "Warranty";
+  function renderWarranty(items: Unit[], matched: boolean) {
+    return <section className="order-warranty" key={items[0].line_id}>
+      <h3>{matched ? warranty : <>{items[0].name}{items[0].size && ` · ${optionText({ size: items[0].size }, locale)}`}</>}</h3>
       {!items[0].saved_with_order && items[0].terms.length > 0 && <p>{vi ? "Đơn này không lưu điều kiện bảo hành của sản phẩm. Dưới đây là thông tin hiện tại, hãy hỏi cửa hàng để xác nhận." : "This order did not save the warranty terms of this item. This is today's record; ask the store to confirm it."}</p>}
       {items.map((unit) => <div key={unit.unit_id}>
         {items.length > 1 && <h4>{vi ? "Món" : "Unit"} {unit.ordinal}</h4>}
@@ -83,6 +91,14 @@ export function OrderWarranty({ path, version, reload, locale }: { path: string;
       </div>)}
       {items[0].terms.length ? <details><summary>{vi ? "Điều kiện bảo hành" : "Warranty terms"}</summary><TermList terms={items[0].terms} locale={locale} /></details>
         : <TermList terms={[]} locale={locale} />}
-    </section>)}
+    </section>;
+  }
+  return <>
+    {lines.length > 0 && <><h2>{goods}</h2><ul className="order-goods">{lines.map(({ id, content, printMeta }) => {
+      const items = byLine.get(id);
+      return <li key={id} data-print-meta={printMeta}>{content}{items && renderWarranty(items, true)}</li>;
+    })}</ul></>}
+    {failed && <p>{vi ? "Không tải được thông tin bảo hành. Hãy cập nhật trạng thái." : "Could not load the warranty. Refresh the status."}</p>}
+    {unmatched.length > 0 && <><h2>{warranty}</h2>{unmatched.map(([, items]) => renderWarranty(items, false))}</>}
   </>;
 }

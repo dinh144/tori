@@ -234,8 +234,33 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
           onConfirm={() => void submit({ endpoint: "cancel", done: "cancelled", key: crypto.randomUUID(), body: { revision: order.revision, shipment_ids: selectedShipments } })} />
       </div>
     </>}
-    {aftercare.return_units.length > 0 && <>
-      <h2 className="no-print">{text.returns}</h2>
+    {aftercare.return_claims.length > 0 && <><h2 id="order-return-requests" tabIndex={-1}>{text.claims}</h2><ul>{aftercare.return_claims.map((claim) => <li key={claim.id}>
+      {unitLabel(claim.unit_id, !claim.exchange)} · {text.statuses[claim.status as keyof typeof text.statuses] ?? claim.status} · {time(claim.requested_at)}
+      {claim.exchange && ` · ${text.exchangeTo} ${optionText(claim.exchange.options, locale)}`}
+      {claim.exchange && ["approved", "received"].includes(claim.status) && ` · ${!claim.exchange.reserved ? text.notKept : claim.exchange.expires_at ? `${text.kept} ${time(claim.exchange.expires_at)}` : text.waits}`}
+      {claim.status === "approved" && <p>{text.bring.replace("{store}", returnStore(claim.unit_id))}</p>}
+      {["requested", "approved"].includes(claim.status) && <AlertDialog open={withdrawing === claim.id} onOpenChange={(open) => setWithdrawing(open ? claim.id : undefined)}>
+        <AlertDialogTrigger render={<Button type="button" variant="outline" className="ms-2" disabled={disabled} />}>{text.withdraw}</AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{text.withdrawTitle}</AlertDialogTitle>
+            <AlertDialogDescription>{unitLabel(claim.unit_id)}. {text.withdrawTerms}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{text.keep}</AlertDialogCancel>
+            <AlertDialogAction type="button" onClick={() => {
+              setWithdrawing(undefined);
+              void submit({ endpoint: `returns/${claim.id}/withdraw`, done: "withdrawn", key: crypto.randomUUID() });
+            }}>{text.withdraw}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>}
+      {!!claim.photos?.length && <span className="mt-2 flex flex-wrap gap-2">{claim.photos.map((id, index) => <a key={id} href={`/api${path}/return-photos/${id}`} target="_blank" rel="noreferrer">
+        <img className="h-20 w-20 object-cover" src={`/api${path}/return-photos/${id}`} alt={`${text.photo} ${index + 1}`} loading="lazy" />
+      </a>)}</span>}
+    </li>)}</ul></>}
+    {aftercare.return_units.length > 0 && <details className="order-new-return no-print" open={!aftercare.return_claims.some((claim) => claim.status === "requested")}>
+      <summary>{text.returns}</summary>
       <p className="no-print">{text.terms}</p>
       <form className="checkout-fields no-print" onSubmit={(event) => {
         event.preventDefault();
@@ -275,33 +300,8 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
         </fieldset>
         <Button type="submit" disabled={disabled || !issue || !selectedUnits.length || selectedUnits.length > 100 || !reason.trim() || photoProblem || targetMissing}>{text.send}</Button>
       </form>
-    </>}
+    </details>}
     {notice && <p ref={cancellationNotice} tabIndex={notice === "cancelled" ? -1 : undefined} role={successes.includes(notice) ? "status" : "alert"} className="notice" data-tone={successes.includes(notice) ? "success" : undefined}>{text[notice === "cancelled" && order.cash?.state === "void" && !order.cash.deposit_minor ? "cancelledUnpaid" : notice]}</p>}
     {attempt && <WaitButton type="button" busy={busy} onClick={() => void submit(attempt)}>{text.retry}</WaitButton>}
-    {aftercare.return_claims.length > 0 && <><h2>{text.claims}</h2><ul>{aftercare.return_claims.map((claim) => <li key={claim.id}>
-      {unitLabel(claim.unit_id, !claim.exchange)} · {text.statuses[claim.status as keyof typeof text.statuses] ?? claim.status} · {time(claim.requested_at)}
-      {claim.exchange && ` · ${text.exchangeTo} ${optionText(claim.exchange.options, locale)}`}
-      {claim.exchange && ["approved", "received"].includes(claim.status) && ` · ${!claim.exchange.reserved ? text.notKept : claim.exchange.expires_at ? `${text.kept} ${time(claim.exchange.expires_at)}` : text.waits}`}
-      {claim.status === "approved" && <p>{text.bring.replace("{store}", returnStore(claim.unit_id))}</p>}
-      {["requested", "approved"].includes(claim.status) && <AlertDialog open={withdrawing === claim.id} onOpenChange={(open) => setWithdrawing(open ? claim.id : undefined)}>
-        <AlertDialogTrigger render={<Button type="button" variant="outline" className="ms-2" disabled={disabled} />}>{text.withdraw}</AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{text.withdrawTitle}</AlertDialogTitle>
-            <AlertDialogDescription>{unitLabel(claim.unit_id)}. {text.withdrawTerms}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{text.keep}</AlertDialogCancel>
-            <AlertDialogAction type="button" onClick={() => {
-              setWithdrawing(undefined);
-              void submit({ endpoint: `returns/${claim.id}/withdraw`, done: "withdrawn", key: crypto.randomUUID() });
-            }}>{text.withdraw}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>}
-      {!!claim.photos?.length && <span className="mt-2 flex flex-wrap gap-2">{claim.photos.map((id, index) => <a key={id} href={`/api${path}/return-photos/${id}`} target="_blank" rel="noreferrer">
-        <img className="h-20 w-20 object-cover" src={`/api${path}/return-photos/${id}`} alt={`${text.photo} ${index + 1}`} loading="lazy" />
-      </a>)}</span>}
-    </li>)}</ul></>}
   </>;
 }

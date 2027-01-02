@@ -118,7 +118,9 @@ test("selects only eligible shipment and received unit, reviewing the order afte
     return route.fulfill({ status: 201, json: { claim_ids: ["claim"] } });
   });
   await page.goto(path);
-  await expect(page.getByText("2 × Giant Escape Disc 2 · Cỡ M, Asphalt Green")).toBeVisible();
+  const bike = page.locator(".order-item").filter({ has: page.getByRole("link", { name: "Giant Escape Disc 2", exact: true }) });
+  await expect(bike).toContainText("Cỡ M, Asphalt Green");
+  await expect(bike.getByText("Số lượng 2", { exact: true })).toBeVisible();
   const delivered = page.getByRole("listitem").filter({ hasText: "TRACK" });
   await expect(delivered.locator("time")).toHaveAttribute("datetime", "2027-01-10T03:00:00Z");
   await expect(delivered).not.toContainText("Dự kiến");
@@ -232,10 +234,10 @@ async function deliver(browser: Browser, baseURL: string, path: string, id: stri
 
 async function openOrderDetails(page: Page, path: string) {
   await page.goto(`${path}/result`);
-  await page.getByRole("link", { name: "Xem chi tiết đơn hàng" }).focus();
+  await page.getByRole("link", { name: "Xem đơn hàng", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(path);
-  await expect(page.getByRole("heading", { name: "Chi tiết đơn hàng" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Đơn hàng [A-Z0-9]{8}$/ })).toBeVisible();
 }
 
 test("cancels an unsent shipment from a persisted order", async ({ page, baseURL, isMobile }) => {

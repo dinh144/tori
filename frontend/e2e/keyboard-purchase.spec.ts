@@ -100,7 +100,7 @@ for (const colorScheme of ["light", "dark"] as const) test(`a bike is bought wit
   // The closed cart panel gives the focus back to its button.
   await expect(bag).toBeFocused();
   await seen(page);
-  await expect(main).toContainText("Purple");
+  await expect(main).toContainText("Tím");
   await expect(main).toContainText("Cỡ L");
   await press(page, main.getByRole("link", { name: "Thanh toán" }));
   await expect(page).toHaveURL(/\/checkout$/);
@@ -180,10 +180,11 @@ for (const colorScheme of ["light", "dark"] as const) test(`a bike is bought wit
   await seen(page);
   await expect(main.getByText(/Chưa thanh toán\. Hãy trả .* tiền mặt khi nhận hàng\./)).toContainText(/Trả tại quầy của cửa hàng nhận hàng/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await press(page, main.getByRole("link", { name: "Xem chi tiết đơn hàng" }));
+  await press(page, main.getByRole("link", { name: "Xem đơn hàng", exact: true }));
   await expect(page).toHaveURL(/\/orders\/[^/]+$/);
-  await expect(main.getByRole("heading", { name: "Chi tiết đơn hàng" })).toBeFocused();
+  await expect(main.getByRole("heading", { name: /^Đơn hàng [A-Z0-9]{8}$/ })).toBeFocused();
   await seen(page);
-  await expect(main).toContainText(/1 × Trek Marlin 6 Gen 3/);
+  const item = main.locator(".order-item").filter({ has: page.getByRole("link", { name: "Trek Marlin 6 Gen 3", exact: true }) });
+  await expect(item.getByText("Số lượng 1", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

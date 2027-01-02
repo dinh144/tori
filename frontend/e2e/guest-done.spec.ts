@@ -40,7 +40,7 @@ test("a guest ends access from the order page", async ({ page, baseURL }) => {
   await page.goto(order);
   await expect(page.getByRole("alert")).toContainText("Không thể mở đơn hàng.");
   await expect(page.getByRole("button", { name: "Xong trên máy này" })).toHaveCount(0);
-  await page.getByRole("link", { name: "Tìm đơn hàng mua không cần tài khoản" }).click();
+  await page.getByRole("link", { name: "Tra cứu đơn hàng" }).click();
   await expect(page).toHaveURL(/\/account\/order-access$/);
 });
 

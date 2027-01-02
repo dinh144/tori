@@ -5,7 +5,7 @@ import { playShopSound } from "./shop-sound";
 import { formatPrice, getCart, rewardNumber, ShopApiError, shopRequest } from "./api";
 import type { Cart, CartLine, Currency, Locale } from "./api";
 import { CashChoice, cashErrorKey, cashReason, type PayMethod } from "./cash-choice";
-import { SignInToBuy, type PaymentMethods } from "./sign-in-to-buy";
+import { cashNeedsSignIn, SignIn, usePaymentMethods } from "./sign-in-to-buy";
 import { aboveCardLimit, cartProblems, depositInstead, MisfitNote, PickupOnly, pickupOnlyNames, staffCart, useCart, useMisfits } from "./cart";
 import { isOnePhone } from "./one-phone";
 import { clearDraft, readDraft, savedDraft, writeDraft } from "./checkout-draft";
@@ -25,6 +25,8 @@ import { StepList } from "./step-list";
 import { optionText } from "./variant-choices";
 import type { Province } from "./place-picker";
 import { day } from "./warranty";
+import { ErrorState, PageHeader } from "./states";
+import "./checkout.css";
 
 interface Store { id: number; code: string; name_vi: string; name_en: string }
 interface Slot { id: number; starts_at: string; ends_at: string; available: number }
@@ -147,7 +149,7 @@ export function CheckoutPage({ locale, dark }: { locale: Locale; dark: boolean }
 
 /** Waits for the cart, because a saved draft counts only for the checkout it was typed in. */
 function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean }) {
-  const { cart, refresh, notice } = useCart();
+  const { cart, refresh, notice, busy } = useCart();
   // An order that this tab sent, until it is known whether it was placed.
   const [submitted, setSubmitted] = useState(() => savedDraft<Draft>()?.draft.submitted);
   const [failed, setFailed] = useState(false);
@@ -194,9 +196,11 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
   if (loaded && checkoutId && !submitted) return <CheckoutForm key={checkoutId} locale={locale} cardReady={cardReady} checkoutId={checkoutId} onBlocked={setPendingOrder} onRetryCheckout={setRetryCheckoutId} />;
   return <section className="checkout-page">
     <Link to="/cart">← {text.cart}</Link>
-    <h1>{text.checkout}</h1>
+    <PageHeader title={text.checkout} />
     {failed ? <><p role="alert">{text.error}</p><Button variant="outline" onClick={() => void recover()}>{text.retry}</Button></>
-      : <p role="status">{notice === "staff" ? staffCart[locale] : notice ? text.cartError : text.loading}</p>}
+      : notice === "staff" ? <p role="alert">{staffCart[locale]}</p>
+        : notice && !busy ? <ErrorState title={text.cartError} action={<Button variant="outline" onClick={() => void refresh()}>{text.retry}</Button>} />
+          : <p role="status">{text.loading}</p>}
   </section>;
 }
 
@@ -205,6 +209,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
   const location = useLocation();
   const [params] = useSearchParams();
   const { cart: liveCart, refresh, notice } = useCart();
+  const { shop, retry: retryMethods } = usePaymentMethods();
   const [draft] = useState(() => readDraft<Draft>(checkoutId));
   const [contact, setContact] = useState(draft?.contact ?? { name: "", email: "", phone: "" });
   const changedContact = useRef(new Set<(typeof contactFields)[number]>());
@@ -259,6 +264,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
   const pending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const page = useRef<HTMLElement>(null);
+  const contactSummary = useRef<HTMLDivElement>(null);
   const shownStep = useRef(step);
   // The wrong fields that asked for the focus, and their step: the request ends on the render that shows both, even with none of the fields on the page.
   const focusWrong = useRef<{ fields: Field[]; step: number }>(undefined);
@@ -278,7 +284,8 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
   useEffect(() => {
     const asked = focusWrong.current?.fields === wrong && focusWrong.current.step === step;
     const field = asked ? page.current?.querySelector<HTMLElement>('[aria-invalid="true"]') : undefined;
-    if (field) field.focus();
+    if (asked && step === 0 && contactSummary.current) contactSummary.current.focus();
+    else if (field) field.focus();
     else if (shownStep.current !== step) heading.current?.focus();
     else if (focusTimes.current && !busy) {
       page.current?.querySelector<HTMLElement>("[data-times]")?.focus();
@@ -288,10 +295,10 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
     shownStep.current = step;
   });
   useEffect(() => {
+    if (!shop || shop === "failed" || shop.cash_sign_in_required) return;
     let active = true;
     // Only members have points, trade-in credit and saved addresses; all answer a guest with 401. Cash needs the same sign-in.
     void (async () => {
-      if ((await shopRequest<PaymentMethods>("/checkout/payment-methods")).cash_sign_in_required) return;
       void shopRequest<{ email: string; role: string; name: string | null; phone: string | null }>("/me")
         .then((user) => {
           if (!active || user.role !== "customer") return;
@@ -316,7 +323,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
       if (active) setCredits(rows.filter((row) => row.usable));
     })().catch(() => undefined);
     return () => { active = false; };
-  }, [draft]);
+  }, [draft, shop]);
   useEffect(() => {
     let active = true;
     void Promise.all([shopRequest<Store[]>("/stores"), shopRequest<ServedZone[]>("/zones")]).then(([locations, zones]) => {
@@ -337,8 +344,8 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
     setError("errors", failedStep);
   }
 
-  const fixed = (field: Field) => setWrong(wrong.filter((item) => item !== field));
-  const mark = (field: Field) => wrong.includes(field) ? { "aria-invalid": true, "aria-describedby": `checkout-${field}-error` } : {};
+  const fixed = (field: Field) => setWrong((fields) => fields.filter((item) => item !== field));
+  const mark = (field: Field) => ({ id: `checkout-${field}`, ...(wrong.includes(field) ? { "aria-invalid": true, "aria-describedby": `checkout-${field}-error` } : {}) });
   // The focused field reads its own message, so only the summary above is announced as an alert.
   const hint = (field: Field) => wrong.includes(field) && <FieldError id={`checkout-${field}-error`} role={undefined}>{text.fix[field]}</FieldError>;
 
@@ -682,26 +689,63 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
     return old && now ? [text.moved((locale === "vi" ? line.name_vi : line.name_en) ?? line.sku, old, now)] : [];
   }) : [];
   const money = (amount: number) => formatPrice(amount, locale, quote?.currency ?? "VND");
-  if (cart && !cart.lines.length && !cart.services.length) return <section className="checkout-page" ref={page}>
-    <Link to="/cart">← {text.cart}</Link>
-    <h1>{text.checkout}</h1>
-    <p>{text.empty}</p>
-    <Link className="button inverse" to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>
+  const vi = locale === "vi";
+  if (cart && !requestKey.current && !cart.lines.length && !cart.services.length) return <section className="checkout-page checkout-empty">
+    <PageHeader title={vi ? "Chưa có gì để thanh toán" : "Nothing to check out"} />
+    <div className="checkout-empty-actions"><Button render={<Link to="/bikes" />}>{vi ? "Xem xe đạp" : "Shop bikes"}</Button>
+      <Link to="/riding-gear">{vi ? "Xem đồ đi xe" : "Shop riding gear"}</Link></div>
   </section>;
-  return <section className="checkout-page" ref={page}>
+  const checkMethods = !!cart && !cart.services.length && !requestKey.current;
+  const needSignIn = checkMethods && shop && shop !== "failed" && cashNeedsSignIn(shop);
+  const checking = checkMethods && !shop;
+  const methodError = checkMethods && shop === "failed";
+  const guest = shop && shop !== "failed" && shop.cash_sign_in_required;
+  const invalidContact = step === 0 ? contactFields.filter((field) => wrong.includes(field)) : [];
+  const subtotalVnd = goodsVnd;
+  const subtotalUsd = cart?.lines.reduce((sum, line) => sum + line.quantity * (line.unit_usd_minor ?? 0), 0) ?? 0;
+  const hasSubtotal = cart?.lines.length && cart.lines.every((line) => line.unit_vnd !== null);
+  const showUsd = !vi && cart?.lines.every((line) => line.unit_usd_minor !== null);
+  const subtotal = hasSubtotal ? formatPrice(showUsd ? subtotalUsd : subtotalVnd, locale, showUsd ? "USD" : "VND") : undefined;
+  const count = cart?.lines.reduce((sum, line) => sum + line.quantity, cart.services.length) ?? 0;
+  const summaryTitle = vi ? `Trong giỏ (${count})` : `In your cart (${count})`;
+  const summaryLines = cart && <ul>
+    {cart.lines.map((line) => <li key={line.sku}><span>{line.quantity} × {(vi ? line.name_vi : line.name_en) ?? line.sku}</span>{unitPrice(line) && <span>{unitPrice(line)}</span>}</li>)}
+    {cart.services.map((service) => <li key={service.id}>{vi ? "Lịch xưởng" : "Workshop appointment"} · {timestamp(service.starts_at, locale)}</li>)}
+  </ul>;
+  return <section className="checkout-page checkout-flow" ref={page}>
     {!requestKey.current && <Link to="/cart">← {text.cart}</Link>}
-    <h1>{text.checkout}</h1>
+    <PageHeader title={text.checkout} />
+    <div className="checkout-layout">
+      {cart && (step < 2 || checking || methodError || needSignIn) && <aside className="checkout-basket">
+        <details><summary><span>{summaryTitle}</span>{subtotal && <strong>{vi ? "Tạm tính" : "Subtotal"} · <span>{subtotal}</span></strong>}</summary>{summaryLines}</details>
+        <div className="checkout-basket-wide"><h2>{summaryTitle}</h2>{summaryLines}{subtotal && <p><span>{vi ? "Tạm tính" : "Subtotal"}</span><strong>{subtotal}</strong></p>}</div>
+      </aside>}
+      <div className="checkout-step-panel">
+    {checking ? <p role="status">{vi ? "Đang kiểm tra cách thanh toán…" : "Checking payment options…"}</p>
+      : methodError ? <ErrorState title={vi ? "Chưa kiểm tra được cách thanh toán." : "Could not check payment options."}
+        action={<Button variant="outline" onClick={retryMethods}>{text.retry}</Button>} />
+      : needSignIn ? <div className="checkout-sign-in">
+        <p>{vi ? "Thanh toán tiền mặt cần tài khoản." : "You need an account to pay cash on receipt."}</p>
+        <Button render={<Link to="/account/login" state={{ next: "/checkout" }} />}>{vi ? "Đăng nhập để tiếp tục" : "Sign in to continue"}</Button>
+      </div> : <>
     <StepList steps={text.steps} current={step} done={locale === "vi" ? "đã xong" : "done"} />
     <h2 tabIndex={-1} ref={heading}>{text.steps[step]}</h2>
     {problems.length ? <p role="alert">{problems.join(" ")} {text.fixCart}</p>
+      : error?.code === "errors" && step === 0 ? invalidContact.length > 0 && <div className="checkout-contact-errors" role="alert" tabIndex={-1} ref={contactSummary}>
+        <strong>{vi ? "Kiểm tra thông tin liên hệ" : "Check your contact details"}</strong>
+        <ul>{invalidContact.map((field) => <li key={field}><a href={`#checkout-${field}`} onClick={(event) => {
+          event.preventDefault();
+          document.getElementById(`checkout-${field}`)?.focus();
+        }}>{text.fix[field]}</a></li>)}</ul>
+      </div>
       : error?.step === step && <p role="alert">{failedName && `${failedName}: `}{error.code === "cash" ? cashReason(error.cash ?? "", locale) : moved.length ? [text.priceMoved, ...moved, text.notPlaced].join(" ") : error.discountCodes?.length ? (locale === "vi"
           ? `Mã sau không dùng được: ${error.discountCodes.join(", ")}. Hãy xóa mã để tiếp tục.`
           : `These codes cannot be used: ${error.discountCodes.join(", ")}. Remove them to continue.`) : text[error.code]}{error.limit && `: ${error.limit.currency ? formatPrice(error.limit.value, locale, error.limit.currency) : error.limit.value}.`}
         {error.code === "aboveMaximum" && error.limit?.currency === "VND" && ` ${depositInstead(locale)}`}</p>}
     {step < 2 && pickupOnly.length > 0 && <PickupOnly locale={locale} names={pickupOnly} />}
     {!cart ? <p role="status">{notice ? text.cartError : text.loading}</p> : <>
-      {step === 0 && !cart.services.length && <SignInToBuy locale={locale} />}
-      {step === 0 && <form className="checkout-fields" noValidate onSubmit={reviewContact}>
+      {step === 0 && <form className="checkout-fields" aria-labelledby={guest ? "checkout-guest-title" : undefined} noValidate onSubmit={reviewContact}>
+        {guest && <div className="checkout-guest"><strong id="checkout-guest-title">{vi ? "Mua không cần tài khoản" : "Guest checkout"}</strong> <SignIn locale={locale} /></div>}
         {addressPicker}
         {contactFields.map((field) => <Fragment key={field}><label>{text[field]}<Input {...mark(field)} required type={field === "email" ? "email" : field === "phone" ? "tel" : "text"} autoComplete={field === "phone" ? "tel" : field}
           maxLength={{ name: 150, email: 254, phone: 40 }[field]} value={contact[field]} onChange={(event) => {
@@ -770,8 +814,12 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
         {loadFailed && <p role="alert">{text.error}</p>}
       </form>}
       {step === 2 && quote && <form className="checkout-fields checkout-review" onSubmit={(event) => void pay(event)}>
-        <p>{contact.name} · {contact.email} · {contact.phone}</p>
-        {cart.lines.length > 0 && <p>{method === "pickup" ? `${text.pickup} · ${storeName(Number(store))}${slot ? ` · ${timestamp(slots.find((item) => item.id === Number(slot))!.starts_at, locale)}` : ""}` : `${text.delivery} · ${fullAddress}`}</p>}
+        <div className="checkout-review-record"><p>{contact.name} · {contact.email} · {contact.phone}</p>
+          <Button type="button" variant="link" disabled={busy || !!requestKey.current} onClick={() => goTo(0)}>{vi ? "Sửa thông tin liên hệ" : "Edit contact details"}</Button></div>
+        {cart.lines.length > 0 && <div className="checkout-review-record">
+          <p>{method === "pickup" ? `${text.pickup} · ${storeName(Number(store))}${slot ? ` · ${timestamp(slots.find((item) => item.id === Number(slot))!.starts_at, locale)}` : ""}` : `${text.delivery} · ${fullAddress}`}</p>
+          <Button type="button" variant="link" disabled={busy || !!requestKey.current} onClick={() => goTo(1)}>{vi ? "Sửa cách nhận hàng" : "Edit fulfilment"}</Button>
+        </div>}
         {quote.transfer_days && <p>{text.transfer(...quote.transfer_days)}</p>}
         {quote.delivery_routes.map((route) => {
           const estimate = quote.delivery_estimates?.find((row) => row.store_id === route.store_id);
@@ -784,7 +832,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
           return <li key={`${line.sku}:${line.store_id}`}>{(locale === "vi" ? item?.name_vi : item?.name_en) ?? line.sku} · {line.quantity} × {money(line.unit_minor)}{options && <small> · {options}</small>}{item && !item.includes_bike && <MisfitNote misfit={misfits?.get(item.product_slug ?? "")} locale={locale} />}</li>;
         })}{quote.services.map((service) => <li key={service.id}>{service.name} · {timestamp(service.starts_at, locale)} · {text.minutes((Date.parse(service.ends_at) - Date.parse(service.starts_at)) / 60_000)} · {money(service.net_minor)}<small> · {text.noShow}: {money(service.no_show_fee_minor)} · {text.remainder}: {money(service.no_show_refund_minor)}</small></li>)}</ul>
         {quote.services.length > 0 && <><p>{text.workshopTerms}</p><p>{text.refundTerms}</p><p>{text.complaints}</p><p>{text.goodsOnly}</p></>}
-        <dl className="checkout-totals"><dt>{text.fee}</dt><dd>{money(quote.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(quote.discount_minor)}</dd>{!!quote.reward_minor && <><dt>{text.rewardDiscount}</dt><dd>{money(quote.reward_minor)}</dd></>}{!!quote.trade_in_minor && <><dt>{text.tradeInDiscount}</dt><dd>{money(quote.trade_in_minor)}</dd></>}<dt><strong>{text.total}</strong></dt><dd><strong>{money(quote.total_minor)}</strong></dd>{!quote.payment_method && !!quote.deposit_minor && <><dt><strong>{locale === "vi" ? "Đặt cọc, trả ngay bằng thẻ" : "Deposit, paid now by card"}</strong></dt><dd><strong>{money(quote.deposit_minor)}</strong></dd><dt>{locale === "vi" ? "Còn lại, trả tại cửa hàng" : "Rest, paid at the store"}</dt><dd>{money(quote.total_minor - quote.deposit_minor)}</dd></>}{!!quote.reward_earn_points && <><dt>{text.rewardEarn}</dt><dd>{rewardNumber(quote.reward_earn_points, locale)}</dd></>}{!!quote.point_offer && <><dt>{text.offerPoints}</dt><dd>{rewardNumber(quote.point_offer.points, locale)}</dd></>}</dl>
+        <dl className="checkout-totals"><dt>{text.fee}</dt><dd>{money(quote.fee_minor)}</dd><dt>{text.discount}</dt><dd>{money(quote.discount_minor)}</dd>{!!quote.reward_minor && <><dt>{text.rewardDiscount}</dt><dd>{money(quote.reward_minor)}</dd></>}{!!quote.trade_in_minor && <><dt>{text.tradeInDiscount}</dt><dd>{money(quote.trade_in_minor)}</dd></>}{!quote.payment_method && !!quote.deposit_minor && <><dt><strong>{locale === "vi" ? "Đặt cọc, trả ngay bằng thẻ" : "Deposit, paid now by card"}</strong></dt><dd><strong>{money(quote.deposit_minor)}</strong></dd><dt>{locale === "vi" ? "Còn lại, trả tại cửa hàng" : "Rest, paid at the store"}</dt><dd>{money(quote.total_minor - quote.deposit_minor)}</dd></>}{!!quote.reward_earn_points && <><dt>{text.rewardEarn}</dt><dd>{rewardNumber(quote.reward_earn_points, locale)}</dd></>}{!!quote.point_offer && <><dt>{text.offerPoints}</dt><dd>{rewardNumber(quote.point_offer.points, locale)}</dd></>}</dl>
         {!quote.payment_method && !!quote.deposit_minor && <p className="notice" data-tone="info">{locale === "vi"
           ? "Đơn này vượt mức tối đa của một lần thanh toán bằng thẻ, nên bạn đặt cọc trước. Tiền đặt cọc được trừ vào giá đơn hàng. Cửa hàng giữ hàng 7 ngày kể từ khi nhận được tiền cọc. Nếu bạn hủy trước khi nhận hàng hoặc không đến nhận kịp, bạn được hoàn lại toàn bộ tiền đặt cọc."
           : "This order is above the most that one card payment allows, so you pay a deposit first. The deposit and the rest are in Vietnamese dong. The deposit is part of the price. The store holds the goods for 7 days from the moment the deposit is paid. If you cancel before pickup or do not collect in time, you get the whole deposit back."}</p>}
@@ -799,11 +847,15 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
           body={sameOffer(quote)} chosen={quote.payment_method} busy={busy} onChoose={(payment) => void choosePayment(payment)} onCardOff={() => setCardOff(true)} onDiscountRefused={showError} />}
         {cardMissing ? <p role="alert">{cardOff ? cashReason("card_off", locale) : text.cardUnavailable}</p> : quote.total_minor > 0 && !quote.payment_method && <><p>{text.reserved}</p>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery}</p>}<p>{testMode[locale]}</p></>}
         {quote.payment_method === "bank_transfer" && <>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery.replace("vào thẻ", "vào tài khoản ngân hàng").replace("your card", "your bank account")}</p>}<p>{locale === "vi" ? "Hàng và lịch được giữ trong 30 phút để bạn chuyển khoản. Đây là chế độ thử: đừng chuyển tiền thật." : "Stock and appointments are held for 30 minutes while you transfer. This is test mode: do not send real money."}</p></>}
+        <dl className="checkout-totals checkout-final-total"><dt><strong>{text.total}</strong></dt><dd><strong>{money(quote.total_minor)}</strong></dd></dl>
         <div className="toolbar"><Button type="button" variant="outline" disabled={busy || !!requestKey.current} onClick={() => goTo(1)}>{text.back}</Button>
           {!(cardMissing && cardOff) && <Button type="submit" disabled={busy || currencyChanged || cardMissing || (!!terms && !consent)}>{quote.payment_method === "bank_transfer" ? locale === "vi" ? "Đặt hàng và xem mã QR" : "Place order and show the QR code" : quote.payment_method ? locale === "vi" ? "Đặt hàng, trả tiền khi nhận" : "Place order, pay on receipt" : quote.total_minor === 0 ? text.free : text.pay}</Button>}</div>
       </form>}
     </>}
     {busy && <p role="status">{text.loading}</p>}
+    </>}
+      </div>
+    </div>
     <nav className="checkout-policies" aria-label={policyNavLabel[locale]}>
       <span>{checkoutPolicyLead[locale]}</span>
       {policyLinks.map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
