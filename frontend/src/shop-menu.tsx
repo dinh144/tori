@@ -51,7 +51,7 @@ export function PhoneMenu({ locale, sound, preferences, notices }: {
   const { pathname } = useLocation();
   // Also for the logo and the Back button, which do not press anything in the menu.
   useLayoutEffect(() => {
-    if (open) close(listRef.current?.contains(document.activeElement));
+    if (open) close(trigger.current?.parentElement?.contains(document.activeElement));
   }, [pathname]);
   const keys = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
@@ -66,16 +66,17 @@ export function PhoneMenu({ locale, sound, preferences, notices }: {
       aria-controls="phone-menu" aria-expanded={open} aria-haspopup="menu" aria-label={label}>
       <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M3 8h18M3 16h18" /></svg>
     </button>
-    <div hidden={!open} ref={listRef} id="phone-menu" role="menu" aria-label={label} className="phone-menu-popup"
-      onKeyDown={keys} onClick={(event) => {
+    <div hidden={!open} className="phone-menu-popup" onKeyDown={keys}>
+      <div ref={listRef} id="phone-menu" role="menu" aria-label={label} onClick={(event) => {
         if ((event.target as Element).closest("[aria-controls=notices]")) close(false);
       }}>
-      {entries.map(([path, name], index) => <NavLink key={path} role="menuitem" to={`/${path}`} onClick={() => close()}
-        ref={index === 0 ? first : undefined}>{name[locale]}</NavLink>)}
-      <div className="menu-preferences" role="none">{preferences}</div>
-      <SoundToggle locale={locale} on={sound} menu />
-      {notices}
-      <button type="button" role="menuitem" onClick={() => close()}>{locale === "vi" ? "Đóng" : "Close"}</button>
+        {entries.map(([path, name], index) => <NavLink key={path} role="menuitem" to={`/${path}`} onClick={() => close()}
+          ref={index === 0 ? first : undefined}>{name[locale]}</NavLink>)}
+        <SoundToggle locale={locale} on={sound} menu />
+        {notices}
+        <button type="button" role="menuitem" onClick={() => close()}>{locale === "vi" ? "Đóng" : "Close"}</button>
+      </div>
+      <div className="menu-preferences">{preferences}</div>
     </div>
   </div>;
 }
