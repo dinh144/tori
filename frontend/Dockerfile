@@ -7,6 +7,7 @@ COPY public public
 COPY src src
 # Public by design; the storefront hides card payment when it is empty.
 ARG VITE_STRIPE_PUBLISHABLE_KEY=
+ARG VITE_WEBMCP_ENABLED=false
 # Public host name, for the absolute addresses in the link-preview tags.
 ARG TORI_SITE=
 RUN pnpm build
