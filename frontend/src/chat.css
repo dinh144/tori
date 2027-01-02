@@ -3,10 +3,9 @@
 .chat { display: flex; flex-direction: column; gap: .6rem; min-height: 0; overflow-wrap: anywhere; }
 .chat :is(p, ul) { margin: 0; }
 .chat small { color: var(--muted); line-height: 1.45; }
-.chat-log { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.chat-log { min-height: 0; }
 
 .chat-hello { display: grid; align-content: center; gap: 1.1rem; min-height: 100%; padding: .5rem .25rem; }
-.chat-hello > .bird-mark { width: 4.5rem; height: auto; color: var(--inverse); }
 .chat-hello > p { max-width: 36ch; font-size: 1.05rem; }
 
 .chat-turn { display: grid; align-content: start; gap: 1rem; padding-block: .5rem 1.75rem; }
@@ -53,22 +52,15 @@
 .chat-rating small { padding-left: .5rem; }
 
 .chat-form { position: relative; }
-.chat-form textarea { display: block; min-height: 3.25rem; max-height: 9rem; padding: .8rem 3.75rem .8rem 1.1rem; font-size: 1rem; line-height: 1.5; background: var(--panel); border-radius: 1.65rem; resize: none; }
+.chat-form textarea { display: block; min-height: calc(var(--control-height) + .5rem); max-height: 9rem; padding: .8rem 3.75rem .8rem 1.1rem; font-size: 1rem; line-height: 1.5; background: var(--panel); border-radius: 1.65rem; resize: none; }
 .chat-form textarea:focus-visible { border-color: var(--inverse); outline: 1px solid var(--inverse); outline-offset: 0; box-shadow: none; }
-.chat-form [data-slot="button"] { position: absolute; right: .25rem; bottom: .25rem; width: 2.75rem; height: 2.75rem; min-height: 0; padding: 0; }
+.chat-form [data-slot="button"] { position: absolute; right: .25rem; bottom: .25rem; width: var(--control-height); height: var(--control-height); padding: 0; }
 .chat-form svg { width: 1.25rem; height: 1.25rem; }
 .chat-form [data-slot="button"]:disabled { background: var(--stage); border-color: transparent; }
 .chat .chat-privacy { font-size: .78rem; }
 
-.chat-open {
-  position: fixed; z-index: 30;
-  right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom));
-  width: 3.75rem; height: 3.75rem; padding: .6rem;
-  color: var(--on-inverse); background: var(--inverse); border: 0;
-  box-shadow: 0 .35rem 1.1rem var(--bench-shadow);
-}
-.chat-open .bird-mark { width: 2.5rem; height: 2.5rem; }
-.chat-open[data-popup-open] { visibility: hidden; }
+.settings .chat-open { width: 48px; height: 48px; color: var(--inverse); }
+.chat-open .bird-mark { width: 32px; height: 32px; }
 .chat-panel {
   position: fixed; z-index: 40; right: 1rem; bottom: 1rem;
   display: flex; flex-direction: column;
@@ -93,36 +85,9 @@
 .chat-about h2 { margin: 0; font-size: var(--h-3); }
 .chat-about p { margin: .25rem 0 1rem; color: var(--muted); }
 
-/* The footer ends above the bird, so nothing sits under it at the end of a page. */
-#root > .site-footer { padding-bottom: 5.5rem; }
-
-/* What the Tab key reaches scrolls to a place above the bird. Not for the whole page: a pinned button would move it with every press. */
-.site-footer a { scroll-margin-bottom: 5.5rem; }
-
-/* Above the button that stops the film of the home page. */
-@media (min-width: 721px) {
-  body:has(.film-switch) .chat-open { bottom: calc(clamp(1.75rem, 7svh, 4.5rem) + 4rem); }
-}
-/* The lines and the pay button of the cart end beside the bird. */
-@media (min-width: 721px) and (max-width: 1200px) {
-  .cart-body { padding-right: calc(5.25rem - var(--edge)); }
-}
 @media (max-width: 720px) {
   .chat-panel { inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; }
   .chat-panel > .chat { padding-bottom: max(.7rem, env(safe-area-inset-bottom)); }
-  /* Above the buy button of a product, and behind it when that scrolls up from its place on the wheel. */
-  body:has(main > .product) .chat-open { z-index: 3; bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
-  /* The message below the button makes that bar higher. */
-  body:has(main > .product .purchase > p) .chat-open { bottom: calc(10.75rem + env(safe-area-inset-bottom)); }
-  /* Too narrow for that: each line of the cart ends in buttons, and the review of an order is all text to read. So the bird waits below them, in its room at the end of the footer, and passes behind the pay bar. */
-  #root:has(.cart-page .cart-lines, .checkout-review) { position: relative; }
-  body:has(.cart-page .cart-lines, .checkout-review) .chat-open { position: absolute; z-index: 10; }
-  #root:has(.checkout-review) .site-footer { padding-bottom: 5.5rem; }
-  /* The home page opens with links of its own down there and a visit with its fields, so the bird comes with the scrolling. */
-  @supports (animation-timeline: scroll()) {
-    body:has(main > .home, main > .workshop-page > .workshop-form) .chat-open { animation: chat-arrive linear both; animation-timeline: scroll(root); animation-range: 0 40svh; }
-    @keyframes chat-arrive { 0%, 50% { visibility: hidden; opacity: 0; } }
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .chat-panel { transition: transform .22s ease-out, opacity .22s ease-out; transform-origin: 100% 100%; }
@@ -134,3 +99,15 @@
   @keyframes chat-surface { from { opacity: 0; } }
   @keyframes chat-peck { 0%, 55%, 100% { transform: none; } 20%, 40% { transform: rotate(13deg); } 30% { transform: rotate(4deg); } }
 }
+
+.chat-content { min-height: 0; position: relative; }
+.chat-hello { min-height: auto; align-content: start; gap: .65rem; }
+.chat-hello summary { cursor: pointer; min-height: 2.75rem; padding-block: .55rem; }
+.chat-panel { width: min(25rem, calc(100vw - 2rem)); }
+.chat-panel > .chat > .chat-content { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+.chat-panel > :has(> h2) { flex-wrap: wrap; }
+.chat-panel > :has(> h2) .chat-staff { display: flex; gap: .35em; width: auto; padding-inline: .45em; }
+.chat-panel .chat-form, .assistant .chat-form { display: flex; flex-wrap: wrap; align-items: end; gap: .375rem; }
+.chat-panel .chat-form textarea, .assistant .chat-form textarea { flex: 1 1 8rem; padding: .75rem; }
+.chat-panel .chat-form [data-slot="button"], .assistant .chat-form [data-slot="button"] { position: static; flex: 0 0 auto; }
+@media (max-width: 720px) { .chat-panel { width: 100%; } }

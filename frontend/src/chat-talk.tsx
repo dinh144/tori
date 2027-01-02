@@ -101,8 +101,11 @@ export function Handover({ summary, locale, threadId }: { summary: string[]; loc
   </div>;
 }
 
-export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }: {
+export function Talk({ locale, threadId, getFilters, chosen = [], input, shop, dock = false, controls, results }: {
   locale: Locale;
+  dock?: boolean;
+  controls?: ReactNode;
+  results?: ReactNode;
   threadId?: string;
   getFilters?: () => Filters | undefined;
   chosen?: string[]; // What the bike filter has found: the staff may need it, too.
@@ -111,16 +114,24 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
 }) {
   const copy = words[locale];
   const chat = useChat();
-  const { turns, busy, flow, viewing, draft, setDraft } = chat;
+  const { turns, busy, clearing, flow, viewing, draft, setDraft } = chat;
   const questions = useQuestions(locale, turns.length ? undefined : viewing);
+  const scroll = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const newest = turns.at(-1);
   const paused = newest?.notice === "bot_paused";
   const shown = newest?.key;
+  const ideas = questions.length ? questions : controls
+    ? [copy.ideas[0], copy.ideas[2], copy.ideas[3], copy.ideas[1], copy.ideas[4]]
+    : copy.ideas;
+  const visibleIdeas = dock ? 2 : 3;
+  const starters = (items: string[]) => <ul className="chat-choices">{items.map((idea) => <li key={idea}>
+    <Button variant="outline" disabled={!!clearing} onClick={() => ask(idea)}>{idea}</Button>
+  </li>)}</ul>;
 
   useEffect(() => {
-    const last = log.current?.lastElementChild;
-    if (shown && last instanceof HTMLElement) log.current!.scrollTop = last.offsetTop;
+    const last = log.current?.querySelector(".chat-turn:last-child");
+    if (shown && last instanceof HTMLElement && scroll.current) scroll.current.scrollTop = last.offsetTop;
   }, [shown]);
 
   function ask(question: string, instead?: number, photo?: File) {
@@ -130,7 +141,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
   }
 
   function write() {
-    if (busy || paused || (!draft.trim() && !shop?.photo)) return;
+    if (busy || clearing || paused || (!draft.trim() && !shop?.photo)) return;
     ask(draft.trim() || shop?.photoQuestion || "", undefined, shop?.photo);
     if (shop?.photo) shop.clearPhoto();
     setDraft("");
@@ -149,14 +160,20 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
   ] : chosen;
 
   return <div className={shop ? "chat shop-chat" : "chat"}>
-    <div className="chat-log" ref={log} role="log" aria-live="off" aria-label={copy.log} tabIndex={0}>
-      {!turns.length && <div className="chat-hello">
-        {shop ? shop.intro : <><BirdMark /><p>{copy.hello}</p></>}
-        <ul className="chat-choices">{(questions.length ? questions : copy.ideas).map((idea) => <li key={idea}>
-          <Button variant="outline" onClick={() => ask(idea)}>{idea}</Button>
-        </li>)}</ul>
-        <small>{copy.kept}</small>
-      </div>}
+    {clearing === "pending" && <p role="status">{copy.clearing}</p>}
+    {clearing === "failed" && <p role="alert">{copy.clearFailed}</p>}
+    <div className="chat-content" ref={scroll}>
+    {!turns.length && <div className="chat-hello">
+      {shop?.intro}
+      <p>{dock ? (locale === "vi" ? "Bạn cần tìm gì?" : "What are you looking for?")
+        : (locale === "vi" ? "Bạn muốn tìm xe nào?" : "What bike are you looking for?")}</p>
+      {starters(ideas.slice(0, visibleIdeas))}
+      {ideas.length > visibleIdeas && <details><summary>{dock
+        ? (locale === "vi" ? "Xem thêm" : "More")
+        : (locale === "vi" ? "Thêm câu hỏi" : "More questions")}</summary>{starters(ideas.slice(visibleIdeas))}</details>}
+    </div>}
+    {controls}
+    <div className="chat-log" ref={log} role="log" aria-live="off" aria-label={copy.log} tabIndex={turns.length ? 0 : -1}>
       {turns.map((turn, index) => {
         const last = index === turns.length - 1;
         const starts = flow?.turn === index ? flow.starts : undefined;
@@ -183,15 +200,17 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
                 <RecallWarning slug={proposal.slug} locale={locale} />
                 <small>{copy.expires} {shopTime(proposal.expires_at, locale)}</small>
                 <div className="chat-choices">
-                  <Button disabled={chat.confirming || busy} onClick={() => void chat.confirm(index, proposal.id)}>{copy.confirm}</Button>
+                  <Button disabled={chat.confirming || busy || !!clearing} onClick={() => void chat.confirm(index, proposal.id)}>{copy.confirm}</Button>
                   <Button variant="outline" disabled={chat.confirming} onClick={() => chat.dismiss(index)}>{copy.dismiss}</Button>
                 </div>
               </div>}
               {turn.cart && <p role="status">{copy[turn.cart]} {turn.cart === "added" && <Link to="/cart">{copy.cart}</Link>}</p>}
               {turn.state === "stopped" && <p className="chat-status">{copy.stopped}</p>}
-              {turn.state === "failed" && <p role="alert">{why(copy, turn.notice, turn.cut)}</p>}
+              {turn.state === "failed" && <p role="alert">{turn.notice ? why(copy, turn.notice, turn.cut)
+                : (dock ? (locale === "vi" ? "Chưa gửi được câu hỏi" : "Couldn’t send your question")
+                  : (locale === "vi" ? "Chưa nhận được câu trả lời" : "No reply received"))}</p>}
               {turn.state === "failed" && last && !paused && <div className="chat-choices">
-                {!turn.photo && !copy.limits[turn.notice ?? ""] && <Button variant="outline" onClick={() => ask(turn.question, index)}>{copy.again}</Button>}
+                {!turn.photo && !copy.limits[turn.notice ?? ""] && <Button variant="outline" disabled={!!clearing} onClick={() => ask(turn.question, index)}>{locale === "vi" ? "Gửi lại" : "Resend"}</Button>}
                 {turn.notice !== "too_many" && !getFilters && <Link className="button" to="/assistant">{copy.filter}</Link>}
               </div>}
               {turn.state === "done" && !!turn.sources.length && <small className="chat-late">{copy.read}{turn.sources.join(", ")}</small>}
@@ -209,6 +228,9 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
         </section>;
       })}
     </div>
+    {results}
+    </div>
+    <small className="chat-review">{copy.kept}</small>
     {shop?.preview}
     <form className="chat-form" onSubmit={(event) => { event.preventDefault(); write(); }}>
       {shop?.picker}
@@ -223,7 +245,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
         }} />
       <VoiceInput locale={locale} draft={draft} setDraft={setDraft} limit={limit} question={shown} announce={chat.announce} />
       {busy ? <Button type="button" aria-label={copy.stop} title={copy.stop} onClick={(event) => { chat.stop(); event.currentTarget.form?.querySelector("textarea")?.focus(); }}><Square aria-hidden="true" /></Button>
-        : <Button type="submit" aria-label={copy.ask} title={copy.ask} disabled={paused || chat.confirming || (!draft.trim() && !shop?.photo)}><ArrowUp aria-hidden="true" /></Button>}
+        : <Button type="submit" aria-label={dock ? (locale === "vi" ? "Gửi" : "Send") : copy.ask} title={copy.ask} disabled={paused || chat.confirming || !!clearing || (!draft.trim() && !shop?.photo)}><ArrowUp aria-hidden="true" /></Button>}
     </form>
     <small className="chat-privacy" id="chat-privacy">{copy.privacy}{shop && ` ${shop.privacy}`}</small>
     <p className="sr-only" aria-live="polite" aria-atomic="true">{chat.announcement}</p>

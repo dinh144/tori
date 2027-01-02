@@ -1,5 +1,6 @@
 package vn.tori.shop.feature.request
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -7,13 +8,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.OrderDetail
 import vn.tori.shop.data.api.ReturnAsk
+import vn.tori.shop.data.api.Session
 import vn.tori.shop.data.api.ToriApi
 import vn.tori.shop.data.api.UnitWarranty
 import vn.tori.shop.data.api.WarrantyAsk
@@ -28,12 +29,14 @@ enum class Ask(val issue: String?) { WARRANTY(null), FAULTY("faulty"), WRONG("wr
 enum class Outcome { SENT, REFUSED, UNSURE, PHOTO_BAD, PHOTO_LIMIT, PHOTO_FAILED }
 
 const val MAX_PHOTOS = 3
+private const val TEXT = "text"
 
 data class RequestState(
     val order: Load<OrderDetail> = Load.Loading,
     val warranty: List<UnitWarranty> = emptyList(),
     val ask: Ask? = null,
     val unitId: String? = null,
+    val text: String = "",
     val photos: List<String> = emptyList(),
     val busy: Boolean = false,
     val outcome: Outcome? = null,
@@ -47,13 +50,15 @@ data class RequestState(
     val asks get() = Ask.entries.filter { units(it).isNotEmpty() }
 }
 
-/** [read] turns the address of a chosen photo into a small JPEG, or null when it is no picture. */
+/** [saved] keeps the typed words when Android closes the app. [read] turns the address of a chosen photo into a small JPEG, or null when it is no picture. */
 class RequestViewModel(
     private val api: ToriApi,
     private val orderId: String,
+    private val saved: SavedStateHandle,
+    private val session: Session = Session(),
     private val read: suspend (photo: String) -> ByteArray?,
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(RequestState())
+    private val mutableState = MutableStateFlow(RequestState(text = saved[TEXT] ?: ""))
     val state: StateFlow<RequestState> = mutableState.asStateFlow()
 
     private var job: Job? = null
@@ -65,13 +70,20 @@ class RequestViewModel(
     private var sent: Pair<Any, String>? = null
 
     init {
+        session.onChange(viewModelScope) {
+            job?.cancel()
+            sent = null
+            uploaded.clear()
+            saved.remove<String>(TEXT)
+            mutableState.value = RequestState(order = Load.Failed(LoadError.SIGN_IN))
+        }
         refresh()
     }
 
     fun refresh() {
         job?.cancel()
         mutableState.update { it.copy(order = Load.Loading, outcome = null) }
-        job = viewModelScope.launch { reload() }
+        job = session.launch(viewModelScope) { reload() }
     }
 
     private suspend fun reload() {
@@ -87,6 +99,12 @@ class RequestViewModel(
 
     fun chooseUnit(id: String) = mutableState.update { it.copy(unitId = id, outcome = null) }
 
+    fun updateText(text: String) {
+        val kept = text.take(1000)
+        saved[TEXT] = kept
+        mutableState.update { it.copy(text = kept) }
+    }
+
     fun setPhotos(photos: List<String>) = mutableState.update { it.copy(photos = photos.take(MAX_PHOTOS), outcome = null) }
 
     fun send(text: String) {
@@ -96,7 +114,7 @@ class RequestViewModel(
         val order = now.order.data ?: return
         if (now.busy || text.isBlank()) return
         mutableState.update { it.copy(busy = true, outcome = null) }
-        job = viewModelScope.launch {
+        job = session.launch(viewModelScope) {
             val photos = if (ask == Ask.FAULTY) now.photos else emptyList()
             val failed = photos.firstNotNullOfOrNull { upload(it) }
             if (failed != null) {
@@ -112,6 +130,7 @@ class RequestViewModel(
                 mutableState.update { it.copy(busy = false, outcome = Outcome.UNSURE) }
                 return@launch
             }
+            if (answer is Load.Ready) updateText("")
             // Either way the order is another one now.
             reload()
             mutableState.update {
@@ -122,7 +141,9 @@ class RequestViewModel(
 
     private suspend fun upload(photo: String): Outcome? {
         if (photo in uploaded) return null
-        val picture = read(photo) ?: return Outcome.PHOTO_BAD
+        val picture = read(photo)
+        Session.checkReply()
+        if (picture == null) return Outcome.PHOTO_BAD
         return when (val answer = load { api.sendPhoto(orderId, picture.toRequestBody("application/octet-stream".toMediaType())) }) {
             is Load.Ready -> null.also { uploaded[photo] = answer.data.id }
             is Load.Failed -> when {

@@ -245,6 +245,7 @@ def lots(db: Session, user_id: UUID) -> list[Lot]:
                 (
                     "return:reject:" + claim_id,
                     "return:settle:" + claim_id,
+                    "return:settle_ineligible:" + claim_id,
                     "return:exchange:" + claim_id,
                 )
             ),

@@ -83,6 +83,26 @@ def test_catalogue_price_sort(monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
 
+def test_topeak_price_has_dated_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    with Session(database_engine()) as db, db.begin():
+        seed_demo(db)
+    with TestClient(app) as client:
+        response = client.get("/api/products/topeak-cagemount")
+    assert response.status_code == 200
+    product = response.json()
+    price = product["provenance"]["price"]
+    assert price["original_amount"] == 7.95
+    assert price["converted"] is True
+    assert price["rate_vnd_per_unit"] == 26200
+    assert price["rate_date"] == "2027-01-02"
+    assert (
+        price["source"]["url"] == "https://www.topeak.com/us/en/product/332-CAGEMOUNT"
+    )
+    assert price["source"]["accessed_on"] == "2027-01-02"
+    assert product["variants"][0]["price_vnd"] == price["vnd"] == 208290
+
+
 @pytest.mark.parametrize("sort", ["price_asc", "price_desc"])
 def test_price_ties_across_pages(monkeypatch: pytest.MonkeyPatch, sort: str) -> None:
     monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])

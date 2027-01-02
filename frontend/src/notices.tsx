@@ -1,12 +1,11 @@
-import { Bell } from "lucide-react";
-import { useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { createPortal } from "react-dom";
+import { BellOff, BellRing } from "lucide-react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { Link, useNavigate } from "react-router";
 import { orderCode } from "./api";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { request, RequestError } from "./staff-request";
-import "./notices.css";
+import { ErrorState, Nothing } from "./states";
 
 type Notice = { id: string; kind: string; reference: string | null; created_at: string; read: boolean };
 export type Notices = { unread: number; items: Notice[] } | null;
@@ -34,69 +33,158 @@ const kinds: Record<string, { vi: (code: string) => string; en: (code: string) =
 // A newer server can send a kind that this page does not know yet.
 const unknown = page("Bạn có tin mới", "You have news", () => "/account");
 
-/** The bell of a signed-in customer; guests and staff get nothing. */
-export function CustomerBell({ locale, data, setData, cancel, load }: {
-  locale: Locale; data: NonNullable<Notices>; setData: Dispatch<SetStateAction<Notices>>; cancel: () => void; load: () => void;
+type PushInfo = { supported: boolean; vapid_public_key: string; subscribed: boolean };
+
+async function waitForActivation(registration: ServiceWorkerRegistration) {
+  const worker = registration.active ?? registration.installing ?? registration.waiting;
+  if (!worker) throw new Error("Shop service worker is missing");
+  await new Promise<void>((resolve, reject) => {
+    function changed() {
+      if (worker?.state !== "activated" && worker?.state !== "redundant") return;
+      worker.removeEventListener("statechange", changed);
+      if (worker.state === "activated") resolve();
+      else reject(new Error("Shop service worker did not activate"));
+    }
+    worker.addEventListener("statechange", changed);
+    changed();
+  });
+}
+
+function PushToggle({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [info, setInfo] = useState<PushInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<PushInfo>("/me/push", { signal: controller.signal }).then(setInfo, () => {});
+    return () => controller.abort();
+  }, []);
+
+  if (!info?.supported) return null;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    return <p>{vi ? "Trình duyệt này không hỗ trợ thông báo đơn hàng." : "This browser does not support order alerts."}</p>;
+  }
+
+  async function toggle() {
+    if (!info) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (info.subscribed) {
+        await request("/me/push/unsubscribe", { method: "POST" });
+        setInfo({ ...info, subscribed: false });
+      } else {
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") {
+          setError(vi ? "Trình duyệt không cho phép thông báo." : "The browser blocked notifications.");
+          return;
+        }
+        const reg = await navigator.serviceWorker.register("/shop-sw.js");
+        await waitForActivation(reg);
+        const sub = await reg.pushManager.getSubscription() ?? await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(info.vapid_public_key).buffer as ArrayBuffer,
+        });
+        const json = sub.toJSON();
+        await request("/me/push/subscribe", {
+          method: "POST",
+          body: JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: json.keys?.p256dh, auth: json.keys?.auth } }),
+        });
+        setInfo({ ...info, subscribed: true });
+      }
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.code === "push_endpoint_in_use") {
+        setError(vi ? "Thông báo trên trình duyệt này đang bật cho phiên đăng nhập khác." : "Order alerts in this browser are enabled for another sign-in session.");
+      } else if (failure instanceof RequestError && failure.code === "push_device_limit") {
+        setError(vi ? "Bạn đã bật thông báo trên số thiết bị tối đa." : "You’ve reached the device limit for order alerts.");
+      } else {
+        setError(vi ? "Chưa đổi được cài đặt thông báo đơn hàng." : "Could not change your order alert setting.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const Icon = info.subscribed ? BellOff : BellRing;
+  const label = info.subscribed
+    ? (vi ? "Tắt thông báo đẩy" : "Turn off push")
+    : (vi ? "Bật thông báo đơn hàng" : "Turn on order alerts");
+
+  return <>
+    <Button variant="outline" onClick={toggle} disabled={busy} aria-label={label}>
+      <Icon className="icon" aria-hidden="true" /> {label}
+    </Button>
+    {error && <p role="alert" className="push-error">{error}</p>}
+  </>;
+}
+
+function urlBase64ToUint8Array(base64: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob(base64.replace(/-/g, "+").replace(/_/g, "/") + padding);
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+/** The customer inbox, opened in the page flow below the shop bar. */
+export function CustomerNotices({ locale, data, setData, cancel, close, load, loadFailed, loading }: {
+  locale: Locale; data: Notices; setData: Dispatch<SetStateAction<Notices>>; cancel: () => void;
+  close: (restore?: boolean) => void; load: () => void; loadFailed: boolean; loading: boolean;
 }) {
   const vi = locale === "vi";
   const navigate = useNavigate();
-  const [fresh, setFresh] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
-  const panel = useRef<HTMLDivElement>(null);
-  const title = useRef<HTMLHeadingElement>(null);
+  const [reading, setReading] = useState(false);
 
-  const label = vi ? "Thông báo" : "Notifications";
-
-  function read(ids: string[]) {
-    if (!ids.length) return;
+  function read(ids: string[], destination?: string) {
+    if (!ids.length || reading) {
+      if (destination) close(false);
+      return;
+    }
     setFailed(false);
-    // An answer on its way was asked before this and would bring the count back.
-    cancel();
-    setData((now) => now && { unread: now.items.filter((one) => !one.read && !ids.includes(one.id)).length, items: now.items.map((one) => ids.includes(one.id) ? { ...one, read: true } : one) });
-    request("/me/notices/read", { method: "POST", body: JSON.stringify({ ids }) }).catch((failure: unknown) => {
-      if (failure instanceof RequestError && failure.status === 401) {
-        panel.current?.hidePopover();
+    if (!destination) setReading(true);
+    request("/me/notices/read", { method: "POST", body: JSON.stringify({ ids }) }).then(() => {
+      if (!destination) cancel();
+      setData((now) => {
+        if (!now) return now;
+        const items = now.items.map((one) => ids.includes(one.id) ? { ...one, read: true } : one);
+        return { unread: items.filter((one) => !one.read).length, items };
+      });
+    }).catch((failure: unknown) => {
+      if (failure instanceof RequestError && (failure.status === 401 || failure.status === 403)) {
+        close(false);
         setData(null);
-        void navigate("/account/login");
-      } else {
+        if (!destination) void navigate("/account/login");
+      } else if (!destination) {
         setFailed(true);
-        load();
       }
-    });
+    }).finally(() => setReading(false));
+    if (destination) close(false);
   }
 
   return <>
-    <button type="button" className="bell" popoverTarget="notices" aria-label={data.unread ? `${label}, ${data.unread} ${vi ? "chưa đọc" : "unread"}` : label}>
-      <Bell aria-hidden="true" />
-      {!!data.unread && <span aria-hidden="true">{data.unread}</span>}
-    </button>
-    {createPortal(<div ref={panel} id="notices" popover="auto" className="notices" role="dialog" aria-labelledby="notices-title"
-      // Opening the list reads it; what was new stays marked until the list is closed.
-      onToggle={(event) => {
-        if (event.newState !== "open") return setFresh([]);
-        const ids = data.items.filter((one) => !one.read).map((one) => one.id);
-        setFresh(ids);
-        read(ids);
-        title.current?.focus();
-      }}>
-      <h2 id="notices-title" ref={title} tabIndex={-1}>{label}</h2>
-      {failed && <p role="alert">{vi ? "Chưa đánh dấu được là đã đọc. Hãy thử lại." : "Could not mark as read. Try again."}</p>}
-      <div className="toolbar">
-        {!!data.items.length && <Button variant="outline" onClick={() => { setFresh([]); read(data.items.map((one) => one.id)); title.current?.focus(); }}>{vi ? "Đánh dấu đã đọc tất cả" : "Mark all as read"}</Button>}
-        <Button variant="outline" onClick={() => panel.current?.hidePopover()}>{vi ? "Đóng" : "Close"}</Button>
-      </div>
-      {data.items.length ? <ul>
+    {loadFailed ? <ErrorState title={vi ? "Không tải được thông báo." : "Couldn’t load notifications."}
+      action={<Button variant="outline" disabled={loading} onClick={load}>{vi ? "Thử lại" : "Try again"}</Button>} />
+      : data?.items.length ? <ul>
         {data.items.map((one) => {
           const words = kinds[one.kind] ?? unknown;
-          const isNew = fresh.includes(one.id) || !one.read;
+          const isNew = !one.read;
+          const destination = words.path(one.reference ?? "");
           return <li key={one.id} data-new={isNew || undefined}>
-            <Link to={words.path(one.reference ?? "")} onClick={() => { panel.current?.hidePopover(); read([one.id]); }}>
-              {words[locale](orderCode(one.reference ?? ""))}{isNew && <span className="sr-only">{vi ? " (mới)" : " (new)"}</span>}
+            <Link to={destination} onClick={() => read(isNew ? [one.id] : [], destination)}>
+              {words[locale](orderCode(one.reference ?? ""))}{isNew && <span className="notices-new">{vi ? " (mới)" : " (new)"}</span>}
             </Link>
             <small>{new Date(one.created_at).toLocaleString(vi ? "vi-VN" : "en-US", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" })}</small>
           </li>;
         })}
-      </ul> : <p>{vi ? "Chưa có thông báo." : "No notifications yet."}</p>}
-    </div>, document.body)}
+      </ul> : <Nothing>{vi ? "Chưa có thông báo." : "No notifications yet."}</Nothing>}
+    {data && <div className="toolbar">
+      {!!data.unread && <Button variant="outline" disabled={reading}
+        onClick={() => read(data.items.filter((one) => !one.read).map((one) => one.id))}>
+        {vi ? "Đánh dấu đã đọc tất cả" : "Mark all as read"}
+      </Button>}
+      <PushToggle locale={locale} />
+    </div>}
+    {failed && <p role="alert">{vi ? "Chưa đánh dấu được là đã đọc. Hãy thử lại." : "Could not mark as read. Try again."}</p>}
   </>;
 }

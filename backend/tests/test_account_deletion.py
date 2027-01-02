@@ -1774,6 +1774,11 @@ def test_deletion_is_refused_to_everyone_without_the_right(
     owner, neighbour = visitor(uuid4().hex), visitor(uuid4().hex)
     email = sign_in(owner)
     sign_in(neighbour)
+    profile_url = "/api/me/profile"
+    profile = {"name": "Nguyễn Hà", "phone": "0901234567"}
+    with Session(database_engine()) as db:
+        user_id = db.scalars(select(User.id).where(User.email == email)).one()
+    assert owner.put(profile_url, json=profile).status_code == 204
     for call in (signed_out.get, signed_out.post, signed_out.delete):
         assert call(own_url).status_code == 401
     for operator in (shop.admin, shop.staff):
@@ -1795,6 +1800,11 @@ def test_deletion_is_refused_to_everyone_without_the_right(
     assert shop.admin.post(f"{desk_url}/{uuid4()}/confirm").status_code == 404
     assert owner.get("/api/me").status_code == 200
     assert shop.admin.post(path).status_code == 204
+    assert owner.put(profile_url, json=profile).status_code == 401
+    assert owner.post("/api/me/export").status_code == 401
+    with Session(database_engine()) as db:
+        deleted_user = db.get_one(User, user_id)
+        assert (deleted_user.name, deleted_user.phone) == (None, None)
     assert shop.admin.post(path).status_code == 404
 
 
@@ -2072,6 +2082,8 @@ def test_rollback_stops_when_the_older_release_would_misread_account_data(
         saved.parent.mkdir(parents=True)
         if release == "new" or state == "same release":
             saved.touch()
+        # Both know the newer reminders, so nothing is asked about those.
+        (saved.parent / "f_workshop_reminders.py").touch()
     active = tmp_path / "state/active"
     active.write_text("new\nold\n")
     (tmp_path / "settings").touch()
@@ -2083,8 +2095,11 @@ def test_rollback_stops_when_the_older_release_would_misread_account_data(
 import os, sys
 from sqlalchemy import create_engine, text
 args = sys.argv[1:]
-if "compose" in args:
-    step = next(word for word in args if word in ("up", "stop", "exec"))
+if args[0] == "start":
+    with open({str(tmp_path / "steps")!r}, "a") as steps:
+        print(*args, file=steps)
+if "compose" in args and "config" not in args:
+    step = next(word for word in args if word in ("up", "start", "stop", "exec"))
     services = [
         word for word in args if word in ("api", "web", "mail-worker", "payment-worker")
     ]
@@ -2117,7 +2132,8 @@ if "psql" in " ".join(args):
     )
     steps = (tmp_path / "steps").read_text().splitlines()
     question = ["new stop api mail-worker payment-worker", "new exec"]
-    back = ["new up api web", "new up mail-worker payment-worker"]
+    names = ("api", "payment-worker", "mail-worker")
+    back = [" ".join(["start", *(f"tori-prod-{name}-1" for name in names)])]
     switch = ["old up api web", "old up mail-worker payment-worker"]
     if state in ("password notice", "deletion notice", "deletion"):
         assert result.returncode == 1

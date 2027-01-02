@@ -1,6 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { painted } from "./painted";
+import { openStaffAccount } from "./staff-account";
+
+/** A narrow page folds the two dates away. */
+async function openDates(page: Page) {
+  const toggle = page.getByRole("button", { name: /^Khoảng ngày/ });
+  if (await toggle.isVisible()) await toggle.press("Enter");
+}
 
 for (const [locale, known] of [["vi", "Sửa sản phẩm"], ["en", "Edit product"]] as const) test(`change log shows the raw name of an unknown action (${locale})`, async ({ page }) => {
   await page.route("**/api/stores", (route) => route.fulfill({ json: [{ id: 2, code: "HN", name_vi: "Hà Nội", name_en: "Hanoi" }] }));
@@ -28,6 +35,8 @@ test("a wrong date range is told with both dates", async ({ page }) => {
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
   await page.route((url) => url.pathname === "/api/admin/audit", (route) => route.fulfill({ json: { entries: [], next_before: null } }));
   await page.goto("/admin/audit");
+  await expect(page.getByText("Không có thay đổi phù hợp.")).toBeVisible();
+  await openDates(page);
   const dates = [page.getByLabel("Từ ngày (giờ Việt Nam)"), page.getByLabel("Đến ngày (giờ Việt Nam)")];
   await dates[0].fill("2026-12-22");
   await dates[1].fill("2026-12-21");
@@ -60,6 +69,7 @@ test("change log filters and pages with the keyboard", async ({ page }, info) =>
   await page.goto("/admin/audit");
   await page.getByLabel("Mã người thực hiện").fill(actor);
   await page.getByLabel("Hành động").selectOption("product.edit");
+  await openDates(page);
   await page.getByLabel("Từ ngày (giờ Việt Nam)").fill("2026-12-22");
   await page.getByRole("button", { name: "Lọc" }).press("Enter");
   await expect(page.getByText("Mã đối tượng: 20")).toBeVisible();
@@ -69,7 +79,11 @@ test("change log filters and pages with the keyboard", async ({ page }, info) =>
   await expect(page.getByText("Mã đối tượng: 20")).toBeVisible();
   const directory = process.env.TORI_ADMIN_SCREENSHOTS;
   for (const theme of ["light", "dark"]) {
-    if (theme === "dark") await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+    if (theme === "dark") {
+      await openStaffAccount(page);
+      await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+      await page.keyboard.press("Escape");
+    }
     await expect(page.locator(".admin-shell")).toHaveAttribute("data-admin-theme", theme);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
     const file = `audit-${info.project.name}-${theme}.png`;
@@ -158,8 +172,8 @@ for (const [locale, names, steps] of [
 });
 
 for (const [locale, told, unnamed, older] of [
-  ["vi", "an@example.test đã điều chỉnh tồn kho của Xe A (A-1): số lượng từ 17 thành 15; lô L1. Lý do: Đếm lại", "an@example.test đã đổi giới hạn giảm giá.", "Mục này được ghi khi nhật ký chưa lưu tên và giá trị trước, sau."],
-  ["en", "an@example.test adjusted the stock of Bike A (A-1): quantity from 17 to 15; lot L1. Reason: Đếm lại", "an@example.test changed the discount limit.", "This entry was written without names and without the values before and after."],
+  ["vi", "đã điều chỉnh tồn kho của Xe A (A-1): số lượng từ 17 thành 15; lô L1. Lý do: Đếm lại", "đã đổi giới hạn giảm giá.", "Mục này được ghi khi nhật ký chưa lưu tên và giá trị trước, sau."],
+  ["en", "adjusted the stock of Bike A (A-1): quantity from 17 to 15; lot L1. Reason: Đếm lại", "changed the discount limit.", "This entry was written without names and without the values before and after."],
 ] as const) test(`the change log tells who changed what, from which value to which, and why (${locale})`, async ({ page }, info) => {
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
@@ -183,6 +197,23 @@ for (const [locale, told, unnamed, older] of [
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
   await painted(page);
   await page.screenshot({ path: info.outputPath(`audit-words-${locale}.png`), fullPage: true });
+});
+
+test("a change log that fails keeps its filters and loads on a retry", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  let down = true;
+  await page.route((url) => url.pathname === "/api/admin/audit", (route) => {
+    if (!new URL(route.request().url()).searchParams.has("actor_email")) return route.fulfill({ json: { entries: [], next_before: null } });
+    return down ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { entries: [], next_before: null } });
+  });
+  await page.goto("/admin/audit");
+  await page.getByLabel("Email hoặc mã người thực hiện").fill("staff@example.test");
+  await page.getByRole("button", { name: "Lọc" }).click();
+  await expect(page.getByRole("alert")).toContainText("Không tải được nhật ký.");
+  down = false;
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByText("Không có thay đổi phù hợp.")).toBeVisible();
+  await expect(page.getByLabel("Email hoặc mã người thực hiện")).toHaveValue("staff@example.test");
 });
 
 test("a clerk who opens the change log is refused and asks for nothing", async ({ page }) => {

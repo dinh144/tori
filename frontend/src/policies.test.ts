@@ -1,8 +1,11 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { expect, test } from "vitest";
 
 import { policyCopy } from "./policies";
 import { policyLinks } from "./policy-links";
-import { privacyText } from "./privacy";
+import { Privacy, privacyText } from "./privacy";
 
 test("policyLinks exposes all four routes with bilingual labels", () => {
   expect(policyLinks.map(([path]) => path)).toEqual(["terms", "shipping", "returns", "privacy"]);
@@ -41,6 +44,32 @@ test("privacy page keeps five sections and names every external recipient in bot
   expect(privacyText.en.sections[0][1].join(" ")).toContain("Recently viewed");
   expect(privacyText.vi.sections[0][1].join(" ")).toContain("Sổ địa chỉ");
   expect(privacyText.en.sections[0][1].join(" ")).toContain("Address book");
+});
+
+test("privacy leads with account controls and keeps every inventory item once", () => {
+  for (const locale of ["vi", "en"] as const) {
+    const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(Privacy, { locale })));
+    expect(html.match(/href="\/account\/security"/g)).toHaveLength(1);
+    expect(html.indexOf('href="/account/security"')).toBeLessThan(html.indexOf('id="data-we-keep"'));
+    expect(html.match(/href="#recipients"/g)).toHaveLength(2);
+    expect(html.match(/href="#retention"/g)).toHaveLength(2);
+    for (const item of privacyText[locale].sections[0][1]) {
+      expect(html.split(item.replaceAll("'", "&#x27;"))).toHaveLength(2);
+    }
+    expect(html).not.toContain("SePay");
+  }
+});
+
+test("privacy renders the test provider and names Gmail only for live delivery", () => {
+  for (const [locale, disclosure] of [
+    ["vi", "Thư của Tori đi qua một nhà cung cấp dịch vụ email. Khi bật gửi thư thật, nhà cung cấp là Gmail của Google."],
+    ["en", "Tori uses a mail service provider. Once live delivery is enabled, that provider is Gmail by Google."],
+  ] as const) {
+    const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(Privacy, { locale })));
+    expect(html).toContain(disclosure);
+    expect(html).toContain("Mailtrap");
+    expect(html).not.toContain("[SMTP provider]");
+  }
 });
 
 test("privacy says which chat texts go to the AI provider and that the filter can miss some", () => {

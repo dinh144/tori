@@ -1,0 +1,32 @@
+.pickup-agenda-head { display: none; }
+.pickup-agenda-row {
+  display: grid;
+  gap: .35rem;
+  padding: .75rem 1rem;
+  overflow-wrap: anywhere;
+}
+.pickup-agenda-row :is(h3, p, ul), .pickup-agenda > h2 { margin: 0; }
+.pickup-agenda-row + .pickup-agenda-row { border-top: 1px solid var(--line); }
+.pickup-agenda-row .staff-actions { grid-column: 1 / -1; }
+@media (min-width: 68rem) {
+  .pickup-agenda :is(.pickup-agenda-head, .pickup-agenda-row) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, .65fr) minmax(0, .7fr) minmax(0, 2fr);
+    align-items: baseline;
+    gap: 1rem;
+    padding-inline: 1rem;
+  }
+  .pickup-agenda-head {
+    padding-block: .5rem;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+    font-weight: 600;
+  }
+  .pickup-agenda-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

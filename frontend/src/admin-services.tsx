@@ -1,11 +1,12 @@
 import { Fragment, useId, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { NativeSelect } from "./components/ui/native-select";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { Loading, Nothing, WaitButton } from "./states";
+import { ErrorState, Loading, Nothing, PageHeader, WaitButton } from "./states";
+import "./admin-services.css";
 
 type RepairService = {
   code: string;
@@ -43,6 +44,16 @@ type Wrong = { field: "code" | "nameVi" | "nameEn" | "price" | "minutes"; error:
 /** Marks the field that a message is about, so that it is read out with it. Typing there takes the message away. */
 const mark = (field: Wrong["field"], wrong: Wrong["field"] | undefined, id: string, fixed: () => void) =>
   ({ name: field, ...(wrong === field && { "aria-invalid": true, "aria-describedby": id, onInput: fixed }) });
+
+/** A labelled field with the message about it directly below. */
+function Field({ name, label, wrong, error, errorId, hint, children }: {
+  name: Wrong["field"]; label: string; wrong?: Wrong["field"]; error: string | null; errorId: string; hint?: string; children: ReactNode;
+}) {
+  return <div>
+    <label>{label}{children}</label>
+    {wrong === name && error ? <p id={errorId} className="notice">{error}</p> : hint && <small>{hint}</small>}
+  </div>;
+}
 
 /** The field gets the focus once its message is shown, so the focus reads it, also after Enter in that same field. */
 function focusWrong(form: HTMLFormElement, field: Wrong["field"], show: () => void) {
@@ -328,7 +339,7 @@ function ServiceRow({
             </Button>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               disabled={busy}
               onClick={handleToggleActive}
             >
@@ -365,9 +376,8 @@ function ServiceRow({
         <tr data-service-edit={row.code}>
           <td colSpan={6} className="service-table-edit-cell">
             <form onSubmit={handleSubmit} noValidate>
-              <div className="staff-actions">
-                <label>
-                  {vi ? "Tên tiếng Việt" : "Vietnamese name"}
+              <div className="service-fields">
+                <Field name="nameVi" label={vi ? "Tên tiếng Việt" : "Vietnamese name"} wrong={wrong} error={error} errorId={errorId}>
                   <input
                     type="text"
                     {...mark("nameVi", wrong, errorId, fixed)}
@@ -375,9 +385,8 @@ function ServiceRow({
                     onChange={(e) => setNameVi(e.target.value)}
                     required
                   />
-                </label>
-                <label>
-                  {vi ? "Tên tiếng Anh" : "English name"}
+                </Field>
+                <Field name="nameEn" label={vi ? "Tên tiếng Anh" : "English name"} wrong={wrong} error={error} errorId={errorId}>
                   <input
                     type="text"
                     {...mark("nameEn", wrong, errorId, fixed)}
@@ -385,9 +394,8 @@ function ServiceRow({
                     onChange={(e) => setNameEn(e.target.value)}
                     required
                   />
-                </label>
-                <label>
-                  {vi ? "Giá (VND)" : "Price (VND)"}
+                </Field>
+                <Field name="price" label={vi ? "Giá (VND)" : "Price (VND)"} wrong={wrong} error={error} errorId={errorId}>
                   <input
                     type="number"
                     min={0}
@@ -398,9 +406,8 @@ function ServiceRow({
                     onChange={(e) => setPriceVnd(e.target.value)}
                     required
                   />
-                </label>
-                <label>
-                  {vi ? "Thời lượng (phút)" : "Duration (minutes)"}
+                </Field>
+                <Field name="minutes" label={vi ? "Thời lượng (phút)" : "Duration (minutes)"} wrong={wrong} error={error} errorId={errorId}>
                   <input
                     type="number"
                     min={15}
@@ -411,11 +418,11 @@ function ServiceRow({
                     onChange={(e) => setMinutes(e.target.value)}
                     required
                   />
-                </label>
+                </Field>
               </div>
 
-              {error && (
-                <p role={wrong ? undefined : "alert"} id={errorId} className="notice">
+              {error && !wrong && (
+                <p role="alert" className="notice">
                   {error}
                 </p>
               )}
@@ -457,6 +464,7 @@ export function AdminServices({ locale }: { locale: Locale }) {
   const [priceVnd, setPriceVnd] = useState("200000");
   const [minutes, setMinutes] = useState("45");
   const [active, setActive] = useState(true);
+  const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [wrong, setWrong] = useState<Wrong["field"]>();
@@ -465,6 +473,16 @@ export function AdminServices({ locale }: { locale: Locale }) {
   const [createStatus, setCreateStatus] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "inactive">("all");
+
+  function showForm(next: boolean) {
+    flushSync(() => {
+      setAdding(next);
+      setWrong(undefined);
+      setCreateError(null);
+      if (next) setCreateStatus(null);
+    });
+    document.getElementById(next ? "service-code" : "service-add")?.focus();
+  }
 
   async function reloadServices(): Promise<boolean> {
     try {
@@ -534,6 +552,7 @@ export function AdminServices({ locale }: { locale: Locale }) {
           ? `Đã tạo dịch vụ "${created.code}".`
           : `Created service "${created.code}".`,
       );
+      showForm(false);
     } catch (e) {
       if (e instanceof RequestError && e.status === 409) {
         const reloaded = await reloadServices();
@@ -558,17 +577,18 @@ export function AdminServices({ locale }: { locale: Locale }) {
     }
   }
 
+  const title = vi ? "Dịch vụ xưởng" : "Workshop services";
   if (loadError) {
-    return (
-      <p role="alert" className="notice">
-        {vi
-          ? "Không thể tải danh sách dịch vụ xưởng."
-          : "Could not load workshop services."}
-      </p>
-    );
+    return <>
+      <PageHeader title={title} />
+      <ErrorState
+        title={vi ? "Không thể tải danh sách dịch vụ xưởng." : "Could not load workshop services."}
+        action={<Button type="button" variant="outline" onClick={() => void reloadServices()}>{vi ? "Thử lại" : "Retry"}</Button>}
+      />
+    </>;
   }
   if (!data) {
-    return <Loading locale={locale} />;
+    return <><PageHeader title={title} /><Loading locale={locale} /></>;
   }
 
   const query = search.trim().toLowerCase();
@@ -585,24 +605,26 @@ export function AdminServices({ locale }: { locale: Locale }) {
 
   return (
     <div className="staff-panels service-panels">
-      <h1>{vi ? "Dịch vụ xưởng" : "Workshop services"}</h1>
+      <PageHeader title={title} action={!adding && <Button id="service-add" type="button" onClick={() => showForm(true)}>{vi ? "Thêm dịch vụ" : "Add service"}</Button>} />
 
-      <form className="admin-panel" onSubmit={handleCreate} noValidate>
-        <h2>{vi ? "Thêm dịch vụ mới" : "Add new service"}</h2>
-        <div className="staff-actions">
-          <label>
-            {vi ? "Mã dịch vụ" : "Service code"}
+      {adding && <form className="admin-panel" onSubmit={handleCreate} noValidate>
+        <div className="service-form-head">
+          <h2>{vi ? "Thêm dịch vụ mới" : "Add new service"}</h2>
+          <Button type="button" variant="ghost" disabled={creating} onClick={() => showForm(false)}>{vi ? "Đóng" : "Close"}</Button>
+        </div>
+        <div className="service-fields">
+          <Field name="code" label={vi ? "Mã dịch vụ" : "Service code"} wrong={wrong} error={createError} errorId={errorId} hint={vi ? "Chữ thường không dấu, số và dấu gạch ngang, tối đa 64 ký tự." : "Up to 64 lowercase letters, digits and hyphens."}>
             <input
               type="text"
+              id="service-code"
               placeholder="brake-tune"
               {...mark("code", wrong, errorId, fixed)}
               value={code}
               onChange={(e) => setCode(e.target.value)}
               required
             />
-          </label>
-          <label>
-            {vi ? "Tên tiếng Việt" : "Vietnamese name"}
+          </Field>
+          <Field name="nameVi" label={vi ? "Tên tiếng Việt" : "Vietnamese name"} wrong={wrong} error={createError} errorId={errorId}>
             <input
               type="text"
               {...mark("nameVi", wrong, errorId, fixed)}
@@ -610,9 +632,8 @@ export function AdminServices({ locale }: { locale: Locale }) {
               onChange={(e) => setNameVi(e.target.value)}
               required
             />
-          </label>
-          <label>
-            {vi ? "Tên tiếng Anh" : "English name"}
+          </Field>
+          <Field name="nameEn" label={vi ? "Tên tiếng Anh" : "English name"} wrong={wrong} error={createError} errorId={errorId}>
             <input
               type="text"
               {...mark("nameEn", wrong, errorId, fixed)}
@@ -620,12 +641,8 @@ export function AdminServices({ locale }: { locale: Locale }) {
               onChange={(e) => setNameEn(e.target.value)}
               required
             />
-          </label>
-        </div>
-
-        <div className="staff-actions">
-          <label>
-            {vi ? "Giá (VND)" : "Price (VND)"}
+          </Field>
+          <Field name="price" label={vi ? "Giá (VND)" : "Price (VND)"} wrong={wrong} error={createError} errorId={errorId}>
             <input
               type="number"
               min={0}
@@ -635,9 +652,8 @@ export function AdminServices({ locale }: { locale: Locale }) {
               onChange={(e) => setPriceVnd(e.target.value)}
               required
             />
-          </label>
-          <label>
-            {vi ? "Thời lượng (phút)" : "Duration (minutes)"}
+          </Field>
+          <Field name="minutes" label={vi ? "Thời lượng (phút)" : "Duration (minutes)"} wrong={wrong} error={createError} errorId={errorId}>
             <input
               type="number"
               min={15}
@@ -648,8 +664,8 @@ export function AdminServices({ locale }: { locale: Locale }) {
               onChange={(e) => setMinutes(e.target.value)}
               required
             />
-          </label>
-          <label className="service-checkbox">
+          </Field>
+          <label className="service-open">
             <input
               type="checkbox"
               checked={active}
@@ -659,23 +675,23 @@ export function AdminServices({ locale }: { locale: Locale }) {
           </label>
         </div>
 
-        {createError && (
-          <p role={wrong ? undefined : "alert"} id={errorId} className="notice">
+        {createError && !wrong && (
+          <p role="alert" className="notice">
             {createError}
           </p>
         )}
-        {createStatus && (
-          <p role="status" className="notice" data-tone="success">
-            {createStatus}
-          </p>
-        )}
-
         <div className="staff-actions">
           <WaitButton type="submit" busy={creating}>
             {vi ? "Tạo dịch vụ" : "Create service"}
           </WaitButton>
         </div>
-      </form>
+      </form>}
+
+      {createStatus && (
+        <p role="status" className="notice" data-tone="success">
+          {createStatus}
+        </p>
+      )}
 
       <section className="admin-panel">
         <h2>{vi ? "Danh sách dịch vụ" : "Service list"}</h2>

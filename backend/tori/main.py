@@ -33,6 +33,7 @@ from tori.assistant_preferences import router as assistant_preferences_router
 from tori.assistant_questions import router as assistant_questions_router
 from tori.auth import router as auth_router
 from tori.bench import router as bench_router
+from tori.bench_advice import router as bench_advice_router
 from tori.booking_api import router as booking_router
 from tori.builds import router as builds_router
 from tori.cash import router as cash_router
@@ -56,6 +57,7 @@ from tori.journal import router as journal_router
 from tori.knowledge import learn_meanings
 from tori.label_scan import router as label_scan_router
 from tori.launch import router as launch_router
+from tori.mail_failures import router as mail_failures_router
 from tori.maintenance import router as maintenance_router
 from tori.notifications import router as notices_router
 from tori.order_access import router as order_access_router
@@ -85,6 +87,7 @@ from tori.search_misses import drop_old_misses
 from tori.search_misses import router as search_misses_router
 from tori.sepay import fetch_missed
 from tori.sepay import router as sepay_router
+from tori.service_history import router as service_history_router
 from tori.setups import router as setups_router
 from tori.size_exchange import expire_exchanges
 from tori.staff_ai import router as staff_ai_router
@@ -167,6 +170,7 @@ app.include_router(public_stock_router, prefix="/api")
 app.include_router(fit_router, prefix="/api")
 app.include_router(hardware_fit_router, prefix="/api")
 app.include_router(bench_router, prefix="/api")
+app.include_router(bench_advice_router, prefix="/api")
 app.include_router(fit_withdrawal_router, prefix="/api")
 app.include_router(checkout_router, prefix="/api")
 app.include_router(setups_router, prefix="/api")
@@ -192,6 +196,7 @@ app.include_router(revenue_router, prefix="/api")
 app.include_router(revenue_query_router, prefix="/api")
 app.include_router(reconciliation_router, prefix="/api")
 app.include_router(workshop_report_router, prefix="/api")
+app.include_router(mail_failures_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")
 app.include_router(assistant_ai_router, prefix="/api")
 app.include_router(assistant_internal_router)
@@ -217,6 +222,7 @@ app.include_router(after_sale_router, prefix="/api")
 app.include_router(pre_owned_router, prefix="/api")
 app.include_router(workshop_advice_router, prefix="/api")
 app.include_router(maintenance_router, prefix="/api")
+app.include_router(service_history_router, prefix="/api")
 app.include_router(demand_forecast_router, prefix="/api")
 app.include_router(suggestions_router, prefix="/api")
 app.include_router(label_scan_router, prefix="/api")

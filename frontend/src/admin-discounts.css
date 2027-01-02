@@ -1,0 +1,36 @@
+.discounts { display: grid; gap: var(--space-16); min-width: 0; }
+.discounts .admin-panel { min-width: 0; }
+.discount-cap-panel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8) var(--space-16); }
+.discount-cap-panel > * { margin: 0; }
+.discount-cap-panel > :is(p, form, .loading-rows, .error-state) { flex: 1 1 100%; }
+.discount-cap-panel strong { font-family: var(--display); font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.discount-cap-panel small, .discounts small { color: var(--muted); font-size: .875rem; }
+.discount-search { display: grid; gap: var(--space-4); max-width: 24rem; margin-bottom: var(--space-12); font-size: .9rem; }
+.discount-table small { display: block; }
+.discount-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+.discount-table [data-slot="table-head"][scope="row"] { font-weight: 700; }
+.discount-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.discount-editor-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); margin-bottom: var(--space-16); }
+.discount-editor-head h2 { margin: 0; overflow-wrap: anywhere; }
+.discount-form { display: grid; gap: var(--space-16); }
+.discount-form :is(label, p) { margin: 0; }
+.discount-form :is(input:not([type="checkbox"]), select) { width: 100%; min-width: 0; }
+.discount-form small { display: block; margin-top: var(--space-4); }
+.discount-form .discount-check { display: flex; align-items: center; gap: var(--space-8); min-height: 2.75rem; }
+.discount-form > [data-slot="button"] { justify-self: start; }
+@media (width < 64em) {
+  /* One task at a time: an open form takes the place of the list. */
+  .discounts:has(.discount-editor) .discount-list { display: none; }
+  .discount-table td > span:last-child { text-align: end; }
+  .discount-table .discount-actions { justify-content: flex-start; }
+}
+@media (width >= 64em) {
+  .discount-table table, table.discount-table { table-layout: auto; }
+  .discount-table tbody tr:last-child th { border-bottom: 0; }
+  .discount-table tbody th, .discount-table .discount-actions { white-space: nowrap; }
+  .discount-table .discount-actions { flex-wrap: nowrap; }
+  .discounts { grid-template-columns: minmax(0, 1fr) 21rem; grid-template-rows: auto 1fr; align-items: start; }
+  .discount-list { grid-area: 1 / 1 / span 2; }
+  .discount-cap-panel { grid-area: 1 / 2; }
+  .discount-editor { grid-area: 2 / 2; }
+}

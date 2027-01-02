@@ -311,8 +311,10 @@ def test_a_new_time_and_a_cancel_reach_the_people_in_both_languages(
     assert cancel(admin, ride, " ").status_code == 422
     assert cancel(admin, ride, "Trời bão").status_code == 204
     [told] = mails(ride["id"])
-    assert "hủy" in told.body and "cancelled" in told.body
-    assert told.body.count("Trời bão") == 2
+    assert told.subject == "Đã hủy chuyến đạp xe chung / Group ride cancelled"
+    assert told.body.count("Trời bão") == 1
+    assert "cancel your signup" not in told.body
+    assert "Starting point" in moved.body and "Departure" in moved.body
     assert public(ride["id"]) is None
     assert "Trời bão" not in browser().get("/api/rides").text
     [mine] = client.get("/api/me/rides").json()["rides"]
@@ -346,6 +348,66 @@ def test_unsent_changes_make_one_mail_and_the_inbox_cap_holds(
     # Changes never use up the mail that says it is off.
     assert cancel(admin, ride).status_code == 204
     assert len(mails(ride["id"])) == 1
+
+
+@pytest.mark.parametrize("ended", ["failed", "leased"])
+def test_a_change_that_failed_never_repeats_the_cancellation(
+    admin: TestClient, stores: list[int], ended: str
+) -> None:
+    ride = create(admin, stores[0])
+    client, _ = rider()
+    join(client, ride["id"])
+    assert change(admin, ride, starts_at=soon(days=9)).status_code == 204
+    ride["revision"] += 1
+    with Session(database_engine()) as db, db.begin():
+        job = db.scalars(
+            select(OutboxJob).where(OutboxJob.payload["ride_id"].astext == ride["id"])
+        ).one()
+        key = job.operation_key
+        job.status, job.lease_generation = ended, 1
+        job.payload = {**job.payload, "unsent_through": 1}
+        if ended == "leased":
+            job.lease_until = database_time(db) + timedelta(minutes=1)
+    assert cancel(admin, ride).status_code == 204
+    assert len(mails(ride["id"])) == 1
+    if ended == "failed":
+        rows = admin.get("/api/admin/mail-failures").json()["rows"]
+        assert [row["can_retry"] for row in rows if row["key"] == key] == [False]
+        retry = {"key": key, "attempts": 1}
+        answer = admin.post(
+            "/api/admin/mail-failures/retry", headers=headers, json=retry
+        )
+        assert answer.status_code == 409
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(OutboxJob, key).status = "pending"
+    assert mails(ride["id"]) == []
+
+
+def test_a_cancellation_is_sent_while_an_older_change_waits_to_be_retried(
+    admin: TestClient, stores: list[int]
+) -> None:
+    ride = create(admin, stores[0])
+    client, _ = rider()
+    join(client, ride["id"])
+    assert change(admin, ride, starts_at=soon(days=8)).status_code == 204
+    ride["revision"] += 1
+    with Session(database_engine()) as db, db.begin():
+        job = db.scalars(
+            select(OutboxJob).where(OutboxJob.payload["ride_id"].astext == ride["id"])
+        ).one()
+        key = job.operation_key
+        job.status, job.lease_generation = "leased", 1
+        job.lease_until = database_time(db) + timedelta(minutes=1)
+    assert change(admin, ride, starts_at=soon(days=9)).status_code == 204
+    ride["revision"] += 1
+    with Session(database_engine()) as db, db.begin():
+        job = db.get_one(OutboxJob, key)
+        job.status, job.lease_until = "pending", None
+        job.next_run_at = database_time(db) + timedelta(hours=1)
+    assert len(mails(ride["id"])) == 1
+    assert cancel(admin, ride).status_code == 204
+    [off] = mails(ride["id"])
+    assert "Group ride cancelled" in off.subject
 
 
 def test_a_signup_is_in_the_data_file_and_goes_with_the_account(

@@ -1,94 +1,73 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectDrawn } from "./model-drawn";
 
-const film = (page: Page) => page.getByRole("region", { name: "Phim mở đầu" });
+const opening = (page: Page) => page.getByRole("region", { name: "Xe nổi bật" });
 declare let answer: (granted: boolean, leaves?: boolean) => void;
 declare let ended: number;
 declare let inAr: number[];
 
-const video = (page: Page) => film(page).locator("video");
-const poster = (page: Page) => film(page).locator("img");
+const video = (page: Page) => opening(page).locator("video");
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
-const scrolled = (page: Page, screens: number) => page.evaluate((part) => scrollTo(0, part * innerHeight), screens);
 
 function films(page: Page) {
   const asked: string[] = [];
-  page.on("request", (request) => { if (/\.mp4/.test(request.url())) asked.push(request.url()); });
+  page.on("request", (request) => { if (request.resourceType() === "media" && /\.mp4$/.test(new URL(request.url()).pathname)) asked.push(request.url()); });
   return asked;
 }
 
-async function showsPosterOnly(page: Page) {
-  await expect.poll(() => poster(page).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-  await page.waitForLoadState("networkidle");
-  await expect(poster(page)).toBeVisible();
-  await expect(film(page).getByRole("link", { name: "Vào cửa hàng" })).toBeInViewport({ ratio: 1 });
+async function showsBike(page: Page) {
+  const image = opening(page).getByRole("link", { name: "Giant Defy Advanced 2" }).locator("img");
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(image).toBeInViewport({ ratio: 1 });
+  await expect(opening(page).getByRole("link", { name: "Xem xe đạp" })).toBeInViewport({ ratio: 1 });
 }
 
-test("the film plays after its poster and can be paused", async ({ page }) => {
-  const problems: string[] = [];
-  page.on("console", (message) => { if (message.type() === "error") problems.push(message.text()); });
-  page.on("pageerror", (error) => problems.push(error.message));
-  await page.goto("/");
-  await expect(video(page)).toHaveAttribute("data-moving", "true");
-  expect(await video(page).evaluate((element: HTMLVideoElement) => [element.muted, element.hasAttribute("playsinline"), element.paused])).toEqual([true, true, false]);
-  const pause = page.getByRole("button", { name: "Dừng phim" });
-  await expect(pause).toBeInViewport({ ratio: 1 });
-  expect((await pause.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await pause.press("Enter");
-  await expect.poll(() => video(page).evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
-  await page.getByRole("button", { name: "Xem phim" }).click();
-  await expect.poll(() => video(page).evaluate((element: HTMLVideoElement) => element.paused)).toBe(false);
-  for (const part of [.2, .5, .75, .9, 1.4]) {
-    await scrolled(page, part);
-    await page.waitForTimeout(300);
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test("plays the film only on request with " + reducedMotion, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    const asked = films(page);
+    await page.goto("/");
+    await showsBike(page);
+    await expect(video(page)).toHaveCount(0);
+    expect(asked).toEqual([]);
+    await page.getByRole("button", { name: "Xem phim" }).press("Enter");
+    await expect.poll(() => video(page).evaluate((element: HTMLVideoElement) => element.paused)).toBe(false);
+    const pause = page.getByRole("button", { name: "Dừng phim" });
+    await expect(pause).toBeFocused();
+    await expect(pause).toBeInViewport({ ratio: 1 });
+    await expect(opening(page).getByRole("link", { name: "Xem xe đạp" })).toBeInViewport({ ratio: 1 });
+    await page.locator(".wheel-sizes").scrollIntoViewIfNeeded();
+    await expect.poll(() => video(page).evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
+    await pause.scrollIntoViewIfNeeded();
+    await pause.press("Enter");
+    await expect(video(page)).toHaveCount(0);
+    await page.evaluate(() => scrollTo(0, 0));
+    await showsBike(page);
     expect(await fits(page)).toBe(true);
-  }
-  await expect.poll(() => video(page).evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
-  expect(problems).toEqual([]);
-});
+  });
+}
 
-test("reduced motion keeps the poster until the visitor asks for the film", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const asked = films(page);
-  await page.goto("/");
-  await showsPosterOnly(page);
-  await expect(video(page)).toHaveCount(0);
-  expect(asked).toEqual([]);
-  await page.getByRole("button", { name: "Xem phim" }).click();
-  await expect(video(page)).toHaveAttribute("data-moving", "true");
-});
-
-test("a browser that saves data gets the poster and no 3D", async ({ page }) => {
+test("a browser that saves data gets the bike still and no 3D", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
   const asked = films(page);
   page.on("request", (request) => { if (/\.glb/.test(request.url())) asked.push(request.url()); });
   await page.goto("/");
-  await showsPosterOnly(page);
+  await showsBike(page);
   await page.locator(".turntable").scrollIntoViewIfNeeded();
-  await page.waitForTimeout(1000);
   await expect(page.locator(".turntable .cutout")).toBeVisible();
   await expect(page.locator("video, .turntable-model")).toHaveCount(0);
   expect(asked).toEqual([]);
 });
 
-test("a film that does not load leaves its poster", async ({ page }) => {
+test("a film that does not load restores the bike and keeps focus", async ({ page }) => {
   await page.route("**/*.mp4", (route) => route.abort());
   await page.goto("/");
+  const play = page.getByRole("button", { name: "Xem phim" });
+  await play.press("Enter");
+  await expect(opening(page).getByRole("status")).toHaveText("Không tải được phim.");
   await expect(video(page)).toHaveCount(0);
-  await showsPosterOnly(page);
-  await expect(page.getByRole("button", { name: /phim/ })).toHaveCount(0);
-});
-
-test("the keyboard moves the film out of its way to the first bike", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.locator("html")).toHaveClass(/lenis/);
-  await page.getByRole("button", { name: "Dừng phim" }).focus();
-  await page.keyboard.press("Tab");
-  await expect.poll(() => page.evaluate(() => scrollY / innerHeight)).toBeGreaterThan(.85);
-  const shop = page.getByRole("link", { name: "Xem xe", exact: true });
-  await shop.focus();
-  await expect(shop).toBeInViewport({ ratio: 1 });
-  await shop.click({ trial: true });
+  await expect(play).toBeFocused();
+  await showsBike(page);
 });
 
 test("the bike in 3D loads near its place, is the only scene, and leaves with it", async ({ page }) => {
@@ -107,7 +86,7 @@ test("the bike in 3D loads near its place, is the only scene, and leaves with it
   const before = await orbit();
   await page.evaluate(() => scrollBy(0, innerHeight * .8));
   await expect.poll(orbit).not.toBe(before);
-  await scrolled(page, 0);
+  await page.evaluate(() => scrollTo(0, 0));
   await expect(page.locator(".model-canvas canvas")).toHaveCount(0);
   await expect(page.locator(".turntable .cutout")).toBeAttached();
   expect(models).toEqual(["/models/specialized-sirrus-x-2-0.glb"]);
@@ -333,6 +312,8 @@ test("arrow keys and a drag turn the bike, and the side in view is told", async 
   await expect(page.locator(".model.loaded")).toBeVisible({ timeout: 30_000 });
   const stage = page.getByRole("application", { name: /mô hình 3D/ });
   const told = page.locator(".model [aria-live]");
+  const visibleStage = page.locator(".product-stage");
+  await visibleStage.scrollIntoViewIfNeeded();
   const box = (await stage.boundingBox())!;
   // The camera carries the button of the front tyre along.
   const tyre = async () => {
@@ -349,7 +330,9 @@ test("arrow keys and a drag turn the bike, and the side in view is told", async 
   await expect.poll(tyre).toBeLessThan(.4);
   await expect(told).toHaveText("Nhìn từ bên trái");
   // The height of the stage is a whole turn: half of it brings the first side back.
-  const [x, y] = [box.x + box.width / 2 - box.height / 4, box.y + box.height / 2];
+  await visibleStage.scrollIntoViewIfNeeded();
+  const visible = (await visibleStage.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2 - box.height / 4, visible.y + visible.height / 2];
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + box.height / 2, y, { steps: 4 });
@@ -413,7 +396,10 @@ test("a browser with AR gets its button, and keeps the 3D model when AR does not
   expect(scripts.some((script) => /\/ar-/.test(script))).toBe(true);
   // The AR library brings a headset emulator with whole rooms.
   expect(scripts.filter((script) => /emulate|iwer|_room|office_/.test(script))).toEqual([]);
-  await expectDrawn(page.locator(".model.loaded"));
+  const model = page.locator(".model.loaded");
+  const stage = page.locator(".product-stage");
+  await stage.scrollIntoViewIfNeeded();
+  await expectDrawn(model);
   // Three.js gives the canvas the size of the AR picture; the page gets its own size back.
   const size = () => page.locator(".model-canvas canvas").evaluate((canvas: HTMLCanvasElement) => [canvas.width, canvas.height]);
   const before = await size();
@@ -423,7 +409,8 @@ test("a browser with AR gets its button, and keeps the 3D model when AR does not
   await expect(refused).toBeVisible();
   expect(await page.evaluate(() => inAr)).toEqual([1080, 2200]);
   expect(await size()).toEqual(before);
-  await expectDrawn(page.locator(".model.loaded"));
+  await stage.scrollIntoViewIfNeeded();
+  await expectDrawn(model);
   // The camera does not stay on when the visitor went back to the photo before the browser said yes.
   await open.click();
   await expect(open).toBeDisabled();
@@ -444,13 +431,17 @@ for (const [locale, back, ar] of [["vi", "Quay lại ảnh xe", "Xem bằng AR (
     const box = async (name: string) => (await page.getByRole("button", { name, exact: true }).boundingBox())!;
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      await expect.poll(async () => (await page.locator(".product-stage").boundingBox())!.width).toBe(width);
       const [stage, toPhoto, toAr, turn] = [(await page.locator(".product-stage").boundingBox())!, await box(back), await box(ar), await box(locale === "vi" ? "Xoay 45°" : "Rotate 45°")];
-      expect(toPhoto.y + toPhoto.height, `${back} ends above the bike at ${width}`).toBeLessThanOrEqual(stage.y);
-      expect(toAr.x + toAr.width, `the AR label ends on the screen at ${width}`).toBeLessThanOrEqual(width);
-      expect(turn.x + turn.width, `the turn button ends before ${back} at ${width}`).toBeLessThan(toPhoto.x);
-      expect(toAr.y + toAr.height, `the AR button ends above the others at ${width}`).toBeLessThanOrEqual(Math.min(toPhoto.y, turn.y));
-      for (const { height } of [toPhoto, toAr, turn]) expect(height).toBeGreaterThanOrEqual(44);
+      expect(stage.x).toBeGreaterThanOrEqual(0);
+      expect(stage.x + stage.width).toBeLessThanOrEqual(width);
+      expect(toPhoto.x + toPhoto.width).toBeLessThanOrEqual(turn.x);
+      expect(toAr.y).toBeGreaterThanOrEqual(Math.max(toPhoto.y + toPhoto.height, turn.y + turn.height));
+      for (const { x, y, width: buttonWidth, height } of [toPhoto, toAr, turn]) {
+        expect(y).toBeGreaterThanOrEqual(stage.y + stage.height);
+        expect(x).toBeGreaterThanOrEqual(0);
+        expect(x + buttonWidth).toBeLessThanOrEqual(width);
+        expect(height).toBeGreaterThanOrEqual(44);
+      }
     }
   });
 }

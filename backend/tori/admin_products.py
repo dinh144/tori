@@ -18,7 +18,7 @@ from tori.admin import (
     Locale,
     Missing,
     Product,
-    locked_category,
+    check_product_category,
     missing_for_sale,
     product_facts,
     product_view,
@@ -274,8 +274,7 @@ def forget_weight_source(product: CatalogueProduct, sku: str) -> None:
 def create_product(
     data: ProductCreate, db: Database, user: Administrator, locale: Locale = "vi"
 ) -> Product:
-    if locked_category(db, data.category).retired:
-        raise conflict("category_retired")
+    check_product_category(db, data.category, data.kind)
     if data.slug == "new":  # /admin/products/new is the form that adds a product.
         raise conflict("slug_taken")
     bike_id = None

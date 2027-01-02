@@ -1,0 +1,13 @@
+appId: vn.tori.shop
+---
+- runFlow: shared/add-to-cart.yaml
+- scrollUntilVisible:
+    element: "Continue to checkout|Tiếp tục thanh toán"
+- tapOn: "Continue to checkout|Tiếp tục thanh toán"
+- extendedWaitUntil:
+    visible: ".*(Back to cart|Quay lại giỏ hàng).*"
+    timeout: 15000
+- assertNotVisible: "Your cart is empty[.]|Giỏ hàng đang trống[.]"
+- extendedWaitUntil:
+    visible: ".*(Contact|Liên hệ).*"
+    timeout: 15000

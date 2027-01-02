@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.account import Mailbox
-from tori.account_mail import recipient_allowed
+from tori.account_mail import queue_visit_reminder, recipient_allowed
 from tori.address import with_dots
 from tori.auth import rate_limit, require_origin
 from tori.catalogue import photo_url, variant_media_id
@@ -358,7 +358,7 @@ def queue(
             payload=payload,
         )
     )
-    note_order(db, order, kind)
+    note_order(db, order, kind, suffix)
 
 
 def queue_confirmation(db: Session, order: Order) -> None:
@@ -813,6 +813,10 @@ def start_order(
         if appointment is not None:
             appointment.state = "booked"
         order.state = "kept"
+        if no_charge and bookings:
+            db.flush()
+            for booking in bookings:
+                queue_visit_reminder(db, booking, now)
         shipments = list(
             db.scalars(select(Shipment).where(Shipment.order_id == order.id))
         )
@@ -834,6 +838,31 @@ def start_order(
             )
         )
     return view(order, now, payment)
+
+
+@router.get("/checkout/{checkout_id}/order")
+def checkout_order(
+    checkout_id: UUID, request: Request, response: Response, db: Database
+) -> dict[str, str] | None:
+    """Find a submitted order for this checkout without resending the purchase."""
+    with db.begin():
+        checkout = active_checkout(
+            request,
+            response,
+            db,
+            create=False,
+            start=False,
+            pay_checkout_id=checkout_id,
+        )
+        if checkout.id != checkout_id:
+            raise HTTPException(404, detail={"code": "checkout_not_found"})
+        order = db.scalar(
+            select(Order).where(
+                Order.checkout_id == checkout.id,
+                Order.state.in_(("pending", "checking", "kept")),
+            )
+        )
+        return {"id": str(order.id), "state": order.state} if order else None
 
 
 @router.post("/orders", status_code=201, dependencies=[Depends(require_origin)])
@@ -1036,6 +1065,18 @@ def release(db: Session, order: Order, locked: LockedReservations) -> None:
         if booking.state == "held":
             booking.state = "expired"
             booking.revision += 1
+
+
+def card_hold_until(order: Order, payment: Payment | None) -> datetime | None:
+    if (
+        order.state == "pending"
+        and payment is not None
+        and payment.method == "card"
+        and payment.state == "pending"
+        and payment.review_reason is None
+    ):
+        return order.deadline
+    return None
 
 
 def expire_due(
@@ -1376,6 +1417,8 @@ def decide_capture(
                 booking.state = "booked"
                 booking.revision += 1
             order.state = "kept"
+            for booking in locked.bookings:
+                queue_visit_reminder(db, booking, now)
             if payment is not None:
                 payment.state = "deposit_paid" if offer.deposit_minor else "captured"
             if offer.deposit_minor:

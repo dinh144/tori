@@ -38,6 +38,7 @@ from tori.account_mail import by_demo_customer
 from tori.db import Database
 from tori.fulfilment import staff_user
 from tori.models import (
+    BankTransfer,
     Booking,
     CaptureDecision,
     Order,
@@ -60,7 +61,13 @@ router = APIRouter(prefix="/admin")
 Period = Literal["30d", "12w", "6m"]
 # Days in one step and steps in the period. Whole blocks that end today, so the last
 # bar and the period before are as long as the others.
-steps: dict[Period, tuple[int, int]] = {"30d": (1, 30), "12w": (7, 12), "6m": (7, 26)}
+ReportPeriod = Literal[Period, "7d"]
+steps: dict[ReportPeriod, tuple[int, int]] = {
+    "7d": (1, 7),
+    "30d": (1, 30),
+    "12w": (7, 12),
+    "6m": (7, 26),
+}
 
 
 class Takings(BaseModel):
@@ -102,7 +109,14 @@ class CurrencyReport(BaseModel):
     kinds: list[KindPart]
 
 
+class Seller(BaseModel):
+    sku: str
+    name: str
+    units: int
+
+
 class RevenueReport(BaseModel):
+    best_sellers: list[Seller]
     first_day: date
     last_day: date
     previous_first_day: date
@@ -187,12 +201,17 @@ def settlements(
             # (charged within the 30-minute hold), as in `warranty.purchased`.
             func.coalesce(
                 case((CaptureDecision.source == "cash", collected)),
+                BankTransfer.transferred_at,
                 placed.c.reserved_at,
                 Order.deadline,
             ).label("at"),
+            BankTransfer.id.label("transfer_id"),
         )
         .join(Order, Order.id == CaptureDecision.order_id)
         .join(placed, true())
+        .outerjoin(
+            BankTransfer, ("bank:" + BankTransfer.id) == CaptureDecision.settlement_key
+        )
     )
     if sales_only:
         sales_query = sales_query.join(
@@ -223,7 +242,11 @@ def settlements(
         .lateral()
     )
     sent = (
-        select(func.max(RefundAttempt.first_sent_at))
+        select(
+            func.max(
+                func.coalesce(RefundAttempt.succeeded_at, RefundAttempt.first_sent_at)
+            )
+        )
         .where(
             RefundAttempt.refund_id == Refund.id, RefundAttempt.status == "succeeded"
         )
@@ -452,7 +475,7 @@ def midnight(day: date) -> datetime:
 
 
 def revenue_report(
-    db: Session, today: date, period: Period, demo: bool
+    db: Session, today: date, period: ReportPeriod, demo: bool
 ) -> RevenueReport:
     step, count = steps[period]
     first = today - timedelta(days=step * count - 1)
@@ -530,7 +553,30 @@ def revenue_report(
             ],
         )
 
+    sales, _ = settlements(demo)
+    # A deposit order is paid twice; its units count once, with the first payment.
+    paid_at = func.min(sales.c.at)
+    paid = (
+        select(sales.c.order_id)
+        .group_by(sales.c.order_id)
+        .having(
+            paid_at >= midnight(first), paid_at < midnight(today + timedelta(days=1))
+        )
+    )
+    units = func.count(OrderUnit.id)
+    sellers = (
+        select(OrderLine.sku, func.max(OrderLine.name), units)
+        .join(OrderUnit, OrderUnit.line_id == OrderLine.id)
+        .where(OrderLine.order_id.in_(paid), OrderUnit.disposition == "active")
+        .group_by(OrderLine.sku)
+        .order_by(units.desc(), OrderLine.sku)
+        .limit(5)
+    )
     return RevenueReport(
+        best_sellers=[
+            Seller(sku=sku, name=name, units=count_sold)
+            for sku, name, count_sold in db.execute(sellers)
+        ],
         first_day=first,
         last_day=today,
         previous_first_day=before,
@@ -549,7 +595,7 @@ def report(
     request: Request,
     response: Response,
     db: Database,
-    period: Period = "30d",
+    period: ReportPeriod = "30d",
     demo: bool = True,
 ) -> RevenueReport:
     response.headers["Cache-Control"] = "no-store"
@@ -558,6 +604,8 @@ def report(
         return current_revenue_report(db, period, demo)
 
 
-def current_revenue_report(db: Session, period: Period, demo: bool) -> RevenueReport:
+def current_revenue_report(
+    db: Session, period: ReportPeriod, demo: bool
+) -> RevenueReport:
     today = database_time(db).astimezone(local_time).date()
     return revenue_report(db, today, period, demo)

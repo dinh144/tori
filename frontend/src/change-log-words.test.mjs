@@ -41,6 +41,8 @@ test("a change reads as a sentence with names, both values and the reason", () =
 test("values are written the way the shop writes them", () => {
   expect(say({ action: "price.accept", changes: { price_vnd: [6500000, 5200000] } })).toContain("đã áp dụng giá đề xuất cho Xe A (A-1): giá từ 6.500.000 ₫ thành 5.200.000 ₫.");
   expect(say({ action: "service.edit", changes: { price_vnd: [90000, 120000], active: [true, false] } })).toContain("giá từ 90.000 ₫ thành 120.000 ₫; trạng thái từ đang dùng thành ngừng dùng");
+  expect(say({ action: "repair.work", changes: { finished: [false] } })).toContain("tình trạng sửa chữa tạm dừng");
+  expect(say({ action: "stock.adjust", changes: { lot: ["unverified"] } })).toContain("không có số lô");
   expect(say({ action: "discount.policy", target: null, changes: { cap_bps: [1500, 2000] } }, "en")).toBe("an@example.test changed the discount limit: limit from 15% to 20%.");
   expect(say({ action: "assistant.setting", target: null, changes: { daily_nanodollars: [7e9, null] } }, "en")).toContain("daily limit from US$7 to no limit");
   expect(say({ action: "support.hours", target: null, changes: { monday: ["08:00–17:00", null], holidays: [{ "2027-01-01": null }, { "2027-01-01": null, "2027-02-06": "09:00–12:00" }] } }, "en"))
@@ -114,4 +116,10 @@ test("one day is not one days", () => {
   expect(days(1, "en")).toContain("lead time 1 day.");
   expect(days(2, "en")).toContain("lead time 2 days.");
   expect(days(1, "vi")).toContain("thời gian chuẩn bị 1 ngày.");
+});
+
+test("a staff two-step reset names the action and the account in both languages", () => {
+  const change = { action: "staff.two_step_reset", person_email: "staff@example.test" };
+  expect(say(change, "en")).toContain("reset two-step verification for staff@example.test");
+  expect(say(change, "vi")).toContain("đã đặt lại xác minh hai bước cho staff@example.test");
 });

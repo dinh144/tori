@@ -104,7 +104,7 @@ def simulated_mails(order_id: UUID) -> list[MailMessage]:
     mails = [mail for mail in order_mails(order_id) if mail.purpose != "confirm_order"]
     for mail in mails:
         words = f"{mail.subject} {mail.body}"
-        assert "Giao hàng mô phỏng" in words
+        assert mail.subject.startswith("Mô phỏng · ")
         for claim in ("TORI-", "mã vận đơn", "hãng vận chuyển"):
             assert claim not in words
     return mails
@@ -869,7 +869,9 @@ def test_an_older_mail_worker_leaves_the_mail_of_a_ride_alone(
     with Session(database_engine()) as db:
         sent = db.scalars(
             select(OutboxJob.kind).where(
-                OutboxJob.order_id == order_id, OutboxJob.kind.contains("shipped")
+                OutboxJob.order_id == order_id,
+                OutboxJob.kind.contains("shipped"),
+                ~OutboxJob.kind.startswith("push_"),
             )
         ).all()
     assert sent == ["notify_shipped_simulated"]

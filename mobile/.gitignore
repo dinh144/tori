@@ -1,4 +1,5 @@
 .gradle/
+.debug-https/
 .kotlin/
 build/
 local.properties

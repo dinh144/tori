@@ -37,7 +37,7 @@ test("a person is invited, works, and is signed out by a lock", async ({ page, b
   await person.getByRole("button", { name: "Nhận lời mời" }).click();
   await expect(person.getByRole("status")).toContainText("Đã tạo tài khoản nhân viên");
   await expect(person.getByRole("status")).toBeFocused();
-  await expect(person).toHaveTitle("Nhận lời mời làm nhân viên | Tori");
+  await expect(person).toHaveTitle("Lời mời làm nhân viên | Tori");
   await person.getByRole("status").getByRole("link", { name: "Đăng nhập" }).click();
   await person.locator("input[type=email]").fill(email);
   await person.locator("input[type=password]").fill(password);
@@ -50,7 +50,7 @@ test("a person is invited, works, and is signed out by a lock", async ({ page, b
 
   await page.getByRole("searchbox").fill(email);
   await page.getByRole("searchbox").press("Enter");
-  const row = page.locator(".admin-panel", { has: page.getByRole("heading", { name: email }) });
+  const row = page.locator(".desk-record", { has: page.getByRole("heading", { name: email }) });
   await row.getByLabel("Lý do khóa").fill("Nghỉ việc");
   await shot(page, "lock");
   await row.getByRole("button", { name: "Khóa tài khoản" }).click();
@@ -62,4 +62,27 @@ test("a person is invited, works, and is signed out by a lock", async ({ page, b
   await row.getByRole("button", { name: "Lưu vai trò" }).click();
   await expect(row).toContainText("Khách hàng · Đang hoạt động");
   await context.close();
+});
+
+test("the invitation checks identity before exposing an action and can recover from a refusal", async ({ page }) => {
+  let ready = false;
+  let writes = 0;
+  await page.route("**/api/me", (route) => route.fulfill({ status: ready ? 401 : 500 }));
+  await page.route("**/api/auth/staff-invite/**", (route) => {
+    writes++;
+    return route.fulfill({ status: 400 });
+  });
+  await page.goto("/account/staff-invite");
+  const main = page.locator("main");
+  await expect(main.getByRole("link", { name: "Về cửa hàng" })).toHaveAttribute("href", "/");
+  await page.goto(`/account/staff-invite#token=${"t".repeat(43)}`);
+  await expect(main.getByRole("alert")).toContainText("Không kiểm tra được bạn đã đăng nhập chưa.");
+  await expect(main.getByRole("button", { name: "Nhận lời mời" })).toHaveCount(0);
+  expect(writes).toBe(0);
+  ready = true;
+  await main.getByRole("button", { name: "Thử lại" }).press("Enter");
+  await main.getByLabel("Mật khẩu mới").fill(password);
+  await main.getByRole("button", { name: "Nhận lời mời" }).press("Enter");
+  await expect(main.getByRole("alert")).toHaveText("Không thể nhận lời mời. Hãy kiểm tra tài khoản và liên kết.");
+  expect(writes).toBe(1);
 });

@@ -1,5 +1,8 @@
 package vn.tori.shop
 
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -51,6 +54,42 @@ class CartTest {
     }
 
     @Test
+    fun `opening the cart checks the same checkout and uses the returned quantity for its badge`() {
+        val model = loaded(line("A", 1))
+        shop.answers["PUT /api/cart/lines/A"] = { cart(2, line("A", 2)) }
+        model.add("A")
+        assertEquals(2, model.settled().cart?.count)
+
+        shop.answers["GET /api/cart"] = { cart(3, line("A", 3)) }
+        model.refresh()
+        val fresh = requireNotNull(model.settled().cart)
+        assertEquals("c1", fresh.checkoutId)
+        assertEquals("A" to 3, fresh.lines.single().let { it.sku to it.quantity })
+        assertEquals(3, fresh.count)
+        assertEquals("GET /api/cart", shop.asked.last())
+    }
+
+    @Test
+    fun `a guest cart with a rejected cookie does not report an added item`() {
+        val rejectsCookies = object : CookieJar {
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
+            override fun loadForRequest(url: HttpUrl) = emptyList<Cookie>()
+        }
+        shop.answers["GET /api/cart"] = { cart(1) }
+        shop.answers["PUT /api/cart/lines/A"] = {
+            cart(2, line("A", 1)).newBuilder()
+                .addHeader("Set-Cookie", "__Host-tori-guest=guest; Max-Age=600; Path=/; Secure; HttpOnly")
+                .build()
+        }
+        val model = CartViewModel(shop.api(rejectsCookies))
+        model.add("A")
+        val state = model.settled()
+        assertEquals("A", state.adding)
+        assertEquals(CartNotice.COOKIE, state.notice)
+        assertNull(state.cart)
+    }
+
+    @Test
     fun `none of an item removes it`() {
         val model = loaded(line("A", 1))
         shop.answers["DELETE /api/cart/lines/A"] = { cart(2) }
@@ -85,6 +124,17 @@ class CartTest {
         model.refresh()
         assertEquals(1, model.settled().cart!!.count)
         assertNull(model.state.value.notice)
+    }
+
+    @Test
+    fun `an expired session during refusal recovery hides the cart and asks for sign-in`() {
+        val model = loaded(line("A", 1))
+        shop.answers["PUT /api/cart/lines/A"] = { shop.refuse("cart_changed") }
+        shop.answers["GET /api/cart"] = { shop.refuse("session_required", 401) }
+        model.setQuantity("A", 2)
+        val state = model.settled()
+        assertNull(state.cart)
+        assertEquals(CartNotice.SIGN_IN, state.notice)
     }
 
     @Test
@@ -126,9 +176,31 @@ class CartTest {
             shop.reply("""{"services":[{"code":"quick-check","name_vi":"Kiểm tra nhanh","name_en":"Quick check"}],"stores":[]}""")
         }
         shop.answers["GET /api/cart"] = {
-            shop.reply("""{"checkout_id":"c1","revision":1,"lines":[],"services":[{"id":"v1","service":"quick-check","starts_at":"2026-12-28T03:00:00Z"}]}""")
+            shop.reply("""{"checkout_id":"c1","revision":1,"lines":[],"services":[{"id":"v1","service":"quick-check","store_id":1,"starts_at":"2026-12-28T03:00:00Z"}]}""")
         }
         val model = CartViewModel(shop.api()).apply { refresh() }
         assertEquals("Quick check", model.state.await { it.services.isNotEmpty() }.services["quick-check"]?.nameEn)
+    }
+
+    @Test
+    fun `repeat paid appointment is not posted even after losing the first response`() {
+        val time = "2099-01-02T03:00:00Z"
+        val committed = """{"checkout_id":"c1","revision":2,"lines":[],"services":[{"id":"v1","service":"quick-check","store_id":1,"starts_at":"2099-01-02T10:00:00+07:00"}]}"""
+        val model = loaded()
+        shop.answers["POST /api/cart/services"] = { shop.reply(code = 502) }
+        model.addService(1, time, "quick-check") { error("Unconfirmed change") }
+        assertNull(model.settled().cart)
+
+        shop.answers["GET /api/cart"] = { shop.reply(committed) }
+        model.addService(1, time, "quick-check")
+        assertEquals("v1", model.settled().cart?.services?.single()?.id)
+        model.addService(1, time, "quick-check")
+        assertEquals("v1", model.settled().cart?.services?.single()?.id)
+        assertEquals(1, shop.asked.count { it.startsWith("POST /api/cart/services") })
+
+        shop.answers["POST /api/cart/services"] = { shop.refuse("cart_changed") }
+        model.addService(2, time, "quick-check") { error("Refused change") }
+        assertEquals(CartNotice.CHANGED, model.settled().notice)
+        assertEquals(2, shop.asked.count { it.startsWith("POST /api/cart/services") })
     }
 }

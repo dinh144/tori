@@ -10,6 +10,8 @@ import { useJournal, type ArticleSummary } from "./journal";
 import { ProductPhoto } from "./media";
 import { clearRecentlyViewed, removeRecentlyViewed, useRecentlyViewed } from "./recently-viewed";
 import { sizeRange } from "./variant-choices";
+import "./shop-tiles.css";
+import "./product-extras.css";
 
 const productPath = (kind: ProductCard["kind"], slug: string) =>
   kind === "bike" ? `/bikes/${encodeURIComponent(slug)}` : `/gear/${encodeURIComponent(slug)}`;

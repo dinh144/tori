@@ -36,7 +36,7 @@ from tori.models import (
     ReturnPhoto,
     User,
 )
-from tori.orders import locked_order
+from tori.orders import card_hold_until, locked_order
 from tori.rates import database_time
 from tori.workshop import service_names, services_by_code
 
@@ -67,6 +67,8 @@ class AccountOrder(OrderReference):
     currency: str
     total_minor: int
     deadline: datetime
+    card_hold_until: datetime | None
+    revision: int
 
 
 def customer(request: Request, db: Database) -> User:
@@ -115,7 +117,7 @@ def request_access(data: OrderMailbox, request: Request, db: Database) -> Respon
     rate_limit(db, request, account=data.email)
     with db.begin():
         order = guest_order(db, db.get(Order, data.order_id), data.email)
-        if order is not None and recipient_allowed(db, data.email):
+        if order is not None and recipient_allowed(db, data.email, "access"):
             queue_proof(db, "access", data.email, order_id=order.id)
     return Response(status_code=202)
 
@@ -232,7 +234,7 @@ def request_claim(data: OrderMailbox, request: Request, db: Database) -> Respons
         if (
             order is not None
             and order.state == "kept"
-            and recipient_allowed(db, data.email)
+            and recipient_allowed(db, data.email, "access")
         ):
             queue_proof(db, "claim", data.email, order_id=order.id, user_id=user.id)
     return Response(status_code=202)
@@ -274,6 +276,7 @@ def account_orders(request: Request, db: Database) -> list[AccountOrder]:
     from tori.fulfilment import cancelled_orders, customer_payment_status
 
     user = customer(request, db)
+    now = database_time(db)
     orders = db.scalars(
         select(Order)
         .outerjoin(OrderClaim)
@@ -344,6 +347,10 @@ def account_orders(request: Request, db: Database) -> list[AccountOrder]:
             currency=order.currency,
             total_minor=order.total_minor,
             deadline=order.deadline,
+            card_hold_until=card_hold_until(order, payments.get(order.id))
+            if now < order.deadline
+            else None,
+            revision=order.revision,
         )
         for order in orders
     ]

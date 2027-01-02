@@ -22,7 +22,7 @@ async function openOrder(page: Page, first: Partial<Parcel> = {}, order: object 
   await page.route(`**/api${path}`, (route) => route.fulfill({ json: {
     id: "trip-browser-fixture", state: "kept", payment_status: "paid", revision: 1, currency: "VND", total_minor: 480_000, fee_minor: 30_000, discount_minor: 0, appointment: null, pickup_store_id: null, can_book: false,
     lines: [{ id: "line", name: "Wahoo RPM Cadence Sensor", quantity: 1, size: null, finish: null, options: {} }], units: [],
-    shipments: parcels.map(({ id, status }) => ({ id, status, promised_on: "2027-01-12", tracking: null })), workshop: [], transfers: [], refunds: [],
+    shipments: parcels.map(({ id, status, delivered_at }) => ({ id, status, delivered_at, promised_on: "2027-01-12", tracking: null })), workshop: [], transfers: [], refunds: [],
     aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] }, ...order,
   } }));
   await page.route(`**/api${path}/trips`, (route) => now.down ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: {
@@ -111,7 +111,9 @@ test("says every step in words and never delivers by itself", async ({ page }) =
   await expect(card(page).getByRole("listitem").filter({ hasText: "Đã giao" })).toHaveAttribute("aria-current", "step");
   // The line of the parcel says it, so the card has no heading of its own.
   await expect(card(page).getByRole("heading")).toHaveCount(0);
-  await expect(page.getByRole("listitem").filter({ hasText: "Đã giao · Dự kiến" })).toBeVisible();
+  const parcel = page.getByRole("listitem").filter({ has: card(page) }).filter({ hasText: /^Đã giao/ });
+  await expect(parcel.locator(':scope > time[datetime="2027-01-12T02:03:00Z"]')).toBeVisible();
+  await expect(parcel).not.toContainText("Dự kiến");
 });
 
 test("asks every 15 seconds, every minute after a missed visit, and only while the tab is in view", async ({ page }) => {

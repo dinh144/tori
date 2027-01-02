@@ -2,7 +2,7 @@ import json
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 from uuid import UUID
 
@@ -175,8 +175,12 @@ class StripeAdapter:
             status=status,
             intent_id=intent.id if intent is not None else None,
             client_secret=session.client_secret if status == "open" else None,
+            # An expired session takes no new attempt; one that runs may still finish.
             definitive_no_capture=status == "expired"
-            and (intent is None or intent.status == "canceled"),
+            and (
+                intent is None
+                or intent.status in ("canceled", "requires_payment_method")
+            ),
         )
 
     @provider_call()
@@ -263,6 +267,7 @@ class StripeAdapter:
             getattr(refund.metadata, "tori_refund_key", None),
             refund.amount,
             cast(RefundStatus, status),
+            datetime.fromtimestamp(refund.created, UTC),
         )
 
     @provider_call()

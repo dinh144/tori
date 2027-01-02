@@ -106,7 +106,7 @@ test("a chat message can be photos alone, and a failed send keeps text and photo
   await expect(send).toBeDisabled();
   await page.getByLabel("Photo files to attach").setInputFiles([file("a.png"), file("b.png")]);
   await send.click();
-  await expect(page.getByRole("alert")).toContainText("Could not complete the request.");
+  await expect(page.getByRole("alert")).toHaveText("Message unconfirmed. Check the conversation before you send again; your draft stays here.");
   const chosen = page.getByRole("list", { name: "Chosen photos" }).getByRole("listitem");
   await expect(chosen).toHaveCount(2);
   await page.screenshot({ path: info.outputPath("chosen.png"), fullPage: true });

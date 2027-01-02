@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
@@ -42,6 +42,7 @@ from tori.models import (
     ProductTranslation,
     Store,
     TradeIn,
+    User,
     Variant,
 )
 from tori.rates import database_time
@@ -399,180 +400,186 @@ def create_pre_owned(
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(request, db)
-        require_store(actor, data.store_id)
-        if actor.role != "admin" and (data.publish or data.price_vnd is not None):
-            raise HTTPException(403, detail={"code": "pre_owned_admin_required"})
-        digest = None
-        if data.trade_in_id is None:
-            if key is None:
-                raise HTTPException(422, detail={"code": "idempotency_key_required"})
-            digest = hashlib.sha256(
-                data.model_dump_json(exclude_none=True).encode()
-            ).hexdigest()
-            previous = db.scalar(
-                select(PreOwnedBike).where(
-                    PreOwnedBike.inspected_by == actor.id,
-                    PreOwnedBike.request_key == key,
-                )
-            )
-            if previous is not None:
-                if previous.request_digest != digest:
-                    raise conflict("idempotency_conflict")
-                require_store(actor, previous.store_id)
-                [listing] = fetch_pre_owned(
-                    db, status="all", store_id=None, offset=0, listing_id=previous.id
-                )
-                return listing
-        if db.get(Store, data.store_id) is None:
-            raise HTTPException(404, detail={"code": "unknown_store"})
-        if locked_category(db, data.category).retired:
-            raise conflict("category_retired")
-        if data.brand_code is not None:
-            brand = db.get(Brand, data.brand_code, with_for_update=True)
-            if brand is None:
-                raise HTTPException(404, detail={"code": "brand_not_found"})
-            if brand.retired:
-                raise conflict("brand_retired")
+        return write_pre_owned(db, actor, data, key)
 
-        if data.trade_in_id is not None:
-            trade_in = db.get(TradeIn, data.trade_in_id, with_for_update=True)
-            if trade_in is None:
-                raise HTTPException(404, detail={"code": "trade_in_not_found"})
-            receipt = old_bike_receipts(db, [trade_in.id]).get(trade_in.id)
-            if receipt is None:
-                raise conflict("trade_in_not_received")
-            _, holding_store = receipt
-            require_store(actor, holding_store)
-            if data.store_id != holding_store:
-                raise conflict("trade_in_wrong_store")
-            if (
-                db.scalar(
-                    select(PreOwnedBike.id).where(
-                        PreOwnedBike.trade_in_id == trade_in.id
-                    )
-                )
-                is not None
-            ):
-                raise conflict("trade_in_already_listed")
 
-        now = database_time(db)
-        if data.unit_code is not None:
-            unit_code = data.unit_code
-            check_code(db, unit_code)
-            if (
-                db.scalar(
-                    select(PreOwnedBike.id)
-                    .where(func.lower(PreOwnedBike.unit_code) == unit_code.lower())
-                    .limit(1)
-                )
-                is not None
-            ):
-                raise conflict("sku_taken")
-        else:
-            unit_code = generate_unit_code(db, now)
-
-        slug = unique_slug(db, unit_code)
-        bike = Bike(
-            slug=slug,
-            category=data.category,
-            published=data.publish,
-            demo=False,
-        )
-        db.add(bike)
-        db.flush()
-
-        product = Product(
-            slug=slug,
-            kind="bike",
-            category=data.category,
-            brand_code=data.brand_code,
-            bike_id=bike.id,
-            lifecycle="active" if data.publish else "draft",
-            provenance={"pre_owned": True},
-        )
-        db.add(product)
-        db.flush()
-
-        tr_vi = ProductTranslation(
-            product_id=product.id,
-            locale="vi",
-            name=data.name_vi,
-            description=data.description_vi,
-        )
-        tr_en = ProductTranslation(
-            product_id=product.id,
-            locale="en",
-            name=data.name_en,
-            description=data.description_en,
-        )
-        db.add_all((tr_vi, tr_en))
-        db.add(ProductFinish(product_id=product.id, name=data.colour))
-
-        variant = Variant(
-            product_id=product.id,
-            bike_id=bike.id,
-            sku=unit_code,
-            size=data.size,
-            finish=data.colour,
-            options={"size": data.size, "finish": data.colour},
-            price_vnd=data.price_vnd,
-            weight_grams=data.weight_grams,
-            archived=False,
-        )
-        db.add(variant)
-        db.flush()
-
-        db.add(
-            Inventory(
-                store_id=data.store_id,
-                variant_id=variant.id,
-                lot="resale",
-                on_hand=1,
-                held=0,
+def write_pre_owned(
+    db: Session,
+    actor: User,
+    data: PreOwnedCreate,
+    key: str | None,
+    provenance: dict[str, JsonValue] | None = None,
+) -> PreOwnedAdminView:
+    require_store(actor, data.store_id)
+    if actor.role != "admin" and (data.publish or data.price_vnd is not None):
+        raise HTTPException(403, detail={"code": "pre_owned_admin_required"})
+    digest = None
+    if data.trade_in_id is None:
+        if key is None:
+            raise HTTPException(422, detail={"code": "idempotency_key_required"})
+        digest = hashlib.sha256(
+            data.model_dump_json(exclude_none=True).encode()
+        ).hexdigest()
+        previous = db.scalar(
+            select(PreOwnedBike).where(
+                PreOwnedBike.inspected_by == actor.id,
+                PreOwnedBike.request_key == key,
             )
         )
-        row = PreOwnedBike(
-            product_id=product.id,
-            variant_id=variant.id,
-            trade_in_id=data.trade_in_id,
+        if previous is not None:
+            if previous.request_digest != digest:
+                raise conflict("idempotency_conflict")
+            require_store(actor, previous.store_id)
+            [listing] = fetch_pre_owned(
+                db, status="all", store_id=None, offset=0, listing_id=previous.id
+            )
+            return listing
+    if db.get(Store, data.store_id) is None:
+        raise HTTPException(404, detail={"code": "unknown_store"})
+    if locked_category(db, data.category).retired:
+        raise conflict("category_retired")
+    if data.brand_code is not None:
+        brand = db.get(Brand, data.brand_code, with_for_update=True)
+        if brand is None:
+            raise HTTPException(404, detail={"code": "brand_not_found"})
+        if brand.retired:
+            raise conflict("brand_retired")
+
+    if data.trade_in_id is not None:
+        trade_in = db.get(TradeIn, data.trade_in_id, with_for_update=True)
+        if trade_in is None:
+            raise HTTPException(404, detail={"code": "trade_in_not_found"})
+        receipt = old_bike_receipts(db, [trade_in.id]).get(trade_in.id)
+        if receipt is None:
+            raise conflict("trade_in_not_received")
+        _, holding_store = receipt
+        require_store(actor, holding_store)
+        if data.store_id != holding_store:
+            raise conflict("trade_in_wrong_store")
+        if (
+            db.scalar(
+                select(PreOwnedBike.id).where(PreOwnedBike.trade_in_id == trade_in.id)
+            )
+            is not None
+        ):
+            raise conflict("trade_in_already_listed")
+
+    now = database_time(db)
+    if data.unit_code is not None:
+        unit_code = data.unit_code
+        check_code(db, unit_code)
+        if (
+            db.scalar(
+                select(PreOwnedBike.id)
+                .where(func.lower(PreOwnedBike.unit_code) == unit_code.lower())
+                .limit(1)
+            )
+            is not None
+        ):
+            raise conflict("sku_taken")
+    else:
+        unit_code = generate_unit_code(db, now)
+
+    slug = unique_slug(db, unit_code)
+    bike = Bike(
+        slug=slug,
+        category=data.category,
+        published=data.publish,
+        demo=False,
+    )
+    db.add(bike)
+    db.flush()
+
+    product = Product(
+        slug=slug,
+        kind="bike",
+        category=data.category,
+        brand_code=data.brand_code,
+        bike_id=bike.id,
+        lifecycle="active" if data.publish else "draft",
+        provenance={**(provenance or {}), "pre_owned": True},
+    )
+    db.add(product)
+    db.flush()
+
+    tr_vi = ProductTranslation(
+        product_id=product.id,
+        locale="vi",
+        name=data.name_vi,
+        description=data.description_vi,
+    )
+    tr_en = ProductTranslation(
+        product_id=product.id,
+        locale="en",
+        name=data.name_en,
+        description=data.description_en,
+    )
+    db.add_all((tr_vi, tr_en))
+    db.add(ProductFinish(product_id=product.id, name=data.colour))
+
+    variant = Variant(
+        product_id=product.id,
+        bike_id=bike.id,
+        sku=unit_code,
+        size=data.size,
+        finish=data.colour,
+        options={"size": data.size, "finish": data.colour},
+        price_vnd=data.price_vnd,
+        weight_grams=data.weight_grams,
+        archived=False,
+    )
+    db.add(variant)
+    db.flush()
+
+    db.add(
+        Inventory(
             store_id=data.store_id,
-            unit_code=unit_code,
-            condition_grade=data.condition_grade,
-            condition_vi=data.condition_vi,
-            condition_en=data.condition_en,
-            inspection_checks=data.inspection_checks.model_dump(),
-            frame_serial=data.frame_serial,
-            warranty_months=data.warranty_months,
-            inspected_at=now,
-            inspected_by=actor.id,
-            request_key=key if digest is not None else None,
-            request_digest=digest,
+            variant_id=variant.id,
+            lot="resale",
+            on_hand=1,
+            held=0,
         )
-        db.add(row)
-        try:
-            db.flush()
-        except IntegrityError as error:
-            constraint = getattr(
-                getattr(error.orig, "diag", None), "constraint_name", None
-            )
-            if constraint == "uq_pre_owned_bikes_trade_in_id":
-                raise conflict("trade_in_already_listed") from error
-            if constraint in ("uq_variants_sku", "uq_pre_owned_bikes_unit_code"):
-                raise conflict("sku_taken") from error
-            raise
+    )
+    row = PreOwnedBike(
+        product_id=product.id,
+        variant_id=variant.id,
+        trade_in_id=data.trade_in_id,
+        store_id=data.store_id,
+        unit_code=unit_code,
+        condition_grade=data.condition_grade,
+        condition_vi=data.condition_vi,
+        condition_en=data.condition_en,
+        inspection_checks=data.inspection_checks.model_dump(),
+        frame_serial=data.frame_serial,
+        warranty_months=data.warranty_months,
+        inspected_at=now,
+        inspected_by=actor.id,
+        request_key=key if digest is not None else None,
+        request_digest=digest,
+    )
+    db.add(row)
+    try:
+        db.flush()
+    except IntegrityError as error:
+        constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+        if constraint == "uq_pre_owned_bikes_trade_in_id":
+            raise conflict("trade_in_already_listed") from error
+        if constraint in ("uq_variants_sku", "uq_pre_owned_bikes_unit_code"):
+            raise conflict("sku_taken") from error
+        raise
 
-        if data.publish:
-            require_sale_ready(db, product)
-        audit_change(
-            db,
-            actor.id,
-            "pre_owned.create",
-            subject_id=row.id,
-            store_id=row.store_id,
-            target={"vi": tr_vi.name, "en": tr_en.name},
-            changes=changed(None, pre_owned_facts(row, product, variant, tr_vi, tr_en)),
-        )
-        return to_admin_view(row, product, variant, tr_vi, tr_en, 1, 0, False, 0)
+    if data.publish:
+        require_sale_ready(db, product)
+    audit_change(
+        db,
+        actor.id,
+        "pre_owned.create",
+        subject_id=row.id,
+        store_id=row.store_id,
+        target={"vi": tr_vi.name, "en": tr_en.name},
+        changes=changed(None, pre_owned_facts(row, product, variant, tr_vi, tr_en)),
+    )
+    return to_admin_view(row, product, variant, tr_vi, tr_en, 1, 0, False, 0)
 
 
 @router.patch("/{pre_owned_id}", dependencies=mutation)

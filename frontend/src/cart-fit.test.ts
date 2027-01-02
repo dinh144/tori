@@ -3,7 +3,7 @@ import type { BenchItem, FitResult } from "./bench-data";
 import { misfits } from "./cart-fit";
 
 const item = (slug: string, result: FitResult, reason = "speed_mismatch"): BenchItem => ({
-  slug, sku: slug, name: slug, price_vnd: 1, poster_path: null, place: "drivetrain", visible: false, fit: { result, reason, host_spec: null, attachment_spec: null },
+  slug, sku: slug, name: slug, finish: null, price_vnd: 1, poster_path: null, place: "drivetrain", visible: false, fit: { result, reason, host_spec: null, attachment_spec: null },
 });
 const bench = (slug: string, ...items: BenchItem[]) => ({ slug, name: `Bike ${slug}`, items });
 

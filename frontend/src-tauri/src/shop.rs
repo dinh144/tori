@@ -36,6 +36,7 @@ fn route(method: &Method, path: &str) -> Option<Route> {
     let (query, fields, sale): (&[&str], &[&str], bool) = match (method.as_str(), segments.as_slice()) {
         ("GET", ["me"] | ["admin", "desk-stores"]) => (&[], &[], false),
         ("POST", ["auth", "login"]) => (&[], &["email", "password"], false),
+        ("POST", ["auth", "two-step"]) => (&[], &["code"], false),
         ("POST", ["logout"]) => (&[], &[], false),
         ("GET", ["admin", "till", place]) if store(place) => (&["v"], &[], false),
         ("POST", ["admin", "till", place]) if store(place) => (&[], &["opening_vnd"], false),
@@ -65,13 +66,20 @@ impl Shop {
     }
 
     fn client(origin: &str) -> Result<Self, &'static str> {
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .redirect(Policy::none())
             .cookie_store(true)
             .no_proxy()
-            .timeout(Duration::from_secs(15))
-            .build()
-            .map_err(|_| "configuration")?;
+            .timeout(Duration::from_secs(15));
+        // Installer smoke builds use an ephemeral CA for the loopback fixture.
+        if let Some(pem) = option_env!("TORI_COUNTER_SMOKE_CA") {
+            if origin != "https://127.0.0.1:18912" {
+                return Err("configuration");
+            }
+            let ca = reqwest::Certificate::from_pem(pem.as_bytes()).map_err(|_| "configuration")?;
+            builder = builder.tls_built_in_root_certs(false).add_root_certificate(ca);
+        }
+        let client = builder.build().map_err(|_| "configuration")?;
         Ok(Self { origin: origin.into(), client })
     }
 
@@ -160,6 +168,8 @@ mod tests {
             assert!(route(&Method::GET, path).is_none(), "{path}");
         }
         assert!(route(&Method::DELETE, "/admin/counter/1/sales").is_none());
+        assert_eq!(route(&Method::POST, "/auth/two-step").unwrap().fields, &["code"]);
+        assert!(route(&Method::GET, "/auth/two-step").is_none());
     }
 
     #[test]

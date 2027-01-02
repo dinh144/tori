@@ -1,0 +1,40 @@
+.rewards { display: grid; gap: var(--space-16); min-width: 0; }
+.rewards + .staff-list { margin-top: var(--space-48); }
+.rewards .page-header { margin-bottom: 0; }
+.rewards .admin-panel { min-width: 0; }
+.rewards :is(h2, h3) { margin: 0; }
+.rewards-state { display: grid; gap: var(--space-12); }
+.rewards-state > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); }
+.rewards-state p { margin: 0; }
+.rewards small, .rewards-history li { color: var(--muted); font-size: .875rem; }
+.rewards-form { display: grid; gap: var(--space-24); }
+.admin-panel.rewards-form fieldset { display: grid; gap: var(--space-12) var(--space-16); margin: 0; padding-bottom: var(--space-24); border-bottom: 1px solid var(--line); }
+.admin-panel.rewards-form legend { margin-bottom: var(--space-4); color: var(--text); font-family: var(--display); font-size: 1.15rem; font-weight: 700; }
+.admin-panel.rewards-form :is(label, p) { margin: 0; }
+.rewards-form label { align-content: space-between; }
+.rewards-form fieldset > small { grid-column: 1 / -1; }
+.rewards-submit { display: grid; justify-items: start; gap: var(--space-12); }
+.rewards-history summary { font-weight: 700; }
+.rewards-history ul { margin: var(--space-8) 0 0; padding: 0; list-style: none; }
+.rewards-history li { padding-block: var(--space-12); border-top: 1px solid var(--line); }
+.rewards-history li p { margin: var(--space-4) 0 0; }
+@media (width >= 40em) { .rewards-form fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (width >= 64em) {
+  .rewards-columns:has(.rewards-history) { grid-template-columns: minmax(0, 1fr) 21rem; align-items: start; }
+  .rewards-columns > .notice { grid-column: 1 / -1; }
+}
+
+.offers { display: grid; gap: var(--space-12); }
+.offers > * { margin: 0; }
+.offers > p, .offers > details > p { max-width: 75ch; }
+.offers > details:not(.admin-panel) > summary { justify-content: flex-start; color: var(--muted); }
+.offers summary { font-weight: 600; }
+.offers article { display: grid; gap: var(--space-4); }
+.offers article > * { margin: 0; }
+.offers article h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); font-size: 1.15rem; }
+.offers article p { color: var(--muted); font-size: .875rem; }
+.offers article > p:first-of-type { color: var(--text); font-size: 1rem; }
+.offers-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); align-items: end; gap: var(--space-16); padding-top: var(--space-12); }
+.admin-panel .offers-form label { margin: 0; }
+.offers-form > :is(.offers-check, button, p) { grid-column: 1 / -1; justify-self: start; }
+.offers-form .offers-check { display: flex; align-items: center; gap: var(--space-8); min-height: 2.75rem; }

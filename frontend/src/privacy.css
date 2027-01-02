@@ -1,0 +1,35 @@
+.shop-privacy .page-header p { max-inline-size: 68ch; }
+.privacy-sidebar { display: grid; gap: var(--space-16); }
+.privacy-manage {
+  justify-self: start;
+  max-inline-size: 100%;
+  min-block-size: 3rem;
+  block-size: auto;
+  padding-block: .625rem;
+  white-space: normal;
+  text-align: center;
+}
+.privacy-index {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.privacy-index > p { padding: .625rem .875rem; font-weight: 700; }
+.privacy-index a { min-block-size: 3rem; }
+.privacy-group { display: grid; gap: .625rem; padding-block: .5rem; }
+.privacy-group h3 { margin: 0; font-size: 1.125rem; line-height: 1.25; }
+.privacy-jumps { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+.privacy-jumps a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 3rem;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+@media (min-width: 64em) {
+  .privacy-sidebar { align-self: start; }
+  .privacy-manage, .privacy-index a, .privacy-jumps a { min-block-size: 2.75rem; }
+}
+@media (min-width: 64em) and (min-height: 42em) {
+  .privacy-sidebar { position: sticky; inset-block-start: 5rem; }
+}

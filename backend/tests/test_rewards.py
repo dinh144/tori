@@ -717,7 +717,7 @@ def test_earned_points_wait_for_the_return_deadline(
     assert ledger(order_id) == [("earn", 6_500), ("reverse", -6_500)]
 
 
-@pytest.mark.parametrize("ending", ["reject", "settle"])
+@pytest.mark.parametrize("ending", ["reject", "settle", "settle_ineligible"])
 def test_an_open_return_keeps_points_locked_after_the_deadline(
     shop: tuple[TestClient, TestClient, str, list[int]], ending: str
 ) -> None:
@@ -731,6 +731,13 @@ def test_an_open_return_keeps_points_locked_after_the_deadline(
     refuse_spending(buyer, sku, stores[0], 600)
     if ending == "reject":
         decide_return(admin, order_id, claim, "reject")
+        left = 13_000
+    elif ending == "settle_ineligible":
+        with Session(database_engine()) as db, db.begin():
+            row = db.get_one(ReturnClaim, UUID(claim))
+            # The time to change one's mind was over before the points became usable.
+            row.cutoff_at = row.requested_at
+        decide_return(admin, order_id, claim, "approve", "receive", ending)
         left = 13_000
     else:
         decide_return(admin, order_id, claim, "approve")

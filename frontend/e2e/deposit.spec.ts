@@ -41,7 +41,7 @@ test("a bike above one card charge is paid with a deposit and the rest at the de
   const total = quote.total_minor;
   const deposit = quote.deposit_minor;
   expect(deposit).toBe(Math.ceil(total / 10_000) * 1_000);
-  const totals = page.locator(".checkout-totals");
+  const totals = page.locator(".checkout-totals:not(.checkout-final-total)");
   await expect(totals).toContainText(`Đặt cọc, trả ngay bằng thẻ${vnd(deposit)}`);
   await expect(totals).toContainText(`Còn lại, trả tại cửa hàng${vnd(total - deposit)}`);
   await expect(page.getByText("Cửa hàng giữ hàng 7 ngày kể từ khi nhận được tiền cọc.")).toBeVisible();
@@ -104,8 +104,8 @@ test("the English checkout asks the same deposit in dong, and no delivery", asyn
   await review.click();
   const quote = await (await quoted).json();
   expect([quote.currency, quote.deposit_minor]).toEqual(["VND", Math.ceil(quote.total_minor / 10_000) * 1_000]);
-  await expect(page.locator(".checkout-totals")).toContainText(`Deposit, paid now by card${vnd(quote.deposit_minor, "en")}`);
-  await expect(page.locator(".checkout-totals")).toContainText(`Rest, paid at the store${vnd(quote.total_minor - quote.deposit_minor, "en")}`);
+  await expect(page.locator(".checkout-totals:not(.checkout-final-total)")).toContainText(`Deposit, paid now by card${vnd(quote.deposit_minor, "en")}`);
+  await expect(page.locator(".checkout-totals:not(.checkout-final-total)")).toContainText(`Rest, paid at the store${vnd(quote.total_minor - quote.deposit_minor, "en")}`);
   await expect(page.locator(".notice[data-tone=info]")).toContainText("The deposit and the rest are in Vietnamese dong.");
   await expect(page.locator(".notice[data-tone=info]")).toContainText("you get the whole deposit back.");
   await expect(page.getByRole("button", { name: "Continue to card payment" })).toBeVisible();
@@ -123,7 +123,7 @@ for (const locale of ["vi", "en"] as const) test(`the product page and the cart 
   await expect(add).toBeVisible();
   await expect(page.getByText(rule)).toHaveCount(0);
   await page.goto("/bikes/brompton-t-line-explore-12-speed");
-  await expect(page.locator(".promises")).toContainText(rule);
+  await expect(page.getByText(rule, { exact: true })).toBeVisible();
   await add.click();
   await expect(page.getByText(locale === "vi" ? "Đã thêm vào giỏ hàng." : "Added to your cart.")).toBeVisible();
   await page.goto("/cart");
@@ -239,7 +239,7 @@ for (const locale of ["vi", "en"] as const) test(`the order page says in every s
   for (const [name, state] of Object.entries(states)) {
     shown = state.order;
     await page.goto(`/orders/${id}`);
-    await expect(page.locator(".checkout-totals")).toBeVisible();
+    await expect(page.locator(".checkout-totals:not(.checkout-final-total)")).toBeVisible();
     const words = await page.locator("main").innerText();
     for (const sentence of state[locale]) expect(words.replace(/\s/g, " "), name).toContain(sentence);
     // Money already received or given back is never asked for again, and nothing is promised for an order nobody paid.

@@ -140,8 +140,9 @@ def test_stripe_session_state_and_frozen_vnd_request(
     expired = adapter.retrieve(opened.session_id)
     assert expired.status == "expired" and not expired.client_secret
     assert not expired.definitive_no_capture
-    intent["status"] = "canceled"
-    assert adapter.retrieve(opened.session_id).definitive_no_capture
+    for status in ("requires_payment_method", "canceled"):
+        intent["status"] = status
+        assert adapter.retrieve(opened.session_id).definitive_no_capture
 
     session.update(status="complete", payment_status="paid")
     intent.update(status="succeeded", amount_received=100_000)
@@ -305,6 +306,7 @@ def test_partial_refund_replays_the_same_idempotency_key(
             {
                 "id": "re_fixture",
                 "object": "refund",
+                "created": 1_767_225_599,
                 "payment_intent": "pi_fixture",
                 "amount": 17_500,
                 "status": "succeeded",
@@ -318,6 +320,7 @@ def test_partial_refund_replays_the_same_idempotency_key(
     repeated = adapter.submit("pi_fixture", 17_500, "refund-1")
     assert first == repeated and first.key == "refund-1"
     assert first.status == "succeeded" and first.amount_minor == 17_500
+    assert first.created == datetime(2025, 12, 31, 23, 59, 59, tzinfo=UTC)
     assert sent == ["refund-1", "refund-1"]
 
 
@@ -360,6 +363,7 @@ def test_check_charge_verifies_capture_refunds_and_disputes(
             {
                 "id": "re_1",
                 "object": "refund",
+                "created": 1_767_225_599,
                 "payment_intent": "pi_fixture",
                 "amount": 25_000,
                 "status": "succeeded",
@@ -374,6 +378,7 @@ def test_check_charge_verifies_capture_refunds_and_disputes(
             {
                 "id": "re_2",
                 "object": "refund",
+                "created": 1_767_225_599,
                 "payment_intent": "pi_fixture",
                 "amount": 10_000,
                 "status": "pending",

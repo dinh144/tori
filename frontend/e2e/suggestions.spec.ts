@@ -64,6 +64,31 @@ for (const [colorScheme, locale] of [["light", "vi"], ["dark", "en"]] as const) 
   });
 }
 
+test("a direct cart visit keeps an add-on photo inside its thumbnail", async ({ page }) => {
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "thumbnail-fixture", revision: 1, services: [], usd_rate: null,
+    lines: [{ sku: "TORI-WAHOO-RPM-CADENCE-SENSOR-1", product_slug: "wahoo-rpm-cadence-sensor",
+      name_en: "Wahoo RPM Cadence Sensor", quantity: 1, unit_vnd: 1100000, options: {},
+      stock: [{ store_id: 1, available: 1 }] }],
+  } }));
+  await page.route("**/api/cart/addons?*", (route) => route.fulfill({ json: mine.gear.slice(1) }));
+  await page.goto("/cart");
+
+  const thumbnail = page.locator(".cart-addons .cart-photo").first();
+  const photo = thumbnail.locator("img");
+  await photo.scrollIntoViewIfNeeded();
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(thumbnail).toHaveCSS("width", "80px");
+  await expect(thumbnail).toHaveCSS("height", "80px");
+  const frame = (await thumbnail.boundingBox())!;
+  const image = (await photo.boundingBox())!;
+  expect(image.x).toBeGreaterThanOrEqual(frame.x);
+  expect(image.y).toBeGreaterThanOrEqual(frame.y);
+  expect(image.x + image.width).toBeLessThanOrEqual(frame.x + frame.width);
+  expect(image.y + image.height).toBeLessThanOrEqual(frame.y + frame.height);
+});
+
 test("late add-ons do not move the total or the way to pay", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/gear/fizik-kudo-mips");
@@ -97,6 +122,8 @@ test("the account switch is off at first, turns the block on by keyboard and is 
   const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: `reviewer-${testInfo.project.name}@example.test`, password: "aftercare-fixture" } });
   expect(login.status(), await login.text()).toBe(200);
   await page.goto("/account");
+  const preferences = page.getByText("Tùy chọn cá nhân", { exact: true });
+  await preferences.press("Enter");
   const choice = page.getByRole("switch", { name: "Dùng đơn hàng và xe của tôi để gợi ý" });
   await expect(choice).not.toBeChecked();
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/me/home") && response.request().method() === "PUT");
@@ -105,12 +132,13 @@ test("the account switch is off at first, turns the block on by keyboard and is 
   expect((await saved).status()).toBe(204);
   await expect(choice).toBeChecked();
   await page.reload();
+  await preferences.press("Enter");
   await expect(choice).toBeChecked();
   await choice.press("Space");
   await expect(choice).not.toBeChecked();
 });
 
-for (const locale of ["vi", "en"] as const) test(`both personal switches stand together above the orders and work apart, in ${locale}`, async ({ page, baseURL }, testInfo) => {
+for (const locale of ["vi", "en"] as const) test(`both personal switches stand together below the orders and work apart, in ${locale}`, async ({ page, baseURL }, testInfo) => {
   const vi = locale === "vi";
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
   const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: `reviewer-${testInfo.project.name}@example.test`, password: "aftercare-fixture" } });
@@ -126,6 +154,8 @@ for (const locale of ["vi", "en"] as const) test(`both personal switches stand t
     await route.fulfill({ response: answer, json: { ...await answer.json(), available: true } });
   });
   await page.goto("/account");
+  const preferences = page.getByText(vi ? "Tùy chọn cá nhân" : "Personal preferences", { exact: true });
+  await preferences.press("Enter");
   const both = page.getByRole("region", { name: vi ? "Gợi ý và ưu đãi" : "Suggestions and offers" });
   await expect(both).toBeVisible();
   await expect(both.getByRole("switch")).toHaveCount(0);
@@ -138,14 +168,15 @@ for (const locale of ["vi", "en"] as const) test(`both personal switches stand t
   await expect(suggestions).not.toBeChecked();
   await expect(offers).not.toBeChecked();
   await expect(page.getByRole("region", { name: vi ? "Ưu đãi dành cho bạn" : "An offer for you" })).toHaveCount(0);
-  const orders = page.getByRole("heading", { level: 2, name: vi ? "Đơn hàng của bạn" : "Your orders" });
-  expect((await both.boundingBox())!.y).toBeLessThan((await orders.boundingBox())!.y);
+  const orders = page.getByRole("heading", { level: 2, name: vi ? "Đơn hàng" : "Orders" });
+  expect((await both.boundingBox())!.y).toBeGreaterThan((await orders.boundingBox())!.y);
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/me/offers") && response.request().method() === "PUT");
   await offers.press("Space");
   expect((await saved).status()).toBe(200);
   await expect(offers).toBeChecked();
   await expect(offers).toBeFocused();
   await page.reload();
+  await preferences.press("Enter");
   await expect(offers).toBeChecked();
   await expect(suggestions).not.toBeChecked();
   await offers.press("Space");
@@ -163,12 +194,15 @@ test("the account says nothing about offers while the shop runs none", async ({ 
   expect(login.status(), await login.text()).toBe(200);
   await page.route("**/api/me/offers", (route) => route.fulfill({ json: { enabled: false, available: false, offer: null, free_visit_order: null } }));
   await page.goto("/account");
+  const preferences = page.getByText("Tùy chọn cá nhân", { exact: true });
+  await preferences.press("Enter");
   await expect(page.getByRole("switch", { name: "Dùng đơn hàng và xe của tôi để gợi ý" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Gợi ý", exact: true }).getByRole("switch")).toHaveCount(1);
   await expect(page.getByText(/ưu đãi/i)).toHaveCount(0);
   // A choice from before can always be taken back.
   await page.route("**/api/me/offers", (route) => route.fulfill({ json: { enabled: true, available: false, offer: null, free_visit_order: null } }));
   await page.reload();
+  await preferences.press("Enter");
   await expect(page.getByRole("region", { name: "Gợi ý và ưu đãi" }).getByRole("switch")).toHaveCount(2);
 });
 
@@ -176,8 +210,8 @@ test("store staff read that the count is of their store", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
   await page.route("**/api/admin/**", (route) => route.fulfill({ json: new URL(route.request().url()).pathname === "/api/admin/suggestions" ? { orders: 4, demo_orders: 3 } : [] }));
-  await page.goto("/admin/orders");
-  await expect(page.getByText("Your store has 4 of them; 3 are demo data.")).toBeVisible();
+  await page.goto("/admin/products");
+  await expect(page.getByText("Add-on suggestions use 4 store orders, including 3 demo orders.")).toBeVisible();
 });
 
 test("staff see demo orders marked, and how many teach the add-ons", async ({ page }) => {
@@ -187,8 +221,11 @@ test("staff see demo orders marked, and how many teach the add-ons", async ({ pa
     return route.fulfill({ json: path === "/api/admin/suggestions" ? { orders: 12, demo_orders: 9 }
       : path === "/api/admin/orders" ? [{ id: "a", state: "kept", payment_reviews: [], customer_name: "An", demo: false }, { id: "b", state: "kept", payment_reviews: [], customer_name: "Khách demo 01", demo: true }] : [] });
   });
+  await page.goto("/admin/products");
+  await expect(page.getByText("Gợi ý mua kèm dựa trên 12 đơn, gồm 9 đơn mẫu.")).toBeVisible();
   await page.goto("/admin/orders");
-  await expect(page.getByText("Gợi ý mua thêm cho khách đang học từ 12 đơn, trong đó 9 đơn là dữ liệu demo.")).toBeVisible();
-  await expect(page.getByRole("link", { name: /Khách demo 01/ })).toContainText("Dữ liệu demo");
-  await expect(page.getByRole("link", { name: /An/ })).not.toContainText("Dữ liệu demo");
+  const order = (name: RegExp) => page.getByRole("row").filter({ has: page.getByRole("link", { name }) });
+  await expect(order(/Khách demo 01/).locator(".desk-orders-fulfilment").getByText(/Dữ liệu demo/)).toBeVisible();
+  await expect(order(/\bAn\b/)).toBeVisible();
+  await expect(order(/\bAn\b/)).not.toContainText("Dữ liệu demo");
 });

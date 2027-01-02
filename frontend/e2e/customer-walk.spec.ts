@@ -88,7 +88,7 @@ test("the review of an order names the size and colour of each bike", async ({ p
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
   await page.getByRole("combobox", { name: "Giờ nhận hàng" }).selectOption({ index: 1 });
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
-  await expect(page.locator(".checkout-review .cart-lines li")).toHaveText(/^Trek Marlin 6 Gen 3 · 1 × .* · Cỡ S, Lava$/);
+  await expect(page.locator(".checkout-review .cart-lines li")).toHaveText(/^Trek Marlin 6 Gen 3 · 1 × .* · Cỡ S, Đỏ dung nham$/);
 });
 
 for (const colorScheme of ["light", "dark"] as const) {

@@ -1,5 +1,6 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { setLanguage } from "./preferences";
 
 interface MockAddress {
   id: string;
@@ -85,7 +86,7 @@ test("customer manages saved addresses and switches default in Vietnamese and En
   await page.goto("/account");
   await page.getByRole("link", { name: "Sổ địa chỉ" }).click();
   await expect(page).toHaveURL(/\/account\/addresses$/);
-  await expect(page.getByText("Bạn chưa lưu địa chỉ nào.")).toBeVisible();
+  await expect(page.getByText("Chưa có địa chỉ.")).toBeVisible();
 
   await page.getByLabel("Tên gợi nhớ (không bắt buộc)").fill("Nhà riêng");
   await page.getByLabel("Họ và tên người nhận").fill("Nguyễn Minh Tuệ");
@@ -143,7 +144,7 @@ test("customer manages saved addresses and switches default in Vietnamese and En
   await page.getByRole("alertdialog").getByRole("button", { name: "Xóa" }).click();
   await expect(page.locator(".address-card")).toHaveCount(1);
 
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await setLanguage(page, "en");
   await expect(page.getByRole("heading", { level: 1, name: "Address book" })).toBeVisible();
   await expect(page.locator(".address-card").first()).toContainText("Default");
   await expect(page.locator(".address-card").first()).toContainText("55 Bạch Đằng, Phường Hải Châu, Da Nang City");
@@ -305,6 +306,90 @@ const savedAddress = (index: number, values: Partial<MockAddress> = {}): MockAdd
   label: null, recipient_name: "Nguyễn An", phone: "0901234567", locality: "ho-chi-minh", ward: "Phường Sài Gòn",
   street: `${index} Lê Lợi`, is_default: index === 1, created_at: "2026-12-25T09:00:00Z", updated_at: "2026-12-25T09:00:00Z", ...values,
 });
+
+for (const locale of ["vi", "en"] as const) {
+  const vi = locale === "vi";
+  test(`address book leads with the recipient and retries a refused read (${locale})`, async ({ page }) => {
+    let reads = 0;
+    let refused = true;
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
+    await page.route("**/api/zones", (route) => route.fulfill({ json: zones }));
+    await page.route("**/api/me/addresses", (route) => {
+      reads += 1;
+      return refused ? route.fulfill({ status: 503 }) : route.fulfill({ json: [] });
+    });
+    await page.goto("/account/addresses");
+    const main = page.getByRole("main");
+    const name = main.getByLabel(vi ? "Họ và tên người nhận" : "Recipient full name");
+    await expect(main.getByRole("alert")).toHaveText(vi ? "Không tải được sổ địa chỉ." : "Could not load address book.");
+    await expect(name).toHaveCount(0);
+    const retry = main.getByRole("button", { name: vi ? "Thử lại" : "Try again" });
+    const previous = reads;
+    refused = false;
+    await retry.focus();
+    await retry.press("Enter");
+    await expect(main.getByText(vi ? "Chưa có địa chỉ." : "No saved addresses.")).toBeVisible();
+    await expect(main.locator("form input:visible").first()).toHaveAttribute("name", "recipient_name");
+    expect(reads).toBe(previous + 1);
+  });
+
+  test(`address errors link to fields and a refused save keeps the draft (${locale})`, async ({ page }) => {
+    const draft: MockAddress[] = [];
+    await openBook(page, locale, () => [], (method, body) => {
+      expect(method).toBe("POST");
+      draft.push(body!);
+      return { status: 403 };
+    });
+    const main = page.getByRole("main");
+    const save = main.getByRole("button", { name: vi ? "Lưu địa chỉ" : "Save address", exact: true });
+    await save.focus();
+    await save.press("Enter");
+    const summary = main.getByRole("group", { name: vi ? "Kiểm tra địa chỉ" : "Check the address" });
+    await expect(summary).toBeFocused();
+    await expect(summary.getByRole("link")).toHaveCount(4);
+    await page.keyboard.press("Tab");
+    const recipient = vi ? "Họ và tên người nhận" : "Recipient full name";
+    await expect(summary.getByRole("link", { name: recipient })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const name = main.getByLabel(recipient);
+    await expect(name).toBeFocused();
+    await name.fill("Nguyễn An");
+    await expect(summary.getByRole("link")).toHaveCount(3);
+    const phone = main.getByLabel(vi ? "Số điện thoại" : "Phone number");
+    await phone.fill("0901234567");
+    const provinceLabel = vi ? "Tỉnh hoặc thành phố" : "Province or city";
+    const province = main.getByRole("combobox", { name: provinceLabel });
+    await summary.getByRole("link", { name: provinceLabel }).press("Enter");
+    await expect(province).toBeFocused();
+    await province.fill("ho chi minh");
+    await province.press("Enter");
+    const ward = main.getByRole("combobox", { name: vi ? "Phường, xã hoặc đặc khu" : "Ward, commune or special zone" });
+    await ward.fill("sai gon");
+    await page.getByRole("option", { name: "Phường Sài Gòn", exact: true }).click();
+    const street = main.getByLabel(vi ? "Số nhà, tên đường" : "House number and street");
+    await street.fill("12 Lê Lợi");
+    const makeDefault = main.getByRole("checkbox");
+    await makeDefault.uncheck();
+    expect(draft).toHaveLength(0);
+    await street.press("Enter");
+    await expect(main.getByRole("alert")).toHaveText(vi ? "Không thể lưu địa chỉ. Hãy thử lại." : "Could not save this address. Try again.");
+    await expect(name).toHaveValue("Nguyễn An");
+    await expect(street).toHaveValue("12 Lê Lợi");
+    await expect(makeDefault).not.toBeChecked();
+    expect(draft).toHaveLength(1);
+    expect(draft[0]).toMatchObject({ recipient_name: "Nguyễn An", ward: "Phường Sài Gòn", is_default: false });
+  });
+
+  test(`an expired session opens login before address fields (${locale})`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.route("**/api/zones", (route) => route.fulfill({ json: zones }));
+    await page.route("**/api/me/addresses", (route) => route.fulfill({ status: 401 }));
+    await page.goto("/account/addresses");
+    await expect(page).toHaveURL(/\/account\/login$/);
+    await expect(page.getByLabel(vi ? "Họ và tên người nhận" : "Recipient full name")).toHaveCount(0);
+  });
+}
 
 for (const [locale, words] of Object.entries({
   vi: { edit: "Sửa", save: "Lưu địa chỉ", name: "Họ và tên người nhận", phone: "Số điện thoại", province: "Tỉnh hoặc thành phố", ward: "Phường, xã hoặc đặc khu", street: "Số nhà, tên đường", limit: "Bạn đã lưu tối đa 20 địa chỉ. Hãy xóa bớt địa chỉ cũ trước khi thêm mới." },

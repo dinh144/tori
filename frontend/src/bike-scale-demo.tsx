@@ -1,5 +1,6 @@
 import type { BikeMedia, Locale } from "./api";
 import { Viewer } from "./media";
+import { PageHeader } from "./states";
 import { usePageTitle } from "./page-title";
 import "./bike-scale-demo.css";
 
@@ -9,23 +10,19 @@ const media: BikeMedia = {
   angle_paths: ["/pilot/road-side.webp"],
   reference_size: null,
 };
-const quickLookMedia: BikeMedia = { ...media, poster_path: media.angle_paths[0], angle_paths: [] };
 
 export function BikeScaleDemo({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
-  const name = vi ? "Xe đạp đường trường mẫu" : "Road bike scale demo";
+  const name = vi ? "Xem xe mẫu 3D" : "Explore a sample bike in 3D";
   const quickLook = /\biPhone\b/.test(navigator.userAgent) && document.createElement("a").relList.supports("ar");
   usePageTitle(name);
-  return <>
-    <h1>{name}</h1>
-    <p>{vi ? "Đây là xe mẫu không thương hiệu, không phải mẫu xe đang bán." : "This is an unbranded demonstration bike, not a model for sale."}</p>
-    {quickLook && <figure className="bike-quick-look">
-      <a href="/pilot/road.usdz#allowsContentScaling=0" rel="ar" aria-labelledby="bike-quick-look-label">
-        <img src="/pilot/road-poster-640.webp" srcSet="/pilot/road-poster-640.webp 640w, /pilot/road-poster.webp 1440w"
-          sizes="100vw" width={640} height={400} alt={name} />
-      </a>
-      <figcaption className="button inverse" id="bike-quick-look-label">{vi ? "Đặt xe vào phòng bạn (AR)" : "Place the bike in your room (AR)"}</figcaption>
-    </figure>}
-    <Viewer media={quickLook ? quickLookMedia : media} name={name} locale={locale} />
-  </>;
+  return <section className="bike-scale-demo">
+    <PageHeader title={name} description={vi ? "Đây là xe mẫu không thương hiệu, không bán."
+      : "This is an unbranded demonstration bike and is not for sale."} />
+    <Viewer media={media} name={name} locale={locale} viewLabels={vi ? ["Góc nghiêng", "Nhìn ngang"] : ["Angled view", "Side view"]}
+      extraControl={quickLook && <a className="button inverse" href="/pilot/road.usdz#allowsContentScaling=0" rel="ar">
+        <img src="/pilot/road-poster-640.webp" alt="" />
+        <span>{vi ? "Đặt xe trong phòng" : "View in your room"}</span>
+      </a>} />
+  </section>;
 }

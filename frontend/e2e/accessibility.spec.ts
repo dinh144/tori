@@ -1,6 +1,7 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { openStaffAccount } from "./staff-account";
 
 const pages = [
   "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/compare?bike=giant-defy-advanced-2&bike=canyon-grizl-6", "/fit", "/bench", "/search?q=giant", "/search?q=zzzz",
@@ -13,17 +14,15 @@ async function check(page: Page, path: string) {
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await page.waitForLoadState("networkidle");
   await expect(page.locator("main [data-slot=skeleton]")).toHaveCount(0);
-  await scan(page, path);
+  await scan(page);
 }
 
 /** The page in the state it is in now, in both themes. */
-async function scan(page: Page, path = "") {
+async function scan(page: Page) {
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     const axe = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]);
-    // A journal card is named by its title alone on purpose, see journal.spec.ts; the rule wants the description too.
-    if (path === "/journal") axe.disableRules("label-content-name-mismatch");
     const { violations } = await axe.analyze();
     expect.soft(violations.flatMap(({ id, nodes }) => nodes.map(({ target, failureSummary }) => `${theme} ${id} ${target}: ${failureSummary}`))).toEqual([]);
   }
@@ -66,7 +65,7 @@ test("axe finds no WCAG A or AA fault in the menus, the cart tray, the chat and 
   await scan(page);
   await page.goto("/checkout");
   await page.getByRole("button", { name: "Tiếp tục" }).press("Enter");
-  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toBeFocused();
+  await expect(page.locator(".checkout-contact-errors")).toBeFocused();
   await scan(page);
 });
 
@@ -151,6 +150,7 @@ for (const path of [
     await signIn(page, baseURL!, "delivery-admin@example.test");
     await check(page, path.replace(":id", id));
     // The desk itself, not its sign-in form.
+    await openStaffAccount(page);
     await expect(page.getByText("delivery-admin@example.test").first()).toBeVisible();
   });
 }
@@ -160,7 +160,7 @@ test("axe finds no WCAG A or AA fault in the states of a draft product and its S
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await signIn(page, baseURL!, "delivery-admin@example.test");
   const slug = `axe-${crypto.randomUUID()}`;
-  const made = await page.request.post("/api/admin/products", { headers: { origin: baseURL! }, data: { slug, kind: "accessory", category: "city", vi: { name: "Đèn thử", description: "" }, en: { name: "Test light", description: "" } } });
+  const made = await page.request.post("/api/admin/products", { headers: { origin: baseURL! }, data: { slug, kind: "accessory", category: "front-light", vi: { name: "Đèn thử", description: "" }, en: { name: "Test light", description: "" } } });
   expect(made.status(), await made.text()).toBe(201);
   await check(page, `/admin/products/${slug}`);
   const skus = page.getByRole("region", { name: "Mã hàng và giá" });
@@ -195,6 +195,7 @@ test("axe finds no WCAG A or AA fault on the staff sign-in and a staff member's 
   await signIn(page, baseURL!, "aftercare-staff@example.test");
   await check(page, "/admin/orders");
   await check(page, "/admin/stores");
+  await openStaffAccount(page);
   await expect(page.getByText("aftercare-staff@example.test").first()).toBeVisible();
 });
 

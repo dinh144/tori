@@ -1,4 +1,4 @@
-import type { BenchItem } from "./bench-data";
+import type { BenchItem, BuildExplanation } from "./bench-data";
 import { ask } from "./early";
 export type Locale = "vi" | "en";
 export type Currency = "VND" | "USD";
@@ -152,6 +152,18 @@ export const getBikes = (locale: Locale, signal: AbortSignal, filters?: Record<s
 export const getBench = (bike: string, locale: Locale, signal: AbortSignal) =>
   request<BenchItem[]>("/bench/" + encodeURIComponent(bike), locale, signal);
 
+export async function explainBench(bike: string, items: Pick<BenchItem, "slug" | "sku">[], locale: Locale, signal?: AbortSignal): Promise<BuildExplanation> {
+  const response = await fetch(`/api/bench/${encodeURIComponent(bike)}/explanation`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ items, locale }),
+    signal,
+  });
+  if (!response.ok) throw new Response(null, { status: response.status });
+  return response.json() as Promise<BuildExplanation>;
+}
+
 export const getBikeCategories = (locale: Locale, signal: AbortSignal) =>
   request<{ code: string; name: string }[]>("/catalogue/categories", locale, signal, { kind: "bike" });
 
@@ -198,6 +210,7 @@ export interface CartLine {
 
 export interface Cart {
   checkout_id: string;
+  pending_order_id?: string | null;
   revision: number;
   usd_rate: UsdRate | null;
   card_limit_vnd: number;
@@ -206,14 +219,15 @@ export interface Cart {
 }
 
 export class ShopApiError extends Error {
-  constructor(readonly status: number, readonly code?: string, readonly order?: { id: string; state: string }, readonly sku?: string, readonly fields: string[] = [], readonly limit?: { value: number; currency?: Currency }, readonly reason?: string) {
+  constructor(readonly status: number, readonly code?: string, readonly order?: { id: string; state: string }, readonly sku?: string, readonly fields: string[] = [], readonly limit?: { value: number; currency?: Currency }, readonly reason?: string, readonly discountCodes: string[] = []) {
     super(code ?? `HTTP ${status}`);
   }
 }
 
-export async function shopRequest<T>(path: string, method = "GET", body?: unknown, headers?: Record<string, string>): Promise<T> {
+export async function shopRequest<T>(path: string, method = "GET", body?: unknown, headers?: Record<string, string>, signal?: AbortSignal): Promise<T> {
   const response = await ask(`/api${path}`, {
     method,
+    signal,
     credentials: "same-origin",
     headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -226,7 +240,8 @@ export async function shopRequest<T>(path: string, method = "GET", body?: unknow
       typeof detail?.sku === "string" ? detail.sku : undefined,
       Array.isArray(detail) ? detail.map((item) => String(item?.loc?.[1])) : [],
       typeof detail?.limit === "number" ? { value: detail.limit, currency: detail.currency } : undefined,
-      typeof detail?.reason === "string" ? detail.reason : undefined);
+      typeof detail?.reason === "string" ? detail.reason : undefined,
+      Array.isArray(detail?.discount_codes) ? detail.discount_codes.filter((code: unknown) => typeof code === "string") : []);
   }
   return response.json() as Promise<T>;
 }

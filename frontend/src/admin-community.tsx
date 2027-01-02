@@ -2,12 +2,14 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import type { Locale } from "./api";
 import { Badge } from "./components/ui/badge";
+import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
 import { day, reasonNames, type Kind } from "./discussion";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
-import { Loading, Nothing, useNavCount, WaitButton } from "./states";
+import { ErrorState, Loading, Nothing, PageHeader, useNavCount, WaitButton } from "./states";
+import "./admin-community.css";
 
 type Both = { vi: string; en: string };
 type Question = { id: string; body: string; author: string | null; created_at: string; answer: string | null; hidden: boolean; product: Both; link: string };
@@ -117,14 +119,22 @@ export function AdminCommunity({ locale }: { locale: Locale }) {
   const questionKey = (row: Question) => `${row.id}:${row.answer}:${row.hidden}`;
 
   return <section className="staff-list community-page">
-    <h1>{vi ? "Hỏi đáp và báo cáo" : "Questions and reports"}</h1>
-    {error ? <p role="alert">{vi ? "Không tải được danh sách." : "Could not load the list."}</p> : !data ? <Loading locale={locale} /> : <>
-      <h2>{vi ? "Câu hỏi chờ trả lời" : "Questions waiting for an answer"}</h2>
-      {!waiting.length ? <Nothing next={vi ? "Câu hỏi mới ở trang sản phẩm hiện ở đây." : "New questions from product pages appear here."}>{vi ? "Không còn câu hỏi nào chờ." : "No questions are waiting."}</Nothing>
-        : <ul className="community" aria-label={vi ? "Câu hỏi chờ trả lời" : "Questions waiting for an answer"}>{waiting.map((row) => <QuestionCard key={questionKey(row)} row={row} {...shared} />)}</ul>}
-      <h2>{vi ? "Nội dung bị báo cáo" : "Reported content"}</h2>
-      {!data.reports.length ? <Nothing next={vi ? "Câu hỏi, bình luận, đánh giá và xe bị báo cáo hiện ở đây." : "Reported questions, comments, reviews and builds appear here."}>{vi ? "Chưa có báo cáo nào." : "No reports yet."}</Nothing>
-        : <ul className="community" aria-label={vi ? "Nội dung bị báo cáo" : "Reported content"}>{data.reports.map((row) => <ReportCard key={`${row.id}:${row.open}:${row.hidden}`} row={row} {...shared} />)}</ul>}
+    <PageHeader title={vi ? "Hỏi đáp và báo cáo" : "Questions and reports"} />
+    {error ? <ErrorState title={vi ? "Không tải được nội dung." : "Could not load content."}
+      action={<Button type="button" variant="outline" onClick={() => setAsked((count) => count + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} /> : !data ? <Loading locale={locale} /> : <>
+      {!waiting.length && !data.reports.length ? <Nothing next={vi ? "Câu hỏi từ trang sản phẩm và nội dung khách báo cáo hiện ở đây." : "Questions from product pages and content that customers report appear here."}>{vi ? "Không có câu hỏi hoặc báo cáo đang chờ." : "No pending questions or reports."}</Nothing>
+        : <div className="community-queues">
+          <div>
+            <h2>{vi ? "Câu hỏi chờ trả lời" : "Questions waiting for an answer"}</h2>
+            {!waiting.length ? <p>{vi ? "Không còn câu hỏi nào chờ." : "No questions are waiting."}</p>
+              : <ul className="community" aria-label={vi ? "Câu hỏi chờ trả lời" : "Questions waiting for an answer"}>{waiting.map((row) => <QuestionCard key={questionKey(row)} row={row} {...shared} />)}</ul>}
+          </div>
+          <div>
+            <h2>{vi ? "Nội dung bị báo cáo" : "Reported content"}</h2>
+            {!data.reports.length ? <p>{vi ? "Chưa có báo cáo nào." : "No reports yet."}</p>
+              : <ul className="community" aria-label={vi ? "Nội dung bị báo cáo" : "Reported content"}>{data.reports.map((row) => <ReportCard key={`${row.id}:${row.open}:${row.hidden}`} row={row} {...shared} />)}</ul>}
+          </div>
+        </div>}
       {!!others.length && <>
         <h2>{vi ? "Câu hỏi khác" : "Other questions"}</h2>
         <ul className="community" aria-label={vi ? "Câu hỏi khác" : "Other questions"}>{others.map((row) => <QuestionCard key={questionKey(row)} row={row} {...shared} />)}</ul>

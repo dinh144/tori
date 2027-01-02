@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { Locale } from "./api";
+import { Button } from "./components/ui/button";
 import { photoSet } from "./media";
 import { request, RequestError } from "./staff-request";
-import { Loading } from "./states";
+import { ErrorState, Loading } from "./states";
 import "./journal.css";
 
 export type JournalCopy = { title: string; description: string; body: string };
@@ -18,23 +19,30 @@ export type JournalRow = Pick<JournalPost, "slug" | "state"> & { title_vi: strin
 export type ArticleSummary = Pick<JournalCopy, "title" | "description"> & { slug: string; published_at: string; cover_url: string | null };
 export type Article = ArticleSummary & Pick<JournalCopy, "body">;
 
-export function useJournal<T>(path: string | null) {
-  const [result, setResult] = useState<{ path: string; data?: T; error?: number }>();
+export function useJournal<T>(path: string | null, attempt = 0) {
+  const [result, setResult] = useState<{ path: string; attempt: number; data?: T; error?: number }>();
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     void request<T>(path, { signal: controller.signal, cache: "no-store" }).then((data) => {
-      if (!controller.signal.aborted) setResult({ path, data });
+      if (!controller.signal.aborted) setResult({ path, attempt, data });
     }, (error: unknown) => {
-      if (!controller.signal.aborted) setResult({ path, error: error instanceof RequestError ? error.status : 0 });
+      if (!controller.signal.aborted) setResult({ path, attempt, error: error instanceof RequestError ? error.status : 0 });
     });
     return () => controller.abort();
-  }, [path]);
-  return result?.path === path ? result : undefined;
+  }, [path, attempt]);
+  return result?.path === path && result.attempt === attempt ? result : undefined;
 }
 
-export function JournalLoad({ locale, error, children }: { locale: Locale; error?: number; children?: ReactNode }) {
+export function JournalLoad({ locale, error, children, recovery }: {
+  locale: Locale; error?: number; children?: ReactNode;
+  recovery?: { pending: string; failed: string; retry: () => void };
+}) {
   const vi = locale === "vi";
+  if (recovery) return error === undefined ? <>
+    <p role="status" className="sr-only">{recovery.pending}</p>
+    <div className="loading" aria-hidden="true">{children}</div>
+  </> : <ErrorState title={recovery.failed} action={<Button onClick={recovery.retry}>{vi ? "Thử lại" : "Try again"}</Button>} />;
   if (error === 404) return <p role="status">{vi ? "Không tìm thấy bài viết." : "Article not found."}</p>;
   if (error !== undefined) return <p role="alert">{vi ? "Không tải được nhật ký. Hãy tải lại trang." : "Could not load the journal. Reload the page to try again."}</p>;
   return <Loading locale={locale}>{children}</Loading>;
@@ -47,14 +55,8 @@ export function journalState(locale: Locale, state: JournalState) {
 
 export function useJournalMetadata(title: string, description: string) {
   useEffect(() => {
-    const meta = document.createElement("meta");
     document.title = `${title} | Tori`;
-    meta.name = "description";
-    meta.content = description;
-    document.head.append(meta);
-    return () => {
-      meta.remove();
-    };
+    document.querySelector('meta[name="description"]')?.setAttribute("content", description);
   }, [title, description]);
 }
 

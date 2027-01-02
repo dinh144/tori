@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router";
-import { formatPrice, getBench, getBikes } from "./api";
+import { explainBench, formatPrice, getBench, getBikes } from "./api";
 import type { Display, ProductCard, Locale } from "./api";
-import { addable, points, reasonText, specText, verdicts, zones } from "./bench-data";
-import type { BenchItem, Mount, Preview } from "./bench-data";
+import { addable, buildFitLabel, buildPriceAmount, buildWeightLabel, explanationTip, points, reasonText, specText, verdicts, zones } from "./bench-data";
+import type { BenchItem, BuildExplanation, Preview } from "./bench-data";
 import { handlebarPreviews, lampMounts, lightSlugs, rearMounts, type HandlebarPreview } from "./bench-mounts";
 import { models, savesData } from "./live-model";
 import type { BenchScene } from "./bench-scene";
@@ -11,7 +11,10 @@ import { AddToCart } from "./cart";
 import { cutouts } from "./cutouts";
 import { ProductPhoto } from "./media";
 import { RateCredit, usdCents } from "./rate-credit";
+import { optionText } from "./variant-choices";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
+import { Button } from "./components/ui/button";
+import { ErrorState, PageHeader } from "./states";
 import "./bench.css";
 
 const firstBike = "trek-fx-2-gen-4";
@@ -22,6 +25,7 @@ type SceneStatus = "still" | "loading" | "live" | "error";
 
 export function RideBench({ locale, currency }: Display) {
   const vi = locale === "vi";
+  const unknown = vi ? "Chưa biết" : "Unknown";
   const [bikes, setBikes] = useState<ProductCard[]>();
   const rate = currency === "USD" ? bikes?.[0]?.usd_rate?.vnd_per_usd : undefined;
   // Each price is rounded by itself, as in the cart.
@@ -31,9 +35,15 @@ export function RideBench({ locale, currency }: Display) {
   const [params] = useSearchParams();
   const linked = params.get("bike");
   const [bikeSlug, setBikeSlug] = useState(linked || firstBike);
-  const [bench, setBench] = useState<{ bike: string; items?: BenchItem[] }>();
+  const [bench, setBench] = useState<{ bike: string; revision: number; locale: Locale; items?: BenchItem[] }>();
+  const [staleBench, setStaleBench] = useState<{ bike: string; revision: number }>();
+  const [benchRevision, setBenchRevision] = useState(0);
   const [choice, setChoice] = useState<string>();
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [mount, setMount] = useState<string>();
+  const [chosen, setChosen] = useState<ReadonlyMap<string, string>>(new Map());
+  const [explanation, setExplanation] = useState<{ key: string; data?: BuildExplanation; error?: boolean }>();
+  const [explainingKey, setExplainingKey] = useState<string>();
+  const explainController = useRef<AbortController>(null);
   const [fitted, setFitted] = useState<Partial<Record<Preview, boolean>>>({});
   const [preview, setPreview] = useState<Preview>();
   const [sceneResult, setSceneResult] = useState<{ bike: string; status: SceneStatus }>();
@@ -44,7 +54,6 @@ export function RideBench({ locale, currency }: Display) {
   const [titleReady, setTitleReady] = useState<Locale>();
   const canvas = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const controls = useRef<HTMLDivElement>(null);
   const headline = useRef<HTMLHeadingElement>(null);
   const scene = useRef<BenchScene>(null);
   const sceneState = useRef({ lamp: false, rear_light: false, preview: undefined as Preview | undefined, handlebar: undefined as HandlebarPreview | undefined, reduced: matchMedia(motionPreference).matches });
@@ -68,21 +77,6 @@ export function RideBench({ locale, currency }: Display) {
   }, [locale]);
 
   useEffect(() => {
-    const heading = headline.current;
-    const plane = stage.current;
-    if (!heading || !plane) return;
-    const update = () => {
-      const floor = heading.getBoundingClientRect().bottom - plane.getBoundingClientRect().top;
-      controls.current?.style.setProperty("--label-floor", floor + 30 + "px");
-    };
-    const observer = new ResizeObserver(update);
-    observer.observe(heading);
-    observer.observe(plane);
-    update();
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
     const controller = new AbortController();
     getBikes(locale, controller.signal).then((list) => {
       setBikes(list);
@@ -93,23 +87,70 @@ export function RideBench({ locale, currency }: Display) {
 
   useEffect(() => {
     const controller = new AbortController();
-    getBench(bikeSlug, locale, controller.signal).then((items) => setBench({ bike: bikeSlug, items }),
-      () => { if (!controller.signal.aborted) setBench({ bike: bikeSlug }); });
+    getBench(bikeSlug, locale, controller.signal).then((items) => {
+      if (controller.signal.aborted) return;
+      setBench({ bike: bikeSlug, revision: benchRevision, locale, items });
+      setStaleBench((stale) => stale?.bike === bikeSlug && stale.revision < benchRevision ? undefined : stale);
+    }, () => {
+      if (!controller.signal.aborted) setBench({ bike: bikeSlug, revision: benchRevision, locale });
+    });
     return () => controller.abort();
-  }, [bikeSlug, locale]);
+  }, [bikeSlug, locale, benchRevision]);
 
-  const items = bench?.bike === bikeSlug ? bench.items ?? [] : [];
-  const picked = items.filter((item) => chosen.has(item.slug) && addable(item));
-  const mounted: ReadonlySet<Mount> = new Set(picked.filter((item) => item.visible).map((item) => item.place as Mount));
+  const currentBench = bench?.bike === bikeSlug && bench.revision === benchRevision && bench.locale === locale ? bench : undefined;
+  const items = currentBench?.items ?? [];
+  const isChosen = (item: BenchItem) => chosen.get(item.slug) === item.sku;
+  const picked = items.filter((item) => isChosen(item) && addable(item));
+  const selections = picked.map(({ slug, sku }) => ({ slug, sku }));
+  const buildKey = JSON.stringify([bikeSlug, locale, selections]);
+  const needsRefresh = staleBench?.bike === bikeSlug;
+  const benchFailed = currentBench !== undefined && !currentBench.items;
+  const canRetry = needsRefresh || benchFailed;
+  const explaining = explainingKey === buildKey;
+  const currentExplanation = explanation?.key === buildKey ? explanation : undefined;
+  const summary = currentExplanation?.data?.summary;
+  const explainedPrice = summary && summary.total_price_vnd !== null
+    ? buildPriceAmount(summary.bike_price_vnd, summary.items, rate) : null;
+  const tip = currentExplanation?.data ? explanationTip(currentExplanation.data, locale) : null;
+
+  useEffect(() => () => {
+    explainController.current?.abort();
+    setExplainingKey(undefined);
+  }, [buildKey]);
+
+  async function requestExplanation() {
+    if (canRetry) {
+      setChosen(new Map());
+      setBenchRevision((revision) => revision + 1);
+      return;
+    }
+    explainController.current?.abort();
+    const controller = new AbortController();
+    explainController.current = controller;
+    const key = buildKey;
+    setExplainingKey(key);
+    setExplanation(undefined);
+    try {
+      const data = await explainBench(bikeSlug, selections, locale, controller.signal);
+      if (!controller.signal.aborted) setExplanation({ key, data });
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error instanceof Response && error.status === 409) setStaleBench({ bike: bikeSlug, revision: benchRevision });
+        else setExplanation({ key, error: true });
+      }
+    } finally {
+      if (!controller.signal.aborted) setExplainingKey((current) => (current === key ? undefined : current));
+    }
+  }
   const lamp = !lampFailed.lamp && hasLampMount && (!!fitted.lamp || picked.some(({ slug }) => slug === lightSlugs.lamp));
   const rear_light = !lampFailed.rear_light && hasRearMount && (!!fitted.rear_light || picked.some(({ slug }) => slug === lightSlugs.rear_light));
   const available = { lamp, rear_light };
   const scenePreview = preview && available[preview] ? preview : undefined;
   const previewItem = preview && items.find(({ slug }) => slug === lightSlugs[preview]);
-  const handlebar = bikeSlug === "giant-escape-disc-2" ? items.find(({ slug, fit }) =>
-    choice === slug && Object.hasOwn(handlebarPreviews, slug) && !handlebarFailed[slug as HandlebarPreview] &&
-    (fit.result === "fits" || fit.result === "fits_by_specification") &&
-    (chosen.has(slug) || slug === "topeak-cagemount"))?.slug as HandlebarPreview | undefined : undefined;
+  const handlebar = bikeSlug === "giant-escape-disc-2" ? items.find((item) =>
+    choice === item.slug && Object.hasOwn(handlebarPreviews, item.slug) && !handlebarFailed[item.slug as HandlebarPreview] &&
+    (item.fit.result === "fits" || item.fit.result === "fits_by_specification") &&
+    (isChosen(item) || item.slug === "topeak-cagemount"))?.slug as HandlebarPreview | undefined : undefined;
 
   useEffect(() => {
     sceneState.current = { ...sceneState.current, lamp, rear_light, preview: scenePreview, handlebar };
@@ -209,11 +250,16 @@ export function RideBench({ locale, currency }: Display) {
   const bike = bikes?.find(({ slug }) => slug === bikeSlug);
   const photo = cutouts[bikeSlug];
   const own = photo?.ground && photo.rear && photo.front ? { "--span": 1 / (photo.front - photo.rear), "--middle": (photo.rear + photo.front) / 2, "--ground": photo.ground } as CSSProperties : undefined;
-  const selected = items.find(({ slug }) => slug === choice) ?? items[0];
-  const selectedWithoutPreview = selected && chosen.has(selected.slug) && selected.visible &&
+  const accessories = items.filter((item) => item.visible);
+  const activeMount = mount ?? accessories[0]?.place;
+  const matching = accessories.filter((item) => item.place === activeMount);
+  const selected = items.find(({ slug }) => slug === choice) ?? matching[0];
+  const eligible = canRetry ? [] : picked;
+  const subtotal = buildPriceAmount(0, eligible, rate);
+  const selectedWithoutPreview = selected && isChosen(selected) && selected.visible &&
     !(selected.slug === lightSlugs.lamp && lamp || selected.slug === lightSlugs.rear_light && rear_light ||
       selected.slug === handlebar && sceneStatus === "live");
-  const total = amount(bike?.from_price_vnd ?? 0) + picked.reduce((sum, item) => sum + amount(item.price_vnd ?? 0), 0);
+  const total = buildPriceAmount(bike?.from_price_vnd ?? null, picked, rate);
   const parts = Object.keys(zones).map((zone) => [zone, items.filter((item) => !item.visible && item.place === zone)] as const)
     .filter(([, list]) => list.length);
 
@@ -226,8 +272,10 @@ export function RideBench({ locale, currency }: Display) {
     setIntro(false);
     setSceneResult(undefined);
     setBikeSlug(slug);
-    setChosen(new Set());
+    setChosen(new Map());
+    setStaleBench(undefined);
     setChoice(undefined);
+    setMount(undefined);
     setOpening(!!requested.current || !matchMedia(phone).matches && !matchMedia(motionPreference).matches);
   }
 
@@ -238,45 +286,77 @@ export function RideBench({ locale, currency }: Display) {
     if (linked) pickBike(linked);
   }
 
+  function inspect(item: BenchItem) {
+    setChoice(item.slug);
+    if (item.visible) setMount(item.place);
+  }
+
+  function inspectMount(id: string) {
+    setMount(id);
+    setChoice(picked.find(({ place }) => place === id)?.slug ?? accessories.find(({ place }) => place === id)?.slug);
+  }
+
   function choose(item: BenchItem) {
     setPreview(undefined);
-    setChoice(item.slug);
-    if (!addable(item)) return;
-    const next = new Set(chosen);
-    if (next.has(item.slug)) {
+    inspect(item);
+    if (canRetry || !item.sku || !addable(item)) return;
+    const next = new Map(chosen);
+    if (isChosen(item)) {
       next.delete(item.slug);
     } else {
       // One item per mount point on the bike.
       if (item.visible) for (const other of items) if (other.visible && other.place === item.place) next.delete(other.slug);
-      next.add(item.slug);
+      next.set(item.slug, item.sku);
     }
     setChosen(next);
   }
 
   const itemButton = (item: BenchItem) => {
-    const ok = addable(item);
-    const on = ok && chosen.has(item.slug);
-    return <button type="button" key={item.slug} aria-pressed={ok ? on : undefined} data-fit={item.fit.result}
-      data-current={selected?.slug === item.slug} onClick={() => choose(item)}>
-      {item.poster_path ? <img src={item.poster_path} alt="" width="44" height="38" loading="lazy" /> : <span />}
-      <span><strong>{item.name}</strong><small>{item.price_vnd === null ? (vi ? "Chưa có giá" : "No price yet") : price(amount(item.price_vnd)) + (item.sku ? "" : vi ? " · Hết hàng" : " · Out of stock")}</small></span>
-      <span aria-hidden="true">{!ok ? "›" : on ? "−" : "+"}</span>
-    </button>;
+    const ok = !canRetry && addable(item);
+    const on = ok && isChosen(item);
+    const finish = optionText({ finish: item.finish ?? "" }, locale);
+    const current = selected?.slug === item.slug;
+    return <Fragment key={item.slug}>
+      <button type="button" aria-pressed={ok ? on : undefined} data-fit={item.fit.result}
+        data-current={current} onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) inspect(item);
+        }} onClick={() => choose(item)}>
+        {item.poster_path ? <img src={item.poster_path} alt="" width="44" height="38" loading="lazy" /> : <span />}
+        <span><strong>{item.name}{finish && ` · ${finish}`}</strong><small>{item.price_vnd === null ? (vi ? "Chưa có giá" : "No price yet") : price(amount(item.price_vnd)) + (item.sku ? "" : vi ? " · Hết hàng" : " · Out of stock")}</small></span>
+        <span aria-hidden="true">{!ok ? "›" : on ? "−" : "+"}</span>
+      </button>
+      {current && <div className="bench-verdict" role="status" data-testid="bench-verdict">
+        <strong>{verdicts[item.fit.result][locale]} <span>· {item.name}</span></strong>
+        <p>{item.price_vnd === null ? (vi ? "Chưa có giá" : "No price yet") : price(amount(item.price_vnd))}</p>
+        <p>{reasonText(item.fit.reason, locale)}</p>
+        {item.fit.host_spec && <p><small>{vi ? "Xe" : "Bike"}: {item.fit.host_spec}</small></p>}
+        {item.fit.attachment_spec && <p><small>{vi ? "Phụ kiện" : "Item"}: {specText(item.fit.attachment_spec, locale)}</small></p>}
+        {selectedWithoutPreview && <p><small>{vi ? "Chưa có bản xem trước vị trí lắp phụ kiện này." : "No mounting preview is available for this item."}</small></p>}
+        {item.slug === handlebar && sceneStatus === "live" && <p><small>{vi ? "Vị trí xem trước: ghi đông." : "Preview position: handlebar."}</small></p>}
+      </div>}
+    </Fragment>;
   };
+  const removableLight = preview && scenePreview && sceneStatus !== "error" && fitted[preview] &&
+    !picked.some(({ slug }) => slug === lightSlugs[preview]);
 
-  return <>
-    <section className="ride-bench" aria-labelledby="bench-heading">
+  return <section className="ride-bench" aria-labelledby="bench-heading">
+    <div className="bench-layout">
+      <div className="bench-intro" data-ready={titleReady === locale}>
+        <PageHeader headingRef={(node) => { headline.current = node; if (node) { node.id = "bench-heading"; node.dataset.ready = String(titleReady === locale); } }}
+          title={vi ? "Ráp thử phụ kiện" : "Try accessories"} />
+      </div>
+      <label className="bench-bike">{vi ? "Xe của bạn" : "Your bike"}
+        <NativeSelect value={bikeSlug} onChange={(event) => pickBike(event.target.value)} disabled={!bikes?.length}>
+          {(bikes ?? []).map((option) => <NativeSelectOption key={option.slug} value={option.slug}>{option.name}</NativeSelectOption>)}
+        </NativeSelect>
+      </label>
       <div className="bench-stage" data-mode={sceneStatus} data-intro={intro}>
-        <div className="bench-inner" data-preview={preview} data-flying={sceneStatus === "live" && !!scenePreview}>
+        <div className="bench-inner">
           <div className="bench-view">
-          <div className="bench-intro">
-            <p className="eyebrow">{vi ? "Ráp thử" : "Ride Bench"} <span>·</span> {bike?.name ?? ""}</p>
-            <h1 id="bench-heading" ref={headline} data-ready={titleReady === locale}>{vi ? "Lắp theo ý bạn." : "Build it your way."}</h1>
-          </div>
           <div ref={stage} className="bench-plane">
             <div className="bench-shadow" />
             <div className={`bench-still ${own ? "bench-own" : ""}`} style={own} aria-hidden={sceneStatus === "live"}>
-              <ProductPhoto slug={bikeSlug} path={bike?.poster_path} name={bike?.name ?? (bikeSlug === firstBike ? "Trek FX 2 Gen 4" : "")} locale={locale} sizes="(max-width: 700px) 90vw, 600px" fetchPriority="high" />
+              <ProductPhoto slug={bikeSlug} path={bike?.poster_path} name={bike?.name ?? (bikeSlug === firstBike ? "Trek FX 2 Gen 4" : "")} locale={locale} sizes="(max-width: 1023px) 90vw, 560px" fetchPriority="high" />
             </div>
             <div className="bench-canvas" ref={canvas} />
           </div>
@@ -285,49 +365,48 @@ export function RideBench({ locale, currency }: Display) {
             {hasModel && savesData() && <span>{vi ? "Đang tiết kiệm dữ liệu: chỉ hiện ảnh." : "Data Saver is on: showing the photo."}</span>}
             <div>
               {hasModel && !savesData() && sceneStatus === "still" && <button type="button" onClick={() => { requested.current = "open"; setOpening(true); }}>{vi ? "Mở 3D" : "Open 3D"}</button>}
-              {sceneStatus === "loading" && <small role="status">{vi ? "Đang mở 3D…" : "Loading 3D…"}</small>}
-              {sceneStatus === "error" && <small role="status">{vi ? "3D không khả dụng." : "3D is unavailable."}</small>}
+              {sceneStatus === "loading" && <small role="status">{vi ? "Đang tải mô hình 3D…" : "Loading 3D model…"}</small>}
+              {sceneStatus === "error" && <small role="status">{vi ? "Không mở được 3D. Bạn vẫn có thể chọn phụ kiện." : "3D unavailable. You can still choose accessories."}</small>}
               {sceneStatus === "live" && <button type="button" ref={rotateButton} onClick={() => { setPreview(undefined); scene.current?.rotate(); }} aria-label={vi ? "Xoay xe 30°" : "Rotate bike 30°"}>↻</button>}
             </div>
           </div>
           </div>
-          <div className="bench-controls" ref={controls}>
-            {hasModel && !savesData() && points.map((point) => {
-              if (point.mount === "lamp" || point.mount === "rear_light") {
-                const id = point.mount;
-                const active = preview === id;
-                const canPreview = (id === "lamp" ? hasLampMount : hasRearMount) && !lampFailed[id] && sceneStatus !== "error";
+          <div className="bench-controls">
+            <div className="bench-mounts" data-loaded={!!bench}>
+              {points.map((point) => {
+                if (hasModel && !savesData() && (point.mount === "lamp" || point.mount === "rear_light")) {
+                  const id = point.mount;
+                  const active = preview === id;
+                  const canPreview = (id === "lamp" ? hasLampMount : hasRearMount) && !lampFailed[id] && sceneStatus !== "error";
+                  return <div className="bench-point" data-mount={point.mount} key={point.mount}>
+                    <button type="button" ref={active ? previewButton : undefined} aria-pressed={active ? undefined : canPreview && !!fitted[id]} aria-expanded={active}
+                      aria-describedby={active ? "bench-cue" : undefined} data-current={activeMount === id}
+                      onFocus={() => inspectMount(id)}
+                      onClick={() => {
+                        if (!active) inspectMount(id);
+                        if (!active && canPreview) setFitted((previous) => ({ ...previous, [id]: true }));
+                        setPreview(active ? undefined : id);
+                        if (!active && canPreview && sceneStatus === "still") {
+                          requested.current = "preview";
+                          setOpening(true);
+                        }
+                      }}>
+                      <span aria-hidden="true">{active ? "←" : canPreview && fitted[id] ? "✓" : "↗"}</span>
+                      {active ? (vi ? "Toàn xe" : "Full bike") : point[locale]}
+                    </button>
+                  </div>;
+                }
+                const item = picked.find(({ place }) => place === point.mount)
+                  ?? items.find(({ place, visible }) => visible && place === point.mount);
+                if (!item) return null;
+                const ok = !canRetry && addable(item);
+                const on = ok && isChosen(item);
                 return <div className="bench-point" data-mount={point.mount} key={point.mount}>
-                  <button type="button" ref={active ? previewButton : undefined} aria-pressed={active ? undefined : canPreview && !!fitted[id]} aria-expanded={active}
-                    aria-describedby={active ? "bench-cue" : undefined}
-                    onClick={() => {
-                      if (!active && canPreview) setFitted((previous) => ({ ...previous, [id]: true }));
-                      setPreview(active ? undefined : id);
-                      if (!active && canPreview && sceneStatus === "still") {
-                        requested.current = "preview";
-                        setOpening(true);
-                      }
-                    }}>
-                    <span aria-hidden="true">{active ? "←" : canPreview && fitted[id] ? "✓" : "↗"}</span>
-                    {active ? (vi ? "Toàn xe" : "Full bike") : point[locale]}
-                  </button>
-                  {active && canPreview && fitted[id] && !picked.some(({ slug }) => slug === lightSlugs[id]) && <button type="button" className="bench-remove" onClick={() => {
-                    setFitted((previous) => ({ ...previous, [id]: false }));
-                    setPreview(undefined);
-                    previewButton.current?.focus();
-                  }}>{vi ? "Tháo đèn" : "Remove light"}</button>}
+                  <button type="button" aria-pressed={ok ? on : undefined} data-current={activeMount === point.mount}
+                    onFocus={() => inspect(item)} onClick={() => choose(item)}><span aria-hidden="true">{!ok ? "›" : on ? "−" : "+"}</span>{point[locale]}</button>
                 </div>;
-              }
-              const item = picked.find(({ place }) => place === point.mount)
-                ?? items.find(({ place, visible }) => visible && place === point.mount);
-              if (!item) return null;
-              const ok = addable(item);
-              const on = ok && mounted.has(point.mount);
-              return <div className="bench-point" data-mount={point.mount} key={point.mount}>
-                <button type="button" aria-pressed={ok ? on : undefined} data-current={selected?.slug === item.slug}
-                  onClick={() => choose(item)}><span aria-hidden="true">{!ok ? "›" : on ? "−" : "+"}</span>{point[locale]}</button>
-              </div>;
-            })}
+              })}
+            </div>
             <div id="bench-cue" role="status">
               {preview && <>
                 <strong>{previewItem?.name ?? (preview === "lamp" ? "Giant Recon HL 900" : "Giant Recon TL 100")}</strong>
@@ -339,87 +418,81 @@ export function RideBench({ locale, currency }: Display) {
                     : (vi ? "Vị trí xem trước: cọc yên." : "Preview position: seatpost.")}
               </>}
             </div>
+            {removableLight && <button type="button" className="bench-remove" onClick={() => {
+              setFitted((previous) => ({ ...previous, [preview]: false }));
+              setPreview(undefined);
+              previewButton.current?.focus();
+            }}>{vi ? "Tháo đèn" : "Remove light"}</button>}
           </div>
         </div>
       </div>
-      <div className="bench-panel">
-        <label className="bench-bike">{vi ? "Xe của bạn" : "Your bike"}
-          <NativeSelect value={bikeSlug} onChange={(event) => pickBike(event.target.value)} disabled={!bikes?.length}>
-            {(bikes ?? []).map((option) => <NativeSelectOption key={option.slug} value={option.slug}>{option.name}</NativeSelectOption>)}
-          </NativeSelect>
-        </label>
-        <h2>{vi ? "Chọn phụ kiện" : "Choose accessories"}</h2>
-        {bench?.bike === bikeSlug && !bench.items && <p role="alert">{vi ? "Chưa tải được phụ kiện cho xe này." : "The accessories for this bike could not be loaded."}</p>}
-        <div className="bench-items">{items.filter((item) => item.visible).map(itemButton)}</div>
-        {!!parts.length && <section className="bench-parts" aria-labelledby="bench-parts-heading">
-          <h2 id="bench-parts-heading">{vi ? "Phụ tùng theo bộ phận" : "Parts by area"}</h2>
-          {parts.map(([zone, list]) => <div key={zone}>
-            <h3>{zones[zone][locale]}</h3>
-            <div className="bench-items">{list.map(itemButton)}</div>
-          </div>)}
-        </section>}
-        <div className="bench-summary">
-          {selected && <div className="bench-verdict" role="status" data-testid="bench-verdict">
-            <strong>{verdicts[selected.fit.result][locale]} <span>· {selected.name}</span></strong>
-            <p>{reasonText(selected.fit.reason, locale)}</p>
-            {selected.fit.host_spec && <p><small>{vi ? "Xe" : "Bike"}: {selected.fit.host_spec}</small></p>}
-            {selected.fit.attachment_spec && <p><small>{vi ? "Phụ kiện" : "Item"}: {specText(selected.fit.attachment_spec, locale)}</small></p>}
-            {selectedWithoutPreview && <p><small>{vi ? "Chưa có bản xem trước vị trí lắp phụ kiện này." : "No mounting preview is available for this item."}</small></p>}
-            {selected.slug === handlebar && sceneStatus === "live" && <p><small>{vi ? "Vị trí xem trước: ghi đông." : "Preview position: handlebar."}</small></p>}
-          </div>}
-          <div className="bench-purchase">
-            <div><small>{vi ? "Tổng bộ xe" : "Build total"}</small><strong data-testid="bench-total">{price(total)}</strong>{rate && <RateCredit locale={locale} rate={bikes?.[0]?.usd_rate} />}</div>
-            <div>
-              <AddToCart sku={picked.flatMap((item) => item.sku ?? [])} locale={locale} loose label={vi ? "Vào giỏ" : "Add to cart"} />
-              <p><small>{vi ? "Giỏ nhận phụ kiện đã chọn, chưa gồm xe. " : "The cart takes the chosen items, not the bike. "}
-                <Link to={"/bikes/" + bikeSlug}>{vi ? "Chọn cỡ xe" : "Pick a bike size"}</Link></small></p>
-            </div>
+      <section className="bench-matches" aria-labelledby="bench-matches-heading">
+        <h2 id="bench-matches-heading">{points.find((point) => point.mount === activeMount)?.[locale] ?? (vi ? "Phụ kiện" : "Accessories")}</h2>
+        {!currentBench && <p role="status">{vi ? "Đang tải phụ kiện…" : "Loading accessories…"}</p>}
+        {canRetry && currentBench && <ErrorState
+          title={benchFailed ? (vi ? "Chưa tải được phụ kiện cho xe này." : "The accessories for this bike could not be loaded.")
+            : (vi ? "Phụ kiện đã chọn không còn khả dụng." : "A selected item is no longer available.")}
+          action={<Button type="button" variant="outline" onClick={() => void requestExplanation()}>{vi ? "Tải lại dữ liệu" : "Reload data"}</Button>} />}
+        {!!matching.length && <div className="bench-items">{matching.map(itemButton)}</div>}
+        {currentBench?.items && !matching.length && <p>{vi ? "Chưa có phụ kiện ở chỗ lắp này." : "No accessories for this mount yet."}</p>}
+      </section>
+      {!!parts.length && <section className="bench-parts" aria-labelledby="bench-parts-heading">
+        <h2 id="bench-parts-heading">{vi ? "Phụ tùng theo bộ phận" : "Parts by area"}</h2>
+        {parts.map(([zone, list]) => <details key={zone}>
+          <summary>{zones[zone][locale]}</summary>
+          <div className="bench-items">{list.map(itemButton)}</div>
+        </details>)}
+      </section>}
+      <section className="bench-purchase" aria-labelledby="bench-purchase-heading">
+        <h2 id="bench-purchase-heading">{vi ? "Phụ kiện vào giỏ" : "Accessories for the cart"}</h2>
+        {eligible.length ? <ul>{eligible.map((item) => <li key={item.slug}>{item.name}</li>)}</ul>
+          : <p>{vi ? "Chưa chọn phụ kiện" : "No accessories selected"}</p>}
+        <div className="bench-cost">
+          <span>{vi ? "Tiền phụ kiện (chưa gồm xe)" : "Accessories subtotal (bike excluded)"}</span>
+          <strong data-testid="bench-subtotal">{subtotal === null ? unknown : price(subtotal)}</strong>
+        </div>
+        <AddToCart sku={eligible.flatMap((item) => item.sku ?? [])} locale={locale} loose label={vi ? "Thêm phụ kiện vào giỏ" : "Add accessories to cart"} />
+        <div className="bench-cost bench-build-total">
+          <span>{vi ? "Tổng bộ xe tham khảo" : "Estimated build total"}</span>
+          <strong data-testid="bench-total">{total === null ? unknown : price(total)}</strong>
+          <Link to={"/bikes/" + bikeSlug}>{vi ? "Chọn cỡ xe" : "Pick a bike size"}</Link>
+          {rate && <RateCredit locale={locale} rate={bikes?.[0]?.usd_rate} />}
+        </div>
+      </section>
+        <details className="bench-explain">
+          <summary>{vi ? "Giá, cân nặng và độ vừa" : "Price, weight and fit"}</summary>
+          <div className="bench-explain-head">
+            <Button type="button" variant="outline" data-testid="bench-explain-button" disabled={explaining || !currentBench} aria-busy={explaining || !currentBench || undefined} onClick={() => void requestExplanation()}>
+              {!currentBench ? (vi ? "Đang tải bàn lắp ráp…" : "Loading Ride Bench…") : canRetry ? (vi ? "Tải lại bàn lắp ráp" : "Refresh Ride Bench") : explaining ? (vi ? "Đang giải thích…" : "Explaining…") : (vi ? "Giải thích xe vừa ráp" : "Explain this build")}
+            </Button>
+            <small>{vi ? "Tóm tắt cân nặng, giá và độ vừa từ dữ liệu cửa hàng." : "Summarizes weight, price, and fit from shop records."}</small>
           </div>
-        </div>
-      </div>
-    </section>
-    <HomeSections locale={locale} />
-  </>;
-}
-
-function HomeSections({ locale }: { locale: Locale }) {
-  const vi = locale === "vi";
-  const goods = [
-    ["helmet", "Mũ bảo hiểm", "Helmets", "riding-gear"],
-    ["jersey", "Áo đạp xe", "Cycling jersey", "riding-gear"],
-    ["tools", "Bộ lục giác", "Hex key set", "parts-tools"],
-    ["/cutouts/giant-recon-hl-900.webp", "Đèn Giant Recon HL 900", "Giant Recon HL 900 light", "gear/giant-recon-hl-900"],
-  ];
-  return <div className="bench-below">
-    <section>
-      <div className="bench-section-title">
-        <h2>{vi ? "Đồ cho chuyến đi." : "Gear for the ride."}</h2>
-        <Link to="/riding-gear">{vi ? "Xem đồ đi xe" : "Shop riding gear"} <span aria-hidden="true">↗</span></Link>
-      </div>
-      <div className="bench-goods">
-        {goods.map(([image, vietnamese, english, path]) => <Link to={"/" + path} key={image}>
-          <img src={image.startsWith("/") ? image : "/bench/" + image + ".webp"} alt="" loading="lazy" width="300" height="220" />
-          <strong>{vi ? vietnamese : english} <span aria-hidden="true">↗</span></strong>
-        </Link>)}
-      </div>
-    </section>
-    <section className="bench-workshop">
-      <div>
-        <h2>{vi ? "Xưởng Tori." : "Tori Workshop."}</h2>
-        <p>{vi ? "Căn chỉnh tư thế, kiểm tra và bảo dưỡng xe tại xưởng." : "Get fitted, book a check or bring in your bike for service."}</p>
-        <div className="toolbar">
-          <Link className="button" to="/workshop">{vi ? "Xem dịch vụ" : "View services"}</Link>
-          <Link className="button" to="/fit">{vi ? "Tìm cỡ xe" : "Find my fit"}</Link>
-        </div>
-      </div>
-      <img src="/bench/workshop.webp" alt="" loading="lazy" width="760" height="475" />
-    </section>
-    <section>
-      <h2>{vi ? "Ghé Tori." : "Visit Tori."}</h2>
-      <div className="bench-stores">
-        {[["hanoi", vi ? "Hà Nội" : "Hanoi"], ["hcmc", vi ? "TP. Hồ Chí Minh" : "Ho Chi Minh City"]].map(([code, city]) =>
-          <Link to={`/stores?store=${code}`} key={code}><strong>{city}</strong><span>{vi ? "Thử xe và nhận xe" : "Test rides and pickup"} ↗</span></Link>)}
-      </div>
-    </section>
-  </div>;
+          {currentExplanation?.error && <p role="alert">{vi ? "Hiện chưa giải thích được bộ xe này." : "Could not explain this build right now."}</p>}
+          <div role="status">
+            {currentExplanation?.data && <div className="bench-explanation" data-testid="bench-explanation">
+              <strong>{vi ? "Tóm tắt từ dữ liệu cửa hàng" : "Summary from shop records"}</strong>
+              <p>{currentExplanation.data.text}</p>
+              {tip && <p className="bench-explain-tip" data-testid="bench-explanation-tip"><strong>{tip.label}:</strong> {tip.text}</p>}
+              {rate && <small className="bench-explain-note">{vi ? "Số tiền trong đoạn giải thích tính bằng VND." : "Prices in the explanation are in VND."}</small>}
+              <dl className="bench-facts">
+                <div>
+                  <dt>{vi ? "Giá" : "Price"}</dt>
+                  <dd>{explainedPrice !== null
+                    ? (currentExplanation.data.summary.bike_price_varies ? (vi ? "Từ " : "From ") : "") + price(explainedPrice)
+                    : unknown}</dd>
+                </div>
+                <div>
+                  <dt>{vi ? "Cân nặng" : "Weight"}</dt>
+                  <dd>{buildWeightLabel(currentExplanation.data.summary, locale)}</dd>
+                </div>
+                <div>
+                  <dt>{vi ? "Độ vừa" : "Fit"}</dt>
+                  <dd>{buildFitLabel(currentExplanation.data.summary.fit_status, locale)}</dd>
+                </div>
+              </dl>
+            </div>}
+          </div>
+        </details>
+    </div>
+  </section>;
 }

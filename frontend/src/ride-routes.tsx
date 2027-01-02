@@ -1,53 +1,68 @@
-import { lazy, Suspense, useCallback, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { Fragment, lazy, Suspense, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { MapBoundary, onTheme } from "./delivery-trip";
 import { gpx, kilometres, minutes, rideRoad, rides, warning, type Ride } from "./rides";
-import "./stores.css";
+import { Nothing, PageHeader } from "./states";
+import "./ride-routes.css";
 
 const TripMap = lazy(() => import("./trip-map"));
 const noShare = () => 0;
 
-function RideCard({ ride, locale }: { ride: Ride; locale: Locale }) {
+function RideCard({ ride, locale, open, toggle }: { ride: Ride; locale: Locale; open: boolean; toggle: () => void }) {
   const vi = locale === "vi";
-  const title = useId();
-  const [map, setMap] = useState(false);
+  const title = `route-name-${ride.id}`;
+  const length = new Intl.NumberFormat(vi ? "vi-VN" : "en-GB", { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(kilometres(ride));
+  return <article className="route-choice" aria-labelledby={title} data-open={open || undefined}>
+    <h2 id={title}>{ride.name[locale]}</h2>
+    <p className="route-measures"><span>{length} km</span><span>{vi ? `khoảng ${minutes(ride)} phút` : `about ${minutes(ride)} minutes`}</span></p>
+    <Button variant="outline" aria-expanded={open} aria-controls={open ? "route-details" : undefined} aria-describedby={title} onClick={toggle}>
+      {open ? (vi ? "Đóng bản đồ" : "Close map") : vi ? "Xem bản đồ" : "View map"}
+    </Button>
+  </article>;
+}
+
+function RideDetails({ ride, locale }: { ride: Ride; locale: Locale }) {
+  const vi = locale === "vi";
   const [broken, setBroken] = useState(false);
   const theme = useSyncExternalStore(onTheme, () => document.documentElement.dataset.theme);
-  const fail = useCallback(() => { setMap(false); setBroken(true); }, []);
-  const name = ride.name[locale];
-  // One object for as long as the map is open: a new one would move the view back to its start.
+  const fail = useCallback(() => setBroken(true), []);
   const road = useMemo(() => rideRoad(ride), [ride]);
-  const length = new Intl.NumberFormat(vi ? "vi-VN" : "en-GB", { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(kilometres(ride));
-  return <article className="store-card" aria-labelledby={title}>
-    <h2 id={title}>{name}</h2>
-    <dl className="store-hours">{[
-      [vi ? "Chiều dài" : "Length", `${length} km`],
-      [vi ? "Thời gian đạp" : "Riding time", vi ? `khoảng ${minutes(ride)} phút` : `about ${minutes(ride)} minutes`],
-      [vi ? "Đi qua" : "Passes", ride.via[locale]],
-      [vi ? "Loại đường" : "Roads", ride.surface[locale]],
-      [vi ? "Xe phù hợp" : "Suits", ride.bike[locale]],
-    ].map(([term, fact]) => <div key={term}><dt><strong>{term}</strong></dt><dd>{fact}</dd></div>)}</dl>
-    {map && <div className="trip"><div className="trip-view" data-map><MapBoundary onFail={fail}><Suspense fallback={<p role="status">{vi ? "Đang mở bản đồ…" : "Opening the map…"}</p>}>
-      <TripMap key={`${locale}:${theme}`} locale={locale} road={road} share={noShare} stand={0} tilted={false} store={vi ? "Cửa hàng Tori" : "Tori store"} title={vi ? `Bản đồ cung đường ${name}` : `Map of the ride ${name}`} onFail={fail} />
-    </Suspense></MapBoundary></div></div>}
-    {broken && <p role="alert">{vi ? "Không mở được bản đồ. Bạn vẫn tải được tệp GPX." : "The map could not open. You can still download the GPX file."}</p>}
-    <div className="toolbar">
-      <Button variant="outline" aria-expanded={map} aria-describedby={title} onClick={() => { setBroken(false); setMap(!map); }}>{map ? (vi ? "Đóng bản đồ" : "Close map") : vi ? "Xem bản đồ" : "View map"}</Button>
-      <a className="link" href={`data:application/gpx+xml;charset=utf-8,${encodeURIComponent(gpx(ride, locale))}`} download={`tori-${ride.id}.gpx`} aria-describedby={title}>{vi ? "Tải tệp GPX" : "Download GPX"}</a>
-      <Link className="link" to="/test-ride?store=hcmc" aria-describedby={title}>{vi ? "Đặt lịch thử xe tại đây" : "Book a test ride here"}</Link>
-    </div>
-  </article>;
+  const name = ride.name[locale];
+  return <section className="route-details" id="route-details" aria-label={name}>
+    {broken ? <p role="alert">{vi ? "Không mở được bản đồ. Bạn vẫn có thể tải GPX." : "Map unavailable. You can still download the GPX."}</p>
+      : <div className="trip"><div className="trip-view" data-map><MapBoundary onFail={fail}><Suspense fallback={<p role="status">{vi ? "Đang mở bản đồ…" : "Opening map…"}</p>}>
+        <TripMap key={`${locale}:${theme}`} locale={locale} road={road} share={noShare} stand={0} tilted={false} store={vi ? "Cửa hàng Tori" : "Tori store"} title={vi ? `Bản đồ cung đường ${name}` : `Map of the ride ${name}`} onFail={fail} />
+      </Suspense></MapBoundary></div></div>}
+    <dl className="route-facts">
+      <div><dt>{vi ? "Loại đường" : "Roads"}</dt><dd>{ride.surface[locale]}</dd></div>
+      <div><dt>{vi ? "Xe phù hợp" : "Suits"}</dt><dd>{ride.bike[locale]}</dd></div>
+      <div><dt>{vi ? "Đi qua" : "Passes"}</dt><dd>{ride.via[locale]}</dd></div>
+    </dl>
+    <a className="link" href={`data:application/gpx+xml;charset=utf-8,${encodeURIComponent(gpx(ride, locale))}`} download={`tori-${ride.id}.gpx`} aria-describedby={`route-name-${ride.id}`}>{vi ? "Tải tệp GPX" : "Download GPX"}</a>
+    <p className="route-credit">{vi ? "Đường vẽ từ dữ liệu bản đồ " : "Lines drawn from map data "}<a className="link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> (ODbL).</p>
+  </section>;
 }
 
 export function RideRoutes({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
-  return <>
-    <h1>{vi ? "Cung đường đạp thử" : "Sample rides"}</h1>
-    <p>{vi ? "Các vòng đạp xuất phát và kết thúc tại cửa hàng Tori TP. Hồ Chí Minh. Vị trí cửa hàng là mô phỏng cho đồ án môn học." : "Loops that start and end at the Tori store in Ho Chi Minh City. The store's position is simulated for coursework."}</p>
-    <p><strong>{warning[locale]}</strong></p>
-    <div className="store-cards">{rides.map((ride) => <RideCard key={ride.id} ride={ride} locale={locale} />)}</div>
-    <p>{vi ? "Đường vẽ từ dữ liệu bản đồ " : "Lines drawn from map data "}<a className="link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> (ODbL).</p>
-  </>;
+  const [selected, setSelected] = useState<Ride["id"]>();
+  const longer = rides.length > 0 && rides.every((ride) => minutes(ride) > 30);
+  return <div className="routes-page">
+    <PageHeader title={vi ? "Cung đường quanh TP.HCM" : "Ho Chi Minh City loops"}
+      description={vi ? "Các vòng đạp xuất phát và kết thúc tại cửa hàng Tori TP. Hồ Chí Minh. Vị trí cửa hàng là mô phỏng cho đồ án môn học." : "Loops that start and end at the Tori store in Ho Chi Minh City. The store's position is simulated for coursework."} />
+    <p className="routes-warning">{warning[locale]}</p>
+    <div className="routes-visit">
+      {longer && <p>{vi ? "Các vòng này dài hơn buổi thử xe 30 phút." : "These loops take longer than a 30-minute test ride."}</p>}
+      <Button variant="outline" render={<Link to="/test-ride?store=hcmc" />}>{vi ? "Đặt lịch thử xe tại đây" : "Book a test ride here"}</Button>
+    </div>
+    {rides.length === 0 ? <Nothing>{vi ? "Chưa có cung đường" : "No routes yet"}</Nothing>
+      : <div className="routes-grid" role="group" aria-label={vi ? "So sánh cung đường" : "Compare routes"}>
+        {rides.map((ride) => <Fragment key={ride.id}>
+          <RideCard ride={ride} locale={locale} open={selected === ride.id} toggle={() => setSelected(selected === ride.id ? undefined : ride.id)} />
+          {selected === ride.id && <RideDetails ride={ride} locale={locale} />}
+        </Fragment>)}
+      </div>}
+  </div>;
 }

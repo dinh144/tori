@@ -31,3 +31,17 @@ it("refuses the early answer to a page that has left, as fetch does", async () =
   page(Promise.resolve(new Response("early")));
   await expect(ask("/api/cart", { signal: AbortSignal.abort() })).rejects.toThrow("aborted");
 });
+
+it("aborts even while the early request is still waiting", async () => {
+  let release!: (response: Response) => void;
+  page(new Promise((resolve) => { release = resolve; }));
+  const controller = new AbortController();
+  const answer = ask("/api/cart", { signal: controller.signal });
+  controller.abort();
+  const outcome = await Promise.race([
+    answer.catch((error: unknown) => error),
+    new Promise((resolve) => setTimeout(() => resolve("still waiting"), 0)),
+  ]);
+  release(new Response("late"));
+  expect(outcome).toMatchObject({ name: "AbortError" });
+});

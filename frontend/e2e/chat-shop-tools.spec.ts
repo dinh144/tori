@@ -16,7 +16,7 @@ test("shop tools stay lazy and use only the approved actions", async ({ page, is
   expect(capabilityChecks).toBe(0);
   await page.getByRole("button", { name: "Trò chuyện với Tori" }).click();
   const panel = page.getByRole("dialog");
-  await expect(panel.getByText("Tìm chiếc xe hợp với bạn.")).toBeVisible();
+  await expect(panel.getByText("Bạn cần tìm gì?", { exact: true })).toBeVisible();
   const question = panel.getByRole("textbox", { name: "Câu hỏi cho AI" });
   await question.fill("Lọc xe còn hàng dưới 20 triệu giúp mình.");
   await question.press("Enter");
@@ -71,7 +71,7 @@ test("the enabled dock loads without rendering the old intro", async ({ page }) 
   } finally {
     resume();
   }
-  await expect(panel.getByText("Tìm chiếc xe hợp với bạn.")).toBeVisible();
+  await expect(panel.getByText("Bạn cần tìm gì?", { exact: true })).toBeVisible();
   await expect(panel.getByRole("textbox", { name: "Câu hỏi cho AI" })).toBeFocused();
 });
 
@@ -91,9 +91,9 @@ test("a sent photo lives only in its visitor bubble and rejected replacements de
   await picker.setInputFiles({ name: "wrong.txt", mimeType: "text/plain", buffer: Buffer.from("wrong") });
   await expect(panel.getByRole("alert")).toContainText("Chọn ảnh JPEG hoặc PNG");
   await expect(panel.getByRole("img", { name: "Ảnh sắp gửi" })).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "Gửi câu hỏi" })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "Gửi", exact: true })).toBeDisabled();
   await picker.setInputFiles(photo);
-  await panel.getByRole("button", { name: "Gửi câu hỏi" }).click();
+  await panel.getByRole("button", { name: "Gửi", exact: true }).click();
   const sent = panel.locator(".chat-question").getByRole("img", { name: "Ảnh đã gửi" });
   await expect(sent).toBeVisible();
   await expect.poll(() => sent.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
@@ -101,7 +101,7 @@ test("a sent photo lives only in its visitor bubble and rejected replacements de
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("tori-talk") ?? "{}").turns)).toEqual([]);
   await page.reload();
   await page.getByRole("button", { name: "Trò chuyện với Tori" }).click();
-  await expect(panel.getByText("Tìm chiếc xe hợp với bạn.")).toBeVisible();
+  await expect(panel.getByText("Bạn cần tìm gì?", { exact: true })).toBeVisible();
   await expect(sent).toHaveCount(0);
 });
 

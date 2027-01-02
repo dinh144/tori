@@ -7,8 +7,8 @@ const stores = [{ id: 1, code: "hanoi", name_vi: "Tori Hà Nội", name_en: "Tor
 const visit = (code: string, extra: object) => ({ id: "visit", state: "booked", service_code: code, name: code, revision: 1, store_id: 2, store_name_en: "Tori HCMC", store_name_vi: "Tori TP. HCM", starts_at: slot, ends_at: "2099-06-01T08:30:00+07:00", ...extra });
 
 /** Only the API answers given here; every other request fails, so nothing reaches the network. */
-async function mock(page: Page, baseURL: string | undefined, answer: (path: string, method: string, body: unknown, headers: Record<string, string>) => object | undefined) {
-  await page.addInitScript(() => { localStorage.setItem("tori-locale", "en"); });
+async function mock(page: Page, baseURL: string | undefined, answer: (path: string, method: string, body: unknown, headers: Record<string, string>) => object | undefined, locale: "en" | "vi" = "en") {
+  await page.addInitScript((lang) => { localStorage.setItem("tori-locale", lang); }, locale);
   await page.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
   await page.route("**/api/**", (route) => {
     const request = route.request();
@@ -41,13 +41,13 @@ test("books a free test ride for a bike a store has on the floor", async ({ page
   await expect(page.getByRole("combobox", { name: "Store", exact: true })).toHaveValue("2");
   await expect(page.getByLabel("Bike and size")).toHaveValue("8");
   await page.getByLabel("Date", { exact: true }).fill("2099-06-01");
-  await page.getByLabel("Time (Vietnam)").selectOption(slot);
+  await page.getByRole("radio", { name: "8:00 AM" }).check();
   await page.getByLabel(/^Phone number or email/).fill("0901234567");
   await painted(page);
   await page.screenshot({ path: testInfo.outputPath("test-ride.png") });
-  await page.getByRole("button", { name: "Confirm time" }).click();
+  await page.getByRole("button", { name: "Confirm test ride" }).click();
   await expect(page).toHaveURL(/\/workshop\/bookings\/visit$/);
-  await expect(page.getByText("Sirrus · Size L, Gloss")).toBeVisible();
+  await expect(page.getByRole("article").getByText("Sirrus · Size L, Gloss", { exact: true })).toBeVisible();
   await expect(page.getByText("Free.", { exact: true })).toBeVisible();
   expect(posted).toEqual([{ store_id: 2, starts_at: slot, service_revision: 1, variant_id: 8, contact: "0901234567" }]);
 });
@@ -67,12 +67,12 @@ test("a test ride opens on the first day with a free time and with the colour of
   });
   await page.goto("/test-ride?product=sirrus&sku=SIR-M-R");
   await expect(page.getByLabel("Date", { exact: true })).toHaveValue("2099-06-03");
-  await expect(page.getByLabel("Time (Vietnam)").getByRole("option")).toHaveCount(2);
+  await expect(page.getByRole("group", { name: "Vietnam time" }).getByRole("radio")).toHaveCount(1);
   await expect(page.getByRole("combobox", { name: "Store", exact: true })).toHaveValue("2");
   await expect(page.getByLabel("Bike and size")).toHaveValue("8");
   // A date the visitor picks stays, with or without times.
   await page.getByLabel("Date", { exact: true }).fill("2099-06-05");
-  await expect(page.getByText("No available times on this date.")).toBeVisible();
+  await expect(page.getByText("No times left. Pick another day.")).toBeVisible();
   await expect(page.getByLabel("Date", { exact: true })).toHaveValue("2099-06-05");
   expect([...new Set(days)]).toEqual(["2099-06-01", "2099-06-02", "2099-06-03", "2099-06-05"]);
 });
@@ -91,7 +91,7 @@ test("says that test rides are switched off instead of offering a bike", async (
   });
   await page.goto("/test-ride?product=sirrus&store=hcmc");
   await expect(page.getByRole("alert")).toHaveText("The workshop is not taking bookings for this service right now.");
-  await expect(page.getByRole("button", { name: "Confirm time" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Confirm test ride" })).toHaveCount(0);
 });
 
 test("shows handlebar heights in Vietnamese in the test ride list", async ({ page, baseURL }) => {
@@ -136,7 +136,8 @@ test("shows handlebar heights in Vietnamese on the visit and at the staff desk",
   await page.addInitScript(() => { localStorage.setItem("tori-locale", "vi"); });
   await page.goto("/workshop/bookings/visit");
   await expect(page.getByText("C Line · Tay lái Cao", { exact: true })).toBeVisible();
-  await expect(page.getByText(/^08:00\s?[–-]\s?08:30 1 thg 6, 2099 · Giờ Việt Nam$/)).toBeVisible();
+  await expect(page.getByText(/^08:00\s?[–-]\s?08:30 1 thg 6, 2099$/)).toBeVisible();
+  await expect(page.locator(".workshop-booking-when").getByText("Giờ Việt Nam", { exact: true })).toBeVisible();
   await page.goto("/admin/workshop/assessments");
   await page.getByRole("button", { name: /Đạp thử xe/ }).click();
   await expect(page.getByRole("heading", { name: /^Đạp thử xe/ })).toBeVisible();
@@ -187,7 +188,7 @@ for (const [locale, compare, ride] of [["vi", "So với xe khác", "Đặt lịc
   test(`the bike page's compare and test ride links do not overlap (${locale})`, async ({ page }) => {
     await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
     await page.goto("/bikes/brompton-c-line-4-speed");
-    const links = [compare, ride].map((name) => page.locator(".product-head").getByRole("link", { name }));
+    const links = [compare, ride].map((name) => page.locator(".product-links").getByRole("link", { name }));
     for (const width of [page.viewportSize()!.width, 320]) {
       await page.setViewportSize({ width, height: 844 });
       const [a, b] = await Promise.all(links.map(async (link) => (await link.boundingBox())!));
@@ -221,9 +222,24 @@ test("a guest reads that the free first-year service needs an account", async ({
   await expect(page.getByText(/^Để đặt, mở hoặc hủy lịch này, hãy đăng nhập và thêm đơn hàng này vào tài khoản/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Đặt lịch bảo dưỡng" })).toHaveCount(0);
   await page.getByRole("link", { name: "Thêm đơn hàng vào tài khoản" }).click();
-  await expect(page.getByRole("heading", { name: "Thêm đơn hàng vào tài khoản" })).toBeVisible();
-  await expect(page.getByText(/^Hãy đăng nhập trước\. Sau đó nhập email và mã của đơn hàng/)).toBeVisible();
-  await expect(page.getByLabel("Mã đơn hàng")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Thêm đơn vào tài khoản" })).toBeVisible();
+  const claim = page.getByRole("region", { name: "Thêm đơn vào tài khoản" });
+  await expect(claim.getByText("Đăng nhập vào tài khoản sẽ nhận đơn hàng này.")).toBeVisible();
+  const login = claim.getByRole("link", { name: "Đăng nhập", exact: true });
+  await expect(login).toHaveAttribute("href", "/account/login");
+  await expect(login).toHaveAccessibleDescription("Đăng nhập trong thẻ mới rồi quay lại đây.");
+  const signIn = page.waitForEvent("popup");
+  await login.click();
+  const tab = await signIn;
+  await expect(tab).toHaveURL("/account/login");
+  await tab.getByLabel("Địa chỉ email", { exact: true }).fill("cash-desktop@example.test");
+  await tab.getByLabel("Mật khẩu", { exact: true }).fill("aftercare-fixture");
+  await tab.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(tab).toHaveURL("/account");
+  await tab.close();
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(claim.getByLabel("Mã đơn hàng đầy đủ", { exact: true })).toBeVisible();
 });
 
 for (const locale of ["vi", "en"] as const) test(`the page of a first-year visit tells a guest to sign in and claim the order (${locale})`, async ({ page, baseURL }) => {
@@ -254,8 +270,17 @@ test("asks for a trade-in quote with a photo and sees the quoted credit", async 
       return { status: 201, json: rows[0] };
     }
   });
-  await page.goto("/account");
+  await page.goto("/account/trade-in");
   await expect(page.getByRole("heading", { name: "Trade in your bike" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trade in your bike" })).toHaveCount(1);
+  const history = page.getByRole("region", { name: "Your quote requests" });
+  const form = page.getByRole("form", { name: "Tell us about your old bike" });
+  await expect(history).toContainText("No quote requests yet.");
+  const positions = await Promise.all([history.boundingBox(), form.boundingBox()]);
+  if (page.viewportSize()!.width >= 1024) expect(positions[0]!.x).toBeGreaterThan(positions[1]!.x);
+  else expect(positions[0]!.y).toBeLessThan(positions[1]!.y);
+  const resale = page.getByRole("link", { name: "Browse inspected pre-owned bikes" });
+  expect((await resale.boundingBox())!.y).toBeGreaterThan((await form.boundingBox())!.y);
   await page.getByLabel("Old bike (brand, model, year)").fill("Old Trek");
   await page.getByLabel("Condition").fill("Scratched");
   await page.getByLabel("Photos of the old bike").setInputFiles("e2e/sirrus.jpg");
@@ -269,8 +294,97 @@ test("asks for a trade-in quote with a photo and sees the quoted credit", async 
   expect(asked).toEqual([{ store_id: 1, bike: "Old Trek", condition: "Scratched", photo_ids: ["photo"] }]);
 });
 
-test("store staff quote a trade-in credit", async ({ page, baseURL }, testInfo) => {
-  const row = { id: "t1", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "requested", credit_vnd: null, note: null, order_id: null, requested_at: slot, updated_at: slot, revision: 1, photo_ids: ["photo"], usable: false, customer_email: "buyer@example.test" };
+for (const [width, height, theme, locale] of [[390, 844, "light", "vi"], [390, 844, "dark", "en"], [1440, 900, "light", "en"], [1440, 900, "dark", "vi"]] as const) {
+  test(`trade-in photo consent is optional and keyboard accessible (${width}, ${theme})`, async ({ page, baseURL }, testInfo) => {
+    const bodies: unknown[] = [];
+    const vi = locale === "vi";
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await mock(page, baseURL, (path, method, body) => {
+      if (path === "/me") return { json: { email: "buyer@example.test", role: "customer" } };
+      if (path === "/me/orders" || path === "/me/trade-ins") return { json: [] };
+      if (path === "/stores") return { json: stores };
+      if (path === "/trade-in-photos") return { status: 201, json: { id: "photo" } };
+      if (path === "/trade-ins" && method === "POST") {
+        bodies.push(body);
+        return { status: 201, json: {} };
+      }
+    }, locale);
+    await page.goto("/account/trade-in");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const consent = page.getByRole("checkbox", { name: vi ? /Cho phép AI xem ảnh/ : /Let AI review my photos/ });
+    await expect(consent).not.toBeChecked();
+    await expect(consent).toHaveAccessibleDescription(vi ? /bên phân tích ảnh cũng nhận ảnh/ : /our photo review provider also receives the photos/);
+    await expect(page.getByRole("link", { name: vi ? "Chính sách riêng tư" : "Privacy policy" })).toHaveAttribute("href", "/privacy");
+    await consent.focus();
+    await page.keyboard.press("Space");
+    await expect(consent).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: vi ? "Chọn ảnh" : "Choose photos" })).toBeFocused();
+    await page.getByLabel(vi ? "Xe cũ (hãng, mẫu, năm)" : "Old bike (brand, model, year)").fill("Old Trek");
+    await page.getByLabel(vi ? "Tình trạng" : "Condition", { exact: true }).fill("Scratched");
+    await page.getByLabel(vi ? "Ảnh xe cũ" : "Photos of the old bike").setInputFiles("e2e/sirrus.jpg");
+    const form = consent.locator("xpath=ancestor::form");
+    await expect.poll(() => form.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("trade-in-photo-consent.png") });
+    await page.getByRole("button", { name: vi ? "Gửi yêu cầu báo giá" : "Ask for a quote" }).press("Enter");
+    await expect(page.getByText(vi ? "Đã gửi yêu cầu. Báo giá của cửa hàng sẽ hiện ở đây." : "Request sent. The store's quote will show here.")).toBeVisible();
+    await expect(consent).not.toBeChecked();
+    expect(bodies).toEqual([{ store_id: 1, bike: "Old Trek", condition: "Scratched", photo_ids: ["photo"], photo_review: true }]);
+  });
+}
+
+test("trade-in recovers history and keeps the photo and request key after a refused quote", async ({ page, baseURL }) => {
+  let historyAvailable = false;
+  let uploads = 0;
+  const requests: { key: string; body: unknown }[] = [];
+  await mock(page, baseURL, (path, method, body, headers) => {
+    if (path === "/me") return { json: { role: "customer", email: "buyer@example.test" } };
+    if (path === "/stores") return { json: stores };
+    if (path === "/me/trade-ins") return historyAvailable ? { json: [] } : { status: 503 };
+    if (path === "/trade-in-photos") { uploads++; return { status: 201, json: { id: "photo" } }; }
+    if (path === "/trade-ins" && method === "POST") {
+      requests.push({ key: headers["idempotency-key"], body });
+      return requests.length === 1 ? { status: 409, json: { detail: { code: "trade_in_open_limit" } } } : { status: 201, json: {} };
+    }
+  });
+  await page.goto("/account/trade-in");
+  const history = page.getByRole("region", { name: "Your quote requests" });
+  await expect(history.getByRole("alert")).toHaveText("Could not load previous requests.");
+  historyAvailable = true;
+  await history.getByRole("button", { name: "Try again" }).press("Enter");
+  await expect(history).toContainText("No quote requests yet.");
+  const form = page.getByRole("form", { name: "Tell us about your old bike" });
+  await form.getByLabel("Old bike (brand, model, year)").fill("Old Trek");
+  await form.getByLabel("Condition").fill("Scratched");
+  await form.getByLabel("Photos of the old bike").setInputFiles("e2e/sirrus.jpg");
+  const submit = form.getByRole("button", { name: "Ask for a quote" });
+  await submit.click();
+  await expect(form.getByRole("alert")).toHaveText("You already have three requests waiting for a quote.");
+  await expect(form.getByLabel("Condition")).toHaveValue("Scratched");
+  await submit.click();
+  await expect(form.getByRole("status")).toHaveText("Request sent. The store's quote will show here.");
+  expect(uploads).toBe(1);
+  expect(requests[0].key).toBeTruthy();
+  expect(requests).toEqual([requests[0], requests[0]]);
+  expect(requests[0].body).not.toHaveProperty("photo_review");
+});
+
+for (const role of ["guest", "staff"] as const) test(`trade-in refuses the quote form to ${role}`, async ({ page, baseURL }) => {
+  let historyReads = 0;
+  await mock(page, baseURL, (path) => {
+    if (path === "/me") return role === "guest" ? { status: 401 } : { json: { role, email: "staff@example.test" } };
+    if (path === "/me/trade-ins") { historyReads++; return { json: [] }; }
+  });
+  await page.goto("/account/trade-in");
+  if (role === "guest") await expect(page).toHaveURL("/account/login");
+  else await expect(page.getByRole("main").getByRole("alert")).toHaveText("Use a customer account to request a quote.");
+  await expect(page.getByRole("button", { name: "Ask for a quote" })).toHaveCount(0);
+  expect(historyReads).toBe(0);
+});
+
+test("store staff review the photo note and quote a trade-in credit", async ({ page, baseURL }, testInfo) => {
+  const row = { id: "t1", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "requested", credit_vnd: null, note: null, order_id: null, requested_at: slot, updated_at: slot, revision: 1, photo_ids: ["photo"], photo_findings: ["scratches", "rust", "500 VND"], usable: false, customer_email: "buyer@example.test" };
   const decided: unknown[] = [];
   await mock(page, baseURL, (path, _method, body) => {
     if (path === "/me") return { json: { role: "staff", email: "staff@example.test" } };
@@ -280,6 +394,13 @@ test("store staff quote a trade-in credit", async ({ page, baseURL }, testInfo) 
   await page.goto("/admin/trade-ins");
   await expect(page.getByText("buyer@example.test")).toBeVisible();
   await expect(page.getByRole("img", { name: "Photo 1" })).toHaveAttribute("src", "/api/admin/trade-ins/t1/photos/photo");
+  await expect(page.getByRole("link", { name: /Open full photo 1/ })).toHaveAttribute("href", "/api/admin/trade-ins/t1/photos/photo");
+  await expect(page.getByRole("img", { name: "Photo 1" })).toHaveCSS("width", "128px");
+  await expect(page.getByText("AI photo note")).toBeVisible();
+  await expect(page.getByText(/These observations may be wrong/)).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: /^Rust$/ })).toBeVisible();
+  await expect(page.getByText("500 VND")).toHaveCount(0);
+  await expect(page.getByLabel("Credit (VND)")).toHaveValue("");
   await page.getByLabel("Credit (VND)").fill("2000000");
   await painted(page);
   await page.screenshot({ path: testInfo.outputPath("trade-in-desk.png") });
@@ -304,7 +425,7 @@ test("a large quote waits until an administrator approves or refuses it", async 
   await page.goto("/admin/trade-ins");
   await page.getByLabel("Credit (VND)").fill("21000000");
   await page.getByLabel("Note to the customer").fill("Carbon");
-  await page.getByRole("button", { name: "Send quote" }).click();
+  await page.getByRole("button", { name: "Submit for approval" }).click();
   await expect(page.getByText("Sent to an administrator. The customer sees nothing yet.")).toBeVisible();
   await expect(page.getByText("Waiting for an administrator: ₫21,000,000 · Carbon")).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
@@ -336,7 +457,7 @@ for (const locale of ["vi", "en"] as const) test(`the customer reads until when 
     ] };
   });
   await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
-  await page.goto("/account");
+  await page.goto("/account/trade-in");
   const valid = page.getByRole("listitem").filter({ hasText: "Old Trek" });
   const over = page.getByRole("listitem").filter({ hasText: "Old Giant" });
   await expect(valid.getByText(locale === "vi" ? /Có hiệu lực đến 10:30.*24 thg 1, 2027/ : /Valid until Jan 24, 2027.*10:30 AM/)).toBeVisible();
@@ -417,7 +538,7 @@ for (const locale of ["vi", "en"] as const) test(`cash for a bike with an old bi
   await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
   await page.goto("/admin/orders/order");
   const cash = page.getByRole("region", { name: vi ? "Tiền mặt" : "Cash" });
-  const take = cash.getByRole("button", { name: vi ? /^Thu / : /^Collect / });
+  const take = cash.getByRole("button", { name: vi ? /^Thu \d/ : /^Collect / });
   await expect(take).toBeDisabled();
   // One box only: the pickup panel has no collection of its own while cash is due.
   await page.getByRole("checkbox", { name: vi ? "Khách đã mang xe cũ đến và xe đúng như báo giá" : "The old bike is here and matches the quote" }).check();
@@ -441,11 +562,12 @@ for (const locale of ["vi", "en"] as const) for (const cash of [true, false]) te
   });
   await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
   await page.goto("/admin/orders/order");
-  await expect(page.getByText(vi ? `Đã nhận xe cũ cùng đơn ${first}` : `Old bike already received with order ${first}`)).toHaveCount(1);
+  const code = first.slice(0, 8).toUpperCase();
+  await expect(page.getByText(vi ? `Đã nhận xe cũ cùng đơn ${code}` : `Old bike already received with order ${code}`)).toHaveCount(1);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByRole("button", { name: vi ? "Không giao xe và hủy đơn" : "Do not hand over, cancel the order" })).toHaveCount(0);
   const handedOver = vi ? "Xác nhận đã nhận hàng" : "Mark collected";
-  await page.getByRole("button", { name: cash ? vi ? /^Thu / : /^Collect / : handedOver }).click();
+  await page.getByRole("button", { name: cash ? vi ? /^Thu \d/ : /^Collect / : handedOver }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: cash ? vi ? /^Đã thu / : /^Received / : handedOver }).click();
   await expect.poll(() => sent).toEqual([cash ? { action: "collect", amount_minor: 4_500_000 } : null]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

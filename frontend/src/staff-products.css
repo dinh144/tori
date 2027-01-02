@@ -1,0 +1,28 @@
+/* Product list and the reading view of one product (admin.tsx, staff-product.tsx). */
+.product-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: var(--space-12); margin-bottom: var(--space-16); }
+.product-filters label { margin: 0; min-width: 0; align-content: start; }
+.product-filters label:first-child { grid-column: 1 / -1; }
+.admin-product-list.product-rows a { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-height: 48px; }
+.staff-product { display: grid; gap: var(--space-16); overflow-wrap: anywhere; }
+.staff-product > * { min-width: 0; margin: 0; }
+.staff-product-facts { display: grid; gap: var(--space-12); }
+.staff-product-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-16); }
+.staff-product-facts dt { color: var(--muted); }
+.staff-product-facts dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.staff-product-facts small { display: block; color: var(--muted); }
+.staff-product-stock h3 { margin-block: var(--space-16) var(--space-8); font-size: 1rem; letter-spacing: 0; }
+.staff-product-stock :is(th, td) { padding-inline: 0; white-space: normal; overflow-wrap: anywhere; font-size: var(--small); }
+.staff-product-stock :is(th, td):last-child { width: 5.5rem; text-align: end; font-variant-numeric: tabular-nums; }
+.staff-product-copy { display: grid; gap: var(--space-24); }
+.staff-product-copy p { margin: 0 0 var(--space-8); }
+@media (width >= 64em) {
+  .product-filters { grid-template-columns: 2fr 1fr 1fr; }
+  .product-filters label:first-child { grid-column: auto; }
+  .admin-product-list.product-rows a { grid-template-columns: minmax(0, 1fr) 9rem; }
+  .staff-product { grid-template: "stock facts" auto "stock copy" 1fr / minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+  .staff-product-stock { grid-area: stock; }
+  .staff-product-facts { grid-area: facts; }
+  .staff-product-copy { grid-area: copy; }
+  /* Stock is already beside the title here. */
+  .page-header .staff-product-jump { display: none; }
+}

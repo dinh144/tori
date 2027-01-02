@@ -48,6 +48,7 @@ from test_rewards import (
     refunds,
     waiting,
 )
+from test_staff_orders import shown_status
 
 from tori.db import database_engine
 from tori.main import app
@@ -58,6 +59,7 @@ from tori.models import (
     OrderLine,
     OrderUnit,
     Product,
+    Refund,
     ReturnClaim,
     ReturnPhoto,
     StockMovement,
@@ -535,6 +537,19 @@ def test_a_delivered_item_is_swapped_from_the_store_that_sent_it(
     }
     assert len(detail["aftercare"]["return_units"]) == 1
 
+    # The price moved to the new item, so its refund gives back all the store sold.
+    claim = asked(buyer, order_id, None)
+    for action, data in (("approve", {}), ("receive", passed), ("settle", {})):
+        done(act(admin, order_id, claim, action, **data))
+    with Session(database_engine()) as db, db.begin():
+        refund = db.scalars(select(Refund).where(Refund.order_id == order_id)).one()
+        refund.status = "succeeded"
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as desk:
+        staff_login(desk, stores[1])
+        assert shown_status(desk, order_id) == "refunded"
+    # The delivery fee, which is no store's, was kept.
+    assert shown_status(admin, order_id) == "partly_refunded"
+
 
 @pytest.mark.parametrize(
     ("status", "actions"),
@@ -933,6 +948,8 @@ def test_rollback_stops_when_the_older_release_would_misread_an_exchange(
         saved.parent.mkdir(parents=True)
         if release == "new" or state == "same release":
             saved.touch()
+        # Both know the newer reminders, so nothing is asked about those.
+        (saved.parent / "f_workshop_reminders.py").touch()
     active = tmp_path / "state/active"
     active.write_text("new\nold\n")
     (tmp_path / "settings").touch()
@@ -945,8 +962,11 @@ import os, sys
 from sqlalchemy import create_engine, text
 args = sys.argv[1:]
 release = os.environ.get("TORI_RELEASE")
-if "compose" in args:
-    step = next(word for word in args if word in ("up", "stop", "exec"))
+if args[0] == "start":
+    with open({str(tmp_path / "steps")!r}, "a") as steps:
+        print(*args, file=steps)
+if "compose" in args and "config" not in args:
+    step = next(word for word in args if word in ("up", "start", "stop", "exec"))
     services = [
         word for word in args if word in ("api", "web", "mail-worker", "payment-worker")
     ]
@@ -978,7 +998,8 @@ if "psql" in " ".join(args):
     steps = (tmp_path / "steps").read_text().splitlines()
     # Nobody can approve an exchange between the question and the switch.
     question = ["new stop api mail-worker payment-worker", "new exec"]
-    back = ["new up api web", "new up mail-worker payment-worker"]
+    names = ("api", "payment-worker", "mail-worker")
+    back = [" ".join(["start", *(f"tori-prod-{name}-1" for name in names)])]
     switch = ["old up api web", "old up mail-worker payment-worker"]
     if state in ("requested", "same release"):
         assert result.returncode == 0, result.stderr
@@ -989,5 +1010,6 @@ if "psql" in " ".join(args):
         assert ("Not rolled back" in result.stderr) == (state in ("held", "exchanged"))
         assert active.read_text() == "new\nold\n"
         # The shop is open again on the release it had.
-        tried = switch[:1] if state == "old release fails" else []
+        failed = state == "old release fails"
+        tried = [switch[0], "new up api web"] if failed else []
         assert steps == question + tried + back

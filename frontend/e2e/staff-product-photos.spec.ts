@@ -1,6 +1,16 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { join } from "node:path";
 import { painted } from "./painted";
+
+/** The settings are in the account menu, and in the staff menu on a phone. */
+async function toggleTheme(page: Page) {
+  const toggle = page.getByRole("button", { name: /^(Giao diện tối|Dark theme)$/ });
+  await page.getByRole("button", { name: /^(Tài khoản|Account|Mở menu|Open menu)$/ }).click();
+  await toggle.click();
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeHidden();
+}
 
 test("product photos upload, reorder, edit alt text, and retire by keyboard", async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
@@ -54,15 +64,19 @@ test("product photos upload, reorder, edit alt text, and retire by keyboard", as
   await expect(top.getByRole("img", { name: "Khung xe màu đen" })).toBeVisible();
   expect(photos[0].alt_en).toBe("Black bike frame");
   await top.getByRole("button", { name: "Ngừng dùng" }).press("Enter");
-  await expect(second.getByRole("heading", { name: "Ảnh 2 · Đã ngừng dùng" })).toBeVisible();
+  await expect(second).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Mở ảnh 1, ảnh bìa: Xe nhìn ngang" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByText("Ảnh đã ngừng dùng (1)").click();
+  await expect(page.getByRole("img", { name: "Khung xe màu đen" })).toBeVisible();
   if (info.project.name === "desktop") {
     await page.evaluate(() => localStorage.setItem("tori-locale", "en"));
     await page.reload();
+    await page.getByText("Retired photos (1)").click();
     await expect(page.getByRole("img", { name: "Black bike frame" })).toBeVisible();
   }
   const directory = process.env.TORI_ADMIN_SCREENSHOTS;
   for (const theme of ["light", "dark"]) {
-    if (theme === "dark") await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+    if (theme === "dark") await toggleTheme(page);
     await expect(page.locator(".admin-shell")).toHaveAttribute("data-admin-theme", theme);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
     const file = `photos-${info.project.name}-${theme}.png`;
@@ -109,7 +123,7 @@ test("several photos go one after another, wait for a busy server and keep a fai
   });
   await page.goto("/admin/products/road-bike/photos");
   const submit = page.getByRole("button", { name: "Tải ảnh lên", exact: true });
-  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveCount(0);
 
   // The button opens the picker from the keyboard.
   const chooser = page.waitForEvent("filechooser");
@@ -137,14 +151,14 @@ test("several photos go one after another, wait for a busy server and keep a fai
   const directory = process.env.TORI_ADMIN_SCREENSHOTS;
   const picture = async (name: string) => {
     for (const theme of ["light", "dark"]) {
-      if (theme === "dark") await page.getByRole("button", { name: "Giao diện tối" }).click();
+      if (theme === "dark") await toggleTheme(page);
       await expect(page.locator(".admin-shell")).toHaveAttribute("data-admin-theme", theme);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
       const file = `${name}-${info.project.name}-${theme}.png`;
       await painted(page);
       await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
     }
-    await page.getByRole("button", { name: "Giao diện tối" }).click();
+    await toggleTheme(page);
   };
   await expect(page.getByRole("group", { name: "one.png" }).getByText("1 KB")).toBeVisible();
   await picture("upload-queue");
@@ -157,5 +171,5 @@ test("several photos go one after another, wait for a busy server and keep a fai
   await expect(page.getByRole("img", { name: "three" })).toBeVisible();
   await picture("upload-failed");
   await page.getByRole("button", { name: "Bỏ two.png" }).press("Enter");
-  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveCount(0);
 });

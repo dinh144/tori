@@ -22,3 +22,18 @@
 .workshop-report-chart span + span { background: var(--muted); }
 #workshop-parts ~ .revenue-table th, #workshop-parts + div .revenue-table th { overflow-wrap: anywhere; }
 .workshop-report-axis { display: flex; justify-content: space-between; margin-bottom: .75rem; color: var(--muted); font-size: var(--small); }
+.workshop-report-data { overflow-wrap: anywhere; }
+.workshop-report-data .workshop-report-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workshop-report-data .workshop-report-figures > :first-child { grid-column: auto; }
+.workshop-report-data .workshop-report-figures dt + dd { font-size: 1.125rem; }
+.workshop-report-figures small { display: block; margin-top: .25rem; color: var(--muted); font-size: var(--small); font-weight: 400; }
+.workshop-report-overview, .workshop-report-usage { display: grid; gap: 1rem; }
+.workshop-report-overview > * { min-width: 0; }
+.workshop-report-data > details { margin-top: 1rem; }
+@media (min-width: 64rem) {
+  .workshop-report-controls { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 1rem; align-items: baseline; }
+  .workshop-report-controls > :last-child { display: contents; }
+  .workshop-report-controls [role="tabpanel"] { grid-column: 1 / -1; min-width: 0; }
+  .workshop-report-data .workshop-report-figures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .workshop-report-overview { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.5rem; }
+}

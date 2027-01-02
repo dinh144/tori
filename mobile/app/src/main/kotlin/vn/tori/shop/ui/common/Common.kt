@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +47,8 @@ import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.UsdRate
 import vn.tori.shop.data.api.assetUrl
 import vn.tori.shop.data.instantOf
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -76,7 +79,13 @@ fun Loading(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Problem(error: LoadError) = Problem(if (error == LoadError.OFFLINE) R.string.error_offline else R.string.error_server)
+fun Problem(error: LoadError) = Problem(
+    when (error) {
+        LoadError.OFFLINE -> R.string.error_offline
+        LoadError.COOKIE -> R.string.error_cookie
+        else -> R.string.error_server
+    },
+)
 
 @Composable
 fun Problem(text: Int) =
@@ -105,8 +114,15 @@ fun stateText(state: String): String = when (state) {
 }?.let { stringResource(it) } ?: state
 
 @Composable
-fun ErrorWithRetry(error: LoadError, onRetry: () -> Unit, modifier: Modifier = Modifier, missing: Int = R.string.error_missing) {
-    Centred(modifier) {
+fun ErrorWithRetry(
+    error: LoadError,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    missing: Int = R.string.error_missing,
+    server: Int = R.string.error_server,
+    scrollable: Boolean = true,
+) {
+    Centred(modifier, scrollable = scrollable) {
         Text(
             stringResource(
                 when (error) {
@@ -114,7 +130,8 @@ fun ErrorWithRetry(error: LoadError, onRetry: () -> Unit, modifier: Modifier = M
                     LoadError.BUSY -> R.string.error_busy
                     LoadError.MISSING -> missing
                     LoadError.SIGN_IN -> R.string.error_sign_in
-                    LoadError.SERVER -> R.string.error_server
+                    LoadError.COOKIE -> R.string.error_cookie
+                    LoadError.SERVER -> server
                 },
             ),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -125,9 +142,14 @@ fun ErrorWithRetry(error: LoadError, onRetry: () -> Unit, modifier: Modifier = M
 }
 
 @Composable
-fun Centred(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Centred(
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val bounds = if (scrollable) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        modifier.then(bounds).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) { content() }
@@ -189,12 +211,13 @@ fun Choice(
 
 /** Dong in Vietnamese and dollars in English, as on the web; ≈ marks a price converted from the maker's price abroad. */
 @Composable
-fun priceText(vnd: Long?, usdMinor: Long?, converted: Boolean): String {
+fun priceText(vnd: Long?, usdMinor: Long?, converted: Boolean, fallbackToVnd: Boolean = false): String {
     val vi = isVietnamese()
-    val amount = if (vi) vnd else usdMinor
+    val prefix = if (converted) "≈\u00a0" else ""
     return when {
-        amount != null -> (if (converted) "≈\u00a0" else "") + if (vi) formatVnd(amount, true) else formatUsd(amount)
+        !vi && usdMinor != null -> prefix + formatUsd(usdMinor)
         vnd == null -> stringResource(R.string.price_unverified)
+        vi || fallbackToVnd -> prefix + formatVnd(vnd, vi)
         else -> stringResource(R.string.price_no_usd)
     }
 }
@@ -208,6 +231,21 @@ fun formatVnd(amount: Long, vi: Boolean): String =
 /** What a customer paid or will pay, in the currency of the order. */
 fun formatMoney(minor: Long, currency: String, vi: Boolean) = if (currency == "USD") formatUsd(minor) else formatVnd(minor, vi)
 
+/** US cents for a price in dong, rounded as the server does (charge_minor in backend/tori/rates.py): half up, at least one cent. */
+fun usdMinor(vnd: Long, rate: UsdRate?): Long? {
+    val perUsd = rate?.vndPerUsd?.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO } ?: return null
+    val rounded = runCatching {
+        BigDecimal.valueOf(vnd).movePointRight(2).divide(perUsd, 0, RoundingMode.HALF_UP).longValueExact()
+    }.getOrNull() ?: return null
+    return if (vnd > 0) maxOf(1L, rounded) else rounded
+}
+
+/** Dong in Vietnamese; in English, dollars by the server's rate, or dong when there is no rate. */
+fun workshopPrice(vnd: Long, rate: UsdRate?, vi: Boolean): String {
+    if (vi) return formatVnd(vnd, true)
+    return usdMinor(vnd, rate)?.let { formatMoney(it, "USD", false) } ?: formatVnd(vnd, false)
+}
+
 /** Always the shop's own clock, wherever the phone is. [time] is what the server sent; what cannot be read is shown as it came. */
 fun shopTime(time: String, vi: Boolean): String = instantOf(time)?.let { shopTime(it, vi) } ?: time
 
@@ -218,6 +256,8 @@ fun shopTime(time: Instant, vi: Boolean): String =
 fun shopClock(time: String): String = instantOf(time)?.let { shopClock(it) } ?: time
 
 fun shopClock(time: Instant): String = clock.format(time.atZone(shopZone))
+
+fun shopHour(time: String): Int? = instantOf(time)?.atZone(shopZone)?.hour
 
 fun shopToday(): LocalDate = LocalDate.now(shopZone)
 

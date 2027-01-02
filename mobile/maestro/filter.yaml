@@ -1,0 +1,13 @@
+appId: vn.tori.shop
+---
+- launchApp:
+    clearState: true
+- tapOn: "Filters|Bộ lọc"
+- scrollUntilVisible:
+    element: "In stock|Còn hàng"
+- tapOn: "In stock|Còn hàng"
+- tapOn: "(Show results|Xem kết quả).*"
+- assertVisible: "(Remove filter: In stock|Bỏ lọc: Còn hàng)"
+- scrollUntilVisible:
+    element:
+      text: ".*${BIKE_NAME}.*"

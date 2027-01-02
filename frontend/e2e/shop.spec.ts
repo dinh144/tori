@@ -7,27 +7,111 @@ test.beforeEach(async ({ page, baseURL }) => {
     new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
 });
 
+for (const locale of ["vi", "en"] as const) {
+  test(`public titles, descriptions, and store area in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    const vi = locale === "vi";
+    const description = page.locator('head meta[name="description"]');
+    await page.goto("/");
+    await expect(page).toHaveTitle(vi ? "Cửa hàng xe đạp | Tori" : "Bike shop | Tori");
+    await expect(description).toHaveAttribute("content", vi ? /^Tori là cửa hàng/ : /^Tori is a bike shop/);
+    await page.goto("/journal/no-such-article");
+    await expect(page).toHaveTitle(vi ? "Không tìm thấy bài viết | Tori" : "Article not found | Tori");
+    await page.goto("/trade-in");
+    await expect(page).toHaveURL(/\/account\/login$/);
+    await expect(page).toHaveTitle(vi ? "Thu cũ đổi mới | Tori" : "Trade in your bike | Tori");
+    await expect(page.locator("main").getByRole("heading", { name: vi ? "Đăng nhập" : "Sign in" })).toBeVisible();
+    await page.goto("/stores");
+    const store = page.getByRole("article").filter({ has: page.getByRole("heading", { name: vi ? "Khu vực" : "Area", exact: true }) });
+    await expect(store.getByText("Phường Bến Thành", { exact: true })).toBeVisible();
+  });
+
+  test(`empty checkout offers shopping before any steps in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    const vi = locale === "vi";
+    await page.goto("/checkout?step=3");
+    await expect(page.getByRole("heading", { name: vi ? "Chưa có gì để thanh toán" : "Nothing to check out", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: vi ? "Liên hệ" : "Contact" })).toHaveCount(0);
+    const browse = page.locator("main").getByRole("link", { name: vi ? "Xem xe đạp" : "Shop bikes" });
+    await browse.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/bikes$/);
+  });
+
+  test(`unpriced gear has a contact link and no purchase in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    const vi = locale === "vi";
+    await page.goto("/gear/shimano-pd-r550");
+    const product = page.locator(".product-top");
+    await expect(product.getByText(vi ? "Chưa có giá xác minh nên chưa thể đặt mua." : "Ordering is unavailable until the price is verified.")).toBeVisible();
+    const priceHelp = product.getByRole("link", { name: vi ? "Hỏi cửa hàng về giá" : "Ask the shop for a price" });
+    await expect(priceHelp).toHaveAttribute("href", "/support");
+    await expect(product.getByRole("button", { name: vi ? /Thêm vào giỏ/ : /Add to cart/ })).toHaveCount(0);
+    await expect(product.locator(".near")).toHaveCount(0);
+    await priceHelp.press("Enter");
+    await expect(page.getByRole("link", { name: vi ? "Đăng nhập để trò chuyện" : "Sign in to chat" })).toBeVisible();
+  });
+}
+
+test("the phone leaves the stock, exchange credit and back link clear", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => { if (!localStorage.getItem("tori-locale")) localStorage.setItem("tori-locale", "en"); });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.route("**/api/bikes/giant-defy-advanced-2?*", async (route) => {
+    const response = await route.fetch();
+    const bike = await response.json();
+    await route.fulfill({ response, json: { ...bike,
+      variants: bike.variants.map((variant: { price_vnd: number | null }) => ({ ...variant,
+        price_usd_minor: variant.price_vnd === null ? null : Math.round(variant.price_vnd * 100 / 26200) })),
+      usd_rate: { source: "ExchangeRate-API", effective_on: "2027-01-02", vnd_per_usd: "26200" } } });
+  });
+  await page.goto("/bikes/giant-defy-advanced-2");
+  await expect(page.locator(".product-buy")).toHaveCSS("position", "static");
+  await expect(page.locator(".site-header .chat-open")).toBeVisible();
+  const credit = page.getByRole("link", { name: "Rates By Exchange Rate API" });
+  await credit.focus();
+  await expect(credit).toBeInViewport({ ratio: 1 });
+  await credit.click({ trial: true });
+  await page.evaluate(() => localStorage.setItem("tori-locale", "vi"));
+  await page.reload();
+  const back = page.locator(".product-back .back-link");
+  await expect(back).toContainText("Đường trường");
+  const links = page.locator(".product-links");
+  expect((await back.boundingBox())!.y).toBeLessThan((await links.boundingBox())!.y);
+});
+
+test("the Sirrus frame and gears are readable in Vietnamese on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const frame = page.locator(".turntable dd").filter({ hasText: /^Khung nhôm Specialized A1$/ });
+  await expect(frame).toBeVisible();
+  const gears = page.locator(".turntable dd").filter({ hasText: /^Bộ đề MicroSHIFT 8 tốc độ$/ });
+  await expect(gears).toBeVisible();
+  await expect(gears).toHaveCSS("overflow", "visible");
+  await page.goto("/bikes/specialized-sirrus-x-2-0");
+  await page.locator(".product-disclosure > summary").first().click();
+  await expect(page.locator(".product-facts").getByText(/^Khung nhôm Specialized A1 Premium/).first()).toBeVisible();
+});
+
 test("sorts catalogue prices and restores the choice from the address", async ({ page, isMobile }) => {
   await page.goto("/bikes");
   const open = async () => {
     if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
   };
-  await open();
-  const sort = (isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page)
-    .getByRole("combobox", { name: "Sắp xếp" });
+  const sort = page.getByRole("combobox", { name: "Sắp xếp" });
   await sort.selectOption("price_desc");
   await expect(page).toHaveURL(/sort=price_desc/);
-  if (isMobile) await page.getByRole("button", { name: /Xem xe/ }).click();
   await page.reload();
-  await open();
   await expect(sort).toHaveValue("price_desc");
   await sort.selectOption("price_asc");
   await expect(page).toHaveURL(/sort=price_asc/);
   await sort.selectOption("default");
   await expect(page).not.toHaveURL(/sort=/);
-  const filters = isMobile ? page.getByRole("dialog", { name: "Bộ lọc" }) : page;
+  await open();
+  const filters = isMobile ? page.getByRole("dialog", { name: "Lọc xe đạp" }) : page;
   await filters.getByRole("textbox", { name: "Giá tối đa (VND)" }).fill("1");
-  if (isMobile) await filters.getByRole("button", { name: /Xem xe/ }).click();
+  if (isMobile) await filters.getByRole("button", { name: /^Xem (?:\d+ )?xe$/ }).click();
   const empty = page.getByRole("region", { name: "Không có xe phù hợp." });
   await expect(empty).toBeVisible();
   await expect(empty.getByText(/Đang lọc theo.*Đến/)).toBeVisible();
@@ -59,13 +143,11 @@ for (const locale of ["vi", "en"] as const) {
         if (isMobile) await page.getByRole("button", { name: new RegExp(`^${filterName}`) }).click();
       };
 
-      const filters = isMobile ? page.getByRole("dialog", { name: filterName }) : page;
+      const filters = isMobile ? page.getByRole("dialog", { name: vi ? "Lọc xe đạp" : "Filter bikes" }) : page;
 
       for (const direction of ["price_desc", "price_asc"] as const) {
-        await open();
-        await filters.getByRole("combobox", { name: vi ? "Sắp xếp" : "Sort by" }).selectOption(direction);
-
-        if (isMobile) await filters.getByRole("button", { name: vi ? /Xem xe/ : /Show bikes/ }).click();
+        const sort = page.getByRole("combobox", { name: vi ? "Sắp xếp" : "Sort by" });
+        await sort.selectOption(direction);
 
         await expect(page).toHaveURL(new RegExp(`sort=${direction}`));
 
@@ -91,13 +173,7 @@ for (const locale of ["vi", "en"] as const) {
         }).toBe(true);
 
         await page.reload();
-        await open();
-
-        await expect(
-          filters.getByRole("combobox", { name: vi ? "Sắp xếp" : "Sort by" })
-        ).toHaveValue(direction);
-
-        if (isMobile) await filters.getByRole("button", { name: vi ? /Xem xe/ : /Show bikes/ }).click();
+        await expect(sort).toHaveValue(direction);
 
         await expect(list).toBeVisible();
         await expect(list).not.toHaveAttribute("aria-busy", "true");
@@ -110,7 +186,7 @@ for (const locale of ["vi", "en"] as const) {
         name: vi ? "Giá tối đa (VND)" : "Maximum price (VND)",
       }).fill("1");
 
-      if (isMobile) await filters.getByRole("button", { name: vi ? /Xem xe/ : /Show bikes/ }).click();
+      if (isMobile) await filters.getByRole("button", { name: vi ? /^Xem (?:\d+ )?xe$/ : /^Show bikes/ }).click();
 
       const empty = page.getByRole("region", {
         name: vi ? "Không có xe phù hợp." : "No matching bikes.",
@@ -138,7 +214,7 @@ for (const locale of ["vi", "en"] as const) {
   });
 }
 
-test("the list and a bike's page load the first photo before everything else", async ({ page, isMobile }) => {
+test("the list and a bike's page load the first photo before everything else", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (request) => asked.push(new URL(request.url()).pathname));
   const times = (path: string) => asked.filter((item) => item === path).length;
@@ -147,9 +223,7 @@ test("the list and a bike's page load the first photo before everything else", a
   await expect(cards.nth(1)).toHaveAttribute("fetchpriority", "high");
   await expect(cards.nth(1)).toHaveAttribute("loading", "eager");
   await expect(cards.nth(2)).toHaveAttribute("loading", "lazy");
-  const wheel = page.locator('img[fetchpriority="low"]');
-  await expect(wheel).toHaveCount(7);
-  if (isMobile) for (const photo of await wheel.all()) await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.currentSrc)).toContain("-280.webp");
+  await expect(page.getByRole("group", { name: "Loại sản phẩm" }).locator("img")).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   // Once, early: the filters take their sizes from the same answer.
   expect(times("/api/bikes")).toBe(1);
@@ -210,10 +284,10 @@ test("finds a bike from home, filters the catalogue and compares two bikes", asy
   } else {
     await page.getByRole("link", { name: "Xe đạp", exact: true }).click();
   }
-  await expect(page.getByRole("heading", { name: "Khám phá xe đạp." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Xe đạp" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Giant Escape Disc 2" })).toBeVisible();
   const filtersTrigger = page.getByRole("button", { name: /^Bộ lọc/ });
-  const filtersSheet = page.getByRole("dialog", { name: "Bộ lọc" });
+  const filtersSheet = page.getByRole("dialog", { name: "Lọc xe đạp" });
   if (isMobile) {
     await filtersTrigger.click();
     await expect(filtersSheet).toBeVisible();
@@ -222,7 +296,7 @@ test("finds a bike from home, filters the catalogue and compares two bikes", asy
   await filters.getByRole("button", { name: "Đường trường", exact: true }).click();
   await filters.getByRole("checkbox", { name: "Còn hàng" }).check();
   if (isMobile) {
-    await filters.getByRole("button", { name: "Xem xe" }).click();
+    await filters.getByRole("button", { name: /^Xem (?:\d+ )?xe$/ }).click();
     await expect(filtersSheet).toBeHidden();
     await expect(filtersTrigger).toHaveAccessibleName("Bộ lọc (2)");
     await expect(filtersTrigger).toBeFocused();
@@ -233,7 +307,8 @@ test("finds a bike from home, filters the catalogue and compares two bikes", asy
   await expect(page.getByRole("heading", { name: "Giant Defy Advanced 2", level: 1 })).toBeVisible();
   await page.goBack();
   await page.getByRole("listitem").filter({ hasText: "Giant Defy Advanced 2" }).getByRole("link", { name: "So sánh", exact: true }).click();
-  const secondBike = page.getByRole("combobox", { name: "Xe 2" });
+  const secondBike = page.getByRole("combobox", { name: "Chọn xe thứ hai" });
+  await expect(page.getByRole("table", { name: "So sánh xe đạp." }).getByRole("columnheader", { name: "Giant Defy Advanced 2" })).toBeVisible();
   await expect(secondBike.getByRole("option", { name: "Giant Defy Advanced 2" })).toBeDisabled();
   await secondBike.focus();
   await expect(secondBike).toBeFocused();
@@ -268,8 +343,8 @@ test("gets a fit result and switches from Vietnamese VND to English USD", async 
   await page.goto("/");
   await page.getByRole("link", { name: "Tìm cỡ xe", exact: true }).click();
   const model = page.getByRole("combobox", { name: "Mẫu tham khảo" });
+  await model.selectOption("city");
   await model.focus();
-  await page.keyboard.press("ArrowDown");
   await expect(model).toHaveValue("city");
   const height = page.getByRole("textbox", { name: "Chiều cao (cm)" });
   await page.keyboard.press("Tab");
@@ -278,7 +353,7 @@ test("gets a fit result and switches from Vietnamese VND to English USD", async 
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Tra cỡ xe" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Kết quả theo chiều cao" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Cỡ theo bảng của hãng" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Bảng chiều cao của hãng.*Escape/ })).toBeVisible();
   if (isMobile) {
     await page.getByRole("button", { name: "Mở menu" }).click();
@@ -287,16 +362,19 @@ test("gets a fit result and switches from Vietnamese VND to English USD", async 
     await page.getByRole("link", { name: "Xe đạp", exact: true }).click();
   }
   await expect(page.getByText(/14\.790\.000\s*₫/)).toBeVisible();
+  const menu = page.locator("#phone-menu-trigger");
+  if (await menu.isVisible()) await menu.click();
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
-  await expect(page.getByRole("heading", { name: "Shop bikes." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bikes" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Giant Escape Disc 2" })).toBeVisible();
-  await expect(page.getByText("USD pricing is unavailable.").first()).toBeVisible();
+  await expect(page.getByText("USD unavailable. Prices shown in VND.")).toBeVisible();
 });
 
-test("opens riding gear with the keyboard under reduced motion", async ({ page }) => {
+test("opens riding gear with the keyboard under reduced motion", async ({ page, isMobile }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  const action = page.getByRole("link", { name: "Xem đồ đi xe", exact: true });
+  const action = (isMobile ? page.getByRole("region", { name: "Xe nổi bật" }) : page.getByRole("banner"))
+    .getByRole("navigation", { name: "Danh mục cửa hàng" }).getByRole("link", { name: "Đồ đi xe", exact: true });
   await expect(action).toHaveAttribute("href", "/riding-gear");
   for (let tab = 0; tab < 40; tab++) {
     await page.keyboard.press("Tab");
@@ -370,7 +448,7 @@ test.describe("reviewed Sirrus media", () => {
 
 test("shows the admin sign-in to a logged-out visitor", async ({ page }) => {
   await page.goto("/admin/products");
-  await expect(page.getByRole("heading", { name: "Đăng nhập quản trị" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Đăng nhập nhân viên" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Đăng nhập" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sản phẩm", exact: true })).toHaveCount(0);
   await expect(page.getByText("Giant Defy Advanced 2")).toHaveCount(0);
@@ -378,9 +456,9 @@ test("shows the admin sign-in to a logged-out visitor", async ({ page }) => {
 
 const publicPageGroups = {
   "home and catalogue": [
-    ["/", "Lên xe là đi."],
-    ["/bench", "Lắp theo ý bạn."],
-    ["/bikes", "Khám phá xe đạp."],
+    ["/", "Ngồi lên xe, phố chậm lại."],
+    ["/bench", "Ráp thử phụ kiện"],
+    ["/bikes", "Xe đạp"],
     ["/missing", "Không tìm thấy trang."],
   ],
   "road, city and mountain bikes": [
@@ -395,16 +473,16 @@ const publicPageGroups = {
   ],
   "comparison, fit and riding gear": [
     ["/compare?bike=giant-defy-advanced-2&bike=giant-escape-disc-2", "So sánh xe đạp."],
-    ["/fit", "Tìm cỡ xe."],
+    ["/fit", "Tìm cỡ xe"],
     ["/riding-gear", "Đồ đi xe"],
   ],
   "parts, workshop and stores": [
     ["/parts-tools", "Phụ tùng & dụng cụ"],
-    ["/workshop", "Xưởng xe"],
-    ["/stores", "Cửa hàng"],
+    ["/workshop", "Đặt lịch xưởng"],
+    ["/stores", "Cửa hàng Tori"],
   ],
   "voting": [
-    ["/launch", "Bình chọn cùng Tori."],
+    ["/launch", "Bạn muốn Tori nhập gì?"],
   ],
 };
 
@@ -452,7 +530,7 @@ for (const theme of ["light", "dark"] as const) {
     if (isMobile) {
       await filtersTrigger.focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("dialog", { name: "Bộ lọc" })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "Lọc xe đạp" })).toBeVisible();
     }
     const road = page.getByRole("button", { name: "Đường trường", exact: true });
     await road.focus();
@@ -532,15 +610,15 @@ test("says when the photo shows another colour", async ({ page }) => {
   await expect(page.getByText("Ảnh đang hiện màu Brompton Blue. Chưa có ảnh màu Forest Green.")).toBeVisible();
 });
 
-test("a long name keeps the words below it readable on the dark wheel", async ({ page }) => {
+test("a long name keeps the photo note and compare link readable", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await page.goto("/bikes/brompton-electric-c-line-4-speed");
   // This colour has no photo, so a note stands above the link.
-  await page.getByRole("radio", { name: "Black", exact: true }).check();
-  const head = page.locator(".product-head");
-  for (const words of [head.locator(".photo-note"), head.getByRole("link", { name: "So với xe khác" })]) {
+  await page.getByRole("radio", { name: "Đen", exact: true }).check();
+  const deal = page.locator(".product-deal");
+  for (const words of [deal.locator(".photo-note"), deal.getByRole("link", { name: "So với xe khác" })]) {
     await expect(words).toBeVisible();
-    const behind = await words.screenshot({ animations: "disabled", style: ".product-head > * { color: #0000 !important }" });
+    const behind = await words.screenshot({ animations: "disabled", style: ".product-deal :is(.photo-note, .product-links a) { color: transparent !important }" });
     const contrast = await words.evaluate(async (element, image) => {
       const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(image), (letter) => letter.charCodeAt(0))]));
       const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
@@ -607,13 +685,13 @@ test("the photo stays in place when every other photo fails", async ({ page }) =
 for (const colorScheme of ["light", "dark"] as const) {
   test(`the focus outline of a main button stands out in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    for (const [path, name, ground] of [["/bikes/trek-fx-2-gen-4", "Thêm vào giỏ", "--wheel"], ["/account/login", "Đăng nhập", "--surface"]] as const) {
+    for (const [path, name] of [["/bikes/trek-fx-2-gen-4", "Thêm vào giỏ"], ["/account/login", "Đăng nhập"]] as const) {
       await page.goto(path);
       const button = page.getByRole("button", { name, exact: true }).last();
       await expect(button).toBeEnabled();
       await page.keyboard.press("Tab");
       await button.focus();
-      const ratio = await button.evaluate((element, token) => {
+      const ratio = await button.evaluate((element) => {
         const brush = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
         const light = (color: string) => {
           brush.fillStyle = color;
@@ -623,9 +701,11 @@ for (const colorScheme of ["light", "dark"] as const) {
         };
         const style = getComputedStyle(element);
         if (style.outlineStyle !== "solid") return 0;
-        const pair = [light(style.outlineColor), light(getComputedStyle(document.documentElement).getPropertyValue(token))];
+        let ground = element.parentElement!;
+        while (ground.parentElement && getComputedStyle(ground).backgroundColor === "rgba(0, 0, 0, 0)") ground = ground.parentElement;
+        const pair = [light(style.outlineColor), light(getComputedStyle(ground).backgroundColor)];
         return Math.max(...pair) / Math.min(...pair);
-      }, ground);
+      });
       expect(ratio, path).toBeGreaterThanOrEqual(3);
     }
   });
@@ -635,12 +715,15 @@ test("shows price, stock, terms and a whole buy button in the first view", async
   for (const [slug, price] of [["giant-defy-advanced-2", /^≈\s86\.526\.000\s*₫$/], ["brompton-g-line-8-speed", /^≈\s93\.284\.731\s*₫$/], ["trek-fx-2-gen-4", /^19\.900\.000\s*₫$/]] as const) {
     await page.goto(`/bikes/${slug}`);
     await expect(page.getByText(price)).toBeVisible();
-    await expect(page.getByText(/Hà Nội còn \d/)).toBeVisible();
+    const stock = page.locator(".product-deal .near");
+    await expect(stock.getByRole("status")).toHaveText(/^Còn [1-9]\d* xe$/);
+    await expect(stock.locator('span[data-in="true"]').first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Thêm vào giỏ", exact: true })).toBeInViewport({ ratio: 1 });
   }
   await expect(page.getByText(/trả hàng trong 7 ngày sau ngày nhận/)).toBeVisible();
   await expect(page.locator("article a[href='/support']")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Bên trong chiếc xe." })).toBeVisible();
+  await page.locator(".product-disclosure > summary").first().click();
   await expect(page.getByRole("term").filter({ hasText: /^Phanh$/ })).toBeVisible();
   await expect(page.getByText("Phụ tùng và dịch vụ")).toHaveCount(0);
 });
@@ -660,7 +743,7 @@ test("compares the main parts, then only the differences, then every maker's row
   await differences.click();
   await page.getByRole("switch", { name: "Hiện mọi thông số của hãng" }).click();
   await expect.poll(() => table.getByRole("row").count()).toBeGreaterThan(rows + 5);
-  await expect(table.getByRole("row", { name: /Hãng chưa ghi/ }).first()).toBeVisible();
+  await expect(table.getByRole("row", { name: /Hãng chưa công bố/ }).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
@@ -669,12 +752,13 @@ test("shows both sizes when a height falls in two, and leads to the bikes", asyn
   const height = page.getByRole("textbox", { name: "Chiều cao (cm)" });
   await height.fill("173");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("S · M", { exact: true })).toBeVisible();
+  await expect(page.locator(".fit-result li")).toHaveCount(2);
+  await expect(page.locator(".fit-result li").first()).toContainText("cm");
   await expect(page.getByRole("link", { name: "Xem Giant Defy Advanced 2" })).toHaveAttribute("href", "/bikes/giant-defy-advanced-2");
   await expect(page.getByRole("link", { name: "Xe khác cùng loại" })).toHaveAttribute("href", "/bikes?category=road");
   await height.fill("120");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Chiều cao nằm ngoài khoảng công bố của mẫu này.")).toBeVisible();
+  await expect(page.getByText("Chiều cao ngoài bảng cỡ của mẫu này")).toBeVisible();
   await expect(page.getByText("Cỡ của bạn")).toHaveCount(0);
 });
 
@@ -690,9 +774,9 @@ for (const vi of [true, false]) test(`reads a height in metres and says when it 
   }
   for (const text of ["tall", "5.7", "5,7"]) {
     await height.fill(text);
-    await expect(height).toHaveAccessibleDescription("");
+    await expect(height).toHaveAccessibleDescription(vi ? "Đứng thẳng, đo chiều cao không mang giày." : "Stand straight and measure without shoes.");
     await height.press("Enter");
-    await expect(height).toHaveAccessibleDescription(vi ? "Hãy nhập chiều cao bằng cm, ví dụ 170." : "Enter your height in cm, for example 170.");
+    await expect(height).toHaveAccessibleDescription(vi ? /Nhập chiều cao bằng cm, ví dụ 170/ : /Enter height in cm, for example 170/);
   }
   await page.screenshot({ path: test.info().outputPath("height.png") });
 });
@@ -703,4 +787,200 @@ test("the product page asks for its 3D model once", async ({ page }) => {
   await page.goto("/bikes/specialized-sirrus-x-2-0");
   await expect.poll(async () => Number(await page.locator(".viewer .model").getAttribute("data-triangles"))).toBeGreaterThan(1000);
   expect(asked).toEqual(["/models/specialized-sirrus-x-2-0.glb"]);
+});
+
+test("comparison starts with one choice and the available demo pair", async ({ page }) => {
+  await page.goto("/compare");
+  const comparison = page.locator(".compare-page");
+  await expect(comparison.getByRole("combobox")).toHaveCount(1);
+  await expect(comparison.getByRole("link", { name: "Thử so sánh 3D" })).toBeVisible();
+  await comparison.getByRole("combobox", { name: "Chọn xe đầu tiên" }).selectOption("giant-defy-advanced-2");
+  const selected = comparison.locator(".compare-selected").filter({ has: page.getByRole("link", { name: "Giant Defy Advanced 2", exact: true }) });
+  const next = comparison.locator(".compare-selected").filter({ has: page.getByRole("combobox", { name: "Chọn xe thứ hai" }) });
+  await expect(selected).toBeVisible();
+  await expect(next).toBeVisible();
+  await expect(next).toHaveCSS("border-top-width", "1px");
+  if (page.viewportSize()!.width >= 896) {
+    const first = (await selected.boundingBox())!;
+    const second = (await next.boundingBox())!;
+    expect(second.y).toBe(first.y);
+    expect(second.height).toBe(first.height);
+    expect(second.width).toBeCloseTo(first.width, 0);
+  }
+  const table = comparison.getByRole("table");
+  await expect(table.getByRole("rowheader", { name: "Giá từ" })).toBeVisible();
+  const rows = await table.getByRole("row").count();
+  await comparison.getByRole("switch", { name: "Hiện mọi thông số của hãng" }).click();
+  await expect.poll(() => table.getByRole("row").count()).toBeGreaterThan(rows);
+});
+
+test("retries only the failed comparison bike and keeps the selection", async ({ page }) => {
+  const chosen = "/api/bikes/trek-fx-2-gen-4";
+  const failed = "/api/bikes/giant-escape-disc-2";
+  let chosenRequests = 0;
+  let failedRequests = 0;
+  let unavailable = true;
+  await page.route((url) => url.pathname === chosen, (route) => { chosenRequests++; return route.fallback(); });
+  await page.route((url) => url.pathname === failed, (route) => {
+    failedRequests++;
+    return unavailable ? route.fulfill({ status: 503 }) : route.fallback();
+  });
+  await page.goto("/compare?bike=trek-fx-2-gen-4&bike=giant-escape-disc-2");
+  const comparison = page.locator(".compare-page");
+  await expect(comparison.getByRole("link", { name: "Trek FX 2 Gen 4", exact: true })).toBeVisible();
+  await expect(comparison.getByRole("alert")).toHaveText("Không tải được xe này.");
+  const chosenBeforeRetry = chosenRequests;
+  const failedBeforeRetry = failedRequests;
+  unavailable = false;
+  await comparison.getByRole("button", { name: "Thử lại" }).click();
+  await expect(comparison.getByRole("table")).toBeVisible();
+  await expect(comparison.getByRole("combobox").nth(1)).toHaveValue("giant-escape-disc-2");
+  expect(chosenRequests).toBe(chosenBeforeRetry);
+  expect(failedRequests).toBe(failedBeforeRetry + 1);
+});
+
+test("keeps a missing height inline and retries a failed size chart with the same inputs", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/api/fit?*", (route) => ++requests === 1
+    ? route.fulfill({ status: 503 })
+    : route.continue());
+  await page.goto("/fit");
+  const height = page.getByRole("textbox", { name: "Chiều cao (cm)" });
+  const submit = page.getByRole("button", { name: "Tra cỡ xe" });
+  await expect(page.locator(".fit-dial")).toHaveCount(0);
+  await submit.press("Enter");
+  await expect(height).toBeFocused();
+  await expect(height).toHaveAttribute("aria-invalid", "true");
+  await expect(height).toHaveAccessibleDescription(/Hãy nhập chiều cao của bạn/);
+  expect(requests).toBe(0);
+  await height.fill("173");
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText("Không tải được bảng cỡ");
+  await expect(height).toHaveValue("173");
+  await page.getByRole("button", { name: "Thử lại" }).press("Enter");
+  await expect(page.locator(".fit-result li")).toHaveCount(2);
+  await expect(page.locator(".fit-result li strong")).toHaveText(["S", "M"]);
+  const positions = await page.locator(".fit-layout").evaluate((layout) => {
+    const box = (selector: string) => layout.querySelector(selector)!.getBoundingClientRect();
+    return {
+      formBottom: box(".fit-form").bottom,
+      sizes: box(".fit-result ul").toJSON(),
+      dial: box(".fit-dial").toJSON(),
+      chartTop: box(".fit-chart").top,
+    };
+  });
+  if (page.viewportSize()!.width < 896) {
+    expect(positions.sizes.top).toBeGreaterThan(positions.formBottom);
+    expect(positions.dial.top).toBeGreaterThanOrEqual(positions.sizes.bottom);
+  } else {
+    expect(positions.sizes.top).toBeLessThan(positions.formBottom);
+    expect(positions.dial.top).toBeLessThan(positions.sizes.bottom);
+    expect(positions.dial.left).toBeGreaterThan(positions.sizes.right);
+  }
+  expect(positions.dial.bottom).toBeLessThan(positions.chartTop);
+  await page.getByLabel("Mẫu tham khảo").selectOption("city");
+  await expect(page.locator(".fit-result li")).toHaveCount(0);
+});
+
+test("keeps named sample views and zoom after the model fails", async ({ page }) => {
+  await page.route("**/pilot/road.glb", (route) => route.abort());
+  await page.goto("/bike-scale-demo");
+  await page.getByRole("button", { name: "Nhìn ngang" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Nhìn ngang" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Mở mô hình 3D" }).press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Không tải được mô hình 3D" })).toBeVisible();
+  await page.getByRole("button", { name: "Phóng to ảnh" }).press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("aligns bike prices and keeps favourite controls outside the photos", async ({ page, isMobile }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bikes");
+  const list = page.getByRole("list", { name: "Xe đạp" });
+  await expect(list).not.toHaveAttribute("aria-busy", "true");
+  const bikes = list.getByRole("listitem");
+  await expect(bikes.first().locator(".shop-tile > strong")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const prices = await bikes.evaluateAll((nodes) => {
+    const top = nodes[0].getBoundingClientRect().top;
+    return nodes.filter((node) => node.getBoundingClientRect().top === top)
+      .map((node) => node.querySelector(".shop-tile > strong")!.getBoundingClientRect().top);
+  });
+  expect(prices).toHaveLength(isMobile ? 2 : 4);
+  expect(new Set(prices).size, prices.join(", ")).toBe(1);
+  expect(prices[0]).toBeLessThan(isMobile ? 844 : 900);
+  const first = bikes.first();
+  await expect(first.getByRole("link", { name: /^Xem xe Brompton/ })).toBeVisible();
+  const heart = first.getByRole("button", { name: /^Yêu thích:/ });
+  const photo = (await first.locator(".shop-photo").boundingBox())!;
+  const price = (await first.locator(".shop-tile > strong").boundingBox())!;
+  const title = (await first.getByRole("heading", { level: 2 }).boundingBox())!;
+  const favourite = (await heart.boundingBox())!;
+  expect(photo.y + photo.height).toBeLessThanOrEqual(price.y);
+  expect(price.y + price.height).toBeLessThanOrEqual(favourite.y);
+  expect(favourite.x + favourite.width).toBeCloseTo(photo.x + photo.width);
+  expect(title.y + title.height).toBeGreaterThan(favourite.y);
+  expect(title.y).toBeLessThan(favourite.y + favourite.height);
+  await heart.click();
+  await expect(page).toHaveURL(/\/account\/login$/);
+});
+
+test("keeps VND prices when USD is unavailable and refuses unverified prices", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/bikes?*", async (route) => {
+    const response = await route.fetch();
+    const rows = await response.json();
+    await route.fulfill({ response, json: rows.map((row: { slug: string; from_price_vnd: number | null }) => ({
+      ...row, category_name: undefined, from_price_usd_minor: null,
+      from_price_vnd: row.slug === "giant-defy-advanced-2" ? null : row.from_price_vnd,
+    })) });
+  });
+  await page.goto("/bikes");
+  await expect(page.getByText("USD unavailable. Prices shown in VND.", { exact: true })).toBeVisible();
+  const list = page.getByRole("list", { name: "Bikes" });
+  await expect(list.locator(".shop-tile > strong").first()).toContainText("VND");
+  const defy = list.getByRole("listitem").filter({ has: page.getByRole("link", { name: "View bike Giant Defy Advanced 2" }) });
+  await expect(defy).toContainText("Road");
+  await expect(defy).toContainText("Price unverified");
+  await expect(defy.locator("[data-in]")).toHaveCount(0);
+});
+
+test("separates bike sizes, keeps live choices and retries a refused request", async ({ page, isMobile }) => {
+  await page.goto("/bikes");
+  const trigger = page.getByRole("button", { name: /^Bộ lọc/ });
+  if (isMobile) await trigger.press("Enter");
+  const filters = isMobile ? page.getByRole("dialog", { name: "Lọc xe đạp" }) : page.getByRole("complementary", { name: "Lọc xe đạp" });
+  const frame = filters.getByRole("group", { name: "Cỡ khung" });
+  const bar = filters.getByRole("group", { name: "Độ cao tay lái" });
+  const high = bar.getByRole("button", { name: "Cao" });
+  await expect(frame.getByRole("button", { name: "58" })).toBeVisible();
+  await expect(frame.getByRole("button", { name: "Cao" })).toHaveCount(0);
+  await high.press("Space");
+  await expect(high).toHaveAttribute("aria-pressed", "true");
+  await frame.getByRole("button", { name: "58" }).press("Space");
+  await expect(high).toHaveAttribute("aria-pressed", "false");
+  await expect(page).toHaveURL(/size=58/);
+  const min = filters.getByRole("textbox", { name: "Giá từ (VND)" });
+  const max = filters.getByRole("textbox", { name: "Giá tối đa (VND)" });
+  await min.fill("5000000");
+  await max.fill("1");
+  await expect(filters.getByRole("alert")).toHaveText("Giá từ đang cao hơn giá tối đa.");
+  if (isMobile) {
+    await expect(filters.getByRole("button", { name: "Xem xe", exact: true })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  }
+  await expect(page.locator("#bike-results [role=status]")).toHaveText("");
+  await expect(page).toHaveURL(/size=58.*max_price_vnd=1/);
+  const failing = "**/api/bikes?*max_price_vnd=100000000*";
+  await page.route(failing, (route) => route.fulfill({ status: 503, json: {} }));
+  if (isMobile) await trigger.click();
+  await max.fill("100000000");
+  if (isMobile) await filters.getByRole("button", { name: "Đóng" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Không lọc được xe.");
+  await page.unroute(failing);
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Xe đạp" })).toBeVisible();
+  await expect(page).toHaveURL(/size=58.*max_price_vnd=100000000/);
 });

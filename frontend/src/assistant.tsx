@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { formatPrice, shopTime, type Locale } from "./api";
 import { RecallWarning } from "./recall";
@@ -12,6 +12,7 @@ import { NativeSelect, NativeSelectOption } from "./components/ui/native-select"
 import { Poster } from "./media";
 import { optionText } from "./variant-choices";
 import { day } from "./warranty";
+import { PageHeader } from "./states";
 
 const styles = {
   city: ["Thành phố", "City"], road: ["Đường trường", "Road"],
@@ -49,15 +50,18 @@ export function Assistant({ locale }: { locale: Locale }) {
   const [added, setAdded] = useState("");
   const [error, setError] = useState("");
   const [order, setOrder] = useState<Status>();
+  const [orderError, setOrderError] = useState("");
   const [shoppingChat, setShoppingChat] = useState<string[]>([]);
 
-  function getFilters(): Filters | undefined {
+  function getFilters(): (Filters & { style: keyof typeof styles }) | undefined {
     if (!filter.current) return;
     const values = new FormData(filter.current);
-    const style = String(values.get("style") || "city");
-    const size = String(values.get("size") || "M").trim();
-    const budget_vnd = Number(values.get("budget") || Number.MAX_SAFE_INTEGER);
-    if (size && Number.isSafeInteger(budget_vnd) && budget_vnd > 0) return { locale, style, size, budget_vnd };
+    const style = String(values.get("style") ?? "");
+    const size = String(values.get("size") ?? "").trim();
+    const budget_vnd = Number(values.get("budget"));
+    if (Object.hasOwn(styles, style) && size && Number.isSafeInteger(budget_vnd) && budget_vnd > 0) {
+      return { locale, style: style as keyof typeof styles, size, budget_vnd };
+    }
   }
 
   function reset() {
@@ -75,7 +79,7 @@ export function Assistant({ locale }: { locale: Locale }) {
       await action();
     } catch (code) {
       if (checkingOrder) {
-        setError(vi ? "Không tìm thấy đơn trong tài khoản này. Hãy kiểm tra mã đơn và đăng nhập." : "No matching order in this account. Check the order ID and sign in.");
+        setOrderError(vi ? "Không tìm thấy đơn trong tài khoản này. Hãy kiểm tra mã đơn và đăng nhập." : "No matching order in this account. Check the order ID and sign in.");
       } else if (code === "bot_paused") {
         reset();
         setError(vi ? "Trợ lý đã dừng trong cuộc trò chuyện này. Hãy quay lại trang hỗ trợ." : "The assistant is paused for this conversation. Return to support.");
@@ -90,22 +94,15 @@ export function Assistant({ locale }: { locale: Locale }) {
     }
   }
 
-  return <section className="assistant">
-    <section className="assistant-main" aria-labelledby="assistant-chat-heading">
-      <header><h2 id="assistant-chat-heading">{vi ? "Trò chuyện với AI Tori" : "Chat with Tori AI"}</h2><NewChat locale={locale} /></header>
-      <Talk locale={locale} threadId={threadId} getFilters={getFilters} chosen={shoppingChat} />
-    </section>
-    <div className="assistant-filter">
-      <div className="guide-label"><BirdMark />{vi ? "Trợ lý Tori" : "Tori assistant"}</div>
-      <h1>{vi ? "Bạn thích đạp xe ở đâu?" : "Where do you ride?"}</h1>
+  const filters: ReactNode = <details className="assistant-bike-filters">
+      <summary>{vi ? "Lọc xe" : "Bike filters"}</summary>
       <form ref={filter} onChange={reset} onSubmit={(event) => {
         event.preventDefault();
-        const values = new FormData(event.currentTarget);
-        const style = String(values.get("style")) as keyof typeof styles;
-        const size = String(values.get("size")).trim();
-        const budget_vnd = Number(values.get("budget"));
+        const preferences = getFilters();
+        if (!preferences) return;
+        const { style, size, budget_vnd } = preferences;
         void run(async () => {
-          const bikes = await send<Choice[]>({ intent: "recommend", locale, style, size, budget_vnd, thread_id: threadId });
+          const bikes = await send<Choice[]>({ intent: "recommend", ...preferences, thread_id: threadId });
           reset();
           setChoices(bikes);
           setShoppingChat([
@@ -115,37 +112,24 @@ export function Assistant({ locale }: { locale: Locale }) {
         });
       }}>
         <label>{vi ? "Kiểu xe" : "Ride style"}
-          <NativeSelect name="style" disabled={busy}>{Object.entries(styles).map(([key, names]) =>
+          <NativeSelect name="style" required disabled={busy}>
+            <NativeSelectOption value="">{vi ? "Chọn kiểu xe" : "Choose a ride style"}</NativeSelectOption>
+            {Object.entries(styles).map(([key, names]) =>
             <NativeSelectOption key={key} value={key}>{names[language]}</NativeSelectOption>)}</NativeSelect>
         </label>
-        <label>{vi ? "Cỡ khung" : "Frame size"}<Input required maxLength={100} name="size" defaultValue="M" disabled={busy} /></label>
+        <label>{vi ? "Cỡ khung" : "Frame size"}<Input required maxLength={100} name="size" disabled={busy} /></label>
         <label>{vi ? "Ngân sách tối đa (VND)" : "Maximum budget (VND)"}
           <Input name="budget" required type="number" min="1" max={Number.MAX_SAFE_INTEGER} inputMode="numeric" disabled={busy} />
         </label>
         <small>{vi ? "Tori chỉ đối chiếu nhãn cỡ xe. " : "Tori matches size labels only. "}<Link to="/fit">{vi ? "Tra bảng cỡ xe" : "Check size charts"}</Link></small>
-        <Button type="submit" disabled={busy}>{vi ? "Tìm xe" : "Find a bike"}</Button>
+        <Button type="submit" variant="outline" disabled={busy}>{vi ? "Tìm xe" : "Find a bike"}</Button>
       </form>
-      <details>
-        <summary>{vi ? "Theo dõi đơn của tôi" : "Track my order"}</summary>
-        <form onChange={() => setOrder(undefined)} onSubmit={(event) => {
-          event.preventDefault();
-          const order_id = new FormData(event.currentTarget).get("order");
-          setOrder(undefined);
-          void run(async () => setOrder(await send<Status>({ intent: "status", order_id })), true);
-        }}>
-          <Link to="/account">{vi ? "Đăng nhập để xem mã đơn" : "Sign in to find your order ID"}</Link>
-          <label>{vi ? "Mã đơn" : "Order ID"}<Input name="order" required disabled={busy} /></label>
-          <Button type="submit" variant="outline" disabled={busy}>{vi ? "Xem trạng thái" : "Check status"}</Button>
-          {order && <p role="status">{states[order.status][language]} · {order.eta
-            ? (vi ? "Dự kiến " : "Expected ") + day(order.eta, locale)
-            : (vi ? "Chưa có ngày dự kiến" : "No ETA available")}</p>}
-        </form>
-      </details>
-      {!!shoppingChat.length && <Handover summary={shoppingChat} locale={locale} threadId={threadId} />}
+    </details>;
+
+  const results = choices && <div className="bike-answers" aria-live="polite" aria-busy={busy}>
+      {shoppingChat[0] && <p className="assistant-applied">{shoppingChat[0]}</p>}
       {error && <p role="alert">{error}</p>}
-    </div>
-    {choices && <div className="bike-answers" aria-live="polite" aria-busy={busy}>
-      {choices?.length === 0 && <p>{vi ? "Không có xe phù hợp đang còn hàng. Thử kiểu xe hoặc ngân sách khác." : "No matching bikes in stock. Try another ride style or budget."}</p>}
+      {choices?.length === 0 && <p>{vi ? "Không có xe phù hợp. Hãy đổi bộ lọc." : "No matching bikes. Change the filters."}</p>}
       {choices?.map((bike) => {
         const review = proposal?.sku === bike.sku ? proposal : undefined;
         const item = review ?? bike;
@@ -173,6 +157,38 @@ export function Assistant({ locale }: { locale: Locale }) {
           </div>
         </article>;
       })}
-    </div>}
+      {!!shoppingChat.length && <Handover summary={shoppingChat} locale={locale} threadId={threadId} />}
+    </div>;
+
+  return <section className="assistant">
+    <header className="assistant-title">
+      <BirdMark />
+      <PageHeader title={vi ? "Hỏi trợ lý AI Tori" : "Ask Tori AI"} />
+      <NewChat locale={locale} />
+    </header>
+    <section className="assistant-main" aria-label={vi ? "Trò chuyện với AI Tori" : "Chat with Tori AI"}>
+      <Talk locale={locale} threadId={threadId} getFilters={getFilters} chosen={shoppingChat}
+        controls={filters} results={results ?? (error && <p role="alert">{error}</p>)} />
+    </section>
+    <aside className="assistant-filter">
+      <details className="assistant-order">
+        <summary>{vi ? "Theo dõi đơn của tôi" : "Track my order"}</summary>
+        <form onChange={() => { setOrder(undefined); setOrderError(""); }} onSubmit={(event) => {
+          event.preventDefault();
+          const order_id = new FormData(event.currentTarget).get("order");
+          setOrder(undefined);
+          setOrderError("");
+          void run(async () => setOrder(await send<Status>({ intent: "status", order_id })), true);
+        }}>
+          <Link to="/account">{vi ? "Đăng nhập để xem mã đơn" : "Sign in to find your order ID"}</Link>
+          <label>{vi ? "Mã đơn" : "Order ID"}<Input name="order" required disabled={busy} /></label>
+          <Button type="submit" variant="outline" disabled={busy}>{vi ? "Xem trạng thái" : "Check status"}</Button>
+          {orderError && <p role="alert">{orderError}</p>}
+          {order && <p role="status">{states[order.status][language]} · {order.eta
+            ? (vi ? "Dự kiến " : "Expected ") + day(order.eta, locale)
+            : (vi ? "Chưa có ngày dự kiến" : "No ETA available")}</p>}
+        </form>
+      </details>
+    </aside>
   </section>;
 }

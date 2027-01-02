@@ -1,0 +1,29 @@
+/* The close button is the last menu item, one step up from the first; it stands on the top line. */
+.phone-menu-popup > [role="menu"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-16); }
+.phone-menu-popup > [role="menu"] > * { grid-column: 1 / -1; }
+.phone-menu-popup .menu-title { grid-area: 1 / 1; align-self: center; color: var(--muted); font-size: var(--small); font-weight: 600; }
+.phone-menu-popup .menu-close { grid-area: 1 / 2; justify-content: center; min-width: var(--control-height); }
+.menu-shop { display: grid; }
+.phone-menu-popup .phone-sound { justify-content: flex-start; }
+.phone-menu-popup .menu-shop > a:nth-child(-n+3) { font-size: 1.5rem; }
+.menu-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); column-gap: var(--space-16); margin-top: var(--space-8); border-top: 1px solid var(--line); padding-top: var(--space-8); }
+.phone-menu-popup .menu-more > a[role] { font: inherit; }
+
+form.search-bar { padding: var(--space-12) max(var(--edge), 50% - 26.25rem); }
+.search-bar > div.search-field { position: relative; flex: 1 1 14rem; min-width: 0; }
+.search-field:not(:has(input:placeholder-shown)) input { padding-inline-end: 5rem; }
+.search-field:has(input:placeholder-shown) .search-clear { display: none; }
+.search-bar .search-clear { position: absolute; inset-block: 0; inset-inline-end: 0; }
+.search-bar .search-title { display: none; }
+.search-bar .search-scan-link { flex-basis: auto; padding-inline: var(--space-8); }
+.search-bar > [role="alert"] { flex-basis: 100%; margin: 0; }
+
+@media (width < 64em) {
+  form.search-bar:popover-open { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-8) var(--space-12); }
+  .search-bar .search-title { display: block; grid-area: 1 / 1; align-self: center; font: 700 1.125rem/1.25 var(--display); }
+  .search-bar > .search-close { grid-area: 1 / 2; }
+  .search-bar > .search-field { grid-area: 2 / 1 / 3 / -1; }
+  .search-bar > [role="alert"] { grid-area: 3 / 1 / 4 / -1; }
+  .search-bar > [type="submit"] { grid-row: 4; }
+  .search-bar > .search-scan-link { grid-row: 4; display: inline-flex; align-items: center; min-height: var(--control-height); }
+}

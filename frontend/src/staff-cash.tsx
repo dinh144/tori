@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
-import { formatPrice, type Locale } from "./api";
+import { formatPrice, orderCode, type Locale } from "./api";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -21,7 +21,7 @@ type CashOrder = {
 };
 /** Stands where staff otherwise confirm the old bike. Plain text: the order may belong to another store. */
 export function ReceivedBike({ order, locale }: { order: string; locale: Locale }) {
-  return <p>{locale === "vi" ? "Đã nhận xe cũ cùng đơn" : "Old bike already received with order"} <span className="staff-id">{order}</span></p>;
+  return <p>{locale === "vi" ? "Đã nhận xe cũ cùng đơn" : "Old bike already received with order"} <span className="staff-id">{orderCode(order)}</span></p>;
 }
 
 type Question = { action: string; body: object; label: string; title: string; text: string; done: string };
@@ -131,8 +131,8 @@ export function StaffCash({ locale, path, order, missed, reload }: { locale: Loc
   const checkBike = !!order.trade_in && !receivedWith;
   const owed = order.cash_refunds?.filter(({ status }) => status === "cash_due") ?? [];
   const received = vi ? `Đã thu ${amount}` : `Received ${amount}`;
-  return <section className="admin-panel" aria-labelledby="staff-cash">
-    <h2 id="staff-cash" tabIndex={-1}>{vi ? "Tiền mặt" : "Cash"}</h2>
+  return <section className="desk-order-cash" aria-labelledby="staff-cash">
+    <h3 id="staff-cash" tabIndex={-1}>{vi ? "Tiền mặt" : "Cash"}</h3>
     {due && <p className="text-2xl font-semibold">{cash.deposit_minor ? vi ? "Đã đặt cọc · Cần thu" : "Deposit paid · Collect" : vi ? "Chưa thanh toán · Cần thu" : "Unpaid · Collect"} {amount}</p>}
     {!!cash.deposit_minor && <p>{vi ? "Tổng đơn hàng" : "Order total"}: {formatPrice(cash.amount_minor + cash.deposit_minor, locale, "VND")} · {vi ? "Đã đặt cọc bằng thẻ" : "Deposit paid by card"}: {formatPrice(cash.deposit_minor, locale, "VND")}</p>}
     {due && <p>{vi ? "Phải thu tiền mặt trước khi giao hàng." : "Take the cash before handing over the items."}</p>}
@@ -161,7 +161,7 @@ export function StaffCash({ locale, path, order, missed, reload }: { locale: Loc
     </form>}
     {owed.map((refund) => {
       const sum = formatPrice(refund.amount_minor, locale, "VND");
-      const label = vi ? `Đã trả lại ${sum}` : `Paid back ${sum}`;
+      const label = vi ? `Xác nhận đã trả lại ${sum}` : `Confirm ${sum} paid back`;
       return <div key={refund.id}>
         <p className="text-2xl font-semibold">{vi ? "Cần trả lại khách" : "Pay back to the customer"} {sum}</p>
         <div className="staff-actions"><Button type="button" disabled={busy} onClick={() => ask({ action: `/cash/refunds/${refund.id}/pay`, body: { amount_minor: refund.amount_minor }, label,

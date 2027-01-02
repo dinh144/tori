@@ -24,7 +24,7 @@ from tori.account_export import (
     under_address,
     visit_for,
 )
-from tori.account_mail import cancel_test_ride_reminders, queue_proof
+from tori.account_mail import cancel_visit_reminders, queue_proof
 from tori.account_security import limit_account, mutation, require_recent_sign_in
 from tori.admin_audit import audit_change
 from tori.db import Database
@@ -659,6 +659,7 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
             OrderHistory.order_id.in_(owned),
             or_(
                 OrderHistory.operation.startswith("cash:"),
+                OrderHistory.operation.startswith("return:"),
                 # A handover refused because of the old bike.
                 OrderHistory.operation.startswith("cancel:"),
             ),
@@ -685,6 +686,7 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
         .values(
             bike=removed,
             condition=removed,
+            photo_findings=None,
             note=case((TradeIn.note.is_(None), None), else_=removed),
             proposed_vnd=None,
             proposed_note=None,
@@ -697,7 +699,7 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
         select(Assessment).where(Assessment.booking_id.in_(bookings))
     ):
         visit.request_data = {**visit.request_data, "contact": None}
-    cancel_test_ride_reminders(db, bookings)
+    cancel_visit_reminders(db, bookings)
     # On repair work the reason is a fixed code that says whether it can be paid.
     db.execute(
         update(Booking)
@@ -816,6 +818,8 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
 
     # The row stays: orders, reviews, points and votes refer to it.
     user.email = f"deleted-{user.id}@deleted.invalid"
+    user.name = None
+    user.phone = None
     user.password_hash = None
     user.email_verified_at = None
     user.active = False

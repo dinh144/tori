@@ -22,7 +22,7 @@ from sqlalchemy import (
     literal_column,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
@@ -84,6 +84,8 @@ class User(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     email: Mapped[str] = mapped_column(Text)
+    name: Mapped[str | None] = mapped_column(Text)
+    phone: Mapped[str | None] = mapped_column(Text)
     password_hash: Mapped[str | None] = mapped_column(Text)
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     role: Mapped[str] = mapped_column(Text, server_default="customer")
@@ -94,6 +96,32 @@ class User(Base):
     )
     # The customer agreed to suggestions from their own orders and bikes.
     personal_home: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+class TwoStepFactor(Base):
+    """A pending enrollment has no accepted time step."""
+
+    __tablename__ = "two_step_factors"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    encrypted_secret: Mapped[bytes] = mapped_column(LargeBinary)
+    last_accepted_step: Mapped[int | None] = mapped_column(BigInteger)
+    recovery_hashes: Mapped[list[str]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
+
+
+class TwoStepChallenge(Base):
+    __tablename__ = "two_step_challenges"
+
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("two_step_factors.user_id", ondelete="CASCADE"), index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    password_proved: Mapped[bool]
 
 
 class AssistantPreference(Base):
@@ -1503,6 +1531,7 @@ class BankTransfer(Base):
     )
     # "webhook:" or "api:" and the id that SePay uses there.
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    other_report_id: Mapped[str | None] = mapped_column(Text, unique=True)
     reference: Mapped[str] = mapped_column(Text, index=True)
     amount_minor: Mapped[int] = mapped_column(BigInteger)
     transferred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -1557,6 +1586,9 @@ class Refund(Base):
     includes_delivery_fee: Mapped[bool] = mapped_column(server_default=text("false"))
     status: Mapped[str] = mapped_column(Text, server_default="due")
     review_reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     next_attempt_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
@@ -1582,6 +1614,7 @@ class RefundAttempt(Base):
     refund_id: Mapped[UUID] = mapped_column(ForeignKey("refunds.id"))
     generation: Mapped[int]
     first_sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    succeeded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     provider_refund_id: Mapped[str | None] = mapped_column(Text, unique=True)
     status: Mapped[str] = mapped_column(Text)
 
@@ -1657,7 +1690,7 @@ class ReturnPhoto(Base):
         ForeignKey("return_claims.id"), index=True
     )
     trade_in_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("trade_ins.id"), index=True
+        ForeignKey("trade_ins.id", ondelete="CASCADE"), index=True
     )
     warranty_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("warranty_requests.id"), index=True
@@ -1705,6 +1738,8 @@ class TradeIn(Base):
     request_key: Mapped[str] = mapped_column(Text)
     bike: Mapped[str] = mapped_column(Text)
     condition: Mapped[str] = mapped_column(Text)
+    # Null without consent. An empty list means there are no findings to show.
+    photo_findings: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     status: Mapped[str] = mapped_column(Text)
     credit_vnd: Mapped[int | None] = mapped_column(BigInteger)
     note: Mapped[str | None] = mapped_column(Text)
@@ -2647,3 +2682,21 @@ class Notice(Base):
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PushSubscription(Base):
+    """A Web Push endpoint a customer opted into; cleaned up on sign-out and deletion."""
+
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(Uuid, index=True)
+    session_id: Mapped[UUID] = mapped_column(
+        ForeignKey("sessions.id", ondelete="CASCADE"), index=True
+    )
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    p256dh: Mapped[str] = mapped_column(Text)
+    auth: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

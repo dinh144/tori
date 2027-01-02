@@ -218,12 +218,13 @@ class Activity:
         if email in self.clients:
             return self.clients[email]
         password = secrets.token_urlsafe(24)
+        password_hash = passwords.hash(password)
         with Session(self.engine) as db, db.begin():
             db.execute(
                 insert(User)
                 .values(
                     email=email,
-                    password_hash=passwords.hash(password),
+                    password_hash=password_hash,
                     created_at=self.joined.get(email, self.opened),
                     email_verified_at=self.joined.get(email, self.opened),
                     role=role,
@@ -231,7 +232,7 @@ class Activity:
                 )
                 .on_conflict_do_update(
                     index_elements=[func.lower(User.email)],
-                    set_={"password_hash": passwords.hash(password)},
+                    set_={"password_hash": password_hash},
                 )
             )
         # Its own address, so the order and login limits count each demo person apart.
@@ -615,11 +616,14 @@ class Activity:
                 claim.cutoff_at += at.done - real
                 claim.requested_at = at.done + asked_after
             for refund in db.scalars(select(Refund).where(Refund.order_id == order_id)):
+                refund.created_at = at.done + asked_after
                 refund.next_attempt_at = at.done + settled_after
                 for attempt in db.scalars(
                     select(RefundAttempt).where(RefundAttempt.refund_id == refund.id)
                 ):
                     attempt.first_sent_at = at.done + settled_after
+                    if attempt.succeeded_at is not None:
+                        attempt.succeeded_at = attempt.first_sent_at
         return True
 
     def backdate_open(

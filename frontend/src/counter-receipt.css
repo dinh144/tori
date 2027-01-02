@@ -1,0 +1,79 @@
+.counter-receipt,
+.counter-receipt-state {
+  display: grid;
+  margin-inline: auto;
+  width: 100%;
+  max-width: 26rem;
+  min-width: 0;
+  gap: var(--space-12);
+  overflow-wrap: anywhere;
+}
+.counter-receipt .page-header,
+.counter-receipt-state .page-header { margin: 0; }
+.desk-body :is(.counter-receipt, .counter-receipt-state) .page-header h1 { margin: 0; }
+.counter-receipt-state > p { margin: 0; }
+.counter-receipt-content {
+  padding: var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.counter-receipt-content > p { margin-block: 0 var(--space-12); }
+.counter-receipt-content > p:last-child { margin-bottom: 0; color: var(--muted); }
+.counter-receipt-content ul { padding: 0; list-style: none; border-block: 1px solid var(--line); }
+.counter-receipt-content li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .75rem; padding-block: .6rem; font-variant-numeric: tabular-nums; }
+.counter-receipt-content :is(li > strong, li > small) { grid-column: 1 / -1; }
+.counter-receipt-content li + li { border-block-start: 1px solid var(--line); }
+.counter-receipt-content dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; font-variant-numeric: tabular-nums; }
+.counter-receipt-content dd { margin: 0; text-align: end; }
+.counter-receipt-print button { max-width: 100%; height: auto; min-height: 44px; white-space: normal; }
+.counter-receipt-nav { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); }
+.counter-receipt-nav a { display: inline-flex; align-items: center; min-height: 2rem; }
+
+.counter-receipt:has(ul:empty) .counter-receipt-print { display: none; }
+
+@media screen { .counter-receipt-layout { container-type: inline-size; } }
+
+@container (width >= 48rem) {
+  .counter-receipt:not(.counter-receipt-app) {
+    max-width: none;
+    grid-template: ". title print" auto ". paper links" auto / minmax(0, 1fr) minmax(0, 26rem) minmax(0, 1fr);
+    gap: var(--space-16) var(--space-24);
+    align-items: start;
+  }
+  .counter-receipt:not(.counter-receipt-app) .counter-receipt-title { grid-area: title; }
+  .counter-receipt:not(.counter-receipt-app) .counter-receipt-content { grid-area: paper; }
+  .counter-receipt:not(.counter-receipt-app) .counter-receipt-print { grid-area: print; }
+  .counter-receipt:not(.counter-receipt-app) .counter-receipt-nav { grid-area: links; flex-direction: column; align-items: start; }
+}
+
+/* A named page keeps the browser header and footer off the receipt. */
+@page receipt { margin: 0; }
+
+@media print {
+  body:has(.counter-receipt) :is(.skip-link, .admin-sidebar, .desk-bar, .desk-account-menu, .site-footer, .counter-screen, .astryx-toast) { display: none; }
+  body:has(.counter-receipt) .admin-shell { display: block; min-height: 0; background: none; }
+  body:has(.counter-receipt) .admin-main { display: block; max-width: none; margin: 0; padding: 0; }
+  /* A receipt that is loading, refused or empty leaves no sheet. */
+  body .admin-shell:is(:has(.counter-receipt-state), :has(.counter-receipt ul:empty)) { display: none; }
+  /* Paper is white in the dark theme too. */
+  :root[data-theme]:has(.counter-receipt), html:has(.counter-receipt) :is(body, .admin-shell, .admin-main) { color-scheme: light; background: #fff; }
+  .counter-receipt, .counter-receipt * { color: #000; background: none; border-color: #000; }
+  .counter-receipt,
+  .counter-receipt:not(.counter-receipt-app) { display: block; page: receipt; box-sizing: border-box; max-width: 80mm; margin: 0; padding: 4mm; background: #fff; }
+  .counter-receipt-content { padding: 0; border: 0; }
+  .counter-receipt .page-header h1 { font-size: 1.375rem; margin-block-end: .5rem; break-after: avoid; }
+  .counter-receipt-content > p { margin-block: .5rem; }
+  .counter-receipt-content > p:last-child { color: #000; }
+  .counter-receipt-content p:has(> .wrap-anywhere) { display: flex; flex-wrap: wrap; gap: 0 .5rem; }
+  .counter-receipt-content p:has(> .wrap-anywhere) br { display: none; }
+  .counter-receipt-content p > .wrap-anywhere { font-weight: 700; }
+  .counter-receipt-content ul { margin-block: .75rem; }
+  .counter-receipt-content :is(li, dl) { grid-template-columns: minmax(0, 1fr) minmax(0, max-content); break-inside: avoid; }
+  .counter-receipt-content li > span:last-child { text-align: end; }
+
+  /* Repair charges have no SKU or options in the receipt response. */
+  .counter-receipt-content li > small:empty { display: none; }
+  .counter-receipt-content li:has(> small:empty) > strong { grid-column: 1; }
+  .counter-receipt-content li:has(> small:empty) > span:first-of-type { display: none; }
+}

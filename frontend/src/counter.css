@@ -1,36 +1,100 @@
 .counter .staff-actions label { margin: 0; }
-.counter-desk { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); align-items: start; gap: 1rem; }
+.counter { display: grid; gap: var(--space-16); min-width: 0; overflow-wrap: anywhere; }
+.counter-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); }
+.counter-heading .page-header { flex: 0 0 100%; margin: 0; }
+.counter:is(.admin-main .counter) .counter-heading h1 { margin: 0; font-size: clamp(1.75rem, 3vw, 2.25rem); }
+.counter-context { display: flex; flex: 1 1 10rem; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-16); min-width: 0; }
+.counter-context > p { margin: 0; color: var(--muted); font-size: .875rem; }
+.counter-context label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.counter-context select { max-width: 100%; }
+.counter-shift-toggle[aria-expanded="true"] svg { rotate: 180deg; }
+.counter-till:not([hidden]) { display: grid; gap: var(--space-16); }
+.counter-desk { display: grid; align-items: start; gap: var(--space-16); }
 .counter-desk > * { min-width: 0; }
-.counter-lines { display: grid; gap: .75rem; padding: 0; list-style: none; }
-.counter-lines li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding-block-end: .75rem; border-block-end: 1px solid var(--line); }
-.counter-lines li > div { flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; }
+.counter-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .5rem; }
+.counter-field > button, .counter-field input { min-height: 2.75rem; }
+.counter-field > label { margin-block-end: 0; }
+.counter-field > [role="alert"] { grid-column: 1 / -1; }
+.counter-search, .counter-basket { padding: var(--space-16); border: 1px solid var(--line); }
+.counter-search .counter-field { margin: 0; }
+.counter-scan-label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-4) var(--space-12); grid-column: 1 / -1; }
+.counter-scan-label label { width: auto; margin: 0; font-size: 1rem; font-weight: 600; }
+.counter-scan-label kbd { color: var(--muted); font: inherit; font-size: .75rem; white-space: nowrap; }
+.counter-search .counter-field > input[type="search"], .counter .counter-search button, .counter .counter-shift-toggle { min-height: 3rem; }
+.counter-search-status { margin: var(--space-8) 0 0; color: var(--muted); }
+.counter-search-status:empty { margin: 0; }
+.counter-basket h2 { font-size: 1.375rem; }
+.counter-basket .nothing { align-items: start; padding: var(--space-12); text-align: start; background: var(--surface); }
+.counter-lost { display: grid; justify-items: start; gap: var(--space-12); padding: var(--space-16); border: 1px solid var(--destructive); }
+.counter-lost h2 { margin: 0; font-size: 1.25rem; }
+.counter-lost p { margin: var(--space-4) 0 0; }
+.counter-lost button, .counter-open button, .counter-review button { min-height: 3rem; }
+.counter-open { display: grid; gap: var(--space-12); max-width: 28rem; margin: 0; }
+
+/* The ticket: what is sold scrolls, the money stays. */
+.counter-basket { display: flex; flex-direction: column; gap: var(--space-12); }
+.counter-basket > * { margin-block: 0; }
+.counter-basket-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-12); min-height: 2.75rem; }
+.counter-basket-head h2 { margin: 0; }
+.counter-ticket { min-height: 0; }
+.counter-ticket > * { margin-block: 0; }
+.counter-ticket > details { border-block-end: 1px solid var(--line); }
+.counter-ticket > details[open] { padding-block-end: var(--space-12); }
+.counter-lines { display: grid; margin: 0; padding: 0; list-style: none; }
 .counter-lines small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
 .admin-panel .counter-lines label { margin: 0; }
-.counter-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .5rem; font-variant-numeric: tabular-nums; }
-.counter-total strong { font-size: 1.5rem; }
-.counter-desk summary { min-height: 2.75rem; align-content: center; cursor: pointer; }
-.counter-shifts { display: grid; gap: 1rem; padding: 0; list-style: none; overflow-wrap: anywhere; }
-.counter-shifts li + li { padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
+.counter-search .counter-lines { margin-block-start: var(--space-8); }
+.counter-lines li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); padding-block: var(--space-12); border-block-end: 1px solid var(--line); overflow-wrap: anywhere; }
+.counter-lines li > div { flex: 1 1 11rem; min-width: 0; }
+.counter-ticket .counter-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4) var(--space-12); }
+.counter-ticket .counter-lines li > :not(strong, .counter-sum) { grid-column: 1 / -1; }
+.counter-sum { font-weight: 600; font-variant-numeric: tabular-nums; }
+.counter-quantity { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); font-variant-numeric: tabular-nums; }
+.counter-quantity > button { margin-inline-start: auto; }
+.counter-tender { display: grid; gap: var(--space-8); margin: 0; }
+.counter-tender .counter-field { margin: 0; }
+.counter-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-4) var(--space-8); margin: 0; font-variant-numeric: tabular-nums; }
+.counter-total strong { font-size: 1.5rem; line-height: 1.2; }
+.counter-short { margin: 0; color: var(--destructive); font-weight: 600; font-variant-numeric: tabular-nums; }
+.counter-review { display: grid; }
+.counter-review button { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (min-width: 60rem) {
+  .counter-desk { grid-template-columns: minmax(0, 1fr) minmax(21rem, 27.5rem); gap: var(--space-24); }
+}
+@media (min-width: 60rem) and (min-height: 40rem) {
+  .counter-basket { position: sticky; top: var(--space-16); max-height: calc(100dvh - 2 * var(--space-16)); }
+  /* Leave room for the staff header, counter heading and store controls on first paint. */
+  .desk-body .counter-basket { max-height: calc(100dvh - 15rem); }
+  .counter-ticket { overflow-y: auto; }
+}
+@media (min-width: 75rem) {
+  .counter-search, .counter-basket { padding: var(--space-24); }
+  .counter-till:has(.counter-open) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+}
+/* On a phone the last step stays in reach under a long ticket. */
+@media (max-width: 59.999rem) and (min-height: 30rem) {
+  .counter-review { position: sticky; z-index: 1; bottom: env(safe-area-inset-bottom, 0px); margin-inline: calc(-1 * var(--space-16)); padding: var(--space-8) var(--space-16); background: var(--panel); border-block-start: 1px solid var(--line); }
+  .counter-basket:has(.counter-review) { padding-block-end: 0; }
+  /* Too little cash: the locked button must not cover the line that says so. */
+  .counter-basket:has(.counter-short) .counter-review { position: static; }
+  .counter-desk :is(input, select, button, summary) { scroll-margin-block-end: 5rem; }
+  /* The line about the change or the shortfall comes into sight with the field. */
+  .counter-desk .counter-tender input { scroll-margin-block-end: 10rem; }
+}
+
+.counter-amounts { display: grid; margin: 0; font-variant-numeric: tabular-nums; }
+.counter-amounts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-16); padding-block: var(--space-8); border-block-end: 1px solid var(--line); }
+.counter-amounts dd { margin: 0; margin-inline-start: auto; text-align: end; }
+.counter-amounts [data-main="true"] { align-items: baseline; font-weight: 700; }
+.counter-amounts [data-main="true"] dd { font-size: 1.5rem; line-height: 1.2; }
+.counter-handover { margin: 0; color: var(--muted); }
+.counter-history h2 { margin: 0; }
+.counter-history h2 > button { width: 100%; justify-content: space-between; }
+.counter-shifts { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.counter-shifts li { border-block-start: 1px solid var(--line); }
+.counter-shifts summary { font-variant-numeric: tabular-nums; }
+.counter-shifts summary > span + span { margin-inline-start: auto; }
+.counter-shifts details[open] { padding-block-end: var(--space-16); }
 .counter-shifts dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .75rem; margin: 0; font-variant-numeric: tabular-nums; }
 .counter-shifts dt { color: var(--muted); font-size: var(--small); }
 .counter-shifts dd { margin: 0; font-weight: 700; }
-
-.counter-receipt { max-width: 26rem; }
-.counter-receipt h1 { margin-block-start: 0; font-size: 1.5rem; }
-.counter-receipt ul { padding: 0; list-style: none; border-block: 1px solid var(--line); }
-.counter-receipt li { display: grid; grid-template-columns: 1fr auto; gap: .1rem .75rem; padding-block: .6rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.counter-receipt :is(li > strong, li > small) { grid-column: 1 / -1; }
-.counter-receipt dl { display: grid; grid-template-columns: 1fr auto; gap: .35rem .75rem; font-variant-numeric: tabular-nums; }
-.counter-receipt dd { margin: 0; text-align: end; }
-
-/* Without a page margin the browser prints no address and date of its own; the slip keeps the space. */
-@page receipt { margin: 0; }
-
-@media print {
-  body:has(.counter-receipt) :is(.admin-sidebar, .admin-account, .site-footer, .counter-screen, .astryx-toast) { display: none; }
-  body:has(.counter-receipt) .admin-shell { display: block; min-height: 0; background: none; }
-  body:has(.counter-receipt) .admin-main { padding: 0; }
-  .counter-receipt, .counter-receipt * { color: #000; background: none; border-color: #000; }
-  .counter-receipt { page: receipt; max-width: 80mm; padding: 4mm; }
-  .counter-receipt li { break-inside: avoid; }
-}

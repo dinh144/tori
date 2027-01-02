@@ -1,0 +1,19 @@
+.failed-mail-list { padding: 0; margin-block: 1rem; }
+.failed-mail-row {
+  display: grid;
+  align-items: center;
+  gap: .5rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.failed-mail-row + .failed-mail-row { margin-top: .5rem; }
+.failed-mail-row h2 { font-size: 1rem; }
+.failed-mail-row :is(h2, p) { margin: 0; }
+.failed-mail-feedback { grid-column: 1 / -1; }
+@media (min-width: 64rem) {
+  .failed-mail-row { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); padding-inline: 1rem; }
+  .failed-mail-row > :nth-child(4) { justify-self: end; }
+}

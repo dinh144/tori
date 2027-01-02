@@ -1,9 +1,14 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { flushSync } from "react-dom";
 import type { Locale } from "./api";
+import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
+import { RecordCell, RecordList, TableBody, TableHead, TableHeader, TableRow } from "./components/ui/table";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { Loading, Nothing, Rows, WaitButton } from "./states";
+import { useLeaveQuestion } from "./confirm-button";
+import { ErrorState, Loading, Nothing, PageHeader, Rows, WaitButton } from "./states";
+import "./admin-discounts.css";
 
 type DiscountKind = "percent" | "fixed";
 
@@ -129,109 +134,119 @@ function validateAndBuildPayload(
   };
 }
 
-function CodeRow({
-  row,
-  locale,
-  busy,
-  locked,
-  notice,
-  onSave,
-  onToggle,
-}: {
-  row: CodeView;
+function codeState(row: CodeView, vi: boolean): { tone: "success" | "secondary"; text: string } {
+  const now = Date.now();
+  if (!row.active) return { tone: "secondary", text: vi ? "Đã tắt" : "Inactive" };
+  if (Date.parse(row.starts_at) > now) return { tone: "secondary", text: vi ? "Chưa bắt đầu" : "Scheduled" };
+  if (row.ends_at && Date.parse(row.ends_at) <= now) return { tone: "secondary", text: vi ? "Đã hết hạn" : "Expired" };
+  return { tone: "success", text: vi ? "Đang hoạt động" : "Active" };
+}
+
+const stacking = (stackable: boolean, vi: boolean) =>
+  stackable ? (vi ? "Cho cộng dồn" : "Stackable") : (vi ? "Không cộng dồn" : "Non-stackable");
+
+function NoticeLine({ notice }: { notice: Notice }) {
+  return <p role={notice.tone} className="notice" data-tone={notice.tone === "status" ? "success" : undefined}>{notice.text}</p>;
+}
+
+/** Creates a code, or edits `row`. */
+function CodeForm({ row, locale, busy, locked, onSave }: {
+  row?: CodeView;
   locale: Locale;
   busy: boolean;
   locked: boolean;
-  notice?: Notice;
-  onSave: (code: string, payload: CodeUpdate) => Promise<void>;
-  onToggle: (row: CodeView) => Promise<void>;
+  onSave: (code: string, payload: CodeUpdate) => void;
 }) {
   const vi = locale === "vi";
-  const initialValue = row.kind === "percent" ? bpsToPercent(row.value) : String(row.value);
-  const [kind, setKind] = useState<DiscountKind>(row.kind);
+  const id = useId();
+  const initialValue = !row ? "" : row.kind === "percent" ? bpsToPercent(row.value) : String(row.value);
+  const [kind, setKind] = useState<DiscountKind>(row?.kind ?? "percent");
   const [value, setValue] = useState(initialValue);
+  const [starts, setStarts] = useState(() => toLocalInput(row ? row.starts_at : new Date().toISOString()));
+  const [ends, setEnds] = useState(() => toLocalInput(row?.ends_at ?? null));
   const [clientError, setClientError] = useState("");
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (locked) return;
     setClientError("");
-    const result = validateAndBuildPayload(new FormData(event.currentTarget), kind, row.revision, vi, row);
+    const form = new FormData(event.currentTarget);
+    const code = row?.code ?? String(form.get("code") ?? "").normalize("NFKC").trim().toUpperCase();
+    if (!row && !CODE_PATTERN.test(code)) {
+      setClientError(vi
+        ? "Mã chỉ gồm chữ không dấu, số, dấu gạch ngang (-) hoặc gạch dưới (_), tối đa 40 ký tự."
+        : "Code must be 1–40 characters using A–Z, 0–9, hyphen (-), or underscore (_).");
+      return;
+    }
+    const result = validateAndBuildPayload(form, kind, row?.revision ?? 0, vi, row);
     if (result.error || !result.payload) {
       setClientError(result.error ?? "");
       return;
     }
-    void onSave(row.code, result.payload);
+    onSave(code, result.payload);
   }
 
   return (
-    <section className="admin-panel">
-      <div className="staff-actions">
-        <h2>{row.code}</h2>
-        <span>
-          {formatValue(row.kind, row.value, locale)} ·{" "}
-          {row.active ? (vi ? "Đang hoạt động" : "Active") : (vi ? "Đã tắt" : "Inactive")} ·{" "}
-          {row.stackable ? (vi ? "Cho cộng dồn" : "Stackable") : (vi ? "Không cộng dồn" : "Non-stackable")}
-        </span>
-        <WaitButton type="button" busy={busy} disabled={locked} onClick={() => void onToggle(row)}>
-          {row.active ? (vi ? "Tắt mã" : "Disable") : (vi ? "Bật lại" : "Enable")}
-        </WaitButton>
-      </div>
-      <p>
-        {vi ? "Hiệu lực" : "Valid"}: {formatTime(row.starts_at, locale)} → {formatTime(row.ends_at, locale)}
-      </p>
-      <form className="staff-actions" onSubmit={handleSubmit}>
-        <label>
-          {vi ? "Loại giảm" : "Type"}
-          <select
-            name="kind"
-            value={kind}
-            onChange={(e) => {
-              const nextKind = e.target.value as DiscountKind;
-              setKind(nextKind);
-              setValue(nextKind === row.kind ? initialValue : "");
-            }}
-          >
-            <option value="percent">{vi ? "Phần trăm (%)" : "Percentage (%)"}</option>
-            <option value="fixed">{vi ? "Số tiền cố định (VND)" : "Fixed amount (VND)"}</option>
-          </select>
-        </label>
-        <label>
-          {kind === "percent" ? (vi ? "Giá trị (%)" : "Value (%)") : (vi ? "Giá trị (VND)" : "Value (VND)")}
-          <input
-            name="value"
-            type="number"
-            required
-            step={kind === "percent" ? "0.01" : "1"}
-            min={kind === "percent" ? "0.01" : "1"}
-            max={kind === "percent" ? "100" : undefined}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-          />
-        </label>
+    <form className="discount-form" onSubmit={handleSubmit}>
+      {!row && <label>
+        {vi ? "Mã giảm giá" : "Code"}
+        <input name="code" required maxLength={40} placeholder="TORI10" autoCapitalize="characters" />
+      </label>}
+      <label>
+        {vi ? "Loại giảm" : "Type"}
+        <select
+          name="kind"
+          value={kind}
+          onChange={(e) => {
+            const nextKind = e.target.value as DiscountKind;
+            setKind(nextKind);
+            setValue(nextKind === row?.kind ? initialValue : "");
+          }}
+        >
+          <option value="percent">{vi ? "Phần trăm (%)" : "Percentage (%)"}</option>
+          <option value="fixed">{vi ? "Số tiền cố định (VND)" : "Fixed amount (VND)"}</option>
+        </select>
+      </label>
+      <label>
+        {kind === "percent" ? (vi ? "Giá trị (%)" : "Value (%)") : (vi ? "Giá trị (VND)" : "Value (VND)")}
+        <input
+          name="value"
+          type="number"
+          required
+          step={kind === "percent" ? "0.01" : "1"}
+          min={kind === "percent" ? "0.01" : "1"}
+          max={kind === "percent" ? "100" : undefined}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+      </label>
+      <div>
         <label>
           {vi ? "Ngày bắt đầu" : "Starts at"}
-          <input name="starts_at" type="datetime-local" required defaultValue={toLocalInput(row.starts_at)} />
+          <input name="starts_at" type="datetime-local" required aria-describedby={`${id}-starts`} value={starts} onChange={(e) => setStarts(e.target.value)} />
         </label>
+        <small id={`${id}-starts`}>{starts && formatTime(fromLocalInput(starts), locale)} {vi ? "(giờ Việt Nam)" : "(Vietnam time)"}</small>
+      </div>
+      <div>
         <label>
           {vi ? "Ngày kết thúc" : "Ends at"}
-          <input name="ends_at" type="datetime-local" defaultValue={toLocalInput(row.ends_at)} />
+          <input name="ends_at" type="datetime-local" aria-describedby={`${id}-ends`} value={ends} onChange={(e) => setEnds(e.target.value)} />
         </label>
-        <label>
-          <input name="stackable" type="checkbox" defaultChecked={row.stackable} />
-          {vi ? "Cho cộng dồn" : "Stackable"}
-        </label>
-        <label>
-          <input name="active" type="checkbox" defaultChecked={row.active} />
-          {vi ? "Đang bật" : "Active"}
-        </label>
-        <WaitButton type="submit" busy={busy} disabled={locked}>
-          {vi ? "Lưu thay đổi" : "Save changes"}
-        </WaitButton>
-      </form>
+        <small id={`${id}-ends`}>{formatTime(fromLocalInput(ends), locale)}</small>
+      </div>
+      <label className="discount-check">
+        <input name="stackable" type="checkbox" defaultChecked={row?.stackable} />
+        {vi ? "Cho cộng dồn" : "Stackable"}
+      </label>
+      <label className="discount-check">
+        <input name="active" type="checkbox" defaultChecked={row?.active ?? true} />
+        {vi ? "Đang bật" : "Active"}
+      </label>
       {clientError && <p role="alert">{clientError}</p>}
-      {notice && <p role={notice.tone} className="notice" data-tone={notice.tone === "status" ? "success" : undefined}>{notice.text}</p>}
-    </section>
+      <WaitButton type="submit" busy={busy} disabled={locked}>
+        {row ? (vi ? "Lưu thay đổi" : "Save changes") : (vi ? "Tạo mã" : "Create code")}
+      </WaitButton>
+    </form>
   );
 }
 
@@ -243,11 +258,44 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [policyNotice, setPolicyNotice] = useState<Notice | null>(null);
   const [createNotice, setCreateNotice] = useState<Notice | null>(null);
-  const [rowNotices, setRowNotices] = useState<Record<string, Notice>>({});
+  const [rowNotice, setRowNotice] = useState<(Notice & { code: string }) | null>(null);
 
-  const [createKind, setCreateKind] = useState<DiscountKind>("percent");
-  const [createKey, setCreateKey] = useState(0);
+  const [capOpen, setCapOpen] = useState(false);
+  // "new" cannot be a code: codes are upper case.
+  const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const title = useRef<HTMLHeadingElement>(null);
+
+  const editing = codes.data?.find((row) => row.code === selected);
+  // A save gives the code a new revision, and with it a new form.
+  const form = `${selected}:${editing?.revision}`;
+  const typedIn = useRef("");
+  const { leave, question } = useLeaveQuestion(locale);
+
+  function open(code: string) {
+    leave(code !== selected && typedIn.current === form, () => {
+      if (code !== selected) typedIn.current = "";
+      flushSync(() => {
+        setSelected(code);
+        setCreateNotice(null);
+        setRowNotice(null);
+      });
+      title.current?.focus();
+    });
+  }
+
+  function close() {
+    const from = selected;
+    flushSync(() => setSelected(null));
+    document.getElementById(from === "new" ? "discount-create" : `discount-edit-${from}`)?.focus();
+  }
+
+  function showCap(next: boolean) {
+    flushSync(() => setCapOpen(next));
+    document.getElementById(next ? "discount-cap" : "discount-cap-edit")?.focus();
+  }
+
+  const tried = (text: string) => vi ? ` Bạn đã nhập: ${text}.` : ` You entered: ${text}.`;
 
   async function reloadPolicy(): Promise<boolean> {
     try {
@@ -289,15 +337,16 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
       });
       policy.setData(updated);
       setPolicyNotice({ tone: "status", text: vi ? "Đã lưu trần giảm giá." : "Saved discount cap." });
+      showCap(false);
     } catch (e) {
       if (e instanceof RequestError && e.status === 409) {
         const reloaded = await reloadPolicy();
         setPolicyNotice({
           tone: "alert",
           text: reloaded
-            ? vi
-              ? "Trần giảm giá đã thay đổi bởi phiên khác. Đã tải lại bản mới nhất, vui lòng kiểm tra trước khi lưu."
-              : "Discount cap changed elsewhere. Reloaded latest data; please review before saving."
+            ? (vi
+              ? "Trần giảm giá đã thay đổi. Kiểm tra mức mới trước khi lưu."
+              : "Discount cap changed. Check the new cap before saving.") + tried(formatValue("percent", capBps, locale))
             : vi
               ? "Trần giảm giá đã thay đổi bởi phiên khác nhưng không tải lại được bản mới nhất. Vui lòng tải lại trang (F5)."
               : "Discount cap changed elsewhere, but the latest data could not be reloaded. Please refresh the page (F5).",
@@ -313,39 +362,21 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
     }
   }
 
-  async function createCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function createCode(normalizedCode: string, payload: CodeUpdate) {
     if (busyKey !== null) return;
     setCreateNotice(null);
-    const form = new FormData(event.currentTarget);
-    const normalizedCode = String(form.get("code") ?? "").normalize("NFKC").trim().toUpperCase();
-    if (!CODE_PATTERN.test(normalizedCode)) {
-      setCreateNotice({
-        tone: "alert",
-        text: vi
-          ? "Mã chỉ gồm chữ không dấu, số, dấu gạch ngang (-) hoặc gạch dưới (_), tối đa 40 ký tự."
-          : "Code must be 1–40 characters using A–Z, 0–9, hyphen (-), or underscore (_).",
-      });
-      return;
-    }
-
-    const result = validateAndBuildPayload(form, createKind, 0, vi);
-    if (result.error || !result.payload) {
-      setCreateNotice({ tone: "alert", text: result.error ?? "" });
-      return;
-    }
-
     setBusyKey("create");
     try {
       await request<CodeView>(`/admin/discount-codes/${encodeURIComponent(normalizedCode)}`, {
         method: "PUT",
-        body: JSON.stringify(result.payload),
+        body: JSON.stringify(payload),
       });
-      setCreateNotice({
+      setRowNotice({
+        code: normalizedCode,
         tone: "status",
         text: vi ? `Đã tạo mã ${normalizedCode}.` : `Created code ${normalizedCode}.`,
       });
-      setCreateKey((k) => k + 1);
+      close();
       await reloadCodes();
     } catch (e) {
       if (e instanceof RequestError && e.status === 409) {
@@ -379,11 +410,7 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
   async function updateCode(code: string, payload: CodeUpdate) {
     if (busyKey !== null) return;
     setBusyKey(code);
-    setRowNotices((prev) => {
-      const next = { ...prev };
-      delete next[code];
-      return next;
-    });
+    setRowNotice(null);
     try {
       const updated = await request<CodeView>(`/admin/discount-codes/${encodeURIComponent(code)}`, {
         method: "PUT",
@@ -392,42 +419,34 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
       if (codes.data) {
         codes.setData(codes.data.map((item) => (item.code === code ? updated : item)));
       }
-      setRowNotices((prev) => ({
-        ...prev,
-        [code]: { tone: "status", text: vi ? "Đã lưu thay đổi." : "Saved changes." },
-      }));
+      setRowNotice({ code, tone: "status", text: vi ? "Đã lưu thay đổi." : "Saved changes." });
     } catch (e) {
       if (e instanceof RequestError && e.status === 409) {
         const reloaded = await reloadCodes();
-        setRowNotices((prev) => ({
-          ...prev,
-          [code]: {
-            tone: "alert",
-            text: reloaded
-              ? vi
-                ? "Mã này đã bị thay đổi bởi phiên khác. Đã tải lại bản mới nhất, vui lòng kiểm tra trước khi lưu."
-                : "This code changed elsewhere. Reloaded latest data; please review before saving."
-              : vi
-                ? "Mã này đã bị thay đổi bởi phiên khác nhưng không tải lại được bản mới nhất. Vui lòng tải lại trang (F5)."
-                : "This code changed elsewhere, but the latest data could not be reloaded. Please refresh the page (F5).",
-          },
-        }));
+        const entered = `${formatValue(payload.kind, payload.value, locale)} · ${formatTime(payload.starts_at, locale)} → ${formatTime(payload.ends_at, locale)}`;
+        setRowNotice({
+          code,
+          tone: "alert",
+          text: reloaded
+            ? (vi
+              ? "Mã này đã bị thay đổi bởi phiên khác. Đã tải lại bản mới nhất, vui lòng kiểm tra trước khi lưu."
+              : "This code changed elsewhere. Reloaded latest data; please review before saving.") + (selected === code ? tried(entered) : "")
+            : vi
+              ? "Mã này đã bị thay đổi bởi phiên khác nhưng không tải lại được bản mới nhất. Vui lòng tải lại trang (F5)."
+              : "This code changed elsewhere, but the latest data could not be reloaded. Please refresh the page (F5).",
+        });
       } else if (e instanceof RequestError && e.status === 422) {
-        setRowNotices((prev) => ({
-          ...prev,
-          [code]: {
-            tone: "alert",
-            text: vi ? "Dữ liệu không hợp lệ (kiểm tra lại giá trị hoặc ngày hiệu lực)." : "Invalid data (check value or date range).",
-          },
-        }));
+        setRowNotice({
+          code,
+          tone: "alert",
+          text: vi ? "Dữ liệu không hợp lệ (kiểm tra lại giá trị hoặc ngày hiệu lực)." : "Invalid data (check value or date range).",
+        });
       } else {
-        setRowNotices((prev) => ({
-          ...prev,
-          [code]: {
-            tone: "alert",
-            text: vi ? "Không thể lưu thay đổi." : "Could not save changes.",
-          },
-        }));
+        setRowNotice({
+          code,
+          tone: "alert",
+          text: vi ? "Không thể lưu thay đổi." : "Could not save changes.",
+        });
       }
     } finally {
       setBusyKey(null);
@@ -451,136 +470,123 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
     query ? row.code.toLowerCase().includes(query) : true,
   );
 
+  const locked = busyKey !== null;
+  const columns = vi ? ["Mã", "Mức giảm", "Hiệu lực", "Trạng thái", "Thao tác"] : ["Code", "Discount", "Valid", "Status", "Actions"];
+
   return (
     <>
-      <h1>{vi ? "Mã giảm giá" : "Discount codes"}</h1>
-      <div className="staff-panels">
-        <section className="admin-panel" key={`policy:${policy.data?.revision ?? "loading"}`}>
+      <PageHeader
+        title={vi ? "Mã giảm giá" : "Discount codes"}
+        action={selected !== "new" && <Button id="discount-create" type="button" disabled={locked} onClick={() => open("new")}>{vi ? "Tạo mã" : "Create code"}</Button>}
+      />
+      <div className="discounts">
+        <section className="admin-panel discount-cap-panel">
           <h2>{vi ? "Trần giảm giá toàn cửa hàng" : "Store-wide discount cap"}</h2>
           {policy.error ? (
-            <p role="alert">{vi ? "Không thể tải trần giảm giá." : "Could not load discount cap."}</p>
+            <ErrorState
+              title={vi ? "Không thể tải trần giảm giá." : "Could not load discount cap."}
+              action={<Button type="button" variant="outline" onClick={() => void reloadPolicy()}>{vi ? "Thử lại" : "Retry"}</Button>}
+            />
           ) : !policy.data ? (
             <Loading locale={locale} rows={1} />
           ) : (
-            <form className="staff-actions" onSubmit={(e) => void savePolicy(e)}>
-              <label>
-                {vi ? "Mức trần tối đa (%)" : "Maximum cap (%)"}
-                <input
-                  name="cap_percent"
-                  type="number"
-                  required
-                  step="0.01"
-                  min="0"
-                  max="100"
-                  defaultValue={bpsToPercent(policy.data.cap_bps)}
-                />
-              </label>
-              <WaitButton type="submit" busy={busyKey === "policy"} disabled={busyKey !== null}>
-                {vi ? "Lưu trần giảm giá" : "Save cap"}
-              </WaitButton>
-            </form>
+            <>
+              <strong>{formatValue("percent", policy.data.cap_bps, locale)}</strong>
+              <p><small>{vi ? "Giới hạn tổng mức giảm của các mã." : "Limits the total discount from all codes."}</small></p>
+              {capOpen ? (
+                <form className="discount-form" key={policy.data.revision} onSubmit={(e) => void savePolicy(e)}>
+                  <label>
+                    {vi ? "Mức trần tối đa (%)" : "Maximum cap (%)"}
+                    <input
+                      id="discount-cap"
+                      name="cap_percent"
+                      type="number"
+                      required
+                      step="0.01"
+                      min="0"
+                      max="100"
+                      defaultValue={bpsToPercent(policy.data.cap_bps)}
+                    />
+                  </label>
+                  <div className="discount-actions">
+                    <WaitButton type="submit" busy={busyKey === "policy"} disabled={locked}>
+                      {vi ? "Lưu trần giảm giá" : "Save cap"}
+                    </WaitButton>
+                    <Button type="button" variant="ghost" onClick={() => { setPolicyNotice(null); showCap(false); }}>{vi ? "Hủy" : "Cancel"}</Button>
+                  </div>
+                </form>
+              ) : (
+                <Button id="discount-cap-edit" type="button" variant="outline" onClick={() => { setPolicyNotice(null); showCap(true); }}>{vi ? "Sửa mức trần" : "Edit cap"}</Button>
+              )}
+            </>
           )}
-          {policyNotice && <p role={policyNotice.tone} className="notice" data-tone={policyNotice.tone === "status" ? "success" : undefined}>{policyNotice.text}</p>}
+          {policyNotice && <NoticeLine notice={policyNotice} />}
         </section>
 
-        <section className="admin-panel" key={`create:${createKey}`}>
-          <h2>{vi ? "Tạo mã giảm giá mới" : "Create discount code"}</h2>
-          <form className="staff-actions" onSubmit={(e) => void createCode(e)}>
-            <label>
-              {vi ? "Mã giảm giá" : "Code"}
-              <input name="code" required maxLength={40} placeholder="TORI10" />
-            </label>
-            <label>
-              {vi ? "Loại giảm" : "Type"}
-              <select
-                name="kind"
-                value={createKind}
-                onChange={(e) => setCreateKind(e.target.value as DiscountKind)}
-              >
-                <option value="percent">{vi ? "Phần trăm (%)" : "Percentage (%)"}</option>
-                <option value="fixed">{vi ? "Số tiền cố định (VND)" : "Fixed amount (VND)"}</option>
-              </select>
-            </label>
-            <label>
-              {createKind === "percent" ? (vi ? "Giá trị (%)" : "Value (%)") : (vi ? "Giá trị (VND)" : "Value (VND)")}
-              <input
-                name="value"
-                type="number"
-                required
-                step={createKind === "percent" ? "0.01" : "1"}
-                min={createKind === "percent" ? "0.01" : "1"}
-                max={createKind === "percent" ? "100" : undefined}
-              />
-            </label>
-            <label>
-              {vi ? "Ngày bắt đầu" : "Starts at"}
-              <input
-                name="starts_at"
-                type="datetime-local"
-                required
-                defaultValue={toLocalInput(new Date().toISOString())}
-              />
-            </label>
-            <label>
-              {vi ? "Ngày kết thúc" : "Ends at"}
-              <input name="ends_at" type="datetime-local" />
-            </label>
-            <label>
-              <input name="stackable" type="checkbox" />
-              {vi ? "Cho cộng dồn" : "Stackable"}
-            </label>
-            <label>
-              <input name="active" type="checkbox" defaultChecked />
-              {vi ? "Đang bật" : "Active"}
-            </label>
-            <WaitButton type="submit" busy={busyKey === "create"} disabled={busyKey !== null}>
-              {vi ? "Tạo mã" : "Create code"}
-            </WaitButton>
-          </form>
-          {createNotice && <p role={createNotice.tone} className="notice" data-tone={createNotice.tone === "status" ? "success" : undefined}>{createNotice.text}</p>}
-        </section>
-
-        <section className="admin-panel">
-          <h2>{vi ? "Danh sách mã giảm giá" : "Discount code list"}</h2>
-          <div className="staff-actions">
-            <label>
-              {vi ? "Tìm theo mã" : "Search by code"}
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={vi ? "Nhập mã cần tìm…" : "Type code to filter…"}
-              />
-            </label>
-            {search && (
-              <Button type="button" onClick={() => setSearch("")}>
-                {vi ? "Xóa lọc" : "Clear"}
-              </Button>
-            )}
-          </div>
-        </section>
-
-        {codes.error ? (
-          <p role="alert">{vi ? "Không thể tải danh sách mã giảm giá." : "Could not load discount codes."}</p>
-        ) : !codes.data ? (
-          !policy.data && !policy.error ? <Rows count={4} /> : <Loading locale={locale} />
-        ) : !filteredCodes.length ? (
-          <Nothing next={vi ? "Tạo mã mới ở trên hoặc xóa từ khóa tìm kiếm." : "Create a code above, or clear the search."}>{vi ? "Không tìm thấy mã giảm giá nào." : "No discount codes found."}</Nothing>
-        ) : (
-          filteredCodes.map((row) => (
-            <CodeRow
-              key={`${row.code}:${row.revision}`}
-              row={row}
-              locale={locale}
-              busy={busyKey === row.code}
-              locked={busyKey !== null}
-              notice={rowNotices[row.code]}
-              onSave={updateCode}
-              onToggle={toggleCode}
+        <section className="admin-panel discount-list" aria-label={vi ? "Danh sách mã giảm giá" : "Discount code list"}>
+          <label className="discount-search">
+            {vi ? "Tìm theo mã" : "Search by code"}
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={vi ? "Nhập mã cần tìm…" : "Type code to filter…"}
             />
-          ))
+          </label>
+          {rowNotice && rowNotice.code !== selected && <NoticeLine notice={{ tone: rowNotice.tone, text: rowNotice.text.includes(rowNotice.code) ? rowNotice.text : `${rowNotice.code}: ${rowNotice.text}` }} />}
+          {codes.error ? (
+            <ErrorState
+              title={vi ? "Không thể tải danh sách mã giảm giá." : "Could not load discount codes."}
+              action={<Button type="button" variant="outline" onClick={() => void reloadCodes()}>{vi ? "Thử lại" : "Retry"}</Button>}
+            />
+          ) : !codes.data ? (
+            !policy.data && !policy.error ? <Rows count={4} /> : <Loading locale={locale} />
+          ) : !codes.data.length ? (
+            <Nothing>{vi ? "Chưa có mã giảm giá." : "No discount codes yet."}</Nothing>
+          ) : !filteredCodes.length ? (
+            <Nothing next={<Button type="button" variant="outline" onClick={() => setSearch("")}>{vi ? "Xóa lọc" : "Clear"}</Button>}>{vi ? "Không tìm thấy mã." : "No matching codes."}</Nothing>
+          ) : (
+            <RecordList className="discount-table" aria-label={vi ? "Mã giảm giá" : "Discount codes"}>
+              <TableHeader role="rowgroup"><TableRow role="row">{columns.map((name) => <TableHead key={name}>{name}</TableHead>)}</TableRow></TableHeader>
+              <TableBody role="rowgroup">{filteredCodes.map((row) => {
+                const state = codeState(row, vi);
+                return <TableRow role="row" key={row.code}>
+                  <TableHead role="rowheader" scope="row">{row.code}</TableHead>
+                  <RecordCell label={columns[1]}><span>{formatValue(row.kind, row.value, locale)}<small>{stacking(row.stackable, vi)}</small></span></RecordCell>
+                  <RecordCell label={columns[2]}><span>{formatTime(row.starts_at, locale)}<small>→ {formatTime(row.ends_at, locale)}</small></span></RecordCell>
+                  <RecordCell label={columns[3]}><Badge variant={state.tone}>{state.text}</Badge></RecordCell>
+                  <RecordCell label=""><div className="discount-actions">
+                    <Button id={`discount-edit-${row.code}`} type="button" variant="outline" disabled={locked} aria-label={vi ? `Sửa ${row.code}` : `Edit ${row.code}`} onClick={() => open(row.code)}>{vi ? "Sửa" : "Edit"}</Button>
+                    <WaitButton type="button" variant="ghost" busy={busyKey === row.code} disabled={locked} aria-label={row.active ? (vi ? `Tắt mã ${row.code}` : `Disable ${row.code}`) : (vi ? `Bật lại ${row.code}` : `Enable ${row.code}`)} onClick={() => void toggleCode(row)}>
+                      {row.active ? (vi ? "Tắt mã" : "Disable") : (vi ? "Bật lại" : "Enable")}
+                    </WaitButton>
+                  </div></RecordCell>
+                </TableRow>;
+              })}</TableBody>
+            </RecordList>
+          )}
+        </section>
+
+        {(selected === "new" || editing) && (
+          <section className="admin-panel discount-editor" key={selected} onInput={() => { typedIn.current = form; }}>
+            <div className="discount-editor-head">
+              <h2 ref={title} tabIndex={-1}>{editing ? (vi ? `Sửa mã ${editing.code}` : `Edit ${editing.code}`) : (vi ? "Tạo mã giảm giá mới" : "Create discount code")}</h2>
+              <Button type="button" variant="ghost" onClick={close}>{vi ? "Đóng" : "Close"}</Button>
+            </div>
+            {editing && rowNotice?.code === editing.code && <NoticeLine notice={rowNotice} />}
+            {createNotice && <NoticeLine notice={createNotice} />}
+            <CodeForm
+              key={editing?.revision}
+              row={editing}
+              locale={locale}
+              busy={busyKey === (editing?.code ?? "create")}
+              locked={locked}
+              onSave={(code, payload) => void (editing ? updateCode(code, payload).then(() => title.current?.focus()) : createCode(code, payload))}
+            />
+          </section>
         )}
       </div>
+      {question}
     </>
   );
 }

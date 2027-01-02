@@ -7,7 +7,13 @@ export async function ask(address: string, options: RequestInit) {
   const { early } = window;
   if (early?.address !== address || (options.method ?? "GET") !== "GET") return fetch(address, options);
   window.early = undefined;
-  const response = await early.answer;
+  const { signal } = options;
+  signal?.throwIfAborted();
+  const response = await (signal ? new Promise<Response | void>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    void early.answer.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  }) : early.answer);
   options.signal?.throwIfAborted();
   return response ?? fetch(address, options);
 }

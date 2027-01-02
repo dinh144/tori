@@ -23,6 +23,7 @@ const ShopTools = lazyPage<import("./chat-shop-tools").ShopToolsProps>(async () 
 export const words = {
   vi: {
     open: "Trò chuyện với Tori", title: "Trợ lý AI của Tori", close: "Đóng khung chat", fresh: "Chat mới",
+    clearing: "Đang xóa lịch sử trò chuyện…", clearFailed: "Không thể xóa lịch sử trò chuyện. Hãy thử lại trước khi gửi tin nhắn.", retryClear: "Thử xóa lại",
     hello: "Bạn cần tìm xe, chọn cỡ, hỏi giá, phí giao hay sửa xe? Mình đọc dữ liệu của cửa hàng rồi trả lời ngay.",
     kept: "Cửa hàng có thể xem lại câu mình trả lời chưa tốt để dạy mình trả lời đúng hơn. Câu đó bị xóa sau 90 ngày.",
     privacy: "AI có thể sai. Đừng nhập tên, số điện thoại, email, địa chỉ, số giấy tờ hay thông tin thanh toán.",
@@ -64,6 +65,7 @@ export const words = {
   },
   en: {
     open: "Chat with Tori", title: "Tori AI assistant", close: "Close chat", fresh: "New chat",
+    clearing: "Deleting chat history…", clearFailed: "Could not delete chat history. Try again before sending a message.", retryClear: "Retry deleting chat history",
     hello: "Looking for a bike, your size, a price, delivery or a repair? I read the shop's data and answer right away.",
     kept: "The shop may review a question I did not answer well, to teach me a better answer. That question is deleted after 90 days.",
     privacy: "AI can be wrong. Do not enter names, phone numbers, email addresses, street addresses, ID numbers, or payment details.",
@@ -136,6 +138,7 @@ export type Filters = { locale: Locale; style: string; size: string; budget_vnd:
 type With = { locale: Locale; threadId?: string; filters?: Filters; instead?: number; photo?: File; action?: (event: unknown, signal: AbortSignal, turn: number) => void };
 
 const store = "tori-talk";
+const clearPending = "tori-talk-clear-pending";
 const kept = 20;
 export const limit = 640; // Characters in one question.
 
@@ -164,6 +167,8 @@ function useChatState() {
   const [announcement, announce] = useState("");
   const [flow, setFlow] = useState<Flow>();
   const [confirming, setConfirming] = useState(false);
+  const [clearing, setClearing] = useState<"pending" | "failed" | undefined>(() => sessionStorage.getItem(clearPending) ? "failed" : undefined);
+  const deleting = useRef<AbortController | null>(null);
   const controller = useRef<AbortController | null>(null);
   const { turns } = talk;
   const busy = turns.at(-1)?.state === "asking";
@@ -186,7 +191,7 @@ function useChatState() {
   /** instead: the turn that failed and is asked again. */
   async function ask(question: string, { locale, threadId, filters, instead, photo, action }: With) {
     const message = question.trim();
-    if (!message || controller.current || confirming) return;
+    if (!message || controller.current || confirming || clearing || deleting.current) return;
     const copy = words[locale];
     const active = controller.current = new AbortController();
     const before = turns.filter((_, index) => index !== instead).slice(-kept);
@@ -267,6 +272,7 @@ function useChatState() {
   }
 
   async function confirm(at: number, id: string) {
+    if (clearing || deleting.current) return;
     setConfirming(true);
     const response = await post(`proposals/${id}/confirm`, { confirmed: true });
     if (response?.ok) invalidate();
@@ -279,18 +285,45 @@ function useChatState() {
     change(at, { rating: !response?.ok ? "failed" : helpful ? "helpful" : "unhelpful" });
   }
 
-  /** A new talk, here and in the memory of the server. */
-  function forget(everywhere = true) {
+  function clearLocal() {
     controller.current?.abort();
     controller.current = null;
     setTalk({ turns: [], recent: [] });
     setDraft("");
     announce("");
-    if (everywhere) void fetch("/api/chat/history", { method: "DELETE" }).catch(() => undefined);
+  }
+
+  /** A new talk, here and in the memory of the server. */
+  function forget(everywhere = true) {
+    if (!everywhere) {
+      deleting.current?.abort();
+      deleting.current = null;
+      clearLocal();
+      // A deletion that failed belongs to the person before.
+      sessionStorage.removeItem(clearPending);
+      setClearing(undefined);
+      return;
+    }
+    if (controller.current || confirming || deleting.current) return;
+    const active = deleting.current = new AbortController();
+    sessionStorage.setItem(clearPending, "1");
+    setClearing("pending");
+    const signal = AbortSignal.any([active.signal, AbortSignal.timeout(15_000)]);
+    void fetch("/api/chat/history", { method: "DELETE", signal }).catch(() => undefined).then((response) => {
+      if (deleting.current !== active) return;
+      deleting.current = null;
+      if (!response?.ok) {
+        setClearing("failed");
+        return;
+      }
+      clearLocal();
+      sessionStorage.removeItem(clearPending);
+      setClearing(undefined);
+    });
   }
 
   return {
-    turns, busy, confirming, status, announcement, announce, flow, viewing, open, setOpen, draft, setDraft, ask, confirm, rate, forget,
+    turns, busy, confirming, clearing, status, announcement, announce, flow, viewing, open, setOpen, draft, setDraft, ask, confirm, rate, forget,
     stop: () => controller.current?.abort(),
     dismiss: (at: number) => change(at, { proposal: undefined }),
   };
@@ -340,9 +373,10 @@ export function useQuestions(locale: Locale, slug?: string) {
 }
 
 export function NewChat({ locale }: { locale: Locale }) {
-  const { turns, forget } = useChat();
-  const label = words[locale].fresh;
-  return !!turns.length && <Button variant="ghost" className="chat-fresh" aria-label={label} title={label} onClick={() => forget()}><SquarePen aria-hidden="true" /></Button>;
+  const { turns, forget, busy, confirming, clearing } = useChat();
+  const copy = words[locale];
+  const label = clearing === "failed" ? copy.retryClear : copy.fresh;
+  return (!!turns.length || !!clearing) && <Button variant="ghost" className="chat-fresh" aria-label={label} title={label} disabled={busy || confirming || clearing === "pending"} onClick={() => forget()}><SquarePen aria-hidden="true" /></Button>;
 }
 
 const narrow = "(max-width: 720px)"; // As in chat.css: here the panel covers the page.
@@ -352,7 +386,7 @@ function watchWidth(changed: () => void) {
   return () => query.removeEventListener("change", changed);
 }
 
-/** The bird in the corner of every shop page. Its panel stays open while browsing. */
+/** The bird in the shop header. Its panel stays open while browsing. */
 export function ChatDock({ locale }: { locale: Locale }) {
   const copy = words[locale];
   const { open, setOpen } = useChat();
@@ -393,19 +427,20 @@ export function ChatDock({ locale }: { locale: Locale }) {
     <Dialog.Portal keepMounted={enabled}>
       <Dialog.Popup className="chat-panel" data-shop-peek={compact || undefined} onClick={follow} initialFocus={(type) => {
         focusOnMount.current = type !== "touch" && !input.current;
-        return type === "touch" ? true : input.current ?? false;
+        // A panel that covers the page takes the keyboard even while its field still loads.
+        return type === "touch" ? true : input.current ?? covers;
       }}>
         {/* Not a <header>: the page has its banner already. */}
         <div>
           <BirdMark />
           <Dialog.Title>{copy.title}</Dialog.Title>
           <NewChat locale={locale} />
-          <Link to="/support" aria-label={copy.staff} title={copy.staff}><Headset aria-hidden="true" /></Link>
+          <Link className="chat-staff" to="/support" aria-label={copy.staff} title={copy.staff}><Headset aria-hidden="true" />{locale === "vi" ? "Nhân viên" : "Staff"}</Link>
           <Dialog.Close aria-label={copy.close} title={copy.close}><X aria-hidden="true" /></Dialog.Close>
         </div>
         {enabled === undefined ? loading : <Suspense fallback={loading}>
           {enabled ? <ShopTools locale={locale} input={composer} compact={setCompact} />
-            : open && <DockTalk locale={locale} input={composer} />}
+            : open && <DockTalk locale={locale} input={composer} dock />}
         </Suspense>}
       </Dialog.Popup>
     </Dialog.Portal>

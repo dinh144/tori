@@ -5,11 +5,11 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Skeleton } from "./components/ui/skeleton";
 import { Switch } from "./components/ui/switch";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "./components/ui/table";
+import { RecordList, RecordCell, TableBody, TableFooter, TableHead, TableHeader, TableRow } from "./components/ui/table";
 import { lazyPage } from "./lazy-page";
 import { kinds, LoadStatus } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { Loading, Nothing } from "./states";
+import { Loading, Nothing, PageHeader } from "./states";
 import { ViewTabs } from "./view-tabs";
 import "./staff-revenue.css";
 
@@ -17,12 +17,13 @@ type Takings = { captured_sales_minor: number; settled_sale_refunds_minor: numbe
 type Totals = Takings & { orders: number; average_order_minor: number | null };
 type CurrencyReport = {
   currency: string; current: Totals; previous: Totals;
-  points: (Takings & { first_day: string; last_day: string })[];
+  points: (Takings & { orders: number; first_day: string; last_day: string })[];
   stores: (Takings & { store_id: number | null; kind: string | null; name_vi: string | null; name_en: string | null })[];
   kinds: (Takings & { kind: string })[];
 };
-type Report = {
+export type Report = {
   first_day: string; last_day: string; previous_first_day: string; previous_last_day: string;
+  best_sellers: { sku: string; name: string; units: number }[];
   step_days: number; has_demo: boolean; currencies: CurrencyReport[];
 };
 type Period = "30d" | "12w" | "6m";
@@ -31,7 +32,7 @@ type Period = "30d" | "12w" | "6m";
 const RevenueChart = lazyPage(async () => (await import("./revenue-chart")).RevenueChart);
 
 const kindNames: Record<string, string[]> = { ...kinds, service: ["Dịch vụ xưởng", "Workshop services"], delivery: ["Phí giao hàng", "Delivery fees"], unexplained: ["Chưa rõ nguồn", "Unexplained"] };
-const moneyIn = (currency: string, locale: Locale) => {
+export const moneyIn = (currency: string, locale: Locale) => {
   const format = new Intl.NumberFormat(locale, { style: "currency", currency });
   return (minor: number) => format.format(minor / (currency === "VND" ? 1 : 100));
 };
@@ -98,24 +99,26 @@ function MoneyTable({ locale, title, first, rows, total, currency, shares }: {
 }) {
   const vi = locale === "vi";
   const money = moneyIn(currency, locale);
+  const taken = vi ? "Đã thu" : "Taken";
+  const refunded = vi ? "Đã hoàn" : "Refunded";
   const id = `revenue-${currency}-${rows[0]?.key}`;
   const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
   return <section><h3 id={id}>{title}</h3>
-    <Table className="revenue-table" aria-labelledby={id}>
-      <TableHeader><TableRow><TableHead>{first}</TableHead><TableHead>{vi ? "Đã thu" : "Taken"}</TableHead><TableHead>{vi ? "Đã hoàn" : "Refunded"}</TableHead></TableRow></TableHeader>
-      <TableBody>{rows.map((row) => {
+    <RecordList className="revenue-table" aria-labelledby={id}>
+      <TableHeader role="rowgroup"><TableRow role="row"><TableHead>{first}</TableHead><TableHead>{taken}</TableHead><TableHead>{refunded}</TableHead></TableRow></TableHeader>
+      <TableBody role="rowgroup">{rows.map((row) => {
         const share = shares && total.captured_sales_minor > 0 ? row.captured_sales_minor / total.captured_sales_minor : undefined;
-        return <TableRow key={row.key}>
-          <TableHead scope="row">{row.name}{share !== undefined && <> <small>{percent.format(share)}</small><span className="revenue-share" style={{ width: `${share * 100}%` }} /></>}</TableHead>
-          <TableCell>{money(row.captured_sales_minor)}</TableCell><TableCell>{money(row.settled_sale_refunds_minor)}</TableCell>
+        return <TableRow role="row" key={row.key}>
+          <TableHead role="rowheader" scope="row">{row.name}{share !== undefined && <> <small>{percent.format(share)}</small><span className="revenue-share" style={{ width: `${share * 100}%` }} /></>}</TableHead>
+          <RecordCell label={taken}>{money(row.captured_sales_minor)}</RecordCell><RecordCell label={refunded}>{money(row.settled_sale_refunds_minor)}</RecordCell>
         </TableRow>;
       })}</TableBody>
-      <TableFooter><TableRow><TableHead scope="row">{vi ? "Tổng" : "Total"}</TableHead><TableCell>{money(total.captured_sales_minor)}</TableCell><TableCell>{money(total.settled_sale_refunds_minor)}</TableCell></TableRow></TableFooter>
-    </Table>
+      <TableFooter role="rowgroup"><TableRow role="row"><TableHead role="rowheader" scope="row">{vi ? "Tổng" : "Total"}</TableHead><RecordCell label={taken}>{money(total.captured_sales_minor)}</RecordCell><RecordCell label={refunded}>{money(total.settled_sale_refunds_minor)}</RecordCell></TableRow></TableFooter>
+    </RecordList>
   </section>;
 }
 
-function Figures({ locale, current, previous, money }: { locale: Locale; current: Totals; previous: Totals; money: (minor: number) => string }) {
+export function Figures({ locale, current, previous, money }: { locale: Locale; current: Totals; previous: Totals; money: (minor: number) => string }) {
   const vi = locale === "vi";
   const count = new Intl.NumberFormat(locale).format;
   const change = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0, signDisplay: "exceptZero" });
@@ -164,10 +167,9 @@ export function StaffRevenue({ locale }: { locale: Locale }) {
   // Kept while another period loads, so that the switch stays where it is.
   if (data && data.has_demo !== hasDemo) setHasDemo(data.has_demo);
   const full = (first: string, last: string) => dayRange(first, last, locale, { dateStyle: "medium" });
-  return <><h1>{vi ? "Doanh thu" : "Revenue"}</h1>
-    <p>{vi ? "Tiền mặt tính vào ngày trao hàng, thẻ vào ngày đặt hàng, tiền hoàn vào ngày trả lại khách." : "Cash counts on the day of handover, a card on the day of the order, a refund on the day it was paid back."}</p>
-    {hasDemo && <div className="toolbar revenue-demo"><label><Switch checked={demo} onCheckedChange={setDemo} /> {vi ? "Tính cả đơn mẫu" : "Include demo orders"}</label>{demo && <Badge variant="warning">{vi ? "Có dữ liệu mẫu" : "Includes demo data"}</Badge>}</div>}
-    <RevenueQuestion key={String(demo)} locale={locale} demo={demo} />
+  return <><PageHeader title={vi ? "Doanh thu" : "Revenue"}
+    description={vi ? "Tiền mặt tính vào ngày trao hàng, thẻ vào ngày đặt hàng, tiền hoàn vào ngày trả lại khách." : "Cash counts on the day of handover, a card on the day of the order, a refund on the day it was paid back."} />
+    {hasDemo && <div className="toolbar revenue-demo"><label><Switch checked={demo} onCheckedChange={setDemo} /> {vi ? "Tính cả đơn mẫu" : "Include demo orders"}</label>{demo && <Badge variant="outline" className="desk-data-note">{vi ? "Có dữ liệu mẫu" : "Includes demo data"}</Badge>}</div>}
     <ViewTabs label={vi ? "Kỳ" : "Period"} value={period} choose={setPeriod} views={[["30d", vi ? "30 ngày" : "30 days"], ["12w", vi ? "12 tuần" : "12 weeks"], ["6m", vi ? "6 tháng" : "6 months"]]}>
       {!data ? <><LoadStatus locale={locale} error={error} />{error && <Button variant="outline" disabled={refreshing} onClick={() => setTries(tries + 1)}>{vi ? "Thử lại" : "Try again"}</Button>}</> : <>
         <h2>{full(data.first_day, data.last_day)}</h2>
@@ -179,11 +181,12 @@ export function StaffRevenue({ locale }: { locale: Locale }) {
     <h2 className="revenue-all">{vi ? "Từ trước đến nay" : "All time"}</h2>
     {!all.data ? <LoadStatus locale={locale} error={all.error} /> : !all.data.length ? <Nothing next={vi ? "Doanh thu hiện ở đây sau đơn đầu tiên đã thanh toán." : "Revenue appears here after the first paid order."}>{vi ? "Chưa có khoản thu." : "No captured sales."}</Nothing> : <div className="staff-panels">{all.data.map((row) => {
       const money = moneyIn(row.currency, locale);
-      return <section className="admin-panel" key={row.currency}><h3>{row.currency}</h3><dl>
-        <dt>{vi ? "Đã thu" : "Captured"}</dt><dd>{money(row.captured_sales_minor)}</dd>
-        <dt>{vi ? "Đã hoàn tiền" : "Refunded"}</dt><dd>{money(row.settled_sale_refunds_minor)}</dd>
-        <dt>{vi ? "Doanh thu ròng" : "Net"}</dt><dd>{money(row.net_minor)}</dd>
+      return <section className="admin-panel revenue-report" key={row.currency}><h3>{row.currency}</h3><dl className="revenue-figures">
+        <div><dt>{vi ? "Doanh thu ròng" : "Net"}</dt><dd>{money(row.net_minor)}</dd></div>
+        <div><dt>{vi ? "Đã thu" : "Captured"}</dt><dd>{money(row.captured_sales_minor)}</dd></div>
+        <div><dt>{vi ? "Đã hoàn tiền" : "Refunded"}</dt><dd>{money(row.settled_sale_refunds_minor)}</dd></div>
       </dl></section>;
     })}</div>}
+    <RevenueQuestion key={String(demo)} locale={locale} demo={demo} />
   </>;
 }

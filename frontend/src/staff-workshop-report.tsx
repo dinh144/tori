@@ -2,10 +2,10 @@ import { useState } from "react";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
+import { RecordCell, RecordList, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
 import { LoadStatus } from "./staff-desk-controls";
 import { useAdminData } from "./staff-request";
-import { Nothing } from "./states";
+import { ErrorState, Nothing, PageHeader } from "./states";
 import { ViewTabs } from "./view-tabs";
 import "./staff-revenue.css";
 import "./staff-workshop-report.css";
@@ -46,23 +46,28 @@ function WorkshopFigures({ locale, report }: { locale: Locale; report: Report })
   const short = new Intl.DateTimeFormat(locale, { day: "numeric", month: "numeric", timeZone: "UTC" });
   const range = (first: string, last: string, dates: Intl.DateTimeFormat) => dates.formatRange(new Date(first), new Date(last));
   const metrics = [
-    ["started", vi ? "Đã bắt đầu" : "Started"],
-    ["finished", vi ? "Đã hoàn thành" : "Finished"],
-    ["no_shows", vi ? "Không đến hẹn" : "No-shows"],
+    ["started", vi ? "Đã bắt đầu" : "Started", vi ? "Ngày nhận xe" : "Check-in date"],
+    ["finished", vi ? "Đã hoàn thành" : "Finished", vi ? "Ngày xe sẵn sàng" : "Date ready"],
+    ["no_shows", vi ? "Không đến hẹn" : "No-shows", vi ? "Ngày đã đặt" : "Booked date"],
   ] as const;
   const maximum = Math.max(1, ...report.points.flatMap((row) => [row.started, row.finished]));
+  const peak = report.points.find(row => row.started === maximum || row.finished === maximum);
+  const hasActivity = report.started || report.finished || report.no_shows || report.average_ready_minutes !== null || report.services.length || report.parts.length;
   return <>
     <h2>{range(report.first_day, report.last_day, full)}</h2>
-    <section className="admin-panel revenue-report">
-      <dl className="revenue-figures">
-        {metrics.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{format(report[key])}</dd></div>)}
+    {!hasActivity && <Nothing>{vi ? "Kỳ này không có hoạt động xưởng" : "No workshop activity this period"}</Nothing>}
+    <section className="admin-panel revenue-report workshop-report-data">
+      <dl className="revenue-figures workshop-report-figures">
+        {metrics.map(([key, label, hint]) => <div key={key}><dt>{label}</dt><dd>{format(report[key])}<small>{hint}</small></dd></div>)}
         <div>
-          <dt>{vi ? "Trung bình từ lúc nhận xe đến khi xe sẵn sàng" : "Average time from drop-off to ready"}</dt>
+          <dt>{vi ? "Thời gian trung bình" : "Average time"}</dt>
           <dd>{report.average_ready_minutes === null
-            ? (vi ? "Chưa có dữ liệu" : "No data")
-            : minutes.format(report.average_ready_minutes)}</dd>
+            ? (vi ? "Chưa đủ dữ liệu" : "Insufficient data")
+            : minutes.format(report.average_ready_minutes)}<small>{vi ? "Từ nhận xe đến khi xe sẵn sàng" : "From drop-off to ready"}</small></dd>
         </div>
       </dl>
+      <p>{vi ? "Xe hoàn thành trong kỳ có thể đã được nhận từ kỳ trước." : "Jobs finished this period may have started earlier."}</p>
+      <div className="workshop-report-overview">
       <section>
         <h3 id="workshop-activity">{vi ? "Hoạt động theo thời gian" : "Activity over time"}</h3>
         <div className="workshop-report-legend" aria-hidden="true">
@@ -78,18 +83,9 @@ function WorkshopFigures({ locale, report }: { locale: Locale; report: Report })
           <span>{short.format(new Date(report.first_day))}</span>
           <span>{short.format(new Date(report.last_day))}</span>
         </div>
-        <Table className="revenue-table" aria-labelledby="workshop-activity">
-          <TableHeader><TableRow>
-            <TableHead>{vi ? "Ngày" : "Dates"}</TableHead>
-            {metrics.map(([key, label]) => <TableHead key={key}>{label}</TableHead>)}
-          </TableRow></TableHeader>
-          <TableBody>{report.points.map((row) => <TableRow key={row.first_day}>
-            <TableHead scope="row">{range(row.first_day, row.last_day, short)}</TableHead>
-            {metrics.map(([key]) => <TableCell key={key}>{format(row[key])}</TableCell>)}
-          </TableRow>)}</TableBody>
-        </Table>
+        {peak && <p>{vi ? "Mức cao nhất" : "Peak"} · {range(peak.first_day, peak.last_day, full)} · {metrics[peak.finished === maximum ? 1 : 0][1]} {format(maximum)}</p>}
       </section>
-      <div className="revenue-splits">
+      <div className="workshop-report-usage">
         <UsageTable id="workshop-services" title={vi ? "Dịch vụ được sử dụng nhiều nhất" : "Most used services"}
           label={vi ? "Dịch vụ" : "Service"} quantity={vi ? "Lượt hoàn thành" : "Completed jobs"}
           empty={vi ? "Chưa có dịch vụ hoàn thành trong kỳ này." : "No services were completed in this period."}
@@ -99,6 +95,19 @@ function WorkshopFigures({ locale, report }: { locale: Locale; report: Report })
           empty={vi ? "Chưa ghi nhận phụ tùng đã sử dụng trong kỳ này." : "No parts were recorded as used in this period."}
           rows={report.parts.map((row) => ({ name: row.sku, quantity: row.quantity }))} format={format} />
       </div>
+      </div>
+      <details><summary>{vi ? "Xem chi tiết theo kỳ" : "View period details"}</summary>
+        <RecordList aria-labelledby="workshop-activity">
+          <TableHeader><TableRow>
+            <TableHead>{vi ? "Ngày" : "Dates"}</TableHead>
+            {metrics.map(([key, label]) => <TableHead key={key}>{label}</TableHead>)}
+          </TableRow></TableHeader>
+          <TableBody>{report.points.map((row) => <TableRow key={row.first_day}>
+            <TableHead scope="row">{range(row.first_day, row.last_day, short)}</TableHead>
+            {metrics.map(([key, label]) => <RecordCell key={key} label={label}>{format(row[key])}</RecordCell>)}
+          </TableRow>)}</TableBody>
+        </RecordList>
+      </details>
     </section>
   </>;
 }
@@ -111,10 +120,8 @@ export function StaffWorkshopReport({ locale }: { locale: Locale }) {
   const stores = useAdminData<Store[]>(`/stores?v=${tries}`);
   const report = useAdminData<Report>(`/admin/workshop/report?period=${period}${store ? `&store_id=${store}` : ""}&v=${tries}`);
   return <>
-    <h1>{vi ? "Báo cáo xưởng" : "Workshop report"}</h1>
-    <p>{vi
-      ? "Lượt bắt đầu tính từ lúc nhận xe. Lượt hoàn thành tính khi xe sẵn sàng. Lượt không đến hẹn tính theo ngày đã đặt."
-      : "Jobs start at check-in and finish when the bike is ready. No-shows count on the booked day."}</p>
+    <PageHeader title={vi ? "Báo cáo xưởng" : "Workshop report"} />
+    <div className="workshop-report-controls">
     <div className="toolbar workshop-report-filters">
       {stores.data ? <label>{vi ? "Cửa hàng" : "Store"}
         <NativeSelect value={store} onChange={(event) => setStore(event.target.value)}>
@@ -125,9 +132,13 @@ export function StaffWorkshopReport({ locale }: { locale: Locale }) {
     </div>
     <ViewTabs label={vi ? "Kỳ" : "Period"} value={period} choose={setPeriod}
       views={[["30d", vi ? "30 ngày" : "30 days"], ["12w", vi ? "12 tuần" : "12 weeks"], ["6m", vi ? "6 tháng" : "6 months"]]}>
-      {report.data ? <WorkshopFigures locale={locale} report={report.data} /> : <LoadStatus locale={locale} error={report.error} />}
-      {(stores.error || report.error) && <Button variant="outline" disabled={stores.refreshing || report.refreshing}
+      {report.data ? <WorkshopFigures locale={locale} report={report.data} /> : report.error && !report.refreshing
+        ? <ErrorState title={vi ? "Không tải được báo cáo xưởng" : "Couldn’t load workshop report"}
+          action={<Button variant="outline" onClick={() => setTries(tries + 1)}>{vi ? "Thử lại" : "Try again"}</Button>} />
+        : <p role="status">{vi ? "Đang tải báo cáo xưởng…" : "Loading workshop report…"}</p>}
+      {stores.error && !report.error && <Button variant="outline" disabled={stores.refreshing || report.refreshing}
         onClick={() => setTries(tries + 1)}>{vi ? "Thử lại" : "Try again"}</Button>}
     </ViewTabs>
+    </div>
   </>;
 }

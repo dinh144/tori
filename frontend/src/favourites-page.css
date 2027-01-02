@@ -1,0 +1,5 @@
+.favourites-empty { max-width: 30rem; }
+.favourites-empty svg { display: block; margin-bottom: var(--space-8); }
+.favourites-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); }
+.favourites-gone li + li { margin-top: .75rem; }
+.favourites-gone li > span { display: block; }

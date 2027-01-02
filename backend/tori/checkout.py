@@ -165,6 +165,7 @@ class CartItem(BaseModel):
 
 class CartView(BaseModel):
     checkout_id: UUID
+    pending_order_id: UUID | None = None
     revision: int
     server_time: datetime
     usd_rate: RateView | None = None
@@ -330,6 +331,9 @@ def lock_login_user(
     if user is None:
         raise HTTPException(401, detail={"code": "session_required"})
     if lock:
+        # The join may have seen a session that was revoked while we waited for User.
+        if db.scalar(found.with_only_columns(LoginSession.id)) is None:
+            raise HTTPException(401, detail={"code": "session_required"})
         note_use(db, token)
     return user
 
@@ -745,7 +749,14 @@ def get_cart(request: Request, response: Response, db: Database) -> CartView:
                 raise
             # Most visitors only look: their cart is written with its first item.
             return cart_view(db, Cart(checkout_id=unwritten_cart, revision=1))
-        return cart_view(db, locked_cart(db, checkout))
+        cart = cart_view(db, locked_cart(db, checkout))
+        cart.pending_order_id = db.scalar(
+            select(Order.id).where(
+                Order.checkout_id == checkout.id,
+                Order.state.in_(("pending", "checking")),
+            )
+        )
+        return cart
 
 
 def cart_full(db: Session, checkout_id: UUID) -> bool:
@@ -1567,13 +1578,18 @@ def quote_view(
         assert trade_in_vnd is not None
         if data.discount_codes or data.reward_points:
             raise conflict("trade_in_with_discount", revision=cart.revision)
-        trade_in_minor = min(
-            charge_minor(trade_in_vnd, rate),
-            sum(
-                item.quantity * item.unit_minor
-                for item in allocations
-                if item.sku in bikes
-            ),
+        bike_vnd = sum(
+            item.quantity * item.unit_vnd
+            for item in cart.lines
+            if item.sku in bikes and item.unit_vnd is not None
+        )
+        bike_minor = sum(
+            item.quantity * item.unit_minor for item in allocations if item.sku in bikes
+        )
+        trade_in_minor = (
+            bike_minor
+            if trade_in_vnd >= bike_vnd
+            else min(charge_minor(trade_in_vnd, rate), bike_minor)
         )
         if not trade_in_minor:
             raise conflict("trade_in_needs_bike", revision=cart.revision)

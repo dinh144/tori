@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { build, preview, type InlineConfig } from "vite";
 import { painted } from "./painted";
 import { watchCues } from "./sound";
+import { setLanguage } from "./preferences";
 
 /** The shop built with `config`, as customers get it. A development server compiles the page while the test's time runs. */
 const builtTest = (name: string, config: InlineConfig) => test.extend<object, { outDir: string }>({
@@ -35,10 +36,374 @@ async function addPickupItem(page: Page) {
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
 }
 
+test("Android checkout shows the basket and policies without the shop chrome", async ({ page, isMobile }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tori-locale", "vi");
+    sessionStorage.setItem("tori-embedded", "android");
+  });
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "fixture", revision: 1, usd_rate: null, card_limit_vnd: 100_000_000, services: [],
+    lines: [{
+      sku: "FIXTURE", name_vi: "Giỏ xe", quantity: 1, options: {}, unit_vnd: 150_000,
+      unit_usd_minor: null, weight_grams: null, stock: [{ store_id: 1, available: 1 }],
+    }],
+  } }));
+  await page.goto("/checkout");
+  const main = page.getByRole("main");
+  await expect(page.locator(".site-header, .site-footer, .chat-open")).toHaveCount(0);
+  await expect(main.getByRole("heading", { name: "Thanh toán", exact: true })).toHaveCount(0);
+  const basket = main.getByRole("complementary");
+  await expect(basket).toBeVisible();
+  const panel = basket.locator(isMobile ? "details" : ".checkout-basket-wide");
+  if (isMobile) await panel.locator("summary").click();
+  await expect(main.getByText("Chỉ nhận tại cửa hàng: Giỏ xe")).toBeVisible();
+  await expect(panel.getByText("1 × Giỏ xe")).toBeVisible();
+  await expect(main.getByText("Chế độ thử: không trừ tiền thật.")).toBeVisible();
+  await expect(main.getByRole("link", { name: "Quyền riêng tư" })).toHaveAttribute("href", "/privacy");
+  await main.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  const summary = main.getByRole("alert");
+  await expect(summary).toContainText("Kiểm tra thông tin liên hệ");
+  await expect(summary).toBeFocused();
+  await summary.locator('a[href="#checkout-name"]').press("Enter");
+  await expect(main.getByRole("textbox", { name: "Họ và tên" })).toBeFocused();
+});
+
+test("Android checkout refuses to resend an unconfirmed order after reload", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tori-locale", "en");
+    sessionStorage.setItem("tori-embedded", "android");
+    sessionStorage.setItem("tori-checkout", JSON.stringify({ checkout_id: "fixture", draft: { submitted: { checkout_id: "fixture" } } }));
+  });
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "new-cart", revision: 1, usd_rate: null, lines: [], services: [],
+  } }));
+  let writes = 0;
+  let lookups = 0;
+  await page.route("**/api/orders", (route) => {
+    if (route.request().method() === "POST") writes++;
+    return route.abort();
+  });
+  await page.route("**/api/checkout/fixture/order", (route) => {
+    expect(route.request().method()).toBe("GET");
+    const found = ++lookups > 1;
+    return route.fulfill({ status: found ? 200 : 503, json: found ? { id: "existing-order", state: "kept" } : {} });
+  });
+  await page.route("**/api/orders/existing-order", (route) => route.fulfill({ status: 401, json: {} }));
+  await page.goto("/checkout");
+  await expect.poll(() => lookups).toBe(1);
+  await expect(page.getByRole("alert")).toHaveText("Payment unconfirmed. Don’t pay again.");
+  await page.getByRole("button", { name: "Check order" }).click();
+  await expect(page).toHaveURL(/\/orders\/existing-order\/result$/);
+  expect(lookups).toBe(2);
+  expect(writes).toBe(0);
+});
+
+test("empty Android checkout has a direct cart link and no steps", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tori-locale", "en");
+    sessionStorage.setItem("tori-embedded", "android");
+  });
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "fixture", revision: 1, usd_rate: null, lines: [], services: [],
+  } }));
+  await page.goto("/checkout");
+  await expect(page.getByText("Your cart is empty.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to cart" })).toHaveAttribute("href", "/cart");
+  await expect(page.locator(".checkout-steps")).toHaveCount(0);
+});
+
+test("web checkout warns against paying again while payment is checked", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "fixture", revision: 1, usd_rate: null, lines: [], services: [], pending_order_id: "checking-order",
+  } }));
+  await page.route("**/api/orders/checking-order", (route) => route.fulfill({ json: {
+    state: "checking", currency: "USD", total_minor: 10000,
+  } }));
+  await page.goto("/checkout");
+  const status = page.getByRole("main").getByRole("status");
+  await expect(status).toContainText("We’re checking your payment. Don’t pay again.");
+  await expect(status).not.toContainText("awaiting payment");
+  await expect(page.getByRole("link", { name: "View order status" })).toBeVisible();
+});
+
+test("Android checkout keeps the recovered checking state when order details fail", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tori-locale", "en");
+    sessionStorage.setItem("tori-embedded", "android");
+    sessionStorage.setItem("tori-checkout", JSON.stringify({ checkout_id: "fixture", draft: { submitted: { checkout_id: "fixture" } } }));
+  });
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "new-cart", revision: 1, usd_rate: null, lines: [], services: [],
+  } }));
+  await page.route("**/api/checkout/fixture/order", (route) => route.fulfill({ json: { id: "checking-order", state: "checking" } }));
+  await page.route("**/api/orders/checking-order", (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto("/checkout");
+  const status = page.getByRole("main").getByRole("status");
+  await expect(status).toContainText("Could not open this order.");
+  await expect(status).toContainText("We’re checking your payment. Don’t pay again.");
+  await expect(status).not.toContainText("awaiting payment");
+  await expect(page.getByRole("link", { name: "Check order" })).toHaveAttribute("href", "/orders/checking-order/result");
+});
+
+for (const outcome of ["available", "ineligible", "continue"] as const) {
+  test(`saved reward points wait for the wallet before review (${outcome})`, async ({ page }) => {
+    const vi = outcome !== "available";
+    await page.addInitScript((vi) => {
+      localStorage.setItem("tori-locale", vi ? "vi" : "en");
+      sessionStorage.setItem("tori-checkout", JSON.stringify({ checkout_id: "fixture", draft: {
+        contact: { name: "Hà Nguyễn", phone: "0901234567", email: "buyer@example.test" },
+        ready: true, method: "pickup", store: "1", points: "10",
+      } }));
+    }, vi);
+    await page.route("**/api/cart", (route) => route.fulfill({ json: {
+      checkout_id: "fixture", revision: 1, usd_rate: null, services: [],
+      lines: [{ sku: "FIXTURE", name_en: "Bike stand", quantity: 1, options: {}, unit_vnd: 150_000,
+        unit_usd_minor: 600, stock: [{ store_id: 1, available: 1 }] }],
+    } }));
+    await page.route("**/api/stores", (route) => route.fulfill({ json: [{ id: 1, name_en: "Tori", name_vi: "Tori" }] }));
+    await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: { cash_methods: [], cash_sign_in_required: false } }));
+    let release = () => {};
+    const arrived = new Promise<void>((resolve) => { release = resolve; });
+    let reads = 0;
+    await page.route("**/api/me/rewards", async (route) => {
+      if (++reads === 1) {
+        await arrived;
+        if (outcome !== "ineligible") return route.fulfill({ status: 503, json: {} });
+      }
+      return route.fulfill({ json: { balance: outcome === "ineligible" ? 5 : 100, waiting: [], next_expiry: null, entries: [],
+        terms: { earn_vnd: 10000, redeem_vnd: 1000, min_points: 1, max_percent: 50, max_vnd: 1000000, expires_days: 365 },
+      } });
+    });
+    const quotes: object[] = [];
+    await page.route("**/api/quotes/preview", (route) => {
+      quotes.push(route.request().postDataJSON());
+      return route.fulfill({ status: 503, json: {} });
+    });
+    await page.goto("/checkout?step=2");
+    const review = page.getByRole("button", { name: vi ? "Kiểm tra đơn" : "Review order", exact: true });
+    try {
+      await expect(review).toHaveAttribute("aria-busy", "true");
+      await expect(review).toBeDisabled();
+      expect(quotes).toHaveLength(0);
+    } finally {
+      release();
+    }
+    if (outcome === "ineligible") {
+      await expect(page.getByText("Điểm đã lưu không dùng được cho đơn này nên đã được bỏ.")).toBeVisible();
+      await expect(page.getByRole("spinbutton", { name: "Điểm muốn dùng" })).toHaveValue("");
+    } else {
+      await expect(page.getByRole("alert")).toHaveText(vi ? "Không tải được điểm thưởng của bạn." : "Could not load your reward points.");
+      await expect(review).toBeDisabled();
+      if (outcome === "available") {
+        await page.getByRole("button", { name: "Try again" }).click();
+        await expect(page.getByRole("spinbutton", { name: "Points to use" })).toHaveValue("10");
+      } else {
+        await page.getByRole("button", { name: "Tiếp tục không dùng điểm" }).click();
+      }
+    }
+    await review.click();
+    await expect.poll(() => quotes.length).toBe(1);
+    if (outcome === "available") expect(quotes[0]).toHaveProperty("reward_points", 10);
+    else expect(quotes[0]).not.toHaveProperty("reward_points");
+  });
+}
+
+const rewardDraft = {
+  contact: { name: "Ha Nguyen", phone: "0901234567", email: "buyer@example.test" },
+  ready: true, method: "pickup", store: "1", codes: [], points: "10", tradeIn: "", slots: [], slot: "",
+};
+const stand = { sku: "FIXTURE", name_en: "Bike stand", quantity: 1, options: {}, unit_vnd: 150_000,
+  unit_usd_minor: 600, stock: [{ store_id: 1, available: 1 }] };
+const rewardCart = { checkout_id: "fixture", revision: 1, usd_rate: null, services: [], lines: [stand] };
+const rewardWallet = { balance: 100, waiting: [], next_expiry: null, entries: [],
+  terms: { earn_vnd: 10000, redeem_vnd: 1000, min_points: 5, max_percent: 50, max_vnd: 1000000, expires_days: 365 },
+};
+
+async function rewardCheckout(page: Page, draft: object, cart = rewardCart) {
+  await page.addInitScript((draft) => {
+    localStorage.setItem("tori-locale", "en");
+    sessionStorage.setItem("tori-checkout", JSON.stringify({ checkout_id: "fixture", draft }));
+  }, draft);
+  await page.route("**/api/cart", (route) => route.fulfill({ json: cart }));
+  await page.route("**/api/stores", (route) => route.fulfill({ json: [{ id: 1, name_en: "Tori", name_vi: "Tori" }] }));
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: { cash_methods: [], cash_sign_in_required: false } }));
+  await page.route("**/api/me/rewards", (route) => route.fulfill({ json: rewardWallet }));
+}
+
+for (const [difference, choices] of [
+  ["points", { points: "10" }],
+  ["codes", { points: "", codes: ["NEWCODE"] }],
+  ["trade-in", { points: "", tradeIn: "new-credit" }],
+] as const) {
+  test(`drops a restored quote with different ${difference}`, async ({ page }) => {
+    const quote = { cart: rewardCart, checkout_id: "fixture", cart_revision: 1, reward_points: 0,
+      discounts: [], trade_in_id: null, quote_id: "old-quote", expires_at: "2100-01-01T00:00:00Z",
+      currency: "USD", fee_minor: 0, discount_minor: 0, total_minor: 0, allocations: [], services: [], delivery_routes: [] };
+    await rewardCheckout(page, { ...rewardDraft, ...choices, quote });
+    await page.goto("/checkout?step=3");
+    await expect(page).toHaveURL(/checkout\?step=2$/);
+    await expect(page.getByText("Your cart or quote changed. Review fulfilment again.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Review order", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Place order without payment" })).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("tori-checkout")!).draft.quote)).toBeUndefined();
+  });
+}
+
+test("a wallet read that never answers offers retry and continuing without points", async ({ page }) => {
+  await page.clock.install();
+  await rewardCheckout(page, rewardDraft);
+  await page.route("**/api/me/rewards", () => {});
+  const read = page.waitForRequest("**/api/me/rewards");
+  await page.goto("/checkout?step=2");
+  await read;
+  await expect(page.getByRole("button", { name: "Review order", exact: true })).toBeDisabled();
+  await page.clock.fastForward(15_100);
+  await expect(page.getByText("Could not load your reward points.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Continue without points" }).click();
+  await expect(page.getByRole("button", { name: "Review order", exact: true })).toBeEnabled();
+});
+
+test("a saved code disables the points field and clears conflicting saved points with notice", async ({ page }) => {
+  await rewardCheckout(page, { ...rewardDraft, codes: ["SAVEDCODE"] });
+  await page.goto("/checkout?step=2");
+  const points = page.getByRole("spinbutton", { name: "Points to use" });
+  await expect(page.getByText("Your saved points could not be used on this order and were removed.")).toBeVisible();
+  await expect(page.getByText("Use either points or discount codes. Leave one of them empty.")).toBeVisible();
+  await expect(points).toBeDisabled();
+  await expect(points).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Review order", exact: true })).toBeEnabled();
+});
+
+test("clears selected points when removing an item drops the cap below the minimum", async ({ page }) => {
+  const cheap = { ...stand, sku: "CHEAP", name_en: "Spoke", unit_vnd: 8_000, unit_usd_minor: 30 };
+  const cart = { ...rewardCart, lines: [stand, cheap] };
+  await rewardCheckout(page, rewardDraft, cart);
+  await page.route("**/api/cart/lines/FIXTURE?*", (route) => route.fulfill({ json: { ...cart, revision: 2, lines: [cheap] } }));
+  let quoted: object | undefined;
+  await page.route("**/api/quotes/preview", (route) => {
+    quoted = route.request().postDataJSON();
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto("/checkout?step=2");
+  const points = page.getByRole("spinbutton", { name: "Points to use" });
+  await expect(points).toHaveValue("10");
+  await points.fill("999");
+  await page.getByRole("button", { name: "Review order", exact: true }).click();
+  await expect(points).toHaveAttribute("aria-invalid", "true");
+  await expect(points).toHaveValue("999");
+  await expect(page.getByText("Enter points within the limits for this order, or leave this empty.")).toBeVisible();
+  await points.fill("10");
+  await page.locator(".cart-trigger").click();
+  await page.getByRole("button", { name: "Remove: Bike stand" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByText("Your saved points could not be used on this order and were removed.")).toBeVisible();
+  await page.getByRole("button", { name: "Review order", exact: true }).click();
+  await expect.poll(() => quoted).toBeDefined();
+  expect(quoted).not.toHaveProperty("reward_points");
+});
+
+const paymentOrder = { id: "review-order", revision: 1, currency: "USD", total_minor: 10_000, fee_minor: 0, discount_minor: 0,
+  lines: [], units: [], shipments: [], transfers: [], workshop: [], refunds: [], appointment: null,
+  aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] },
+};
+
+test("payment recovery warns during review and resumes only an unpaid card order", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  let order: object = paymentOrder;
+  await page.route("**/api/orders/review-order", (route) => route.fulfill({ json: order }));
+  const cases = [
+    // An open card hold is unpaid; bank holds go to transfer details.
+    { state: "pending", payment_status: "unpaid", opens: true },
+    { state: "pending", payment_status: "unpaid", bank: { state: "pending", received: [] }, opens: false },
+    // Review reasons or missing payment data can coexist with a pending order.
+    { state: "pending", payment_status: "checking", warns: true },
+    { state: "checking", payment_status: "checking", warns: true },
+    { state: "checking", payment_status: "refunded", warns: true },
+    { state: "kept", payment_status: "checking", warns: true },
+    { state: "kept", payment_status: "deposit_paid" },
+    { state: "kept", payment_status: "unpaid" }, // Cash due
+    { state: "kept", payment_status: "paid" },
+    { state: "kept", payment_status: "no_charge" },
+    { state: "kept", payment_status: "partly_refunded" },
+    { state: "kept", payment_status: "refunded" },
+    { state: "closed", payment_status: "refunded" },
+    { state: "closed", payment_status: "unpaid" },
+    { state: "closed", payment_status: "checking", warns: true },
+    { state: "pending" }, // An incomplete response must never open payment.
+  ];
+  for (const { opens, warns, ...state } of cases) {
+    order = { ...paymentOrder, ...state };
+    await page.goto("/checkout?payment=review-order");
+    if (opens || warns || state.state === "pending" && !("bank" in state)) {
+      await expect(page.getByText("Order total", { exact: false })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Open payment session" })).toHaveCount(opens ? 1 : 0);
+      await expect(page.getByText("We’re checking your payment. Don’t pay again.")).toHaveCount(warns ? 1 : 0);
+    } else {
+      await expect(page).toHaveURL(/orders\/review-order\/result$/);
+      await expect(page.getByRole("button", { name: "Open payment session" })).toHaveCount(0);
+    }
+  }
+});
+
+test("checkout refreshes an order after a failed read and stops when it settles", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/cart", (route) => route.fulfill({ json: { ...rewardCart, pending_order_id: paymentOrder.id } }));
+  let reads = 0;
+  await page.route("**/api/orders/review-order", (route) => {
+    reads++;
+    if (reads === 2) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { ...paymentOrder, ...(reads < 3 ? { state: "checking", payment_status: "checking" } : { state: "kept", payment_status: "paid" }) } });
+  });
+  await page.goto("/checkout");
+  const warning = page.getByText("We’re checking your payment. Don’t pay again.");
+  await expect(warning).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.fastForward(60_000);
+  expect(reads).toBe(1);
+  const failure = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/orders/review-order" && response.status() === 503);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await failure;
+  await expect(warning).toBeVisible();
+  await page.clock.fastForward(15_100);
+  await expect(page.getByText("Order confirmed", { exact: true })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await page.clock.fastForward(60_000);
+  expect(reads).toBe(3);
+});
+
+test("fills contact from the account and preserves a checkout draft", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  let profile = { name: "Nguyễn Hà", phone: "0901234567" };
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer", ...profile } }));
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({
+    json: { card: false, cash_methods: [], cash_sign_in_required: false, bank_transfer: false },
+  }));
+  await addPickupItem(page);
+  await page.goto("/checkout");
+  const name = page.getByRole("textbox", { name: "Họ và tên" });
+  const phone = page.getByRole("textbox", { name: "Điện thoại" });
+  await expect(name).toHaveValue(profile.name);
+  await expect(phone).toHaveValue(profile.phone);
+  await name.fill("Lê Minh");
+  profile = { name: "Nguyễn An", phone: "0912345678" };
+  await page.reload();
+  await expect(name).toHaveValue("Lê Minh");
+  await expect(phone).toHaveValue("0901234567");
+});
+
 async function enterContact(page: Page, checkWhitespace = false) {
   await page.goto("/cart");
   await page.getByRole("link", { name: "Tiếp tục thanh toán" }).click();
-  await expect(page.getByRole("heading", { name: "Thanh toán", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Liên hệ", exact: true })).toBeVisible();
   const name = page.getByRole("textbox", { name: "Họ và tên" });
   await page.getByRole("textbox", { name: "Email" }).fill("buyer@example.test");
   await page.getByRole("textbox", { name: "Điện thoại" }).fill("0900000000");
@@ -46,7 +411,7 @@ async function enterContact(page: Page, checkWhitespace = false) {
   if (checkWhitespace) {
     await name.fill("   ");
     await next.click();
-    await expect(page.getByRole("alert")).toHaveText("Hãy kiểm tra lại các thông tin đã nhập.");
+    await expect(page.getByRole("alert")).toContainText("Kiểm tra thông tin liên hệ");
   }
   await name.fill(" Browser Buyer ");
   await next.click();
@@ -117,7 +482,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   const place = page.getByRole("button", { name: "Đặt đơn không cần thanh toán" });
   await place.click();
   await expect(page.getByRole("heading", { name: "Liên hệ" })).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveText("Hãy kiểm tra lại các thông tin đã nhập.");
+  await expect(page.getByRole("alert")).toContainText("Kiểm tra thông tin liên hệ");
   expect(await cues()).toBe(0);
   await page.getByRole("textbox", { name: "Họ và tên" }).fill(" Corrected Buyer ");
   await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
@@ -132,16 +497,18 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   await expect(place).toBeEnabled();
   await place.click();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
-  await expect(page.getByText(`Mã đầy đủ, để tìm lại đơn: ${firstOrder}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(firstOrder.slice(0, 8).toUpperCase(), { exact: true })).toBeVisible();
+  // The order lookup of a guest takes only the whole ID.
+  await expect(page.getByText(firstOrder, { exact: true })).toBeVisible();
   await expect(page).toHaveURL(`/orders/${firstOrder}/result`);
   await expect.poll(cues).toBe(1);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
   expect(await cues()).toBe(0);
-  await page.getByRole("link", { name: "Xem chi tiết đơn hàng" }).focus();
+  await page.getByRole("link", { name: "Xem đơn hàng" }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`/orders/${firstOrder}`);
-  await expect(page.getByRole("heading", { name: "Chi tiết đơn hàng" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: /^Đơn hàng [A-Z0-9]{8}$/ })).toBeFocused();
   await expect(page.getByText(/Đã đặt lịch/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   const stranger = await browser.newPage();
@@ -153,7 +520,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
     expect((await stranger.request.post(new URL("/api/bookings/assessment-session", url).href, { headers: { Origin: new URL(url).origin } })).status()).toBe(204);
     expect((await stranger.request.get(orderURL)).status()).toBe(404);
     await stranger.goto(url);
-    await expect(stranger.getByText(/Không thể mở đơn hàng/)).toBeVisible();
+    await expect(stranger.getByRole("heading", { name: "Không thể mở đơn hàng." })).toBeVisible();
     await expect(stranger.getByText(firstOrder)).toHaveCount(0);
   } finally {
     await stranger.close();
@@ -174,7 +541,8 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   const secondOrder = (await second.json()).order_id;
   expect(secondOrder).not.toBe(firstOrder);
   await expect(page).toHaveURL(`/orders/${secondOrder}/result`);
-  await expect(page.getByText(`Mã đầy đủ, để tìm lại đơn: ${secondOrder}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(secondOrder.slice(0, 8).toUpperCase(), { exact: true })).toBeVisible();
+  await expect(page.getByText(secondOrder, { exact: true })).toBeVisible();
   expect((await page.request.get(`/api/orders/${firstOrder}`)).status()).toBe(200);
 });
 
@@ -188,6 +556,44 @@ async function placePositiveOrder(page: Page) {
   return `/orders/${id}`;
 }
 
+paymentTest("shows the existing order before reopening a pending checkout", async ({ page, browser }) => {
+  await reviewPickup(page);
+  const path = await placePositiveOrder(page);
+  const { total_minor, lines } = await (await page.request.get(`/api${path}`)).json();
+  const amount = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(total_minor);
+  await expect(page.getByText(amount, { exact: true })).toBeVisible();
+  await expect(page.getByText(`1 × ${lines[0].name}`, { exact: true })).toBeVisible();
+  await page.goto("/checkout");
+  await expect(page.getByText("Bạn có đơn đang chờ thanh toán")).toBeVisible();
+  await expect(page.getByText(amount, { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Họ và tên")).toHaveCount(0);
+  const stranger = await browser.newPage();
+  try {
+    expect((await stranger.request.get(new URL(`/api${path}`, page.url()).href)).status()).toBe(401);
+    await stranger.goto(new URL(page.url()).origin + "/checkout?payment=" + path.split("/").at(-1));
+    await expect(stranger.getByRole("alert")).toContainText("Không thể mở đơn hàng");
+    await expect(stranger.getByRole("button", { name: "Mở phiên thanh toán" })).toHaveCount(0);
+  } finally {
+    await stranger.close();
+  }
+});
+
+test("shows a refused discount beside the code and lets the customer remove it", async ({ page }) => {
+  await addPickupItem(page);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
+  await page.getByRole("button", { name: "Có mã giảm giá?" }).click();
+  await page.getByRole("textbox", { name: "Mã giảm giá" }).fill("KHONG-CO");
+  const review = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
+  const refused = page.waitForResponse((response) => response.url().includes("/api/quotes") && response.status() === 409);
+  await review.click();
+  expect((await (await refused).json()).detail).toMatchObject({ code: "discount_unavailable", discount_codes: ["KHONG-CO"] });
+  await expect(page.getByRole("alert")).toHaveText("Mã sau không dùng được: KHONG-CO. Hãy xóa mã để tiếp tục.");
+  await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Xóa mã KHONG-CO" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 paymentTest("resumes a pending payment in the mounted shop and recovers from decline and a lost response", async ({ page, isMobile }) => {
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: isMobile ? "dark" : "light" });
   const stock = await reviewPickup(page);
@@ -195,7 +601,7 @@ paymentTest("resumes a pending payment in the mounted shop and recovers from dec
   const orderPath = await placePositiveOrder(page);
   await page.getByRole("link", { name: "Xem trạng thái đơn hàng" }).click();
   await expect(page.getByRole("heading", { name: "Đơn hàng đang chờ xác nhận" })).toBeVisible();
-  await page.getByRole("link", { name: "Xem chi tiết đơn hàng" }).click();
+  await page.getByRole("link", { name: "Xem đơn hàng" }).click();
   await expect(page).toHaveURL(orderPath);
   const pending = await page.request.get(`/api${orderPath}`);
   expect(await pending.json()).toMatchObject({ state: "pending", appointment: { state: "held" } });
@@ -293,7 +699,7 @@ stripeTest("confirms through Stripe Elements, including decline and authenticati
   await page.route("https://js.stripe.com/**", (route) => route.fulfill({ contentType: "text/javascript", body: stripeScript }));
   await reviewPickup(page);
   const orderPath = await placePositiveOrder(page);
-  if (!isMobile) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  if (!isMobile) await setLanguage(page, "en");
   await page.getByRole("button", { name: isMobile ? "Mở phiên thanh toán" : "Open payment session" }).click();
   const frame = page.locator('iframe[title="Test Stripe payment element"]');
   await expect(frame).toHaveAttribute("data-theme", isMobile ? "night" : "stripe");
@@ -345,6 +751,19 @@ test("a build without a card key cannot place a card order but still places a fr
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
 });
 
+test("Android checkout keeps the test-mode notice when reviewing and confirming a free order", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tori-locale", "vi");
+    sessionStorage.setItem("tori-embedded", "android");
+  });
+  await reviewPickup(page, true);
+  const disclosure = page.getByRole("main").getByText("Chế độ thử: không trừ tiền thật.", { exact: true });
+  await expect(disclosure).toBeVisible();
+  await page.getByRole("button", { name: "Đặt đơn không cần thanh toán" }).click();
+  await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
+  await expect(disclosure).toBeVisible();
+});
+
 paymentTest("a server without a card key refuses the order and lets the customer go back", async ({ page }) => {
   await reviewPickup(page);
   await page.route("**/api/orders", (route) => route.fulfill({ status: 503, json: { detail: { code: "payment_unavailable" } } }));
@@ -375,7 +794,7 @@ paymentTest("duplicate capture does not consume stock twice", async ({ page, bas
   const stock = await reviewPickup(page);
   const orderPath = await placePositiveOrder(page);
   await page.getByRole("link", { name: "Xem trạng thái đơn hàng" }).click();
-  await page.getByRole("link", { name: "Xem chi tiết đơn hàng" }).click();
+  await page.getByRole("link", { name: "Xem đơn hàng" }).click();
   await page.evaluate(() => history.replaceState(history.state, "", "?status=paid"));
   await expect(page.getByRole("status")).toHaveText("Đơn hàng đang chờ xác nhận");
   await expect(page.getByText("Chưa trả", { exact: true })).toBeVisible();
@@ -506,7 +925,7 @@ stripeTest("says before a card payment what happens to a parcel nobody takes, an
   await page.getByRole("textbox", { name: "Số nhà, tên đường" }).fill("12 Lê Lợi");
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
   await expect(page.getByText(notes.vi)).toBeVisible();
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await setLanguage(page, "en");
   await expect(page.getByText(notes.en)).toBeVisible();
 });
 
@@ -619,7 +1038,7 @@ test("Back, Forward and reload keep the typed details until the order is placed"
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
   expect(await savedDraft(page)).toBeNull();
   await page.goBack();
-  await expect(page.getByText("Giỏ hàng đang trống.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Chưa có gì để thanh toán" })).toBeVisible();
   expect(await savedDraft(page)).not.toContain("buyer@example.test");
 });
 
@@ -696,20 +1115,36 @@ for (const leave of ["back", "cart"] as const) {
   });
 }
 
-test("a saved discount code does not reach a checkout with workshop services only", async ({ page }) => {
+test("hidden goods choices stay out of workshop-only quotes and payment changes", async ({ page }) => {
   const services = [{ id: "fixture", service: "Tune-up", service_revision: 1, store_id: 1, starts_at: "2099-01-01T02:00:00Z", ends_at: "2099-01-01T03:00:00Z", net_vnd: 200000 }];
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
   await page.route("**/api/cart", (route) => route.fulfill({ json: { checkout_id: "fixture", revision: 3, usd_rate: null, lines: [], services } }));
-  await page.route("**/api/quotes", (route) => route.fulfill({ status: 503, json: {} }));
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: {
+    card: false, bank_transfer: true, cash_sign_in_required: false, cash_methods: [],
+  } }));
+  await page.route("**/api/quotes/preview", (route) => route.fulfill({ json: { total_minor: 200000 } }));
+  await page.route("**/api/quotes", (route) => route.fulfill({ json: {
+    checkout_id: "fixture", cart_revision: 3, quote_id: "quote", currency: "VND", expires_at: "2099-01-01T01:00:00Z",
+    total_minor: 200000, fee_minor: 0, discount_minor: 0, services: [], allocations: [], delivery_routes: [],
+    payment_method: route.request().postDataJSON().payment_method,
+  } }));
   await page.goto("/");
   await page.evaluate(() => sessionStorage.setItem("tori-checkout", JSON.stringify({ checkout_id: "fixture", draft: {
     contact: { name: "Buyer", email: "buyer@example.test", phone: "0900000000" }, ready: true, method: "pickup",
-    store: "", province: "", ward: null, address: "", codes: ["NOT-A-CODE"], slots: [], slot: "",
+    store: "1", province: "79", ward: null, address: "123 Main Street", codes: ["NOT-A-CODE"], points: "100", slots: [], slot: "7",
   } })));
   await page.goto("/checkout?step=2");
   await expect(page.getByText("NOT-A-CODE")).toHaveCount(0);
   const asked = page.waitForRequest("**/api/quotes");
+  const preview = page.waitForRequest("**/api/quotes/preview");
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
-  expect((await asked).postDataJSON().discount_codes).toEqual([]);
+  const base = { checkout_id: "fixture", revision: 3, locale: "vi", discount_codes: [] };
+  expect((await asked).postDataJSON()).toEqual(base);
+  const bank = { ...base, payment_method: "bank_transfer" };
+  expect((await preview).postDataJSON()).toEqual(bank);
+  const payment = page.waitForRequest("**/api/quotes");
+  await page.getByRole("radio", { name: /Chuyển khoản bằng mã VietQR/ }).click();
+  expect((await payment).postDataJSON()).toEqual(bank);
 });
 
 test("a checkout opened before a release needs no other file to list the provinces", async ({ page }) => {
@@ -742,7 +1177,7 @@ test("a step opened without its details falls back to the first one", async ({ p
   await expect(page.getByRole("heading", { name: "Nhận hàng" })).toBeFocused();
 });
 
-paymentTest("Back, reload and a second Pay after a lost response lead to the first order", async ({ page }) => {
+paymentTest("Back and reload after a lost card response let the customer resume the first order", async ({ page }) => {
   await reviewPickup(page);
   const keys: string[] = [];
   let first = "";
@@ -763,10 +1198,14 @@ paymentTest("Back, reload and a second Pay after a lost response lead to the fir
   await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toBeVisible();
   await page.goForward();
   await page.reload();
-  await pay.click();
-  await expect(page).toHaveURL(new RegExp(`/checkout\\?payment=${first}$`));
-  expect(new Set(keys).size).toBe(2);
+  await expect(page.getByRole("status")).toContainText("Bạn có đơn đang chờ thanh toán");
+  await expect(pay).toHaveCount(0);
+  const resume = page.getByRole("link", { name: "Mở phiên thanh toán" });
+  await expect(resume).toHaveAttribute("href", `/checkout?payment=${first}`);
   expect(await savedDraft(page)).toBeNull();
+  await resume.press("Enter");
+  await expect(page).toHaveURL(`/checkout?payment=${first}`);
+  expect(keys).toHaveLength(1);
 });
 
 for (const locale of ["vi", "en"] as const) {
@@ -779,6 +1218,10 @@ for (const locale of ["vi", "en"] as const) {
     const [name, email, phone] = vi ? ["Họ và tên", "Email", "Điện thoại"].map(field) : ["Full name", "Email", "Phone"].map(field);
     const next = page.getByRole("button", { name: vi ? "Tiếp tục" : "Continue", exact: true });
     await next.click();
+    const summary = page.getByRole("alert");
+    await expect(summary).toBeFocused();
+    await expect(summary.getByRole("link")).toHaveCount(3);
+    await summary.locator('a[href="#checkout-name"]').press("Enter");
     await expect(name).toBeFocused();
     await expect(name).toHaveAccessibleDescription(vi ? "Hãy nhập họ và tên." : "Enter your full name.");
     for (const input of [name, email, phone]) await expect(input).toHaveAttribute("aria-invalid", "true");
@@ -788,11 +1231,16 @@ for (const locale of ["vi", "en"] as const) {
     await phone.fill("123");
     await email.fill("buyer@example.test");
     await next.click();
+    await expect(summary).toBeFocused();
+    await expect(summary.getByRole("link")).toHaveCount(1);
+    await summary.locator('a[href="#checkout-phone"]').press("Enter");
     await expect(phone).toBeFocused();
     await expect(phone).toHaveAccessibleDescription(vi ? "Hãy nhập đúng một số điện thoại, ví dụ 0901234567. Số nước ngoài bắt đầu bằng dấu +." : "Enter exactly one phone number, for example 0901234567. Start a number from abroad with +.");
     await phone.fill("0900000000");
     await email.fill("buyer@example");
     await next.click();
+    await expect(summary).toBeFocused();
+    await summary.locator('a[href="#checkout-email"]').press("Enter");
     await expect(email).toBeFocused();
     await expect(email).toHaveAccessibleDescription(vi ? "Hãy nhập đúng email, ví dụ ten@example.com." : "Enter a valid email, for example name@example.com.");
     await expect(phone).not.toHaveAttribute("aria-invalid", "true");
@@ -953,11 +1401,15 @@ test("adds up to three discount codes from one field", async ({ page }, testInfo
   await page.getByRole("button", { name: "Xóa mã two" }).click();
   // A code still in the field counts when the order is reviewed.
   await code.fill("four");
+  await page.route("**/api/quotes/preview", (route) => route.fulfill({ status: 409, json: {
+    detail: { code: "discount_unavailable", discount_codes: ["ONE"] },
+  } }));
   const quoted = page.waitForRequest("**/api/quotes/preview");
   await page.getByRole("button", { name: "Kiểm tra đơn", exact: true }).click();
   expect((await quoted).postDataJSON().discount_codes).toEqual(["one", "three", "four"]);
-  await expect(page.getByRole("alert")).toHaveText("Không thể áp dụng các mã giảm giá đã nhập.");
+  await expect(page.getByRole("alert")).toHaveText("Mã sau không dùng được: ONE. Hãy xóa mã để tiếp tục.");
   await page.getByRole("button", { name: "Xóa mã one" }).click();
+  await expect(page.getByRole("button", { name: "Xóa mã three" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
@@ -1107,4 +1559,118 @@ test("a quoted trade-in credit goes with the quote and shows on the review", asy
   await expect(page.getByText("Trừ khoản thu cũ")).toBeVisible();
   expect(sent).toEqual([credit.id, credit.id]);
   await page.screenshot({ path: testInfo.outputPath("trade-in-checkout.png"), fullPage: true });
+});
+
+
+test("a refused cash quote clears the old total and code removal keeps an eligible slot", async ({ page }) => {
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: {
+    card: false, bank_transfer: false, cash_sign_in_required: false, cash_methods: ["cash_pickup"],
+  } }));
+  await page.route("**/api/quotes/preview", (route) => route.request().postDataJSON().payment_method
+    ? route.fulfill({ json: { total_minor: 125000 } }) : route.fallback());
+  await page.route("**/api/quotes", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.payment_method && body.discount_codes.length) return route.fulfill({ status: 409, json: {
+      detail: { code: "discount_unavailable", discount_codes: ["E2E-FREE"] },
+    } });
+    if (!body.discount_codes.length) return route.fallback();
+    const response = await route.fetch({ postData: { ...body, discount_codes: [] } });
+    const offer = await response.json();
+    await route.fulfill({ response, json: { ...offer, discount_minor: 12500, total_minor: offer.total_minor - 12500 } });
+  });
+  await addPickupItem(page);
+  await enterContact(page);
+  await page.getByRole("combobox", { name: "Cửa hàng", exact: true }).selectOption({ label: "Thành phố Hồ Chí Minh" });
+  await page.getByRole("button", { name: "Có mã giảm giá?" }).click();
+  await page.getByRole("textbox", { name: "Mã giảm giá" }).fill("E2E-FREE");
+  const review = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
+  await review.click();
+  const slot = page.getByRole("combobox", { name: "Giờ nhận hàng" });
+  await slot.selectOption({ index: 1 });
+  const selection = await slot.inputValue();
+  await review.click();
+  await expect(page.getByText("Tổng thanh toán", { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: /Trả tiền mặt tại quầy/ }).press("Space");
+  await expect(page.getByText("Mã sau không dùng được: E2E-FREE. Hãy xóa mã để tiếp tục.")).toBeVisible();
+  await expect(page.getByText("Tổng thanh toán", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Xóa mã E2E-FREE" }).press("Enter");
+  const frozen = page.waitForRequest("**/api/quotes");
+  await review.click();
+  expect((await frozen).postDataJSON()).toMatchObject({ discount_codes: [], pickup_slot_id: Number(selection) });
+  await expect(page.getByText("Tổng thanh toán", { exact: true })).toBeVisible();
+});
+
+test("checkout withholds contact while checking or after a failed eligibility check", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  const cart = { checkout_id: "checkout-layout-fixture", revision: 1, card_limit_vnd: 100_000_000, usd_rate: null, services: [],
+    lines: [{ sku: "TEST-SENSOR", name_vi: "Cảm biến thử", name_en: "Test sensor", options: {}, quantity: 1,
+      unit_vnd: 999000, unit_usd_minor: null, includes_bike: false, weight_grams: 15, stock: [{ store_id: 1, available: 3 }] }] };
+  await page.route("**/api/cart", (route) => route.fulfill({ json: cart }));
+  let answer = () => {};
+  const wait = new Promise<void>((resolve) => { answer = resolve; });
+  let failed = true;
+  await page.route("**/api/checkout/payment-methods", async (route) => {
+    await wait;
+    if (failed) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { card: false, bank_transfer: true, cash_methods: ["cash_pickup"], cash_sign_in_required: true } });
+  });
+  await page.goto("/checkout");
+  await expect(page.getByText("Đang kiểm tra cách thanh toán…")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toHaveCount(0);
+  answer();
+  await expect(page.getByRole("alert")).toContainText("Chưa kiểm tra được cách thanh toán.");
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toHaveCount(0);
+  failed = false;
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByRole("form", { name: "Mua không cần tài khoản" })).toBeVisible();
+  await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  const summary = page.getByRole("alert");
+  await expect(summary).toBeFocused();
+  await expect(summary.getByRole("link")).toHaveCount(3);
+  await summary.locator('a[href="#checkout-name"]').press("Enter");
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toBeFocused();
+});
+
+test("settled checkout without goods or services links directly to shopping", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  await page.route("**/api/cart", (route) => route.fulfill({ json: { checkout_id: "empty-layout", revision: 1, lines: [], services: [] } }));
+  await page.goto("/checkout");
+  await expect(page.getByRole("heading", { name: "Chưa có gì để thanh toán" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Xem xe đạp", exact: true })).toHaveAttribute("href", "/bikes");
+  await expect(page.getByRole("link", { name: "Xem đồ đi xe", exact: true })).toHaveAttribute("href", "/riding-gear");
+  await expect(page.getByRole("link", { name: "Quay lại giỏ hàng" })).toHaveCount(0);
+});
+
+test("cash-only guests must sign in while service carts keep contact available", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  const cart = { checkout_id: "cash-gate-fixture", revision: 1, card_limit_vnd: 100_000_000, usd_rate: null,
+    lines: [{ sku: "TEST-SENSOR", name_vi: "Cảm biến thử", name_en: "Test sensor", options: {}, quantity: 1, unit_vnd: 999000,
+      unit_usd_minor: null, includes_bike: false, weight_grams: 15, stock: [{ store_id: 1, available: 3 }] }] };
+  let services: object[] = [];
+  await page.route("**/api/cart", (route) => route.fulfill({ json: { ...cart, services } }));
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({
+    json: { card: false, bank_transfer: false, cash_methods: ["cash_pickup"], cash_sign_in_required: true },
+  }));
+  await page.goto("/checkout");
+  await expect(page.getByRole("link", { name: "Đăng nhập để tiếp tục" })).toHaveAttribute("href", "/account/login", { timeout: 15_000 });
+  await expect(page.locator(".checkout-sign-in p")).toHaveText("Thanh toán tiền mặt cần tài khoản.");
+  await expect(page.getByText("Trong giỏ (1)", { exact: true }).filter({ visible: true })).toBeVisible();
+  const gap = await page.locator(".checkout-flow").evaluate((flow) => {
+    const back = flow.querySelector("a[href='/cart']")!.getBoundingClientRect();
+    return flow.querySelector("h1")!.getBoundingClientRect().top - back.bottom;
+  });
+  expect(gap).toBeGreaterThanOrEqual(12);
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toHaveCount(0);
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ ...viewport, width: 390 });
+  const zoom = await page.addStyleTag({ content: ":root { font-size: 200% !important; }" });
+  expect(await page.locator(".checkout-basket summary").evaluate((summary) =>
+    summary.scrollWidth <= summary.clientWidth)).toBe(true);
+  await zoom.evaluate((style) => style.remove());
+  await page.setViewportSize(viewport);
+  services = [{ id: "service", service: "tune-up", store_id: 1, starts_at: "2099-01-01T02:00:00Z" }];
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Đăng nhập để tiếp tục" })).toHaveCount(0);
 });

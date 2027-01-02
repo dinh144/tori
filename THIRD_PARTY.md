@@ -12,6 +12,7 @@ using `shadcn@4.24.1`. These sources use the MIT license.
 | Toggle | https://ui.shadcn.com/r/styles/base-nova/toggle.json | MIT | 2026-12-16 |
 | Toggle Group | https://ui.shadcn.com/r/styles/base-nova/toggle-group.json | MIT | 2026-12-16 |
 | Sheet | https://ui.shadcn.com/r/styles/base-nova/sheet.json | MIT | 2026-12-16 |
+| Accordion (FAQ, previously installed) | https://ui.shadcn.com/r/styles/base-nova/accordion.json | MIT | 2027-01-02 |
 
 The locally adapted styling uses Tori's Mineral / Citrus tokens.
 [Upstream license](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md)
@@ -139,6 +140,11 @@ with three.js 0.183.2.
   `canyon-grizl-6`, `liv-devote-2`, `specialized-diverge-4-pro-ltd-sram-red-xplr`,
   `specialized-tarmac-sl9-comp-shimano-105-di2`, `canyon-endurace-cf-6`, `trek-checkpoint-alr-5-gen-3`,
   `trek-domane-al-2-gen-4`, `giant-defy-advanced-2`.
+- Modelled in Blender from Ride Plus product photos and exported with Draco (gltf-transform 4.5.1):
+  `jett-alloy-rear-kickstand`, `jett-rear-40mm-2-bolt-kickstand`, `jett-gear-cable`,
+  `jett-road-brake-cable`, `muc-off-wet-weather-lube-50ml`. The direct-mount kickstand uses its
+  published 40 mm bolt spacing. The other four have no published dimensions for the modelled shape
+  and are available in the 3D viewer only.
 - Built from the outline and surface of the maker's photo: `liv-zorya-long-finger-gloves`, `giant-podium-gel-gloves`.
 - Shape started from an image-to-3D model, then rebuilt and textured from the maker's photo:
   `giant-path-mips`, `sahoo-le-saddle-bag`, `giant-transfer-long-sleeve-jersey`. Tools used, none of them shipped here:
@@ -175,6 +181,10 @@ as a package.
   `LogoLoop`): React Bits, https://github.com/DavidHDev/react-bits. MIT + Commons Clause
   License Condition v1.0, Copyright (c) 2026 David Haz. They are part of the shop and are not
   to be sold as components.
+- The cart confirmation in `frontend/src/cart.tsx` and `frontend/src/cart-status-mark.ts`
+  (after `StatusMark`): React Bits, https://github.com/DavidHDev/react-bits. MIT + Commons
+  Clause License Condition v1.0, Copyright (c) 2026 David Haz. It is part of the shop and is
+  not to be sold as a component.
 
 Dice UI (MIT): Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal in the Software

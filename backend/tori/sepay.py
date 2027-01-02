@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import Engine, and_, func, or_, select
+from sqlalchemy import Engine, and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from tori.admin import Administrator
@@ -103,16 +103,39 @@ def record_transfer(
     account = bank_account()
     ours = account is not None and account.number in accounts
     order_id = named_order(db, content) if ours else None
-    # The webhook can leave the reference out: then its second and its order tell.
+    # Pair reference-less reports by amount, order and second.
     alike = and_(
         BankTransfer.transferred_at == transferred_at,
         BankTransfer.order_id.is_not_distinct_from(order_id),
     )
-    if db.get(BankTransfer, key) is not None or db.scalar(
+    if (
+        db.scalar(
+            select(BankTransfer.id).where(
+                or_(BankTransfer.id == key, BankTransfer.other_report_id == key)
+            )
+        )
+        is not None
+    ):
+        return
+    # A report without a reference can have taken the pair of this one: then this one
+    # stands for the other transfer, whose reference is still unknown.
+    if reference and db.scalar(
         select(BankTransfer.id)
         .where(
             BankTransfer.amount_minor == amount,
+            BankTransfer.reference == reference,
+            BankTransfer.other_report_id.is_not(None),
+            alike,
+        )
+        .limit(1)
+    ):
+        reference = ""
+    match = db.scalar(
+        select(BankTransfer)
+        .where(
+            BankTransfer.amount_minor == amount,
             ~BankTransfer.id.startswith(f"{channel}:"),
+            BankTransfer.other_report_id.is_(None),
             or_(
                 BankTransfer.reference == reference,
                 and_(BankTransfer.reference == "", alike),
@@ -120,8 +143,14 @@ def record_transfer(
             if reference
             else alike,
         )
+        .order_by(
+            case((BankTransfer.reference == reference, 0), else_=1), BankTransfer.id
+        )
         .limit(1)
-    ):
+    )
+    if match is not None:
+        match.other_report_id = key
+        match.reference = match.reference or reference
         return
     transfer = BankTransfer(
         id=key,

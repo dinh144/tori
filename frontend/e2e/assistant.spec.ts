@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { chatServer, done } from "./chat-stream";
 import { painted } from "./painted";
@@ -10,6 +11,9 @@ for (const locale of ["vi", "en"] as const) {
       await page.addInitScript((lang) => localStorage.setItem("tori-locale", lang), locale);
       await page.goto("/assistant");
       await expect(page.getByRole("button", { name: vi ? "Trò chuyện với Tori" : "Chat with Tori" })).toHaveCount(0);
+      await page.locator(".assistant-bike-filters summary").click();
+      await page.locator("select[name=style]").selectOption("city");
+      await page.locator("input[name=size]").fill("M");
       await page.getByLabel(vi ? /Ngân sách/ : /Maximum budget/).fill("14790000");
       await page.getByRole("button", { name: vi ? "Tìm xe" : "Find a bike", exact: true }).press("Enter");
       await page.locator("article").filter({ hasText: "TORI-GIANT-ESCAPE-DISC-2-3" }).getByRole("button", { name: vi ? "Xem lại trước khi thêm" : "Review before adding" }).press("Enter");
@@ -31,7 +35,7 @@ for (const locale of ["vi", "en"] as const) {
       await expect(page.locator(".cart-trigger")).toHaveAccessibleName(vi ? "Giỏ hàng (1)" : "Cart (1)");
       const order = "9b046c47-d238-456c-b8bc-bb92fbadd425";
       await page.route("**/api/chat", (route) => route.fulfill({ json: { status: "kept", eta: "2027-01-11" } }));
-      await page.locator(".assistant summary").press("Enter");
+      await page.locator(".assistant-order summary").press("Enter");
       await page.locator('[name="order"]').fill(order);
       await page.locator('[name="order"]').press("Enter");
       await expect(page.locator("details [role=status]")).toContainText("2027");
@@ -101,7 +105,7 @@ for (const locale of ["vi", "en"] as const) {
     await expect(panel.locator("[aria-live=polite]")).toContainText(vi ? "AI đã trả lời" : "AI replied");
     const confirm = panel.getByRole("button", { name: vi ? "Xác nhận thêm vào giỏ" : "Confirm add to cart" });
     await expect(confirm).toBeEnabled();
-    await expect(panel.getByText(vi ? "CamelBak Podium, Một cỡ, black" : "CamelBak Podium, One size, black", { exact: true })).toBeVisible();
+    await expect(panel.getByText(vi ? "CamelBak Podium, Một cỡ, Đen" : "CamelBak Podium, One size, black", { exact: true })).toBeVisible();
     expect(confirmations).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await confirm.press("Enter");
@@ -157,7 +161,7 @@ for (const ending of ["error event", "lost connection", "failure notice", "silen
     const panel = page.getByRole("dialog");
     await expect(panel.getByText("Do not enter names, phone numbers")).toBeVisible();
     await panel.getByRole("textbox", { name: "Question for AI" }).fill("Add the bottle to my cart");
-    await panel.getByRole("button", { name: "Send question" }).click();
+    await panel.getByRole("button", { name: "Send", exact: true }).click();
     await hear("cards", { items: [bottle], comparison: false });
     await hear("proposal", offer);
     const proposed = panel.getByText("Review before adding to cart");
@@ -183,15 +187,47 @@ for (const ending of ["error event", "lost connection", "failure notice", "silen
   });
 }
 
-test("a busy minute asks the visitor to wait", async ({ page }) => {
-  await page.route("**/api/chat/stream", (route) => route.fulfill({ status: 429, json: { detail: "Too many questions" } }));
+test("assistant Send meets the shared control height", async ({ page, isMobile }) => {
+  await page.goto("/assistant");
+  const send = page.getByRole("button", { name: "Gửi câu hỏi", exact: true });
+  await expect(send).toBeVisible();
+  expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(isMobile ? 48 : 44);
+});
+
+test("a busy minute asks the visitor to wait and needs all three bike filters", async ({ page }) => {
+  const filters: unknown[] = [];
+  const recommendations: unknown[] = [];
+  await page.route("**/api/chat/stream", (route) => {
+    filters.push(route.request().postDataJSON().filters);
+    return route.fulfill({ status: 429, json: { detail: "Too many questions" } });
+  });
+  await page.route("**/api/recommendations", (route) => {
+    recommendations.push(route.request().postDataJSON());
+    return route.continue();
+  });
   await page.goto("/assistant");
   const question = page.getByRole("textbox", { name: "Câu hỏi cho AI" });
-  await question.fill("Tìm xe đi phố");
-  await question.press("Enter");
   const panel = page.locator(".assistant-main");
-  await expect(panel.locator("p:not(.sr-only)", { hasText: "Hãy đợi một phút" })).toBeVisible();
+  const send = panel.getByRole("button", { name: "Gửi câu hỏi", exact: true });
+  const ask = async (number: number) => {
+    await question.fill(`Tìm xe đi phố ${number}`);
+    await send.click();
+    await expect(send).toBeVisible();
+    await expect(panel.locator("p:not(.sr-only)", { hasText: "Hãy đợi một phút" }).last()).toBeVisible();
+  };
+  await ask(1);
+  expect(filters).toEqual([undefined]);
+  expect(recommendations).toEqual([]);
+  await page.locator(".assistant-bike-filters summary").click();
+  await page.locator("select[name=style]").selectOption("city");
+  await page.locator("input[name=size]").fill("M");
+  await ask(2);
+  expect(filters).toEqual([undefined, undefined]);
+  expect(recommendations).toEqual([]);
+  await page.locator("input[name=budget]").fill("14790000");
+  await ask(3);
   await expect(panel.getByRole("link", { name: /Giant Escape Disc 2/ })).toBeVisible();
+  expect(recommendations).toEqual([{ locale: "vi", style: "city", size: "M", budget_vnd: 14790000 }]);
   await expect(panel.getByText("AI chưa thể trả lời")).toHaveCount(0);
 });
 
@@ -201,6 +237,10 @@ for (const ending of ["Stop", "the deadline"] as const) {
     await page.route("**/api/chat/stream", (route) => route.fulfill({ status: 429, json: { detail: "Too many questions" } }));
     await page.route("**/api/recommendations", () => undefined); // Never answers.
     await page.goto("/assistant");
+    await page.locator(".assistant-bike-filters summary").click();
+    await page.locator("select[name=style]").selectOption("city");
+    await page.locator("input[name=size]").fill("M");
+    await page.locator("input[name=budget]").fill("14790000");
     const question = page.getByRole("textbox", { name: "Câu hỏi cho AI" });
     await question.fill("Tìm xe đi phố");
     const asked = page.waitForRequest("**/api/recommendations");
@@ -241,7 +281,7 @@ for (const [code, vi, en] of [
       await expect(panel.locator("p:not(.sr-only)", { hasText: line })).toBeVisible();
       await expect(panel.locator("[aria-live=polite]")).toContainText(line);
       await expect(panel.getByRole("link", { name: "Giant Escape Disc 2" })).toBeVisible();
-      await expect(panel.getByRole("button", { name: locale === "vi" ? "Hỏi lại" : "Ask again" })).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: locale === "vi" ? "Gửi lại" : "Resend" })).toHaveCount(0);
 
       // The same limit, when the shop has an answer of its own.
       const answer = locale === "vi" ? "Phí giao tính theo cân nặng." : "Delivery is charged by weight.";
@@ -259,6 +299,9 @@ for (const [code, vi, en] of [
 test("the bike filter names size and colour as the shop does", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
   await page.goto("/assistant");
+  await page.locator(".assistant-bike-filters summary").click();
+  await page.locator("select[name=style]").selectOption("city");
+  await page.locator("input[name=size]").fill("M");
   await page.getByLabel(/Ngân sách tối đa/).fill("14790000");
   await page.getByRole("button", { name: "Tìm xe", exact: true }).click();
   await expect(page.getByText("Còn hàng: Cỡ M, Asphalt Green · TORI-GIANT-ESCAPE-DISC-2-3", { exact: true })).toBeVisible();
@@ -268,6 +311,9 @@ test("no-model chat falls back to the current bike filter", async ({ page }) => 
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
   await page.goto("/assistant");
   await expect(page.getByText("Do not enter names, phone numbers")).toBeVisible();
+  await page.locator(".assistant-bike-filters summary").click();
+  await page.locator("select[name=style]").selectOption("city");
+  await page.locator("input[name=size]").fill("M");
   await page.getByLabel(/Maximum budget/).fill("14790000");
   const question = page.getByRole("textbox", { name: "Question for AI" });
   await question.fill("Show me a bike");
@@ -280,52 +326,156 @@ test("no-model chat falls back to the current bike filter", async ({ page }) => 
   await expect(panel.getByText(/^Products viewed: Giant Escape Disc 2$/)).toBeVisible();
 });
 
-for (const locale of ["vi", "en"] as const) {
-  test(`admin sees turns and changes the caps in ${locale}`, async ({ page }, info) => {
-    const vi = locale === "vi";
-    await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
-    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@tori.test", role: "admin" } }));
-    let setting: Record<string, unknown> = { enabled: true, daily_nanodollars: null, monthly_nanodollars: null };
-    await page.route("**/api/admin/assistant", (route) => {
-      if (route.request().method() === "PATCH") setting = { ...setting, ...route.request().postDataJSON() };
-      return route.fulfill({ json: setting });
+test.describe("assistant administration", () => {
+  test.describe.configure({ timeout: 60000 });
+  const ready = expect.configure({ timeout: 20000 });
+
+  for (const locale of ["vi", "en"] as const) {
+    test(`admin sees turns and changes the caps in ${locale}`, async ({ page }, info) => {
+      const vi = locale === "vi";
+      await page.emulateMedia({ colorScheme: vi ? "light" : "dark", reducedMotion: "reduce" });
+      await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
+      await page.route("**/api/**", (route) => route.fulfill({ status: 404 }));
+      await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@tori.test", role: "admin" } }));
+      let setting = { enabled: true, daily_nanodollars: null, monthly_nanodollars: null };
+      const changes: unknown[] = [];
+      await page.route("**/api/admin/assistant", (route) => {
+        if (route.request().method() === "PATCH") {
+          const change = route.request().postDataJSON();
+          changes.push(change);
+          setting = { ...setting, ...change };
+        }
+        return route.fulfill({ json: setting });
+      });
+      const turn = { at: "2026-12-22T03:00:00Z", tools: [], stops: [], milliseconds: 1840, nanodollars: 0, helpful: null, reason: null, corrections: [] };
+      await page.route("**/api/admin/assistant/turns", (route) => route.fulfill({ json: {
+        today_nanodollars: 1.2e6, month_nanodollars: 3.4e7, helpful: 3, unhelpful: 1, corrected: 1,
+        turns: [
+          { ...turn, id: "a", mode: "model", tools: ["search_products", "get_products"], stops: ["tool_use", "end_turn"], nanodollars: 6e5, helpful: true, corrections: ["offer", "price"] },
+          { ...turn, id: "b", mode: "fallback", reason: "unavailable" },
+        ],
+      } }));
+      await page.goto("/admin/assistant");
+      const table = page.getByRole("table", { name: vi ? "Lượt trò chuyện gần đây" : "Recent turns" });
+      const rows = table.getByRole("row");
+      await ready(rows).toHaveCount(3);
+      const first = rows.nth(1);
+      const disclosure = first.locator("summary");
+      const mobile = info.project.name === "phone";
+      const turnDetails = first.locator(mobile ? ".assistant-log-compact" : ".assistant-log-wide");
+      const toolText = turnDetails.getByText(vi ? "tìm sản phẩm, đọc sản phẩm" : "product search, product details", { exact: true });
+      if (mobile) {
+        await expect(toolText).toHaveCount(1);
+        await expect(toolText).toBeHidden();
+        await disclosure.focus();
+        await page.keyboard.press("Enter");
+        await expect(disclosure).toBeFocused();
+      }
+      await expect(toolText).toBeVisible();
+      await expect(turnDetails.getByText(vi ? "gọi công cụ, trả lời xong" : "used a tool, finished", { exact: true })).toBeVisible();
+      await expect(turnDetails.getByText(vi ? "ưu đãi, giá" : "offer, price", { exact: true })).toBeVisible();
+      await expect(rows.nth(2)).toContainText(vi ? "Dự phòng · AI không trả lời" : "Fallback · AI unavailable");
+      await expect(table).not.toContainText(/[a-z]_[a-z]/);
+      await expect(page.getByText(vi ? "Có câu bị thay" : "Corrected answers", { exact: true }).locator("..")).toContainText("1");
+      const monthSpend = page.getByText(vi ? "US$0,0340" : "US$0.0340", { exact: true }).filter({ visible: true });
+      await expect(monthSpend).toBeVisible();
+      const daily = page.getByLabel(vi ? /Mức chi tối đa mỗi ngày/ : /Daily spending cap/);
+      const monthly = page.getByLabel(vi ? /Mức chi tối đa mỗi tháng/ : /Monthly spending cap/);
+      if (mobile) await expect(monthly.locator("../..").getByText(vi ? "US$0,0340" : "US$0.0340", { exact: true })).toBeVisible();
+      const save = page.getByRole("button", { name: vi ? "Lưu mức chi" : "Save caps" });
+      await expect(monthly).toHaveValue("");
+      if (vi) {
+        await page.getByRole("heading", { level: 1 }).evaluate((heading) => {
+          (document.activeElement as HTMLElement | null)?.blur();
+          heading.scrollIntoView({ block: "start" });
+          window.scrollTo(0, 0);
+        });
+        await painted(page);
+        await page.screenshot({ path: info.outputPath("assistant-light.jpg"), fullPage: true });
+        await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+        await painted(page);
+        await page.screenshot({ path: info.outputPath("assistant-dark.jpg"), fullPage: true });
+      }
+      await daily.fill("0");
+      await monthly.fill("4.5");
+      await save.press("Enter");
+      await expect.poll(() => changes.at(-1)).toEqual({ daily_nanodollars: 0, monthly_nanodollars: 4.5e9 });
+      await expect(page.getByRole("status").filter({ hasText: vi ? /^Đã lưu mức chi\. .*mỗi tháng: US\$4,50\.$/ : /^Caps saved\. .*per month: US\$4\.50\.$/ })).toBeVisible();
+      await monthly.fill("");
+      await save.press("Enter");
+      await expect.poll(() => changes.at(-1)).toEqual({ daily_nanodollars: 0, monthly_nanodollars: null });
+      await expect(save).toBeEnabled();
+      await monthly.fill("50.001");
+      await save.press("Enter");
+      expect(await monthly.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(false);
+      expect(changes).toHaveLength(2);
+      await monthly.fill("34");
+      const toggle = page.getByRole("switch", { name: vi ? "Cho phép trợ lý AI" : "Enable AI assistant" });
+      await toggle.press("Space");
+      await expect(toggle).toHaveAttribute("aria-checked", "false");
+      await expect(toggle).toBeFocused();
+      expect(changes.at(-1)).toEqual({ enabled: false });
+      await expect(monthly).toHaveValue("34");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect((await new AxeBuilder({ page }).include(".assistant-admin").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      for (const width of [390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.locator(".assistant-admin").evaluate((node) => node.scrollWidth <= node.clientWidth + 1), `assistant content reflows at ${width}px`).toBe(true);
+      }
     });
-    const turn = { at: "2026-12-22T03:00:00Z", tools: [], stops: [], milliseconds: 1840, nanodollars: 0, helpful: null, reason: null, corrections: [] };
-    await page.route("**/api/admin/assistant/turns", (route) => route.fulfill({ json: {
-      today_nanodollars: 1.2e6, month_nanodollars: 3.4e7, helpful: 3, unhelpful: 1, corrected: 1,
-      turns: [
-        { ...turn, id: "a", mode: "model", tools: ["search_products", "get_products"], stops: ["tool_use", "end_turn"], nanodollars: 6e5, helpful: true, corrections: ["offer", "price"] },
-        { ...turn, id: "b", mode: "fallback", reason: "unavailable" },
-      ],
-    } }));
+  }
+
+  test("admin assistant recovers the log separately and preserves caps after a refused write", async ({ page }) => {
+    await page.route("**/api/**", (route) => route.fulfill({ status: 404 }));
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@tori.test", role: "admin" } }));
+    let settingsReads = 0;
+    let logReads = 0;
+    await page.route("**/api/admin/assistant", (route) => {
+      if (route.request().method() === "PATCH") return route.fulfill({ status: 403 });
+      settingsReads += 1;
+      return route.fulfill({ json: { enabled: true, daily_nanodollars: 0, monthly_nanodollars: null } });
+    });
+    await page.route(/\/api\/admin\/assistant\/turns(?:\?|$)/, (route) => {
+      const retried = new URL(route.request().url()).searchParams.has("v");
+      if (retried) logReads += 1;
+      return !retried ? route.fulfill({ status: 500 }) : route.fulfill({ json: {
+        today_nanodollars: 0, month_nanodollars: 0, helpful: 0, unhelpful: 0, corrected: 0, turns: [],
+      } });
+    });
     await page.goto("/admin/assistant");
-    await expect(page.getByRole("row")).toHaveCount(3);
-    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "tìm sản phẩm, đọc sản phẩm" : "product search, product details");
-    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "gọi công cụ, trả lời xong" : "used a tool, finished");
-    await expect(page.getByRole("table")).not.toContainText(/[a-z]_[a-z]/);
-    await expect(page.getByRole("row").nth(2)).toContainText(vi ? "Dự phòng (AI không trả lời)" : "Fallback (AI unavailable)");
-    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "ưu đãi, giá" : "offer, price");
-    await expect(page.getByText(vi ? /Có câu bị thay 1/ : /Corrected answers 1/)).toBeVisible();
-    await expect(page.getByText(vi ? "US$0,0340" : "US$0.0340")).toBeVisible();
-    const monthly = page.getByLabel(vi ? /mỗi tháng/ : /Monthly/);
-    const save = page.getByRole("button", { name: vi ? "Lưu mức chi" : "Save caps" });
-    await expect(monthly).toHaveValue("");
-    await monthly.fill("4.5");
-    await save.press("Enter");
-    await expect.poll(() => setting).toEqual({ enabled: true, daily_nanodollars: null, monthly_nanodollars: 4.5e9 });
-    await expect(page.getByRole("status").filter({ hasText: vi ? /^Đã lưu mức chi\. .*mỗi tháng: US\$4,50\.$/ : /^Caps saved\. .*per month: US\$4\.50\.$/ })).toBeVisible();
-    await expect(save).toBeEnabled();
-    await monthly.fill("");
-    await save.press("Enter");
-    await expect.poll(() => setting).toEqual({ enabled: true, daily_nanodollars: null, monthly_nanodollars: null });
-    await expect(save).toBeEnabled();
-    await page.getByRole("switch").press("Enter");
-    await expect(page.getByRole("switch")).toHaveAttribute("aria-checked", "false");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await painted(page);
-    await page.screenshot({ path: info.outputPath("admin-assistant.png"), fullPage: true });
+    const daily = page.getByLabel(/Mức chi tối đa mỗi ngày/);
+    await ready(daily).toHaveValue("0");
+    await ready(page.getByRole("alert")).toHaveText("Không tải được nhật ký AI.");
+    const readsBeforeRetry = settingsReads;
+    await daily.fill("2.34");
+    await page.getByRole("button", { name: "Lưu mức chi" }).press("Enter");
+    await expect(page.getByRole("alert").filter({ hasText: "Chưa lưu được hạn mức." })).toBeVisible();
+    await expect(daily).toHaveValue("2.34");
+    await expect(page.getByText(/Đã lưu mức chi/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Tải lại nhật ký" }).press("Enter");
+    await expect(page.getByText("Chưa có lượt trò chuyện", { exact: true })).toBeVisible();
+    await expect(daily).toHaveValue("2.34");
+    expect(settingsReads).toBe(readsBeforeRetry);
+    expect(logReads).toBe(1);
   });
-}
+
+  test("admin assistant denies staff without requesting caps or private log data", async ({ page }) => {
+    await page.route("**/api/**", (route) => route.fulfill({ status: 404 }));
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@tori.test", role: "staff", stores: [] } }));
+    const requests: string[] = [];
+    await page.route("**/api/admin/assistant**", (route) => {
+      requests.push(route.request().method());
+      return route.fulfill({ status: 403 });
+    });
+    await page.goto("/admin/assistant");
+    await ready(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toBeVisible();
+    await expect(page.getByRole("switch")).toHaveCount(0);
+    await expect(page.getByRole("table")).toHaveCount(0);
+    expect(requests).toEqual([]);
+  });
+});
 
 test("Marlin recall in recommendations and chat proposals", async ({ page }, info) => {
   const bike = { ...offer, slug: "trek-marlin-6-gen-3", sku: "TORI-TREK-MARLIN-6-GEN-3-1", name: "Trek Marlin 6 Gen 3", options: { size: "XS", finish: "Lava" }, unit_vnd: 22900000 };
@@ -333,6 +483,9 @@ test("Marlin recall in recommendations and chat proposals", async ({ page }, inf
   const { hear } = await chatServer(page);
   await page.route("**/api/chat", (route) => route.fulfill({ json: [bike] }));
   await page.goto("/assistant");
+  await page.locator(".assistant-bike-filters summary").click();
+  await page.locator("select[name=style]").selectOption("city");
+  await page.locator("input[name=size]").fill("M");
   await page.getByLabel(/Maximum budget/).fill("25000000");
   await page.getByRole("button", { name: "Find a bike" }).click();
   await expect(page.getByRole("article").getByText(/Check the WTU serial number/)).toBeVisible();
@@ -340,10 +493,24 @@ test("Marlin recall in recommendations and chat proposals", async ({ page }, inf
   await page.getByRole("button", { name: "Chat with Tori" }).click();
   const panel = page.getByRole("dialog");
   await panel.getByRole("textbox", { name: "Question for AI" }).fill("Add the Marlin to my cart");
-  await panel.getByRole("button", { name: "Send question" }).click();
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
   await hear("proposal", bike);
   await hear("done", done);
   await expect(panel.getByText(/Check the WTU serial number/)).toBeVisible();
   await expect(panel.getByRole("button", { name: "Confirm add to cart" })).toBeEnabled();
   await page.screenshot({ path: info.outputPath("chat.png") });
+});
+
+test("shows blank bike constraints and keeps refused order lookup out of chat", async ({ page }) => {
+  await page.route("**/api/chat", (route) => route.fulfill({ status: 401 }));
+  await page.goto("/assistant");
+  await expect(page.locator(".assistant-main .chat-hello > ul button")).toHaveCount(3);
+  await page.locator(".assistant-bike-filters summary").press("Enter");
+  await expect(page.locator("[name=style]")).toHaveValue("");
+  await expect(page.locator("[name=size]")).toHaveValue("");
+  await page.locator(".assistant-order summary").press("Enter");
+  await page.locator("[name=order]").fill("private-order");
+  await page.getByRole("button", { name: "Xem trạng thái" }).press("Enter");
+  await expect(page.locator(".assistant-order").getByRole("alert")).toContainText("Không tìm thấy đơn");
+  await expect(page.locator(".assistant-main .chat-turn")).toHaveCount(0);
 });

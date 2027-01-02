@@ -40,9 +40,9 @@ test("a filter that is removed or cleared keeps the focus beside the list, on a 
   if (!isMobile) return;
   await page.getByRole("button", { name: /^Bộ lọc/ }).press("Enter");
   const sheet = page.getByRole("dialog", { name: "Bộ lọc" });
-  await expect(sheet.getByRole("group", { name: "Loại sản phẩm" })).toBeVisible();
+  await expect(sheet.getByRole("combobox", { name: "Màu" })).toBeVisible();
   await sheet.getByRole("button", { name: "Xóa bộ lọc" }).press("Enter");
-  await expect(page).toHaveURL(/\/search$/);
+  await expect(page).toHaveURL(/\/search\?q=giant$/);
   await expect.poll(() => sheet.evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: /^Bộ lọc/ })).toBeFocused();
@@ -92,7 +92,7 @@ test("the pickup times that appear in the checkout get the focus", async ({ page
   await expect(page.getByRole("combobox", { name: "Giờ nhận hàng" })).toBeFocused();
 });
 
-test("the staff desk: a way past the menu, a switch that keeps the focus, and a footer in view", async ({ page, baseURL, isMobile }) => {
+test("the staff desk: a way past the menu, a switch that keeps the focus, and the last controls in view", async ({ page, baseURL, isMobile }) => {
   await signIn(page, baseURL!, "delivery-admin@example.test");
   await page.goto("/admin/assistant");
   const pause = page.getByRole("switch", { name: "Cho phép trợ lý AI" });
@@ -107,13 +107,18 @@ test("the staff desk: a way past the menu, a switch that keeps the focus, and a 
   await pause.press("Space");
   await expect(pause).toHaveAttribute("aria-checked", "true");
   if (isMobile) return;
-  // The sticky menu used to lie over it.
-  const home = page.getByRole("contentinfo").getByRole("link", { name: "Tori" });
-  await home.focus();
-  await expect.poll(() => home.evaluate((link) => {
-    const { x, y, width, height } = link.getBoundingClientRect();
-    return link.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  })).toBe(true);
+  // The sticky menu used to lie over the end of the page, and the end of the menu must stay in reach too.
+  for (const last of [
+    page.getByRole("main").locator("a[href], button:enabled, input:enabled, select:enabled, textarea:enabled").last(),
+    page.getByRole("navigation", { name: "Quản trị" }).getByRole("link", { name: "Cửa hàng ↗" }),
+  ]) {
+    await last.focus();
+    await expect(last).toBeFocused();
+    await expect.poll(() => last.evaluate((control) => {
+      const { x, y, width, height } = control.getBoundingClientRect();
+      return control.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })).toBe(true);
+  }
 });
 
 test("the staff menu keeps the focus after a page is chosen", async ({ page, baseURL, isMobile }) => {
@@ -127,4 +132,18 @@ test("the staff menu keeps the focus after a page is chosen", async ({ page, bas
   await expect(page).toHaveURL("/admin/audit");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(isMobile ? menu : link).toBeFocused();
+});
+
+test("the phone menu closes when Back opens another page", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Only a phone has the menu");
+  await page.goto("/stores");
+  await page.getByRole("contentinfo").getByRole("link", { name: "Bình chọn" }).click();
+  await expect(page).toHaveURL(/\/launch$/);
+  const menu = page.getByRole("button", { name: "Mở menu" });
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/stores$/);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
 });

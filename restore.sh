@@ -25,7 +25,14 @@ if [[ $2 == --live ]]; then
     file=$state/releases/$release/compose.prod.yaml
 fi
 compose() {
-    TORI_RELEASE=$release docker compose --env-file "${TORI_ENV_FILE:-.env.prod}" -f "$file" "$@"
+    local -x TORI_RELEASE=$release
+    local command=(docker --log-level=error compose --env-file "${TORI_ENV_FILE:-.env.prod}" -f "$file")
+    # Compose can quote a piece of a secret when it reads the file, so it does that unseen first.
+    if ! "${command[@]}" config --quiet </dev/null >/dev/null 2>&1; then
+        echo "Docker Compose cannot read ${TORI_ENV_FILE:-.env.prod}: look for an unmatched quote or an empty required value." >&2
+        return 1
+    fi
+    "${command[@]}" "$@"
 }
 stamp=$(date -u +%Y%m%d%H%M%S)
 database=$2
@@ -69,6 +76,19 @@ fi
 
 # The backup can be older than the running code.
 compose run --rm --no-deps --pull never api sh -ec 'DATABASE_URL=${DATABASE_URL%/*}/$1 alembic upgrade head' sh "$database"
+# The backup also brings back access that was ended after it. Ended again in the copy, so
+# the site never runs with it. Guests keep their row, which their mailed order links need.
+compose exec -T postgres sh -ec '
+    PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$1" -qX \
+        --single-transaction -v ON_ERROR_STOP=1
+' sh "$database" <<'SQL'
+DELETE FROM sessions;
+DELETE FROM two_step_challenges;
+DELETE FROM order_access_grants;
+UPDATE guest_sessions SET token_hash = sha256(uuid_send(gen_random_uuid()));
+UPDATE mail_proofs SET used_at = clock_timestamp()
+WHERE used_at IS NULL AND purpose IN ('staff_invite', 'reset', 'access', 'claim');
+SQL
 compose run --rm -T photos --skip-old-files -xf - < "$unpacked/photos.tar"
 mapfile -t stopped < <(compose ps --services --status running | grep -vx -e postgres -e web)
 if (( ${#stopped[@]} )); then compose stop "${stopped[@]}"; fi

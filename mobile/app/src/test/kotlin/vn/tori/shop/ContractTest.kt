@@ -24,6 +24,7 @@ import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Query
+import vn.tori.shop.data.api.ProductDelivery
 import vn.tori.shop.data.api.ToriApi
 import java.lang.reflect.ParameterizedType
 import java.lang.reflect.WildcardType
@@ -63,7 +64,11 @@ class ContractTest {
             if (answer is JsonNull) {
                 if (type != Unit::class.java) problems += "$path has no answer to read"
             } else {
-                compare(path, serializer(type).descriptor, answer.jsonObject)
+                val descriptor = if (path == "/api/delivery-estimate") {
+                    // Retrofit returns an HTTP response around this nullable body.
+                    serializer<ProductDelivery?>().descriptor
+                } else serializer(type).descriptor
+                compare(path, descriptor, answer.jsonObject)
             }
 
             // Raw bytes, such as a photo, stand in no schema.

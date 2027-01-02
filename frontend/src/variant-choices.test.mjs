@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { chooseVariant, filterSizes, isRealSize, optionText, pairedVariant, sizeName, sizeRange, sortSizes, variantChoices } from "./variant-choices.ts";
+import { chooseVariant, filterSizes, finishName, isRealSize, optionText, pairedVariant, sizeName, sizeRange, sortSizes, variantChoices } from "./variant-choices.ts";
+
+test("plain finish labels are translated without changing manufacturer finishes", () => {
+  assert.equal(finishName("Purple", "vi"), "Tím");
+  assert.equal(finishName("Green", "vi"), "Xanh lá");
+  assert.equal(finishName("Purple", "en"), "Purple");
+  assert.equal(finishName("Racing Green", "vi"), "Racing Green");
+});
 
 const variant = (size, finish, available = 1) => ({ sku: `${size}-${finish}`, options: { size, finish }, available, purchasable: available > 0 });
 const variants = [variant("S", "Red"), variant("M", "Red"), variant("M", "Blue", 0), variant("L", "Blue")];
@@ -52,6 +59,12 @@ test("tells a size from the mark of a product with one size", () => {
 test("turns the sizes of a list into filter buttons", () => {
   assert.deepEqual(filterSizes(["XL", "Small", "56", "S", "OSFM", "High handlebar", "Low", "49", "UY (50", "High"], "vi").map(({ label }) => label), ["S", "XL", "49", "56", "Thấp", "Cao"]);
   assert.deepEqual(filterSizes(["Small", "S", "High", "High handlebar"], "en").map(({ values }) => values), [["Small", "S"], ["High", "High handlebar"]]);
+});
+
+test("keeps unfamiliar bike sizes selectable without changing the gear size list", () => {
+  const sizes = ["M", "High handlebar", "27.5″", "Unisize"];
+  assert.deepEqual(filterSizes(sizes, "vi", true).map(({ label }) => label), ["M", "27.5″", "Unisize", "Cao"]);
+  assert.deepEqual(filterSizes(sizes, "en").map(({ label }) => label), ["M", "High"]);
 });
 
 test("gives one filter button to a size written in two ways, up to 3XL", () => {

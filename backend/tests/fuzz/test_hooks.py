@@ -58,6 +58,7 @@ def test_staff_operations_come_from_the_routes() -> None:
         "GET /api/support/hours",
         "PUT /api/support/hours",
         "POST /api/support/threads/{thread_id}/claim",
+        "POST /api/support/threads/{thread_id}/release",
     }
 
 
@@ -134,6 +135,7 @@ def test_operations_open_to_store_staff() -> None:
         "POST /api/staff/rides",
         "POST /api/staff/rides/{ride_id}/cancel",
         "POST /api/support/threads/{thread_id}/claim",
+        "POST /api/support/threads/{thread_id}/release",
         "PUT /api/admin/orders/{order_id}/units/{unit_id}/serial",
     }
 

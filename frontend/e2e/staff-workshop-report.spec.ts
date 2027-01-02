@@ -33,6 +33,10 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 1440, hei
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       const requests = await open(page, "admin", vi ? "vi" : "en");
       const activity = page.getByRole("table", { name: vi ? "Hoạt động theo thời gian" : "Activity over time" });
+      const details = page.locator("summary", { hasText: vi ? "Xem chi tiết theo kỳ" : "View period details" });
+      await expect(activity).toBeHidden();
+      await expect(page.getByText(vi ? /Mức cao nhất.*Đã bắt đầu 3/ : /Peak.*Started 3/)).toBeVisible();
+      await details.press("Enter");
       await expect(activity.getByRole("cell", { name: "3", exact: true })).toBeVisible();
       await expect(page.getByText(vi ? "90 phút" : "90 minutes")).toBeVisible();
       await expect(page.getByRole("rowheader", { name: vi ? "Kiểm tra xe" : "Bike check" })).toBeVisible();
@@ -43,12 +47,15 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 1440, hei
       await store.focus();
       await expect(store).toBeFocused();
       await store.selectOption("17");
+      await expect(page.getByText(vi ? /Mức cao nhất.*Đã bắt đầu 2/ : /Peak.*Started 2/)).toBeVisible();
+      await details.press("Enter");
       await expect(activity.getByRole("cell", { name: "2", exact: true })).toBeVisible();
       const period = page.getByRole("tab", { name: vi ? "12 tuần" : "12 weeks" });
       await period.press("Enter");
       await expect(period).toHaveAttribute("aria-selected", "true");
       await expect.poll(() => requests.at(-1)?.get("period")).toBe("12w");
       expect(requests.at(-1)?.get("store_id")).toBe("17");
+      await details.press("Enter");
       await expect(activity).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       const found = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

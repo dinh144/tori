@@ -66,6 +66,11 @@ export const models: Record<string, string> = {
   "sram-xx-sl-eagle-transmission-chain": "0deg 70deg auto",
   "wahoo-rpm-cadence-sensor": "0deg 85deg auto",
   "giant-race-day-socks": "0deg 85deg auto",
+  "jett-alloy-rear-kickstand": "8deg 90deg 1.32m unsized",
+  "jett-rear-40mm-2-bolt-kickstand": "8deg 90deg 1.14m",
+  "jett-gear-cable": "0deg 90deg auto unsized",
+  "jett-road-brake-cable": "0deg 90deg auto unsized",
+  "muc-off-wet-weather-lube-50ml": "0deg 90deg 0.39m unsized",
 };
 
 export const modelPath = (name: string) => `/models/${name}.glb`;
@@ -113,15 +118,15 @@ export async function askedModel(src: string, heard: () => void, signal: AbortSi
 /** The visitor asked the browser to save data (Chromium only; the others never say so). */
 export const savesData = () => !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
 
-/** Whether the element is on the screen or within half a screen of it; undefined until the browser has said. */
-export function useNear(element: RefObject<Element | null>) {
+/** Whether the element is on screen or within the given margin; undefined until the browser has said. */
+export function useNear(element: RefObject<Element | null>, rootMargin = "50% 0px") {
   const [near, setNear] = useState<boolean>();
   useEffect(() => {
     if (!element.current) return;
-    const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)!.isIntersecting), { rootMargin: "50% 0px" });
+    const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)!.isIntersecting), { rootMargin });
     observer.observe(element.current);
     return () => observer.disconnect();
-  }, [element]);
+  }, [element, rootMargin]);
   return near;
 }
 

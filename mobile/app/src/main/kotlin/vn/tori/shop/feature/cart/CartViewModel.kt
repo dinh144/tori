@@ -11,20 +11,23 @@ import kotlinx.coroutines.launch
 import vn.tori.shop.data.api.BikeCard
 import vn.tori.shop.data.api.Cart
 import vn.tori.shop.data.api.CartEdit
+import vn.tori.shop.data.api.CartServiceEdit
 import vn.tori.shop.data.api.CartVersion
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.Service
+import vn.tori.shop.data.api.Session
 import vn.tori.shop.data.api.ToriApi
 import vn.tori.shop.data.api.data
 import vn.tori.shop.data.api.load
+import vn.tori.shop.data.instantOf
 
 /** The server takes at most this many of one item. */
 const val MAX_QUANTITY = 10
 
 /** [refused]: the shop said no by a rule, so the cart is as it was. After any other failure nobody knows. */
 enum class CartNotice(val refused: Boolean = false) {
-    OFFLINE, BUSY, ERROR, SIGN_IN, CHANGED(true), STOCK(true), PRICE(true), FULL(true), LIMIT(true)
+    OFFLINE, BUSY, ERROR, COOKIE, SIGN_IN, CHANGED(true), STOCK(true), PRICE(true), FULL(true), LIMIT(true)
 }
 
 data class CartState(
@@ -40,8 +43,13 @@ data class CartState(
     val services: Map<String, Service> = emptyMap(),
 )
 
+internal fun Cart?.includesAppointment(storeId: Int, startsAt: String, service: String): Boolean {
+    val start = instantOf(startsAt) ?: return false
+    return this?.services.orEmpty().any { it.storeId == storeId && it.service == service && instantOf(it.startsAt) == start }
+}
+
 /** The rules of frontend/src/cart.tsx: one change at a time, and the server's answer is the cart. */
-class CartViewModel(private val api: ToriApi) : ViewModel() {
+class CartViewModel(private val api: ToriApi, private val session: Session = Session()) : ViewModel() {
     private val mutableState = MutableStateFlow(CartState())
     val state: StateFlow<CartState> = mutableState.asStateFlow()
 
@@ -81,6 +89,16 @@ class CartViewModel(private val api: ToriApi) : ViewModel() {
         api.removeCartService(id, CartVersion(cart.checkoutId, cart.revision))
     }
 
+    fun addService(storeId: Int, startsAt: String, service: String, onAdded: () -> Unit = {}) {
+        run(service, onSuccess = {
+            if (state.value.cart.includesAppointment(storeId, startsAt, service)) onAdded()
+            else mutableState.update { it.copy(notice = CartNotice.ERROR) }
+        }) { cart ->
+            if (cart.includesAppointment(storeId, startsAt, service)) cart
+            else api.addCartService(CartServiceEdit(cart.checkoutId, cart.revision, service, storeId, startsAt))
+        }
+    }
+
     fun loadCards(locale: String) {
         if (locale == cardsLocale) return
         cardsLocale = locale
@@ -100,31 +118,35 @@ class CartViewModel(private val api: ToriApi) : ViewModel() {
         }
     }
 
-    private fun run(adding: String?, edit: (suspend (Cart) -> Cart)? = null) {
+    private fun run(adding: String?, onSuccess: () -> Unit = {}, edit: (suspend (Cart) -> Cart)? = null) {
         if (state.value.busy) return
         mutableState.update { it.copy(busy = true, notice = null, adding = adding) }
-        job = viewModelScope.launch {
+        job = session.launch(viewModelScope) {
             val before = state.value.cart.takeIf { edit != null }?.let { Load.Ready(it) } ?: load { api.cart() }
             val after = if (edit != null && before is Load.Ready) load { edit(before.data) } else before
-            val notice = (after as? Load.Failed)?.let(::notice)
-            val cart = if (notice?.refused == true) load { api.cart() }.data else after.data
+            val editNotice = (after as? Load.Failed)?.let(::notice)
+            val checked = if (editNotice?.refused == true) load { api.cart() } else after
+            val cart = checked.data
+            val notice = (checked as? Load.Failed)?.let(::notice) ?: editNotice
             mutableState.update { it.copy(cart = cart, busy = false, notice = notice) }
+            if (after is Load.Ready && notice == null) onSuccess()
             if (cart?.services.isNullOrEmpty() || state.value.services.isNotEmpty()) return@launch
             // Without an answer the page says "Workshop services" in their place.
             load { api.services() }.data?.let { all -> mutableState.update { it.copy(services = all.services.associateBy(Service::code)) } }
         }
     }
+}
 
-    private fun notice(failed: Load.Failed) = when (failed.code) {
-        "cart_changed" -> CartNotice.CHANGED
-        "stock_unavailable" -> CartNotice.STOCK
-        "price_unverified" -> CartNotice.PRICE
-        "cart_full" -> CartNotice.FULL
-        else -> when (failed.error) {
-            LoadError.OFFLINE -> CartNotice.OFFLINE
-            LoadError.BUSY -> CartNotice.BUSY
-            LoadError.SIGN_IN -> CartNotice.SIGN_IN
-            LoadError.MISSING, LoadError.SERVER -> CartNotice.ERROR
-        }
+internal fun notice(failed: Load.Failed) = when (failed.code) {
+    "cart_changed" -> CartNotice.CHANGED
+    "stock_unavailable" -> CartNotice.STOCK
+    "price_unverified" -> CartNotice.PRICE
+    "cart_full" -> CartNotice.FULL
+    else -> when (failed.error) {
+        LoadError.OFFLINE -> CartNotice.OFFLINE
+        LoadError.BUSY -> CartNotice.BUSY
+        LoadError.SIGN_IN -> CartNotice.SIGN_IN
+        LoadError.COOKIE -> CartNotice.COOKIE
+        LoadError.MISSING, LoadError.SERVER -> CartNotice.ERROR
     }
 }
