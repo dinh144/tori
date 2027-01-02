@@ -1,0 +1,54 @@
+.trade-in-page {
+  width: min(100%, 75rem);
+  display: grid;
+  gap: 1rem;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.trade-in-page p { margin: 0; }
+.trade-in-layout, .trade-in-overview, .trade-in-form { display: grid; gap: 1rem; min-width: 0; }
+.trade-in-overview { align-content: start; }
+.trade-in-overview section, .trade-in-form {
+  display: grid;
+  gap: .75rem;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.trade-in-page h2 { margin: 0; font-size: clamp(1.375rem, 2vw, 1.5rem); line-height: 1.25; }
+.trade-in-overview ul { list-style: none; margin: 0; padding: 0; }
+.trade-in-overview li { display: grid; gap: .5rem; border-top: 1px solid var(--line); padding: .75rem 0; }
+.trade-in-overview li:last-child { padding-bottom: 0; }
+.trade-in-form { gap: 1rem; }
+.trade-in-form label { display: grid; gap: .5rem; min-width: 0; }
+.trade-in-form input:not([type="checkbox"]), .trade-in-form select { min-height: 3rem; max-width: 100%; }
+.trade-in-form textarea { min-height: 5rem; }
+.trade-in-form button { min-height: 3rem; height: auto; white-space: normal; justify-self: start; }
+.trade-in-photos { display: grid; gap: 1rem; align-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
+.trade-in-photos > div { display: grid; gap: .5rem; min-width: 0; }
+.trade-in-photos a { justify-self: start; }
+.trade-in-form .trade-in-consent {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  min-height: 3rem;
+  padding-top: .5rem;
+  cursor: pointer;
+}
+.trade-in-consent input { width: 1.125rem; height: 1.125rem; margin: .2em 0 0; accent-color: var(--inverse); }
+
+@media (min-width: 64rem) {
+  .trade-in-layout {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-areas: "form overview" "resale overview";
+    gap: 1.5rem;
+    align-items: start;
+  }
+  .trade-in-form { grid-area: form; }
+  .trade-in-overview { grid-area: overview; }
+  .trade-in-resale { grid-area: resale; }
+  .trade-in-photos { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}

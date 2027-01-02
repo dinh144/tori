@@ -1,0 +1,23 @@
+/* Questions of visitors beside the answers of the shop. Without questions the answers take the whole width. */
+.knowledge-columns { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-32) var(--space-24); }
+.knowledge-page section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); min-width: 0; overflow-wrap: anywhere; }
+.knowledge-page :is(h2, h3, p, blockquote) { margin: 0; }
+.knowledge-page h3 { font-size: 1.125rem; letter-spacing: 0; }
+.knowledge-page .page-header p { margin-top: var(--space-8); }
+.knowledge-note, .knowledge-form small { color: var(--muted); font-size: var(--small); }
+.knowledge-page article { padding: var(--space-16); }
+.knowledge-page blockquote { display: grid; gap: var(--space-4); padding-left: var(--space-16); border-left: 3px solid var(--line); color: var(--muted); }
+.knowledge-page summary { font-weight: 600; }
+.knowledge-page summary > span:first-child { flex: 1; min-width: 0; }
+.knowledge-page details > :not(summary) { margin-block: var(--space-12); }
+.knowledge-rows { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.knowledge-rows summary { padding: var(--space-8) var(--space-16); }
+.knowledge-rows summary:focus-visible { outline-offset: -3px; border-radius: var(--radius); }
+.knowledge-rows details + details { border-top: 1px solid var(--line); }
+.knowledge-rows details > :not(summary), .knowledge-rows > form { margin-inline: var(--space-16); }
+.knowledge-page :is(.knowledge-link, fieldset) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); min-width: 0; max-width: 48rem; margin: 0; padding: 0; border: 0; }
+.knowledge-page :is(.knowledge-link, fieldset) label { display: grid; gap: var(--space-4); margin: 0; font-size: var(--small); font-weight: 600; }
+.knowledge-page :is(.knowledge-link, fieldset) :is(input, select, textarea) { width: 100%; font-size: 1rem; font-weight: 400; }
+@media (width >= 64em) {
+  .knowledge-columns[data-waiting] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -4,33 +4,38 @@ import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -47,67 +52,99 @@ import io.github.sceneview.SurfaceType
 import io.github.sceneview.loaders.ModelLoader
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelLoader
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import vn.tori.shop.R
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.data
 import vn.tori.shop.ui.common.BackButton
-import vn.tori.shop.ui.common.ErrorWithRetry
+import vn.tori.shop.ui.common.Centred
 import vn.tori.shop.ui.common.Loading
-import java.io.IOException
-import java.nio.ByteBuffer
+import vn.tori.shop.ui.common.PageTitle
+import vn.tori.shop.ui.common.isWide
+import vn.tori.shop.ui.common.pageBar
 
 /** [model] is the resolved address of a GLB file. Orbit and zoom come from SceneView. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Bike3dScreen(model: String, name: String, onBack: () -> Unit, onOpenAr: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        key(model, attempt) { Model(model, name, onRetry = { attempt++ }, onOpenAr) }
-        BackButton(onBack, Modifier.wrapContentSize(Alignment.TopStart).statusBarsPadding().padding(4.dp))
+    // The samples of the testers are no bike of the shop.
+    val title = stringResource(if ("/pilot/" in model) R.string.bike_3d_title_sample else R.string.bike_3d_title, name)
+    Scaffold(
+        topBar = { TopAppBar(title = { PageTitle(title) }, navigationIcon = { BackButton(onBack) }, colors = pageBar()) },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            key(model, attempt) { Model(model, onRetry = { attempt++ }, onOpenAr) }
+        }
     }
 }
 
 @Composable
-private fun Model(model: String, name: String, onRetry: () -> Unit, onOpenAr: () -> Unit) = Column {
+private fun Model(model: String, onRetry: () -> Unit, onOpenAr: () -> Unit) {
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
     val load = rememberBikeModel(loader, model)
     if (load is Load.Failed) {
-        ErrorWithRetry(LoadError.OFFLINE, onRetry)
-        return@Column
-    }
-    // See-through over the stage colour of the web, on which black tyres stay visible in the dark theme too.
-    Box(Modifier.fillMaxWidth().weight(1f).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
-        SceneView(
-            Modifier.fillMaxSize(),
-            surfaceType = SurfaceType.TextureSurface,
-            engine = engine,
-            modelLoader = loader,
-            isOpaque = false,
-        ) {
-            load.data?.let { ModelNode(it, scaleToUnits = 1f) }
+        Centred {
+            Text(stringResource(R.string.bike_3d_failed), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center)
+            Button(onRetry) { Text(stringResource(R.string.retry)) }
         }
-        if (load == Load.Loading) Loading()
+        return
     }
-    Column(
-        // At most half the screen, so large text scrolls instead of pushing the bike away.
-        Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp / 2)
-            .verticalScroll(rememberScrollState()).navigationBarsPadding().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Written out, because TalkBack cannot read a name on the 3D surface itself.
-        Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.bike_3d_hint), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-        if (arIsPossible()) {
-            Button(onOpenAr) { Text(stringResource(R.string.bike_view_ar)) }
-            ArNotice()
+    val now by rememberUpdatedState(load)
+    // Turning the phone moves the scene to its new place; building it anew would release the model.
+    val stage = remember(engine, loader) {
+        movableContentOf { modifier: Modifier ->
+            // See-through over the stage colour of the web, on which black tyres stay visible in the dark theme too.
+            Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
+                SceneView(
+                    Modifier.fillMaxSize(),
+                    surfaceType = SurfaceType.TextureSurface,
+                    engine = engine,
+                    modelLoader = loader,
+                    isOpaque = false,
+                ) {
+                    now.data?.let { ModelNode(it, scaleToUnits = 1f) }
+                }
+                if (now == Load.Loading) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Loading()
+                    Text(stringResource(R.string.bike_3d_loading))
+                }
+            }
         }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (isWide(maxWidth)) Row {
+            stage(Modifier.weight(1f).fillMaxHeight())
+            Controls(onOpenAr, Modifier.width(320.dp).fillMaxHeight())
+        } else Column {
+            stage(Modifier.weight(1f).fillMaxWidth())
+            // At most half the screen, so large text scrolls instead of pushing the bike away.
+            Controls(onOpenAr, Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight / 2))
+        }
+    }
+}
+
+@Composable
+private fun Controls(onOpenAr: () -> Unit, modifier: Modifier) = Column(
+    modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Text(stringResource(R.string.bike_3d_hint))
+    if (arIsPossible()) {
+        Button(onOpenAr, Modifier.fillMaxWidth()) { Text(stringResource(R.string.bike_view_ar)) }
+        ArNotice()
     }
 }
 
@@ -145,19 +182,35 @@ internal fun rememberBikeModel(loader: ModelLoader, model: String): Load<Filamen
         value = if (instance == null) Load.Failed(LoadError.OFFLINE) else Load.Ready(instance)
     }.value
 
-private val modelHttp = OkHttpClient()
+internal val modelHttp = OkHttpClient.Builder().callTimeout(2, TimeUnit.MINUTES).build()
+
+/** The shop's own models are below 2 MB; a file this large would not fit in a phone's memory for an app. */
+private const val MAX_MODEL_BYTES = 50L * 1024 * 1024
+
+/** Leaving the page ends the download. */
+private suspend fun download(model: String, limit: Long): ByteBuffer = suspendCancellableCoroutine { waiting ->
+    val call = modelHttp.newCall(Request.Builder().url(model).build())
+    waiting.invokeOnCancellation { call.cancel() }
+    call.enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = waiting.resumeWithException(e)
+
+        override fun onResponse(call: Call, response: Response) = waiting.resumeWith(
+            runCatching {
+                response.use {
+                    if (!it.isSuccessful) throw IOException("Model request failed")
+                    val source = it.body.source()
+                    if (it.body.contentLength() > limit || source.request(limit + 1)) throw IOException("Model is too large")
+                    ByteBuffer.wrap(source.readByteArray())
+                }
+            },
+        )
+    })
+}
 
 /** Read signed assets here so even SceneView's own failure logs only work with a buffer. */
-internal suspend fun <T : Any> loadBikeModel(model: String, decode: (ByteBuffer) -> T): T? {
+internal suspend fun <T : Any> loadBikeModel(model: String, limit: Long = MAX_MODEL_BYTES, decode: (ByteBuffer) -> T): T? {
     try {
-        val buffer = runInterruptible(Dispatchers.IO) {
-            val request = Request.Builder().url(model).build()
-            modelHttp.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("Model request failed")
-                ByteBuffer.wrap(response.body.bytes())
-            }
-        }
-        return decode(buffer)
+        return decode(download(model, limit))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: IOException) {

@@ -1,0 +1,97 @@
+.gear-catalogue {
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
+.gear-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "count" "kinds" "controls" "results";
+  gap: var(--space-12);
+}
+
+.gear-catalogue .page-header { margin-block-end: var(--space-12); }
+.gear-layout > .list-state { grid-area: count; }
+.gear-layout > .catalogue-kinds {
+  grid-area: kinds;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+.gear-layout .catalogue-kinds button { min-width: 0; height: auto; white-space: normal; }
+.gear-catalogue[data-parts] .gear-layout { grid-template-areas: "kinds" "count" "controls" "results"; }
+.gear-catalogue[data-parts] .catalogue-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gear-layout .gear-filter-rail { display: none; grid-area: rail; }
+.gear-controls { grid-area: controls; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-16); }
+.gear-controls .list-filters-phone { display: block; }
+.gear-controls .catalogue-sort { flex-wrap: wrap; min-width: 0; }
+.gear-controls select { min-height: var(--control-height); max-width: 100%; }
+.gear-results { grid-area: results; min-width: 0; }
+.gear-results .search-chips { margin-block-end: var(--space-8); }
+.gear-results .search-price-note { color: var(--muted); font-size: var(--small); margin: 0 0 var(--space-8); }
+.gear-empty .nothing { align-items: start; text-align: start; }
+
+.gear-results .shop-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); }
+.gear-results .shop-list:has(.product-card) { row-gap: var(--space-4); }
+.gear-results .shop-list > li:has(> .product-card) {
+  grid-row: span 6;
+  grid-template-rows: subgrid;
+  align-content: stretch;
+  margin-block-end: var(--space-8);
+}
+.gear-results .product-card {
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+}
+.gear-results .product-card .shop-tile { grid-row-end: 7; }
+.gear-results .product-card .gear-card-kind { grid-area: 2 / 1 / 3 / 2; align-self: center; }
+.gear-results .product-card .shop-tile > h2 { grid-column-end: -1; align-self: start; }
+.gear-results .card-favourite { grid-row: 2; }
+.gear-results .shop-tile > strong { grid-row: 4; white-space: normal; }
+.gear-results .shop-tile > small:not(.gear-card-kind, [data-in]) { grid-row: 5; }
+.gear-results .shop-tile > small[data-in] { grid-row: 6; }
+.gear-results .shop-photo > .photo-disc { display: grid; place-items: center; padding: 0; background: transparent; }
+.gear-results .shop-photo > .photo-disc > :is(.poster, .no-photo) { height: 100%; object-position: center; }
+.gear-results .shop-photo > .photo-disc > .no-photo { place-content: center; text-align: center; }
+.gear-results .shop-photo > .cutout { object-position: center; }
+
+.filter-size-hint { margin: 0; color: var(--muted); font-size: var(--small); }
+.filter-sizes > .size-break { flex-basis: 100%; height: 0; margin: 0; }
+.gear-filter-sheet [data-slot="sheet-footer"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-inline: calc(-1 * var(--space-16));
+  padding: var(--space-12) var(--space-16);
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+@media (width >= 768px) {
+  .gear-layout > .catalogue-kinds { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .gear-results .shop-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (width >= 1024px) {
+  .gear-layout, .gear-catalogue[data-parts] .gear-layout {
+    grid-template-columns: minmax(0, 16rem) minmax(0, 1fr) auto;
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas: "kinds kinds kinds" "rail count controls" "rail results results";
+    column-gap: var(--space-24);
+    align-items: start;
+  }
+  .gear-layout > .catalogue-kinds { justify-self: start; }
+  .gear-layout .gear-filter-rail {
+    display: grid;
+    gap: var(--space-16);
+    min-width: 0;
+    border-inline-end: 1px solid var(--line);
+    padding-inline-end: var(--space-16);
+  }
+  .gear-filter-rail .catalogue-sort { display: grid; }
+  .gear-filter-rail .catalogue-sort select, .gear-filter-rail .filter-price label input { width: 100%; min-width: 0; }
+  .gear-filter-rail .filter-price label { flex: 1 1 5rem; }
+  .gear-filter-rail .filter-price legend { float: none; margin-bottom: var(--space-4); }
+  .gear-controls .list-filters-phone { display: none; }
+  .gear-results .shop-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

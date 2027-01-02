@@ -117,9 +117,7 @@ def status(key: str) -> str:
         return job.status
 
 
-@pytest.mark.parametrize(
-    "kind", ["invite_pickup", "notify_shipped", "notify_fit_withdrawal"]
-)
+@pytest.mark.parametrize("kind", ["invite_pickup", "notify_shipped"])
 def test_old_waiting_jobs_are_closed_without_mail(
     mailed_order: tuple[UUID, UUID], kind: str
 ) -> None:
@@ -128,6 +126,14 @@ def test_old_waiting_jobs_are_closed_without_mail(
     key = queue_job(order_id, kind, timedelta(hours=25), **payload)
     assert order_mails(order_id) == []
     assert status(key) == "done"
+
+
+def test_a_late_safety_warning_is_still_sent(mailed_order: tuple[UUID, UUID]) -> None:
+    order_id, _ = mailed_order
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(Order, order_id).abandoned = True
+    queue_job(order_id, "notify_fit_withdrawal", timedelta(hours=25), evidence_id=1)
+    assert len(order_mails(order_id)) == 1
 
 
 @pytest.mark.parametrize(

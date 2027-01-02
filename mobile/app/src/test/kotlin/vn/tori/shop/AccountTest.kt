@@ -1,5 +1,6 @@
 package vn.tori.shop
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -103,6 +104,40 @@ class AccountTest {
         assertEquals(2, changes)
         assertEquals(1, forgotten)
         assertEquals(emptyList<Cookie>(), Cookies.kept)
+    }
+
+    @Test
+    fun `the typed sign-in stays after a refusal and goes on two-step, on sign-in and on leaving`() {
+        serve()
+        val login = shop.answers.getValue("POST /api/auth/login")
+        fun type() {
+            model.draft.email = "an@example.test"
+            model.draft.password.setTextAndPlaceCursorAtEnd("a long password")
+        }
+        fun typed() = model.draft.email to model.draft.password.text.toString()
+        fun send() = model.signIn(model.draft.email, model.draft.password.text.toString())
+
+        type()
+        shop.answers["POST /api/auth/login"] = { shop.reply("""{"detail":"Wrong"}""", 401) }
+        send()
+        settled { it.error != null }
+        assertEquals("an@example.test" to "a long password", typed())
+        model.clearDraft()
+        assertEquals("" to "", typed())
+
+        type()
+        shop.answers["POST /api/auth/login"] = { shop.reply("""{"two_step_required":true}""", 202) }
+        send()
+        settled { it.twoStep }
+        assertEquals("" to "", typed())
+        model.leaveTwoStep()
+        settled { !it.hidesPrivateContent }
+
+        type()
+        shop.answers["POST /api/auth/login"] = login
+        send()
+        settled { it.profile.data != null }
+        assertEquals("" to "", typed())
     }
 
     @Test
@@ -374,6 +409,39 @@ class AccountTest {
         assertEquals(1, forgotten)
         assertEquals(before + 1, changes)
         assertNull(owner)
+    }
+
+    @Test
+    fun `an ended session takes its cookies along, so that the next visitor is a guest`() {
+        serve()
+        model.signIn("an@example.test", "a long password")
+        settled { it.orders is Load.Ready }
+        Cookies.kept += Cookie.Builder().name("__Host-tori-guest").value("old").domain("localhost").build()
+        shop.answers["GET /api/me"] = { shop.reply("""{"detail":"Sign-in required"}""", 401) }
+        model.refresh()
+        settled { it.profile is Load.Ready && it.profile.data == null }
+        assertEquals(emptyList<Cookie>(), Cookies.kept)
+    }
+
+    @Test
+    fun `a refused cart drops an ended session, also when nobody is known to be signed in`() {
+        Cookies.kept = listOf(Cookie.Builder().name("__Host-tori").value("ended").domain("localhost").build())
+        shop.answers["GET /api/cart"] = { shop.refuse("customer_session_required", 401) }
+        runBlocking { load { shop.api(Cookies).cart() } }
+        assertEquals(1, Cookies.kept.size)
+        shop.answers["GET /api/cart"] = { shop.refuse("session_required", 401) }
+        runBlocking { load { shop.api(Cookies).cart() } }
+        assertEquals(emptyList<Cookie>(), Cookies.kept)
+    }
+
+    @Test
+    fun `a guest keeps the guest cookie when the shop says that nobody is signed in`() {
+        serve()
+        model
+        Cookies.kept = listOf(Cookie.Builder().name("__Host-tori-guest").value("g").domain("localhost").build())
+        model.refresh()
+        settled { it.profile is Load.Ready }
+        assertEquals(listOf("g"), Cookies.kept.map { it.value })
     }
 
     @Test

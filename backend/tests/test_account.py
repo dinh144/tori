@@ -13,7 +13,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 
 from tori.account_mail import (
@@ -74,7 +74,10 @@ def test_one_inbox_gets_a_few_mails_however_many_addresses_ask(
                     assert answer.headers["cache-control"] == "no-store"
         with Session(database_engine()) as db:
             sent = db.scalars(select(MailProof.id).where(MailProof.email == email))
-            assert len(sent.all()) == mails_per_recipient
+            assert len(sent.all()) == (0 if email == missing else mails_per_recipient)
+            if email == missing:
+                limit = db.get(LoginLimit, f"reset:{token_hash(missing).hex()}")
+                assert limit is not None and limit.attempts == mails_per_recipient + 3
     mail = FakeMailtrap()
     while deliver_mail(database_engine(), mail):
         pass
@@ -85,6 +88,47 @@ def test_one_inbox_gets_a_few_mails_however_many_addresses_ask(
     assert all(message.recipient != missing for message in mail.messages)
     with Session(database_engine()) as db:
         assert db.scalar(select(MailProof.id).where(MailProof.email == missing)) is None
+
+
+@pytest.mark.parametrize("path", ["signup", "forgot"])
+def test_an_address_with_an_account_costs_the_same_work(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    origin = "https://tori.test"
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    engine = database_engine()
+    member, stranger = (f"{uuid4().hex}@example.test" for _ in range(2))
+    with Session(engine) as db, db.begin():
+        db.add(User(email=member, password_hash=passwords.hash("test-password")))
+    statements: list[str] = []
+
+    def record(_conn: object, _cursor: object, statement: str, *_: object) -> None:
+        # Keeping or discarding the proof is the one difference left.
+        if "SAVEPOINT" not in statement:
+            statements.append(statement)
+
+    def ask(email: str) -> tuple[int, bytes, list[str]]:
+        statements.clear()
+        with TestClient(app, base_url=origin, client=(email, 5000)) as client:
+            answer = client.post(
+                f"/api/auth/email/{path}",
+                json={"email": email},
+                headers={"Origin": origin},
+            )
+        return answer.status_code, answer.content, statements.copy()
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        assert ask(member) == ask(stranger)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    mailed = {"signup": stranger, "forgot": member}[path]
+    with Session(engine) as db:
+        proofs = db.scalars(
+            select(MailProof.email).where(MailProof.email.in_((member, stranger)))
+        )
+        assert proofs.all() == [mailed]
 
 
 def test_forgot_can_queue_while_login_verifies_the_password(

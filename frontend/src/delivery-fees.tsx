@@ -5,7 +5,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
-import { LocalityList } from "./delivery-areas";
+import { LocalityList, localityName } from "./delivery-areas";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { Loading, Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
@@ -24,7 +24,7 @@ export function DeliveryFees({ locale, role }: { locale: Locale; role: string })
     {code ? <>
       <div className="staff-actions"><Button variant="outline" onClick={() => setSearch({})}>{vi ? "Đổi khu vực" : "Change area"}</Button><Link to="/admin/delivery-areas">{vi ? "Khu vực giao hàng" : "Delivery areas"}</Link></div>
       <WeightBands key={code} code={code} locale={locale} canWrite={role === "admin"} />
-    </> : <LocalityList locale={locale} action={(row) => <Button variant="outline" onClick={() => setSearch({ locality: row.code })} aria-label={`${vi ? "Xem biểu phí" : "View fees for"} ${row[vi ? "name_vi" : "name_en"] ?? row.code}`}>{vi ? "Xem biểu phí" : "View fees"}</Button>} />}
+    </> : <LocalityList locale={locale} showCode={false} action={(row) => <Button variant="outline" onClick={() => setSearch({ locality: row.code })} aria-label={`${vi ? "Xem biểu phí" : "View fees for"} ${localityName(row, locale)}`}>{vi ? "Xem biểu phí" : "View fees"}</Button>} />}
   </div>;
 }
 
@@ -83,7 +83,7 @@ function WeightBands({ code, locale, canWrite }: { code: string; locale: Locale;
 
   return <>
     <section className="admin-panel min-w-0" aria-label={vi ? "Biểu phí theo khối lượng" : "Weight bands"}>
-      <h2 tabIndex={-1} ref={focusPanel} className="wrap-break-word">{place?.[vi ? "name_vi" : "name_en"] ?? code}</h2>
+      <h2 tabIndex={-1} ref={focusPanel} className="wrap-break-word">{named.data || named.error ? localityName(place, locale) : vi ? "Biểu phí theo khối lượng" : "Weight bands"}</h2>
       <p>{vi ? "Các khoảng liền nhau, bắt đầu từ 1 g và tự điều chỉnh khi thay đổi ngưỡng. Đơn nặng hơn ngưỡng cuối không được giao hàng." : "Ranges start at 1 g with no gaps. Changing a boundary adjusts the adjacent range. Orders above the last boundary cannot be delivered."}</p>
       {error ? <p role="alert">{vi ? "Không tải được biểu phí." : "Could not load fees."}</p>
         : !data ? <Loading locale={locale} />

@@ -160,12 +160,16 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
   await page.goto("/admin/brands");
   await expect(page.getByRole("heading", { name: "Thương hiệu & nhãn" })).toBeVisible();
 
-  // Attempt to delete in-use brand shows clear warning
+  // Retiring and deleting ask once more
+  const confirm = (name: string) => page.getByRole("alertdialog").getByRole("button", { name }).click();
+  // A brand in use says why it cannot be deleted
+  await page.getByRole("button", { name: /^Giant/ }).click();
   const giantCard = page.locator('[data-brand-card="giant"]');
-  await giantCard.getByRole("button", { name: "Xóa" }).click();
-  await expect(giantCard.getByRole("alert")).toContainText("2 sản phẩm");
+  await expect(giantCard.getByRole("button", { name: "Xóa" })).toBeDisabled();
+  await expect(giantCard.getByText("2 sản phẩm đang dùng mục này. Không thể xóa.")).toBeVisible();
 
   // Create, edit, retire, reactivate, delete unused brand
+  await page.getByRole("button", { name: "Thêm thương hiệu" }).click();
   const addBrand = page.locator("form.admin-panel").first();
   await addBrand.getByLabel("Mã thương hiệu (ví dụ: specialized)").fill("trek");
   await addBrand.getByLabel("Tên thương hiệu").fill("Trek");
@@ -176,19 +180,23 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
   await trekCard.getByRole("button", { name: "Lưu tên" }).click();
   await expect(trekCard.getByRole("heading", { name: "Trek Bicycle" })).toBeVisible();
   await trekCard.getByRole("button", { name: "Ngừng dùng" }).click();
+  await confirm("Ngừng dùng");
   await expect(trekCard.getByText("Đã ngừng dùng")).toBeVisible();
   await trekCard.getByRole("button", { name: "Dùng lại" }).click();
   await expect(trekCard.getByText("Đang dùng")).toBeVisible();
   await trekCard.getByRole("button", { name: "Xóa" }).click();
+  await confirm("Xóa");
   await expect(trekCard).toHaveCount(0);
 
   // Switch to Tags tab
-  await expect(page.getByText("Nhãn chỉ dùng trong trang quản lý, khách không thấy.")).toBeVisible();
   await page.getByRole("tab", { name: "Nhãn sản phẩm" }).click();
+  await expect(page.getByText("Nhãn chỉ dùng trong trang quản lý, khách không thấy.")).toBeVisible();
+  await page.getByRole("button", { name: /pho-bien/ }).click();
   const popularCard = page.locator('[data-tag-card="pho-bien"]');
-  await popularCard.getByRole("button", { name: "Xóa" }).click();
-  await expect(popularCard.getByRole("alert")).toContainText("1 sản phẩm");
+  await expect(popularCard.getByRole("button", { name: "Xóa" })).toBeDisabled();
+  await expect(popularCard.getByText("1 sản phẩm đang dùng mục này. Không thể xóa.")).toBeVisible();
 
+  await page.getByRole("button", { name: "Thêm nhãn" }).click();
   const addTag = page.locator("form.admin-panel").first();
   await addTag.getByLabel("Mã nhãn (ví dụ: moi-ve)").fill("moi-ve");
   await addTag.getByLabel("Tên tiếng Việt").fill("Mới về");
@@ -197,12 +205,19 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
   const newTag = page.locator('[data-tag-card="moi-ve"]');
   await expect(newTag).toBeVisible();
   await newTag.getByRole("button", { name: "Ngừng dùng" }).click();
+  await confirm("Ngừng dùng");
   await expect(newTag.getByText("Đã ngừng dùng")).toBeVisible();
   await newTag.getByRole("button", { name: "Xóa" }).click();
+  await confirm("Xóa");
   await expect(newTag).toHaveCount(0);
 
   for (const theme of ["light", "dark"]) {
-    if (theme === "dark") await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+    if (theme === "dark") {
+      const account = page.getByRole("button", { name: /^(Tài khoản|Account)$/ });
+      await account.click();
+      await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+      await page.keyboard.press("Escape");
+    }
     await expect(page.locator(".admin-shell")).toHaveAttribute("data-admin-theme", theme);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
@@ -221,6 +236,7 @@ test("brands and tags are two tabs for the arrow keys, and a taken name or code 
   const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: "delivery-admin@example.test", password: "aftercare-fixture" } });
   expect(login.ok()).toBe(true);
   await page.goto("/admin/brands");
+  await page.getByRole("button", { name: "Add brand" }).click();
   const add = page.locator("form.admin-panel").first();
   const code = add.getByLabel(/^Brand code/);
   const name = add.getByLabel("Brand name");
@@ -235,19 +251,19 @@ test("brands and tags are two tabs for the arrow keys, and a taken name or code 
   await expect(name).toBeFocused();
   await expect(name).toHaveAccessibleDescription("Brand name already exists.");
   await expect(code).not.toHaveAttribute("aria-invalid");
+  await page.getByRole("button", { name: /bell/ }).click();
   const bell = page.locator("[data-brand-card=bell]");
   await bell.getByLabel("Brand name").fill("Giant");
   await bell.getByLabel("Brand name").press("Enter");
   await expect(bell.getByLabel("Brand name")).toHaveAccessibleDescription("This brand name already exists.");
-  await bell.getByRole("button", { name: "Delete" }).click();
-  await expect(bell.getByRole("alert")).toContainText("because 1 product uses this brand");
-  await expect(bell.getByLabel("Brand name")).not.toHaveAttribute("aria-invalid");
+  await expect(bell.getByRole("button", { name: "Delete" })).toBeDisabled();
+  await expect(bell.getByText("1 product uses this entry. It cannot be deleted.")).toBeVisible();
 
   await page.getByRole("tab", { name: "Brands" }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Product tags" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("tabpanel", { name: "Product tags" }).getByRole("heading", { name: "Add tag" })).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "Product tags" }).getByText("Tags are for the staff pages only; customers do not see them.")).toBeVisible();
 });
 
 test("admin validates bike size rules against overlaps and gaps before saving", async ({ page, baseURL }) => {
@@ -321,6 +337,7 @@ test("admin validates bike size rules against overlaps and gaps before saving", 
   // Overlap blocked
   await row1.getByLabel("Từ (cm)").fill("168");
   await expect(page.getByRole("alert")).toContainText("chồng chéo");
+  await expect(row1.getByLabel("Từ (cm)")).toHaveAccessibleDescription(/chồng chéo/);
   await expect(page.getByRole("button", { name: "Lưu bảng chọn cỡ" })).toBeDisabled();
 
   // Gap blocked
@@ -555,11 +572,17 @@ test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries
 
   // Fit evidence withdrawal
   await page.goto("/admin/fit-evidence");
+  await page.getByText("Cách thêm bằng chứng").click();
   await expect(page.getByText(/gửi kết quả kiểm tra lắp ráp, mã hàng và lô phụ kiện/i)).toBeVisible();
   const card = page.locator('[data-evidence-id="42"]');
   await expect(card).toBeVisible();
   await expect(card).toContainText("Vừa (Cửa hàng đã đo và lắp thử cặp này.)");
-  await card.getByRole("button", { name: "Thu hồi bằng chứng" }).click();
+  await card.getByText("Xem bằng chứng").click();
+  // No sources were recorded with it, so it stands as it is.
+  await expect(card.getByText('"kind": "inspected"')).toBeVisible();
+  await expect(card.getByText(/^1 đơn đang xử lý liên quan\. Thu hồi sẽ/)).toBeVisible();
+  await card.getByRole("button", { name: "Xác nhận thu hồi" }).click();
+  await expect(card.getByRole("alert")).toHaveText("Vui lòng nhập lý do thu hồi.");
   await card.getByLabel("Lý do thu hồi").fill("Lô phụ kiện thay đổi dung sai");
   await card.getByRole("button", { name: "Xác nhận thu hồi" }).click();
   await expect(card.getByText("Đã thu hồi", { exact: true })).toBeVisible();
@@ -697,14 +720,14 @@ test("brand names/logos match across cards and detail, and hotspots require exis
   await page.goto("/bikes");
   await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
   await page.goto(`/bikes/${bikeSlug}`);
-  await expect(page.locator(".product-head .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
+  await expect(page.locator(".product-maker .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
 
   // Case 2: Case-only rename keeps logo
   publicBrand = "GIANT";
   await page.goto("/bikes");
   await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
   await page.goto(`/bikes/${bikeSlug}`);
-  await expect(page.locator(".product-head .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
+  await expect(page.locator(".product-maker .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
 
   // Case 3: Actual rename shows new brand text on both card and detail (no stale logo)
   publicBrand = "Giant Vietnam";
@@ -712,15 +735,15 @@ test("brand names/logos match across cards and detail, and hotspots require exis
   await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark")).toHaveText("Giant Vietnam");
   await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveCount(0);
   await page.goto(`/bikes/${bikeSlug}`);
-  await expect(page.locator(".product-head .brand-mark")).toHaveText("Giant Vietnam");
-  await expect(page.locator(".product-head .brand-mark img")).toHaveCount(0);
+  await expect(page.locator(".product-maker .brand-mark")).toHaveText("Giant Vietnam");
+  await expect(page.locator(".product-maker .brand-mark img")).toHaveCount(0);
 
   // Case 4: Retired brand (null) stays hidden despite stale provenance.brand
   publicBrand = null;
   await page.goto("/bikes");
   await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark")).toBeEmpty();
   await page.goto(`/bikes/${bikeSlug}`);
-  await expect(page.locator(".product-head .brand-mark")).toBeEmpty();
+  await expect(page.locator(".product-maker .brand-mark")).toBeEmpty();
 
   // Case 5: Hotspots screen disables submit and explains missing media when bike has no media
   await page.goto("/admin/hotspots");
@@ -778,7 +801,7 @@ test("admin reaches every fit evidence record past the first 50", async ({ page 
 
   // Withdrawn from the second page, the record moves to the end and no other one is lost.
   const card = page.locator('[data-evidence-id="150"]');
-  await card.getByRole("button", { name: "Thu hồi bằng chứng" }).click();
+  await card.getByText("Xem bằng chứng").click();
   await card.getByLabel("Lý do thu hồi").fill("Sai lô");
   await card.getByRole("button", { name: "Xác nhận thu hồi" }).click();
   await expect(card).toHaveCount(0);
@@ -807,7 +830,7 @@ test("shows the default out-of-stock bike size range and wraps a long title", as
   const title = page.getByRole("heading", { name, level: 1 });
   await expect(title).toBeVisible();
   await expect(title).toHaveCSS("overflow-wrap", "anywhere");
-  expect(await title.evaluate((node) => getComputedStyle(node, "::before").backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(page.locator(".product-buy")).toHaveCount(0);
   await expect(page.locator(".size-hint")).toContainText(/150.*170 cm/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ path: info.outputPath("long-bike-title.png"), animations: "disabled" });

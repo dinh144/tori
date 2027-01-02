@@ -14,9 +14,11 @@ export function extraPart<Props extends object>(load: () => Promise<ComponentTyp
   return (props: Props) => <Suspense fallback={null}><Part {...props} /></Suspense>;
 }
 
+export const ReloadButton = ({ locale }: { locale: Locale }) => <Button onClick={() => window.location.reload()}>{locale === "vi" ? "Tải lại trang" : "Reload the page"}</Button>;
+
 /** The ways on when something did not load. */
 export const ReloadOrHome = ({ locale }: { locale: Locale }) => <p className="toolbar">
-  <Button onClick={() => window.location.reload()}>{locale === "vi" ? "Tải lại trang" : "Reload the page"}</Button>
+  <ReloadButton locale={locale} />
   <Link className="link" to="/">{locale === "vi" ? "Về trang chủ" : "Go to the home page"}</Link>
 </p>;
 
@@ -51,7 +53,7 @@ export class PageBoundary extends Component<{ locale: Locale; path: string; chil
 }
 
 /** Around a part of a page that loads when it is needed: if its file is gone, only `message` stands in its place and what was typed beside it stays. */
-export class PartBoundary extends Component<{ message: string; children: ReactNode }, { failed: boolean }> {
+export class PartBoundary extends Component<{ message: ReactNode; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {

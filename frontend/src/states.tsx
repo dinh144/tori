@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useState } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Empty, EmptyDescription } from "./components/ui/empty";
@@ -35,17 +35,6 @@ export function CardShapes({ count }: { count: number }) {
   return <ul className="shop-list" aria-hidden="true">{Array.from({ length: count }, (_, index) => <li key={index}>
     <div className="shop-tile"><Skeleton className="shop-photo" /><Bars widths={[40, 90, 60, 50, 45]} /></div>
   </li>)}</ul>;
-}
-
-/** The product page: the sky, the photo's place and the wheel below it. */
-export function ProductShape({ locale }: { locale: Locale }) {
-  return <div className="product"><Loading locale={locale}>
-    <div className="product-top product-shape">
-      <div className="product-head"><Bars widths={[45, 100, 70, 60]} /></div>
-      <div className="product-photo"><Skeleton /></div>
-      <div className="product-shape-wheel" />
-    </div>
-  </Loading></div>;
 }
 
 export function JournalShapes() {
@@ -86,6 +75,22 @@ export function WaitButton({ busy, error, place, disabled, onClick, children, ..
 /** An empty list: what is not there, and what to do next (a sentence, a link or a button). */
 export function Nothing({ children, next }: { children: ReactNode; next?: ReactNode }) {
   return <Empty className="nothing"><EmptyDescription><p>{children}</p>{typeof next === "string" && <p>{next}</p>}</EmptyDescription>{typeof next !== "string" && next}</Empty>;
+}
+
+export function PageHeader({ title, description, action, headingRef }: {
+  title: string; description?: string; action?: ReactNode; headingRef?: Ref<HTMLHeadingElement>;
+}) {
+  return <div className="page-header">
+    <div><h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h1>{description && <p>{description}</p>}</div>
+    {action}
+  </div>;
+}
+
+export function ErrorState({ title, detail, action }: { title: string; detail?: string; action: ReactNode }) {
+  return <div className="error-state">
+    <div role="alert"><p><strong>{title}</strong></p>{detail && <p>{detail}</p>}</div>
+    {action}
+  </div>;
 }
 
 /** Where an open staff page tells the menu how much work waits. The shop has no such menu. */

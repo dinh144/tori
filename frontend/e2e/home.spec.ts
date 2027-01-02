@@ -73,7 +73,7 @@ test("compares wheel sizes and links gear, workshop and the bench", async ({ pag
   await expect(page.getByRole("link", { name: /^Fizik Kudo MIPS/ })).toHaveAttribute("href", "/gear/fizik-kudo-mips");
   await expect(page.getByRole("link", { name: /^Đánh giá sửa chữa.*Miễn phí/ })).toHaveAttribute("href", "/workshop");
   await page.getByRole("main").getByRole("link", { name: "Ráp thử" }).click();
-  await expect(page.getByRole("heading", { name: "Lắp theo ý bạn." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ráp thử phụ kiện" })).toBeVisible();
 });
 
 test("switches language in place and fits 360 px", async ({ page }) => {
@@ -82,7 +82,9 @@ test("switches language in place and fits 360 px", async ({ page }) => {
   await page.goto("/");
   await kinds(page).getByRole("button", { name: "Trẻ em" }).click();
   expect(await fits(page)).toBe(true);
+  await page.locator("#phone-menu-trigger").click();
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  await page.locator("#phone-menu-trigger").press("Escape");
   await expect(page.getByRole("heading", { level: 1, name: "Their first real bike." })).toBeVisible();
   await expect(kinds(page).getByRole("button", { name: "Kids" })).toHaveAttribute("aria-current", "true");
   // The photo's link carries this name too until the English catalogue has loaded.

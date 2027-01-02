@@ -105,7 +105,7 @@ export function StaffReconciliation({ locale }: { locale: Locale }) {
         {stores.data?.map((row) => <option value={row.id} key={row.id}>{row[vi ? "name_vi" : "name_en"]}</option>)}
       </NativeSelect></label>
       {(hasDemo || !demo) && <label className="service-checkbox"><Switch checked={demo} onCheckedChange={(checked) => select("demo", checked ? "" : "false")} />{vi ? "Tính cả đơn mẫu" : "Include demo orders"}</label>}
-      {hasDemo && demo && <Badge variant="warning">{vi ? "Có dữ liệu mẫu" : "Includes demo data"}</Badge>}
+      {hasDemo && demo && <Badge variant="outline" className="desk-data-note">{vi ? "Có dữ liệu mẫu" : "Includes demo data"}</Badge>}
     </div>
     {stores.error && <p role="alert">{vi ? "Không tải được danh sách cửa hàng." : "Could not load the store list."}</p>}
     <p>{vi

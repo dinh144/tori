@@ -20,11 +20,12 @@ export function useKeptFocus() {
       places = inDialog ? [...around, ...page] : around;
     };
     // A press on an empty spot takes the focus away on purpose.
-    const forget = () => { places = []; };
+    // In a modal window it may close the window, which gives the focus back to the page.
+    const forget = ({ target }: PointerEvent) => { places = (target as Element).closest("dialog:modal") ? page : []; };
     const restore = () => {
       timer = 0;
       if (document.activeElement !== document.body) return;
-      const place = places.find((element) => element.isConnected && (element === places[0] || element === page[0] || element.matches(parts)));
+      const place = places.find((element) => element.getClientRects().length && (element === places[0] || element === page[0] || element.matches(parts)));
       // A locked control gets it back when it is unlocked, which is another change.
       if (!(place instanceof HTMLElement) || place.matches(":disabled")) return;
       if (place !== places[0] && place !== page[0] && !place.hasAttribute("tabindex")) place.tabIndex = -1;

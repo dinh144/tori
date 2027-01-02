@@ -6,6 +6,7 @@ import { askForModel, bikeFieldOfView, claimStage, loadModelScene, modelPath, mo
 import { videoEmbedSrc } from "./product-video";
 import { Button } from "./components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "./components/ui/toggle-group";
+import "./media.css";
 
 /** The smaller copies of a photo. The names come from product_photos.py and fetch_catalogue_photos.py. */
 export function photoSet(path: string) {
@@ -68,9 +69,10 @@ export function thumbnail(path: string) {
 const viewLimit = 6;
 
 /** The photos, 3D model, and optional click-to-load official video of a product. With `stand` the photo stands free on a stage; without it, in a frame. */
-export function Viewer({ media, video, name, locale, initialAngle = 0, transitionName, gear = false, stand, children }: {
+export function Viewer({ media, video, name, locale, initialAngle = 0, transitionName, gear = false, stand, detail = false, children, viewLabels, extraControl }: {
   media?: BikeMedia; video?: OfficialVideo | null; name: string; locale: Locale; initialAngle?: number; transitionName?: string; gear?: boolean;
-  stand?: (cutout: Cutout) => CSSProperties; children?: ReactNode;
+  stand?: (cutout: Cutout) => CSSProperties; detail?: boolean; children?: ReactNode;
+  viewLabels?: readonly string[]; extraControl?: ReactNode;
 }) {
   const [chosen, setChosen] = useState<string>();
   const [failed, setFailed] = useState<string[]>([]);
@@ -98,6 +100,7 @@ export function Viewer({ media, video, name, locale, initialAngle = 0, transitio
   const alt = media?.photo_alts?.[views.indexOf(poster)] ?? name;
   const viewingModel = mode === "loading" || mode === "model";
   const viewingVideo = mode === "video";
+  const canEnlarge = poster && !viewingModel && !viewingVideo;
   const cutoutKey = cutoutPath.exec(poster ?? "")?.[1];
   const cutout = cutoutKey ? cutouts[cutoutKey] : undefined;
   const section = useRef<HTMLElement>(null);
@@ -190,6 +193,9 @@ export function Viewer({ media, video, name, locale, initialAngle = 0, transitio
     ar={viewer.ar && { Ar: viewer.ar.Ar, leave: vi ? "Thoát AR" : "Leave AR" }}
     onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); setMode("error"); }}
     className={loaded ? "model loaded" : "model"}>{children}</viewer.ModelScene>;
+  const modelAction = media?.glb_path && !viewingVideo && (!viewingModel || angles.length === 1) && <Button variant="outline" className={gear || views.length > 1 ? "stage-action" : "stage-action beside-row"} onClick={() => viewingModel ? still(poster) : void open(true)}>
+        {viewingModel ? (vi ? (gear ? "Quay lại ảnh sản phẩm" : "Quay lại ảnh xe") : "Back to photo") : (vi ? "Mở mô hình 3D" : "Open 3D viewer")}
+      </Button>;
   return <section ref={section} className="viewer" data-free={!!stand || undefined} aria-label={gear ? (vi ? "Hình ảnh sản phẩm" : "Product media") : (vi ? "Hình ảnh xe" : "Bike media")}>
     <div className="stage product-stage">
       <div className="product-still" data-hidden={loaded || viewingVideo || undefined} data-fit={!!fit || undefined} style={{ viewTransitionName: transitionName }}
@@ -232,23 +238,22 @@ export function Viewer({ media, video, name, locale, initialAngle = 0, transitio
           </div>
         </div>
       </div>}
-      {media?.glb_path && !viewingVideo && (!viewingModel || angles.length === 1) && <Button variant="outline" className={gear || views.length > 1 ? "stage-action" : "stage-action beside-row"} onClick={() => viewingModel ? still(poster) : void open(true)}>
-        {viewingModel ? (vi ? (gear ? "Quay lại ảnh sản phẩm" : "Quay lại ảnh xe") : "Back to photo") : (vi ? "Mở mô hình 3D" : "Open 3D viewer")}
-      </Button>}
+      {!detail && modelAction}
+      {canEnlarge && <Button ref={enlarge} variant="outline" className="photo-enlarge" aria-haspopup="dialog" aria-expanded={large} aria-label={vi ? "Phóng to ảnh" : "Enlarge photo"} onClick={() => setLarge(true)}><ZoomIn aria-hidden="true" /></Button>}
     </div>
+    {canEnlarge && largePhoto && <largePhoto.LargePhoto key={poster} src={poster} alt={alt} locale={locale} open={large} onOpenChange={setLarge} button={enlarge} />}
     {(media || video) && <div className="toolbar media-controls">
+      {extraControl}
       <div className="media-row">
-        {poster && !viewingModel && !viewingVideo && <Button ref={enlarge} variant="outline" className="view-more hint" aria-haspopup="dialog" aria-expanded={large} aria-label={vi ? "Phóng to ảnh" : "Enlarge photo"} onClick={() => setLarge(true)}><ZoomIn aria-hidden="true" /></Button>}
-        {poster && !viewingModel && !viewingVideo && largePhoto && <largePhoto.LargePhoto src={poster} alt={alt} locale={locale} open={large} onOpenChange={setLarge} button={enlarge} />}
         {views.length > 1 && <ToggleGroup ref={row} aria-label={vi ? "Góc nhìn" : "Photo views"}
           value={mode === "poster" ? [poster] : []}
           onValueChange={([value]) => { if (value !== undefined) still(value); }}>
           {(everyView ? angles : angles.slice(0, viewLimit)).map((path, index) => {
             const small = thumbnail(path);
             const source = failed.includes(small) ? path : small;
-            return <ToggleGroupItem key={path} value={path} className="view-thumb"
-              aria-label={index === 0 ? (vi ? "Góc chính" : "Main view") : index === 1 && media?.id != null ? (vi ? "Góc ngang" : "Side view") : `${vi ? "Góc" : "View"} ${index + 1}`}>
-              <img src={source} alt="" width="56" height="56" loading="lazy" referrerPolicy="no-referrer" onError={fail(source)} />
+            return <ToggleGroupItem key={path} value={path} className={viewLabels ? "view-labeled" : "view-thumb"}
+              aria-label={viewLabels?.[views.indexOf(path)] ?? (index === 0 ? (vi ? "Góc chính" : "Main view") : index === 1 && media?.id != null ? (vi ? "Góc ngang" : "Side view") : `${vi ? "Góc" : "View"} ${index + 1}`)}>
+              {viewLabels?.[views.indexOf(path)] ?? <img src={source} alt="" width="56" height="56" loading="lazy" referrerPolicy="no-referrer" onError={fail(source)} />}
             </ToggleGroupItem>;
           })}
         </ToggleGroup>}
@@ -261,6 +266,7 @@ export function Viewer({ media, video, name, locale, initialAngle = 0, transitio
           onClick={() => viewingVideo ? still(poster) : openVideo()}>
           <Play aria-hidden="true" />{vi ? "Video hãng" : "Official video"}
         </Button>}
+        {detail && modelAction}
         {loaded && <Button variant="outline" onClick={() => setRotation(rotation + 45)}>{vi ? "Xoay 45°" : "Rotate 45°"}</Button>}
       </div>
       {/* It takes its place while the photo still stands: later it would push the bike down in the middle of its change to 3D. */}

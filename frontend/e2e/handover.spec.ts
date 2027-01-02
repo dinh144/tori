@@ -41,7 +41,6 @@ for (const colorScheme of ["light", "dark"] as const) {
       return r.fulfill({json:cart});
     });
     await page.goto("/me/bikes");
-    await expect(page.getByText(vi ? "Chưa có xác nhận lắp đặt." : "Installation unconfirmed.")).toBeVisible();
     await expect(page.getByText(`TORI-GIANT-ESCAPE-DISC-2-3 · #1 · ${vi ? "Cỡ M, Asphalt Green" : "Size M, Asphalt Green"}`, {exact:true})).toBeVisible();
     await page.getByRole("button",{name:vi?"Van":"Valve",exact:true}).press("Enter");
     await expect(page.getByText(vi?/loại van/:/valve type/)).toBeVisible();
@@ -54,6 +53,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.getByRole("link",{name:vi?"Phiếu bàn giao":"Handover Card"}).press("Enter");
     await expect(page.getByRole("heading",{name:"Giant Escape Disc 2"})).toBeVisible();
+    await expect(page.getByText(vi ? "Chưa có xác nhận lắp đặt." : "Installation unconfirmed.")).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.goto("/cart");
     await expect(page.getByRole("button",{name:vi?/Tăng số lượng: TORI-GIANT-CONTROL-MINI-ROAD-1/:/Increase quantity: TORI-GIANT-CONTROL-MINI-ROAD-1/})).toBeDisabled();
@@ -112,5 +112,52 @@ test("a bike without a lot shows no revision and lot line", async ({page}) => {
   await page.route("**/api/me/bikes", r => r.fulfill({json:[{...card, lot:"unverified"}, {...card, bike_unit_id:order, revision:null, lot:"B12"}]}));
   await page.route("**/api/me/bikes/*/parts?*", r => r.fulfill({json:[]}));
   await page.goto("/me/bikes");
-  await expect(page.locator(".buy-panel p").filter({hasText: /Phiên bản|Lô/})).toHaveText(["Lô B12"]);
+  await expect(page.locator(".bike-record-facts p").filter({hasText: /Phiên bản|Lô/})).toHaveText(["Lô B12"]);
+});
+
+test("handover distinguishes inspection from installation and retries without revealing a refused record", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+  let status = 503;
+  await page.route(/\/api\/orders\/[^/]+\/handover(?:\?v=\d+)?$/, (route) => status !== 200
+    ? route.fulfill({ status })
+    : route.fulfill({ json: [{ ...card, serial: "FRAME-25", events: [
+      { id: 1, kind: "inspection", sku: "ESCAPE", lot: "unverified", recorded_at: "2026-12-02" },
+    ] }] }));
+  const path = "/orders/" + order;
+  await page.goto(path + "/handover");
+  const main = page.locator("main");
+  await expect(main.getByRole("alert")).toHaveText("Could not load the handover record.");
+  status = 200;
+  await main.getByRole("button", { name: "Try again" }).press("Enter");
+  await expect(main.getByText("FRAME-25")).toBeVisible();
+  await expect(main.getByText("Installation unconfirmed.")).toBeVisible();
+  await expect(main.getByText("Inspection", { exact: true })).toBeVisible();
+  await expect(main.getByRole("link", { name: "View order" })).toHaveAttribute("href", path);
+  await expect(main.getByRole("link", { name: "Claim a guest order" })).toHaveCount(0);
+  status = 404;
+  await page.reload();
+  await expect(main.getByRole("alert")).toHaveText("You cannot view this record.");
+  await expect(main.getByText("FRAME-25")).toHaveCount(0);
+});
+
+test("my bikes shows an open bike return before warranty and refuses parts while it is open", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  let requests = 0;
+  await page.route("**/api/me/bikes", (route) => route.fulfill({ json: [{ ...card, returns: [
+    { status: "requested", unit_id: bike, requested_at: "2026-12-02" },
+  ] }] }));
+  await page.route("**/api/me/bikes/*/parts?*", (route) => {
+    requests += 1;
+    return route.fulfill({ json: [] });
+  });
+  await page.goto("/me/bikes");
+  const row = page.locator(".bike-record");
+  const returned = row.getByText("Return · Requested");
+  await expect(returned).toBeVisible();
+  const warranty = row.getByRole("link", { name: "Warranty and warranty requests" });
+  await expect(warranty).toHaveAttribute("href", "/orders/" + order);
+  expect((await returned.boundingBox())!.y).toBeLessThan((await warranty.boundingBox())!.y);
+  await expect(row.getByRole("button", { name: /Add loose/ })).toHaveCount(0);
+  expect(requests).toBe(0);
 });

@@ -41,6 +41,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
@@ -74,7 +75,9 @@ import vn.tori.shop.feature.bike.Bike3dScreen
 import vn.tori.shop.feature.bike.BikeScreen
 import vn.tori.shop.feature.bike.BikeViewModel
 import vn.tori.shop.feature.cart.CartScreen
+import vn.tori.shop.feature.cart.CartState
 import vn.tori.shop.feature.cart.CartViewModel
+import vn.tori.shop.feature.cart.notice
 import vn.tori.shop.feature.catalogue.CatalogueScreen
 import vn.tori.shop.feature.catalogue.CatalogueViewModel
 import vn.tori.shop.feature.request.MAX_PHOTOS
@@ -201,6 +204,7 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
     }
     val current = backStack.lastOrNull()
     val tab = (current as? Main)?.tab
+    LaunchedEffect(tab) { if (tab != Tab.ACCOUNT) account.clearDraft() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val inCart = cartState.cart?.count ?: 0
         val rail = tab != null && (maxWidth >= 840.dp || (maxWidth >= 600.dp && maxHeight < 480.dp))
@@ -360,7 +364,7 @@ private fun ProductRoute(
 }
 
 @Composable
-private fun CartRoute(
+internal fun CartRoute(
     cart: CartViewModel,
     onOpen: (slug: String, gear: Boolean) -> Unit,
     onSelect: (Tab) -> Unit,
@@ -370,11 +374,15 @@ private fun CartRoute(
     val state by cart.state.collectAsStateWithLifecycle()
     val locale = stringResource(R.string.api_locale)
     // Also after checkout, which leaves an empty cart.
-    LaunchedEffect(Unit) { cart.refresh() }
+    val (identity, verify) = verifiedIdentity((LocalContext.current.applicationContext as App).account, onVerified = cart::refresh)
     LaunchedEffect(locale) { cart.loadCards(locale) }
     CartScreen(
-        state = state,
-        onRefresh = cart::refresh,
+        state = when (identity) {
+            Load.Loading -> CartState()
+            is Load.Failed -> CartState(notice = notice(identity))
+            is Load.Ready -> state
+        },
+        onRefresh = if (identity is Load.Failed) verify else cart::refresh,
         onQuantity = cart::setQuantity,
         onRemoveService = cart::removeService,
         onOpen = { line -> line.productSlug?.let { onOpen(it, !line.includesBike) } },
@@ -410,6 +418,7 @@ private fun AccountRoute(
             onLeaveTwoStep = ::leaveTwoStep,
             identity = identity,
             onVerify = verify,
+            draft = account.draft,
         )
     }
 }
@@ -427,7 +436,7 @@ private fun clearSignInCookies() {
 }
 
 @Composable
-private fun OrderRoute(
+internal fun OrderRoute(
     id: String,
     onBack: () -> Unit,
     onOpenPage: (path: String, title: Int) -> Unit,
@@ -437,9 +446,10 @@ private fun OrderRoute(
 ) {
     val app = LocalContext.current.applicationContext as App
     val model = viewModel(key = id) { OrderViewModel(app.api, id, app.visits.session) }
-    val state by model.state.collectAsStateWithLifecycle()
+    val current by model.state.collectAsStateWithLifecycle()
     // Also after the web page, which may have changed or paid it.
-    LaunchedEffect(Unit) { model.refresh() }
+    val (identity, verify) = verifiedIdentity(app.account, onVerified = model::refresh)
+    val state = current.copy(order = identity.reveal(current.order))
     val left = state.order.data?.shipments.orEmpty().count { it.hasLeft }
     // Only while the page is in view.
     LifecycleStartEffect(left) {
@@ -450,8 +460,8 @@ private fun OrderRoute(
     OrderScreen(
         state = state,
         onBack = onBack,
-        onRefresh = model::refresh,
-        onOpenPage = { onOpenPage("/orders/${Uri.encode(id)}", R.string.order) },
+        onRefresh = if (identity is Load.Failed) verify else model::refresh,
+        onOpenPage = { onOpenPage("/orders/${Uri.encode(id)}", R.string.order_web) },
         onPay = { onOpenPage("/checkout?payment=${Uri.encode(id)}", R.string.checkout_title) },
         onSignIn = onSignIn,
         onRequest = onRequest,
@@ -461,14 +471,17 @@ private fun OrderRoute(
 }
 
 @Composable
-private fun RequestRoute(orderId: String, onBack: () -> Unit) {
+internal fun RequestRoute(orderId: String, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as App
-    val model = viewModel(key = "request-$orderId") { RequestViewModel(app.api, orderId, app.visits.session) { smallPhoto(app, it) } }
+    val model = viewModel(key = "request-$orderId") { RequestViewModel(app.api, orderId, createSavedStateHandle(), app.visits.session) { smallPhoto(app, it) } }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         // Opened again: the order may be another one now. A request without an answer stays, to be sent again with its key.
         val now = model.state.value
         if (now.order !is Load.Loading && !now.busy && now.outcome != Outcome.UNSURE) model.refresh()
+    }
+    val (identity, verify) = verifiedIdentity(app.account) {
+        if (model.state.value.order is Load.Failed) model.refresh()
     }
     // The phone's own photo page: the app sees only what is chosen there and needs no permission.
     SessionContent { version ->
@@ -478,14 +491,15 @@ private fun RequestRoute(orderId: String, onBack: () -> Unit) {
             }
         }
         RequestScreen(
-            state = state,
+            state = state.copy(order = identity.reveal(state.order)),
             onBack = onBack,
-            onRetry = model::refresh,
+            onRetry = if (identity is Load.Failed) verify else model::refresh,
             onAsk = model::choose,
             onUnit = model::chooseUnit,
             onPickPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onDropPhotos = { model.setPhotos(emptyList()) },
             onSend = model::send,
+            onText = model::updateText,
         )
     }
 }
@@ -511,6 +525,7 @@ private fun TestRideRoute(slug: String, sku: String?, onBack: () -> Unit, onBook
             onTime = model::chooseTime,
             onRetryTimes = model::loadTimes,
             onBook = model::book,
+            onContact = model::updateContact,
             identity = identity,
             onVerify = verify,
         )
@@ -518,13 +533,14 @@ private fun TestRideRoute(slug: String, sku: String?, onBack: () -> Unit, onBook
 }
 
 @Composable
-private fun VisitRoute(id: String, onBack: () -> Unit, onOpenPage: () -> Unit) {
+internal fun VisitRoute(id: String, onBack: () -> Unit, onOpenPage: () -> Unit) {
     val app = LocalContext.current.applicationContext as App
     val model = viewModel(key = "visit-$id") { VisitViewModel(app.api, app.visits, id) }
-    val state by model.state.collectAsStateWithLifecycle()
+    val current by model.state.collectAsStateWithLifecycle()
     // Also after the shop's page, which may have moved or cancelled it.
-    LaunchedEffect(Unit) { model.refresh() }
-    VisitScreen(state, onBack, model::refresh, onOpenPage, reminder = { state.data?.let { ReminderSwitch(app.visits, visitOf(it)) } })
+    val (identity, verify) = verifiedIdentity(app.account, onVerified = model::refresh)
+    val state = identity.reveal(current)
+    VisitScreen(state, onBack, if (identity is Load.Failed) verify else model::refresh, onOpenPage, reminder = { state.data?.let { ReminderSwitch(app.visits, visitOf(it)) } })
 }
 
 @Composable
@@ -621,6 +637,13 @@ private fun verifiedIdentity(
         }
     }
     return identity to { retry++ }
+}
+
+/** [answer] once the session is verified, until then how the check stands. */
+private fun <T> Load<*>.reveal(answer: Load<T>): Load<T> = when (this) {
+    Load.Loading -> Load.Loading
+    is Load.Failed -> this
+    is Load.Ready -> answer
 }
 
 @Composable

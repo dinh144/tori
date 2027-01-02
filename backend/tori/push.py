@@ -57,7 +57,9 @@ def _load_vapid() -> None:
 try:
     _load_vapid()
 except (ValueError, BadBase64, UnsupportedAlgorithm):
-    log.warning("VAPID_PRIVATE_KEY is malformed; push notifications are off")
+    log.warning(
+        "VAPID_PRIVATE_KEY is malformed; push notifications wait for a valid key"
+    )
 
 
 def vapid_public_key() -> str:

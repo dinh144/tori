@@ -1,5 +1,35 @@
 import { expect, test } from "@playwright/test";
 
+test("Android WebView support omits shop chrome and still requires sign-in", async ({ browser, page }) => {
+  const android = "Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/133.0.0.0 Mobile Safari/537.36";
+  const embedded = await browser.newContext({ userAgent: android, viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "reduce" });
+  try {
+    const webview = await embedded.newPage();
+    await webview.addInitScript(() => {
+      localStorage.setItem("tori-locale", "vi");
+      sessionStorage.setItem("tori-embedded", "android");
+    });
+    await webview.route("**/api/**", (route) => route.fulfill({ status: 401, json: {} }));
+    await webview.goto(new URL("/support", test.info().project.use.baseURL).href);
+    await expect(webview.getByRole("heading", { name: "Trò chuyện với nhân viên" })).toBeVisible();
+    await expect(webview.getByRole("banner")).toHaveCount(0);
+    await expect(webview.getByRole("contentinfo")).toHaveCount(0);
+    await expect(webview.getByRole("textbox", { name: "Tin nhắn" })).toHaveCount(0);
+    await webview.getByRole("link", { name: "Đăng nhập để trò chuyện" }).press("Enter");
+    await expect(webview).toHaveURL(/\/account\/login$/);
+    await expect(webview.getByRole("banner")).toBeVisible();
+    await expect(webview.getByRole("contentinfo")).toBeVisible();
+  } finally {
+    await embedded.close();
+  }
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/**", (route) => route.fulfill({ status: 401, json: {} }));
+  await page.goto("/support");
+  await expect(page.getByRole("heading", { name: "Chat with staff" })).toBeVisible();
+  await expect(page.getByRole("banner")).toBeVisible();
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test("Support queue, reconnect, claim and hours in " + colorScheme, async ({ page }, info) => {
     const vi = colorScheme === "light";
@@ -86,7 +116,7 @@ for (const locale of ["vi", "en"] as const) test(`a visitor comes back to the op
   let threads = [{ ...chat, id: "old111", closed: true }, chat];
   await page.route("**/api/support/threads", (route) => route.fulfill({ json: { role: "customer", order_id: null, threads, open: true, next_open: null } }));
   await page.route("**/api/support/threads/*/messages?*", (route) => route.fulfill({ json: { messages: [{ seq: 1, staff: false, body: "City bike", sent_at: chat.created_at }] } }));
-  const question = page.getByRole("heading", { name: vi ? "Bạn cần Tori giúp gì?" : "How can Tori help?" });
+  const question = page.getByRole("heading", { name: vi ? "Bạn cần giúp gì?" : "How can we help?" });
   await page.goto("/support");
   await expect(page.getByRole("log")).toContainText("City bike");
   await expect(question).toHaveCount(0);
@@ -102,7 +132,7 @@ for (const locale of ["vi", "en"] as const) test(`a visitor comes back to the op
   // Of several open chats the newest one goes on; the server lists the oldest first.
   threads = [chat, { ...chat, id: "new222", position: 4, created_at: "2026-12-18T00:00:00Z" }];
   await page.reload();
-  await expect(page.getByRole("button", { name: "new222" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /new222/ })).toHaveAttribute("aria-pressed", "true");
 });
 
 for (const locale of ["vi", "en"] as const) test(`a guest reads what works without an account and keeps the summary through the sign-in (${locale})`, async ({ page }) => {
@@ -110,19 +140,53 @@ for (const locale of ["vi", "en"] as const) test(`a guest reads what works witho
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
   let signedIn = false;
   await page.route("**/api/support/threads", (route) => signedIn ? route.fulfill({ json: { role: "customer", order_id: null, threads: [], open: true, next_open: null } }) : route.fulfill({ status: 401, json: {} }));
-  await page.route("**/api/auth/login", (route) => { signedIn = true; return route.fulfill({ json: { email: "test@example.test", role: "customer" } }); });
+  let refuse = true;
+  await page.route("**/api/auth/login", (route) => {
+    if (refuse) return route.fulfill({ status: 401, json: {} });
+    signedIn = true;
+    return route.fulfill({ json: { email: "test@example.test", role: "customer" } });
+  });
   await page.goto("/support");
   // The chat hands its summary over in the state of the history, as React Router keeps it.
   await page.evaluate(() => history.replaceState({ ...history.state, usr: { shoppingChat: ["Summary line"] } }, ""));
   await page.reload();
   const main = page.getByRole("main");
-  await expect(main.getByRole("link", { name: vi ? "Mở đơn hàng đã đặt" : "Open your guest order" })).toHaveAttribute("href", "/account/order-access");
+  const guest = main.getByRole("region", { name: vi ? "Mua không cần tài khoản?" : "Checked out as a guest?" });
+  await expect(guest.getByRole("link", { name: vi ? "Mở đơn hàng" : "Open guest order" })).toHaveAttribute("href", "/account/order-access");
+  await expect(guest).toContainText(vi ? "quay lại trang này" : "come back to this page");
+  await expect(main.getByRole("textbox", { name: vi ? "Tin nhắn" : "Message" })).toHaveCount(0);
   await expect(main.getByRole("link", { name: vi ? "Đặt lịch thử xe" : "Book a test ride" })).toHaveAttribute("href", "/test-ride");
   await expect(main.getByRole("link", { name: vi ? "Đánh giá sửa chữa miễn phí" : "Free repair assessment" })).toHaveAttribute("href", "/workshop");
   await main.getByRole("link", { name: vi ? "Đăng nhập để trò chuyện" : "Sign in to chat" }).click();
   await page.getByLabel("Email").first().fill("test@example.test");
   await page.getByLabel(vi ? "Mật khẩu" : "Password", { exact: true }).fill("a secure test password");
-  await page.getByRole("button", { name: vi ? "Đăng nhập" : "Sign in" }).click();
+  const submit = page.getByRole("button", { name: vi ? "Đăng nhập" : "Sign in" });
+  const rejected = page.waitForResponse((response) => response.url().endsWith("/api/auth/login") && response.status() === 401);
+  await submit.click();
+  await rejected;
+  await expect(submit).toBeEnabled();
+  await expect(page).toHaveURL(/\/account\/login$/);
+  await expect(main.getByRole("textbox", { name: vi ? "Tin nhắn" : "Message" })).toHaveCount(0);
+  refuse = false;
+  await page.getByLabel(vi ? "Mật khẩu" : "Password", { exact: true }).fill("a secure test password");
+  await submit.click();
   await expect(page).toHaveURL(/\/support$/);
   await expect(main.getByRole("textbox", { name: vi ? "Tin nhắn" : "Message" })).toHaveValue("Summary line");
+});
+
+test("a temporary message failure offers retry and keeps the draft", async ({ page }) => {
+  const thread = { id: "current", created_at: "2026-12-17T00:00:00Z", assigned: true, closed: false, position: null };
+  await page.route("**/api/support/threads", (route) => route.fulfill({ json: { role: "customer", threads: [thread], open: true } }));
+  let offline = false;
+  await page.route("**/api/support/threads/current/messages?*", (route) => route.fulfill(offline ? { status: 503 } : { json: { messages: [] } }));
+  await page.goto("/support");
+  const draft = page.getByRole("textbox", { name: "Tin nhắn" });
+  await expect(page.getByRole("log")).toBeVisible();
+  await draft.fill("Xe bị xẹp lốp.");
+  offline = true;
+  await expect(page.getByRole("alert").filter({ hasText: "Không tải được tin nhắn" })).toBeVisible();
+  offline = false;
+  await page.getByRole("button", { name: "Thử lại", exact: true }).click();
+  await expect(page.getByText("Không tải được tin nhắn")).toHaveCount(0);
+  await expect(draft).toHaveValue("Xe bị xẹp lốp.");
 });

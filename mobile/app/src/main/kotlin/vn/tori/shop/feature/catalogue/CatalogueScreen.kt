@@ -32,15 +32,16 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -69,6 +70,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -87,8 +89,10 @@ import vn.tori.shop.ui.common.Choice
 import vn.tori.shop.ui.common.ErrorWithRetry
 import vn.tori.shop.ui.common.PageTitle
 import vn.tori.shop.ui.common.RateCredit
+import vn.tori.shop.ui.common.Soft
 import vn.tori.shop.ui.common.formatVnd
 import vn.tori.shop.ui.common.isVietnamese
+import vn.tori.shop.ui.common.isWide
 import vn.tori.shop.ui.common.pageBar
 import vn.tori.shop.ui.common.priceText
 
@@ -283,16 +287,27 @@ internal fun CatalogueStatus(text: String) =
     Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 
 /** The four pilot models on the shop's site. No product uses them, so only testers see this menu. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Samples(categories: List<Pair<String, String>>, onOpen: (model: String, name: String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        TextButton({ open = true }) { Text(stringResource(R.string.bike_3d_sample)) }
-        DropdownMenu(open, { open = false }) {
-            categories.filter { (key) -> key in setOf("city", "road", "gravel", "mtb") }.forEach { (key, name) ->
-                DropdownMenuItem({ Text(name) }, { open = false; onOpen("/pilot/$key.glb", name) })
+    val samples = categories.filter { (key) -> key in setOf("city", "road", "gravel", "mtb") }
+    if (samples.isEmpty()) return
+    val rows = @Composable {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+            Text(stringResource(R.string.bike_3d_samples), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Soft(stringResource(R.string.bike_3d_samples_note), Modifier.padding(vertical = 8.dp))
+            samples.forEach { (key, name) ->
+                TextButton({ open = false; onOpen("/pilot/$key.glb", name) }, Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.bike_3d_sample_open, name), Modifier.fillMaxWidth())
+                }
             }
         }
+    }
+    Box {
+        TextButton({ open = true }) { Text(stringResource(R.string.bike_3d_sample)) }
+        if (isWide(LocalConfiguration.current.screenWidthDp.dp)) DropdownMenu(open, { open = false }, Modifier.width(360.dp)) { rows() }
+        else if (open) ModalBottomSheet({ open = false }) { Column(Modifier.verticalScroll(rememberScrollState())) { rows() } }
     }
 }
 

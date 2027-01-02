@@ -87,7 +87,7 @@ private fun bookingProblem(problem: Load.Failed): Int = when {
     problem.code == BOOKING_NOT_SENT -> R.string.ride_not_sent
     problem.code == "service_unavailable" -> R.string.workshop_off
     problem.code == "assessment_day_limit" -> R.string.ride_day_limit
-    problem.code == "assessment_open_limit" -> R.string.ride_open_limit
+    problem.code == "assessment_open_limit" -> R.string.workshop_open_limit
     problem.status == 422 -> R.string.ride_contact_wrong
     problem.error == LoadError.OFFLINE -> R.string.error_offline
     problem.error == LoadError.BUSY -> R.string.error_busy
@@ -454,6 +454,7 @@ private fun ActionSection(
             }
             if (state.busy) Loading()
         } else {
+            // The cart is shared: a notice about another item is not for this page.
             val notice = cart.notice?.takeIf { cart.adding == service.code }
             val confirmed = state.addedToCart && state.selectedStoreId?.let { store ->
                 state.time?.let { cart.cart.includesAppointment(store, it, service.code) }

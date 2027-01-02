@@ -4,9 +4,11 @@ import android.content.pm.PackageManager
 import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -78,15 +80,16 @@ internal fun ArScreen(
         key(attempt) {
             var reason by remember { mutableStateOf<Int?>(null) }
             var availabilityIssue by remember { mutableStateOf(false) }
-            var cameraRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
+            // The words of the button and what it does.
+            var cameraRetry by remember { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
             if (reason == null) scene(
                 { reason = it },
                 { reason = arFailureMessage(it) },
                 { permission ->
                     cameraRetry = permission?.let {
                         when (it.recovery) {
-                            ARCameraPermissionRecovery.Settings, ARCameraPermissionRecovery.SettingsWithRequest -> it.openSettings
-                            ARCameraPermissionRecovery.Request, ARCameraPermissionRecovery.RequestWithSettings -> it.request
+                            ARCameraPermissionRecovery.Settings, ARCameraPermissionRecovery.SettingsWithRequest -> R.string.ar_open_settings to it.openSettings
+                            ARCameraPermissionRecovery.Request, ARCameraPermissionRecovery.RequestWithSettings -> R.string.ar_allow_camera to it.request
                         }
                     }
                 },
@@ -98,18 +101,18 @@ internal fun ArScreen(
                     Centred(Modifier.statusBarsPadding()) {
                         Text(
                             stringResource(message),
-                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            Modifier.widthIn(max = 420.dp).semantics { liveRegion = LiveRegionMode.Polite },
                             textAlign = TextAlign.Center,
                         )
-                        if (message != R.string.ar_no_camera && message != R.string.sceneview_arcore_unsupported_body) {
-                            Button(onClick = {
-                                val retry = cameraRetry
-                                if (retry == null) attempt++ else retry()
-                            }) {
-                                Text(stringResource(R.string.retry))
-                            }
-                        }
-                        OutlinedButton(onBack) { Text(stringResource(R.string.ar_back_to_3d)) }
+                        val recoverable = message != R.string.ar_no_camera && message != R.string.sceneview_arcore_unsupported_body
+                        val (words, retry) = cameraRetry ?: (R.string.retry to { attempt++; Unit })
+                        // After a second failure the way back is the better advice.
+                        val backFirst = !recoverable || (cameraRetry == null && attempt > 0)
+                        val width = Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                        if (backFirst) Button(onBack, width) { Text(stringResource(R.string.ar_back_to_3d)) }
+                        else Button(retry, width) { Text(stringResource(words)) }
+                        if (!backFirst) OutlinedButton(onBack, width) { Text(stringResource(R.string.ar_back_to_3d)) }
+                        else if (recoverable) OutlinedButton(retry, width) { Text(stringResource(words)) }
                     }
                 }
             } else if (availabilityIssue) {
@@ -149,7 +152,7 @@ private fun Placement(
     val loader = rememberModelLoader(engine)
     val load = rememberBikeModel(loader, model)
     if (load is Load.Failed) {
-        LaunchedEffect(load) { onProblem(R.string.error_offline) }
+        LaunchedEffect(load) { onProblem(R.string.bike_3d_failed) }
         return
     }
     val bike = load.data

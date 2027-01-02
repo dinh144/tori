@@ -128,7 +128,7 @@ test("a failed question can be asked again", async ({ page }) => {
   await expect(panel.getByRole("alert")).toHaveText("Đang có nhiều người hỏi cùng lúc. Hãy đợi một phút rồi hỏi lại.");
   await page.unroute("**/api/chat/stream");
   await page.route("**/api/chat/stream", (route) => route.abort());
-  await panel.getByRole("button", { name: "Hỏi lại" }).click();
+  await panel.getByRole("button", { name: "Gửi lại" }).click();
   await expect(panel.getByRole("alert")).toHaveText(/AI chưa thể trả lời/);
   await expect(panel.getByRole("link", { name: "Mở bộ lọc xe" })).toHaveAttribute("href", "/assistant");
   await page.unroute("**/api/chat/stream");
@@ -139,7 +139,7 @@ test("a failed question can be asked again", async ({ page }) => {
       contentType: "text/event-stream", body: `event: text\ndata: "Trek Precaliber 20."\n\nevent: done\ndata: ${JSON.stringify(done)}\n\n`,
     });
   });
-  await panel.getByRole("button", { name: "Hỏi lại" }).click();
+  await panel.getByRole("button", { name: "Gửi lại" }).click();
   await expect(panel.getByText("Trek Precaliber 20.", { exact: true })).toBeVisible();
   await expect(panel.getByText("Bé 7 tuổi nên đi xe nào?")).toHaveCount(1);
   await expect(panel.getByRole("log")).toBeFocused();
@@ -157,7 +157,7 @@ test("a failed question can be asked again", async ({ page }) => {
   await expect(panel.getByRole("status")).toHaveText("Đang xóa lịch sử trò chuyện…");
   await expect(panel.getByText("Trek Precaliber 20.", { exact: true })).toBeVisible();
   await field(page).fill("Một câu hỏi mới");
-  const send = panel.getByRole("button", { name: "Gửi câu hỏi" });
+  const send = panel.getByRole("button", { name: "Gửi", exact: true });
   await expect(send).toBeDisabled();
   await field(page).press("Enter");
   finishDeletion();
@@ -202,12 +202,19 @@ test("signing out takes the conversation away", async ({ page }) => {
   await hear("text", "Đơn gần nhất của bạn đang chờ.");
   await hear("done", done);
   await expect(page.getByText("Đơn gần nhất của bạn đang chờ.")).toHaveCount(2); // On the page, and read aloud.
+  // A deletion that failed must not block the next person.
+  await page.route("**/api/chat/history", (route) => route.fulfill({ status: 503 }));
+  await page.getByRole("button", { name: "Chat mới" }).press("Enter");
+  await expect(page.getByText("Không thể xóa lịch sử trò chuyện.")).toBeVisible();
   await page.getByRole("button", { name: "Đóng khung chat" }).press("Enter");
   await page.unroute("**/api/me");
   await page.getByRole("button", { name: "Đăng xuất" }).press("Enter");
   await expect(page).toHaveURL(/\/account\/login$/);
   await open(page).press("Enter");
   await expect(page.getByText("Đơn gần nhất của bạn đang chờ.")).toHaveCount(0);
+  await expect(page.getByText("Không thể xóa lịch sử trò chuyện.")).toHaveCount(0);
+  await field(page).fill("Xe đạp");
+  await expect(page.getByRole("button", { name: "Gửi câu hỏi" })).toBeEnabled();
 });
 
 test("a comparison lists the parts that buyers compare, once the words are there", async ({ page }, info) => {
@@ -283,12 +290,12 @@ test("an answer that breaks off says so and can be asked again", async ({ page }
   await expect(panel.getByText("Phí giao tính theo cân nặng.", { exact: true })).toBeVisible();
   await expect(panel.getByText(/câu trả lời có sẵn gần nhất/)).toHaveCount(0);
   await expect(panel.getByRole("link", { name: "Trò chuyện với nhân viên" }).last()).toBeVisible();
-  await panel.getByRole("button", { name: "Hỏi lại" }).click();
+  await panel.getByRole("button", { name: "Gửi lại" }).click();
   await hear("text", "Phí từ 20.000 ₫.");
   await hear("notice", { code: "bot_paused" });
   await hear("done", { ...done, mode: "fallback" });
   await expect(panel.getByRole("alert")).toHaveText(/Nhân viên đang trả lời/);
-  await expect(panel.getByRole("button", { name: "Hỏi lại" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Gửi lại" })).toHaveCount(0);
 });
 
 test("the next person in this tab does not see the talk", async ({ page }) => {
@@ -365,6 +372,20 @@ for (const [code, vi] of [["no_model", true], ["disabled", false]] as const) {
     await hear("notice", { code });
     await hear("done", { ...done, mode: "fallback" });
     await expect(panel.getByRole("alert")).toHaveText(`${off} ${vi ? "Chưa có câu nào khớp với câu hỏi này, bạn hãy dùng bộ lọc xe hoặc hỏi nhân viên." : "None matches this question yet, so try the bike filter or ask staff."}`);
-    await expect(panel.getByRole("button", { name: vi ? "Hỏi lại" : "Ask again" })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: vi ? "Gửi lại" : "Resend" })).toHaveCount(0);
   });
 }
+
+test("shows two questions and staff access before opening the rest", async ({ page }) => {
+  await page.route("**/api/chat/capabilities", (route) => route.fulfill({ json: { shop_tools: false } }));
+  await page.goto("/bench");
+  const opener = page.locator(".chat-open");
+  await opener.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Nhân viên", { exact: true })).toBeVisible();
+  await expect(dialog.locator(".chat-hello > ul button")).toHaveCount(2);
+  await dialog.getByText("Xem thêm", { exact: true }).press("Enter");
+  await expect(dialog.getByRole("button", { name: "Mình cao 1m70 thì đi cỡ nào?" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+});

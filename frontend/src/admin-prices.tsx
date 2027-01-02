@@ -9,8 +9,9 @@ import { ConfirmButton } from "./confirm-button";
 import { priceIn, PriceInput } from "./price-input";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
-import { Loading, Nothing, WaitButton } from "./states";
+import { ErrorState, Loading, Nothing, PageHeader, WaitButton } from "./states";
 import { optionText } from "./variant-choices";
+import "./admin-prices.css";
 
 type Good = { slug: string; name: string };
 type Limits = { max_percent: number; lowest_vnd: number; left_out: string[]; revision: number };
@@ -45,9 +46,8 @@ function LimitsForm({ locale, page, busy, error, onSave }: { locale: Locale; pag
   }
 
   // The owner's values fill the form; without a saved version nothing is suggested.
-  return <form className="admin-panel" onSubmit={submit}>
+  return <form className="admin-panel prices-limits" onSubmit={submit}>
     <h2>{vi ? "Giới hạn" : "Limits"}</h2>
-    <div className="staff-actions">
       <label>{vi ? "Giảm nhiều nhất (%)" : "Largest discount (%)"}<Input name="max_percent" type="number" min="1" max="90" required defaultValue={limits?.max_percent ?? 20} /></label>
       <label>{vi ? "Giá thấp nhất (đồng)" : "Lowest price (VND)"}<PriceInput name="lowest_vnd" value={limits?.lowest_vnd ?? 50_000} max={1_000_000_000_000} locale={locale} /></label>
       <label>{label}<Combobox items={goods.filter(({ slug }) => !leftOut.includes(slug))} itemToStringLabel={({ name }: Good) => name} value={null} autoHighlight
@@ -58,7 +58,6 @@ function LimitsForm({ locale, page, busy, error, onSave }: { locale: Locale; pag
           <ComboboxList>{(good: Good) => <ComboboxItem key={good.slug} value={good} className="min-h-11 text-base">{good.name}</ComboboxItem>}</ComboboxList>
         </ComboboxContent>
       </Combobox></label>
-    </div>
     {leftOut.length > 0 && <ul aria-label={label} className="flex list-none flex-wrap gap-2 p-0">{leftOut.map((slug) => {
       const name = goods.find((good) => good.slug === slug)?.name ?? slug;
       return <li key={slug}><Button type="button" variant="outline" aria-label={vi ? `Bỏ ${name} khỏi danh sách` : `Remove ${name} from the list`}
@@ -77,25 +76,24 @@ function Card({ locale, row, busy, refused, onAnswer }: { locale: Locale; row: S
   const size = ({ sku, options, stock, sold }: Line) =>
     `${optionText(options, locale) || sku}: ${vi ? `còn ${stock}, 90 ngày qua bán ${sold}` : `${stock} left, ${sold} sold in 90 days`}`;
   const kept = row.lines.filter((line) => line.new_vnd === null);
-  return <section className="admin-panel" aria-labelledby={id}>
-    <h3 id={id}>{row.name}</h3>
-    {row.demo && <p><Badge variant="warning">{vi ? "Dữ liệu demo" : "Demo data"}</Badge></p>}
+  return <section className="admin-panel prices-card" aria-labelledby={id}>
+    <div className="prices-card-head"><h3 id={id}>{row.name}</h3>{row.demo && <p><Badge variant="warning">{vi ? "Dữ liệu demo" : "Demo data"}</Badge></p>}</div>
     <p><strong>{vi ? `Đề xuất giảm ${row.percent}%` : `Suggested discount: ${row.percent}%`}</strong></p>
     <p>{vi
       ? `Hàng đã ở kho ${row.age_exact ? "" : "ít nhất "}${row.age_days} ngày, còn ${row.stock} chiếc, 90 ngày qua bán ${row.sold} chiếc.`
       : `In stock for ${row.age_exact ? "" : "at least "}${row.age_days} days, ${row.stock} left, ${row.sold} sold in the last 90 days.`}</p>
-    <ul>{row.lines.map((line) => line.new_vnd !== null && <li key={line.sku}>{size(line)}<br />
-      {money(line.price_vnd)} → <strong>{money(line.new_vnd)}</strong>
-      {line.regular_vnd !== line.price_vnd && (vi ? ` (giá trước các lần giảm: ${money(line.regular_vnd)})` : ` (before earlier reductions: ${money(line.regular_vnd)})`)}
+    <ul className="prices-lines">{row.lines.map((line) => line.new_vnd !== null && <li key={line.sku}><span>{size(line)}</span>
+      <span>{money(line.price_vnd)} → <strong>{money(line.new_vnd)}</strong>
+      {line.regular_vnd !== line.price_vnd && (vi ? ` (giá trước các lần giảm: ${money(line.regular_vnd)})` : ` (before earlier reductions: ${money(line.regular_vnd)})`)}</span>
     </li>)}</ul>
     {kept.length > 0 && <details><summary>{vi ? `${kept.length} cỡ, màu khác giữ giá` : `${kept.length} other sizes or colours keep their price`}</summary>
       <ul>{kept.map((line) => <li key={line.sku}>{size(line)}{line.age_days === null && (vi ? ", chưa rõ ngày nhập" : ", arrival date unknown")}</li>)}</ul>
     </details>}
-    <p className="mt-4">{vi ? "Ước tính 90 ngày tới:" : "Estimate for the next 90 days:"}</p>
+    <div className="prices-outlook"><p>{vi ? "Ước tính 90 ngày tới:" : "Estimate for the next 90 days:"}</p>
     <ul>
       <li>{vi ? "Giữ giá" : "Same price"}: {outlook(row.kept)}</li>
       <li>{vi ? "Giảm giá" : "New price"}: {outlook(row.lowered)}</li>
-    </ul>
+    </ul></div>
     {row.thin.length > 0 && <p className="notice" data-tone="info">{vi ? "Dữ liệu còn ít" : "Thin data"}: {row.thin.map((reason) => thinReasons[reason][vi ? 0 : 1]).join("; ")}. {vi ? "Ước tính có thể sai nhiều." : "The estimate may be far off."}</p>}
     {/* The press that was refused loses its button, so the focus goes to the reason. */}
     {(refused || row.code_below_floor) && <p className="notice" data-tone={refused ? undefined : "info"} role={refused ? "alert" : undefined} tabIndex={refused ? -1 : undefined} ref={refused ? focus : undefined}>{vi
@@ -134,7 +132,10 @@ export function AdminPrices({ locale }: { locale: Locale }) {
     } catch (failure) {
       const conflict = failure instanceof RequestError && failure.status === 409;
       if (conflict) setVersion(version + 1);
-      fail(conflict ? changed : vi ? "Không lưu được thay đổi." : "Could not save changes.", conflict ? failure.code : undefined);
+      // Without an answer the shop may have changed the price already.
+      fail(conflict ? changed : method === "POST" && !(failure instanceof RequestError)
+        ? vi ? "Chưa xác nhận được giá. Tải lại trang để kiểm tra trước khi áp dụng." : "Price unconfirmed. Reload the page to check before applying."
+        : vi ? "Không lưu được thay đổi." : "Could not save changes.", conflict ? failure.code : undefined);
       return false;
     } finally {
       setBusy(false);
@@ -161,22 +162,21 @@ export function AdminPrices({ locale }: { locale: Locale }) {
   }
 
   return <section className="staff-list">
-    <h1>{vi ? "Gợi ý giá" : "Price suggestions"}</h1>
-    <p>{vi ? "Hàng là bán chậm khi đã ở kho từ 60 ngày và lượng còn lại đủ bán hơn 180 ngày theo tốc độ 90 ngày qua. Giá chỉ đổi khi bạn áp dụng, và như nhau cho mọi khách hàng. Món đã áp dụng hoặc bỏ qua được xem lại sau 30 ngày."
-      : "Goods are slow when they have been here for 60 days or more and the stock would last over 180 days at the pace of the last 90. A price changes only when you apply it, and is the same for every customer. Goods you applied or dismissed are looked at again after 30 days."}{" "}
-      <Link to="/admin/audit">{vi ? "Nhật ký thay đổi" : "Change log"}</Link></p>
-    {error ? <p role="alert">{vi ? "Không tải được gợi ý giá." : "Could not load price suggestions."}</p> : !data ? <Loading locale={locale} /> : <div className="staff-panels">
-      <LimitsForm key={data.limits?.revision ?? 0} locale={locale} page={data} busy={busy || refreshing} error={limitsMessage}
-        onSave={(limits) => void save("/admin/price-limits", "PUT", limits, vi ? "Đã lưu giới hạn." : "Limits saved.", setLimitsMessage,
-          vi ? "Giới hạn đã được sửa ở nơi khác. Hãy xem lại bản mới." : "The limits were changed elsewhere. Review the new version.")} />
-      {data.limits && <>
+    <PageHeader title={vi ? "Gợi ý giá" : "Price suggestions"}
+      description={data && !data.limits ? vi ? "Bật gợi ý không đổi giá." : "Enabling suggestions leaves prices unchanged." : undefined}
+      action={data && <Badge variant={data.limits ? "success" : "secondary"}>{data.limits ? vi ? "Đang bật" : "On" : vi ? "Đang tắt" : "Off"}</Badge>} />
+    {error ? <ErrorState title={vi ? "Không tải được gợi ý giá." : "Could not load price suggestions."}
+      action={<Button type="button" variant="outline" onClick={() => setVersion(version + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />
+      : !data ? <Loading locale={locale} /> : <div className="prices" data-on={data.limits !== null}>
+      {data.limits && <div className="prices-main">
         <h2 ref={list} tabIndex={-1}>{vi ? "Đề xuất" : "Suggestions"} ({data.suggestions.length})</h2>
+        <small>{vi ? "Giá chỉ đổi khi bạn áp dụng, và như nhau cho mọi khách hàng. Món đã áp dụng hoặc bỏ qua được xem lại sau 30 ngày." : "A price changes only when you apply it, and is the same for every customer. Goods you applied or dismissed are looked at again after 30 days."}</small>
         {message && <p role="alert">{message}</p>}
         {data.suggestions.length > 0 ? <p>{vi ? "Khoảng ước tính dựa vào số đã bán và giả định giảm 10% thì bán thêm 0–30%. Cửa hàng chưa kiểm chứng giả định này."
           : "The ranges come from past sales and assume that a 10% discount sells 0–30% more. The shop has not tested this assumption."}</p>
           : <Nothing>{vi ? "Không có hàng nào cần giảm giá trong giới hạn này." : "No goods need a lower price within these limits."}</Nothing>}
         {data.suggestions.map((row) => <Card key={row.slug} locale={locale} row={row} busy={busy || refreshing} refused={refused === row.slug} onAnswer={(action) => void answer(row, action)} />)}
-        {data.applied.length > 0 && <section className="admin-panel" aria-labelledby="applied-prices">
+        {data.applied.length > 0 && <section className="admin-panel prices-applied" aria-labelledby="applied-prices">
           <h2 id="applied-prices">{vi ? "Giá đã áp dụng" : "Applied prices"}</h2>
           <ul>{data.applied.map((row) => <li key={row.id}>{row.name}
             {row.lines.map((line) => <p key={line.sku}>{optionText(line.options, locale) || line.sku}: {formatPrice(line.old_vnd, locale, "VND")} → <strong>{formatPrice(line.price_vnd, locale, "VND")}</strong></p>)}
@@ -189,7 +189,20 @@ export function AdminPrices({ locale }: { locale: Locale }) {
           <p>{vi ? "Kho không có ngày nhập của các món này." : "The stock records have no arrival date for these goods."}</p>
           <ul>{data.unknown_age.map((good) => <li key={good.slug}>{good.name}</li>)}</ul>
         </details>}
-      </>}
+      </div>}
+      <div className="prices-side">
+        <LimitsForm key={data.limits?.revision ?? 0} locale={locale} page={data} busy={busy || refreshing} error={limitsMessage}
+          onSave={(limits) => void save("/admin/price-limits", "PUT", limits, vi ? "Đã lưu giới hạn." : "Limits saved.", setLimitsMessage,
+            vi ? "Giới hạn đã được sửa ở nơi khác. Hãy xem lại bản mới." : "The limits were changed elsewhere. Review the new version.")} />
+        <section className="admin-panel prices-rules">
+          <h2>{vi ? "Khi nào có gợi ý" : "When goods are suggested"}</h2>
+          <ul>
+            <li>{vi ? "Hàng đã ở kho từ 60 ngày." : "In stock for 60 days or more."}</li>
+            <li>{vi ? "Lượng còn lại đủ bán hơn 180 ngày theo tốc độ 90 ngày qua." : "The stock would last over 180 days at the pace of the last 90."}</li>
+          </ul>
+          <Link to="/admin/audit">{vi ? "Nhật ký thay đổi" : "Change log"}</Link>
+        </section>
+      </div>
     </div>}
   </section>;
 }

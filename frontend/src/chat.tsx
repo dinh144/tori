@@ -299,7 +299,9 @@ function useChatState() {
       deleting.current?.abort();
       deleting.current = null;
       clearLocal();
-      setClearing(sessionStorage.getItem(clearPending) ? "failed" : undefined);
+      // A deletion that failed belongs to the person before.
+      sessionStorage.removeItem(clearPending);
+      setClearing(undefined);
       return;
     }
     if (controller.current || confirming || deleting.current) return;
@@ -384,7 +386,7 @@ function watchWidth(changed: () => void) {
   return () => query.removeEventListener("change", changed);
 }
 
-/** The bird in the corner of every shop page. Its panel stays open while browsing. */
+/** The bird in the shop header. Its panel stays open while browsing. */
 export function ChatDock({ locale }: { locale: Locale }) {
   const copy = words[locale];
   const { open, setOpen } = useChat();
@@ -432,12 +434,12 @@ export function ChatDock({ locale }: { locale: Locale }) {
           <BirdMark />
           <Dialog.Title>{copy.title}</Dialog.Title>
           <NewChat locale={locale} />
-          <Link to="/support" aria-label={copy.staff} title={copy.staff}><Headset aria-hidden="true" /></Link>
+          <Link className="chat-staff" to="/support" aria-label={copy.staff} title={copy.staff}><Headset aria-hidden="true" />{locale === "vi" ? "Nhân viên" : "Staff"}</Link>
           <Dialog.Close aria-label={copy.close} title={copy.close}><X aria-hidden="true" /></Dialog.Close>
         </div>
         {enabled === undefined ? loading : <Suspense fallback={loading}>
           {enabled ? <ShopTools locale={locale} input={composer} compact={setCompact} />
-            : open && <DockTalk locale={locale} input={composer} />}
+            : open && <DockTalk locale={locale} input={composer} dock />}
         </Suspense>}
       </Dialog.Popup>
     </Dialog.Portal>

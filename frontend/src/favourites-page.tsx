@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Heart } from "lucide-react";
 import { Link } from "react-router";
 import type { Display, ProductCard } from "./api";
 import { Button } from "./components/ui/button";
@@ -8,7 +9,8 @@ import { usePageTitle } from "./page-title";
 import { ProductTile } from "./product-list";
 import { RateCredit } from "./rate-credit";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { CardShapes, Loading, Nothing } from "./states";
+import "./favourites-page.css";
+import { CardShapes, ErrorState, Nothing, PageHeader } from "./states";
 
 type Favourites = { cards: ProductCard[]; gone: { slug: string; name: string }[] };
 
@@ -43,11 +45,17 @@ export function FavouritesPage({ locale, currency }: Display) {
   </>;
 
   return <>
-    <h1 ref={heading} tabIndex={-1}>{title}</h1>
-    {error ? <p role="alert">{vi ? "Không tải được danh sách. Hãy tải lại trang." : "Could not load the list. Reload the page."}</p>
-      : data === undefined ? <Loading locale={locale}><CardShapes count={4} /></Loading>
-      : data === null ? <p className="notice" data-tone="info"><Link to="/account/login" state={{ next: "/favourites" }}>{vi ? "Đăng nhập tài khoản khách hàng để xem sản phẩm đã lưu" : "Sign in with a customer account to see what you saved"}</Link></p>
-      : !data.cards.length && !data.gone.length ? <Nothing next={<Link to="/bikes">{vi ? "Xem xe đạp" : "Shop bikes"}</Link>}>{vi ? "Bạn chưa lưu sản phẩm nào." : "You have not saved anything yet."}</Nothing>
+    <PageHeader title={title} headingRef={heading} />
+    {error ? <ErrorState title={vi ? "Không tải được danh sách." : "Couldn’t load favourites."}
+      action={<Button onClick={() => setVersion((current) => current + 1)}>{vi ? "Thử lại" : "Try again"}</Button>} />
+      : data === undefined ? <><p role="status" className="sr-only">{vi ? "Đang tải danh sách…" : "Loading favourites…"}</p><CardShapes count={4} /></>
+      : data === null ? <div className="favourites-empty"><Nothing next={<div className="favourites-actions">
+        <Button render={<Link to="/account/login" state={{ next: "/favourites" }} />}>{vi ? "Đăng nhập" : "Sign in"}</Button>
+        <Link to="/bikes">{vi ? "Xem xe đạp" : "Shop bikes"}</Link>
+      </div>}><Heart aria-hidden="true" />{vi ? "Đăng nhập để xem sản phẩm đã lưu." : "Sign in to see your saved products."}</Nothing></div>
+      : !data.cards.length && !data.gone.length ? <div className="favourites-empty"><Nothing next={<Button render={<Link to="/bikes" />}>{vi ? "Xem xe đạp" : "Shop bikes"}</Button>}>
+        <Heart aria-hidden="true" /><span>{vi ? "Bạn chưa lưu sản phẩm nào." : "No favourites yet."}</span>{" "}{vi ? "Chọn biểu tượng trái tim để lưu." : "Select a heart to save a product."}
+      </Nothing></div>
       : <>
         {!!data.cards.length && <ul className="shop-list" aria-label={title}>
           {data.cards.map((card) => <li key={card.slug}>

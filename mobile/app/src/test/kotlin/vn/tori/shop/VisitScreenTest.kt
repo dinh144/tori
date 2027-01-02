@@ -1,7 +1,10 @@
 package vn.tori.shop
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -49,7 +52,8 @@ class VisitScreenTest {
     private val done = mutableListOf<String>()
     private val identity = mutableStateOf<Load<*>>(Load.Ready(Unit))
 
-    private fun show(state: TestRideState) = rule.setContent {
+    private fun show(first: TestRideState) = rule.setContent {
+        var state by remember { mutableStateOf(first) }
         ToriTheme {
             TestRideScreen(
                 state,
@@ -62,6 +66,7 @@ class VisitScreenTest {
                 onRetryTimes = { done += "times" },
                 onBook = { done += "book $it" },
                 identity = identity.value,
+                onContact = { state = state.copy(contact = it) },
             )
         }
     }
@@ -73,7 +78,14 @@ class VisitScreenTest {
     @Test
     fun `a ride needs a time and a way to reach the visitor`() {
         val state = mutableStateOf(ride)
-        rule.setContent { ToriTheme { TestRideScreen(state.value, {}, {}, { done += "store $it" }, { done += "bike ${it.sku}" }, { done += "day $it" }, { done += "time $it" }, {}, { done += "book $it" }) } }
+        rule.setContent {
+            ToriTheme {
+                TestRideScreen(
+                    state.value, {}, {}, { done += "store $it" }, { done += "bike ${it.sku}" }, { done += "day $it" }, { done += "time $it" }, {}, { done += "book $it" },
+                    onContact = { state.value = state.value.copy(contact = it) },
+                )
+            }
+        }
         rule.onNodeWithText("Size S, Green").assertIsSelected()
         rule.onNodeWithText("Hanoi").performClick()
         rule.onNodeWithText("Size L, Grey").performClick()
@@ -82,14 +94,14 @@ class VisitScreenTest {
         rule.onNodeWithText("09:00").performScrollTo().performClick()
         rule.onNodeWithText("Phone number or email").performScrollTo().performTextInput(" 0901234567 ")
         rule.onNodeWithText("Confirm the time").performScrollTo().assertIsNotEnabled()
-        state.value = ride.copy(time = "2026-12-28T02:00:00Z")
+        state.value = state.value.copy(time = "2026-12-28T02:00:00Z")
         rule.onNodeWithText("Confirm the time").performClick()
         assertEquals(listOf("store 2", "bike SC3-Grey-L", "day 2026-12-29", "time 2026-12-28T02:00:00Z", "book 0901234567"), done)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w1440dp-h900dp-night")
-    fun `test ride removes typed contact while identity is being checked or offline`() {
+    fun `test ride hides the typed contact while identity is being checked or offline, and keeps it`() {
         show(ride.copy(time = "2026-12-28T02:00:00Z"))
         rule.onNodeWithText("Phone number or email").performScrollTo().performTextInput("0901234567")
         identity.value = Load.Loading
@@ -98,8 +110,9 @@ class VisitScreenTest {
         rule.onNodeWithText("No connection. Check your network and try again.").assertIsDisplayed()
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
         identity.value = Load.Ready(Unit)
-        rule.onNodeWithText("0901234567").assertDoesNotExist()
-        rule.onNodeWithText("Confirm the time").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("0901234567").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Confirm the time").performScrollTo().performClick()
+        assertEquals(listOf("book 0901234567"), done)
     }
 
     @Test
@@ -145,9 +158,9 @@ class VisitScreenTest {
         show(Load.Ready(booking))
         rule.onNodeWithText("Test ride: Sample City 3").assertIsDisplayed()
         rule.onNodeWithText("Size M, Grey").assertIsDisplayed()
-        rule.onNodeWithText("Mon 28/12, 10:00, Vietnam time").assertIsDisplayed()
+        rule.onNodeWithText("Mon 28/12, 10:00").assertIsDisplayed()
         rule.onNodeWithText("a reminder").assertIsDisplayed()
-        rule.onNodeWithText("Move or cancel on the shop's page").performClick()
+        rule.onNodeWithText("Reschedule or cancel").performClick()
         assertEquals(listOf("page"), done)
     }
 
@@ -156,7 +169,7 @@ class VisitScreenTest {
         show(Load.Ready(booking.copy(state = "cancelled_by_shop")))
         rule.onNodeWithText("Cancelled by the shop").assertIsDisplayed()
         rule.onNodeWithText("a reminder").assertDoesNotExist()
-        rule.onNodeWithText("Move or cancel on the shop's page").assertDoesNotExist()
+        rule.onNodeWithText("Reschedule or cancel").assertDoesNotExist()
     }
 
     @Test

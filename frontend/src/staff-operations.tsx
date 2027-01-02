@@ -9,9 +9,10 @@ import { statusLabel } from "./staff-status";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { goodsText, StaffStockBalances } from "./staff-stock-balances";
 import { LoadStatus, PageButtons, StoreSelect, type Store } from "./staff-desk-controls";
-import { Nothing, WaitButton } from "./states";
+import { ErrorState, Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 import { NoNamesHint } from "./no-names-hint";
+import "./staff-workshop-calendar.css";
 
 type Stock = { sku: string; lot: string; on_hand: number; held: number; revision: number; name?: string | null; options?: Record<string, string> };
 type User = { id: string; email: string; role: string; store_id: number | null; active: boolean; two_step_enabled: boolean };
@@ -61,7 +62,8 @@ const stockRefusals: Record<string, { vi: string; en: string }> = {
 export function StaffStock({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const stores = useAdminData<Store[]>("/admin/desk-stores");
-  const [selected, setSelected] = useState(0);
+  const [params] = useSearchParams();
+  const [selected, setSelected] = useState(Number(params.get("store")) || 0);
   const store = selected || stores.data?.[0]?.id;
   const [sku, setSku] = useState("");
   const [skuInput, setSkuInput] = useState("");
@@ -138,7 +140,7 @@ function ResetStaffTwoStep({ row, locale, mutation }: { row: User; locale: Local
 function UserRole({ row, stores, email, locale, mutation }: { row: User; stores: Store[]; email: string; locale: Locale; mutation: ReturnType<typeof useMutation> }) {
   const vi = locale === "vi";
   const [role, setRole] = useState(row.active ? row.role : "customer");
-  return <section className="admin-panel"><h2>{row.email}</h2><p>{roles[row.role as keyof typeof roles]?.[vi ? 0 : 1]} · {row.active ? (vi ? "Đang hoạt động" : "Active") : row.role !== "customer" ? (vi ? "Đã khóa" : "Locked") : (vi ? "Ngừng hoạt động" : "Inactive")}</p>
+  return <section className="desk-record"><h2>{row.email}</h2><p>{roles[row.role as keyof typeof roles]?.[vi ? 0 : 1]} · {row.active ? (vi ? "Đang hoạt động" : "Active") : row.role !== "customer" ? (vi ? "Đã khóa" : "Locked") : (vi ? "Ngừng hoạt động" : "Inactive")}</p>
     {row.email !== email && (row.active || row.role !== "customer") && <form className="staff-actions" onSubmit={(event) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
@@ -210,7 +212,7 @@ export function StaffUsers({ locale, email }: { locale: Locale; email: string })
     </form>
     {!stores.data || !users.data ? <LoadStatus locale={locale} error={stores.error || users.error} /> : <div className="staff-panels">
       <StaffInvites stores={stores.data} locale={locale} />
-      {users.data.map((row) => <UserRole key={`${row.id}:${row.role}:${row.store_id}:${row.active}:${mutation.saves}`} row={row} stores={stores.data!} locale={locale} email={email} mutation={{ ...mutation, busy: mutation.busy || users.refreshing }} />)}
+      {!!users.data.length && <div className="desk-records">{users.data.map((row) => <UserRole key={`${row.id}:${row.role}:${row.store_id}:${row.active}:${mutation.saves}`} row={row} stores={stores.data!} locale={locale} email={email} mutation={{ ...mutation, busy: mutation.busy || users.refreshing }} />)}</div>}
       {!users.data.length && <p>{vi ? "Không tìm thấy người dùng." : "No users found."}</p>}
       <PageButtons locale={locale} offset={offset} go={setOffset} size={25} more={users.data.length === 25} />
     </div>}
@@ -221,9 +223,31 @@ const localDay = (instant: Date) => new Intl.DateTimeFormat("en-CA", { dateStyle
 const timeLabel = (instant: string, locale: Locale) => new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(instant));
 const minuteLabel = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 
+/** The booked work of one day, in the order it starts. Bookings that start together share one time. */
+function WorkshopAgenda({ bookings, day, locale, back }: { bookings: Workshop["bookings"]; day: string; locale: Locale; back: { from: string } }) {
+  const vi = locale === "vi";
+  const sorted = bookings.toSorted((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at) || Date.parse(a.ends_at) - Date.parse(b.ends_at));
+  const times = [...new Set(sorted.map((row) => row.starts_at))].map((start) => [start, sorted.filter((row) => row.starts_at === start)] as const);
+  return <ol className="workshop-times">{times.map(([start, rows]) => <li key={start}>
+    {/* A booking can count toward this day and have another date itself. */}
+    <time dateTime={start}>{timeLabel(start, locale)}{localDay(new Date(start)) !== day && <small>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(start))}</small>}</time>
+    <ul>{rows.map((row) => {
+      const code = `#${row.id.slice(0, 8)}`;
+      return <li key={row.id}>
+        <h3>{row[`name_${locale}`] ?? row.name}</h3>
+        <p>{row.contact && <>{row.contact} · </>}{vi ? "Lịch" : "Booking"} {code}</p>
+        <p>{vi ? "đến" : "until"} {timeLabel(row.ends_at, locale)} · {statusLabel(row.state, locale)}</p>
+        {row.visit_id ? <Link to={`/admin/workshop/assessments?visit=${row.visit_id}`}>{vi ? "Mở lịch hẹn" : "Open booking"}<span className="sr-only"> {code}</span></Link>
+          : row.order_id && <Link to={`/admin/orders/${row.order_id}`} state={back}>{vi ? "Xem đơn hàng" : "View order"}<span className="sr-only"> {code}</span></Link>}
+      </li>;
+    })}</ul>
+  </li>)}</ol>;
+}
+
 export function StaffCalendar({ locale, role, mode }: { locale: Locale; role: string; mode: "pickup" | "workshop" }) {
   const vi = locale === "vi";
-  const stores = useAdminData<Store[]>("/admin/desk-stores");
+  const [asked, setAsked] = useState(0);
+  const stores = useAdminData<Store[]>(`/admin/desk-stores${asked ? `?v=${asked}` : ""}`);
   const { pathname, search } = useLocation();
   const [params, setParams] = useSearchParams();
   const selected = Number(params.get("store")) || 0;
@@ -231,10 +255,13 @@ export function StaffCalendar({ locale, role, mode }: { locale: Locale; role: st
   const back = { from: pathname + search };
   const store = selected || stores.data?.[0]?.id;
   const mutation = useMutation(locale);
-  const path = store && day ? `/admin/${mode}-calendar/${store}/${day}?v=${mutation.version}` : null;
+  const path = store && day ? `/admin/${mode}-calendar/${store}/${day}?v=${mutation.version + asked}` : null;
   const pickup = useAdminData<Slot[]>(mode === "pickup" ? path : null);
   const workshop = useAdminData<Workshop>(mode === "workshop" ? path : null);
   const busy = mutation.busy || pickup.refreshing || workshop.refreshing;
+
+  const workshopFailed = <ErrorState title={vi ? "Không tải được lịch xưởng." : "Could not load workshop schedule."}
+    action={<Button type="button" variant="outline" onClick={() => setAsked((count) => count + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />;
 
   function slotEditor(row?: Slot) {
     return <form className="staff-actions" onSubmit={(event) => {
@@ -260,21 +287,17 @@ export function StaffCalendar({ locale, role, mode }: { locale: Locale; role: st
           <ul className="staff-list">{row.appointments.map((item) => <li key={item.order_id}><Link to={`/admin/orders/${item.order_id}`} state={back}>{item.customer_name?.trim() || orderCode(item.order_id)}</Link> · {statusLabel(item.state, locale)}</li>)}</ul>
           {role === "admin" && slotEditor(row)}
         </section>)}
-      </> : !workshop.data ? <LoadStatus locale={locale} error={workshop.error} /> : <>
-        {role === "admin" && <section className="admin-panel" key={`${store}:${day}:${workshop.data.revision}`}><h2>{vi ? "Giờ làm việc" : "Workshop hours"}</h2><form className="staff-actions" onSubmit={(event) => {
+      </> : !workshop.data ? workshop.error ? workshopFailed : <LoadStatus locale={locale} /> : <div className="workshop-day">
+        <h2>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "full", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(`${day}T00:00:00+07:00`))}</h2>
+        {workshop.data.bookings.length ? <WorkshopAgenda bookings={workshop.data.bookings} day={day} locale={locale} back={back} />
+          : <Nothing next={vi ? "Chọn ngày khác để xem lịch hẹn." : "Choose another day to see its bookings."}>{vi ? "Không có lịch xưởng trong ngày." : "No workshop bookings that day."}</Nothing>}
+        {role === "admin" && <details className="admin-panel" key={`${store}:${day}:${workshop.data.revision}`}><summary>{vi ? "Giờ làm việc" : "Workshop hours"}{!!workshop.data.intervals.length && `: ${workshop.data.intervals.map((pair) => pair.map(minuteLabel).join("–")).join(", ")}`}</summary><form className="staff-actions" onSubmit={(event) => {
           event.preventDefault();
           const raw = String(new FormData(event.currentTarget).get("intervals")).trim();
           const intervals = raw ? raw.split(",").map((pair) => pair.trim().split("-").map((time) => { const [hour, minute] = time.split(":").map(Number); return hour * 60 + minute; })) : [];
           void mutation.save(`/admin/workshop/days/${store}/${day}`, "PUT", { revision: workshop.data?.revision, intervals });
-        }}><label>{vi ? "Các khung giờ, phân cách bằng dấu phẩy" : "Comma-separated time ranges"}<input name="intervals" defaultValue={workshop.data.intervals.map((pair) => pair.map(minuteLabel).join("-")).join(",")} pattern="(?:[0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2})(?:, *[0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2})*" placeholder="09:00-12:00, 13:00-18:00" /></label><WaitButton type="submit" busy={busy} error={mutation.error} place="hours">{vi ? "Lưu" : "Save"}</WaitButton></form></section>}
-        {!workshop.data.bookings.length && <Nothing next={vi ? "Chọn ngày khác để xem lịch hẹn." : "Choose another day to see its bookings."}>{vi ? "Không có lịch hẹn." : "No workshop bookings."}</Nothing>}
-        {workshop.data.bookings.map((row) => <section className="admin-panel" key={row.id}>
-          <h2>{row[`name_${locale}`] ?? row.name}</h2><p>{timeLabel(row.starts_at, locale)}–{timeLabel(row.ends_at, locale)} · {statusLabel(row.state, locale)}</p>
-          <p>{row.contact && <>{row.contact} · </>}{vi ? "Lịch" : "Booking"} #{row.id.slice(0, 8)}</p>
-          {row.visit_id ? <Link to={`/admin/workshop/assessments?visit=${row.visit_id}`}>{vi ? "Mở lịch hẹn" : "Open booking"}</Link>
-            : row.order_id && <Link to={`/admin/orders/${row.order_id}`} state={back}>{vi ? "Xem đơn hàng" : "View order"}</Link>}
-        </section>)}
-      </>)}
-    </div> : <LoadStatus locale={locale} error={stores.error} />}
+        }}><label>{vi ? "Các khung giờ, phân cách bằng dấu phẩy" : "Comma-separated time ranges"}<input name="intervals" defaultValue={workshop.data.intervals.map((pair) => pair.map(minuteLabel).join("-")).join(",")} pattern="(?:[0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2})(?:, *[0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2})*" placeholder="09:00-12:00, 13:00-18:00" /></label><WaitButton type="submit" busy={busy} error={mutation.error} place="hours">{vi ? "Lưu" : "Save"}</WaitButton></form></details>}
+      </div>)}
+    </div> : mode === "workshop" && stores.error ? workshopFailed : <LoadStatus locale={locale} error={stores.error} />}
   </>;
 }

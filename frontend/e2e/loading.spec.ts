@@ -55,9 +55,13 @@ for (const [path, locale] of ["/bikes", "/riding-gear", "/parts-tools"].flatMap(
     const filters = page.locator(".list-filters-wide");
     await expect(filters).toHaveAttribute("data-loading");
     await page.evaluate(() => document.fonts.ready);
+    // The filters of the gear lists stand beside the products: there the products must not move.
+    const gear = path !== "/bikes";
     const height = async (width: number) => {
       await page.setViewportSize({ width, height: 900 });
-      return filters.evaluate((node) => Math.round(node.getBoundingClientRect().height));
+      return gear
+        ? page.locator(".gear-results .shop-list").evaluate((node) => Math.round(node.getBoundingClientRect().top + scrollY))
+        : filters.evaluate((node) => Math.round(node.getBoundingClientRect().height));
     };
     const widths = [1440, 1120, 900, 761];
     const kept = new Map<number, number>();
@@ -71,7 +75,7 @@ for (const [path, locale] of ["/bikes", "/riding-gear", "/parts-tools"].flatMap(
   });
 }
 
-test("the catalogue requests the slider early and keeps typed prices usable", async ({ page, isMobile }) => {
+test("the catalogue requests the slider when its filters show and keeps typed prices usable", async ({ page, isMobile }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -80,8 +84,9 @@ test("the catalogue requests the slider early and keeps typed prices usable", as
   const requested = page.waitForRequest(chunk);
   await page.goto("/bikes", { waitUntil: "domcontentloaded" });
   try {
-    await requested;
+    // A phone asks for it when the filters open, a wide page at once: neither waits for the prices.
     if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+    await requested;
     const filters = isMobile ? page.getByRole("dialog") : page.locator(".list-filters-wide");
     const price = filters.getByRole("group", { name: "Giá (VND)", exact: true });
     const space = price.locator(".filter-price-slider");
@@ -178,3 +183,24 @@ for (const [colorScheme, language, line, other] of [["light", "vi", "Đang tải
     expect(await page.locator("body").evaluate(colours)).toEqual(first);
   });
 }
+
+test("reviews and the condition of a pre-owned bike say when their files are gone", async ({ page }) => {
+  await page.route(/\/assets\/(reviews|pre-owned-panel)-[^/]+\.js$/, (route) => route.fulfill({ status: 404, body: "" }));
+  await page.route("**/api/bikes/specialized-sirrus-x-2-0?*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pre_owned: { unit_code: "USED-1" } } });
+  });
+  await page.goto("/bikes/specialized-sirrus-x-2-0");
+  for (const text of ["Không tải được đánh giá của khách hàng.", "Không tải được tình trạng của xe cũ này."]) {
+    await expect(page.getByRole("alert").filter({ hasText: text }).getByRole("button", { name: "Tải lại trang" })).toBeVisible();
+  }
+});
+
+test("a gear page that cannot load has a heading, a reload and a way home", async ({ page }) => {
+  await page.route(/\/api\/products\/broken-gear(\?|$)/, (route) => route.fulfill({ status: 503 }));
+  await page.goto("/gear/broken-gear");
+  const failure = page.getByRole("main").getByRole("alert");
+  await expect(failure.getByRole("heading", { level: 1, name: "Không tải được trang này." })).toBeVisible();
+  await expect(failure.getByRole("button", { name: "Tải lại trang" })).toBeVisible();
+  await expect(failure.getByRole("link", { name: "Về trang chủ" })).toHaveAttribute("href", "/");
+});

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { Locale } from "./api";
+import { Button } from "./components/ui/button";
 import { Progress, ProgressLabel } from "./components/ui/progress";
 import { EmptySection } from "./launch-empty";
 import { Poster } from "./media";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { CardShapes, Loading, WaitButton } from "./states";
+import { CardShapes, ErrorState, WaitButton } from "./states";
 
 export type VoteState = "draft" | "open" | "ended" | "stocked" | "declined";
 export type VoteItem = {
@@ -37,7 +38,8 @@ export function VoteCount({ item, locale }: { item: VoteItem; locale: Locale }) 
 
 export function LaunchVotes({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
-  const { data: items, setData, error } = useAdminData<VoteItem[]>("/launch/items");
+  const [attempt, setAttempt] = useState(0);
+  const { data: items, setData, error } = useAdminData<VoteItem[]>(attempt ? `/launch/items?v=${attempt}` : "/launch/items");
   // null: nobody is signed in who can vote. undefined: not known yet.
   const [mine, setMine] = useState<MyVotes | null>();
   const [busy, setBusy] = useState("");
@@ -68,8 +70,12 @@ export function LaunchVotes({ locale }: { locale: Locale }) {
     }
   }
 
-  if (error) return <p role="alert" className="catalogue">{vi ? "Không tải được danh sách bình chọn." : "Could not load the voting list."}</p>;
-  if (!items) return <Loading locale={locale}><CardShapes count={3} /></Loading>;
+  if (error) return <ErrorState title={vi ? "Không tải được bình chọn" : "Couldn’t load ballot"}
+    action={<Button onClick={() => setAttempt(value => value + 1)}>{vi ? "Thử lại" : "Try again"}</Button>} />;
+  if (!items) return <>
+    <p role="status" className="sr-only">{vi ? "Đang tải bình chọn…" : "Loading ballot…"}</p>
+    <CardShapes count={3} />
+  </>;
   if (!items.length) return <EmptySection section="products" locale={locale} />;
   const open = items.some((item) => item.state === "open");
   return <>
@@ -78,10 +84,11 @@ export function LaunchVotes({ locale }: { locale: Locale }) {
       {vi ? "Bạn cần xác minh email trước khi bầu. " : "Verify your email before you vote. "}
       <Link to="/account/forgot">{vi ? "Nhận thư đặt lại mật khẩu để xác minh" : "Get a password reset email to verify it"}</Link>
     </p>}
-    <ul className="catalogue cards" aria-label={vi ? "Sản phẩm sắp về" : "Upcoming products"}>
+    <ul className="catalogue cards launch-cards" aria-label={vi ? "Danh sách bình chọn" : "Ballot"}>
       {items.map((item) => {
         const voted = !!mine?.items.includes(item.id);
         const name = item[`name_${locale}`];
+        const action = voted ? vi ? "Rút phiếu" : "Withdraw vote" : vi ? "Bình chọn" : "Vote";
         return <li className="card bike-card" key={item.id}>
           <VotePhoto item={item} locale={locale} />
           <span className="eyebrow">{voteState(item, locale)}</span>
@@ -90,8 +97,8 @@ export function LaunchVotes({ locale }: { locale: Locale }) {
           {item.state === "declined" && <p>{vi ? "Lý do: " : "Reason: "}{item[`reason_${locale}`]}</p>}
           <VoteCount item={item} locale={locale} />
           {item.state === "open" && <div className="card-actions">
-            <WaitButton variant={voted ? "outline" : "default"} busy={busy === item.id} disabled={!!busy || !mine?.verified} aria-label={`${voted ? vi ? "Rút phiếu" : "Withdraw vote" : vi ? "Bầu" : "Vote"}: ${name}`}
-              error={problem?.id === item.id ? problem.text : undefined} onClick={() => void change(item, voted)}>{voted ? vi ? "Rút phiếu" : "Withdraw vote" : vi ? "Bầu" : "Vote"}</WaitButton>
+            <WaitButton variant={voted ? "outline" : "default"} busy={busy === item.id} disabled={!!busy || !mine?.verified} aria-label={`${action}: ${name}`}
+              error={problem?.id === item.id ? problem.text : undefined} onClick={() => void change(item, voted)}>{action}</WaitButton>
           </div>}
         </li>;
       })}

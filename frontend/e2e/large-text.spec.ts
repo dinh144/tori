@@ -95,6 +95,7 @@ test("with text at 200% the header, the product and the cart stay inside the win
   expect(await cut(page, ".site-header :is(a, button, select)")).toEqual([]);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   // A specification keeps room to be read.
+  await page.locator(".product-disclosure > summary").first().click();
   expect((await page.locator(".product-facts dd").first().boundingBox())!.width).toBeGreaterThan(100);
   await page.getByRole("button", { name: /^Giỏ hàng/ }).press("Enter");
   await expect(page.getByRole("dialog").getByRole("listitem")).toBeVisible();
@@ -105,11 +106,22 @@ test("with text at 200% the header, the product and the cart stay inside the win
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 
+test("the second bike picker and selected price fit at 200% text", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await doubleText(page);
+  await page.goto("/compare?bike=trek-fx-2-gen-4");
+  await expect(page.getByRole("combobox", { name: "Chọn xe thứ hai" })).toBeVisible();
+  await expect(page.locator(".compare-selected .price")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+});
+
 test("at 400% zoom no buying bar stays over the page", async ({ page }) => {
   // 1280 by 1024 at 400%.
   await page.setViewportSize({ width: 320, height: 256 });
   await page.goto("/bikes/trek-marlin-6-gen-3");
-  await expect(page.locator(".product-buy.on-wheel")).toHaveCSS("position", "static");
+  await expect(page.locator(".product-buy")).toHaveCSS("position", "static");
   await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
   await page.goto("/cart");

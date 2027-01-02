@@ -125,3 +125,25 @@ test("standalone resale retries keep the key until creation succeeds", async ({ 
   expect(keys[2]).toBeTruthy();
   expect(keys[2]).not.toBe(keys[0]);
 });
+
+test("no pre-owned stock hides the filters, a filter without a match keeps them", async ({ page }) => {
+  let rows: unknown[] = [];
+  let fail = true;
+  await page.route((url) => url.pathname === "/api/bikes" && url.searchParams.has("pre_owned"), (route) => fail ? route.fulfill({ status: 503 }) : route.fulfill({ json: rows }));
+  await page.goto("/pre-owned");
+  const main = page.getByRole("main");
+  const grade = main.getByRole("combobox", { name: "Tình trạng" });
+  await expect(main.getByRole("alert")).toHaveText("Không tải được xe cũ.");
+  fail = false;
+  await main.getByRole("button", { name: "Thử lại" }).click();
+  await expect(main.getByText("Hiện chưa có xe cũ mở bán.")).toBeVisible();
+  await expect(grade).toHaveCount(0);
+  await expect(main.getByRole("link", { name: "Xem xe đạp" })).toHaveAttribute("href", "/bikes");
+  rows = [{ name: "Xe thử", slug: "xe-thu", available: 1, from_price_vnd: 7500000, brand: null, sizes: [],
+    pre_owned: { unit_code: "USED-1", condition_grade: "good", warranty_months: 6, store_id: 1 } }];
+  await page.reload();
+  await grade.selectOption("fair");
+  await expect(main.getByText("Không có xe cũ phù hợp.")).toBeVisible();
+  await main.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await expect(main.getByRole("link", { name: /^Xem xe: Xe thử/ })).toBeVisible();
+});

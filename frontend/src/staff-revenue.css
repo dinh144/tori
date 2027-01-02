@@ -31,10 +31,10 @@
 .revenue-splits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: var(--s-3); }
 .revenue-splits > * { min-width: 0; }
 .revenue-table { font-size: var(--small); font-variant-numeric: tabular-nums; }
-.revenue-table :is(th, td) { padding-inline: .35rem; font-size: inherit; }
+.revenue-table :is(th, td) { font-size: inherit; }
 .revenue-table th { white-space: normal; }
 .revenue-table td { white-space: nowrap; }
-.revenue-table tfoot :is(th, td) { border-block: 1px solid var(--line); border-bottom: 0; font-weight: 700; }
+.revenue-table tfoot :is(th, td) { font-weight: 700; }
 .revenue-table :is(th, td):not(:first-child) { text-align: right; }
 .revenue-share { display: block; height: 4px; margin-top: .25rem; border-radius: 2px; background: var(--inverse); }
 main .revenue-all { margin-top: var(--s-4); }

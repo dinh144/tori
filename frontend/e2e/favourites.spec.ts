@@ -80,18 +80,22 @@ test("the guest product heart works by keyboard and does not move the heading", 
 });
 
 test("the saved products have a page, and can be removed there", async ({ page, request }, info) => {
-  const [first] = await (await request.get("/api/bikes?limit=1")).json();
+  const productName = "Giant Escape Disc 2";
+  const [first] = await (await request.get(`/api/bikes?q=${encodeURIComponent(productName)}&limit=1`)).json();
   const list = { cards: [{ ...first, kind: "bike" }], gone: [{ slug: "old-frame", name: "Khung cũ" }] };
   await page.route("**/api/me/favourites?*", (route) => route.fulfill({ json: list }));
   await page.route("**/api/me/favourites/*", (route) => route.fulfill({ status: 204 }));
   await page.goto("/favourites");
   await expect(page.getByRole("heading", { level: 1, name: "Sản phẩm yêu thích" })).toBeVisible();
-  await expect(page.getByRole("link", { name: new RegExp(first.name) })).toBeVisible();
+  const product = page.getByRole("heading", { name: productName, exact: true });
+  await expect(product).toBeVisible();
+  await expect(product).toHaveCSS("letter-spacing", "normal");
+  expect(await product.evaluate((node) => parseFloat(getComputedStyle(node).wordSpacing))).toBeGreaterThan(0);
   await clean(page);
   await page.screenshot({ path: info.outputPath("favourites.png"), fullPage: true });
   await page.getByRole("button", { name: "Bỏ lưu: Khung cũ" }).click();
   await expect(page.getByText("Khung cũ")).toHaveCount(0);
-  await page.getByRole("button", { name: `Bỏ lưu: ${first.name}` }).click();
+  await page.getByRole("button", { name: `Bỏ lưu: ${productName}` }).click();
   await expect(page.getByText("Bạn chưa lưu sản phẩm nào.")).toBeVisible();
 });
 
@@ -136,4 +140,13 @@ test("two products removed one after the other both stay away", async ({ page })
   await expect(page.getByText("Khung B")).toHaveCount(0);
   await expect(page.getByText("Khung A")).toHaveCount(0);
   await expect(page.getByText("Khung C")).toBeVisible();
+});
+
+test("a guest sees the sign-in action and no saved products", async ({ page }) => {
+  await page.route("**/api/me/favourites?*", (route) => route.fulfill({ json: null }));
+  await page.goto("/favourites");
+  await expect(page.getByText("Đăng nhập để xem sản phẩm đã lưu.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Sản phẩm yêu thích" })).toHaveCount(0);
+  await page.locator(".favourites-empty").getByRole("link", { name: "Đăng nhập", exact: true }).click();
+  await expect(page).toHaveURL(/\/account\/login$/);
 });

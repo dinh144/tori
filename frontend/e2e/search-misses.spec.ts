@@ -16,7 +16,7 @@ test.describe("a visitor's browser", () => {
 
     await page.getByRole("button", { name: "Tìm sản phẩm" }).click();
     const counted = page.waitForResponse((response) => response.url().endsWith("/api/search-misses"));
-    await page.getByRole("searchbox").or(page.getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" })).fill("yên trẻ em zzqq");
+    await page.getByRole("search", { name: "Tìm sản phẩm" }).getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" }).fill("yên trẻ em zzqq");
     await page.keyboard.press("Enter");
     expect((await counted).status()).toBe(204);
     expect(sent.map((request) => request.postDataJSON())).toEqual([{ q: "yên trẻ em zzqq" }]);

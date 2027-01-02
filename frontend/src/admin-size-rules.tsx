@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import type { Locale } from "./api";
 import {
@@ -11,8 +11,9 @@ import { Input } from "./components/ui/input";
 import { NativeSelect } from "./components/ui/native-select";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
-import { Loading, Nothing, WaitButton } from "./states";
+import { ErrorState, Loading, Nothing, PageHeader, WaitButton } from "./states";
 import { sortSizes } from "./variant-choices";
+import "./admin-size-rules.css";
 
 export type BikeSummary = {
   slug: string;
@@ -41,6 +42,15 @@ function defaultMeta() {
     // The day somebody read the chart: a person types it.
     verified_on: "",
   };
+}
+
+const metaKeys = ["source_url", "chart_version", "region", "model_year", "verified_on"] as const;
+
+/** The source of one row in a line; the address in short. */
+function sourceLine(row: SizeRuleDraft, vi: boolean): string {
+  if (!row.source_url.trim()) return vi ? "Chưa có nguồn" : "No source yet";
+  const host = URL.canParse(row.source_url) ? new URL(row.source_url).hostname : row.source_url;
+  return [host, row.chart_version, row.region, row.model_year, row.verified_on].filter(Boolean).join(" · ");
 }
 
 function toDrafts(rules: SizeRulePayload[]): SizeRuleDraft[] {
@@ -91,14 +101,16 @@ function mapServerError(error: RequestError, vi: boolean): string {
 export function AdminSizeRules({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const [params, setParams] = useSearchParams();
-  const bikesState = useAdminData<BikeSummary[]>("/admin/size-rules");
+  const [version, setVersion] = useState(0);
+  const problem = useId();
+  const bikesState = useAdminData<BikeSummary[]>(`/admin/size-rules?v=${version}`);
   const requestedSlug = params.get("bike") ?? "";
   const selectedSlug = bikesState.data?.some((b) => b.slug === requestedSlug)
     ? requestedSlug
     : bikesState.data?.[0]?.slug ?? "";
 
   const rulesState = useAdminData<BikeSizeRulesResponse>(
-    selectedSlug ? `/admin/bikes/${encodeURIComponent(selectedSlug)}/size-rules` : null,
+    selectedSlug ? `/admin/bikes/${encodeURIComponent(selectedSlug)}/size-rules?v=${version}` : null,
   );
   const [drafts, setDrafts] = useState<SizeRuleDraft[]>([]);
   const [loadedKey, setLoadedKey] = useState("");
@@ -189,32 +201,35 @@ export function AdminSizeRules({ locale }: { locale: Locale }) {
     }
   }
 
-  const minAll = validation.ok && validation.sorted.length
-    ? validation.sorted[0].min_cm
-    : 150;
-  const maxAll = validation.ok && validation.sorted.length
-    ? validation.sorted[validation.sorted.length - 1].max_cm
-    : 200;
-  const spanAll = Math.max(1, maxAll - minAll);
+  const spans = validation.ok ? validation.sorted : [];
+  const marked = new Set(validation.ok ? [] : validation.sizes?.map((size) => size.toLowerCase()));
+  const message = errorText || (validation.ok ? "" : validation.message);
+  const overwritten = drafts.filter((row) => metaKeys.some((key) => row[key] !== meta[key])).length;
+  const ruled = new Set(rulesState.data?.rules.map((rule) => rule.size.toLowerCase()));
+  const retry = (state: { refreshing: boolean }) => <Button loading={state.refreshing} onClick={() => setVersion((current) => current + 1)}>{vi ? "Thử lại" : "Retry"}</Button>;
+  const metaField = (key: typeof metaKeys[number]) => ({
+    value: meta[key],
+    onChange: (event: { target: { value: string } }) => setMeta((current) => ({ ...current, [key]: event.target.value })),
+  });
+  const addButtons = variantSizes.length > 0 && <div className="size-actions">
+    <Button type="button" variant="outline" disabled={busy} onClick={addFromVariants}>{vi ? "Lấy từ cỡ phiên bản" : "Add variant sizes"}</Button>
+    <Button type="button" variant="outline" disabled={busy} onClick={() => addRow()}>{vi ? "Thêm cỡ" : "Add size"}</Button>
+  </div>;
 
   return (
-    <div className="staff-panels">
-      <h1>{vi ? "Quy tắc chọn cỡ xe" : "Bike size rules"}</h1>
-      <p>
-        {vi
-          ? "Các khoảng chiều cao phải nối liền nhau (không chồng chéo, không để hở). Thay đổi chỉ cập nhật bảng gợi ý chọn cỡ và không ảnh hưởng dữ liệu sản phẩm hay đơn hàng cũ."
-          : "Height ranges must be contiguous with no overlap or gaps. Saving only updates the fit chart and never modifies variants or past orders."}
-      </p>
+    <div className="size-page">
+      <PageHeader title={vi ? "Quy tắc chọn cỡ xe" : "Bike size rules"}
+        description={vi ? "Chiều cao người đi cho từng cỡ. Các khoảng phải nối liền nhau." : "Rider height for each size. The ranges must meet."} />
 
       {bikesState.error ? (
-        <p role="alert">{vi ? "Không tải được danh sách xe." : "Could not load bikes."}</p>
+        <ErrorState title={vi ? "Không tải được danh sách xe." : "Could not load bikes."} action={retry(bikesState)} />
       ) : !bikesState.data ? (
         <Loading locale={locale} rows={4} />
       ) : bikesState.data.length === 0 ? (
         <Nothing>{vi ? "Chưa có xe đạp nào trong danh mục." : "No bikes in catalogue yet."}</Nothing>
       ) : (
         <>
-          <div className="admin-panel">
+          <section className="admin-panel size-scope">
             <label>
               {vi ? "Chọn mẫu xe" : "Select bike"}
               <NativeSelect
@@ -227,189 +242,114 @@ export function AdminSizeRules({ locale }: { locale: Locale }) {
               >
                 {bikesState.data.map((bike) => (
                   <option key={bike.slug} value={bike.slug}>
-                    {vi ? bike.name_vi : bike.name_en} ({bike.rule_count} {vi ? "cỡ" : bike.rule_count === 1 ? "size" : "sizes"})
+                    {vi ? bike.name_vi : bike.name_en} ({bike.rule_count} {vi ? "quy tắc" : bike.rule_count === 1 ? "rule" : "rules"})
                   </option>
                 ))}
               </NativeSelect>
             </label>
-            {rulesState.data && (
-              <div className="catalog-badges">
-                <span className="service-table-sub">
-                  {vi ? "Các cỡ đang có trên phiên bản xe:" : "Existing variant sizes:"}
-                </span>
-                {variantSizes.length > 0 ? (
-                  variantSizes.map((size) => (
-                    <span className="service-badge" key={size}>{size}</span>
-                  ))
-                ) : (
-                  <span className="service-table-sub">{vi ? "Chưa có cỡ." : "None."}</span>
-                )}
+            {rulesState.data && <div>
+              <h2>{vi ? "Cỡ của các phiên bản" : "Variant sizes"}</h2>
+              {variantSizes.length > 0
+                ? <ul className="size-status">{variantSizes.map((size) => <li key={size}>
+                  <strong>{size}</strong> {ruled.has(size.toLowerCase()) ? (vi ? "Đã có quy tắc" : "Has a rule") : (vi ? "Chưa có quy tắc" : "No rule yet")}
+                </li>)}</ul>
+                : <p>{vi ? "Chưa có phiên bản nào có cỡ. Thêm cỡ ở trang sản phẩm trước." : "No variant has a size. Add sizes on the product page first."}</p>}
+            </div>}
+            {spans.length > 0 && (
+              <div className="size-bar-wrap" role="region" tabIndex={0} aria-label={vi ? "Biểu đồ nối tiếp cỡ xe" : "Size continuity bar"}>
+                <div className="size-bar">
+                  {spans.map((item) => (
+                    <div key={item.size} className="size-bar-seg" style={{ flexGrow: item.max_cm - item.min_cm }}>
+                      <strong>{item.size}</strong>
+                      <span>{item.min_cm}–{item.max_cm} cm</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
-          </div>
+          </section>
 
           {rulesState.error ? (
-            <p role="alert">{vi ? "Không tải được bảng chọn cỡ của xe." : "Could not load size rules."}</p>
+            <ErrorState title={vi ? "Không tải được bảng chọn cỡ của xe." : "Could not load size rules."} action={retry(rulesState)} />
           ) : !rulesState.data ? (
             <Loading locale={locale} rows={4} />
           ) : (
-            <form className="admin-panel staff-panels" onSubmit={(e) => void handleSave(e)} noValidate>
-              <div>
-                <h2>{vi ? "Nguồn tham khảo mặc định" : "Chart metadata"}</h2>
-                <div className="catalog-form-grid">
-                  <label>
-                    {vi ? "URL nguồn" : "Source URL"}
-                    <Input
-                      type="url"
-                      value={meta.source_url}
-                      onChange={(e) => setMeta((m) => ({ ...m, source_url: e.target.value }))}
-                    />
-                  </label>
-                  <label>
-                    {vi ? "Phiên bản bảng" : "Chart version"}
-                    <Input
-                      value={meta.chart_version}
-                      maxLength={80}
-                      onChange={(e) => setMeta((m) => ({ ...m, chart_version: e.target.value }))}
-                    />
-                  </label>
-                  <label>
-                    {vi ? "Khu vực" : "Region"}
-                    <Input
-                      value={meta.region}
-                      maxLength={40}
-                      onChange={(e) => setMeta((m) => ({ ...m, region: e.target.value }))}
-                    />
-                  </label>
-                  <label>
-                    {vi ? "Năm mẫu" : "Model year"}
-                    <Input
-                      type="number"
-                      min={1990}
-                      max={2100}
-                      value={meta.model_year}
-                      onChange={(e) => setMeta((m) => ({ ...m, model_year: e.target.value }))}
-                    />
-                  </label>
-                  <label>
-                    {vi ? "Ngày xác minh" : "Verified on"}
-                    <Input
-                      type="date"
-                      value={meta.verified_on}
-                      onChange={(e) => setMeta((m) => ({ ...m, verified_on: e.target.value }))}
-                    />
-                  </label>
-                </div>
-                <Button type="button" variant="outline" disabled={busy || drafts.length === 0} onClick={applyMetaToAll}>
-                  {vi ? "Áp dụng nguồn này cho mọi dòng" : "Apply metadata to all rows"}
-                </Button>
-              </div>
-
-              {validation.ok && validation.sorted.length > 0 && (
-                <div className="size-bar-wrap" role="region" tabIndex={0} aria-label={vi ? "Biểu đồ nối tiếp cỡ xe" : "Size continuity bar"}>
-                  <div className="size-bar">
-                    {validation.sorted.map((item) => (
-                      <div
-                        key={item.size}
-                        className="size-bar-seg"
-                        style={{ flexGrow: Math.max(0.01, (item.max_cm - item.min_cm) / spanAll) }}
-                      >
-                        <strong>{item.size}</strong>
-                        <span>{item.min_cm}–{item.max_cm}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="size-rules-list">
-                {drafts.map((row, index) => (
-                  <div className="size-rule-row" key={index} data-size-rule-row={index}>
-                    <label>
-                      {vi ? "Cỡ" : "Size"}
-                      {variantSizes.length > 0 ? (
-                        <NativeSelect
-                          value={row.size}
-                          onChange={(e) => updateRow(index, { size: e.target.value })}
-                        >
-                          {!row.size && <option value="">{vi ? "Chọn cỡ" : "Select size"}</option>}
-                          {row.size && !variantSizes.some((size) => size.toLowerCase() === row.size.trim().toLowerCase()) && (
-                            <option value={row.size}>{row.size}</option>
+            <form className="size-form" onSubmit={(e) => void handleSave(e)} noValidate>
+              <section className="admin-panel size-ranges">
+                <h2>{vi ? "Khoảng chiều cao" : "Height ranges"}</h2>
+                {drafts.length === 0 ? (
+                  <Nothing next={addButtons || undefined}>{vi ? "Chưa có quy tắc cho xe này." : "No rules for this bike."}</Nothing>
+                ) : <>
+                  {drafts.map((row, index) => {
+                    const wrong = marked.has(row.size.trim().toLowerCase()) ? { "aria-invalid": true, "aria-describedby": problem } : {};
+                    return (
+                      <div className="size-row" key={index} data-size-rule-row={index}>
+                        <label>
+                          {vi ? "Cỡ" : "Size"}
+                          {variantSizes.length > 0 ? (
+                            <NativeSelect value={row.size} onChange={(e) => updateRow(index, { size: e.target.value })}>
+                              {!row.size && <option value="">{vi ? "Chọn cỡ" : "Select size"}</option>}
+                              {row.size && !variantSizes.some((size) => size.toLowerCase() === row.size.trim().toLowerCase()) && (
+                                <option value={row.size}>{row.size}</option>
+                              )}
+                              {variantSizes.map((size) => (
+                                <option key={size} value={size}>{size}</option>
+                              ))}
+                            </NativeSelect>
+                          ) : (
+                            <Input value={row.size} maxLength={40} placeholder="S" onChange={(e) => updateRow(index, { size: e.target.value })} />
                           )}
-                          {variantSizes.map((size) => (
-                            <option key={size} value={size}>{size}</option>
-                          ))}
-                        </NativeSelect>
-                      ) : (
-                        <Input
-                          value={row.size}
-                          maxLength={40}
-                          placeholder="S"
-                          onChange={(e) => updateRow(index, { size: e.target.value })}
-                        />
-                      )}
-                    </label>
-                    <label>
-                      {vi ? "Từ (cm)" : "Min (cm)"}
-                      <Input
-                        type="number"
-                        step="any"
-                        min={50}
-                        max={250}
-                        value={row.min_cm}
-                        onChange={(e) => updateRow(index, { min_cm: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      {vi ? "Đến (cm)" : "Max (cm)"}
-                      <Input
-                        type="number"
-                        step="any"
-                        min={50}
-                        max={250}
-                        value={row.max_cm}
-                        onChange={(e) => updateRow(index, { max_cm: e.target.value })}
-                      />
-                    </label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={busy}
-                      aria-label={vi ? `Xóa dòng ${row.size || index + 1}` : `Remove row ${row.size || index + 1}`}
-                      onClick={() => setDrafts((current) => current.filter((_, idx) => idx !== index))}
-                    >
-                      {vi ? "Xóa dòng" : "Remove"}
-                    </Button>
-                  </div>
-                ))}
-                {drafts.length === 0 && (
-                  <p className="service-table-sub">
-                    {vi
-                      ? "Chưa có dòng nào. Thêm từng cỡ hoặc tạo nhanh từ cỡ phiên bản."
-                      : "No size rows yet. Add sizes manually or import from variant sizes."}
-                  </p>
-                )}
-              </div>
+                        </label>
+                        <label>
+                          {vi ? "Từ (cm)" : "Min (cm)"}
+                          <Input type="number" step="any" min={50} max={250} value={row.min_cm} {...wrong} onChange={(e) => updateRow(index, { min_cm: e.target.value })} />
+                        </label>
+                        <label>
+                          {vi ? "Đến (cm)" : "Max (cm)"}
+                          <Input type="number" step="any" min={50} max={250} value={row.max_cm} {...wrong} onChange={(e) => updateRow(index, { max_cm: e.target.value })} />
+                        </label>
+                        <p>{vi ? "Nguồn: " : "Source: "}{sourceLine(row, vi)}</p>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={busy}
+                          aria-label={vi ? `Xóa dòng ${row.size || index + 1}` : `Remove row ${row.size || index + 1}`}
+                          onClick={() => setDrafts((current) => current.filter((_, idx) => idx !== index))}
+                        >
+                          {vi ? "Xóa dòng" : "Remove"}
+                        </Button>
+                      </div>
+                    );
+                  })}
+                  {addButtons}
+                </>}
+              </section>
 
-              {!validation.ok && !errorText && (
-                <p role="alert" className="notice">{validation.message}</p>
-              )}
-              {errorText && (
-                <p role="alert" className="notice">{errorText}</p>
-              )}
-
-              <div className="catalog-card-actions">
-                <Button type="button" variant="outline" disabled={busy || variantSizes.length === 0} onClick={() => addRow()}>
-                  {vi ? "Thêm cỡ" : "Add size"}
-                </Button>
-                {variantSizes.length > 0 && (
-                  <Button type="button" variant="outline" disabled={busy} onClick={addFromVariants}>
-                    {vi ? "Lấy từ cỡ phiên bản" : "Add variant sizes"}
+              <section className="admin-panel size-source">
+                <h2>{vi ? "Nguồn cho dòng mới" : "Source for new rows"}</h2>
+                <label>{vi ? "URL nguồn" : "Source URL"}<Input type="url" {...metaField("source_url")} /></label>
+                <div className="size-source-pair">
+                  <label>{vi ? "Phiên bản bảng" : "Chart version"}<Input maxLength={80} {...metaField("chart_version")} /></label>
+                  <label>{vi ? "Khu vực" : "Region"}<Input maxLength={40} {...metaField("region")} /></label>
+                  <label>{vi ? "Năm mẫu" : "Model year"}<Input type="number" min={1990} max={2100} {...metaField("model_year")} /></label>
+                  <label>{vi ? "Ngày xác minh" : "Verified on"}<Input type="date" {...metaField("verified_on")} /></label>
+                </div>
+                {drafts.length > 0 && <>
+                  <p>{overwritten
+                    ? (vi ? `${overwritten} dòng đang có nguồn khác và sẽ bị thay.` : `${overwritten} ${overwritten === 1 ? "row has" : "rows have"} another source, which this replaces.`)
+                    : (vi ? "Mọi dòng đang dùng nguồn này." : "Every row uses this source.")}</p>
+                  <Button type="button" variant="outline" disabled={busy || !overwritten} onClick={applyMetaToAll}>
+                    {vi ? "Áp dụng nguồn này cho mọi dòng" : "Apply metadata to all rows"}
                   </Button>
-                )}
+                </>}
+              </section>
+
+              <div className="size-save">
+                {message && <p id={problem} role="alert" className="notice">{message}</p>}
                 <WaitButton type="submit" busy={busy} disabled={!validation.ok}>
                   {vi ? "Lưu bảng chọn cỡ" : "Save size rules"}
                 </WaitButton>
+                <p>{vi ? "Chỉ cập nhật gợi ý chọn cỡ. Sản phẩm và đơn hàng cũ không đổi." : "Only the size advice changes. Products and past orders stay the same."}</p>
               </div>
             </form>
           )}

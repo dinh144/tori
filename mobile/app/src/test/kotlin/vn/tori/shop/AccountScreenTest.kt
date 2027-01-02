@@ -42,6 +42,7 @@ import vn.tori.shop.feature.account.AccountScreen
 import vn.tori.shop.feature.account.AccountState
 import vn.tori.shop.feature.account.OrderScreen
 import vn.tori.shop.feature.account.OrderState
+import vn.tori.shop.feature.account.SignInDraft
 import vn.tori.shop.ui.theme.ToriTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -53,6 +54,7 @@ class AccountScreenTest {
     private val done = mutableListOf<String>()
     private val customer = Load.Ready(Profile("an@example.test", "customer"))
     private val identity = mutableStateOf<Load<*>>(Load.Ready(Unit))
+    private val draft = SignInDraft()
     private val account = mutableStateOf(AccountState())
 
     private fun show(state: AccountState, visits: List<Visit> = emptyList()) {
@@ -71,6 +73,7 @@ class AccountScreenTest {
                     onTwoStep = { done += "verify $it" },
                     onLeaveTwoStep = { done += "leave" },
                     identity = identity.value,
+                    draft = draft,
                 )
             }
         }
@@ -107,13 +110,17 @@ class AccountScreenTest {
     }
 
     @Test
-    fun `unverified identity hides the sign-in fields and typed email`() {
+    fun `unverified identity hides the sign-in fields, and what was typed comes back`() {
         show(AccountState(Load.Ready(null)))
         rule.onNodeWithText("Email address").performTextInput("an@example.test")
+        rule.onNodeWithText("Password").performTextInput("a long password")
         identity.value = Load.Failed(LoadError.OFFLINE)
         rule.onNodeWithText("No connection. Check your network and try again.").assertIsDisplayed()
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
         rule.onNodeWithText("an@example.test").assertDoesNotExist()
+        identity.value = Load.Ready(Unit)
+        rule.onNode(hasText("Sign in") and hasClickAction()).performScrollTo().performClick()
+        assertEquals(listOf("an@example.test/a long password"), done)
     }
 
     @Test
@@ -274,8 +281,8 @@ class AccountScreenTest {
     fun `an unpaid order leads back to the payment page`() {
         show(OrderState(Load.Ready(order.copy(state = "pending", paymentStatus = "unpaid"))))
         said("Not paid")
-        said("If you have not paid, click Resume card payment. Do not place another order.")
-        rule.onNode(hasText("Resume card payment") and hasClickAction()).performClick()
+        said("If you have not paid, tap Pay. Do not place another order.")
+        rule.onNode(hasText("Pay") and hasClickAction()).performClick()
         assertEquals(listOf("pay"), done)
     }
 
@@ -335,7 +342,7 @@ class AccountScreenTest {
         rule.onNodeWithText("We missed you on the first visit.", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Reason: Nobody home").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Expected at", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("Could not ask where the parcel is. Trying again.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Tracking update unavailable").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -346,14 +353,25 @@ class AccountScreenTest {
         rule.onNodeWithText("Request of 29/12/2026: Refused").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Store: The lid was open").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Sample Bottle · Clear · item 2 · Exchanged · 25/12/2026").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Return or warranty request").performScrollTo().performClick()
+        rule.onNodeWithText("Submit a request").performScrollTo().performClick()
         assertEquals(listOf("request"), done)
+    }
+
+    @Test
+    fun `paying comes before a visit, and a visit before a request`() {
+        val visits = listOf(WorkshopVisit("w1", "Quick check", "2026-12-28T03:00:00Z", "booked"))
+        val state = mutableStateOf(orderState.copy(order = Load.Ready(order.copy(workshop = visits))))
+        rule.setContent { ToriTheme { OrderScreen(state.value, {}, {}, {}, { done += "pay" }, {}, {}, { done += "visit $it" }, {}) } }
+        rule.onNodeWithText("View appointment").assertIsDisplayed().performClick()
+        state.value = orderState.copy(order = Load.Ready(order.copy(workshop = visits, state = "pending", paymentStatus = "unpaid")))
+        rule.onNodeWithText("Pay").assertIsDisplayed().performClick()
+        assertEquals(listOf("visit w1", "pay"), done)
     }
 
     @Test
     fun `an order with nothing to return or repair offers no request`() {
         show(OrderState(Load.Ready(order.copy(aftercare = Aftercare())), warranty = Load.Ready(warranty.map { it.copy(canRequest = false) })))
-        rule.onNodeWithText("Return or warranty request").assertDoesNotExist()
+        rule.onNodeWithText("Submit a request").assertDoesNotExist()
     }
 
     @Test
@@ -428,7 +446,7 @@ class AccountScreenTest {
         said("Wait for confirmation; do not pay again.")
         // The headline has said it.
         rule.onNodeWithText("Payment being checked").assertDoesNotExist()
-        rule.onNodeWithText("Resume card payment").assertDoesNotExist()
+        rule.onNodeWithText("Pay").assertDoesNotExist()
         said("The deposit by card is ₫20,000,000, the remaining ₫80,000,000 is paid at the store.")
     }
 
@@ -452,7 +470,7 @@ class AccountScreenTest {
         says(""""payment_status":"unpaid","cash":{"method":"cash_delivery","state":"void","amount_minor":5}""", "Not paid", free)
         // The amount to bring stands below; there is no card to pay with.
         says(""""payment_status":"unpaid","cash":{"method":"cash_delivery","state":"cash_due","amount_minor":5}""", "Not paid")
-        rule.onNodeWithText("Resume card payment", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Pay").assertDoesNotExist()
         rule.onNodeWithText(free).assertDoesNotExist()
     }
 
@@ -460,7 +478,7 @@ class AccountScreenTest {
     fun `a payment status from a newer server claims nothing`() {
         show(OrderState(Load.Ready(sent(""""state":"pending","payment_status":"something_new""""))))
         rule.onNodeWithText("Payment pending").assertIsDisplayed()
-        listOf("aid", "efunded", "something_new", "Resume card payment").forEach { rule.onNodeWithText(it, substring = true).assertDoesNotExist() }
+        listOf("aid", "efunded", "something_new", "tap Pay").forEach { rule.onNodeWithText(it, substring = true).assertDoesNotExist() }
     }
 
     @Test

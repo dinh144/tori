@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -87,6 +86,7 @@ fun AccountScreen(
     onLeaveTwoStep: () -> Unit = {},
     identity: Load<*> = Load.Ready(Unit),
     onVerify: () -> Unit = {},
+    draft: SignInDraft = remember { SignInDraft() },
 ) {
     Scaffold(topBar = { TopAppBar(title = { PageTitle(stringResource(R.string.account)) }, colors = pageBar()) }) { padding ->
         when (identity) {
@@ -118,7 +118,7 @@ fun AccountScreen(
                 } else if (state.leavingTwoStep) {
                     Loading()
                 } else if (user == null) {
-                    GuestAccount(state, visits, onSignIn, onOpenWeb, onOpenVisit, wide = maxWidth >= 884.dp)
+                    GuestAccount(state, draft, visits, onSignIn, onOpenWeb, onOpenVisit, wide = maxWidth >= 884.dp)
                 } else {
                     SignedInAccount(
                         user, state, visits, onRefresh, onSignOut, onOpenOrder, onOpenVisit,
@@ -207,6 +207,7 @@ private fun SignOut(state: AccountState, onSignOut: () -> Unit) {
 @Composable
 private fun GuestAccount(
     state: AccountState,
+    draft: SignInDraft,
     visits: List<Visit>,
     onSignIn: (String, String) -> Unit,
     onOpenWeb: (String) -> Unit,
@@ -223,7 +224,7 @@ private fun GuestAccount(
             if (besideForm) Modifier.width(440.dp) else Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SignIn(state, onSignIn, onOpenWeb)
+            SignIn(state, draft, onSignIn, onOpenWeb)
         }
         if (visits.isNotEmpty()) {
             Column(
@@ -302,20 +303,17 @@ private fun VisitList(
 }
 
 @Composable
-private fun SignIn(state: AccountState, onSignIn: (String, String) -> Unit, onOpenWeb: (String) -> Unit) {
-    var email by remember { mutableStateOf("") }
+private fun SignIn(state: AccountState, draft: SignInDraft, onSignIn: (String, String) -> Unit, onOpenWeb: (String) -> Unit) {
     var showSocial by remember { mutableStateOf(false) }
-    // Not saveable: Android would write the password to disk with the rest of the page.
-    val password = remember { TextFieldState() }
-    val ready = !state.busy && email.isNotBlank() && password.text.isNotEmpty()
+    val ready = !state.busy && draft.email.isNotBlank() && draft.password.text.isNotEmpty()
     val retry = state.error == LoadError.OFFLINE || state.error == LoadError.SERVER
     fun send() {
-        if (ready) onSignIn(email.trim(), password.text.toString())
+        if (ready) onSignIn(draft.email.trim(), draft.password.text.toString())
     }
     Text(stringResource(R.string.sign_in), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
-        value = email,
-        onValueChange = { email = it.take(254) },
+        value = draft.email,
+        onValueChange = { draft.email = it.take(254) },
         modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username + ContentType.EmailAddress },
         label = { Text(stringResource(R.string.email)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
@@ -323,7 +321,7 @@ private fun SignIn(state: AccountState, onSignIn: (String, String) -> Unit, onOp
         enabled = !state.busy,
     )
     OutlinedSecureTextField(
-        state = password,
+        state = draft.password,
         modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
         label = { Text(stringResource(R.string.password)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),

@@ -226,9 +226,9 @@ test("recently viewed clears on sign-out and account deletion request", async ({
   await page.goto("/bikes/giant-defy-advanced-2");
   await expect(page.getByRole("heading", { name: "Giant Defy Advanced 2", level: 1 })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("tori-recently-viewed"))).not.toBeNull();
-  await page.goto("/account/security");
+  await page.goto("/account/security?section=deletion");
   await page.getByRole("button", { name: "Yêu cầu xóa tài khoản" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Yêu cầu xóa tài khoản" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Gửi yêu cầu xóa" }).click();
   await expect(page.getByRole("status").getByText("Đã gửi yêu cầu.")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("tori-recently-viewed"))).toBeNull();
 
@@ -480,4 +480,17 @@ test("self-hosted official product video mounts only after click and unmounts cl
   await expect(page.locator("video, iframe")).toHaveCount(0);
   expect(errors).toEqual([]);
   expect(badResponses).toEqual([]);
+});
+
+for (const [locale, label] of [["vi", "Mã đơn hàng đầy đủ"], ["en", "Full order ID"]] as const) test(`the order page and its slip show the full order ID once (${locale})`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.route("**/api/orders/*/warranty", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/orders/*/first-service", (route) => route.fulfill({ json: [] }));
+  await page.route(`**/api/orders/${sampleOrder.id}`, (route) => route.fulfill({ json: sampleOrder }));
+  await page.goto(`/orders/${sampleOrder.id}`);
+  const id = page.getByText(`${label}: ${sampleOrder.id}`, { exact: true });
+  await expect(id).toBeVisible();
+  await expect(page.getByText(sampleOrder.id)).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  await expect(id).toBeVisible();
 });

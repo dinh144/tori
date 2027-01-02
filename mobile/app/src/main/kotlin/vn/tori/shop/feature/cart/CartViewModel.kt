@@ -135,18 +135,18 @@ class CartViewModel(private val api: ToriApi, private val session: Session = Ses
             load { api.services() }.data?.let { all -> mutableState.update { it.copy(services = all.services.associateBy(Service::code)) } }
         }
     }
+}
 
-    private fun notice(failed: Load.Failed) = when (failed.code) {
-        "cart_changed" -> CartNotice.CHANGED
-        "stock_unavailable" -> CartNotice.STOCK
-        "price_unverified" -> CartNotice.PRICE
-        "cart_full" -> CartNotice.FULL
-        else -> when (failed.error) {
-            LoadError.OFFLINE -> CartNotice.OFFLINE
-            LoadError.BUSY -> CartNotice.BUSY
-            LoadError.SIGN_IN -> CartNotice.SIGN_IN
-            LoadError.COOKIE -> CartNotice.COOKIE
-            LoadError.MISSING, LoadError.SERVER -> CartNotice.ERROR
-        }
+internal fun notice(failed: Load.Failed) = when (failed.code) {
+    "cart_changed" -> CartNotice.CHANGED
+    "stock_unavailable" -> CartNotice.STOCK
+    "price_unverified" -> CartNotice.PRICE
+    "cart_full" -> CartNotice.FULL
+    else -> when (failed.error) {
+        LoadError.OFFLINE -> CartNotice.OFFLINE
+        LoadError.BUSY -> CartNotice.BUSY
+        LoadError.SIGN_IN -> CartNotice.SIGN_IN
+        LoadError.COOKIE -> CartNotice.COOKIE
+        LoadError.MISSING, LoadError.SERVER -> CartNotice.ERROR
     }
 }

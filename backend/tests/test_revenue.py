@@ -1,6 +1,6 @@
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
 from unittest.mock import MagicMock
@@ -44,7 +44,7 @@ from tori.models import (
 from tori.rates import local_time
 from tori.reconciliation import reconciliation_report
 from tori.refunds import ProviderRefund, apply_remote
-from tori.revenue import CurrencyReport, Period, money, revenue_report
+from tori.revenue import CurrencyReport, ReportPeriod, money, revenue_report
 from tori.staff_operations import all_time_revenue
 
 pytestmark = test_checkout.pytestmark
@@ -263,7 +263,7 @@ class Till:
         self.db.flush()
         return refund
 
-    def report(self, period: Period = "30d", demo: bool = True) -> CurrencyReport:
+    def report(self, period: ReportPeriod = "30d", demo: bool = True) -> CurrencyReport:
         [row] = revenue_report(self.db, today, period, demo).currencies
         return row
 
@@ -357,6 +357,30 @@ def test_a_refund_counts_on_the_day_it_was_paid_back(
     assert balance.refunded_minor == 130
 
 
+@pytest.mark.parametrize(("pending_first", "day"), [(False, 2), (True, 1)])
+def test_a_refund_first_seen_paid_counts_on_the_day_stripe_made_it(
+    till: Till, monkeypatch: pytest.MonkeyPatch, pending_first: bool, day: int
+) -> None:
+    order, units = till.sell(at(20), [(till.stores[0], 100)])
+    refund = till.pay_back(order, units, at(3), status="checking")
+    attempt = till.db.scalars(
+        select(RefundAttempt).where(RefundAttempt.refund_id == refund.id)
+    ).one()
+    monkeypatch.setattr("tori.refunds.database_time", lambda _: at(1, "00:01"))
+    remote = ProviderRefund(
+        uuid4().hex, attempt.key, 100, "pending", created=at(2, "23:59")
+    )
+    if pending_first:
+        apply_remote(attempt, refund, remote, newest=True)
+    apply_remote(attempt, refund, replace(remote, status="succeeded"), newest=True)
+    paid_back = {
+        (today - point.first_day).days: point.settled_sale_refunds_minor
+        for point in till.report().points
+        if point.settled_sale_refunds_minor
+    }
+    assert paid_back == {day: 100}
+
+
 def test_a_refund_paid_by_hand_counts_on_the_day_staff_closed_it(till: Till) -> None:
     order, units = till.sell(at(20), [(till.stores[0], 100)])
     # Stripe said yes on this day and took it back later.
@@ -371,9 +395,33 @@ def test_a_refund_paid_by_hand_counts_on_the_day_staff_closed_it(till: Till) -> 
     assert paid_back == {2: 100}
 
 
-@pytest.mark.parametrize(("period", "days"), [("30d", 30), ("12w", 84), ("6m", 182)])
+def test_weekly_sellers_count_only_paid_units_in_the_week(till: Till) -> None:
+    store = till.stores[0]
+    till.sell(at(6), [(store, 10), (store, 20)])
+    till.sell(at(7), [(store, 10)])
+    till.sell(at(0), [(store, 10)], outcome="reversal")
+    # A deposit of the week before, its rest paid in this one.
+    deposit, _ = till.sell(at(7), [(store, 10)])
+    till.db.add(
+        CaptureDecision(
+            settlement_key=f"cash:{deposit.id}",
+            source="cash",
+            order_id=deposit.id,
+            outcome="sale",
+            amount_minor=90,
+        )
+    )
+    till.note(deposit, "collect", at(1))
+    till.db.flush()
+    [seller] = revenue_report(till.db, today, "7d", True).best_sellers
+    assert (seller.sku, seller.units) == (till.variant.sku, 2)
+
+
+@pytest.mark.parametrize(
+    ("period", "days"), [("7d", 7), ("30d", 30), ("12w", 84), ("6m", 182)]
+)
 def test_the_period_before_has_the_same_length_and_no_day_is_lost(
-    till: Till, period: Period, days: int
+    till: Till, period: ReportPeriod, days: int
 ) -> None:
     store = till.stores[0]
     for days_ago, amount in (
@@ -546,6 +594,7 @@ def test_only_administrators_read_the_report(
         staff_login(admin, None)
         assert guest.get(f"{path}/report").status_code == 403
         assert staff.get(f"{path}/report").status_code == 403
+        assert staff.get(f"{path}/report?period=7d").status_code == 403
         assert staff.get(path, params={"demo": False}).status_code == 403
         shown = admin.get(f"{path}/report", params={"period": "12w"})
         assert shown.status_code == 200

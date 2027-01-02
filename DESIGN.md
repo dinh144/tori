@@ -92,3 +92,13 @@ Use the shared radius for content cards and product panels. Keep the existing pi
 - Provide Vietnamese and English for all interface text and retain Vietnamese diacritics.
 - Use the shared theme tokens for colours and radius. Keep the Ride Bench and bird custom when adopting shared controls.
 - Keep buying actions available during animation.
+
+## Shared storefront layout
+
+- Use a 56 px bar below 1024 px with the wordmark, search, the 48 px chat control, cart and menu. Use a single 72 px row from 1024 px. Put language, theme, sound, account and customer notices in the compact menu. Place open notices below the bar in the page flow.
+- Set Manrope opening headings at 36/64 px, page headings at 28/36 px and section headings at 22/24 px. Use Be Vietnam Pro at 16 px for body and controls and 14 px for labels and table records. Use 1.25 heading and 1.5 body leading.
+- Use 4, 8, 12, 16, 24, 32 and 48 px spacing steps, 16 px gutters and a centered 1200 px content column. Use 48 px minimum control height on compact screens and 44 px on desktop.
+- Put the title, a short description and one main action in the shared page header. Fill the primary action, outline secondary actions, use text for utilities and reserve the danger colour for destructive actions. An empty or failed state gives one clear way forward.
+- Use a 3:2 product stage with 6% clearance and bottom-aligned, contained bike photos. Show price, name, sizes and stock in that order. Put the favourite control beside the name.
+- Use a 40 px table header, 48 px record rows and 16 px cell gutters from 1024 px. On compact screens the same records become labelled cards with 12 px padding. Right-align tabular amounts and place actions last.
+- Group footer links by purpose and keep the coursework notice once.

@@ -63,6 +63,8 @@ export type SizeRuleValidation =
     ok: false;
     kind: "empty_size" | "unknown_size" | "invalid_bounds" | "duplicate_size" | "invalid_url" | "overlap" | "gap";
     message: string;
+    /** The sizes whose heights are wrong. */
+    sizes?: string[];
   };
 
 function isHttpUrl(raw: string): boolean {
@@ -131,6 +133,7 @@ export function validateSizeRuleDrafts(
       return {
         ok: false,
         kind: "invalid_bounds",
+        sizes: [size],
         message: vi
           ? `Khoảng chiều cao của cỡ ${size} không hợp lệ (50 ≤ nhỏ nhất < lớn nhất ≤ 250 cm).`
           : `Height bounds for size ${size} are invalid (50 ≤ min < max ≤ 250 cm).`,
@@ -184,6 +187,7 @@ export function validateSizeRuleDrafts(
       return {
         ok: false,
         kind: "overlap",
+        sizes: [prev.size, curr.size],
         message: vi
           ? `Khoảng cỡ bị chồng chéo giữa ${prev.size} (${prev.min_cm}–${prev.max_cm} cm) và ${curr.size} (${curr.min_cm}–${curr.max_cm} cm).`
           : `Size range overlap between ${prev.size} (${prev.min_cm}–${prev.max_cm} cm) and ${curr.size} (${curr.min_cm}–${curr.max_cm} cm).`,
@@ -193,6 +197,7 @@ export function validateSizeRuleDrafts(
       return {
         ok: false,
         kind: "gap",
+        sizes: [prev.size, curr.size],
         message: vi
           ? `Khoảng cỡ bị hở giữa ${prev.size} (${prev.max_cm} cm) và ${curr.size} (${curr.min_cm} cm).`
           : `Size range gap between ${prev.size} (${prev.max_cm} cm) and ${curr.size} (${curr.min_cm} cm).`,

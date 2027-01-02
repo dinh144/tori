@@ -3,6 +3,7 @@ package vn.tori.shop
 import android.webkit.CookieManager
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import vn.tori.shop.data.api.WebCookies
+import vn.tori.shop.data.api.dropEndedSession
 import vn.tori.shop.data.api.signedIn
 import vn.tori.shop.data.api.signedOut
 import vn.tori.shop.feature.web.Way
@@ -77,6 +79,20 @@ class WebTest {
         // Robolectric's cookie store keeps no ages, so here an ended cookie stays, but empty.
         assertEquals(listOf("g"), cookies.loadForRequest(url).map { it.value }.filter { it.isNotEmpty() })
         assertEquals(emptyList<Cookie>(), cookies.loadForRequest("https://bank.example/".toHttpUrl()))
+    }
+
+    @Test
+    fun `an ended session leaves the phone, a newer one stays`() {
+        val url = "https://ended.example/api/me".toHttpUrl()
+        val cookies = WebCookies()
+        fun values() = cookies.loadForRequest(url).map { it.value }.filter { it.isNotEmpty() }
+        for (name in listOf("__Host-tori", "__Host-tori-guest")) {
+            cookies.saveFromResponse(url, listOf(Cookie.parse(url, "$name=new; Max-Age=600; Path=/; Secure; HttpOnly")!!))
+        }
+        cookies.dropEndedSession(Request.Builder().url(url).header("Cookie", "__Host-tori=old").build())
+        assertEquals(listOf("new", "new"), values())
+        cookies.dropEndedSession(Request.Builder().url(url).header("Cookie", "__Host-tori-guest=new; __Host-tori=new").build())
+        assertEquals(emptyList<String>(), values())
     }
 
     @Test

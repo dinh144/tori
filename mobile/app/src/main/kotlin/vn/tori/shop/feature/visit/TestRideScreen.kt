@@ -96,6 +96,7 @@ fun TestRideScreen(
     onBook: (contact: String) -> Unit,
     identity: Load<*> = Load.Ready(Unit),
     onVerify: () -> Unit = {},
+    onContact: (String) -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -113,7 +114,6 @@ fun TestRideScreen(
             }
             is Load.Ready -> Unit
         }
-        var contact by remember { mutableStateOf("") }
         when (val bikes = state.bikes) {
             Load.Loading -> Centred(Modifier.padding(padding)) { Loading() }
             is Load.Failed -> ErrorWithRetry(bikes.error, onRetry, Modifier.padding(padding), R.string.ride_off)
@@ -130,7 +130,7 @@ fun TestRideScreen(
                     val wishes: @Composable () -> Unit = { Wishes(state, bikes.data, state.bike, onStore, onBike) }
                     val schedule: @Composable () -> Unit = { Schedule(state, onDay, onTime, onRetryTimes) }
                     val send: @Composable () -> Unit = {
-                        Send(state, state.bike, contact, { contact = it.take(254) }, onBook, recapFirst = wide)
+                        Send(state, state.bike, onContact, onBook, recapFirst = wide)
                     }
                     if (wide) {
                         Row(form, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -293,7 +293,6 @@ private fun period(time: String): Period {
 private fun Send(
     state: TestRideState,
     bike: TestRideBike,
-    contact: String,
     onContact: (String) -> Unit,
     onBook: (String) -> Unit,
     recapFirst: Boolean,
@@ -303,7 +302,7 @@ private fun Send(
     }
     if (recapFirst) recap()
     OutlinedTextField(
-        value = contact,
+        value = state.contact,
         onValueChange = onContact,
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.ride_contact)) },
@@ -316,8 +315,8 @@ private fun Send(
     if (!recapFirst) recap()
     state.problem?.takeUnless { it.code == "workshop_unavailable" }?.let { Problem(rideProblem(it)) }
     Button(
-        { onBook(contact.trim()) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        enabled = !state.busy && !state.needsBikeChoice && state.time != null && contact.isNotBlank(),
+        { onBook(state.contact.trim()) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        enabled = !state.busy && !state.needsBikeChoice && state.time != null && state.contact.isNotBlank(),
     ) {
         Text(stringResource(if (state.problem?.error == LoadError.OFFLINE) R.string.retry else R.string.ride_confirm))
     }

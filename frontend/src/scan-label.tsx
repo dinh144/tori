@@ -4,6 +4,8 @@ import { Link } from "react-router";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { requestError, RequestError } from "./staff-request";
+import { PageHeader } from "./states";
+import "./scan-label.css";
 
 type Result = { found: boolean; slug?: string; section?: "bikes" | "gear"; name?: string; message?: string };
 
@@ -23,14 +25,19 @@ export function ScanLabel({ locale }: { locale: Locale }) {
   // The send button is gone or was disabled by now: keep keyboard users at the answer.
   useEffect(() => {
     if (result || error) outcome.current?.focus();
-  }, [result, error]);
+  }, [result, error, selected]);
 
   function pick(files: FileList | null) {
     const file = files?.[0];
     if (!file) return;
-    setSelected({ file, preview: URL.createObjectURL(file) });
     setResult(undefined);
-    setError(undefined);
+    if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 4 * 1024 * 1024) {
+      setSelected(undefined);
+      setError("invalid");
+    } else {
+      setSelected({ file, preview: URL.createObjectURL(file) });
+      setError(undefined);
+    }
     if (input.current) input.current.value = "";
   }
 
@@ -54,50 +61,56 @@ export function ScanLabel({ locale }: { locale: Locale }) {
     }
   }
 
-  return <section style={{ maxWidth: "40rem", margin: "0 auto", padding: "1rem" }}>
-    <h1>{vi ? "Chụp nhãn tìm sản phẩm" : "Scan a label to find a product"}</h1>
-    <p id="scan-photo-notice">{vi
-      ? "Chụp ảnh nhãn, mã vạch hoặc hộp sản phẩm. Khi bạn bấm gửi, Anthropic sẽ nhận ảnh để đọc nhãn. Tori không lưu ảnh. Đừng để thông tin cá nhân xuất hiện trong ảnh."
-      : "Take a photo of the label, barcode or box. When you choose to send it, Anthropic receives the photo to read the label. Tori does not store it. Keep personal information out of the photo."}</p>
+  const invalid = error === "invalid" || error === "unsupported_format" || error === "file_too_large";
+  const unavailable = error === "ai_unavailable";
+  const unreadable = result?.message === "unreadable";
+  const failed = !!error || unreadable;
+  const replace = invalid || unreadable;
+  const pickLabel = selected || replace ? (vi ? "Chọn ảnh khác" : "Choose another photo")
+    : (vi ? "Chụp hoặc chọn ảnh" : "Take or choose photo");
+  const search = <Button variant={unavailable || (result && !result.found && !unreadable) ? "default" : "ghost"}
+    type="button" popoverTarget="search-bar"><Search aria-hidden />{vi ? "Tìm bằng chữ" : "Search by text"}</Button>;
 
-    <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
-      <Button aria-describedby="scan-photo-notice" disabled={busy} onClick={() => input.current?.click()}>
-        <Camera aria-hidden /> {vi ? "Chụp ảnh hoặc chọn từ thư viện" : "Take a photo or choose one"}
-      </Button>
-      <input ref={input} type="file" accept="image/jpeg,image/png" hidden
-        onChange={(e) => pick(e.target.files)} />
+  return <section className="scan-page">
+    <PageHeader title={vi ? "Tìm sản phẩm bằng ảnh" : "Find a product by photo"} />
+    <div className="scan-layout">
+      <div className="scan-file">
+        <input ref={input} type="file" accept="image/jpeg,image/png" hidden onChange={(event) => pick(event.target.files)} />
+        {selected ? <>
+          <img src={selected.preview} alt={vi ? "Ảnh đã chọn" : "Chosen photo"} />
+          <p>{selected.file.name}</p>
+        </> : <>
+          <h2>{vi ? "Chụp rõ nhãn hoặc mã vạch" : "Get a clear photo of the label or barcode"}</h2>
+          <p>{vi ? "Ảnh JPEG hoặc PNG, tối đa 4 MiB." : "JPEG or PNG, up to 4 MiB."}</p>
+        </>}
+        {!replace && <Button variant={selected ? "ghost" : "default"} disabled={busy} onClick={() => input.current?.click()}>
+          <Camera aria-hidden />{pickLabel}
+        </Button>}
+      </div>
+      <div className="scan-answer">
+        {!selected && !failed && <p>{vi ? "Chưa chọn ảnh" : "No photo selected"}</p>}
+        {(result || error) && <h2 ref={outcome} tabIndex={-1}>
+          {failed ? (vi ? "Chưa đọc được nhãn" : "Couldn’t read the label") : result?.found
+            ? <>{vi ? "Sản phẩm gợi ý:" : "Suggested product:"} <strong>{result.name}</strong></>
+            : (vi ? "Không tìm thấy sản phẩm" : "No product found")}
+        </h2>}
+        {failed && <p>{invalid ? (vi ? "Chọn ảnh JPEG hoặc PNG tối đa 4 MiB." : "Choose a JPEG or PNG up to 4 MiB.")
+          : unavailable ? (vi ? "Hiện không thể đọc nhãn." : "Label scanning is unavailable right now.")
+          : unreadable ? (vi ? "Nhãn bị mờ. Hãy chụp lại." : "Label unclear. Take another photo.")
+          : (vi ? "Chưa xử lý được ảnh." : "Couldn’t process the photo.")}</p>}
+        <p id="scan-photo-notice">{vi
+          ? "Khi bạn bấm gửi, Anthropic nhận ảnh để đọc nhãn. Tori không lưu ảnh. Hãy giữ thông tin cá nhân ngoài khung ảnh."
+          : "When you choose to send it, Anthropic receives the photo to read the label. Tori does not store it. Keep personal information out of the photo."}</p>
+        {replace && <Button onClick={() => input.current?.click()}>{pickLabel}</Button>}
+        {selected && !result && !replace && !unavailable && <Button aria-describedby="scan-photo-notice" disabled={busy} onClick={() => void send(selected.file)}>
+          {error ? (vi ? "Gửi lại ảnh" : "Resend photo") : (vi ? "Gửi ảnh để đọc nhãn" : "Send photo to read label")}
+        </Button>}
+        <p role="status">{busy && (vi ? "Đang đọc nhãn…" : "Reading label…")}</p>
+        {result?.found && result.slug && result.section && <Button render={<Link to={`/${result.section}/${encodeURIComponent(result.slug)}`} />}>
+          {vi ? "Xem sản phẩm" : "View product"}
+        </Button>}
+        {search}
+      </div>
     </div>
-
-    {selected && <>
-      <img src={selected.preview} alt={vi ? "Ảnh đã chọn" : "Chosen photo"} style={{ maxWidth: "100%", marginTop: "1rem", borderRadius: "var(--radius-sm)" }} />
-      {!result && <p><Button aria-describedby="scan-photo-notice" disabled={busy} onClick={() => void send(selected.file)}>
-        {vi ? "Gửi ảnh để đọc nhãn" : "Send photo to read label"}
-      </Button></p>}
-    </>}
-
-    <p role="status">{busy && (vi ? "Đang đọc nhãn…" : "Reading the label…")}</p>
-    {(result || error) && <h2 ref={outcome} tabIndex={-1} style={{ fontSize: "1rem" }}>
-      {error ? (error === "unsupported_format"
-      ? (vi ? "Hãy chọn ảnh JPEG hoặc PNG hợp lệ." : "Choose a valid JPEG or PNG photo.")
-      : error === "file_too_large"
-        ? (vi ? "Ảnh quá lớn, tối đa 4 MiB." : "Photo too large, 4 MiB max.")
-        : error === "ai_unavailable"
-          ? (vi ? "Hiện không thể đọc nhãn." : "Label scanning is unavailable right now.")
-          : (vi ? "Có lỗi, hãy thử lại." : "Something went wrong. Try again."))
-      : result?.found
-        ? <>{vi ? "Sản phẩm gợi ý:" : "Suggested product:"} <strong>{result.name}</strong></>
-        : result?.message === "unreadable"
-        ? (vi ? "Không đọc được nhãn trong ảnh. Hãy thử chụp rõ hơn hoặc chọn ảnh khác." : "Could not read the label. Try a clearer photo.")
-        : (vi ? "Không tìm thấy sản phẩm này trong cửa hàng." : "This product was not found in the shop.")}
-    </h2>}
-
-    {result?.found && result.slug && result.section && <div>
-      <Button render={<Link to={`/${result.section}/${encodeURIComponent(result.slug)}`} />}>
-        {vi ? "Xem sản phẩm" : "View product"}
-      </Button>
-    </div>}
-    <p><button className="button-line" type="button" popoverTarget="search-bar">
-      <Search aria-hidden /> {vi ? "Tìm bằng chữ" : "Search by text"}
-    </button></p>
   </section>;
 }

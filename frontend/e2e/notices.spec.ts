@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 const order = "e0af9251-d199-4575-b2ca-59a20ae39ab2";
 
-test("the bell counts the unread, reads them when opened and leads to the page", async ({ page }, info) => {
+test("the bell keeps notices unread until they are marked and leads to the page", async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const items = [
     { id: "11111111-1111-4111-8111-111111111111", kind: "order_shipped", reference: order, created_at: "2026-12-27T03:00:00Z", read: false },
@@ -18,25 +18,40 @@ test("the bell counts the unread, reads them when opened and leads to the page",
     return route.fulfill({ status: 204 });
   });
   await page.goto("/stores");
-  const bell = page.getByRole("button", { name: "Thông báo, 2 chưa đọc" });
+  const bell = page.getByRole(info.project.name === "phone" ? "menuitem" : "button", { name: "Thông báo, 2 chưa đọc" });
+  if (info.project.name === "phone") await page.getByRole("button", { name: "Mở menu" }).click();
   await bell.click();
   const list = page.getByRole("dialog", { name: "Thông báo" });
   await expect(list.getByRole("link")).toHaveText(["Đơn E0AF9251: hàng đã được gửi đi (mới)", "Cửa hàng đã trả lời tin nhắn của bạn (mới)", "Bạn có tin mới"]);
-  await expect.poll(() => sent).toEqual([{ ids: [items[0].id, items[1].id] }]);
-  await expect(page.getByRole("button", { name: "Thông báo", exact: true })).toBeAttached();
+  expect(sent).toEqual([]);
   const { violations } = await new AxeBuilder({ page }).include("#notices").analyze();
   expect(violations.map(({ id }) => id)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("notices.png") });
   await list.getByRole("button", { name: "Đánh dấu đã đọc tất cả" }).click();
+  await expect.poll(() => sent).toEqual([{ ids: [items[0].id, items[1].id] }]);
   await expect(list.getByText("(mới)")).toHaveCount(0);
   await list.getByRole("link").first().click();
   await expect(page).toHaveURL(new RegExp(`/orders/${order}$`));
   await expect(list).toBeHidden();
 });
 
+test("an expired session closes the private notification panel", async ({ page, isMobile }) => {
+  await page.route("**/api/me/notices", (route) => route.fulfill({ json: {
+    unread: 1,
+    items: [{ id: "11111111-1111-4111-8111-111111111111", kind: "order_shipped", reference: order, created_at: "2026-12-27T03:00:00Z", read: false }],
+  } }));
+  await page.route("**/api/me/notices/read", (route) => route.fulfill({ status: 401, json: { detail: { code: "sign_in_required" } } }));
+  await page.goto("/stores");
+  if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole(isMobile ? "menuitem" : "button", { name: "Thông báo, 1 chưa đọc" }).click();
+  await page.getByRole("button", { name: "Đánh dấu đã đọc tất cả" }).click();
+  await expect(page).toHaveURL(/\/account\/login$/);
+  await expect(page.getByRole("dialog", { name: "Thông báo" })).toBeHidden();
+});
+
 for (const vi of [true, false]) {
-  test(`order alerts can be enabled and disabled in ${vi ? "Vietnamese" : "English"}`, async ({ page }) => {
+  test(`order alerts can be enabled and disabled in ${vi ? "Vietnamese" : "English"}`, async ({ page, isMobile }) => {
     await page.emulateMedia({ colorScheme: vi ? "light" : "dark", reducedMotion: "reduce" });
     const endpoint = "https://fcm.googleapis.com/fcm/send/test-device";
     const keys = { p256dh: "fixture", auth: "fixture" };
@@ -89,12 +104,14 @@ for (const vi of [true, false]) {
       return route.fulfill({ status: 204 });
     });
     const label = vi ? "Thông báo" : "Notifications";
-    const bell = page.getByRole("button", { name: label, exact: true });
+    const bell = page.getByRole(isMobile ? "menuitem" : "button", { name: label, exact: true });
     const dialog = page.getByRole("dialog", { name: label });
     const enable = dialog.getByRole("button", { name: vi ? "Bật thông báo đơn hàng" : "Turn on order alerts" });
     const disable = dialog.getByRole("button", { name: vi ? "Tắt thông báo đẩy" : "Turn off push" });
 
     await page.goto("/account/security");
+    const menu = page.getByRole("button", { name: vi ? "Mở menu" : "Open menu" });
+    if (await menu.isVisible() && await menu.getAttribute("aria-expanded") === "false") await menu.click();
     await bell.press("Enter");
     await enable.press("Enter");
     await expect(dialog.getByRole("alert")).toHaveText(vi ? "Trình duyệt không cho phép thông báo." : "The browser blocked notifications.");
@@ -112,7 +129,8 @@ for (const vi of [true, false]) {
     await password.fill("incorrect password");
     await nextPassword.fill("the new password");
     await change.press("Enter");
-    await expect(page.locator("#password-title + [role=alert]")).toHaveText(vi ? "Mật khẩu hiện tại chưa đúng." : "The current password is not right.");
+    await expect(password).toHaveAccessibleDescription(vi ? "Mật khẩu hiện tại chưa đúng." : "The current password is not right.");
+    if (await menu.isVisible() && await menu.getAttribute("aria-expanded") === "false") await menu.click();
     await bell.press("Enter");
     await expect(disable).toBeVisible();
     await page.keyboard.press("Escape");
@@ -120,6 +138,7 @@ for (const vi of [true, false]) {
     await password.fill("the old password");
     await change.press("Enter");
     await expect(page.locator("#password-title + [role=status]")).toContainText(vi ? "hãy bật lại trong mục Thông báo" : "turn them on again in Notifications");
+    if (await menu.isVisible() && await menu.getAttribute("aria-expanded") === "false") await menu.click();
     await bell.press("Enter");
     await expect(enable).toBeVisible();
     expect(changes).toEqual([{ endpoint, keys }]);

@@ -119,9 +119,9 @@ function ShopPanel({ locale, input, compact, core }: ShopToolsProps & { core: Co
     setSteps((old) => old.map((item) => item.id === step.id ? { ...item, undone: true } : item));
   }
 
-  return <Talk locale={locale} input={input} shop={{
+  return <Talk locale={locale} input={input} dock shop={{
     photo: picked?.file, clearPhoto: () => pick(undefined), action, privacy: copy.privacy, photoQuestion: copy.question, sentPhoto: copy.sent,
-    intro: <div className="shop-chat-intro"><span>{copy.tag}</span><strong>{copy.title}</strong><p>{copy.intro}</p></div>,
+    intro: <p>{copy.intro}</p>,
     picker: <><input ref={picker} hidden type="file" accept="image/jpeg,image/png" aria-label={copy.photo} onChange={(event) => {
       const file = event.currentTarget.files?.[0];
       event.currentTarget.value = "";

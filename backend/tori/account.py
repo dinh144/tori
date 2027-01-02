@@ -1,6 +1,7 @@
 import secrets
 from collections.abc import AsyncIterator
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
@@ -175,16 +176,32 @@ def confirm_social_signup(
     return {"signed_in": True}
 
 
+def queue_or_discard(
+    db: Session, purpose: str, email: str, *, keep: bool, user_id: UUID | None = None
+) -> None:
+    """Does the same work either way, so the time tells nobody who has an account."""
+    attempt = db.begin_nested()
+    queue_proof(db, purpose, email, user_id=user_id)
+    db.flush()
+    if keep:
+        attempt.commit()
+    else:
+        attempt.rollback()
+
+
 @router.post("/auth/email/signup", status_code=202)
 def signup(
     data: Mailbox, request: Request, response: Response, db: Database
 ) -> dict[str, bool]:
     rate_limit(db, request, account=data.email)
     with db.begin():
-        if db.scalar(
-            select(User.id).where(func.lower(User.email) == data.email)
-        ) is None and recipient_allowed(db, data.email):
-            queue_proof(db, "verify", data.email)
+        new = (
+            db.scalar(select(User.id).where(func.lower(User.email) == data.email))
+            is None
+        )
+        # Counted apart for an account, so nobody uses up the mail its owner asks for.
+        if recipient_allowed(db, data.email, "mail" if new else "signup"):
+            queue_or_discard(db, "verify", data.email, keep=new)
     response.headers["Cache-Control"] = "no-store"
     return {"accepted": True}
 
@@ -233,8 +250,10 @@ def forgot(data: Mailbox, request: Request, db: Database) -> Response:
             # Serialize with deletion and password changes, without waiting for login.
             .with_for_update(read=True, key_share=True)
         )
+        # Count every request, but never store a proof for an address without a user.
         if recipient_allowed(db, data.email, "reset"):
-            queue_proof(db, "reset", data.email, user_id=user_id)
+            keep = user_id is not None
+            queue_or_discard(db, "reset", data.email, keep=keep, user_id=user_id)
     return Response(status_code=202, headers={"Cache-Control": "no-store"})
 
 

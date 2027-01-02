@@ -1,0 +1,5 @@
+.gear-missing { max-width: 35rem; }
+.gear-missing > div:last-child { display: flex; flex-wrap: wrap; gap: var(--space-12) var(--space-24); margin-block-start: var(--space-16); }
+@media (max-width: 43rem) {
+  .gear-missing > div:last-child { display: grid; justify-items: start; }
+}

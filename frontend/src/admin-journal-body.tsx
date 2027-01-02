@@ -17,7 +17,7 @@ export function AdminJournalBody({ language, value, limit, readOnly, onChange }:
   const vi = language === "vi";
   const id = `journal-${language}-body`;
   const title = vi ? "Nội dung" : "Body";
-  const [editing, setEditing] = useState(!value.trim());
+  const [editing, setEditing] = useState(true);
   const [lastMove, setLastMove] = useState<{ index: number; step?: number; message: string; channel: number }>();
   const [target, setTarget] = useState<number>();
   const drag = useRef<{ pointer: number; from: number } | null>(null);
@@ -59,7 +59,7 @@ export function AdminJournalBody({ language, value, limit, readOnly, onChange }:
         {editing ? (vi ? "Xem các đoạn" : "View paragraphs") : (vi ? "Sửa văn bản" : "Edit text")}
       </Button>}
     </div>
-    {editing ? <Textarea id={id} rows={6} maxLength={limit} readOnly={readOnly} value={value} onChange={(event) => onChange(event.target.value)} />
+    {editing ? <Textarea id={id} rows={10} maxLength={limit} readOnly={readOnly} value={value} onChange={(event) => onChange(event.target.value)} />
       : paragraphs.length === 0 ? <p className="text-sm text-muted-foreground">{vi ? "Chưa có nội dung." : "No body text yet."}</p>
       : <ol ref={list} role="list" aria-labelledby={`${id}-label`} className="space-y-2">
         {paragraphs.map((paragraph, index) => <li key={index} tabIndex={-1} data-journal-block={index}

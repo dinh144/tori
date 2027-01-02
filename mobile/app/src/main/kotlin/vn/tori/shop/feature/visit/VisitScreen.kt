@@ -1,11 +1,7 @@
 package vn.tori.shop.feature.visit
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,6 +26,9 @@ import vn.tori.shop.ui.common.Centred
 import vn.tori.shop.ui.common.ErrorWithRetry
 import vn.tori.shop.ui.common.Loading
 import vn.tori.shop.ui.common.PageTitle
+import vn.tori.shop.ui.common.Panel
+import vn.tori.shop.ui.common.Soft
+import vn.tori.shop.ui.common.TwoPanes
 import vn.tori.shop.ui.common.isVietnamese
 import vn.tori.shop.ui.common.pageBar
 import vn.tori.shop.ui.common.shopTime
@@ -48,24 +47,35 @@ fun VisitScreen(state: Load<Booking>, onBack: () -> Unit, onRefresh: () -> Unit,
         when (state) {
             Load.Loading -> Centred(Modifier.padding(padding)) { Loading() }
             is Load.Failed -> ErrorWithRetry(state.error, onRefresh, Modifier.padding(padding), R.string.visit_missing)
-            is Load.Ready -> Column(
-                Modifier.padding(top = padding.calculateTopPadding()).verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
+            is Load.Ready -> {
                 val booking = state.data
-                val visit = visitOf(booking)
-                Text(
-                    if (vi) visit.title.vi else visit.title.en, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
+                TwoPanes(
+                    Modifier.padding(padding),
+                    leadWidth = 480.dp,
+                    lead = {
+                        Panel {
+                            Text(
+                                shopTime(booking.startsAt, vi), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
+                            )
+                            Soft(stringResource(R.string.visit_zone))
+                            Text(if (vi) booking.storeVi else booking.storeEn, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                stateText(booking.state), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            val visit = visitOf(booking)
+                            Text(if (vi) visit.title.vi else visit.title.en)
+                            optionText(booking.visit.orEmpty().filterKeys { it == "size" || it == "finish" }, vi).takeIf { it.isNotEmpty() }?.let { Soft(it) }
+                            if (booking.serviceCode == "test-ride" || booking.serviceCode == "repair-assessment") Soft(stringResource(R.string.visit_free))
+                        }
+                    },
+                    detail = {
+                        if (booking.state == "booked") Panel {
+                            reminder()
+                            OutlinedButton(onOpenPage, Modifier.fillMaxWidth()) { Text(stringResource(R.string.visit_change)) }
+                        }
+                    },
                 )
-                optionText(booking.visit.orEmpty().filterKeys { it == "size" || it == "finish" }, vi).takeIf { it.isNotEmpty() }?.let { Text(it) }
-                Text(stateText(booking.state), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.visit_time, shopTime(booking.startsAt, vi)))
-                Text(if (vi) booking.storeVi else booking.storeEn)
-                if (booking.serviceCode == "test-ride" || booking.serviceCode == "repair-assessment") Text(stringResource(R.string.visit_free))
-                if (booking.state == "booked") {
-                    reminder()
-                    OutlinedButton(onOpenPage) { Text(stringResource(R.string.visit_change)) }
-                }
             }
         }
     }

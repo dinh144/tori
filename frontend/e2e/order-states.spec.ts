@@ -47,8 +47,8 @@ for (const locale of locales) test(`the account list says which orders are cance
   await page.route("**/api/me/orders", (route) => route.fulfill({ json: [row, { ...row, order_id: "gone", cancelled: true }] }));
   await open(page, locale, "/account", {});
   const list = page.locator(".account-orders > li");
-  await expect(list.first()).toContainText(locale === "vi" ? "Đã xác nhận · " : "Confirmed · ");
-  await expect(list.last()).toContainText(locale === "vi" ? "Đã hủy · " : "Cancelled · ");
+  await expect(list.first()).toContainText(locale === "vi" ? "Đã xác nhận" : "Confirmed");
+  await expect(list.last()).toContainText(locale === "vi" ? "Đã hủy" : "Cancelled");
   const card = list.getByRole("link", { name: locale === "vi" ? "Phiếu bàn giao" : "Handover Card" });
   await expect(card).toHaveCount(1);
   // Both at the same moment: a font that arrives between two measures moves the list.
@@ -64,16 +64,16 @@ for (const locale of locales) test(`an order has a short code people can say, an
   await open(page, locale, "/account", {});
   const list = page.locator(".account-orders > li");
   for (const [index, words] of (vi ? ["Đã đặt cọc", "Đã trả", "Chưa trả"] : ["Deposit paid", "Paid", "Not paid"]).entries())
-    await expect(list.nth(index)).toContainText(new RegExp(`Escape 3 · .*120.160.000.* · ${words}.*E0AF9251$`));
+    await expect(list.nth(index)).toContainText(new RegExp(`E0AF9251.*Escape 3 · .*${words}.*120[.,]160[.,]000`));
   await expect(list.nth(3)).not.toContainText(vi ? "Chưa trả" : "Not paid");
-  await expect(list.nth(4)).toContainText(vi ? "Đã hủy · " : "Cancelled · ");
-  await expect(list.nth(4)).toContainText(vi ? "· Chờ hoàn tiền — chưa hoàn" : "· Refund due — not yet refunded");
-  await expect(list.nth(5)).toContainText(vi ? "· Chờ hoàn tiền — chưa hoàn" : "· Refund due — not yet refunded");
+  await expect(list.nth(4)).toContainText(vi ? "Đã hủy" : "Cancelled");
+  await expect(list.nth(4)).toContainText(vi ? "Chờ hoàn tiền — chưa hoàn" : "Refund due — not yet refunded");
+  await expect(list.nth(5)).toContainText(vi ? "Chờ hoàn tiền — chưa hoàn" : "Refund due — not yet refunded");
   for (const path of [`/orders/${id}`, `/orders/${id}/result`]) {
     await page.route(`**/api/orders/${id}`, (route) => route.fulfill({ json: customerOrder }));
     await page.goto(path);
     await expect(page.locator("main strong").getByText("E0AF9251", { exact: true })).toBeVisible();
-    await expect(page.locator("main")).toContainText(id); // A guest finds the order again with the full one.
+    await expect(page).toHaveURL(new RegExp(`${path}$`)); // A guest can copy the full ID from the address.
   }
 });
 
@@ -328,9 +328,10 @@ for (const locale of locales) test(`workshop services are named in the page's la
 for (const locale of locales) test(`a collected order does not show its booked slot as the collection time in ${locale}`, async ({ page }) => {
   const pickup = { store_id: 1, starts_at: "2026-12-26T02:00:00Z", state: "collected" };
   await open(page, locale, `/orders/${id}`, { ...customerOrder, appointment: pickup });
-  await expect(page.getByText(locale === "vi" ? "Đã nhận hàng" : "Collected", { exact: true })).toBeVisible();
+  await expect(page.locator(".order-record").getByRole("status")).toHaveText(locale === "vi" ? "Đã nhận hàng" : "Collected");
+  await expect(page.locator(".order-pickup time")).toHaveCount(0);
   await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, pickup });
-  await expect(page.getByText(locale === "vi" ? "Đã nhận hàng" : "collected", { exact: true })).toBeVisible();
+  await expect(page.locator("main").getByRole("status").filter({ hasText: locale === "vi" ? /^Đã nhận hàng$/ : /^collected$/ })).toBeVisible();
 });
 
 for (const locale of locales) test(`delivery dates are in the page's format in ${locale}`, async ({ page }) => {
@@ -344,9 +345,12 @@ for (const locale of locales) test(`delivery dates are in the page's format in $
 
 test("the button that refreshes an order stands apart from the button of a form above it", async ({ page }) => {
   await open(page, "vi", `/orders/${id}`, { ...customerOrder, aftercare: { ...customerOrder.aftercare, cancel_pickup: true } });
-  // Offsets leave out the animation that moves the form in.
-  expect(await page.locator("div.checkout-fields", { has: page.getByRole("button", { name: "Hủy toàn bộ hàng nhận tại cửa hàng" }) }).evaluate((form: HTMLElement) =>
-    (form.nextElementSibling as HTMLElement).offsetTop - form.offsetTop - form.offsetHeight)).toBeGreaterThanOrEqual(8);
+  const cancel = page.getByRole("button", { name: "Hủy toàn bộ hàng nhận tại cửa hàng" });
+  const refresh = page.getByRole("button", { name: "Cập nhật trạng thái" });
+  await expect(cancel).toBeVisible();
+  await expect(refresh).toBeVisible();
+  const [cancelBox, refreshBox] = await Promise.all([cancel.boundingBox(), refresh.boundingBox()]);
+  expect(refreshBox!.y - cancelBox!.y - cancelBox!.height).toBeGreaterThanOrEqual(8);
 });
 
 for (const locale of locales) test(`an order names its workshop visit in the page's language in ${locale}`, async ({ page }) => {
@@ -403,7 +407,8 @@ for (const locale of locales) test(`a home delivery names its recipient, address
   await open(page, locale, `/orders/${id}`, { ...customerOrder, delivery });
   await expect(page.getByText(`${to}${delivery.name} · ${delivery.address} · ${delivery.phone}`)).toBeVisible();
   await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, delivery });
-  await expect(page.getByText(`${to}${delivery.address} · ${locale === "vi" ? "Điện thoại" : "Phone"}: ${delivery.phone}`)).toBeVisible();
+  await expect(page.getByText(`${to}${delivery.address}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`${locale === "vi" ? "Điện thoại" : "Phone"}: ${delivery.phone}`, { exact: true })).toBeVisible();
 });
 
 for (const locale of locales) test(`the cash notice says where the expected day stands in ${locale}`, async ({ page }) => {
@@ -417,7 +422,7 @@ for (const locale of locales) test(`the cash notice says where the expected day 
   // After checkout the page shows no parcel, only the link to the order.
   await page.goto(`/orders/${id}/result`);
   await expect(notice).toContainText(vi ? "Ngày dự kiến giao có trong chi tiết đơn hàng." : "The expected day is in the order details.");
-  await expect(page.getByRole("link", { name: vi ? "Xem chi tiết đơn hàng" : "View order details" })).toBeVisible();
+  await expect(page.getByRole("link", { name: vi ? "Xem đơn hàng" : "View order" })).toBeVisible();
 });
 
 for (const locale of locales) test(`the headline says what became of a delivery that failed in ${locale}`, async ({ page }) => {
@@ -440,4 +445,65 @@ for (const locale of locales) test(`the headline says what became of a delivery 
   // Of two parcels only the list says which one it was.
   await open(page, locale, `/orders/${id}`, { ...customerOrder, payment_status: "paid", shipments: [{ ...parcel, status: "returning" }, { ...parcel, id: "other", status: "delivered" }] });
   await expect(headline).not.toContainText(vi ? "Không giao được" : "could not be delivered");
+});
+
+test("order detail surfaces pending returns and retains the last order on a transport failure", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  const path = `/orders/${id}`;
+  let response = 200;
+  const json = { ...customerOrder, payment_status: "paid",
+    appointment: { state: "collected", starts_at: null }, pickup_store_id: 1,
+    lines: [{ id: "line", name: "Xe thử", options: {}, quantity: 1, unit_minor: 850000,
+      photos: [{ url: "/cutouts/trek-domane-al-2-gen-4.webp", alt_vi: "Ảnh xe thử", alt_en: "Demo bike photo" }] }],
+    units: [{ id: "unit", line_id: "line", shipment_id: null, net_minor: 850000, disposition: "active" }],
+    aftercare: { ...customerOrder.aftercare,
+      return_units: [{ unit_id: "unit", cutoff_at: "2099-01-01T00:00:00Z", change_of_mind: true }],
+      return_claims: [{ id: "claim", unit_id: "unit", requested_at: "2026-12-20T02:00:00Z", status: "requested" }] },
+  };
+  await page.route(`**/api${path}`, (route) => route.fulfill({ status: response, json }));
+  await page.route(`**/api${path}/warranty`, (route) => route.fulfill({ json: [{
+    unit_id: "unit", line_id: "line", ordinal: 1, name: "Xe thử", size: null, received_at: "2026-12-20T02:00:00Z",
+    serial: null, saved_with_order: true, terms: [], requests: [], can_request: false,
+  }] }));
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name: "Đơn hàng E0AF9251" })).toBeFocused({ timeout: 25_000 });
+  const product = page.locator(".order-goods > li");
+  await expect(product.getByRole("link", { name: "Xe thử" })).toHaveAttribute("href", `/search?q=${encodeURIComponent("Xe thử")}`);
+  await expect(product.getByRole("img", { name: "Ảnh xe thử" })).toBeVisible();
+  await expect(product.getByText("Số lượng 1", { exact: true })).toBeVisible();
+  await expect(product.getByText(/850\.000/)).toBeVisible();
+  await expect(product.getByRole("heading", { name: "Bảo hành" })).toBeVisible();
+  await expect(product.getByText("Xe thử", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Đã nhận hàng", { exact: true })).toHaveCount(1);
+  await expect(page.locator(".order-record")).toContainText("Yêu cầu trả hàng đang chờ duyệt.");
+  await expect(page.getByText("Đơn hàng đã được xác nhận", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Xem yêu cầu trả hàng" }).press("Enter");
+  await expect(page.locator("#order-return-requests")).toBeFocused();
+  await expect(page.locator(".order-new-return")).not.toHaveAttribute("open");
+  response = 503;
+  await page.getByRole("button", { name: "Cập nhật trạng thái" }).click();
+  await expect(page.getByRole("alert")).toContainText("Không cập nhật được đơn hàng.");
+  await expect(page.getByText("Đã nhận hàng", { exact: true })).toBeVisible();
+});
+
+test("result links to the confirmed order and refused routes reveal no order details", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  const path = `/orders/${id}`;
+  let response = 200;
+  await page.route(`**/api${path}`, (route) => route.fulfill({ status: response, json: { ...customerOrder, payment_status: "paid" } }));
+  await page.goto(`${path}/result`);
+  await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Xem đơn hàng" })).toHaveAttribute("href", path);
+  await expect(page.getByRole("button", { name: "Cập nhật trạng thái" })).toHaveCount(0);
+  for (const status of [401, 404]) {
+    response = status;
+    await page.goto(path + (status === 401 ? "/result?status=paid" : ""));
+    await expect(page.getByRole("heading", { name: status === 401 ? "Chưa kiểm tra được kết quả" : "Không thể mở đơn hàng." })).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText("E0AF9251");
+    await expect(page.getByRole("link", { name: "Tra cứu đơn hàng" })).toHaveAttribute("href", "/account/order-access");
+    await expect(page.getByRole("main").getByRole("link", { name: "Đăng nhập", exact: true })).toHaveAttribute("href", "/account/login");
+    await expect(page.getByRole("button", { name: "Cập nhật trạng thái" })).toHaveCount(0);
+  }
 });

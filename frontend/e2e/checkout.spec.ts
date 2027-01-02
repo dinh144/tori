@@ -51,11 +51,11 @@ test("Android checkout shows the basket and policies without the shop chrome", a
   const main = page.getByRole("main");
   await expect(page.locator(".site-header, .site-footer, .chat-open")).toHaveCount(0);
   await expect(main.getByRole("heading", { name: "Thanh toán", exact: true })).toHaveCount(0);
-  const basket = main.getByRole("complementary", { name: "Tóm tắt đơn hàng" });
+  const basket = main.getByRole("complementary");
   await expect(basket).toBeVisible();
-  const panel = basket.locator(isMobile ? "details" : ".embedded-basket-wide");
+  const panel = basket.locator(isMobile ? "details" : ".checkout-basket-wide");
   if (isMobile) await panel.locator("summary").click();
-  await expect(panel.getByText("Chỉ nhận tại cửa hàng")).toBeVisible();
+  await expect(main.getByText("Chỉ nhận tại cửa hàng: Giỏ xe")).toBeVisible();
   await expect(panel.getByText("1 × Giỏ xe")).toBeVisible();
   await expect(main.getByText("Chế độ thử: không trừ tiền thật.")).toBeVisible();
   await expect(main.getByRole("link", { name: "Quyền riêng tư" })).toHaveAttribute("href", "/privacy");
@@ -139,7 +139,7 @@ async function enterContact(page: Page, checkWhitespace = false) {
   if (checkWhitespace) {
     await name.fill("   ");
     await next.click();
-    await expect(page.getByRole("alert")).toHaveText("Hãy kiểm tra lại các thông tin đã nhập.");
+    await expect(page.getByRole("alert")).toContainText("Kiểm tra thông tin liên hệ");
   }
   await name.fill(" Browser Buyer ");
   await next.click();
@@ -210,7 +210,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   const place = page.getByRole("button", { name: "Đặt đơn không cần thanh toán" });
   await place.click();
   await expect(page.getByRole("heading", { name: "Liên hệ" })).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveText("Hãy kiểm tra lại các thông tin đã nhập.");
+  await expect(page.getByRole("alert")).toContainText("Kiểm tra thông tin liên hệ");
   expect(await cues()).toBe(0);
   await page.getByRole("textbox", { name: "Họ và tên" }).fill(" Corrected Buyer ");
   await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
@@ -232,10 +232,10 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
   await page.reload();
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
   expect(await cues()).toBe(0);
-  await page.getByRole("link", { name: "Xem chi tiết đơn hàng" }).focus();
+  await page.getByRole("link", { name: "Xem đơn hàng" }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`/orders/${firstOrder}`);
-  await expect(page.getByRole("heading", { name: "Chi tiết đơn hàng" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: /^Đơn hàng [A-Z0-9]{8}$/ })).toBeFocused();
   await expect(page.getByText(/Đã đặt lịch/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   const stranger = await browser.newPage();
@@ -247,7 +247,7 @@ test("reviews pickup then retries a lost zero-payment response without duplicati
     expect((await stranger.request.post(new URL("/api/bookings/assessment-session", url).href, { headers: { Origin: new URL(url).origin } })).status()).toBe(204);
     expect((await stranger.request.get(orderURL)).status()).toBe(404);
     await stranger.goto(url);
-    await expect(stranger.getByText(/Không thể mở đơn hàng/)).toBeVisible();
+    await expect(stranger.getByText("Chưa kiểm tra được kết quả")).toBeVisible();
     await expect(stranger.getByText(firstOrder)).toHaveCount(0);
   } finally {
     await stranger.close();
@@ -314,8 +314,9 @@ test("shows a refused discount beside the code and lets the customer remove it",
   const review = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
   const refused = page.waitForResponse((response) => response.url().includes("/api/quotes") && response.status() === 409);
   await review.click();
-  expect((await (await refused).json()).detail.code).toBe("discount_unavailable");
-  await expect(page.getByRole("alert")).toContainText("không tồn tại");
+  expect((await (await refused).json()).detail).toMatchObject({ code: "discount_unavailable", discount_codes: ["KHONG-CO"] });
+  await expect(page.getByRole("alert")).toHaveText("Mã sau không dùng được: KHONG-CO. Hãy xóa mã để tiếp tục.");
+  await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toHaveCount(0);
   await page.getByRole("button", { name: "Xóa mã KHONG-CO" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -327,7 +328,7 @@ paymentTest("resumes a pending payment in the mounted shop and recovers from dec
   const orderPath = await placePositiveOrder(page);
   await page.getByRole("link", { name: "Xem trạng thái đơn hàng" }).click();
   await expect(page.getByRole("heading", { name: "Đơn hàng đang chờ xác nhận" })).toBeVisible();
-  await page.getByRole("link", { name: "Xem chi tiết đơn hàng" }).click();
+  await page.getByRole("link", { name: "Xem đơn hàng" }).click();
   await expect(page).toHaveURL(orderPath);
   const pending = await page.request.get(`/api${orderPath}`);
   expect(await pending.json()).toMatchObject({ state: "pending", appointment: { state: "held" } });
@@ -507,7 +508,7 @@ paymentTest("duplicate capture does not consume stock twice", async ({ page, bas
   const stock = await reviewPickup(page);
   const orderPath = await placePositiveOrder(page);
   await page.getByRole("link", { name: "Xem trạng thái đơn hàng" }).click();
-  await page.getByRole("link", { name: "Xem chi tiết đơn hàng" }).click();
+  await page.getByRole("link", { name: "Xem đơn hàng" }).click();
   await page.evaluate(() => history.replaceState(history.state, "", "?status=paid"));
   await expect(page.getByRole("status")).toHaveText("Đơn hàng đang chờ xác nhận");
   await expect(page.getByText("Chưa trả", { exact: true })).toBeVisible();
@@ -751,7 +752,7 @@ test("Back, Forward and reload keep the typed details until the order is placed"
   await expect(page.getByRole("heading", { name: "Đơn hàng đã được xác nhận" })).toBeVisible();
   expect(await savedDraft(page)).toBeNull();
   await page.goBack();
-  await expect(page.getByText("Giỏ hàng đang trống.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Chưa có gì để thanh toán" })).toBeVisible();
   expect(await savedDraft(page)).not.toContain("buyer@example.test");
 });
 
@@ -874,7 +875,7 @@ test("a step opened without its details falls back to the first one", async ({ p
   await expect(page.getByRole("heading", { name: "Nhận hàng" })).toBeFocused();
 });
 
-paymentTest("Back, reload and a second Pay after a lost response lead to the first order", async ({ page }) => {
+paymentTest("Back and reload after a lost card response let the customer resume the first order", async ({ page }) => {
   await reviewPickup(page);
   const keys: string[] = [];
   let first = "";
@@ -895,10 +896,14 @@ paymentTest("Back, reload and a second Pay after a lost response lead to the fir
   await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toBeVisible();
   await page.goForward();
   await page.reload();
-  await pay.click();
-  await expect(page).toHaveURL(new RegExp(`/checkout\\?payment=${first}$`));
-  expect(new Set(keys).size).toBe(2);
+  await expect(page.getByRole("status")).toContainText("Bạn có đơn đang chờ thanh toán");
+  await expect(pay).toHaveCount(0);
+  const resume = page.getByRole("link", { name: "Mở phiên thanh toán" });
+  await expect(resume).toHaveAttribute("href", `/checkout?payment=${first}`);
   expect(await savedDraft(page)).toBeNull();
+  await resume.press("Enter");
+  await expect(page).toHaveURL(`/checkout?payment=${first}`);
+  expect(keys).toHaveLength(1);
 });
 
 for (const locale of ["vi", "en"] as const) {
@@ -911,6 +916,10 @@ for (const locale of ["vi", "en"] as const) {
     const [name, email, phone] = vi ? ["Họ và tên", "Email", "Điện thoại"].map(field) : ["Full name", "Email", "Phone"].map(field);
     const next = page.getByRole("button", { name: vi ? "Tiếp tục" : "Continue", exact: true });
     await next.click();
+    const summary = page.getByRole("alert");
+    await expect(summary).toBeFocused();
+    await expect(summary.getByRole("link")).toHaveCount(3);
+    await summary.locator('a[href="#checkout-name"]').press("Enter");
     await expect(name).toBeFocused();
     await expect(name).toHaveAccessibleDescription(vi ? "Hãy nhập họ và tên." : "Enter your full name.");
     for (const input of [name, email, phone]) await expect(input).toHaveAttribute("aria-invalid", "true");
@@ -920,11 +929,16 @@ for (const locale of ["vi", "en"] as const) {
     await phone.fill("123");
     await email.fill("buyer@example.test");
     await next.click();
+    await expect(summary).toBeFocused();
+    await expect(summary.getByRole("link")).toHaveCount(1);
+    await summary.locator('a[href="#checkout-phone"]').press("Enter");
     await expect(phone).toBeFocused();
     await expect(phone).toHaveAccessibleDescription(vi ? "Hãy nhập đúng một số điện thoại, ví dụ 0901234567. Số nước ngoài bắt đầu bằng dấu +." : "Enter exactly one phone number, for example 0901234567. Start a number from abroad with +.");
     await phone.fill("0900000000");
     await email.fill("buyer@example");
     await next.click();
+    await expect(summary).toBeFocused();
+    await summary.locator('a[href="#checkout-email"]').press("Enter");
     await expect(email).toBeFocused();
     await expect(email).toHaveAccessibleDescription(vi ? "Hãy nhập đúng email, ví dụ ten@example.com." : "Enter a valid email, for example name@example.com.");
     await expect(phone).not.toHaveAttribute("aria-invalid", "true");
@@ -1282,4 +1296,79 @@ test("a refused cash quote clears the old total and code removal keeps an eligib
   await review.click();
   expect((await frozen).postDataJSON()).toMatchObject({ discount_codes: [], pickup_slot_id: Number(selection) });
   await expect(page.getByText("Tổng thanh toán", { exact: true })).toBeVisible();
+});
+
+test("checkout withholds contact while checking or after a failed eligibility check", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  const cart = { checkout_id: "checkout-layout-fixture", revision: 1, card_limit_vnd: 100_000_000, usd_rate: null, services: [],
+    lines: [{ sku: "TEST-SENSOR", name_vi: "Cảm biến thử", name_en: "Test sensor", options: {}, quantity: 1,
+      unit_vnd: 999000, unit_usd_minor: null, includes_bike: false, weight_grams: 15, stock: [{ store_id: 1, available: 3 }] }] };
+  await page.route("**/api/cart", (route) => route.fulfill({ json: cart }));
+  let answer = () => {};
+  const wait = new Promise<void>((resolve) => { answer = resolve; });
+  let failed = true;
+  await page.route("**/api/checkout/payment-methods", async (route) => {
+    await wait;
+    if (failed) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { card: false, bank_transfer: true, cash_methods: ["cash_pickup"], cash_sign_in_required: true } });
+  });
+  await page.goto("/checkout");
+  await expect(page.getByText("Đang kiểm tra cách thanh toán…")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toHaveCount(0);
+  answer();
+  await expect(page.getByRole("alert")).toContainText("Chưa kiểm tra được cách thanh toán.");
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toHaveCount(0);
+  failed = false;
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByRole("form", { name: "Mua không cần tài khoản" })).toBeVisible();
+  await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  const summary = page.getByRole("alert");
+  await expect(summary).toBeFocused();
+  await expect(summary.getByRole("link")).toHaveCount(3);
+  await summary.locator('a[href="#checkout-name"]').press("Enter");
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toBeFocused();
+});
+
+test("settled checkout without goods or services links directly to shopping", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  await page.route("**/api/cart", (route) => route.fulfill({ json: { checkout_id: "empty-layout", revision: 1, lines: [], services: [] } }));
+  await page.goto("/checkout");
+  await expect(page.getByRole("heading", { name: "Chưa có gì để thanh toán" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Xem xe đạp", exact: true })).toHaveAttribute("href", "/bikes");
+  await expect(page.getByRole("link", { name: "Xem đồ đi xe", exact: true })).toHaveAttribute("href", "/riding-gear");
+  await expect(page.getByRole("link", { name: "Quay lại giỏ hàng" })).toHaveCount(0);
+});
+
+test("cash-only guests must sign in while service carts keep contact available", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  const cart = { checkout_id: "cash-gate-fixture", revision: 1, card_limit_vnd: 100_000_000, usd_rate: null,
+    lines: [{ sku: "TEST-SENSOR", name_vi: "Cảm biến thử", name_en: "Test sensor", options: {}, quantity: 1, unit_vnd: 999000,
+      unit_usd_minor: null, includes_bike: false, weight_grams: 15, stock: [{ store_id: 1, available: 3 }] }] };
+  let services: object[] = [];
+  await page.route("**/api/cart", (route) => route.fulfill({ json: { ...cart, services } }));
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({
+    json: { card: false, bank_transfer: false, cash_methods: ["cash_pickup"], cash_sign_in_required: true },
+  }));
+  await page.goto("/checkout");
+  await expect(page.getByRole("link", { name: "Đăng nhập để tiếp tục" })).toHaveAttribute("href", "/account/login", { timeout: 15_000 });
+  await expect(page.locator(".checkout-sign-in p")).toHaveText("Thanh toán tiền mặt cần tài khoản.");
+  await expect(page.getByText("Trong giỏ (1)", { exact: true }).filter({ visible: true })).toBeVisible();
+  const gap = await page.locator(".checkout-flow").evaluate((flow) => {
+    const back = flow.querySelector("a[href='/cart']")!.getBoundingClientRect();
+    return flow.querySelector("h1")!.getBoundingClientRect().top - back.bottom;
+  });
+  expect(gap).toBeGreaterThanOrEqual(12);
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toHaveCount(0);
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ ...viewport, width: 390 });
+  const zoom = await page.addStyleTag({ content: ":root { font-size: 200% !important; }" });
+  expect(await page.locator(".checkout-basket summary").evaluate((summary) =>
+    summary.scrollWidth <= summary.clientWidth)).toBe(true);
+  await zoom.evaluate((style) => style.remove());
+  await page.setViewportSize(viewport);
+  services = [{ id: "service", service: "tune-up", store_id: 1, starts_at: "2099-01-01T02:00:00Z" }];
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Họ và tên" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Đăng nhập để tiếp tục" })).toHaveCount(0);
 });

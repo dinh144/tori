@@ -85,6 +85,9 @@ from tori.staff_pickup_queue import router as pickup_queue_router
 from tori.trade_in_credit import old_bike_order, trade_in_photos
 from tori.workshop import capacity_states, service_names
 
+# What the order list and the order page say; any refund not yet back comes first.
+DeskPaymentStatus = PaymentStatus | Literal["refund_due"]
+
 router = APIRouter(prefix="/admin")
 router.include_router(pickup_queue_router)
 
@@ -148,7 +151,7 @@ class DeskOrderRow(DeskOrderSummary):
     name_vi: str | None
     item_count: int
     fulfilment: str | None
-    payment_status: PaymentStatus | Literal["refund_due"]
+    payment_status: DeskPaymentStatus
 
 
 class PaymentReviews(BaseModel):
@@ -241,7 +244,7 @@ class DeskOrder(DeskOrderSummary):
     currency: str
     total_minor: int | None
     payment_method: str | None
-    payment_status: PaymentStatus
+    payment_status: DeskPaymentStatus
     amount_due_minor: int | None
     refunds: list[RefundView]
     # Only for who may send a parcel of this order: its store or an administrator.
@@ -392,12 +395,25 @@ def store_part_refunded(store_id: int) -> ColumnElement[bool]:
     return back >= sold
 
 
+def desk_payment_status(
+    status: PaymentStatus, refunds: list[Refund], part_refunded: bool
+) -> DeskPaymentStatus:
+    if any(refund.status != "succeeded" for refund in refunds):
+        return "refund_due"
+    # The rest of the money is for items of other stores.
+    return "refunded" if part_refunded and status == "partly_refunded" else status
+
+
 def store_refunds(
     db: Session, order_id: UUID, store_id: int | None
 ) -> list[RefundView]:
     """Every refund, or for a store its own part of those with items of more stores."""
     query = (
-        select(Refund, func.count(RefundUnit.unit_id), func.sum(OrderUnit.net_minor))
+        select(
+            Refund,
+            func.count(RefundUnit.unit_id),
+            func.sum(func.coalesce(RefundUnit.amount_minor, OrderUnit.net_minor)),
+        )
         .outerjoin(RefundUnit, RefundUnit.refund_id == Refund.id)
         .outerjoin(OrderUnit, OrderUnit.id == RefundUnit.unit_id)
         .where(Refund.order_id == order_id)
@@ -554,12 +570,9 @@ def orders(
                 name_vi=goods[order_id][1],
                 item_count=goods[order_id][2],
                 fulfilment=fulfilment,
-                payment_status="refund_due"
-                if any(refund.status != "succeeded" for refund in refunds[order_id])
-                # The rest of the money is for items of other stores.
-                else "refunded"
-                if part_refunded and statuses[order_id] == "partly_refunded"
-                else statuses[order_id],
+                payment_status=desk_payment_status(
+                    statuses[order_id], refunds[order_id], part_refunded
+                ),
             )
             for (
                 order_id,
@@ -670,12 +683,32 @@ def order_detail(
             )
             is None
         )
+        if (
+            store_id is not None
+            and cash
+            and cash.state == "cash_due"
+            and not whole_order
+        ):
+            # Only the store that hands the order over takes its cash.
+            hands_over = db.scalar(
+                select(OrderUnit.id)
+                .join(OrderLine)
+                .where(OrderLine.order_id == order_id, claim_scope(store_id))
+                .limit(1)
+            )
+            if hands_over is None:
+                cash = None
         amount_due = None
-        if order.state == "closed" or payment_status in (
-            "paid",
-            "no_charge",
-            "partly_refunded",
-            "refunded",
+        if (
+            order.state == "closed"
+            or (cash is not None and cash.state == "void")
+            or payment_status
+            in (
+                "paid",
+                "no_charge",
+                "partly_refunded",
+                "refunded",
+            )
         ):
             amount_due = 0
         elif cash is not None and cash.state == "cash_due":
@@ -741,7 +774,18 @@ def order_detail(
             )
             if payment is not None
             else None,
-            payment_status=payment_status,
+            payment_status=desk_payment_status(
+                payment_status,
+                refunds,
+                store_id is not None
+                and bool(
+                    db.scalar(
+                        select(store_part_refunded(store_id)).where(
+                            Order.id == order_id
+                        )
+                    )
+                ),
+            ),
             amount_due_minor=amount_due,
             refunds=store_refunds(db, order.id, store_id),
             delivery=delivery_contact(order)

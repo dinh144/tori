@@ -40,9 +40,9 @@ test("a filter that is removed or cleared keeps the focus beside the list, on a 
   if (!isMobile) return;
   await page.getByRole("button", { name: /^Bộ lọc/ }).press("Enter");
   const sheet = page.getByRole("dialog", { name: "Bộ lọc" });
-  await expect(sheet.getByRole("group", { name: "Loại sản phẩm" })).toBeVisible();
+  await expect(sheet.getByRole("combobox", { name: "Màu" })).toBeVisible();
   await sheet.getByRole("button", { name: "Xóa bộ lọc" }).press("Enter");
-  await expect(page).toHaveURL(/\/search$/);
+  await expect(page).toHaveURL(/\/search\?q=giant$/);
   await expect.poll(() => sheet.evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: /^Bộ lọc/ })).toBeFocused();
@@ -127,4 +127,18 @@ test("the staff menu keeps the focus after a page is chosen", async ({ page, bas
   await expect(page).toHaveURL("/admin/audit");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(isMobile ? menu : link).toBeFocused();
+});
+
+test("the phone menu closes when Back opens another page", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Only a phone has the menu");
+  await page.goto("/stores");
+  await page.getByRole("contentinfo").getByRole("link", { name: "Bình chọn" }).click();
+  await expect(page).toHaveURL(/\/launch$/);
+  const menu = page.getByRole("button", { name: "Mở menu" });
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/stores$/);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
 });

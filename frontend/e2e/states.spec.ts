@@ -25,7 +25,7 @@ for (const [path, api, value, wrong] of [
   ["/stores", "/api/stock/stores", [], "Thử lại"],
   ["/workshop", "/api/services", { services: [], stores: [] }, null],
   ["/admin/workshop/assessments", "/api/admin/workshop/assessments", [], "Không có lịch nào."],
-  ["/bikes/giant-defy-advanced-2", "/api/bikes/giant-defy-advanced-2", 500, "Không tải được trang này."],
+  ["/bikes/giant-defy-advanced-2", "/api/bikes/giant-defy-advanced-2", 500, "Không tải được thông tin xe."],
   ["/journal", "/api/journal", [], "Chưa có bài viết."],
 ] as const) {
   test(`${path} shows shapes and one status while it loads`, async ({ page }) => {
@@ -47,13 +47,18 @@ for (const [language, reload, home] of [["vi", "Tải lại trang", "Về trang 
     await page.addInitScript((value) => localStorage.setItem("tori-locale", value), language);
     let away = true;
     await page.route("**/api/**", (route) => away ? route.fulfill({ status: 502 }) : route.fallback());
-    for (const path of ["/bikes/giant-defy-advanced-2", "/gear/abus-bordo-6000k", "/bikes", "/riding-gear", "/compare"]) {
+    for (const path of ["/bikes/giant-defy-advanced-2", "/gear/abus-bordo-6000k", "/bikes", "/compare"]) {
       await page.goto(path);
       const main = page.getByRole("main");
       await expect(main.getByRole("button", { name: reload }), path).toBeVisible();
       await expect(main.getByRole("heading", { level: 1 }), path).toHaveCount(1);
-      await expect(main.getByRole("link", { name: home }), path).toHaveAttribute("href", "/");
+      // A bike that did not load leads on to the other bikes.
+      const [exit, href] = path === "/bikes/giant-defy-advanced-2" ? [language === "vi" ? "Xem tất cả xe" : "See all bikes", "/bikes"] : [home, "/"];
+      await expect(main.getByRole("link", { name: exit }), path).toHaveAttribute("href", href);
     }
+    await page.goto("/riding-gear");
+    await expect(page.getByRole("main").getByRole("button", { name: language === "vi" ? "Thử lại" : "Retry" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveCount(1);
     await page.goto("/bikes/giant-defy-advanced-2");
     // The page can still wait for its answer after it has loaded.
     await expect(page.getByRole("button", { name: reload })).toBeVisible();
@@ -70,6 +75,7 @@ test("only the pressed button shows that it waits, and keeps its width", async (
     "/api/admin/categories/xe-1": wait.reply,
   });
   await page.goto("/admin/categories");
+  await page.getByRole("button", { name: /xe-1/ }).click();
   const save = page.getByRole("form", { name: "xe-1" }).getByRole("button", { name: "Lưu tên" });
   const before = await save.boundingBox();
   await save.click();
@@ -109,11 +115,13 @@ for (const colorScheme of ["light", "dark"] as const) {
 test("my bikes asks to sign in only when that is the reason", async ({ page }) => {
   await answer(page, { "/api/me/bikes": 500 });
   await page.goto("/me/bikes");
-  await expect(page.getByRole("alert")).toHaveText("Không tải được danh sách xe. Hãy tải lại trang.");
+  await expect(page.getByRole("alert")).toHaveText("Không tải được danh sách xe.");
   await page.unrouteAll();
   await answer(page, { "/api/me/bikes": 401 });
   await page.reload();
-  await expect(page.getByRole("link", { name: "Đăng nhập để xem xe của bạn" })).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: "Đăng nhập", exact: true })).toHaveAttribute("href", "/account/login");
+  await expect(page.getByText("Đăng nhập để xem xe và bảo hành.")).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: "Thêm đơn hàng vào tài khoản" })).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
@@ -131,7 +139,8 @@ test("the staff menu groups the pages, marks the open one and counts loaded work
     await open.focus();
     await page.keyboard.press("Enter");
   }
-  await expect(menu.getByRole("list")).toHaveCount(5);
+  await expect(menu.getByRole("list", { name: "Hằng ngày" }).getByRole("link")).toHaveCount(8);
+  await expect(menu.getByRole("button", { expanded: false })).toHaveCount(5);
   await expect(menu.locator("[aria-current=page]")).toHaveText("Hàng chờ nhận tại cửa hàng 2 việc đang chờ");
   if (isMobile) {
     await page.keyboard.press("Escape");
@@ -154,12 +163,13 @@ test("staff see only the pages of their role", async ({ page, isMobile }) => {
   await page.goto("/admin/orders");
   if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
   const menu = page.getByRole("navigation", { name: "Quản trị" });
+  for (const button of await menu.getByRole("button", { expanded: false }).all()) await button.click();
   await expect(menu.getByRole("link", { name: "Dữ liệu CSV" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Bán tại quầy" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Trả và đổi hàng" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Đạp chung" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Hỏi đáp và báo cáo" })).toBeVisible();
-  await expect(menu.getByRole("link")).toHaveCount(18);
+  await expect(menu.getByRole("link")).toHaveCount(19);
   await expect(menu.getByRole("link", { name: "Doanh thu" })).toHaveCount(0);
 });
 
@@ -319,7 +329,7 @@ for (const [path, sentence, action] of [
   ["/me/bikes", "Chưa có xe đã nhận.", "Xem đơn hàng của bạn"],
   ["/account", "Bạn chưa có đơn hàng nào.", "Xem xe đạp"],
   ["/admin/orders", "Không có đơn hàng.", "Đổi từ khóa, trạng thái hoặc cửa hàng để tìm đơn khác."],
-  ["/admin/categories", "Chưa có danh mục.", "Thêm danh mục đầu tiên ở biểu mẫu trên."],
+  ["/admin/categories", "Chưa có danh mục.", "Chọn “Thêm danh mục” để tạo danh mục đầu tiên."],
 ] as const) {
   test(`${path} without content says what to do next`, async ({ page }) => {
     await answer(page, { "/api/me": path === "/account" ? { ...staff, role: "customer" } : staff, "/api/me/bikes": [], "/api/me/orders": [], "/api/admin/orders": [], "/api/admin/categories": [],

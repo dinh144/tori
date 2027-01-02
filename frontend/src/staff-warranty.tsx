@@ -4,7 +4,7 @@ import { ShopApiError, shopRequest } from "./api";
 import type { Locale } from "./api";
 import { Input } from "./components/ui/input";
 import { useAdminData } from "./staff-request";
-import { Loading, WaitButton } from "./states";
+import { WaitButton } from "./states";
 import { optionText } from "./variant-choices";
 import { day } from "./warranty";
 import { RequestList, WarrantyDates, warrantyStates } from "./warranty-requests";
@@ -113,26 +113,18 @@ export function StaffWarranty({ path, order, locale }: { path: string; order: ob
   </section>;
 }
 
-/** The open requests above the rest of the page, which waits a second for them: they would push it down under the reader's finger. Later ones go below it. */
 export function OpenWarrantyRequests({ locale, children }: { locale: Locale; children: ReactNode }) {
   const vi = locale === "vi";
   const { data, error } = useAdminData<{ id: string; order_id: string; name: string; status: Status; requested_at: string }[]>("/admin/warranty-requests");
-  const waiting = !data && !error;
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setTimeout(() => setLate(true), 1000);
-    return () => clearTimeout(timer);
-  }, [waiting]);
-  if (waiting && !late) return <Loading locale={locale} rows={8} />;
-  const requests = !!data?.length && <section className="admin-panel">
-    <h2>{vi ? "Yêu cầu bảo hành đang mở" : "Open warranty requests"}</h2>
-    <ul>{data.map((row) => <li key={row.id}><Link to={`/admin/orders/${row.order_id}#warranty`}>{row.name}</Link> · {warrantyStates[row.status][locale]} · {day(row.requested_at, locale)}</li>)}</ul>
-  </section>;
-  // Once shown, the line keeps its place: only its words change.
   const note = error ? vi ? "Không tải được yêu cầu bảo hành." : "Could not load the warranty requests."
-    : waiting ? vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…"
-    : data?.length ? vi ? "Yêu cầu bảo hành đang mở ở cuối trang." : "Open warranty requests are below."
-    : vi ? "Không có yêu cầu bảo hành đang mở." : "No open warranty requests.";
-  return <>{(late || !!error) && <p role="status">{note}</p>}{!late && requests}{children}{late && requests}</>;
+    : !data ? vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…"
+    : vi ? `Bảo hành đang mở · ${data.length}` : `Open warranty requests · ${data.length}`;
+  return <>
+    <p className="desk-warranty-note" role="status">{data?.length ? <a href="#open-warranty">{note}</a> : note}</p>
+    {children}
+    {!!data?.length && <section className="admin-panel" aria-labelledby="open-warranty">
+      <h2 id="open-warranty" tabIndex={-1}>{vi ? "Yêu cầu bảo hành đang mở" : "Open warranty requests"}</h2>
+      <ul>{data.map((row) => <li key={row.id}><Link to={`/admin/orders/${row.order_id}#warranty`}>{row.name}</Link> · {warrantyStates[row.status][locale]} · {day(row.requested_at, locale)}</li>)}</ul>
+    </section>}
+  </>;
 }

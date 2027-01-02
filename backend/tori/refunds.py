@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal, Protocol
 from uuid import UUID
 
@@ -27,6 +27,7 @@ class ProviderRefund:
     key: str | None
     amount_minor: int
     status: RefundStatus
+    created: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -237,7 +238,9 @@ def apply_remote(
     if remote.status == "succeeded":
         db = object_session(attempt)
         assert db is not None
-        attempt.succeeded_at = database_time(db)
+        # Stripe gives no time of success, only when it made the refund.
+        made = None if known else remote.created
+        attempt.succeeded_at = made or database_time(db)
         refund.status = "succeeded"
         refund.review_reason = None
     elif refund.review_reason == retry_requested:
