@@ -60,8 +60,15 @@
     <string name="pickup_from">from %1$s, %2$s</string>
     <string name="pickup_none">no open time for this item yet</string>
     <string name="delivery">Delivery</string>
+    <string name="delivery_choose_area">Choose delivery area</string>
+    <string name="delivery_area">Delivery area: %1$s</string>
+    <string name="delivery_loading">Checking delivery dates…</string>
     <string name="delivery_none">Delivery dates are unavailable for this item.</string>
-    <string name="delivery_range">Estimated delivery %1$s to %2$s. Check your area at checkout.</string>
+    <string name="delivery_range">Estimated delivery to %1$s: %2$s to %3$s.</string>
+    <string name="delivery_unserved">We do not deliver to this area yet.</string>
+    <string name="delivery_stock_unavailable">The store that has this item does not deliver to this area.</string>
+    <string name="delivery_weight_unserved">This item is heavier than what we deliver to this area.</string>
+    <string name="delivery_above_limit">The price with shipping exceeds the card limit of %1$s for payments in Vietnamese dong.</string>
     <string name="returns">Changed your mind</string>
     <string name="returns_text">return it within 7 days of receipt, except items the workshop fitted for you</string>
     <string name="facts">Inside the bike</string>

@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import vn.tori.shop.data.DeliveryOffer
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.feature.bike.BikeScreen
@@ -48,6 +49,7 @@ class BikeScreenTest {
                 onAdd = { done += "add $it" },
                 onOpenCart = { done += "cart" },
                 onTestRide = { done += "ride" },
+                onDeliveryArea = { done += "deliver to $it" },
             )
         }
     }
@@ -63,15 +65,35 @@ class BikeScreenTest {
         rule.onNodeWithText("Hanoi: none").performScrollTo().assertIsDisplayed()
         // The shop's clock: 03:00 UTC is 10:00 in Ho Chi Minh City.
         rule.onNodeWithText("from Mon 28/12, 10:00, Ho Chi Minh City").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Estimated delivery 28/12/2026 to 30/12/2026. Check your area at checkout.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Estimated delivery to Ho Chi Minh City: 28/12/2026 to 30/12/2026.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Delivery area: Ho Chi Minh City").performScrollTo().performClick()
+        rule.onNodeWithText("Hanoi").performClick()
+        assertEquals(listOf("deliver to hn"), done)
+    }
+
+    @Test
+    fun `delivery waits for the customer to choose an area`() {
+        show(bikeState().copy(deliveryArea = null, delivery = null))
+        rule.onNodeWithText("Choose delivery area").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Estimated delivery", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Store pickup only").assertDoesNotExist()
     }
 
     @Test
     @Config(qualifiers = "+vi-night")
     fun `without an estimate delivery dates are unavailable and pickup still shows`() {
-        show(bikeState().copy(nearby = Load.Ready(nearby.copy(delivery = null))))
+        show(bikeState().copy(delivery = Load.Ready(null)))
         rule.onNodeWithText("Chưa có ngày giao dự kiến cho sản phẩm này.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Nhận tại cửa hàng").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Chỉ nhận tại cửa hàng").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a delivery refusal gives pickup as the alternative and keeps the area choice`() {
+        show(bikeState().copy(deliveryArea = "hn", delivery = Load.Ready(DeliveryOffer.Refused("stock_unavailable"))))
+        rule.onNodeWithText("Store pickup only").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Delivery area: Hanoi").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Estimated delivery", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -133,7 +155,7 @@ class BikeScreenTest {
     @Test
     fun `a full cart says so, and nothing is added while the last change is under way`() {
         val cart = mutableStateOf(CartState(adding = "SC3-Green-S", notice = CartNotice.FULL))
-        rule.setContent { ToriTheme { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, cart.value, {}, {}, {}) } }
+        rule.setContent { ToriTheme { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, cart.value, {}, {}, {}, {}) } }
         rule.onNodeWithText("Your cart already holds 10 different items. Order these first.").performScrollTo().assertIsDisplayed()
         cart.value = CartState(busy = true, adding = "SC3-Green-S")
         rule.onNodeWithText("Add to cart").assertIsNotEnabled()
@@ -162,6 +184,24 @@ class BikeScreenTest {
         show(bikeState().copy(bike = Load.Ready(dear)))
         rule.onNodeWithText("Orders above ₫12,899,999: 10% deposit online", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Delivery").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "+vi-night")
+    fun `the shipping fee can refuse VND delivery but an exact card limit is allowed`() {
+        val selected = bike.variants[0].copy(priceVnd = 99_950_000)
+        val detail = bike.copy(cardLimitVnd = 99_999_999)
+        val state = mutableStateOf(bikeState().copy(
+            bike = Load.Ready(detail), variant = selected,
+            nearby = Load.Ready(nearby.copy(areas = mapOf("hcm" to "Thành phố Hồ Chí Minh"))),
+        ))
+        rule.setContent { ToriTheme { BikeScreen(state.value, {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}, {}) } }
+        rule.onNodeWithText("Chỉ nhận tại cửa hàng").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Dự kiến giao đến", substring = true).assertDoesNotExist()
+        val quote = (state.value.delivery as Load.Ready).data as DeliveryOffer.Quote
+        rule.runOnIdle { state.value = state.value.copy(delivery = Load.Ready(quote.copy(feeVnd = 49_999))) }
+        rule.onNodeWithText("Dự kiến giao đến Thành phố Hồ Chí Minh: 28/12/2026 đến 30/12/2026.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Chỉ nhận tại cửa hàng").assertDoesNotExist()
     }
 
     @Test

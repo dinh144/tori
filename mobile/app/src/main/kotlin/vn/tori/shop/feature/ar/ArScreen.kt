@@ -26,38 +26,57 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.google.ar.core.exceptions.CameraNotAvailableException
-import io.github.sceneview.ModelLoadState
 import io.github.sceneview.ar.ARCameraPermissionRecovery
+import io.github.sceneview.ar.ARCameraPermissionState
 import io.github.sceneview.ar.AutoPlacementModel
 import io.github.sceneview.ar.AutoPlacementScene
 import io.github.sceneview.ar.AutoPlacementState
 import io.github.sceneview.ar.PlacementSize
 import io.github.sceneview.rememberEngine
-import io.github.sceneview.rememberModelLoadState
 import io.github.sceneview.rememberModelLoader
 import vn.tori.shop.R
+import vn.tori.shop.data.api.Load
+import vn.tori.shop.data.api.data
+import vn.tori.shop.feature.bike.rememberBikeModel
 import vn.tori.shop.ui.common.BackButton
 import vn.tori.shop.ui.common.Centred
 
 /** Puts the bike on the floor at its real size. */
 @Composable
 fun ArScreen(model: String, onBack: () -> Unit) {
-    ArRecoveryScreen(onBack) { onFailure, onPermission ->
-        Placement(model, onFailure, onPermission)
+    key(model) {
+        ArScreen(onBack) { onModelFailed, onSessionFailed, onPermission ->
+            Placement(model, onModelFailed, onSessionFailed, onPermission)
+        }
     }
 }
 
 @Composable
-internal fun ArRecoveryScreen(
+internal fun ArScreen(
     onBack: () -> Unit,
-    scene: @Composable (onFailure: (Int) -> Unit, onPermission: ((() -> Unit)?) -> Unit) -> Unit,
+    scene: @Composable (
+        onModelFailed: () -> Unit,
+        onSessionFailed: (Exception) -> Unit,
+        onPermission: (ARCameraPermissionState?) -> Unit,
+    ) -> Unit,
 ) {
     var attempt by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {
         key(attempt) {
             var reason by remember { mutableStateOf<Int?>(null) }
             var cameraRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
-            if (reason == null) scene({ reason = it }, { cameraRetry = it })
+            if (reason == null) scene(
+                { reason = R.string.error_offline },
+                { reason = if (it is CameraNotAvailableException) R.string.ar_camera_unavailable else R.string.ar_session_failed },
+                { permission ->
+                    cameraRetry = permission?.let {
+                        when (it.recovery) {
+                            ARCameraPermissionRecovery.Settings, ARCameraPermissionRecovery.SettingsWithRequest -> it.openSettings
+                            ARCameraPermissionRecovery.Request, ARCameraPermissionRecovery.RequestWithSettings -> it.request
+                        }
+                    }
+                },
+            )
             val message = if (cameraRetry != null) R.string.ar_camera_permission else reason
             if (message != null) {
                 Surface(Modifier.fillMaxSize()) {
@@ -83,15 +102,20 @@ internal fun ArRecoveryScreen(
 }
 
 @Composable
-private fun Placement(model: String, onFailure: (Int) -> Unit, onPermission: ((() -> Unit)?) -> Unit) {
+private fun Placement(
+    model: String,
+    onModelFailed: () -> Unit,
+    onSessionFailed: (Exception) -> Unit,
+    onPermission: (ARCameraPermissionState?) -> Unit,
+) {
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
-    val load = rememberModelLoadState(loader, model)
-    if (load is ModelLoadState.Failed) {
-        LaunchedEffect(load) { onFailure(R.string.error_offline) }
+    val load = rememberBikeModel(loader, model)
+    if (load is Load.Failed) {
+        LaunchedEffect(load) { onModelFailed() }
         return
     }
-    val bike = (load as? ModelLoadState.Ready)?.instance
+    val bike = load.data
     // The file is modelled in metres, so pinching it to another size would only mislead.
     // No guessed distance either: a bike at a guessed distance looks the wrong size.
     val state = remember {
@@ -108,17 +132,8 @@ private fun Placement(model: String, onFailure: (Int) -> Unit, onPermission: (((
         engine = engine,
         modelLoader = loader,
         onPlaced = { Log.i(TAG, "placed on plane=${it.planeOrNull?.type} at y=${it.pose.ty()}") },
-        onSessionFailed = {
-            onFailure(if (it is CameraNotAvailableException) R.string.ar_camera_unavailable else R.string.ar_session_failed)
-        },
-        onCameraPermissionStateChanged = { permission ->
-            onPermission(permission?.let {
-                when (it.recovery) {
-                    ARCameraPermissionRecovery.Settings, ARCameraPermissionRecovery.SettingsWithRequest -> it.openSettings
-                    ARCameraPermissionRecovery.Request, ARCameraPermissionRecovery.RequestWithSettings -> it.request
-                }
-            })
-        },
+        onSessionFailed = onSessionFailed,
+        onCameraPermissionStateChanged = onPermission,
     ) { placed ->
         bike?.let { AutoPlacementModel(placed, state, it, size = PlacementSize.RealWorld) }
     }

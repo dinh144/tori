@@ -10,6 +10,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
+import retrofit2.Converter
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -23,6 +25,7 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import java.lang.reflect.Type
 
 // ContractTest compares this file with the backend. Fields the app does not show are left out.
 
@@ -230,14 +233,16 @@ data class PickupSlot(@SerialName("starts_at") val startsAt: String, val availab
 @Serializable
 data class DeliveryZone(
     val locality: String,
-    @SerialName("store_id") val storeId: Int,
-    @SerialName("lead_days") val leadDays: Int,
     @SerialName("name_vi") val nameVi: String?,
     @SerialName("name_en") val nameEn: String?,
 )
 
 @Serializable
-data class ProductDelivery(val estimate: DeliveryEstimate? = null, val refusal: String? = null)
+data class ProductDelivery(
+    val estimate: DeliveryEstimate? = null,
+    val refusal: String? = null,
+    @SerialName("fee_vnd") val feeVnd: Long? = null,
+)
 
 @Serializable
 data class DeliveryEstimate(val earliest: String, val latest: String)
@@ -533,6 +538,14 @@ fun assetUrl(origin: String, path: String): String? = origin.toHttpUrl().resolve
 
 private val json = Json { ignoreUnknownKeys = true }
 
+private object ProductDeliveryConverter : Converter.Factory() {
+    override fun responseBodyConverter(type: Type, annotations: Array<Annotation>, retrofit: Retrofit): Converter<ResponseBody, *>? {
+        if (type != ProductDelivery::class.java) return null
+        // Retrofit's Java type loses nullability, but an unknown SKU returns JSON null.
+        return Converter<ResponseBody, ProductDelivery?> { body -> json.decodeFromString<ProductDelivery?>(body.string()) }
+    }
+}
+
 /** [cookies] keep the guest's cart and the sign-in; without them every call is a new visitor. */
 fun toriApi(origin: String, cookies: CookieJar = CookieJar.NO_COOKIES): ToriApi = Retrofit.Builder()
     .baseUrl("${origin.trimEnd('/')}/")
@@ -544,6 +557,7 @@ fun toriApi(origin: String, cookies: CookieJar = CookieJar.NO_COOKIES): ToriApi 
             )
         }.build(),
     )
+    .addConverterFactory(ProductDeliveryConverter)
     .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
     .build()
     .create()

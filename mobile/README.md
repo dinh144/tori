@@ -37,12 +37,16 @@ Move the camera slowly once; a replayed movement jumps and restarts tracking.
 
 Use a disposable local database and the debug APK with its default origin. Seed an in-stock bike with a free
 test-ride slot today, plus a verified local customer with a password. Use a bike name that is identical in both
-languages and unique in the catalogue. Run on a dedicated test device because the flows clear the app's data.
+languages and unique in the catalogue. For the bike flow, give it a frame specification and at least one additional
+specification beyond the main parts. Enable delivery to Hanoi City for the stocked store and configure a weight
+band for the bike. Run on a dedicated test device because the flows clear the app's data.
 The checkout flow stops inside the web checkout before placing an order. Reset the booking fixture between runs.
 
 Dùng cơ sở dữ liệu cục bộ dành riêng cho kiểm thử và APK debug với địa chỉ mặc định. Chuẩn bị một xe còn hàng có
 lịch thử xe trống hôm nay và một tài khoản khách hàng cục bộ đã xác minh, có mật khẩu. Chọn tên xe duy nhất trong
-danh mục và giống nhau trong cả hai ngôn ngữ. Chạy trên thiết bị kiểm thử riêng vì các luồng sẽ xóa dữ liệu ứng dụng.
+danh mục và giống nhau trong cả hai ngôn ngữ. Với luồng xem xe, nhập thông số khung và ít nhất một thông số ngoài
+các bộ phận chính. Bật giao hàng đến Thành phố Hà Nội từ cửa hàng còn xe và cấu hình mức phí theo khối lượng của xe.
+Chạy trên thiết bị kiểm thử riêng vì các luồng sẽ xóa dữ liệu ứng dụng.
 Luồng thanh toán dừng ở trang thanh toán web trước khi đặt hàng. Đặt lại dữ liệu lịch hẹn giữa các lần chạy.
 
 ```sh

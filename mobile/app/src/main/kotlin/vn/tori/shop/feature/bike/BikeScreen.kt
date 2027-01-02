@@ -3,6 +3,7 @@ package vn.tori.shop.feature.bike
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,12 +14,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +55,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import vn.tori.shop.R
-import vn.tori.shop.data.Nearby
+import vn.tori.shop.data.DeliveryOffer
 import vn.tori.shop.data.Photo
 import vn.tori.shop.data.Question
 import vn.tori.shop.data.allSpecs
@@ -98,6 +103,7 @@ fun BikeScreen(
     onAdd: (sku: String) -> Unit,
     onOpenCart: () -> Unit,
     onTestRide: () -> Unit,
+    onDeliveryArea: (String) -> Unit,
 ) {
     Scaffold(topBar = { TopAppBar(title = {}, navigationIcon = { BackButton(onBack) }, colors = pageBar()) }) { padding ->
         when (val load = state.bike) {
@@ -110,7 +116,7 @@ fun BikeScreen(
             ) {
                 val bike = load.data
                 Head(bike, state, onChoose, onOpen3d)
-                Wheel(bike, state, onChoose, onRetryNearby, onTestRide) { Buy(it, cart, onAdd, onOpenCart) }
+                Wheel(bike, state, onChoose, onRetryNearby, onTestRide, onDeliveryArea) { Buy(it, cart, onAdd, onOpenCart) }
                 Facts(bike, state.gear)
             }
         }
@@ -193,6 +199,7 @@ private fun Wheel(
     onChoose: (String, String) -> Unit,
     onRetryNearby: () -> Unit,
     onTestRide: () -> Unit,
+    onDeliveryArea: (String) -> Unit,
     buy: @Composable (Variant) -> Unit,
 ) {
     val vi = isVietnamese()
@@ -232,7 +239,7 @@ private fun Wheel(
                 if (recalled) RecallNotice()
                 if (variant.purchasable) {
                     buy(variant)
-                    state.nearby.data?.let { Promises(it, variant.pickupOnly, bike.cardLimitVnd?.takeIf { limit -> (variant.priceVnd ?: 0) > limit }) }
+                    Promises(state, variant, bike.cardLimitVnd, onDeliveryArea)
                     Promise(R.string.returns, stringResource(R.string.returns_text))
                 }
                 // Also for a size that is sold out: a store may have another one to try.
@@ -308,24 +315,70 @@ private fun Sizes(bike: BikeDetail, sizes: Question, variant: Variant, moved: Mo
     }
 }
 
-/** [passedLimit] is the sum above which the shop takes a deposit, when this price is above it. */
 @Composable
-private fun Promises(nearby: Nearby, pickupOnly: Boolean, passedLimit: Long?) {
+private fun Promises(state: BikeState, variant: Variant, limit: Long?, onDeliveryArea: (String) -> Unit) {
     val vi = isVietnamese()
-    val soonest = nearby.soonest
-    Promise(
-        R.string.pickup,
-        if (soonest == null) stringResource(R.string.pickup_none) else stringResource(R.string.pickup_from, shopTime(soonest.slot!!, vi), soonest.store.name(vi)),
-    )
-    if (passedLimit != null) Promise(R.string.pickup_only, stringResource(R.string.deposit_rule, formatVnd(passedLimit, vi)))
-    else if (pickupOnly) Promise(R.string.pickup_only, stringResource(R.string.pickup_only_text))
-    else {
-        val estimate = nearby.delivery
-        val earliest = estimate?.earliest?.let(::deliveryDate)
-        val latest = estimate?.latest?.let(::deliveryDate)
-        Promise(R.string.delivery, if (earliest != null && latest != null) {
-            stringResource(R.string.delivery_range, earliest, latest)
-        } else stringResource(R.string.delivery_none))
+    val nearby = state.nearby.data
+    if (nearby != null) {
+        val soonest = nearby.soonest
+        Promise(
+            R.string.pickup,
+            if (soonest == null) stringResource(R.string.pickup_none) else stringResource(R.string.pickup_from, shopTime(soonest.slot!!, vi), soonest.store.name(vi)),
+        )
+    }
+    val price = variant.priceVnd ?: 0L
+    when {
+        limit != null && price > limit -> Promise(R.string.pickup_only, stringResource(R.string.deposit_rule, formatVnd(limit, vi)))
+        variant.pickupOnly -> Promise(R.string.pickup_only, stringResource(R.string.pickup_only_text))
+        nearby != null -> Delivery(nearby.areas, state, price, limit, onDeliveryArea)
+    }
+}
+
+@Composable
+private fun Delivery(areas: Map<String, String>, state: BikeState, price: Long, limit: Long?, onDeliveryArea: (String) -> Unit) {
+    val vi = isVietnamese()
+    val area = state.deliveryArea?.let(areas::get)
+    var open by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.delivery), style = MaterialTheme.typography.titleSmall)
+        if (areas.isEmpty()) {
+            Soft(stringResource(R.string.delivery_none))
+            return@Column
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            OutlinedButton({ open = true }, Modifier.fillMaxWidth()) {
+                Text(if (area == null) stringResource(R.string.delivery_choose_area) else stringResource(R.string.delivery_area, area))
+            }
+            DropdownMenu(open, { open = false }, Modifier.width(maxWidth)) {
+                areas.forEach { (code, name) ->
+                    DropdownMenuItem({ Text(name) }, { open = false; onDeliveryArea(code) })
+                }
+            }
+        }
+        if (area == null) return@Column
+        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+            val offer = state.delivery?.data
+            when {
+                state.delivery == Load.Loading -> Soft(stringResource(R.string.delivery_loading))
+                offer is DeliveryOffer.Refused -> Promise(R.string.pickup_only, stringResource(when (offer.reason) {
+                    "delivery_weight_missing" -> R.string.pickup_only_text
+                    "delivery_weight_unserved" -> R.string.delivery_weight_unserved
+                    "stock_unavailable" -> R.string.delivery_stock_unavailable
+                    else -> R.string.delivery_unserved
+                }))
+                offer is DeliveryOffer.Quote && vi && limit != null && offer.feeVnd > limit - price ->
+                    Promise(R.string.pickup_only, stringResource(R.string.delivery_above_limit, formatVnd(limit, vi)))
+                else -> {
+                    val estimate = (offer as? DeliveryOffer.Quote)?.estimate
+                    val earliest = estimate?.earliest?.let(::deliveryDate)
+                    val latest = estimate?.latest?.let(::deliveryDate)
+                    val text = if (earliest != null && latest != null) {
+                        stringResource(R.string.delivery_range, area, earliest, latest)
+                    } else stringResource(R.string.delivery_none)
+                    Soft(text)
+                }
+            }
+        }
     }
 }
 

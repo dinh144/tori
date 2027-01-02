@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import vn.tori.shop.data.DeliveryOffer
 import vn.tori.shop.data.Nearby
 import vn.tori.shop.data.StoreStock
 import vn.tori.shop.data.api.Aftercare
@@ -103,10 +104,13 @@ val bike = BikeDetail(
 
 val nearby = Nearby(
     listOf(StoreStock(stores[0], 2, Instant.parse("2026-12-28T03:00:00Z")), StoreStock(stores[1], 0, null)),
-    delivery = DeliveryEstimate("2026-12-28", "2026-12-30"),
+    areas = mapOf("hcm" to "Ho Chi Minh City", "hn" to "Hanoi"),
 )
 
-fun bikeState() = BikeState(Load.Ready(bike), bike.variants[0], nearby = Load.Ready(nearby))
+fun bikeState() = BikeState(
+    Load.Ready(bike), bike.variants[0], nearby = Load.Ready(nearby), deliveryArea = "hcm",
+    delivery = Load.Ready(DeliveryOffer.Quote(DeliveryEstimate("2026-12-28", "2026-12-30"), 100_000)),
+)
 
 val cart = Cart(
     "c1", 3,

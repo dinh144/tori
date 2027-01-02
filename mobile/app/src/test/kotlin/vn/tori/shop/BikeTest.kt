@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.tori.shop.data.DeliveryOffer
 import vn.tori.shop.data.Photo
 import vn.tori.shop.data.Question
 import vn.tori.shop.data.allSpecs
@@ -27,6 +28,7 @@ import vn.tori.shop.data.api.PublicPhoto
 import vn.tori.shop.data.api.Variant
 import vn.tori.shop.data.api.data
 import vn.tori.shop.data.api.toriApi
+import vn.tori.shop.data.deliveryOffer
 import vn.tori.shop.data.firstVariant
 import vn.tori.shop.data.mainParts
 import vn.tori.shop.data.nearby
@@ -100,7 +102,18 @@ class BikeTest {
     }
 
     @Test
-    fun `pickup and delivery use the stores that have the bike and delivery honours refusals`() = runBlocking {
+    fun `known specification values use the same translation as the web`() {
+        val load = "Trọng lượng tối đa giới hạn: 125kg (gồm trọng lượng xe, người đạp xe, và hàng hóa vận chuyển trên xe)"
+        val specs = json("""{"Tải trọng":"  $load  ","Saddle":["Trek Line Comp, khóa vặn nhựa nylon.","Bontrager"]}""")
+        assertEquals(
+            listOf("Maximum load" to "Maximum weight 125 kg (bike, rider and cargo together)", "Saddle" to "Trek Line Comp, nylon lock-on., Bontrager"),
+            allSpecs(specs, false),
+        )
+        assertEquals("Tải trọng tối đa" to load, allSpecs(specs, true).first())
+    }
+
+    @Test
+    fun `pickup uses stocked stores but delivery requires an explicitly chosen area and honours refusals`() = runBlocking {
         answers["/api/stores"] = """[{"id":1,"code":"hcmc","name_vi":"Thành phố Hồ Chí Minh","name_en":"HCMC"},{"id":2,"code":"hanoi","name_vi":"Hà Nội","name_en":"Hanoi"}]"""
         answers["/api/stock?store=hcmc&sku=x"] = """{"entries":[{"sku":"x","available":2}]}"""
         answers["/api/stock?store=hanoi&sku=x"] = """{"entries":[]}"""
@@ -108,29 +121,72 @@ class BikeTest {
             {"starts_at":"2026-12-23T09:00:00Z","available":0},{"starts_at":"2026-12-24T16:00:00+07:00","available":3}]"""
         answers["/api/pickup-slots?store_id=2"] = """[{"starts_at":"2026-12-23T08:00:00Z","available":1}]"""
         answers["/api/zones"] = """[{"lead_days":3,"locality":"south","store_id":1,"name_en":"South","name_vi":"Miền Nam"},
-            {"lead_days":2,"locality":"north","store_id":2,"name_en":"North","name_vi":"Miền Bắc"}]"""
+            {"lead_days":2,"locality":"north","store_id":2,"name_en":"North","name_vi":"Miền Bắc"},
+            {"lead_days":1,"locality":"south","store_id":2,"name_en":"South","name_vi":"Miền Nam"},
+            {"lead_days":1,"locality":"unnamed","store_id":1,"name_en":null,"name_vi":null}]"""
         val slower = "/api/delivery-estimate?sku=x&locality=south"
-        answers[slower] = """{"estimate":{"earliest":"2026-12-27","latest":"2026-12-30"},"refusal":null}"""
-        answers["/api/delivery-estimate?sku=x&locality=north"] = """{"refusal":"stock_unavailable","estimate":null}"""
+        val estimate = """{"earliest":"2026-12-27","latest":"2026-12-30"}"""
+        answers[slower] = """{"estimate":$estimate,"fee_vnd":100000}"""
+        answers["/api/delivery-estimate?sku=x&locality=north"] =
+            """{"refusal":"stock_unavailable","estimate":null,"fee_vnd":null,"fee_usd_minor":null}"""
+        answers["/api/delivery-estimate?sku=unknown&locality=south"] = "null"
         val now = Instant.parse("2026-12-22T08:00:00Z")
         val all = nearby(api, "x", now)
         assertEquals(listOf(2, 0), all.stores.map { it.count })
         assertEquals("hcmc" to Instant.parse("2026-12-24T09:00:00Z"), all.soonest!!.let { it.store.code to it.slot })
-        assertEquals("2026-12-27", all.delivery?.earliest)
-        assertEquals("2026-12-30", all.delivery?.latest)
-        answers[slower] = """{"estimate":null,"refusal":"delivery_weight_unserved"}"""
-        assertNull(nearby(api, "x", now).delivery)
-        answers[slower] = "null"
-        assertNull(nearby(api, "x", now).delivery)
+        assertEquals(mapOf("north" to "Miền Bắc", "south" to "Miền Nam"), all.areas)
+        assertEquals(6, server.requestCount)
+        val quote = deliveryOffer(api, "x", "south") as DeliveryOffer.Quote
+        assertEquals("2026-12-27", quote.estimate.earliest)
+        assertEquals("2026-12-30", quote.estimate.latest)
+        assertEquals(100_000L, quote.feeVnd)
+        assertEquals(DeliveryOffer.Refused("stock_unavailable"), deliveryOffer(api, "x", "north"))
+        answers[slower] = """{"estimate":$estimate}"""
+        assertNull(deliveryOffer(api, "x", "south"))
+        assertNull(deliveryOffer(api, "unknown", "south"))
 
         answers -= listOf("/api/zones", "/api/stock?store=hcmc&sku=x")
         val less = nearby(api, "x", now)
-        assertNull(less.delivery)
+        assertTrue(less.areas.isEmpty())
         assertNull(less.stores[0].count)
         assertNull(less.soonest)
     }
 
     private fun BikeViewModel.settled() = runBlocking { withTimeout(5_000) { state.first { it.bike !is Load.Loading } } }
+
+    @Test
+    fun `changing area and size replaces the delivery quote`() {
+        fun variant(size: String) =
+            """{"sku":"x-$size","options":{"size":"$size"},"media":null,"price_vnd":1,"price_usd_minor":null,"purchasable":true,"available":1}"""
+        fun offer(day: Int) =
+            """{"estimate":{"earliest":"2026-12-$day","latest":"2026-12-$day"},"fee_vnd":100000}"""
+        answers["/api/bikes/a?locale=en"] = """{"slug":"a","name":"A","category":"city","category_name":"City","photos":[],"description":"","demo":false,"provenance":{},"specs":{},
+            "usd_rate":null,"variants":[${variant("S")},${variant("M")}]}"""
+        answers["/api/stores"] = "[]"
+        answers["/api/zones"] = """[{"locality":"south","name_en":"South","name_vi":"Miền Nam"},{"locality":"north","name_en":"North","name_vi":"Miền Bắc"}]"""
+        answers["/api/delivery-estimate?sku=x-S&locality=south"] = offer(27)
+        answers["/api/delivery-estimate?sku=x-S&locality=north"] = offer(28)
+        answers["/api/delivery-estimate?sku=x-M&locality=north"] = offer(29)
+
+        val model = BikeViewModel(api, "a").apply { show("en") }
+        assertNull(model.state.await { it.nearby is Load.Ready }.delivery)
+        model.chooseDeliveryArea("unknown")
+        assertNull(model.state.value.deliveryArea)
+        assertEquals(3, server.requestCount)
+
+        fun expectQuote(area: String, sku: String, day: Int) {
+            val state = model.state.await { it.delivery is Load.Ready }
+            assertEquals(area, state.deliveryArea)
+            assertEquals(sku, state.variant?.sku)
+            assertEquals("2026-12-$day", (state.delivery?.data as DeliveryOffer.Quote).estimate.earliest)
+        }
+        model.chooseDeliveryArea("south")
+        expectQuote("south", "x-S", 27)
+        model.chooseDeliveryArea("north")
+        expectQuote("north", "x-S", 28)
+        model.choose("size", "M")
+        expectQuote("north", "x-M", 29)
+    }
 
     @Test
     fun `a colour without the chosen size says which size it took, and the choice survives a reload`() {

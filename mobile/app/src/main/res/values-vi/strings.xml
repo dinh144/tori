@@ -59,8 +59,15 @@
     <string name="pickup_from">sớm nhất %1$s, %2$s</string>
     <string name="pickup_none">chưa có giờ trống cho món này</string>
     <string name="delivery">Giao tận nơi</string>
+    <string name="delivery_choose_area">Chọn khu vực giao hàng</string>
+    <string name="delivery_area">Khu vực giao hàng: %1$s</string>
+    <string name="delivery_loading">Đang xem ngày giao dự kiến…</string>
     <string name="delivery_none">Chưa có ngày giao dự kiến cho sản phẩm này.</string>
-    <string name="delivery_range">Dự kiến giao từ %1$s đến %2$s. Kiểm tra khu vực khi thanh toán.</string>
+    <string name="delivery_range">Dự kiến giao đến %1$s: %2$s đến %3$s.</string>
+    <string name="delivery_unserved">Cửa hàng chưa giao đến khu vực này.</string>
+    <string name="delivery_stock_unavailable">Cửa hàng còn sản phẩm này không giao đến khu vực này.</string>
+    <string name="delivery_weight_unserved">Sản phẩm này vượt mức khối lượng giao hàng đến khu vực này.</string>
+    <string name="delivery_above_limit">Giá sản phẩm cộng phí giao hàng vượt hạn mức thanh toán thẻ %1$s bằng đồng Việt Nam.</string>
     <string name="returns">Đổi ý</string>
     <string name="returns_text">trả hàng trong 7 ngày sau ngày nhận, trừ món xưởng đã lắp theo yêu cầu</string>
     <string name="facts">Bên trong chiếc xe</string>
