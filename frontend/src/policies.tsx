@@ -130,7 +130,7 @@ export const policyCopy = {
           "The delivery trip on the order page is simulated. There is no carrier, and the destination on the map is only the middle of the ward or commune, not your address.",
         ]],
         ["Pickup at our Hanoi and Ho Chi Minh City stores", [
-          "Store pickup is free at the two demo stores: Hanoi and Ho Chi Minh City (their addresses, if published; opening hours of each day are on the Stores page).",
+          "Store pickup is free at the two demo stores: Hanoi and Ho Chi Minh City (their addresses, where published, and each day's opening hours are on the Stores page).",
           "When items are already in stock at your chosen store, you pick a pickup window during checkout (orders including a bicycle require at least 24 hours of preparation before pickup).",
           "When items must transfer from the other store, transfer takes an estimated 3–5 days, and you choose a pickup window after the store confirms arrival.",
           "Orders that use a trade-in credit are store pickup only; bring the old bike when you collect, unless the store already has it.",
