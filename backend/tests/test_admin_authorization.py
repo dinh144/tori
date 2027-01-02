@@ -6,6 +6,7 @@ import test_checkout
 import test_counter
 import test_rewards
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 from test_abuse_limits import at, book, open_days, visitor
 from test_admin import png
 from test_admin_routes import routes
@@ -19,7 +20,9 @@ from test_returns import ask_with_photos, bought, uploaded
 from test_warranty import order_units
 from test_warranty_photos import ask
 
+from tori.db import database_engine
 from tori.main import app
+from tori.models import Store
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
@@ -75,6 +78,48 @@ def test_admin_authorization(
         staff_login(local, store)
         [desk] = staff.get("/api/admin/desk-stores").json()
         assert desk["id"] == other
+        stores_before = admin.get("/api/admin/desk-stores")
+        assert stores_before.status_code == 200
+        original = next(row for row in stores_before.json() if row["id"] == store)
+        updated = admin.put(
+            f"/api/admin/stores/{store}",
+            json={
+                "address": "  1 Main Street  ",
+                "map_url": "https://example.com/store",
+            },
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["address"] == "1 Main Street"
+        assert updated.json()["map_url"] == "https://example.com/store"
+        assert (
+            admin.put(
+                f"/api/admin/stores/{store}",
+                json={"address": "   ", "map_url": None},
+            ).status_code
+            == 422
+        )
+        assert (
+            admin.put(
+                f"/api/admin/stores/{store}",
+                json={
+                    "address": "1 Main Street",
+                    "map_url": "https://example.com/" + "a" * 2000,
+                },
+            ).status_code
+            == 422
+        )
+        assert (
+            admin.put(
+                "/api/admin/stores/2147483648",
+                json={"address": "1 Main Street", "map_url": None},
+            ).status_code
+            == 404
+        )
+        with Session(database_engine()) as db, db.begin():
+            row = db.get(Store, store)
+            assert row is not None
+            row.address = original["address"]
+            row.map_url = original["map_url"]
         suggestions = staff.get("/api/admin/suggestions").json()
         test_counter.close_all()
         shift = test_counter.open_till(admin, store)

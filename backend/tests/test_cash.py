@@ -264,6 +264,15 @@ def test_cash_pickup_exact_amount_store_and_replay(
         assert (
             guest.get(f"/api/orders/{order_id}").json()["cash"]["state"] == "cash_due"
         )
+        with Session(database_engine()) as db, db.begin():
+            payment = db.get(Payment, order_id)
+            assert payment is not None
+            payment.state = "cash_received"
+        assert staff.get(desk).json()["cash_receipt"] is None
+        with Session(database_engine()) as db, db.begin():
+            payment = db.get(Payment, order_id)
+            assert payment is not None
+            payment.state = "cash_due"
         monkeypatch.delenv("TORI_CASH_ENABLED")
         collected = staff.post(path, headers=cash_headers("cash"), json=receipt)
         assert collected.status_code == 200, collected.text
