@@ -475,16 +475,10 @@ def test_admin_authorization(
                 )
                 context = (case, role, response.status_code)
                 if role == "guest":
-                    allowed: tuple[int, ...] = (
-                        (401, 403, 422)
-                        if case == "PUT stores/{store_id}"
-                        else (401, 403)
-                    )
+                    allowed: tuple[int, ...] = (401, 403)
                     assert response.status_code in allowed, context
                 elif role == "customer" or case in admin_only:
-                    expected: tuple[int, ...] = (
-                        (403, 422) if case == "PUT stores/{store_id}" else (403,)
-                    )
+                    expected: tuple[int, ...] = (403,)
                     assert response.status_code in expected, context
                 elif case in store_only:
                     assert response.status_code == 404, context

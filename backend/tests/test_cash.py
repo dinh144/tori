@@ -505,6 +505,11 @@ def test_cash_delivery_policy_and_failed_receipt(
                 assert receipt.json()["shipment_status"] == "delivered"
                 assert purposes(order_id) == ["confirm_order", "notify_delivered"]
                 assert receipt.json()["cash"]["state"] == "cash_received"
+                cash_receipt = staff.get(f"/api/admin/orders/{order_id}").json()[
+                    "cash_receipt"
+                ]
+                assert cash_receipt["amount_minor"] == detail["total_minor"]
+                assert cash_receipt["store_id"] == stores[0]
                 return
             result = staff.post(
                 f"{path}/cash",

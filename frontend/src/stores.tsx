@@ -60,7 +60,7 @@ function StoreCard({ store, locale }: { store: Store; locale: Locale }) {
     {broken && <p role="status">{vi ? "Không mở được bản đồ." : "The map could not open."}</p>}
     <div className="toolbar">
       <Button variant="outline" aria-expanded={map} onClick={() => { setBroken(false); setMap(!map); }}>{map ? (vi ? "Đóng bản đồ" : "Close map") : vi ? "Xem bản đồ" : "View map"}</Button>
-      <Button variant="outline" render={<a href={store.map_url ?? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noreferrer" />}>{vi ? "Chỉ đường tới cửa hàng" : "Directions to the store"}</Button>
+      <Button variant="outline" render={<a href={store.map_url ?? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noreferrer" />}>{store.map_url ? vi ? "Chỉ đường tới cửa hàng" : "Directions to the store" : vi ? "Chỉ đường tới khu vực này" : "Directions to this area"}</Button>
     </div>
     <h3>{vi ? "Giờ mở cửa" : "Opening hours"}</h3>
     <dl className="store-hours">{store.days.map((day) => <div key={day.day}><dt>{dayName(day.day, locale)}</dt><dd>{dayHours(day, locale)}</dd></div>)}</dl>

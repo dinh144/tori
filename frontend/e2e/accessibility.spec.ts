@@ -194,6 +194,7 @@ test("axe finds no WCAG A or AA fault on the staff sign-in and a staff member's 
   await check(page, "/admin");
   await signIn(page, baseURL!, "aftercare-staff@example.test");
   await check(page, "/admin/orders");
+  await check(page, "/admin/stores");
   await expect(page.getByText("aftercare-staff@example.test").first()).toBeVisible();
 });
 

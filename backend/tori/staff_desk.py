@@ -654,25 +654,14 @@ def order_detail(
                 .join(Store, Store.id == OrderHistory.details["store_id"].as_integer())
                 .where(
                     OrderHistory.order_id == order.id,
-                    OrderHistory.operation == "collect",
+                    or_(
+                        OrderHistory.operation == "collect",
+                        OrderHistory.operation.like("deliver:%"),
+                    ),
                     OrderHistory.details.has_key("amount_minor"),
                 )
                 .order_by(OrderHistory.recorded_at.desc(), OrderHistory.id.desc())
             ).first()
-            if receipt_row is None:
-                receipt_row = db.execute(
-                    select(OrderHistory, User.email, Store)
-                    .join(User, User.id == OrderHistory.actor_id)
-                    .join(
-                        Store, Store.id == OrderHistory.details["store_id"].as_integer()
-                    )
-                    .where(
-                        OrderHistory.order_id == order.id,
-                        OrderHistory.operation.like("deliver:%"),
-                        OrderHistory.details.has_key("amount_minor"),
-                    )
-                    .order_by(OrderHistory.recorded_at.desc(), OrderHistory.id.desc())
-                ).first()
             if receipt_row is not None:
                 history, email, store = receipt_row
                 details = history.details or {}

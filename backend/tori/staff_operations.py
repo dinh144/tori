@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
-from pydantic import AnyHttpUrl, BaseModel, Field, StringConstraints
+from pydantic import AnyHttpUrl, BaseModel, Field, StringConstraints, UrlConstraints
 from sqlalchemy import (
     ColumnElement,
     and_,
@@ -74,7 +74,7 @@ class DeskStore(BaseModel):
 
 class StoreDetailsUpdate(BaseModel):
     address: str = Field(min_length=1, max_length=500)
-    map_url: AnyHttpUrl | None = None
+    map_url: Annotated[AnyHttpUrl, UrlConstraints(max_length=2000)] | None = None
 
 
 # Below what the column holds: goods sold before can always come back.
@@ -121,7 +121,10 @@ def update_store(
             "address": store.address,
             "map_url": store.map_url,
         }
-        store.address = data.address.strip()
+        address = data.address.strip()
+        if not address:
+            raise HTTPException(422, detail={"code": "invalid_address"})
+        store.address = address
         store.map_url = str(data.map_url) if data.map_url else None
         audit_change(
             db,
