@@ -108,7 +108,11 @@ def bank_view(db: Session, order: Order, now: datetime) -> BankPaymentView | Non
         return None
     content = transfer_text(order.id)
     account = bank_account()
-    payable = order.state == "pending" and now < order.deadline
+    payable = (
+        order.state == "pending"
+        and payment.review_reason is None
+        and now < order.deadline
+    )
     return BankPaymentView.model_validate(
         {
             "state": payment.state,

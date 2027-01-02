@@ -806,6 +806,92 @@ def test_resume_survives_a_malformed_record(
     assert resumed.json() == {"state": "checking", "client_secret": None}
 
 
+@pytest.mark.parametrize("review", ["before", "cleared", "during", "expired", None])
+def test_resume_only_offers_an_open_session_outside_review(
+    checkout_data: Data,
+    stripe_fake: FakeStripe,
+    monkeypatch: pytest.MonkeyPatch,
+    review: str | None,
+) -> None:
+    client = checkout_data[0]
+    engine, order_id = database_engine(), place(checkout_data)
+    payment_tick(engine, stripe_fake)
+    session = stripe_fake.find(order_id)
+    assert session is not None and session.client_secret
+    if review in ("before", "cleared"):
+        with Session(engine) as db, db.begin():
+            record_check(
+                db,
+                order_id,
+                "settlement_mismatch"
+                if review == "before"
+                else "invalid_provider_record",
+            )
+    if review == "expired":
+        age_payment(order_id)
+
+    def retrieve(session_id: str) -> SessionObservation:
+        assert session_id == session.session_id
+        if review == "during":
+            # A worker can record a mismatch while this open read is in flight.
+            with Session(engine) as db, db.begin():
+                record_check(db, order_id, "settlement_mismatch")
+        if review == "expired":
+            return replace(session, status="expired", client_secret=None)
+        return session
+
+    path = f"/api/orders/{order_id}/session"
+    with monkeypatch.context() as patches:
+        patches.setattr(stripe_fake, "retrieve", retrieve)
+        resumed = client.get(path)
+    assert resumed.status_code == 200
+    assert resumed.json() == (
+        {"state": "open", "client_secret": session.client_secret}
+        if review is None
+        else {"state": "checking", "client_secret": None}
+    )
+    assert order_and_payment(order_id)[1].review_reason == {
+        "before": "settlement_mismatch",
+        "during": "settlement_mismatch",
+        "expired": "payment_unresolved",
+    }.get(review or "")
+    if review == "cleared":
+        assert client.get(path).json() == {
+            "state": "open",
+            "client_secret": session.client_secret,
+        }
+
+
+def test_review_without_a_session_is_reported_as_checking(checkout_data: Data) -> None:
+    client = checkout_data[0]
+    order_id = place(checkout_data)
+    with Session(database_engine()) as db, db.begin():
+        record_check(db, order_id, "invalid_provider_record")
+
+    assert client.get(f"/api/orders/{order_id}/session").json() == {
+        "state": "checking",
+        "client_secret": None,
+    }
+
+
+def test_session_retry_waits_for_review_to_clear(
+    checkout_data: Data, stripe_fake: FakeStripe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine, order_id = database_engine(), place(checkout_data)
+
+    def lost(request: dict[str, Any], key: str) -> SessionObservation:
+        raise TimeoutError
+
+    with monkeypatch.context() as patches:
+        patches.setattr(stripe_fake, "create", lost)
+        assert run_one(engine, stripe_fake)
+    with Session(engine) as db, db.begin():
+        record_check(db, order_id, "invalid_provider_record")
+    due_now(order_id)
+    assert run_one(engine, stripe_fake)
+    assert order_id not in stripe_fake.creates
+
+
 def test_missing_session_is_reviewed_not_recreated_and_can_be_closed_by_hand(
     checkout_data: Data, stripe_fake: FakeStripe, monkeypatch: pytest.MonkeyPatch
 ) -> None:
