@@ -23,7 +23,8 @@ from test_warranty_photos import ask
 
 from tori.db import database_engine
 from tori.main import app
-from tori.models import AdminAuditEvent, Store
+from tori.models import AdminAuditEvent, OrderHistory, Payment, Store
+from tori.rates import database_time
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
@@ -76,7 +77,7 @@ def test_admin_authorization(
         visitor(uuid4().hex) as local,
     ):
         staff_login(staff, other)
-        staff_login(local, store)
+        local_id = staff_login(local, store)
         [desk] = staff.get("/api/admin/desk-stores").json()
         assert desk["id"] == other
         stores_before = admin.get("/api/admin/desk-stores")
@@ -180,6 +181,39 @@ def test_admin_authorization(
         transfer_id = buyer.get(f"/api/orders/{transfer_order}").json()["transfers"][0][
             "id"
         ]
+        original_payment: tuple[str, str, str | None, str | None]
+        with Session(database_engine()) as db, db.begin():
+            payment = db.get(Payment, transfer_order)
+            assert payment is not None
+            original_payment = (
+                payment.method,
+                payment.state,
+                payment.provider_intent_id,
+                payment.provider_session_id,
+            )
+            payment.method = "cash_pickup"
+            payment.state = "cash_received"
+            payment.provider_intent_id = None
+            payment.provider_session_id = None
+            db.add(
+                OrderHistory(
+                    order_id=UUID(transfer_order),
+                    operation="collect",
+                    actor_id=local_id,
+                    recorded_at=database_time(db),
+                    details={"store_id": store, "amount_minor": payment.expected_minor},
+                )
+            )
+        source_detail = staff.get(f"/api/admin/orders/{transfer_order}")
+        assert source_detail.status_code == 200, source_detail.text
+        assert source_detail.json()["cash_receipt"] is None
+        with Session(database_engine()) as db, db.begin():
+            payment = db.get(Payment, transfer_order)
+            assert payment is not None
+            payment.method, payment.state = original_payment[:2]
+            payment.provider_intent_id, payment.provider_session_id = original_payment[
+                2:
+            ]
 
         names = {"name_vi": "City", "name_en": "City"}
         copy = {"name": "City", "description": "Bike"}
