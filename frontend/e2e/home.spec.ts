@@ -194,6 +194,7 @@ test("shows the shop's own numbers and a strip of brand names that can be stoppe
   await numbers.getByText("Thương hiệu", { exact: true }).click();
   // One list in the accessibility tree, each name in it once.
   const strip = numbers.getByRole("list", { name: "Thương hiệu đang bán" });
+  await expect(strip.getByRole("listitem")).toHaveCount(brands.length);
   expect(await strip.getByRole("listitem").evaluateAll((items) => items.map((item) => item.querySelector("img")?.alt ?? item.textContent))).toEqual(brands);
   // Each logo file loads; a brand without one shows its name.
   const logos = strip.locator("img");
