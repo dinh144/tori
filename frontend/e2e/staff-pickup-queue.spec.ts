@@ -116,7 +116,9 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await painted(page);
     await page.screenshot({ path: testInfo.outputPath("cash-unpaid.png"), fullPage: true });
-    await page.getByRole("link", { name: new RegExp(earlier) }).click();
+    const link = page.getByRole("link", { name: vi ? "Mở đơn hàng" : "Open order" });
+    await expect(link).toHaveAttribute("href", `/admin/orders/${earlier}`);
+    await link.click();
     await expect(page.getByRole("heading", { name: vi ? "Nhận tại cửa hàng" : "Pickup", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: vi ? "Xác nhận đã nhận hàng" : "Mark collected" })).toHaveCount(0);
 
@@ -128,7 +130,7 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
 
     items = [];
     await refresh.click();
-    await expect(page.getByText(vi ? "Không có việc nhận hàng đang chờ." : "No pending pickup work.")).toBeVisible();
+    await expect(page.getByText(vi ? "Hôm nay không có việc nhận hàng đang chờ." : "No pickup work pending today.")).toBeVisible();
   });
 }
 

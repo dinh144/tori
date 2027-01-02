@@ -42,7 +42,9 @@
 .desk-palette [cmdk-item], .desk-palette [data-slot="input-group"] { min-height: 44px; }
 .desk-palette input[cmdk-input] { min-height: 42px; border: 0; padding: .4rem; }
 @media (max-width: 1023px) {
-  .desk-search :is(span,kbd) { display: none; }
+  .desk-search kbd { display: none; }
+  /* Still the button's name for screen readers. */
+  .desk-search span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (max-width: 767px) {
   .desk-layout { display: block; }

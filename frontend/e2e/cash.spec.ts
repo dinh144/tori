@@ -18,6 +18,16 @@ async function accessible(page: Page, name: string) {
   await page.screenshot({ path: test.info().outputPath(`${name}.png`), fullPage: true });
 }
 
+/** The language choice is in the menu on a phone. */
+async function inEnglish(page: Page, isMobile: boolean) {
+  const language = page.getByRole("combobox", { name: /^(Ngôn ngữ|Language)$/ });
+  if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
+  await language.selectOption({ label: "English · USD" });
+  if (!isMobile) return;
+  await page.keyboard.press("Escape");
+  await expect(language).toBeHidden();
+}
+
 /** A signed-in colleague in a browser of their own. */
 const desk = async (browser: Browser, page: Page, email: string) => {
   const own = await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: page.viewportSize(), colorScheme: test.info().project.name === "phone" ? "dark" : "light", reducedMotion: "reduce" });
@@ -76,7 +86,7 @@ for (const locale of ["vi", "en"] as const) test(`with cards off a guest is aske
   const vi = locale === "vi";
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: isMobile ? "dark" : "light" });
   await page.goto("/");
-  if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  if (!vi) await inEnglish(page, isMobile);
   await page.route("**/api/checkout/payment-methods", async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), card: false, bank_transfer: false } });
@@ -123,7 +133,7 @@ for (const locale of ["vi", "en"] as const) test(`the card button is back once t
   await byCard.click();
   await expect(byCard).toBeChecked();
   // The test database has no dollar rate, so the order itself is made in dong.
-  if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  if (!vi) await inEnglish(page, isMobile);
   await expect(page.getByRole("button", { name: vi ? "Quay lại" : "Back", exact: true })).toBeVisible();
   await expect(page.getByText(vi ? "Cửa hàng hiện chưa nhận thẻ." : "The shop does not take cards at the moment.")).toHaveCount(0);
 });
@@ -178,7 +188,7 @@ for (const locale of ["vi", "en"] as const) test(`a third unit of one item is re
   await review(page);
   await page.getByRole("radio", { name: /Trả tiền mặt tại quầy/ }).click();
   await expect(page.getByRole("radio", { name: /Trả tiền mặt tại quầy/ })).toBeChecked();
-  if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  if (!vi) await inEnglish(page, isMobile);
   refused = true;
   await page.getByRole("button", { name: vi ? "Đặt hàng, trả tiền khi nhận" : "Place order, pay on receipt" }).click();
   const sentence = vi ? "Khi trả tiền mặt, bạn được mua tối đa 2 cái cho mỗi cỡ hoặc màu của một sản phẩm, tính cả các đơn chưa trả đủ tiền. Muốn mua nhiều hơn, hãy trả bằng thẻ." : "With cash you can buy at most 2 of one size or colour of a product, counting your orders that are not fully paid. To buy more, pay online by card.";
@@ -196,10 +206,13 @@ for (const locale of ["vi", "en"] as const) test(`a cash order asks for one phon
   await review(page);
   await page.getByRole("radio", { name: /Trả tiền mặt tại quầy/ }).click();
   await expect(page.getByRole("radio", { name: /Trả tiền mặt tại quầy/ })).toBeChecked();
-  if (!vi) await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption({ label: "English · USD" });
+  if (!vi) await inEnglish(page, isMobile);
   const phone = page.getByRole("textbox", { name: vi ? "Điện thoại" : "Phone" });
   const place = page.getByRole("button", { name: vi ? "Đặt hàng, trả tiền khi nhận" : "Place order, pay on receipt" });
   await place.click();
+  const summary = page.getByRole("alert").filter({ has: page.locator('a[href="#checkout-phone"]') });
+  await expect(summary).toBeFocused();
+  await summary.getByRole("link").press("Enter");
   await expect(phone).toBeFocused();
   await expect(phone).toHaveAccessibleDescription(vi ? "Hãy nhập đúng một số điện thoại, ví dụ 0901234567. Số nước ngoài bắt đầu bằng dấu +." : "Enter exactly one phone number, for example 0901234567. Start a number from abroad with +.");
   await accessible(page, `checkout-phone-field-${locale}`);
@@ -282,7 +295,7 @@ test("the desk takes the cash of a pickup once, and only at its own store", asyn
   await expect(done).toBeFocused();
   expect(new Set(sent).size).toBe(1);
   await expect(panel.getByRole("button")).toHaveCount(0);
-  await expect(staff.getByText("Đã nhận hàng", { exact: true })).toBeVisible();
+  await expect(staff.locator("section", { has: staff.getByRole("heading", { name: "Nhận tại cửa hàng" }) }).getByText("Đã nhận hàng", { exact: true })).toBeVisible();
   await accessible(staff, "desk-cash-received");
   await page.reload();
   await expect(page.getByText(/Chưa thanh toán/)).toHaveCount(0);
