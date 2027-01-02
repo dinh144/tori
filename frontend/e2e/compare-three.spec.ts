@@ -53,6 +53,7 @@ test("3D is opt-in and both bikes use the selected keyboard angle", async ({ pag
   await expect(quarter).toBeVisible({ timeout: 50_000 });
   const scenes = section.locator("[data-triangles]");
   await expect(scenes).toHaveCount(2);
+  for (const scene of await scenes.all()) await expect(scene.locator("canvas")).toBeVisible();
   await expect(section.locator('[data-orbit="0deg 90deg auto"]')).toHaveCount(2);
   for (const scene of await scenes.all()) {
     const triangles = Number(await scene.getAttribute("data-triangles"));
@@ -68,6 +69,7 @@ test("3D is opt-in and both bikes use the selected keyboard angle", async ({ pag
   await right.focus();
   await page.keyboard.press("ArrowLeft");
   await expect(section.locator('[data-orbit="60deg 75deg auto"]')).toHaveCount(2);
+  await right.scrollIntoViewIfNeeded();
   const bounds = (await right.boundingBox())!;
   const mouseX = bounds.x + bounds.width / 2;
   const mouseY = bounds.y + bounds.height / 2;
@@ -140,8 +142,8 @@ test("both panes drive a shared opening, live drag and inertial release", async 
     const pane = panes.nth(index);
     await pane.scrollIntoViewIfNeeded();
     const bounds = (await pane.boundingBox())!;
-    const mouseX = bounds.x + bounds.width / 2;
-    const mouseY = bounds.y + bounds.height / 2;
+    const mouseX = Math.round(bounds.x + bounds.width / 2);
+    const mouseY = Math.round(bounds.y + bounds.height / 2);
     await page.mouse.move(mouseX, mouseY);
     const before = await scenes.first().getAttribute("data-orbit");
     await pane.evaluate((node) => {

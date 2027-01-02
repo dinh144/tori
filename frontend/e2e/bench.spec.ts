@@ -748,6 +748,12 @@ test("previews both shop lights without purchasing either", async ({ page }) => 
 });
 
 test("keeps the flight clear of the headline and loads only the verified Escape handlebar previews", async ({ page, isMobile }) => {
+  await page.route("**/api/bench/giant-escape-disc-2?*", async (route) => {
+    const response = await route.fetch();
+    const items = await response.json();
+    await route.fulfill({ response, json: items.map((item: { slug: string }) =>
+      item.slug === "topeak-cagemount" ? { ...item, sku: null, price_vnd: null } : item) });
+  });
   await page.goto("/bench?bike=giant-escape-disc-2");
   const canvas = page.locator(".bench-canvas");
   const controls = page.locator(".bench-controls");

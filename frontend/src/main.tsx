@@ -17,7 +17,7 @@ import { embedded } from "./embedded";
 import "./assistant.css";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
-import { SiteFooter } from "./site-footer";
+import { CourseworkNotice, SiteFooter } from "./site-footer";
 import { extraPart, lazyPage, PageBoundary, PartBoundary, ReloadButton } from "./lazy-page";
 import { PhoneMenu, SearchBar, ShopMenu, gearEntries } from "./shop-menu";
 import { CartPage, CartProvider, CartTray } from "./cart";
@@ -289,7 +289,10 @@ function App() {
           <PhoneMenu locale={locale} sound={sound} preferences={preferences} notices={menuItem} />
         </div>
       </header>}</NoticeBell>;
-  if (admin) return <Look locale={locale} dark={dark}><PageBoundary locale={locale} path={pathname}><Admin locale={locale} setLocale={setLocale} dark={dark} setDark={setDark} shopHeader={shopHeader} /></PageBoundary></Look>;
+  if (admin) return <Look locale={locale} dark={dark}>
+    <PageBoundary locale={locale} path={pathname}><Admin locale={locale} setLocale={setLocale} dark={dark} setDark={setDark} shopHeader={shopHeader} /></PageBoundary>
+    <CourseworkNotice locale={locale} />
+  </Look>;
 
   return (
     <Look locale={locale} dark={dark}>
@@ -337,7 +340,7 @@ function App() {
           <Route path="*" element={<NotFound locale={locale} />} />
         </Routes></PageBoundary>
       </main>
-      {!embeddedPage && <SiteFooter locale={locale} />}
+      {embeddedPage ? <CourseworkNotice locale={locale} /> : <SiteFooter locale={locale} />}
     </Look>
   );
 }

@@ -82,8 +82,8 @@ export function Comparison({ locale, currency }: Display) {
   const chooseSecond = vi ? "Chọn xe thứ hai" : "Choose a second bike";
   const chooseThird = vi ? "Thêm xe thứ ba" : "Add a third bike";
   const loading = vi ? "Đang tải thông số…" : "Loading specifications…";
-  const photo = (bike: { slug: string; name: string }, path?: string | null, upload = false) => <span className="compare-photo">
-    <ProductPhoto slug={bike.slug} path={path} name="" locale={locale} upload={upload} sizes="(max-width: 760px) 36vw, 25vw" />
+  const photo = (bike: { slug: string; name: string }, path?: string | null, upload = false, alt = "") => <span className="compare-photo">
+    <ProductPhoto slug={bike.slug} path={path} name={alt} locale={locale} upload={upload} sizes="(max-width: 760px) 36vw, 25vw" />
   </span>;
   const selector = (index: number, label: string, selected?: string) => <label className="compare-choice" data-new={!selected || undefined}>
     {label}
@@ -95,7 +95,7 @@ export function Comparison({ locale, currency }: Display) {
   </label>;
   const column = ({ slug, bike, failed }: typeof columns[number], index: number, single = false) => <>
     {bike ? <>
-      {photo(bike, bike.photos?.[0]?.url ?? bike.provenance.photos?.[0]?.url, true)}
+      {photo(bike, bike.photos?.[0]?.url ?? bike.provenance.photos?.[0]?.url, true, bike.pre_owned ? bike.photos?.[0]?.alt || bike.name : "")}
       <Link to={`/bikes/${encodeURIComponent(slug)}`}>{bike.name}</Link>
       {single && <p className="price">{price(bike)}</p>}
     </> : failed ? <>

@@ -62,6 +62,7 @@ main:has(.ride-bench) { max-width: none; padding-inline: 0; }
 .bench-mounts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .375rem; }
 .bench-point { display: flex; min-width: 0; }
 .bench-point button {
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -139,7 +140,7 @@ main:has(.ride-bench) { max-width: none; padding-inline: 0; }
 .bench-facts { display: grid; gap: .5rem 1rem; margin: 0; padding-top: .5rem; border-top: 1px solid var(--line); }
 .bench-facts dd { margin: 0; font-weight: 600; }
 
-@media (width < 64rem) {
+@media (width < 44rem) {
   .bench-mounts {
     display: flex;
     min-width: 0;

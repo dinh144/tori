@@ -312,6 +312,8 @@ test("arrow keys and a drag turn the bike, and the side in view is told", async 
   await expect(page.locator(".model.loaded")).toBeVisible({ timeout: 30_000 });
   const stage = page.getByRole("application", { name: /mô hình 3D/ });
   const told = page.locator(".model [aria-live]");
+  const visibleStage = page.locator(".product-stage");
+  await visibleStage.scrollIntoViewIfNeeded();
   const box = (await stage.boundingBox())!;
   // The camera carries the button of the front tyre along.
   const tyre = async () => {
@@ -328,7 +330,9 @@ test("arrow keys and a drag turn the bike, and the side in view is told", async 
   await expect.poll(tyre).toBeLessThan(.4);
   await expect(told).toHaveText("Nhìn từ bên trái");
   // The height of the stage is a whole turn: half of it brings the first side back.
-  const [x, y] = [box.x + box.width / 2 - box.height / 4, box.y + box.height / 2];
+  await visibleStage.scrollIntoViewIfNeeded();
+  const visible = (await visibleStage.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2 - box.height / 4, visible.y + visible.height / 2];
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + box.height / 2, y, { steps: 4 });
@@ -392,7 +396,10 @@ test("a browser with AR gets its button, and keeps the 3D model when AR does not
   expect(scripts.some((script) => /\/ar-/.test(script))).toBe(true);
   // The AR library brings a headset emulator with whole rooms.
   expect(scripts.filter((script) => /emulate|iwer|_room|office_/.test(script))).toEqual([]);
-  await expectDrawn(page.locator(".model.loaded"));
+  const model = page.locator(".model.loaded");
+  const stage = page.locator(".product-stage");
+  await stage.scrollIntoViewIfNeeded();
+  await expectDrawn(model);
   // Three.js gives the canvas the size of the AR picture; the page gets its own size back.
   const size = () => page.locator(".model-canvas canvas").evaluate((canvas: HTMLCanvasElement) => [canvas.width, canvas.height]);
   const before = await size();
@@ -402,7 +409,8 @@ test("a browser with AR gets its button, and keeps the 3D model when AR does not
   await expect(refused).toBeVisible();
   expect(await page.evaluate(() => inAr)).toEqual([1080, 2200]);
   expect(await size()).toEqual(before);
-  await expectDrawn(page.locator(".model.loaded"));
+  await stage.scrollIntoViewIfNeeded();
+  await expectDrawn(model);
   // The camera does not stay on when the visitor went back to the photo before the browser said yes.
   await open.click();
   await expect(open).toBeDisabled();
@@ -423,13 +431,17 @@ for (const [locale, back, ar] of [["vi", "Quay lại ảnh xe", "Xem bằng AR (
     const box = async (name: string) => (await page.getByRole("button", { name, exact: true }).boundingBox())!;
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      await expect.poll(async () => (await page.locator(".product-stage").boundingBox())!.width).toBe(width);
       const [stage, toPhoto, toAr, turn] = [(await page.locator(".product-stage").boundingBox())!, await box(back), await box(ar), await box(locale === "vi" ? "Xoay 45°" : "Rotate 45°")];
-      expect(toPhoto.y + toPhoto.height, `${back} ends above the bike at ${width}`).toBeLessThanOrEqual(stage.y);
-      expect(toAr.x + toAr.width, `the AR label ends on the screen at ${width}`).toBeLessThanOrEqual(width);
-      expect(turn.x + turn.width, `the turn button ends before ${back} at ${width}`).toBeLessThan(toPhoto.x);
-      expect(toAr.y + toAr.height, `the AR button ends above the others at ${width}`).toBeLessThanOrEqual(Math.min(toPhoto.y, turn.y));
-      for (const { height } of [toPhoto, toAr, turn]) expect(height).toBeGreaterThanOrEqual(44);
+      expect(stage.x).toBeGreaterThanOrEqual(0);
+      expect(stage.x + stage.width).toBeLessThanOrEqual(width);
+      expect(toPhoto.x + toPhoto.width).toBeLessThanOrEqual(turn.x);
+      expect(toAr.y).toBeGreaterThanOrEqual(Math.max(toPhoto.y + toPhoto.height, turn.y + turn.height));
+      for (const { x, y, width: buttonWidth, height } of [toPhoto, toAr, turn]) {
+        expect(y).toBeGreaterThanOrEqual(stage.y + stage.height);
+        expect(x).toBeGreaterThanOrEqual(0);
+        expect(x + buttonWidth).toBeLessThanOrEqual(width);
+        expect(height).toBeGreaterThanOrEqual(44);
+      }
     }
   });
 }

@@ -158,7 +158,7 @@ test("says on every page that this is coursework in test mode", async ({ page })
     await page.evaluate((value) => localStorage.setItem("tori-locale", value), locale);
     for (const path of ["/", "/bikes", "/cart", "/account/login", "/admin", "/no-such-page"]) {
       await page.goto(path);
-      await expect(page.getByRole("contentinfo").getByText(notice[locale], { exact: true })).toBeVisible();
+      await expect(page.getByText(notice[locale], { exact: true }), path).toBeVisible();
     }
   }
 });

@@ -17,9 +17,9 @@ export function Turntable({ slug, name, price, bike, still, locale, ref }: {
   slug: string; name: string; price?: string; bike?: BikeDetail | null; still: boolean; locale: Locale; ref: Ref<TurntableHandle>;
 }) {
   const vi = locale === "vi";
-  const section = useRef<HTMLElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const viewer = useRef<ModelSceneHandle>(null);
-  const near = useNear(section);
+  const near = useNear(stage, "0px");
   const wanted = near && !still && !savesData();
   const [scene, setScene] = useState<typeof import("./model-scene")>();
   const [loaded, setLoaded] = useState(false);
@@ -54,10 +54,10 @@ export function Turntable({ slug, name, price, bike, still, locale, ref }: {
     },
   }), []);
 
-  return <section className="turntable on-wheel" ref={section} data-still={still || undefined} aria-labelledby="turntable-heading">
+  return <section className="turntable on-wheel" data-still={still || undefined} aria-labelledby="turntable-heading">
     <div className="turntable-stage">
       <h2 id="turntable-heading">{vi ? "Đi một vòng quanh xe." : "Walk around the bike."}</h2>
-      <div className="turntable-bike" data-live={(loaded && !failed) || undefined}>
+      <div className="turntable-bike" ref={stage} data-live={(loaded && !failed) || undefined}>
         <ProductPhoto slug={slug} name={name} locale={locale} loading="lazy" sizes="(max-width: 760px) 96vw, 62vw" />
         {scene && !failed && <scene.ModelScene ref={viewer} src={modelPath(slug)} orbit={orbit()} fov={bikeFieldOfView} decay={120} className="turntable-model"
           onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}

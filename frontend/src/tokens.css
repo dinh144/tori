@@ -316,6 +316,7 @@
 }
 .site-footer p { max-width: 70ch; margin: 0; color: var(--on-wheel-soft); font-size: var(--small); }
 .site-footer p strong { color: var(--on-wheel); }
+.coursework-notice:not(.site-footer *) { padding: var(--space-12) var(--edge); margin: 0; color: var(--text); font-size: var(--small); }
 .install-app { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
 .install-app button { min-width: 2.75rem; min-height: 2.75rem; padding: .25rem 1rem; border: 1px solid var(--on-wheel-soft); border-radius: 99rem; background: none; color: inherit; font: inherit; font-size: var(--small); cursor: pointer; }
 .admin-shell .site-footer { grid-column: 1 / -1; padding: 1.1rem 1rem; }
