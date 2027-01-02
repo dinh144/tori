@@ -9,6 +9,7 @@ import { Label } from "./components/ui/label";
 import { request, RequestError } from "./staff-request";
 import { LoadStatus } from "./staff-desk-controls";
 import { useTheme } from "./use-theme";
+import { TwoStepPrompt, type SignInResult } from "./two-step";
 import "./staff-desk.css";
 import "./tokens.css";
 import "virtual:theme.css";
@@ -21,6 +22,7 @@ const sessionKey = (profile: Profile) => JSON.stringify([profile.email, profile.
 function DeskApp() {
   const [locale, setLocale] = useState<"vi" | "en">("vi");
   const [profile, setProfile] = useState<Profile | null>();
+  const [twoStep, setTwoStep] = useState(false);
   const [problem, setProblem] = useState<"connection" | "login" | "request">();
   const [busy, setBusy] = useState(false);
   const operation = useRef(false);
@@ -103,7 +105,9 @@ function DeskApp() {
       form.reset();
       setProblem(undefined);
       try {
-        setProfile(await request<Profile>("/auth/login", { method: "POST", body }));
+        const result = await request<SignInResult>("/auth/login", { method: "POST", body });
+        if ("two_step_required" in result) setTwoStep(true);
+        else setProfile(result);
         setProblem(undefined);
       } catch (failure) {
         setProblem(failure instanceof RequestError && failure.status < 500 ? "login" : "connection");
@@ -138,12 +142,17 @@ function DeskApp() {
       </section> : problem && <p className="counter-screen" role="alert">{problem === "login" ? (vi ? "Không thể đăng nhập." : "Could not sign in.") : (vi ? "Không thể hoàn tất yêu cầu." : "Could not complete the request.")}</p>}
       {profile === undefined ? <LoadStatus locale={locale} error={false} /> : profile === null ?
         problem !== "connection" && <section className="admin-panel counter-desktop-signin">
+          {twoStep ? <TwoStepPrompt locale={locale} onBack={() => setTwoStep(false)} onVerified={(user) => {
+            setTwoStep(false);
+            setProfile(user);
+          }} /> : <>
           <h1>{vi ? "Đăng nhập quầy bán hàng" : "Sign in to the counter"}</h1>
           <form className="staff-panels" method="post" onSubmit={signIn}>
             <Label>Email<Input name="email" type="email" autoComplete="username" maxLength={254} required /></Label>
             <Label>{vi ? "Mật khẩu" : "Password"}<Input name="password" type="password" autoComplete="off" maxLength={256} required /></Label>
             <Button type="submit" disabled={busy}>{vi ? "Đăng nhập" : "Sign in"}</Button>
           </form>
+          </>}
         </section> : allowed ? <MemoryRouter key={sessionKey(profile)} initialEntries={["/admin/counter"]}>
           <Routes>
             <Route path="/admin/counter" element={<CounterSales locale={locale} email={profile.email} admin={profile.role === "admin"} desktop />} />

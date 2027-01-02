@@ -41,12 +41,14 @@ from tori.models import (
     StaffInvite,
     StockMovement,
     Store,
+    TwoStepFactor,
     User,
     Variant,
 )
 from tori.models import Session as LoginSession
 from tori.order_access import account_deleted
 from tori.revenue import is_demo_sale
+from tori.two_step import end_challenges
 
 router = APIRouter(prefix="/admin")
 Reason = Annotated[
@@ -335,15 +337,17 @@ class DeskUser(BaseModel):
     role: str
     store_id: int | None
     active: bool
+    two_step_enabled: bool = False
 
 
-def user_view(user: User) -> DeskUser:
+def user_view(user: User, two_step_enabled: bool = False) -> DeskUser:
     return DeskUser(
         id=user.id,
         email=user.email,
         role=user.role,
         store_id=user.store_id,
         active=user.active,
+        two_step_enabled=two_step_enabled,
     )
 
 
@@ -358,7 +362,13 @@ def users(
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         staff_user(request, db, admin_only=True)
-        query = select(User).order_by(User.email, User.id).offset(offset).limit(25)
+        query = (
+            select(User, TwoStepFactor.last_accepted_step.is_not(None))
+            .outerjoin(TwoStepFactor, TwoStepFactor.user_id == User.id)
+            .order_by(User.email, User.id)
+            .offset(offset)
+            .limit(25)
+        )
         if term := q.strip():
             # An account has no name of its own; its orders hold the customer's.
             name = folded(Order.snapshot["contact"]["name"].astext)
@@ -370,7 +380,7 @@ def users(
                     User.id.in_(select(OrderClaim.user_id).join(Order).where(named)),
                 )
             )
-        return [user_view(row) for row in db.scalars(query)]
+        return [user_view(row, enabled) for row, enabled in db.execute(query)]
 
 
 def access_turn(db: Session) -> None:
@@ -488,6 +498,10 @@ def change_role(
             ),
             reason_ref=f"role:{change.id}",
         )
+        if row.role == "customer":
+            db.execute(delete(TwoStepFactor).where(TwoStepFactor.user_id == row.id))
+        else:
+            end_challenges(db, row.id)
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
         end_invites_of(db, row)
         return user_view(row)
@@ -496,6 +510,31 @@ def change_role(
 class LockEdit(BaseModel):
     locked: bool
     reason: Reason
+
+
+@router.post("/users/{user_id}/two-step/reset", status_code=204, dependencies=mutation)
+def reset_staff_two_step(user_id: UUID, request: Request, db: Database) -> Response:
+    with db.begin():
+        access_turn(db)
+        actor = staff_user(request, db, admin_only=True)
+        require_may_grant(request, db, actor)
+        user = db.get(User, user_id, with_for_update=True)
+        if user is None or user.role != "staff":
+            raise HTTPException(404, {"code": "staff_not_found"})
+        factor = db.get(TwoStepFactor, user.id)
+        if factor is None or factor.last_accepted_step is None:
+            raise conflict("two_step_not_enabled")
+        end_challenges(db, user.id)
+        db.delete(factor)
+        db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+        audit_change(
+            db,
+            actor.id,
+            "staff.two_step_reset",
+            subject_id=user.id,
+            store_id=user.store_id,
+        )
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.put("/users/{user_id}/lock", dependencies=mutation)
@@ -541,6 +580,7 @@ def lock_user(
             changes={"active": [data.locked, row.active]},
             reason_ref=f"role:{change.id}",
         )
+        end_challenges(db, row.id)
         db.execute(delete(LoginSession).where(LoginSession.user_id == row.id))
         if data.locked:
             end_invites_of(db, row)

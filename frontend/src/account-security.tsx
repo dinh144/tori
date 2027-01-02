@@ -8,6 +8,7 @@ import { clearRecentlyViewed } from "./recently-viewed";
 import type { Wallet } from "./rewards";
 import { request, RequestError, requestError, useAdminData } from "./staff-request";
 import type { TradeIn } from "./trade-in-note";
+import { TwoStepSettings } from "./two-step";
 
 /** One action at a time, its result in words, and the sign-in page once the session has ended. */
 function useAction(locale: Locale) {
@@ -193,12 +194,15 @@ function DeletionSection({ locale }: { locale: Locale }) {
 
 export function AccountSecurity({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
+  const navigate = useNavigate();
   const { data: profile } = useAdminData<{ role: string }>("/me");
   const [passwordChanges, setPasswordChanges] = useState(0);
   return <div className="account-panel">
     <h1>{vi ? "Bảo mật và dữ liệu" : "Security and data"}</h1>
     <Link to="/account">{vi ? "Về tài khoản" : "Back to your account"}</Link>
     <PasswordSection locale={locale} onChanged={() => setPasswordChanges((count) => count + 1)} />
+    <TwoStepSettings locale={locale} eligible={profile?.role === "staff" || profile?.role === "admin"} onChanged={() => setPasswordChanges((count) => count + 1)}
+      onSignIn={() => navigate("/account/login", { replace: true, state: { next: "/account/security", reason: "two_step_setup" } })} />
     <SessionSection key={passwordChanges} locale={locale} />
     {profile?.role === "customer" && <><DataSection locale={locale} /><DeletionSection locale={locale} /></>}
   </div>;

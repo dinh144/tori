@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 from anyio import CapacityLimiter
 from anyio.lowlevel import RunVar
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from pydantic import BaseModel, Field, ValidationError
@@ -42,9 +42,11 @@ from tori.models import (
     MailProof,
     OrderAccessGrant,
     SocialSignupProof,
+    TwoStepChallenge,
     User,
 )
 from tori.models import Session as LoginSession
+from tori.two_step import TwoStepCode, accept_code, enabled_factor, two_step_cipher
 
 router = APIRouter()
 password_turns = Semaphore(2)
@@ -80,6 +82,9 @@ class TwoAtOnce(Argon2Hasher):
 passwords = PasswordHash((TwoAtOnce(),))
 dummy_hash = passwords.hash(secrets.token_urlsafe())
 session_cookie = "__Host-tori"
+two_step_cookie = "__Host-tori-two-step"
+two_step_browser_cookie = "__Host-tori-two-step-browser"
+two_step_lifetime = timedelta(minutes=5)
 social_signup_cookie = "__Host-tori-social-signup"
 session_lifetime = timedelta(days=7)
 # Often enough to recognise a session by, rare enough to cost nothing.
@@ -147,6 +152,16 @@ class Credentials(BaseModel):
 class Profile(BaseModel):
     email: str
     role: str
+
+
+class SignInResult(BaseModel):
+    email: str | None = None
+    role: str | None = None
+    two_step_required: Literal[True] | None = None
+
+
+def two_step_response() -> JSONResponse:
+    return JSONResponse({"two_step_required": True}, status_code=202)
 
 
 def require_origin(request: Request) -> None:
@@ -251,6 +266,91 @@ def rate_limit(
 
 def token_hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
+
+
+def two_step_limit(
+    db: Session,
+    request: Request,
+    user_id: UUID | None,
+    action: Literal["code", "setup", "disable-password"],
+    *,
+    address: bool = True,
+) -> None:
+    now = datetime.now(UTC)
+    window = now.replace(minute=now.minute // 30 * 30, second=0, microsecond=0)
+    minute = now.replace(second=0, microsecond=0)
+    retry = 0
+    if (
+        user_id is not None
+        and count_attempt(db, f"two-step:{action}:{user_id}", window) > 6
+    ):
+        retry = 1800 - int((now - window).total_seconds())
+    elif (
+        address
+        and count_attempt(
+            db, f"two-step:{action}:address:{client_address(request)}", minute
+        )
+        > 30
+    ):
+        retry = 60 - now.second
+    if retry:
+        db.commit()
+        raise HTTPException(
+            429, {"code": "two_step_limited"}, {"Retry-After": str(retry)}
+        )
+
+
+def two_step_challenge_hash(request: Request) -> bytes | None:
+    token = request.cookies.get(two_step_cookie)
+    browser = request.cookies.get(two_step_browser_cookie)
+    if token and browser:
+        return token_hash(f"{token}:{browser}")
+    return None
+
+
+def begin_two_step(
+    db: Session, req: Request, res: Response, user: User, *, proved: bool = False
+) -> bool:
+    if enabled_factor(db, user) is None:
+        return False
+    old = two_step_challenge_hash(req)
+    expired = (
+        select(TwoStepChallenge.token_hash)
+        .where(TwoStepChallenge.expires_at <= func.clock_timestamp())
+        .order_by(TwoStepChallenge.expires_at)
+        .limit(100)
+        .with_for_update(skip_locked=True)
+    )
+    db.execute(delete(TwoStepChallenge).where(TwoStepChallenge.token_hash.in_(expired)))
+    if old is not None:
+        db.execute(
+            delete(TwoStepChallenge).where(
+                TwoStepChallenge.token_hash == old,
+                TwoStepChallenge.user_id == user.id,
+            )
+        )
+    token = secrets.token_urlsafe(32)
+    browser = secrets.token_urlsafe(32)
+    db.add(
+        TwoStepChallenge(
+            token_hash=token_hash(f"{token}:{browser}"),
+            user_id=user.id,
+            expires_at=datetime.now(UTC) + two_step_lifetime,
+            password_proved=proved,
+        )
+    )
+    db.commit()
+    res.headers["Cache-Control"] = "no-store"
+    for name, value in ((two_step_cookie, token), (two_step_browser_cookie, browser)):
+        res.set_cookie(
+            name,
+            value,
+            max_age=int(two_step_lifetime.total_seconds()),
+            secure=True,
+            httponly=True,
+            samesite="lax",
+        )
+    return True
 
 
 def end_guest_conversation(db: Session, request: Request) -> UUID | None:
@@ -388,6 +488,9 @@ def issue_session(
     profile = Profile(email=user.email, role=user.role)
     db.commit()
     res.headers["Cache-Control"] = "no-store"
+    for name in (two_step_cookie, two_step_browser_cookie):
+        if name in req.cookies:
+            res.delete_cookie(name, secure=True, httponly=True, samesite="lax")
     res.set_cookie(
         session_cookie,
         token,
@@ -405,13 +508,19 @@ async def login_request(data: Credentials, req: Request) -> AsyncIterator[Creden
 
 
 # `data` comes before `db` here and in the other password routes: its wait takes no turn.
-@router.post("/auth/login", dependencies=[Depends(require_origin)])
+@router.post(
+    "/auth/login",
+    response_model=SignInResult,
+    response_model_exclude_none=True,
+    dependencies=[Depends(require_origin)],
+    responses={202: {"model": SignInResult}},
+)
 def login(
     data: Annotated[Credentials, Depends(login_request, scope="function")],
     req: Request,
     res: Response,
     db: Database,
-) -> Profile:
+) -> Profile | Response:
     email = normalize_email(data.email)
     # Counted for every address, known or not, so the cap reveals no account.
     failures, window = failure_key(email), half_hour()
@@ -441,7 +550,46 @@ def login(
         raise HTTPException(401, "Invalid credentials")
     if updated:
         user.password_hash = updated
+    challenge = two_step_response()
+    if begin_two_step(db, req, challenge, user, proved=True):
+        return challenge
     return issue_session(db, req, res, user, proved=True)
+
+
+@router.post("/auth/two-step", dependencies=[Depends(require_origin)])
+def complete_two_step(
+    data: TwoStepCode, req: Request, res: Response, db: Database
+) -> Profile:
+    two_step_limit(db, req, None, "code")
+    db.commit()
+    digest = two_step_challenge_hash(req)
+    if digest is None:
+        raise HTTPException(401, {"code": "two_step_expired"})
+    user_id = db.scalar(
+        select(TwoStepChallenge.user_id).where(
+            TwoStepChallenge.token_hash == digest,
+            TwoStepChallenge.expires_at > func.clock_timestamp(),
+        )
+    )
+    user = db.get(User, user_id, with_for_update=True) if user_id is not None else None
+    factor = enabled_factor(db, user) if user is not None and user.active else None
+    challenge = db.scalar(
+        select(TwoStepChallenge)
+        .where(
+            TwoStepChallenge.token_hash == digest,
+            TwoStepChallenge.expires_at > func.clock_timestamp(),
+        )
+        .with_for_update()
+    )
+    if user is None or factor is None or challenge is None:
+        raise HTTPException(401, {"code": "two_step_expired"})
+    two_step_limit(db, req, user.id, "code", address=False)
+    if not accept_code(two_step_cipher(), factor, data.code.get_secret_value()):
+        db.commit()
+        raise HTTPException(400, {"code": "two_step_invalid"})
+    proved = challenge.password_proved
+    db.delete(challenge)
+    return issue_session(db, req, res, user, proved=proved)
 
 
 def current_user(request: Request, response: Response, db: Database) -> User:
@@ -476,6 +624,18 @@ def me(user: Annotated[User, Depends(current_user)]) -> Profile:
 
 @router.post("/logout", status_code=204, dependencies=[Depends(require_origin)])
 def logout(request: Request, db: Database) -> Response:
+    digest = two_step_challenge_hash(request)
+    if digest is not None:
+        user_id = db.scalar(
+            select(TwoStepChallenge.user_id).where(
+                TwoStepChallenge.token_hash == digest
+            )
+        )
+        if user_id is not None:
+            db.get(User, user_id, with_for_update=True)
+        db.execute(
+            delete(TwoStepChallenge).where(TwoStepChallenge.token_hash == digest)
+        )
     # The session goes before the guest, as in a cart request; else the two can deadlock.
     token = request.cookies.get(session_cookie)
     if token:
@@ -486,7 +646,13 @@ def logout(request: Request, db: Database) -> Response:
     end_guest_access(db, request)
     db.commit()
     response = Response(status_code=204)
-    for cookie in (session_cookie, "__Host-tori-guest", "__Host-tori-order"):
+    for cookie in (
+        session_cookie,
+        two_step_cookie,
+        two_step_browser_cookie,
+        "__Host-tori-guest",
+        "__Host-tori-order",
+    ):
         response.delete_cookie(cookie, secure=True, httponly=True, samesite="lax")
     return response
 
@@ -688,5 +854,12 @@ def oauth_callback(
         headers=oauth_headers,
     )
     response.delete_cookie(cookie_name, secure=True, httponly=True, samesite="lax")
-    issue_session(db, request, response, user)
+    if begin_two_step(db, request, response, user):
+        response.headers["Location"] = (
+            "/account/two-step?next=checkout"
+            if next == "checkout"
+            else "/account/two-step"
+        )
+    else:
+        issue_session(db, request, response, user)
     return response

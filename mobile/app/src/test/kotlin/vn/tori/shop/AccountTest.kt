@@ -96,6 +96,26 @@ class AccountTest {
     }
 
     @Test
+    fun `staff stay signed out until the second step succeeds`() {
+        serve(role = "staff")
+        val profile = """{"email":"an@example.test","role":"staff"}"""
+        shop.answers["POST /api/auth/login"] = { shop.reply("""{"two_step_required":true}""", 202) }
+        shop.answers["POST /api/auth/two-step"] = {
+            shop.reply("""{"detail":{"code":"two_step_invalid"}}""", 400)
+        }
+        model.signIn("an@example.test", "a long password")
+        assertNull(settled { it.twoStep }.profile.data)
+        assertEquals(0, changes)
+        model.verifyTwoStep("123456")
+        assertNull(settled { it.invalidCode }.profile.data)
+        assertEquals(0, changes)
+        shop.answers["POST /api/auth/two-step"] = { cookie("secret", 600, profile, 200) }
+        model.verifyTwoStep("654321")
+        assertEquals("staff", settled { it.profile.data != null }.profile.data!!.role)
+        assertEquals(1, changes)
+    }
+
+    @Test
     fun `a sign-out that did not arrive keeps the account on the page`() {
         serve()
         model.signIn("an@example.test", "a long password")

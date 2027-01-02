@@ -92,7 +92,10 @@ interface ToriApi {
     suspend fun removeCartService(@Path("service_id") id: String, @Body version: CartVersion): Cart
 
     @POST("api/auth/login")
-    suspend fun signIn(@Body credentials: Credentials): Profile
+    suspend fun signIn(@Body credentials: Credentials): SignInResult
+
+    @POST("api/auth/two-step")
+    suspend fun verifyTwoStep(@Body code: SignInCode): Profile
 
     @POST("api/logout")
     suspend fun signOut()
@@ -282,6 +285,16 @@ data class CartEdit(@SerialName("checkout_id") val checkoutId: String, val revis
 /** Not a data class: its toString would show the password. */
 @Serializable
 class Credentials(val email: String, val password: String)
+
+@Serializable
+class SignInCode(val code: String)
+
+@Serializable
+data class SignInResult(
+    val email: String? = null,
+    val role: String? = null,
+    @SerialName("two_step_required") val twoStepRequired: Boolean? = null,
+)
 
 @Serializable
 data class Profile(val email: String, val role: String)

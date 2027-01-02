@@ -34,6 +34,7 @@ paths = (
     "DELETE /api/cart/lines/{sku}",
     "DELETE /api/cart/services/{service_id}",
     "POST /api/auth/login",
+    "POST /api/auth/two-step",
     "POST /api/logout",
     "POST /api/bookings/assessment-session",
     "POST /api/bookings/test-rides",

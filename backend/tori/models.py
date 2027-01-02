@@ -94,6 +94,32 @@ class User(Base):
     personal_home: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
+class TwoStepFactor(Base):
+    """A pending enrollment has no accepted time step."""
+
+    __tablename__ = "two_step_factors"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    encrypted_secret: Mapped[bytes] = mapped_column(LargeBinary)
+    last_accepted_step: Mapped[int | None] = mapped_column(BigInteger)
+    recovery_hashes: Mapped[list[str]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
+
+
+class TwoStepChallenge(Base):
+    __tablename__ = "two_step_challenges"
+
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("two_step_factors.user_id", ondelete="CASCADE"), index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    password_proved: Mapped[bool]
+
+
 class AssistantPreference(Base):
     """What a customer lets the assistant remember. The row is the switch: off has none."""
 

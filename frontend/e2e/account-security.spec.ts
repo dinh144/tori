@@ -103,6 +103,59 @@ test("staff manage their password and devices but have no customer data here", a
   await expect(page.getByRole("button", { name: "Request deletion" })).toHaveCount(0);
 });
 
+for (const locale of ["vi", "en"] as const) {
+  test(`staff enroll and sign in with a second step in ${locale}`, async ({ page }) => {
+    const vi = locale === "vi";
+    await open(page, locale, true, "staff");
+    const recovery = Array.from({ length: 10 }, (_, index) => index.toString(16).padStart(32, "a"));
+    await page.route("**/api/me/two-step", (route) => route.fulfill({ json: { available: true, enabled: false } }));
+    const key = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    await page.route("**/api/me/two-step/setup", (route) => route.fulfill({ json: { key, uri: `otpauth://totp/Tori:staff?secret=${key}&issuer=Tori` } }));
+    await page.route("**/api/me/two-step/confirm", (route) => {
+      expect(route.request().postDataJSON()).toEqual({ code: "123456" });
+      return route.fulfill({ json: { recovery_codes: recovery } });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/account/security");
+    const region = page.getByRole("region", { name: vi ? "Xác minh hai bước" : "Two-step verification" });
+    await region.getByRole("button", { name: vi ? "Thiết lập xác minh hai bước" : "Set up two-step verification" }).press("Enter");
+    await expect(region.locator("svg[role=img], svg title").first()).toBeAttached();
+    await expect(region.getByText(key, { exact: true })).toBeVisible();
+    const authenticator = region.getByLabel(vi ? "Mã từ ứng dụng xác thực" : "Code from your authenticator app");
+    await authenticator.fill("123456");
+    await authenticator.press("Enter");
+    await expect(region.getByRole("listitem")).toHaveCount(10);
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      for (const theme of ["light", "dark"]) {
+        const dark = page.getByRole("switch", { name: vi ? "Giao diện tối" : "Dark theme" });
+        if (await dark.isChecked() !== (theme === "dark")) await dark.click();
+        await noOverflow(page);
+      }
+    }
+    await region.getByRole("button", { name: vi ? "Tôi đã lưu mã" : "I saved the codes" }).press("Enter");
+    await expect(region.getByRole("listitem")).toHaveCount(0);
+
+    await page.route("**/api/auth/login", (route) => route.fulfill({ status: 202, json: { two_step_required: true } }));
+    await page.route("**/api/auth/two-step", (route) => route.request().postDataJSON().code === recovery[0]
+      ? route.fulfill({ json: { email: "test@example.test", role: "staff" } })
+      : route.fulfill({ status: 400, json: { detail: { code: "two_step_invalid" } } }));
+    await page.goto("/account/login");
+    await page.locator("input[type=email]").fill("test@example.test");
+    await page.locator("input[type=password]").fill("local-test-password");
+    await page.locator("input[type=password]").press("Enter");
+    await expect(page).toHaveURL(/\/account\/two-step$/);
+    const field = page.getByLabel(vi ? "Mã xác minh hoặc mã khôi phục" : "Verification or recovery code");
+    await expect(field).toBeFocused();
+    await field.fill("wrong");
+    await field.press("Enter");
+    await expect(page.getByRole("alert")).toContainText(vi ? "Mã không hợp lệ hoặc đã được dùng." : "That code is invalid or has already been used.");
+    await field.fill(recovery[0]);
+    await field.press("Enter");
+    await expect(page).toHaveURL(/\/admin(?:\/orders)?$/);
+  });
+}
+
 test("deletion is asked for twice and can be withdrawn", async ({ page }) => {
   await open(page, "en");
   const sent: string[] = [];

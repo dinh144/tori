@@ -263,7 +263,8 @@ def audit_log(
         row.id: UUID(row.subject_id)
         for row in rows
         if row.subject_id
-        and row.action in ("role.change", "staff.lock", "staff.unlock")
+        and row.action
+        in ("role.change", "staff.lock", "staff.unlock", "staff.two_step_reset")
     }
     invited = {
         str(proof_id): email

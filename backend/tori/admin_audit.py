@@ -125,6 +125,7 @@ AuditAction = Literal[
     "staff.invite",
     "staff.join",
     "staff.lock",
+    "staff.two_step_reset",
     "staff.unlock",
     "staff.withdraw",
     "support.claim",

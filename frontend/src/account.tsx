@@ -8,6 +8,7 @@ import { AccountAddresses } from "./account-addresses";
 import { AssistantMemory } from "./assistant-memory";
 import { clearRecentlyViewed } from "./recently-viewed";
 import { AccountSecurity } from "./account-security";
+import { TwoStepPrompt, type SignInResult } from "./two-step";
 import { orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -123,7 +124,7 @@ async function api<T>(path: string, body?: Record<string, FormDataEntryValue | s
     body: body && JSON.stringify(body),
   });
   if (!response.ok) throw response.status;
-  return (response.status === 204 || response.status === 202 ? undefined : await response.json()) as T;
+  return (response.status === 204 || !response.headers.get("Content-Type")?.includes("application/json") ? undefined : await response.json()) as T;
 }
 
 /** After sign-up: where the email went. It reads the same for an address that already has an account, so nobody learns who has one. */
@@ -220,7 +221,11 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     setFailed(null);
     try {
       if (mode === "login") {
-        await api("/auth/login", body);
+        const result = await api<SignInResult>("/auth/login", body);
+        if ("two_step_required" in result) {
+          navigate("/account/two-step", { replace: true, state: location.state });
+          return;
+        }
         forget(false); // The tab may still show the talk of somebody before them.
         invalidate();
         const { next, ...rest } = location.state ?? {};
@@ -234,7 +239,11 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
           navigate(role === "customer" ? "/account" : "/admin", { replace: true });
         }
       } else if (mode === "reset") {
-        await api("/auth/email/reset", body);
+        const result = await api<SignInResult | undefined>("/auth/email/reset", body);
+        if (result && "two_step_required" in result) {
+          navigate("/account/two-step", { replace: true, state: { next: "/account" } });
+          return;
+        }
         forget(false);
         invalidate();
         navigate("/account", { replace: true });
@@ -270,6 +279,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
   return <section className="account-panel" aria-labelledby="account-title">
     <h1 id="account-title">{copy[mode]}</h1>
     {mode === "login" && location.state?.reason === "recent_sign_in_required" && <p role="status">{locale === "vi" ? "Để tải dữ liệu hoặc xóa tài khoản, bạn cần đăng nhập lại bằng mật khẩu. Sau đó bạn sẽ quay về trang bảo mật. Nếu bạn đăng nhập bằng Google hoặc Facebook, hãy đặt mật khẩu ở trang bảo mật trước." : "To download your data or delete your account, sign in again with your password. You will then return to the security page. If you sign in with Google or Facebook, set a password on the security page first."}</p>}
+    {mode === "login" && location.state?.reason === "two_step_setup" && <p role="status">{locale === "vi" ? "Hãy đăng nhập lại bằng mật khẩu để thiết lập xác minh hai bước. Nếu chưa có mật khẩu, hãy đặt mật khẩu ở trang bảo mật trước." : "Sign in again with your password to set up two-step verification. If you do not have a password yet, set one on the security page first."}</p>}
     {mode === "claim" && <p>{token ? copy.claimHelp : copy.claimFirst} <Link target="_blank" rel="noreferrer" to="/account/login">{copy.login}</Link></p>}
     {notice && <p role="status" className="notice" data-tone={notice === "requested" ? "info" : "success"}>{copy[notice]}</p>}
     {(failed || oauthErrorMessage) && <p role="alert">{failed ? copy[failed] : oauthErrorMessage}</p>}
@@ -510,8 +520,26 @@ function SocialConfirmation({ locale }: { locale: Locale }) {
 
 const StaffInvite = lazy(() => import("./staff-invite"));
 
+function AccountTwoStep({ locale }: { locale: Locale }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { forget } = useChat();
+  const { invalidate } = useCart();
+  return <div className="account-panel"><TwoStepPrompt locale={locale}
+    onBack={() => navigate("/account/login", { replace: true, state: location.state })}
+    onVerified={() => {
+      forget(false);
+      invalidate();
+      const { next, ...rest } = location.state ?? {};
+      if (next === "/support") navigate(next, { replace: true, state: rest });
+      else if (next === "/account" || next === "/account/security" || next === "/checkout" || /^\/(bikes|gear|riding-gear|parts-tools|search|favourites)([/?]|$)/.test(next)) navigate(next, { replace: true });
+      else navigate(new URLSearchParams(location.search).get("next") === "checkout" ? "/checkout" : "/admin", { replace: true });
+    }} /></div>;
+}
+
 export function Account({ locale }: { locale: Locale }) {
   const location = useLocation();
+  if (location.pathname === "/account/two-step") return <AccountTwoStep locale={locale} />;
   if (location.pathname === "/account/social-check") return <SocialCheck locale={locale} />;
   if (location.pathname === "/account/social-confirm") return <SocialConfirmation key={location.key} locale={locale} />;
   if (location.pathname === "/account/stock-alert") return <StockAlertConfirm key={location.key} locale={locale} />;

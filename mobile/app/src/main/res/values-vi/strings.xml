@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="two_step_title">Xác minh hai bước</string>
+    <string name="two_step_code">Mã xác minh hoặc mã khôi phục</string>
+    <string name="two_step_verify">Xác minh</string>
+    <string name="two_step_back">Quay lại đăng nhập</string>
+    <string name="two_step_invalid">Mã không hợp lệ hoặc đã được dùng. Hãy thử mã mới.</string>
+    <string name="two_step_expired">Phiên xác minh đã hết hạn. Hãy đăng nhập lại.</string>
     <!-- Sent to the shop as `locale`, so its texts match the app. -->
     <string name="api_locale">vi</string>
     <string name="other_language">English</string>

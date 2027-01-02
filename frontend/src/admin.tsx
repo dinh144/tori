@@ -26,6 +26,7 @@ import { AllReviews, ReviewDesk } from "./review-desk";
 import { StaffCategories, type Category } from "./staff-categories";
 import { StaffProductPhotos } from "./staff-product-photos";
 import { Button } from "./components/ui/button";
+import { TwoStepPrompt, type SignInProfile, type SignInResult } from "./two-step";
 import { Input } from "./components/ui/input";
 import { Toaster } from "./components/ui/toast";
 import { NativeSelect } from "./components/ui/native-select";
@@ -66,7 +67,7 @@ const AdminSizeRules = lazyPage(async () => (await import("./admin-size-rules"))
 const AdminHotspots = lazyPage(async () => (await import("./admin-hotspots")).AdminHotspots);
 const AdminFitEvidence = lazyPage(async () => (await import("./admin-fit-evidence")).AdminFitEvidence);
 
-type Profile = { email: string; role: string };
+type Profile = SignInProfile;
 type Card = { slug: string; name: string; kind: string; category: string; published: boolean; lifecycle: string };
 type Translation = { name: string; description: string };
 type Product = Omit<Card, "name"> & {
@@ -403,6 +404,7 @@ function AssistantSettings({ locale }: { locale: Locale }) {
 export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean; setDark: (dark: boolean) => void }) {
   const vi = locale === "vi";
   const [profile, setProfile] = useState<Profile | null>();
+  const [twoStep, setTwoStep] = useState(false);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [counts, setCounts] = useState<Record<string, number | undefined>>({});
@@ -427,9 +429,14 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
     setBusy(true);
     setError(false);
     try {
-      setProfile(await request<Profile>("/auth/login", {
+      const result = await request<SignInResult>("/auth/login", {
         method: "POST", body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
-      }));
+      });
+      if ("two_step_required" in result) {
+        setTwoStep(true);
+        return;
+      }
+      setProfile(result);
       forget(false); // The tab may still show the talk of a customer.
     } catch {
       setError(true);
@@ -474,7 +481,14 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
         <button disabled={busy} onClick={() => void signOut()}>{vi ? "Đăng xuất" : "Sign out"}</button>
       </div>}
       {profile === undefined ? <Loading locale={locale} />
-        : profile === null ? <form className="admin-panel admin-login" onSubmit={(event) => void signIn(event)}>
+        : profile === null && twoStep ? <section className="admin-panel admin-login">
+          <TwoStepPrompt locale={locale} onBack={() => setTwoStep(false)} onVerified={(user) => {
+            setTwoStep(false);
+            setProfile(user);
+            forget(false);
+          }} />
+        </section>
+        : profile === null ? <form className="admin-panel admin-login" method="post" onSubmit={(event) => void signIn(event)}>
           <h1>{vi ? "Đăng nhập quản trị" : "Workspace sign-in"}</h1>
           <label>Email<input name="email" type="email" autoComplete="username" required /></label>
           <label>{vi ? "Mật khẩu" : "Password"}<input name="password" type="password" autoComplete="current-password" required /></label>
