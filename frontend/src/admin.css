@@ -39,7 +39,7 @@
 .desk-palette [cmdk-item], .desk-palette [data-slot="input-group"] { min-height: 44px; }
 .desk-palette input[cmdk-input] { min-height: 42px; border: 0; padding: .4rem; }
 @media (max-width: 1023px) {
-  .desk-search :is(span,kbd) { display: none; }
+  .desk-search kbd { display: none; }
 }
 @media (max-width: 767px) {
   .desk-layout { display: block; }
