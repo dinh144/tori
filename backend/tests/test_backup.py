@@ -186,6 +186,42 @@ def test_the_replaced_database_keeps_no_rows_about_addresses(
         on_server(f"DROP DATABASE IF EXISTS {kept}")
 
 
+def test_a_restore_does_not_bring_back_ended_access(
+    script: Callable[..., str],
+) -> None:
+    later = "now() + interval '1 day'"
+    on_database(
+        "INSERT INTO sessions (token_hash, user_id, role, expires_at)"
+        f" SELECT 'old', id, role, {later} FROM users LIMIT 1",
+        "INSERT INTO guest_sessions (id, token_hash, expires_at)"
+        f" VALUES (gen_random_uuid(), 'old', {later})",
+        "INSERT INTO order_access_grants"
+        f" SELECT 'old', id, {later} FROM orders LIMIT 1",
+        "INSERT INTO mail_proofs (id, purpose, email, expires_at)"
+        f" SELECT gen_random_uuid(), purpose, 'old@example.test', {later}"
+        " FROM unnest(ARRAY['staff_invite', 'reset', 'password_changed']) AS purpose",
+    )
+    backup = script("backup.sh")
+    message = script("restore.sh", backup, "--live")
+    try:
+        engine = create_engine(os.environ["DATABASE_URL"])
+        with engine.connect() as db:
+            for table in ("sessions", "guest_sessions", "order_access_grants"):
+                held = text(f"SELECT count(*) FROM {table} WHERE token_hash = 'old'")
+                assert db.scalar(held) == 0, table
+            usable = "SELECT purpose FROM mail_proofs WHERE used_at IS NULL AND email = 'old@example.test'"
+            # A notice opens nothing and still has to go out.
+            assert db.scalars(text(usable)).all() == ["password_changed"]
+            guests = db.scalar(text("SELECT count(*) FROM guest_sessions"))
+        engine.dispose()
+        assert (
+            guests
+            == on_database(name=message.split()[-1].rstrip("."))["guest_sessions"]
+        )
+    finally:
+        on_server(f"DROP DATABASE IF EXISTS {message.split()[-1].rstrip('.')}")
+
+
 def test_a_restore_is_not_called_done_while_the_site_is_down(
     script: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
