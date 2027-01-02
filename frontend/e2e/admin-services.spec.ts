@@ -71,6 +71,7 @@ test("admin can create and deactivate a repair service", async ({ page, baseURL 
   });
 
   await page.goto("/admin/services");
+  await page.getByRole("button", { name: "Thêm dịch vụ", exact: true }).click();
   const createForm = page.locator("form.admin-panel").first();
   await createForm.getByLabel("Mã dịch vụ").fill("brake-tune");
   await createForm.getByLabel("Tên tiếng Việt").fill("Căn chỉnh phanh");
@@ -156,6 +157,7 @@ test("invalid minutes not divisible by 15 is rejected without sending PUT", asyn
   });
 
   await page.goto("/admin/services");
+  await page.getByRole("button", { name: "Thêm dịch vụ", exact: true }).click();
   const createForm = page.locator("form.admin-panel").first();
   await createForm.getByLabel("Mã dịch vụ").fill("bad-minutes");
   await createForm.getByLabel("Tên tiếng Việt").fill("Dịch vụ lỗi");

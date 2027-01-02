@@ -1,4 +1,12 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+const record = (page: Page, code: string) => page.getByRole("row", { name: new RegExp(`^${code} `) });
+
+async function edit(page: Page, code: string) {
+  await page.getByRole("button", { name: `Sửa ${code}` }).click();
+  return page.locator("section.admin-panel", { has: page.getByRole("heading", { name: `Sửa mã ${code}` }) });
+}
 
 const initialCode = {
   code: "TORI10",
@@ -59,13 +67,14 @@ test("stale revision conflict shows warning and reloads latest discount code", a
   );
 
   await page.goto("/admin/discounts");
-  await expect(page.getByRole("heading", { name: "TORI10" })).toBeVisible();
-  const row = page.locator("section.admin-panel", { has: page.getByRole("heading", { name: "TORI10" }) });
+  const row = await edit(page, "TORI10");
   await row.getByRole("button", { name: "Lưu thay đổi" }).click();
 
   await expect(row.getByRole("alert")).toContainText("đã bị thay đổi bởi phiên khác");
   await expect(row.getByRole("alert")).toContainText("Đã tải lại bản mới nhất");
-  await expect(row).toContainText("25%");
+  await expect(row.getByRole("alert")).toContainText("Bạn đã nhập: 10%");
+  await expect(row.locator('input[name="value"]')).toHaveValue("25");
+  await expect(record(page, "TORI10")).toContainText("25%");
   expect(getCount).toBe(2);
 });
 
@@ -86,6 +95,7 @@ test("end date before or equal to start date is rejected without sending PUT", a
   });
 
   await page.goto("/admin/discounts");
+  await page.getByRole("button", { name: "Tạo mã", exact: true }).click();
   const createSection = page.locator("section.admin-panel", {
     has: page.getByRole("heading", { name: "Tạo mã giảm giá mới" }),
   });
@@ -134,10 +144,10 @@ test("editing a discount value preserves the exact scheduled window", async ({ p
   });
 
   await page.goto("/admin/discounts");
-  const row = page.locator("section.admin-panel", { has: page.getByRole("heading", { name: "TORI10" }) });
+  const row = await edit(page, "TORI10");
   await row.locator('input[name="value"]').fill("25");
   await row.getByRole("button", { name: "Lưu thay đổi" }).click();
-  await expect(row).toContainText("25%", { timeout: 4000 });
+  await expect(record(page, "TORI10")).toContainText("25%", { timeout: 4000 });
   await expect(row.getByRole("status")).toHaveText("Đã lưu thay đổi.");
 });
 
@@ -165,7 +175,7 @@ for (const [label, endFraction, valid] of [["equal", "000000", false], ["one mic
     });
 
     await page.goto("/admin/discounts");
-    const row = page.locator("section.admin-panel", { has: page.getByRole("heading", { name: "TORI10" }) });
+    const row = await edit(page, "TORI10");
     await row.locator('input[name="starts_at"]').fill("2030-01-02T19:00");
     await row.getByRole("button", { name: "Lưu thay đổi" }).click();
     if (valid) {
@@ -195,23 +205,23 @@ test("a discount save locks other writes until its response arrives", async ({ p
   });
 
   await page.goto("/admin/discounts");
-  const row = page.locator("section.admin-panel", { has: page.getByRole("heading", { name: "TORI10" }) });
-  const otherRow = page.locator("section.admin-panel", { has: page.getByRole("heading", { name: "TORI20" }) });
-  const otherSave = otherRow.getByRole("button", { name: "Lưu thay đổi" });
-  const otherToggle = otherRow.getByRole("button", { name: "Tắt mã" });
+  await page.getByRole("button", { name: "Sửa mức trần" }).click();
+  const row = await edit(page, "TORI10");
+  const otherEdit = page.getByRole("button", { name: "Sửa TORI20" });
+  const otherToggle = page.getByRole("button", { name: "Tắt mã TORI20" });
   const policySave = page.getByRole("button", { name: "Lưu trần giảm giá" });
   const create = page.getByRole("button", { name: "Tạo mã", exact: true });
   await row.locator('input[name="value"]').fill("25");
   await row.getByRole("button", { name: "Lưu thay đổi" }).click();
   try {
-    for (const button of [otherSave, otherToggle, policySave, create]) {
+    for (const button of [otherEdit, otherToggle, policySave, create]) {
       await expect(button).toBeDisabled({ timeout: 4000 });
     }
   } finally {
     save.resolve();
   }
-  await expect(row).toContainText("25%");
-  for (const button of [otherSave, otherToggle, policySave, create]) {
+  await expect(record(page, "TORI10")).toContainText("25%");
+  for (const button of [otherEdit, otherToggle, policySave, create]) {
     await expect(button).toBeEnabled();
   }
 });
@@ -226,6 +236,6 @@ test("shows effective status for scheduled and expired enabled codes", async ({ 
     { ...initialCode, code: "LATER", starts_at: "2030-01-10T00:00:00+07:00" },
   ] }));
   await page.goto("/admin/discounts");
-  await expect(page.locator("section.admin-panel", { has: page.getByRole("heading", { name: "OLD" }) })).toContainText("Đã hết hạn");
-  await expect(page.locator("section.admin-panel", { has: page.getByRole("heading", { name: "LATER" }) })).toContainText("Chưa bắt đầu");
+  await expect(record(page, "OLD")).toContainText("Đã hết hạn");
+  await expect(record(page, "LATER")).toContainText("Chưa bắt đầu");
 });

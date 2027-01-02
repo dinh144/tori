@@ -160,12 +160,16 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
   await page.goto("/admin/brands");
   await expect(page.getByRole("heading", { name: "Thương hiệu & nhãn" })).toBeVisible();
 
-  // Attempt to delete in-use brand shows clear warning
+  // Retiring and deleting ask once more
+  const confirm = (name: string) => page.getByRole("alertdialog").getByRole("button", { name }).click();
+  // A brand in use says why it cannot be deleted
+  await page.getByRole("button", { name: /^Giant/ }).click();
   const giantCard = page.locator('[data-brand-card="giant"]');
-  await giantCard.getByRole("button", { name: "Xóa" }).click();
-  await expect(giantCard.getByRole("alert")).toContainText("2 sản phẩm");
+  await expect(giantCard.getByRole("button", { name: "Xóa" })).toBeDisabled();
+  await expect(giantCard.getByText("2 sản phẩm đang dùng mục này. Không thể xóa.")).toBeVisible();
 
   // Create, edit, retire, reactivate, delete unused brand
+  await page.getByRole("button", { name: "Thêm thương hiệu" }).click();
   const addBrand = page.locator("form.admin-panel").first();
   await addBrand.getByLabel("Mã thương hiệu (ví dụ: specialized)").fill("trek");
   await addBrand.getByLabel("Tên thương hiệu").fill("Trek");
@@ -176,19 +180,23 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
   await trekCard.getByRole("button", { name: "Lưu tên" }).click();
   await expect(trekCard.getByRole("heading", { name: "Trek Bicycle" })).toBeVisible();
   await trekCard.getByRole("button", { name: "Ngừng dùng" }).click();
+  await confirm("Ngừng dùng");
   await expect(trekCard.getByText("Đã ngừng dùng")).toBeVisible();
   await trekCard.getByRole("button", { name: "Dùng lại" }).click();
   await expect(trekCard.getByText("Đang dùng")).toBeVisible();
   await trekCard.getByRole("button", { name: "Xóa" }).click();
+  await confirm("Xóa");
   await expect(trekCard).toHaveCount(0);
 
   // Switch to Tags tab
-  await expect(page.getByText("Nhãn chỉ dùng trong trang quản lý, khách không thấy.")).toBeVisible();
   await page.getByRole("tab", { name: "Nhãn sản phẩm" }).click();
+  await expect(page.getByText("Nhãn chỉ dùng trong trang quản lý, khách không thấy.")).toBeVisible();
+  await page.getByRole("button", { name: /pho-bien/ }).click();
   const popularCard = page.locator('[data-tag-card="pho-bien"]');
-  await popularCard.getByRole("button", { name: "Xóa" }).click();
-  await expect(popularCard.getByRole("alert")).toContainText("1 sản phẩm");
+  await expect(popularCard.getByRole("button", { name: "Xóa" })).toBeDisabled();
+  await expect(popularCard.getByText("1 sản phẩm đang dùng mục này. Không thể xóa.")).toBeVisible();
 
+  await page.getByRole("button", { name: "Thêm nhãn" }).click();
   const addTag = page.locator("form.admin-panel").first();
   await addTag.getByLabel("Mã nhãn (ví dụ: moi-ve)").fill("moi-ve");
   await addTag.getByLabel("Tên tiếng Việt").fill("Mới về");
@@ -197,8 +205,10 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
   const newTag = page.locator('[data-tag-card="moi-ve"]');
   await expect(newTag).toBeVisible();
   await newTag.getByRole("button", { name: "Ngừng dùng" }).click();
+  await confirm("Ngừng dùng");
   await expect(newTag.getByText("Đã ngừng dùng")).toBeVisible();
   await newTag.getByRole("button", { name: "Xóa" }).click();
+  await confirm("Xóa");
   await expect(newTag).toHaveCount(0);
 
   for (const theme of ["light", "dark"]) {
@@ -226,6 +236,7 @@ test("brands and tags are two tabs for the arrow keys, and a taken name or code 
   const login = await page.request.post("/api/auth/login", { headers: { origin: baseURL! }, data: { email: "delivery-admin@example.test", password: "aftercare-fixture" } });
   expect(login.ok()).toBe(true);
   await page.goto("/admin/brands");
+  await page.getByRole("button", { name: "Add brand" }).click();
   const add = page.locator("form.admin-panel").first();
   const code = add.getByLabel(/^Brand code/);
   const name = add.getByLabel("Brand name");
@@ -240,19 +251,19 @@ test("brands and tags are two tabs for the arrow keys, and a taken name or code 
   await expect(name).toBeFocused();
   await expect(name).toHaveAccessibleDescription("Brand name already exists.");
   await expect(code).not.toHaveAttribute("aria-invalid");
+  await page.getByRole("button", { name: /bell/ }).click();
   const bell = page.locator("[data-brand-card=bell]");
   await bell.getByLabel("Brand name").fill("Giant");
   await bell.getByLabel("Brand name").press("Enter");
   await expect(bell.getByLabel("Brand name")).toHaveAccessibleDescription("This brand name already exists.");
-  await bell.getByRole("button", { name: "Delete" }).click();
-  await expect(bell.getByRole("alert")).toContainText("because 1 product uses this brand");
-  await expect(bell.getByLabel("Brand name")).not.toHaveAttribute("aria-invalid");
+  await expect(bell.getByRole("button", { name: "Delete" })).toBeDisabled();
+  await expect(bell.getByText("1 product uses this entry. It cannot be deleted.")).toBeVisible();
 
   await page.getByRole("tab", { name: "Brands" }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Product tags" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("tabpanel", { name: "Product tags" }).getByRole("heading", { name: "Add tag" })).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "Product tags" }).getByText("Tags are for the staff pages only; customers do not see them.")).toBeVisible();
 });
 
 test("admin validates bike size rules against overlaps and gaps before saving", async ({ page, baseURL }) => {
@@ -326,6 +337,7 @@ test("admin validates bike size rules against overlaps and gaps before saving", 
   // Overlap blocked
   await row1.getByLabel("Từ (cm)").fill("168");
   await expect(page.getByRole("alert")).toContainText("chồng chéo");
+  await expect(row1.getByLabel("Từ (cm)")).toHaveAccessibleDescription(/chồng chéo/);
   await expect(page.getByRole("button", { name: "Lưu bảng chọn cỡ" })).toBeDisabled();
 
   // Gap blocked

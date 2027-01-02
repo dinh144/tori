@@ -33,6 +33,12 @@ async function createPost(page: Page, baseURL: string, publish = false, copy = c
   return slug;
 }
 
+// A narrow screen shows one language of a draft at a time; a wide one shows both and has no switch.
+async function language(page: Page, name: "Tiếng Việt" | "English") {
+  const button = page.getByRole("button", { name, exact: true });
+  if (await page.evaluate(() => innerWidth < 1024)) await button.click();
+}
+
 async function screenshot(page: Page, info: TestInfo, name: string) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await painted(page);
@@ -52,6 +58,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.goto(`/admin/journal/edit/${slug}`);
       const vietnamese = page.getByRole("list", { name: "Nội dung", exact: true });
       const english = page.getByRole("list", { name: "Body", exact: true });
+      await page.getByRole("button", { name: "Xem các đoạn" }).click();
       const first = vietnamese.getByRole("listitem").first();
       const last = vietnamese.getByRole("listitem").last();
       await expect(first).toContainText("Đoạn đầu");
@@ -62,6 +69,8 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(last).toBeFocused();
       await expect(page.locator("[aria-live='polite']").filter({ hasText: "Đã chuyển đoạn 1 đến vị trí 2 trên 2." })).toHaveCount(1);
 
+      await language(page, "English");
+      await page.getByRole("button", { name: "View paragraphs" }).click();
       await english.scrollIntoViewIfNeeded();
       const handle = await english.locator("[data-journal-handle]").first().boundingBox();
       const destination = await english.getByText("Second", { exact: true }).boundingBox();
@@ -89,7 +98,10 @@ for (const scheme of ["light", "dark"] as const) {
       expect(stored.en.body).toBe("Second\n\nFirst\n");
       await page.goto("/admin/journal");
       await page.locator(`a[href='/admin/journal/edit/${slug}']`).click();
+      await page.getByRole("button", { name: "Xem các đoạn" }).click();
       await expect(vietnamese.getByRole("listitem").last()).toContainText("Đoạn đầu");
+      await language(page, "English");
+      await page.getByRole("button", { name: "View paragraphs" }).click();
       await expect(english.getByRole("listitem").last()).toContainText("First");
     });
 
@@ -100,6 +112,7 @@ for (const scheme of ["light", "dark"] as const) {
         en: content.en,
       });
       await page.goto(`/admin/journal/edit/${slug}`);
+      await page.getByRole("button", { name: "Xem các đoạn" }).click();
       const paragraphs = page.getByRole("list", { name: "Nội dung", exact: true });
       const moveDown = paragraphs.getByRole("button", { name: "Chuyển xuống đoạn 1" });
       const message = "Đã chuyển đoạn 1 đến vị trí 2 trên 3.";
@@ -176,7 +189,11 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByRole("heading", { name: "Tạo bản nháp" })).toBeVisible();
       await screenshot(page, info, "admin-editor-new");
       const slug = `journal-editor-${randomUUID()}`;
-      await page.getByLabel("Đường dẫn").fill(slug);
+      const address = page.getByLabel("Đường dẫn");
+      await page.getByRole("button", { name: "Lưu bản nháp" }).click();
+      await expect(address).toBeFocused();
+      await expect(page.getByText("Nhập đường dẫn bài viết.")).toBeVisible();
+      await address.fill(slug);
       await page.getByLabel("Tiêu đề", { exact: true }).fill(content.vi.title);
       await page.getByLabel("Mô tả", { exact: true }).fill(content.vi.description);
       await page.getByLabel("Nội dung", { exact: true }).fill(content.vi.body);
@@ -185,6 +202,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page).toHaveURL(`/admin/journal/edit/${slug}`);
       const publish = page.getByRole("button", { name: "Xuất bản", exact: true });
       await expect(publish).toBeDisabled();
+      await language(page, "English");
       await page.getByLabel("Title", { exact: true }).fill(content.en.title);
       await page.getByLabel("Description", { exact: true }).fill(content.en.description);
       await page.getByLabel("Body", { exact: true }).fill(content.en.body);
