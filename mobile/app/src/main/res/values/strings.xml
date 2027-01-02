@@ -36,6 +36,8 @@
     <string name="bikes_show">Show bikes</string>
     <string name="error_offline">No connection. Check your network and try again.</string>
     <string name="error_server">The shop could not answer. Try again in a moment.</string>
+    <string name="error_cookie">Could not save your session cookie. Use a secure connection and try again.</string>
+    <string name="error_cart_cookie">Could not save your cart cookie. Open the cart over a secure connection before trying again.</string>
     <string name="error_busy">Too many requests. Wait a minute, then try again.</string>
     <string name="error_missing">This bike is no longer in the shop.</string>
     <string name="retry">Try again</string>
@@ -142,7 +144,7 @@
     <string name="workshop_scope_fit_basics">Saddle and reach adjustment.</string>
     <string name="workshop_scope_build_check">Assembly and safety check.</string>
     <string name="workshop_assessment_terms">No payment to book. If you approve repairs, settle the quote at the store.</string>
-    <string name="workshop_paid_terms">Prepaid at checkout. Cancel before the start for a full refund; a no-show keeps a 30%% fee.</string>
+    <string name="workshop_paid_terms">Prepaid at checkout. Cancel before the start for a full refund; a no-show keeps a 30% fee.</string>
     <string name="workshop_add_to_cart">Add service to cart</string>
     <string name="workshop_added_to_cart">Added the service to your cart.</string>
     <string name="assistant_open">Open Tori AI assistant</string>

@@ -665,6 +665,10 @@ fun toriClient(
             .build()
         val version = session?.requestVersion(request) ?: 0L
         val response = chain.proceed(request)
+        if (cookies.rejectedShopCookie(response)) {
+            response.close()
+            throw ShopCookieRejected()
+        }
         // Booking reports its own refusal after clearing the session.
         if (response.code == 401 && version == (session?.version ?: 0L) &&
             request.url.encodedPath !in locallyHandledUnauthorizedPaths

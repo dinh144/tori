@@ -79,6 +79,20 @@ class WebTest {
     }
 
     @Test
+    fun `shop cookies are neither stored nor sent over HTTP`() {
+        val cookies = WebCookies()
+        val https = "https://local-cookie-check.example/api/cart".toHttpUrl()
+        val http = https.newBuilder().scheme("http").build()
+        val header = "__Host-tori-guest=guest; Max-Age=600; Path=/; Secure; HttpOnly"
+        val guest = Cookie.parse(https, header)!!
+        cookies.saveFromResponse(http, listOf(guest))
+        assertTrue(cookies.loadForRequest(https).isEmpty())
+        cookies.saveFromResponse(https, listOf(guest))
+        assertEquals("guest", cookies.loadForRequest(https).single().value)
+        assertTrue(cookies.loadForRequest(http).isEmpty())
+    }
+
+    @Test
     fun `a sign-out on the shop's page is noticed, a sign-in and a new guest are not one`() {
         assertTrue(signedOut("__Host-tori=s; __Host-tori-guest=g", null))
         // The page asks for the cart at once, and the next person is a new guest.

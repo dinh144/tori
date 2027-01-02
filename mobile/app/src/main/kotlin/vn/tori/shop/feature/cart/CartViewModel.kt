@@ -27,7 +27,7 @@ const val MAX_QUANTITY = 10
 
 /** [refused]: the shop said no by a rule, so the cart is as it was. After any other failure nobody knows. */
 enum class CartNotice(val refused: Boolean = false) {
-    OFFLINE, BUSY, ERROR, SIGN_IN, CHANGED(true), STOCK(true), PRICE(true), FULL(true), LIMIT(true)
+    OFFLINE, BUSY, ERROR, COOKIE, SIGN_IN, CHANGED(true), STOCK(true), PRICE(true), FULL(true), LIMIT(true)
 }
 
 data class CartState(
@@ -137,6 +137,7 @@ class CartViewModel(private val api: ToriApi, private val session: Session = Ses
             LoadError.OFFLINE -> CartNotice.OFFLINE
             LoadError.BUSY -> CartNotice.BUSY
             LoadError.SIGN_IN -> CartNotice.SIGN_IN
+            LoadError.COOKIE -> CartNotice.COOKIE
             LoadError.MISSING, LoadError.SERVER -> CartNotice.ERROR
         }
     }

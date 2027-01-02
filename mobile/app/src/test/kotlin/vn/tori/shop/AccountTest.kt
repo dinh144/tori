@@ -118,6 +118,26 @@ class AccountTest {
     }
 
     @Test
+    fun `a rejected sign in cookie keeps orders and identity private`() {
+        serve()
+        val rejectsCookies = object : CookieJar {
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
+            override fun loadForRequest(url: HttpUrl) = emptyList<Cookie>()
+        }
+        val account = AccountViewModel(shop.api(rejectsCookies), ::owner) { changes++ }
+        account.refresh()
+        account.state.await { it.profile is Load.Ready }
+        account.signIn("an@example.test", "a long password")
+        val state = account.state.await { !it.busy && it.error != null }
+        assertEquals(LoadError.COOKIE, state.error)
+        assertNull(state.profile.data)
+        assertNull(owner)
+        assertEquals(Load.Loading, state.orders)
+        assertEquals(0, changes)
+        assertEquals(listOf("/api/me", "/api/auth/login"), shop.requests.map { it.target })
+    }
+
+    @Test
     fun `staff stay signed out until the second step succeeds`() {
         serve(role = "staff")
         val profile = """{"email":"an@example.test","role":"staff","recovery_codes_left":0}"""

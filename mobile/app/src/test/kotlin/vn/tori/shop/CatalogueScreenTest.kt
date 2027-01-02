@@ -1,5 +1,12 @@
 package vn.tori.shop
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -10,7 +17,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +35,8 @@ import vn.tori.shop.feature.catalogue.CatalogueState
 import vn.tori.shop.feature.catalogue.FilterSheet
 import vn.tori.shop.feature.catalogue.Filters
 import vn.tori.shop.ui.theme.ToriTheme
+import vn.tori.shop.ui.common.Tab
+import vn.tori.shop.ui.common.Tabs
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = PHONE)
@@ -35,6 +48,28 @@ class CatalogueScreenTest {
     private var opened: String? = null
     private var retried = false
     private var closed = false
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun `Workshop fits one line at 390 dp and large text`() {
+        var selected = Tab.GEAR
+        rule.setContent {
+            ToriTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
+                    Box(Modifier.width(390.dp)) { Tabs(Tab.GEAR, 0) { selected = it } }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("Workshop", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val label = layouts.single()
+        assertEquals(1, label.lineCount)
+        assertFalse(label.isLineEllipsized(0))
+        assertFalse(label.didOverflowWidth)
+        rule.onNodeWithText("Workshop").performClick()
+        assertEquals(Tab.WORKSHOP, selected)
+    }
 
     private fun show(state: CatalogueState) = rule.setContent {
         ToriTheme {

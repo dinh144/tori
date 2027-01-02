@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import retrofit2.HttpException
 import java.io.IOException
 
-enum class LoadError { OFFLINE, BUSY, MISSING, SIGN_IN, SERVER }
+enum class LoadError { OFFLINE, BUSY, MISSING, SIGN_IN, COOKIE, SERVER }
 
 sealed interface Load<out T> {
     data object Loading : Load<Nothing>
@@ -31,6 +31,8 @@ suspend fun <T> load(work: suspend () -> T): Load<T> {
 
 private suspend fun <T> readLoad(work: suspend () -> T): Load<T> = try {
     Load.Ready(work())
+} catch (_: ShopCookieRejected) {
+    Load.Failed(LoadError.COOKIE)
 } catch (_: IOException) {
     Load.Failed(LoadError.OFFLINE)
 } catch (error: HttpException) {

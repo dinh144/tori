@@ -56,6 +56,7 @@ fun noticeText(notice: CartNotice) = stringResource(
         CartNotice.OFFLINE -> R.string.error_offline
         CartNotice.BUSY -> R.string.error_busy
         CartNotice.ERROR -> R.string.cart_error
+        CartNotice.COOKIE -> R.string.error_cart_cookie
         CartNotice.SIGN_IN -> R.string.cart_sign_in
         CartNotice.CHANGED -> R.string.cart_changed
         CartNotice.STOCK -> R.string.cart_stock

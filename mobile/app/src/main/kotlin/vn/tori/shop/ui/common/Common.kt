@@ -78,7 +78,13 @@ fun Loading(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Problem(error: LoadError) = Problem(if (error == LoadError.OFFLINE) R.string.error_offline else R.string.error_server)
+fun Problem(error: LoadError) = Problem(
+    when (error) {
+        LoadError.OFFLINE -> R.string.error_offline
+        LoadError.COOKIE -> R.string.error_cookie
+        else -> R.string.error_server
+    },
+)
 
 @Composable
 fun Problem(text: Int) =
@@ -116,6 +122,7 @@ fun ErrorWithRetry(error: LoadError, onRetry: () -> Unit, modifier: Modifier = M
                     LoadError.BUSY -> R.string.error_busy
                     LoadError.MISSING -> missing
                     LoadError.SIGN_IN -> R.string.error_sign_in
+                    LoadError.COOKIE -> R.string.error_cookie
                     LoadError.SERVER -> R.string.error_server
                 },
             ),
