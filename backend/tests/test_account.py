@@ -74,7 +74,10 @@ def test_one_inbox_gets_a_few_mails_however_many_addresses_ask(
                     assert answer.headers["cache-control"] == "no-store"
         with Session(database_engine()) as db:
             sent = db.scalars(select(MailProof.id).where(MailProof.email == email))
-            assert len(sent.all()) == mails_per_recipient
+            assert len(sent.all()) == (0 if email == missing else mails_per_recipient)
+            if email == missing:
+                limit = db.get(LoginLimit, f"reset:{token_hash(missing).hex()}")
+                assert limit is not None and limit.attempts == mails_per_recipient + 3
     mail = FakeMailtrap()
     while deliver_mail(database_engine(), mail):
         pass

@@ -233,7 +233,8 @@ def forgot(data: Mailbox, request: Request, db: Database) -> Response:
             # Serialize with deletion and password changes, without waiting for login.
             .with_for_update(read=True, key_share=True)
         )
-        if recipient_allowed(db, data.email, "reset"):
+        # Count every request, but never store a proof for an address without a user.
+        if recipient_allowed(db, data.email, "reset") and user_id is not None:
             queue_proof(db, "reset", data.email, user_id=user_id)
     return Response(status_code=202, headers={"Cache-Control": "no-store"})
 
