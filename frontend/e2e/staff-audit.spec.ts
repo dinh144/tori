@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { painted } from "./painted";
+import { openStaffAccount } from "./staff-account";
 
 /** A narrow page folds the two dates away. */
 async function openDates(page: Page) {
@@ -79,8 +80,7 @@ test("change log filters and pages with the keyboard", async ({ page }, info) =>
   const directory = process.env.TORI_ADMIN_SCREENSHOTS;
   for (const theme of ["light", "dark"]) {
     if (theme === "dark") {
-      const account = page.getByRole("button", { name: info.project.name === "phone" ? /^(Mở menu|Open menu)$/ : /^(Tài khoản|Account)$/ });
-      await account.click();
+      await openStaffAccount(page);
       await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
       await page.keyboard.press("Escape");
     }

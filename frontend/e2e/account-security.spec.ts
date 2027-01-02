@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { painted } from "./painted";
+import { openStaffAccount } from "./staff-account";
 
 const devices = [
   { id: "7c4f3f0e-0d43-4f0c-9d0c-0e9f7a3c1111", browser: "Edge", system: "Windows", created_at: "2026-12-22T02:00:00Z", last_used_at: "2026-12-23T03:10:00Z", current: true },
@@ -570,8 +571,7 @@ test("the desk sees why a deletion must wait and confirms the rest", async ({ pa
     for (const theme of ["light", "dark"]) {
       const shell = page.locator(".admin-shell");
       if (await shell.getAttribute("data-admin-theme") !== theme) {
-        const account = page.getByRole("button", { name: /^(Tài khoản|Account)$/ });
-        await account.click();
+        await openStaffAccount(page);
         await page.getByRole("button", { name: /Giao diện tối|Giao diện sáng|Dark theme|Light theme/ }).click();
         await page.keyboard.press("Escape");
       }

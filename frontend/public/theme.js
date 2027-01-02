@@ -1,6 +1,7 @@
 // Set the initial theme before the application and its styles render.
 (() => {
   const admin = /^\/admin(?:\/|$)/i.test(location.pathname);
+  if (admin) document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/counter.webmanifest");
   const key = admin ? "tori-admin-theme" : "tori-theme";
   let saved;
   let english = false;

@@ -118,7 +118,7 @@ export async function askedModel(src: string, heard: () => void, signal: AbortSi
 /** The visitor asked the browser to save data (Chromium only; the others never say so). */
 export const savesData = () => !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
 
-/** Whether the element is on the screen or within half a screen of it; undefined until the browser has said. */
+/** Whether the element is on screen or within the given margin; undefined until the browser has said. */
 export function useNear(element: RefObject<Element | null>, rootMargin = "50% 0px") {
   const [near, setNear] = useState<boolean>();
   useEffect(() => {

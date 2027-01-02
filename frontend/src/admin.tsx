@@ -10,7 +10,6 @@ import { SidebarProvider } from "./components/ui/sidebar";
 import { AdminNav } from "./admin-nav";
 import { lazyPage, PageBoundary, PartBoundary } from "./lazy-page";
 import { useChat } from "./chat";
-import { DeskApp } from "./desk-app";
 import { clearDraft } from "./checkout-draft";
 import { clearRecentlyViewed } from "./recently-viewed";
 import { StaffOrder, StaffOrders } from "./staff-orders";
@@ -488,10 +487,7 @@ export function Admin({ locale, setLocale, dark, setDark, shopHeader }: { locale
       <Button variant="outline" aria-pressed={dark} onClick={() => setDark(!dark)}>{vi ? "Giao diện tối" : "Dark theme"}</Button>
       <p className="desk-data-note desk-account-sound">{vi ? "Âm thanh · Tắt ở trang quản trị" : "Sound · Off in admin"}</p>
       <div className="desk-account-bird"><BirdControls locale={locale} /></div>
-      {profile && <>
-        <DeskApp locale={locale} />
-        <Button variant="outline" disabled={busy} onClick={() => void signOut()}>{vi ? "Đăng xuất" : "Sign out"}</Button>
-      </>}
+      {profile && <Button variant="outline" disabled={busy} onClick={() => void signOut()}>{vi ? "Đăng xuất" : "Sign out"}</Button>}
   </>;
   const account = <Popover>
     <PopoverTrigger className="desk-account-trigger" aria-label={accountLabel}><CircleUserRound aria-hidden="true" /></PopoverTrigger>

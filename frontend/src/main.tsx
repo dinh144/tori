@@ -18,6 +18,7 @@ import "./assistant.css";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
+import { useAppInstallScope } from "./install-app";
 import { extraPart, lazyPage, PageBoundary, PartBoundary, ReloadButton } from "./lazy-page";
 import { PhoneMenu, SearchBar, ShopMenu, gearEntries } from "./shop-menu";
 import { CartPage, CartProvider, CartTray } from "./cart";
@@ -34,11 +35,6 @@ import { SoundToggle, useShopSound } from "./sound-toggle";
 import { mountCatalogueTools } from "./webmcp-registration";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Switch } from "./components/ui/switch";
-// The styles of the lazy pages stay here: tokens.css must come after them.
-import "./staff-desk.css";
-import "./account.css";
-import "./support.css";
-import "./workshop.css";
 import "./tokens.css";
 import "virtual:theme.css";
 import "./motion.css";
@@ -216,6 +212,7 @@ function BikePage({ locale, currency }: Display) {
 
 function App() {
   const admin = useMatch("/admin/*");
+  useAppInstallScope(!!admin);
 
   const [locale, setLocale] = useState<Locale>(
     () => localStorage.getItem("tori-locale") === "en" ? "en" : "vi",

@@ -7,6 +7,7 @@ import { Badge } from "./components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "./components/ui/breadcrumb";
 import { Sidebar, SidebarContent, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "./components/ui/sidebar";
 import { lazyPage, PartBoundary } from "./lazy-page";
+import { DeskApp } from "./desk-app";
 
 export type Item = [path: string, vi: string, en: string, adminOnly?: boolean];
 
@@ -180,6 +181,7 @@ export function AdminNav({ locale, role, counts, account, accountSettings }: Pro
         {current && <><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage role={undefined}>{current[vi ? 1 : 2]}</BreadcrumbPage></BreadcrumbItem></>}
       </BreadcrumbList></Breadcrumb>
       {role && <PageSearch locale={locale} pages={pages} />}
+      {role && <DeskApp locale={locale} />}
       {!isMobile && account}
     </header>
   </>;

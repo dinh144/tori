@@ -1,4 +1,5 @@
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
+import { openStaffAccount } from "./staff-account";
 
 const bikeSlug = "giant-escape-disc-2";
 const bikeSku = "TORI-GIANT-ESCAPE-DISC-2-3";
@@ -213,8 +214,7 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
 
   for (const theme of ["light", "dark"]) {
     if (theme === "dark") {
-      const account = page.getByRole("button", { name: /^(Tài khoản|Account)$/ });
-      await account.click();
+      await openStaffAccount(page);
       await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
       await page.keyboard.press("Escape");
     }

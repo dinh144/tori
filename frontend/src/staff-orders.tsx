@@ -247,8 +247,9 @@ function OrderResults({ path, locale, listKey, offset, setOffset, filtered, clea
           return <TableRow key={row.id} role="row">
             <RecordCell label={columns[0]} className="desk-orders-identity">
               <Link to={`/admin/orders/${row.id}`} state={{ list: listKey }} className="desk-orders-link">
-                <strong title={row.id}>{code}</strong>{" "}<span>{customer}</span><ChevronRight aria-hidden="true" />
-                <span className="sr-only">{[product, review, date, amount, state, payment, way, demo].filter(Boolean).join(" ")}</span>
+                <strong title={row.id}>{code}</strong>{" "}<span>{customer}</span>{" "}
+                <small className="sr-only">{[product, review, date, amount, state, payment, way, demo].filter(Boolean).join(" ")}</small>
+                <ChevronRight aria-hidden="true" />
               </Link>
             </RecordCell>
             <RecordCell label={columns[1]} className="desk-orders-items"><span>{product || "—"}</span></RecordCell>

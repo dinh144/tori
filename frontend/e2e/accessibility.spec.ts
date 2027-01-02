@@ -1,6 +1,7 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { openStaffAccount } from "./staff-account";
 
 const pages = [
   "/", "/bikes", "/bikes/giant-defy-advanced-2", "/riding-gear", "/gear/fizik-kudo-mips", "/compare", "/compare?bike=giant-defy-advanced-2&bike=canyon-grizl-6", "/fit", "/bench", "/search?q=giant", "/search?q=zzzz",
@@ -149,7 +150,7 @@ for (const path of [
     await signIn(page, baseURL!, "delivery-admin@example.test");
     await check(page, path.replace(":id", id));
     // The desk itself, not its sign-in form.
-    await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
+    await openStaffAccount(page);
     await expect(page.getByText("delivery-admin@example.test").first()).toBeVisible();
   });
 }
@@ -193,7 +194,7 @@ test("axe finds no WCAG A or AA fault on the staff sign-in and a staff member's 
   await check(page, "/admin");
   await signIn(page, baseURL!, "aftercare-staff@example.test");
   await check(page, "/admin/orders");
-  await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
+  await openStaffAccount(page);
   await expect(page.getByText("aftercare-staff@example.test").first()).toBeVisible();
 });
 

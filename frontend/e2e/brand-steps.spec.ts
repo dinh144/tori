@@ -15,7 +15,7 @@ const pictures = async (page: import("@playwright/test").Page, name: string, pro
 test("shows the brand once on lists and product pages", async ({ page }, info) => {
   await page.goto("/bikes");
   const title = "Trek FX 2 Gen 4";
-  const tile = page.getByRole("link", { name: `Xem xe ${title}`, exact: true });
+  const tile = page.getByRole("link", { name: `Xem xe ${title}` });
   await expect(tile.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await expect(tile.getByRole("img", { name: /Trek/ })).toHaveCount(0);
   await tile.scrollIntoViewIfNeeded();

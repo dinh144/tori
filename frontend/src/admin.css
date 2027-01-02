@@ -14,6 +14,7 @@
   padding: .5rem; font: inherit; font-size: .9rem; text-align: left; border: 0; background: transparent; color: var(--text); border-radius: .6rem; text-decoration: none;
 }
 .desk-bar .desk-search { margin-left: auto; border: 1px solid var(--border); padding-inline: .8rem; }
+.desk-bar .desk-install { flex: none; border: 1px solid var(--border); }
 .desk-bar .desk-account-trigger { margin-inline-start: auto; justify-content: center; border: 1px solid var(--line); }
 .desk-bar nav { min-width: 0; }
 .desk-bar nav ol { row-gap: 0; }

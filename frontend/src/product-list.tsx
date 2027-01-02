@@ -95,12 +95,15 @@ export function ProductTile({ card, path, tag, stock, transition, eager = false,
   return <div className={bikeCatalogue ? "product-card bike-list-card" : "product-card"}>
     {bikeCatalogue && <small className="bike-list-type">{tag}</small>}
     <Link className="shop-tile" to={path} viewTransition={!!transition}>
+      {bikeCatalogue && <span className="sr-only">{locale === "vi" ? "Xem xe" : "View bike"} </span>}
+      {bikeCatalogue && <h2>{name}</h2>}
       <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transition }}>
         <ProductPhoto slug={cardPhoto(card)} path={card.poster_path} name="" locale={locale} upload loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} sizes="(max-width: 760px) 45vw, 25vw" />
       </span>
       {!gear && <strong>{fallback && bikeCatalogue ? <span className="bike-price-vnd">{price}</span> : price}</strong>}
       {(typeFirst || gear) && <small className={gear ? "gear-card-kind" : undefined}>{tag}</small>}
-      <h2>{name}</h2>
+      {gear && <span className="sr-only">{locale === "vi" ? "Xem sản phẩm:" : "View product:"} </span>}
+      {!bikeCatalogue && <h2>{name}</h2>}
       {gear && <strong>{price}</strong>}
       {!!card.sizes.length && <small>{sizeRange(card.sizes, locale)}</small>}
       {card.from_price_vnd !== null && <small data-in={card.available > 0}>{stock}</small>}
