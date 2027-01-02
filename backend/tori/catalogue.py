@@ -18,9 +18,6 @@ from pydantic import (
     ConfigDict,
     HttpUrl,
     JsonValue,
-    StringConstraints,
-    field_validator,
-    model_validator,
 )
 from sqlalchemy import (
     ColumnElement,
@@ -62,7 +59,7 @@ from tori.models import (
 )
 from tori.popularity import popularity
 from tori.rates import charge_minor, database_time, latest_rate, local_time
-from tori.real_catalogue import read_variant_weights
+from tori.real_catalogue import MakerNote, read_variant_weights
 
 router = APIRouter()
 Language = Literal["vi", "en"]
@@ -177,31 +174,6 @@ class MediaView(BaseModel):
     angle_paths: list[str]
     usdz_path: str | None
     reference_size: str | None
-
-
-class MakerNote(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    vi: Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)] = ""
-    en: Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)] = ""
-    source_url: HttpUrl
-    accessed_on: date
-
-    @field_validator("accessed_on", mode="before")
-    @classmethod
-    def calendar_date(cls, value: object) -> object:
-        if (
-            not isinstance(value, str)
-            or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None
-        ):
-            raise ValueError("Use a calendar date in YYYY-MM-DD format")
-        return value
-
-    @model_validator(mode="after")
-    def has_text(self) -> "MakerNote":
-        if not (self.vi or self.en):
-            raise ValueError("A maker note needs text in at least one language")
-        return self
 
 
 class PublicMakerNote(BaseModel):

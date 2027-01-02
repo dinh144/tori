@@ -10,12 +10,21 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, JsonValue, StringConstraints, TypeAdapter
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    JsonValue,
+    StringConstraints,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.orm import Session
 
-from tori.catalogue import MakerNote
 from tori.db import database_engine
 from tori.models import (
     Bike,
@@ -28,6 +37,31 @@ from tori.models import (
     Store,
     Variant,
 )
+
+
+class MakerNote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vi: Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)] = ""
+    en: Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)] = ""
+    source_url: HttpUrl
+    accessed_on: date
+
+    @field_validator("accessed_on", mode="before")
+    @classmethod
+    def calendar_date(cls, value: object) -> object:
+        if (
+            not isinstance(value, str)
+            or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None
+        ):
+            raise ValueError("Use a calendar date in YYYY-MM-DD format")
+        return value
+
+    @model_validator(mode="after")
+    def has_text(self) -> "MakerNote":
+        if not (self.vi or self.en):
+            raise ValueError("A maker note needs text in at least one language")
+        return self
 
 
 def brand_slug(name: str) -> str:

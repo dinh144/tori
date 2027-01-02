@@ -22,7 +22,7 @@ from tori.admin_audit import (
     reasons,
 )
 from tori.auth import current_user, require_origin
-from tori.catalogue import Kind, MakerNote, catalogue_poster
+from tori.catalogue import Kind, catalogue_poster
 from tori.db import Database
 from tori.models import (
     AdminAuditEvent,
@@ -48,6 +48,7 @@ from tori.models import (
 )
 from tori.models import Product as CatalogueProduct
 from tori.rates import database_time, local_time
+from tori.real_catalogue import MakerNote
 
 router = APIRouter(prefix="/admin")
 Locale = Literal["vi", "en"]
