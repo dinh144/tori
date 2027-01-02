@@ -996,7 +996,7 @@ export function Account({ locale }: { locale: Locale }) {
   if (location.pathname === "/account/social-check") return <SocialCheck locale={locale} />;
   if (location.pathname === "/account/social-confirm") return <SocialConfirmation key={location.key} locale={locale} />;
   if (location.pathname === "/account/stock-alert") return <StockAlertConfirm key={location.key} locale={locale} />;
-  if (location.pathname === "/account/staff-invite") return <Suspense fallback={<Loading locale={locale} />}><StaffInvite key={location.key} locale={locale} /></Suspense>;
+  if (location.pathname === "/account/staff-invite") return <Suspense fallback={<Loading locale={locale} />}><StaffInvite key={location.key + location.hash} locale={locale} /></Suspense>;
   if (location.pathname === "/account/addresses") return <AccountAddresses locale={locale} />;
   if (location.pathname === "/account/service-history") return <AccountServiceHistory locale={locale} />;
   if (location.pathname === "/account/security") return <AccountSecurity locale={locale} />;

@@ -162,11 +162,15 @@ for (const locale of ["vi", "en"]) {
     await expect(link).toHaveText(new RegExp(vi ? "^Đơn mới nhất [0-9A-F]" : "^Latest order [0-9A-F]"));
     await expect(page.getByRole("button", { name: vi ? "Tiếp nhận" : "Claim chat" })).toHaveCSS("height", /^(3|4)\d/);
     await look(page, info, "support");
+    const back = page.getByRole("button", { name: vi ? "Về hàng chờ" : "Back to queue" });
+    if (info.project.name === "phone") await back.click();
     await page.getByRole("button", { name: /b12345/ }).click();
     await expect(link).toHaveCount(0);
+    if (info.project.name === "phone") await back.click();
     await page.getByRole("button", { name: /Khách lẻ/ }).click();
     await expect(link).toHaveText(new RegExp(vi ? "^Đơn hàng [0-9A-F]" : "^Order [0-9A-F]"));
     inbox.role = "staff";
+    if (info.project.name === "phone") await back.click();
     await page.getByRole("button", { name: /Nguyễn Ánh/ }).click();
     await expect(link).toHaveText(new RegExp(vi ? "^Đơn mới nhất tại cửa hàng của bạn [0-9A-F]" : "^Latest order at your store [0-9A-F]"));
   });

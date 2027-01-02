@@ -21,12 +21,12 @@ function held(value: unknown) {
 
 test.use({ reducedMotion: "reduce" });
 
-for (const [path, api, value, wrong] of [
-  ["/stores", "/api/stock/stores", [], "Thử lại"],
-  ["/workshop", "/api/services", { services: [], stores: [] }, null],
-  ["/admin/workshop/assessments", "/api/admin/workshop/assessments", [], "Không có lịch hẹn trong nhóm này"],
-  ["/bikes/giant-defy-advanced-2", "/api/bikes/giant-defy-advanced-2", 500, "Không tải được thông tin xe."],
-  ["/journal", "/api/journal", [], "Chưa có bài viết."],
+for (const [path, api, value, wrong, loading] of [
+  ["/stores", "/api/stock/stores", [], "Thử lại", "Đang tải…"],
+  ["/workshop", "/api/services", { services: [], stores: [] }, null, "Đang tải dịch vụ…"],
+  ["/admin/workshop/assessments", "/api/admin/workshop/assessments", [], "Không có lịch hẹn trong nhóm này", "Đang tải lịch hẹn…"],
+  ["/bikes/giant-defy-advanced-2", "/api/bikes/giant-defy-advanced-2", 500, "Không tải được thông tin xe.", "Đang tải xe…"],
+  ["/journal", "/api/journal", [], "Chưa có bài viết.", "Đang tải bài viết…"],
 ] as const) {
   test(`${path} shows shapes and one status while it loads`, async ({ page }) => {
     const wait = held(value);
@@ -34,8 +34,9 @@ for (const [path, api, value, wrong] of [
     await page.goto(path);
     const shapes = page.locator("main [data-slot=skeleton]");
     await expect(shapes.first()).toBeVisible();
-    const loading = path.endsWith("assessments") ? /^Đang tải lịch hẹn…$/ : /^Đang tải…$/;
-    await expect(page.getByRole("status").filter({ hasText: loading })).toHaveCount(1);
+    const loadingStatus = page.getByRole("main").getByRole("status").filter({ hasText: /^Đang tải/ });
+    await expect(loadingStatus).toHaveCount(1);
+    await expect(loadingStatus).toHaveText(loading);
     if (wrong) await expect(page.getByText(wrong)).toHaveCount(0);
     wait.release();
     if (wrong) await expect(page.getByText(wrong)).toBeVisible();
@@ -48,10 +49,12 @@ for (const [language, reload, home] of [["vi", "Tải lại trang", "Về trang 
     await page.addInitScript((value) => localStorage.setItem("tori-locale", value), language);
     let away = true;
     await page.route("**/api/**", (route) => away ? route.fulfill({ status: 502 }) : route.fallback());
+    const retry = language === "vi" ? "Thử lại" : "Retry";
     for (const path of ["/bikes/giant-defy-advanced-2", "/gear/abus-bordo-6000k", "/bikes", "/compare"]) {
       await page.goto(path);
       const main = page.getByRole("main");
-      await expect(main.getByRole("button", { name: reload }), path).toBeVisible();
+      const retriesInPlace = path === "/bikes" || path === "/compare";
+      await expect(main.getByRole("button", { name: retriesInPlace ? retry : reload }), path).toBeVisible();
       await expect(main.getByRole("heading", { level: 1 }), path).toHaveCount(1);
       // A bike that did not load leads on to the other bikes.
       const [exit, href] = path === "/bikes/giant-defy-advanced-2" ? [language === "vi" ? "Xem tất cả xe" : "See all bikes", "/bikes"] : [home, "/"];
@@ -303,7 +306,8 @@ test("the staff side keeps a way back to the shop before sign-in", async ({ page
 });
 
 test("cancelling a failed fee change leaves no error behind", async ({ page }) => {
-  await answer(page, { "/api/me": staff, "/api/zones/x/weight-bands": [], "/api/admin/zones/x/weight-bands/5000": 500 });
+  await answer(page, { "/api/me": staff, "/api/admin/zones": { items: [{ code: "x", name_vi: "Khu vực thử", active: true }], has_next: false },
+    "/api/zones/x/weight-bands": [], "/api/admin/zones/x/weight-bands/5000": 500 });
   await page.goto("/admin/delivery-fees?locality=x");
   await page.getByRole("button", { name: "Thêm khoảng phí" }).click();
   await page.getByLabel("Khối lượng tối đa (g)").fill("5000");
@@ -356,11 +360,10 @@ test("support stops asking the server once it knows nobody is signed in", async 
 
 for (const [path, sentence, action] of [
   ["/cart", "Giỏ hàng đang trống.", "Xem xe đạp"],
-  ["/bikes?min_price_vnd=900000000", "Bỏ bớt bộ lọc để thấy thêm sản phẩm.", "Xem tất cả"],
-  ["/compare", "Chưa có xe nào để so sánh.", "Chọn xe trong các ô ở trên để bắt đầu."],
+  ["/bikes?min_price_vnd=900000000", "Không có xe phù hợp.", "Xóa bộ lọc"],
   ["/me/bikes", "Chưa có xe đã nhận.", "Xem đơn hàng của bạn"],
-  ["/account", "Bạn chưa có đơn hàng nào.", "Xem xe đạp"],
-  ["/admin/orders", "Không có đơn hàng.", "Đổi từ khóa, trạng thái hoặc cửa hàng để tìm đơn khác."],
+  ["/account", "Bạn chưa có đơn hàng nào.", "Thêm đơn đã mua"],
+  ["/admin/orders", "Chưa có đơn hàng", "Tải lại"],
   ["/admin/categories", "Chưa có danh mục.", "Chọn “Thêm danh mục” để tạo danh mục đầu tiên."],
 ] as const) {
   test(`${path} without content says what to do next`, async ({ page }) => {
@@ -371,12 +374,30 @@ for (const [path, sentence, action] of [
     await expect(empty).toHaveCount(1);
     await expect(empty).toContainText(sentence);
     await expect(empty).toContainText(action);
+    if (path === "/account") {
+      await expect(empty.getByRole("link", { name: action })).toHaveAttribute("href", "/account/claim");
+      await expect(page.getByRole("main").getByRole("link", { name: "Xem xe đạp" })).toHaveAttribute("href", "/bikes");
+    }
+    if (path === "/admin/orders" || path.startsWith("/bikes?")) {
+      await expect(empty.getByRole("button", { name: action })).toBeEnabled();
+    }
   });
 }
 
+test("/compare without content says what to do next", async ({ page }) => {
+  await page.goto("/compare");
+  const main = page.getByRole("main");
+  await expect(main.getByText("Chọn tối đa 3 xe để so sánh giá, cỡ và thông số.")).toBeVisible();
+  await expect(main.getByRole("table")).toHaveCount(0);
+  const first = main.getByRole("combobox", { name: "Chọn xe đầu tiên" });
+  await expect(first).toHaveValue("");
+  await expect(first.getByRole("option", { name: /Escape Disc 2/ }).first()).toBeAttached();
+});
+
 test("clearing the filters of an empty list brings the products back", async ({ page }) => {
   await page.goto("/bikes?min_price_vnd=900000000");
-  await page.getByRole("button", { name: "Xem tất cả" }).click();
+  await page.getByRole("region", { name: "Không có xe phù hợp." }).getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await expect(page).toHaveURL(/\/bikes$/);
   await expect(page.locator(".shop-list .shop-tile").first()).toBeVisible();
 });
 

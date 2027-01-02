@@ -79,7 +79,7 @@ test("change log filters and pages with the keyboard", async ({ page }, info) =>
   const directory = process.env.TORI_ADMIN_SCREENSHOTS;
   for (const theme of ["light", "dark"]) {
     if (theme === "dark") {
-      const account = page.getByRole("button", { name: /^(Tài khoản|Account)$/ });
+      const account = page.getByRole("button", { name: info.project.name === "phone" ? /^(Mở menu|Open menu)$/ : /^(Tài khoản|Account)$/ });
       await account.click();
       await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
       await page.keyboard.press("Escape");

@@ -43,7 +43,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await order.press("Enter");
     await expect(page.getByRole("heading", { name: "Đơn hàng FC9AA5B0" })).toBeVisible();
     await expect(page).toHaveURL(`/admin/orders/${orderId}`);
-    await expect(page.getByText("FC9AA5B0", { exact: false })).toBeVisible();
+    await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByRole("alert")).toHaveText("Cần kiểm tra thanh toán: Chưa rõ Stripe đã hoàn tiền hay chưa");
     await fitsViewport();
     const open = async (name: string) => {
@@ -168,7 +168,12 @@ test("staff see whether the customer already has an item", async ({ page }) => {
     units: [unit("STORE", "active", null), unit("BACK", "quarantined", null), unit("HOME", "active", "home"), unit("ROAD", "active", "road")],
   } }));
   await page.goto("/admin/orders/order");
-  await expect(page.getByRole("listitem").filter({ hasText: "Sahoo" })).toHaveText([/STORE · Đã nhận hàng/, /BACK · Đã cách ly/, /HOME · Đã giao/, /ROAD · Đang xử lý/]);
+  const items = page.getByRole("listitem").filter({ hasText: "Sahoo" });
+  await expect(items).toHaveCount(4);
+  for (const [sku, state] of [["STORE", "Đã nhận hàng"], ["BACK", "Đã cách ly"], ["HOME", "Đã giao"], ["ROAD", "Đang xử lý"]]) {
+    const item = items.filter({ has: page.getByText(sku, { exact: true }) });
+    await expect(item.getByText(state, { exact: true })).toBeVisible();
+  }
 });
 
 test("admin can open role and currency revenue screens", async ({ page }) => {
@@ -441,7 +446,8 @@ test("the buttons of a full support queue show all of their text", async ({ page
     ? { revision: 0, week: Array(7).fill(null), holidays: {} }
     : { role: "admin", order_id: null, threads, open: false, next_open: null } }));
   await page.goto("/admin/support");
-  const buttons = page.locator(".support-layout aside button");
+  await expect(page.getByRole("heading", { name: "Hàng chờ" })).toBeVisible();
+  const buttons = page.getByRole("button", { name: /^Mở trò chuyện/ });
   await expect(buttons).toHaveCount(6);
   expect(await buttons.evaluateAll((all) => all.filter((button) => button.scrollHeight > button.clientHeight).length)).toBe(0);
 });

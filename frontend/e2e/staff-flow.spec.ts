@@ -353,10 +353,11 @@ for (const locale of ["vi", "en"]) {
     await page.getByRole("link", { name: vi ? "← Hàng chờ nhận tại cửa hàng" : "← Pickup queue" }).click();
     await expect(store).toHaveValue("2");
     await page.goto("/admin/pickup-calendar");
-    await page.getByLabel(vi ? "Ngày (giờ Việt Nam)" : "Date (Vietnam time)").fill("2030-01-03");
+    const date = page.getByLabel(vi ? "Chọn ngày" : "Choose date");
+    await date.fill("2030-01-03");
     await page.getByRole("link", { name }).click();
     await page.getByRole("link", { name: vi ? "← Lịch nhận hàng" : "← Pickup calendar" }).click();
-    await expect(page.getByLabel(vi ? "Ngày (giờ Việt Nam)" : "Date (Vietnam time)")).toHaveValue("2030-01-03");
+    await expect(date).toHaveValue("2030-01-03");
   });
 }
 

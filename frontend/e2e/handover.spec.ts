@@ -96,7 +96,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       return r.fulfill({status:201,json:{id:8}});
     });
     await page.goto("/admin/orders/" + order);
-    await expect(page.getByText("TORI-GIANT-ESCAPE-DISC-2-3 · Cỡ M · ")).toBeVisible();
+    const bikeRow = page.getByRole("listitem").filter({ hasText: "Giant Escape Disc 2" });
+    await expect(bikeRow.getByText("TORI-GIANT-ESCAPE-DISC-2-3 · Cỡ M", { exact: true })).toBeVisible();
     for (const [work, field] of [["installed", "Vị trí lắp"], ["replacement", "Mã xác nhận đồng ý"]]) {
       await page.getByLabel("Thực tế bàn giao").selectOption(work);
       await expect(page.getByLabel(field)).toHaveAccessibleDescription("Đừng ghi tên hay số điện thoại của khách.");

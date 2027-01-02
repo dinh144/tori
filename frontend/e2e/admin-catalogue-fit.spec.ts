@@ -252,6 +252,7 @@ test("brands and tags are two tabs for the arrow keys, and a taken name or code 
   await expect(name).toHaveAccessibleDescription("Brand name already exists.");
   await expect(code).not.toHaveAttribute("aria-invalid");
   await page.getByRole("button", { name: /bell/ }).click();
+  await page.getByRole("alertdialog", { name: "Discard what is not saved?" }).getByRole("button", { name: "Discard", exact: true }).click();
   const bell = page.locator("[data-brand-card=bell]");
   await bell.getByLabel("Brand name").fill("Giant");
   await bell.getByLabel("Brand name").press("Enter");
@@ -263,6 +264,7 @@ test("brands and tags are two tabs for the arrow keys, and a taken name or code 
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Product tags" })).toBeFocused();
   await page.keyboard.press("Enter");
+  await page.getByRole("alertdialog", { name: "Discard what is not saved?" }).getByRole("button", { name: "Discard", exact: true }).click();
   await expect(page.getByRole("tabpanel", { name: "Product tags" }).getByText("Tags are for the staff pages only; customers do not see them.")).toBeVisible();
 });
 

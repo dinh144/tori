@@ -501,7 +501,10 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const tilesAndStates = <>
     {items === null && !swapped && <ErrorState
       title={filters.length ? (vi ? "Không lọc được xe." : "Couldn’t filter bikes.") : (vi ? "Không tải được danh sách xe." : "Couldn’t load bikes.")}
-      action={<Button variant="outline" onClick={retry}>{vi ? "Thử lại" : "Retry"}</Button>} />}
+      action={<div className="toolbar">
+        <Button variant="outline" onClick={retry}>{vi ? "Thử lại" : "Retry"}</Button>
+        <Link className="link" to="/">{vi ? "Về trang chủ" : "Go to the home page"}</Link>
+      </div>} />}
     {skeleton}
     {empty && (!lost || known) && <section className="catalogue-empty" aria-label={filters.length ? copy.noBikes : (vi ? "Chưa có xe để xem." : "No bikes listed yet.")}>
       <Nothing next={filters.length ? <>

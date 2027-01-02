@@ -57,7 +57,7 @@
   /* A receipt that is loading, refused or empty leaves no sheet. */
   body .admin-shell:is(:has(.counter-receipt-state), :has(.counter-receipt ul:empty)) { display: none; }
   /* Paper is white in the dark theme too. */
-  html:has(.counter-receipt), html:has(.counter-receipt) :is(body, .admin-shell, .admin-main) { color-scheme: light; background: #fff; }
+  :root[data-theme]:has(.counter-receipt), html:has(.counter-receipt) :is(body, .admin-shell, .admin-main) { color-scheme: light; background: #fff; }
   .counter-receipt, .counter-receipt * { color: #000; background: none; border-color: #000; }
   .counter-receipt,
   .counter-receipt:not(.counter-receipt-app) { display: block; page: receipt; box-sizing: border-box; max-width: 80mm; margin: 0; padding: 4mm; background: #fff; }
