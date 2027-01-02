@@ -147,6 +147,40 @@ test("the switch leaves demo orders out of all figures", async ({ page }) => {
   expect(asked.slice(-2).every((url) => url.includes("demo=false"))).toBe(true);
 });
 
+for (const [locale, width, colorScheme] of [["en", 1440, "light"], ["vi", 390, "dark"]] as const) {
+  test(`revenue questions use the report settings and localized money at ${width}px`, async ({ page }) => {
+    const vi = locale === "vi";
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await open(page, month, ["USD"]);
+    const requests: unknown[] = [];
+    const supported = vi ? "Doanh thu ròng trong 30 ngày qua?" : "Net revenue in the last 30 days?";
+    const unsupported = vi ? "Doanh thu tuần này?" : "Revenue this week?";
+    await page.route("**/api/admin/revenue/ask", (route) => {
+      const body = route.request().postDataJSON();
+      requests.push(body);
+      return route.fulfill({ json: body.question === supported ? { understood: true, answer: {
+        metric: "net_revenue", first_day: day(0), last_day: day(29), currencies: [{ currency: "USD", value: 1234 }],
+      } } : { understood: false, answer: null, message: "Invented sales: $999" } });
+    });
+    const form = page.locator("form.revenue-question");
+    const input = page.getByRole("textbox", { name: vi ? "Hỏi về doanh thu" : "Ask about revenue" });
+    const status = form.getByRole("status");
+    await input.fill(supported);
+    await input.press("Enter");
+    await expect(status).toContainText(new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(12.34));
+    await page.getByRole("switch", { name: vi ? "Tính cả đơn mẫu" : "Include demo orders" }).press("Space");
+    await expect(status).toBeEmpty();
+    await input.fill(unsupported);
+    await input.press("Enter");
+    await expect(status).toContainText(vi ? "Không thể trả lời" : "This question can’t be answered");
+    await expect(status).not.toContainText("$999");
+    expect(requests).toEqual([{ question: supported, demo: true }, { question: unsupported, demo: false }]);
+    await noSidewaysScroll(page);
+  });
+}
+
 test("a period of one day still has its bar", async ({ page }) => {
   await open(page, [[4_000_000, 0]]);
   await expect(chart(page).locator(".recharts-bar-rectangle path").first()).toBeVisible();
@@ -173,6 +207,7 @@ test("store staff get neither the screen nor the figures", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Hỏi về doanh thu" })).toHaveCount(0);
   expect(asked).toEqual([]);
 });
 
