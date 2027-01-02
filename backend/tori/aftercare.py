@@ -896,7 +896,14 @@ def update_claim(
         claim.status = next_status
         if data.action == "reject":
             claim.inspection_reason = data.reason
-        record(db, order, operation, actor.id, now, details=details)
+        record(
+            db,
+            order,
+            operation,
+            actor.id,
+            now,
+            details={**(details or {}), "reason": data.reason},
+        )
         result: dict[str, object] = {"status": next_status}
         if actor.role == "admin":
             result["refund_minor"] = amount
@@ -909,7 +916,7 @@ def update_claim(
             order_id=order.id,
             target=db.get_one(OrderLine, unit.line_id).name,
             changes=changed({"state": before}, {"state": next_status}),
-            reason_ref="return" if data.action in ("reject", "receive") else None,
+            reason_ref=f"order:{operation}",
         )
         db.add(
             OrderAction(

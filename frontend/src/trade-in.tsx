@@ -56,12 +56,14 @@ async function upload(file: File) {
   return (await response.json() as { id: string }).id;
 }
 
-export function BikePhotos({ ids, locale, photo }: { ids: string[]; locale: Locale; photo: (id: string) => string }) {
-  return <span className="flex flex-wrap gap-2">{ids.map((id, index) => <a key={id} href={photo(id)} target="_blank" rel="noreferrer">
-    <img className="h-20 w-20 object-cover" src={photo(id)} alt={`${language(locale)("Photo", "Ảnh")} ${index + 1}`} loading="lazy" /></a>)}</span>;
+export function BikePhotos({ ids, locale, photo, review = false }: { ids: string[]; locale: Locale; photo: (id: string) => string; review?: boolean }) {
+  const text = language(locale);
+  return <span className="flex flex-wrap gap-2">{ids.map((id, index) => <a key={id} href={photo(id)} target="_blank" rel="noreferrer" className={review ? "link grid gap-1" : undefined}>
+    <img className={review ? "h-32 w-32 object-contain" : "h-20 w-20 object-cover"} src={photo(id)} alt={`${text("Photo", "Ảnh")} ${index + 1}`} loading="lazy" />
+    {review && <span>{text("Open full photo", "Mở ảnh gốc")} {index + 1}</span>}</a>)}</span>;
 }
 
-function Details({ row, locale, photo }: { row: TradeIn; locale: Locale; photo: (id: string) => string }) {
+function Details({ row, locale, photo, review }: { row: TradeIn; locale: Locale; photo: (id: string) => string; review?: boolean }) {
   const text = language(locale);
   const used = text("Used on an order", "Đã dùng cho đơn hàng");
   return <>
@@ -74,7 +76,7 @@ function Details({ row, locale, photo }: { row: TradeIn; locale: Locale; photo: 
     </> : <p>{text("This quote is over. The credit needs a new quote from the store.", "Báo giá đã hết hạn. Cần cửa hàng báo giá lại để dùng khoản thu cũ.")}</p>)}
     <p>{row.condition}</p>
     {row.note && <p>{text("Store note", "Ghi chú của cửa hàng")}: {row.note}</p>}
-    <BikePhotos ids={row.photo_ids} locale={locale} photo={photo} />
+    <BikePhotos ids={row.photo_ids} locale={locale} photo={photo} review={review} />
   </>;
 }
 
@@ -166,7 +168,7 @@ export function TradeInDesk({ locale, admin }: { locale: Locale; admin: boolean 
       {!rows ? !failed && <Loading locale={locale} /> : !rows.length && <Nothing>{text("Nothing here.", "Không có yêu cầu nào.")}</Nothing>}
       {rows?.map((row) => <article key={`${row.id}:${row.revision}`} className="bike-item">
         <p>{row.customer_email}</p>
-        <Details row={row} locale={locale} photo={(id) => `/api/admin/trade-ins/${row.id}/photos/${id}`} />
+        <Details row={row} locale={locale} review photo={(id) => `/api/admin/trade-ins/${row.id}/photos/${id}`} />
         {!!row.photo_findings?.length && <div className="notice" data-tone="info">
           <p><strong>{text("AI photo note", "Ghi chú từ AI về ảnh")}</strong></p>
           <p>{text("These observations may be wrong. Check the photos and make your own decision.", "Nhận xét này có thể sai. Hãy kiểm tra ảnh và tự quyết định.")}</p>

@@ -163,7 +163,6 @@ def assessments(
         query = (
             select(Booking, Assessment.request_data["contact"].astext)
             .join(Assessment)
-            .where(Booking.state.in_(group_states[view]))
             # Open work by time: overdue, then today, then later. Past work newest first.
             .order_by(
                 Booking.starts_at if view == "active" else Booking.starts_at.desc(),
@@ -176,6 +175,8 @@ def assessments(
             query = query.where(Booking.store_id == actor.store_id)
         if visit is not None:
             query = query.where(Booking.id == visit)
+        else:
+            query = query.where(Booking.state.in_(group_states[view]))
         # Kept in the session, so booking_detail does not read them again for each row.
         _kept = [*db.scalars(select(Store)), *db.scalars(select(Service))]
         return [

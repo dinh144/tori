@@ -77,6 +77,7 @@ class Thread(BaseModel):
     order_id: UUID | None = None
     # An account's chat names no order: this one is the newest its desk may open.
     newest_order: bool = False
+    preview: str | None = None
 
 
 class Inbox(BaseModel):
@@ -270,6 +271,27 @@ def inbox(person: Principal, db: Database) -> Inbox:
         ).limit(inbox_size)
     rows = db.execute(query).all()
     contacts = desk_contacts(db, person, [row for row, *_ in rows])
+    waiting_ids = [
+        row.id
+        for row, position, _ in rows
+        if person.operator
+        and position is not None
+        and (row.order_id is None or row.id in contacts or person.role == "admin")
+    ]
+    previews = (
+        {
+            thread_id: preview
+            for thread_id, preview in db.execute(
+                select(
+                    SupportMessage.thread_id, func.left(SupportMessage.body, 160)
+                ).where(
+                    SupportMessage.thread_id.in_(waiting_ids), SupportMessage.seq == 1
+                )
+            )
+        }
+        if waiting_ids
+        else {}
+    )
     items = [
         Thread(
             id=row.id,
@@ -280,6 +302,7 @@ def inbox(person: Principal, db: Database) -> Inbox:
             customer_name=contacts.get(row.id, (None, None))[0],
             order_id=contacts.get(row.id, (None, None))[1],
             newest_order=row.id in contacts and row.order_id is None,
+            preview=previews.get(row.id),
         )
         for row, position, helper in rows
     ]
@@ -512,6 +535,20 @@ def claim(thread_id: UUID, person: Principal, db: Database) -> Thread:
     if thread.claimant_id != person.id:
         audit_change(db, person.id, "support.claim", subject_id=thread.id)
     thread.claimant_id = person.id
+    result = view(db, thread)
+    db.commit()
+    return result
+
+
+@router.post("/threads/{thread_id}/release", dependencies=mutation)
+def release(thread_id: UUID, person: Principal, db: Database) -> Thread:
+    if not person.operator:
+        raise HTTPException(403, "staff_required")
+    thread = participant(db, thread_id, person)
+    if thread.closed:
+        raise HTTPException(409, "unavailable")
+    thread.claimant_id = None
+    audit_change(db, person.id, "support.release", subject_id=thread.id)
     result = view(db, thread)
     db.commit()
     return result

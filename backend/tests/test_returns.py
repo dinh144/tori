@@ -105,12 +105,41 @@ def test_withdrawing_leaves_no_trace_on_points_stock_or_refund(
     )
     assert second.status_code == 201, second.text
     claim = second.json()["claim_ids"][0]
-    amount = decide_return(admin, order_id, claim, "approve", "receive", "settle")
+    path = f"/api/admin/orders/{order_id}/returns/{claim}"
+    for action, reason in (
+        ("approve", "Within the return window"),
+        ("receive", "Still saleable"),
+        ("settle", "Refund the returned item"),
+    ):
+        if action != "receive":
+            denied = buyer.post(
+                path,
+                headers=cash_headers(action),
+                json={"action": action, "reason": reason},
+            )
+            assert denied.status_code == 403
+        done = admin.post(
+            path,
+            headers=cash_headers(action),
+            json={
+                "action": action,
+                "reason": reason,
+                "condition": "saleable",
+                "verified_issue": "unused",
+            },
+        )
+        assert done.status_code == 200, done.text
+    amount = done.json()["refund_minor"]
     assert refunds(order_id) == [amount] == [6_500_125]
     log = admin.get("/api/admin/audit", params={"limit": 3}).json()["entries"]
     assert [(row["action"], row["subject_id"], row["order_id"]) for row in log] == [
         (f"return.{outcome}", claim, str(order_id))
         for outcome in ("completed", "received", "approved")
+    ]
+    assert [row["reason"] for row in log] == [
+        "Refund the returned item",
+        "Still saleable",
+        "Within the return window",
     ]
 
 

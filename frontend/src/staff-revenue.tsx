@@ -179,10 +179,10 @@ export function StaffRevenue({ locale }: { locale: Locale }) {
     <h2 className="revenue-all">{vi ? "Từ trước đến nay" : "All time"}</h2>
     {!all.data ? <LoadStatus locale={locale} error={all.error} /> : !all.data.length ? <Nothing next={vi ? "Doanh thu hiện ở đây sau đơn đầu tiên đã thanh toán." : "Revenue appears here after the first paid order."}>{vi ? "Chưa có khoản thu." : "No captured sales."}</Nothing> : <div className="staff-panels">{all.data.map((row) => {
       const money = moneyIn(row.currency, locale);
-      return <section className="admin-panel" key={row.currency}><h3>{row.currency}</h3><dl>
-        <dt>{vi ? "Đã thu" : "Captured"}</dt><dd>{money(row.captured_sales_minor)}</dd>
-        <dt>{vi ? "Đã hoàn tiền" : "Refunded"}</dt><dd>{money(row.settled_sale_refunds_minor)}</dd>
-        <dt>{vi ? "Doanh thu ròng" : "Net"}</dt><dd>{money(row.net_minor)}</dd>
+      return <section className="admin-panel revenue-report" key={row.currency}><h3>{row.currency}</h3><dl className="revenue-figures">
+        <div><dt>{vi ? "Doanh thu ròng" : "Net"}</dt><dd>{money(row.net_minor)}</dd></div>
+        <div><dt>{vi ? "Đã thu" : "Captured"}</dt><dd>{money(row.captured_sales_minor)}</dd></div>
+        <div><dt>{vi ? "Đã hoàn tiền" : "Refunded"}</dt><dd>{money(row.settled_sale_refunds_minor)}</dd></div>
       </dl></section>;
     })}</div>}
   </>;

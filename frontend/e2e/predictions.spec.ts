@@ -136,7 +136,8 @@ test("a new shop has no forecast yet, and staff can't open the page", async ({ p
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "desk@example.test", role } }));
   await page.route("**/api/admin/demand-forecast", (route) => route.fulfill({ json: { ...forecast, weeks: 0, demo: false, groups: [], check: { ...check, periods: 0 } } }));
   await page.goto("/admin/forecast");
-  await expect(page.getByText("No sales to learn from yet.")).toBeVisible();
+  await expect(page.getByText("No sales data for the forecast period.")).toBeVisible();
+  await expect(page.getByText(/forecast uses sales through yesterday/)).toBeVisible();
   await expect(page.getByText("Demo data", { exact: true })).toHaveCount(0);
   role = "staff";
   await page.reload();

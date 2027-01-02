@@ -20,7 +20,7 @@ export function StaffForecast({ locale, kinds }: { locale: Locale; kinds: Record
   return <><h1>{vi ? "Dự báo bán hàng" : "Sales forecast"}</h1>
     {data?.demo && <DemoLabel locale={locale} />}
     {!data ? <LoadStatus locale={locale} error={error} />
-      : !data.groups.length ? <Nothing next={vi ? "Dự báo cần ít nhất 8 tuần có đơn hàng." : "A forecast needs at least 8 weeks of orders."}>{vi ? "Chưa có đơn hàng nào để dựa vào." : "No sales to learn from yet."}</Nothing>
+      : !data.groups.length ? <Nothing next={vi ? "Dự báo dùng dữ liệu đến hết hôm qua và cần ít nhất 8 tuần." : "The forecast uses sales through yesterday and needs at least 8 weeks."}>{vi ? "Chưa có dữ liệu bán hàng cho kỳ dự báo." : "No sales data for the forecast period."}</Nothing>
       : <>
         <p>{vi ? `Số sản phẩm mỗi nhóm có thể bán từ ${date(data.first_day)} đến ${date(data.last_day)}.` : `Items each group may sell from ${date(data.first_day)} to ${date(data.last_day)}.`}
           {vi ? ` Cách tính: trung bình mỗi tuần của 8 tuần gần nhất, nhân 4. Dựa trên ${data.weeks} tuần đơn hàng, không tính hàng đã hủy.`
@@ -67,7 +67,7 @@ function SearchMisses({ locale }: { locale: Locale }) {
   const [days, setDays] = useState<"30" | "90">("30");
   const { data, error } = useAdminData<Miss[]>(`/admin/search-misses?days=${days}`);
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" });
-  return <section aria-labelledby="misses-heading">
+  return <section className="mt-6" aria-labelledby="misses-heading">
     <h2 id="misses-heading">{vi ? "Khách tìm mà không có" : "Searched for, not found"}</h2>
     <p>{vi ? "Những từ khách tìm từ 2 lần trở lên mà cửa hàng chưa có kết quả nào. Khi từ đó tìm ra sản phẩm, nó rời danh sách."
       : "Words searched at least twice that find no product. A phrase leaves the list once the words find something."}</p>

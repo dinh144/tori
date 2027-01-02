@@ -15,7 +15,7 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
     await page.route((url) => url.pathname === "/api/admin/pickup-queue/1", (route) => route.fulfill({ json: {
       day: "2030-01-03", items: [
-        { order_id: earlier, step: "collect", sku: "TEST-A", quantity: 2, state: "booked", due_at: "2030-01-03T01:00:00Z", ...paid },
+        { order_id: earlier, step: "collect", sku: "TEST-A", name: "Test helmet", quantity: 2, state: "ready_to_collect", due_at: "2030-01-03T01:00:00Z", ...paid },
         { order_id: later, step: "collect", sku: "TEST-B", quantity: 1, state: "booked", due_at: "2030-01-03T03:00:00Z", ...paid },
         { order_id: pending, step: "receive", sku: "TEST-C", quantity: 1, state: "in_transit", due_at: null, ...paid },
       ],
@@ -26,12 +26,13 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     } }));
     await page.route((url) => url.pathname === "/api/admin/stock-balances/1", (route) => {
       const level = new URL(route.request().url()).searchParams.get("level");
+      const term = new URL(route.request().url()).searchParams.get("term")?.toLowerCase();
       const items = [
         { sku: "TEST-A", sellable: 0, level: "zero" },
         { sku: "TEST-B", sellable: 2, level: "low", name: "Fizik Kudo MIPS", options: { size: "M", finish: "White" } },
         { sku: "TEST-C", sellable: null, level: "unrecorded" },
       ];
-      return route.fulfill({ json: { low_threshold: 2, items: level ? items.filter((item) => item.level === level) : items } });
+      return route.fulfill({ json: { low_threshold: 2, items: items.filter((item) => (!level || item.level === level) && (!term || item.name?.toLowerCase().includes(term))) } });
     });
     await page.route((url) => url.pathname === "/api/admin/stock/1", (route) => route.fulfill({ json: [
       { sku: "TEST-B", lot: "TEST-LOT", on_hand: 3, held: 1, revision: 2, name: "Fizik Kudo MIPS", options: { size: "M", finish: "White" } },
@@ -42,7 +43,8 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(vi ? "Hàng chờ nhận tại cửa hàng" : "Pickup queue");
     const links = page.getByRole("link", { name: new RegExp(vi ? "Mở đơn hàng" : "Open order") });
     await expect(links).toHaveText([earlier, later, pending].map((id) => `${vi ? "Mở đơn hàng" : "Open order"} ${id}`));
-    await expect(page.getByText("TEST-A")).toBeVisible();
+    await expect(page.getByText("Test helmet · TEST-A")).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: "Test helmet" })).toContainText(vi ? "Sẵn sàng để nhận" : "Ready to collect");
     await expect(page.getByText("× 2", { exact: false })).toBeVisible();
     await fitsViewport();
     await painted(page);
@@ -56,6 +58,11 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     await page.getByRole("link", { name: vi ? "Kho hàng" : "Inventory" }).click();
     await expect(page.getByText(vi ? "Hết hàng có thể bán · 0" : "Zero sellable stock · 0", { exact: true })).toBeVisible();
     await expect(page.getByRole("listitem").getByText(vi ? "Chưa ghi nhận" : "Unrecorded", { exact: true })).toBeVisible();
+    const search = page.getByRole("searchbox", { name: vi ? "Tìm theo tên hoặc mã hàng" : "Find by name or SKU" });
+    await search.fill("kudo");
+    await expect(page.getByText("TEST-A", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("TEST-B", { exact: true })).toBeVisible();
+    await search.clear();
     await fitsViewport();
     await page.screenshot({ path: testInfo.outputPath("stock-balances.png"), fullPage: true });
     await page.getByLabel(vi ? "Mức tồn kho" : "Stock level").selectOption("low");

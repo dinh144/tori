@@ -2,6 +2,7 @@ import type { Locale } from "./api";
 
 // States whose own word would say something else, or nothing, to a reader.
 const englishStates: Record<string, string> = {
+  ready_to_collect: "Ready to collect",
   kept: "confirmed", active: "in progress", returning: "going back to the store", returned: "back at the store", restored: "back in stock",
   quarantined: "set aside", allocated: "assigned", saleable: "can be sold", wrong: "wrong item", ineligible: "not eligible",
 };

@@ -6,8 +6,10 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import (
     ColumnElement,
+    Text,
     and_,
     case,
+    cast,
     delete,
     func,
     or_,
@@ -122,6 +124,7 @@ def stock_balances(
     response: Response,
     db: Database,
     level: StockLevel | None = None,
+    term: Annotated[str, Query(max_length=200)] = "",
     locale: Locale = "vi",
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> StockBalances:
@@ -134,7 +137,7 @@ def stock_balances(
         if threshold < 0:
             raise ValueError("TORI_LOW_STOCK_THRESHOLD must be non-negative")
         sellable = func.sum(sellable_quantity())
-        balances = (
+        balances_query = (
             select(
                 Variant.sku.label("sku"),
                 ProductTranslation.name,
@@ -163,8 +166,17 @@ def stock_balances(
             )
             .where(sellable_variant())
             .group_by(Variant.id, ProductTranslation.name)
-            .subquery()
         )
+        if term:
+            balances_query = balances_query.where(
+                or_(
+                    Variant.sku.icontains(term, autoescape=True),
+                    folded(cast(ProductTranslation.name, Text)).contains(
+                        fold(term), autoescape=True
+                    ),
+                )
+            )
+        balances = balances_query.subquery()
         query = select(balances)
         if level is not None:
             query = query.where(balances.c.level == level)
