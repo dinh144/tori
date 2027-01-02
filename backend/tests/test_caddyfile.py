@@ -70,3 +70,36 @@ def test_what_installs_the_apps_is_not_cached_for_a_day() -> None:
     ]
     assert len(workers) == 2
     assert [path for path in [*workers, "*.webmanifest"] if path not in block[1]] == []
+
+
+def test_every_page_of_the_shop_is_known_to_the_server() -> None:
+    frontend = Path(__file__).parents[2] / "frontend"
+    unknown = re.search(
+        r"@unknown \{\s+not path_regexp (\S+)", (frontend / "Caddyfile").read_text()
+    )
+    assert unknown is not None
+    main = (frontend / "src" / "main.tsx").read_text()
+    gear = re.search(
+        r"gearEntries = \[(.*?)\n\]",
+        (frontend / "src" / "shop-menu.tsx").read_text(),
+        re.DOTALL,
+    )
+    assert gear is not None
+    routes = [
+        *re.findall(r'<Route\b[^>]*?\spath="([^"]+)"', main),
+        *re.findall(r'useMatch\("([^"]+)"\)', main),
+        *re.findall(r'^\s*\["([^"]+)"', gear[1], re.MULTILINE),
+    ]
+    # Every route is read: the two without a literal path are the home page and the gear lists.
+    assert (
+        len(re.findall(r"<Route\b", main))
+        == len(re.findall(r'<Route\b[^>]*?\spath="', main)) + 2
+    )
+    pages = [
+        "/" + re.sub(r":\w+", "one", route).replace("*", "one/two").lstrip("/")
+        for route in routes
+        if route != "*"
+    ]
+    assert [page for page in ["/", *pages] if not re.search(unknown[1], page)] == []
+    for page in ("/nope", "/bikes-old", "/stores/one", "/orders/one/two", "/me"):
+        assert not re.search(unknown[1], page)
