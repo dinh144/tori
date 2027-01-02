@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 
 const script = readFileSync(new URL("../public/shop-sw.js", import.meta.url), "utf8");
 
-function receive(response) {
+function receive(response, noticeId = "shipment") {
   const handlers = new Map();
   const fetch = vi.fn().mockResolvedValue(response);
   const showNotification = vi.fn();
@@ -15,7 +15,7 @@ function receive(response) {
   });
   const waitUntil = vi.fn();
   handlers.get("push")({
-    data: { json: () => ({ subscription_id: "device", notice_id: "shipment" }) },
+    data: { json: () => ({ subscription_id: "device", notice_id: noticeId }) },
     waitUntil,
   });
   return { fetch, showNotification, done: waitUntil.mock.calls[0][0] };
@@ -32,4 +32,15 @@ it.each([["en", "Order shipped"], ["vi", "Đơn hàng đã gửi"]])("shows the 
   const { showNotification, done } = receive({ ok: true, json: () => ({ kind: "order_shipped", locale, order_code: "ABC", order_id: "own-order" }) });
   await done;
   expect(showNotification).toHaveBeenCalledWith(`${title} #ABC`, expect.objectContaining({ data: { url: "/orders/own-order" } }));
+});
+
+it("keeps separate parcel alerts and reuses the tag when the same alert is retried", async () => {
+  const response = { ok: true, json: () => ({ kind: "order_shipped", locale: "en", order_code: "ABC", order_id: "own-order" }) };
+  const alerts = ["shipment", "other-shipment", "shipment"].map((id) => receive(response, id));
+  await Promise.all(alerts.map(({ done }) => done));
+  const [first, second, retry] = alerts.map(({ showNotification }) => showNotification.mock.calls[0][1].tag);
+  expect(first).toBeTruthy();
+  expect(second).toBeTruthy();
+  expect(second).not.toBe(first);
+  expect(retry).toBe(first);
 });

@@ -4,6 +4,7 @@
 and its words and link in frontend/src/notices.tsx.
 """
 
+import os
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -103,7 +104,11 @@ def note_order(db: Session, order: Order, job: str, suffix: str = "") -> None:
         user_id = claim.user_id if claim else order.principal
         parcel = bool(suffix) and kind in {"order_shipped", "order_delivered"}
         notice_id = note(db, user_id, kind, order.id, replace=not parcel)
-        if notice_id is None or kind not in push_kinds or not push.vapid_public_key():
+        if (
+            notice_id is None
+            or kind not in push_kinds
+            or os.environ.get("TORI_ORDER_PUSH_ENABLED") != "1"
+        ):
             return
         # A device that opts in later should never receive this event.
         with db.no_autoflush:

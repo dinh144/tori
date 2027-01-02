@@ -4043,6 +4043,85 @@ def stripe_fake() -> Iterator[FakeStripe]:
         app.dependency_overrides.pop(payment_adapter, None)
 
 
+def test_payment_worker_queues_confirmation_push_without_the_private_key(
+    checkout_data: tuple[TestClient, str, list[int]],
+    stripe_fake: FakeStripe,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    engine = database_engine()
+    email = f"{sku}@example.test"
+    with Session(engine) as db, db.begin():
+        db.add(User(email=email, password_hash=passwords.hash("local-test")))
+    monkeypatch.setenv("TORI_ORDER_PUSH_ENABLED", "1")
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "fixture")
+    monkeypatch.setattr("tori.push.vapid_public_key", lambda: "")
+    assert (
+        buyer.post(
+            "/api/auth/login",
+            headers=headers,
+            json={"email": email, "password": "local-test"},
+        ).status_code
+        == 200
+    )
+    assert (
+        buyer.post(
+            "/api/me/push/subscribe",
+            headers=headers,
+            json={
+                "endpoint": f"https://fcm.googleapis.com/fcm/send/{sku}",
+                "keys": {"p256dh": "fixture", "auth": "fixture"},
+            },
+        ).status_code
+        == 204
+    )
+    placed = buyer.post(
+        "/api/orders",
+        headers={**headers, "Idempotency-Key": "push-confirmation"},
+        json=pay_request(
+            buyer,
+            sku,
+            1,
+            pickup_store_id=stores[0],
+            pickup_slot_id=pickup_slot(stores[0]),
+        ),
+    )
+    assert placed.status_code == 201, placed.text
+    order_id = UUID(placed.json()["order_id"])
+    assert run_one(engine, stripe_fake)
+    session = stripe_fake.find(order_id)
+    assert session is not None
+    paid = replace(
+        session, status="paid", intent_id=f"pi_test_{sku}", client_secret=None
+    )
+    push_key = f"push:{order_id}:order_confirmed"
+    notice_id = None
+    for event, observation in (
+        ("wrong_amount", replace(paid, amount_minor=1)),
+        ("confirmed", paid),
+        ("replayed", paid),
+    ):
+        stripe_fake.sessions[session.session_id] = observation
+        body, signature = stripe_fake.fixture(
+            session.session_id, "checkout.session.completed", f"evt_{event}_{sku}"
+        )
+        response = buyer.post("/api/webhooks/stripe", content=body, headers=signature)
+        assert response.status_code == 204
+        assert run_one(engine, stripe_fake, inbox=True)
+        with Session(engine) as db:
+            payment = db.get_one(Payment, order_id)
+            job = db.get(OutboxJob, push_key)
+            if event == "wrong_amount":
+                assert payment.state != "captured" and job is None
+            else:
+                assert payment.state == "captured"
+                assert job is not None
+                assert len(job.payload["pending_subscriptions"]) == 1
+                if notice_id is not None:
+                    assert job.payload["notice_id"] == notice_id
+                notice_id = job.payload["notice_id"]
+
+
 def test_signed_inbox_duplicate_reordered_and_mismatched_events(
     checkout_data: tuple[TestClient, str, list[int]],
     stripe_fake: FakeStripe,
@@ -4702,9 +4781,8 @@ def test_split_shipments_send_current_devices_resolvable_push_messages(
     email = f"{sku}@example.test"
     with Session(engine) as db, db.begin():
         db.add(User(email=email, password_hash=passwords.hash("local-test")))
-    push_key = "fixture"
-    monkeypatch.setattr("tori.push.vapid_public_key", lambda: push_key)
-    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: push_key)
+    monkeypatch.setattr("tori.push.vapid_public_key", lambda: "fixture")
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "fixture")
     login = {"email": email, "password": "local-test"}
     push = "/api/me/push"
     sent: list[tuple[str, dict[str, str]]] = []
@@ -4724,15 +4802,12 @@ def test_split_shipments_send_current_devices_resolvable_push_messages(
         assert buyer.post("/api/auth/login", json=login).status_code == 200
         endpoint = f"https://fcm.googleapis.com/fcm/send/{sku}"
         keys = {"p256dh": "fixture", "auth": "fixture"}
-        assert (
-            buyer.post(
-                f"{push}/subscribe", json={"endpoint": endpoint, "keys": keys}
-            ).status_code
-            == 204
-        )
-        push_key = ""
+        subscription = {"endpoint": endpoint, "keys": keys}
+        monkeypatch.setenv("TORI_ORDER_PUSH_ENABLED", "1")
+        assert buyer.post(f"{push}/subscribe", json=subscription).status_code == 204
+        monkeypatch.setenv("TORI_ORDER_PUSH_ENABLED", "0")
         order_id = create_paid_split_delivery(buyer, sku, stores)
-        push_key = "fixture"
+        monkeypatch.setenv("TORI_ORDER_PUSH_ENABLED", "1")
 
         staff_login(admin, None)
         order = buyer.get(f"/api/orders/{order_id}").json()
@@ -4741,7 +4816,11 @@ def test_split_shipments_send_current_devices_resolvable_push_messages(
             response = admin.post(f"{action}/dispatch", json={"tracking": "TEST"})
             assert response.status_code == 200, response.text
 
+        assert buyer.post(f"{push}/subscribe", json=subscription).status_code == 204
         assert late.post("/api/auth/login", json=login).status_code == 200
+        refused = late.post(f"{push}/subscribe", json=subscription)
+        assert refused.status_code == 409
+        assert refused.json()["detail"]["code"] == "push_endpoint_in_use"
         assert (
             late.post(
                 f"{push}/subscribe", json={"endpoint": f"{endpoint}-late", "keys": keys}

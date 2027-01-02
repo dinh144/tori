@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from tori.auth import require_origin, session_cookie, token_hash
@@ -197,7 +197,14 @@ def subscribe(data: Subscribe, request: Request, db: Database) -> Response:
             .on_conflict_do_update(
                 index_elements=[PushSubscription.endpoint],
                 set_={
-                    "id": subscription_id,
+                    "id": case(
+                        (
+                            (PushSubscription.p256dh == data.keys.p256dh)
+                            & (PushSubscription.auth == data.keys.auth),
+                            PushSubscription.id,
+                        ),
+                        else_=subscription_id,
+                    ),
                     "p256dh": data.keys.p256dh,
                     "auth": data.keys.auth,
                 },

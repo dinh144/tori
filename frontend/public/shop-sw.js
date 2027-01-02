@@ -66,7 +66,7 @@ addEventListener("push", (event) => {
     await self.registration.showNotification(`${titles[kind]} #${order_code}`, {
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      tag: `order-${order_id}`,
+      tag: `order-${message.notice_id}`,
       data: { url: `/orders/${order_id}` },
     });
   })().catch(() => {}));
