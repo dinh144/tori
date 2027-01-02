@@ -33,7 +33,8 @@ export function AdminStores({ locale, editable }: { locale: Locale; editable: bo
       {message?.storeId === store.id && <p role={message.ok ? "status" : "alert"}>{message.text}</p>}
       {editable ? <>
         <label>{vi ? "Địa chỉ" : "Address"}<Input name="address" defaultValue={store.address ?? ""} required maxLength={500} /></label>
-        <label>{vi ? "Liên kết bản đồ" : "Map link"}<Input name="map_url" type="url" maxLength={2000} defaultValue={store.map_url ?? ""} placeholder="https://maps.google.com/..." /><span className="block text-(--muted)">{vi ? "Chỉ nhận HTTPS từ maps.app.goo.gl, maps.google.com, www.google.com/maps/ hoặc www.openstreetmap.org." : "Only HTTPS links from maps.app.goo.gl, maps.google.com, www.google.com/maps/ or www.openstreetmap.org are accepted."}</span></label>
+        <label>{vi ? "Liên kết bản đồ" : "Map link"}<Input name="map_url" aria-describedby={`map-hint-${store.id}`} type="url" maxLength={2000} defaultValue={store.map_url ?? ""} placeholder="https://maps.google.com/..." /></label>
+        <span id={`map-hint-${store.id}`} className="block text-(--muted)">{vi ? "Chỉ nhận HTTPS từ maps.app.goo.gl, maps.google.com, www.google.com/maps/ hoặc www.openstreetmap.org." : "Only HTTPS links from maps.app.goo.gl, maps.google.com, www.google.com/maps/ or www.openstreetmap.org are accepted."}</span>
         <WaitButton type="submit" busy={busy === store.id}>{vi ? "Lưu" : "Save"}</WaitButton>
       </> : <>
         <p><strong>{vi ? "Địa chỉ" : "Address"}:</strong> {store.address || (vi ? "Chưa cập nhật" : "Not set")}</p>
