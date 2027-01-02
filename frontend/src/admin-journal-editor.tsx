@@ -113,7 +113,7 @@ function Editor({ locale, initial }: { locale: Locale; initial: JournalPost }) {
       </div>
       <div>
         <Label htmlFor="journal-cover">{vi ? "Ảnh bìa sản phẩm" : "Product cover photo"}</Label>
-        <NativeSelect id="journal-cover" value={selection} disabled={!editable || busy || (!photos?.data && !draft.cover)} onChange={(event) => {
+        <NativeSelect id="journal-cover" aria-describedby="journal-cover-help" value={selection} disabled={!editable || busy || (!photos?.data && !draft.cover)} onChange={(event) => {
           const pick = photos?.data?.find((entry) => coverKey(entry) === event.target.value);
           setDraft({ ...draft, cover: pick ? { product_id: pick.product_id, url: pick.url } : null });
         }}>
@@ -123,6 +123,9 @@ function Editor({ locale, initial }: { locale: Locale; initial: JournalPost }) {
             {entry.product_slug} · {index - entries.findIndex((other) => other.product_id === entry.product_id) + 1}
           </NativeSelectOption>)}
         </NativeSelect>
+        <p id="journal-cover-help" className="mt-1 text-sm text-muted-foreground">
+          {vi ? "Sau khi xuất bản, bài viết sẽ xuất hiện trên trang của sản phẩm trong ảnh và các sản phẩm cùng danh mục." : "After publication, the article appears on the page for the product shown and on other product pages in its category."}
+        </p>
         {photo && <img src={photo.url} alt="" referrerPolicy="no-referrer" className="mt-3 max-h-40 max-w-full rounded-lg object-contain" />}
         {editable && photos?.error !== undefined && <p role="alert">{vi ? "Không tải được ảnh sản phẩm." : "Could not load product photos."}</p>}
       </div>

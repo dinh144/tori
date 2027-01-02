@@ -10,7 +10,14 @@ from sqlalchemy.orm import Session
 from tori.auth import passwords
 from tori.db import database_engine
 from tori.main import app
-from tori.models import AdminAuditEvent, JournalPost, Product, Store, User
+from tori.models import (
+    AdminAuditEvent,
+    JournalPost,
+    Product,
+    ProductCategory,
+    Store,
+    User,
+)
 
 pytestmark = pytest.mark.skipif(
     "TORI_TEST_DATABASE_URL" not in os.environ,
@@ -276,3 +283,84 @@ def test_admin_origin_and_cover_validation(journal: tuple[str, int]) -> None:
                     ).status_code
                     == 403
                 )
+
+
+def test_product_guides_follow_cover_category_and_publication(
+    journal: tuple[str, int],
+) -> None:
+    slug, product_id = journal
+    same = f"{slug}-same"
+    other = f"{slug}-other"
+    with Session(database_engine()) as db:
+        db.add(
+            ProductCategory(
+                code=other, name_vi="Danh mục khác", name_en="Other category"
+            )
+        )
+        db.flush()
+        db.add_all(
+            [
+                Product(
+                    slug=same, kind="accessory", category="kids", lifecycle="active"
+                ),
+                Product(
+                    slug=other, kind="accessory", category=other, lifecycle="active"
+                ),
+            ]
+        )
+        db.commit()
+    try:
+        with (
+            sign_in(slug, "admin") as client,
+            TestClient(app, base_url=origin) as guest,
+        ):
+            url = f"{admin}/posts/{slug}"
+            create = client.post(
+                f"{admin}/posts",
+                json={
+                    "slug": slug,
+                    "vi": vi,
+                    "en": en,
+                    "cover": {"product_id": product_id, "url": photo},
+                },
+                headers=headers,
+            )
+            assert create.status_code == 201
+
+            def guides(product: str, locale: str = "vi") -> list[dict[str, str]]:
+                response = guest.get(
+                    f"/api/products/{product}/guides", params={"locale": locale}
+                )
+                assert response.status_code == 200
+                assert response.headers["Cache-Control"] == "no-store"
+                return [row for row in response.json() if row["slug"] == slug]
+
+            assert guides(slug) == guides(same) == []
+            publication = client.post(
+                f"{url}/publish", json={"revision": 1}, headers=headers
+            )
+            assert publication.status_code == 200
+            assert guides(slug) == [{"slug": slug, "title": vi["title"]}]
+            assert guides(same, "en") == [{"slug": slug, "title": en["title"]}]
+            assert guides(other) == []
+            unpublish = client.post(
+                f"{url}/unpublish", json={"revision": 2}, headers=headers
+            )
+            assert unpublish.status_code == 200
+            assert guides(slug) == guides(same) == []
+            update = client.put(
+                url,
+                json={"vi": vi, "en": en, "cover": None, "revision": 3},
+                headers=headers,
+            )
+            assert update.status_code == 200
+            publication = client.post(
+                f"{url}/publish", json={"revision": 4}, headers=headers
+            )
+            assert publication.status_code == 200
+            assert guides(slug) == guides(same) == []
+    finally:
+        with Session(database_engine()) as db:
+            db.execute(delete(Product).where(Product.slug.in_([same, other])))
+            db.execute(delete(ProductCategory).where(ProductCategory.code == other))
+            db.commit()
