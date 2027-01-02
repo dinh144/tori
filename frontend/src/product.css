@@ -17,6 +17,9 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .product-brand { position: relative; display: grid; align-items: center; justify-items: start; width: 100%; min-height: 2.75rem; margin-top: -.6rem; }
 .product-head .back-link { display: inline-flex; align-items: center; min-height: 2.75rem; margin: 0; font-size: .95rem; font-weight: 600; }
 .product-head .link { font-size: .95rem; }
+.product-share { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; }
+.product-share small:empty { position: absolute; }
+.product-share small:not(:empty) { padding: .2rem .4rem; background: var(--panel); border-radius: var(--radius); }
 /* A long name pushes these down onto the dark wheel, where dark text needs the sky behind it. */
 .product-head > :is(.link, .photo-note) { position: relative; }
 :root:not([data-theme="dark"]) .product-head > :is(.link, .photo-note)::before { content: ""; position: absolute; inset: -.5rem; z-index: -1; border-radius: .6rem; background: var(--sky); }
