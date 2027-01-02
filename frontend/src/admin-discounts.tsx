@@ -6,6 +6,7 @@ import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { RecordCell, RecordList, TableBody, TableHead, TableHeader, TableRow } from "./components/ui/table";
 import { request, RequestError, useAdminData } from "./staff-request";
+import { useLeaveQuestion } from "./confirm-button";
 import { ErrorState, Loading, Nothing, PageHeader, Rows, WaitButton } from "./states";
 import "./admin-discounts.css";
 
@@ -265,13 +266,22 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
   const [search, setSearch] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
 
+  const editing = codes.data?.find((row) => row.code === selected);
+  // A save gives the code a new revision, and with it a new form.
+  const form = `${selected}:${editing?.revision}`;
+  const typedIn = useRef("");
+  const { leave, question } = useLeaveQuestion(locale);
+
   function open(code: string) {
-    flushSync(() => {
-      setSelected(code);
-      setCreateNotice(null);
-      setRowNotice(null);
+    leave(code !== selected && typedIn.current === form, () => {
+      if (code !== selected) typedIn.current = "";
+      flushSync(() => {
+        setSelected(code);
+        setCreateNotice(null);
+        setRowNotice(null);
+      });
+      title.current?.focus();
     });
-    title.current?.focus();
   }
 
   function close() {
@@ -460,7 +470,6 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
     query ? row.code.toLowerCase().includes(query) : true,
   );
 
-  const editing = codes.data?.find((row) => row.code === selected);
   const locked = busyKey !== null;
   const columns = vi ? ["Mã", "Mức giảm", "Hiệu lực", "Trạng thái", "Thao tác"] : ["Code", "Discount", "Valid", "Status", "Actions"];
 
@@ -559,7 +568,7 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
         </section>
 
         {(selected === "new" || editing) && (
-          <section className="admin-panel discount-editor" key={selected}>
+          <section className="admin-panel discount-editor" key={selected} onInput={() => { typedIn.current = form; }}>
             <div className="discount-editor-head">
               <h2 ref={title} tabIndex={-1}>{editing ? (vi ? `Sửa mã ${editing.code}` : `Edit ${editing.code}`) : (vi ? "Tạo mã giảm giá mới" : "Create discount code")}</h2>
               <Button type="button" variant="ghost" onClick={close}>{vi ? "Đóng" : "Close"}</Button>
@@ -577,6 +586,7 @@ export function AdminDiscounts({ locale }: { locale: Locale }) {
           </section>
         )}
       </div>
+      {question}
     </>
   );
 }

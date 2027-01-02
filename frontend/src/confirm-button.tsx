@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { Locale } from "./api";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
@@ -23,4 +24,29 @@ export function ConfirmButton({ locale, label, of, title, details, text, keep, v
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>;
+}
+
+/** Asks once before another row takes away what was typed: `leave` goes on at once, or after the answer when something is unsaved. Put `question` on the page. */
+export function useLeaveQuestion(locale: Locale) {
+  const vi = locale === "vi";
+  const [next, setNext] = useState<() => void>();
+  return {
+    leave(unsaved: boolean, go: () => void) {
+      if (unsaved) setNext(() => go);
+      else go();
+    },
+    question: <AlertDialog open={!!next} onOpenChange={(open) => { if (!open) setNext(undefined); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{vi ? "Bỏ nội dung chưa lưu?" : "Discard what is not saved?"}</AlertDialogTitle>
+          <AlertDialogDescription>{vi ? "Nội dung bạn đang nhập sẽ mất khi chuyển sang mục khác." : "What you typed is lost when you go to another item."}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{vi ? "Viết tiếp" : "Keep editing"}</AlertDialogCancel>
+          {/* The window closes first: it gives the focus back, and the next item may move it. */}
+          <AlertDialogAction type="button" variant="outline" onClick={() => { flushSync(() => setNext(undefined)); next?.(); }}>{vi ? "Bỏ nội dung" : "Discard"}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>,
+  };
 }
