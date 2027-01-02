@@ -18,6 +18,7 @@
 .checkout-step-panel .checkout-steps :is(li, li::before, .step-dot) {
   transition: none;
 }
+.checkout-step-panel > h2[tabindex="-1"]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .checkout-step-panel > :first-child { margin-top: 0; }
 .checkout-step-panel .checkout-fields > button { min-height: 3rem; }
 .checkout-step-panel .checkout-fields :is(input, select) { max-width: 100%; }

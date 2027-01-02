@@ -116,6 +116,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop, d
   const chat = useChat();
   const { turns, busy, clearing, flow, viewing, draft, setDraft } = chat;
   const questions = useQuestions(locale, turns.length ? undefined : viewing);
+  const scroll = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const newest = turns.at(-1);
   const paused = newest?.notice === "bot_paused";
@@ -130,7 +131,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop, d
 
   useEffect(() => {
     const last = log.current?.querySelector(".chat-turn:last-child");
-    if (shown && last instanceof HTMLElement) log.current!.scrollTop = last.offsetTop;
+    if (shown && last instanceof HTMLElement && scroll.current) scroll.current.scrollTop = last.offsetTop;
   }, [shown]);
 
   function ask(question: string, instead?: number, photo?: File) {
@@ -161,7 +162,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop, d
   return <div className={shop ? "chat shop-chat" : "chat"}>
     {clearing === "pending" && <p role="status">{copy.clearing}</p>}
     {clearing === "failed" && <p role="alert">{copy.clearFailed}</p>}
-    <div className="chat-content" ref={log}>
+    <div className="chat-content" ref={scroll}>
     {!turns.length && <div className="chat-hello">
       {shop?.intro}
       <p>{dock ? (locale === "vi" ? "Bạn cần tìm gì?" : "What are you looking for?")
@@ -172,7 +173,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop, d
         : (locale === "vi" ? "Thêm câu hỏi" : "More questions")}</summary>{starters(ideas.slice(visibleIdeas))}</details>}
     </div>}
     {controls}
-    <div className="chat-log" role="log" aria-live="off" aria-label={copy.log} tabIndex={turns.length ? 0 : undefined}>
+    <div className="chat-log" ref={log} role="log" aria-live="off" aria-label={copy.log} tabIndex={turns.length ? 0 : -1}>
       {turns.map((turn, index) => {
         const last = index === turns.length - 1;
         const starts = flow?.turn === index ? flow.starts : undefined;

@@ -214,7 +214,7 @@ test("signing out takes the conversation away", async ({ page }) => {
   await expect(page.getByText("Đơn gần nhất của bạn đang chờ.")).toHaveCount(0);
   await expect(page.getByText("Không thể xóa lịch sử trò chuyện.")).toHaveCount(0);
   await field(page).fill("Xe đạp");
-  await expect(page.getByRole("button", { name: "Gửi câu hỏi" })).toBeEnabled();
+  await expect(panelOf(page).getByRole("button", { name: "Gửi", exact: true })).toBeEnabled();
 });
 
 test("a comparison lists the parts that buyers compare, once the words are there", async ({ page }, info) => {
@@ -305,7 +305,8 @@ test("the next person in this tab does not see the talk", async ({ page }) => {
   await talk("6f0a7a52-7a3e-4d0e-9d7c-3a1f6a1c2b11"); // A turn of a session that has ended.
   await page.reload();
   await open(page).click();
-  await expect(panelOf(page).getByText("Bạn cần tìm xe")).toBeVisible();
+  await expect(panelOf(page).getByText("Bạn cần tìm gì?", { exact: true })).toBeVisible();
+  await expect(panelOf(page).getByText("Đơn đang giao.", { exact: true })).toHaveCount(0);
 
   await talk();
   await page.goto("/account/login");

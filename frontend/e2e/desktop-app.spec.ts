@@ -49,7 +49,8 @@ for (const [locale, install] of [["vi", "Cài ứng dụng"], ["en", "Install ap
   await signIn(page, locale);
   await page.goto("/admin/counter");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  const button = page.getByRole("button", { name: install });
+  await page.getByRole("button", { name: locale === "vi" ? "Tài khoản" : "Account", exact: true }).click();
+  const button = page.getByRole("button", { name: install, exact: true });
   await expect(button).toHaveCount(0);
   await page.evaluate(() => {
     window.dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: async () => { document.documentElement.dataset.asked = "yes"; } }));

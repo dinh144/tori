@@ -61,8 +61,11 @@ test("Android checkout shows the basket and policies without the shop chrome", a
   await expect(main.getByText("Chế độ thử: không trừ tiền thật.")).toBeVisible();
   await expect(main.getByRole("link", { name: "Quyền riêng tư" })).toHaveAttribute("href", "/privacy");
   await main.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  const summary = main.getByRole("alert");
+  await expect(summary).toContainText("Kiểm tra thông tin liên hệ");
+  await expect(summary).toBeFocused();
+  await summary.locator('a[href="#checkout-name"]').press("Enter");
   await expect(main.getByRole("textbox", { name: "Họ và tên" })).toBeFocused();
-  await expect(main.getByRole("alert")).toHaveText("Hãy kiểm tra lại các thông tin đã nhập.");
 });
 
 test("Android checkout refuses to resend an unconfirmed order after reload", async ({ page }) => {

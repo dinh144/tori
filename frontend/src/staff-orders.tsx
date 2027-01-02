@@ -46,7 +46,7 @@ type Order = Summary & {
   operator_store_id: number | null;
   counter?: CounterFacts | null;
   repair?: RepairFacts | null;
-  delivery?: { address: string; phone: string } | null;
+  delivery?: { name: string; address: string; phone: string } | null;
   shipments: { id: string; store_id: number; status: string; promised_on: string; delivered_at?: string | null; tracking: string | null; cash_delivery_attempts?: number }[];
   transfers: { id: string; source_store_id: number; destination_store_id: number; status: string }[];
   checks?: { id: number; recorded_at: string; recorded_by: string; bike_unit_id: string; kind: keyof typeof actions; sku: string; position: string | null; service: string | null }[];
@@ -371,7 +371,11 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
             {data.customer_name?.trim() && <div><dt>{vi ? "Tên" : "Name"}</dt><dd><strong>{data.customer_name}</strong></dd></div>}
             {phone && <div><dt>{vi ? "Điện thoại" : "Phone"}</dt><dd>{phone}</dd></div>}
             {data.customer_email && <div><dt>{vi ? "Email của khách" : "Customer email"}</dt><dd>{data.customer_email}</dd></div>}
-            {data.delivery && <div><dt>{vi ? "Giao đến" : "Deliver to"}</dt><dd>{data.delivery.address}</dd></div>}
+            {data.delivery && <>
+              <div><dt>{vi ? "Người nhận" : "Recipient"}</dt><dd>{data.delivery.name}</dd></div>
+              <div><dt>{vi ? "Giao đến" : "Deliver to"}</dt><dd>{data.delivery.address}</dd></div>
+              {data.delivery.phone !== phone && <div><dt>{vi ? "Điện thoại người nhận" : "Recipient phone"}</dt><dd>{data.delivery.phone}</dd></div>}
+            </>}
           </dl>
         </section>}
       </div>

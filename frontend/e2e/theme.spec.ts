@@ -25,8 +25,7 @@ for (const initial of ["light", "dark"] as const) {
       await page.goto(path);
       const toggle = page.getByRole(path === "/" ? "switch" : "button", { name: "Giao diện tối" });
       const open = async () => {
-        if (path === "/admin") await page.getByRole("button", { name: "Tài khoản" }).click();
-        else if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
+        if (path === "/" && isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
       };
       await open();
       const state = path === "/" ? "aria-checked" : "aria-pressed";

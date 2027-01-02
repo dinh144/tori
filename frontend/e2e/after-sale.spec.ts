@@ -136,7 +136,8 @@ test("shows handlebar heights in Vietnamese on the visit and at the staff desk",
   await page.addInitScript(() => { localStorage.setItem("tori-locale", "vi"); });
   await page.goto("/workshop/bookings/visit");
   await expect(page.getByText("C Line · Tay lái Cao", { exact: true })).toBeVisible();
-  await expect(page.getByText(/^08:00\s?[–-]\s?08:30 1 thg 6, 2099 · Giờ Việt Nam$/)).toBeVisible();
+  await expect(page.getByText(/^08:00\s?[–-]\s?08:30 1 thg 6, 2099$/)).toBeVisible();
+  await expect(page.locator(".workshop-booking-when").getByText("Giờ Việt Nam", { exact: true })).toBeVisible();
   await page.goto("/admin/workshop/assessments");
   await page.getByRole("button", { name: /Đạp thử xe/ }).click();
   await expect(page.getByRole("heading", { name: /^Đạp thử xe/ })).toBeVisible();
@@ -221,9 +222,24 @@ test("a guest reads that the free first-year service needs an account", async ({
   await expect(page.getByText(/^Để đặt, mở hoặc hủy lịch này, hãy đăng nhập và thêm đơn hàng này vào tài khoản/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Đặt lịch bảo dưỡng" })).toHaveCount(0);
   await page.getByRole("link", { name: "Thêm đơn hàng vào tài khoản" }).click();
-  await expect(page.getByRole("heading", { name: "Thêm đơn hàng vào tài khoản" })).toBeVisible();
-  await expect(page.getByText(/^Hãy đăng nhập trước\. Sau đó nhập email và mã của đơn hàng/)).toBeVisible();
-  await expect(page.getByLabel("Mã đơn hàng")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Thêm đơn vào tài khoản" })).toBeVisible();
+  const claim = page.getByRole("region", { name: "Thêm đơn vào tài khoản" });
+  await expect(claim.getByText("Đăng nhập vào tài khoản sẽ nhận đơn hàng này.")).toBeVisible();
+  const login = claim.getByRole("link", { name: "Đăng nhập", exact: true });
+  await expect(login).toHaveAttribute("href", "/account/login");
+  await expect(login).toHaveAccessibleDescription("Đăng nhập trong thẻ mới rồi quay lại đây.");
+  const signIn = page.waitForEvent("popup");
+  await login.click();
+  const tab = await signIn;
+  await expect(tab).toHaveURL("/account/login");
+  await tab.getByLabel("Địa chỉ email", { exact: true }).fill("cash-desktop@example.test");
+  await tab.getByLabel("Mật khẩu", { exact: true }).fill("aftercare-fixture");
+  await tab.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(tab).toHaveURL("/account");
+  await tab.close();
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(claim.getByLabel("Mã đơn hàng đầy đủ", { exact: true })).toBeVisible();
 });
 
 for (const locale of ["vi", "en"] as const) test(`the page of a first-year visit tells a guest to sign in and claim the order (${locale})`, async ({ page, baseURL }) => {
