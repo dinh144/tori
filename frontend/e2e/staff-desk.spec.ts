@@ -27,6 +27,12 @@ for (const colorScheme of ["light", "dark"] as const) {
       return route.continue();
     });
     await page.goto("/admin");
+    await expect(page.getByRole("heading", { name: "Tổng quan" })).toBeVisible();
+    await page.keyboard.press("Control+k");
+    const search = page.getByRole("dialog").getByRole("combobox");
+    await expect(search).toBeFocused();
+    await search.fill("Đơn hàng");
+    await page.getByRole("option", { name: "Đơn hàng", exact: true }).click();
     const fitsViewport = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
     const order = page.getByRole("link", { name: "FC9AA5B0" });
     await expect(order).toContainText("Cần kiểm tra thanh toán: Khách đang khiếu nại khoản thanh toán");
@@ -39,6 +45,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     const open = async (name: string) => {
       const menu = page.getByRole("button", { name: "Mở menu" });
       if (await menu.isVisible()) await menu.click();
+      if (name === "Lịch nhận hàng" || name === "Lịch xưởng") {
+        await page.getByRole("button", { name: name === "Lịch xưởng" ? "Xưởng" : "Bán hàng", exact: true }).click();
+      }
       await page.getByRole("link", { name }).click();
     };
     await open("Kho hàng");
@@ -113,6 +122,8 @@ test("searches and filters the order list on the server", async ({ page }) => {
   expect(asked.at(-1)).toBe("offset=0&q=0901+234+567");
   // Contact details stay out of the page address.
   expect(new URL(page.url()).search).toBe("");
+  const filters = page.getByRole("button", { name: /^Bộ lọc/ });
+  if (await filters.isVisible()) await filters.click();
   await page.getByRole("combobox", { name: "Trạng thái" }).selectOption({ label: "Đã xác nhận" });
   await expect.poll(() => asked.at(-1)).toBe("offset=0&q=0901+234+567&state=kept");
   await page.getByRole("combobox", { name: "Cửa hàng" }).selectOption({ label: "Huế" });
@@ -329,6 +340,8 @@ for (const [locale, notice, show, status] of [
     await note.getByRole("button", { name: show }).click();
     await expect.poll(() => asked.at(-1)).toBe("offset=0&state=payment_review");
     await expect(search).toHaveValue("");
+    const filters = page.getByRole("button", { name: locale === "vi" ? /^Bộ lọc/ : /^Filters/ });
+    if (await filters.isVisible()) await filters.click();
     await expect(page.getByRole("combobox", { name: status })).toHaveValue("payment_review");
     // The number follows the store of the list, and none is no notice.
     await page.getByRole("combobox", { name: locale === "vi" ? "Cửa hàng" : "Store" }).selectOption("2");

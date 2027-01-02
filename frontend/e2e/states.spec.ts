@@ -131,7 +131,8 @@ test("the staff menu groups the pages, marks the open one and counts loaded work
     await open.focus();
     await page.keyboard.press("Enter");
   }
-  await expect(menu.getByRole("list")).toHaveCount(5);
+  await expect(menu.getByRole("list", { name: "Hằng ngày" }).getByRole("link")).toHaveCount(8);
+  await expect(menu.getByRole("button", { expanded: false })).toHaveCount(5);
   await expect(menu.locator("[aria-current=page]")).toHaveText("Hàng chờ nhận tại cửa hàng 2 việc đang chờ");
   if (isMobile) {
     await page.keyboard.press("Escape");
@@ -154,12 +155,13 @@ test("staff see only the pages of their role", async ({ page, isMobile }) => {
   await page.goto("/admin/orders");
   if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
   const menu = page.getByRole("navigation", { name: "Quản trị" });
+  for (const button of await menu.getByRole("button", { expanded: false }).all()) await button.click();
   await expect(menu.getByRole("link", { name: "Dữ liệu CSV" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Bán tại quầy" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Trả và đổi hàng" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Đạp chung" })).toBeVisible();
   await expect(menu.getByRole("link", { name: "Hỏi đáp và báo cáo" })).toBeVisible();
-  await expect(menu.getByRole("link")).toHaveCount(18);
+  await expect(menu.getByRole("link")).toHaveCount(19);
   await expect(menu.getByRole("link", { name: "Doanh thu" })).toHaveCount(0);
 });
 

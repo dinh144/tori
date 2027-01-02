@@ -225,7 +225,7 @@ function App() {
     document.documentElement.lang = locale;
     localStorage.setItem("tori-locale", locale);
   }, [locale]);
-  if (admin) return <Look locale={locale} dark={dark}><PageBoundary locale={locale} path={pathname}><Admin locale={locale} dark={dark} setDark={setDark} /></PageBoundary></Look>;
+  if (admin) return <Look locale={locale} dark={dark}><PageBoundary locale={locale} path={pathname}><Admin locale={locale} setLocale={setLocale} dark={dark} setDark={setDark} /></PageBoundary></Look>;
 
   return (
     <Look locale={locale} dark={dark}>

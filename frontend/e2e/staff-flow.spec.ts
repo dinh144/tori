@@ -25,7 +25,7 @@ for (const locale of ["vi", "en"]) {
     });
     await page.goto("/admin/orders");
     const row = page.getByRole("link", { name: code });
-    await expect(row).toBeVisible();
+    await expect(row).toBeInViewport();
     const note = page.getByRole("main").getByRole("status");
     await expect(note).toHaveText(answer === "failed" ? vi ? "Không tải được yêu cầu bảo hành." : "Could not load the warranty requests." : vi ? "Đang tải yêu cầu bảo hành…" : "Loading the warranty requests…");
     const search = page.getByRole("searchbox");
@@ -36,8 +36,11 @@ for (const locale of ["vi", "en"]) {
     release();
     await expect(page.getByRole("link", { name: "Escape" })).toBeVisible();
     expect(await row.boundingBox()).toEqual(place);
-    await expect(note).toHaveText(vi ? "Yêu cầu bảo hành đang mở ở cuối trang." : "Open warranty requests are below.");
+    const requests = note.getByRole("link", { name: vi ? "Bảo hành đang mở · 1" : "Open warranty requests · 1" });
+    await expect(requests).toHaveAttribute("href", "#open-warranty");
     await expect(search).toHaveValue("0901");
+    await requests.press("Enter");
+    await expect(page.locator("#open-warranty")).toBeInViewport();
   });
 
   test(`an order leads back to the search, the filter and the page it was opened from in ${locale}`, async ({ page }) => {
@@ -52,6 +55,12 @@ for (const locale of ["vi", "en"]) {
     const status = page.getByLabel(vi ? "Trạng thái" : "Status");
     await search.fill("0901");
     await search.press("Enter");
+    const toggle = page.getByRole("button", { name: vi ? /^Bộ lọc/ : /^Filters/ });
+    if (await toggle.isVisible()) {
+      await expect(status).toBeHidden();
+      await toggle.press("Enter");
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    }
     await status.selectOption("kept");
     await page.getByRole("button", { name: vi ? "Trang sau" : "Next page" }).click();
     await expect.poll(() => asked.at(-1)).toBe("?offset=25&q=0901&state=kept");
@@ -65,6 +74,7 @@ for (const locale of ["vi", "en"]) {
     await page.getByRole("link", { name: code }).click();
     await expect(status).toHaveCount(0);
     await page.goBack();
+    if (await toggle.isVisible() && await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
     await expect(status).toHaveValue("kept");
     // A new filter starts at the first page again.
     await status.selectOption("closed");

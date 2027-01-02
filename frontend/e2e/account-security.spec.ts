@@ -395,7 +395,12 @@ test("the desk sees why a deletion must wait and confirms the rest", async ({ pa
     await expect(blocked.getByRole("button")).toBeDisabled();
     for (const theme of ["light", "dark"]) {
       const shell = page.locator(".admin-shell");
-      if (await shell.getAttribute("data-admin-theme") !== theme) await page.getByRole("button", { name: /Giao diện tối|Giao diện sáng|Dark theme|Light theme/ }).click();
+      if (await shell.getAttribute("data-admin-theme") !== theme) {
+        const account = page.getByRole("button", { name: /^(Tài khoản|Account)$/ });
+        await account.click();
+        await page.getByRole("button", { name: /Giao diện tối|Giao diện sáng|Dark theme|Light theme/ }).click();
+        await page.keyboard.press("Escape");
+      }
       await expect(shell).toHaveAttribute("data-admin-theme", theme);
       await noOverflow(page);
       const file = `deletions-${info.project.name}-${locale}-${theme}.png`;

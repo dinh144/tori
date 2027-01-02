@@ -21,8 +21,12 @@ const weekdays = {
 };
 const pageSize = 10;
 
-export function LocalityList({ locale, refresh = 0, action }: {
-  locale: Locale; refresh?: number; action: (row: Locality) => ReactNode;
+export function localityName(row: Pick<Locality, "name_vi" | "name_en"> | undefined, locale: Locale) {
+  return row?.[`name_${locale}`] ?? row?.[locale === "vi" ? "name_en" : "name_vi"] ?? (locale === "vi" ? "Khu vực chưa có tên" : "Unnamed area");
+}
+
+export function LocalityList({ locale, refresh = 0, showCode = true, action }: {
+  locale: Locale; refresh?: number; showCode?: boolean; action: (row: Locality) => ReactNode;
 }) {
   const vi = locale === "vi";
   const [search, setSearch] = useState("");
@@ -43,7 +47,7 @@ export function LocalityList({ locale, refresh = 0, action }: {
       : !data ? <Loading locale={locale} rows={6} />
       : data.items.length === 0 ? <Nothing next={vi ? "Đổi từ khóa hoặc trạng thái." : "Change the search or status."}>{vi ? "Không tìm thấy khu vực." : "No areas found."}</Nothing>
       : <ul className="divide-y list-none p-0">{data.items.map((row) => <li className="flex flex-wrap items-center justify-between gap-2 py-3 wrap-break-word" key={row.code}>
-        <div className="min-w-0"><strong>{row[vi ? "name_vi" : "name_en"] ?? row.code}</strong> <span className="text-muted-foreground">· {row.active ? (vi ? "Hoạt động" : "Active") : (vi ? "Đã ngừng" : "Retired")}</span><div className="text-sm text-muted-foreground">{row.code}</div></div>
+        <div className="min-w-0"><strong>{showCode ? row[vi ? "name_vi" : "name_en"] ?? row.code : localityName(row, locale)}</strong> <span className="text-muted-foreground">· {row.active ? (vi ? "Hoạt động" : "Active") : (vi ? "Đã ngừng" : "Retired")}</span>{showCode && <div className="text-sm text-muted-foreground">{row.code}</div>}</div>
         {action(row)}
       </li>)}</ul>}
     {(page > 0 || data?.has_next) && <div className="staff-actions">

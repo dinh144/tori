@@ -67,6 +67,9 @@ test("shipping fees: create, move a boundary, reject overlap and delete", async 
   expect(locality.status(), await locality.text()).toBe(200);
   await page.goto("/admin/delivery-fees");
   await page.getByRole("searchbox").fill(code);
+  const area = page.getByRole("listitem").filter({ hasText: text("Rates province", "Tỉnh biểu phí") });
+  await expect(area).toBeVisible();
+  await expect(area).not.toContainText(code);
   await page.getByRole("button", { name: text("View fees for Rates province", "Xem biểu phí Tỉnh biểu phí") }).press("Enter");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(text("Delivery fees", "Phí giao hàng"));
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(text("Rates province", "Tỉnh biểu phí"));

@@ -53,7 +53,12 @@ for (const [locale, words] of [
     await page.screenshot({ path: directory ? join(directory, file) : info.outputPath(file), fullPage: true });
   };
   for (const theme of ["light", "dark"]) {
-    if (theme === "dark") await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+    if (theme === "dark") {
+      const account = page.getByRole("button", { name: /^(Tài khoản|Account)$/ });
+      await account.click();
+      await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+      await page.keyboard.press("Escape");
+    }
     await picture(theme);
   }
 

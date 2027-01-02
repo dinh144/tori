@@ -17,12 +17,13 @@ type Takings = { captured_sales_minor: number; settled_sale_refunds_minor: numbe
 type Totals = Takings & { orders: number; average_order_minor: number | null };
 type CurrencyReport = {
   currency: string; current: Totals; previous: Totals;
-  points: (Takings & { first_day: string; last_day: string })[];
+  points: (Takings & { orders: number; first_day: string; last_day: string })[];
   stores: (Takings & { store_id: number | null; kind: string | null; name_vi: string | null; name_en: string | null })[];
   kinds: (Takings & { kind: string })[];
 };
-type Report = {
+export type Report = {
   first_day: string; last_day: string; previous_first_day: string; previous_last_day: string;
+  best_sellers: { sku: string; name: string; units: number }[];
   step_days: number; has_demo: boolean; currencies: CurrencyReport[];
 };
 type Period = "30d" | "12w" | "6m";
@@ -31,7 +32,7 @@ type Period = "30d" | "12w" | "6m";
 const RevenueChart = lazyPage(async () => (await import("./revenue-chart")).RevenueChart);
 
 const kindNames: Record<string, string[]> = { ...kinds, service: ["Dịch vụ xưởng", "Workshop services"], delivery: ["Phí giao hàng", "Delivery fees"], unexplained: ["Chưa rõ nguồn", "Unexplained"] };
-const moneyIn = (currency: string, locale: Locale) => {
+export const moneyIn = (currency: string, locale: Locale) => {
   const format = new Intl.NumberFormat(locale, { style: "currency", currency });
   return (minor: number) => format.format(minor / (currency === "VND" ? 1 : 100));
 };
@@ -115,7 +116,7 @@ function MoneyTable({ locale, title, first, rows, total, currency, shares }: {
   </section>;
 }
 
-function Figures({ locale, current, previous, money }: { locale: Locale; current: Totals; previous: Totals; money: (minor: number) => string }) {
+export function Figures({ locale, current, previous, money }: { locale: Locale; current: Totals; previous: Totals; money: (minor: number) => string }) {
   const vi = locale === "vi";
   const count = new Intl.NumberFormat(locale).format;
   const change = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0, signDisplay: "exceptZero" });
@@ -166,8 +167,7 @@ export function StaffRevenue({ locale }: { locale: Locale }) {
   const full = (first: string, last: string) => dayRange(first, last, locale, { dateStyle: "medium" });
   return <><h1>{vi ? "Doanh thu" : "Revenue"}</h1>
     <p>{vi ? "Tiền mặt tính vào ngày trao hàng, thẻ vào ngày đặt hàng, tiền hoàn vào ngày trả lại khách." : "Cash counts on the day of handover, a card on the day of the order, a refund on the day it was paid back."}</p>
-    {hasDemo && <div className="toolbar revenue-demo"><label><Switch checked={demo} onCheckedChange={setDemo} /> {vi ? "Tính cả đơn mẫu" : "Include demo orders"}</label>{demo && <Badge variant="warning">{vi ? "Có dữ liệu mẫu" : "Includes demo data"}</Badge>}</div>}
-    <RevenueQuestion key={String(demo)} locale={locale} demo={demo} />
+    {hasDemo && <div className="toolbar revenue-demo"><label><Switch checked={demo} onCheckedChange={setDemo} /> {vi ? "Tính cả đơn mẫu" : "Include demo orders"}</label>{demo && <Badge variant="outline" className="desk-data-note">{vi ? "Có dữ liệu mẫu" : "Includes demo data"}</Badge>}</div>}
     <ViewTabs label={vi ? "Kỳ" : "Period"} value={period} choose={setPeriod} views={[["30d", vi ? "30 ngày" : "30 days"], ["12w", vi ? "12 tuần" : "12 weeks"], ["6m", vi ? "6 tháng" : "6 months"]]}>
       {!data ? <><LoadStatus locale={locale} error={error} />{error && <Button variant="outline" disabled={refreshing} onClick={() => setTries(tries + 1)}>{vi ? "Thử lại" : "Try again"}</Button>}</> : <>
         <h2>{full(data.first_day, data.last_day)}</h2>
@@ -185,5 +185,6 @@ export function StaffRevenue({ locale }: { locale: Locale }) {
         <dt>{vi ? "Doanh thu ròng" : "Net"}</dt><dd>{money(row.net_minor)}</dd>
       </dl></section>;
     })}</div>}
+    <RevenueQuestion key={String(demo)} locale={locale} demo={demo} />
   </>;
 }

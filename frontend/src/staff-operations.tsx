@@ -61,7 +61,8 @@ const stockRefusals: Record<string, { vi: string; en: string }> = {
 export function StaffStock({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const stores = useAdminData<Store[]>("/admin/desk-stores");
-  const [selected, setSelected] = useState(0);
+  const [params] = useSearchParams();
+  const [selected, setSelected] = useState(Number(params.get("store")) || 0);
   const store = selected || stores.data?.[0]?.id;
   const [sku, setSku] = useState("");
   const [skuInput, setSkuInput] = useState("");
@@ -138,7 +139,7 @@ function ResetStaffTwoStep({ row, locale, mutation }: { row: User; locale: Local
 function UserRole({ row, stores, email, locale, mutation }: { row: User; stores: Store[]; email: string; locale: Locale; mutation: ReturnType<typeof useMutation> }) {
   const vi = locale === "vi";
   const [role, setRole] = useState(row.active ? row.role : "customer");
-  return <section className="admin-panel"><h2>{row.email}</h2><p>{roles[row.role as keyof typeof roles]?.[vi ? 0 : 1]} · {row.active ? (vi ? "Đang hoạt động" : "Active") : row.role !== "customer" ? (vi ? "Đã khóa" : "Locked") : (vi ? "Ngừng hoạt động" : "Inactive")}</p>
+  return <section className="desk-record"><h2>{row.email}</h2><p>{roles[row.role as keyof typeof roles]?.[vi ? 0 : 1]} · {row.active ? (vi ? "Đang hoạt động" : "Active") : row.role !== "customer" ? (vi ? "Đã khóa" : "Locked") : (vi ? "Ngừng hoạt động" : "Inactive")}</p>
     {row.email !== email && (row.active || row.role !== "customer") && <form className="staff-actions" onSubmit={(event) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
@@ -210,7 +211,7 @@ export function StaffUsers({ locale, email }: { locale: Locale; email: string })
     </form>
     {!stores.data || !users.data ? <LoadStatus locale={locale} error={stores.error || users.error} /> : <div className="staff-panels">
       <StaffInvites stores={stores.data} locale={locale} />
-      {users.data.map((row) => <UserRole key={`${row.id}:${row.role}:${row.store_id}:${row.active}:${mutation.saves}`} row={row} stores={stores.data!} locale={locale} email={email} mutation={{ ...mutation, busy: mutation.busy || users.refreshing }} />)}
+      {!!users.data.length && <div className="desk-records">{users.data.map((row) => <UserRole key={`${row.id}:${row.role}:${row.store_id}:${row.active}:${mutation.saves}`} row={row} stores={stores.data!} locale={locale} email={email} mutation={{ ...mutation, busy: mutation.busy || users.refreshing }} />)}</div>}
       {!users.data.length && <p>{vi ? "Không tìm thấy người dùng." : "No users found."}</p>}
       <PageButtons locale={locale} offset={offset} go={setOffset} size={25} more={users.data.length === 25} />
     </div>}

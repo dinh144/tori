@@ -60,9 +60,9 @@ export function StaffAudit({ locale }: { locale: Locale }) {
     setCursors([]);
   }
 
-  return <section className="admin-panel">
+  return <>
     <h1>{vi ? "Nhật ký thay đổi" : "Change log"}</h1>
-    <form className="grid gap-2 sm:grid-cols-2" onSubmit={apply}>
+    <form className="admin-panel grid gap-2 sm:grid-cols-2" onSubmit={apply}>
       <label>{vi ? "Email hoặc mã người thực hiện" : "Actor email or ID"}<Input name="actor" maxLength={320} /></label>
       <label>{vi ? "Hành động" : "Action"}<NativeSelect name="action">
         <option value="">{vi ? "Tất cả" : "All"}</option>
@@ -74,8 +74,8 @@ export function StaffAudit({ locale }: { locale: Locale }) {
     </form>
     {rangeError && <p id="audit-range" role="alert">{vi ? "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu." : "The end date must be on or after the start date."}</p>}
     {error ? <p role="alert">{vi ? "Không thể tải nhật ký." : "Could not load the change log."}</p> : !data ? <Loading locale={locale} rows={8} /> :
-      data.entries.length ? <ul className="my-4 grid list-none gap-2 p-0 wrap-anywhere">
-        {data.entries.map((entry) => { const store = stores?.find((item) => item.id === entry.store_id); return <li className="admin-panel" key={entry.id}>
+      data.entries.length ? <ul className="desk-records">
+        {data.entries.map((entry) => { const store = stores?.find((item) => item.id === entry.store_id); return <li className="desk-record" key={entry.id}>
           <strong>{kindName(entry.action, locale)}</strong>
           <p><time dateTime={entry.occurred_at}>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(entry.occurred_at))}</time></p>
           <p>{pieces(entry, locale).map(({ text, lang }, index) => <span key={index} lang={lang}>{text}</span>)}</p>
@@ -88,9 +88,9 @@ export function StaffAudit({ locale }: { locale: Locale }) {
           {entry.details?.new_vnd !== undefined && ((entry.details.old_vnd ?? entry.details.new_vnd) != null || steps.some(([key]) => entry.details?.[key])) && <p>{vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}{steps.map(([key, names]) => entry.details?.[key] && ` · ${names[vi ? 0 : 1]}`)}</p>}
         </li>; })}
       </ul> : <Nothing next={vi ? "Đổi khoảng ngày hoặc bộ lọc rồi tìm lại." : "Change the dates or filters and search again."}>{vi ? "Không có thay đổi." : "No changes found."}</Nothing>}
-    <div className="flex flex-wrap gap-2">
+    <div className="staff-actions">
       <Button variant="outline" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0, -1))}>{vi ? "Trang trước" : "Previous"}</Button>
       <Button variant="outline" disabled={!data?.next_before} onClick={() => { if (data?.next_before) setCursors([...cursors, data.next_before]); }}>{vi ? "Trang sau" : "Next"}</Button>
     </div>
-  </section>;
+  </>;
 }
