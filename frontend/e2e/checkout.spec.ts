@@ -35,6 +35,26 @@ async function addPickupItem(page: Page) {
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
 }
 
+test("fills contact from the account and preserves a checkout draft", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  let profile = { name: "Nguyễn Hà", phone: "0901234567" };
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer", ...profile } }));
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({
+    json: { card: false, cash_methods: [], cash_sign_in_required: false, bank_transfer: false },
+  }));
+  await addPickupItem(page);
+  await page.goto("/checkout");
+  const name = page.getByRole("textbox", { name: "Họ và tên" });
+  const phone = page.getByRole("textbox", { name: "Điện thoại" });
+  await expect(name).toHaveValue(profile.name);
+  await expect(phone).toHaveValue(profile.phone);
+  await name.fill("Lê Minh");
+  profile = { name: "Nguyễn An", phone: "0912345678" };
+  await page.reload();
+  await expect(name).toHaveValue("Lê Minh");
+  await expect(phone).toHaveValue("0901234567");
+});
+
 async function enterContact(page: Page, checkWhitespace = false) {
   await page.goto("/cart");
   await page.getByRole("link", { name: "Tiếp tục thanh toán" }).click();

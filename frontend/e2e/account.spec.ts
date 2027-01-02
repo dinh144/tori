@@ -3,6 +3,46 @@ import { expect, test } from "@playwright/test";
 const order = "a0bae164-07f7-4074-8653-68c3b3fd436f";
 const token = "mail-proof";
 
+for (const [locale, name, phone, saved, invalid, privacy] of [
+  ["vi", "Họ và tên", "Số điện thoại", "Đã lưu thông tin tài khoản.", "Hãy nhập đúng một số điện thoại", "Cả hai có trong bản tải xuống dữ liệu cá nhân và bị xóa khi tài khoản bị xóa."],
+  ["en", "Full name", "Phone number", "Account details saved.", "Enter exactly one phone number", "Both are included in your personal data download and removed when your account is deleted."],
+] as const) test(`edits the signed-in customer's details with the keyboard (${locale})`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await page.emulateMedia({ colorScheme: locale === "vi" ? "dark" : "light", reducedMotion: "reduce" });
+  let contact = { name: "Nguyễn Hà", phone: "0901234567" };
+  let writes = 0;
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer", ...contact } }));
+  await page.route("**/api/me/orders", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/me/profile", (route) => {
+    expect(route.request().method()).toBe("PUT");
+    contact = route.request().postDataJSON();
+    writes += 1;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/account");
+  const nameField = page.getByLabel(name, { exact: true });
+  const phoneField = page.getByLabel(phone, { exact: true });
+  await expect(nameField).toHaveValue(contact.name);
+  await nameField.fill(" Nguyễn An ");
+  await nameField.press("Tab");
+  await expect(phoneField).toBeFocused();
+  await phoneField.fill("0901234567, 0912345678");
+  await phoneField.press("Enter");
+  await expect(phoneField).toBeFocused();
+  await expect(phoneField).toHaveAccessibleDescription(new RegExp(invalid));
+  expect(writes).toBe(0);
+  await phoneField.fill("+84 912 345 678");
+  await phoneField.press("Enter");
+  await expect(page.getByText(saved)).toBeVisible();
+  expect(contact).toEqual({ name: "Nguyễn An", phone: "+84 912 345 678" });
+  await page.reload();
+  await expect(nameField).toHaveValue("Nguyễn An");
+  await expect(phoneField).toHaveValue("+84 912 345 678");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.goto("/privacy");
+  await expect(page.getByText(privacy)).toBeVisible();
+});
+
 test("signup and verification wait for deliberate submission", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });

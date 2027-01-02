@@ -10,8 +10,10 @@ import { clearRecentlyViewed } from "./recently-viewed";
 import { AccountSecurity } from "./account-security";
 import { orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
+import { FieldError } from "./components/ui/field";
 import { Input } from "./components/ui/input";
 import { Switch } from "./components/ui/switch";
+import { isOnePhone } from "./one-phone";
 import { useOffers, type OffersState } from "./point-offers";
 import { RewardWallet } from "./rewards";
 import { refundStatus } from "./refund-status";
@@ -114,6 +116,7 @@ const oauthErrors: Record<Locale, Record<string, string>> = {
 
 const modes = ["login", "signup", "verify", "forgot", "reset", "order-access", "claim"] as const;
 type OrderReference = { order_id: string };
+type AccountProfile = { email: string; role: string; name: string | null; phone: string | null };
 type AccountOrder = OrderReference & { state: "pending" | "checking" | "kept" | "closed"; cancelled?: boolean; payment_status?: string; has_bike?: boolean; placed_at?: string | null; name_en?: string | null; name_vi?: string | null; item_count?: number; currency: "VND" | "USD"; total_minor: number };
 
 async function api<T>(path: string, body?: Record<string, FormDataEntryValue | string>, method = body ? "POST" : "GET"): Promise<T> {
@@ -395,19 +398,83 @@ function AccountTestRides({ locale }: { locale: Locale }) {
   </>;
 }
 
+const profileFields = ["name", "phone"] as const;
+const profileCopy = {
+  vi: {
+    title: "Thông tin tài khoản", name: "Họ và tên", phone: "Số điện thoại", save: "Lưu thông tin",
+    saved: "Đã lưu thông tin tài khoản.", failed: "Không thể lưu thông tin. Hãy thử lại.",
+    expired: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để lưu thông tin.",
+    fix: { name: "Hãy nhập họ và tên.", phone: "Hãy nhập đúng một số điện thoại, ví dụ 0901234567. Số nước ngoài bắt đầu bằng dấu +." },
+  },
+  en: {
+    title: "Account details", name: "Full name", phone: "Phone number", save: "Save details",
+    saved: "Account details saved.", failed: "Could not save your details. Try again.",
+    expired: "Your session has expired. Sign in again to save your details.",
+    fix: { name: "Enter your full name.", phone: "Enter exactly one phone number, for example 0901234567. Start a number from abroad with +." },
+  },
+};
+
+function ProfileForm({ profile, locale }: { profile: AccountProfile; locale: Locale }) {
+  const text = profileCopy[locale];
+  const [contact, setContact] = useState({ name: profile.name ?? "", phone: profile.phone ?? "" });
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "expired" | "failed">("idle");
+  const [wrong, setWrong] = useState<(typeof profileFields)[number]>();
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (status === "saving") return;
+    const details = { name: contact.name.trim(), phone: contact.phone.trim() };
+    const field = !details.name ? "name" : !isOnePhone(details.phone) ? "phone" : undefined;
+    setWrong(field);
+    if (field) {
+      event.currentTarget.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
+      return;
+    }
+    setStatus("saving");
+    try {
+      await api("/me/profile", details, "PUT");
+      setContact(details);
+      setStatus("saved");
+    } catch (error) {
+      setStatus(error === 401 ? "expired" : "failed");
+    }
+  }
+
+  return <section aria-labelledby="profile-title">
+    <h2 id="profile-title">{text.title}</h2>
+    <form noValidate onSubmit={(event) => void save(event)}>
+      {profileFields.map((field) => <div key={field}>
+        <label>{text[field]}<Input name={field} autoComplete={field === "phone" ? "tel" : "name"}
+          type={field === "phone" ? "tel" : "text"} required maxLength={field === "phone" ? 40 : 150}
+          aria-invalid={wrong === field || undefined} aria-describedby={wrong === field ? `profile-${field}-error` : undefined}
+          value={contact[field]} readOnly={status === "saving"} onChange={(event) => {
+            setContact({ ...contact, [field]: event.target.value });
+            if (wrong === field) setWrong(undefined);
+            setStatus("idle");
+          }} /></label>
+        {wrong === field && <FieldError id={`profile-${field}-error`}>{text.fix[field]}</FieldError>}
+      </div>)}
+      <WaitButton type="submit" busy={status === "saving"}>{text.save}</WaitButton>
+      {status === "saved" && <p role="status">{text.saved}</p>}
+      {status === "failed" && <p role="alert">{text.failed}</p>}
+      {status === "expired" && <p role="alert">{text.expired} <Link to="/account/login">{labels[locale].backToLogin}</Link></p>}
+    </form>
+  </section>;
+}
+
 function AccountHome({ locale }: { locale: Locale }) {
   const { invalidate } = useCart();
   const { forget } = useChat();
   const copy = labels[locale];
   const navigate = useNavigate();
-  const [profile, setProfile] = useState<{ email: string; role: string }>();
+  const [profile, setProfile] = useState<AccountProfile>();
   const [orders, setOrders] = useState<AccountOrder[]>();
   const [failed, setFailed] = useState(false);
   const offers = useOffers(profile?.role === "customer");
 
   useEffect(() => {
     let active = true;
-    void api<{ email: string; role: string }>("/me").then(async (user) => {
+    void api<AccountProfile>("/me").then(async (user) => {
       if (!active) return;
       setProfile(user);
       if (user.role === "customer") {
@@ -443,6 +510,7 @@ function AccountHome({ locale }: { locale: Locale }) {
     <h1 id="account-title">{copy.account}</h1>
     {failed ? <p role="alert">{copy.error}</p> : (!profile || profile.role === "customer" && !orders) && <Loading locale={locale} />}
     {profile && <><p>{profile.email}</p><p>{copy.logoutHelp}</p><Button variant="outline" onClick={() => void logout()}>{copy.logout}</Button></>}
+    {profile?.role === "customer" && <ProfileForm profile={profile} locale={locale} />}
     {profile && profile.role !== "customer" && <Link to="/admin">{locale === "vi" ? "Mở trang quản lý" : "Open the staff pages"}</Link>}
     {profile && profile.role === "customer" && <Link to="/account/addresses">{locale === "vi" ? "Sổ địa chỉ" : "Address book"}</Link>}
     {profile && <Link to="/account/security">{locale === "vi" ? "Bảo mật và dữ liệu" : "Security and data"}</Link>}

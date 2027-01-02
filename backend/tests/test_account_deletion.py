@@ -1774,6 +1774,11 @@ def test_deletion_is_refused_to_everyone_without_the_right(
     owner, neighbour = visitor(uuid4().hex), visitor(uuid4().hex)
     email = sign_in(owner)
     sign_in(neighbour)
+    profile_url = "/api/me/profile"
+    profile = {"name": "Nguyễn Hà", "phone": "0901234567"}
+    with Session(database_engine()) as db:
+        user_id = db.scalars(select(User.id).where(User.email == email)).one()
+    assert owner.put(profile_url, json=profile).status_code == 204
     for call in (signed_out.get, signed_out.post, signed_out.delete):
         assert call(own_url).status_code == 401
     for operator in (shop.admin, shop.staff):
@@ -1795,6 +1800,11 @@ def test_deletion_is_refused_to_everyone_without_the_right(
     assert shop.admin.post(f"{desk_url}/{uuid4()}/confirm").status_code == 404
     assert owner.get("/api/me").status_code == 200
     assert shop.admin.post(path).status_code == 204
+    assert owner.put(profile_url, json=profile).status_code == 401
+    assert owner.post("/api/me/export").status_code == 401
+    with Session(database_engine()) as db:
+        deleted_user = db.get_one(User, user_id)
+        assert (deleted_user.name, deleted_user.phone) == (None, None)
     assert shop.admin.post(path).status_code == 404
 
 

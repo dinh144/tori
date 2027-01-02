@@ -23,6 +23,7 @@ from tori.auth import (
     social_signup_cookie,
     token_hash,
 )
+from tori.checkout import cash_phone, lock_login_user
 from tori.db import Database
 from tori.models import (
     LoginLimit,
@@ -34,6 +35,38 @@ from tori.models import (
 from tori.models import Session as LoginSession
 
 router = APIRouter(dependencies=[Depends(require_origin)])
+
+
+class ProfileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=150)
+    phone: str = Field(min_length=1, max_length=40)
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Text cannot contain NUL")
+        return value
+
+    @field_validator("phone")
+    @classmethod
+    def reachable(cls, value: str) -> str:
+        if cash_phone(value) is None:
+            raise ValueError("Enter one phone number")
+        return value
+
+
+@router.put("/me/profile", status_code=204, response_class=Response)
+def save_profile(data: ProfileInput, request: Request, db: Database) -> Response:
+    with db.begin():
+        user = lock_login_user(request, db)
+        if user is None or user.role != "customer":
+            raise HTTPException(401, detail={"code": "customer_session_required"})
+        user.name = data.name
+        user.phone = data.phone
+    return Response(status_code=204)
 
 
 class Mailbox(BaseModel):
