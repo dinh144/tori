@@ -56,6 +56,7 @@ from test_warranty import order_units, put_serial
 
 from tori.account_deletion import blockers
 from tori.account_export import order_records
+from tori.account_mail import render_message
 from tori.db import database_engine
 from tori.models import (
     AdminAuditEvent,
@@ -230,28 +231,32 @@ def test_a_cash_parcel_is_not_taken_back_as_a_paid_one(
             True,
             "vi",
             refuse,
-            ("giao thêm một lần nữa", "không phải trả tiền", "trang Hỗ trợ"),
+            ("Sẽ giao lại một lần", "không phải trả tiền", "Liên hệ cửa hàng"),
             ("từ chối nhận", "Đơn hàng đã bị hủy và bạn không phải trả tiền"),
         ),
         (
             False,
             "vi",
             {**absent, "failed_attempts": 1},
-            ("giao thêm một lần nữa", "trừ phí giao hàng", "trang Hỗ trợ"),
+            ("Sẽ giao lại một lần", "trừ phí giao hàng", "Liên hệ cửa hàng"),
             ("không gặp bạn", "hoàn lại vào thẻ", "Phí giao hàng (nếu có) không"),
         ),
         (
             True,
             "en",
             {**absent, "failed_attempts": 1},
-            ("try once more", "nothing to pay", "Support page"),
+            ("One more delivery attempt", "nothing to pay", "Contact the shop"),
             ("did not meet you", "order is cancelled and you have nothing to pay"),
         ),
         (
             False,
             "en",
             refuse,
-            ("try once more", "without the delivery fee", "Support page"),
+            (
+                "One more delivery attempt",
+                "excluding any delivery fee",
+                "Contact the shop",
+            ),
             ("refused at the door", "to your card", "delivery fee is not refunded"),
         ),
     ],
@@ -291,8 +296,11 @@ def test_the_buyer_is_told_once_of_a_missed_visit_and_of_the_end(
                 assert sent.status_code == 200, sent.text
             [mail] = order_mails(order_id)
             assert mail.purpose == purpose and purpose not in kinds_before
-            assert all(part in mail.body for part in told), mail.body
-            assert "{" not in mail.body and "mô phỏng" not in mail.body
+            _, rendered = render_message(mail)
+            assert all(part in rendered for part in told), rendered
+            assert str(order_id)[:8].upper() in mail.body
+            assert "{" not in rendered and "mô phỏng" not in rendered.lower()
+            assert "simulation" not in rendered.lower()
             assert order_mails(order_id) == []
 
         # A mail that waited until the parcel was back: only a card order gets another.
@@ -312,8 +320,8 @@ def test_the_buyer_is_told_once_of_a_missed_visit_and_of_the_end(
 @pytest.mark.parametrize(
     ("locale", "missed", "ended"),
     [
-        ("vi", "một kiện hàng trong đơn", "Một kiện hàng trong đơn"),
-        ("en", "a shipment of your Tori order", "A shipment of your Tori order"),
+        ("vi", "Sẽ giao lại một lần", "Không giao lại kiện hàng này"),
+        ("en", "One more delivery attempt", "No further delivery attempt"),
     ],
 )
 def test_the_mail_about_one_of_two_parcels_does_not_speak_of_the_whole_order(
@@ -366,8 +374,9 @@ def test_the_mails_promise_no_refund_where_nothing_was_paid(
         for key, body in (("a", absent), ("b", refuse)):
             send(staff, path, key, body)
             [mail] = order_mails(order_id)
-            assert back_there in mail.body
-            assert not any(word in mail.body for word in money), mail.body
+            _, rendered = render_message(mail)
+            assert back_there in rendered
+            assert not any(word in rendered for word in money), rendered
 
 
 @pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
@@ -391,7 +400,7 @@ def test_a_refused_parcel_keeps_the_delivery_fee_and_damaged_goods_off_sale(
     assert {unit.disposition for unit in units} == {"quarantined"}
     assert refunds(order_id) == [(sum(u.net_minor for u in units), False, "due")]
     mail = [m for m in order_mails(order_id) if m.purpose == "notify_returned"]
-    assert len(mail) == 1 and mail[0].body.startswith("Giao hàng mô phỏng: ")
+    assert len(mail) == 1 and mail[0].subject.startswith("Mô phỏng · ")
     assert steps(path) == [{"refuse": 1}, {"return": 1}]
     # After a rollback the older mail worker leaves this mail for the next release.
     assert mail[0].purpose not in kinds_before
@@ -683,7 +692,7 @@ def test_a_bike_with_a_finished_visit_comes_back_and_its_serial_is_free_again(
         assert refunds(order_id) == [(unit.net_minor, False, "due")]
         assert unit.net_minor < total - 150_000
         [mail] = [m for m in order_mails(order_id) if m.purpose == "notify_returned"]
-        assert mail.subject == "A shipment of your Tori order is back at the store"
+        assert mail.subject == "Parcel back at the store"
         assert "delivery fee is not refunded" in mail.body
         # The next buyer of this very bike gets its serial.
         with client("next") as other:

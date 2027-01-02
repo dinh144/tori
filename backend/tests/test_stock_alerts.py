@@ -177,7 +177,7 @@ def test_one_click_then_exactly_one_mail(checkout_data: Shop) -> None:
     (message,) = run_worker()
     assert message.recipient == email
     assert message.link == f"{origin}/bikes/{sku}?sku={sku}"
-    assert message.subject == "Đã có hàng lại: Xe Gió"
+    assert message.subject == "Đã có hàng lại · Xe Gió"
     assert "Xe Gió (M, black)" in message.body
     assert "không giữ hàng" in message.body
     assert buyer.get("/api/me/stock-alerts").json() == []
@@ -193,8 +193,10 @@ def test_the_mail_speaks_the_language_of_the_page(checkout_data: Shop) -> None:
     ask(buyer, checkout_data[1], "en")
     stock(checkout_data[1], 1)
     (message,) = run_worker()
-    assert message.subject == "Back in stock: Wind Bike"
-    assert "not reserved" in message.body
+    assert message.subject == "Back in stock · Wind Bike"
+    assert "No item is reserved" in message.body
+    assert message.locale == "en" and message.action[1] == "View product"
+    assert message.after_action == "You get one email per request."
 
 
 def test_goods_all_held_by_orders_are_not_back(checkout_data: Shop) -> None:
@@ -421,7 +423,7 @@ def test_a_guest_confirms_before_anything_else_is_sent(checkout_data: Shop) -> N
     assert (message.recipient, message.purpose) == (email, stock_mail_kind)
     # Its one mail is out, so now the link is dead.
     assert confirm(token) == 400
-    assert message.subject == "Back in stock: Wind Bike"
+    assert message.subject == "Back in stock · Wind Bike"
 
 
 def test_guest_and_account_of_one_address_are_one_person(checkout_data: Shop) -> None:

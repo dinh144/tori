@@ -219,10 +219,14 @@ def test_a_warranty_answer_is_mailed_once(checkout_data: Data) -> None:
 def test_a_warranty_mail_follows_the_language_of_the_order(
     checkout_data: Data, locale: str
 ) -> None:
-    _, email, move = warranty_asked(checkout_data, locale)
+    order_id, email, move = warranty_asked(checkout_data, locale)
     assert move("requested", "refused") == 200
     [mail] = [item for item in mails(email) if item.purpose == "notify_warranty"]
-    assert (mail.subject, mail.body) == order_mail_text["notify_warranty"][locale]
+    expected_subject, instruction = order_mail_text["notify_warranty"][locale]
+    assert mail.subject == expected_subject
+    assert str(order_id)[:8].upper() in mail.body
+    assert mail.body.splitlines()[-1] == instruction
+    assert mail.action[1] == "Open order"
 
 
 def test_a_trade_in_answer_and_a_refusal_are_mailed_once_each() -> None:
@@ -268,21 +272,18 @@ def test_a_trade_in_answer_names_the_request_by_its_number_day_and_store() -> No
             assert payload.keys() <= {"proof_id", "locale", "trade_in_id"}
         lines: list[dict[Locale, str]] = [
             {
-                "vi": f"Yêu cầu số {numbers[0]}, gửi ngày 09/12/2026, "
-                "cửa hàng Thành phố Hồ Chí Minh.",
-                "en": f"Request {numbers[0]}, sent on 09/12/2026, "
-                "Ho Chi Minh City store.",
+                "vi": f"Yêu cầu {numbers[0]} · 09/12/2026 · Thành phố Hồ Chí Minh",
+                "en": f"Request {numbers[0]} · 09/12/2026 · Ho Chi Minh City",
             },
             {
-                "vi": f"Yêu cầu số {numbers[1]}, gửi ngày 10/12/2026, cửa hàng Hà Nội.",
-                "en": f"Request {numbers[1]}, sent on 10/12/2026, Hanoi store.",
+                "vi": f"Yêu cầu {numbers[1]} · 10/12/2026 · Hà Nội",
+                "en": f"Request {numbers[1]} · 10/12/2026 · Hanoi",
             },
         ]
         texts = event_mail_text["trade_in_answer"]
         for item, line in zip(mails(email), lines, strict=True):
-            assert item.body == "\n\n".join(
-                f"{line[name]}\n{texts[name][1]}" for name in locales
-            )
+            assert item.body == "\n\n".join(line[name] for name in locales)
+            assert item.action == ("Xem phản hồi", "Read response")
             assert item.subject == " / ".join(texts[name][0] for name in locales)
 
 
@@ -308,9 +309,7 @@ def test_a_trade_in_mail_goes_out_when_the_request_is_gone() -> None:
         account_mail.notify_account(db, "trade_in_answer", user, trade_in_id=uuid4())
         # A job from before the mail named the request.
         account_mail.notify_account(db, "trade_in_answer", user)
-    texts = event_mail_text["trade_in_answer"]
-    plain = f"{texts['vi'][1]}\n\n{texts['en'][1]}"
-    assert [item.body for item in mails(email)] == [plain, plain]
+    assert [item.body for item in mails(email)] == ["", ""]
 
 
 def test_a_large_trade_in_is_mailed_only_after_the_administrator_approved() -> None:
@@ -388,7 +387,8 @@ def test_a_chat_about_a_guest_order_is_mailed_to_who_owns_the_order(
     # A guest reaches the chat through the order.
     [mail] = [item for item in mails(email) if item.purpose == "support_reply"]
     assert mail.link == f"{origin}/orders/{order_id}"
-    assert "Open" in mail.body and "Mở" not in mail.body
+    assert mail.locale == "en" and mail.body == "Read the message in your order."
+    assert mail.action[1] == "Open order"
     say(guest, thread)
     _, owner, owner_id = person()
     with Session(database_engine()) as db, db.begin():
@@ -414,9 +414,9 @@ def test_account_mails_follow_the_language_of_the_newest_order() -> None:
         say(client, thread)
         say(staff, thread)
         [mail] = mails(email)
-        seen.append(("Mở" in mail.body, "Open" in mail.body))
+        seen.append(mail.locale)
     # Without an order the shop knows no language and sends both, as other account mails.
-    assert seen == [(True, True), (True, False), (False, True), (False, True)]
+    assert seen == [None, "vi", "en", "en"]
 
 
 def test_the_mails_and_their_jobs_hold_no_words_of_the_store_or_personal_data(
@@ -453,7 +453,7 @@ def test_the_mails_and_their_jobs_hold_no_words_of_the_store_or_personal_data(
         **{
             purpose: (
                 f"{texts['vi'][0]} / {texts['en'][0]}",
-                f"{texts['vi'][1]}\n\n{texts['en'][1]}",
+                "\n\n".join(filter(None, (texts["vi"][1], texts["en"][1]))),
             )
             for purpose, texts in event_mail_text.items()
         },
@@ -462,17 +462,19 @@ def test_the_mails_and_their_jobs_hold_no_words_of_the_store_or_personal_data(
         sent_at = db.get_one(TradeIn, row).requested_at
     day = sent_at.astimezone(local_time).strftime("%d/%m/%Y")
     number = str(row)[:8].upper()
-    subject, body = fixed["trade_in_answer"]
-    vi, en = body.split("\n\n")
+    subject, _ = fixed["trade_in_answer"]
     fixed["trade_in_answer"] = (
         subject,
-        (
-            f"Yêu cầu số {number}, gửi ngày {day}, cửa hàng Hà Nội.\n{vi}\n\n"
-            f"Request {number}, sent on {day}, Hanoi store.\n{en}"
-        ),
+        (f"Yêu cầu {number} · {day} · Hà Nội\n\nRequest {number} · {day} · Hanoi"),
     )
-    assert {item.purpose: (item.subject, item.body) for item in mine} == fixed
+    assert {item.purpose: (item.subject, item.body) for item in mine} | {
+        "notify_warranty": fixed["notify_warranty"]
+    } == fixed
     for item in mine:
+        if item.purpose == "notify_warranty":
+            expected_subject, instruction = fixed[item.purpose]
+            assert item.subject == expected_subject
+            assert item.body.splitlines()[-1] == instruction
         for private in (secret, "0987654321", "Minh", email, buyer, "city bike"):
             assert private not in "\n".join(render_message(item))
 

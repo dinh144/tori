@@ -32,6 +32,8 @@ from tori.account_mail import (
     recipient_allowed,
     record_send,
     reminder_mail_kind,
+    render_mail_html,
+    render_message,
     valid_email_address,
 )
 from tori.account_mail import visit_reminder_key as reminder_key
@@ -415,10 +417,9 @@ def test_reminder_lifecycle_reschedule_cancel_and_idempotency(
     assert msg.recipient == "rider@example.test"
     assert msg.purpose == reminder_mail_kind
     assert msg.link == f"{origin}/workshop/bookings/{bid}"
-    assert (
-        "Nhắc lịch thử xe Tori" in msg.subject
-        and "Tori test ride reminder" in msg.subject
-    )
+    assert msg.subject == "Nhắc lịch thử xe / Test ride reminder"
+    assert msg.action == ("Quản lý lịch thử xe", "Manage test ride")
+    assert msg.body.splitlines()[0].startswith("Giờ hẹn (giờ Việt Nam)")
     t2_local = datetime.fromisoformat(t2).astimezone(local_time)
     assert f"{t2_local:%H:%M}" in msg.body
     assert f"{t2_local:%d/%m/%Y}" in msg.body
@@ -498,12 +499,17 @@ def test_workshop_reminder_follows_visit(
     job = job_row(key)
     assert job is not None and contact not in repr(job.payload)
     assert job.kind == "remind_workshop"
+    assert client.get(f"/api/bookings/{bid}").status_code == 200
     with TestClient(app, base_url=origin) as stranger:
         start_guest(stranger)
-        assert stranger.get(f"/api/bookings/{bid}").status_code == 404
+        refused = stranger.get(f"/api/bookings/{bid}")
+        assert refused.status_code == 404
+        assert refused.json() == {"detail": {"code": "booking_not_found"}}
 
     engine = database_engine()
     if outcome == "send":
+        with Session(engine) as db:
+            assert reminder_message(db, old_job, origin) is None
         migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
             "f_workshop_reminders"
         )
@@ -610,9 +616,29 @@ def test_workshop_reminder_follows_visit(
     assert msg.purpose == "remind_workshop"
     assert msg.recipient == contact
     assert msg.link == f"{origin}/workshop/bookings/{bid}"
-    assert msg.subject == "Nhắc lịch hẹn tại xưởng Tori / Tori workshop visit reminder"
-    assert f"00:30–01:00 {date.fromisoformat(day):%d/%m/%Y}" in msg.body
-    assert "giờ Việt Nam" in msg.body and "Vietnam time" in msg.body
+    assert msg.subject == "Lịch hẹn tại xưởng / Workshop appointment"
+    _, plain = render_message(msg)
+    html = render_mail_html(msg)
+    when = f"{date.fromisoformat(day):%d/%m/%Y} · 00:30–01:00"
+    for rendered in (plain, html):
+        assert rendered.count(when) == 1
+        assert "giờ Việt Nam" in rendered and "Vietnam time" in rendered
+        assert "Dịch vụ" in rendered and "Service" in rendered
+        assert "Cửa hàng" in rendered and "Store" in rendered
+        assert (
+            rendered.index(when)
+            < rendered.index("Dịch vụ")
+            < rendered.index("Cửa hàng")
+            < rendered.index("Mở bằng trình duyệt đã dùng để đặt lịch.")
+            < rendered.index("Xem lịch hẹn")
+            < rendered.index("Dùng thiết bị khác?")
+        )
+        assert rendered.count(f"{origin}/support") == 1
+        assert "The shop can help you reschedule or cancel." in rendered
+    assert f"Xem lịch hẹn / View booking\n{msg.link}" in plain
+    assert html.count('class="mail-action"') == 1
+    assert f'href="{origin}/support"' in html
+    assert 'Nhắn cửa hàng / <span lang="en">Message the store</span></a>' in html
     assert not deliver_mail(engine, isolated_mail)
 
 
@@ -1217,12 +1243,12 @@ def test_only_a_guest_is_told_where_the_link_opens(shop: Shop) -> None:
         with Session(database_engine()) as db:
             message = reminder_message(db, job, origin)
         assert message is not None
-        return message.body
+        return render_message(message)[1]
 
     with TestClient(app, base_url=origin, client=(f"where-{sku}", 5000)) as guest:
         start_guest(guest)
         told = body(guest, slots[0])
-    assert "liên kết chỉ mở được trên trình duyệt đã đặt lịch" in told
-    assert "the link only opens in the browser you booked with" in told
-    assert told.count(f"{origin}/support") == 2
-    assert "/support" not in body(buyer, slots[2])
+    assert "Mở bằng trình duyệt đã dùng để đặt lịch." in told
+    assert "Open in the browser you booked with." in told
+    assert told.count(f"{origin}/support") == 1
+    assert "Open in the browser you booked with." not in body(buyer, slots[2])

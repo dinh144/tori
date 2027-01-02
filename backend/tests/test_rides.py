@@ -311,8 +311,10 @@ def test_a_new_time_and_a_cancel_reach_the_people_in_both_languages(
     assert cancel(admin, ride, " ").status_code == 422
     assert cancel(admin, ride, "Trời bão").status_code == 204
     [told] = mails(ride["id"])
-    assert "hủy" in told.body and "cancelled" in told.body
-    assert told.body.count("Trời bão") == 2
+    assert told.subject == "Đã hủy chuyến đạp xe chung / Group ride cancelled"
+    assert told.body.count("Trời bão") == 1
+    assert "cancel your signup" not in told.body
+    assert "Starting point" in moved.body and "Departure" in moved.body
     assert public(ride["id"]) is None
     assert "Trời bão" not in browser().get("/api/rides").text
     [mine] = client.get("/api/me/rides").json()["rides"]

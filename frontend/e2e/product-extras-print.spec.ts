@@ -245,7 +245,15 @@ for (const locale of ["vi", "en"] as const) {
       window.print = () => { (window as unknown as { __printed: number }).__printed += 1; };
     }, locale);
     await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
-    await page.route("**/api/orders/*/warranty", (route) => route.fulfill({ json: [] }));
+    const warrantyCondition = { vi: "Áp dụng cho lỗi sản xuất.", en: "Covers manufacturing defects." };
+    await page.route("**/api/orders/*/warranty", (route) => route.fulfill({ json: [{
+      unit_id: "unit-1", line_id: "line-1", ordinal: 1, name: sampleOrder.lines[0].name, size: "M",
+      received_at: null, serial: null, saved_with_order: true, requests: [], can_request: false,
+      terms: [{
+        part: { vi: "Khung xe", en: "Frame" }, term: 12, condition: warrantyCondition,
+        source_url: "https://example.test/warranty", source_kind: "shop", read_on: sampleOrder.placed_at,
+      }],
+    }] }));
     await page.route("**/api/orders/*/first-service", (route) => route.fulfill({ json: [] }));
     await page.route(`**/api/orders/${sampleOrder.id}`, (route) => route.fulfill({ json: sampleOrder }));
 
@@ -256,6 +264,9 @@ for (const locale of ["vi", "en"] as const) {
     await expect(notice).toContainText("not a tax or VAT invoice");
     const lineItem = page.getByRole("listitem").filter({ hasText: /^1 × Giant Escape Disc 2/ });
     await expect(lineItem).toHaveText(locale === "vi" ? "1 × Giant Escape Disc 2 · Cỡ M" : "1 × Giant Escape Disc 2 · Size M");
+    const terms = page.locator(".order-warranty details");
+    await expect(terms.locator("summary")).toBeVisible();
+    await expect(terms).not.toHaveAttribute("open", "");
 
     const printBtn = page.getByRole("button", { name: locale === "vi" ? "In phiếu đơn hàng" : "Print order slip" });
     await printBtn.click();
@@ -267,6 +278,7 @@ for (const locale of ["vi", "en"] as const) {
     await expect(page.locator(".site-footer")).toBeHidden();
     await expect(printBtn).toBeHidden();
     await expect(notice).toBeVisible();
+    await expect(terms.getByText(warrantyCondition[locale])).toBeVisible();
     const printMeta = await lineItem.evaluate((el) => getComputedStyle(el, "::after").content);
     expect(printMeta).toContain("TORI-GIANT-ESCAPE-DISC-2-3");
     expect(printMeta).toContain(locale === "vi" ? "14.790.000" : "14,790,000");
@@ -276,7 +288,7 @@ for (const locale of ["vi", "en"] as const) {
   });
 }
 
-test("multi-item order slip prints cleanly in dark mode with page-1 notice, hidden chat and cancel section", async ({ page }) => {
+test("multi-item order slip prints in dark mode with the notice below goods and totals", async ({ page }) => {
   const { errors, badResponses } = trackErrors(page);
   const lines = Array.from({ length: 12 }, (_, idx) => ({
     id: `line-${idx + 1}`,
@@ -317,10 +329,15 @@ test("multi-item order slip prints cleanly in dark mode with page-1 notice, hidd
   const firstLine = page.getByRole("listitem").filter({ hasText: /^1 × Tori Accessory 1 · / });
   const noticeBox = await notice.boundingBox();
   const firstLineBox = await firstLine.boundingBox();
+  const referenceBox = await page.getByText("F1AF9251", { exact: true }).boundingBox();
+  const stateBox = await page.locator(".order-status").boundingBox();
+  expect(referenceBox!.y).toBeLessThan(stateBox!.y);
   expect(noticeBox).not.toBeNull();
   expect(firstLineBox).not.toBeNull();
-  expect(noticeBox!.y + noticeBox!.height).toBeLessThan(600);
-  expect(noticeBox!.y).toBeLessThan(firstLineBox!.y);
+  const totalsBox = await page.locator(".checkout-totals").boundingBox();
+  expect(totalsBox).not.toBeNull();
+  expect(firstLineBox!.y).toBeLessThan(totalsBox!.y);
+  expect(totalsBox!.y).toBeLessThan(noticeBox!.y);
 
   const colors = await page.evaluate(() => {
     const strong = document.querySelector("[data-order-slip-notice] strong")!;
@@ -346,6 +363,7 @@ test("multi-item order slip prints cleanly in dark mode with page-1 notice, hidd
     await expect(item).toBeVisible();
     const meta = await item.evaluate((el) => getComputedStyle(el, "::after").content);
     expect(meta).toContain(`TORI-ITEM-${String(i).padStart(2, "0")}`);
+    await expect(item).toHaveCSS("display", "grid");
   }
   expect(await fits(page)).toBe(true);
   expect(errors).toEqual([]);
@@ -369,6 +387,9 @@ test("a booked pickup prints with its heading and a refused order has no slip", 
   await expect(page.getByRole("alert")).toContainText("Không thể mở đơn hàng.");
   await expect(print).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Nhận tại cửa hàng" })).toHaveCount(0);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".order-screen")).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
 
   allowed = true;
   await page.reload();
@@ -378,6 +399,76 @@ test("a booked pickup prints with its heading and a refused order has no slip", 
   await expect(pickup.getByRole("heading", { name: "Nhận tại cửa hàng" })).toBeVisible();
   await expect(pickup.getByText(/Đã đặt lịch · 09:00/)).toBeVisible();
   await expect(pickup).toHaveCSS("break-inside", "avoid");
+});
+
+test("print media skips the order sheet while the order is loading", async ({ page }) => {
+  let release: () => void = () => {};
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**/api/orders/${sampleOrder.id}`, async (route) => {
+    await pending;
+    await route.fulfill({ json: sampleOrder });
+  });
+  try {
+    await page.goto(`/orders/${sampleOrder.id}`);
+    const sheet = page.locator(".order-screen");
+    await expect(sheet.locator(".loading-rows")).toBeVisible();
+    await expect(page.getByRole("button", { name: "In phiếu đơn hàng" })).toHaveCount(0);
+    await page.emulateMedia({ media: "print" });
+    await expect(sheet).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(page.locator(".order-print-head")).toBeVisible();
+});
+
+test("the order slip waits for the bank transfer section", async ({ page }) => {
+  let release: () => void = () => {};
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/(?:src\/bank-pay\.tsx|assets\/bank-pay-[\w-]+\.js)(?:\?.*)?$/, async (route) => {
+    await pending;
+    await route.continue();
+  });
+  await page.route("**/api/orders/*/warranty", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/orders/*/first-service", (route) => route.fulfill({ json: [] }));
+  await page.route(`**/api/orders/${sampleOrder.id}`, (route) => route.fulfill({ json: {
+    ...sampleOrder,
+    bank: { state: "captured", amount_minor: sampleOrder.total_minor, content: "test", account: null, received: [] },
+  } }));
+  const print = page.getByRole("button", { name: /In phiếu đơn hàng|Print order slip/ });
+  const sheet = page.locator(".order-sheet");
+  try {
+    await page.goto(`/orders/${sampleOrder.id}`, { waitUntil: "domcontentloaded" });
+    await expect(sheet.locator(".order-payment > .loading-rows")).toBeVisible();
+    await expect(sheet.locator(".order-print-head")).toHaveCount(1);
+    await expect(print).toBeHidden();
+    await page.emulateMedia({ media: "print" });
+    await expect(sheet).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(sheet.locator("#bank-pay")).toBeVisible();
+  const bank = await sheet.locator("#bank-pay").boundingBox();
+  const goods = await sheet.getByRole("heading", { name: /^(Sản phẩm|Items)$/ }).boundingBox();
+  expect(bank!.y).toBeLessThan(goods!.y);
+  await page.emulateMedia({ media: "screen" });
+  await expect(print).toBeVisible();
+});
+
+test("the order slip cannot print when the bank transfer section fails", async ({ page }) => {
+  await page.route(/\/(?:src\/bank-pay\.tsx|assets\/bank-pay-[\w-]+\.js)(?:\?.*)?$/, (route) => route.abort());
+  await page.route("**/api/orders/*/warranty", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/orders/*/first-service", (route) => route.fulfill({ json: [] }));
+  await page.route(`**/api/orders/${sampleOrder.id}`, (route) => route.fulfill({ json: {
+    ...sampleOrder,
+    bank: { state: "captured", amount_minor: sampleOrder.total_minor, content: "test", account: null, received: [] },
+  } }));
+  await page.goto(`/orders/${sampleOrder.id}`);
+  const sheet = page.locator(".order-sheet");
+  await expect(sheet.getByRole("alert")).toContainText(/Không tải được phần chuyển khoản|bank transfer details could not load/);
+  await expect(sheet.getByRole("button", { name: /Cập nhật trạng thái|Refresh status/ })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /In phiếu đơn hàng|Print order slip/ })).toBeHidden();
+  await page.emulateMedia({ media: "print" });
+  await expect(sheet).toBeHidden();
 });
 
 test("official product video only loads after click and respects reduced motion", async ({ page }) => {

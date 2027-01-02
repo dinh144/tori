@@ -104,7 +104,7 @@ def simulated_mails(order_id: UUID) -> list[MailMessage]:
     mails = [mail for mail in order_mails(order_id) if mail.purpose != "confirm_order"]
     for mail in mails:
         words = f"{mail.subject} {mail.body}"
-        assert "Giao hàng mô phỏng" in words
+        assert mail.subject.startswith("Mô phỏng · ")
         for claim in ("TORI-", "mã vận đơn", "hãng vận chuyển"):
             assert claim not in words
     return mails
