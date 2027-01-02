@@ -117,6 +117,19 @@ def record_transfer(
         is not None
     ):
         return
+    # A report without a reference can have taken the pair of this one: then this one
+    # stands for the other transfer, whose reference is still unknown.
+    if reference and db.scalar(
+        select(BankTransfer.id)
+        .where(
+            BankTransfer.amount_minor == amount,
+            BankTransfer.reference == reference,
+            BankTransfer.other_report_id.is_not(None),
+            alike,
+        )
+        .limit(1)
+    ):
+        reference = ""
     match = db.scalar(
         select(BankTransfer)
         .where(
@@ -137,6 +150,7 @@ def record_transfer(
     )
     if match is not None:
         match.other_report_id = key
+        match.reference = match.reference or reference
         return
     transfer = BankTransfer(
         id=key,

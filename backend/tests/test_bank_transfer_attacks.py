@@ -2,6 +2,7 @@
 
 import re
 from concurrent.futures import ThreadPoolExecutor
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -38,6 +39,7 @@ from tori.bank_transfer import transfer_text
 from tori.db import database_engine
 from tori.main import app, expire_cash_orders
 from tori.models import (
+    BankTransfer,
     DeliveryCoverage,
     DeliveryLocality,
     Order,
@@ -98,6 +100,57 @@ def test_two_transfers_without_a_reference_are_two(
     assert outcomes(order_id) == ["paid", "second"]
     for row in rows:
         report(client, row)
+    sepay.fetch_missed(database_engine())
+    assert outcomes(order_id) == ["paid", "second"]
+    assert refunds(order_id) == [(price, "needs_review", "bank_second")]
+
+
+@pytest.mark.parametrize("references", [("", ""), ("A", ""), ("", "B"), ("A", "B")])
+def test_two_equal_transfers_are_two_in_every_order_of_their_reports(
+    checkout_data: Data, monkeypatch: pytest.MonkeyPatch, references: tuple[str, str]
+) -> None:
+    client, _, _ = checkout_data
+    for number, order in enumerate(permutations(range(4))):
+        amount = 1_000 + number
+        # The first two are the webhooks of A and B, the others the API's rows of them.
+        reports = [
+            payload("no order", amount, referenceCode=reference)
+            for reference in references
+        ]
+        reports += [
+            listed(row, reference_number=name)
+            for row, name in zip(reports, "AB", strict=True)
+        ]
+        for count in range(1, 5):
+            arrived = order[:count]
+            # The new one first, then every earlier one again.
+            for index in reversed(arrived):
+                if index < 2:
+                    report(client, reports[index])
+                else:
+                    api_lists(monkeypatch, [reports[index]])
+                    sepay.fetch_missed(database_engine())
+            with Session(database_engine()) as db:
+                rows = db.scalars(
+                    select(BankTransfer).where(BankTransfer.amount_minor == amount)
+                ).all()
+            webhooks = sum(index < 2 for index in arrived)
+            assert max(webhooks, count - webhooks) <= len(rows) <= 2, arrived
+        assert all(row.other_report_id for row in rows), order
+
+
+def test_equal_transfers_reported_crosswise_make_one_refund(
+    checkout_data: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _ = checkout_data
+    order_id = place(checkout_data)
+    named = payload(transfer_text(order_id))
+    bare = payload(transfer_text(order_id), referenceCode="")
+    report(client, bare)
+    api_lists(monkeypatch, [listed(named)])
+    sepay.fetch_missed(database_engine())
+    report(client, named)
+    api_lists(monkeypatch, [listed(bare, reference_number="FT26069ABC")])
     sepay.fetch_missed(database_engine())
     assert outcomes(order_id) == ["paid", "second"]
     assert refunds(order_id) == [(price, "needs_review", "bank_second")]
