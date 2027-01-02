@@ -122,11 +122,15 @@ export function AdminNav({ locale, role, counts, account, accountSettings }: Pro
   const { isMobile, open, openMobile, setOpenMobile, toggleSidebar } = useSidebar();
   const menuButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
+  const [mobileActiveFold, setMobileActiveFold] = useState<{ group: string; expanded: boolean }>();
   useEffect(() => {
     if (openMobile) {
       const current = document.querySelector('[data-mobile="true"] [aria-current="page"]');
       current?.scrollIntoView({ block: "nearest" });
-    } else if (wasOpen.current) menuButton.current?.focus();
+    } else if (wasOpen.current) {
+      menuButton.current?.focus();
+      setMobileActiveFold(undefined);
+    }
     wasOpen.current = openMobile;
   }, [openMobile]);
   const compact = !isMobile && !open;
@@ -149,10 +153,14 @@ export function AdminNav({ locale, role, counts, account, accountSettings }: Pro
           {visible.map((group, index) => {
             const GroupIcon = groupIcons[index - 1];
             const active = !!current && group.items.includes(current);
-            const expanded = !index || (!compact && (active && openMobile ? true : (folds[group.en] ?? active)));
+            const mobileActive = isMobile && active;
+            const expanded = !index || (!compact && (mobileActive
+              ? mobileActiveFold?.group !== group.en || mobileActiveFold.expanded
+              : (folds[group.en] ?? active)));
             return <div key={group.en}>
               {!!index && <button className="desk-fold" aria-expanded={expanded} title={group[locale]} aria-label={group[locale]} onClick={() => {
                 if (compact) toggleSidebar();
+                if (mobileActive) setMobileActiveFold({ group: group.en, expanded: !expanded });
                 setFolds({ ...folds, [group.en]: !expanded });
                 localStorage.setItem("tori-admin-" + group.en, expanded ? "closed" : "open");
               }}><GroupIcon aria-hidden="true" />{!compact && <>{group[locale]}<ChevronDown aria-hidden="true" /></>}</button>}

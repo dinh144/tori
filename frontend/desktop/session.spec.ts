@@ -38,6 +38,20 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
+test("the desktop coursework notice stays visible after sign-in", async ({ page }) => {
+  await start(page, (path) => {
+    if (path === "/me") return reply({}, 401);
+    if (path === "/auth/login") return reply(next);
+    if (path === stores) return reply([]);
+    return reply({}, 404);
+  }, null);
+  const notice = page.getByText(/^Student coursework\. Nothing is really sold/);
+  await expect(notice).toBeVisible();
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Counter sales" })).toBeVisible();
+  await expect(notice).toBeVisible();
+});
+
 test("sale opens on search with store and shift visible and counting tucked away", async ({ page }, info) => {
   test.slow(); // Six viewport and theme combinations before the scan checks.
   const itemReply = Promise.withResolvers<ReturnType<typeof reply>>();

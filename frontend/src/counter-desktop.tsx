@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { CounterSales } from "./counter";
 import { ConnectionLost } from "./counter-connection";
 import { CounterReceipt } from "./counter-receipt";
+import { courseworkNotice } from "./site-footer";
 import { BirdMark } from "./bird-mark";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -198,6 +199,7 @@ function DeskApp() {
           <WaitButton type="button" busy={busy} onClick={signOut}>{vi ? "Đăng xuất" : "Sign out"}</WaitButton>
         </section></>}
     </main>
+    <footer className="desk-coursework">{courseworkNotice(locale)}</footer>
   </div>;
 }
 

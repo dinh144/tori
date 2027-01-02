@@ -166,21 +166,18 @@ function TillCount({ locale, store, storeName, shift, setTill, reload }: { local
   const money = (value: number) => formatPrice(value, locale, "VND");
   const count: [string, string, boolean?][] = [
     [vi ? "Cửa hàng" : "Store", storeName], [vi ? "Mở lúc" : "Opened", time(shift.opened_at, locale)],
-    ...(shift.expected_vnd === null ? [] : [
-      [vi ? "Phải có" : "Expected", money(shift.expected_vnd)], [vi ? "Chênh lệch" : "Difference", money(Number(typed) - shift.expected_vnd)],
-    ] as [string, string][]),
     [vi ? "Đã đếm" : "Counted", money(Number(typed)), true],
   ];
   return <section className="admin-panel" aria-labelledby="till-close">
     <h2 id="till-close">{vi ? "Đếm tiền cuối ca" : "Count the till"}</h2>
     <p>{vi ? "Mở lúc" : "Opened"} {time(shift.opened_at, locale)} · {shift.opened_by} · {vi ? "đầu ca" : "at the start"} {formatPrice(shift.opening_vnd, locale, "VND")}</p>
-    {shift.expected_vnd !== null && shift.takings && <p>{vi ? "Hiện phải có" : "Expected now"}: <strong>{formatPrice(shift.expected_vnd, locale, "VND")}</strong></p>}
+    {shift.expected_vnd != null && shift.takings && <p>{vi ? "Tiền dự kiến khi tải trang" : "Expected cash when loaded"}: <strong>{money(shift.expected_vnd)}</strong></p>}
     <div className="staff-actions">
       <CashInput locale={locale} name="counted" label={vi ? "Tiền mặt đếm được (₫)" : "Cash counted (₫)"} value={amount} setValue={setAmount} />
       <Label className="grow">{vi ? "Ghi chú" : "Note"}<Input value={note} maxLength={500} aria-describedby="till-note-hint" onChange={(event) => setNote(event.target.value)} /></Label>
       <ConfirmButton locale={locale} disabled={busy || !typed} label={vi ? "Đóng ca" : "Close shift"}
         title={vi ? "Đóng ca bán hàng?" : "Close this shift?"} keep={vi ? "Đếm lại" : "Recount"} details={<Amounts rows={count} />}
-        text={<>{spoken(count)}{vi ? "Không thể sửa số tiền sau khi đóng ca." : "You cannot edit the count after closing."}</>}
+        text={<>{spoken(count)}{vi ? "Sau khi đóng ca, mục Ca đã đóng sẽ hiện số tiền chênh lệch. Bạn sẽ không sửa được số tiền đã đếm." : "After closing, Closed shifts shows the difference. You cannot edit the count after closing."}</>}
         onConfirm={() => void send(`/admin/till/${store}/${shift.id}/close`, { counted_vnd: Number(typed), note })} />
     </div>
     <NoNamesHint id="till-note-hint" locale={locale} />

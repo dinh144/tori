@@ -2,6 +2,21 @@ import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 import { painted } from "./painted";
 
+test("category search keeps an open editor and its draft", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route((url) => url.pathname === "/api/admin/categories", (route) => route.fulfill({ json: [
+    { code: "city", name_vi: "Thành phố", name_en: "City", retired: false },
+    { code: "family", name_vi: "Gia đình", name_en: "Family", retired: false },
+  ] }));
+  await page.goto("/admin/categories");
+  await page.getByRole("button", { name: /city/ }).click();
+  const name = page.getByRole("form", { name: "city" }).getByLabel("Tên tiếng Việt");
+  await name.fill("Xe thành phố");
+  await page.getByLabel("Tìm danh mục").fill("gia dinh");
+  await expect(name).toHaveValue("Xe thành phố");
+  await expect(page.getByRole("button", { name: /family/ })).toBeVisible();
+});
+
 test("category management creates, renames, and retires a bilingual category", async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   const categories = [{ code: "city", name_vi: "Thành phố", name_en: "City", retired: false }];

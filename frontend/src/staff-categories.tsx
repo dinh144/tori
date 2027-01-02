@@ -48,7 +48,7 @@ export function StaffCategories({ locale }: { locale: Locale }) {
     else await mutate("POST", "/admin/categories", { code: fields.get("code"), ...names });
   }
 
-  const visible = data?.filter((row) => matches(search, row.code, row.name_vi, row.name_en)) ?? [];
+  const visible = data?.filter((row) => row.code === directory.open || matches(search, row.code, row.name_vi, row.name_en)) ?? [];
 
   return <div className="directory-page">
     <PageHeader title={vi ? "Danh mục sản phẩm" : "Product categories"}

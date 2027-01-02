@@ -1,13 +1,14 @@
 import { Bell } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import type { Locale } from "./api";
-import { extraPart } from "./lazy-page";
+import { Button } from "./components/ui/button";
+import { lazyPage, PartBoundary, ReloadButton } from "./lazy-page";
 import type { Notices } from "./notices";
 import { setShopSoundSession, shopSoundSessionChange } from "./shop-sound";
 import "./notices.css";
 
-const CustomerNotices = extraPart(async () => (await import("./notices")).CustomerNotices);
+const CustomerNotices = lazyPage(async () => (await import("./notices")).CustomerNotices);
 
 export function NoticeBell({ locale, children }: {
   locale: Locale; children: (bell: ReactNode, menuItem: ReactNode) => ReactNode;
@@ -20,6 +21,8 @@ export function NoticeBell({ locale, children }: {
   const [open, setOpen] = useState(false);
   const asked = useRef<AbortController>(null);
   const trigger = useRef<HTMLElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { if (open) title.current?.focus(); }, [open]);
   const load = useCallback(() => {
     asked.current?.abort();
     const controller = asked.current = new AbortController();
@@ -82,8 +85,20 @@ export function NoticeBell({ locale, children }: {
   return <>
     {children(button(false), button(true))}
     <div id="notices" className="notices" hidden={!open}>
-      {open && <CustomerNotices locale={locale} data={data} setData={setData} cancel={() => asked.current?.abort()}
-        close={close} load={load} loadFailed={failed} loading={loading} />}
+      {open && <div role="dialog" aria-labelledby="notices-title" onKeyDown={(event) => {
+        if (event.key === "Escape") { event.preventDefault(); close(); }
+      }}>
+        <div className="notices-heading">
+          <h2 id="notices-title" ref={title} tabIndex={-1}>{label}</h2>
+          <Button variant="ghost" onClick={() => close()}>{vi ? "Đóng" : "Close"}</Button>
+        </div>
+        <PartBoundary message={<>{vi ? "Không tải được thông báo." : "Couldn’t load notifications."}{" "}<ReloadButton locale={locale} /></>}>
+          <Suspense fallback={<p role="status">{vi ? "Đang tải thông báo…" : "Loading notifications…"}</p>}>
+            <CustomerNotices locale={locale} data={data} setData={setData} cancel={() => asked.current?.abort()}
+              close={close} load={load} loadFailed={failed} loading={loading} />
+          </Suspense>
+        </PartBoundary>
+      </div>}
     </div>
   </>;
 }
