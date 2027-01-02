@@ -1,0 +1,46 @@
+.fit-page { max-width: 64rem; margin-inline: auto; }
+.fit-layout { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.fit-form, .fit-answer:not(:has(.fit-result:only-child:empty)) {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.fit-form { display: grid; align-content: start; gap: .5rem; }
+.fit-form p, .fit-result p { margin: 0; }
+.fit-form label { font-weight: 650; }
+.fit-form label:not(:first-child) { margin-top: .5rem; }
+.fit-form > span { width: 100%; }
+.fit-form input { width: min(100%, 10rem); }
+.fit-form button { justify-self: start; margin-top: .5rem; }
+#fit-hint { color: var(--muted); }
+#fit-unread { font-weight: 650; }
+#fit-height[aria-invalid="true"] { border: 2px solid var(--destructive); }
+.fit-answer { display: grid; align-content: start; gap: .75rem; }
+.fit-answer:has(.fit-result:only-child:empty), .fit-result:empty { display: none; }
+.fit-result { display: grid; gap: .75rem; }
+.fit-recommendation, .fit-sizes { display: grid; gap: .75rem; align-content: start; }
+.fit-result h2 { font-size: clamp(1.375rem, 2vw, 1.5rem); margin: 0; }
+.fit-result ul { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.fit-result li { flex: 1 1 7rem; display: grid; gap: .125rem; border: 1px solid var(--line); border-radius: .75rem; padding: .75rem; }
+.fit-result li strong { font-size: 1.125rem; }
+.fit-result li span { color: var(--muted); }
+.fit-chart { justify-self: start; padding-block: .5rem; }
+.fit-next { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.fit-next .link { display: inline-flex; align-items: center; min-height: 3rem; }
+.fit-dial { position: relative; width: min(100%, 12rem); aspect-ratio: 1; justify-self: center; }
+.fit-dial::before { content: ""; position: absolute; inset: 4%; border-radius: 50%; background: var(--wheel); }
+.fit-dial > canvas, .fit-dial > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fit-dial path { fill: none; stroke: #ffffff33; stroke-width: 26; }
+.fit-dial [data-on="true"] path { stroke: var(--rim); }
+.fit-dial text { fill: var(--on-wheel); font-size: 15px; font-weight: 600; text-anchor: middle; }
+.fit-dial [data-on="true"] text { fill: var(--on-rim); }
+.fit-dial line { stroke: var(--wheel); stroke-width: 7; }
+.fit-dial line + line { stroke: #fff; stroke-width: 3; }
+.fit-dial > p { position: absolute; inset: 25%; display: grid; place-content: center; margin: 0; color: var(--on-wheel); text-align: center; font-size: min(.75rem, 15px); }
+.fit-dial strong { color: var(--rim); font: 700 min(1.375rem, 24px)/1.15 var(--display); }
+@media (min-width: 56rem) {
+  .fit-layout { grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 1.5rem; align-items: start; }
+  .fit-recommendation { grid-template-columns: minmax(0, 1fr) minmax(0, 35%); align-items: start; }
+}

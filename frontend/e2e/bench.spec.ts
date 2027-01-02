@@ -1,6 +1,17 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { painted } from "./painted";
 test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
+
+const mount = (page: Page, name: string) => page.locator(".bench-controls").getByRole("button", { name, exact: true });
+const openExplanation = (page: Page) => page.locator(".bench-explain summary").click();
+
+async function changeLanguage(page: Page, language: string) {
+  const menu = page.locator("#phone-menu-trigger");
+  const compact = await menu.isVisible();
+  if (compact) await menu.click();
+  await page.getByRole("combobox", { name: /^(Ngôn ngữ|Language)$/ }).selectOption(language);
+  if (compact) await page.getByRole("menuitem", { name: /^(Đóng|Close)$/ }).click();
+}
 
 const benchPath = "**/api/bench/trek-fx-2-gen-4";
 const blackRack = "TORI-JETT-ALLOY-REAR-RACK-1";
@@ -73,6 +84,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       });
       await page.goto("/bench");
       const rackButton = page.getByRole("button", { name: /^Jett Alloy Rear Rack/ });
+      await openExplanation(page);
       const explain = page.getByTestId("bench-explain-button");
       const explanation = page.getByTestId("bench-explanation");
       const prose = explanation.locator(":scope > p").first();
@@ -88,13 +100,14 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(tip).toContainText("Gợi ý từ cửa hàng");
       await expect(tip).toContainText("Baga sau tiện để chở túi đồ");
 
-      await page.locator(".site-header select").selectOption("en");
+      await changeLanguage(page, "en");
       await expect(rackButton).toHaveAttribute("aria-pressed", "true");
       await explain.press("Enter");
       await expect(explanation).toContainText("Summary from shop records");
       await expect(prose).toContainText("20,399,000 VND");
       await expect(prose).toContainText("12.49 kg");
       await expect(total).toHaveText("$784.57");
+      await expect(page.getByTestId("bench-subtotal")).toHaveText("$19.19");
       await expect(facts.nth(0)).toHaveText("$784.57");
       await expect(facts.nth(1)).toContainText("12.49 kg");
       await expect(tip).toContainText("Shop riding tip");
@@ -109,13 +122,14 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(facts.nth(1)).toContainText("11.81 kg");
       await expect(tip).toHaveCount(0);
       await page.route("**/api/bikes?*", (route) => route.fulfill({ status: 503 }));
-      await page.reload();
-      await page.locator(".site-header select").selectOption("vi");
+      await page.reload({ waitUntil: "commit" });
+      await openExplanation(page);
+      await changeLanguage(page, "vi");
       await rackButton.press("Enter");
       await explain.press("Enter");
       await expect(prose).toContainText("20.399.000 ₫");
       await expect(total).toHaveText("Chưa biết");
-      await page.locator(".site-header select").selectOption("en");
+      await changeLanguage(page, "en");
       await expect(total).toHaveText("Unknown");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
     });
@@ -134,20 +148,22 @@ for (const colorScheme of ["light", "dark"] as const) {
         return route.fulfill({ status: 409 });
       });
       await page.goto("/bench");
-      const rackButton = page.getByRole("button", { name: /^Jett Alloy Rear Rack · Black/ });
+      const rackButton = page.getByRole("button", { name: /^Jett Alloy Rear Rack · Đen/ });
+      await openExplanation(page);
       const explain = page.getByTestId("bench-explain-button");
       await rackButton.press("Enter");
       await explain.press("Enter");
       await expect(explain).toHaveText("Tải lại bàn lắp ráp");
       await expect(page.getByRole("alert").filter({ hasText: "không còn khả dụng" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Vào giỏ" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Thêm phụ kiện vào giỏ" })).toBeDisabled();
 
-      await page.locator(".site-header select").selectOption("en");
+      await changeLanguage(page, "en");
       const silver = page.getByRole("button", { name: /^Jett Alloy Rear Rack · Silver/ });
-      const buy = page.getByRole("button", { name: "Add to cart", exact: true });
-      await expect(silver).toHaveAttribute("aria-pressed", "false");
+      const buy = page.getByRole("button", { name: "Add accessories to cart", exact: true });
+      await expect(silver).not.toHaveAttribute("aria-pressed");
       await expect(page.getByRole("alert").filter({ hasText: "no longer available" })).toBeVisible();
       await expect(buy).toBeDisabled();
+      await expect(page.getByTestId("bench-subtotal")).toHaveText(/0/);
 
       await explain.press("Enter");
       await expect(explain).toHaveText("Explain this build");
@@ -163,11 +179,12 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     test("announces a failed refresh only after it fails and allows retry", async ({ page }) => {
       await page.emulateMedia({ reducedMotion: "reduce" });
-      let loads = 0;
+      let failRefresh = false;
       let release = () => {};
       const pending = new Promise<void>((resolve) => { release = resolve; });
       await page.route(`${benchPath}?*`, async (route) => {
-        if (++loads === 2) {
+        if (failRefresh) {
+          failRefresh = false;
           await pending;
           return route.fulfill({ status: 503 });
         }
@@ -176,11 +193,13 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.route(`${benchPath}/explanation`, (route) => route.fulfill({ status: 409 }));
       await page.goto("/bench");
       const rackButton = page.getByRole("button", { name: /^Jett Alloy Rear Rack/ });
+      await openExplanation(page);
       const explain = page.getByTestId("bench-explain-button");
       const loadError = page.getByRole("alert").filter({ hasText: "Chưa tải được phụ kiện" });
       await rackButton.press("Enter");
       await explain.press("Enter");
       await expect(explain).toHaveText("Tải lại bàn lắp ráp");
+      failRefresh = true;
       await explain.press("Enter");
       try {
         await expect(loadError).toHaveCount(0);
@@ -200,33 +219,37 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     test("checks catalogue items against the chosen bike and adds them to the cart", async ({ page, isMobile }) => {
       await page.goto("/bench");
-      await expect(page.getByRole("heading", { name: "Lắp theo ý bạn." })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Ráp thử phụ kiện" })).toBeVisible();
       if (isMobile) {
         expect((await page.locator(".site-header").boundingBox())?.height).toBeLessThanOrEqual(60);
         await expect(page.locator(".bench-canvas canvas")).toHaveCount(0);
       }
       await page.getByLabel("Xe của bạn").selectOption({ label: "Giant Escape Disc 2" });
-      await expect(page.locator(".bench-intro .eyebrow")).toContainText("Giant Escape Disc 2");
+      await expect(page.getByLabel("Xe của bạn")).toHaveValue("giant-escape-disc-2");
       const verdict = page.getByTestId("bench-verdict");
       const total = await page.getByTestId("bench-total").innerText();
+      await mount(page, "Chắn bùn").focus();
       const fender = page.getByRole("button", { name: /^Giant Escape Fender Set/ });
       await fender.focus();
       await page.keyboard.press("Enter");
       await expect(fender).toHaveAttribute("aria-pressed", "true");
       await expect(verdict).toContainText("Hợp theo thông số, cần kiểm tra tại cửa hàng · Giant Escape Fender Set");
       await expect(page.getByTestId("bench-total")).not.toHaveText(total);
+      await mount(page, "Chân chống").focus();
       await page.getByRole("button", { name: /^Jett Alloy Rear Kickstand/ }).click();
       await expect(verdict).toContainText("Hợp theo thông số, cần kiểm tra tại cửa hàng · Jett Alloy Rear Kickstand");
       // The rack is not stated on this frame, so its button is no toggle.
+      await mount(page, "Baga sau").focus();
       const rack = page.getByRole("button", { name: /^Jett Alloy Rear Rack/ });
       await rack.click();
       await expect(verdict).toContainText("Chưa rõ");
       await expect(rack).not.toHaveAttribute("aria-pressed");
+      await page.locator(".bench-parts summary").filter({ hasText: "Phanh" }).click();
       const pads = page.locator(".bench-parts").getByRole("button", { name: /^Jett Triple Compound 72 mm Rim Brake Pads/ });
       await pads.click();
       await expect(pads).not.toHaveAttribute("aria-pressed");
       await expect(verdict).toContainText("Không vừa");
-      await page.getByRole("button", { name: "Vào giỏ" }).click();
+      await page.getByRole("button", { name: "Thêm phụ kiện vào giỏ" }).click();
       await expect(page.getByRole("status").filter({ hasText: "Đã thêm vào giỏ hàng." })).toBeVisible();
       await page.goto("/cart");
       const lines = page.getByRole("listitem");
@@ -245,12 +268,14 @@ for (const colorScheme of ["light", "dark"] as const) {
       });
       await page.goto("/bench");
       await page.getByLabel("Xe của bạn").selectOption({ label: "Giant Escape Disc 2" });
+      await mount(page, "Chắn bùn").focus();
       await page.getByRole("button", { name: /^Giant Escape Fender Set/ }).click();
+      await mount(page, "Chân chống").focus();
       await page.getByRole("button", { name: /^Jett Alloy Rear Kickstand/ }).click();
-      await page.getByRole("button", { name: "Vào giỏ" }).click();
+      await page.getByRole("button", { name: "Thêm phụ kiện vào giỏ" }).click();
       await expect(page.getByRole("alert").filter({ hasText: "1/2 món đã có trong giỏ; các món còn lại chưa thêm được." })).toBeVisible();
       await expect(page.locator(".cart-trigger")).toHaveAccessibleName("Giỏ hàng (1)");
-      await page.getByRole("button", { name: "Vào giỏ" }).click();
+      await page.getByRole("button", { name: "Thêm phụ kiện vào giỏ" }).click();
       await expect(page.getByRole("status").filter({ hasText: "Đã thêm vào giỏ hàng." })).toBeVisible();
       // Only the missing item was sent again.
       expect(puts).toBe(3);
@@ -260,17 +285,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     for (const language of ["vi", "en"]) {
       test(`keeps the phone locale and menu inside the viewport in ${language}`, async ({ page, isMobile }) => {
         await page.goto("/bench");
-        if (!isMobile) await expect(page.locator(".bird-toggle")).toBeVisible();
+        if (!isMobile) await expect(page.locator(".chat-open")).toBeVisible();
         await page.setViewportSize({ width: 360, height: 844 });
         await page.evaluate(() => document.fonts.ready);
-        const locale = page.locator(".site-header select");
-        await locale.selectOption(language);
+        await changeLanguage(page, language);
         const menu = page.getByRole("button", { name: language === "vi" ? "Mở menu" : "Open menu" });
-        // The control shows a short code over the native list, so its touch area is what must fit.
-        await expect(page.locator(".language")).toContainText(language === "vi" ? "VI" : "EN");
-        const touch = (await locale.boundingBox())!;
-        expect(touch.width).toBeGreaterThanOrEqual(44);
-        expect(touch.height).toBeGreaterThanOrEqual(44);
         for (let width = 360; width <= 430; width++) {
           await page.setViewportSize({ width, height: 844 });
           const box = await menu.boundingBox();
@@ -280,9 +299,14 @@ for (const colorScheme of ["light", "dark"] as const) {
           expect(box!.x + box!.width).toBeLessThanOrEqual(width);
           expect(box!.y + box!.height).toBeLessThanOrEqual(60);
         }
-        await expect(page.locator(".site-header .bird-toggle")).toBeHidden();
+        await expect(page.locator(".site-header .chat-open")).toBeVisible();
         await page.setViewportSize({ width: 360, height: 844 });
         await menu.click();
+        const locale = page.getByRole("combobox", { name: language === "vi" ? "Ngôn ngữ" : "Language" });
+        await expect(locale).toHaveValue(language);
+        const touch = (await locale.boundingBox())!;
+        expect(touch.width).toBeGreaterThanOrEqual(44);
+        expect(touch.height).toBeGreaterThanOrEqual(44);
         // Eight pages and the close button.
         await expect(page.getByRole("menuitem")).toHaveCount(9);
         await expect(page.getByRole("menuitem").last()).toHaveText(language === "vi" ? "Đóng" : "Close");
@@ -307,11 +331,11 @@ for (const colorScheme of ["light", "dark"] as const) {
       });
       try {
         await page.goto("/bench", { waitUntil: "domcontentloaded" });
-        await expect(page.getByRole("heading", { name: "Lắp theo ý bạn." })).toHaveCSS("opacity", "0");
+        await expect(page.getByRole("heading", { name: "Ráp thử phụ kiện" })).toHaveCSS("opacity", "0");
       } finally {
         releaseFonts();
       }
-      await expect(page.getByRole("heading", { name: "Lắp theo ý bạn." })).toHaveCSS("opacity", "1");
+      await expect(page.getByRole("heading", { name: "Ráp thử phụ kiện" })).toHaveCSS("opacity", "1");
       const open = page.getByRole("button", { name: "Mở 3D" });
       const rotate = page.getByRole("button", { name: "Xoay xe 30°" });
       await expect(open).toBeVisible();
@@ -321,7 +345,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(rotate).toBeVisible({ timeout: 12_000 });
       await expect(page.locator('.bench-stage[data-mode="live"] .bench-canvas')).toHaveAttribute("data-opening", "false");
       for (const language of ["vi", "en"]) {
-        await page.locator(".site-header select").selectOption(language);
+        await changeLanguage(page, language);
         await expect(page.locator("#bench-heading")).toHaveCSS("opacity", "1");
         const clearance = await page.evaluate(async () => {
           const heading = document.querySelector("#bench-heading")!;
@@ -363,7 +387,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByRole("img", { name: "Trek FX 2 Gen 4" })).toBeVisible();
       await expect(page.locator(".bench-canvas canvas")).toHaveCount(0);
       await page.getByRole("button", { name: "Mở 3D" }).click();
-      await expect(page.getByText("3D không khả dụng.")).toBeVisible();
+      await expect(page.getByText("Không mở được 3D. Bạn vẫn có thể chọn phụ kiện.")).toBeVisible();
       await page.getByRole("button", { name: "Đèn sau", exact: true }).click();
       await expect(page.locator("#bench-cue")).toContainText("Chưa có vị trí lắp để xem trên xe này.");
       await page.keyboard.press("Escape");
@@ -371,7 +395,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.getByTestId("bench-verdict")).toContainText("Hợp theo thông số");
       await expect(page.getByRole("img", { name: "Trek FX 2 Gen 4" })).toBeVisible();
       for (const language of ["vi", "en"]) {
-        await page.locator(".site-header select").selectOption(language);
+        await changeLanguage(page, language);
         await expect(page.locator("#bench-heading")).toHaveCSS("opacity", "1");
         const gap = await page.evaluate(() => {
           const bottom = document.querySelector("#bench-heading")!.getBoundingClientRect().bottom;
@@ -459,9 +483,9 @@ test("a bench model that never arrives ends in a message beside the selected pho
   await page.goto("/bench");
   await page.getByRole("button", { name: "Mở 3D" }).click();
   await asked;
-  await expect(page.getByText("Đang mở 3D…")).toBeVisible();
+  await expect(page.getByText("Đang tải mô hình 3D…")).toBeVisible();
   await page.clock.fastForward(31_000);
-  await expect(page.getByText("3D không khả dụng.")).toBeVisible();
+  await expect(page.getByText("Không mở được 3D. Bạn vẫn có thể chọn phụ kiện.")).toBeVisible();
   await expect(page.getByRole("img", { name: "Trek FX 2 Gen 4" })).toBeVisible();
 });
 
@@ -481,12 +505,12 @@ test("the bench gives its 3D memory back when the visitor leaves", async ({ page
   await page.getByRole("button", { name: "Mở 3D" }).click();
   await expect(page.getByRole("button", { name: "Xoay xe 30°" })).toBeVisible({ timeout: 12_000 });
   expect(await live()).toBeGreaterThan(0);
-  await page.locator(".bench-workshop").getByRole("link", { name: "Tìm cỡ xe" }).click();
-  await expect(page.getByLabel("Mẫu tham khảo")).toBeVisible();
+  await page.getByRole("link", { name: "Chọn cỡ xe" }).click();
+  await expect(page).toHaveURL(/\/bikes\/trek-fx-2-gen-4$/);
   await expect.poll(live).toBe(0);
 });
 
-test("unlocks the mount buttons when the opening misses its next frame", async ({ page, isMobile }) => {
+test("keeps the mount buttons available when the opening misses its next frame", async ({ page, isMobile }) => {
   test.skip(isMobile, "Phones start on the still without the opening animation");
   test.setTimeout(60_000);
   await page.addInitScript(() => {
@@ -517,11 +541,9 @@ test("unlocks the mount buttons when the opening misses its next frame", async (
   });
   await page.goto("/bench", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: "Xoay xe 30°" })).toBeVisible({ timeout: 12_000 });
-  // The buttons stay hidden until the opening ends. A slow software renderer needs more than the default 5 s for that.
-  await expect(page.locator(".bench-canvas")).toHaveAttribute("data-opening", "false", { timeout: 20_000 });
   const rack = page.getByRole("button", { name: "Baga sau", exact: true });
   await expect(rack).toBeVisible();
-  expect(await page.evaluate(() => Reflect.get(window, "benchTestOpeningFrameHeld"))).toBe(true);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, "benchTestOpeningFrameHeld"))).toBe(true);
   await rack.focus();
   await page.keyboard.press("Enter");
   await expect(rack).toHaveAttribute("aria-pressed", "true");
@@ -617,7 +639,7 @@ for (const vi of [true, false]) test(`shows the chosen photo and no model in Dat
     const photo = page.locator(".bench-stage").getByRole("img", { name });
     await expect(photo).toBeVisible();
     await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
-    await expect(page.locator(".bench-stage button")).toHaveCount(0);
+    await expect(page.locator(".bench-stage-note button")).toHaveCount(0);
   }
   await expect(page.getByText(vi ? "Xe này chưa có mô hình 3D." : "This bike has no 3D model yet.")).toBeVisible();
   expect(models).toEqual([]);
@@ -650,7 +672,7 @@ test("swaps five selected bike models and releases their WebGL contexts", async 
   expect(requested).toEqual(sequence.map((slug) => `/models/${slug}.glb`));
   await bikes.selectOption("canyon-strive-on-cfr");
   await expect(stage.getByRole("img", { name: /^Canyon Strive:ON CFR/ })).toBeVisible();
-  await expect(stage.locator("canvas, button")).toHaveCount(0);
+  await expect(stage.locator("canvas, .bench-stage-note button")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => Reflect.get(window, "contexts").every((context: WebGL2RenderingContext) => context.isContextLost()))).toBe(true);
   expect(requested).toHaveLength(sequence.length);
 });
@@ -662,8 +684,6 @@ test("previews both shop lights without purchasing either", async ({ page }) => 
   await page.goto("/bench");
   await expect(page.getByTestId("bench-verdict")).toBeVisible();
   const total = await page.getByTestId("bench-total").innerText();
-  const panel = page.locator(".bench-panel");
-  const top = (await panel.boundingBox())!.y;
   const rear = page.getByRole("button", { name: "Đèn sau", exact: true });
   const light = page.getByRole("button", { name: "Đèn trước", exact: true });
   const cue = page.locator("#bench-cue");
@@ -681,7 +701,6 @@ test("previews both shop lights without purchasing either", async ({ page }) => 
   await expect.poll(() => models).toEqual(["/models/trek-fx-2-gen-4.glb", "/models/giant-recon-tl-100.glb", "/models/giant-recon-hl-900.glb"]);
   await expect(page.getByTestId("bench-total")).toHaveText(total);
   await expect(page.locator(".bench-items [aria-pressed=true]")).toHaveCount(0);
-  expect((await panel.boundingBox())!.y).toBe(top);
   await page.keyboard.press("Escape");
   await expect(light).toBeFocused();
   await expect(light).toHaveAttribute("aria-pressed", "true");
@@ -692,7 +711,7 @@ test("previews both shop lights without purchasing either", async ({ page }) => 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     for (const language of ["vi", "en"]) {
-      await page.locator(".site-header select").selectOption(language);
+      await changeLanguage(page, language);
       for (const mount of ["rear_light", "lamp"]) {
         const trigger = page.locator(`.bench-point[data-mount="${mount}"] button`).first();
         await trigger.click();
@@ -738,8 +757,6 @@ test("keeps the flight clear of the headline and loads only the verified Escape 
     for (const chip of await controls.locator("button").all()) {
       const box = (await chip.boundingBox())!;
       expect(box.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(390);
       expect(box.height).toBeGreaterThanOrEqual(44);
     }
   }
@@ -764,7 +781,7 @@ test("keeps the flight clear of the headline and loads only the verified Escape 
   await page.getByRole("button", { name: "Đèn trước", exact: true }).click();
   await expect(canvas).toHaveAttribute("data-detail", "true");
   await expect(canvas).toHaveCSS("mask-image", "linear-gradient(rgba(0, 0, 0, 0), rgb(0, 0, 0) 10%, rgb(0, 0, 0) 87%, rgba(0, 0, 0, 0))");
-  await expect(page.locator("#bench-heading")).toHaveCSS("opacity", "0");
+  await expect(page.locator("#bench-heading")).toBeVisible();
   const camera = (await canvas.boundingBox())!;
   expect((await page.locator("#bench-cue").boundingBox())!.y).toBeGreaterThanOrEqual(camera.y + camera.height);
   await page.keyboard.press("Escape");
@@ -773,7 +790,65 @@ test("keeps the flight clear of the headline and loads only the verified Escape 
   await expect(page.locator("#bench-heading")).toHaveCSS("opacity", "1");
   await page.getByLabel("Xe của bạn").selectOption("trek-fx-2-gen-4");
   await expect(canvas.locator("canvas")).toBeVisible();
+  await mount(page, "Ghi đông").focus();
   await topeak.click();
   await expect(verdict).toContainText("Chưa rõ");
   expect(models.filter((path) => path.endsWith("topeak-cagemount.glb"))).toHaveLength(1);
+});
+
+test("scopes the list to the focused mount and excludes incompatible items from its cart subtotal", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const conflict = { ...rack, slug: "test-mudguard", name: "Test mudguard", place: "fender",
+    fit: { ...rack.fit, result: "does_not_fit", reason: "outside_listed_bike_range" } };
+  await page.route(`${benchPath}?*`, (route) => route.fulfill({ json: [rack, conflict] }));
+  await page.goto("/bench");
+  const buy = page.getByRole("button", { name: "Thêm phụ kiện vào giỏ" });
+  const subtotal = page.getByTestId("bench-subtotal");
+  const verdict = page.getByTestId("bench-verdict");
+  await expect(buy).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Test mudguard/ })).toHaveCount(0);
+  await mount(page, "Chắn bùn").focus();
+  await expect(verdict).toContainText("Không vừa");
+  await page.getByRole("button", { name: /^Test mudguard/ }).press("Enter");
+  await expect(subtotal).toHaveText(/^0/);
+  await expect(buy).toBeDisabled();
+  await mount(page, "Baga sau").press("Enter");
+  await expect(page.getByRole("button", { name: /^Jett Alloy Rear Rack/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(subtotal).toHaveText("499.000 ₫");
+  await expect(buy).toBeEnabled();
+  await expect(page.getByTestId("bench-total")).not.toHaveText("499.000 ₫");
+});
+
+test("scrolls a single row of mount buttons and puts the note below the inspected accessory", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bench");
+  const rail = page.locator(".bench-mounts");
+  const buttons = rail.getByRole("button");
+  await expect(buttons).toHaveCount(8);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(rail).toHaveCSS("scroll-snap-type", "x mandatory");
+  const layout = await rail.evaluate((element) => {
+    const edge = element.getBoundingClientRect().right;
+    const bounds = Array.from(element.querySelectorAll("button"), (button) => button.getBoundingClientRect());
+    return {
+      rows: new Set(bounds.map(({ top }) => top)).size,
+      cutOff: bounds.some(({ left, right }) => left < edge && right > edge),
+      start: element.scrollLeft,
+      minHeight: Math.min(...bounds.map(({ height }) => height)),
+      pageWidth: document.documentElement.scrollWidth,
+    };
+  });
+  expect(layout).toEqual({ rows: 1, cutOff: true, start: 0, minHeight: 44, pageWidth: 390 });
+  await expect(buttons.first()).toHaveCSS("white-space", "nowrap");
+  await expect(buttons.first()).toHaveCSS("background-color", "rgb(80, 89, 27)");
+  const unknown = page.getByRole("button", { name: /^Topeak CAGEMOUNT/ });
+  await unknown.focus();
+  const verdict = page.getByTestId("bench-verdict");
+  await expect(verdict).toContainText("Chưa rõ · Topeak CAGEMOUNT");
+  await expect(page.locator(".bench-items button[data-current=true] + .bench-verdict")).toHaveCount(1);
+  await buttons.last().focus();
+  await expect(buttons.last()).toBeInViewport();
+  await expect(buttons.last()).toHaveAttribute("data-current", "true");
+  expect(await rail.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
 });

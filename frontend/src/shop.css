@@ -230,36 +230,6 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
   .compare-three-stage { aspect-ratio: 4 / 3; }
 }
 
-/* Size finder */
-main:has(> .fit-page) { max-width: none; padding: 0; background: var(--sky); }
-#root:has(.fit-page) { background: linear-gradient(var(--sky) 12rem, transparent 0); }
-.fit-page { display: grid; grid-template-columns: minmax(0, 25rem) minmax(0, 1fr); gap: var(--s-4) clamp(2rem, 8vw, 8rem); max-width: var(--page); margin-inline: auto; padding: var(--s-4) var(--edge) var(--s-5); }
-.fit-ask h1 { font-size: clamp(2.6rem, 6.4vw, 5.4rem); }
-.fit-form { display: grid; gap: .55rem; margin-top: var(--s-3); }
-.fit-form label { font-weight: 600; }
-.fit-form label:not(:first-child) { margin-top: .6rem; }
-.fit-form input { max-width: 9rem; }
-.fit-form button { justify-self: start; margin-top: .8rem; }
-.fit-answer { display: grid; align-content: start; justify-items: center; gap: 1.2rem; text-align: center; }
-.fit-dial { position: relative; width: min(100%, 25rem); aspect-ratio: 1; }
-.fit-dial::before { content: ""; position: absolute; inset: 1rem; border-radius: 50%; background: var(--wheel); }
-.fit-dial > canvas, .fit-dial > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.fit-dial path { fill: none; stroke: #ffffff33; stroke-width: 26; }
-.fit-dial [data-on="true"] path { stroke: var(--rim); }
-.fit-dial text { fill: var(--on-wheel); font-size: 15px; font-weight: 600; text-anchor: middle; }
-.fit-dial [data-on="true"] text { fill: var(--on-rim); }
-.fit-dial line { stroke: var(--wheel); stroke-width: 7; }
-.fit-dial line + line { stroke: #fff; stroke-width: 3; }
-.fit-dial > p { position: absolute; inset: 24%; display: grid; place-content: center; margin: 0; color: var(--on-wheel); }
-.fit-dial strong { color: var(--rim); font: 700 clamp(2.4rem, 8vw, 3.4rem)/1.15 var(--display); white-space: nowrap; }
-.fit-result { max-width: 34rem; }
-.fit-result > a { display: inline-block; padding-block: .6rem; }
-.fit-result ul { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.6rem; padding: 0; list-style: none; }
-.fit-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .8rem 1.4rem; margin-top: 1.2rem; }
-@media (max-width: 860px) {
-  .fit-page { grid-template-columns: minmax(0, 1fr); padding-top: 1.2rem; }
-}
-
 /* Text links that stand alone are as tall as a finger on a phone. */
 @media (max-width: 760px) {
   main :is(.link, .stock-link, .cart-line h2 a, .suggestions h3 a, .comparison thead a, .reviews a) { position: relative; }
