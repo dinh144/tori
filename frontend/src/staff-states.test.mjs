@@ -14,7 +14,7 @@ test("every state of an order, a parcel, a visit or a return has its own words f
   expect(shown.filter((state) => statusLabel(state, "en").includes("_"))).toEqual([]);
 });
 
-const words = readFileSync(new URL("./admin.tsx", import.meta.url), "utf8");
+const words = readFileSync(new URL("./admin-assistant.tsx", import.meta.url), "utf8");
 
 test("a recorded handover replaces confirmation on the staff detail", () => {
   const order = { state: "kept", pickup: null, shipments: [] };
