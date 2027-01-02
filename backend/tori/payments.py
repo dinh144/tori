@@ -425,13 +425,17 @@ def process_job(engine: Engine, adapter: PaymentAdapter, work: Work) -> None:
     if result is None and prep.key is not None and prep.request is not None:
         # A recovery lookup can take enough time for the local hold to expire.
         with Session(engine) as db:
-            order = db.get(Order, work.order_id)
-            live = (
-                order is not None
-                and order.state == "pending"
-                and database_time(db) < order.deadline
+            live = db.scalar(
+                select(Order.id)
+                .join(Payment, Payment.order_id == Order.id)
+                .where(
+                    Order.id == work.order_id,
+                    Order.state == "pending",
+                    Order.deadline > database_time(db),
+                    Payment.review_reason.is_(None),
+                )
             )
-        if live:
+        if live is not None:
             result = adapter.create(prep.request, prep.key)
     if result is not None and work.kind == "expire_session" and result.status == "open":
         with Session(engine) as db, db.begin():
@@ -648,10 +652,12 @@ def resume_session(
     with db.begin():
         order = owner_order(db, order_id, request, allow_grant=True)
         payment = db.get(Payment, order.id, with_for_update=True)
+        under_review = payment is not None and payment.review_reason is not None
         if payment is None or not can_resume(db, order, payment):
             return ResumeView(
                 state="checking"
-                if order.state == "pending" and database_time(db) >= order.deadline
+                if order.state == "pending"
+                and (under_review or database_time(db) >= order.deadline)
                 else order.state
             )
         session_id = payment.provider_session_id
@@ -664,7 +670,9 @@ def resume_session(
             payment = db.get(Payment, order.id, with_for_update=True)
             assert payment is not None
             if (
-                result.status == "open"
+                not under_review
+                and payment.review_reason is None
+                and result.status == "open"
                 and result.client_secret
                 and result.session_id == session_id
                 and can_resume(db, order, payment)

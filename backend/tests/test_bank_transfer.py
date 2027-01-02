@@ -263,6 +263,17 @@ def test_a_guest_sees_the_code_and_the_transfer_pays_the_order(
         ).all() == ["confirm_order"]
 
 
+def test_review_hides_bank_payment_instructions(checkout_data: Data) -> None:
+    client = checkout_data[0]
+    order_id = place(checkout_data)
+    with Session(database_engine()) as db, db.begin():
+        db.get_one(Payment, order_id).review_reason = "invalid_provider_record"
+
+    order = client.get(f"/api/orders/{order_id}").json()
+    assert order["payment_status"] == "checking"
+    assert order["bank"]["account"] is None
+
+
 def test_only_a_fresh_and_correct_signature_is_accepted(checkout_data: Data) -> None:
     client, _, _ = checkout_data
     order_id = place(checkout_data)
