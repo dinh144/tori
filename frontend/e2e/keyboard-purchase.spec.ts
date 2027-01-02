@@ -67,7 +67,7 @@ for (const colorScheme of ["light", "dark"] as const) test(`a bike is bought wit
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme });
   await page.goto("/");
   const main = page.getByRole("main");
-  await press(page, main.getByRole("link", { name: "Xem xe", exact: true }).first());
+  await press(page, main.getByRole("link", { name: "Xem xe đạp", exact: true }).first());
   await expect(page).toHaveURL(/\/bikes$/);
   await expect(main).toBeFocused();
   await expect(main.locator(".shop-tile").first()).toBeVisible();

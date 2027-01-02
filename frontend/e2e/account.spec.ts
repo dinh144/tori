@@ -735,11 +735,11 @@ for (const [mode, heading, field, action, refusal, target] of [
   }
   expect(writes).toBe(0);
   const value = target ? "a secure test password" : "test@example.test";
-  await main.getByLabel(field).fill(value);
+  await main.getByLabel(field, { exact: true }).fill(value);
   await main.getByRole("button", { name: action }).press("Enter");
   await expect(main.getByRole("alert")).toHaveText(refusal);
   if (target) {
-    await expect(main.getByLabel(field)).toHaveCount(0);
+    await expect(main.getByLabel(field, { exact: true })).toHaveCount(0);
     await expect(main.getByRole("link", { name: "Request a new link" })).toHaveAttribute("href", target);
   } else await expect(main.getByLabel(field)).toHaveValue(value);
   expect(writes).toBe(1);

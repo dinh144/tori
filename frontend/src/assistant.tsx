@@ -56,10 +56,10 @@ export function Assistant({ locale }: { locale: Locale }) {
   function getFilters(): Filters | undefined {
     if (!filter.current) return;
     const values = new FormData(filter.current);
-    const style = String(values.get("style") || "");
-    const size = String(values.get("size") || "").trim();
-    const budget_vnd = Number(values.get("budget"));
-    if (style && size && Number.isSafeInteger(budget_vnd) && budget_vnd > 0) return { locale, style, size, budget_vnd };
+    const style = String(values.get("style") || "city");
+    const size = String(values.get("size") || "M").trim();
+    const budget_vnd = Number(values.get("budget") || Number.MAX_SAFE_INTEGER);
+    if (size && Number.isSafeInteger(budget_vnd) && budget_vnd > 0) return { locale, style, size, budget_vnd };
   }
 
   function reset() {

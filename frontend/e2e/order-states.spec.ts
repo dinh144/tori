@@ -407,8 +407,17 @@ for (const locale of locales) test(`a home delivery names its recipient, address
   await open(page, locale, `/orders/${id}`, { ...customerOrder, delivery });
   await expect(page.getByText(`${to}${delivery.name} · ${delivery.address} · ${delivery.phone}`)).toBeVisible();
   await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, delivery });
-  await expect(page.getByText(`${to}${delivery.address}`, { exact: true })).toBeVisible();
-  await expect(page.getByText(`${locale === "vi" ? "Điện thoại" : "Phone"}: ${delivery.phone}`, { exact: true })).toBeVisible();
+  const contact = page.locator(".desk-order-contact");
+  for (const [label, value] of [
+    [locale === "vi" ? "Người nhận" : "Recipient", delivery.name],
+    [locale === "vi" ? "Giao đến" : "Deliver to", delivery.address],
+    [locale === "vi" ? "Điện thoại" : "Phone", delivery.phone],
+  ]) {
+    const pair = contact.locator("dl > div").filter({ has: page.getByRole("term").filter({ hasText: label }) });
+    const detail = pair.getByRole("definition");
+    await expect(detail).toBeVisible();
+    await expect(detail).toHaveText(value);
+  }
 });
 
 for (const locale of locales) test(`the cash notice says where the expected day stands in ${locale}`, async ({ page }) => {

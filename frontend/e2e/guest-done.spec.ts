@@ -49,12 +49,12 @@ test("a guest ends access from the workshop visit page", async ({ page }) => {
   const day = new Date(Date.now() + 7 * 86_400_000);
   while (day.getUTCDay() !== 3) day.setUTCDate(day.getUTCDate() + 1);
   await page.goto("/workshop");
-  await page.getByRole("button", { name: "Chọn Đánh giá sửa chữa" }).click();
+  await page.getByRole("button", { name: /^Đánh giá sửa chữa/ }).click();
   await page.getByLabel("Ngày hẹn", { exact: true }).fill(day.toISOString().slice(0, 10));
   // Each project takes its own slot: they share one database.
   await page.getByLabel("Giờ Việt Nam").selectOption({ index: test.info().project.name === "phone" ? 2 : 1 });
   await page.getByLabel(/^Số điện thoại/).fill("0900000000");
-  await page.getByRole("button", { name: "Xác nhận giờ hẹn" }).click();
+  await page.getByRole("button", { name: "Đặt lịch đánh giá miễn phí" }).click();
   await expect(page).toHaveURL(/\/workshop\/bookings\//);
   const visit = new URL(page.url()).pathname;
 
@@ -70,7 +70,8 @@ test("a guest ends access from the workshop visit page", async ({ page }) => {
   expect(await talk()).not.toContain("Lịch hẹn của mình");
 
   await page.goto(visit);
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Không mở được lịch hẹn" })).toBeFocused();
+  await expect(page.getByRole("link", { name: "Liên hệ hỗ trợ" })).toHaveAttribute("href", "/support");
   await expect(page.getByRole("button", { name: "Xong trên máy này" })).toHaveCount(0);
   expect((await page.request.get(`/api/bookings/${visit.split("/").pop()}`)).status()).toBe(401);
 });

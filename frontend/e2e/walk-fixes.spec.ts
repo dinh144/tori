@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { setLanguage } from "./preferences";
 import { underBird } from "./under-bird";
 
 // The page may still load a list when its test ends; without this wait route.fetch fails on the closed page.
@@ -98,8 +99,8 @@ test("an English page shows the bench and the workshop in the dollars that check
   await expect(prices(".jobs b").first()).toHaveText(/^\$[\d,]+\.\d\d$/);
   await expect(page.locator(".jobs b").filter({ hasText: "₫" })).toHaveCount(0);
   await page.goto("/workshop");
-  await expect(prices(".workshop-services .workshop-kicker").first()).toHaveText(/ · \$[\d,]+\.\d\d$/);
-  await expect(page.locator(".workshop-services").getByText("₫")).toHaveCount(0);
+  await expect(prices(".workshop-service-list .workshop-service-facts").first()).toHaveText(/ · \$[\d,]+\.\d\d$/);
+  await expect(page.locator(".workshop-service-list .workshop-service-facts").filter({ hasText: "₫" })).toHaveCount(0);
   await expect(page.locator("main").getByText("USD prices are estimates.")).toBeVisible();
 });
 
@@ -116,7 +117,7 @@ test("without the rate from an older server the filter and the bench stay in don
 
 test("each page names its tab, and clothes have a plain cart button", async ({ page }) => {
   await page.goto("/");
-  await expect.soft(page).toHaveTitle("Tori");
+  await expect.soft(page).toHaveTitle("Cửa hàng xe đạp | Tori");
   await page.goto("/stores");
   await expect.soft(page).toHaveTitle("Cửa hàng | Tori");
   for (const [path, title] of [["/terms", "Điều khoản"], ["/shipping", "Giao hàng"], ["/returns", "Đổi trả"], ["/no-such-page", "Không tìm thấy trang."]]) {
@@ -233,14 +234,16 @@ test("the cart names a workshop service, not its code", async ({ page }) => {
     services: [{ id: "visit", service: "quick-check", store_id: 1, starts_at: "2099-06-01T03:00:00Z" }] } }));
   await page.goto("/cart");
   await expect(page.locator(".cart-service strong")).toHaveText("Kiểm tra nhanh");
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await setLanguage(page, "en");
   await expect(page.locator(".cart-service strong")).toHaveText("Quick Check");
 });
 
 test("choosing a workshop service brings its times into view", async ({ page }) => {
   await page.goto("/workshop");
-  await page.getByRole("button", { name: "Chọn Lắp ráp và kiểm tra" }).click();
-  await expect(page.getByRole("region", { name: "Chọn lịch hẹn" }).getByRole("heading")).toBeInViewport();
+  await page.getByRole("button", { name: /^Lắp ráp và kiểm tra/ }).click();
+  const service = page.getByRole("region", { name: "Chọn lịch hẹn" }).getByRole("heading", { name: "Lắp ráp và kiểm tra" });
+  await expect(service).toBeInViewport();
+  await expect(service).toBeFocused();
 });
 
 test("the desk shows whole buttons in a long support queue", async ({ page }) => {
@@ -250,7 +253,7 @@ test("the desk shows whole buttons in a long support queue", async ({ page }) =>
   await page.route("**/api/support/**", (route) => route.fulfill({ json: route.request().url().endsWith("/hours")
     ? { revision: 0, week: Array(7).fill(null), holidays: {} } : { role: "staff", order_id: null, threads, open: false, next_open: null } }));
   await page.goto("/admin/support");
-  const queued = page.locator(".support-layout aside button");
+  const queued = page.getByRole("button", { name: /^Mở trò chuyện/ });
   await expect(queued).toHaveCount(8);
   for (const button of await queued.all()) expect(await button.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
 });
@@ -347,7 +350,7 @@ test("the English workshop shows the dollars that its checkout charges", async (
   await page.route("**/api/services", (route) => route.fulfill({ json: { stores: [], services, usd_rate: { source: "Test", effective_on: "2026-12-25", vnd_per_usd: "25000" } } }));
   const price = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(paid.price_vnd / 25_000);
   await page.goto("/workshop");
-  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: paid.name_en, exact: true }) });
+  const card = page.getByRole("article").filter({ has: page.getByText(paid.name_en, { exact: true }) });
   await expect(card).toContainText(price);
   await expect(page.getByText("USD prices are estimates. Check the total at checkout.")).toBeVisible();
   await expect(page.locator("main")).not.toContainText("₫");
@@ -387,7 +390,7 @@ test("the review step asks a guest for no points and keeps the chat bird off its
   await review.click();
   await page.getByRole("combobox", { name: "Giờ nhận hàng" }).selectOption({ index: 1 });
   await review.click();
-  await expect(page.locator(".checkout-totals")).toBeVisible();
+  await expect(page.locator(".checkout-final-total")).toBeVisible();
   await expect(page.getByText("Hãy đăng nhập nếu bạn muốn trả tiền khi nhận hàng.")).toBeVisible();
   expect(refused).toEqual([]);
   await expect(page.locator(".site-header .chat-open")).toBeVisible();
@@ -430,12 +433,17 @@ for (const vi of [true, false]) test(`an added product shows in the bag, links t
 
 test("the phone cart drawer gives the cart link primary styling", async ({ page, isMobile }) => {
   test.skip(!isMobile);
-  await page.goto("/cart");
-  await page.getByRole("button", { name: "Giỏ hàng", exact: false }).click();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/bikes/brompton-t-line-explore-12-speed");
+  await page.getByRole("button", { name: "Thêm vào giỏ", exact: true }).click();
+  await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
+  await page.getByRole("button", { name: /^Giỏ hàng/ }).click();
   const cart = page.getByRole("dialog").getByRole("link", { name: "Xem giỏ hàng" });
+  await expect(cart).toBeVisible();
   await expect(cart).toHaveAttribute("data-variant", "default");
   await cart.focus();
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/cart");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 

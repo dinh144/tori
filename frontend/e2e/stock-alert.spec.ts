@@ -134,6 +134,8 @@ test("missing or refused stock proof leads to product search", async ({ page }) 
   const main = page.locator("main");
   const search = main.getByRole("link", { name: "Tìm sản phẩm" });
   await expect(search).toHaveAttribute("href", "/search");
+  // The email opens a fresh document.
+  await page.goto("about:blank");
   await page.goto(`/account/stock-alert#token=${"t".repeat(43)}`);
   expect(writes).toBe(0);
   await main.getByRole("button", { name: "Xác nhận đăng ký" }).press("Enter");

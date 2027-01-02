@@ -265,6 +265,8 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
   const ownerRequired = loadError instanceof ApiError && loadError.code === "order_owner_sign_in_required";
   const refused = loadError instanceof ApiError && [401, 403, 404, 422].includes(loadError.status);
   const refusedTitle = text("Can’t open this booking", "Không mở được lịch hẹn");
+  const refusedHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (refused && !ownerRequired) refusedHeading.current?.focus(); }, [refused, ownerRequired]);
   usePageTitle(refused ? refusedTitle : booking && title);
   const act = async (callback: () => Promise<void>) => {
     setBusy(true); setError(undefined);
@@ -278,7 +280,7 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
   if (!booking) return <section className="workshop-page booking-recovery">
     {ownerRequired ? <>{heading}<NeedsAccount text={text} /></>
       : refused ? <>
-        <PageHeader title={refusedTitle} description={text("Check the link or contact the store.", "Kiểm tra lại liên kết hoặc liên hệ cửa hàng.")} />
+        <PageHeader title={refusedTitle} headingRef={refusedHeading} description={text("Check the link or contact the store.", "Kiểm tra lại liên kết hoặc liên hệ cửa hàng.")} />
         <div className="workshop-actions"><Button render={<Link to="/support" />}>{text("Contact support", "Liên hệ hỗ trợ")}</Button>{!embedded && <Link to={backTo}>{backLabel}</Link>}</div>
       </> : loadError != null ? <>
         {heading}

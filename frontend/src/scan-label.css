@@ -13,7 +13,7 @@
 .scan-file, .scan-answer { display: grid; align-content: start; justify-items: start; gap: .75rem; min-width: 0; }
 .scan-file img { display: block; width: 100%; height: clamp(6rem, 27vw, 16rem); object-fit: contain; border-radius: var(--radius-sm); background: var(--stage); }
 .scan-answer { padding-top: 1rem; border-top: 1px solid var(--line); }
-.scan-answer [role="status"]:empty { display: none; }
+.scan-answer [role="status"]:empty { position: absolute; }
 #scan-photo-notice { color: var(--muted); font-size: .875rem; }
 @media (min-width: 48rem) {
   .scan-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
