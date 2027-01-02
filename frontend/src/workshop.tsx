@@ -144,7 +144,7 @@ function partIdentity(part: Part, text: Text) {
   return `${text("Variant", "Biến thể")} #${part.variant_id} · ${text("Lot", "Lô hàng")} ${part.lot}`;
 }
 
-function QuoteSummary({ locale, quote }: { locale: Locale; quote: Quote }) {
+function QuoteSummary({ locale, quote, staff = false }: { locale: Locale; quote: Quote; staff?: boolean }) {
   const text = language(locale);
   const list = (lines: Line[]) => <ul>{lines.map((line, index) => <li key={index}>
     {line.description || text("Description pending", "Chưa có mô tả")} · {money(locale, line.amount_vnd)}
@@ -165,7 +165,7 @@ function QuoteSummary({ locale, quote }: { locale: Locale; quote: Quote }) {
     <p><strong>{text("Total", "Tổng cộng")}: {money(locale, quote.total_vnd)}</strong> · {text("Pay at the store", "Thanh toán tại cửa hàng")}</p>
     {quote.starts_at && <p>{text("Proposed start (Vietnam)", "Giờ bắt đầu dự kiến (Việt Nam)")}: {when(locale, quote.starts_at, "medium")} · {quote.minutes_remaining} {text("min remaining", "phút còn lại")}</p>}
     <p role="status">{quote.decision === "refused" ? text("Declined. This work is not authorized.", "Đã từ chối. Xưởng không được làm công việc này.") :
-      quote.decision === "accepted" ? text("You approved this exact version.", "Bạn đã duyệt đúng phiên bản này.") :
+      quote.decision === "accepted" ? (staff ? text("The customer approved this version.", "Khách đã duyệt phiên bản này.") : text("You approved this exact version.", "Bạn đã duyệt đúng phiên bản này.")) :
       !quote.complete ? text("Scope incomplete. Approval is unavailable.", "Phạm vi chưa đầy đủ. Chưa thể duyệt báo giá.") : text("Awaiting a decision for this version.", "Phiên bản này đang chờ quyết định.")}</p>
     {quote.work_state === "paused" && <p>{text("Work paused. A new quote is needed before work resumes.", "Xưởng đã tạm dừng. Cần báo giá mới trước khi tiếp tục.")}</p>}
     {quote.work_state === "finished" && <p>{text("Repair finished.", "Đã sửa xong.")}</p>}
@@ -301,7 +301,10 @@ function AssessmentEditor({ locale, admin, refused, initial, onChange }: { local
   const repair = initial.service_code === "repair-assessment";
   const title = useRef<HTMLHeadingElement>(null);
   // The list above can be fifty rows long, so the chosen booking would open out of view.
-  useEffect(() => { title.current?.focus(); }, []);
+  useEffect(() => {
+    title.current?.focus({ preventScroll: true });
+    title.current?.scrollIntoView({ block: "center", behavior: "instant" });
+  }, []);
   useEffect(() => { if (repair) readQuote<StaffQuote>(path).then(setQuote).catch(setError); else setQuote(null); }, [path, repair]);
   const act = async (callback: () => Promise<void>) => {
     setBusy(true); setError(undefined); setQuoteProblem("");
@@ -331,7 +334,7 @@ function AssessmentEditor({ locale, admin, refused, initial, onChange }: { local
       setBooking(await post<Booking>(`${path}/no-show`, { revision: booking.revision, reason: text("The customer did not arrive.", "Khách không đến.") })); onChange();
     })}>{text("Customer did not arrive", "Khách không đến")}</WaitButton>}
     {quote === undefined && error == null && <Loading locale={locale} rows={2} />}
-    {quote && <QuoteSummary locale={locale} quote={quote} />}
+    {quote && <QuoteSummary locale={locale} quote={quote} staff />}
     {!!quote?.consumed_parts.length && <>
       <h3>{text("Parts already consumed", "Phụ tùng đã sử dụng")}</h3>
       <ul>{quote.consumed_parts.map((part) => <li key={JSON.stringify([part.variant_id, part.lot])}>{partIdentity(part, text)} · ×{part.quantity}</li>)}</ul>
@@ -341,17 +344,19 @@ function AssessmentEditor({ locale, admin, refused, initial, onChange }: { local
     {quote?.decision === "accepted" && quote.work_state !== "finished" && <p>{text("Payment opens when the repair is finished.", "Thu tiền được khi xe đã sửa xong.")}</p>}
     {quote?.work_state === "booked" && <form key={quote.version} className="workshop-panel workshop-form" onSubmit={(event) => {
       event.preventDefault(); const fields = new FormData(event.currentTarget);
+      const finished = fields.has("finished");
+      if (!finished && !window.confirm(text("Pause this repair? The customer must approve a new quote before work resumes.", "Tạm dừng sửa xe? Khách cần duyệt báo giá mới trước khi xưởng làm tiếp."))) return;
       const used_parts = quote.held_parts.flatMap((part, index) => {
         const quantity = Number(fields.get(`used-${index}`));
         return Array.from({ length: Math.ceil(quantity / 100) }, (_, chunk) => ({ ...part, quantity: Math.min(100, quantity - chunk * 100) }));
       });
-      act(async () => { setQuote(await post<StaffQuote>(`${path}/repair-work`, { version: quote.version, minutes_worked: Number(fields.get("minutes")), finished: fields.has("finished"), used_parts })); onChange(); });
+      act(async () => { setQuote(await post<StaffQuote>(`${path}/repair-work`, { version: quote.version, minutes_worked: Number(fields.get("minutes")), finished, used_parts })); onChange(); });
     }}>
       <h3>{text("Record actual work", "Ghi công việc đã làm")}</h3>
       <label>{text("Minutes worked", "Số phút đã làm")}<Input name="minutes" type="number" min={0} max={quote.minutes_remaining} defaultValue={0} required /></label>
       {quote.held_parts.length === 0 && <p>{text("No parts currently held for this work.", "Không có phụ tùng nào đang được giữ cho công việc này.")}</p>}
       {quote.held_parts.map((part, index) => <label key={JSON.stringify([part.variant_id, part.lot])}>{text("Used quantity", "Số lượng đã dùng")} · {partIdentity(part, text)} · {text("Held", "Đang giữ")} ×{part.quantity}<Input name={`used-${index}`} type="number" min={0} max={part.quantity} defaultValue={0} /></label>)}
-      <label><span><input type="checkbox" name="finished" /> {text("Repair finished (otherwise pause)", "Đã sửa xong (bỏ chọn để tạm dừng)")}</span></label>
+      <label><span><input type="checkbox" name="finished" defaultChecked /> {text("Repair finished (otherwise pause)", "Đã sửa xong (bỏ chọn để tạm dừng)")}</span></label>
       <WaitButton busy={busy} type="submit">{text("Record work", "Lưu công việc")}</WaitButton>
     </form>}
     {editable && <form className="workshop-panel workshop-form" onSubmit={(event) => {

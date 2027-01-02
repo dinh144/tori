@@ -2289,6 +2289,12 @@ def test_stock_balances_distinguish_held_zero_low_and_unrecorded(
                 "options": names.options,
             }
         assert balance("low") == {"sku": sku, "sellable": 1, "level": "low", **named}
+        assert (
+            staff.get(path, params={"term": "no-matching-stock-query"}).json()["items"]
+            == []
+        )
+        found = staff.get(path, params={"term": sku.swapcase()}).json()["items"]
+        assert [item["sku"] for item in found] == [sku]
         [lot] = staff.get(f"/api/admin/stock/{store}", params={"sku": sku}).json()
         # Goods without a name in this language still count.
         assert lot["name"] == named["name"] and lot["options"] == named["options"]
@@ -2412,6 +2418,15 @@ def test_pickup_queue_orders_by_booked_due_time_before_undated_work(
         ]
         assert items[0]["due_at"] < items[1]["due_at"]
         assert items[2]["due_at"] is None
+        assert items[0]["state"] == "booked"
+        assert items[0]["name"] == sku
+        ready = admin.post(f"/api/admin/orders/{earlier_order}/ready", headers=headers)
+        assert ready.status_code == 200, ready.text
+        items = admin.get(f"/api/admin/pickup-queue/{store}").json()["items"]
+        assert (
+            next(row["state"] for row in items if row["order_id"] == earlier_order)
+            == "ready_to_collect"
+        )
         other = admin.get(f"/api/admin/pickup-queue/{stores[1]}").json()
         assert not any(
             row["order_id"] in {earlier_order, later_order, future_order, undated_order}
@@ -4579,6 +4594,14 @@ def test_repair_quote_requires_fresh_exact_consent_and_releases_future_work(
         assert (repair["name_en"], repair["name_vi"]) == ("Repair", "Sửa xe")
         assert buyer.get(public).json()["name_vi"] == "Đánh giá sửa chữa"
         assert assessment["id"] == booking_id
+        assert assessment["visit_id"] == repair["visit_id"] == booking_id
+        assert assessment["contact"] == repair["contact"] == "0901234567"
+        linked = {"view": "active", "visit": booking_id}
+        assert (
+            staff.get("/api/admin/workshop/assessments", params=linked).json()[0]["id"]
+            == booking_id
+        )
+        assert other.get("/api/admin/workshop/assessments", params=linked).json() == []
         assert assessment["order_id"] is None
         assert repair["order_id"] is None and repair["name"] == "Repair"
         assert "held_parts" not in approved.json()

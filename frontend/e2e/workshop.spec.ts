@@ -352,7 +352,7 @@ test("store staff creates a new repair quote version", async ({ page, baseURL })
   await expect(page.getByText(/Adjust rear brake/)).toBeVisible();
 });
 
-test("resumed repair reports elapsed work without resubmitting consumed parts", async ({ page, baseURL }) => {
+for (const finished of [true, false]) test(`resumed repair records work with finished=${finished}`, async ({ page, baseURL }) => {
   await page.addInitScript(() => { localStorage.setItem("tori-locale", "en"); });
   const part = { variant_id: 41, lot: "CABLE-A", quantity: 1 };
   const quote = {
@@ -361,26 +361,47 @@ test("resumed repair reports elapsed work without resubmitting consumed parts", 
     added: [], removed: [], complete: true, decision: "accepted", work_state: "booked", held_parts: [], consumed_parts: [part],
   };
   await page.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
+  let writes = 0;
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/me") return route.fulfill({ json: { role: "staff", email: "staff@example.test" } });
     if (path === "/api/admin/workshop/assessments") return route.fulfill({ json: [{ id: "assessment", service_code: "repair-assessment", starts_at: quote.starts_at, state: "completed" }] });
     if (path.endsWith("/quote")) return route.fulfill({ json: quote });
     if (path.endsWith("/repair-work")) {
-      expect(route.request().postDataJSON()).toEqual({ version: 5, minutes_worked: 15, finished: false, used_parts: [] });
+      writes++;
+      expect(route.request().postDataJSON()).toEqual({ version: 5, minutes_worked: 15, finished, used_parts: [] });
       return route.fulfill({ json: { ...quote, work_state: "paused", minutes_remaining: 20 } });
     }
     return route.fulfill({ status: 404 });
   });
   await page.goto("/admin/workshop/assessments");
-  await page.getByRole("button", { name: /Completed/ }).click();
+  const open = page.getByRole("button", { name: /Completed/ });
+  await open.press("Enter");
+  const heading = page.getByRole("heading", { name: "Repair assessment assessme" });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(page.getByText("The customer approved this version.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Parts already consumed" })).toBeVisible();
   await expect(page.getByText("Variant #41 · Lot CABLE-A · ×1", { exact: true })).toBeVisible();
   await expect(page.getByText("No parts currently held for this work.")).toBeVisible();
   await expect(page.getByLabel(/Used quantity/)).toHaveCount(0);
   await page.getByLabel("Minutes worked").fill("15");
-  await page.getByRole("button", { name: "Record work" }).click();
+  const save = page.getByRole("button", { name: "Record work" });
+  const checkbox = page.getByRole("checkbox", { name: /Repair finished/ });
+  await expect(checkbox).toBeChecked();
+  if (!finished) {
+    await checkbox.uncheck();
+    page.once("dialog", async (dialog) => {
+      expect(dialog.message()).toContain("Pause this repair?");
+      await dialog.dismiss();
+    });
+    await save.click();
+    expect(writes).toBe(0);
+    page.once("dialog", (dialog) => dialog.accept());
+  }
+  await save.click();
   await expect(page.getByText(/20 min remaining/)).toBeVisible();
+  expect(writes).toBe(1);
 });
 
 for (const [locale, save, answers] of [

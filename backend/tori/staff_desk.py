@@ -55,6 +55,7 @@ from tori.handover import (
 )
 from tori.models import (
     Appointment,
+    Assessment,
     Booking,
     HandoverEvent,
     Order,
@@ -66,6 +67,7 @@ from tori.models import (
     ProductTranslation,
     Refund,
     RefundUnit,
+    RepairQuote,
     ReturnClaim,
     Service,
     Shipment,
@@ -1019,6 +1021,8 @@ def pickup_calendar(
 class DeskBooking(BaseModel):
     id: UUID
     order_id: UUID | None
+    visit_id: UUID | None
+    contact: str | None
     name: str
     name_en: str
     name_vi: str
@@ -1046,8 +1050,20 @@ def workshop_calendar(
     with db.begin():
         require_store(staff_user(request, db), store_id)
         calendar = db.get(WorkshopDay, (store_id, day))
-        bookings = db.scalars(
-            select(Booking)
+        bookings = db.execute(
+            select(
+                Booking,
+                Assessment.booking_id,
+                Assessment.request_data["contact"].astext,
+                Order.snapshot["contact"]["name"].astext,
+            )
+            .outerjoin(RepairQuote, RepairQuote.work_booking_id == Booking.id)
+            .outerjoin(
+                Assessment,
+                Assessment.booking_id
+                == func.coalesce(RepairQuote.assessment_id, Booking.id),
+            )
+            .outerjoin(Order, Order.id == Booking.order_id)
             .where(
                 Booking.store_id == store_id,
                 Booking.day == day,
@@ -1062,6 +1078,8 @@ def workshop_calendar(
                 DeskBooking(
                     id=row.id,
                     order_id=row.order_id,
+                    visit_id=visit_id,
+                    contact=contact or customer,
                     name=row.name,
                     **service_names(db, row),
                     starts_at=row.starts_at,
@@ -1069,6 +1087,6 @@ def workshop_calendar(
                     state=row.state,
                     revision=row.revision,
                 )
-                for row in bookings
+                for row, visit_id, contact, customer in bookings
             ],
         )

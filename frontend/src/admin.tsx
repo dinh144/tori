@@ -600,7 +600,7 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
           <Route path="/admin/workshop/assessments" element={<PageBoundary locale={locale} path="/admin/workshop/assessments"><AssessmentDesk locale={locale} admin={profile.role === "admin"} refused={workRefused} /></PageBoundary>} />
           <Route path="/admin/trade-ins" element={<TradeInDesk locale={locale} admin={profile.role === "admin"} />} />
           <Route path="/admin/support" element={<Support locale={locale} />} />
-          <Route path="*" element={<Navigate to="/admin/products" replace />} />
+          <Route path="*" element={<h1>{vi ? "Không tìm thấy trang" : "Page not found"}</h1>} />
         </Routes>}
       {error && <p role="alert">{vi ? "Không thể hoàn tất yêu cầu." : "Could not complete the request."}</p>}
     </main>

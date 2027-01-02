@@ -161,7 +161,7 @@ export function StaffCash({ locale, path, order, missed, reload }: { locale: Loc
     </form>}
     {owed.map((refund) => {
       const sum = formatPrice(refund.amount_minor, locale, "VND");
-      const label = vi ? `Đã trả lại ${sum}` : `Paid back ${sum}`;
+      const label = vi ? `Xác nhận đã trả lại ${sum}` : `Confirm ${sum} paid back`;
       return <div key={refund.id}>
         <p className="text-2xl font-semibold">{vi ? "Cần trả lại khách" : "Pay back to the customer"} {sum}</p>
         <div className="staff-actions"><Button type="button" disabled={busy} onClick={() => ask({ action: `/cash/refunds/${refund.id}/pay`, body: { amount_minor: refund.amount_minor }, label,

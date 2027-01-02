@@ -66,6 +66,10 @@ const rows = (page: Page, name: string) => page.getByRole("table", { name }).loc
 
 test("the table holds what the chart shows, for each period", async ({ page }) => {
   await open(page);
+  const lifetime = page.locator("section.admin-panel").filter({ has: page.getByRole("heading", { name: "VND", exact: true }) });
+  const figures = lifetime.locator(".revenue-figures > div");
+  await expect(figures).toHaveCount(3);
+  expect((await figures.allTextContents()).map(digits)).toEqual(["8995000000", "9000000000", "5000000"]);
   await expect(chart(page)).toBeVisible();
   const days = await rows(page, "Từng ngày");
   expect(days).toHaveLength(30);

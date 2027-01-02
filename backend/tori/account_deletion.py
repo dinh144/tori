@@ -659,6 +659,7 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
             OrderHistory.order_id.in_(owned),
             or_(
                 OrderHistory.operation.startswith("cash:"),
+                OrderHistory.operation.startswith("return:"),
                 # A handover refused because of the old bike.
                 OrderHistory.operation.startswith("cancel:"),
             ),

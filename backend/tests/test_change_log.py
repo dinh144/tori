@@ -35,6 +35,7 @@ without_values = {
     "mail.retry",
     "staff.two_step_reset",
     "support.claim",
+    "support.release",
     "support.reply",
     "trip.start",
     # `details` already holds the amounts.
@@ -359,7 +360,7 @@ def test_settings_keep_the_value_before_and_after(workspace: Workspace) -> None:
         "revision": 0,
     }
     put(f"/admin/services/wash-{unique}", service)
-    assert last(client, "service.edit")["changes"]["price_vnd"] == [90_000]
+    assert last(client, "service.create")["changes"]["price_vnd"] == [90_000]
     put(
         f"/admin/services/wash-{unique}",
         {**service, "price_vnd": 120_000, "active": False, "revision": 1},

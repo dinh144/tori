@@ -412,16 +412,16 @@ test("an administrator pays a cash refund back once", async ({ page, browser, is
     return sent.length === 1 ? route.abort() : route.fulfill({ response: answer });
   });
   await accessible(admin, "desk-refund-due");
-  const pay = panel.getByRole("button", { name: `Đã trả lại ${amount}` });
+  const pay = panel.getByRole("button", { name: `Xác nhận đã trả lại ${amount}` });
   const question = admin.getByRole("alertdialog", { name: `Đã trả lại khách đủ ${amount} tiền mặt?` });
   await pay.click();
-  await question.getByRole("button", { name: `Đã trả lại ${amount}` }).dblclick();
+  await question.getByRole("button", { name: `Xác nhận đã trả lại ${amount}` }).dblclick();
   await expect(panel.getByRole("alert")).toHaveText("Chưa biết đã ghi nhận hay chưa. Hãy ghi lại lần nữa: tiền không bị ghi hai lần.");
   expect(sent).toHaveLength(1);
   await pay.focus();
   await admin.keyboard.press("Enter");
   await accessible(admin, "desk-refund-question");
-  await question.getByRole("button", { name: `Đã trả lại ${amount}` }).click();
+  await question.getByRole("button", { name: `Xác nhận đã trả lại ${amount}` }).click();
   await expect(panel.getByText(`Đã trả lại khách ${amount} tiền mặt.`)).toBeFocused();
   expect(new Set(sent).size).toBe(1);
   await expect(panel.getByRole("button")).toHaveCount(0);
@@ -518,13 +518,13 @@ for (const locale of ["vi", "en"] as const) test(`each refusal of a cash payout 
   await openDesk(page, locale, { ...deskOrder, cash: { ...due, state: "cash_received" }, shipments: [{ ...parcel, status: "delivered" }],
     cash_refunds: [{ ...refund, id: "first", amount_minor: 100000, status: "succeeded" }, { ...refund, id: "second", amount_minor: 400000 }] }, "admin");
   const panel = page.getByRole("region", { name: vi ? "Tiền mặt" : "Cash" });
-  const pay = panel.getByRole("button", { name: vi ? `Đã trả lại ${amount}` : `Paid back ${amount}` });
+  const pay = panel.getByRole("button", { name: vi ? `Xác nhận đã trả lại ${amount}` : `Confirm ${amount} paid back` });
   await expect(panel.getByRole("button")).toHaveCount(1);
   const said = new Set<string>();
   for (const [status, code] of [[404, "cash_refund_not_found"], [409, "cash_refund_not_due"], [409, "cash_amount_mismatch"], [403, "staff_access_required"], [500, ""]] as const) {
     answer = { status, code };
     await pay.click();
-    await page.getByRole("alertdialog").getByRole("button", { name: vi ? /^Đã trả lại/ : /^Paid back/ }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: vi ? /^Xác nhận đã trả lại/ : /^Confirm .* paid back/ }).click();
     await expect(panel.getByRole("alert")).toBeFocused();
     said.add((await panel.getByRole("alert").textContent())!);
   }

@@ -19,8 +19,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       if (path.startsWith("/api/admin/workshop-calendar/1/")) {
         const booking = { starts_at: "2030-01-03T03:00:00Z", ends_at: "2030-01-03T03:30:00Z", state: "booked", revision: 1 };
         return route.fulfill({ json: { revision: 1, intervals: [], bookings: [
-          { ...booking, id: "assessment", order_id: null, name: "Kiểm tra xe" },
-          { ...booking, id: "repair", order_id: null, name: "Sửa xe" },
+          { ...booking, id: "assessment", order_id: null, visit_id: "assessment", contact: "0901234567", name: "Kiểm tra xe" },
+          { ...booking, id: "repair", order_id: null, visit_id: "assessment", name: "Sửa xe" },
           { ...booking, id: "paid", order_id: orderId, name: "Bảo dưỡng" },
         ] } });
       }
@@ -49,6 +49,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await open("Lịch xưởng");
     await expect(page.getByRole("heading", { name: "Kiểm tra xe" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Sửa xe" })).toBeVisible();
+    await expect(page.getByText("0901234567 · Lịch #assessme")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Mở lịch hẹn" }).last()).toHaveAttribute("href", "/admin/workshop/assessments?visit=assessment");
     const orderLink = page.getByRole("link", { name: "Xem đơn hàng" });
     await expect(orderLink).toHaveCount(1);
     await expect(orderLink).toHaveAttribute("href", `/admin/orders/${orderId}`);
@@ -59,6 +61,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto("/admin/revenue");
     await expect(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toBeVisible();
     await fitsViewport();
+    await page.goto("/admin/does-not-exist");
+    await expect(page.getByRole("heading", { name: "Không tìm thấy trang" })).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/does-not-exist$/);
   });
 }
 

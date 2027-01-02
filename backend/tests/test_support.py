@@ -201,6 +201,7 @@ def test_claimed_order_support(
     )
     thread = created.json()["id"]
     url = f"{root}/{thread}/messages"
+    assert guest.get(root).json()["threads"][0]["preview"] is None
     owner, stranger = actor(), actor()
     assert owner.get(url).status_code == 404
     with Session(database_engine()) as db, db.begin():
@@ -353,7 +354,8 @@ def test_shared_claim() -> None:
             require_bot_allowed(db, uuid4(), UUID(tid))
         assert foreign.value.status_code == 404
     for staff in (a, b, admin):
-        assert tid in [t["id"] for t in staff.get(root).json()["threads"]]
+        waiting = next(t for t in staff.get(root).json()["threads"] if t["id"] == tid)
+        assert waiting["preview"] == "Help"
         assert staff.post(root, json=message("Hi")).status_code == 403
         assert staff.get(url).status_code == 404
         assert staff.post(url, json=message("Hi")).status_code == 404
@@ -371,11 +373,17 @@ def test_shared_claim() -> None:
     assert loser.get(url).status_code == 404
     assert loser.post(url, json=message("No")).status_code == 404
     assert loser.post(path + "/close").status_code == 404
+    assert loser.post(path + "/release").status_code == 404
+    assert owner.post(path + "/release").status_code == 403
     assert owner.get(url + "?after=1").json()["messages"][0]["staff"]
     with Session(database_engine()) as db:
         with pytest.raises(HTTPException) as paused:
             require_bot_allowed(db, uid, UUID(tid))
         assert paused.value.status_code == 409
+    released = winner.post(path + "/release")
+    assert released.status_code == 200 and not released.json()["assigned"]
+    assert winner.get(url).status_code == 404
+    assert winner.post(path + "/claim").status_code == 200
     with Session(database_engine()) as db, db.begin():
         user = db.scalar(
             select(User).where(
@@ -397,7 +405,12 @@ def test_shared_claim() -> None:
             )
         ).all()
     actions = {action for action, _ in events}
-    assert actions >= {"support.claim", "support.close", "support.reply"}
+    assert actions >= {
+        "support.claim",
+        "support.release",
+        "support.close",
+        "support.reply",
+    }
     assert owner.post(url, json=message("Later")).status_code == 409
     assert loser.post(path + "/claim").status_code == 409
 
@@ -551,7 +564,8 @@ def test_inbox_is_bounded_and_reads_in_a_fixed_number_of_queries() -> None:
         assert len(own) == 50
         assert own == sorted(own, key=lambda row: str(row["created_at"]))
         # One of them looks at the session again once the account is read.
-        assert staff_queries <= 7 and len(statements) - staff_queries <= 7
+        # Two looks at the session, its last use, and one read for all previews: none per row.
+        assert staff_queries <= 8 and len(statements) - staff_queries <= 7
         with Session(engine) as db, db.begin():
             db.execute(
                 update(SupportThread)

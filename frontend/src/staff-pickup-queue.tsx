@@ -14,7 +14,7 @@ const steps = {
   collect: ["Xác nhận đã nhận hàng", "Mark collected"],
 };
 
-type Item = { order_id: string; customer_name?: string | null; step: keyof typeof steps; state: string; due_at: string | null; sku: string; quantity: number; unpaid_vnd: number | null; pay_by: string | null };
+type Item = { order_id: string; customer_name?: string | null; step: keyof typeof steps; state: string; due_at: string | null; sku: string; name?: string; quantity: number; unpaid_vnd: number | null; pay_by: string | null };
 type Queue = { day: string; items: Item[] };
 
 export function StaffPickupQueue({ locale }: { locale: Locale }) {
@@ -47,7 +47,7 @@ export function StaffPickupQueue({ locale }: { locale: Locale }) {
       </div>
       {!queue.data ? <LoadStatus locale={locale} error={queue.error} /> : <div className="staff-panels">
         <p>{vi ? "Ngày làm việc (giờ Việt Nam)" : "Queue date (Vietnam time)"}: <time dateTime={queue.data.day}>{dateFormat.format(new Date(`${queue.data.day}T00:00:00+07:00`))}</time></p>
-        {groups.size === 0 && <Nothing next={vi ? "Bấm “Tải lại” để kiểm tra đơn mới." : "Press “Refresh” to check for new orders."}>{vi ? "Không có việc nhận hàng đang chờ." : "No pending pickup work."}</Nothing>}
+        {groups.size === 0 && <Nothing next={vi ? "Bấm “Tải lại” để kiểm tra đơn mới." : "Press “Refresh” to check for new orders."}>{vi ? "Hôm nay không có việc nhận hàng đang chờ." : "No pickup work pending today."}</Nothing>}
         {Array.from(groups, ([key, items]) => {
           const first = items[0];
           return <section className="admin-panel" key={key}>
@@ -58,7 +58,7 @@ export function StaffPickupQueue({ locale }: { locale: Locale }) {
               <p><strong>{vi ? "Chưa thanh toán" : "Unpaid"}</strong> · {vi ? "Cần thu" : "Collect"} {vnd.format(first.unpaid_vnd)} · {vi ? "Hạn" : "Deadline"} <time dateTime={first.pay_by}>{format.format(new Date(first.pay_by))}</time></p>
               <p>{vi ? "Phải thu tiền trước khi giao hàng." : "Take payment before handing over the items."}</p>
             </div>}
-            <ul className="staff-list">{items.map((item) => <li key={`${item.sku}:${item.state}`}><strong>{item.sku}</strong> × {item.quantity} · {statusLabel(item.state, locale)}</li>)}</ul>
+            <ul className="staff-list">{items.map((item) => <li key={`${item.sku}:${item.state}`}><strong>{item.name && item.name !== item.sku ? `${item.name} · ${item.sku}` : item.sku}</strong> × {item.quantity} · {statusLabel(item.state, locale)}</li>)}</ul>
             <Link to={`/admin/orders/${first.order_id}`} state={{ from: pathname + search }}>{vi ? "Mở đơn hàng" : "Open order"} <span className="staff-id">{orderCode(first.order_id)}</span></Link>
           </section>;
         })}

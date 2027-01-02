@@ -7,10 +7,11 @@ from pydantic import BaseModel
 from sqlalchemy import and_, case, func, or_, select
 
 from tori.db import Database
-from tori.fulfilment import require_store, staff_user
+from tori.fulfilment import pickup_open, require_store, staff_user
 from tori.models import (
     Appointment,
     Order,
+    OrderHistory,
     OrderLine,
     OrderUnit,
     Payment,
@@ -32,6 +33,7 @@ class PickupQueueItem(BaseModel):
     state: str
     due_at: datetime | None
     sku: str
+    name: str
     quantity: int
     # Cash still to be taken at the counter, and when the order lapses.
     unpaid_vnd: int | None
@@ -58,7 +60,8 @@ def pickup_queue(
         require_store(staff_user(request, db), store_id)
         if db.get(Store, store_id) is None:
             raise HTTPException(404, detail={"code": "fulfilment_not_found"})
-        day = database_time(db).astimezone(local_time).date()
+        now = database_time(db)
+        day = now.astimezone(local_time).date()
         tomorrow = datetime.combine(day + timedelta(days=1), time.min, local_time)
         handover = and_(
             PickupSlot.starts_at < tomorrow, OrderUnit.pickup_store_id == store_id
@@ -87,7 +90,13 @@ def pickup_queue(
             (inbound, "waiting_transfer"),
             else_="pick",
         )
+        announced = (
+            select(OrderHistory.id)
+            .where(OrderHistory.order_id == Order.id, OrderHistory.operation == "ready")
+            .exists()
+        )
         state = case(
+            (and_(handover, announced), "ready_to_collect"),
             (handover, Appointment.state),
             (deferred_receipt, OrderUnit.disposition),
             (or_(dispatch, inbound), Transfer.status),
@@ -112,6 +121,7 @@ def pickup_queue(
                 state,
                 due,
                 OrderLine.sku,
+                OrderLine.name,
                 func.count(OrderUnit.id),
                 unpaid_vnd,
                 pay_by,
@@ -142,12 +152,40 @@ def pickup_queue(
                     ),
                 ),
             )
-            .group_by(Order.id, step, state, due, OrderLine.sku, unpaid_vnd, pay_by)
+            .group_by(
+                Order.id,
+                step,
+                state,
+                due,
+                OrderLine.sku,
+                OrderLine.name,
+                unpaid_vnd,
+                pay_by,
+            )
             .order_by(due.asc().nulls_last(), Order.id, step, OrderLine.sku)
         )
-        return PickupQueue(
-            day=day,
-            items=[
+        items = []
+        open_pickups: dict[UUID, bool] = {}
+        for (
+            order_id,
+            name,
+            stage,
+            status,
+            due_at,
+            sku,
+            goods,
+            quantity,
+            amount,
+            deadline,
+        ) in rows:
+            if status == "ready_to_collect":
+                if order_id not in open_pickups:
+                    open_pickups[order_id] = pickup_open(
+                        db, db.get_one(Order, order_id), now
+                    )
+                if not open_pickups[order_id]:
+                    status = "booked"
+            items.append(
                 PickupQueueItem(
                     order_id=order_id,
                     customer_name=name,
@@ -155,10 +193,10 @@ def pickup_queue(
                     state=status,
                     due_at=due_at,
                     sku=sku,
+                    name=goods,
                     quantity=quantity,
                     unpaid_vnd=amount,
                     pay_by=deadline,
                 )
-                for order_id, name, stage, status, due_at, sku, quantity, amount, deadline in rows
-            ],
-        )
+            )
+        return PickupQueue(day=day, items=items)

@@ -427,7 +427,7 @@ def update_service(
                 audit_change(
                     db,
                     actor.id,
-                    "service.edit",
+                    "service.create",
                     subject_id=code,
                     target=named(data),
                     changes=changed(None, service_facts(data)),

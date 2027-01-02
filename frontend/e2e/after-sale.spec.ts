@@ -319,6 +319,8 @@ test("store staff review the photo note and quote a trade-in credit", async ({ p
   await page.goto("/admin/trade-ins");
   await expect(page.getByText("buyer@example.test")).toBeVisible();
   await expect(page.getByRole("img", { name: "Photo 1" })).toHaveAttribute("src", "/api/admin/trade-ins/t1/photos/photo");
+  await expect(page.getByRole("link", { name: /Open full photo 1/ })).toHaveAttribute("href", "/api/admin/trade-ins/t1/photos/photo");
+  await expect(page.getByRole("img", { name: "Photo 1" })).toHaveCSS("width", "128px");
   await expect(page.getByText("AI photo note")).toBeVisible();
   await expect(page.getByText(/These observations may be wrong/)).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: /^Rust$/ })).toBeVisible();

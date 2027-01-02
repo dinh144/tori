@@ -13,7 +13,7 @@ import { DraftButton } from "./staff-draft";
 import { Loading, Nothing, useNavCount, WaitButton } from "./states";
 import "./support.css";
 
-type Thread = { id: string; created_at: string; assigned: boolean; closed: boolean; position: number | null; customer_name?: string | null; order_id?: string | null; newest_order?: boolean };
+type Thread = { id: string; created_at: string; assigned: boolean; closed: boolean; position: number | null; customer_name?: string | null; order_id?: string | null; newest_order?: boolean; preview?: string | null };
 type Inbox = { role: string; order_id: string | null; threads: Thread[]; open: boolean; next_open: string | null };
 type Message = { seq: number; staff: boolean; body: string; sent_at: string; photo_ids?: string[] };
 type Shift = { start: string; end: string } | null;
@@ -136,7 +136,7 @@ export function Support({ locale }: { locale: Locale }) {
     if (follow.current) setUnread(false);
   }
 
-  async function act(action: "claim" | "close" | "messages") {
+  async function act(action: "claim" | "close" | "messages" | "release") {
     const sending = action === "messages";
     const body = draft.trim();
     // Two presses in one frame both see the old state.
@@ -159,7 +159,7 @@ export function Support({ locale }: { locale: Locale }) {
         chosen.clear();
         countSent(n => n + 1);
       }
-      choose(result.closed && operator ? "" : result.id);
+      choose(operator && (result.closed || action === "release") ? "" : result.id);
     } catch (error) {
       if (error instanceof PhotoFailed) {
         setPhotoError(`${error.file}: ${photoReason(error.status, vi)} ${vi ? "Tin nhắn chưa được gửi, nội dung vẫn còn." : "The message was not sent, and your text is still here."}`);
@@ -225,12 +225,14 @@ export function Support({ locale }: { locale: Locale }) {
             {!thread.closed && (operator && !thread.assigned
               ? <WaitButton busy={busy} onClick={() => act("claim")}>{vi ? "Tiếp nhận" : "Claim chat"}</WaitButton>
               : <WaitButton variant="outline" busy={busy} onClick={() => act("close")}>{vi ? "Kết thúc" : "End chat"}</WaitButton>)}
+            {operator && thread.assigned && !thread.closed && <WaitButton variant="outline" busy={busy} onClick={() => act("release")}>{vi ? "Trả về hàng chờ" : "Return to queue"}</WaitButton>}
           </div> : <div className="support-intro"><BirdMark />
             <h2>{operator ? (vi ? "Chọn yêu cầu để hỗ trợ" : "Choose a request") : vi ? "Bạn cần Tori giúp gì?" : "How can Tori help?"}</h2>
             {inbox.order_id && <p>{vi ? "Đơn hàng " : "Order "}{orderCode(inbox.order_id)}</p>}
             {!operator && <p>{vi ? "Gửi câu hỏi để vào hàng chờ. Không gửi mật khẩu hay thông tin thẻ." : "Send a question to join the queue. Keep passwords and card details private."}</p>}
           </div>}
           {operator && thread?.order_id && <p>{thread.customer_name && <>{thread.customer_name} · </>}<Link to={`/admin/orders/${thread.order_id}`} state={{ from: "/admin/support" }}>{orderLabel(thread)} <span className="staff-id">{orderCode(thread.order_id)}</span></Link></p>}
+          {operator && thread && !thread.assigned && <p className="wrap-anywhere">{thread.preview || (vi ? "Tiếp nhận để xem nội dung." : "Claim the chat to see its contents.")}</p>}
           {thread && <div className="support-log" role="log" ref={log} tabIndex={0} onScroll={event => scrolled(event.currentTarget)}>
             {messages.map(m => <article key={m.seq} data-own={m.staff === operator}>
               <small>{m.staff ? (vi ? "Nhân viên" : "Team") : (vi ? "Khách hàng" : "Customer")} · {format.format(new Date(m.sent_at))}</small>
