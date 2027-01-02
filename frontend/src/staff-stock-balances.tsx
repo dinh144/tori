@@ -26,7 +26,7 @@ export function StaffStockBalances({ locale, store, version, quiet, showLots }: 
   const vi = locale === "vi";
   const language = vi ? 0 : 1;
   const [paramsFromPage] = useSearchParams();
-  const [level, setLevel] = useState(paramsFromPage.get("level") === "low" ? "low" : "");
+  const [level, setLevel] = useState(() => Object.keys(labels).find((name) => name === paramsFromPage.get("level")) ?? "");
   const [offset, setOffset] = useState(0);
   const [term, setTerm] = useState("");
   const params = new URLSearchParams({ locale, offset: String(offset) });
