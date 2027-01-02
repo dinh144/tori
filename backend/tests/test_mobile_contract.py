@@ -18,6 +18,7 @@ paths = (
     "/api/stores",
     "/api/stock",
     "/api/zones",
+    "/api/delivery-estimate",
     "/api/pickup-slots",
     "/api/products",
     "/api/products/{slug}",

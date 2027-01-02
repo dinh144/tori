@@ -11,6 +11,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
+import retrofit2.Converter
+import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.create
@@ -24,6 +27,7 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import java.io.IOException
+import java.lang.reflect.Type
 
 // ContractTest compares this file with the backend. Fields the app does not show are left out.
 
@@ -76,6 +80,9 @@ interface ToriApi {
 
     @GET("api/zones")
     suspend fun zones(): List<DeliveryZone>
+
+    @GET("api/delivery-estimate")
+    suspend fun deliveryEstimate(@Query("sku") sku: String, @Query("locality") locality: String): Response<ProductDelivery?>
 
     @GET("api/cart")
     suspend fun cart(): Cart
@@ -251,7 +258,21 @@ data class StockEntry(val sku: String, val available: Int)
 data class PickupSlot(@SerialName("starts_at") val startsAt: String, val available: Int)
 
 @Serializable
-data class DeliveryZone(@SerialName("lead_days") val leadDays: Int)
+data class DeliveryZone(
+    val locality: String,
+    @SerialName("name_vi") val nameVi: String?,
+    @SerialName("name_en") val nameEn: String?,
+)
+
+@Serializable
+data class ProductDelivery(
+    val estimate: DeliveryEstimate? = null,
+    val refusal: String? = null,
+    @SerialName("fee_vnd") val feeVnd: Long? = null,
+)
+
+@Serializable
+data class DeliveryEstimate(val earliest: String, val latest: String)
 
 @Serializable
 data class Cart(
@@ -666,6 +687,14 @@ fun toriClient(
     }
     .build()
 
+private object ProductDeliveryConverter : Converter.Factory() {
+    override fun responseBodyConverter(type: Type, annotations: Array<Annotation>, retrofit: Retrofit): Converter<ResponseBody, *>? {
+        if (type != ProductDelivery::class.java) return null
+        // Retrofit's Java type loses nullability, but an unknown SKU returns JSON null.
+        return Converter<ResponseBody, ProductDelivery?> { body -> json.decodeFromString<ProductDelivery?>(body.string()) }
+    }
+}
+
 /** [cookies] keep the guest's cart and the sign-in; without them every call is a new visitor. */
 fun toriApi(
     origin: String,
@@ -675,6 +704,7 @@ fun toriApi(
 ): ToriApi = Retrofit.Builder()
     .baseUrl("${origin.trimEnd('/')}/")
     .callFactory(Call.Factory { request -> client.newCall(session?.stamp(request) ?: request) })
+    .addConverterFactory(ProductDeliveryConverter)
     .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
     .build()
     .create()

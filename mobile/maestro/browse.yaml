@@ -1,0 +1,9 @@
+appId: vn.tori.shop
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Bikes|Xe đạp"
+- scrollUntilVisible:
+    element:
+      text: ".*${BIKE_NAME}.*"
+- assertVisible: ".*${BIKE_NAME}.*"

@@ -4,4 +4,7 @@
     <string name="sceneview_arcore_needs_update_body">The installed version of Google Play Services for AR is too old.</string>
     <string name="sceneview_arcore_not_installed_body">Install Google Play Services for AR to see the bike in your room.</string>
     <string name="sceneview_arcore_unsupported_body">This device doesn\'t support ARCore. You can still view the bike in 3D.</string>
+    <string name="ar_session_failed">Could not start or resume AR. Try again.</string>
+    <string name="ar_camera_unavailable">The camera is unavailable. Close other apps using it and try again.</string>
+    <string name="ar_camera_permission">AR needs camera permission.</string>
 </resources>

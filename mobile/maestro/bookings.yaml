@@ -1,0 +1,28 @@
+appId: vn.tori.shop
+---
+- runFlow: shared/open-bike.yaml
+- scrollUntilVisible:
+    element: "Book a free test ride|Đặt lịch thử xe miễn phí"
+- tapOn: "Book a free test ride|Đặt lịch thử xe miễn phí"
+- scrollUntilVisible:
+    element:
+      text: "[0-2][0-9]:[0-5][0-9]"
+      index: 0
+- tapOn:
+    text: "[0-2][0-9]:[0-5][0-9]"
+    index: 0
+- scrollUntilVisible:
+    element: "Phone number or email|Số điện thoại hoặc email"
+- tapOn: "Phone number or email|Số điện thoại hoặc email"
+- inputText: "0900000000"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Confirm the time|Xác nhận giờ hẹn"
+- tapOn: "Confirm the time|Xác nhận giờ hẹn"
+- extendedWaitUntil:
+    visible: "This visit is free[.]|Lịch hẹn này miễn phí[.]"
+    timeout: 15000
+- back
+- back
+- tapOn: "Account|Tài khoản"
+- assertVisible: "Your visits|Lịch hẹn của bạn"

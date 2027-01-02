@@ -60,11 +60,15 @@ class ScreenshotTest {
     }
 
     @Test
-    fun bikeLight() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}) }
+    fun bikeLight() = capture {
+        BikeScreen(bikeState().copy(deliveryArea = null, delivery = null), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}, {})
+    }
 
     @Test
     @Config(qualifiers = "+night")
-    fun bikeDark() = capture { BikeScreen(bikeState(), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}) }
+    fun bikeDark() = capture {
+        BikeScreen(bikeState().copy(deliveryArea = null, delivery = null), {}, {}, { _, _ -> }, {}, {}, CartState(), {}, {}, {}, {})
+    }
 
     @Test
     fun cartLight() = capture { CartScreen(CartState(cart, cards = cartCards), {}, { _, _ -> }, {}, {}, {}, {}, {}) }

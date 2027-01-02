@@ -1,0 +1,9 @@
+appId: vn.tori.shop
+---
+- launchApp:
+    clearState: true
+- scrollUntilVisible:
+    element:
+      text: ".*${BIKE_NAME}.*"
+- tapOn:
+    text: ".*${BIKE_NAME}.*"

@@ -335,6 +335,7 @@ private fun ProductRoute(
         onRetry = { model.show(locale) },
         onChoose = model::choose,
         onRetryNearby = model::loadNearby,
+        onDeliveryArea = model::chooseDeliveryArea,
         onOpen3d = { path -> onOpen3d(path, state.bike.data?.name.orEmpty()) },
         cart = cartState,
         onAdd = cart::add,

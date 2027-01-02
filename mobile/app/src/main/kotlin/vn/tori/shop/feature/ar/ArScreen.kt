@@ -6,49 +6,116 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import io.github.sceneview.ModelLoadState
+import com.google.ar.core.exceptions.CameraNotAvailableException
+import io.github.sceneview.ar.ARCameraPermissionRecovery
+import io.github.sceneview.ar.ARCameraPermissionState
 import io.github.sceneview.ar.AutoPlacementModel
 import io.github.sceneview.ar.AutoPlacementScene
 import io.github.sceneview.ar.AutoPlacementState
 import io.github.sceneview.ar.PlacementSize
 import io.github.sceneview.rememberEngine
-import io.github.sceneview.rememberModelLoadState
 import io.github.sceneview.rememberModelLoader
-import vn.tori.shop.data.api.LoadError
+import vn.tori.shop.R
+import vn.tori.shop.data.api.Load
+import vn.tori.shop.data.api.data
+import vn.tori.shop.feature.bike.rememberBikeModel
 import vn.tori.shop.ui.common.BackButton
-import vn.tori.shop.ui.common.ErrorWithRetry
+import vn.tori.shop.ui.common.Centred
 
-/** Puts the bike on the floor at its real size. Permission and "ARCore missing" cards come from SceneView. */
+/** Puts the bike on the floor at its real size. */
 @Composable
 fun ArScreen(model: String, onBack: () -> Unit) {
+    key(model) {
+        ArScreen(onBack) { onModelFailed, onSessionFailed, onPermission ->
+            Placement(model, onModelFailed, onSessionFailed, onPermission)
+        }
+    }
+}
+
+@Composable
+internal fun ArScreen(
+    onBack: () -> Unit,
+    scene: @Composable (
+        onModelFailed: () -> Unit,
+        onSessionFailed: (Exception) -> Unit,
+        onPermission: (ARCameraPermissionState?) -> Unit,
+    ) -> Unit,
+) {
     var attempt by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {
-        key(attempt) { Placement(model, onRetry = { attempt++ }) }
+        key(attempt) {
+            var reason by remember { mutableStateOf<Int?>(null) }
+            var cameraRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
+            if (reason == null) scene(
+                { reason = R.string.error_offline },
+                { reason = if (it is CameraNotAvailableException) R.string.ar_camera_unavailable else R.string.ar_session_failed },
+                { permission ->
+                    cameraRetry = permission?.let {
+                        when (it.recovery) {
+                            ARCameraPermissionRecovery.Settings, ARCameraPermissionRecovery.SettingsWithRequest -> it.openSettings
+                            ARCameraPermissionRecovery.Request, ARCameraPermissionRecovery.RequestWithSettings -> it.request
+                        }
+                    }
+                },
+            )
+            val message = if (cameraRetry != null) R.string.ar_camera_permission else reason
+            if (message != null) {
+                Surface(Modifier.fillMaxSize()) {
+                    Centred(Modifier.statusBarsPadding()) {
+                        Text(
+                            stringResource(message),
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            textAlign = TextAlign.Center,
+                        )
+                        Button(onClick = {
+                            val retry = cameraRetry
+                            if (retry == null) attempt++ else retry()
+                        }) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                }
+            }
+        }
         // On a panel of its own: the camera picture behind it can have any colour.
         Surface(Modifier.statusBarsPadding().padding(8.dp), CircleShape, MaterialTheme.colorScheme.surface) { BackButton(onBack) }
     }
 }
 
 @Composable
-private fun Placement(model: String, onRetry: () -> Unit) {
+private fun Placement(
+    model: String,
+    onModelFailed: () -> Unit,
+    onSessionFailed: (Exception) -> Unit,
+    onPermission: (ARCameraPermissionState?) -> Unit,
+) {
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
-    val load = rememberModelLoadState(loader, model)
-    if (load is ModelLoadState.Failed) {
-        Surface(Modifier.fillMaxSize()) { ErrorWithRetry(LoadError.OFFLINE, onRetry) }
+    val load = rememberBikeModel(loader, model)
+    if (load is Load.Failed) {
+        LaunchedEffect(load) { onModelFailed() }
         return
     }
-    val bike = (load as? ModelLoadState.Ready)?.instance
+    val bike = load.data
     // The file is modelled in metres, so pinching it to another size would only mislead.
     // No guessed distance either: a bike at a guessed distance looks the wrong size.
     val state = remember {
@@ -65,7 +132,8 @@ private fun Placement(model: String, onRetry: () -> Unit) {
         engine = engine,
         modelLoader = loader,
         onPlaced = { Log.i(TAG, "placed on plane=${it.planeOrNull?.type} at y=${it.pose.ty()}") },
-        onSessionFailed = { Log.w(TAG, "AR session failed", it) },
+        onSessionFailed = onSessionFailed,
+        onCameraPermissionStateChanged = onPermission,
     ) { placed ->
         bike?.let { AutoPlacementModel(placed, state, it, size = PlacementSize.RealWorld) }
     }

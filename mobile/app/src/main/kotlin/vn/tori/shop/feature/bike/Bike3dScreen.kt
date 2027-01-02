@@ -19,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,25 +40,34 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import com.google.android.filament.gltfio.FilamentInstance
 import com.google.ar.core.ArCoreApk
-import io.github.sceneview.ModelLoadState
 import io.github.sceneview.SceneView
 import io.github.sceneview.SurfaceType
+import io.github.sceneview.loaders.ModelLoader
 import io.github.sceneview.rememberEngine
-import io.github.sceneview.rememberModelLoadState
 import io.github.sceneview.rememberModelLoader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import vn.tori.shop.R
+import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
+import vn.tori.shop.data.api.data
 import vn.tori.shop.ui.common.BackButton
 import vn.tori.shop.ui.common.ErrorWithRetry
 import vn.tori.shop.ui.common.Loading
+import java.io.IOException
+import java.nio.ByteBuffer
 
-/** [model] is an https address of a GLB file or an asset path. Orbit and zoom come from SceneView. */
+/** [model] is the resolved address of a GLB file. Orbit and zoom come from SceneView. */
 @Composable
 fun Bike3dScreen(model: String, name: String, onBack: () -> Unit, onOpenAr: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        key(attempt) { Model(model, name, onRetry = { attempt++ }, onOpenAr) }
+        key(model, attempt) { Model(model, name, onRetry = { attempt++ }, onOpenAr) }
         BackButton(onBack, Modifier.wrapContentSize(Alignment.TopStart).statusBarsPadding().padding(4.dp))
     }
 }
@@ -68,9 +76,8 @@ fun Bike3dScreen(model: String, name: String, onBack: () -> Unit, onOpenAr: () -
 private fun Model(model: String, name: String, onRetry: () -> Unit, onOpenAr: () -> Unit) = Column {
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
-    val load = rememberModelLoadState(loader, model)
-    if (load is ModelLoadState.Failed) {
-        LaunchedEffect(load) { Log.w("Tori3d", "Could not load $model", load.error) }
+    val load = rememberBikeModel(loader, model)
+    if (load is Load.Failed) {
         ErrorWithRetry(LoadError.OFFLINE, onRetry)
         return@Column
     }
@@ -83,9 +90,9 @@ private fun Model(model: String, name: String, onRetry: () -> Unit, onOpenAr: ()
             modelLoader = loader,
             isOpaque = false,
         ) {
-            if (load is ModelLoadState.Ready) ModelNode(load.instance, scaleToUnits = 1f)
+            load.data?.let { ModelNode(it, scaleToUnits = 1f) }
         }
-        if (load is ModelLoadState.Loading) Loading()
+        if (load == Load.Loading) Loading()
     }
     Column(
         // At most half the screen, so large text scrolls instead of pushing the bike away.
@@ -128,4 +135,35 @@ private fun ArNotice() {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+@Composable
+internal fun rememberBikeModel(loader: ModelLoader, model: String): Load<FilamentInstance> =
+    produceState<Load<FilamentInstance>>(Load.Loading, loader, model) {
+        // The model loader owns the instance and releases it when the scene leaves composition.
+        val instance = loadBikeModel(model) { loader.createModelInstance(it) }
+        value = if (instance == null) Load.Failed(LoadError.OFFLINE) else Load.Ready(instance)
+    }.value
+
+private val modelHttp = OkHttpClient()
+
+/** Read signed assets here so even SceneView's own failure logs only work with a buffer. */
+internal suspend fun <T : Any> loadBikeModel(model: String, decode: (ByteBuffer) -> T): T? {
+    try {
+        val buffer = runInterruptible(Dispatchers.IO) {
+            val request = Request.Builder().url(model).build()
+            modelHttp.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Model request failed")
+                ByteBuffer.wrap(response.body.bytes())
+            }
+        }
+        return decode(buffer)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: IOException) {
+        Log.w("Tori3d", "Could not download bike model")
+    } catch (_: Exception) {
+        Log.w("Tori3d", "Could not load bike model")
+    }
+    return null
 }
