@@ -17,7 +17,7 @@ import { Input } from "./components/ui/input";
 import { RewardRules, WaitingPoints, type Wallet } from "./rewards";
 import { handoverNote, type TradeIn } from "./trade-in-note";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
-import { PaymentConfirmation, testMode } from "./payment-confirmation";
+import { PendingCheckout, PaymentConfirmation, testMode } from "./payment-confirmation";
 import { cardConfirmation as confirmation } from "./card-confirmation";
 import { PlacePicker } from "./place-picker";
 import { checkoutPolicyLead, policyLinks, policyNavLabel } from "./policy-links";
@@ -148,13 +148,14 @@ export function CheckoutPage({ locale, dark }: { locale: Locale; dark: boolean }
 /** Waits for the cart, because a saved draft counts only for the checkout it was typed in. */
 function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean }) {
   const { cart, refresh, notice } = useCart();
-  const [opened, setOpened] = useState(cart);
   // An order that this tab sent, until it is known whether it was placed.
   const [submitted, setSubmitted] = useState(() => savedDraft<Draft>()?.draft.submitted);
   const [failed, setFailed] = useState(false);
+  const [pendingOrder, setPendingOrder] = useState<string>();
   const navigate = useNavigate();
   const text = messages[locale];
-  useEffect(() => { void refresh(); }, [refresh]);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => { void refresh().finally(() => setLoaded(true)); }, [refresh]);
   const recover = useCallback(async () => {
     if (!submitted) return;
     setFailed(false);
@@ -163,6 +164,11 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
       if ((await getCart()).checkout_id !== submitted.checkout_id) await shopRequest("/orders", "POST", submitted, { "Idempotency-Key": crypto.randomUUID() });
     } catch (caught) {
       if (!(caught instanceof ShopApiError) || caught.status === 429 || caught.status >= 500) return setFailed(true);
+      if (caught.code === "payment_unresolved" && caught.order) {
+        setPendingOrder(caught.order.id);
+        setSubmitted(undefined);
+        return;
+      }
       if (caught.order) {
         clearDraft();
         return void navigate(orderPath(caught.order), { replace: true });
@@ -171,8 +177,9 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
     setSubmitted(undefined);
   }, [navigate, submitted]);
   useEffect(() => { void recover(); }, [recover]);
-  if (cart && !opened) setOpened(cart);
-  if (opened && !submitted) return <CheckoutForm locale={locale} cardReady={cardReady} checkoutId={opened.checkout_id} />;
+  const blocked = pendingOrder ?? cart?.pending_order_id;
+  if (blocked) return <PendingCheckout key={blocked} orderId={blocked} locale={locale} />;
+  if (loaded && cart && !submitted) return <CheckoutForm key={cart.checkout_id} locale={locale} cardReady={cardReady} checkoutId={cart.checkout_id} onBlocked={setPendingOrder} />;
   return <section className="checkout-page">
     <Link to="/cart">← {text.cart}</Link>
     <h1>{text.checkout}</h1>
@@ -181,7 +188,7 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
   </section>;
 }
 
-function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardReady: boolean; checkoutId: string }) {
+function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Locale; cardReady: boolean; checkoutId: string; onBlocked: (orderId: string) => void }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
@@ -406,7 +413,11 @@ function CheckoutForm({ locale, cardReady, checkoutId }: { locale: Locale; cardR
   function showError(caught: unknown) {
     if (!(caught instanceof ShopApiError)) return setError("error");
     const code = caught.code ?? "";
-    if (caught.order) {
+    if (code === "payment_unresolved" && caught.order) {
+      requestKey.current = undefined;
+      setSubmitted(undefined);
+      onBlocked(caught.order.id);
+    } else if (caught.order) {
       clearDraft();
       void navigate(orderPath(caught.order), { replace: true });
     } else if (changedErrors.includes(code)) {

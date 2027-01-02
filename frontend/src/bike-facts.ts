@@ -18,7 +18,10 @@ const parts: { vi: string; en: string; names: RegExp[]; within?: [line: RegExp, 
 ];
 
 export function specValue(value: unknown, locale: Locale): string | undefined {
-  if (typeof value === "string") return specWords(value.trim(), locale) || undefined;
+  if (typeof value === "string") {
+    if (locale === "vi" && value.trim() === "Polycarbonate and EPS") return "Nhựa polycarbonate và xốp EPS";
+    return specWords(value.trim(), locale) || undefined;
+  }
   if (typeof value === "number") return new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US").format(value);
   if (typeof value === "boolean") return value ? (locale === "vi" ? "Có" : "Yes") : (locale === "vi" ? "Không" : "No");
   if (Array.isArray(value) && value.length) {

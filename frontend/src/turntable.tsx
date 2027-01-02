@@ -26,9 +26,12 @@ export function Turntable({ slug, name, price, bike, still, locale, ref }: {
   const [failed, setFailed] = useState(false);
   const progress = useRef(0);
   const [active, setActive] = useState(0);
+  const summary: Record<string, string> = vi
+    ? { Frame: "Khung nhôm Specialized A1", Gears: "Bộ đề MicroSHIFT 8 tốc độ", Brakes: "Phanh đĩa thủy lực", Tyres: "Lốp Pathfinder Sport 700 × 42 mm" }
+    : { Frame: "Specialized A1 aluminium", Gears: "8-speed MicroSHIFT", Brakes: "Hydraulic disc brakes", Tyres: "Pathfinder Sport tyres, 700 × 42 mm" };
   const facts = bikeParts.filter(({ label }) => parts.includes(label.en)).flatMap(({ label, value }) => {
     const text = bike && value(bike.specs, locale);
-    return text ? [{ label: label[locale], text }] : [];
+    return text ? [{ label: label[locale], text: slug === "specialized-sirrus-x-2-0" ? summary[label.en] : text }] : [];
   });
 
   useEffect(() => {

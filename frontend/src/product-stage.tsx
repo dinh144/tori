@@ -16,7 +16,7 @@ import { ProductShare } from "./product-share";
 import { RateCredit } from "./rate-credit";
 import { Tyre, type TyreHandle } from "./tyre";
 import { storeName, type Store } from "./use-stores";
-import { choiceName, chooseVariant, isRealSize, pairedVariant, sizeName, variantChoices } from "./variant-choices";
+import { finishName, choiceName, chooseVariant, isRealSize, pairedVariant, sizeName, variantChoices } from "./variant-choices";
 import "./product.css";
 
 const StockAlert = extraPart(async () => (await import("./stock-alert")).StockAlert);
@@ -214,10 +214,10 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
         <legend>{choiceName(key, values, locale)}: <b>{variant?.options[key]}</b></legend>
         {values.length > 1 && values.map((value) => {
           const { note, input } = option(key, value);
-          return <label key={value} title={value}>{input}{key === "finish" && <Swatch slug={product.slug} finish={value} />}<span>{value}{note}</span></label>;
+          return <label key={value} title={key === "finish" ? finishName(value, locale) : value}>{input}{key === "finish" && <Swatch slug={product.slug} finish={value} />}<span>{key === "finish" ? finishName(value, locale) : value}{note}</span></label>;
         })}
       </fieldset>)}
-      {finish && shown && shown !== finish && <p className="photo-note">{vi ? `Ảnh đang hiện màu ${shown}. Chưa có ảnh màu ${finish}.` : `The photo shows ${shown}. There is no photo of ${finish} yet.`}</p>}
+      {finish && shown && shown !== finish && <p className="photo-note">{vi ? `Ảnh đang hiện màu ${finishName(shown, locale)}. Chưa có ảnh màu ${finishName(finish, locale)}.` : `The photo shows ${shown}. There is no photo of ${finish} yet.`}</p>}
       {extra}
     </div>
     <div className="product-wheel" style={{ "--crest": `${crest}px` } as CSSProperties}>
@@ -238,7 +238,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
             : !sizes ? null
             : sizes.values.length > 1 || isRealSize(sizes.values[0]) ? `${choiceName("size", sizes.values, locale)} ${sizeName(size ?? sizes.values[0], locale)}.`
             : vi ? "Một cỡ." : "One size.")}
-          {!!missing.length && !moved && ` ${vi ? `Màu ${finish} không có cỡ` : `${finish} is not made in`} ${missing.map((value) => sizeName(value, locale)).join(", ")}.`}
+          {!!missing.length && !moved && ` ${vi ? `Màu ${finishName(finish ?? "", locale)} không có cỡ` : `${finish} is not made in`} ${missing.map((value) => sizeName(value, locale)).join(", ")}.`}
           {fitCharts[product.slug] && sizes && sizes.values.length > 1 && <>{" "}<Link to={`/fit?${new URLSearchParams({ model: fitCharts[product.slug], ...(variant ? { sku: variant.sku } : {}) })}`}>{vi ? "Tìm cỡ" : "Find my size"}</Link></>}
         </p>
         {variant ? <>

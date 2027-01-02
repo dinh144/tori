@@ -20,7 +20,7 @@ const reasons = {
   nothing_to_collect: { vi: "Đơn này không có khoản nào phải trả khi nhận hàng.", en: "This order has nothing to pay on receipt." },
   services: { vi: "Đơn có dịch vụ xưởng phải trả bằng thẻ.", en: "An order with a workshop service must be paid by card." },
   transfer: { vi: "Hàng phải chuyển từ cửa hàng khác tới nên đơn này phải trả bằng thẻ.", en: "The items come from another store, so this order must be paid by card." },
-  delivery_goods: { vi: "Khi giao tận nơi, chỉ đơn gồm toàn phụ kiện mới được trả khi nhận. Bạn vẫn có thể trả tại quầy nếu chọn nhận ở cửa hàng.", en: "For delivery, only orders of accessories alone can be paid on receipt. You can still pay at the counter if you choose store pickup." },
+  delivery_goods: { vi: "Chỉ đơn toàn phụ kiện xe mới được trả khi giao. Mũ bảo hiểm thuộc nhóm đồ đi xe. Bạn có thể chọn nhận tại cửa hàng để trả tại quầy.", en: "Pay on delivery is limited to bike accessories. Helmets count as riding gear. Choose store pickup to pay at the counter." },
   delivery_total: { vi: "Khi giao tận nơi, chỉ đơn dưới 1.000.000 ₫ mới được trả khi nhận.", en: "For delivery, only orders under ₫1,000,000 can be paid on receipt." },
   delivery_split: { vi: "Hàng được giao từ nhiều cửa hàng nên đơn này phải trả bằng thẻ.", en: "The items ship from more than one store, so this order must be paid by card." },
   card_off: { vi: "Cửa hàng hiện chưa nhận thẻ. Đơn chưa được đặt và hàng chưa được giữ.", en: "The shop does not take cards at the moment. No order was placed and nothing is held." },

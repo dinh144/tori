@@ -165,6 +165,7 @@ class CartItem(BaseModel):
 
 class CartView(BaseModel):
     checkout_id: UUID
+    pending_order_id: UUID | None = None
     revision: int
     server_time: datetime
     usd_rate: RateView | None = None
@@ -748,7 +749,14 @@ def get_cart(request: Request, response: Response, db: Database) -> CartView:
                 raise
             # Most visitors only look: their cart is written with its first item.
             return cart_view(db, Cart(checkout_id=unwritten_cart, revision=1))
-        return cart_view(db, locked_cart(db, checkout))
+        cart = cart_view(db, locked_cart(db, checkout))
+        cart.pending_order_id = db.scalar(
+            select(Order.id).where(
+                Order.checkout_id == checkout.id,
+                Order.state.in_(("pending", "checking")),
+            )
+        )
+        return cart
 
 
 def cart_full(db: Session, checkout_id: UUID) -> bool:

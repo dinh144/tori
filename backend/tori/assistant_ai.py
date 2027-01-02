@@ -84,7 +84,7 @@ from tori.checkout import issue_guest, lock_guest, lock_login_user
 from tori.db import Database, database_engine
 from tori.errors import unprocessable_json
 from tori.fit import charts, find_fit
-from tori.knowledge import Found, drawn_from, meaning_of, search, titles
+from tori.knowledge import Found, drawn_from, meaning_of, read, search, titles
 from tori.models import AssistantExchange, AssistantTurn, GuestSession, KnowledgeGap
 from tori.product_photos import reencode_chat_photo
 from tori.rates import database_time, local_time
@@ -657,6 +657,12 @@ def without_model(turn: Turn, answered: bool) -> tuple[Found | None, list[Card]]
     locale, filters = turn.data.locale, turn.data.filters
     vector = meaning_of(turn.message, locale)
     with Session(database_engine()) as db:
+        if re.search(
+            r"\b(?:đổi trả|trả hàng|return (?:it|an item|policy)|returns)\b",
+            turn.message.casefold(),
+        ):
+            policy = read(db, ["return"], locale)
+            return (policy[0] if policy else None), []
         found = search(db, turn.message, locale, limit=1, vector=vector)
         closest = found[0] if found and found[0].score >= CLOSE else None
         shown = [one.product_ids for one in reversed(turn.history)]

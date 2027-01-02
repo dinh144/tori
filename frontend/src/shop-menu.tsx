@@ -96,7 +96,7 @@ export function SearchBar({ locale, scanLabel }: { locale: Locale; scanLabel: st
       onSubmit={(event) => { event.preventDefault(); search(new FormData(event.currentTarget).get("q")); }}>
       {/* The browser moves the focus to a field with this attribute as it opens the bar, so a phone shows its keyboard. */}
       <Input ref={(input: HTMLInputElement | null) => { field.current = input; input?.setAttribute("autofocus", ""); }} name="q" maxLength={80} autoComplete="off" enterKeyHint="search"
-        aria-label={vi ? "Tên, hãng hoặc mã hàng (SKU)" : "Name, brand or SKU"} placeholder={vi ? "Tên, hãng hoặc mã hàng (SKU)" : "Name, brand or SKU"} />
+        aria-label={vi ? "Tên, hãng hoặc mã hàng (SKU)" : "Name, brand or SKU"} placeholder={vi ? "Tên, hãng, mã hàng" : "Name, brand, SKU"} />
       <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
       <Button variant="outline" onClick={() => bar.current?.hidePopover()}>{vi ? "Đóng" : "Close"}</Button>
       <Link to="/scan" className="search-scan-link" onClick={() => bar.current?.hidePopover()}>{scanLabel}</Link>
