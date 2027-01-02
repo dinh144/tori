@@ -50,7 +50,7 @@ test("a person is invited, works, and is signed out by a lock", async ({ page, b
 
   await page.getByRole("searchbox").fill(email);
   await page.getByRole("searchbox").press("Enter");
-  const row = page.locator(".admin-panel", { has: page.getByRole("heading", { name: email }) });
+  const row = page.locator(".desk-record", { has: page.getByRole("heading", { name: email }) });
   await row.getByLabel("Lý do khóa").fill("Nghỉ việc");
   await shot(page, "lock");
   await row.getByRole("button", { name: "Khóa tài khoản" }).click();
