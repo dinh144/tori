@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { formatPrice, type Locale } from "./api";
 import { Badge } from "./components/ui/badge";
@@ -31,7 +31,6 @@ const thinReasons = {
   short_history: ["hàng về chưa đủ 90 ngày", "the stock came less than 90 days ago"],
 } as const;
 
-const focus = (node: HTMLElement | null) => node?.focus();
 
 function LimitsForm({ locale, page, busy, error, onSave }: { locale: Locale; page: Page; busy: boolean; error: string; onSave: (limits: Limits) => void }) {
   const vi = locale === "vi";
@@ -68,6 +67,10 @@ function LimitsForm({ locale, page, busy, error, onSave }: { locale: Locale; pag
 }
 
 function Card({ locale, row, busy, refused, onAnswer }: { locale: Locale; row: Suggestion; busy: boolean; refused: boolean; onAnswer: (action: "accept" | "dismiss") => void }) {
+  const reason = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (refused) reason.current?.focus(); }, [refused]);
+  // The reload adds a note to the cards above, which pushes the focused reason off the screen.
+  useEffect(() => { if (refused) reason.current?.scrollIntoView({ block: "center" }); }, [refused, row]);
   const vi = locale === "vi";
   const id = `price-${row.slug}`;
   const money = (vnd: number) => formatPrice(vnd, locale, "VND");
@@ -96,7 +99,7 @@ function Card({ locale, row, busy, refused, onAnswer }: { locale: Locale; row: S
     </ul></div>
     {row.thin.length > 0 && <p className="notice" data-tone="info">{vi ? "Dữ liệu còn ít" : "Thin data"}: {row.thin.map((reason) => thinReasons[reason][vi ? 0 : 1]).join("; ")}. {vi ? "Ước tính có thể sai nhiều." : "The estimate may be far off."}</p>}
     {/* The press that was refused loses its button, so the focus goes to the reason. */}
-    {(refused || row.code_below_floor) && <p className="notice" data-tone={refused ? undefined : "info"} role={refused ? "alert" : undefined} tabIndex={refused ? -1 : undefined} ref={refused ? focus : undefined}>{vi
+    {(refused || row.code_below_floor) && <p className="notice" data-tone={refused ? undefined : "info"} role={refused ? "alert" : undefined} tabIndex={refused ? -1 : undefined} ref={refused ? reason : undefined}>{vi
       ? "Chưa áp dụng được giá này: khi khách dùng mã giảm giá lớn nhất đang chạy, giá mới sẽ thấp hơn mức thấp nhất bạn đặt. Hãy tắt mã đó hoặc sửa giới hạn."
       : "This price cannot be applied now: with the largest discount code running, it would fall below your lowest price. Switch that code off or change the limits."}</p>}
     <div className="staff-actions">
