@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Link, NavLink, useNavigate, useSearchParams } from "react-router";
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useListFocus } from "@astryxdesign/core/hooks";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
@@ -48,6 +48,11 @@ export function PhoneMenu({ locale, sound, preferences, notices }: {
   useLayoutEffect(() => {
     if (open) first.current?.focus();
   }, [open]);
+  const { pathname } = useLocation();
+  // Also for the logo and the Back button, which do not press anything in the menu.
+  useLayoutEffect(() => {
+    if (open) close(listRef.current?.contains(document.activeElement));
+  }, [pathname]);
   const keys = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       event.preventDefault();
