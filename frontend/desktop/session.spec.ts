@@ -115,7 +115,8 @@ test("sale retries a store lookup and explains an empty assignment", async ({ pa
   await start(page, (path, method) => {
     expect(method).toBe("GET");
     if (path === "/me") return reply(first);
-    if (path.startsWith(stores)) return ++attempts === 1 ? reply(null, 403) : reply([]);
+    // The desktop bridge refuses this route with a query, so the retry must ask the same address.
+    if (path === stores) return ++attempts === 1 ? reply(null, 403) : reply([]);
     throw new Error(`Unexpected request: ${path}`);
   });
   await expect(page.getByRole("alert")).toHaveText("Couldn’t load the counter.");
@@ -139,7 +140,7 @@ test("installer sign-in fits both themes and viewport sizes with keyboard and re
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       const theme = page.getByRole("button", { name: colorScheme === "dark" ? "Light theme" : "Dark theme" });
       await expect(theme).toBeVisible();
-      const heading = page.getByRole("heading", { name: "Sign in to the counter" });
+      const heading = page.getByRole("heading", { name: "Counter sign-in" });
       await expect(heading).toBeVisible();
       await expect(heading).toHaveCSS("font-family", /Manrope Variable/);
       await expect(email).toHaveCSS("font-family", /Be Vietnam Pro/);
@@ -174,7 +175,7 @@ test("a delayed /me cannot overlap sign-out, and a refused login does not restor
   });
   const offline = () => page.evaluate(() => { window.dispatchEvent(new Event("counter-offline")); });
   const signOut = page.getByRole("button", { name: "Sign out" });
-  const reconnect = page.getByRole("button", { name: "Retry connection" });
+  const reconnect = page.getByRole("button", { name: "Reconnect" });
   await expect(signOut).toBeEnabled();
   await offline();
   await reconnect.click();
@@ -186,7 +187,7 @@ test("a delayed /me cannot overlap sign-out, and a refused login does not restor
   await offline();
   await expect(reconnect).toBeDisabled();
   logout.resolve(reply(null, 204));
-  await expect(page.getByRole("heading", { name: "Sign in to the counter" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Counter sign-in" })).toBeVisible();
   await signIn(page);
   await expect(page.getByRole("alert")).toHaveText("The email or password is incorrect.");
   await expect(page.getByRole("heading", { name: "Counter sales" })).toHaveCount(0);
@@ -217,6 +218,7 @@ test("password refusal distinguishes credentials, rate limits, network and serve
     await signIn(page);
     await expect(page.getByRole("alert")).toHaveText(en);
     await expect(page.getByLabel("Password")).toHaveValue("");
+    await expect(page.getByLabel("Email")).toHaveValue(next.email);
     await page.getByRole("button", { name: "Tiếng Việt" }).click();
     await expect(page.getByRole("alert")).toHaveText(vi);
     await page.getByRole("button", { name: "English" }).click();
@@ -270,7 +272,7 @@ test("leaving two-step sign-in sends sign-out and ignores a lost connection", as
   try {
     await signIn(page);
     await page.getByRole("button", { name: "Back to sign-in" }).press("Enter");
-    const form = page.getByRole("heading", { name: "Sign in to the counter" });
+    const form = page.getByRole("heading", { name: "Counter sign-in" });
     await expect(form).toBeVisible();
     await expect.poll(() => sent).toEqual(["POST"]);
     logout.resolve("connection");
@@ -326,11 +328,11 @@ for (const store of [1, 2]) test(`a clerk at store ${store} does not inherit a r
     throw new Error(`Unexpected request: ${path}`);
   });
   await page.getByRole("button", { name: "Check", exact: true }).click();
-  await page.getByRole("link", { name: "Print receipt" }).click();
+  await page.getByRole("link", { name: "View receipt" }).click();
   await expect(page.getByRole("heading", { name: "Sales receipt" })).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sales receipt" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Sign in to the counter" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Counter sign-in" })).toHaveCount(0);
   logout.resolve(reply(null, 204));
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Counter sales", exact: true })).toBeVisible({ timeout: 1_000 });
@@ -353,9 +355,9 @@ for (const body of [{ detail: { code: "unavailable" } }, null]) {
     });
     if (failedPath === receipt) {
       await page.getByRole("button", { name: "Check", exact: true }).click();
-      await page.getByRole("link", { name: "Print receipt" }).click();
+      await page.getByRole("link", { name: "View receipt" }).click();
     }
-    await page.getByRole("button", { name: "Retry connection" }).click({ timeout: 1_000 });
+    await page.getByRole("button", { name: "Reconnect" }).click({ timeout: 1_000 });
     if (failedPath === receipt) await expect(page.getByRole("heading", { name: "Sales receipt" })).toBeVisible();
     else await expect(page.getByRole("button", { name: "Check", exact: true })).toBeVisible();
     expect(methods.every((method) => method === "GET")).toBe(true);
@@ -379,8 +381,8 @@ for (const recorded of [true, false]) test(`Retry does not replay a 503 payment 
   await page.getByText("Customer contact (optional)").press("Enter");
   await page.getByLabel("Email", { exact: true }).fill("first-customer@example.test");
   const pay = async () => {
-    await page.getByRole("button", { name: "Take payment" }).press("Enter");
-    await page.getByRole("alertdialog").getByRole("button", { name: "Cash received" }).press("Enter");
+    await page.getByRole("button", { name: /^Review/ }).press("Enter");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm receipt of cash" }).press("Enter");
   };
   await page.evaluate(() => {
     const write = Storage.prototype.setItem;
@@ -405,7 +407,7 @@ for (const recorded of [true, false]) test(`Retry does not replay a 503 payment 
   const saved = await page.evaluate((email) => localStorage.getItem(`tori-counter ${email} 1`), first.email);
   expect(JSON.parse(saved ?? "null")).toMatchObject({ key: order, sent: true });
   expect(saved).not.toContain("first-customer@example.test");
-  await page.getByRole("button", { name: "Retry connection" }).click();
+  await page.getByRole("button", { name: "Reconnect" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeEnabled();
   await page.reload();
   await page.getByRole("button", { name: "English" }).click();
@@ -416,7 +418,7 @@ for (const recorded of [true, false]) test(`Retry does not replay a 503 payment 
     await expect(page.getByText(/The last sale was not recorded/).first()).toBeVisible();
     await page.getByText("Customer contact (optional)").press("Enter");
     await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
-    await expect(page.getByRole("button", { name: "Take payment" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Review/ })).toBeDisabled();
   }
   expect(mutations).toEqual([salePath]);
 });
@@ -475,17 +477,17 @@ test("the counter walk shows sale, receipt, network error and shift in both lang
   await expect(search).toBeFocused();
   await capture("sale");
   await page.getByRole("button", { name: "Exact cash" }).click();
-  await page.getByRole("button", { name: "Take payment" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Cash received" }).click();
-  await page.getByRole("link", { name: "Print receipt" }).click();
+  await page.getByRole("button", { name: /^Review/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirm receipt of cash" }).click();
+  await page.getByRole("link", { name: "View receipt" }).click();
   await expect(page.getByRole("heading", { name: "Sales receipt" })).toBeVisible();
   await capture("receipt");
-  await page.getByRole("link", { name: "Counter sales" }).click();
+  await page.getByRole("link", { name: "Back to counter" }).click();
 
   offline = true;
   await search.fill("Wahoo");
   await search.press("Enter");
-  const retry = page.getByRole("button", { name: "Retry connection" });
+  const retry = page.getByRole("button", { name: "Reconnect" });
   await expect(retry).toBeVisible();
   await capture("network-error");
   offline = false;

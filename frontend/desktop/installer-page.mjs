@@ -24,7 +24,7 @@ async function waitFor(assertion) {
 }
 
 const form = ".counter-desktop-signin";
-await waitFor(() => visible(`${form} h1`, "Đăng nhập quầy bán hàng"));
+await waitFor(() => visible(`${form} h1`, "Đăng nhập vào quầy"));
 const email = await waitFor(() => visible(`${form} input[type="email"]`));
 const password = await waitFor(() => visible(`${form} input[type="password"]`));
 const submit = await waitFor(() => visible(`${form} button[type="submit"]`, "Đăng nhập"));
@@ -33,8 +33,8 @@ password.value = "invalid-test-password";
 submit.click();
 
 await waitFor(() => visible('[role="alert"]', "Email hoặc mật khẩu không đúng."));
-await waitFor(() => visible(`${form} h1`, "Đăng nhập quầy bán hàng"));
-if (email.value || password.value) throw new Error("Rejected login left values in the form");
+await waitFor(() => visible(`${form} h1`, "Đăng nhập vào quầy"));
+if (password.value) throw new Error("Rejected login left the password in the form");
 await window.__TAURI__.core.invoke("counter_request", {
   path: "/logout", method: "POST", body: null, saleKey: null,
 });
