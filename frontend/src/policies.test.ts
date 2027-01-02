@@ -46,6 +46,20 @@ test("privacy page keeps five sections and names every external recipient in bot
   expect(privacyText.en.sections[0][1].join(" ")).toContain("Address book");
 });
 
+test("privacy leads with account controls and keeps every inventory item once", () => {
+  for (const locale of ["vi", "en"] as const) {
+    const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(Privacy, { locale })));
+    expect(html.match(/href="\/account\/security"/g)).toHaveLength(1);
+    expect(html.indexOf('href="/account/security"')).toBeLessThan(html.indexOf('id="data-we-keep"'));
+    expect(html.match(/href="#recipients"/g)).toHaveLength(2);
+    expect(html.match(/href="#retention"/g)).toHaveLength(2);
+    for (const item of privacyText[locale].sections[0][1]) {
+      expect(html.split(item.replaceAll("'", "&#x27;"))).toHaveLength(2);
+    }
+    expect(html).not.toContain("SePay");
+  }
+});
+
 test("privacy renders the test provider and names Gmail only for live delivery", () => {
   for (const [locale, disclosure] of [
     ["vi", "Thư của Tori đi qua một nhà cung cấp dịch vụ email. Khi bật gửi thư thật, nhà cung cấp là Gmail của Google."],

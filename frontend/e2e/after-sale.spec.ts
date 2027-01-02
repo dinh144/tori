@@ -41,13 +41,13 @@ test("books a free test ride for a bike a store has on the floor", async ({ page
   await expect(page.getByRole("combobox", { name: "Store", exact: true })).toHaveValue("2");
   await expect(page.getByLabel("Bike and size")).toHaveValue("8");
   await page.getByLabel("Date", { exact: true }).fill("2099-06-01");
-  await page.getByLabel("Time (Vietnam)").selectOption(slot);
+  await page.getByRole("radio", { name: "8:00 AM" }).check();
   await page.getByLabel(/^Phone number or email/).fill("0901234567");
   await painted(page);
   await page.screenshot({ path: testInfo.outputPath("test-ride.png") });
-  await page.getByRole("button", { name: "Confirm time" }).click();
+  await page.getByRole("button", { name: "Confirm test ride" }).click();
   await expect(page).toHaveURL(/\/workshop\/bookings\/visit$/);
-  await expect(page.getByText("Sirrus · Size L, Gloss")).toBeVisible();
+  await expect(page.getByRole("article").getByText("Sirrus · Size L, Gloss", { exact: true })).toBeVisible();
   await expect(page.getByText("Free.", { exact: true })).toBeVisible();
   expect(posted).toEqual([{ store_id: 2, starts_at: slot, service_revision: 1, variant_id: 8, contact: "0901234567" }]);
 });
@@ -67,12 +67,12 @@ test("a test ride opens on the first day with a free time and with the colour of
   });
   await page.goto("/test-ride?product=sirrus&sku=SIR-M-R");
   await expect(page.getByLabel("Date", { exact: true })).toHaveValue("2099-06-03");
-  await expect(page.getByLabel("Time (Vietnam)").getByRole("option")).toHaveCount(2);
+  await expect(page.getByRole("group", { name: "Vietnam time" }).getByRole("radio")).toHaveCount(1);
   await expect(page.getByRole("combobox", { name: "Store", exact: true })).toHaveValue("2");
   await expect(page.getByLabel("Bike and size")).toHaveValue("8");
   // A date the visitor picks stays, with or without times.
   await page.getByLabel("Date", { exact: true }).fill("2099-06-05");
-  await expect(page.getByText("No available times on this date.")).toBeVisible();
+  await expect(page.getByText("No times left. Pick another day.")).toBeVisible();
   await expect(page.getByLabel("Date", { exact: true })).toHaveValue("2099-06-05");
   expect([...new Set(days)]).toEqual(["2099-06-01", "2099-06-02", "2099-06-03", "2099-06-05"]);
 });
@@ -91,7 +91,7 @@ test("says that test rides are switched off instead of offering a bike", async (
   });
   await page.goto("/test-ride?product=sirrus&store=hcmc");
   await expect(page.getByRole("alert")).toHaveText("The workshop is not taking bookings for this service right now.");
-  await expect(page.getByRole("button", { name: "Confirm time" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Confirm test ride" })).toHaveCount(0);
 });
 
 test("shows handlebar heights in Vietnamese in the test ride list", async ({ page, baseURL }) => {

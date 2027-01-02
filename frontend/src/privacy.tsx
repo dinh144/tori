@@ -1,4 +1,9 @@
-import { Link } from "react-router";
+import { useEffect } from "react";
+import { Link, useLocation } from "react-router";
+import { Button } from "./components/ui/button";
+import { PageHeader } from "./states";
+import "./policies.css";
+import "./privacy.css";
 import type { Locale } from "./api";
 import { useBankOffered } from "./sign-in-to-buy";
 import { policyLinks } from "./policy-links";
@@ -57,7 +62,10 @@ export const privacyText = {
         "Đơn mua không cần tài khoản được xử lý như đơn của tài khoản khi email trong đơn là email đã xác minh của tài khoản, trừ đơn đã được thêm vào tài khoản khác. Đơn dùng email khác thì không bị xóa theo; hãy thêm đơn đó vào tài khoản trước. Lịch hẹn kiểm tra xe hoặc thử xe đặt không cần tài khoản chỉ bị xóa liên hệ khi đó là email đã xác minh của tài khoản; nếu bạn để lại số điện thoại, chúng tôi không biết lịch đó là của bạn. Đơn mua tại quầy chỉ ghi tên hoặc số điện thoại cũng không được tìm thấy khi bạn xóa tài khoản hoặc tải dữ liệu; hãy nhắn cho nhân viên ở trang Hỗ trợ, kèm cửa hàng và ngày mua, để yêu cầu xem hoặc xóa. Stripe và các dịch vụ trên giữ hồ sơ riêng của họ.",
       ]],
     ] as const,
-    actions: "Tải hoặc xóa dữ liệu của bạn", support: "Hỏi chúng tôi ở trang Hỗ trợ",
+    actions: "Quản lý dữ liệu cá nhân",
+    contents: "Tìm theo mục",
+    groups: ["Tài khoản và đơn hàng", "Nội dung bạn gửi", "Thiết bị và trình duyệt"],
+    support: "Hỏi chúng tôi ở trang Hỗ trợ",
   },
   en: {
     title: "Privacy",
@@ -112,24 +120,69 @@ export const privacyText = {
         "An order placed without an account is treated like an order of the account when its email is your account's verified email, unless another account has added it. An order under another email is not deleted with it; add it to your account first. A repair assessment or test ride booked without an account loses its contact only if that contact is your account's verified email; if you left a phone number, we cannot tell the visit is yours. A purchase at the counter with only a name or phone number is not found either when you delete your account or download your data; message staff on the Support page with the store and the date to ask for a copy or deletion. Stripe and the other services keep their own records.",
       ]],
     ] as const,
-    actions: "Download or delete your data", support: "Ask us on the Support page",
+    actions: "Manage personal data",
+    contents: "Browse sections",
+    groups: ["Account and orders", "Content you send", "Devices and browsers"],
+    support: "Ask us on the Support page",
   },
 };
+
+const privacySections = ["data-we-keep", "suggestions", "recipients", "retention", "account-deletion"] as const;
+
+function PrivacyItems({ items }: { items: readonly string[] }) {
+  return <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>;
+}
 
 export function Privacy({ locale }: { locale: Locale }) {
   const copy = privacyText[locale];
   const bank = useBankOffered();
-  return <article className="account-panel privacy-page">
-    <h1>{copy.title}</h1>
-    <p>{copy.intro}</p>
-    {copy.sections.map(([title, items]) => <section key={title}>
-      <h2>{title}</h2>
-      <ul>{items.filter((item) => bank || !item.startsWith("SePay")).map((item) => <li key={item}>{item}</li>)}</ul>
-    </section>)}
-    <nav aria-label={copy.title}>
-      <Link to="/account/security">{copy.actions}</Link>
-      {policyLinks.filter(([path]) => path !== "privacy").map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
-      <Link to="/support">{copy.support}</Link>
-    </nav>
+  const { hash } = useLocation();
+  const [[inventoryTitle, inventory], ...sections] = copy.sections;
+  useEffect(() => {
+    const id = hash.slice(1);
+    if (privacySections.some((section) => section === id)) document.getElementById(id)?.scrollIntoView();
+  }, [hash]);
+  return <article className="shop-policy shop-privacy">
+    <PageHeader title={copy.title} description={copy.intro} />
+    <div className="policy-split">
+      <div className="privacy-sidebar">
+        <Button className="privacy-manage" render={<Link to="/account/security" />}>{copy.actions}</Button>
+        <div className="privacy-index">
+          <p>{copy.contents}</p>
+          <nav className="policy-index" aria-label={copy.contents}>
+            {copy.sections.map(([title], index) => <a key={title} href={`#${privacySections[index]}`}>{title}</a>)}
+          </nav>
+        </div>
+      </div>
+      <div className="policy-reading">
+        <section className="policy-section">
+          <h2 id={privacySections[0]} tabIndex={-1}>{inventoryTitle}</h2>
+          <div className="privacy-group">
+            <h3>{copy.groups[0]}</h3>
+            <PrivacyItems items={[inventory[0], ...inventory.slice(2, 7)]} />
+          </div>
+          <div className="privacy-group">
+            <h3>{copy.groups[1]}</h3>
+            <PrivacyItems items={inventory.slice(7, 8)} />
+            <div className="privacy-jumps">
+              <a href={`#${privacySections[2]}`}>{copy.sections[2][0]}</a>
+              <a href={`#${privacySections[3]}`}>{copy.sections[3][0]}</a>
+            </div>
+          </div>
+          <div className="privacy-group">
+            <h3>{copy.groups[2]}</h3>
+            <PrivacyItems items={[inventory[1], ...inventory.slice(8)]} />
+          </div>
+        </section>
+        {sections.map(([title, items], index) => <section className="policy-section" key={title}>
+          <h2 id={privacySections[index + 1]} tabIndex={-1}>{title}</h2>
+          <PrivacyItems items={items.filter((item) => bank || !item.startsWith("SePay"))} />
+        </section>)}
+        <nav className="policy-related" aria-label={copy.title}>
+          {policyLinks.filter(([path]) => path !== "privacy").map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
+          <Link to="/support">{copy.support}</Link>
+        </nav>
+      </div>
+    </div>
   </article>;
 }

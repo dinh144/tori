@@ -109,7 +109,7 @@ function Details({ row, locale, photo }: { row: TradeIn; locale: Locale; photo: 
 }
 
 /** A member asks for a trade-in quote and sees the credit they hold. */
-export function TradeIns({ locale }: { locale: Locale }) {
+export function TradeIns({ locale, focusHeading }: { locale: Locale; focusHeading?: boolean }) {
   const text = language(locale);
   const stores = useStores();
   const [rows, setRows] = useState<TradeIn[]>();
@@ -121,8 +121,10 @@ export function TradeIns({ locale }: { locale: Locale }) {
   const key = useRef(crypto.randomUUID());
   const load = () => shopRequest<TradeIn[]>("/me/trade-ins").then(setRows, () => setRows([]));
   useEffect(() => { void load(); }, []);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (focusHeading) heading.current?.focus(); }, [focusHeading]);
   return <section aria-labelledby="trade-in-title">
-    <h2 id="trade-in-title">{text("Trade in your bike", "Thu cũ đổi mới")}</h2>
+    <h2 id="trade-in-title" ref={heading} tabIndex={focusHeading ? -1 : undefined}>{text("Trade in your bike", "Thu cũ đổi mới")}</h2>
     <p>{text("Send photos of your old bike. The store quotes a credit for a new bike, valid for 30 days. After that you can ask again.", "Gửi ảnh xe cũ. Cửa hàng báo giá khoản thu cũ để trừ vào giá xe mới, có hiệu lực 30 ngày. Hết hạn, bạn có thể gửi yêu cầu lại.")} {handoverNote(locale)}</p>
     <p><Link className="link" to="/pre-owned">{text("Browse inspected pre-owned bikes", "Xem xe cũ đã kiểm tra đang bán")}</Link></p>
     {!rows ? <Loading locale={locale} rows={2} /> : !rows.length ? null

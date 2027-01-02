@@ -189,7 +189,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByRole("heading", { name: "Tạo bản nháp" })).toBeVisible();
       await screenshot(page, info, "admin-editor-new");
       const slug = `journal-editor-${randomUUID()}`;
-      const address = page.getByLabel("Đường dẫn");
+      const address = page.getByRole("textbox", { name: "Đường dẫn", exact: true });
       await page.getByRole("button", { name: "Lưu bản nháp" }).click();
       await expect(address).toBeFocused();
       await expect(page.getByText("Nhập đường dẫn bài viết.")).toBeVisible();
@@ -245,15 +245,18 @@ for (const scheme of ["light", "dark"] as const) {
       const footerLink = page.getByRole("contentinfo").getByRole("link", { name: "Nhật ký", exact: true });
       await footerLink.focus();
       await footerLink.press("Enter");
-      await expect(page.getByRole("heading", { name: "Nhật ký" })).toBeVisible();
-      await expect(page.locator(`a[href='/journal/${visible}']`)).toHaveAccessibleName(`${content.vi.title} ${content.vi.description}`);
+      await expect(page.getByRole("heading", { name: "Nhật ký Tori" })).toBeVisible();
+      const published = page.locator(`a[href='/journal/${visible}']`);
+      await expect(published).toHaveAccessibleName(`Đọc bài ${content.vi.title}`);
+      await expect(published).toHaveAccessibleDescription(content.vi.description);
+      await expect(published.locator("img")).toHaveCount(0);
       await expect(page.locator(`a[href='/journal/${hidden}']`)).toHaveCount(0);
       await expect(page).toHaveTitle("Nhật ký | Tori");
       await expect(page.locator('head meta[name="description"]')).toHaveCount(1);
       await screenshot(page, info, "public-list");
     });
 
-    test("public article updates metadata and renders untrusted content as text", async ({ page, baseURL }, info) => {
+    test("public article updates metadata and renders untrusted content as text", async ({ page, baseURL, isMobile }, info) => {
       await signIn(page, baseURL!);
       const slug = await createPost(page, baseURL!, true);
       await page.context().clearCookies();
@@ -261,14 +264,15 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.getByRole("heading", { name: content.vi.title })).toBeVisible();
       await expect(page).toHaveTitle(`${content.vi.title} | Tori`);
       await expect(page.locator('head meta[name="description"]')).toHaveAttribute("content", content.vi.description);
-      await page.getByLabel("Ngôn ngữ", { exact: true }).selectOption("en");
+      if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
+      await page.getByRole("combobox", { name: "Ngôn ngữ", exact: true }).selectOption("en");
       await expect(page.getByRole("heading", { name: content.en.title })).toBeVisible();
       await expect(page).toHaveTitle(`${content.en.title} | Tori`);
       await expect(page.locator('head meta[name="description"]')).toHaveAttribute("content", content.en.description);
       await expect(page.getByRole("article").locator("img, a, script")).toHaveCount(0);
       await expect(page.getByRole("article")).toContainText("javascript:alert(1)");
       await screenshot(page, info, "public-article");
-      await page.getByRole("link", { name: "Journal", exact: false }).first().click();
+      await page.getByRole("main").getByRole("link", { name: "← Journal", exact: true }).click();
       await expect(page).toHaveTitle("Journal | Tori");
     });
   });
@@ -281,6 +285,44 @@ test("the first articles are listed and link to the size finder", async ({ page 
   await expect(article.getByRole("heading", { level: 2, name: "Nguồn tham khảo" })).toBeVisible();
   await article.getByRole("link", { name: "Tìm cỡ xe" }).click();
   await expect(page).toHaveURL("/fit");
+});
+
+test("journal keeps publication order, leads with advice and retries in place", async ({ page }, info) => {
+  const posts = [
+    { slug: "care", title: "Care for your bike", description: "Check your tyres.", cover_url: "/pilot/city-poster-640.webp" },
+    { slug: "fit", title: "Find your size", description: "Measure your height.", cover_url: null },
+  ];
+  let recovered = false;
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/journal?locale=en", route => recovered ? route.fulfill({ json: posts }) : route.fulfill({ status: 503 }));
+  await page.goto("/journal");
+  await expect(page.getByRole("alert")).toHaveText("Couldn’t load the journal");
+  recovered = true;
+  await page.getByRole("button", { name: "Try again" }).press("Enter");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 2 })).toHaveText(posts.map(post => post.title));
+  const first = main.getByRole("link", { name: "Read Care for your bike", exact: true });
+  await expect(first).toHaveAccessibleDescription("Check your tyres.");
+  const text = await first.getByRole("heading").boundingBox();
+  const cover = await first.locator("img").boundingBox();
+  expect(text!.x).toBeLessThan(cover!.x);
+  expect(cover!.width).toBe(info.project.name === "phone" ? 88 : 160);
+  await expect(main.getByRole("link", { name: "Read Find your size" }).locator("img")).toHaveCount(0);
+});
+
+test("a temporary article failure can be retried without opening a missing state", async ({ page }) => {
+  const slug = "temporary-article";
+  let recovered = false;
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route(`**/api/journal/${slug}?locale=en`, route => recovered
+    ? route.fulfill({ json: { ...content.en, slug, cover_url: null } })
+    : route.fulfill({ status: 503 }));
+  await page.goto(`/journal/${slug}`);
+  await expect(page.getByRole("alert")).toHaveText("Couldn’t load the article");
+  await expect(page.getByRole("heading", { name: "Article not found" })).toHaveCount(0);
+  recovered = true;
+  await page.getByRole("button", { name: "Try again" }).press("Enter");
+  await expect(page.getByRole("article").getByRole("heading", { level: 1 })).toHaveText(content.en.title);
 });
 
 test("each card is one link with a cover, and dashes become a list", async ({ page }) => {

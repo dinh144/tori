@@ -1,7 +1,12 @@
-import { Link } from "react-router";
+import { useEffect } from "react";
+import { Link, useLocation } from "react-router";
+import { ChevronDown } from "lucide-react";
 import type { Locale } from "./api";
 import { useBankOffered } from "./sign-in-to-buy";
 import { policyLinks } from "./policy-links";
+import { PageHeader } from "./states";
+import { Button } from "./components/ui/button";
+import "./policies.css";
 
 const bankTerms = {
   vi: "Khi cửa hàng bật chuyển khoản, trang đơn hàng hiện mã VietQR có sẵn số tiền và nội dung. Đây cũng là chế độ thử: đừng chuyển tiền thật. Đơn chỉ được trả khi nhận đúng số tiền, đúng nội dung trong 30 phút giữ hàng; khoản thiếu, thừa, trễ hoặc chuyển thêm lần nữa được nhân viên trả lại.",
@@ -152,8 +157,9 @@ export const policyCopy = {
       sections: [
         ["Trả hàng sau khi nhận", [
           "Sau khi giao hàng hoặc nhận tại cửa hàng, bạn có thể gửi yêu cầu trả hàng từ trang đơn hàng với 4 lý do: đổi ý, hàng lỗi, giao sai hàng hoặc không tương thích.",
-          "Hạn trả vì đổi ý là đến hết ngày thứ 7 kể từ ngày nhận hàng (theo giờ Việt Nam; mốc giờ cụ thể không bao gồm thời điểm đó được hiện trên từng món). Quá hạn này, bạn vẫn có thể báo hàng lỗi, giao sai hoặc không tương thích.",
-          "Phụ kiện do xưởng lắp theo điều kiện trả hàng đã xác nhận khi đặt đơn không được trả vì đổi ý; bạn vẫn có thể báo hàng lỗi, giao sai hoặc lắp sai/không tương thích.",
+          "Hạn trả vì đổi ý là đến hết ngày thứ 7 kể từ ngày nhận hàng (theo giờ Việt Nam; mốc giờ cụ thể không bao gồm thời điểm đó được hiện trên từng món).",
+          "Phụ kiện do xưởng lắp theo điều kiện trả hàng đã xác nhận khi đặt đơn không được trả vì đổi ý.",
+          "Sau hạn đổi ý, bạn vẫn có thể báo hàng lỗi, giao sai hoặc không tương thích. Với phụ kiện do xưởng lắp, bạn cũng có thể báo lắp sai hoặc không tương thích.",
           "Với món hàng lỗi, bạn có thể đính kèm tối đa 3 ảnh JPEG hoặc PNG của một món (mỗi ảnh tối đa 8 MiB và 4096 × 4096 px); chỉ bạn và nhân viên xử lý đơn xem được các ảnh này.",
         ]],
         ["Đổi cỡ hoặc màu", [
@@ -178,8 +184,9 @@ export const policyCopy = {
       sections: [
         ["Returning goods after receipt", [
           "After delivery or store collection, you can submit a return request from your order page under 4 reasons: change of mind, faulty goods, wrong goods, or wrong fit.",
-          "The change-of-mind deadline is until the end of the 7th calendar day after receipt (Vietnam time; the exact exclusive cutoff is shown on each item). After that deadline, you can still report faulty, wrong, or wrong-fit items.",
-          "Accessories fitted by our workshop under confirmed fitted-return terms cannot be returned for a change of mind, though faulty, wrong, or wrongly fitted claims remain eligible.",
+          "The change-of-mind deadline is until the end of the 7th calendar day after receipt (Vietnam time; the exact exclusive cutoff is shown on each item).",
+          "Accessories fitted by our workshop under confirmed fitted-return terms cannot be returned for a change of mind.",
+          "After the change-of-mind deadline, you can still report faulty, wrong, or wrong-fit items. For workshop-fitted accessories you can also report incorrect fitting or incompatibility.",
           "For a faulty item, you may attach up to 3 JPEG or PNG photos of one unit (each up to 8 MiB and 4096 × 4096 px); only you and staff handling the order can view them.",
         ]],
         ["Exchanging for another size or colour", [
@@ -203,32 +210,125 @@ export const policyCopy = {
 
 type NewPolicySlug = keyof typeof policyCopy;
 
-function PolicyPage({ slug, locale }: { slug: NewPolicySlug; locale: Locale }) {
-  const copy = policyCopy[slug][locale];
+const termsSections = ["scope", "payments", "trade-in", "workshop", "accounts"];
+const paymentLeads = {
+  vi: ["Thẻ", "Chuyển khoản", "Tiền mặt khi nhận", "Hạn giữ đơn tiền mặt", "Giao đơn đã trả bằng thẻ", "Đặt cọc", "Hạn báo giá và giữ hàng", "Mã giảm giá và điểm thưởng"],
+  en: ["Cards", "Bank transfer", "Cash on receipt", "Cash order hold", "Delivery of card orders", "Deposits", "Quote and hold deadlines", "Discount codes and reward points"],
+};
+
+function TermsSections({ locale }: { locale: Locale }) {
+  const copy = policyCopy.terms[locale];
   const bank = useBankOffered();
-  return <article className="account-panel privacy-page">
-    <h1>{copy.title}</h1>
-    <p>{copy.intro}</p>
-    {copy.sections.map(([title, items]) => <section key={title}>
-      <h2>{title}</h2>
-      <ul>{items.filter((item) => bank || item !== bankTerms[locale]).map((item) => <li key={item}>{item}</li>)}</ul>
-    </section>)}
-    <nav aria-label={copy.title}>
-      {policyLinks.filter(([path]) => path !== slug).map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
-      {slug === "shipping" && <Link to="/stores">{policyCopy.shipping[locale].stores}</Link>}
-      <Link to="/support">{copy.support}</Link>
-    </nav>
+  const { hash } = useLocation();
+  const contents = locale === "vi" ? "Tìm theo mục" : "Browse sections";
+  useEffect(() => {
+    const id = hash.slice(1);
+    if (termsSections.includes(id)) document.getElementById(id)?.scrollIntoView();
+  }, [hash]);
+  const links = <nav className="policy-index" aria-label={contents}>
+    {copy.sections.map(([title], index) => <a key={title} href={`#${termsSections[index]}`}>{title}</a>)}
+  </nav>;
+  return <article className="shop-policy policy-terms">
+    <PageHeader title={locale === "vi" ? "Điều khoản mua hàng" : "Shopping terms"} />
+    <p className="policy-notice">{copy.intro}</p>
+    <div className="policy-split">
+      <div className="policy-sidebar">
+        <details className="policy-index-phone">
+          <summary>{contents}<ChevronDown aria-hidden="true" /></summary>
+          {links}
+        </details>
+        <div className="policy-index-wide"><p>{contents}</p>{links}</div>
+      </div>
+      <div className="policy-reading">
+        {copy.sections.map(([title, items], index) => <section className="policy-section" key={title}>
+          <h2 id={termsSections[index]} tabIndex={-1}>{title}</h2>
+          <ul>{items.map((item, itemIndex) => bank || item !== bankTerms[locale] ? <li key={item}>
+            {index === 1 && <strong className="policy-payment-lead">{paymentLeads[locale][itemIndex]}</strong>}{item}
+          </li> : null)}</ul>
+        </section>)}
+        <PolicyRelated slug="terms" locale={locale} />
+      </div>
+    </div>
   </article>;
 }
 
+function PolicyRelated({ slug, locale }: { slug: NewPolicySlug; locale: Locale }) {
+  const copy = policyCopy[slug][locale];
+  return <nav className="policy-related" aria-label={copy.title}>
+    {policyLinks.filter(([path]) => path !== slug).map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
+    <Link to="/support">{copy.support}</Link>
+  </nav>;
+}
+
 export function Terms({ locale }: { locale: Locale }) {
-  return <PolicyPage slug="terms" locale={locale} />;
+  return <TermsSections locale={locale} />;
 }
 
 export function Shipping({ locale }: { locale: Locale }) {
-  return <PolicyPage slug="shipping" locale={locale} />;
+  const copy = policyCopy.shipping[locale];
+  const vi = locale === "vi";
+  const [[, delivery], [, pickup], [cancelTitle, cancel]] = copy.sections;
+  return <article className="shop-policy">
+    <PageHeader title={vi ? "Giao hàng và nhận tại cửa hàng" : "Delivery and pickup"} />
+    <p className="policy-notice">{copy.intro}</p>
+    <div className="policy-choices">
+      <section className="policy-choice" aria-labelledby="shipping-delivery">
+        <h2 id="shipping-delivery">{vi ? "Giao tận nơi" : "Home delivery"}</h2>
+        <PolicyItems items={delivery.slice(0, 3)} />
+      </section>
+      <section className="policy-choice" aria-labelledby="shipping-pickup">
+        <h2 id="shipping-pickup">{vi ? "Nhận tại cửa hàng" : "Store pickup"}</h2>
+        <PolicyItems items={pickup} />
+        <Button variant="outline" render={<Link to="/stores" />}>{vi ? copy.stores : "Check stores and stock"}</Button>
+      </section>
+    </div>
+    <div className="policy-reading">
+      <section className="policy-section">
+        <h2>{vi ? "Khi giao hàng không thành công" : "When delivery fails"}</h2>
+        <PolicyItems items={delivery.slice(3)} />
+      </section>
+      <section className="policy-section">
+        <h2>{cancelTitle}</h2>
+        <PolicyItems items={cancel} />
+      </section>
+      <PolicyRelated slug="shipping" locale={locale} />
+    </div>
+  </article>;
+}
+
+function PolicyItems({ items }: { items: readonly string[] }) {
+  return <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>;
 }
 
 export function Returns({ locale }: { locale: Locale }) {
-  return <PolicyPage slug="returns" locale={locale} />;
+  const copy = policyCopy.returns[locale];
+  const vi = locale === "vi";
+  const [[, [start, deadline, fitted, faults, photos]], exchange, review] = copy.sections;
+  return <article className="shop-policy">
+    <PageHeader title={vi ? "Đổi và trả hàng" : "Exchanges and returns"} />
+    <p className="policy-notice">{copy.intro}</p>
+    <div className="policy-choices">
+      <section className="policy-choice" aria-labelledby="return-change">
+        <h2 id="return-change">{vi ? "Đổi ý" : "Changed your mind?"}</h2>
+        <p>{deadline}</p><p>{fitted}</p>
+      </section>
+      <section className="policy-choice" aria-labelledby="return-problem">
+        <h2 id="return-problem">{vi ? "Hàng lỗi, giao sai hoặc không tương thích" : "Faulty, incorrect or incompatible item"}</h2>
+        <p>{faults}</p>
+      </section>
+    </div>
+    <div className="policy-reading">
+      <p>{start}</p>
+      <div className="policy-actions">
+        <Button render={<Link to="/account" />}>{vi ? "Mở đơn hàng" : "Open orders"}</Button>
+        <Button variant="outline" render={<Link to="/account/order-access" />}>{vi ? "Tìm đơn mua không cần tài khoản" : "Find a guest order"}</Button>
+      </div>
+      <section className="policy-section"><h2>{exchange[0]}</h2><PolicyItems items={exchange[1]} /></section>
+      <section className="policy-section">
+        <h2>{review[0]}</h2>
+        <PolicyItems items={[photos, ...review[1]]} />
+      </section>
+      <PolicyRelated slug="returns" locale={locale} />
+    </div>
+  </article>;
 }

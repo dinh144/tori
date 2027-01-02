@@ -1,0 +1,75 @@
+.shop-policy {
+  max-inline-size: 70rem;
+  margin-inline: auto;
+  display: grid;
+  gap: var(--space-24);
+  overflow-wrap: anywhere;
+}
+.shop-policy .page-header, .shop-policy p { margin: 0; }
+.shop-policy h1 { font-size: clamp(1.75rem, 3vw, 2.25rem); line-height: 1.25; }
+.shop-policy h2 { margin: 0; font-size: clamp(1.375rem, 2vw, 1.5rem); line-height: 1.25; }
+.policy-notice {
+  max-inline-size: 68ch;
+  padding: .75rem 1rem;
+  border-inline-start: .1875rem solid var(--inverse);
+  background: var(--panel);
+}
+.policy-split, .policy-reading { display: grid; gap: var(--space-24); }
+.policy-reading { inline-size: 100%; max-inline-size: 68ch; min-inline-size: 0; }
+.policy-index-phone, .policy-index-wide {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.policy-index-phone summary, .policy-index-wide > p {
+  min-block-size: 2.75rem;
+  padding: .625rem .875rem;
+  font-weight: 700;
+}
+.policy-index-phone summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  cursor: pointer;
+}
+.policy-index-phone summary::-webkit-details-marker { display: none; }
+.policy-index-phone summary svg { flex: none; width: 1rem; height: 1rem; }
+.policy-index-phone[open] summary svg { rotate: 180deg; }
+.policy-index-wide { display: none; }
+.policy-index { display: grid; gap: 0; }
+.policy-index, .policy-section { border-block-start: 1px solid var(--line); }
+.policy-index a, .policy-related a {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+.policy-index a { padding: .375rem .875rem; }
+.policy-index a + a { border-block-start: 1px solid var(--line); }
+.policy-section { display: grid; gap: .75rem; padding-block-start: 1rem; }
+.policy-section h2 { scroll-margin-block-start: 5rem; }
+.policy-section ul, .policy-choice ul { display: grid; gap: .625rem; margin: 0; padding-inline-start: 1.25rem; }
+.policy-choices { display: grid; gap: var(--space-12); }
+.policy-choice {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: .75rem;
+  min-inline-size: 0;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.policy-payment-lead { display: block; }
+.policy-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.policy-related { display: flex; flex-wrap: wrap; gap: 0 1rem; border-block-start: 1px solid var(--line); padding-block-start: .5rem; }
+@media (min-width: 64em) {
+  .policy-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-24); }
+  .policy-split { grid-template-columns: 16.25rem minmax(0, 1fr); column-gap: clamp(1.5rem, 4vw, 3.5rem); }
+  .policy-sidebar { position: sticky; top: 5rem; align-self: start; }
+  .policy-index-phone { display: none; }
+  .policy-index-wide { display: block; }
+}

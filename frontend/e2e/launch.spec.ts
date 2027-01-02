@@ -10,20 +10,56 @@ test("opens from the menu, switches section by keyboard and changes language", a
   } else {
     await page.getByRole("link", { name: "Bình chọn", exact: true }).click();
   }
-  await expect(page.getByRole("heading", { name: "Bình chọn cùng Tori.", level: 1 })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Sản phẩm sắp về", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: "Bạn muốn Tori nhập gì?", level: 1 })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Bình chọn", exact: true })).toHaveAttribute("aria-selected", "true");
 
-  await page.getByRole("tab", { name: "Sản phẩm sắp về", exact: true }).focus();
+  await page.getByRole("tab", { name: "Bình chọn", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Xe của khách", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("link", { name: "Đăng nhập tài khoản khách hàng để gửi xe của bạn" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Sản phẩm sắp về" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Danh sách bình chọn" })).toHaveCount(0);
 
+  if (isMobile) await page.getByRole("button", { name: "Mở menu" }).click();
   await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
-  await expect(page.getByRole("heading", { name: "Vote with Tori.", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What should Tori stock?", level: 1 })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Customer builds", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("link", { name: "Sign in with a customer account to send your bike" })).toBeVisible();
+});
+
+test("a failed ballot can be retried and empty sections offer working exits", async ({ page }) => {
+  let recovered = false;
+  await page.route(/\/api\/launch\/items(?:\?|$)/, route => recovered
+    ? route.fulfill({ json: [] }) : route.fulfill({ status: 503 }));
+  await page.route("**/api/launch/builds?*", route => route.fulfill({ json: [] }));
+  await page.goto("/launch");
+  await expect(page.getByRole("alert")).toHaveText("Không tải được bình chọn");
+  recovered = true;
+  await page.getByRole("button", { name: "Thử lại" }).press("Enter");
+  await expect(page.getByText("Chưa có sản phẩm để bình chọn")).toBeVisible();
+  await page.getByRole("link", { name: "Xem xe của khách" }).press("Enter");
+  await expect(page).toHaveURL("/launch?section=builds");
+  await expect(page.getByRole("tab", { name: "Xe của khách" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Chưa có xe được duyệt")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Ráp thử", exact: true })).toHaveAttribute("href", "/bench");
+});
+
+test("a refused vote keeps the previous count", async ({ page }) => {
+  await page.route("**/api/me/launch-votes", route => route.fulfill({ json: { verified: true, items: [] } }));
+  await page.route("**/api/launch/items", route => route.fulfill({ json: [{
+    id: "rain-cape", name_vi: "Áo mưa", name_en: "Rain cape", intro_vi: "Che cả giỏ xe.", intro_en: "Covers the basket.",
+    votes: 3, goal: 10, state: "open", closes_at: "2099-01-02T12:00:00Z",
+    photo_url: null, reason_vi: null, reason_en: null,
+  }] }));
+  await page.route("**/api/launch/items/rain-cape/vote", route => route.fulfill({ status: 403 }));
+  await page.goto("/launch");
+  const ballot = page.getByRole("list", { name: "Danh sách bình chọn" });
+  const vote = ballot.getByRole("button", { name: "Bình chọn: Áo mưa" });
+  await expect(vote).toBeEnabled();
+  await vote.press("Enter");
+  await expect(ballot.getByRole("alert")).toHaveText("Chưa lưu được. Hãy thử lại.");
+  await expect(ballot).toContainText("3/10 phiếu");
+  await expect(vote).toBeEnabled();
 });
 
 test("an admin opens an item, a buyer votes and takes it back, and the reason shows after closing", async ({ page, browser, baseURL }, info) => {
@@ -53,12 +89,12 @@ test("an admin opens an item, a buyer votes and takes it back, and the reason sh
 
   await buyer.reload();
   await expect(buyer.getByRole("link", { name: "Đăng nhập tài khoản khách hàng để bầu" })).toBeVisible();
-  await expect(buyer.getByRole("button", { name: `Bầu: ${name}` })).toBeDisabled();
+  await expect(buyer.getByRole("button", { name: `Bình chọn: ${name}` })).toBeDisabled();
   expect((await enter(buyer, `voter-${info.project.name}@example.test`)).status()).toBe(200);
   await buyer.reload();
-  const card = buyer.getByRole("list", { name: "Sản phẩm sắp về" }).getByRole("listitem").filter({ hasText: name });
+  const card = buyer.getByRole("list", { name: "Danh sách bình chọn" }).getByRole("listitem").filter({ hasText: name });
   await expect(card.locator(".no-photo")).toHaveCount(0);
-  await buyer.getByRole("button", { name: `Bầu: ${name}` }).press("Enter");
+  await buyer.getByRole("button", { name: `Bình chọn: ${name}` }).press("Enter");
   await expect(card).toContainText("1/10 phiếu");
   await buyer.reload();
   await buyer.getByRole("button", { name: `Rút phiếu: ${name}` }).click();
@@ -118,7 +154,7 @@ test("a buyer saves a setup and sends it, staff approve then refuse it, and the 
   const visitor = await (await browser.newContext({ baseURL })).newPage();
   const shown = visitor.getByRole("list", { name: "Xe của khách" }).locator(":scope > li").filter({ hasText: name });
   await visitor.goto("/launch?section=builds");
-  await expect(visitor.getByRole("heading", { name: "Bình chọn cùng Tori." })).toBeVisible();
+  await expect(visitor.getByRole("heading", { name: "Bạn muốn Tori nhập gì?" })).toBeVisible();
   await expect(visitor.getByRole("status").filter({ hasText: "Đang tải" })).toHaveCount(0);
   await expect(shown).toHaveCount(0);
   await expect(visitor.getByRole("link", { name: "Đăng nhập tài khoản khách hàng để gửi xe của bạn" })).toBeVisible();
