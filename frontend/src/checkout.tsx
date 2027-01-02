@@ -737,8 +737,10 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
   const hasCode = codes.length > 0 || !!typedCode.trim();
   const credit = method === "pickup" ? credits.find((row) => row.id === tradeIn) : undefined;
   const minimumPoints = rewardTerms?.min_points ?? 1;
-  const usablePoints = rewardTerms && !hasCode && !(method === "pickup" && tradeIn)
+  const pointCap = rewardTerms
     ? Math.min(wallet.balance, Math.floor(Math.min(Math.floor(goodsVnd * rewardTerms.max_percent / 100), rewardTerms.max_vnd) / rewardTerms.redeem_vnd)) : 0;
+  const pointsBlocked = hasCode || (method === "pickup" && !!tradeIn);
+  const usablePoints = pointsBlocked ? 0 : pointCap;
   const points = hasGoods ? rewardPoints : "";
   const waitingForPoints = hasGoods && restoringPoints && !requestKey.current;
   const pointsFit = Number.isInteger(Number(points)) && Number(points) >= minimumPoints && Number(points) <= usablePoints;
@@ -926,9 +928,9 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
             <p>{text.rewardBalance}: {rewardNumber(wallet.balance, locale)}</p>
             <WaitingPoints wallet={wallet} locale={locale} />
             <RewardRules terms={rewardTerms} locale={locale} />
-            {usablePoints < minimumPoints && !points ? <p>{text.rewardFew}</p> : <>
-              <p>{text.rewardMost}: {rewardNumber(usablePoints, locale)}</p>
-              <label>{text.rewardPoints}<Input {...mark("points")} type="number" inputMode="numeric" min={rewardTerms.min_points} max={usablePoints} disabled={hasCode || !!credit} value={rewardPoints} onChange={(event) => { setRewardPoints(event.target.value); fixed("points"); clearOffer(); }} /></label>{hint("points")}
+            {pointCap < minimumPoints && !points ? <p>{text.rewardFew}</p> : <>
+              <p>{text.rewardMost}: {rewardNumber(pointCap, locale)}</p>
+              <label>{text.rewardPoints}<Input {...mark("points")} type="number" inputMode="numeric" min={rewardTerms.min_points} max={pointCap} disabled={pointsBlocked} value={rewardPoints} onChange={(event) => { setRewardPoints(event.target.value); fixed("points"); clearOffer(); }} /></label>{hint("points")}
               {(hasCode || !!points) && <p>{text.rewardOrCode}</p>}
             </>}
           </fieldset>}

@@ -265,6 +265,17 @@ test("a wallet read that never answers offers retry and continuing without point
   await expect(page.getByRole("button", { name: "Review order", exact: true })).toBeEnabled();
 });
 
+test("a saved code disables the points field and clears conflicting saved points with notice", async ({ page }) => {
+  await rewardCheckout(page, { ...rewardDraft, codes: ["SAVEDCODE"] });
+  await page.goto("/checkout?step=2");
+  const points = page.getByRole("spinbutton", { name: "Points to use" });
+  await expect(page.getByText("Your saved points could not be used on this order and were removed.")).toBeVisible();
+  await expect(page.getByText("Use either points or discount codes. Leave one of them empty.")).toBeVisible();
+  await expect(points).toBeDisabled();
+  await expect(points).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Review order", exact: true })).toBeEnabled();
+});
+
 test("clears selected points when removing an item drops the cap below the minimum", async ({ page }) => {
   const cheap = { ...stand, sku: "CHEAP", name_en: "Spoke", unit_vnd: 8_000, unit_usd_minor: 30 };
   const cart = { ...rewardCart, lines: [stand, cheap] };
