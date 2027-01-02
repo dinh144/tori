@@ -226,7 +226,7 @@ for (const scheme of ["light", "dark"] as const) {
       await footerLink.focus();
       await footerLink.press("Enter");
       await expect(page.getByRole("heading", { name: "Nhật ký" })).toBeVisible();
-      await expect(page.locator(`a[href='/journal/${visible}']`)).toHaveAccessibleName(content.vi.title);
+      await expect(page.locator(`a[href='/journal/${visible}']`)).toHaveAccessibleName(`${content.vi.title} ${content.vi.description}`);
       await expect(page.locator(`a[href='/journal/${hidden}']`)).toHaveCount(0);
       await expect(page).toHaveTitle("Nhật ký | Tori");
       await expect(page.locator('head meta[name="description"]')).toHaveCount(1);

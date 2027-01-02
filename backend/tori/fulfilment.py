@@ -35,6 +35,7 @@ from tori.checkout import (
     QuoteView,
     band_for,
     conflict,
+    first_pickup_slot,
     lock_guest,
     lock_login_user,
     promised_date,
@@ -1081,9 +1082,14 @@ class ProductDelivery(BaseModel):
 @router.get("/delivery-estimate")
 def product_estimate(sku: str, locality: str, db: Database) -> ProductDelivery | None:
     """For one item ordered now; nothing for an unknown item."""
-    variant = db.scalar(select(Variant).where(Variant.sku == sku))
-    if variant is None:
+    item = db.execute(
+        select(Variant, Product.kind)
+        .join(Product, Product.id == Variant.product_id)
+        .where(Variant.sku == sku)
+    ).one_or_none()
+    if item is None:
         return None
+    variant, kind = item
     served = db.scalars(
         select(DeliveryCoverage)
         .join(DeliveryLocality)
@@ -1117,9 +1123,16 @@ def product_estimate(sku: str, locality: str, db: Database) -> ProductDelivery |
     today = now.astimezone(local_time).date()
     # Checkout sends the item from the same store: the soonest one that has it.
     route = min(routes, key=lambda row: (promised_date(today, row), row.store_id))
+    ready = None
+    if kind == "bike":
+        preparation = earliest_pickup(now, now, True, [])
+        slot = first_pickup_slot(db, route.store_id, now, preparation, 0)
+        ready = (slot.starts_at if slot else preparation).astimezone(local_time).date()
     rate = charge_rate(db, today)
     return ProductDelivery(
-        estimate=estimate(db, route, promised_date(today, route), today, now),
+        estimate=estimate(
+            db, route, promised_date(today, route), today, now, ready=ready
+        ),
         fee_vnd=band.fee_vnd,
         fee_usd_minor=charge_minor(band.fee_vnd, rate) if rate else None,
     )

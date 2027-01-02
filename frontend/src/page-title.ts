@@ -23,11 +23,20 @@ const names: Record<string, Record<Locale, string>> = {
   routes: { vi: "Cung đường đạp thử", en: "Sample rides" },
   search: { vi: "Tìm sản phẩm", en: "Find products" },
   support: { vi: "Hỗ trợ", en: "Support" },
+  "": { vi: "Cửa hàng xe đạp", en: "Bike shop" },
   "test-ride": { vi: "Đặt lịch thử xe", en: "Book a test ride" },
 };
 
-/** The name of the page an address opens, from its first part; the home page and unknown ones have none. */
-export const pathTitle = (pathname: string, locale: Locale) => names[pathname.split("/")[1]]?.[locale];
+const tradeIn = { vi: "Thu cũ đổi mới", en: "Trade in your bike" };
+
+export const shopDescription = {
+  vi: "Tori là cửa hàng xe đạp, đồ đi xe, phụ tùng và dịch vụ xưởng. Đây là đồ án môn học.",
+  en: "Tori is a bike shop with riding gear, parts and workshop services. It is a student project.",
+};
+
+/** The name of the page an address opens. */
+export const pathTitle = (pathname: string, locale: Locale) =>
+  pathname === "/trade-in" || pathname === "/account/trade-in" ? tradeIn[locale] : names[pathname.split("/")[1]]?.[locale];
 export const tabTitle = (name?: string) => name ? `${name} | Tori` : "Tori";
 
 /** Names the tab after what a page has loaded, over the title of its address. */

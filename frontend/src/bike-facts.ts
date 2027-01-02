@@ -142,7 +142,12 @@ export function sizeTable(provenance: { geometry?: unknown; sources?: unknown },
   if (texts(geometry.sizes)) {
     sizes = geometry.sizes;
     // A row with fewer values does not say which sizes they belong to.
-    rows = inOrder(Object.entries(record(geometry.measurements))).flatMap(([name, values]) => texts(values) && values.length === sizes.length ? [[named(name), values]] : []);
+    rows = inOrder(Object.entries(record(geometry.measurements))).flatMap(([name, values]) => {
+      if (!texts(values) || values.length !== sizes.length) return [];
+      const dual = name.endsWith("(mm) (inch)");
+      return [[named(name), dual ? values.map((value) => value.split(" | ").map((pair) =>
+        pair.replace(/^(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)$/, "$1 mm / $2 in")).join(" | ")) : values]];
+    });
   } else if (Array.isArray(geometry.rows_as_published) && geometry.rows_as_published.every(texts)) {
     const [names, ...columns] = geometry.rows_as_published;
     if (names && columns.length && columns.every(({ length }) => length === names.length)) {

@@ -483,6 +483,7 @@ function AccountHome({ locale }: { locale: Locale }) {
   const { forget } = useChat();
   const copy = labels[locale];
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [profile, setProfile] = useState<AccountProfile>();
   const [orders, setOrders] = useState<AccountOrder[]>();
   const [failed, setFailed] = useState(false);
@@ -502,12 +503,12 @@ function AccountHome({ locale }: { locale: Locale }) {
       if (error === 401) {
         clearRecentlyViewed();
         forget(false);
-        navigate("/account/login", { replace: true });
+        navigate("/account/login", { replace: true, state: { fromTradeIn: pathname === "/account/trade-in" } });
       }
       else setFailed(true);
     });
     return () => { active = false; };
-  }, [navigate]);
+  }, [navigate, pathname]);
 
   async function logout() {
     try {

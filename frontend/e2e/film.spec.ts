@@ -28,7 +28,14 @@ test("the film plays after its poster and can be paused", async ({ page }) => {
   const problems: string[] = [];
   page.on("console", (message) => { if (message.type() === "error") problems.push(message.text()); });
   page.on("pageerror", (error) => problems.push(error.message));
+  const asked = films(page);
   await page.goto("/");
+  if (await page.evaluate(() => matchMedia("(max-aspect-ratio: 1/1)").matches)) {
+    await showsPosterOnly(page);
+    await expect(video(page)).toHaveCount(0);
+    expect(asked).toEqual([]);
+    await page.getByRole("button", { name: "Xem phim" }).press("Enter");
+  }
   await expect(video(page)).toHaveAttribute("data-moving", "true");
   expect(await video(page).evaluate((element: HTMLVideoElement) => [element.muted, element.hasAttribute("playsinline"), element.paused])).toEqual([true, true, false]);
   const pause = page.getByRole("button", { name: "Dừng phim" });
@@ -74,6 +81,9 @@ test("a browser that saves data gets the poster and no 3D", async ({ page }) => 
 test("a film that does not load leaves its poster", async ({ page }) => {
   await page.route("**/*.mp4", (route) => route.abort());
   await page.goto("/");
+  if (await page.evaluate(() => matchMedia("(max-aspect-ratio: 1/1)").matches)) {
+    await page.getByRole("button", { name: "Xem phim" }).click();
+  }
   await expect(video(page)).toHaveCount(0);
   await showsPosterOnly(page);
   await expect(page.getByRole("button", { name: /phim/ })).toHaveCount(0);
@@ -82,7 +92,7 @@ test("a film that does not load leaves its poster", async ({ page }) => {
 test("the keyboard moves the film out of its way to the first bike", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("html")).toHaveClass(/lenis/);
-  await page.getByRole("button", { name: "Dừng phim" }).focus();
+  await page.getByRole("button", { name: /^(Dừng|Xem) phim$/ }).focus();
   await page.keyboard.press("Tab");
   await expect.poll(() => page.evaluate(() => scrollY / innerHeight)).toBeGreaterThan(.85);
   const shop = page.getByRole("link", { name: "Xem xe", exact: true });

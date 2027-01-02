@@ -24,7 +24,7 @@ export function Film({ locale, reduced, still, onward }: { locale: Locale; reduc
   const [failed, setFailed] = useState(false);
   // The visitor's own choice counts for more than the settings of the device.
   const [chosen, setChosen] = useState<boolean>();
-  const wanted = chosen ?? !(reduced || savesData());
+  const wanted = chosen ?? !(phone || reduced || savesData());
   if (wanted && posterDone && !opened) setOpened(true);
 
   useEffect(() => {

@@ -110,13 +110,9 @@
 @media (max-width: 720px) {
   .chat-panel { inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; }
   .chat-panel > .chat { padding-bottom: max(.7rem, env(safe-area-inset-bottom)); }
-  /* Above the buy button of a product, and behind it when that scrolls up from its place on the wheel. */
-  body:has(main > .product) .chat-open { z-index: 3; bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
-  /* The message below the button makes that bar higher. */
-  body:has(main > .product .purchase > p) .chat-open { bottom: calc(10.75rem + env(safe-area-inset-bottom)); }
   /* Too narrow for that: each line of the cart ends in buttons, and the review of an order is all text to read. So the bird waits below them, in its room at the end of the footer, and passes behind the pay bar. */
-  #root:has(.cart-page .cart-lines, .checkout-review) { position: relative; }
-  body:has(.cart-page .cart-lines, .checkout-review) .chat-open { position: absolute; z-index: 10; }
+  #root:has(.cart-page .cart-lines, .checkout-review, main > .product) { position: relative; }
+  body:has(.cart-page .cart-lines, .checkout-review, main > .product) .chat-open { position: absolute; z-index: 10; }
   #root:has(.checkout-review) .site-footer { padding-bottom: 5.5rem; }
   /* The home page opens with links of its own down there and a visit with its fields, so the bird comes with the scrolling. */
   @supports (animation-timeline: scroll()) {

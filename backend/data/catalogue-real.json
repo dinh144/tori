@@ -9817,7 +9817,23 @@
         "seatpost"
       ]
     },
-    "price": null,
+    "price": {
+      "vnd": 208290,
+      "original_amount": 7.95,
+      "original_currency": "USD",
+      "converted": true,
+      "rate_vnd_per_unit": 26200.0,
+      "rate_date": "2027-01-02",
+      "rate_source": {
+        "url": "https://portal.vietcombank.com.vn/Usercontrols/TVPortal.TyGia/pXML.aspx",
+        "accessed_on": "2027-01-02"
+      },
+      "rate_type": "Vietcombank sell",
+      "source": {
+        "url": "https://www.topeak.com/us/en/product/332-CAGEMOUNT",
+        "accessed_on": "2027-01-02"
+      }
+    },
     "official_logo": {
       "url": "https://www.topeak.com/assets/front/images/common/site-logo-v2019-light.svg",
       "accessed_on": "2026-12-15"
@@ -9874,6 +9890,10 @@
         "url": "https://www.topeak.com/global/en/product/332-CAGEMOUNT",
         "accessed_on": "2026-12-15"
       },
+      "price": {
+        "url": "https://www.topeak.com/us/en/product/332-CAGEMOUNT",
+        "accessed_on": "2027-01-02"
+      },
       "specs": {
         "url": "https://www.topeak.com/global/en/product/332-CAGEMOUNT",
         "accessed_on": "2026-12-15"
@@ -9894,8 +9914,7 @@
     "missing": [
       "model_year",
       "colors",
-      "geometry",
-      "price"
+      "geometry"
     ]
   },
   {

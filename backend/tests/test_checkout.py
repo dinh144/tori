@@ -209,6 +209,28 @@ def checkout_data(
         yield client, sku, stores
 
 
+def test_cart_refuses_unpriced_stock(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    client, sku, _ = checkout_data
+    with Session(database_engine()) as db, db.begin():
+        variant = db.scalars(select(Variant).where(Variant.sku == sku)).one()
+        variant.price_vnd = None
+    cart = client.get("/api/cart").json()
+    response = client.put(
+        f"/api/cart/lines/{sku}",
+        headers=headers,
+        json={
+            "checkout_id": cart["checkout_id"],
+            "revision": cart["revision"],
+            "quantity": 1,
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "price_unverified"
+    assert client.get("/api/cart").json()["lines"] == []
+
+
 def test_guest_cart_revision_stock_csrf_and_isolation(
     checkout_data: tuple[TestClient, str, list[int]],
     monkeypatch: pytest.MonkeyPatch,

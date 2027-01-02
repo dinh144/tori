@@ -85,7 +85,7 @@ export function ProductTile({ card, path, tag, stock, transition, eager = false,
     <h2>{card.name}</h2>
     <strong>{priceText(card.from_price_vnd, card.from_price_usd_minor, card.price_converted, { locale, currency })}</strong>
     {!!card.sizes.length && <small>{sizeRange(card.sizes, locale)}</small>}
-    <small data-in={card.available > 0}>{stock}</small>
+    {card.from_price_vnd !== null && <small data-in={card.available > 0}>{stock}</small>}
   </Link>;
 }
 

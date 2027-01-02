@@ -83,6 +83,7 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
   .viewer[data-free] .product-video { position: relative; left: auto; top: auto; translate: none; width: calc(100% - 2 * var(--edge)); height: auto; min-height: 16rem; margin-inline: auto; aspect-ratio: 16 / 9; }
 }
 
+
 /* Colours */
 .finishes { display: flex; flex-wrap: wrap; gap: .4rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .finishes legend { margin-bottom: .4rem; padding: 0; }
@@ -175,6 +176,12 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
   .product-buy .purchase { width: 100%; max-width: 30rem; }
   .promises { display: grid; gap: .7rem; }
   .promises li { max-width: none; }
+}
+@media (max-width: 480px) {
+  .product-head > .product-links { grid-area: auto / 1 / auto / -1; }
+}
+@media (max-width: 720px) {
+  .product-buy.on-wheel { position: static; }
 }
 
 @media (max-width: 720px) {
