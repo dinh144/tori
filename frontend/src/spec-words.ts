@@ -96,5 +96,12 @@ const english: Record<string, string> = {
   "Có thể thay thế linh kiện tương đương": "Equivalent parts may be substituted",
 };
 
+const vietnamese: Record<string, string> = {
+  "Frame Specialized A1 Premium Aluminum, Fitness Geometry, butted tubing, internal cable routing, flat-mount disc, Plug + Play rack/fender mounts":
+    "Khung nhôm Specialized A1 Premium, dáng xe thể thao, ống có độ dày thay đổi, dây đi âm, ngàm phanh đĩa lắp phẳng, ngàm baga và chắn bùn Plug + Play.",
+  "Shift Levers MicroSHIFT, 8-speed Rear Derailleur MicroSHIFT Acolyte 8-speed, with Clutch Cassette MicroSHIFT, 8-Speed, 12-42t Chain KMC X8 w/ Missing Link™, 8-speed Crankset 3 pc, Alloy Forged Arms Chainrings 40T, chainguard Bottom Bracket 68mm, square taper, 124.5mm length":
+    "Tay đề MicroSHIFT 8 tốc độ, đề sau MicroSHIFT Acolyte 8 tốc độ có ly hợp, líp MicroSHIFT 12–42 răng, xích KMC X8 có khóa Missing Link™, giò đĩa ba mảnh tay nhôm rèn, đĩa 40 răng có chắn xích, trục giữa cốt vuông 68 mm, dài 124,5 mm.",
+};
+
 /** A maker's value in the language of the page. */
-export const specWords = (value: string, locale: Locale) => locale === "en" ? english[value] ?? value : value;
+export const specWords = (value: string, locale: Locale) => (locale === "en" ? english : vietnamese)[value] ?? value;

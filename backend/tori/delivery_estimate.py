@@ -69,7 +69,13 @@ def span(late: list[int]) -> tuple[int, int, Literal["history", "thin"]]:
 
 
 def estimate(
-    db: Session, route: DeliveryCoverage, planned: date, placed: date, now: datetime
+    db: Session,
+    route: DeliveryCoverage,
+    planned: date,
+    placed: date,
+    now: datetime,
+    *,
+    ready: date | None = None,
 ) -> DeliveryEstimate:
     """The range for an order placed on a day and planned to arrive on another."""
     past = db.execute(
@@ -95,7 +101,7 @@ def estimate(
             if delivered is not None
         ]
     )
-    earliest = working_day(max(placed, move(planned, low, days)), days)
+    earliest = working_day(max(placed, ready or placed, move(planned, low, days)), days)
     latest = max(move(planned, high, days), move(earliest, 1, days))
     today = now.astimezone(local_time).date()
     overdue = latest < today

@@ -22,6 +22,7 @@
   .turntable-bike { top: 42%; width: 98vw; }
   .turntable dl { right: var(--edge); bottom: 10.5rem; width: auto; min-height: 4.5rem; }
   .turntable dl > div { grid-area: 1 / 1; }
+  .turntable dd { display: block; overflow: visible; }
   .turntable:not([data-still]) dl > div { opacity: 0; transition: opacity .3s; }
   .turntable:not([data-still]) dl > [data-on] { opacity: 1; }
   .turntable-deal { right: auto; left: var(--edge); bottom: 1.5rem; justify-items: start; max-width: none; text-align: left; }

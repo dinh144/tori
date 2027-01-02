@@ -7,6 +7,87 @@ test.beforeEach(async ({ page, baseURL }) => {
     new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
 });
 
+for (const locale of ["vi", "en"] as const) {
+  test(`public titles, descriptions, and store area in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    const vi = locale === "vi";
+    const description = page.locator('head meta[name="description"]');
+    await page.goto("/");
+    await expect(page).toHaveTitle(vi ? "Cửa hàng xe đạp | Tori" : "Bike shop | Tori");
+    await expect(description).toHaveAttribute("content", vi ? /^Tori là cửa hàng/ : /^Tori is a bike shop/);
+    await page.goto("/journal/no-such-article");
+    await expect(page).toHaveTitle(vi ? "Không tìm thấy bài viết | Tori" : "Article not found | Tori");
+    await page.goto("/trade-in");
+    await expect(page).toHaveURL(/\/account\/login$/);
+    await expect(page).toHaveTitle(vi ? "Thu cũ đổi mới | Tori" : "Trade in your bike | Tori");
+    await expect(page.locator("main").getByRole("heading", { name: vi ? "Đăng nhập" : "Sign in" })).toBeVisible();
+    await page.goto("/stores");
+    await expect(page.getByText(vi ? /^Khu vực phường Bến Thành/ : /^Area around Phường Bến Thành/)).toBeVisible();
+  });
+
+  test(`empty checkout offers shopping before any steps in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    const vi = locale === "vi";
+    await page.goto("/checkout?step=3");
+    await expect(page.getByText(vi ? "Giỏ hàng đang trống." : "Your cart is empty.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: vi ? "Liên hệ" : "Contact" })).toHaveCount(0);
+    const browse = page.locator("main").getByRole("link", { name: vi ? "Xem xe đạp" : "Shop bikes" });
+    await browse.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/bikes$/);
+  });
+
+  test(`unpriced gear has a contact link and no purchase in ${locale}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+    const vi = locale === "vi";
+    await page.goto("/gear/shimano-pd-r550");
+    const product = page.locator(".product-top");
+    await expect(product.getByText(vi ? "Chưa có giá xác minh nên chưa thể đặt mua." : "Ordering is unavailable until the price is verified.")).toBeVisible();
+    const priceHelp = product.getByRole("link", { name: vi ? "Hỏi cửa hàng về giá" : "Ask the shop for a price" });
+    await expect(priceHelp).toHaveAttribute("href", "/support");
+    await expect(product.getByRole("button", { name: vi ? /Thêm vào giỏ/ : /Add to cart/ })).toHaveCount(0);
+    await expect(product.locator(".near")).toHaveCount(0);
+    await priceHelp.press("Enter");
+    await expect(page.getByRole("link", { name: vi ? "Đăng nhập để trò chuyện" : "Sign in to chat" })).toBeVisible();
+  });
+}
+
+test("the phone leaves the stock, exchange credit and back link clear", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.route("**/api/bikes/giant-defy-advanced-2?*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(),
+      usd_rate: { source: "ExchangeRate-API", effective_on: "2027-01-02", vnd_per_usd: "26200" } } });
+  });
+  await page.goto("/bikes/giant-defy-advanced-2");
+  await expect(page.locator(".product-buy")).toHaveCSS("position", "static");
+  await expect(page.locator(".chat-open")).toHaveCSS("position", "absolute");
+  const credit = page.getByRole("link", { name: "Rates By Exchange Rate API" });
+  await credit.focus();
+  await expect(credit).toBeInViewport({ ratio: 1 });
+  await credit.click({ trial: true });
+  await page.getByLabel("Language", { exact: true }).selectOption("vi");
+  const back = page.locator(".product-head .back-link");
+  await expect(back).toContainText("Đường trường");
+  const links = page.locator(".product-links");
+  expect((await back.boundingBox())!.y).toBeLessThan((await links.boundingBox())!.y);
+});
+
+test("the Sirrus frame and gears are readable in Vietnamese on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const frame = page.locator(".turntable dd").filter({ hasText: /^Khung nhôm Specialized A1 Premium/ });
+  await expect(frame).toBeVisible();
+  const gears = page.locator(".turntable dd").filter({ hasText: /^Tay đề MicroSHIFT 8 tốc độ/ });
+  await expect(gears).toBeVisible();
+  await expect(gears).toHaveCSS("overflow", "visible");
+  await page.goto("/bikes/specialized-sirrus-x-2-0");
+  await expect(page.locator(".product-facts").getByText(/^Khung nhôm Specialized A1 Premium/).first()).toBeVisible();
+});
+
 test("sorts catalogue prices and restores the choice from the address", async ({ page, isMobile }) => {
   await page.goto("/bikes");
   const open = async () => {

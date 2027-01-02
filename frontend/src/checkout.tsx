@@ -664,6 +664,12 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
     return old && now ? [text.moved((locale === "vi" ? line.name_vi : line.name_en) ?? line.sku, old, now)] : [];
   }) : [];
   const money = (amount: number) => formatPrice(amount, locale, quote?.currency ?? "VND");
+  if (cart && !cart.lines.length && !cart.services.length) return <section className="checkout-page" ref={page}>
+    <Link to="/cart">← {text.cart}</Link>
+    <h1>{text.checkout}</h1>
+    <p>{text.empty}</p>
+    <Link className="button inverse" to="/bikes">{locale === "vi" ? "Xem xe đạp" : "Shop bikes"}</Link>
+  </section>;
   return <section className="checkout-page" ref={page}>
     {!requestKey.current && <Link to="/cart">← {text.cart}</Link>}
     <h1>{text.checkout}</h1>
@@ -675,7 +681,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
           : `These codes cannot be used: ${error.discountCodes.join(", ")}. Remove them to continue.`) : text[error.code]}{error.limit && `: ${error.limit.currency ? formatPrice(error.limit.value, locale, error.limit.currency) : error.limit.value}.`}
         {error.code === "aboveMaximum" && error.limit?.currency === "VND" && ` ${depositInstead(locale)}`}</p>}
     {step < 2 && pickupOnly.length > 0 && <PickupOnly locale={locale} names={pickupOnly} />}
-    {!cart ? <p role="status">{notice ? text.cartError : text.loading}</p> : !cart.lines.length && !cart.services.length ? <p>{text.empty}</p> : <>
+    {!cart ? <p role="status">{notice ? text.cartError : text.loading}</p> : <>
       {step === 0 && !cart.services.length && <SignInToBuy locale={locale} />}
       {step === 0 && <form className="checkout-fields" noValidate onSubmit={reviewContact}>
         {addressPicker}

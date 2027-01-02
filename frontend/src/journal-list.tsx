@@ -16,12 +16,12 @@ export function JournalList({ locale }: { locale: Locale }) {
       ? <Nothing next={<Link to="/bikes">{vi ? "Xem xe đạp" : "Shop bikes"}</Link>}>{vi ? "Chưa có bài viết." : "No articles yet."}</Nothing>
       : <ul className="journal-list">
         {result.data.map((post, index) => <li key={post.slug}>
-          <Link className="journal-card" to={`/journal/${post.slug}`} aria-labelledby={`journal-${post.slug}`}>
+          <Link className="journal-card" to={`/journal/${post.slug}`}>
             {post.cover_url
               ? <img src={post.cover_url} srcSet={photoSet(post.cover_url)} sizes="(max-width: 860px) 95vw, 50vw" alt="" width={1420} height={1000} referrerPolicy="no-referrer"
                 className="journal-photo" loading={index < 2 ? "eager" : "lazy"} />
               : <span className="journal-photo" aria-hidden="true" />}
-            <h2 id={`journal-${post.slug}`}>{post.title}</h2>
+            <h2>{post.title}</h2>
             <p>{post.description}</p>
           </Link>
         </li>)}

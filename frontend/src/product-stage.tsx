@@ -144,7 +144,8 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   const { width } = useBox(stage);
   const { height: crest } = useBox(photo);
   const [moved, setMoved] = useState("");
-  const nearby = useNearby(variant?.sku, locale);
+  const unpriced = variant?.price_vnd === null;
+  const nearby = useNearby(unpriced ? undefined : variant?.sku, locale);
   const range = useSizeRanges(product.slug, gear);
   useEffect(() => countView(product.slug), [product.slug]);
 
@@ -245,10 +246,10 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
         {variant ? <>
           <div className="deal-row">
             <p className="price" data-none={(currency === "VND" ? variant.price_vnd : variant.price_usd_minor) === null || undefined}>{priceText(variant.price_vnd, variant.price_usd_minor, product.provenance.price?.converted, { locale, currency })}</p>
-            <div className="near">
+            {!unpriced && <div className="near">
               <p role="status">{variant.available < 1 ? (vi ? "Hết hàng" : "Out of stock") : vi ? `Còn ${variant.available} ${gear ? "sản phẩm" : "xe"}` : `${variant.available} in stock`}</p>
               {nearby?.pickup?.map(({ store_id, name, available }) => <span key={store_id} data-in={available > 0}>{name} {available ? (vi ? `còn ${available}` : available) : (vi ? "tạm hết" : "none")}</span>)}
-            </div>
+            </div>}
           </div>
           {currency === "USD" && <RateCredit locale={locale} rate={product.usd_rate} />}
         </> : <p role="status">{vi ? "Chưa có phiên bản để chọn." : "No options available."}</p>}
@@ -261,7 +262,10 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
       {variant?.purchasable && <div className="product-buy on-wheel"><AddToCart key={variant.sku} sku={variant.sku} locale={locale} loose={gear && !worn} /></div>}
       {variant && variant.price_vnd !== null && variant.available < 1 && <div className="product-deal on-wheel"><StockAlert key={variant.sku} sku={variant.sku} locale={locale} /></div>}
       {variant && <div className="product-deal on-wheel">
-        {variant.purchasable ? <ul className="promises">
+        {unpriced ? <>
+          <p>{vi ? "Chưa có giá xác minh nên chưa thể đặt mua." : "Ordering is unavailable until the price is verified."}</p>
+          <Link className="button inverse" to="/support">{vi ? "Hỏi cửa hàng về giá" : "Ask the shop for a price"}</Link>
+        </> : variant.purchasable ? <ul className="promises">
           <li><b>{vi ? "Nhận tại cửa hàng" : "Store pickup"}</b>{" "}
             {soon ? (vi ? `dự kiến sớm nhất ${day(soon.starts_at)}, ${soon.name}` : `estimated from ${day(soon.starts_at)}, ${soon.name}`)
               : nearby?.pickup && !transfer ? (vi ? "chưa có giờ trống cho món này" : "no open time for this item yet") : null}{" "}

@@ -13,17 +13,15 @@ async function check(page: Page, path: string) {
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await page.waitForLoadState("networkidle");
   await expect(page.locator("main [data-slot=skeleton]")).toHaveCount(0);
-  await scan(page, path);
+  await scan(page);
 }
 
 /** The page in the state it is in now, in both themes. */
-async function scan(page: Page, path = "") {
+async function scan(page: Page) {
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     const axe = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]);
-    // A journal card is named by its title alone on purpose, see journal.spec.ts; the rule wants the description too.
-    if (path === "/journal") axe.disableRules("label-content-name-mismatch");
     const { violations } = await axe.analyze();
     expect.soft(violations.flatMap(({ id, nodes }) => nodes.map(({ target, failureSummary }) => `${theme} ${id} ${target}: ${failureSummary}`))).toEqual([]);
   }

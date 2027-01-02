@@ -5,7 +5,7 @@ import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, use
 import { getBike, getBikeCategories, getBikes } from "./api";
 import type { ProductCard, Currency, Locale } from "./api";
 import { finishPhotos } from "./media";
-import { pathTitle, tabTitle, usePageTitle } from "./page-title";
+import { pathTitle, shopDescription, tabTitle, usePageTitle } from "./page-title";
 import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
@@ -195,7 +195,7 @@ function App() {
   const { dark, setDark } = useTheme(!!admin);
   const currency = locale === "vi" ? "VND" : "USD";
   const copy = messages[locale];
-  const { pathname, key: locationKey } = useLocation();
+  const { pathname, key: locationKey, state } = useLocation();
   const navigation = useNavigationType();
   const sound = useShopSound(!admin);
 
@@ -219,7 +219,13 @@ function App() {
   }, [pathname, navigation]);
 
   // Before the effects of the page itself, which may know a better name.
-  useLayoutEffect(() => { document.title = tabTitle(pathTitle(pathname, locale)); }, [pathname, locale]);
+  const titlePath = pathname === "/account/login" && state?.fromTradeIn === true ? "/trade-in" : pathname;
+  useLayoutEffect(() => { document.title = tabTitle(pathTitle(titlePath, locale)); }, [titlePath, locale]);
+  useLayoutEffect(() => {
+    if (!/^\/journal(?:\/[^/]+)?\/?$/.test(pathname)) {
+      document.querySelector('meta[name="description"]')?.setAttribute("content", shopDescription[locale]);
+    }
+  }, [pathname, locale]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
