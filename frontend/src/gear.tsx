@@ -96,7 +96,7 @@ export function GearPage({ locale, currency }: Display) {
         back={<Link className="back-link" to={`/${path}?kind=${product.kind}`}>← {names[product.kind][locale]}<span className="sr-only">, {name[locale]}</span></Link>}
         photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} video={product.video} name={product.name} locale={locale} gear stand={stand} />} />
       <SimilarProducts slug={product.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
-      <ProductFacts product={product} gear locale={locale} />
+      <ProductFacts product={product} estimatedWeight={variant?.estimated_weight} gear locale={locale} />
       <ProductWarranty slug={product.slug} locale={locale} />
       <ProductGuides slug={product.slug} locale={locale} />
       <RecentlyViewed locale={locale} excludeSlug={product.slug} />

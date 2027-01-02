@@ -115,6 +115,7 @@ export interface BikeDetail {
     price_usd_minor: number | null;
     available: number;
     pickup_only: boolean;
+    estimated_weight?: { grams: number; source_name: string; source_url: string; accessed_on: string } | null;
   }[];
 }
 
