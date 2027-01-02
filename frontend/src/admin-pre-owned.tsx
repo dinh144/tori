@@ -12,6 +12,7 @@ import { LoadStatus, PageButtons, StoreSelect, type Store } from "./staff-desk-c
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";
 import { Loading, Nothing, WaitButton } from "./states";
+import "./bike-item.css";
 
 export type ResaleDraft = {
   trade_in_id: string;

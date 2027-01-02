@@ -6,6 +6,7 @@ import { Empty, EmptyDescription } from "./components/ui/empty";
 import { Skeleton } from "./components/ui/skeleton";
 import { Spinner } from "./components/ui/spinner";
 import "./states.css";
+import "./shop-tiles.css";
 
 /** The waiting states of the whole shop. Another component kit replaces them here. */
 

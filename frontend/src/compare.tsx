@@ -90,7 +90,10 @@ export function Comparison({ locale, currency }: Display) {
     <NativeSelect className="w-full" value={selected ?? ""} onChange={(event) => update(index, event.target.value)}>
       <NativeSelectOption value="">{selected ? (vi ? "Bỏ xe này" : "Remove this bike") : (vi ? "Chọn xe" : "Choose a bike")}</NativeSelectOption>
       {selected && !cards.some(({ slug }) => slug === selected) && <NativeSelectOption value={selected}>{selected}</NativeSelectOption>}
-      {cards.map(({ slug, name }) => <NativeSelectOption key={slug} value={slug} disabled={slug !== selected && slugs.includes(slug)}>{name}</NativeSelectOption>)}
+      {cards.map(({ slug, name, brand }) => {
+        const short = slug === selected && brand && name.startsWith(`${brand} `) ? name.slice(brand.length + 1) : name;
+        return <NativeSelectOption key={slug} value={slug} disabled={slug !== selected && slugs.includes(slug)}>{short}</NativeSelectOption>;
+      })}
     </NativeSelect>
   </label>;
   const column = ({ slug, bike, failed }: typeof columns[number], index: number, single = false) => <>

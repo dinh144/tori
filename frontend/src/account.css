@@ -59,9 +59,6 @@
 .account-panel section { display: grid; gap: 1rem; width: 100%; padding-top: 1rem; border-top: 1px solid var(--line); }
 .account-addresses { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
 .address-card { display: grid; gap: .4rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); }
-.checkout-address-book { display: grid; gap: .65rem; padding: 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
-.checkout-address-preview { display: grid; gap: .2rem; font-size: var(--small); color: var(--muted); }
-.checkout-address-preview strong { color: var(--text); }
 .social-login { display: grid; gap: .75rem; width: 100%; padding-top: 1rem; border-top: 1px solid var(--line); }
 .social-login-heading { color: var(--muted); font-size: var(--small); }
 .account-panel .social-button { width: 100%; min-height: 2.75rem; justify-content: center; gap: .65rem; text-decoration: none; white-space: normal; text-align: center; }

@@ -73,3 +73,7 @@
 .checkout-empty-actions { display: grid; justify-items: center; gap: .75rem; }
 .checkout-empty-actions > a:last-child { padding-block: .75rem; }
 .checkout-disclosure { flex-basis: 100%; }
+
+.checkout-address-book { display: grid; gap: .65rem; padding: 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.checkout-address-preview { display: grid; gap: .2rem; font-size: var(--small); color: var(--muted); }
+.checkout-address-preview strong { color: var(--text); }

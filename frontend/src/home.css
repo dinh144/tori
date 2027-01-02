@@ -6,10 +6,6 @@ main:has(> .home) { padding: 0; }
 .home h2 { font-size: var(--h-1); line-height: 1.08; letter-spacing: -.05em; }
 .home .num { font-variant-numeric: tabular-nums lining-nums; }
 .home ul { list-style: none; margin: 0; padding: 0; }
-.cutout { display: block; max-width: 100%; height: auto; }
-.photo-disc { display: block; position: relative; }
-.photo-disc > :is(.poster, .no-photo) { position: absolute; left: 50%; translate: -50% 0; box-sizing: border-box; display: grid; place-content: center; text-align: center; width: auto; height: 100%; aspect-ratio: 1; padding: 11%; border-radius: 50%; background: #fff; color: #20282d; font-size: var(--small); }
-
 /* The customer's own block */
 .home-personal { max-width: var(--page); margin-inline: auto; padding: var(--s-6) var(--edge); }
 .home-personal > p { margin-block: var(--s-2) var(--s-3); color: var(--muted); }

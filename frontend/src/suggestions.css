@@ -1,0 +1,16 @@
+.suggestions li { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; gap: .2rem 1.2rem; align-items: center; padding: 1rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.suggestions { margin: 0; padding: 0; list-style: none; }
+.suggestions .cart-photo { width: 5rem; height: 5rem; }
+.suggestions h3 { margin: 0 0 .2rem; font-size: 1.05rem; }
+.suggestions h3 a { text-decoration: none; }
+.suggestions h3 a:hover { text-decoration: underline; }
+.suggestions p { margin: 0 0 .2rem; color: var(--muted); font-size: var(--small); }
+.suggestions strong { font-variant-numeric: tabular-nums; }
+.suggestions .purchase { max-width: 15rem; margin: 0; }
+@media (max-width: 760px) {
+  .suggestions li > :last-child { grid-column: 2 / -1; justify-self: start; }
+}
+
+@media (pointer: coarse) {
+  .suggestions h3 a { display: inline-grid; align-items: center; min-height: var(--control-height); }
+}

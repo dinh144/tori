@@ -13,7 +13,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect } from "./components/ui/native-select";
 import { ConfirmButton, useLeaveQuestion } from "./confirm-button";
-import { useReducedMotion } from "./home";
+import { useReducedMotion } from "./hooks/use-viewport";
 import { bikeFieldOfView, loadModelScene, modelPath, models } from "./live-model";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { saved } from "./staff-saved";

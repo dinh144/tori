@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import type { Locale } from "./api";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
-import { useBox } from "./home";
+import { useBox } from "./hooks/use-viewport";
 import { readHeight } from "./typed-numbers";
 import { Tyre } from "./tyre";
 import { ErrorState, PageHeader, WaitButton } from "./states";

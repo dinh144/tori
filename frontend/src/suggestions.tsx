@@ -4,6 +4,7 @@ import { priceText, shopRequest } from "./api";
 import type { Display, Locale, ProductCard } from "./api";
 import { AddToCart, PickupOnly, useCart } from "./cart";
 import { ProductPhoto } from "./media";
+import "./suggestions.css";
 
 type Suggestion = {
   card: ProductCard;
@@ -32,7 +33,7 @@ function Suggestions({ items, locale, currency }: Display & { items: Suggestion[
     const { card, sku } = item;
     const path = `/gear/${encodeURIComponent(card.slug)}`;
     return <li key={card.slug}>
-      <div className="cart-photo"><ProductPhoto slug={card.slug} path={card.poster_path} name="" locale={locale} loading="lazy" upload sizes="112px" /></div>
+      <div className="cart-photo"><ProductPhoto slug={card.slug} path={card.poster_path} name="" locale={locale} loading="lazy" upload sizes="80px" /></div>
       <div>
         <h3><Link to={path}>{card.name}</Link></h3>
         <p>{why(item, vi)}</p>

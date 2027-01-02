@@ -26,7 +26,6 @@ import { Look } from "./look";
 import { useResource } from "./use-resource";
 import { useTheme } from "./use-theme";
 import { useKeptFocus } from "./kept-focus";
-import { Home } from "./home";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
@@ -39,6 +38,7 @@ import "./tokens.css";
 import "virtual:theme.css";
 import "./motion.css";
 
+const Home = lazyPage(async () => (await import("./home")).Home);
 const ProductReviews = lazyPage(async () => (await import("./reviews")).ProductReviews);
 const Discussion = extraPart(async () => (await import("./discussion")).Discussion);
 const ProductList = lazyPage(async () => (await import("./product-list")).ProductList<ProductCard>);

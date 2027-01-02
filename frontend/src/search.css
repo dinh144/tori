@@ -12,11 +12,6 @@
 .search-results { grid-area: results; min-width: 0; }
 .search-chips { margin-block-end: var(--space-8); }
 .search-price-note { color: var(--muted); font-size: var(--small); margin: 0 0 var(--space-8); }
-.search-page .product-card { grid-template-rows: repeat(8, auto); }
-.search-page .product-card .shop-tile { grid-row-end: 9; }
-.search-page .product-card .shop-tile > h2,
-.search-page .card-favourite { grid-row: 4; }
-.search-page .product-card .shop-tile > strong { white-space: normal; }
 .search-page[data-empty] { max-width: 40rem; }
 .search-page[data-empty] .page-header { align-items: start; flex-direction: column; }
 .search-catalogue[data-empty] { display: block; }
