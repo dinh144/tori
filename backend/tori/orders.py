@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tori.account import Mailbox
-from tori.account_mail import recipient_allowed
+from tori.account_mail import queue_visit_reminder, recipient_allowed
 from tori.address import with_dots
 from tori.auth import rate_limit, require_origin
 from tori.catalogue import photo_url, variant_media_id
@@ -813,6 +813,10 @@ def start_order(
         if appointment is not None:
             appointment.state = "booked"
         order.state = "kept"
+        if no_charge and bookings:
+            db.flush()
+            for booking in bookings:
+                queue_visit_reminder(db, booking, now)
         shipments = list(
             db.scalars(select(Shipment).where(Shipment.order_id == order.id))
         )
@@ -1376,6 +1380,8 @@ def decide_capture(
                 booking.state = "booked"
                 booking.revision += 1
             order.state = "kept"
+            for booking in locked.bookings:
+                queue_visit_reminder(db, booking, now)
             if payment is not None:
                 payment.state = "deposit_paid" if offer.deposit_minor else "captured"
             if offer.deposit_minor:
