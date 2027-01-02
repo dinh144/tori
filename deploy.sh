@@ -30,6 +30,14 @@ compose() {
         -f "$state/releases/$release/compose.prod.yaml" "$@"
 }
 
+# Compose quotes the line it cannot read, and that line can hold a password.
+check_environment() {
+    if ! compose "$1" config --quiet >/dev/null 2>&1; then
+        echo "Nothing changed: Docker Compose cannot read $TORI_ENV_FILE. Look for an unmatched quote or an empty required value." >&2
+        exit 1
+    fi
+}
+
 start() {
     compose "$1" up -d --no-deps --no-build --pull never --wait --wait-timeout 90 api web
 }
@@ -63,15 +71,29 @@ staging=
 staged_state=
 switching=0
 cleanup() {
-    local status=$?
+    local status=$? reminders=
+    local containers=("$COMPOSE_PROJECT_NAME"-{api,payment-worker}-1)
     if (( status != 0 )) && [[ -n $current ]]; then
         echo "Not switched; restarting $current." >&2
         if (( switching )); then
             start "$current" || echo 'Recovery failed; check service logs and database compatibility.' >&2
         fi
+        # The failed release may have renamed reminders that this worker does not know.
+        if [[ ! -e $state/releases/$current/backend/migrations/versions/f_workshop_reminders.py ]]; then
+            reminders=$(docker exec -i "$COMPOSE_PROJECT_NAME-postgres-1" sh -c \
+                'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qAtX' \
+                <<<"SELECT EXISTS (SELECT FROM outbox_jobs WHERE kind = 'remind_workshop' AND status IN ('pending', 'leased'))") ||
+                echo 'Could not check the workshop reminders.' >&2
+        fi
+        if [[ $reminders == t ]]; then
+            echo "mail-worker is not started: $current cannot handle the pending workshop reminders in the database. See DEPLOY.md, section 7." >&2
+        else
+            containers+=("$COMPOSE_PROJECT_NAME-mail-worker-1")
+        fi
         # Started, not created again: the old containers keep their own settings, so an
         # environment file prepared for the switch cannot send customer mail elsewhere.
-        compose "$current" start api mail-worker payment-worker ||
+        # Without Compose, which refuses every command while that file is malformed.
+        docker start "${containers[@]}" >/dev/null ||
             echo 'Recovery failed; check service logs and database compatibility.' >&2
     elif (( status != 0 && switching )); then
         compose "$target" rm -sf api web || echo 'Could not remove failed application containers.' >&2
@@ -98,6 +120,7 @@ if [[ $1 == --rollback ]]; then
             exit 1
         fi
     done
+    check_environment "$target"
     docker image inspect "$COMPOSE_PROJECT_NAME-api:$target" "$COMPOSE_PROJECT_NAME-web:$target" >/dev/null
     # Data an older release would misread: the migration that brought it, its name and
     # the question. A release from before size exchanges would keep their stock held for
@@ -167,6 +190,7 @@ else
         mv -T -- "$staging" "$state/releases/$target"
         staging=
     fi
+    check_environment "$target"
     # Compose takes a quoted blank for a value, the mail worker does not.
     if compose "$target" config mail-worker | grep -E "^ +TORI_SMTP_[A-Z]+: (' +'|\" +\")$" >/dev/null; then
         echo 'Not deployed: a TORI_SMTP_ value is only spaces. Fill it in or leave it empty.' >&2

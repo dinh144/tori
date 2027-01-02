@@ -13,6 +13,7 @@ pytestmark = pytest.mark.skipif(
 )
 root = Path(__file__).resolve().parents[2]
 Script = Callable[..., subprocess.CompletedProcess[str]]
+restarted = "start shop-api-1 shop-payment-worker-1 shop-mail-worker-1\n"
 
 
 @pytest.fixture
@@ -33,6 +34,7 @@ def script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Script:
         "CALLS": tmp_path / "calls",
         "TORI_DEPLOY_DIR": tmp_path / "state",
         "TORI_ENV_FILE": "/dev/null",
+        "COMPOSE_PROJECT_NAME": "shop",
     }.items():
         monkeypatch.setenv(name, str(value))
 
@@ -65,8 +67,9 @@ def test_a_second_rollback_does_not_bring_the_newer_release_back(
     assert second.returncode == 1
     assert "./deploy.sh new" in second.stderr
     assert active.read_text() == "old\nnew\n"
-    [restarted] = (tmp_path / "calls").read_text().splitlines()
-    assert restarted.endswith(" start api mail-worker payment-worker")
+    calls = (tmp_path / "calls").read_text()
+    assert calls.endswith(restarted)
+    assert " up " not in calls and " stop " not in calls
 
 
 @pytest.mark.parametrize("blocked", ["none", "enrolled", "legacy_reminder"])
@@ -102,7 +105,7 @@ esac
         assert "two-step sign-in factors" in done.stderr
         # The stopped containers go on with their own settings, whatever the file says.
         after = calls.split("FROM two_step_factors")[1]
-        assert "start api mail-worker payment-worker" in after
+        assert restarted in after
         assert " up " not in after
         assert active.read_text() == "new\nold\n"
     elif blocked == "legacy_reminder":
@@ -195,18 +198,28 @@ def test_a_rollback_ends_the_unconfirmed_stock_requests(
         assert active.read_text() == "old\nnew\n"
 
 
-@pytest.mark.parametrize("problem", ["build", "blank"])
-def test_a_deployment_that_fails_before_the_switch_brings_the_services_back(
-    script: Script, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
-) -> None:
-    commit = subprocess.run(
+@pytest.fixture
+def commit(tmp_path: Path) -> str:
+    """The commit to deploy, already unpacked as the newer release."""
+    found = subprocess.run(
         ["git", "-C", root, "rev-parse", "HEAD"],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.strip()
     releases = tmp_path / "state" / "releases"
-    (releases / "new").rename(releases / commit)
+    (releases / "new").rename(releases / found)
+    return found
+
+
+@pytest.mark.parametrize("problem", ["build", "blank", "malformed"])
+def test_a_deployment_that_fails_before_the_switch_brings_the_services_back(
+    script: Script,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    commit: str,
+    problem: str,
+) -> None:
     (tmp_path / "state" / "active").write_text(f"{commit}\nold\n")
     docker = tmp_path / "bin" / "docker"
     docker.write_text(
@@ -214,6 +227,8 @@ def test_a_deployment_that_fails_before_the_switch_brings_the_services_back(
         + """case "$PROBLEM:$*" in
     build:*" build api web") exit 1;;
     blank:*" config mail-worker") echo "      TORI_SMTP_HOST: ' '";;
+    # Compose quotes the line it cannot read, and then refuses every command.
+    malformed:compose*) echo 'unterminated quoted value "hunter2'; echo hunter2 >&2; exit 1;;
 esac
 """
     )
@@ -221,7 +236,61 @@ esac
     done = script(root / "deploy.sh", commit)
     calls = (tmp_path / "calls").read_text()
     assert done.returncode == 1
-    assert calls.endswith("start api mail-worker payment-worker\n")
+    assert calls.endswith(restarted)
     assert " up " not in calls
     if problem == "blank":
         assert "TORI_SMTP_" in done.stderr and " build " not in calls
+    if problem == "malformed":
+        assert "Docker Compose cannot read" in done.stderr and " build " not in calls
+        assert "hunter2" not in done.stdout + done.stderr
+
+
+def test_a_rollback_with_a_malformed_environment_file_stops_nothing(
+    script: Script, tmp_path: Path
+) -> None:
+    active = tmp_path / "state" / "active"
+    active.write_text("new\nold\n")
+    migrations = tmp_path / "state/releases/new/backend/migrations/versions"
+    (migrations / "f_two_step.py").touch()
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(
+        docker.read_text() + 'case "$*" in compose*) echo hunter2 >&2; exit 1;; esac\n'
+    )
+    done = script(root / "rollback.sh")
+    assert done.returncode == 1
+    assert "Docker Compose cannot read" in done.stderr
+    assert "hunter2" not in done.stdout + done.stderr
+    assert " stop " not in (tmp_path / "calls").read_text()
+    assert active.read_text() == "new\nold\n"
+
+
+@pytest.mark.parametrize("waiting", [False, True])
+def test_recovery_keeps_an_older_mail_worker_off_renamed_reminders(
+    script: Script,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    commit: str,
+    waiting: bool,
+) -> None:
+    """The new release migrated and then did not start."""
+    (tmp_path / "state" / "active").write_text("old\n\n")
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(
+        docker.read_text()
+        + """case "$*" in
+    *psql*) cat >> "$CALLS"; echo "$WAITING";;
+    *"$FAILING"*" up "*) exit 1;;
+esac
+"""
+    )
+    monkeypatch.setenv("WAITING", "t" if waiting else "f")
+    monkeypatch.setenv("FAILING", f"releases/{commit}/")
+    done = script(root / "deploy.sh", commit)
+    calls = (tmp_path / "calls").read_text()
+    assert done.returncode == 1
+    assert "remind_workshop" in calls
+    if waiting:
+        assert calls.endswith("start shop-api-1 shop-payment-worker-1\n")
+        assert "cannot handle the pending workshop reminders" in done.stderr
+    else:
+        assert calls.endswith(restarted)
