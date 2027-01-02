@@ -152,6 +152,7 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
   const [submitted, setSubmitted] = useState(() => savedDraft<Draft>()?.draft.submitted);
   const [failed, setFailed] = useState(false);
   const [pendingOrder, setPendingOrder] = useState<string>();
+  const [retryCheckoutId, setRetryCheckoutId] = useState<string>();
   const navigate = useNavigate();
   const text = messages[locale];
   const [loaded, setLoaded] = useState(false);
@@ -160,11 +161,20 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
     if (!submitted) return;
     setFailed(false);
     try {
-      // Another checkout means that the old one was closed. The server places nothing on a closed checkout: it names the order.
-      if ((await getCart()).checkout_id !== submitted.checkout_id) await shopRequest("/orders", "POST", submitted, { "Idempotency-Key": crypto.randomUUID() });
+      const current = await getCart();
+      if (current.checkout_id === submitted.checkout_id) {
+        if (current.pending_order_id) {
+          clearDraft();
+          setPendingOrder(current.pending_order_id);
+        }
+      } else {
+        // The server places nothing on a closed checkout: it names the order.
+        await shopRequest("/orders", "POST", submitted, { "Idempotency-Key": crypto.randomUUID() });
+      }
     } catch (caught) {
       if (!(caught instanceof ShopApiError) || caught.status === 429 || caught.status >= 500) return setFailed(true);
       if (caught.code === "payment_unresolved" && caught.order) {
+        clearDraft();
         setPendingOrder(caught.order.id);
         setSubmitted(undefined);
         return;
@@ -177,9 +187,11 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
     setSubmitted(undefined);
   }, [navigate, submitted]);
   useEffect(() => { void recover(); }, [recover]);
-  const blocked = pendingOrder ?? cart?.pending_order_id;
+  const blocked = pendingOrder ?? (submitted || retryCheckoutId ? undefined : cart?.pending_order_id);
   if (blocked) return <PendingCheckout key={blocked} orderId={blocked} locale={locale} />;
-  if (loaded && cart && !submitted) return <CheckoutForm key={cart.checkout_id} locale={locale} cardReady={cardReady} checkoutId={cart.checkout_id} onBlocked={setPendingOrder} />;
+  // A cart refresh can see a completed order before the placement response reaches this form.
+  const checkoutId = retryCheckoutId ?? cart?.checkout_id;
+  if (loaded && checkoutId && !submitted) return <CheckoutForm key={checkoutId} locale={locale} cardReady={cardReady} checkoutId={checkoutId} onBlocked={setPendingOrder} onRetryCheckout={setRetryCheckoutId} />;
   return <section className="checkout-page">
     <Link to="/cart">← {text.cart}</Link>
     <h1>{text.checkout}</h1>
@@ -188,7 +200,7 @@ function Checkout({ locale, cardReady }: { locale: Locale; cardReady: boolean })
   </section>;
 }
 
-function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Locale; cardReady: boolean; checkoutId: string; onBlocked: (orderId: string) => void }) {
+function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckout }: { locale: Locale; cardReady: boolean; checkoutId: string; onBlocked: (orderId: string) => void; onRetryCheckout: (checkoutId: string | undefined) => void }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
@@ -410,12 +422,18 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
     setTypedCode("");
   }
 
+  function resetAttempt() {
+    requestKey.current = undefined;
+    setSubmitted(undefined);
+    onRetryCheckout(undefined);
+  }
+
   function showError(caught: unknown) {
     if (!(caught instanceof ShopApiError)) return setError("error");
     const code = caught.code ?? "";
     if (code === "payment_unresolved" && caught.order) {
-      requestKey.current = undefined;
-      setSubmitted(undefined);
+      resetAttempt();
+      clearDraft();
       onBlocked(caught.order.id);
     } else if (caught.order) {
       clearDraft();
@@ -423,47 +441,47 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
     } else if (changedErrors.includes(code)) {
       setReviewed(cart);
       clearOffer();
-      requestKey.current = undefined;
+      resetAttempt();
       goTo(1);
       void refresh();
       setError("changed", 1);
     } else if (code in chargeErrors) {
       clearOffer();
-      requestKey.current = undefined;
+      resetAttempt();
       goTo(1);
       setError(chargeErrors[code as keyof typeof chargeErrors], 1, undefined, caught.limit);
     } else if (code.startsWith("bank_transfer_")) {
-      requestKey.current = undefined;
+      resetAttempt();
       setError("bankUnavailable");
       setCashAsked(cashAsked + 1);
     } else if (code.startsWith("cash_") || /^deposit_.+_limit$/.test(code)) {
-      requestKey.current = undefined;
+      resetAttempt();
       setFailure({ code: "cash", step, cash: cashErrorKey(caught) });
       setCashAsked(cashAsked + 1);
       setCardOff(false);
     } else if (caught.sku) {
       // The server refused this one item, so nothing was placed: name it and read the cart again.
       clearOffer();
-      requestKey.current = undefined;
+      resetAttempt();
       goTo(1);
       void refresh();
       setError(code.includes("weight") ? "deliveryError" : code === "workshop_goods_unavailable" ? "workshopGoods" : "unavailable", 1, caught.sku);
     } else if (code === "payment_unavailable") {
-      requestKey.current = undefined;
+      resetAttempt();
       setError("cardUnavailable");
     } else if (code.startsWith("trade_in")) {
       clearOffer();
-      requestKey.current = undefined;
+      resetAttempt();
       goTo(1);
       setTradeIn("");
       setError("tradeInError", 1);
     } else if (code === "idempotency_conflict") {
       // The key belongs to another request; with a new key the server still names an order that this checkout already has.
-      requestKey.current = undefined;
+      resetAttempt();
       setError("error");
     } else if (code.includes("reward")) {
       clearOffer();
-      requestKey.current = undefined;
+      resetAttempt();
       goTo(1);
       setRewardPoints("");
       setError("rewardError", 1);
@@ -475,8 +493,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
     else if (code.includes("shipping") || code.includes("delivery") || code.includes("weight")) setError("deliveryError");
     else if (code.includes("discount")) {
       clearDiscountOffer();
-      setSubmitted(undefined);
-      requestKey.current = undefined;
+      resetAttempt();
       goTo(1);
       setFailure({ code: "discountError", step: 1, discountCodes: caught.discountCodes });
     }
@@ -569,7 +586,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
       if (left()) return;
       setQuote({ ...frozen, cart });
       setConsent(false);
-      requestKey.current = undefined;
+      resetAttempt();
       goTo(2);
     } catch (caught) {
       if (!left()) showError(caught);
@@ -592,6 +609,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
       ...(quote.payment_method ? { payment_method: quote.payment_method } : {}),
       ...(terms ? { fitted_return_terms_revision: terms.revision } : {}),
     };
+    onRetryCheckout(checkoutId);
     setSubmitted(body);
     try {
       const placed = await shopRequest<PayResult>("/orders", "POST", body, { "Idempotency-Key": requestKey.current });
@@ -601,7 +619,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked }: { locale: Lo
       void navigate(next, { replace: true });
     } catch (caught) {
       if (caught instanceof ShopApiError && caught.status === 422) {
-        requestKey.current = undefined;
+        resetAttempt();
         setReady(false);
         goTo(0);
         markWrong(serverWrong(caught), 0);
