@@ -13,19 +13,25 @@ for (const [locale, title, link, words] of [
   await expect(page).toHaveTitle(`${title} | Tori`);
   const article = page.locator("main article");
   await expect(article.getByRole("heading", { level: 1, name: title })).toBeVisible();
-  const questions = article.locator("details");
-  const summaries = questions.locator("summary");
-  await expect(summaries).toHaveCount(9);
-  await expect(article.locator("details[open]")).toHaveCount(0);
-  const cash = summaries.filter({ hasText: locale === "vi" ? "Tôi có thể trả tiền mặt không?" : "Can I pay in cash?" });
-  await expect(cash).toHaveAccessibleName(locale === "vi" ? "Tôi có thể trả tiền mặt không?" : "Can I pay in cash?");
+  const questions = article.getByRole("heading", { level: 3 }).getByRole("button");
+  await expect(questions).toHaveCount(9);
+  await expect(questions.and(article.getByRole("button", { expanded: true }))).toHaveCount(0);
+  const cash = questions.and(article.getByRole("button", { name: locale === "vi" ? "Tôi có thể trả tiền mặt không?" : "Can I pay in cash?", exact: true }));
+  const cashBox = await cash.boundingBox();
+  expect(cashBox?.height).toBeGreaterThanOrEqual(48);
+  expect(cashBox?.width).toBeGreaterThanOrEqual(48);
   const cashRule = article.getByText(locale === "vi" ? /Bạn cần tài khoản đã xác minh email/ : /You need an account with a verified email/);
   await expect(cashRule).toBeHidden();
   await cash.press("Enter");
+  await expect(cash).toBeFocused();
+  await expect(cash).toHaveAttribute("aria-expanded", "true");
+  const cashAnswer = article.getByRole("group", { name: await cash.innerText(), exact: true });
+  await expect(cashAnswer).toHaveAttribute("id", (await cash.getAttribute("aria-controls"))!);
   await expect(cashRule).toBeVisible();
   await cash.press("Space");
   await expect(cashRule).toBeHidden();
-  for (const summary of await summaries.all()) await summary.click();
+  for (const question of await questions.all()) await question.click();
+  await expect(questions.and(article.getByRole("button", { expanded: true }))).toHaveCount(9);
   for (const word of words) await expect(article).toContainText(word);
   for (const path of ["/shipping", "/returns", "/terms", "/privacy", "/stores", "/test-ride", "/account/trade-in"]) await expect(article.locator(`a[href="${path}"]`).first()).toBeVisible();
   for (const theme of ["light", "dark"] as const) {
@@ -40,6 +46,9 @@ for (const [locale, title, link, words] of [
   const payment = topics.getByRole("button", { name: locale === "vi" ? "Thanh toán" : "Payment" });
   const all = topics.getByRole("button", { name: locale === "vi" ? "Tất cả" : "All" });
   const compact = page.viewportSize()!.width < 1024;
+  const topicBox = await (compact ? topicSelect : payment).boundingBox();
+  expect(topicBox?.height).toBeGreaterThanOrEqual(48);
+  expect(topicBox?.width).toBeGreaterThanOrEqual(48);
   if (compact) {
     await expect(topics).toBeHidden();
     await topicSelect.focus();
@@ -53,7 +62,7 @@ for (const [locale, title, link, words] of [
     await expect(payment).toHaveAttribute("aria-pressed", "true");
   }
   await expect(page).toHaveURL(/\/faq\?topic=payment$/);
-  await expect(summaries).toHaveCount(2);
+  await expect(questions).toHaveCount(2);
   await expect(article).toContainText(words[2]);
   await expect(article).not.toContainText(words[1]);
   await page.goBack();
@@ -62,9 +71,9 @@ for (const [locale, title, link, words] of [
   } else {
     await expect(all).toHaveAttribute("aria-pressed", "true");
   }
-  await expect(summaries).toHaveCount(9);
+  await expect(questions).toHaveCount(9);
   await page.goto("/faq?topic=unknown");
-  await expect(summaries).toHaveCount(9);
+  await expect(questions).toHaveCount(9);
 });
 
 test("an empty list offers all products, the common questions and the assistant with the wish filled in", async ({ page }) => {

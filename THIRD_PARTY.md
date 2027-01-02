@@ -12,6 +12,7 @@ using `shadcn@4.24.1`. These sources use the MIT license.
 | Toggle | https://ui.shadcn.com/r/styles/base-nova/toggle.json | MIT | 2026-12-16 |
 | Toggle Group | https://ui.shadcn.com/r/styles/base-nova/toggle-group.json | MIT | 2026-12-16 |
 | Sheet | https://ui.shadcn.com/r/styles/base-nova/sheet.json | MIT | 2026-12-16 |
+| Accordion (FAQ, previously installed) | https://ui.shadcn.com/r/styles/base-nova/accordion.json | MIT | 2027-01-02 |
 
 The locally adapted styling uses Tori's Mineral / Citrus tokens.
 [Upstream license](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md)

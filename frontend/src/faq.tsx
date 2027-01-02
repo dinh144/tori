@@ -1,6 +1,6 @@
-import { ChevronDown } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { formatPrice, type Locale } from "./api";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "./components/ui/accordion";
 import { Button } from "./components/ui/button";
 import { PageHeader } from "./states";
 import "./faq.css";
@@ -123,15 +123,15 @@ export function Faq({ locale }: { locale: Locale }) {
         {options.map(([key, label]) => <Button key={key} variant="outline" aria-pressed={topic === key} onClick={() => choose(key)}>{label}</Button>)}
       </div>
       <div className="faq-reading">
-        <div className="faq-questions">
-          {faq(locale, topic).map(({ question, answer, links }) => <details key={question}>
-            <summary>{question}<ChevronDown aria-hidden="true" /></summary>
-            <div className="faq-answer">
+        <Accordion className="faq-questions" multiple hiddenUntilFound>
+          {faq(locale, topic).map(({ question, answer, links }) => <AccordionItem key={question} value={question}>
+            <AccordionTrigger>{question}</AccordionTrigger>
+            <AccordionContent className="faq-answer" role="group">
               <p>{answer}</p>
               <div className="faq-links">{links.map(([path, name]) => <Link key={path} to={path}>{name}</Link>)}</div>
-            </div>
-          </details>)}
-        </div>
+            </AccordionContent>
+          </AccordionItem>)}
+        </Accordion>
         <nav className="faq-links" aria-label={vi ? "Hỏi thêm" : "Ask more"}>
           <Link to="/support">{vi ? "Hỏi nhân viên ở trang Hỗ trợ" : "Ask staff on the Support page"}</Link>
           <Link to="/assistant">{vi ? "Hỏi trợ lý AI" : "Ask the AI assistant"}</Link>
