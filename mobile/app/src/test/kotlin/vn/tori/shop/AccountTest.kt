@@ -1,5 +1,6 @@
 package vn.tori.shop
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -103,6 +104,40 @@ class AccountTest {
         assertEquals(2, changes)
         assertEquals(1, forgotten)
         assertEquals(emptyList<Cookie>(), Cookies.kept)
+    }
+
+    @Test
+    fun `the typed sign-in stays after a refusal and goes on two-step, on sign-in and on leaving`() {
+        serve()
+        val login = shop.answers.getValue("POST /api/auth/login")
+        fun type() {
+            model.draft.email = "an@example.test"
+            model.draft.password.setTextAndPlaceCursorAtEnd("a long password")
+        }
+        fun typed() = model.draft.email to model.draft.password.text.toString()
+        fun send() = model.signIn(model.draft.email, model.draft.password.text.toString())
+
+        type()
+        shop.answers["POST /api/auth/login"] = { shop.reply("""{"detail":"Wrong"}""", 401) }
+        send()
+        settled { it.error != null }
+        assertEquals("an@example.test" to "a long password", typed())
+        model.clearDraft()
+        assertEquals("" to "", typed())
+
+        type()
+        shop.answers["POST /api/auth/login"] = { shop.reply("""{"two_step_required":true}""", 202) }
+        send()
+        settled { it.twoStep }
+        assertEquals("" to "", typed())
+        model.leaveTwoStep()
+        settled { !it.hidesPrivateContent }
+
+        type()
+        shop.answers["POST /api/auth/login"] = login
+        send()
+        settled { it.profile.data != null }
+        assertEquals("" to "", typed())
     }
 
     @Test

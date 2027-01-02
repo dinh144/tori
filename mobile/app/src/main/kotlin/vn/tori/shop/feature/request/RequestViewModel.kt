@@ -1,5 +1,6 @@
 package vn.tori.shop.feature.request
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -28,12 +29,14 @@ enum class Ask(val issue: String?) { WARRANTY(null), FAULTY("faulty"), WRONG("wr
 enum class Outcome { SENT, REFUSED, UNSURE, PHOTO_BAD, PHOTO_LIMIT, PHOTO_FAILED }
 
 const val MAX_PHOTOS = 3
+private const val TEXT = "text"
 
 data class RequestState(
     val order: Load<OrderDetail> = Load.Loading,
     val warranty: List<UnitWarranty> = emptyList(),
     val ask: Ask? = null,
     val unitId: String? = null,
+    val text: String = "",
     val photos: List<String> = emptyList(),
     val busy: Boolean = false,
     val outcome: Outcome? = null,
@@ -47,14 +50,15 @@ data class RequestState(
     val asks get() = Ask.entries.filter { units(it).isNotEmpty() }
 }
 
-/** [read] turns the address of a chosen photo into a small JPEG, or null when it is no picture. */
+/** [saved] keeps the typed words when Android closes the app. [read] turns the address of a chosen photo into a small JPEG, or null when it is no picture. */
 class RequestViewModel(
     private val api: ToriApi,
     private val orderId: String,
+    private val saved: SavedStateHandle,
     private val session: Session = Session(),
     private val read: suspend (photo: String) -> ByteArray?,
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(RequestState())
+    private val mutableState = MutableStateFlow(RequestState(text = saved[TEXT] ?: ""))
     val state: StateFlow<RequestState> = mutableState.asStateFlow()
 
     private var job: Job? = null
@@ -70,6 +74,7 @@ class RequestViewModel(
             job?.cancel()
             sent = null
             uploaded.clear()
+            saved.remove<String>(TEXT)
             mutableState.value = RequestState(order = Load.Failed(LoadError.SIGN_IN))
         }
         refresh()
@@ -93,6 +98,12 @@ class RequestViewModel(
     }
 
     fun chooseUnit(id: String) = mutableState.update { it.copy(unitId = id, outcome = null) }
+
+    fun updateText(text: String) {
+        val kept = text.take(1000)
+        saved[TEXT] = kept
+        mutableState.update { it.copy(text = kept) }
+    }
 
     fun setPhotos(photos: List<String>) = mutableState.update { it.copy(photos = photos.take(MAX_PHOTOS), outcome = null) }
 
@@ -119,6 +130,7 @@ class RequestViewModel(
                 mutableState.update { it.copy(busy = false, outcome = Outcome.UNSURE) }
                 return@launch
             }
+            if (answer is Load.Ready) updateText("")
             // Either way the order is another one now.
             reload()
             mutableState.update {

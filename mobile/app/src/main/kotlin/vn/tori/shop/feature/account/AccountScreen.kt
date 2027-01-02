@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -74,6 +73,7 @@ fun AccountScreen(
     onLeaveTwoStep: () -> Unit = {},
     identity: Load<*> = Load.Ready(Unit),
     onVerify: () -> Unit = {},
+    draft: SignInDraft = remember { SignInDraft() },
 ) {
     Scaffold(topBar = { TopAppBar(title = { PageTitle(stringResource(R.string.account)) }, colors = pageBar()) }) { padding ->
         when (identity) {
@@ -99,7 +99,7 @@ fun AccountScreen(
                 if (state.twoStep) {
                     TwoStepSignIn(state, onTwoStep, onLeaveTwoStep)
                 } else if (user == null) {
-                    SignIn(state, onSignIn, onOpenWeb)
+                    SignIn(state, draft, onSignIn, onOpenWeb)
                 } else {
                     Text(user.email, style = MaterialTheme.typography.titleMedium)
                     state.recoveryCodesLeft?.let {
@@ -169,25 +169,22 @@ private fun VisitList(visits: List<Visit>, onOpen: (Visit) -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.SignIn(state: AccountState, onSignIn: (String, String) -> Unit, onOpenWeb: (String) -> Unit) {
-    var email by remember { mutableStateOf("") }
-    // Not saveable: Android would write the password to disk with the rest of the page.
-    val password = remember { TextFieldState() }
-    val ready = !state.busy && email.isNotBlank() && password.text.isNotEmpty()
+private fun ColumnScope.SignIn(state: AccountState, draft: SignInDraft, onSignIn: (String, String) -> Unit, onOpenWeb: (String) -> Unit) {
+    val ready = !state.busy && draft.email.isNotBlank() && draft.password.text.isNotEmpty()
     fun send() {
-        if (ready) onSignIn(email.trim(), password.text.toString())
+        if (ready) onSignIn(draft.email.trim(), draft.password.text.toString())
     }
     Text(stringResource(R.string.sign_in), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
-        value = email,
-        onValueChange = { email = it.take(254) },
+        value = draft.email,
+        onValueChange = { draft.email = it.take(254) },
         modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username + ContentType.EmailAddress },
         label = { Text(stringResource(R.string.email)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
         singleLine = true,
     )
     OutlinedSecureTextField(
-        state = password,
+        state = draft.password,
         modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
         label = { Text(stringResource(R.string.password)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),

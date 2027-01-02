@@ -105,6 +105,16 @@ class TestRideTest {
     }
 
     @Test
+    fun `the typed contact stays until the session changes`() {
+        val model = model()
+        model.updateContact("0901234567")
+        model.resume()
+        assertEquals("0901234567", model.state.value.contact)
+        visits.invalidateSession()
+        assertEquals("", model.state.value.contact)
+    }
+
+    @Test
     fun `resume expires yesterday's test ride selection`() {
         val model = model()
         model.chooseDay(today)
