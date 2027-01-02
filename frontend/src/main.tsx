@@ -7,7 +7,7 @@ import type { ProductCard, Currency, Locale } from "./api";
 import { finishPhotos } from "./media";
 import { pathTitle, tabTitle, usePageTitle } from "./page-title";
 import { ProductList } from "./product-list";
-import { RecentlyViewed, SimilarProducts } from "./product-extras";
+import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { Ownership } from "./ownership";
@@ -174,6 +174,7 @@ function BikePage({ locale, currency }: Display) {
           <ProductFacts product={bike} size={variant?.size} locale={locale} />
           {!bike.pre_owned && <ProductWarranty slug={bike.slug} locale={locale} />}
           <Ownership locale={locale} />
+          <ProductGuides slug={bike.slug} locale={locale} />
           <RecentlyViewed locale={locale} excludeSlug={bike.slug} />
         </>} />
     </article>

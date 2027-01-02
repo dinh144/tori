@@ -5,7 +5,7 @@ import { getGear, getGearDetail } from "./api";
 import type { GearCard, Display, GearDetail, GearKind } from "./api";
 import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
-import { RecentlyViewed, SimilarProducts } from "./product-extras";
+import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { PageFailed } from "./lazy-page";
@@ -98,6 +98,7 @@ export function GearPage({ locale, currency }: Display) {
       <SimilarProducts slug={product.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
       <ProductFacts product={product} gear locale={locale} />
       <ProductWarranty slug={product.slug} locale={locale} />
+      <ProductGuides slug={product.slug} locale={locale} />
       <RecentlyViewed locale={locale} excludeSlug={product.slug} />
     </article>
     <ProductQuestions locale={locale} slug={product.slug} />
