@@ -375,7 +375,14 @@ def store_part_refunded(store_id: int) -> ColumnElement[bool]:
     def total(query: Select[int]) -> ColumnElement[int]:
         return func.coalesce(query.scalar_subquery(), 0)
 
-    units = and_(OrderLine.order_id == Order.id, unit_scope(store_id))
+    units = and_(
+        OrderLine.order_id == Order.id,
+        unit_scope(store_id),
+        # The item given in exchange carries the price from here on.
+        OrderUnit.id.not_in(
+            select(ReturnClaim.unit_id).where(ReturnClaim.status == "exchanged")
+        ),
+    )
     visits = and_(Booking.order_id == Order.id, Booking.store_id == store_id)
     sold = total(
         select(func.sum(OrderUnit.net_minor)).join(OrderLine).where(units)
