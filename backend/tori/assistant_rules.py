@@ -295,8 +295,8 @@ _financing_terms = re.compile(
     re.IGNORECASE,
 )
 _no_instalments = re.compile(
-    rf"\b(?:(?:không|chưa) (?:có|hỗ trợ|cho phép)"
-    rf"|no|not offer|not support|cannot pay in|can['’]t pay in)\s+{_instalment_words}",
+    r"\b(?:không(?! chỉ\b)|chưa|chẳng|no|not(?! only\b)|cannot|never|unavailable|unsupported)\b"
+    r"|n['’]t\b",
     re.IGNORECASE,
 )
 # What many shops do. This one does it only when a document says so.
@@ -741,30 +741,34 @@ class Rules:
             if text.rstrip().endswith("?"):
                 continue
             if about_instalments and (
-                (
-                    (terms := _financing_terms.search(clause))
-                    and not negated.search(clause[: terms.start()])
+                (terms := _financing_terms.search(clause))
+                and not negated.search(clause[: terms.start()])
+            ):
+                return "rule"
+            if instalment := _instalments.search(clause):
+                condition = _unless.search(clause)
+                # A trailing condition can qualify an offer without denying it.
+                claim = (
+                    clause[: condition.start()]
+                    if condition and condition.start() > instalment.end()
+                    else clause
                 )
-                or (
-                    _no_instalments.search(clause)
-                    and not _online.search(clause)
-                    and not self._made_up(
+                online = _online.search(claim)
+                if _no_instalments.search(claim):
+                    if not online and not self._made_up(
                         _store_instalments, "Instalments at the store"
-                    )
-                )
-                or (
+                    ):
+                        return "rule"
+                elif online or (
                     not denied
-                    and _instalments.search(clause)
-                    and not _unless.search(clause)
+                    and not _unless.match(clause.lstrip())
                     and (
                         not _store_instalments.search(clause)
-                        or _online.search(clause)
                         or shares
                         or self._made_up(_store_instalments, clause)
                     )
-                )
-            ):
-                return "rule"
+                ):
+                    return "rule"
             for service, kind in _services:
                 # "Nhắn Zalo" names a way, and "đổi mới nếu lỗi" promises, too.
                 silent = absent if kind == "contact" else denied

@@ -1,3 +1,5 @@
+import { request, RequestError } from "./staff-request";
+
 const preference = "tori-sound";
 const cues = {
   cart: { from: 520, to: 700, length: .10 },
@@ -13,13 +15,24 @@ let output: GainNode | undefined;
 let resuming: Promise<void> | undefined;
 let changed: (() => void) | undefined;
 let revision = 0;
+let session: AbortController | undefined;
+let sessionAllowsSound = false;
 
 function inShop() {
   return !/^\/(admin|staff)(\/|$)/i.test(window.location.pathname);
 }
 
 export function shopSoundEnabled() {
-  return choice ?? !(motion ?? window.matchMedia("(prefers-reduced-motion: reduce)")).matches;
+  return shopSoundAvailable() && (choice ?? !motion?.matches);
+}
+
+export function shopSoundAvailable() {
+  return sessionAllowsSound && inShop();
+}
+
+function muteSound() {
+  revision++;
+  if (output) output.gain.value = 0;
 }
 
 function updateSound() {
@@ -28,8 +41,27 @@ function updateSound() {
   changed?.();
 }
 
+export function refreshShopSoundSession() {
+  if (!motion) return;
+  session?.abort();
+  const controller = session = new AbortController();
+  sessionAllowsSound = false;
+  muteSound();
+  const checked = (allowed: boolean) => {
+    if (controller.signal.aborted) return;
+    sessionAllowsSound = allowed;
+    updateSound();
+  };
+  void request<{ role: string }>("/me", {
+    signal: controller.signal, cache: "no-store", referrerPolicy: "no-referrer",
+  }).then(
+    (profile) => checked(profile?.role === "customer"),
+    (error: unknown) => checked(error instanceof RequestError && error.status === 401),
+  );
+}
+
 function unlock() {
-  if (!motion || !activated || !inShop() || !shopSoundEnabled() || resuming) return;
+  if (!motion || !activated || !shopSoundEnabled() || resuming) return;
   try {
     if (!context) {
       if (!window.AudioContext) return;
@@ -71,24 +103,29 @@ export function mountShopSound(onChange: () => void) {
   window.addEventListener("pointerdown", onGesture, true);
   window.addEventListener("pointerup", onGesture, true);
   window.addEventListener("keydown", onGesture, true);
-  updateSound();
+  window.addEventListener("focus", refreshShopSoundSession);
+  refreshShopSoundSession();
 
   return () => {
     window.removeEventListener("pointerdown", onGesture, true);
     window.removeEventListener("pointerup", onGesture, true);
     window.removeEventListener("keydown", onGesture, true);
+    window.removeEventListener("focus", refreshShopSoundSession);
     motion?.removeEventListener("change", updateSound);
     motion = undefined;
     changed = undefined;
     activated = false;
-    revision++;
-    if (output) output.gain.value = 0;
+    session?.abort();
+    session = undefined;
+    sessionAllowsSound = false;
+    muteSound();
     if (context) void context.close().catch(() => {});
     context = output = resuming = undefined;
   };
 }
 
 export function setShopSound(on: boolean) {
+  if (!shopSoundAvailable()) return;
   choice = on;
   try {
     window.localStorage.setItem(preference, on ? "on" : "off");
@@ -100,10 +137,10 @@ export function setShopSound(on: boolean) {
 }
 
 export function playShopSound(cue: keyof typeof cues) {
-  if (!motion || !activated || !inShop() || !shopSoundEnabled()) return;
+  if (!motion || !activated || !shopSoundEnabled()) return;
   const requested = revision;
   function play() {
-    if (requested !== revision || !inShop() || !shopSoundEnabled() || context?.state !== "running" || !output) return;
+    if (requested !== revision || !shopSoundEnabled() || context?.state !== "running" || !output) return;
     try {
       const { from, to, length } = cues[cue];
       const now = context.currentTime;

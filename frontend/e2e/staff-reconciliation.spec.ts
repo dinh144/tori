@@ -12,28 +12,43 @@ for (const colorScheme of ["light", "dark"] as const) {
     }, { en, colorScheme });
     await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
     await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
+    const requestedStores: (string | null)[] = [];
     await page.route(/\/api\/admin\/reconciliation\?/, (route) => {
       const query = new URL(route.request().url()).searchParams;
+      requestedStores.push(query.get("store_id"));
       const scoped = query.get("period") === "12w" && query.get("store_id") === "1" && query.get("demo") === "false";
       return route.fulfill({ json: {
         first_day: "2026-11-26", last_day: "2026-12-25", has_demo: true,
         currencies: [{
           currency: "VND", card_minor: scoped ? 245_000 : 450_000, cash_minor: 0, bank_minor: 0, refunded_minor: 0, net_minor: scoped ? 245_000 : 450_000,
-          differences: [{ order_id: orderId, amount_minor: -25_000, reason: "order_stripe" }],
+          differences: [{
+            order_id: orderId, amount_minor: null, reason: "order_stripe",
+            actual: { amount_minor: 975, currency: "USD" },
+            expected: { amount_minor: 1_000, currency: "VND" },
+          }],
         }, { currency: "USD", card_minor: 1200, cash_minor: 0, bank_minor: 0, refunded_minor: 0, net_minor: 1200, differences: [] }],
       } });
     });
-    await page.goto("/admin/reconciliation");
+    await page.goto("/admin/reconciliation?store_id=987654");
     await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
     await expect(page.getByRole("heading", { name: en ? "Payment reconciliation" : "Đối soát thanh toán" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "USD" })).toContainText(en ? "12.00" : "12,00");
+    const store = page.getByRole("combobox", { name: en ? "Store" : "Cửa hàng" });
+    await expect(page.getByRole("alert")).toContainText(en ? "The selected store could not be found" : "Không tìm thấy cửa hàng đã chọn");
+    await expect(store).toHaveValue("987654");
+    expect(requestedStores).toEqual([]);
     await page.getByRole("combobox", { name: en ? "Period" : "Kỳ" }).selectOption("12w");
-    await page.getByRole("combobox", { name: en ? "Store" : "Cửa hàng" }).selectOption("1");
+    await store.selectOption("1");
+    await expect(page.getByRole("region", { name: "USD" })).toContainText(en ? "12.00" : "12,00");
     const demo = page.getByRole("switch", { name: en ? "Include demo orders" : "Tính cả đơn mẫu" });
     await demo.press("Space");
     await expect(demo).not.toBeChecked();
     await expect(page.getByRole("region", { name: "VND" })).toContainText(en ? "245,000" : "245.000");
-    await expect(page.getByText(en ? "Card capture differs from the order" : "Tiền thẻ lệch so với đơn hàng")).toBeVisible();
+    const difference = page.getByRole("listitem").filter({ hasText: en ? "Card capture differs from the order" : "Tiền thẻ lệch so với đơn hàng" });
+    await expect(difference).toContainText(en ? "Actual" : "Thực tế");
+    await expect(difference).toContainText(en ? "$9.75" : "9,75");
+    await expect(difference).toContainText(en ? "Expected" : "Dự kiến");
+    await expect(difference).toContainText(en ? "₫1,000" : "1.000");
+    expect(requestedStores).not.toContain("987654");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
     const order = page.getByRole("link", { name: en ? "Order 12345678" : "Đơn 12345678" });
     await expect(order).toHaveAttribute("href", `/admin/orders/${orderId}`);

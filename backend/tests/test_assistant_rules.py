@@ -168,6 +168,32 @@ def test_instalments_only_at_the_store(
 
 
 @pytest.mark.parametrize(
+    ("locale", "claim"),
+    [
+        ("en", "You can arrange instalments online if you like."),
+        ("en", "Online instalments are available if you prefer."),
+        ("en", "If you like, you can arrange instalments on the website."),
+        ("en", "You cannot pay in instalments at the store."),
+        ("en", "At the store, instalments aren't available."),
+        ("en", "In-store instalments are unavailable."),
+        ("vi", "Bạn có thể trả góp trực tuyến nếu muốn."),
+        ("vi", "Trả góp trên website được nếu bạn muốn."),
+        ("vi", "Nếu muốn, bạn có thể đăng ký trả góp trực tuyến."),
+        ("vi", "Bạn không thể trả góp tại cửa hàng."),
+        ("vi", "Tại cửa hàng, bạn không thể trả góp."),
+        ("vi", "Trả góp tại cửa hàng không được hỗ trợ."),
+    ],
+)
+def test_contradictory_instalment_claims_are_refused(locale: str, claim: str) -> None:
+    answer = next(
+        row for row in json.loads(ANSWERS.read_text()) if row["key"] == "instalments"
+    )
+    document = f"{answer[f'title_{locale}']}\n{answer[f'body_{locale}']}"
+    rules = Grounding(documents=[document])
+    assert rules.unbacked(claim) == "rule"
+
+
+@pytest.mark.parametrize(
     ("sentence", "fees"),
     [
         ("Gói Lắp ráp và kiểm tra giá 490.000 ₫.", {690_000}),

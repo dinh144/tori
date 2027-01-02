@@ -33,12 +33,20 @@ const reasons = {
   refund_evidence_missing: ["Thiếu xác nhận đã hoàn tiền", "Settled refund has no repayment evidence"],
   refund_amount: ["Số tiền trả lại lệch với khoản hoàn đã ghi nhận", "Repayment differs from the recorded refund"],
   refund_wrong_order: ["Khoản hoàn tiền gắn với giao dịch của đơn khác", "Refund points to another order’s capture"],
+  refund_capture_currency: ["Khoản hoàn tiền và khoản đã thu khác loại tiền", "Refund and original capture use different currencies"],
   refund_allocation: ["Khoản hoàn tiền lệch so với hàng, phí giao hoặc dịch vụ được hoàn", "Refund differs from the refunded items, delivery fee or service"],
   refund_over_capture: ["Tổng tiền hoàn vượt khoản đã thu", "Total refunded exceeds the original capture"],
   refund_missing: ["Thiếu khoản hoàn cho giao dịch không tính vào đơn", "Capture without a sale is missing a refund"],
 } as const;
 
-type Difference = { order_id: string | null; amount_minor: number; reason: keyof typeof reasons };
+type Amount = { currency: Currency; amount_minor: number };
+type Difference = {
+  order_id: string | null;
+  amount_minor: number | null;
+  reason: keyof typeof reasons;
+  actual?: Amount | null;
+  expected?: Amount | null;
+};
 type Balance = {
   currency: Currency;
   card_minor: number;
@@ -55,14 +63,19 @@ export function StaffReconciliation({ locale }: { locale: Locale }) {
   const [params, setParams] = useSearchParams();
   const { pathname, search } = useLocation();
   const period = params.get("period") || "30d";
-  const store = params.get("store_id") || "";
+  const savedStore = params.get("store_id") || "";
+  const store = /^\d+$/.test(savedStore) ? String(Number(savedStore)) : savedStore;
   const demo = params.get("demo") !== "false";
   const [hasDemo, setHasDemo] = useState(false);
   const [retry, setRetry] = useState(0);
   const stores = useAdminData<Store[]>("/admin/desk-stores");
+  const knownStore = stores.data?.some((row) => String(row.id) === store) ?? false;
   const query = new URLSearchParams({ period, demo: String(demo) });
   if (store) query.set("store_id", store);
-  const { data, error, refreshing } = useAdminData<Report>(`/admin/reconciliation?${query}&v=${retry}`);
+  const { data, error, refreshing, status } = useAdminData<Report>(
+    !store || knownStore ? `/admin/reconciliation?${query}&v=${retry}` : null,
+  );
+  const unavailableStore = Boolean(store && ((stores.data && !knownStore) || status === 404));
   if (data && hasDemo !== data.has_demo) setHasDemo(data.has_demo);
   function select(field: string, value: string) {
     const next = new URLSearchParams(params);
@@ -85,6 +98,9 @@ export function StaffReconciliation({ locale }: { locale: Locale }) {
       </NativeSelect></label>
       <label>{vi ? "Cửa hàng" : "Store"}<NativeSelect value={store} disabled={!stores.data} onChange={(event) => select("store_id", event.target.value)}>
         <option value="">{vi ? "Tất cả cửa hàng" : "All stores"}</option>
+        {store && !knownStore && <option value={store} disabled>{unavailableStore
+          ? (vi ? "Cửa hàng không tồn tại" : "Store not found")
+          : (vi ? "Cửa hàng đã chọn" : "Selected store")}</option>}
         {stores.data?.map((row) => <option value={row.id} key={row.id}>{row[vi ? "name_vi" : "name_en"]}</option>)}
       </NativeSelect></label>
       {(hasDemo || !demo) && <label className="service-checkbox"><Switch checked={demo} onCheckedChange={(checked) => select("demo", checked ? "" : "false")} />{vi ? "Tính cả đơn mẫu" : "Include demo orders"}</label>}
@@ -94,7 +110,11 @@ export function StaffReconciliation({ locale }: { locale: Locale }) {
     <p>{vi
       ? "Khi lọc theo cửa hàng, mỗi đơn được tính toàn bộ ở mọi cửa hàng xử lý đơn đó. Khoản chuyển chưa rõ đơn chỉ hiện khi xem tất cả cửa hàng."
       : "A store filter includes the full order at each store that handles it. Unmatched transfers appear under All stores."}</p>
-    {!data ? <><LoadStatus locale={locale} error={error} />{error && <Button variant="outline" disabled={refreshing} onClick={() => setRetry(retry + 1)}>{vi ? "Thử lại" : "Try again"}</Button>}</> : <>
+    {unavailableStore ? <p role="alert">{vi
+      ? "Không tìm thấy cửa hàng đã chọn. Hãy chọn một cửa hàng khác hoặc xem tất cả cửa hàng."
+      : "The selected store could not be found. Choose another store or view all stores."}</p>
+      : store && stores.error ? null
+      : !data ? <><LoadStatus locale={locale} error={error} />{error && <Button variant="outline" disabled={refreshing} onClick={() => setRetry(retry + 1)}>{vi ? "Thử lại" : "Try again"}</Button>}</> : <>
       <p>{date.formatRange(new Date(data.first_day), new Date(data.last_day))}</p>
       {data.currencies.length ? <div className="staff-panels">{data.currencies.map((row) => {
         const money = (amount: number) => formatPrice(amount, locale, row.currency);
@@ -117,7 +137,16 @@ export function StaffReconciliation({ locale }: { locale: Locale }) {
                 {item.order_id
                   ? <Link to={`/admin/orders/${item.order_id}`} state={{ from: pathname + search }}>{vi ? "Đơn" : "Order"} {orderCode(item.order_id)}</Link>
                   : <Link to="/admin/refunds">{vi ? "Chưa rõ đơn hàng" : "No matching order"}</Link>}
-                <strong className="tabular-nums">{money(item.amount_minor)}</strong>
+                {item.actual && item.expected ? <dl className="m-0 flex max-w-full flex-wrap gap-x-3 tabular-nums">
+                  <div>
+                    <dt>{vi ? "Thực tế" : "Actual"}</dt>
+                    <dd className="m-0 font-semibold">{formatPrice(item.actual.amount_minor, locale, item.actual.currency)}</dd>
+                  </div>
+                  <div>
+                    <dt>{vi ? "Dự kiến" : "Expected"}</dt>
+                    <dd className="m-0 font-semibold">{formatPrice(item.expected.amount_minor, locale, item.expected.currency)}</dd>
+                  </div>
+                </dl> : item.amount_minor !== null && <strong className="tabular-nums">{money(item.amount_minor)}</strong>}
               </div>
               <span>{reasons[item.reason]?.[vi ? 0 : 1] ?? (vi ? "Cần kiểm tra hồ sơ" : "Check the records")}</span>
             </li>)}

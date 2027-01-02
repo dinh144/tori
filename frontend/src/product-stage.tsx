@@ -210,7 +210,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
         <ProductHeart slug={product.slug} name={product.name} locale={locale} />
       </div>
       <h1>{product.name}</h1>
-      <ProductShare key={product.slug} slug={product.slug} gear={gear} sku={variant?.sku} locale={locale} />
+      <ProductShare key={`${product.slug}:${variant?.sku ?? ""}`} slug={product.slug} gear={gear} sku={variant?.sku} locale={locale} />
       {others.map(({ key, values }) => <fieldset className="finishes" key={key} data-many={values.length > 6 || undefined}>
         <legend>{choiceName(key, values, locale)}: <b>{variant?.options[key]}</b></legend>
         {values.length > 1 && values.map((value) => {

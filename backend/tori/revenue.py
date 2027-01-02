@@ -124,11 +124,25 @@ def cash_handover() -> ColumnElement[bool]:
     )
 
 
+def refund_handover() -> ColumnElement[bool]:
+    return OrderHistory.operation.in_(
+        (
+            "cash:refund:" + cast(Refund.id, Text),
+            "cash:by_hand:" + cast(Refund.id, Text),
+        )
+    )
+
+
 def order_money_date() -> ColumnElement[datetime]:
     return func.coalesce(func.order_placed_at(Order.snapshot), Order.deadline)
 
 
-def settlements(demo: bool, *, sales_only: bool = True) -> tuple[CTE, CTE]:
+def settlements(
+    demo: bool,
+    *,
+    sales_only: bool = True,
+    capture_scope: ColumnElement[bool] | None = None,
+) -> tuple[CTE, CTE]:
     """The capture and settled refund ledger, before choosing a period."""
     collected = (
         select(func.min(OrderHistory.recorded_at))
@@ -190,6 +204,8 @@ def settlements(demo: bool, *, sales_only: bool = True) -> tuple[CTE, CTE]:
         )
     if not demo:
         sales_query = sales_query.where(~by_demo_customer())
+    if capture_scope is not None:
+        sales_query = sales_query.where(capture_scope)
     all_sales = sales_query.cte("all_sales")
     manual_refund = (
         select(
@@ -200,12 +216,7 @@ def settlements(demo: bool, *, sales_only: bool = True) -> tuple[CTE, CTE]:
         )
         .where(
             OrderHistory.order_id == Refund.order_id,
-            OrderHistory.operation.in_(
-                (
-                    "cash:refund:" + cast(Refund.id, Text),
-                    "cash:by_hand:" + cast(Refund.id, Text),
-                )
-            ),
+            refund_handover(),
         )
         .order_by(OrderHistory.recorded_at, OrderHistory.id)
         .limit(1)

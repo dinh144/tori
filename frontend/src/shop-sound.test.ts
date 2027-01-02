@@ -7,6 +7,7 @@ let windowEvents: EventTarget;
 let motionEvents: EventTarget;
 let start: ReturnType<typeof vi.fn>;
 let resume: ReturnType<typeof vi.fn>;
+let profile: Response;
 let gain: { value: number; setValueAtTime: () => void; linearRampToValueAtTime: () => void };
 let close: ReturnType<typeof vi.fn>;
 let sounds: typeof import("./shop-sound");
@@ -30,6 +31,8 @@ beforeEach(async () => {
   gain = { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {} };
   close = vi.fn(async () => {});
   resume = vi.fn(async () => {});
+  profile = new Response(null, { status: 401 });
+  vi.stubGlobal("fetch", vi.fn(async () => profile.clone()));
   vi.stubGlobal("window", Object.assign(windowEvents, {
     location: { get pathname() { return pathname; } },
     matchMedia: () => Object.defineProperty(motionEvents, "matches", { configurable: true, get: () => reduced }),
@@ -47,7 +50,12 @@ beforeEach(async () => {
   }));
   sounds = await import("./shop-sound");
   dispose = sounds.mountShopSound(() => {});
+  await waitForProfile();
 });
+
+function waitForProfile() {
+  return new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
 
 afterEach(() => {
   dispose();
@@ -68,6 +76,7 @@ test("default sound waits for a trusted key press or tap", async () => {
   dispose();
   resume.mockClear();
   dispose = sounds.mountShopSound(() => {});
+  await waitForProfile();
   gesture("pointerdown", { pointerType: "touch", button: 0 });
   expect(resume).not.toHaveBeenCalled();
   gesture("pointerup", { pointerType: "touch", button: 0 });
@@ -94,6 +103,7 @@ test("reduced motion defaults to silence and an explicit choice survives a fresh
   vi.resetModules();
   sounds = await import("./shop-sound");
   dispose = sounds.mountShopSound(() => {});
+  await waitForProfile();
   expect(sounds.shopSoundEnabled()).toBe(true);
   sounds.setShopSound(false);
   expect(gain.value).toBe(0);
@@ -102,6 +112,7 @@ test("reduced motion defaults to silence and an explicit choice survives a fresh
   vi.resetModules();
   sounds = await import("./shop-sound");
   dispose = sounds.mountShopSound(() => {});
+  await waitForProfile();
   reduced = false;
   expect(sounds.shopSoundEnabled()).toBe(false);
 });
@@ -130,6 +141,45 @@ test("late customer responses are silent on staff and admin routes", async () =>
   expect(start).not.toHaveBeenCalled();
   dispose();
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+test.each(["staff", "admin"])("a signed-in %s hears nothing on storefront pages", async (role) => {
+  dispose();
+  pathname = "/faq";
+  stored = "on";
+  profile = Response.json({ role });
+  dispose = sounds.mountShopSound(() => {});
+
+  gesture();
+  sounds.playShopSound("bird");
+  await waitForProfile();
+  gesture();
+  for (const cue of ["bird", "cart", "order"] as const) sounds.playShopSound(cue);
+  await Promise.resolve();
+  expect(resume).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+  expect(stored).toBe("on");
+});
+
+test("a session recheck silences queued cues until a customer session is confirmed", async () => {
+  let ready!: () => void;
+  resume.mockImplementationOnce(() => new Promise<void>((resolve) => { ready = resolve; }));
+  gesture();
+  sounds.playShopSound("order");
+  profile = new Response(null, { status: 503 });
+  windowEvents.dispatchEvent(new Event("focus"));
+  expect(gain.value).toBe(0);
+  ready();
+  await waitForProfile();
+  sounds.playShopSound("bird");
+  expect(start).not.toHaveBeenCalled();
+
+  profile = Response.json({ role: "customer" });
+  windowEvents.dispatchEvent(new Event("focus"));
+  await waitForProfile();
+  gesture();
+  sounds.playShopSound("bird");
+  expect(start).toHaveBeenCalledTimes(1);
 });
 
 test("blocked audio can be retried after the next gesture", async () => {

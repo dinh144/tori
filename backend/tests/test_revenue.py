@@ -2,13 +2,15 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from typing import Any
+from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
 import test_checkout
 import test_rewards
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import Select, create_engine, func, select
 from sqlalchemy.orm import Session
 from test_cash import cash_headers, delivery_zone
 from test_checkout import origin, pay_request, staff_login
@@ -19,6 +21,7 @@ from tori.account_mail import demo_activity_domain
 from tori.db import database_engine
 from tori.main import app
 from tori.models import (
+    AdminAuditEvent,
     BankTransfer,
     Booking,
     CaptureDecision,
@@ -538,6 +541,38 @@ def test_reconciliation_requires_an_administrator(
         assert shown.headers["cache-control"] == "no-store"
         assert admin.post(url).status_code == 405
         assert admin.get(url, params={"store_id": 0}).status_code == 422
+        unknown = admin.get(url, params={"store_id": 2_147_483_647})
+        assert unknown.status_code == 404
+        assert unknown.json()["detail"]["code"] == "unknown_store"
+        assert staff.get(url, params={"store_id": 2_147_483_647}).status_code == 403
+
+
+def test_reconciliation_scopes_capture_and_refund_queries() -> None:
+    db = MagicMock(spec=Session)
+    order_id = uuid4()
+
+    def selected_orders(query: Select[Any]) -> list[UUID]:
+        return [order_id] if query.column_descriptions[0]["entity"] is Order else []
+
+    db.scalars.side_effect = selected_orders
+    db.scalar.return_value = False
+    reconciliation_report(db, today, "30d", False, 42)
+    db.scalars.assert_called_once()
+    selection: Select[Any] = db.scalars.call_args.args[0]
+    dialect = create_engine("postgresql+psycopg://").dialect
+    candidates = selection.compile(dialect=dialect)
+    assert 42 in candidates.params.values()
+    assert "jsonb_to_record" not in str(candidates)
+    statements: list[Select[Any]] = [call.args[0] for call in db.execute.call_args_list]
+    compiled = [statement.compile(dialect=dialect) for statement in statements]
+    ledger_queries = [query for query in compiled if "all_sales AS" in str(query)]
+    assert ledger_queries
+    for statement in ledger_queries:
+        assert statement.params["reconciliation_orders"] == [order_id]
+        assert "capture_decisions.order_id = ANY" in str(statement)
+    assert any(
+        "WHERE refund_units.refund_id IN" in str(query) for query in ledger_queries
+    )
 
 
 def test_reconciliation_sums_each_currency_and_filters_by_shop_day_store_and_demo(
@@ -621,10 +656,8 @@ def test_reconciliation_lists_card_cash_and_payment_differences(till: Till) -> N
     assert {
         (row.order_id, row.reason, row.amount_minor) for row in vnd.differences
     } == {
-        (card.id, "order_stripe", -25),
-        (card.id, "payment_amount", -10),
-        (card.id, "payment_currency", 1000),
-        (card.id, "card_review", 990),
+        (card.id, "order_stripe", None),
+        (card.id, "payment_currency", None),
         (absent.id, "payment_missing", 400),
         (missing.id, "order_stripe", -300),
         (cash.id, "cash_amount", -50),
@@ -633,6 +666,23 @@ def test_reconciliation_lists_card_cash_and_payment_differences(till: Till) -> N
         (reversed_order.id, "card_reversal", 500),
         (reversed_order.id, "refund_missing", -500),
     }
+    assert {
+        (
+            row.reason,
+            row.actual.currency,
+            row.actual.amount_minor,
+            row.expected.currency,
+            row.expected.amount_minor,
+        )
+        for row in vnd.differences
+        if row.actual is not None and row.expected is not None
+    } == {
+        ("payment_currency", "USD", 990, "VND", 1_000),
+        ("order_stripe", "USD", 975, "VND", 1_000),
+    }
+    assert [
+        (row.order_id, row.reason, row.amount_minor) for row in usd.differences
+    ] == [(card.id, "card_review", 990)]
 
 
 def test_reconciliation_lists_bank_differences_without_exposing_transfer_text(
@@ -709,6 +759,19 @@ def test_reconciliation_lists_refund_differences_and_keeps_older_related_capture
     store = till.stores[0]
     old, units = till.sell(at(35), [(store, 100)])
     till.pay_back(old, units, at(2), fee=0, extra=10)
+    older, units = till.sell(at(35), [(store, 250)])
+    till.pay_back(older, units, at(0), status="needs_review")
+    till.pay_back(older, units, at(31), status="needs_review")
+    manual_pending, units = till.sell(at(36), [(store, 120)])
+    pending_bank = till.pay_back(manual_pending, units, at(0), status="needs_review")
+    pending_bank.next_attempt_at = at(0)
+    till.db.delete(
+        till.db.scalars(
+            select(RefundAttempt).where(RefundAttempt.refund_id == pending_bank.id)
+        ).one()
+    )
+    other, units = till.sell(at(35), [(till.stores[1], 300)])
+    till.pay_back(other, units, at(0), status="needs_review")
     order, units = till.sell(at(3), [(store, 500)])
     missing_evidence = till.pay_back(order, units, at(12))
     attempt = till.db.scalars(
@@ -743,12 +806,117 @@ def test_reconciliation_lists_refund_differences_and_keeps_older_related_capture
     } == {
         (old.id, "refund_allocation", 10),
         (old.id, "refund_over_capture", 10),
+        (older.id, "refund_outstanding", -250),
+        (manual_pending.id, "refund_outstanding", -120),
         (order.id, "refund_evidence_missing", 500),
         (order.id, "refund_outstanding", -30),
         (order.id, "refund_over_capture", 200),
         (manual.id, "refund_amount", -10),
         (wrong.id, "refund_wrong_order", 200),
     }
+
+
+def test_reconciliation_never_subtracts_refund_allocations_across_currencies(
+    till: Till,
+) -> None:
+    store = till.stores[0]
+    order, units = till.sell(at(35), [(store, 1_000)])
+    till.db.get_one(Payment, order.id).currency = "USD"
+    till.db.get_one(CaptureDecision, str(order.id)).amount_minor = 975
+    till.pay_back(order, units, at(0))
+
+    vnd, usd = reconciliation_report(till.db, today, "30d", True, store).currencies
+    assert (usd.refunded_minor, usd.net_minor) == (1_000, -1_000)
+    assert [(row.reason, row.amount_minor) for row in usd.differences] == [
+        ("refund_over_capture", 25)
+    ]
+    [allocation] = vnd.differences
+    assert (allocation.reason, allocation.amount_minor) == ("refund_allocation", None)
+    assert allocation.actual is not None and allocation.expected is not None
+    assert (allocation.actual.currency, allocation.actual.amount_minor) == (
+        "USD",
+        1_000,
+    )
+    assert (allocation.expected.currency, allocation.expected.amount_minor) == (
+        "VND",
+        1_000,
+    )
+
+
+def test_reconciliation_never_applies_a_refund_to_a_capture_in_another_currency(
+    till: Till,
+) -> None:
+    store = till.stores[0]
+    captured, _ = till.sell(at(35), [(store, 975)], currency="USD")
+    order, units = till.sell(at(35), [(store, 1_000)])
+    repayment = till.pay_back(order, units, at(0))
+    repayment.settlement_key = str(captured.id)
+
+    vnd, usd = reconciliation_report(till.db, today, "30d", True, store).currencies
+    assert (vnd.refunded_minor, vnd.net_minor, usd.refunded_minor) == (1_000, -1_000, 0)
+    [difference] = usd.differences
+    assert (difference.reason, difference.amount_minor) == (
+        "refund_capture_currency",
+        None,
+    )
+    assert difference.actual is not None and difference.expected is not None
+    assert (difference.actual.currency, difference.actual.amount_minor) == (
+        "VND",
+        1_000,
+    )
+    assert (difference.expected.currency, difference.expected.amount_minor) == (
+        "USD",
+        975,
+    )
+    assert [(row.reason, row.amount_minor) for row in vnd.differences] == [
+        ("refund_wrong_order", 1_000)
+    ]
+
+
+def test_reconciliation_dates_an_unmatched_receipt_and_its_return_separately(
+    till: Till,
+) -> None:
+    order, _ = till.sell(at(31), [(till.stores[0], 1_000)])
+    for transfer_id, received in (("api:older", at(31)), ("api:current", at(2))):
+        till.db.add(
+            BankTransfer(
+                id=transfer_id,
+                reference="private-bank-reference",
+                amount_minor=500_000,
+                transferred_at=received,
+                outcome="returned",
+            )
+        )
+        till.db.add(
+            AdminAuditEvent(
+                actor_id=order.principal,
+                action="bank_transfer.close",
+                subject_id=transfer_id,
+                occurred_at=at(0),
+                changes={"state": ["unmatched", "returned_to_payer"]},
+            )
+        )
+    [current] = reconciliation_report(till.db, today, "30d", True, None).currencies
+    assert (current.bank_minor, current.refunded_minor, current.net_minor) == (
+        500_000,
+        1_000_000,
+        -500_000,
+    )
+    [earlier] = reconciliation_report(
+        till.db, today - timedelta(days=30), "30d", True, None
+    ).currencies
+    assert (earlier.bank_minor, earlier.refunded_minor, earlier.net_minor) == (
+        500_000,
+        0,
+        501_000,
+    )
+    assert [(row.reason, row.amount_minor) for row in earlier.differences] == [
+        ("bank_unmatched", 500_000)
+    ]
+    assert "private-bank-reference" not in current.model_dump_json()
+    assert not reconciliation_report(
+        till.db, today, "30d", True, till.stores[0]
+    ).currencies
 
 
 def split(admin: TestClient) -> Counter[tuple[str, str | int, str]]:
