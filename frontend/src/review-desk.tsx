@@ -8,23 +8,26 @@ import { Textarea } from "./components/ui/textarea";
 import { Entry, type Review } from "./reviews";
 import { DraftButton } from "./staff-draft";
 import { request, useAdminData } from "./staff-request";
-import { Loading, Nothing, WaitButton } from "./states";
+import { ErrorState, Loading, Nothing, PageHeader, WaitButton } from "./states";
 import { saved } from "./staff-saved";
+import "./review-desk.css";
 
 type Managed = Review & { hidden: boolean; slug: string; product: string };
 type Summary = { text: string | null; real: number; used: number; samples: number; minimum: number; left_out: number };
 const pageSize = 20;
 
-type ListProps = { data: Managed[] | undefined; setData: (rows: Managed[]) => void; error: boolean; locale: Locale; link?: boolean };
+type ListProps = { data: Managed[] | undefined; setData: (rows: Managed[]) => void; error: boolean; locale: Locale; retry?: () => void };
 
-function ReviewList({ data, setData, error, locale, link }: ListProps) {
+function ReviewList({ data, setData, error, locale, retry }: ListProps) {
   const vi = locale === "vi";
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<string>();
+  const [selected, setSelected] = useState<string>();
   async function change(event: FormEvent<HTMLFormElement>, item: Managed) {
     event.preventDefault();
     if (!data || saving) return;
     const reason = String(new FormData(event.currentTarget).get("reason")).trim();
+    if (!reason) return;
     const hidden = !item.hidden;
     setSaving(true);
     setFailed(undefined);
@@ -38,18 +41,44 @@ function ReviewList({ data, setData, error, locale, link }: ListProps) {
       setSaving(false);
     }
   }
-  return <div>
-      {!!data?.length && <p><small>{vi ? "Người viết sẽ đọc được lý do bạn ghi khi ẩn đánh giá của họ." : "The author will read the reason you write when you hide their review."}</small></p>}
-      {error && <p role="alert">{vi ? "Không thể tải đánh giá." : "Could not load reviews."}</p>}
-      {!data && !error && <Loading locale={locale} rows={2} />}
-      {data?.length === 0 && <Nothing next={vi ? "Đánh giá hiện ở đây khi khách đã nhận hàng viết đánh giá." : "Reviews appear here once customers who received the product write them."}>{vi ? "Chưa có đánh giá." : "No reviews yet."}</Nothing>}
-      {data?.map(item => <form key={item.id + item.hidden} onSubmit={event => change(event, item)}>
-        {link && <Link to={"/admin/products/" + item.slug}>{item.product}</Link>}
-        <Entry review={item} vi={vi} photosFrom="/api/admin/review-photos/" />
-        {item.hidden && <p><Badge variant="secondary">{vi ? "Đang ẩn" : "Hidden"}</Badge></p>}
-        <label>{vi ? "Lý do thay đổi" : "Reason for change"}<Textarea name="reason" required maxLength={500} disabled={saving} /></label>
-        <WaitButton type="submit" busy={saving} error={failed === item.id ? vi ? "Không thể cập nhật đánh giá." : "Could not update reviews." : ""}>{item.hidden ? (vi ? "Hiện lại đánh giá" : "Restore review") : (vi ? "Ẩn đánh giá" : "Hide review")}</WaitButton>
-      </form>)}
+  const reasonField = (item: Managed) => <>
+    <label>{vi ? "Lý do thay đổi" : "Reason for change"}
+      <Textarea name="reason" required maxLength={500} disabled={saving} aria-describedby={retry ? `review-reason-help-${item.id}` : undefined} />
+    </label>
+    {retry && <p id={`review-reason-help-${item.id}`}>{vi ? "Người viết sẽ thấy lý do này." : "The author will see this reason."}</p>}
+    <WaitButton type="submit" busy={saving} error={failed === item.id
+      ? (vi ? "Chưa cập nhật được đánh giá. Lý do vẫn còn trong ô nhập." : "Couldn’t update the review. Reason retained.") : ""}>
+      {item.hidden ? (vi ? "Hiện lại đánh giá" : "Restore review") : (vi ? "Ẩn đánh giá" : "Hide review")}
+    </WaitButton>
+  </>;
+  const entry = (item: Managed) => <>
+    {item.hidden && <Badge variant="secondary">{vi ? "Đang ẩn" : "Hidden"}</Badge>}
+    <Entry review={item} vi={vi} photosFrom="/api/admin/review-photos/" />
+  </>;
+  return <div className={retry ? "review-moderation-list" : undefined}>
+    {!retry && !!data?.length && <p><small>{vi ? "Người viết sẽ đọc được lý do bạn ghi khi ẩn đánh giá của họ." : "The author will read the reason you write when you hide their review."}</small></p>}
+    {error && (retry ? <ErrorState title={vi ? "Không thể tải đánh giá." : "Could not load reviews."}
+      action={<Button variant="outline" onClick={retry}>{vi ? "Thử lại" : "Retry"}</Button>} />
+      : <p role="alert">{vi ? "Không thể tải đánh giá." : "Could not load reviews."}</p>)}
+    {!data && !error && <Loading locale={locale} rows={2}>{retry ? (vi ? "Đang tải đánh giá…" : "Loading reviews…") : undefined}</Loading>}
+    {data?.length === 0 && <Nothing>{retry ? (vi ? "Không có đánh giá phù hợp" : "No matching reviews") : (vi ? "Chưa có đánh giá." : "No reviews yet.")}</Nothing>}
+    {data?.map(item => retry ? <div className="review-moderation-row" key={item.id}>
+      <div>
+        <Link to={"/admin/products/" + item.slug}>{item.product}</Link>
+        {entry(item)}
+      </div>
+      <details open={selected === item.id}>
+        <summary onClick={event => {
+          event.preventDefault();
+          setSelected(selected === item.id ? undefined : item.id);
+        }}>{vi ? "Xem xét" : "Review"}</summary>
+        <form key={String(item.hidden)} onSubmit={event => change(event, item)}>
+          {reasonField(item)}
+        </form>
+      </details>
+    </div> : <form key={item.id + item.hidden} onSubmit={event => change(event, item)}>
+      {entry(item)}{reasonField(item)}
+    </form>)}
   </div>;
 }
 
@@ -83,10 +112,11 @@ export function AllReviews({ locale }: { locale: Locale }) {
   const [hidden, setHidden] = useState("");
   const [offset, setOffset] = useState(0);
   const query = new URLSearchParams({ limit: String(pageSize), offset: String(offset), ...(sample && { sample }), ...(hidden && { hidden }) });
-  const { data, setData, error } = useAdminData<{ items: Managed[]; more: boolean }>(`/admin/reviews?${query}`);
-  return <section className="admin-panel">
-    <h1>{vi ? "Đánh giá" : "Reviews"}</h1>
-    <div className="mb-4 grid gap-2 sm:grid-cols-2">
+  const [version, setVersion] = useState(0);
+  const { data, setData, error } = useAdminData<{ items: Managed[]; more: boolean }>(`/admin/reviews?${query}&v=${version}`);
+  return <section className="review-moderation">
+    <PageHeader title={vi ? "Duyệt đánh giá" : "Moderate reviews"} />
+    <div className="review-moderation-filters">
       <label>{vi ? "Loại" : "Kind"}<NativeSelect value={sample} onChange={event => { setSample(event.target.value); setOffset(0); }}>
         <option value="">{vi ? "Tất cả" : "All"}</option>
         <option value="false">{vi ? "Của người mua" : "From buyers"}</option>
@@ -98,10 +128,10 @@ export function AllReviews({ locale }: { locale: Locale }) {
         <option value="true">{vi ? "Đang ẩn" : "Hidden"}</option>
       </NativeSelect></label>
     </div>
-    <div className="reviews review-all"><ReviewList link data={data?.items} setData={items => data && setData({ ...data, items })} error={error} locale={locale} /></div>
-    <div className="review-actions">
+    <div className="reviews review-all"><ReviewList key={String(query)} retry={() => setVersion(value => value + 1)} data={data?.items} setData={items => data && setData({ ...data, items })} error={error} locale={locale} /></div>
+    {(offset > 0 || data?.more) && <div className="review-actions">
       <Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - pageSize)}>{vi ? "Trang trước" : "Previous"}</Button>
       <Button variant="outline" disabled={!data?.more} onClick={() => setOffset(offset + pageSize)}>{vi ? "Trang sau" : "Next"}</Button>
-    </div>
+    </div>}
   </section>;
 }

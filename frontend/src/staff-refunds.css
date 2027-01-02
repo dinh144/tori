@@ -1,0 +1,9 @@
+.refund-queue { display: grid; gap: .75rem; margin-block: 1rem; }
+.refund-queue-row { display: grid; align-items: start; gap: .75rem; min-width: 0; overflow-wrap: anywhere; }
+.refund-queue-row > * { min-width: 0; }
+.refund-queue-row h2 { font-variant-numeric: tabular-nums; margin-block: .25rem; }
+.refund-queue-row p { margin-block: .25rem .5rem; }
+@media (min-width: 64rem) {
+  .refund-queue-row { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1.5rem; }
+  .refund-queue-row > details { border-inline-start: 1px solid var(--line); padding-inline-start: 1rem; }
+}

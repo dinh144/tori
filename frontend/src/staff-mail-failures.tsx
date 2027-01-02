@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
-import { LoadStatus, PageButtons } from "./staff-desk-controls";
+import { PageButtons } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { Nothing } from "./states";
+import { ErrorState, PageHeader } from "./states";
+import "./staff-mail-failures.css";
 
 type Row = { key: string; kind: string; time: string; attempts: number; order_id: string | null; can_retry: boolean };
 const kinds: Record<string, [string, string]> = {
@@ -29,7 +30,7 @@ export function StaffMailFailures({ locale }: { locale: Locale }) {
   const [offset, setOffset] = useState(0);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<"queued" | "refused" | "error">();
+  const [outcome, setOutcome] = useState<{ key: string; result: "queued" | "refused" | "error" }>();
   const { data, error, refreshing } = useAdminData<{ rows: Row[]; more: boolean }>(
     "/admin/mail-failures?offset=" + offset + "&v=" + version,
   );
@@ -46,32 +47,46 @@ export function StaffMailFailures({ locale }: { locale: Locale }) {
         method: "POST",
         body: JSON.stringify({ key: row.key, attempts: row.attempts }),
       });
-      setOutcome("queued");
+      setOutcome({ key: row.key, result: "queued" });
     } catch (failure) {
-      setOutcome(failure instanceof RequestError && failure.status === 409 ? "refused" : "error");
+      setOutcome({ key: row.key, result: failure instanceof RequestError && failure.status === 409 ? "refused" : "error" });
     } finally {
       setBusy(false);
       setVersion((value) => value + 1);
     }
   }
 
+  const feedback = outcome && (outcome.result === "queued"
+    ? <p role="status">{vi ? "Đã xếp hàng để gửi lại." : "Queued for another delivery attempt."}</p>
+    : <p role="alert">{outcome.result === "refused"
+      ? (vi ? "Thư này không còn đủ điều kiện gửi lại." : "This email is no longer eligible for retry.")
+      : (vi ? "Không xác nhận được việc xếp hàng. Hãy kiểm tra lại danh sách." : "Could not confirm the retry. Check the list again.")}</p>);
   return <>
-    <h1>{vi ? "Thư gửi thất bại" : "Failed email"}</h1>
-    <div role="status">{outcome === "queued" && (vi ? "Đã xếp hàng để gửi lại." : "Queued for another delivery attempt.")}</div>
-    {outcome === "refused" && <p role="alert">{vi ? "Thư này không còn đủ điều kiện gửi lại." : "This email is no longer eligible for retry."}</p>}
-    {outcome === "error" && <p role="alert">{vi ? "Không xác nhận được việc xếp hàng. Hãy kiểm tra lại danh sách." : "Could not confirm the retry. Check the list again."}</p>}
-    {!data ? <><LoadStatus locale={locale} error={error} />
-      {error && <Button variant="outline" onClick={() => setVersion((value) => value + 1)}>{vi ? "Tải lại" : "Reload"}</Button>}
-    </> : data.rows.length ? <ul className="my-4 grid list-none gap-2 p-0">
-      {data.rows.map((row) => <li className="admin-panel" key={row.key}>
-        <h2>{kinds[row.kind]?.[vi ? 0 : 1] ?? (vi ? "Thư hệ thống" : "System email")}</h2>
-        <p><time dateTime={row.time}>{time.format(new Date(row.time))}</time> · {vi ? "Số lần thử" : "Attempts"} {count.format(row.attempts)}</p>
-        {row.order_id && <p>{vi ? "Đơn hàng" : "Order"} <Link to={"/admin/orders/" + row.order_id}>{orderCode(row.order_id)}</Link></p>}
+    <PageHeader title={vi ? "Thư gửi thất bại" : "Failed email"} />
+    {outcome && !data?.rows.some(row => row.key === outcome.key) && feedback}
+    {!data ? error && !refreshing
+      ? <ErrorState title={vi ? "Không tải được thư." : "Couldn’t load email."}
+        action={<Button variant="outline" onClick={() => setVersion(value => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />
+      : <p role="status">{vi ? "Đang tải thư…" : "Loading email…"}</p>
+      : data.rows.length ? <ul className="failed-mail-list" role="list">
+      {data.rows.map((row) => <li className="failed-mail-row" key={row.key}>
+        <div><h2>{kinds[row.kind]?.[vi ? 0 : 1] ?? (vi ? "Thư hệ thống" : "System email")}</h2>
+        {row.order_id && <p>{vi ? "Đơn hàng" : "Order"} <Link to={"/admin/orders/" + row.order_id}>{orderCode(row.order_id)}</Link></p>}</div>
+        <time dateTime={row.time}>{time.format(new Date(row.time))}</time>
+        <p>{vi ? "Số lần thử" : "Attempts"} {count.format(row.attempts)}</p>
+        <div>
         {row.can_retry
           ? <Button type="button" variant="outline" disabled={busy || refreshing} onClick={() => void retry(row)}>{vi ? "Xếp hàng gửi lại" : "Queue retry"}</Button>
           : <p>{vi ? "Không thể gửi lại." : "Retry unavailable."}</p>}
+        </div>
+        {outcome?.key === row.key && <div className="failed-mail-feedback">{feedback}</div>}
       </li>)}
-    </ul> : <Nothing>{vi ? "Không có thư gửi thất bại trên trang này." : "No failed email on this page."}</Nothing>}
-    {(offset > 0 || data?.more) && <PageButtons locale={locale} offset={offset} go={setOffset} size={50} more={Boolean(data?.more)} />}
+    </ul> : <p>{offset > 0 || data.more
+      ? (vi ? "Trang này đã trống" : "This page is empty")
+      : (vi ? "Không có thư gửi thất bại" : "No failed email")}</p>}
+    {(offset > 0 || data?.more) && <PageButtons locale={locale} offset={offset} go={value => {
+      setOutcome(undefined);
+      setOffset(value);
+    }} size={50} more={Boolean(data?.more)} />}
   </>;
 }

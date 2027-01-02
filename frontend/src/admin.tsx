@@ -19,6 +19,7 @@ import { AdminNav } from "./admin-nav";
 import { AdminCsv } from "./admin-csv";
 import { lazyPage, PageBoundary, PartBoundary } from "./lazy-page";
 import { AdminRewards } from "./admin-rewards";
+import { AssistantSettings } from "./admin-assistant";
 import { useChat } from "./chat";
 import { DeskApp } from "./desk-app";
 import { clearDraft } from "./checkout-draft";
@@ -42,11 +43,11 @@ import { request, RequestError, useAdminData } from "./staff-request";
 import { day } from "./warranty";
 import { workRefused } from "./staff-repair";
 import { TradeInDesk } from "./trade-in";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
-import { Loading, NavCount, Nothing, Rows, WaitButton } from "./states";
+import { ErrorState, Loading, NavCount, Nothing, PageHeader, WaitButton } from "./states";
 import { kinds } from "./staff-desk-controls";
 import "./staff-desk.css";
 import "./admin.css";
+import "./admin-access.css";
 
 // Loaded when opened: every staff page carries the rest of this file.
 const AssessmentDesk = lazyPage(async () => (await import("./workshop")).AssessmentDesk);
@@ -366,110 +367,11 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
   </>;
 }
 
-type AssistantSetting = { enabled: boolean; daily_nanodollars: number | null; monthly_nanodollars: number | null };
-type AssistantReport = {
-  today_nanodollars: number; month_nanodollars: number; helpful: number; unhelpful: number; corrected: number;
-  turns: { id: string; at: string; mode: string; reason: string | null; tools: string[]; stops: string[]; milliseconds: number; nanodollars: number; helpful: boolean | null; corrections: string[] }[];
-};
-
-// What the assistant's log records for a turn: why it fell back, what it looked up and how each call to the model ended.
-const logWords: Record<string, [string, string]> = {
-  disabled: ["đang tắt", "switched off"], bot_paused: ["đang tắt", "switched off"], budget: ["hết mức chi", "spending cap reached"], turn_limit: ["hết lượt trong ngày", "daily turns used up"],
-  address_limit: ["mạng này hỏi quá nhiều", "too many from this network"], no_model: ["chưa cài khóa AI", "no AI key set"], timeout: ["quá thời gian", "took too long"],
-  unavailable: ["AI không trả lời", "AI unavailable"], session_required: ["phiên đã hết hạn", "session ended"],
-  search_products: ["tìm sản phẩm", "product search"], get_products: ["đọc sản phẩm", "product details"], read_answers: ["đọc câu trả lời có sẵn", "shop answers"],
-  check_part_fit: ["kiểm tra độ vừa", "fit check"], get_my_orders: ["xem đơn của khách", "customer's orders"], propose_cart_item: ["đề xuất vào giỏ", "cart proposal"], handover_to_staff: ["chuyển nhân viên", "hand over to staff"],
-  suggest_service: ["gợi ý dịch vụ xưởng", "workshop suggestion"],
-  draft_reply: ["soạn nháp trả lời", "reply draft"], draft_description: ["soạn nháp mô tả", "description draft"], summarise_reviews: ["tóm tắt đánh giá", "review summary"], unfounded: ["không khớp dữ liệu", "not backed by data"], promised: ["chỉ có lời hứa thay cửa hàng", "only promises"],
-  tool_use: ["gọi công cụ", "used a tool"], end_turn: ["trả lời xong", "finished"], max_tokens: ["quá dài", "too long"], refusal: ["từ chối", "refused"], none: ["không rõ", "unknown"],
-};
-const logWord = (code: string, locale: Locale) => logWords[code]?.[locale === "vi" ? 0 : 1] ?? code.replaceAll("_", " ");
-
-function AssistantSettings({ locale }: { locale: Locale }) {
-  const vi = locale === "vi";
-  const { data, error, setData } = useAdminData<AssistantSetting>("/admin/assistant");
-  const { data: report, error: reportError } = useAdminData<AssistantReport>("/admin/assistant/turns");
-  const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const decimal = (value: number, digits: number) => new Intl.NumberFormat(vi ? "vi-VN" : "en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
-  const usd = (nanodollars: number) => `US$${decimal(nanodollars / 1e9, 4)}`;
-  const corrections: Record<string, string> = vi
-    ? { price: "giá", stock: "tồn kho", size: "cỡ", offer: "ưu đãi", warranty: "bảo hành", product: "sản phẩm lạ", length: "quá dài", rule: "quy định", delivery: "cách nhận hàng", colour: "màu", parts: "trang bị, thông số", contact: "liên hệ/liên kết", measure: "số đo", promise: "hứa quá quyền", language: "ngôn ngữ" }
-    : { price: "price", stock: "stock", size: "size", offer: "offer", warranty: "warranty", product: "unknown product", length: "too long", rule: "shop rule", delivery: "delivery", colour: "colour", parts: "parts and specs", contact: "contact or link", measure: "measure", promise: "promise", language: "language" };
-  const modes: Record<string, string> = vi
-    ? { model: "AI trả lời", handover: "Chuyển nhân viên", fallback: "Dự phòng", stopped: "Khách dừng" }
-    : { model: "AI answer", handover: "Sent to staff", fallback: "Fallback", stopped: "Visitor stopped" };
-
-  const capText = (name: string, value?: number | null) => `${name}: ${value == null ? vi ? "không giới hạn" : "no cap" : `US$${decimal(value / 1e9, 2)}`}`;
-  const [saved, setSaved] = useState<Partial<AssistantSetting>>();
-
-  async function save(change: Partial<AssistantSetting>) {
-    if (saving) return;
-    setSaving(true);
-    setFailed(false);
-    setSaved(undefined);
-    try {
-      setData(await request("/admin/assistant", { method: "PATCH", body: JSON.stringify(change) }));
-      setSaved(change);
-    } catch {
-      setFailed(true);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return <section className="admin-panel">
-    <h1>{vi ? "Trợ lý AI" : "AI assistant"}</h1>
-    <p>{vi ? "Tắt AI sẽ dừng lượt mới. Bộ lọc xe và hỗ trợ của nhân viên vẫn hoạt động." : "Turning off AI blocks new AI turns. The bike filter and staff chat stay available."}</p>
-    {data && <>
-      <button type="button" role="switch" aria-checked={data.enabled} disabled={saving} onClick={() => void save({ enabled: !data.enabled })}>
-        {vi ? "Cho phép trợ lý AI" : "Enable AI assistant"}
-      </button>
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        const values = new FormData(event.currentTarget);
-        const cap = (name: string) => values.get(name) ? Math.round(Number(values.get(name)) * 100) * 1e7 : null;
-        void save({ daily_nanodollars: cap("daily"), monthly_nanodollars: cap("monthly") });
-      }}>
-        <label>{vi ? "Mức chi tối đa mỗi ngày (US$)" : "Daily spending cap (US$)"}
-          <Input name="daily" type="number" min="0" max="100" step="0.01" defaultValue={data.daily_nanodollars === null ? "" : data.daily_nanodollars / 1e9} /></label>
-        <label>{vi ? "Mức chi tối đa mỗi tháng (US$)" : "Monthly spending cap (US$)"}
-          <Input name="monthly" type="number" min="0" max="100" step="0.01" defaultValue={data.monthly_nanodollars === null ? "" : data.monthly_nanodollars / 1e9} /></label>
-        <small className="mb-2 block">{vi ? "Để trống là không giới hạn." : "Leave empty for no cap."}</small>
-        <WaitButton type="submit" busy={saving}>{vi ? "Lưu mức chi" : "Save caps"}</WaitButton>
-        {saved && "monthly_nanodollars" in saved && <p role="status">{vi ? "Đã lưu mức chi." : "Caps saved."} {capText(vi ? "Mỗi ngày" : "Per day", saved.daily_nanodollars)}, {capText(vi ? "mỗi tháng" : "per month", saved.monthly_nanodollars)}.</p>}
-      </form>
-    </>}
-    {!data && !error && <Loading locale={locale} />}
-    {(error || failed) && <p role="alert">{vi ? "Không thể lưu hoặc tải cài đặt." : "Could not load or save the setting."}</p>}
-    {reportError && <p role="alert">{vi ? "Không thể tải nhật ký AI." : "Could not load the AI log."}</p>}
-    {!report && !reportError && (!data && !error ? <Rows count={4} /> : <Loading locale={locale} />)}
-    {report && <>
-      <p>{vi ? "Hôm nay" : "Today"} {usd(report.today_nanodollars)} · {vi ? "Tháng này" : "This month"} {usd(report.month_nanodollars)} · {vi ? "Hữu ích" : "Helpful"} {report.helpful} · {vi ? "Chưa hữu ích" : "Not helpful"} {report.unhelpful} · {vi ? "Có câu bị thay" : "Corrected answers"} {report.corrected}</p>
-      <Table>
-        <TableCaption>{vi ? "50 lượt gần nhất, không lưu nội dung chat trong bảng này" : "Latest 50 turns; this table holds no chat text"}</TableCaption>
-        <TableHeader><TableRow>
-          {(vi ? ["Lúc", "Kết quả", "Công cụ", "Lý do dừng", "Thời gian", "Chi phí", "Câu bị thay", "Đánh giá"] : ["Time", "Result", "Tools", "Stop reason", "Duration", "Cost", "Corrected", "Rating"])
-            .map((heading) => <TableHead key={heading} scope="col">{heading}</TableHead>)}
-        </TableRow></TableHeader>
-        <TableBody>{report.turns.map((turn) => <TableRow key={turn.id}>
-          <TableCell>{new Date(turn.at).toLocaleString(vi ? "vi-VN" : "en-US", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium", timeStyle: "short" })}</TableCell>
-          <TableCell>{modes[turn.mode] ?? turn.mode}{turn.reason && ` (${logWord(turn.reason, locale)})`}</TableCell>
-          <TableCell>{turn.tools.map((tool) => logWord(tool, locale)).join(", ") || "—"}</TableCell>
-          <TableCell>{turn.stops.map((stop) => logWord(stop, locale)).join(", ") || "—"}</TableCell>
-          <TableCell>{decimal(turn.milliseconds / 1000, 1)} s</TableCell>
-          <TableCell>{usd(turn.nanodollars)}</TableCell>
-          <TableCell>{turn.corrections.map((kind) => corrections[kind] ?? kind).join(", ") || "—"}</TableCell>
-          <TableCell>{turn.helpful === null ? "—" : turn.helpful ? (vi ? "Hữu ích" : "Helpful") : (vi ? "Chưa hữu ích" : "Not helpful")}</TableCell>
-        </TableRow>)}</TableBody>
-      </Table>
-    </>}
-  </section>;
-}
-
 export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; setLocale: (locale: Locale) => void; dark: boolean; setDark: (dark: boolean) => void }) {
   const vi = locale === "vi";
   const [profile, setProfile] = useState<Profile | null>();
+  const [accessFailed, setAccessFailed] = useState(false);
+  const [accessAttempt, setAccessAttempt] = useState(0);
   const [twoStep, setTwoStep] = useState(false);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -480,12 +382,12 @@ export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; se
     const controller = new AbortController();
     void request<Profile>("/me", { signal: controller.signal }).then(setProfile, (failure) => {
       if (!controller.signal.aborted) {
-        setProfile(null);
-        if (!(failure instanceof RequestError) || failure.status !== 401) setError(true);
+        if (failure instanceof RequestError && failure.status === 401) setProfile(null);
+        else setAccessFailed(true);
       }
     });
     return () => controller.abort();
-  }, []);
+  }, [accessAttempt]);
 
   const { forget } = useChat();
 
@@ -529,6 +431,11 @@ export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; se
   }
 
   const allowed = profile?.role === "admin" || profile?.role === "staff";
+  const accessDenied = <section className="admin-access">
+    <PageHeader title={vi ? "Bạn không có quyền truy cập" : "Access denied"}
+      description={vi ? "Trang này dành cho quản trị viên." : "This page is for administrators."} />
+    <Button variant="outline" render={<Link to="/admin/orders" />}>{vi ? "Về đơn hàng" : "Back to orders"}</Button>
+  </section>;
   const accountLabel = vi ? "Tài khoản" : "Account";
   const account = <Popover>
     <PopoverTrigger className="desk-account-trigger" aria-label={accountLabel}><CircleUserRound aria-hidden="true" /></PopoverTrigger>
@@ -559,7 +466,13 @@ export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; se
       <div className="desk-body">
       {profile !== undefined && !allowed && <header className="desk-bar">{account}</header>}
     <main id="main" tabIndex={-1} className="admin-main">
-      {profile === undefined ? <Loading locale={locale} />
+      {profile === undefined ? accessFailed
+        ? <ErrorState title={vi ? "Không kiểm tra được quyền." : "Couldn’t check access."}
+          action={<Button variant="outline" onClick={() => {
+            setAccessFailed(false);
+            setAccessAttempt(value => value + 1);
+          }}>{vi ? "Thử lại" : "Retry"}</Button>} />
+        : <p role="status">{vi ? "Đang kiểm tra quyền…" : "Checking access…"}</p>
         : profile === null && twoStep ? <section className="admin-panel admin-login">
           <TwoStepPrompt locale={locale} onBack={() => setTwoStep(false)} onVerified={(user) => {
             setTwoStep(false);
@@ -584,39 +497,39 @@ export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; se
           <Route path="/admin/delivery-areas" element={<DeliveryAreas locale={locale} role={profile.role} />} />
           <Route path="/admin/delivery-fees" element={<DeliveryFees locale={locale} role={profile.role} />} />
           <Route path="/admin/workshop-calendar" element={<StaffCalendar key="workshop" locale={locale} role={profile.role} mode="workshop" />} />
-          <Route path="/admin/users" element={profile.role === "admin" ? <StaffUsers locale={locale} email={profile.email} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/account-deletions" element={profile.role === "admin" ? <StaffDeletions locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/users" element={profile.role === "admin" ? <StaffUsers locale={locale} email={profile.email} /> : accessDenied} />
+          <Route path="/admin/account-deletions" element={profile.role === "admin" ? <StaffDeletions locale={locale} /> : accessDenied} />
           <Route path="/admin/returns" element={<StaffReturns locale={locale} />} />
-          <Route path="/admin/refunds" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/refunds"><StaffRefunds locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/mail-failures" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/mail-failures"><StaffMailFailures locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/reviews" element={profile.role === "admin" ? <AllReviews locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/revenue" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/revenue"><StaffRevenue locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/reconciliation" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/reconciliation"><StaffReconciliation locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/workshop-report" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/workshop-report"><StaffWorkshopReport locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/forecast" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/forecast"><StaffForecast locale={locale} kinds={kinds} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/assistant" element={profile.role === "admin" ? <AssistantSettings locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/knowledge" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/knowledge"><StaffKnowledge locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/discounts" element={profile.role === "admin" ? <AdminDiscounts locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/services" element={profile.role === "admin" ? <AdminServices locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/price-suggestions" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/price-suggestions"><AdminPrices locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/audit" element={profile.role === "admin" ? <StaffAudit locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/refunds" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/refunds"><StaffRefunds locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/mail-failures" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/mail-failures"><StaffMailFailures locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/reviews" element={profile.role === "admin" ? <AllReviews locale={locale} /> : accessDenied} />
+          <Route path="/admin/revenue" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/revenue"><StaffRevenue locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/reconciliation" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/reconciliation"><StaffReconciliation locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/workshop-report" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/workshop-report"><StaffWorkshopReport locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/forecast" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/forecast"><StaffForecast locale={locale} kinds={kinds} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/assistant" element={profile.role === "admin" ? <AssistantSettings locale={locale} /> : accessDenied} />
+          <Route path="/admin/knowledge" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/knowledge"><StaffKnowledge locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/discounts" element={profile.role === "admin" ? <AdminDiscounts locale={locale} /> : accessDenied} />
+          <Route path="/admin/services" element={profile.role === "admin" ? <AdminServices locale={locale} /> : accessDenied} />
+          <Route path="/admin/price-suggestions" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/price-suggestions"><AdminPrices locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/audit" element={profile.role === "admin" ? <StaffAudit locale={locale} /> : accessDenied} />
           <Route path="/admin/products" element={<ProductList locale={locale} role={profile.role} />} />
-          <Route path="/admin/products/new" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/products/new"><AdminProductNew locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/products/new" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/products/new"><AdminProductNew locale={locale} /></PageBoundary> : accessDenied} />
           <Route path="/admin/products/:slug" element={<ProductEditor locale={locale} role={profile.role} />} />
-          <Route path="/admin/products/:slug/photos" element={profile.role === "admin" ? <StaffProductPhotos locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/categories" element={profile.role === "admin" ? <StaffCategories locale={locale} /> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/brands" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/brands"><AdminBrandsTags locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/size-rules" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/size-rules"><AdminSizeRules locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/hotspots" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/hotspots"><AdminHotspots locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/fit-evidence" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/fit-evidence"><AdminFitEvidence locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/products/:slug/photos" element={profile.role === "admin" ? <StaffProductPhotos locale={locale} /> : accessDenied} />
+          <Route path="/admin/categories" element={profile.role === "admin" ? <StaffCategories locale={locale} /> : accessDenied} />
+          <Route path="/admin/brands" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/brands"><AdminBrandsTags locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/size-rules" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/size-rules"><AdminSizeRules locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/hotspots" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/hotspots"><AdminHotspots locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/fit-evidence" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/fit-evidence"><AdminFitEvidence locale={locale} /></PageBoundary> : accessDenied} />
           {profile.role === "admin" && <Route path="/admin/journal" element={<AdminJournalList locale={locale} />} />}
           {profile.role === "admin" && <Route path="/admin/journal/edit/:slug?" element={<AdminJournalEditor locale={locale} />} />}
           {profile.role === "admin" && <Route path="/admin/journal/preview/:slug" element={<AdminJournalPreview locale={locale} />} />}
           <Route path="/admin/community" element={<PageBoundary locale={locale} path="/admin/community"><AdminCommunity locale={locale} /></PageBoundary>} />
           <Route path="/admin/builds" element={<PageBoundary locale={locale} path="/admin/builds"><AdminBuilds locale={locale} /></PageBoundary>} />
           <Route path="/admin/rides" element={<PageBoundary locale={locale} path="/admin/rides"><AdminRides locale={locale} /></PageBoundary>} />
-          <Route path="/admin/launch" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/launch"><AdminLaunch locale={locale} /></PageBoundary> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
-          <Route path="/admin/rewards" element={profile.role === "admin" ? <><AdminRewards locale={locale} /><PageBoundary locale={locale} path="/admin/rewards"><AdminPointOffers locale={locale} /></PageBoundary></> : <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1>} />
+          <Route path="/admin/launch" element={profile.role === "admin" ? <PageBoundary locale={locale} path="/admin/launch"><AdminLaunch locale={locale} /></PageBoundary> : accessDenied} />
+          <Route path="/admin/rewards" element={profile.role === "admin" ? <><AdminRewards locale={locale} /><PageBoundary locale={locale} path="/admin/rewards"><AdminPointOffers locale={locale} /></PageBoundary></> : accessDenied} />
           <Route path="/admin/csv" element={<AdminCsv locale={locale} canImport={profile.role === "admin"} />} />
           <Route path="/admin/workshop/assessments" element={<PageBoundary locale={locale} path="/admin/workshop/assessments"><AssessmentDesk locale={locale} admin={profile.role === "admin"} refused={workRefused} /></PageBoundary>} />
           <Route path="/admin/trade-ins" element={<TradeInDesk locale={locale} admin={profile.role === "admin"} />} />

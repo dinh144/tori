@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { chatServer, done } from "./chat-stream";
 import { painted } from "./painted";
@@ -280,52 +281,156 @@ test("no-model chat falls back to the current bike filter", async ({ page }) => 
   await expect(panel.getByText(/^Products viewed: Giant Escape Disc 2$/)).toBeVisible();
 });
 
-for (const locale of ["vi", "en"] as const) {
-  test(`admin sees turns and changes the caps in ${locale}`, async ({ page }, info) => {
-    const vi = locale === "vi";
-    await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
-    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@tori.test", role: "admin" } }));
-    let setting: Record<string, unknown> = { enabled: true, daily_nanodollars: null, monthly_nanodollars: null };
-    await page.route("**/api/admin/assistant", (route) => {
-      if (route.request().method() === "PATCH") setting = { ...setting, ...route.request().postDataJSON() };
-      return route.fulfill({ json: setting });
+test.describe("assistant administration", () => {
+  test.describe.configure({ timeout: 60000 });
+  const ready = expect.configure({ timeout: 20000 });
+
+  for (const locale of ["vi", "en"] as const) {
+    test(`admin sees turns and changes the caps in ${locale}`, async ({ page }, info) => {
+      const vi = locale === "vi";
+      await page.emulateMedia({ colorScheme: vi ? "light" : "dark", reducedMotion: "reduce" });
+      await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
+      await page.route("**/api/**", (route) => route.fulfill({ status: 404 }));
+      await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@tori.test", role: "admin" } }));
+      let setting = { enabled: true, daily_nanodollars: null, monthly_nanodollars: null };
+      const changes: unknown[] = [];
+      await page.route("**/api/admin/assistant", (route) => {
+        if (route.request().method() === "PATCH") {
+          const change = route.request().postDataJSON();
+          changes.push(change);
+          setting = { ...setting, ...change };
+        }
+        return route.fulfill({ json: setting });
+      });
+      const turn = { at: "2026-12-22T03:00:00Z", tools: [], stops: [], milliseconds: 1840, nanodollars: 0, helpful: null, reason: null, corrections: [] };
+      await page.route("**/api/admin/assistant/turns", (route) => route.fulfill({ json: {
+        today_nanodollars: 1.2e6, month_nanodollars: 3.4e7, helpful: 3, unhelpful: 1, corrected: 1,
+        turns: [
+          { ...turn, id: "a", mode: "model", tools: ["search_products", "get_products"], stops: ["tool_use", "end_turn"], nanodollars: 6e5, helpful: true, corrections: ["offer", "price"] },
+          { ...turn, id: "b", mode: "fallback", reason: "unavailable" },
+        ],
+      } }));
+      await page.goto("/admin/assistant");
+      const table = page.getByRole("table", { name: vi ? "Lượt trò chuyện gần đây" : "Recent turns" });
+      const rows = table.getByRole("row");
+      await ready(rows).toHaveCount(3);
+      const first = rows.nth(1);
+      const disclosure = first.locator("summary");
+      const mobile = info.project.name === "phone";
+      const turnDetails = first.locator(mobile ? ".assistant-log-compact" : ".assistant-log-wide");
+      const toolText = turnDetails.getByText(vi ? "tìm sản phẩm, đọc sản phẩm" : "product search, product details", { exact: true });
+      if (mobile) {
+        await expect(toolText).toHaveCount(1);
+        await expect(toolText).toBeHidden();
+        await disclosure.focus();
+        await page.keyboard.press("Enter");
+        await expect(disclosure).toBeFocused();
+      }
+      await expect(toolText).toBeVisible();
+      await expect(turnDetails.getByText(vi ? "gọi công cụ, trả lời xong" : "used a tool, finished", { exact: true })).toBeVisible();
+      await expect(turnDetails.getByText(vi ? "ưu đãi, giá" : "offer, price", { exact: true })).toBeVisible();
+      await expect(rows.nth(2)).toContainText(vi ? "Dự phòng · AI không trả lời" : "Fallback · AI unavailable");
+      await expect(table).not.toContainText(/[a-z]_[a-z]/);
+      await expect(page.getByText(vi ? "Có câu bị thay" : "Corrected answers", { exact: true }).locator("..")).toContainText("1");
+      const monthSpend = page.getByText(vi ? "US$0,0340" : "US$0.0340", { exact: true }).filter({ visible: true });
+      await expect(monthSpend).toBeVisible();
+      const daily = page.getByLabel(vi ? /Mức chi tối đa mỗi ngày/ : /Daily spending cap/);
+      const monthly = page.getByLabel(vi ? /Mức chi tối đa mỗi tháng/ : /Monthly spending cap/);
+      if (mobile) await expect(monthly.locator("../..").getByText(vi ? "US$0,0340" : "US$0.0340", { exact: true })).toBeVisible();
+      const save = page.getByRole("button", { name: vi ? "Lưu mức chi" : "Save caps" });
+      await expect(monthly).toHaveValue("");
+      if (vi) {
+        await page.getByRole("heading", { level: 1 }).evaluate((heading) => {
+          (document.activeElement as HTMLElement | null)?.blur();
+          heading.scrollIntoView({ block: "start" });
+          window.scrollTo(0, 0);
+        });
+        await painted(page);
+        await page.screenshot({ path: info.outputPath("assistant-light.jpg"), fullPage: true });
+        await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+        await painted(page);
+        await page.screenshot({ path: info.outputPath("assistant-dark.jpg"), fullPage: true });
+      }
+      await daily.fill("0");
+      await monthly.fill("4.5");
+      await save.press("Enter");
+      await expect.poll(() => changes.at(-1)).toEqual({ daily_nanodollars: 0, monthly_nanodollars: 4.5e9 });
+      await expect(page.getByRole("status").filter({ hasText: vi ? /^Đã lưu mức chi\. .*mỗi tháng: US\$4,50\.$/ : /^Caps saved\. .*per month: US\$4\.50\.$/ })).toBeVisible();
+      await monthly.fill("");
+      await save.press("Enter");
+      await expect.poll(() => changes.at(-1)).toEqual({ daily_nanodollars: 0, monthly_nanodollars: null });
+      await expect(save).toBeEnabled();
+      await monthly.fill("50.001");
+      await save.press("Enter");
+      expect(await monthly.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(false);
+      expect(changes).toHaveLength(2);
+      await monthly.fill("34");
+      const toggle = page.getByRole("switch", { name: vi ? "Cho phép trợ lý AI" : "Enable AI assistant" });
+      await toggle.press("Space");
+      await expect(toggle).toHaveAttribute("aria-checked", "false");
+      await expect(toggle).toBeFocused();
+      expect(changes.at(-1)).toEqual({ enabled: false });
+      await expect(monthly).toHaveValue("34");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect((await new AxeBuilder({ page }).include(".assistant-admin").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      for (const width of [390, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.locator(".assistant-admin").evaluate((node) => node.scrollWidth <= node.clientWidth + 1), `assistant content reflows at ${width}px`).toBe(true);
+      }
     });
-    const turn = { at: "2026-12-22T03:00:00Z", tools: [], stops: [], milliseconds: 1840, nanodollars: 0, helpful: null, reason: null, corrections: [] };
-    await page.route("**/api/admin/assistant/turns", (route) => route.fulfill({ json: {
-      today_nanodollars: 1.2e6, month_nanodollars: 3.4e7, helpful: 3, unhelpful: 1, corrected: 1,
-      turns: [
-        { ...turn, id: "a", mode: "model", tools: ["search_products", "get_products"], stops: ["tool_use", "end_turn"], nanodollars: 6e5, helpful: true, corrections: ["offer", "price"] },
-        { ...turn, id: "b", mode: "fallback", reason: "unavailable" },
-      ],
-    } }));
+  }
+
+  test("admin assistant recovers the log separately and preserves caps after a refused write", async ({ page }) => {
+    await page.route("**/api/**", (route) => route.fulfill({ status: 404 }));
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@tori.test", role: "admin" } }));
+    let settingsReads = 0;
+    let logReads = 0;
+    await page.route("**/api/admin/assistant", (route) => {
+      if (route.request().method() === "PATCH") return route.fulfill({ status: 403 });
+      settingsReads += 1;
+      return route.fulfill({ json: { enabled: true, daily_nanodollars: 0, monthly_nanodollars: null } });
+    });
+    await page.route(/\/api\/admin\/assistant\/turns(?:\?|$)/, (route) => {
+      const retried = new URL(route.request().url()).searchParams.has("v");
+      if (retried) logReads += 1;
+      return !retried ? route.fulfill({ status: 500 }) : route.fulfill({ json: {
+        today_nanodollars: 0, month_nanodollars: 0, helpful: 0, unhelpful: 0, corrected: 0, turns: [],
+      } });
+    });
     await page.goto("/admin/assistant");
-    await expect(page.getByRole("row")).toHaveCount(3);
-    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "tìm sản phẩm, đọc sản phẩm" : "product search, product details");
-    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "gọi công cụ, trả lời xong" : "used a tool, finished");
-    await expect(page.getByRole("table")).not.toContainText(/[a-z]_[a-z]/);
-    await expect(page.getByRole("row").nth(2)).toContainText(vi ? "Dự phòng (AI không trả lời)" : "Fallback (AI unavailable)");
-    await expect(page.getByRole("row").nth(1)).toContainText(vi ? "ưu đãi, giá" : "offer, price");
-    await expect(page.getByText(vi ? /Có câu bị thay 1/ : /Corrected answers 1/)).toBeVisible();
-    await expect(page.getByText(vi ? "US$0,0340" : "US$0.0340")).toBeVisible();
-    const monthly = page.getByLabel(vi ? /mỗi tháng/ : /Monthly/);
-    const save = page.getByRole("button", { name: vi ? "Lưu mức chi" : "Save caps" });
-    await expect(monthly).toHaveValue("");
-    await monthly.fill("4.5");
-    await save.press("Enter");
-    await expect.poll(() => setting).toEqual({ enabled: true, daily_nanodollars: null, monthly_nanodollars: 4.5e9 });
-    await expect(page.getByRole("status").filter({ hasText: vi ? /^Đã lưu mức chi\. .*mỗi tháng: US\$4,50\.$/ : /^Caps saved\. .*per month: US\$4\.50\.$/ })).toBeVisible();
-    await expect(save).toBeEnabled();
-    await monthly.fill("");
-    await save.press("Enter");
-    await expect.poll(() => setting).toEqual({ enabled: true, daily_nanodollars: null, monthly_nanodollars: null });
-    await expect(save).toBeEnabled();
-    await page.getByRole("switch").press("Enter");
-    await expect(page.getByRole("switch")).toHaveAttribute("aria-checked", "false");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await painted(page);
-    await page.screenshot({ path: info.outputPath("admin-assistant.png"), fullPage: true });
+    const daily = page.getByLabel(/Mức chi tối đa mỗi ngày/);
+    await ready(daily).toHaveValue("0");
+    await ready(page.getByRole("alert")).toHaveText("Không tải được nhật ký AI.");
+    const readsBeforeRetry = settingsReads;
+    await daily.fill("2.34");
+    await page.getByRole("button", { name: "Lưu mức chi" }).press("Enter");
+    await expect(page.getByRole("alert").filter({ hasText: "Chưa lưu được hạn mức." })).toBeVisible();
+    await expect(daily).toHaveValue("2.34");
+    await expect(page.getByText(/Đã lưu mức chi/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Tải lại nhật ký" }).press("Enter");
+    await expect(page.getByText("Chưa có lượt trò chuyện", { exact: true })).toBeVisible();
+    await expect(daily).toHaveValue("2.34");
+    expect(settingsReads).toBe(readsBeforeRetry);
+    expect(logReads).toBe(1);
   });
-}
+
+  test("admin assistant denies staff without requesting caps or private log data", async ({ page }) => {
+    await page.route("**/api/**", (route) => route.fulfill({ status: 404 }));
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@tori.test", role: "staff", stores: [] } }));
+    const requests: string[] = [];
+    await page.route("**/api/admin/assistant**", (route) => {
+      requests.push(route.request().method());
+      return route.fulfill({ status: 403 });
+    });
+    await page.goto("/admin/assistant");
+    await ready(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toBeVisible();
+    await expect(page.getByRole("switch")).toHaveCount(0);
+    await expect(page.getByRole("table")).toHaveCount(0);
+    expect(requests).toEqual([]);
+  });
+});
 
 test("Marlin recall in recommendations and chat proposals", async ({ page }, info) => {
   const bike = { ...offer, slug: "trek-marlin-6-gen-3", sku: "TORI-TREK-MARLIN-6-GEN-3-1", name: "Trek Marlin 6 Gen 3", options: { size: "XS", finish: "Lava" }, unit_vnd: 22900000 };

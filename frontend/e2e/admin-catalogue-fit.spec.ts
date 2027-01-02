@@ -388,6 +388,7 @@ test("admin validates bike size rules against overlaps and gaps before saving", 
 test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries", async ({ page, baseURL }) => {
   const { errors, badResponses } = trackErrors(page);
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  const glbPath = `/models/${bikeSlug}.glb`;
   let hotspots = [
     {
       id: 1,
@@ -398,7 +399,7 @@ test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries
       variant_revision: 1,
       revision: 1,
       media_id: 5,
-      glb_path: null,
+      glb_path: glbPath,
       reviewed: true,
       reviewed_at: "2026-12-25T00:00:00Z",
       vi: "Baga sau",
@@ -466,7 +467,7 @@ test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries
           name_vi: "Giant Escape Disc 2",
           name_en: "Giant Escape Disc 2",
           variants: [{ id: 10, sku: bikeSku, size: "M", finish: "Black", revision: 1, archived: false }],
-          media: [{ id: 5, version: "v1", finish_name: null, glb_path: null, poster_path: "/cutouts/giant-escape-disc-2.webp", photo_reviewed: true, model_reviewed: false }],
+          media: [{ id: 5, version: "v1", finish_name: null, glb_path: glbPath, poster_path: "/cutouts/giant-escape-disc-2.webp", photo_reviewed: true, model_reviewed: true }],
           hotspots,
           part_options: [{ sku: partSku, product_slug: "jett-alloy-rear-rack", name_vi: "Baga sau Jett", name_en: "Jett Rear Rack", category: "rear-rack" }],
           service_options: [{ code: "quick-check", name_vi: "Kiểm tra nhanh", name_en: "Quick check", active: true }],
@@ -539,14 +540,34 @@ test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries
   // Hotspots CRUD
   await page.goto("/admin/hotspots");
   await expect(page.getByRole("heading", { name: "Điểm bấm trên xe 3D" })).toBeVisible();
+  const list = page.getByRole("heading", { name: /Danh sách điểm bấm/ });
+  const editor = page.getByRole("heading", { name: "Thêm điểm bấm 3D" });
+  expect(await list.evaluate((heading) => Boolean(heading.compareDocumentPosition(document.querySelector("#hotspot-editor")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await expect(editor).toBeVisible();
+  const rackRow = page.getByRole("button", { name: "Sửa Baga sau", exact: true });
+  await rackRow.press("Enter");
+  await expect(page.getByRole("heading", { name: "Sửa điểm bấm #1" })).toBeFocused();
+  await page.getByRole("button", { name: "Hủy sửa" }).press("Enter");
+  await page.getByRole("button", { name: "Xem trước mô hình 3D" }).press("Enter");
+  await page.getByRole("button", { name: "Baga sau", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Sửa điểm bấm #1" })).toBeFocused();
+  await expect(rackRow).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Chú thích tiếng Anh")).toHaveValue("Rear rack");
+  await page.getByRole("button", { name: "Hủy sửa" }).press("Enter");
+  await expect(rackRow).toBeFocused();
+  await page.getByRole("button", { name: "Ẩn mô hình 3D" }).press("Enter");
   await page.getByLabel("Chú thích tiếng Việt").fill("Ghi đông");
   await page.getByLabel("Chú thích tiếng Anh").fill("Handlebar");
+  const part = page.getByRole("button", { name: /Baga sau Jett/ });
+  await expect(part).toHaveCount(0);
+  await page.getByText("Phụ tùng liên kết (0)", { exact: true }).press("Enter");
+  await page.getByRole("searchbox", { name: /Tìm & thêm phụ tùng/ }).fill(partSku);
   await page.getByRole("button", { name: /Baga sau Jett/ }).click();
   await page.getByRole("button", { name: "Thêm điểm bấm" }).click();
   await expect(page.locator('[data-hotspot-id="2"]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-  // The form stands above the list: an edit goes to its heading and a cancelled one back to its button.
+  // An edit moves focus to the form, and cancel returns to the same record.
   const edit = page.getByRole("button", { name: "Sửa Ghi đông", exact: true });
   await edit.press("Enter");
   await expect(page.getByRole("heading", { name: "Sửa điểm bấm #2" })).toBeFocused();
@@ -557,6 +578,19 @@ test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries
   await page.locator('[data-hotspot-id="2"]').getByRole("button", { name: "Xóa" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Xóa" }).click();
   await expect(page.locator('[data-hotspot-id="2"]')).toHaveCount(0);
+
+  const viewport = page.viewportSize()!;
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: viewport.height });
+    const layout = await page.locator(".hotspots-page").evaluate((screen) => ({
+      overflow: screen.scrollWidth - screen.clientWidth,
+      right: screen.getBoundingClientRect().right,
+    }));
+    expect(layout.overflow, `content overflow at ${width}px`).toBeLessThanOrEqual(1);
+    expect(layout.right).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize(viewport);
 
   // Fit evidence withdrawal
   await page.goto("/admin/fit-evidence");
@@ -729,7 +763,10 @@ test("brand names/logos match across cards and detail, and hotspots require exis
 
   // Case 5: Hotspots screen disables submit and explains missing media when bike has no media
   await page.goto("/admin/hotspots");
-  await expect(page.getByText(/Gửi tệp GLB và mã hàng hoặc màu xe cho người quản lý triển khai/)).toBeVisible();
+  const blocker = page.getByText(/Gửi tệp GLB và mã hàng hoặc màu xe cho người quản lý triển khai/);
+  await expect(blocker).toBeVisible();
+  expect(await blocker.evaluate((notice) => Boolean(notice.compareDocumentPosition(document.querySelector("#hotspot-editor")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await expect(page.getByRole("button", { name: "Xem trước mô hình 3D" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Thêm điểm bấm" })).toBeDisabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(errors).toEqual([]);
