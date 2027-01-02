@@ -7,19 +7,19 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
 
 test("the size finder opens at the bike's own chart and keeps the chosen colour", async ({ page }) => {
   await page.goto("/bikes/giant-defy-advanced-2");
-  const colours = page.locator(".finishes input");
+  const colours = page.locator(".finishes:not(.product-sizes) input");
   await expect(colours.nth(1)).toBeAttached();
-  const other = page.locator(".finishes input:not(:checked)").first();
+  const other = page.locator(".finishes:not(.product-sizes) input:not(:checked)").first();
   const colour = await other.getAttribute("value");
-  await page.locator(".finishes label").filter({ has: page.locator(`input[value="${colour}"]`) }).click();
-  const chosen = page.locator(`.finishes input[value="${colour}"]`);
+  await page.locator(".finishes:not(.product-sizes) label").filter({ has: page.locator(`input[value="${colour}"]`) }).click();
+  const chosen = page.locator(`.finishes:not(.product-sizes) input[value="${colour}"]`);
   await expect(chosen).toBeChecked();
-  const size = await page.locator(".rim-sizes input:checked").getAttribute("value");
+  const size = await page.locator(".product-sizes input:checked").getAttribute("value");
   await page.getByRole("link", { name: "Tìm cỡ", exact: true }).click();
   await expect.soft(page.getByLabel("Mẫu tham khảo")).toHaveValue("road");
   await page.goBack();
   await expect.soft(chosen).toBeChecked();
-  await expect.soft(page.locator(".rim-sizes input:checked")).toHaveValue(size!);
+  await expect.soft(page.locator(".product-sizes input:checked")).toHaveValue(size!);
 
   await page.goto("/bikes/giant-talon-1");
   await page.getByRole("link", { name: "Tìm cỡ", exact: true }).click();
@@ -148,10 +148,11 @@ test("an unknown bike leads back to the list", async ({ page }) => {
   await expect(page).toHaveURL(/\/bikes$/);
 });
 
-test("the size text covers the rim line, the rate line keeps the margin and black photos are lit", async ({ page }) => {
+test("the size text sits below plain controls, the rate line keeps the margin and black photos are lit", async ({ page }) => {
   await dollars(page);
   await page.goto("/bikes/trek-fx-2-gen-4");
-  await expect.soft(page.locator(".size-hint")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect.soft(page.locator(".product-sizes")).toBeVisible();
+  await expect.soft(page.locator(".size-hint")).toBeVisible();
   await expect.soft(page.locator(".view-thumb img").nth(1)).toHaveAttribute("data-dark", "");
   await expect.soft(page.locator(".view-thumb img").first()).not.toHaveAttribute("data-dark", "");
   await page.goto("/bikes");
@@ -421,12 +422,13 @@ test("the phone purchase details and checkout errors are clear of overlays", asy
   test.skip(!isMobile);
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
   await page.goto("/gear/bell-sidetrack-2");
-  const price = page.locator(".deal-row .price");
+  const price = page.locator(".product-head .price");
   await expect(price).toBeInViewport();
   const buy = page.locator(".product-buy");
   await expect(buy).toHaveCSS("position", "static");
-  await expect(page.locator(".product-deal").filter({ hasText: "Đổi ý" })).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page.locator(".product-fulfilment").filter({ hasText: "Đổi ý" })).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(page.locator(".site-header .chat-open")).toBeVisible();
+  await page.locator(".product-disclosure > summary").first().click();
   await expect(page.getByText("Nhựa polycarbonate và xốp EPS", { exact: true })).toBeVisible();
   await page.goto("/checkout");
   await expect(page.locator(".site-header .chat-open")).toBeVisible();

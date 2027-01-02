@@ -702,14 +702,14 @@ test("brand names/logos match across cards and detail, and hotspots require exis
   await page.goto("/bikes");
   await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
   await page.goto(`/bikes/${bikeSlug}`);
-  await expect(page.locator(".product-head .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
+  await expect(page.locator(".product-maker .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
 
   // Case 2: Case-only rename keeps logo
   publicBrand = "GIANT";
   await page.goto("/bikes");
   await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
   await page.goto(`/bikes/${bikeSlug}`);
-  await expect(page.locator(".product-head .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
+  await expect(page.locator(".product-maker .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
 
   // Case 3: Actual rename shows new brand text on both card and detail (no stale logo)
   publicBrand = "Giant Vietnam";
@@ -717,15 +717,15 @@ test("brand names/logos match across cards and detail, and hotspots require exis
   await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark")).toHaveText("Giant Vietnam");
   await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveCount(0);
   await page.goto(`/bikes/${bikeSlug}`);
-  await expect(page.locator(".product-head .brand-mark")).toHaveText("Giant Vietnam");
-  await expect(page.locator(".product-head .brand-mark img")).toHaveCount(0);
+  await expect(page.locator(".product-maker .brand-mark")).toHaveText("Giant Vietnam");
+  await expect(page.locator(".product-maker .brand-mark img")).toHaveCount(0);
 
   // Case 4: Retired brand (null) stays hidden despite stale provenance.brand
   publicBrand = null;
   await page.goto("/bikes");
   await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark")).toBeEmpty();
   await page.goto(`/bikes/${bikeSlug}`);
-  await expect(page.locator(".product-head .brand-mark")).toBeEmpty();
+  await expect(page.locator(".product-maker .brand-mark")).toBeEmpty();
 
   // Case 5: Hotspots screen disables submit and explains missing media when bike has no media
   await page.goto("/admin/hotspots");
@@ -812,7 +812,7 @@ test("shows the default out-of-stock bike size range and wraps a long title", as
   const title = page.getByRole("heading", { name, level: 1 });
   await expect(title).toBeVisible();
   await expect(title).toHaveCSS("overflow-wrap", "anywhere");
-  expect(await title.evaluate((node) => getComputedStyle(node, "::before").backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(page.locator(".product-buy")).toHaveCount(0);
   await expect(page.locator(".size-hint")).toContainText(/150.*170 cm/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ path: info.outputPath("long-bike-title.png"), animations: "disabled" });

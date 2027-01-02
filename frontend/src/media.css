@@ -1,0 +1,21 @@
+.viewer:not([data-free]) .product-stage:has(.photo-enlarge) {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage);
+  gap: 0;
+}
+.viewer .product-stage > .photo-enlarge {
+  grid-area: 2 / 1;
+  justify-self: end;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 4px 8px 8px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--panel);
+}
+.viewer .product-stage:has(.photo-enlarge) > .stage-action { grid-row: 2; }
+.viewer .product-stage:has(.photo-enlarge) > .stage-action + .photo-enlarge { grid-row: 3; }
+.viewer .media-controls:not(:has(.media-row > *, > button, > small)) { display: none; }

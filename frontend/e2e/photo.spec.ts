@@ -10,9 +10,21 @@ for (const { path, name } of pages) {
     await page.emulateMedia({ colorScheme: isMobile ? "dark" : "light", reducedMotion: "reduce" });
     await page.goto(path);
     const enlarge = page.getByRole("button", { name: "Phóng to ảnh" });
-    const dialog = page.getByRole("dialog", { name });
+    const dialog = page.getByRole("dialog", { name: `Ảnh ${name}` });
     const photo = page.locator(".product-still img");
     const source = await photo.getAttribute("src");
+    const frame = page.locator(".product-stage");
+    await expect(page.locator("#root")).toHaveCSS("background-image", "none");
+    await expect(frame.getByRole("button", { name: "Phóng to ảnh" })).toBeVisible();
+    const bounds = (await frame.boundingBox())!;
+    const button = (await enlarge.boundingBox())!;
+    expect(button.width).toBe(44);
+    expect(button.height).toBe(44);
+    expect(bounds.x + bounds.width - button.x - button.width).toBeLessThanOrEqual(10);
+    expect(bounds.y + bounds.height - button.y - button.height).toBeLessThanOrEqual(10);
+    expect(button.y + button.height).toBeLessThan(bounds.y + bounds.height);
+    const image = (await photo.boundingBox())!;
+    expect(image.y + image.height).toBeLessThanOrEqual(button.y);
 
     // Keyboard: open, zoom in, look around, and come back to the same button.
     await enlarge.focus();
@@ -25,11 +37,13 @@ for (const { path, name } of pages) {
     await expect(dialog.getByRole("button", { name: "Đóng" })).toBeInViewport({ ratio: 1 });
     expect(await dialog.evaluate((popup) => popup.getAnimations({ subtree: true }).length)).toBe(0);
     expect(await dialog.evaluate((popup) => getComputedStyle(popup).animationName)).toBe("none");
-    const closer = dialog.getByRole("button", { name: "Xem gần hơn" });
+    const closer = dialog.getByRole("button", { name: /^(Phóng to|Thu nhỏ)$/ });
+    await expect(closer).toBeEnabled();
     await expect(closer).toBeFocused();
     const fitted = (await large.boundingBox())!.width;
     await page.keyboard.press("Enter");
-    await expect(closer).toHaveAttribute("aria-pressed", "true");
+    await expect(closer).toHaveAccessibleName("Thu nhỏ");
+    await expect(dialog.getByText("Kéo để xem chi tiết")).toBeVisible();
     expect((await large.boundingBox())!.width).toBeCloseTo(fitted * 2, 0);
     const area = dialog.getByRole("region", { name: "Ảnh phóng to" });
     await page.keyboard.press("Shift+Tab");
@@ -73,7 +87,7 @@ test("says so when the enlarged photo cannot load, and opens it once it can", as
   await expect(page.getByText("Không mở được ảnh phóng to.")).toBeVisible();
   await page.unroute("**/assets/large-photo-*.js");
   await page.getByRole("button", { name: "Phóng to ảnh" }).click();
-  await expect(page.getByRole("dialog", { name: "Giant Escape Disc 2" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Ảnh Giant Escape Disc 2" })).toBeVisible();
   await expect(page.getByText("Không mở được ảnh phóng to.")).toHaveCount(0);
 });
 
@@ -94,6 +108,6 @@ for (const { path, name, ready } of [
     await context.setOffline(true);
     if (ready === ".model.loaded") await page.getByRole("button", { name: "Quay lại ảnh xe" }).click();
     await page.getByRole("button", { name: "Phóng to ảnh" }).click();
-    await expect(page.getByRole("dialog", { name })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: `Ảnh ${name}` })).toBeVisible();
   });
 }

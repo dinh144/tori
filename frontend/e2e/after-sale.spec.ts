@@ -187,7 +187,7 @@ for (const [locale, compare, ride] of [["vi", "So với xe khác", "Đặt lịc
   test(`the bike page's compare and test ride links do not overlap (${locale})`, async ({ page }) => {
     await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
     await page.goto("/bikes/brompton-c-line-4-speed");
-    const links = [compare, ride].map((name) => page.locator(".product-head").getByRole("link", { name }));
+    const links = [compare, ride].map((name) => page.locator(".product-links").getByRole("link", { name }));
     for (const width of [page.viewportSize()!.width, 320]) {
       await page.setViewportSize({ width, height: 844 });
       const [a, b] = await Promise.all(links.map(async (link) => (await link.boundingBox())!));

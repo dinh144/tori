@@ -57,7 +57,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.getByRole("group", { name: "Size", exact: true }).getByRole("radio", { name: "L", exact: true })).toBeChecked();
     await expect(page.getByRole("radio", { name: "White" })).toBeChecked();
     await expect(page.getByRole("status").filter({ hasText: "in stock" })).toHaveText("4 in stock");
-    await expect(page.getByText("USD pricing is unavailable.", { exact: true })).toBeVisible();
+    await expect(page.getByText("USD unavailable. Prices shown in VND.", { exact: true })).toBeVisible();
   });
 }
 
@@ -326,4 +326,30 @@ test("the words about a price leave with the text they are about", async ({ page
   await expect(unread).toHaveCount(0);
   // The list may still be loading: let its route finish before the page closes.
   await page.unrouteAll({ behavior: "wait" });
+});
+
+test("sensor shows connection before purchase and can retry a failed delivery estimate", async ({ page }) => {
+  const estimate = /\/api\/delivery-estimate\?/;
+  let unavailable = true;
+  await page.route(estimate, (route) => unavailable ? route.fulfill({ status: 503 }) : route.continue());
+  await page.goto("/gear/wahoo-rpm-cadence-sensor");
+  const facts = page.locator(".product-deal .gear-summary");
+  await expect(facts).toContainText("Bluetooth");
+  await expect(facts).toContainText("ANT+");
+  await expect(page.getByRole("button", { name: "Thêm vào giỏ (không lắp đặt)" })).toBeVisible();
+  await expect(page.getByText("Chưa tính được phí giao hàng.")).toBeVisible();
+  unavailable = false;
+  const next = page.waitForResponse(estimate);
+  await page.getByRole("button", { name: "Thử lại", exact: true }).click();
+  expect((await next).ok()).toBe(true);
+  await expect(page.getByText("Chưa tính được phí giao hàng.")).toHaveCount(0);
+});
+
+test("missing gear opens the shared product search from the keyboard", async ({ page }) => {
+  await page.goto("/gear/torishots-missing");
+  await expect(page.getByRole("heading", { name: "Không tìm thấy sản phẩm." })).toBeVisible();
+  const search = page.getByRole("button", { name: "Tìm sản phẩm khác" });
+  await search.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("searchbox").or(page.getByRole("textbox", { name: "Tên, hãng hoặc mã hàng (SKU)" }))).toBeFocused();
 });

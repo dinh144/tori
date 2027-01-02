@@ -8,14 +8,14 @@ import { finishPhotos } from "./media";
 import { pathTitle, shopDescription, tabTitle, usePageTitle } from "./page-title";
 import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
-import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
-import { PageHeader, ProductShape } from "./states";
+import { firstVariant, ProductFacts, ProductStage, DetailShape } from "./product-stage";
+import { ErrorState, PageHeader } from "./states";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
 import "./assistant.css";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
-import { extraPart, lazyPage, PageBoundary, PageFailed } from "./lazy-page";
+import { extraPart, lazyPage, PageBoundary } from "./lazy-page";
 import { PhoneMenu, SearchBar, ShopMenu, gearEntries } from "./shop-menu";
 import { CartPage, CartProvider, CartTray } from "./cart";
 import { Look } from "./look";
@@ -156,9 +156,12 @@ function BikePage({ locale, currency }: Display) {
     showSku(next);
     setAddress({ sku: next }, { replace: true });
   });
-  if (result.status === "loading") return <ProductShape locale={locale} />;
+  if (result.status === "loading") return <DetailShape locale={locale} bike />;
   if (result.status === "error" && result.missing) return <Missing locale={locale}>{copy.missing}</Missing>;
-  if (result.status === "error") return <PageFailed locale={locale} />;
+  if (result.status === "error") return <ErrorState title={vi ? "Không tải được thông tin xe." : "Couldn’t load bike details."}
+    detail={vi ? "Hãy thử lại sau ít phút." : "Try again in a few minutes."}
+    action={<div className="toolbar"><Button onClick={() => window.location.reload()}>{vi ? "Tải lại trang" : "Reload page"}</Button>
+      <Link to="/bikes">{copy.all}</Link></div>} />;
   const bike = result.data;
   const variant = bike.variants.find((item) => item.sku === sku) ?? firstVariant(bike);
   const { media, shown } = finishPhotos(bike, variant?.finish, variant?.media);
@@ -166,7 +169,7 @@ function BikePage({ locale, currency }: Display) {
   const allOutOfStock = bike.variants.every((item) => item.available < 1);
   return <>
     <article className="product">
-      <PartViewer path={variant ? `/products/${encodeURIComponent(bike.slug)}/parts?sku=${encodeURIComponent(variant.sku)}` : null} media={media} video={bike.video} name={bike.name} locale={locale} transitionName={transitionName(slug)}
+      <PartViewer path={variant ? `/products/${encodeURIComponent(bike.slug)}/parts?sku=${encodeURIComponent(variant.sku)}` : null} media={media} video={bike.video} name={bike.name} locale={locale} transitionName={transitionName(slug)} detail
         stage={(viewer) => <>
           <ProductStage product={bike} variant={variant} choose={choose} shown={shown} locale={locale} currency={currency} photos={viewer}
             back={<Link className="back-link" to={`/bikes?category=${encodeURIComponent(bike.category)}`}>← {bike.category_name ?? bike.category}{bike.demo && ` · ${copy.demo}`}</Link>}
