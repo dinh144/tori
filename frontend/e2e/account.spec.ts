@@ -628,6 +628,31 @@ test("claim proof survives sign-in in a separate tab and refocus requires a deli
   expect(attempts).toBe(2);
 });
 
+test("claim keeps the same confirmation after network and server failures", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/me", (route) => route.fulfill({ json: { role: "customer" } }));
+  await page.route(`**/api/orders/${order}`, (route) => route.fulfill({ status: 404 }));
+  let attempts = 0;
+  await page.route("**/api/order-claims", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ token });
+    attempts += 1;
+    if (attempts === 1) return route.abort();
+    if (attempts === 2) return route.fulfill({ status: 500 });
+    return route.fulfill({ json: { order_id: order } });
+  });
+  await page.goto(`/account/claim#token=${token}`);
+  const main = page.getByRole("main");
+  const confirm = main.getByRole("button", { name: "Link order", exact: true });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await confirm.click();
+    await expect(main.getByRole("alert")).toHaveText("Could not link the order. Try again.");
+    await expect(confirm).toBeEnabled();
+  }
+  await confirm.click();
+  await expect(page).toHaveURL(`/orders/${order}`);
+  expect(attempts).toBe(3);
+});
+
 for (const locale of ["vi", "en"] as const) test(`claim keeps the failed request fields and gives refused proof its own recovery (${locale})`, async ({ page }) => {
   const vi = locale === "vi";
   await page.addInitScript((lang) => localStorage.setItem("tori-locale", lang), locale);

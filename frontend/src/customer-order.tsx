@@ -24,6 +24,7 @@ import { storeName, useStores } from "./use-stores";
 import { refundNote, refundStatus } from "./refund-status";
 import { Loading, PageHeader, WaitButton } from "./states";
 import { GuestDone } from "./guest-done";
+import { testMode } from "./payment-confirmation";
 import "./customer-order.css";
 import "./order-print.css";
 
@@ -247,6 +248,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       <span>Phiếu đơn hàng / Order slip</span>
     </header>}
     <PageHeader title={result ? headline ?? text.title : detailsTitle} headingRef={heading} />
+    {embedded && result && !order.bank && <p><strong>{testMode[locale]}</strong></p>}
     {failed === "transport" && <p role="alert">{vi ? "Không cập nhật được đơn hàng." : "Could not refresh order."}</p>}
     <div className="order-record">
       <p>{text.reference}: <strong>{reference}</strong></p>

@@ -70,7 +70,7 @@ export function Comparison({ locale, currency }: Display) {
     ...facts.map((label) => ({ label, value: (bike: BikeDetail) => named.get(bike)?.get(label) })),
   ].map(({ label, value }) => ({ label, cells: columns.map(({ slug, bike }) => ({ slug, text: bike && value(bike) })) }))
     // A part that no chosen bike states, or that is the same on all of them, tells nothing about the difference.
-    .filter(({ cells }) => cells.some(({ text }) => text) && !(differences && new Set(cells.map(({ text }) => text)).size < 2));
+    .filter(({ cells }) => cells.some(({ text }) => text) && !(ready >= 2 && differences && new Set(cells.map(({ text }) => text)).size < 2));
   function update(index: number, slug: string) {
     const next = [...slugs];
     next[index] = slug;
@@ -104,7 +104,7 @@ export function Comparison({ locale, currency }: Display) {
     </> : <p role="status">{loading}</p>}
     {cards.length > 0 && selector(index, vi ? "Đổi xe" : "Change bike", slug)}
   </>;
-  const visibleTable = ready >= 2;
+  const visibleTable = ready > 0;
   const fallback = currency === "USD" && columns.some(({ bike }) => {
     const variant = bike && cheapest(bike);
     return variant && variant.price_usd_minor === null;
@@ -130,16 +130,16 @@ export function Comparison({ locale, currency }: Display) {
         <Button variant="outline" render={<Link to={comparePairSearch} />}>{vi ? "Thử so sánh 3D" : "Try 3D comparison"}</Button>
       </div>}
     </div>)}
-    {!!slugs.length && !visibleTable && <div className="compare-start compare-current">
+    {!!slugs.length && (slugs.length === 1 || !visibleTable) && <div className="compare-start compare-current">
       {columns.map((item, index) => <div className="compare-selected" key={item.slug}>{column(item, index, true)}</div>)}
       {slugs.length === 1 && cards.length > 1 && <div className="compare-selected">{selector(1, chooseSecond)}</div>}
     </div>}
     {visibleTable && <>
-      <label className="compare-differences"><Switch checked={differences} onCheckedChange={setDifferences} /> {vi ? "Chỉ hiện điểm khác" : "Only show differences"}</label>
+      {ready >= 2 && <label className="compare-differences"><Switch checked={differences} onCheckedChange={setDifferences} /> {vi ? "Chỉ hiện điểm khác" : "Only show differences"}</label>}
       <div className="compare-frame" data-three={columns.length === 3 || undefined} tabIndex={columns.length === 3 ? 0 : undefined} role="region" aria-label={vi ? "Bảng so sánh xe" : "Bike comparison table"}>
         <table role="table" className="compare-table" aria-label={title} style={{ "--bikes": columns.length } as CSSProperties}>
           <thead role="rowgroup"><tr role="row"><th scope="col" className="compare-label">{vi ? "Thông tin" : "Details"}</th>
-            {columns.map((item, index) => <th scope="col" key={item.slug} aria-label={item.bike?.name}>{column(item, index)}</th>)}
+            {columns.map((item, index) => <th scope="col" key={item.slug} aria-label={item.bike?.name}>{slugs.length === 1 ? item.bike?.name : column(item, index)}</th>)}
           </tr></thead>
           <tbody role="rowgroup">{rows.map(({ label, cells }, index) => <tr role="row" key={index}>
             <th role="rowheader" scope="row">{label}</th>

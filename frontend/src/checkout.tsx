@@ -562,10 +562,10 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
   });
 
   const sameOffer = (offer: Quote & { cart: Cart }) => ({
-    ...destination(offer.cart), discount_codes: codes,
-    ...(offer.reward_points ? { reward_points: offer.reward_points } : {}),
-    ...(offer.trade_in_id ? { trade_in_id: offer.trade_in_id } : {}),
-    ...(slot ? { pickup_slot_id: Number(slot) } : {}),
+    ...destination(offer.cart), discount_codes: offer.cart.lines.length ? codes : [],
+    ...(offer.cart.lines.length && offer.reward_points ? { reward_points: offer.reward_points } : {}),
+    ...(offer.cart.lines.length && method === "pickup" && offer.trade_in_id ? { trade_in_id: offer.trade_in_id } : {}),
+    ...(offer.cart.lines.length && method === "pickup" && !offer.transfer_days && slot ? { pickup_slot_id: Number(slot) } : {}),
   });
 
   /** The same order, frozen again for the other way to pay. */
@@ -591,7 +591,8 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
     event.preventDefault();
     if (!cart || pending.current) return;
     const physical = cart.lines.length > 0;
-    const allCodes = withTypedCode();
+    const pickup = physical && method === "pickup";
+    const allCodes = physical ? withTypedCode() : [];
     const missing: Field[] = !physical ? [] : method === "pickup"
       ? [...(!store ? ["store" as const] : []), ...(preview && slots.length && !slot ? ["slot" as const] : [])]
       : [...(!province ? ["province" as const] : province.wards.length && !ward ? ["ward" as const] : []), ...(!address.trim() ? ["address" as const] : [])];
@@ -602,18 +603,20 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
     setBusy(true);
     setWrong([]);
     setError(undefined);
-    setCodes(allCodes);
-    setTypedCode("");
+    if (physical) {
+      setCodes(allCodes);
+      setTypedCode("");
+    }
     // The customer may go elsewhere before the answer comes.
     const left = () => place.current !== location.key;
     const base = {
-      ...destination(cart), discount_codes: physical ? allCodes : [],
-      ...(physical && points ? { reward_points: Number(points) } : {}),
+      ...destination(cart), discount_codes: allCodes,
+      ...(points ? { reward_points: Number(points) } : {}),
       ...(physical && credit ? { trade_in_id: credit.id } : {}),
     };
     try {
-      let pickupSlot = slot;
-      if (physical && method === "pickup" && (!preview || allCodes !== codes)) {
+      let pickupSlot = pickup && !preview?.transfer_days ? slot : "";
+      if (pickup && (!preview || allCodes !== codes)) {
         const offer = await shopRequest<Preview>("/quotes/preview", "POST", base);
         if (left()) return;
         if (!offer.transfer_days) {
@@ -696,8 +699,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
   const goodsVnd = cart?.lines.reduce((sum, line) => sum + line.quantity * (line.unit_vnd ?? 0), 0) ?? 0;
   // A hint only: the server checks every limit again.
   const usablePoints = rewardTerms ? Math.min(wallet?.balance ?? 0, Math.floor(Math.min(Math.floor(goodsVnd * rewardTerms.max_percent / 100), rewardTerms.max_vnd) / rewardTerms.redeem_vnd)) : 0;
-  // The points of a restored draft count until the wallet says that this order cannot use any.
-  const points = !wallet || (rewardTerms && usablePoints >= rewardTerms.min_points) ? rewardPoints : "";
+  const points = cart?.lines.length && rewardTerms && usablePoints >= rewardTerms.min_points ? rewardPoints : "";
   const hasCode = codes.length > 0 || !!typedCode.trim();
   const credit = method === "pickup" ? credits.find((row) => row.id === tradeIn) : undefined;
   const bikeCount = (cart?.lines ?? []).reduce((sum, line) => sum + (line.includes_bike ? line.quantity : 0), 0);
@@ -904,7 +906,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
         {terms && <><p>{locale === "vi" ? terms.notice_vi : terms.notice_en}</p><label><input type="checkbox" required disabled={busy || !!requestKey.current} checked={consent} onChange={(event) => setConsent(event.target.checked)} />{text.consent}</label></>}
         {quote.total_minor > 0 && !requestKey.current && <CashChoice key={`${quote.cart_revision}:${cashAsked}`} locale={locale} method={!cart.lines.length ? undefined : method === "pickup" ? "cash_pickup" : "cash_delivery"}
           body={sameOffer(quote)} chosen={quote.payment_method} busy={busy} onChoose={(payment) => void choosePayment(payment)} onCardOff={() => setCardOff(true)} onDiscountRefused={showError} />}
-        {cardMissing ? <p role="alert">{cardOff ? cashReason("card_off", locale) : text.cardUnavailable}</p> : quote.total_minor > 0 && !quote.payment_method && <><p>{text.reserved}</p>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery}</p>}<p>{testMode[locale]}</p></>}
+        {cardMissing ? <p role="alert">{cardOff ? cashReason("card_off", locale) : text.cardUnavailable}</p> : quote.total_minor > 0 && !quote.payment_method && <><p>{text.reserved}</p>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery}</p>}{!embedded && <p>{testMode[locale]}</p>}</>}
         {quote.payment_method === "bank_transfer" && <>{quote.services.length > 0 && <p>{text.reservedVisit}</p>}{quote.delivery_routes.length > 0 && <p>{text.missedDelivery.replace("vào thẻ", "vào tài khoản ngân hàng").replace("your card", "your bank account")}</p>}<p>{locale === "vi" ? "Hàng và lịch được giữ trong 30 phút để bạn chuyển khoản. Đây là chế độ thử: đừng chuyển tiền thật." : "Stock and appointments are held for 30 minutes while you transfer. This is test mode: do not send real money."}</p></>}
         <dl className="checkout-totals checkout-final-total"><dt><strong>{text.total}</strong></dt><dd><strong>{money(quote.total_minor)}</strong></dd></dl>
         <div className="toolbar"><Button type="button" variant="outline" disabled={busy || !!requestKey.current} onClick={() => goTo(1)}>{text.back}</Button>
@@ -915,6 +917,6 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
     </>}
       </div>
     </div>
-    <CheckoutPolicies locale={locale} disclosure={embedded && step < 2} />
+    <CheckoutPolicies locale={locale} disclosure={embedded} />
   </section>;
 }
