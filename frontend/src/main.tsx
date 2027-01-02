@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
 
 import { getBike, getBikeCategories, getBikes } from "./api";
+import { registerCatalogueTools } from "./webmcp";
 import type { ProductCard, Currency, Locale } from "./api";
 import { finishPhotos } from "./media";
 import { pathTitle, tabTitle, usePageTitle } from "./page-title";
@@ -194,10 +195,13 @@ function App() {
   const { dark, setDark } = useTheme(!!admin);
   const currency = locale === "vi" ? "VND" : "USD";
   const copy = messages[locale];
-  const { pathname } = useLocation();
+  const { pathname, key: locationKey } = useLocation();
   const navigation = useNavigationType();
 
   useKeptFocus();
+
+  useLayoutEffect(() => registerCatalogueTools(pathname, locale, import.meta.env.VITE_WEBMCP_ENABLED),
+    [pathname, locationKey, locale]);
 
   // A link opens the next page at its top; Back and Forward keep the browser's own position.
   const page = useRef("");
