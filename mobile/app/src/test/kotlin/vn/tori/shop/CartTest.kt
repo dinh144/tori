@@ -1,5 +1,8 @@
 package vn.tori.shop
 
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -48,6 +51,26 @@ class CartTest {
         model.add("A")
         assertEquals(1, model.settled().cart!!.count)
         assertEquals(listOf("GET /api/cart", """PUT /api/cart/lines/A {"checkout_id":"c1","revision":1,"quantity":1}"""), shop.asked)
+    }
+
+    @Test
+    fun `a guest cart with a rejected cookie does not report an added item`() {
+        val rejectsCookies = object : CookieJar {
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
+            override fun loadForRequest(url: HttpUrl) = emptyList<Cookie>()
+        }
+        shop.answers["GET /api/cart"] = { cart(1) }
+        shop.answers["PUT /api/cart/lines/A"] = {
+            cart(2, line("A", 1)).newBuilder()
+                .addHeader("Set-Cookie", "__Host-tori-guest=guest; Max-Age=600; Path=/; Secure; HttpOnly")
+                .build()
+        }
+        val model = CartViewModel(shop.api(rejectsCookies))
+        model.add("A")
+        val state = model.settled()
+        assertEquals("A", state.adding)
+        assertEquals(CartNotice.COOKIE, state.notice)
+        assertNull(state.cart)
     }
 
     @Test

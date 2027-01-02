@@ -13,6 +13,9 @@ kotlin {
 }
 
 android {
+    val debugHttps = rootProject.file(".debug-https/res")
+    val hasDebugCertificate = debugHttps.resolve("raw/debug_localhost.pem").isFile
+
     namespace = "vn.tori.shop"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
@@ -30,7 +33,10 @@ android {
 
     buildTypes {
         // The web origin serves both /api and the pictures. `adb reverse` makes localhost this computer, see README.
-        debug { buildConfigField("String", "ORIGIN", "\"${providers.gradleProperty("tori.origin").getOrElse("http://localhost:5173")}\"") }
+        debug {
+            val scheme = if (hasDebugCertificate) "https" else "http"
+            buildConfigField("String", "ORIGIN", "\"${providers.gradleProperty("tori.origin").getOrElse("$scheme://localhost:5173")}\"")
+        }
         // For testers' phones: the live shop, signed with the debug key and with the testers' 3D menu.
         create("beta") {
             initWith(getByName("debug"))
@@ -38,6 +44,12 @@ android {
             buildConfigField("String", "ORIGIN", "\"${providers.gradleProperty("tori.origin").getOrElse("https://18-142-200-120.sslip.io")}\"")
         }
         release { buildConfigField("String", "ORIGIN", "\"${providers.gradleProperty("tori.origin").getOrElse("https://tori.invalid")}\"") }
+    }
+
+    sourceSets.getByName("debug") {
+        if (hasDebugCertificate) {
+            res.setSrcDirs(listOf("src/debug/https/res", debugHttps))
+        }
     }
 
     buildFeatures {

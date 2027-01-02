@@ -35,6 +35,8 @@
     <string name="bikes_show">Xem xe</string>
     <string name="error_offline">Không có kết nối. Kiểm tra mạng rồi thử lại.</string>
     <string name="error_server">Cửa hàng chưa phản hồi. Thử lại sau giây lát.</string>
+    <string name="error_cookie">Không lưu được cookie phiên. Hãy dùng kết nối an toàn rồi thử lại.</string>
+    <string name="error_cart_cookie">Không lưu được cookie giỏ hàng. Hãy mở giỏ bằng kết nối an toàn trước khi thử lại.</string>
     <string name="error_busy">Quá nhiều yêu cầu. Đợi một phút rồi thử lại.</string>
     <string name="error_missing">Xe này không còn trong cửa hàng.</string>
     <string name="retry">Thử lại</string>
@@ -141,7 +143,7 @@
     <string name="workshop_scope_fit_basics">Điều chỉnh yên và tầm với.</string>
     <string name="workshop_scope_build_check">Lắp ráp và kiểm tra an toàn.</string>
     <string name="workshop_assessment_terms">Không cần thanh toán khi đặt lịch. Nếu đồng ý sửa chữa, bạn thanh toán tại cửa hàng.</string>
-    <string name="workshop_paid_terms">Thanh toán trước khi đặt đơn. Hủy trước giờ hẹn được hoàn toàn bộ; nếu vắng mặt, xưởng giữ 30%%.</string>
+    <string name="workshop_paid_terms">Thanh toán trước khi đặt đơn. Hủy trước giờ hẹn được hoàn toàn bộ; nếu vắng mặt, xưởng giữ 30%.</string>
     <string name="workshop_add_to_cart">Thêm dịch vụ vào giỏ</string>
     <string name="workshop_added_to_cart">Đã thêm dịch vụ vào giỏ hàng.</string>
     <string name="assistant_open">Mở trợ lý AI Tori</string>

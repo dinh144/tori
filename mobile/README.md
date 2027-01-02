@@ -8,8 +8,23 @@ Android Studio writes when it opens this folder. Run the commands in this folder
 
 The APK is `app/build/outputs/apk/debug/app-debug.apk`.
 
-A debug build talks to `http://localhost:5173`. Start the backend and `pnpm dev` on the computer, connect the phone or
-emulator, and run `adb reverse tcp:5173 tcp:5173`. For another address add `-Ptori.origin=https://...`; a release build needs it.
+A debug build talks to `http://localhost:5173` until a local certificate is generated. Use HTTPS for sign-in, cart and checkout:
+start the backend with `APP_ORIGIN=https://localhost:5173` and the frontend with `pnpm dev --host 127.0.0.1 --port 5174 --strictPort`, then run these
+commands from `mobile/` in separate terminals as needed:
+
+```sh
+node scripts/debug-https.mjs 5174
+adb reverse tcp:5173 tcp:5173
+./gradlew assembleDebug
+```
+
+The proxy generates a local certificate under `.debug-https/`. The debug build uses `https://localhost:5173` and trusts that
+certificate for localhost. Rebuild the APK if you replace the certificate. For another address add `-Ptori.origin=https://...`.
+A release build needs its own address.
+
+Bản debug dùng `http://localhost:5173` cho đến khi tạo chứng chỉ cục bộ. Để kiểm thử đăng nhập, giỏ hàng và thanh toán,
+hãy chạy backend với `APP_ORIGIN=https://localhost:5173`, chạy frontend với `pnpm dev --host 127.0.0.1 --port 5174 --strictPort`, rồi chạy các lệnh trên
+trong thư mục `mobile/`. Bản debug tin cậy chứng chỉ trong `.debug-https/` cho `localhost`. Nếu thay chứng chỉ, hãy tạo lại APK.
 
 `./gradlew assembleBeta` makes the APK for testers' phones. It talks to the live shop, `https://18-142-200-120.sslip.io`.
 
@@ -35,14 +50,14 @@ Move the camera slowly once; a replayed movement jumps and restarts tracking.
 
 ## Maestro smoke flows / Kiểm thử nhanh với Maestro
 
-Use a disposable local database and the debug APK with its default origin. Seed an in-stock bike with a free
+Use a disposable local database and the debug APK with HTTPS configured as above. Seed an in-stock bike with a free
 test-ride slot today, plus a verified local customer with a password. Use a bike name that is identical in both
 languages and unique in the catalogue. For the bike flow, give it a frame specification and at least one additional
 specification beyond the main parts. Enable delivery to Hanoi City for the stocked store and configure a weight
 band for the bike. Run on a dedicated test device because the flows clear the app's data.
 The checkout flow stops inside the web checkout before placing an order. Reset the booking fixture between runs.
 
-Dùng cơ sở dữ liệu cục bộ dành riêng cho kiểm thử và APK debug với địa chỉ mặc định. Chuẩn bị một xe còn hàng có
+Dùng cơ sở dữ liệu cục bộ dành riêng cho kiểm thử và APK debug với HTTPS như trên. Chuẩn bị một xe còn hàng có
 lịch thử xe trống hôm nay và một tài khoản khách hàng cục bộ đã xác minh, có mật khẩu. Chọn tên xe duy nhất trong
 danh mục và giống nhau trong cả hai ngôn ngữ. Với luồng xem xe, nhập thông số khung và ít nhất một thông số ngoài
 các bộ phận chính. Bật giao hàng đến Thành phố Hà Nội từ cửa hàng còn xe và cấu hình mức phí theo khối lượng của xe.

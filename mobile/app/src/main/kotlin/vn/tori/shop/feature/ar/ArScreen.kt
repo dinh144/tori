@@ -1,13 +1,16 @@
 package vn.tori.shop.feature.ar
 
+import android.content.pm.PackageManager
 import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +21,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -26,6 +31,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.google.ar.core.exceptions.CameraNotAvailableException
+import com.google.ar.core.exceptions.SessionUnsupportedException
+import com.google.ar.core.exceptions.UnavailableApkTooOldException
+import com.google.ar.core.exceptions.UnavailableArcoreNotInstalledException
+import com.google.ar.core.exceptions.UnavailableDeviceNotCompatibleException
+import com.google.ar.core.exceptions.UnavailableSdkTooOldException
+import com.google.ar.core.exceptions.UnavailableUserDeclinedInstallationException
+import com.google.ar.core.exceptions.UnsupportedConfigurationException
 import io.github.sceneview.ar.ARCameraPermissionRecovery
 import io.github.sceneview.ar.ARCameraPermissionState
 import io.github.sceneview.ar.AutoPlacementModel
@@ -45,8 +57,8 @@ import vn.tori.shop.ui.common.Centred
 @Composable
 fun ArScreen(model: String, onBack: () -> Unit) {
     key(model) {
-        ArScreen(onBack) { onModelFailed, onSessionFailed, onPermission ->
-            Placement(model, onModelFailed, onSessionFailed, onPermission)
+        ArScreen(onBack) { onProblem, onSessionFailed, onPermission, onAvailabilityIssue ->
+            Placement(model, onProblem, onSessionFailed, onPermission, onAvailabilityIssue)
         }
     }
 }
@@ -55,19 +67,21 @@ fun ArScreen(model: String, onBack: () -> Unit) {
 internal fun ArScreen(
     onBack: () -> Unit,
     scene: @Composable (
-        onModelFailed: () -> Unit,
+        onProblem: (Int) -> Unit,
         onSessionFailed: (Exception) -> Unit,
         onPermission: (ARCameraPermissionState?) -> Unit,
+        onAvailabilityIssue: (Boolean) -> Unit,
     ) -> Unit,
 ) {
     var attempt by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {
         key(attempt) {
             var reason by remember { mutableStateOf<Int?>(null) }
+            var availabilityIssue by remember { mutableStateOf(false) }
             var cameraRetry by remember { mutableStateOf<(() -> Unit)?>(null) }
             if (reason == null) scene(
-                { reason = R.string.error_offline },
-                { reason = if (it is CameraNotAvailableException) R.string.ar_camera_unavailable else R.string.ar_session_failed },
+                { reason = it },
+                { reason = arFailureMessage(it) },
                 { permission ->
                     cameraRetry = permission?.let {
                         when (it.recovery) {
@@ -76,6 +90,7 @@ internal fun ArScreen(
                         }
                     }
                 },
+                { availabilityIssue = it },
             )
             val message = if (cameraRetry != null) R.string.ar_camera_permission else reason
             if (message != null) {
@@ -86,13 +101,20 @@ internal fun ArScreen(
                             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             textAlign = TextAlign.Center,
                         )
-                        Button(onClick = {
-                            val retry = cameraRetry
-                            if (retry == null) attempt++ else retry()
-                        }) {
-                            Text(stringResource(R.string.retry))
+                        if (message != R.string.ar_no_camera && message != R.string.sceneview_arcore_unsupported_body) {
+                            Button(onClick = {
+                                val retry = cameraRetry
+                                if (retry == null) attempt++ else retry()
+                            }) {
+                                Text(stringResource(R.string.retry))
+                            }
                         }
+                        OutlinedButton(onBack) { Text(stringResource(R.string.ar_back_to_3d)) }
                     }
+                }
+            } else if (availabilityIssue) {
+                Button(onBack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)) {
+                    Text(stringResource(R.string.ar_back_to_3d))
                 }
             }
         }
@@ -101,18 +123,33 @@ internal fun ArScreen(
     }
 }
 
+private fun arFailureMessage(error: Exception): Int = when (error) {
+    is CameraNotAvailableException -> R.string.ar_camera_unavailable
+    is UnavailableArcoreNotInstalledException, is UnavailableUserDeclinedInstallationException -> R.string.sceneview_arcore_not_installed_body
+    is UnavailableApkTooOldException -> R.string.sceneview_arcore_needs_update_body
+    is UnavailableSdkTooOldException -> R.string.ar_app_needs_update
+    is UnavailableDeviceNotCompatibleException, is SessionUnsupportedException,
+    is UnsupportedConfigurationException -> R.string.sceneview_arcore_unsupported_body
+    else -> R.string.ar_session_failed
+}
+
 @Composable
 private fun Placement(
     model: String,
-    onModelFailed: () -> Unit,
+    onProblem: (Int) -> Unit,
     onSessionFailed: (Exception) -> Unit,
     onPermission: (ARCameraPermissionState?) -> Unit,
+    onAvailabilityIssue: (Boolean) -> Unit,
 ) {
+    if (!LocalContext.current.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+        LaunchedEffect(Unit) { onProblem(R.string.ar_no_camera) }
+        return
+    }
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
     val load = rememberBikeModel(loader, model)
     if (load is Load.Failed) {
-        LaunchedEffect(load) { onModelFailed() }
+        LaunchedEffect(load) { onProblem(R.string.error_offline) }
         return
     }
     val bike = load.data
@@ -134,6 +171,8 @@ private fun Placement(
         onPlaced = { Log.i(TAG, "placed on plane=${it.planeOrNull?.type} at y=${it.pose.ty()}") },
         onSessionFailed = onSessionFailed,
         onCameraPermissionStateChanged = onPermission,
+        onARCoreAvailability = { onAvailabilityIssue(true) },
+        onSessionResumed = { onAvailabilityIssue(false) },
     ) { placed ->
         bike?.let { AutoPlacementModel(placed, state, it, size = PlacementSize.RealWorld) }
     }

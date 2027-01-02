@@ -4,6 +4,24 @@ import android.webkit.CookieManager
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.Response
+import java.io.IOException
+
+private const val SHOP_COOKIE_PREFIX = "__Host-tori"
+
+internal class ShopCookieRejected : IOException("Could not keep the shop's cookie")
+
+/** Check after OkHttp has handed the reply's cookies to the same store as checkout. */
+internal fun CookieJar.rejectedShopCookie(response: Response): Boolean {
+    if (this === CookieJar.NO_COOKIES || !response.isSuccessful) return false
+    val url = response.request.url
+    val expected = Cookie.parseAll(url, response.headers).filter {
+        it.name.startsWith(SHOP_COOKIE_PREFIX) && it.value.isNotEmpty() && it.expiresAt > System.currentTimeMillis()
+    }
+    if (expected.isEmpty()) return false
+    val kept = loadForRequest(url)
+    return expected.any { cookie -> kept.none { it.name == cookie.name && it.value == cookie.value } }
+}
 
 private fun cookieValue(cookies: String?, name: String) =
     cookies.orEmpty().split("; ").find { it.startsWith("$name=") }?.substringAfter('=')?.ifEmpty { null }
@@ -35,10 +53,12 @@ class WebCookies : CookieJar {
     private val store by lazy { CookieManager.getInstance() }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        cookies.forEach { store.setCookie(url.toString(), it.toString()) }
+        cookies.filter { url.isHttps || !it.name.startsWith(SHOP_COOKIE_PREFIX) }
+            .forEach { store.setCookie(url.toString(), it.toString()) }
         store.flush()
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> =
         store.getCookie(url.toString())?.split("; ").orEmpty().mapNotNull { Cookie.parse(url, it) }
+            .filter { url.isHttps || !it.name.startsWith(SHOP_COOKIE_PREFIX) }
 }

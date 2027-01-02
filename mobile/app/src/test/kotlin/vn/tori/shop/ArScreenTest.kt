@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.google.ar.core.exceptions.CameraNotAvailableException
+import com.google.ar.core.exceptions.UnavailableDeviceNotCompatibleException
 import io.github.sceneview.ar.ARCameraPermissionRecovery
 import io.github.sceneview.ar.ARCameraPermissionState
 import org.junit.Assert.assertEquals
@@ -29,7 +30,7 @@ class ArScreenTest {
         var backs = 0
         rule.setContent {
             ToriTheme {
-                ArScreen({ backs++ }) { _, onSessionFailed, _ ->
+                ArScreen({ backs++ }) { _, onSessionFailed, _, _ ->
                     LaunchedEffect(Unit) {
                         if (++attempts == 1) onSessionFailed(CameraNotAvailableException())
                     }
@@ -45,6 +46,22 @@ class ArScreenTest {
     }
 
     @Test
+    fun `an unsupported device can return straight to 3D`() {
+        var backs = 0
+        rule.setContent {
+            ToriTheme {
+                ArScreen({ backs++ }) { _, onSessionFailed, _, _ ->
+                    LaunchedEffect(Unit) { onSessionFailed(UnavailableDeviceNotCompatibleException()) }
+                }
+            }
+        }
+        rule.onNodeWithText("This device doesn't support ARCore", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Try again").assertDoesNotExist()
+        rule.onNodeWithText("Back to 3D").performClick()
+        assertEquals(1, backs)
+    }
+
+    @Test
     @Config(qualifiers = "+vi-night")
     fun `camera permission loss offers recovery in Vietnamese`() {
         var requested = 0
@@ -52,7 +69,7 @@ class ArScreenTest {
         var backs = 0
         rule.setContent {
             ToriTheme {
-                ArScreen({ backs++ }) { _, _, onPermission ->
+                ArScreen({ backs++ }) { _, _, onPermission, _ ->
                     LaunchedEffect(Unit) {
                         onPermission(ARCameraPermissionState(ARCameraPermissionRecovery.Settings, { requested++ }, { settings++ }))
                     }
@@ -63,7 +80,7 @@ class ArScreenTest {
         rule.onNodeWithText("Thử lại").performClick()
         assertEquals(0, requested)
         assertEquals(1, settings)
-        rule.onNodeWithContentDescription("Quay lại").performClick()
+        rule.onNodeWithText("Quay lại chế độ 3D").performClick()
         assertEquals(1, backs)
     }
 }

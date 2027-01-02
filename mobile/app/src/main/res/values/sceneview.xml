@@ -7,4 +7,7 @@
     <string name="ar_session_failed">Could not start or resume AR. Try again.</string>
     <string name="ar_camera_unavailable">The camera is unavailable. Close other apps using it and try again.</string>
     <string name="ar_camera_permission">AR needs camera permission.</string>
+    <string name="ar_no_camera">AR needs a camera. This device has no camera.</string>
+    <string name="ar_app_needs_update">Update the Tori app to use AR.</string>
+    <string name="ar_back_to_3d">Back to 3D</string>
 </resources>
