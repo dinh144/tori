@@ -43,7 +43,7 @@ test("the bikes heading keeps its height when Manrope loads", async ({ page }) =
   expect(Math.abs(await height() - before)).toBeLessThanOrEqual(1);
 });
 
-for (const [path, locale] of ["/bikes", "/riding-gear", "/parts-tools"].flatMap((path) => (["vi", "en"] as const).map((locale) => [path, locale] as const))) {
+for (const [path, locale] of ["/riding-gear", "/parts-tools"].flatMap((path) => (["vi", "en"] as const).map((locale) => [path, locale] as const))) {
   test(`${path} keeps as many rows for its filters as they take (${locale})`, async ({ page, isMobile }) => {
     test.skip(isMobile, "a phone has the filters behind one button");
     await page.emulateMedia({ colorScheme: locale === "vi" ? "light" : "dark", reducedMotion: "reduce" });
@@ -82,7 +82,7 @@ test("the catalogue requests the slider early and keeps typed prices usable", as
   try {
     await requested;
     if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
-    const filters = isMobile ? page.getByRole("dialog") : page.locator(".list-filters-wide");
+    const filters = isMobile ? page.getByRole("dialog", { name: "Lọc xe đạp" }) : page.getByRole("complementary", { name: "Lọc xe đạp" });
     const price = filters.getByRole("group", { name: "Giá (VND)", exact: true });
     const space = price.locator(".filter-price-slider");
     const height = () => space.evaluate((node) => node.getBoundingClientRect().height);

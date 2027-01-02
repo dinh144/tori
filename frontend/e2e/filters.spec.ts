@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const count = (page: Page) => page.locator(".list-state").getByRole("status");
+const count = (page: Page) => page.locator(".list-state, .bike-count").getByRole("status");
 const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
 for (const [locale, brand, colour, filters, drop, clear] of [
@@ -10,7 +10,7 @@ for (const [locale, brand, colour, filters, drop, clear] of [
   await page.goto("/bikes");
   await expect(count(page)).toHaveText(/^25 /);
   if (isMobile) await page.getByRole("button", { name: filters }).click();
-  const controls = isMobile ? page.getByRole("dialog", { name: filters }) : page;
+  const controls = isMobile ? page.getByRole("dialog", { name: locale === "vi" ? "Lọc xe đạp" : "Filter bikes" }) : page;
   const brands = controls.getByRole("combobox", { name: brand });
   const colours = controls.getByRole("combobox", { name: colour });
   // Only makers of bikes: no Shimano, no Fizik.
@@ -33,6 +33,7 @@ for (const [locale, brand, colour, filters, drop, clear] of [
   await page.goBack();
   await expect(count(page)).toHaveText(/^1 /);
   await page.getByRole("button", { name: `${drop}: ${colour}: ${locale === "vi" ? "Tím" : "Purple"}` }).click();
+  await expect(page.locator("#bike-results")).toBeFocused();
   await expect(count(page)).toHaveText(/^5 /);
   await expect(page).toHaveURL(/\/bikes\?brand=Trek$/);
   await page.getByRole("button", { name: clear }).click();
@@ -147,7 +148,7 @@ test("the order review repeats the warning and takes the order", async ({ page }
   await noOverflow(page);
 });
 
-for (const [locale, gone, all] of [["vi", "Bộ lọc theo hãng “Trekk” không còn nữa.", "Xem tất cả"], ["en", "The brand filter “Trekk” no longer exists.", "Show all"]] as const)
+for (const [locale, gone, all] of [["vi", "Bộ lọc theo hãng “Trekk” không còn nữa.", "Xóa bộ lọc"], ["en", "The brand filter “Trekk” no longer exists.", "Clear filters"]] as const)
   test(`the old name of a brand leads to the new one, and a lost one says so, in ${locale}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
     let now: string | null = "Trek";
@@ -158,9 +159,10 @@ for (const [locale, gone, all] of [["vi", "Bộ lọc theo hãng “Trekk” kh�
 
     now = null;
     await page.goto("/bikes?brand=Trekk");
-    await expect(page.locator(".catalogue-empty").getByRole("status")).toContainText(gone);
+    const empty = page.locator(".catalogue-empty");
+    await expect(empty).toContainText(gone);
     await noOverflow(page);
-    await page.getByRole("button", { name: all }).click();
+    await empty.getByRole("button", { name: all }).click();
     await expect(count(page)).toHaveText(/^25 /);
   });
 
@@ -180,7 +182,7 @@ test("a list of hundreds shows its first page at once and draws the rest on requ
   const tiles = page.locator(".shop-list a.shop-tile");
   await page.goto("/bikes");
   await expect(tiles).toHaveCount(100);
-  await expect(count(page)).toHaveText("Đang tải…");
+  await expect(count(page)).toHaveText("Đang tải xe…");
   release();
   await expect(count(page)).toHaveText("650 xe");
   await expect(tiles).toHaveCount(100);

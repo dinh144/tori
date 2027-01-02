@@ -697,25 +697,24 @@ test("brand names/logos match across cards and detail, and hotspots require exis
     return route.continue();
   });
 
-  // The recently viewed shelf keeps what was seen at the last visit, so only the catalogue's own cards count here.
-  // Case 1: Active known brand shows logo on both card and detail
+  const model = page.locator(".bike-list-card .shop-tile h2");
+  // Case 1: The catalogue combines brand and model. The detail still shows the logo.
   await page.goto("/bikes");
-  await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
+  await expect(model).toHaveText("Giant Escape Disc 2");
   await page.goto(`/bikes/${bikeSlug}`);
   await expect(page.locator(".product-head .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
 
   // Case 2: Case-only rename keeps logo
   publicBrand = "GIANT";
   await page.goto("/bikes");
-  await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
+  await expect(model).toHaveText("GIANT Escape Disc 2");
   await page.goto(`/bikes/${bikeSlug}`);
   await expect(page.locator(".product-head .brand-mark img")).toHaveAttribute("src", "/brands/giant.svg");
 
   // Case 3: Actual rename shows new brand text on both card and detail (no stale logo)
   publicBrand = "Giant Vietnam";
   await page.goto("/bikes");
-  await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark")).toHaveText("Giant Vietnam");
-  await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark img")).toHaveCount(0);
+  await expect(model).toHaveText("Giant Vietnam Escape Disc 2");
   await page.goto(`/bikes/${bikeSlug}`);
   await expect(page.locator(".product-head .brand-mark")).toHaveText("Giant Vietnam");
   await expect(page.locator(".product-head .brand-mark img")).toHaveCount(0);
@@ -723,7 +722,7 @@ test("brand names/logos match across cards and detail, and hotspots require exis
   // Case 4: Retired brand (null) stays hidden despite stale provenance.brand
   publicBrand = null;
   await page.goto("/bikes");
-  await expect(page.locator("li:not(.extras-card) .shop-tile .brand-mark")).toBeEmpty();
+  await expect(model).toHaveText("Escape Disc 2");
   await page.goto(`/bikes/${bikeSlug}`);
   await expect(page.locator(".product-head .brand-mark")).toBeEmpty();
 

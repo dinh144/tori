@@ -15,16 +15,6 @@
 
   if (english) document.documentElement.lang = "en";
 
-  // The first picture of the home page; src/film.tsx shows the same file.
-  if (location.pathname === "/") {
-    const poster = document.createElement("link");
-    poster.rel = "preload";
-    poster.as = "image";
-    poster.fetchPriority = "high";
-    poster.href = `/film/film-${matchMedia("(max-aspect-ratio: 1/1)").matches ? "phone" : "wide"}.webp`;
-    document.head.append(poster);
-  }
-
   const ask = (rel, href, as) => {
     const link = document.createElement("link");
     link.rel = rel;

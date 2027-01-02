@@ -61,6 +61,12 @@ test("turns the sizes of a list into filter buttons", () => {
   assert.deepEqual(filterSizes(["Small", "S", "High", "High handlebar"], "en").map(({ values }) => values), [["Small", "S"], ["High", "High handlebar"]]);
 });
 
+test("keeps unfamiliar bike sizes selectable without changing the gear size list", () => {
+  const sizes = ["M", "High handlebar", "27.5″", "Unisize"];
+  assert.deepEqual(filterSizes(sizes, "vi", true).map(({ label }) => label), ["M", "27.5″", "Unisize", "Cao"]);
+  assert.deepEqual(filterSizes(sizes, "en").map(({ label }) => label), ["M", "High"]);
+});
+
 test("gives one filter button to a size written in two ways, up to 3XL", () => {
   assert.deepEqual(filterSizes(["3XL", "XXL", "ML", "XXS", "2XL", "L", "M/L", "2XS", "XS"], "en"), [
     { label: "2XS", values: ["XXS", "2XS"] }, { label: "XS", values: ["XS"] }, { label: "M/L", values: ["ML", "M/L"] },
