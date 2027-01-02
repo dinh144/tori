@@ -58,10 +58,20 @@ class Flow:
     def email(self) -> str:
         return f"{self.key}@example.test"
 
-    def callback(self, provider: str, browser: TestClient | None = None) -> str:
+    def callback(
+        self,
+        provider: str,
+        browser: TestClient | None = None,
+        *,
+        checkout: bool = False,
+    ) -> str:
         client = browser or self.browser
         path = f"/api/auth/{provider}"
-        start = client.get(f"{path}/start", follow_redirects=False)
+        start = client.get(
+            f"{path}/start",
+            params={"next": "checkout"} if checkout else None,
+            follow_redirects=False,
+        )
         state = parse_qs(urlsplit(start.headers["Location"]).query)["state"][0]
         response = client.get(
             f"{path}/callback",
@@ -152,12 +162,15 @@ other_browser = (409, {"detail": {"code": "other_browser"}}, None)
 
 
 @pytest.mark.parametrize("provider", ["facebook", "google"])
+@pytest.mark.parametrize("checkout", [False, True])
 def test_unproved_email_requires_explicit_single_use_confirmation(
-    flow: Flow, provider: str
+    flow: Flow, provider: str, checkout: bool
 ) -> None:
-    assert flow.callback(provider) == neutral_page
+    assert flow.callback(provider, checkout=checkout) == neutral_page
     flow.assert_unregistered(provider)
-    token = token_from(flow.delivered())
+    message = flow.delivered()
+    assert urlsplit(message.link).query == ("next=checkout" if checkout else "")
+    token = token_from(message)
     assert flow.browser.get(confirmation, params={"token": token}).status_code == 405
     assert flow.browser.get("/account/social-confirm").status_code == 404
     assert flow.browser.post(confirmation, json={"token": token}).status_code == 403

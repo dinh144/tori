@@ -50,6 +50,7 @@ import vn.tori.shop.data.api.AssistantCard
 import vn.tori.shop.data.api.AssistantProposal
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.optionText
+import vn.tori.shop.feature.bike.RecallNotice
 import vn.tori.shop.ui.common.BackButton
 import vn.tori.shop.ui.common.Centred
 import vn.tori.shop.ui.common.ErrorWithRetry
@@ -400,6 +401,7 @@ private fun ProposalCard(
             val options = optionText(proposal.options, vi)
             if (options.isNotEmpty()) Soft(options)
             Soft("${proposal.sku} · ×${proposal.quantity} · ${formatVnd(proposal.unitVnd, vi)}")
+            RecallNotice(proposal.slug)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onConfirm, enabled = !busy) { Text(stringResource(R.string.assistant_proposal_confirm)) }
                 TextButton(onDismiss, enabled = !busy) { Text(stringResource(R.string.assistant_proposal_dismiss)) }

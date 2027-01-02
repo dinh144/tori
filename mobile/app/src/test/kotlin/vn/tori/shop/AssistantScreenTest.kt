@@ -1,22 +1,29 @@
 package vn.tori.shop
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import vn.tori.shop.data.api.AssistantProposal
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.feature.assistant.AssistantScreen
 import vn.tori.shop.feature.assistant.AssistantState
 import vn.tori.shop.feature.assistant.ChatTurn
+import vn.tori.shop.feature.assistant.TurnState
 import vn.tori.shop.ui.theme.ToriTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -27,6 +34,7 @@ class AssistantScreenTest {
 
     private val state = mutableStateOf(AssistantState())
     private val sent = mutableListOf<String>()
+    private val confirmed = mutableListOf<String>()
 
     private fun show(identity: Load<*> = Load.Ready(Unit)) = rule.setContent {
         ToriTheme {
@@ -40,7 +48,7 @@ class AssistantScreenTest {
                 onStop = {},
                 onReset = {},
                 onOpenProduct = { _, _ -> },
-                onConfirmProposal = { _, _ -> },
+                onConfirmProposal = { _, id -> confirmed.add(id) },
                 onDismissProposal = {},
                 onOpenCart = {},
                 onOpenBikes = {},
@@ -81,5 +89,51 @@ class AssistantScreenTest {
         rule.onNodeWithText("Private question").assertDoesNotExist()
         rule.onNodeWithText("Private draft").assertDoesNotExist()
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    @Test
+    fun marlinProposalShowsRecallBeforeConfirmation() {
+        checkMarlinRecall(
+            "Recall notice · 10 December 2026",
+            "Check the serial number (WTU) at Trek · CPSC notice 27-126",
+            "Confirm add to cart",
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "vi-w1440dp-h900dp-night")
+    fun marlinProposalShowsVietnameseRecallBeforeConfirmation() {
+        checkMarlinRecall(
+            "Thông báo thu hồi · 10/12/2026",
+            "Kiểm tra số sê-ri (WTU) tại Trek · Thông báo CPSC 27-126",
+            "Xác nhận thêm vào giỏ",
+        )
+    }
+
+    private fun checkMarlinRecall(title: String, linkText: String, confirmText: String) {
+        val turn = ChatTurn(
+            question = "Trek Marlin 6",
+            proposal = AssistantProposal(
+                slug = "trek-marlin-6-gen-3",
+                id = "marlin-offer",
+                sku = "TORI-2",
+                name = "Trek Marlin 6 Gen 3",
+                unitVnd = 15000000,
+                quantity = 1,
+                expiresAt = "2027-01-01T10:30:00Z",
+            ),
+            state = TurnState.DONE,
+        )
+        state.value = AssistantState(turns = listOf(turn), confirmingKey = turn.key)
+        show()
+        rule.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+        val links = rule.onNodeWithText(linkText).performScrollTo().assertIsDisplayed()
+        val confirm = rule.onNodeWithText(confirmText).performScrollTo().assertIsNotEnabled()
+        assertTrue(links.getUnclippedBoundsInRoot().bottom <= confirm.getUnclippedBoundsInRoot().top)
+        rule.runOnIdle { assertEquals(emptyList<String>(), confirmed) }
+
+        state.value = state.value.copy(confirmingKey = null)
+        confirm.performClick()
+        rule.runOnIdle { assertEquals(listOf("marlin-offer"), confirmed) }
     }
 }

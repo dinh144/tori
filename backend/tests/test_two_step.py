@@ -750,9 +750,10 @@ def test_two_step_migration_round_trip_preserves_existing_accounts_and_sessions(
     assert not inspect(engine).has_table(factors)
     assert not inspect(engine).has_table(challenges)
 
+    admin_id, _ = account("admin")
+    customer_id, _ = account("customer")
     with Session(engine) as db, db.begin():
-        for role in ("admin", "customer"):
-            user_id, _ = account(role)
+        for user_id, role in ((admin_id, "admin"), (customer_id, "customer")):
             db.add(
                 LoginSession(
                     token_hash=token_hash(secrets.token_urlsafe(32)),
@@ -782,6 +783,24 @@ def test_two_step_migration_round_trip_preserves_existing_accounts_and_sessions(
         with engine.connect() as connection:
             assert connection.execute(users).all() == accounts_before
             assert connection.execute(sessions).all() == sessions_before
+
+    with Session(engine) as db, db.begin():
+        db.add(
+            TwoStepFactor(
+                user_id=admin_id, encrypted_secret=b"fixture", last_accepted_step=1
+            )
+        )
+    status, output = run("alembic", "downgrade", previous)
+    assert status != 0
+    assert "Downgrade would discard two-step sign-in factors" in output
+    assert inspect(engine).has_table(challenges)
+    with Session(engine) as db:
+        factor = db.get_one(TwoStepFactor, admin_id)
+        assert factor.encrypted_secret == b"fixture"
+        assert factor.last_accepted_step == 1
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == revision
+        assert db.execute(users).all() == accounts_before
+        assert db.execute(sessions).all() == sessions_before
 
 
 def test_recovery_material_is_private(caplog: pytest.LogCaptureFixture) -> None:

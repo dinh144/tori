@@ -902,7 +902,12 @@ def oauth_callback(
                 if recipient_allowed(db, email):
                     queue_proof(db, "social_existing", email)
             elif recipient_allowed(db, email):
-                proof_id = queue_proof(db, "social_signup", email)
+                proof_id = queue_proof(
+                    db,
+                    "social_signup",
+                    email,
+                    path="/checkout" if next == "checkout" else None,
+                )
                 db.flush()
                 db.add(
                     SocialSignupProof(

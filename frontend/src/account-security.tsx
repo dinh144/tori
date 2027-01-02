@@ -46,7 +46,7 @@ function LoadState({ locale, error }: { locale: Locale; error?: boolean }) {
     : <p role="status">{vi ? "Đang tải…" : "Loading…"}</p>;
 }
 
-function PasswordSection({ locale, onChanged }: { locale: Locale; onChanged: () => void }) {
+function PasswordSection({ locale, customer, onChanged }: { locale: Locale; customer: boolean; onChanged: () => void }) {
   const vi = locale === "vi";
   const { busy, run, message } = useAction(locale);
   const { data, error } = useAdminData<{ set: boolean }>("/me/password");
@@ -59,7 +59,11 @@ function PasswordSection({ locale, onChanged }: { locale: Locale; onChanged: () 
       await request("/me/password", { method: "POST", body });
       form.reset();
       onChanged();
-      return vi ? "Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất và bạn sẽ nhận được email báo." : "Password changed. Other devices were signed out and a notice is on its way by email.";
+      const changed = vi ? "Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất và bạn sẽ nhận được email báo." : "Password changed. Other devices were signed out and a notice is on its way by email.";
+      if (!customer) return changed;
+      return changed + (vi
+        ? " Nếu đã bật thông báo đơn hàng, hãy bật lại trong mục Thông báo."
+        : " If you had order alerts on, turn them on again in Notifications.");
     }, { 400: vi ? "Mật khẩu hiện tại chưa đúng." : "The current password is not right." });
   }
 
@@ -200,7 +204,7 @@ export function AccountSecurity({ locale }: { locale: Locale }) {
   return <div className="account-panel">
     <h1>{vi ? "Bảo mật và dữ liệu" : "Security and data"}</h1>
     <Link to="/account">{vi ? "Về tài khoản" : "Back to your account"}</Link>
-    <PasswordSection locale={locale} onChanged={() => setPasswordChanges((count) => count + 1)} />
+    <PasswordSection locale={locale} customer={profile?.role === "customer"} onChanged={() => setPasswordChanges((count) => count + 1)} />
     <TwoStepSettings locale={locale} eligible={profile?.role === "staff" || profile?.role === "admin"} onChanged={() => setPasswordChanges((count) => count + 1)}
       onSignIn={() => navigate("/account/login", { replace: true, state: { next: "/account/security", reason: "two_step_setup" } })} />
     <SessionSection key={passwordChanges} locale={locale} />

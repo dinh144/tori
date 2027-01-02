@@ -204,13 +204,12 @@ private fun Wheel(
 ) {
     val vi = isVietnamese()
     val variant = state.variant
-    val recalled = !state.gear && bike.slug == "trek-marlin-6-gen-3"
     OnWheel {
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Padded {
                 if (variant == null) {
                     Text(stringResource(R.string.variants_none))
-                    if (recalled) RecallNotice()
+                    if (!state.gear) RecallNotice(bike.slug)
                     return@Padded
                 }
                 questions(bike.variants).find { it.key == "size" }?.let { Sizes(bike, it, variant, state.moved, onChoose) }
@@ -236,7 +235,7 @@ private fun Wheel(
                         }
                     }
                 }
-                if (recalled) RecallNotice()
+                if (!state.gear) RecallNotice(bike.slug)
                 if (variant.purchasable) {
                     buy(variant)
                     Promises(state, variant, bike.cardLimitVnd, onDeliveryArea)
@@ -250,7 +249,8 @@ private fun Wheel(
 }
 
 @Composable
-private fun RecallNotice() {
+internal fun RecallNotice(slug: String) {
+    if (slug != "trek-marlin-6-gen-3") return
     val check = stringResource(R.string.recall_check)
     val source = stringResource(R.string.recall_source)
     val linkStyle = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))

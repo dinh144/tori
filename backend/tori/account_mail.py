@@ -1635,10 +1635,15 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         return MailMessage(proof.email, purpose, link, subject, body)
     token = secrets.token_urlsafe(32)
     db.add(MailProofToken(token_hash=token_hash(token), proof_id=proof.id))
+    query = (
+        "?next=checkout"
+        if purpose == "social_signup" and job.payload.get("path") == "/checkout"
+        else ""
+    )
     return MailMessage(
         proof.email,
         proof.purpose,
-        f"{origin}{paths[proof.purpose]}#token={token}",
+        f"{origin}{paths[proof.purpose]}{query}#token={token}",
         subject,
         body,
     )

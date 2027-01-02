@@ -119,6 +119,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 }
 
 test("a failed question can be asked again", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.route("**/api/chat/stream", (route) => route.fulfill({ status: 429, json: { detail: "Too many questions" } }));
   await page.goto("/bikes");
   await open(page).click();
@@ -131,19 +132,51 @@ test("a failed question can be asked again", async ({ page }) => {
   await expect(panel.getByRole("alert")).toHaveText(/AI chưa thể trả lời/);
   await expect(panel.getByRole("link", { name: "Mở bộ lọc xe" })).toHaveAttribute("href", "/assistant");
   await page.unroute("**/api/chat/stream");
-  await page.route("**/api/chat/stream", (route) => route.fulfill({
-    contentType: "text/event-stream", body: `event: text\ndata: "Trek Precaliber 20."\n\nevent: done\ndata: ${JSON.stringify(done)}\n\n`,
-  }));
+  let sent = 0;
+  await page.route("**/api/chat/stream", (route) => {
+    sent += 1;
+    return route.fulfill({
+      contentType: "text/event-stream", body: `event: text\ndata: "Trek Precaliber 20."\n\nevent: done\ndata: ${JSON.stringify(done)}\n\n`,
+    });
+  });
   await panel.getByRole("button", { name: "Hỏi lại" }).click();
   await expect(panel.getByText("Trek Precaliber 20.", { exact: true })).toBeVisible();
   await expect(panel.getByText("Bé 7 tuổi nên đi xe nào?")).toHaveCount(1);
   await expect(panel.getByRole("log")).toBeFocused();
 
-  // A new chat is new for the server, too.
-  const forgotten = page.waitForRequest((request) => request.method() === "DELETE" && request.url().endsWith("/api/chat/history"));
-  await panel.getByRole("button", { name: "Chat mới" }).click();
-  await forgotten;
+  let finishDeletion = () => {};
+  const delayed = new Promise<void>((resolve) => { finishDeletion = resolve; });
+  let deletions = 0;
+  await page.route("**/api/chat/history", async (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    if (++deletions > 1) return route.fulfill({ status: 204 });
+    await delayed;
+    return route.fulfill({ status: 503 });
+  });
+  await panel.getByRole("button", { name: "Chat mới" }).press("Enter");
+  await expect(panel.getByRole("status")).toHaveText("Đang xóa lịch sử trò chuyện…");
+  await expect(panel.getByText("Trek Precaliber 20.", { exact: true })).toBeVisible();
+  await field(page).fill("Một câu hỏi mới");
+  const send = panel.getByRole("button", { name: "Gửi câu hỏi" });
+  await expect(send).toBeDisabled();
+  await field(page).press("Enter");
+  finishDeletion();
+  await expect(panel.getByRole("alert")).toContainText("Không thể xóa lịch sử trò chuyện.");
+  await expect(send).toBeDisabled();
+  await field(page).press("Enter");
+  expect(sent).toBe(1);
+
+  await page.route("**/api/chat/turns/turn-1", (route) => route.fulfill({ status: 204 }));
+  await page.reload();
+  await open(page).press("Enter");
+  await field(page).fill("Một câu hỏi mới");
+  await expect(send).toBeDisabled();
+  await panel.getByRole("button", { name: "Thử xóa lại" }).press("Enter");
   await expect(panel.getByRole("button", { name: "Bé 7 tuổi nên đi xe nào?" })).toBeVisible();
+  await expect(panel.getByText("Trek Precaliber 20.", { exact: true })).toHaveCount(0);
+  await field(page).fill("Một câu hỏi mới");
+  await field(page).press("Enter");
+  await expect.poll(() => sent).toBe(2);
 });
 
 test("does not send while a Vietnamese keyboard is composing", async ({ page }) => {
