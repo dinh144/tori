@@ -2,8 +2,8 @@ package vn.tori.shop
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -45,7 +45,7 @@ class BikeScreenTest {
 
     private fun show(state: BikeState = bikeState(), cart: CartState = CartState()) = rule.setContent {
         ToriTheme {
-            assistantLabel = LocalContext.current.getString(R.string.assistant_open)
+            assistantLabel = stringResource(R.string.assistant_open)
             BikeScreen(
                 state,
                 onBack = { done += "back" },

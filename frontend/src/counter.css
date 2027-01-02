@@ -20,7 +20,7 @@
 .counter-scan-label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-4) var(--space-12); grid-column: 1 / -1; }
 .counter-scan-label label { width: auto; margin: 0; font-size: 1rem; font-weight: 600; }
 .counter-scan-label kbd { color: var(--muted); font: inherit; font-size: .75rem; white-space: nowrap; }
-.counter .counter-search input, .counter .counter-search button, .counter .counter-shift-toggle { min-height: 3rem; }
+.counter-search .counter-field > input[type="search"], .counter .counter-search button, .counter .counter-shift-toggle { min-height: 3rem; }
 .counter-search-status { margin: var(--space-8) 0 0; color: var(--muted); }
 .counter-search-status:empty { margin: 0; }
 .counter-basket h2 { font-size: 1.375rem; }
@@ -88,6 +88,8 @@
 .counter-amounts [data-main="true"] { align-items: baseline; font-weight: 700; }
 .counter-amounts [data-main="true"] dd { font-size: 1.5rem; line-height: 1.2; }
 .counter-handover { margin: 0; color: var(--muted); }
+.counter-history h2 { margin: 0; }
+.counter-history h2 > button { width: 100%; justify-content: space-between; }
 .counter-shifts { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .counter-shifts li { border-block-start: 1px solid var(--line); }
 .counter-shifts summary { font-variant-numeric: tabular-nums; }

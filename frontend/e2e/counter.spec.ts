@@ -33,7 +33,9 @@ test("closing a shift shows the discrepancy from the saved count", async ({ page
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).not.toContainText(/\b20,000\b/);
   await dialog.getByRole("button", { name: "Close shift" }).click();
-  await expect(page.getByText("Closed shifts", { exact: true })).toBeVisible();
+  const history = page.getByRole("heading", { name: "Closed shifts" });
+  await expect(history).toBeVisible();
+  await expect(history).toBeFocused();
   await expect(page.getByText(/Difference.*10,000/)).toBeVisible();
 });
 
@@ -191,6 +193,7 @@ for (const locale of ["vi", "en"] as const) test(`counter payment layout and cas
   await page.goto("/admin/counter");
   await expect(page.getByText(vi ? store.name_vi : store.name_en, { exact: true })).toBeVisible();
   const scan = page.getByLabel(copy.scan);
+  const search = page.getByRole("search").getByRole("button", { name: vi ? "Tìm" : "Search" });
   const cart = page.getByRole("region", { name: copy.cart });
   for (const item of ["LIGHT-01", "LIGHT-02", "LIGHT-03", "LIGHT-04"]) {
     await scan.fill(item);
@@ -211,7 +214,7 @@ for (const locale of ["vi", "en"] as const) test(`counter payment layout and cas
     expect(cashBox!.y).toBeGreaterThan(lineBox!.y);
     const remove = (await cart.getByRole("button", { name: /LIGHT-01/ }).boundingBox())!;
     expect(remove.x).toBeGreaterThan(lineBox!.x);
-    for (const [input, button] of [[cart.getByLabel(vi ? "Nhập mã" : "Enter a code"), apply], [cash, exact]] as const) {
+    for (const [input, button] of [[scan, search], [cart.getByLabel(vi ? "Nhập mã" : "Enter a code"), apply], [cash, exact]] as const) {
       const [field, action] = await Promise.all([input.boundingBox(), button.boundingBox()]);
       expect(action!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
       expect(Math.abs(action!.y - field!.y)).toBeLessThan(1);
@@ -301,8 +304,8 @@ for (const locale of ["vi", "en"] as const) test(`a clerk opens the till, scans,
   await page.getByLabel(text.counted).fill("0");
   await page.getByRole("button", { name: text.close }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: text.close }).click();
-  const past = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: text.past }) });
-  await expect(past.locator("summary").first()).toBeFocused();
+  const past = page.getByRole("region", { name: text.past });
+  await expect(past.getByRole("heading", { name: text.past })).toBeFocused();
   await expect(past.getByRole("listitem")).toHaveCount(1);
   // The till held nothing, so the start and the sale are missing.
   await expect(past.getByText(/^-[\d.,₫\s]+$/)).toBeVisible();

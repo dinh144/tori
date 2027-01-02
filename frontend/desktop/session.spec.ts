@@ -92,6 +92,7 @@ test("sale opens on search with store and shift visible and counting tucked away
       const search = (await scanVi.boundingBox())!;
       const find = (await page.getByRole("button", { name: "Tìm", exact: true }).boundingBox())!;
       expect(search.y).toBe(find.y);
+      expect(search.height).toBe(find.height);
       const cart = (await page.getByRole("region", { name: "Giỏ hàng" }).getByRole("heading").boundingBox())!;
       if (width === 1440) expect(cart.x).toBeGreaterThan(find.x + find.width);
       else expect(cart.y).toBeGreaterThan(search.y + search.height);

@@ -187,7 +187,8 @@ function TillCount({ locale, store, storeName, shift, setTill, reload }: { local
 
 function PastShifts({ locale, shifts }: { locale: Locale; shifts: Shift[] }) {
   const vi = locale === "vi";
-  const heading = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const history = useId();
   const [open, setOpen] = useState(false);
   const newest = shifts[0]?.id;
   const seen = useRef(newest);
@@ -200,9 +201,13 @@ function PastShifts({ locale, shifts }: { locale: Locale; shifts: Shift[] }) {
   }, [newest]);
   if (!shifts.length) return null;
   const amount = (value: number | null | undefined) => value == null ? "—" : formatPrice(value, locale, "VND");
-  return <details className="admin-panel" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary ref={heading}>{vi ? "Ca đã đóng" : "Closed shifts"}</summary>
-    <ul className="counter-shifts">{shifts.map((row) => <li key={row.id}><details>
+  return <section className="admin-panel counter-history" aria-labelledby={`${history}-heading`}>
+    <h2 id={`${history}-heading`} ref={heading} tabIndex={-1}>
+      <Button className="counter-shift-toggle" variant="ghost" aria-expanded={open} aria-controls={history} onClick={() => setOpen(!open)}>
+        {vi ? "Ca đã đóng" : "Closed shifts"} <ChevronDown aria-hidden="true" />
+      </Button>
+    </h2>
+    <ul id={history} className="counter-shifts" hidden={!open}>{shifts.map((row) => <li key={row.id}><details>
       <summary><span>{time(row.opened_at, locale)}</span><span>{vi ? "Chênh lệch" : "Difference"} <strong>{amount(row.difference_vnd)}</strong></span></summary>
       <p>{time(row.opened_at, locale)} – {row.closed_at && time(row.closed_at, locale)}<br />{vi ? "mở" : "opened by"} {row.opened_by} · {vi ? "đóng" : "closed by"} {row.closed_by}</p>
       <dl>{([
@@ -213,7 +218,7 @@ function PastShifts({ locale, shifts }: { locale: Locale; shifts: Shift[] }) {
       ] as [string, number | null | undefined][]).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{amount(value)}</dd></div>)}</dl>
       {row.note && <p>{row.note}</p>}
     </details></li>)}</ul>
-  </details>;
+  </section>;
 }
 
 function Sale({ locale, store, storeName, connection, place, admin, reload, desktop }: { locale: Locale; store: number; storeName: string; connection?: Connection; place: string; admin: boolean; reload: () => void; desktop: boolean }) {

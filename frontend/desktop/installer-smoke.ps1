@@ -117,7 +117,6 @@ try {
         $nsis = Get-Package nsis '*.exe'
         $msi = Get-Package msi '*.msi'
         $nsisDir = Join-Path $env:RUNNER_TEMP 'counter-nsis'
-        $msiDir = Join-Path $env:RUNNER_TEMP 'counter-msi'
         Invoke-Installer $nsis "/S /D=$nsisDir"
         try {
             Test-Counter nsis "$nsisDir/tori-counter.exe"
@@ -125,13 +124,31 @@ try {
             Invoke-Installer "$nsisDir/uninstall.exe" '/S'
         }
         Wait-Until 'NSIS to remove the executable' { !(Test-Path "$nsisDir/tori-counter.exe") } 10
-        Invoke-Installer msiexec.exe "/i `"$msi`" INSTALLDIR=`"$msiDir`" /qn /norestart"
+        $installLog = Join-Path $env:RUNNER_TEMP 'counter-msi-install.log'
+        $uninstallLog = Join-Path $env:RUNNER_TEMP 'counter-msi-uninstall.log'
         try {
-            Test-Counter msi "$msiDir/tori-counter.exe"
-        } finally {
-            Invoke-Installer msiexec.exe "/x `"$msi`" /qn /norestart"
+            Invoke-Installer msiexec.exe "/i `"$msi`" /qn /norestart /L*v `"$installLog`""
+            try {
+                # WiX can reuse the directory recorded by NSIS, even after a silent uninstall.
+                # The machine-wide MSI writes its resolved directory to the named InstallDir value.
+                $msiDir = Get-ItemPropertyValue 'HKLM:\Software\tori\Tori Counter' -Name InstallDir
+                $msiExe = Join-Path $msiDir 'tori-counter.exe'
+                Write-Host "MSI installed to $msiDir"
+                if (!(Test-Path -LiteralPath $msiExe -PathType Leaf)) { throw "MSI executable missing: $msiExe" }
+                Test-Counter msi $msiExe
+            } finally {
+                Invoke-Installer msiexec.exe "/x `"$msi`" /qn /norestart /L*v `"$uninstallLog`""
+            }
+            if (Test-Path -LiteralPath $msiExe) { throw 'MSI left the executable installed' }
+        } catch {
+            foreach ($log in $installLog, $uninstallLog) {
+                if (Test-Path -LiteralPath $log) {
+                    Write-Host "Last 60 lines of $log"
+                    Get-Content -LiteralPath $log -Tail 60
+                }
+            }
+            throw
         }
-        if (Test-Path "$msiDir/tori-counter.exe") { throw 'MSI left the executable installed' }
     } elseif ($IsMacOS) {
         $dmg = Get-Package dmg '*.dmg'
         $mount = Join-Path $env:RUNNER_TEMP 'counter-mount'
