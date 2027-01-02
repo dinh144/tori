@@ -783,6 +783,19 @@ def test_two_step_migration_round_trip_preserves_existing_accounts_and_sessions(
             assert connection.execute(users).all() == accounts_before
             assert connection.execute(sessions).all() == sessions_before
 
+    with Session(engine) as db, db.begin():
+        customer = db.scalars(select(User.id).where(User.role == "customer")).one()
+        db.add(
+            TwoStepFactor(
+                user_id=customer, encrypted_secret=b"test-factor", last_accepted_step=1
+            )
+        )
+    status, output = run("alembic", "downgrade", previous)
+    assert status != 0 and "Cannot downgrade with enrolled sign-in factors" in output
+    with Session(engine) as db:
+        assert db.get_one(TwoStepFactor, customer).last_accepted_step == 1
+    assert inspect(engine).has_table(challenges)
+
 
 def test_recovery_material_is_private(caplog: pytest.LogCaptureFixture) -> None:
     user_id, email = account()

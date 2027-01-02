@@ -235,6 +235,9 @@ def apply_remote(
         return
     attempt.status = remote.status
     if remote.status == "succeeded":
+        db = object_session(attempt)
+        assert db is not None
+        attempt.succeeded_at = database_time(db)
         refund.status = "succeeded"
         refund.review_reason = None
     elif refund.review_reason == retry_requested:

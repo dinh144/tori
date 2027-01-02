@@ -22,7 +22,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from tori.accents import fold, folded
 from tori.account_mail import is_demo_activity
-from tori.aftercare import aftercare_view, claim_photos
+from tori.aftercare import aftercare_view, claim_photos, unused_return_ineligible
 from tori.db import Database
 from tori.fulfilment import (
     BookingView,
@@ -193,6 +193,7 @@ class DeskReturn(BaseModel):
     condition: str | None
     verified_issue: str | None
     inspection_reason: str | None
+    unused_return_ineligible: bool
     photos: list[UUID]
     exchange: ExchangeView | None
     exchange_lot: str | None
@@ -797,6 +798,8 @@ def order_detail(
                     condition=claim.condition,
                     verified_issue=claim.verified_issue,
                     inspection_reason=claim.inspection_reason,
+                    unused_return_ineligible=claim.status == "received"
+                    and unused_return_ineligible(db, claim),
                     photos=photos.get(claim.id, []),
                     exchange=exchanges.get(claim.id),
                     exchange_lot=claim.exchange_lot,

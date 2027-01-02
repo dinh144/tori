@@ -1570,13 +1570,18 @@ def quote_view(
         assert trade_in_vnd is not None
         if data.discount_codes or data.reward_points:
             raise conflict("trade_in_with_discount", revision=cart.revision)
-        trade_in_minor = min(
-            charge_minor(trade_in_vnd, rate),
-            sum(
-                item.quantity * item.unit_minor
-                for item in allocations
-                if item.sku in bikes
-            ),
+        bike_vnd = sum(
+            item.quantity * item.unit_vnd
+            for item in cart.lines
+            if item.sku in bikes and item.unit_vnd is not None
+        )
+        bike_minor = sum(
+            item.quantity * item.unit_minor for item in allocations if item.sku in bikes
+        )
+        trade_in_minor = (
+            bike_minor
+            if trade_in_vnd >= bike_vnd
+            else min(charge_minor(trade_in_vnd, rate), bike_minor)
         )
         if not trade_in_minor:
             raise conflict("trade_in_needs_bike", revision=cart.revision)

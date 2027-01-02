@@ -38,6 +38,7 @@ from tori.account_mail import by_demo_customer
 from tori.db import Database
 from tori.fulfilment import staff_user
 from tori.models import (
+    BankTransfer,
     Booking,
     CaptureDecision,
     Order,
@@ -187,12 +188,17 @@ def settlements(
             # (charged within the 30-minute hold), as in `warranty.purchased`.
             func.coalesce(
                 case((CaptureDecision.source == "cash", collected)),
+                BankTransfer.transferred_at,
                 placed.c.reserved_at,
                 Order.deadline,
             ).label("at"),
+            BankTransfer.id.label("transfer_id"),
         )
         .join(Order, Order.id == CaptureDecision.order_id)
         .join(placed, true())
+        .outerjoin(
+            BankTransfer, ("bank:" + BankTransfer.id) == CaptureDecision.settlement_key
+        )
     )
     if sales_only:
         sales_query = sales_query.join(
@@ -223,7 +229,11 @@ def settlements(
         .lateral()
     )
     sent = (
-        select(func.max(RefundAttempt.first_sent_at))
+        select(
+            func.max(
+                func.coalesce(RefundAttempt.succeeded_at, RefundAttempt.first_sent_at)
+            )
+        )
         .where(
             RefundAttempt.refund_id == Refund.id, RefundAttempt.status == "succeeded"
         )

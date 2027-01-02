@@ -49,7 +49,7 @@ type Order = Summary & {
   trade_in?: TradeInCredit | null;
   currency: Currency;
   refunds?: { amount_minor: number; status: string; includes_delivery_fee: boolean }[];
-  returns: { id: string; unit_id: string; status: string; reason: string; condition: string | null; verified_issue: string | null; inspection_reason: string | null; photos?: string[]; exchange?: { sku: string; options: Record<string, string>; reserved: boolean; expires_at: string | null } | null; exchange_lot?: string | null }[];
+  returns: { id: string; unit_id: string; status: string; reason: string; condition: string | null; verified_issue: string | null; inspection_reason: string | null; unused_return_ineligible: boolean; photos?: string[]; exchange?: { sku: string; options: Record<string, string>; reserved: boolean; expires_at: string | null } | null; exchange_lot?: string | null }[];
 };
 
 export const reviewReasons: Record<string, { vi: string; en: string }> = {
@@ -346,7 +346,9 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
             <WaitButton type="submit" value="reject" busy={busy} error={problem}>{vi ? "Từ chối" : "Reject"}</WaitButton>
           </> : <>
             {claim.exchange?.reserved && <WaitButton type="submit" value="exchange" busy={busy} error={problem}>{vi ? "Đã giao món mới" : "New item handed over"}</WaitButton>}
-            {role === "admin" && <WaitButton type="submit" value="settle" busy={busy} error={problem}>{claim.exchange?.reserved ? vi ? "Trả hàng, không đổi" : "Return instead of exchange" : vi ? "Hoàn tất trả hàng" : "Settle return"}</WaitButton>}
+            {role === "admin" && (claim.unused_return_ineligible
+              ? <WaitButton type="submit" value="settle_ineligible" busy={busy} error={problem}>{vi ? "Từ chối và không hoàn tiền" : "Reject without refund"}</WaitButton>
+              : <WaitButton type="submit" value="settle" busy={busy} error={problem}>{claim.exchange?.reserved ? vi ? "Trả hàng, không đổi" : "Return instead of exchange" : vi ? "Hoàn tất trả hàng" : "Settle return"}</WaitButton>)}
           </>}
         </form>}
       </section>)}
