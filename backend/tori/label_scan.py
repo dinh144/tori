@@ -18,7 +18,7 @@ from tori.accents import fold, folded
 from tori.assistant_ai import MODEL, provider, round_cost
 from tori.assistant_budget import reserve, settle
 from tori.auth import client_address, rate_limit, require_origin
-from tori.db import Database
+from tori.db import Database, LongDatabase
 from tori.models import Product, ProductTranslation, Variant
 from tori.product_photos import reencode_chat_photo
 
@@ -77,7 +77,7 @@ def _lookup(db: Database, term: str, locale: Literal["vi", "en"]) -> ScanResult:
 
 @router.post("/scan-label", max_body_size=MAX_BYTES + 1024)
 async def scan_label(
-    request: Request, db: Database, locale: Literal["vi", "en"] = "vi"
+    request: Request, db: LongDatabase, locale: Literal["vi", "en"] = "vi"
 ) -> ScanResult:
     """Read a product label from a photo and find the product."""
     media_type = request.headers.get("content-type", "")
