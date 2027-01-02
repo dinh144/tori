@@ -604,6 +604,19 @@ def test_a_late_fault_report_is_no_way_to_change_ones_mind(shop: Shop) -> None:
         json={"action": "settle", "reason": "No fault"},
     )
     assert (refused.status_code, code(refused)) == (409, "voluntary_return_unavailable")
+    detail = admin.get(f"/api/admin/orders/{order_id}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["returns"][0]["unused_return_ineligible"] is True
+    rejected = admin.post(
+        f"/api/admin/orders/{order_id}/returns/{claim}",
+        headers=cash_headers("reject-after-inspection"),
+        json={"action": "settle_ineligible", "reason": "No fault"},
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json() == {"status": "rejected", "refund_minor": 0}
+    customer = buyer.get(f"/api/orders/{order_id}").json()
+    assert customer["aftercare"]["return_claims"][0]["status"] == "rejected"
+    assert customer["units"][0]["disposition"] == "quarantined"
     assert refunds(order_id) == []
 
 

@@ -615,11 +615,14 @@ class Activity:
                 claim.cutoff_at += at.done - real
                 claim.requested_at = at.done + asked_after
             for refund in db.scalars(select(Refund).where(Refund.order_id == order_id)):
+                refund.created_at = at.done + asked_after
                 refund.next_attempt_at = at.done + settled_after
                 for attempt in db.scalars(
                     select(RefundAttempt).where(RefundAttempt.refund_id == refund.id)
                 ):
                     attempt.first_sent_at = at.done + settled_after
+                    if attempt.succeeded_at is not None:
+                        attempt.succeeded_at = attempt.first_sent_at
         return True
 
     def backdate_open(

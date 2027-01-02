@@ -127,11 +127,29 @@ def reconciliation_report(
             OrderHistory.recorded_at < end,
         ),
         select(Refund.order_id).where(
-            Refund.next_attempt_at >= start, Refund.next_attempt_at < end
+            or_(
+                and_(Refund.created_at >= start, Refund.created_at < end),
+                and_(
+                    Refund.status == "succeeded",
+                    Refund.next_attempt_at >= start,
+                    Refund.next_attempt_at < end,
+                ),
+            )
         ),
         select(Refund.order_id)
         .join(RefundAttempt, RefundAttempt.refund_id == Refund.id)
-        .where(RefundAttempt.first_sent_at >= start, RefundAttempt.first_sent_at < end),
+        .where(
+            or_(
+                and_(
+                    RefundAttempt.first_sent_at >= start,
+                    RefundAttempt.first_sent_at < end,
+                ),
+                and_(
+                    RefundAttempt.succeeded_at >= start,
+                    RefundAttempt.succeeded_at < end,
+                ),
+            )
+        ),
         select(Refund.order_id)
         .join(OrderHistory, OrderHistory.order_id == Refund.order_id)
         .where(
@@ -171,24 +189,13 @@ def reconciliation_report(
                 linked_capture,
                 or_(~by_demo_customer(), CaptureDecision.order_id.not_in(store_orders)),
             )
-    captures, settled = settlements(
+    ledger, settled = settlements(
         demo or store_id is not None,
         sales_only=False,
         capture_scope=or_(
             CaptureDecision.order_id == scoped_orders,
             linked_capture,
         ),
-    )
-    ledger = (
-        select(
-            captures,
-            func.coalesce(BankTransfer.transferred_at, captures.c.at).label("money_at"),
-            BankTransfer.id.label("transfer_id"),
-        )
-        .outerjoin(
-            BankTransfer, ("bank:" + BankTransfer.id) == captures.c.settlement_key
-        )
-        .cte("reconciliation_ledger")
     )
     balances = {currency: Balance(currency=currency) for currency in ("VND", "USD")}
     vnd = balances["VND"]
@@ -225,7 +232,7 @@ def reconciliation_report(
                 Amount(currency=row.currency, amount_minor=row.amount),
                 row.outcome,
             )
-        if not start <= row.money_at < end:
+        if not start <= row.at < end:
             continue
         if row.outcome == "sale":
             sales_in_period.add((row.order_id, row.source))
@@ -388,7 +395,6 @@ def reconciliation_report(
     )
     refund_attempt_dates = (
         select(
-            func.min(RefundAttempt.first_sent_at).label("first_sent_at"),
             func.bool_or(
                 and_(
                     RefundAttempt.first_sent_at >= start,
@@ -412,19 +418,12 @@ def reconciliation_report(
             Refund.amount_minor,
             Order.currency.label("order_currency"),
             func.coalesce(Payment.currency, Order.currency).label("refund_currency"),
-            # There is no submission event for legacy refunds without a send attempt.
-            func.coalesce(
-                refund_attempt_dates.c.first_sent_at,
-                Refund.next_attempt_at,
-            ).label("opened_at"),
-            func.coalesce(
-                refund_attempt_dates.c.sent_in_period,
-                and_(Refund.next_attempt_at >= start, Refund.next_attempt_at < end),
-            ).label("sent_in_period"),
+            Refund.created_at,
+            refund_attempt_dates.c.sent_in_period,
             ledger.c.settlement_key,
             ledger.c.currency,
             ledger.c.outcome,
-            ledger.c.money_at,
+            ledger.c.at.label("capture_at"),
             ledger.c.amount.label("captured"),
             ledger.c.order_id.label("capture_order_id"),
             capture_in_store.label("capture_in_store"),
@@ -496,9 +495,10 @@ def reconciliation_report(
             if here:
                 allocations_in_period[operation_key] = row.order_currency
         if row.status != "succeeded":
-            if row.opened_at < end and (
-                row.sent_in_period
-                or (row.capture_in_store and start <= row.money_at < end)
+            if row.created_at < end and (
+                row.created_at >= start
+                or row.sent_in_period
+                or (row.capture_in_store and start <= row.capture_at < end)
             ):
                 balance.flag(row.order_id, -row.amount_minor, "refund_outstanding")
                 if not row.capture_in_store:

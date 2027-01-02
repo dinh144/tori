@@ -81,12 +81,26 @@ def test_a_report_without_a_reference_is_the_transfer_that_the_api_lists(
     assert refunds(order_id) == []
 
 
-def test_two_transfers_without_a_reference_are_two(checkout_data: Data) -> None:
+@pytest.mark.parametrize("webhook_count", [0, 1, 2])
+def test_two_transfers_without_a_reference_are_two(
+    checkout_data: Data, monkeypatch: pytest.MonkeyPatch, webhook_count: int
+) -> None:
     client, _, _ = checkout_data
     order_id = place(checkout_data)
-    for _ in range(2):
-        report(client, payload(transfer_text(order_id), referenceCode=""))
+    rows = [payload(transfer_text(order_id), referenceCode="") for _ in range(2)]
+    api_lists(
+        monkeypatch,
+        [listed(row, reference_number=f"FT26069ABC{i}") for i, row in enumerate(rows)],
+    )
+    for row in rows[:webhook_count]:
+        report(client, row)
+    sepay.fetch_missed(database_engine())
     assert outcomes(order_id) == ["paid", "second"]
+    for row in rows:
+        report(client, row)
+    sepay.fetch_missed(database_engine())
+    assert outcomes(order_id) == ["paid", "second"]
+    assert refunds(order_id) == [(price, "needs_review", "bank_second")]
 
 
 def test_one_unreadable_row_does_not_hide_the_money_after_it(

@@ -1529,6 +1529,7 @@ class BankTransfer(Base):
     )
     # "webhook:" or "api:" and the id that SePay uses there.
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    other_report_id: Mapped[str | None] = mapped_column(Text, unique=True)
     reference: Mapped[str] = mapped_column(Text, index=True)
     amount_minor: Mapped[int] = mapped_column(BigInteger)
     transferred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -1583,6 +1584,9 @@ class Refund(Base):
     includes_delivery_fee: Mapped[bool] = mapped_column(server_default=text("false"))
     status: Mapped[str] = mapped_column(Text, server_default="due")
     review_reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     next_attempt_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
@@ -1608,6 +1612,7 @@ class RefundAttempt(Base):
     refund_id: Mapped[UUID] = mapped_column(ForeignKey("refunds.id"))
     generation: Mapped[int]
     first_sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    succeeded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     provider_refund_id: Mapped[str | None] = mapped_column(Text, unique=True)
     status: Mapped[str] = mapped_column(Text)
 

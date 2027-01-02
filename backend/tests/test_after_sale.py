@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from itertools import count
 from pathlib import Path
 from threading import Barrier
@@ -64,6 +65,7 @@ from tori.models import (
     Assessment,
     AssistantSetting,
     Booking,
+    ExchangeRate,
     Inventory,
     MailProof,
     MailProofToken,
@@ -1192,6 +1194,36 @@ def test_a_credit_that_covers_the_whole_bike_comes_back(shop: Shop) -> None:
     assert credit_order(credit) == order_id
     assert return_unit(buyer, admin, order_id, 0) == 0
     assert credit_order(credit) is None
+
+
+def test_full_usd_credit_covers_each_rounded_bike(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    buyer, _, sku, stores = shop
+    store = stores[0]
+    set_stock(sku, store, 2)
+    with Session(database_engine(), expire_on_commit=False) as db, db.begin():
+        rate = ExchangeRate(
+            source=f"fake-{sku}",
+            effective_on=date(2000, 1, 1),
+            vnd_per_usd=Decimal(25000),
+        )
+        db.add(rate)
+    monkeypatch.setattr("tori.checkout.charge_rate", lambda *_: rate)
+    short = quoted_credit(sku, store, 6_500_125 - 250)
+    status, reason = quote(
+        buyer,
+        sku,
+        locale="en",
+        trade_in_id=str(short),
+        pickup_store_id=store,
+        pickup_slot_id=pickup_slot(store),
+    )
+    assert (status, reason["code"]) == (409, "charge_below_minimum")
+    credit = quoted_credit(sku, store, 2 * 6_500_125)
+    order_id = credit_purchase(buyer, sku, store, credit, 2, locale="en")
+    assert unit_amounts(order_id) == [(26_001, 0), (26_001, 0)]
+    assert credit_order(credit) == order_id
 
 
 def test_the_credit_follows_a_size_exchange_until_the_bike_comes_back(
