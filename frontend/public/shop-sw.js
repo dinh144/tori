@@ -42,6 +42,47 @@ const offline = `<!doctype html>
 // A new release takes over at once; with nothing stored there is nothing an open page could lose.
 addEventListener("install", () => skipWaiting());
 
+addEventListener("push", (event) => {
+  event.waitUntil((async () => {
+    const message = event.data?.json();
+    if (!message?.subscription_id || !message?.notice_id) return;
+    const response = await fetch("/api/me/push/message", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(message),
+    });
+    if (!response.ok) return;
+    const { kind, locale, order_code, order_id } = await response.json();
+    const vi = locale === "vi";
+    const titles = {
+      order_confirmed: vi ? "Đơn hàng đã xác nhận" : "Order confirmed",
+      order_shipped: vi ? "Đơn hàng đã gửi" : "Order shipped",
+      order_delivered: vi ? "Đơn hàng đã giao" : "Order delivered",
+      order_ready: vi ? "Đơn hàng sẵn sàng nhận" : "Order ready for pickup",
+    };
+    if (!Object.hasOwn(titles, kind) || !order_id) return;
+    await self.registration.showNotification(`${titles[kind]} #${order_code}`, {
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      tag: `order-${message.notice_id}`,
+      data: { url: `/orders/${order_id}` },
+    });
+  })().catch(() => {}));
+});
+
+addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url ?? "/account";
+  event.waitUntil(clients.matchAll({ type: "window" }).then((all) => {
+    for (const client of all) {
+      if (new URL(client.url).pathname === url && "focus" in client) return client.focus();
+    }
+    return clients.openWindow(url);
+  }));
+});
+
 addEventListener("fetch", (event) => {
   // The desk pages have their own worker and their own words.
   if (event.request.mode !== "navigate" || /^\/admin(\/|$)/i.test(new URL(event.request.url).pathname)) return;

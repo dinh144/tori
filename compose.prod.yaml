@@ -10,11 +10,13 @@ x-postgres-image: &postgres-image pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e
 
 x-api-image: &api-image ${COMPOSE_PROJECT_NAME:-tori-prod}-api:${TORI_RELEASE:-local}
 
+x-order-push-enabled: &order-push-enabled ${VAPID_PRIVATE_KEY:+1}
+
 # A worker without a key stays idle. One whose provider refuses the key exits. It gets
 # five tries 30 seconds apart, then stays idle and unhealthy. Docker's on-failure:5 would not come back after a reboot.
 x-worker-loop: &worker-loop |
   rm -f /tmp/gave-up
-  if [ -z "$$MAILTRAP_API_TOKEN$$STRIPE_SECRET_KEY" ]; then
+  if [ -z "$$MAILTRAP_API_TOKEN$$STRIPE_SECRET_KEY$$VAPID_PRIVATE_KEY" ]; then
     echo "No key for $$0: this feature is off."
     exec sleep infinity
   fi
@@ -91,6 +93,9 @@ services:
       TORI_CHAT_PER_DAY: ${TORI_CHAT_PER_DAY:-200}
       TORI_ORDERS_PER_HALF_HOUR: ${TORI_ORDERS_PER_HALF_HOUR:-10}
       TORI_ASSESSMENTS_PER_DAY: ${TORI_ASSESSMENTS_PER_DAY:-6}
+      TORI_ORDER_PUSH_ENABLED: *order-push-enabled
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     volumes:
       - product_photos:/var/lib/tori/product-photos
     networks: [default, database, chat]
@@ -120,6 +125,8 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
       MAILTRAP_API_TOKEN: ${MAILTRAP_API_TOKEN:-}
       MAILTRAP_SANDBOX_ID: ${MAILTRAP_SANDBOX_ID:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
 
   payment-worker:
     <<: *worker
@@ -129,6 +136,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      TORI_ORDER_PUSH_ENABLED: *order-push-enabled
 
   web:
     <<: *runtime

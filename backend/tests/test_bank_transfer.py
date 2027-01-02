@@ -215,8 +215,9 @@ def test_the_way_is_off_unless_every_setting_is_present(
 
 @pytest.mark.parametrize("locale", ["vi", "en"])
 def test_a_guest_sees_the_code_and_the_transfer_pays_the_order(
-    checkout_data: Data, locale: str
+    checkout_data: Data, locale: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("TORI_ORDER_PUSH_ENABLED", "1")
     client, sku, stores = checkout_data
     order_id = place(checkout_data, locale)
     assert stock(sku, stores[0]) == (1, 1)
@@ -257,10 +258,9 @@ def test_a_guest_sees_the_code_and_the_transfer_pays_the_order(
         assert row.transferred_at.astimezone(local_time).isoformat() == (
             "2026-01-15T10:30:00+07:00"
         )
-        kinds = set(
-            db.scalars(select(OutboxJob.kind).where(OutboxJob.order_id == order_id))
-        )
-        assert kinds == {"confirm_order"}
+        assert db.scalars(
+            select(OutboxJob.kind).where(OutboxJob.order_id == order_id)
+        ).all() == ["confirm_order"]
 
 
 def test_only_a_fresh_and_correct_signature_is_accepted(checkout_data: Data) -> None:

@@ -26,6 +26,7 @@ from tori.account_mail import (
     account_mail_text,
     confirm_order_text,
     deliver_mail,
+    deliver_push,
     is_demo_activity,
     main,
     max_mail_attempts,
@@ -39,7 +40,19 @@ from tori.account_mail import (
 )
 from tori.booking_api import AssessmentRequest
 from tori.db import engine_for
-from tori.models import Checkout, GuestSession, MailProof, Order, OutboxJob, Quote
+from tori.models import (
+    Checkout,
+    GuestSession,
+    MailProof,
+    Notice,
+    Order,
+    OrderClaim,
+    OutboxJob,
+    PushSubscription,
+    Quote,
+    User,
+)
+from tori.models import Session as LoginSession
 from tori.order_access import guest_order
 from tori.orders import PayRequest
 
@@ -495,6 +508,121 @@ def test_refused_key_stops_the_worker_and_keeps_the_mail(
     assert job_state(engine, key)[0] == "done"
 
 
+def test_vapid_only_worker_starts_without_a_mail_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = engine_for("postgresql+psycopg://unused/unused")
+    worker = Mock()
+    monkeypatch.delenv("MAILTRAP_API_TOKEN", raising=False)
+    monkeypatch.delenv("MAILTRAP_SANDBOX_ID", raising=False)
+    monkeypatch.setattr("tori.push.vapid_public_key", lambda: "fixture")
+    monkeypatch.setattr("tori.db.database_engine", lambda: engine)
+    monkeypatch.setattr("tori.account_mail.signal.signal", lambda *_: None)
+    monkeypatch.setattr("tori.account_mail.run_mail_worker", worker)
+    main()
+    assert worker.call_args.args[:2] == (engine, None)
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+def test_push_retries_only_failed_devices_after_releasing_the_lease_transaction(
+    queued_order_mail: tuple[Engine, str],
+    monkeypatch: pytest.MonkeyPatch,
+    rejected: bool,
+) -> None:
+    engine, mail_key = queued_order_mail
+    user_id = uuid4()
+    notice_id = uuid4()
+    subscriptions = [uuid4() for _ in range(4)]
+    with Session(engine) as db, db.begin():
+        mail = db.get(OutboxJob, mail_key)
+        assert mail is not None and mail.order_id is not None
+        order_id = mail.order_id
+        key = f"push:{order_id}:order_shipped"
+        db.add(User(id=user_id, email=f"{user_id}@example.test"))
+        db.flush()
+        db.add(OrderClaim(order_id=order_id, user_id=user_id))
+        db.add(
+            Notice(
+                id=notice_id, user_id=user_id, kind="order_shipped", reference=order_id
+            )
+        )
+        for sub_id in subscriptions:
+            db.add(
+                LoginSession(
+                    id=sub_id,
+                    token_hash=sub_id.bytes,
+                    user_id=user_id,
+                    role="customer",
+                    expires_at=func.now() + timedelta(days=1),
+                )
+            )
+        db.flush()
+        for sub_id in subscriptions:
+            db.add(
+                PushSubscription(
+                    id=sub_id,
+                    user_id=user_id,
+                    session_id=sub_id,
+                    endpoint=f"https://fcm.googleapis.com/{sub_id}",
+                    p256dh="fixture",
+                    auth="fixture",
+                )
+            )
+        db.add(
+            OutboxJob(
+                operation_key=key,
+                kind="push_order_shipped",
+                order_id=order_id,
+                payload={
+                    "user_id": str(user_id),
+                    "notice_id": str(notice_id),
+                    "pending_subscriptions": [str(one) for one in subscriptions],
+                },
+                next_run_at=func.now() - timedelta(days=30),
+            )
+        )
+    attempts: list[str] = []
+
+    def send(endpoint: str, p256dh: str, auth: str, payload: dict[str, str]) -> str:
+        assert engine.pool.checkedout() == 0  # type: ignore[attr-defined]
+        with Session(engine) as db:
+            job = db.get_one(OutboxJob, key)
+            assert job.status == "leased" and job.lease_until is not None
+        assert payload == {
+            "subscription_id": endpoint.rsplit("/", 1)[-1],
+            "notice_id": str(notice_id),
+        }
+        identifier = payload["subscription_id"]
+        result = "sent"
+        if identifier == str(subscriptions[1]) and identifier not in attempts:
+            result = "retry"
+        if identifier == str(subscriptions[2]):
+            result = "gone"
+        if identifier == str(subscriptions[3]) and rejected:
+            result = "rejected"
+        attempts.append(identifier)
+        return result
+
+    monkeypatch.setattr("tori.push.send_push", send)
+    monkeypatch.setattr("tori.push.vapid_public_key", lambda: "fixture")
+    try:
+        assert deliver_push(engine)
+        assert job_state(engine, key) == ("pending", 1)
+        assert retry_wait(engine, key) > 0
+        with Session(engine) as db:
+            assert db.get(PushSubscription, subscriptions[2]) is None
+        make_due(engine, key)
+        assert deliver_push(engine)
+        assert job_state(engine, key) == ("failed" if rejected else "done", 2)
+        assert len(attempts) == 5 and attempts[-1] == str(subscriptions[1])
+    finally:
+        with Session(engine) as db, db.begin():
+            db.execute(delete(OutboxJob).where(OutboxJob.operation_key == key))
+            db.execute(delete(Notice).where(Notice.id == notice_id))
+            db.execute(delete(OrderClaim).where(OrderClaim.order_id == order_id))
+            db.execute(delete(User).where(User.id == user_id))
+
+
 def test_mail_worker_waits_out_database_errors(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -518,6 +646,7 @@ def test_mail_worker_waits_out_database_errors(
         return outcome
 
     monkeypatch.setattr("tori.account_mail.deliver_mail", deliver)
+    monkeypatch.setattr("tori.account_mail.deliver_push", lambda _: False)
     monkeypatch.setattr("tori.account_mail.queue_stock_mail", lambda _: False)
     run_mail_worker(engine, MailtrapSandbox("test-token", "123"), Stop())
     assert waits == [5, 1]

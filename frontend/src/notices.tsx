@@ -1,5 +1,5 @@
-import { Bell } from "lucide-react";
-import { useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { Bell, BellOff, BellRing } from "lucide-react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { orderCode } from "./api";
@@ -33,6 +33,84 @@ const kinds: Record<string, { vi: (code: string) => string; en: (code: string) =
 };
 // A newer server can send a kind that this page does not know yet.
 const unknown = page("Bạn có tin mới", "You have news", () => "/account");
+
+type PushInfo = { supported: boolean; vapid_public_key: string; subscribed: boolean };
+
+function PushToggle({ locale }: { locale: Locale }) {
+  const vi = locale === "vi";
+  const [info, setInfo] = useState<PushInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<PushInfo>("/me/push", { signal: controller.signal }).then(setInfo, () => {});
+    return () => controller.abort();
+  }, []);
+
+  if (!info?.supported) return null;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    return <p>{vi ? "Trình duyệt này không hỗ trợ thông báo đơn hàng." : "This browser does not support order alerts."}</p>;
+  }
+
+  async function toggle() {
+    if (!info) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (info.subscribed) {
+        await request("/me/push/unsubscribe", { method: "POST" });
+        setInfo({ ...info, subscribed: false });
+      } else {
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") {
+          setError(vi ? "Trình duyệt không cho phép thông báo." : "The browser blocked notifications.");
+          return;
+        }
+        await navigator.serviceWorker.register("/shop-sw.js");
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription() ?? await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(info.vapid_public_key).buffer as ArrayBuffer,
+        });
+        const json = sub.toJSON();
+        await request("/me/push/subscribe", {
+          method: "POST",
+          body: JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: json.keys?.p256dh, auth: json.keys?.auth } }),
+        });
+        setInfo({ ...info, subscribed: true });
+      }
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.code === "push_endpoint_in_use") {
+        setError(vi ? "Thông báo trên trình duyệt này đang bật cho phiên đăng nhập khác." : "Order alerts in this browser are enabled for another sign-in session.");
+      } else if (failure instanceof RequestError && failure.code === "push_device_limit") {
+        setError(vi ? "Bạn đã bật thông báo trên số thiết bị tối đa." : "You’ve reached the device limit for order alerts.");
+      } else {
+        setError(vi ? "Chưa đổi được cài đặt thông báo đơn hàng." : "Could not change your order alert setting.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const Icon = info.subscribed ? BellOff : BellRing;
+  const label = info.subscribed
+    ? (vi ? "Tắt thông báo đẩy" : "Turn off push")
+    : (vi ? "Bật thông báo đơn hàng" : "Turn on order alerts");
+
+  return <>
+    <Button variant="outline" onClick={toggle} disabled={busy} aria-label={label}>
+      <Icon className="icon" aria-hidden="true" /> {label}
+    </Button>
+    {error && <p role="alert" className="push-error">{error}</p>}
+  </>;
+}
+
+function urlBase64ToUint8Array(base64: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob(base64.replace(/-/g, "+").replace(/_/g, "/") + padding);
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
 
 /** The bell of a signed-in customer; guests and staff get nothing. */
 export function CustomerBell({ locale, data, setData, cancel, load }: {
@@ -83,6 +161,7 @@ export function CustomerBell({ locale, data, setData, cancel, load }: {
       {failed && <p role="alert">{vi ? "Chưa đánh dấu được là đã đọc. Hãy thử lại." : "Could not mark as read. Try again."}</p>}
       <div className="toolbar">
         {!!data.items.length && <Button variant="outline" onClick={() => { setFresh([]); read(data.items.map((one) => one.id)); title.current?.focus(); }}>{vi ? "Đánh dấu đã đọc tất cả" : "Mark all as read"}</Button>}
+        <PushToggle locale={locale} />
         <Button variant="outline" onClick={() => panel.current?.hidePopover()}>{vi ? "Đóng" : "Close"}</Button>
       </div>
       {data.items.length ? <ul>

@@ -34,3 +34,73 @@ test("the bell counts the unread, reads them when opened and leads to the page",
   await expect(page).toHaveURL(new RegExp(`/orders/${order}$`));
   await expect(list).toBeHidden();
 });
+
+for (const vi of [true, false]) {
+  test(`order alerts can be enabled and disabled in ${vi ? "Vietnamese" : "English"}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: vi ? "light" : "dark", reducedMotion: "reduce" });
+    const endpoint = "https://fcm.googleapis.com/fcm/send/test-device";
+    const keys = { p256dh: "fixture", auth: "fixture" };
+    await page.addInitScript(({ endpoint, keys, vi }) => {
+      localStorage.setItem("tori-locale", vi ? "vi" : "en");
+      let denied = true;
+      Object.defineProperty(Notification, "requestPermission", {
+        value: async () => {
+          const permission = denied ? "denied" : "granted";
+          denied = false;
+          return permission;
+        },
+      });
+      let subscription: { endpoint: string; toJSON: () => { keys: typeof keys } } | null = null;
+      const registration = { pushManager: {
+        getSubscription: async () => subscription,
+        subscribe: async () => (subscription = { endpoint, toJSON: () => ({ keys }) }),
+      } };
+      Object.defineProperty(navigator, "serviceWorker", {
+        value: {
+          register: async () => registration,
+          ready: Promise.resolve(registration),
+        },
+      });
+    }, { endpoint, keys, vi });
+    let subscribed = false;
+    const changes: unknown[] = [];
+    await page.route("**/api/me/notices", (route) => route.fulfill({ json: { unread: 0, items: [] } }));
+    await page.route("**/api/me/push", (route) =>
+      route.fulfill({ json: { supported: true, vapid_public_key: "AQ", subscribed } }));
+    await page.route("**/api/me/push/subscribe", (route) => {
+      expect(route.request().method()).toBe("POST");
+      changes.push(route.request().postDataJSON());
+      subscribed = true;
+      return route.fulfill({ status: 204 });
+    });
+    await page.route("**/api/me/push/unsubscribe", (route) => {
+      expect(route.request().method()).toBe("POST");
+      changes.push("unsubscribe");
+      subscribed = false;
+      return route.fulfill({ status: 204 });
+    });
+    const label = vi ? "Thông báo" : "Notifications";
+    const bell = page.getByRole("button", { name: label, exact: true });
+    const dialog = page.getByRole("dialog", { name: label });
+    const enable = dialog.getByRole("button", { name: vi ? "Bật thông báo đơn hàng" : "Turn on order alerts" });
+    const disable = dialog.getByRole("button", { name: vi ? "Tắt thông báo đẩy" : "Turn off push" });
+
+    await page.goto("/stores");
+    await bell.press("Enter");
+    await enable.press("Enter");
+    await expect(dialog.getByRole("alert")).toHaveText(vi ? "Trình duyệt không cho phép thông báo." : "The browser blocked notifications.");
+    expect(changes).toEqual([]);
+    await enable.press("Enter");
+    await expect(disable).toBeVisible();
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    await page.reload();
+    await bell.press("Enter");
+    await disable.press("Enter");
+    await expect(enable).toBeVisible();
+    expect(changes).toEqual([{ endpoint, keys }, "unsubscribe"]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  });
+}

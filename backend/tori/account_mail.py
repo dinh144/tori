@@ -47,6 +47,7 @@ from tori.models import (
     Payment,
     Product,
     ProductTranslation,
+    PushSubscription,
     RefundUnit,
     RideSignup,
     Shipment,
@@ -56,7 +57,8 @@ from tori.models import (
     User,
     Variant,
 )
-from tori.notices import Kind, note
+from tori.models import Session as LoginSession
+from tori.notices import Kind, note, push_kinds
 from tori.rates import database_time, local_time
 from tori.workshop import service_names
 
@@ -1380,10 +1382,124 @@ def record_send(
     close_stock_alert(db, job)
 
 
-def run_mail_worker(engine: Engine, adapter: MailAdapter, stop: Event) -> None:
+push_job_kinds = tuple(f"push_{k}" for k in push_kinds)
+
+
+def deliver_push(engine: Engine) -> bool:
+    from tori.push import push_order, send_push, vapid_public_key
+
+    with Session(engine) as db, db.begin():
+        now = func.clock_timestamp()
+        job = db.scalar(
+            select(OutboxJob)
+            .where(
+                OutboxJob.kind.in_(push_job_kinds),
+                OutboxJob.next_run_at <= now,
+                or_(
+                    OutboxJob.status == "pending",
+                    (OutboxJob.status == "leased") & (OutboxJob.lease_until <= now),
+                ),
+            )
+            .order_by(OutboxJob.next_run_at, OutboxJob.operation_key)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if job is None:
+            return False
+        if job.lease_generation >= max_mail_attempts:
+            job.status = "failed"
+            job.lease_until = None
+            return True
+        user_id = UUID(job.payload["user_id"])
+        notice_id = str(job.payload.get("notice_id") or "")
+        # Older jobs without a recipient snapshot cannot be sent to current devices.
+        ids = job.payload.get("pending_subscriptions", [])
+        rejected = bool(job.payload.get("rejected"))
+        if (
+            not ids
+            or not notice_id
+            or not vapid_public_key()
+            or push_order(db, job.order_id, user_id) is None
+        ):
+            job.status = "failed" if rejected else "done"
+            job.lease_until = None
+            return True
+        job.status = "leased"
+        job.lease_until = database_time(db) + timedelta(minutes=2)
+        job.lease_generation += 1
+        key, generation = job.operation_key, job.lease_generation
+
+    retry = []
+    gone = []
+    for identifier in ids:
+        with Session(engine) as db:
+            sub = db.execute(
+                select(
+                    PushSubscription.endpoint,
+                    PushSubscription.p256dh,
+                    PushSubscription.auth,
+                )
+                .join(LoginSession, LoginSession.id == PushSubscription.session_id)
+                .join(User, User.id == LoginSession.user_id)
+                .where(
+                    PushSubscription.id == UUID(identifier),
+                    PushSubscription.user_id == user_id,
+                    User.id == user_id,
+                    User.active,
+                    User.role == "customer",
+                    LoginSession.role == User.role,
+                    LoginSession.expires_at > now,
+                )
+            ).one_or_none()
+        if sub is None:
+            continue
+        result = send_push(
+            *sub, {"subscription_id": identifier, "notice_id": notice_id}
+        )
+        if result == "retry":
+            retry.append(identifier)
+        elif result == "gone":
+            gone.append(UUID(identifier))
+        elif result == "rejected":
+            rejected = True
+
+    with Session(engine) as db, db.begin():
+        job = db.scalar(
+            select(OutboxJob)
+            .where(
+                OutboxJob.operation_key == key,
+                OutboxJob.lease_generation == generation,
+                OutboxJob.status == "leased",
+            )
+            .with_for_update()
+        )
+        if job is not None:
+            if gone:
+                db.execute(
+                    delete(PushSubscription).where(PushSubscription.id.in_(gone))
+                )
+            job.payload = {
+                **job.payload,
+                "pending_subscriptions": retry,
+                "rejected": rejected,
+            }
+            job.lease_until = None
+            if retry:
+                job.status = "pending" if generation < max_mail_attempts else "failed"
+                job.next_run_at = database_time(db) + backoff(generation - 1)
+            else:
+                job.status = "failed" if rejected else "done"
+    return True
+
+
+def run_mail_worker(engine: Engine, adapter: MailAdapter | None, stop: Event) -> None:
     while not stop.is_set():
         try:
-            delivered = deliver_mail(engine, adapter) or queue_stock_mail(engine)
+            delivered = (
+                (adapter is not None and deliver_mail(engine, adapter))
+                or deliver_push(engine)
+                or (adapter is not None and queue_stock_mail(engine))
+            )
         except SQLAlchemyError as error:
             # The error text can hold mail addresses, so log only its type.
             logger.warning("Mail worker database error: %s", type(error).__name__)
@@ -1395,9 +1511,12 @@ def run_mail_worker(engine: Engine, adapter: MailAdapter, stop: Event) -> None:
 
 def main() -> None:
     from tori.db import database_engine
+    from tori.push import vapid_public_key
 
+    adapter: MailAdapter | None = None
     try:
-        adapter = MailtrapSandbox.from_env()
+        if os.environ.get("MAILTRAP_API_TOKEN", "").strip() or not vapid_public_key():
+            adapter = MailtrapSandbox.from_env()
     except ValueError as error:
         raise SystemExit(str(error)) from None
     stop = Event()
