@@ -18,34 +18,27 @@ export function AdminJournalBody({ language, value, limit, readOnly, onChange }:
   const id = `journal-${language}-body`;
   const title = vi ? "Nội dung" : "Body";
   const [editing, setEditing] = useState(!value.trim());
-  const [announcement, setAnnouncement] = useState("");
+  const [lastMove, setLastMove] = useState<{ index: number; step?: number; message: string; channel: number }>();
   const [target, setTarget] = useState<number>();
   const drag = useRef<{ pointer: number; from: number } | null>(null);
   const list = useRef<HTMLOListElement>(null);
-  const focus = useRef<{ index: number; step?: number } | null>(null);
   const paragraphs = journalParagraphs(value);
 
   useLayoutEffect(() => {
-    if (!focus.current) return;
-    const { index, step } = focus.current;
-    focus.current = null;
+    if (!lastMove) return;
+    const { index, step } = lastMove;
     const block = list.current?.querySelector<HTMLLIElement>(`[data-journal-block="${index}"]`);
-    (block?.querySelector<HTMLButtonElement>(`button[data-step="${step}"]:enabled`) ?? block)?.focus();
-  }, [value]);
+    (block?.querySelector<HTMLButtonElement>(`button[data-step="${step}"]:enabled:not([aria-disabled="true"])`) ?? block)?.focus();
+  }, [lastMove]);
 
   function move(from: number, to: number, step?: number) {
     if (readOnly || from === to || to < 0 || to >= paragraphs.length) return;
     const next = moveJournalParagraph(value, from, to);
-    focus.current = { index: to, step };
-    if (next === value) {
-      list.current?.querySelector<HTMLLIElement>(`[data-journal-block="${to}"]`)?.focus();
-      focus.current = null;
-    } else {
-      onChange(next);
-    }
-    setAnnouncement(vi
+    if (next !== value) onChange(next);
+    const message = vi
       ? `Đã chuyển đoạn ${from + 1} đến vị trí ${to + 1} trên ${paragraphs.length}.`
-      : `Moved paragraph ${from + 1} to position ${to + 1} of ${paragraphs.length}.`);
+      : `Moved paragraph ${from + 1} to position ${to + 1} of ${paragraphs.length}.`;
+    setLastMove((previous) => ({ index: to, step, message, channel: previous?.channel === 0 ? 1 : 0 }));
   }
 
   function dropIndex(event: PointerEvent) {
@@ -100,6 +93,9 @@ export function AdminJournalBody({ language, value, limit, readOnly, onChange }:
           </div>}
         </li>)}
       </ol>}
-    <p className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
+    {/* Alternate between mounted regions so identical messages still produce a new announcement. */}
+    {[0, 1].map((channel) => <p key={channel} className="sr-only" aria-live="polite" aria-atomic="true">
+      {lastMove?.channel === channel ? lastMove.message : ""}
+    </p>)}
   </div>;
 }

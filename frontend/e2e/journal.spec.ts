@@ -93,6 +93,28 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(english.getByRole("listitem").last()).toContainText("First");
     });
 
+    test("announces two consecutive moves with the same wording", async ({ page, baseURL }) => {
+      await signIn(page, baseURL!);
+      const slug = await createPost(page, baseURL!, false, {
+        vi: { ...content.vi, body: "Đoạn đầu\n\nĐoạn thứ hai\n\nĐoạn thứ ba" },
+        en: content.en,
+      });
+      await page.goto(`/admin/journal/edit/${slug}`);
+      const paragraphs = page.getByRole("list", { name: "Nội dung", exact: true });
+      const moveDown = paragraphs.getByRole("button", { name: "Chuyển xuống đoạn 1" });
+      const message = "Đã chuyển đoạn 1 đến vị trí 2 trên 3.";
+      const regions = page.locator("fieldset[lang='vi'] [aria-live='polite']");
+      await moveDown.press("Enter");
+      await expect(paragraphs.getByRole("listitem").nth(1)).toContainText("Đoạn đầu");
+      await expect(regions.filter({ hasText: message })).toHaveCount(1);
+      const firstRegion = await regions.filter({ hasText: message }).elementHandle();
+
+      await moveDown.press("Enter");
+      await expect(paragraphs.getByRole("listitem").nth(1)).toContainText("Đoạn thứ hai");
+      await expect.poll(() => firstRegion?.textContent()).toBe("");
+      await expect(regions.filter({ hasText: message })).toHaveCount(1);
+    });
+
     test("admin journal list opens from administration", async ({ page, baseURL }, info) => {
       await signIn(page, baseURL!);
       const slug = await createPost(page, baseURL!);

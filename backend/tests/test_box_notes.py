@@ -44,6 +44,39 @@ def test_seed_refuses_unknown_box_notes_slug(tmp_path: Path) -> None:
         seed_real_catalogue(db, snapshot)
 
 
+def test_trek_box_notes_attribute_contents_to_the_matching_source() -> None:
+    notes = json.loads(catalogue_path.with_name(notes_filename).read_bytes())
+    guide = "https://media.trekbikes.com/image/upload/v1689955869/D2C-RedBarn_Road_QuickAssemblyGuide.pdf"
+    for slug in ("trek-checkpoint-alr-5-gen-3", "trek-domane-al-2-gen-4"):
+        assert notes[slug]["box_contents"]["source_url"] == guide
+
+    fx = notes["trek-fx-2-gen-4"]["box_contents"]
+    assert fx["source_url"] == (
+        "https://www.trekbikes.com/us/en_US/bikes/hybrid-bikes/active-fitness-bikes/"
+        "fx/f/F421/fx-2-gen-4/40815/5292992/"
+    )
+    assert fx["en"] == "Bike and Bontrager City pedals."
+    assert fx["vi"] == "Xe và bàn đạp Bontrager City."
+
+
+@pytest.mark.parametrize(
+    "slug",
+    [
+        "canyon-endurace-cf-6",
+        "canyon-grizl-6",
+        "canyon-neuron-5",
+        "giant-defy-advanced-2",
+        "liv-devote-2",
+        "trek-checkpoint-alr-5-gen-3",
+        "trek-domane-al-2-gen-4",
+    ],
+)
+def test_assembly_omits_pedal_steps_when_inclusion_is_unconfirmed(slug: str) -> None:
+    notes = json.loads(catalogue_path.with_name(notes_filename).read_bytes())
+    assert "pedal" not in notes[slug]["assembly"]["en"].casefold()
+    assert "bàn đạp" not in notes[slug]["assembly"]["vi"].casefold()
+
+
 @pytest.mark.skipif(
     "TORI_TEST_DATABASE_URL" not in os.environ,
     reason="Set TORI_TEST_DATABASE_URL to a migrated disposable PostgreSQL database",
@@ -61,7 +94,7 @@ def test_seed_fills_missing_notes_without_overwriting_shop_edits(
     snapshot = tmp_path / catalogue_path.name
     snapshot.write_text(json.dumps([{**record, "id": slug}]))
     snapshot.with_name(notes_filename).write_text(json.dumps({slug: notes}))
-    with Session(database_engine()) as db, db.begin():
+    with Session(database_engine()) as db:
         assert seed_real_catalogue(db, snapshot) == 1
         product = db.scalar(select(Product).where(Product.slug == slug))
         assert product is not None
@@ -86,3 +119,7 @@ def test_seed_fills_missing_notes_without_overwriting_shop_edits(
         assert product.box_contents == notes["box_contents"]
         assert product.assembly == manual
         assert product.revision == revision + 1
+
+    # Closing the session rolls back the sample bike before other tests query the catalogue.
+    with Session(database_engine()) as db:
+        assert db.scalar(select(Product.id).where(Product.slug == slug)) is None
