@@ -202,6 +202,7 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
       <span className="eyebrow">{buildState(build, locale)}</span>
       <h3>{build.name}</h3>
       <p className="whitespace-pre-line">{build.body}</p>
+      <p>{vi ? "Cấu hình đã gửi: " : "Submitted setup: "}{build.parts.map((part) => partText(part, locale)).join(" + ")}</p>
       {build.reason && <><p>{vi ? "Lý do: " : "Reason: "}{build.reason}</p><p>{vi ? "Gỡ xe này rồi gửi lại cấu hình với nội dung mới." : "Remove this bike, then send the setup again with new text."}</p></>}
       <ConfirmButton locale={locale} disabled={!!busy} label={vi ? "Gỡ xe" : "Remove bike"} of={build.name} title={vi ? `Gỡ xe ${build.name}?` : `Remove ${build.name}?`}
         text={vi ? "Tên và mô tả của xe này sẽ bị xóa. Cấu hình đã lưu vẫn còn để bạn gửi lại." : "The name and description of this bike will be deleted. The saved setup stays, so you can send it again."} onConfirm={() => void remove(build.id)} />
@@ -222,7 +223,9 @@ function MyBuilds({ locale, changed }: { locale: Locale; changed: () => void }) 
       <label>{vi ? "Tên hiển thị (không bắt buộc)" : "Name to show (optional)"}<Input name="author" maxLength={60} autoComplete="off" /></label>
       <p><small>{vi ? "Để trống thì không ai thấy tên bạn. Email không bao giờ hiện ra. Nhân viên đọc trước khi xe được hiện." : "Leave it empty and nobody sees your name. Your email never shows. Staff read it before it shows."}</small></p>
       <WaitButton type="submit" busy={busy === "send"} disabled={!!busy || !data.verified} error={message}>{vi ? "Gửi để duyệt" : "Send for approval"}</WaitButton>
-    </form> : <p>{vi ? "Lưu một cấu hình trước, rồi bạn gửi được ở đây." : "Save a setup first, then you can send it here."}</p>}
+    </form> : <p>{data.builds.length
+      ? (vi ? "Muốn gửi xe khác? Hãy lưu cấu hình mới bên dưới." : "To send another bike, save a new setup below.")
+      : (vi ? "Lưu một cấu hình trước, rồi bạn gửi được ở đây." : "Save a setup first, then you can send it here.")}</p>}
     <SetupForm locale={locale} say={say} done={refresh} />
   </section>;
 }

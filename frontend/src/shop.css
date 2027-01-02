@@ -154,7 +154,7 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 .shop-photo > .cutout { width: auto; height: auto; max-width: 92%; max-height: 94%; margin-bottom: .55rem; object-fit: contain; }
 .shop-photo[data-bike] > .cutout { width: 100%; max-width: 100%; max-height: none; margin-bottom: 0; }
 .shop-photo > .photo-disc { width: auto; height: 88%; aspect-ratio: 1; margin-bottom: .8rem; }
-.shop-tile h2 { margin: .15rem 0 .35rem; font-size: clamp(1.05rem, 1.5vw, 1.3rem); }
+.shop-tile h2 { margin: .15rem 0 .35rem; font-size: clamp(1.05rem, 1.5vw, 1.3rem); letter-spacing: normal; word-spacing: .08em; }
 .shop-tile:hover h2 { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .2em; }
 .shop-tile small { color: var(--muted); font-size: var(--small); }
 .shop-tile strong { font-variant-numeric: tabular-nums; }

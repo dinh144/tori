@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 const order = "e0af9251-d199-4575-b2ca-59a20ae39ab2";
 
-test("the bell counts the unread, reads them when opened and leads to the page", async ({ page }, info) => {
+test("the bell counts the unread, reads them when opened and leads to the page", async ({ page, isMobile }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const items = [
     { id: "11111111-1111-4111-8111-111111111111", kind: "order_shipped", reference: order, created_at: "2026-12-27T03:00:00Z", read: false },
@@ -18,10 +18,14 @@ test("the bell counts the unread, reads them when opened and leads to the page",
     return route.fulfill({ status: 204 });
   });
   await page.goto("/stores");
+  if (isMobile) await page.addStyleTag({ content: "html { font-size: 125%; }" });
   const bell = page.getByRole("button", { name: "Thông báo, 2 chưa đọc" });
-  await bell.click();
+  await bell.press("Enter");
   const list = page.getByRole("dialog", { name: "Thông báo" });
   await expect(list.getByRole("link")).toHaveText(["Đơn E0AF9251: hàng đã được gửi đi (mới)", "Cửa hàng đã trả lời tin nhắn của bạn (mới)", "Bạn có tin mới"]);
+  const header = await page.getByRole("banner").boundingBox();
+  const panel = await list.boundingBox();
+  expect(panel!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
   await expect.poll(() => sent).toEqual([{ ids: [items[0].id, items[1].id] }]);
   await expect(page.getByRole("button", { name: "Thông báo", exact: true })).toBeAttached();
   const { violations } = await new AxeBuilder({ page }).include("#notices").analyze();
@@ -33,6 +37,18 @@ test("the bell counts the unread, reads them when opened and leads to the page",
   await list.getByRole("link").first().click();
   await expect(page).toHaveURL(new RegExp(`/orders/${order}$`));
   await expect(list).toBeHidden();
+});
+
+test("an expired session closes the private notification panel", async ({ page }) => {
+  await page.route("**/api/me/notices", (route) => route.fulfill({ json: {
+    unread: 1,
+    items: [{ id: "11111111-1111-4111-8111-111111111111", kind: "order_shipped", reference: order, created_at: "2026-12-27T03:00:00Z", read: false }],
+  } }));
+  await page.route("**/api/me/notices/read", (route) => route.fulfill({ status: 401, json: { detail: { code: "sign_in_required" } } }));
+  await page.goto("/stores");
+  await page.getByRole("button", { name: "Thông báo, 1 chưa đọc" }).press("Enter");
+  await expect(page).toHaveURL(/\/account\/login$/);
+  await expect(page.getByRole("dialog", { name: "Thông báo" })).toBeHidden();
 });
 
 for (const vi of [true, false]) {

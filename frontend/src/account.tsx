@@ -24,6 +24,7 @@ import { request, useAdminData } from "./staff-request";
 import { refreshShopSoundSession } from "./shop-sound";
 import { TradeIns } from "./trade-in";
 import { Loading, Nothing, WaitButton } from "./states";
+import { optionText } from "./variant-choices";
 import { day } from "./warranty";
 import "./account.css";
 
@@ -413,7 +414,7 @@ function AccountTestRides({ locale }: { locale: Locale }) {
       {rides.map((ride) => {
         const visit = ride.visit;
         const bike = visit
-          ? [vi ? visit.name_vi || visit.name : visit.name_en || visit.name, visit.size && (vi ? `cỡ ${visit.size}` : `size ${visit.size}`), visit.finish].filter(Boolean).join(" · ")
+          ? [visit[`name_${locale}`] || visit.name, optionText({ size: visit.size ?? "", finish: visit.finish ?? "" }, locale)].filter(Boolean).join(" · ")
           : (vi ? "Thử xe" : "Test ride");
         const state = rideStates[ride.state];
         return <li key={ride.id}>
