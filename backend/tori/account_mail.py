@@ -1309,7 +1309,7 @@ push_job_kinds = tuple(f"push_{k}" for k in push_kinds)
 
 
 def deliver_push(engine: Engine) -> bool:
-    from tori.push import max_subscriptions, push_order, send_push, vapid_public_key
+    from tori.push import push_order, send_push, vapid_public_key
 
     with Session(engine) as db, db.begin():
         now = func.clock_timestamp()
@@ -1335,37 +1335,18 @@ def deliver_push(engine: Engine) -> bool:
             return True
         user_id = UUID(job.payload["user_id"])
         notice_id = str(job.payload.get("notice_id") or "")
-        ids = job.payload.get("pending_subscriptions")
+        # Older jobs without a recipient snapshot cannot be sent to current devices.
+        ids = job.payload.get("pending_subscriptions", [])
+        rejected = bool(job.payload.get("rejected"))
         if (
-            not notice_id
+            not ids
+            or not notice_id
             or not vapid_public_key()
             or push_order(db, job.order_id, user_id) is None
         ):
-            ids = []
-        if ids is None:
-            ids = [
-                str(identifier)
-                for identifier in db.scalars(
-                    select(PushSubscription.id)
-                    .join(LoginSession, LoginSession.id == PushSubscription.session_id)
-                    .join(User, User.id == LoginSession.user_id)
-                    .where(
-                        PushSubscription.user_id == user_id,
-                        User.id == user_id,
-                        User.active,
-                        User.role == "customer",
-                        LoginSession.role == User.role,
-                        LoginSession.expires_at > now,
-                    )
-                    .order_by(PushSubscription.id)
-                    .limit(max_subscriptions)
-                )
-            ]
-        if not ids:
-            job.status = "done"
+            job.status = "failed" if rejected else "done"
             job.lease_until = None
             return True
-        job.payload = {**job.payload, "pending_subscriptions": ids}
         job.status = "leased"
         job.lease_until = database_time(db) + timedelta(minutes=2)
         job.lease_generation += 1
@@ -1373,7 +1354,6 @@ def deliver_push(engine: Engine) -> bool:
 
     retry = []
     gone = []
-    rejected = False
     for identifier in ids:
         with Session(engine) as db:
             sub = db.execute(
@@ -1383,8 +1363,14 @@ def deliver_push(engine: Engine) -> bool:
                     PushSubscription.auth,
                 )
                 .join(LoginSession, LoginSession.id == PushSubscription.session_id)
+                .join(User, User.id == LoginSession.user_id)
                 .where(
                     PushSubscription.id == UUID(identifier),
+                    PushSubscription.user_id == user_id,
+                    User.id == user_id,
+                    User.active,
+                    User.role == "customer",
+                    LoginSession.role == User.role,
                     LoginSession.expires_at > now,
                 )
             ).one_or_none()
@@ -1415,7 +1401,11 @@ def deliver_push(engine: Engine) -> bool:
                 db.execute(
                     delete(PushSubscription).where(PushSubscription.id.in_(gone))
                 )
-            job.payload = {**job.payload, "pending_subscriptions": retry}
+            job.payload = {
+                **job.payload,
+                "pending_subscriptions": retry,
+                "rejected": rejected,
+            }
             job.lease_until = None
             if retry:
                 job.status = "pending" if generation < max_mail_attempts else "failed"

@@ -31,7 +31,7 @@ from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from tori.account_mail import FakeMailtrap, MailMessage, deliver_mail
+from tori.account_mail import FakeMailtrap, MailMessage, deliver_mail, deliver_push
 from tori.assistant_tools import Search, search
 from tori.auth import passwords, session_cookie, token_hash
 from tori.checkout import guest_cookie
@@ -4691,6 +4691,103 @@ def create_paid_split_delivery(
             == "sale"
         )
     return order_id
+
+
+def test_split_shipments_send_current_devices_resolvable_push_messages(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, sku, stores = checkout_data
+    engine = database_engine()
+    email = f"{sku}@example.test"
+    with Session(engine) as db, db.begin():
+        db.add(User(email=email, password_hash=passwords.hash("local-test")))
+    push_key = "fixture"
+    monkeypatch.setattr("tori.push.vapid_public_key", lambda: push_key)
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: push_key)
+    login = {"email": email, "password": "local-test"}
+    push = "/api/me/push"
+    sent: list[tuple[str, dict[str, str]]] = []
+
+    def send(endpoint: str, p256dh: str, auth: str, data: dict[str, str]) -> str:
+        sent.append((endpoint, data))
+        return "sent"
+
+    monkeypatch.setattr("tori.push.send_push", send)
+    with (
+        TestClient(app, base_url=origin, client=(sku, 5000), headers=headers) as buyer,
+        TestClient(app, base_url=origin, headers=headers) as admin,
+        TestClient(
+            app, base_url=origin, client=(f"{sku}-late", 5000), headers=headers
+        ) as late,
+    ):
+        assert buyer.post("/api/auth/login", json=login).status_code == 200
+        endpoint = f"https://fcm.googleapis.com/fcm/send/{sku}"
+        keys = {"p256dh": "fixture", "auth": "fixture"}
+        assert (
+            buyer.post(
+                f"{push}/subscribe", json={"endpoint": endpoint, "keys": keys}
+            ).status_code
+            == 204
+        )
+        push_key = ""
+        order_id = create_paid_split_delivery(buyer, sku, stores)
+        push_key = "fixture"
+
+        staff_login(admin, None)
+        order = buyer.get(f"/api/orders/{order_id}").json()
+        for parcel in order["shipments"]:
+            action = f"/api/admin/orders/{order_id}/shipments/{parcel['id']}"
+            response = admin.post(f"{action}/dispatch", json={"tracking": "TEST"})
+            assert response.status_code == 200, response.text
+
+        assert late.post("/api/auth/login", json=login).status_code == 200
+        assert (
+            late.post(
+                f"{push}/subscribe", json={"endpoint": f"{endpoint}-late", "keys": keys}
+            ).status_code
+            == 204
+        )
+        while deliver_push(engine):
+            pass
+
+        shipment_ids = set()
+        for recipient, data in sent:
+            assert recipient == endpoint
+            response = buyer.post(f"{push}/message", json=data)
+            assert response.status_code == 200, response.text
+            assert response.headers["Cache-Control"] == "no-store"
+            assert response.json() == {
+                "kind": "order_shipped",
+                "order_id": str(order_id),
+                "order_code": str(order_id)[:8].upper(),
+                "locale": "vi",
+            }
+            assert late.post(f"{push}/message", json=data).status_code == 404
+            assert admin.post(f"{push}/message", json=data).status_code == 401
+            assert (
+                buyer.post(
+                    f"{push}/message",
+                    headers={"Origin": "https://other.example"},
+                    json=data,
+                ).status_code
+                == 403
+            )
+            shipment_ids.add(data["notice_id"])
+        assert len(sent) == len(shipment_ids) == 2
+        assert buyer.post(f"{push}/unsubscribe").status_code == 204
+        assert buyer.post(f"{push}/message", json=sent[0][1]).status_code == 404
+
+    with Session(engine) as db:
+        assert (
+            db.scalar(
+                select(OutboxJob).where(
+                    OutboxJob.order_id == order_id,
+                    OutboxJob.kind == "push_order_confirmed",
+                )
+            )
+            is None
+        )
 
 
 def test_dispatch_and_cancel_race_is_all_or_nothing(

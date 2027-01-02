@@ -53,6 +53,7 @@ test("A reply draft waits in the field until a person sends it", async ({ page }
   }
   reason = "";
   await page.getByRole("button", { name: "Soạn nháp" }).click();
+  await expect(field).toHaveValue("Dạ, bạn cần xe đi phố hay đi xa?");
   await field.fill("Dạ, bạn đi phố nhiều không?");
   await page.getByRole("button", { name: "Gửi", exact: true }).click();
   await expect.poll(() => sent).toEqual(["Dạ, bạn đi phố nhiều không?"]);

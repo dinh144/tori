@@ -440,6 +440,32 @@ def test_push_device_cap_and_disabled_registration(
     assert second.post(f"{path}/subscribe", json=body).status_code == 204
 
 
+def test_push_endpoint_can_move_to_another_user_after_the_old_session_expires(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "fixture")
+    first, next_user = sign_in(register()), sign_in(register())
+    body = {
+        "endpoint": f"https://fcm.googleapis.com/fcm/send/{uuid4()}",
+        "keys": {"p256dh": "fixture", "auth": "fixture"},
+    }
+    path = "/api/me/push"
+    assert first.post(f"{path}/subscribe", json=body).status_code == 204
+    refusal = next_user.post(f"{path}/subscribe", json=body)
+    assert refusal.status_code == 409
+    assert refusal.json()["detail"]["code"] == "push_endpoint_in_use"
+
+    with Session(database_engine()) as db, db.begin():
+        db.execute(
+            update(LoginSession)
+            .where(LoginSession.token_hash == token_hash(first.cookies[session_cookie]))
+            .values(expires_at=func.now() - timedelta(seconds=1))
+        )
+    assert next_user.post(f"{path}/subscribe", json=body).status_code == 204
+    assert next_user.get(path).json()["subscribed"] is True
+    assert first.post(f"{path}/subscribe", json=body).status_code == 401
+
+
 def test_ended_sessions_are_neither_listed_nor_kept() -> None:
     email = register()
     sign_in(email)
@@ -460,17 +486,19 @@ def test_ended_sessions_are_neither_listed_nor_kept() -> None:
 def test_sessions_from_before_the_list_keep_working() -> None:
     client = sign_in(register())
     hashed = token_hash(client.cookies[session_cookie])
-    revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
-        "f_session_devices"
-    )
-    assert revision is not None
+    migrations = ScriptDirectory.from_config(Config("alembic.ini"))
+    revision = migrations.get_revision("f_session_devices")
+    push = migrations.get_revision("f_push_subscriptions")
+    assert revision is not None and push is not None
     with (
         database_engine().connect() as connection,
         connection.begin() as transaction,
         Operations.context(MigrationContext.configure(connection)),
     ):
+        push.module.downgrade()
         revision.module.downgrade()
         revision.module.upgrade()
+        push.module.upgrade()
         row = connection.execute(
             text(
                 "SELECT id, browser, expires_at - created_at AS life, "

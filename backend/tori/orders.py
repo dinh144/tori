@@ -358,7 +358,7 @@ def queue(
             payload=payload,
         )
     )
-    note_order(db, order, kind)
+    note_order(db, order, kind, suffix)
 
 
 def queue_confirmation(db: Session, order: Order) -> None:

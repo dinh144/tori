@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from tori.auth import require_origin, session_cookie, token_hash
@@ -162,10 +162,12 @@ def subscribe(data: Subscribe, request: Request, db: Database) -> Response:
             raise HTTPException(409, detail={"code": "push_unavailable"})
         db.execute(
             delete(PushSubscription).where(
-                PushSubscription.user_id == user_id,
+                or_(
+                    PushSubscription.user_id == user_id,
+                    PushSubscription.endpoint == data.endpoint,
+                ),
                 PushSubscription.session_id.in_(
                     select(LoginSession.id).where(
-                        LoginSession.user_id == user_id,
                         LoginSession.expires_at <= func.clock_timestamp(),
                     )
                 ),

@@ -523,14 +523,16 @@ def test_vapid_only_worker_starts_without_a_mail_adapter(
     assert worker.call_args.args[:2] == (engine, None)
 
 
+@pytest.mark.parametrize("rejected", [False, True])
 def test_push_retries_only_failed_devices_after_releasing_the_lease_transaction(
     queued_order_mail: tuple[Engine, str],
     monkeypatch: pytest.MonkeyPatch,
+    rejected: bool,
 ) -> None:
     engine, mail_key = queued_order_mail
     user_id = uuid4()
     notice_id = uuid4()
-    subscriptions = [uuid4(), uuid4(), uuid4()]
+    subscriptions = [uuid4() for _ in range(4)]
     with Session(engine) as db, db.begin():
         mail = db.get(OutboxJob, mail_key)
         assert mail is not None and mail.order_id is not None
@@ -571,7 +573,11 @@ def test_push_retries_only_failed_devices_after_releasing_the_lease_transaction(
                 operation_key=key,
                 kind="push_order_shipped",
                 order_id=order_id,
-                payload={"user_id": str(user_id), "notice_id": str(notice_id)},
+                payload={
+                    "user_id": str(user_id),
+                    "notice_id": str(notice_id),
+                    "pending_subscriptions": [str(one) for one in subscriptions],
+                },
                 next_run_at=func.now() - timedelta(days=30),
             )
         )
@@ -579,7 +585,9 @@ def test_push_retries_only_failed_devices_after_releasing_the_lease_transaction(
 
     def send(endpoint: str, p256dh: str, auth: str, payload: dict[str, str]) -> str:
         assert engine.pool.checkedout() == 0  # type: ignore[attr-defined]
-        assert job_state(engine, key)[0] == "leased"
+        with Session(engine) as db:
+            job = db.get_one(OutboxJob, key)
+            assert job.status == "leased" and job.lease_until is not None
         assert payload == {
             "subscription_id": endpoint.rsplit("/", 1)[-1],
             "notice_id": str(notice_id),
@@ -590,6 +598,8 @@ def test_push_retries_only_failed_devices_after_releasing_the_lease_transaction(
             result = "retry"
         if identifier == str(subscriptions[2]):
             result = "gone"
+        if identifier == str(subscriptions[3]) and rejected:
+            result = "rejected"
         attempts.append(identifier)
         return result
 
@@ -603,8 +613,8 @@ def test_push_retries_only_failed_devices_after_releasing_the_lease_transaction(
             assert db.get(PushSubscription, subscriptions[2]) is None
         make_due(engine, key)
         assert deliver_push(engine)
-        assert job_state(engine, key) == ("done", 2)
-        assert len(attempts) == 4 and attempts[-1] == str(subscriptions[1])
+        assert job_state(engine, key) == ("failed" if rejected else "done", 2)
+        assert len(attempts) == 5 and attempts[-1] == str(subscriptions[1])
     finally:
         with Session(engine) as db, db.begin():
             db.execute(delete(OutboxJob).where(OutboxJob.operation_key == key))
