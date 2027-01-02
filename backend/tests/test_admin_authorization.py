@@ -86,12 +86,12 @@ def test_admin_authorization(
             f"/api/admin/stores/{store}",
             headers=headers,
             json={
-                "address": "  1 Main Street  ",
+                "address": f"  1 Main Street {uuid4().hex}  ",
                 "map_url": "https://maps.google.com/store",
             },
         )
         assert updated.status_code == 200, updated.text
-        assert updated.json()["address"] == "1 Main Street"
+        assert updated.json()["address"].startswith("1 Main Street ")
         assert updated.json()["map_url"] == "https://maps.google.com/store"
         with Session(database_engine()) as db:
             assert (

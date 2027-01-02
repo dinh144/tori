@@ -226,7 +226,10 @@ def test_a_question_is_forgotten_after_ninety_days_also_without_a_model(
 ) -> None:
     client, _, _ = checkout_data
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    for question in ("bọc giấy hoa được ko", "có cho mượn xe không"):
+    for question in (
+        f"câu hỏi chưa có câu trả lời {uuid4().hex}",
+        f"câu hỏi khác chưa có câu trả lời {uuid4().hex}",
+    ):
         ask(client, question)
     younger, older = gaps(admin)
     with Session(database_engine()) as db, db.begin():
