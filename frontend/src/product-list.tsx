@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
+import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { countMiss, formatPrice, getProducts, priceText, shopRequest } from "./api";
@@ -6,7 +6,6 @@ import type { Display, Locale, ProductCard } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
-import { Slider } from "./components/ui/slider";
 import { BrandLogo } from "./brand-logo";
 import { useChat } from "./chat";
 import { bikeCutout, cutouts, finishCutout } from "./cutouts";
@@ -24,6 +23,15 @@ import { filterSizes, sizeRange } from "./variant-choices";
 import { WheelTop } from "./wheel-top";
 
 const HeartButton = extraPart(async () => (await import("./favourites")).HeartButton);
+const loadSlider = () => import("./components/ui/slider");
+const Slider = extraPart(async () => (await loadSlider()).Slider);
+
+const filterSheet = matchMedia("(max-width: 760px)");
+const sheetSnapshot = () => filterSheet.matches;
+function watchFilterSheet(update: () => void) {
+  filterSheet.addEventListener("change", update);
+  return () => filterSheet.removeEventListener("change", update);
+}
 
 export type ProductGroup = { key: string; name: string; cutout: string };
 
@@ -95,6 +103,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   filterRows?: 2 | 3; children?: ReactNode;
 }) {
   const copy = text[locale];
+  useEffect(() => { void loadSlider().catch(() => {}); }, []);
   const [address, setAddress] = useSearchParams();
   const [params, showParams] = useOptimistic(address);
   const group = groups.find(({ key }) => key === params.get(groupBy))?.key;
@@ -247,6 +256,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const [drafts, setDrafts] = useState<Record<string, { text: string; value: string; unit: string; wrong?: boolean }>>({});
   const live = (name: string, value: string) => drafts[name]?.value === value && drafts[name].unit === unit ? drafts[name] : undefined;
   const [sliding, setSliding] = useState<readonly number[]>();
+  const phoneFilters = useSyncExternalStore(watchFilterSheet, sheetSnapshot);
   const units = (vnd: number) => rate ? dollars(String(vnd)) : vnd;
   const highest = (all ?? []).reduce((peak, card) => Math.max(peak, card.from_price_vnd ?? 0), 0);
   const peak = units(highest);
@@ -304,6 +314,14 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     <span aria-hidden="true">{copy.size}</span>
     {sizes.map(({ label, values }) => <Button variant="outline" key={label} aria-pressed={values.includes(size)} onClick={() => set({ size: values.includes(size) ? "" : values[0] })}>{label}</Button>)}
   </div>;
+  const priceSlider = <div className="filter-price-slider">
+    <Slider value={swapped ? [0, ceiling] : sliding ?? bounds}
+      max={ceiling} step={step} largeStep={step * 10} disabled={!highest || swapped} thumbCollisionBehavior="none"
+      getAriaLabel={(index) => `${index === 0 ? copy.from : copy.to} (${unit})`}
+      getAriaValueText={(_, value, index) => index === 0 && value === 0 ? copy.noMinimum : index === 1 && value === ceiling ? copy.noMaximum : formatPrice(value * (rate ? 100 : 1), locale, unit)}
+      onValueChange={(values) => { if (typeof values !== "number") setSliding(values); }}
+      onValueCommitted={commitSlider} />
+  </div>;
   const fields = (where: "wide" | "sheet") => <>
     {where === "sheet" && sizeButtons}
     <fieldset className="filter-price">
@@ -325,12 +343,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
           onChange={(event) => change(event.target.value, typed(event.target.value, side) ?? value)}
           onBlur={leave} onKeyDown={(event) => { if (event.key === "Enter") leave(); }} /></label>;
       })}
-      <Slider className="filter-price-slider" value={swapped ? [0, ceiling] : sliding ?? bounds}
-        max={ceiling} step={step} largeStep={step * 10} disabled={!highest || swapped} thumbCollisionBehavior="none"
-        getAriaLabel={(index) => `${index === 0 ? copy.from : copy.to} (${unit})`}
-        getAriaValueText={(_, value, index) => index === 0 && value === 0 ? copy.noMinimum : index === 1 && value === ceiling ? copy.noMaximum : formatPrice(value * (rate ? 100 : 1), locale, unit)}
-        onValueChange={(values) => { if (typeof values !== "number") setSliding(values); }}
-        onValueCommitted={commitSlider} />
+      {(phoneFilters ? where === "sheet" : where === "wide") && priceSlider}
       {(live("min_price_vnd", min)?.wrong || live("max_price_vnd", max)?.wrong) && <p id={`${where}-unread`} role="alert">{copy.unread}</p>}
       {swapped && <p id={`${where}-swapped`} role="alert">{copy.swapped}</p>}
     </fieldset>
@@ -360,7 +373,8 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       <p>{copy.hint}</p>
     </WheelTop>
     <div className="list-filters">
-      <div className="list-filters-wide" data-loading={!all || !stores ? filterRows : undefined}>{allButton}
+      <div className="list-filters-wide" data-loading={!all || !stores ? filterRows : undefined}>
+        {allButton}
         {/* A type without a cut-out has no place on the wheel. */}
         {present.filter(({ cutout }) => !cutout).map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
         {fields("wide")}</div>

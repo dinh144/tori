@@ -177,6 +177,10 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
   .promises li { max-width: none; }
 }
 
+@media (max-width: 720px) {
+  .product-deal .size-hint { max-width: calc(100% - 7.5rem); }
+}
+
 /* What the maker says */
 .product-facts { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: var(--s-3) clamp(2rem, 7vw, 7rem); padding-block: clamp(3rem, 7vw, 6rem) 0; }
 .product-facts h2 { font-size: clamp(2.2rem, 4.6vw, 4rem); line-height: 1.08; letter-spacing: -.05em; }

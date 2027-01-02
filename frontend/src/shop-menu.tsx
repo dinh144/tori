@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, NavLink, useNavigate, useSearchParams } from "react-router";
@@ -6,6 +6,7 @@ import { useListFocus } from "@astryxdesign/core/hooks";
 import type { Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import { SoundToggle } from "./sound-toggle";
 
 export const gearEntries = [
   ["riding-gear", { vi: "Đồ đi xe", en: "Riding gear" }],
@@ -25,6 +26,12 @@ export const entries = [
 // The pages whose filters and sort order a search takes along.
 const lists = new Set(["/search", "/bikes", "/riding-gear", "/parts-tools"]);
 const menuOnly = new Set<string>(["assistant", "launch", "account"]);
+const phoneSound = () => matchMedia("(max-width: 43.75em)");
+function watchPhoneSound(update: () => void) {
+  const query = phoneSound();
+  query.addEventListener("change", update);
+  return () => query.removeEventListener("change", update);
+}
 
 // The phone menu lists every entry; the wide header keeps the account beside the cart, voting in the footer and the chat in its corner.
 export function ShopMenu({ locale }: { locale: Locale }) {
@@ -34,8 +41,9 @@ export function ShopMenu({ locale }: { locale: Locale }) {
 }
 
 /** The entries over the whole phone screen. The browser's own popover opens, closes on Escape and gives the focus back. */
-export function PhoneMenu({ locale }: { locale: Locale }) {
-  const { listRef, handleKeyDown, focusFirst } = useListFocus<HTMLDivElement>();
+export function PhoneMenu({ locale, sound }: { locale: Locale; sound?: boolean }) {
+  const showSound = useSyncExternalStore(watchPhoneSound, () => phoneSound().matches);
+  const { listRef, handleKeyDown, focusFirst } = useListFocus<HTMLDivElement>({ itemSelector: '[role="menuitem"], [role="menuitemcheckbox"]' });
   const label = locale === "vi" ? "Mở menu" : "Open menu";
   const close = () => listRef.current?.hidePopover();
   const keys = (event: KeyboardEvent) => {
@@ -49,6 +57,7 @@ export function PhoneMenu({ locale }: { locale: Locale }) {
     {createPortal(<div ref={listRef} id="phone-menu" popover="auto" role="menu" aria-label={label} className="phone-menu-popup"
       onKeyDown={keys} onToggle={(event) => { if (event.newState === "open") focusFirst(); }}>
       {entries.map(([path, name]) => <Link key={path} role="menuitem" to={`/${path}`} onClick={close}>{name[locale]}</Link>)}
+      {showSound && <SoundToggle locale={locale} on={sound} menu />}
       <button type="button" role="menuitem" onClick={close}>{locale === "vi" ? "Đóng" : "Close"}</button>
     </div>, document.body)}
   </div>;

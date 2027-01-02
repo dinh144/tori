@@ -176,10 +176,22 @@ for (const [path, close] of [["/bikes", "Xem xe"], ["/riding-gear", "Xem sản p
     const open = async () => { if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click(); };
     await open();
     const filters = isMobile ? page.getByRole("dialog") : page.locator(".list-filters-wide");
-    const from = filters.getByRole("slider", { name: "Giá từ (VND)" });
-    const to = filters.getByRole("slider", { name: "Giá tối đa (VND)" });
-    const typed = filters.getByRole("textbox", { name: "Giá từ (VND)" });
+    const price = filters.getByRole("group", { name: "Giá (VND)", exact: true });
+    const from = price.getByRole("slider", { name: "Giá từ (VND)" });
+    const to = price.getByRole("slider", { name: "Giá tối đa (VND)" });
+    const typed = price.getByRole("textbox", { name: "Giá từ (VND)" });
     await expect(from).toBeEnabled();
+    if (!isMobile) {
+      await typed.focus();
+      await page.keyboard.press("Shift+Tab");
+      await expect(filters.getByRole("button").first()).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(typed).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(price.getByRole("textbox", { name: "Giá tối đa (VND)" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(from).toBeFocused();
+    }
     const track = filters.locator('[data-slot="slider-track"]');
     await track.scrollIntoViewIfNeeded();
     const box = (await track.boundingBox())!;

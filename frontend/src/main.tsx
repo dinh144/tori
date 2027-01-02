@@ -3,11 +3,9 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigationType, useParams, useSearchParams } from "react-router";
 
 import { getBike, getBikeCategories, getBikes } from "./api";
-import { registerCatalogueTools } from "./webmcp";
 import type { ProductCard, Currency, Locale } from "./api";
 import { finishPhotos } from "./media";
 import { pathTitle, tabTitle, usePageTitle } from "./page-title";
-import { ProductList } from "./product-list";
 import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
@@ -32,7 +30,8 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { NoticeBell } from "./notice-bell";
-import { SoundToggle } from "./sound-toggle";
+import { SoundToggle, useShopSound } from "./sound-toggle";
+import { mountCatalogueTools } from "./webmcp-registration";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Switch } from "./components/ui/switch";
 // The styles of the lazy pages stay here: tokens.css must come after them.
@@ -45,6 +44,7 @@ import "virtual:theme.css";
 import "./motion.css";
 
 const Discussion = extraPart(async () => (await import("./discussion")).Discussion);
+const ProductList = lazyPage(async () => (await import("./product-list")).ProductList<ProductCard>);
 const Admin = lazyPage(async () => (await import("./admin")).Admin);
 const Account = lazyPage(async () => (await import("./account")).Account);
 const Privacy = lazyPage(async () => (await import("./privacy")).Privacy);
@@ -197,11 +197,11 @@ function App() {
   const copy = messages[locale];
   const { pathname, key: locationKey } = useLocation();
   const navigation = useNavigationType();
+  const sound = useShopSound(!admin);
 
   useKeptFocus();
 
-  useLayoutEffect(() => registerCatalogueTools(pathname, locale, import.meta.env.VITE_WEBMCP_ENABLED),
-    [pathname, locationKey, locale]);
+  useEffect(() => mountCatalogueTools(pathname, locale), [pathname, locationKey, locale]);
 
   // A link opens the next page at its top; Back and Forward keep the browser's own position.
   const page = useRef("");
@@ -248,9 +248,9 @@ function App() {
           <NavLink to="/account">{locale === "vi" ? "Tài khoản" : "Account"}</NavLink>
           <SearchBar locale={locale} scanLabel={locale === "vi" ? "Quét nhãn" : "Scan a label"} />
           <NoticeBell locale={locale} />
-          <SoundToggle locale={locale} />
+          <SoundToggle locale={locale} on={sound} />
           <CartTray locale={locale} currency={currency} />
-          <PhoneMenu locale={locale} />
+          <PhoneMenu locale={locale} sound={sound} />
         </div>
       </header>
       <main id="main" tabIndex={-1}>

@@ -137,7 +137,7 @@ for (const colorScheme of ["light", "dark"] as const) test(`a bike is bought wit
   await press(page, signIn.getByRole("link", { name: "Đăng nhập" }));
   await expect(page).toHaveURL(/\/account\/login$/);
   const login = main.locator("form");
-  const loginEmail = login.getByLabel("Email", { exact: true });
+  const loginEmail = login.getByLabel("Địa chỉ email", { exact: true });
   const password = login.getByLabel("Mật khẩu", { exact: true });
   await tabTo(page, loginEmail);
   await page.keyboard.type(email);

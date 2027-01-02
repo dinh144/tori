@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { mountCatalogueTools } from "./webmcp-registration";
 import { registerCatalogueTools, type CatalogueTool } from "./webmcp";
 
 const bike = { slug: "city-bike", name: "City Bike", kind: "bike", specs: { frame: "Steel" }, pre_owned: { frame_serial: "private" } };
@@ -28,7 +29,23 @@ function setup() {
   return { tools, registerTool, fetch };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+it("registers from the app only when the build flag is on", async () => {
+  const { registerTool } = setup();
+  vi.stubEnv("VITE_WEBMCP_ENABLED", "false");
+  expect(mountCatalogueTools("/search", "en")).toBeUndefined();
+  expect(registerTool).not.toHaveBeenCalled();
+
+  vi.stubEnv("VITE_WEBMCP_ENABLED", "true");
+  const dispose = mountCatalogueTools("/search", "en");
+  await vi.waitFor(() => expect(registerTool).toHaveBeenCalledTimes(3));
+  dispose?.();
+  expect(registerTool.mock.calls.every(([, { signal }]) => signal.aborted)).toBe(true);
+});
 
 it("requires an explicit deployment opt-in and a supported browser", () => {
   const { registerTool } = setup();

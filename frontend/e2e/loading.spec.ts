@@ -61,6 +61,35 @@ for (const path of ["/bikes", "/riding-gear", "/parts-tools"]) {
   });
 }
 
+test("the catalogue requests the slider early and keeps typed prices usable", async ({ page, isMobile }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const chunk = /\/assets\/slider-[^/]+\.js$/;
+  await page.route(chunk, async (route) => { await held; await route.continue(); });
+  const requested = page.waitForRequest(chunk);
+  await page.goto("/bikes", { waitUntil: "domcontentloaded" });
+  try {
+    await requested;
+    if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+    const filters = isMobile ? page.getByRole("dialog") : page.locator(".list-filters-wide");
+    const price = filters.getByRole("group", { name: "Giá (VND)", exact: true });
+    const space = price.locator(".filter-price-slider");
+    const height = () => space.evaluate((node) => node.getBoundingClientRect().height);
+    await expect(space).toBeVisible();
+    await expect(space.getByRole("slider")).toHaveCount(0);
+    const kept = await height();
+    await price.getByRole("textbox", { name: "Giá từ (VND)" }).fill("1000000");
+    await price.getByRole("textbox", { name: "Giá tối đa (VND)" }).fill("30000000");
+    await expect(page).toHaveURL((url) => url.searchParams.get("min_price_vnd") === "1000000" && url.searchParams.get("max_price_vnd") === "30000000");
+    release();
+    await expect(space.getByRole("slider", { name: "Giá từ (VND)" })).toHaveAttribute("aria-valuenow", "1000000");
+    expect(Math.abs(await height() - kept)).toBeLessThanOrEqual(1);
+  } finally {
+    release();
+  }
+});
+
 test("the staff orders do not jump while the sign-in and the warranty requests are on their way", async ({ page }) => {
   await page.route("**/api/admin/**", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/admin/warranty-requests", (route) => route.fulfill({ json: Array.from({ length: 5 }, (_, id) => ({ id, order_id: id, name: "Giant Escape", status: "requested", requested_at: "2026-12-20T03:00:00Z" })) }));

@@ -7,7 +7,6 @@ let windowEvents: EventTarget;
 let motionEvents: EventTarget;
 let start: ReturnType<typeof vi.fn>;
 let resume: ReturnType<typeof vi.fn>;
-let profile: Response;
 let gain: { value: number; setValueAtTime: () => void; linearRampToValueAtTime: () => void };
 let close: ReturnType<typeof vi.fn>;
 let sounds: typeof import("./shop-sound");
@@ -31,8 +30,7 @@ beforeEach(async () => {
   gain = { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {} };
   close = vi.fn(async () => {});
   resume = vi.fn(async () => {});
-  profile = new Response(null, { status: 401 });
-  vi.stubGlobal("fetch", vi.fn(async () => profile.clone()));
+  vi.stubGlobal("fetch", vi.fn());
   vi.stubGlobal("window", Object.assign(windowEvents, {
     location: { get pathname() { return pathname; } },
     matchMedia: () => Object.defineProperty(motionEvents, "matches", { configurable: true, get: () => reduced }),
@@ -50,16 +48,17 @@ beforeEach(async () => {
   }));
   sounds = await import("./shop-sound");
   dispose = sounds.mountShopSound(() => {});
-  await waitForProfile();
+  sounds.setShopSoundSession(true);
 });
-
-function waitForProfile() {
-  return new Promise<void>((resolve) => setTimeout(resolve, 0));
-}
 
 afterEach(() => {
   dispose();
   vi.unstubAllGlobals();
+});
+
+test("mounting sound and returning to the storefront do not probe the account", () => {
+  windowEvents.dispatchEvent(new Event("focus"));
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 test("default sound waits for a trusted key press or tap", async () => {
@@ -76,7 +75,7 @@ test("default sound waits for a trusted key press or tap", async () => {
   dispose();
   resume.mockClear();
   dispose = sounds.mountShopSound(() => {});
-  await waitForProfile();
+  sounds.setShopSoundSession(true);
   gesture("pointerdown", { pointerType: "touch", button: 0 });
   expect(resume).not.toHaveBeenCalled();
   gesture("pointerup", { pointerType: "touch", button: 0 });
@@ -103,7 +102,7 @@ test("reduced motion defaults to silence and an explicit choice survives a fresh
   vi.resetModules();
   sounds = await import("./shop-sound");
   dispose = sounds.mountShopSound(() => {});
-  await waitForProfile();
+  sounds.setShopSoundSession(true);
   expect(sounds.shopSoundEnabled()).toBe(true);
   sounds.setShopSound(false);
   expect(gain.value).toBe(0);
@@ -112,7 +111,7 @@ test("reduced motion defaults to silence and an explicit choice survives a fresh
   vi.resetModules();
   sounds = await import("./shop-sound");
   dispose = sounds.mountShopSound(() => {});
-  await waitForProfile();
+  sounds.setShopSoundSession(true);
   reduced = false;
   expect(sounds.shopSoundEnabled()).toBe(false);
 });
@@ -143,16 +142,14 @@ test("late customer responses are silent on staff and admin routes", async () =>
   expect(close).toHaveBeenCalledTimes(1);
 });
 
-test.each(["staff", "admin"])("a signed-in %s hears nothing on storefront pages", async (role) => {
+test("a storefront session without permission hears nothing even with sound saved on", async () => {
   dispose();
   pathname = "/faq";
   stored = "on";
-  profile = Response.json({ role });
   dispose = sounds.mountShopSound(() => {});
 
   gesture();
   sounds.playShopSound("bird");
-  await waitForProfile();
   gesture();
   for (const cue of ["bird", "cart", "order"] as const) sounds.playShopSound(cue);
   await Promise.resolve();
@@ -166,17 +163,14 @@ test("a session recheck silences queued cues until a customer session is confirm
   resume.mockImplementationOnce(() => new Promise<void>((resolve) => { ready = resolve; }));
   gesture();
   sounds.playShopSound("order");
-  profile = new Response(null, { status: 503 });
-  windowEvents.dispatchEvent(new Event("focus"));
+  sounds.refreshShopSoundSession();
   expect(gain.value).toBe(0);
   ready();
-  await waitForProfile();
+  await Promise.resolve();
   sounds.playShopSound("bird");
   expect(start).not.toHaveBeenCalled();
 
-  profile = Response.json({ role: "customer" });
-  windowEvents.dispatchEvent(new Event("focus"));
-  await waitForProfile();
+  sounds.setShopSoundSession(true);
   gesture();
   sounds.playShopSound("bird");
   expect(start).toHaveBeenCalledTimes(1);
