@@ -31,7 +31,13 @@ from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from tori.account_mail import FakeMailtrap, MailMessage, deliver_mail
+from tori.account_mail import (
+    FakeMailtrap,
+    MailMessage,
+    deliver_mail,
+    reminder_mail_kind,
+    visit_reminder_message,
+)
 from tori.assistant_tools import Search, search
 from tori.auth import passwords, session_cookie, token_hash
 from tori.checkout import guest_cookie
@@ -5833,6 +5839,15 @@ def test_mixed_capture_rechecks_workshop_requirements(
     order_id, start, amount = pay_mixed_workshop(
         checkout_data, pin=pin, host_sku=host_sku
     )
+    with Session(database_engine()) as db:
+        assert (
+            db.scalar(
+                select(OutboxJob).where(
+                    OutboxJob.order_id == order_id, OutboxJob.kind == reminder_mail_kind
+                )
+            )
+            is None
+        )
     with Session(database_engine()) as db, db.begin():
         evidence = db.get(HardwareFitEvidence, int(pin))
         assert evidence is not None
@@ -5884,6 +5899,20 @@ def test_mixed_capture_rechecks_workshop_requirements(
         booking = db.scalar(select(Booking).where(Booking.order_id == order_id))
         assert booking is not None
         assert booking.state == ("booked" if result == "sale" else "expired")
+        reminders = db.scalars(
+            select(OutboxJob).where(
+                OutboxJob.order_id == order_id, OutboxJob.kind == reminder_mail_kind
+            )
+        ).all()
+        if result == "sale":
+            (reminder,) = reminders
+            assert reminder.next_run_at == start - timedelta(days=1)
+            assert "service@example.test" not in repr(reminder.payload)
+            message = visit_reminder_message(db, reminder, origin)
+            assert message is not None and message.recipient == "service@example.test"
+            assert message.link == f"{origin}/workshop/bookings/{booking.id}"
+        else:
+            assert not reminders
         appointment = db.get(Appointment, order_id)
         assert appointment is not None
         assert appointment.state == ("booked" if result == "sale" else "released")

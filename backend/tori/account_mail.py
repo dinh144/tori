@@ -58,6 +58,7 @@ from tori.models import (
 )
 from tori.notices import Kind, note
 from tori.rates import local_time
+from tori.workshop import service_names
 
 proof_lifetime = timedelta(minutes=30)
 # A colleague may read the invitation only on the next working day.
@@ -65,10 +66,11 @@ invite_lifetime = timedelta(hours=72)
 # A notice opens nothing, so it may wait out a slow queue.
 notice_lifetime = timedelta(hours=24)
 mail_kind = "send_mail_proof"
+# Keep the persisted kind and keys used by reminders already in the outbox.
 reminder_mail_kind = "remind_test_ride"
 stock_mail_kind = "notify_back_in_stock"
 ride_mail_kind = "notify_ride"
-test_ride_reminder_lead = timedelta(hours=24)
+test_ride_reminder_lead = timedelta(days=1)
 max_mail_attempts = 5
 mail_send_deadline = 15.0
 first_backoff = timedelta(seconds=15)
@@ -827,49 +829,72 @@ def valid_email_address(raw: str) -> str | None:
     return email
 
 
-def test_ride_reminder_key(booking_id: UUID, revision: int) -> str:
+def visit_reminder_key(booking_id: UUID, revision: int) -> str:
     return f"{reminder_mail_kind}:{booking_id}:{revision}"
 
 
-def test_ride_recipient(db: Session, booking: Booking) -> str | None:
-    assessment = db.get(Assessment, booking.id)
-    if assessment is None:
-        return None
-    contact = assessment.request_data.get("contact")
-    if isinstance(contact, str) and "@" in contact:
-        email = valid_email_address(contact)
+def visit_reminder_recipient(db: Session, booking: Booking) -> str | None:
+    if booking.order_id is not None:
+        order = db.get(Order, booking.order_id)
+        if order is None or order.state != "kept":
+            return None
+        contact = order.snapshot.get("contact")
+        address = contact.get("email") if isinstance(contact, dict) else None
     else:
+        assessment = db.get(Assessment, booking.id)
+        if assessment is None:
+            return None
         user = db.get(User, assessment.principal)
-        email = (
-            valid_email_address(user.email)
-            if user is not None and user.active
+        if user is not None and not user.active:
+            return None
+        contact = assessment.request_data.get("contact")
+        address = (
+            contact
+            if isinstance(contact, str) and "@" in contact
+            else user.email
+            if user is not None
             else None
         )
+    email = valid_email_address(address) if isinstance(address, str) else None
     if email is None or is_demo_activity(email):
         return None
     return email
 
 
-def queue_test_ride_reminder(
+def queue_visit_reminder(
     db: Session, booking: Booking, now: datetime, *, replaces_unsent: bool = False
 ) -> datetime | None:
-    if (
-        booking.service_code != "test-ride"
-        or booking.state != "booked"
-        or booking.starts_at <= now
-    ):
+    if booking.state != "booked" or booking.starts_at <= now:
         return None
-    email = test_ride_recipient(db, booking)
+    email = visit_reminder_recipient(db, booking)
     if email is None:
+        return None
+    key = visit_reminder_key(booking.id, booking.revision)
+    existing = db.get(OutboxJob, key)
+    if existing is not None:
+        return (
+            existing.next_run_at if existing.status in ("pending", "leased") else None
+        )
+    if db.scalar(
+        select(
+            exists().where(
+                OutboxJob.kind == reminder_mail_kind,
+                OutboxJob.payload["booking_id"].astext == str(booking.id),
+                OutboxJob.status == "done",
+                OutboxJob.lease_generation > 0,
+            )
+        )
+    ):
         return None
     # One that takes the place of an unsent reminder was counted with that one.
     if not replaces_unsent and not recipient_allowed(db, email, "test_ride"):
         logger.warning(
-            "Test ride reminder dropped by the inbox cap: booking=%s", booking.id
+            "Visit reminder dropped by the inbox cap: booking=%s", booking.id
         )
         return None
-    run_at = max(now, booking.starts_at - test_ride_reminder_lead)
-    key = test_ride_reminder_key(booking.id, booking.revision)
+    run_at = max(
+        now, booking.starts_at.astimezone(local_time) - test_ride_reminder_lead
+    )
     payload = {
         "booking_id": str(booking.id),
         "revision": booking.revision,
@@ -880,7 +905,7 @@ def queue_test_ride_reminder(
         .values(
             operation_key=key,
             kind=reminder_mail_kind,
-            order_id=None,
+            order_id=booking.order_id,
             payload=payload,
             next_run_at=run_at,
         )
@@ -889,8 +914,8 @@ def queue_test_ride_reminder(
     return run_at
 
 
-def cancel_test_ride_reminders(db: Session, booking_ids: UUID | Iterable[UUID]) -> int:
-    """Returns how many were still unsent; a leased one may be on its way."""
+def cancel_visit_reminders(db: Session, booking_ids: UUID | Iterable[UUID]) -> int:
+    """Cancel obsolete jobs and return how many were still pending."""
     ids = (
         [str(booking_ids)]
         if isinstance(booking_ids, UUID)
@@ -917,25 +942,20 @@ def cancel_test_ride_reminders(db: Session, booking_ids: UUID | Iterable[UUID]) 
     return unsent
 
 
-def test_ride_reminder_message(
+def visit_reminder_message(
     db: Session, job: OutboxJob, origin: str
 ) -> MailMessage | None:
     booking_id = UUID(job.payload["booking_id"])
     booking = db.get(Booking, booking_id)
     now = db.scalars(select(func.clock_timestamp())).one()
-    if (
-        booking is None
-        or booking.service_code != "test-ride"
-        or booking.state != "booked"
-        or booking.starts_at <= now
-    ):
+    if booking is None or booking.state != "booked" or booking.starts_at <= now:
         return None
     if booking.revision != job.payload.get("revision"):
         return None
     expected_start = datetime.fromisoformat(job.payload["starts_at"])
     if booking.starts_at != expected_start:
         return None
-    email = test_ride_recipient(db, booking)
+    email = visit_reminder_recipient(db, booking)
     if email is None:
         return None
     store = db.get(Store, booking.store_id)
@@ -944,6 +964,34 @@ def test_ride_reminder_message(
     start_local = booking.starts_at.astimezone(local_time)
     end_local = booking.ends_at.astimezone(local_time)
     when_str = f"{start_local:%H:%M}–{end_local:%H:%M} {start_local:%d/%m/%Y}"
+    if booking.service_code == "test-ride":
+        subject, body = test_ride_reminder_text(booking, store, when_str)
+    else:
+        names = service_names(db, booking)
+        subject = "Nhắc lịch hẹn tại xưởng Tori / Tori workshop visit reminder"
+        body = (
+            f"Bạn có lịch hẹn {names['name_vi']} tại {store.name_vi} lúc {when_str} "
+            "(giờ Việt Nam). Mở liên kết bên dưới để xem lịch hẹn.\n\n"
+            f"Your {names['name_en']} visit at {store.name_en} is on {when_str} "
+            "(Vietnam time). Open the link below to view your booking."
+        )
+    assessment = db.get(Assessment, booking.id) if booking.order_id is None else None
+    if assessment is not None and db.get(User, assessment.principal) is None:
+        body += (
+            "\n\nBạn đặt lịch không cần tài khoản, nên liên kết chỉ mở được trên trình "
+            "duyệt đã đặt lịch. Nếu dùng máy khác, hãy nhắn cửa hàng tại "
+            f"{origin}/support để đổi giờ hoặc hủy.\n\n"
+            "You booked without an account, so the link only opens in the browser you "
+            "booked with. On another device, message the store at "
+            f"{origin}/support to reschedule or cancel."
+        )
+    link = f"{origin}/workshop/bookings/{booking.id}"
+    return MailMessage(email, reminder_mail_kind, link, subject, body)
+
+
+def test_ride_reminder_text(
+    booking: Booking, store: Store, when_str: str
+) -> tuple[str, str]:
     visit = booking.policy.get("visit") or {}
     bike_vi = (
         visit.get("name_vi") or visit.get("name") or visit.get("sku") or "xe đạp Tori"
@@ -972,17 +1020,7 @@ def test_ride_reminder_message(
         f"{when_str} (Vietnam time). Open the link below to view, reschedule, or cancel "
         "your booking."
     )
-    if db.get(User, db.get_one(Assessment, booking.id).principal) is None:
-        body += (
-            "\n\nBạn đặt lịch không cần tài khoản, nên liên kết chỉ mở được trên trình "
-            "duyệt đã đặt lịch. Nếu dùng máy khác, hãy nhắn cửa hàng tại "
-            f"{origin}/support để đổi giờ hoặc hủy.\n\n"
-            "You booked without an account, so the link only opens in the browser you "
-            "booked with. On another device, message the store at "
-            f"{origin}/support to reschedule or cancel."
-        )
-    link = f"{origin}/workshop/bookings/{booking.id}"
-    return MailMessage(email, reminder_mail_kind, link, subject, body)
+    return subject, body
 
 
 def queue_ride_mails(db: Session, ride: GroupRide) -> None:
@@ -1187,6 +1225,7 @@ def close_stock_alert(db: Session, job: OutboxJob) -> None:
 
 
 def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
+    error: Exception | None = None
     with Session(engine) as db, db.begin():
         now = func.clock_timestamp()
         job = db.scalar(
@@ -1219,6 +1258,13 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         )
         if job is None:
             return False
+        if job.kind == reminder_mail_kind:
+            booking_id = UUID(job.payload["booking_id"])
+            # Booking changes lock the booking before the outbox. Skip contention
+            # here so a change can finish before the worker reads or sends its mail.
+            booking = db.get(Booking, booking_id, with_for_update={"skip_locked": True})
+            if booking is None and db.get(Booking, booking_id) is not None:
+                return False
         if job.lease_generation - uncounted_sends(job) >= max_mail_attempts:
             job.status = "failed"
             job.lease_until = None
@@ -1233,17 +1279,28 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
         job.lease_until = now + timedelta(minutes=1)
         job.lease_generation += 1
         key, generation = job.operation_key, job.lease_generation
+        reminder = job.kind == reminder_mail_kind
+        if reminder:
+            # Serialize delivery with cancellation and rescheduling until the
+            # result is recorded.
+            error = send_mail(adapter, message)
+            record_send(db, key, generation, error)
 
-    error: Exception | None = None
-    try:
-        adapter.send(message)
-    except (MailRejected, MailAccessDenied, MailThrottled, OSError) as failure:
-        error = failure
-    with Session(engine) as db, db.begin():
-        record_send(db, key, generation, error)
+    if not reminder:
+        error = send_mail(adapter, message)
+        with Session(engine) as db, db.begin():
+            record_send(db, key, generation, error)
     if isinstance(error, MailAccessDenied):
         raise error
     return True
+
+
+def send_mail(adapter: MailAdapter, message: MailMessage) -> Exception | None:
+    try:
+        adapter.send(message)
+    except (MailRejected, MailAccessDenied, MailThrottled, OSError) as error:
+        return error
+    return None
 
 
 def uncounted_sends(job: OutboxJob) -> int:
@@ -1384,7 +1441,7 @@ def prepare_message(db: Session, job: OutboxJob) -> MailMessage | None:
         text = order_mail(db, job, order)
         return None if text is None else MailMessage(email, job.kind, link, *text)
     if job.kind == reminder_mail_kind:
-        return test_ride_reminder_message(db, job, origin)
+        return visit_reminder_message(db, job, origin)
     if job.kind == stock_mail_kind:
         return stock_message(db, job, origin)
     if job.kind == ride_mail_kind:

@@ -1,9 +1,9 @@
-"""Test-ride locking, inventory preservation, rescheduling, and reminder emails."""
+"""Test-ride booking and workshop visit reminders."""
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
-from threading import Barrier
+from threading import Barrier, Event
 from uuid import UUID, uuid4
 
 import pytest
@@ -18,19 +18,20 @@ from test_rewards import buyer_id
 
 from tori.account_mail import (
     FakeMailtrap,
+    MailMessage,
     MailThrottled,
-    cancel_test_ride_reminders,
+    cancel_visit_reminders,
     deliver_mail,
     mails_per_recipient,
-    queue_test_ride_reminder,
+    queue_visit_reminder,
     recipient_allowed,
     record_send,
     reminder_mail_kind,
     valid_email_address,
 )
-from tori.account_mail import test_ride_recipient as reminder_recipient
-from tori.account_mail import test_ride_reminder_key as reminder_key
-from tori.account_mail import test_ride_reminder_message as reminder_message
+from tori.account_mail import visit_reminder_key as reminder_key
+from tori.account_mail import visit_reminder_message as reminder_message
+from tori.account_mail import visit_reminder_recipient as reminder_recipient
 from tori.auth import half_hour
 from tori.db import database_engine
 from tori.main import app
@@ -350,10 +351,10 @@ def test_reminder_lifecycle_reschedule_cancel_and_idempotency(
         "+00:00", "Z"
     ) or (datetime.fromisoformat(str(booking["reminder_at"])) == j1.next_run_at)
 
-    # Calling queue_test_ride_reminder again is idempotent.
+    # Calling queue_visit_reminder again is idempotent.
     with Session(database_engine()) as db, db.begin():
         b_row = db.get_one(Booking, bid)
-        queue_test_ride_reminder(db, b_row, datetime.now(UTC))
+        queue_visit_reminder(db, b_row, datetime.now(UTC))
         total_jobs = db.scalar(
             select(func.count())
             .select_from(OutboxJob)
@@ -424,7 +425,7 @@ def test_reminder_lifecycle_reschedule_cancel_and_idempotency(
     assert not deliver_mail(engine, isolated_mail)
     assert len(isolated_mail.messages) == 1
 
-    # Reschedule again to t1 (rev 3) and then cancel -> reminder cancelled, 0 new mail.
+    # Moving a visit after delivery does not send another reminder.
     moved_back = client.post(
         f"/api/bookings/{bid}/reschedule",
         headers=headers,
@@ -432,16 +433,120 @@ def test_reminder_lifecycle_reschedule_cancel_and_idempotency(
     )
     assert moved_back.status_code == 200, moved_back.text
     key3 = reminder_key(bid, 3)
-    assert job_row(key3).status == "pending"  # type: ignore[union-attr]
+    assert job_row(key3) is None
     cancelled = client.post(
         f"/api/bookings/{bid}/cancel", headers=headers, json={"revision": 3}
     )
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["reminder_at"] is None
-    assert job_row(key3).status == "cancelled"  # type: ignore[union-attr]
     assert t1 in starts(client, store, day)
     assert not deliver_mail(engine, isolated_mail)
     assert len(isolated_mail.messages) == 1
+
+
+@pytest.mark.parametrize("outcome", ["send", "cancel", "erase_contact"])
+def test_workshop_reminder_follows_visit(
+    checkout_data: tuple[TestClient, str, list[int]],
+    isolated_mail: FakeMailtrap,
+    monkeypatch: pytest.MonkeyPatch,
+    outcome: str,
+) -> None:
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    client, sku, stores = checkout_data
+    store = stores[0]
+    day = open_day(store, intervals=[[0, 240]])
+    first, _, moved_start, *_ = starts(client, store, day, "repair-assessment")
+    start_guest(client)
+    contact = f"{sku}@example.test"
+    booked = client.post(
+        "/api/bookings/assessments",
+        headers={**headers, "Idempotency-Key": "workshop-reminder"},
+        json={
+            "store_id": store,
+            "starts_at": first,
+            "service_revision": 1,
+            "contact": contact,
+        },
+    )
+    assert booked.status_code == 201, booked.text
+    bid = UUID(booked.json()["id"])
+    previous_day = date.fromisoformat(day) - timedelta(days=1)
+    assert datetime.fromisoformat(booked.json()["reminder_at"]).astimezone(
+        local_time
+    ) == datetime.combine(previous_day, datetime.min.time(), local_time)
+
+    moved = client.post(
+        f"/api/bookings/{bid}/reschedule",
+        headers=headers,
+        json={"revision": 1, "starts_at": moved_start},
+    )
+    assert moved.status_code == 200, moved.text
+    assert datetime.fromisoformat(moved.json()["reminder_at"]) == (
+        datetime.fromisoformat(moved_start) - timedelta(days=1)
+    )
+    old_job = job_row(reminder_key(bid, 1))
+    assert old_job is not None and old_job.status == "cancelled"
+    key = reminder_key(bid, 2)
+    job = job_row(key)
+    assert job is not None and contact not in repr(job.payload)
+    with TestClient(app, base_url=origin) as stranger:
+        start_guest(stranger)
+        assert stranger.get(f"/api/bookings/{bid}").status_code == 404
+
+    engine = database_engine()
+    if outcome == "cancel":
+        make_due(key)
+        with Session(engine) as db, db.begin():
+            db.get_one(Booking, bid, with_for_update=True)
+            assert not deliver_mail(engine, isolated_mail)
+        cancelled = client.post(
+            f"/api/bookings/{bid}/cancel", headers=headers, json={"revision": 2}
+        )
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["reminder_at"] is None
+        job = job_row(key)
+        assert job is not None and job.status == "cancelled"
+        # A stale job still refuses to send to the cancelled visit's contact.
+        with Session(engine) as db, db.begin():
+            db.get_one(OutboxJob, key).status = "pending"
+        make_due(key)
+        assert deliver_mail(engine, isolated_mail)
+        assert isolated_mail.messages == []
+        return
+
+    make_due(key)
+    if outcome == "erase_contact":
+        with Session(engine) as db, db.begin():
+            assessment = db.get_one(Assessment, bid)
+            assessment.request_data = {**assessment.request_data, "contact": None}
+        assert deliver_mail(engine, isolated_mail)
+        assert isolated_mail.messages == []
+        return
+
+    sending, release = Event(), Event()
+
+    class BlockingMail(FakeMailtrap):
+        def send(self, message: MailMessage) -> None:
+            sending.set()
+            assert release.wait(timeout=10)
+            isolated_mail.send(message)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        worker = pool.submit(deliver_mail, engine, BlockingMail())
+        try:
+            assert sending.wait(timeout=10)
+            other = pool.submit(deliver_mail, engine, isolated_mail)
+            assert other.result(timeout=10) is False
+        finally:
+            release.set()
+        assert worker.result(timeout=10)
+    (msg,) = isolated_mail.messages
+    assert msg.recipient == contact
+    assert msg.link == f"{origin}/workshop/bookings/{bid}"
+    assert msg.subject == "Nhắc lịch hẹn tại xưởng Tori / Tori workshop visit reminder"
+    assert f"00:30–01:00 {date.fromisoformat(day):%d/%m/%Y}" in msg.body
+    assert "giờ Việt Nam" in msg.body and "Vietnam time" in msg.body
+    assert not deliver_mail(engine, isolated_mail)
 
 
 def test_within_24h_reschedule_and_full_free_cap_availability(
@@ -800,7 +905,7 @@ def test_reminder_helper_edge_cases(
 
     engine = database_engine()
     with Session(engine) as db:
-        assert cancel_test_ride_reminders(db, []) == 0
+        assert cancel_visit_reminders(db, []) == 0
 
     client, sku, stores = checkout_data
     store = stores[0]
@@ -817,14 +922,12 @@ def test_reminder_helper_edge_cases(
         j = db.get_one(OutboxJob, key)
         now = database_time(db)
 
-        # Past start or non-booked state or non-test-ride returns None.
-        assert (
-            queue_test_ride_reminder(db, b, b.starts_at + timedelta(minutes=1)) is None
-        )
-        b.service_code = "repair-assessment"
-        assert queue_test_ride_reminder(db, b, now) is None
+        # A past or non-booked visit cannot be reminded.
+        assert queue_visit_reminder(db, b, b.starts_at + timedelta(minutes=1)) is None
+        b.state = "checked_in"
+        assert queue_visit_reminder(db, b, now) is None
         assert reminder_message(db, j, origin) is None
-        b.service_code = "test-ride"
+        b.state = "booked"
 
         # Mismatched starts_at in payload returns None.
         old_payload = dict(j.payload)
@@ -851,7 +954,7 @@ def test_reminder_helper_edge_cases(
         old_req = dict(assessment.request_data)
         assessment.request_data = {**old_req, "contact": "bad@domain"}
         assert reminder_recipient(db, b) is None
-        assert queue_test_ride_reminder(db, b, now) is None
+        assert queue_visit_reminder(db, b, now) is None
         assert reminder_message(db, j, origin) is None
         assessment.request_data = old_req
 

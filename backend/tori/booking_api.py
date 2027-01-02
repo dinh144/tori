@@ -17,9 +17,9 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from tori.account_mail import (
-    cancel_test_ride_reminders,
-    queue_test_ride_reminder,
-    test_ride_reminder_key,
+    cancel_visit_reminders,
+    queue_visit_reminder,
+    visit_reminder_key,
 )
 from tori.admin_audit import AuditField, audit_change, changed, fields, named
 from tori.aftercare import capture_for_refund, reserve_refund
@@ -529,10 +529,8 @@ def booking_detail(
     detail.no_show_refund_minor = booking.net_minor - detail.no_show_fee_minor
     detail.refund_minor = refund_minor
     detail.visit = booking.policy.get("visit")
-    if booking.service_code == "test-ride" and booking.state == "booked":
-        reminder = db.get(
-            OutboxJob, test_ride_reminder_key(booking.id, booking.revision)
-        )
+    if booking.state == "booked":
+        reminder = db.get(OutboxJob, visit_reminder_key(booking.id, booking.revision))
         if reminder is not None and reminder.status in ("pending", "leased"):
             detail.reminder_at = reminder.next_run_at
     notice = db.get(FitNotice, booking.id)
@@ -747,8 +745,7 @@ def create_visit(
         )
         db.add(assessment)
         db.flush()
-        if booking.service_code == "test-ride":
-            queue_test_ride_reminder(db, booking, now)
+        queue_visit_reminder(db, booking, now)
         detail = booking_detail(db, booking)
         assessment.response_data = detail.model_dump(mode="json")
         keep_guest_access(db, request, response, booking, principals[0])
@@ -1137,10 +1134,9 @@ def change_booking(
         if action != "accept-loose" and not paid_repair:
             booking.reason = words or None
         booking.revision += 1
-        if booking.service_code == "test-ride":
-            unsent = cancel_test_ride_reminders(db, booking.id)
-            if action == "reschedule":
-                queue_test_ride_reminder(db, booking, now, replaces_unsent=unsent > 0)
+        unsent = cancel_visit_reminders(db, booking.id)
+        if action == "reschedule" or (unsent and booking.state == "booked"):
+            queue_visit_reminder(db, booking, now, replaces_unsent=unsent > 0)
         if order is not None:
             record(
                 db,
