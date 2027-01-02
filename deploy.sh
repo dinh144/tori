@@ -64,14 +64,17 @@ staged_state=
 switching=0
 cleanup() {
     local status=$?
-    if (( status != 0 && switching )); then
-        if [[ -n $current ]]; then
-            echo "Not switched; restarting $current." >&2
+    if (( status != 0 )) && [[ -n $current ]]; then
+        echo "Not switched; restarting $current." >&2
+        if (( switching )); then
             start "$current" || echo 'Recovery failed; check service logs and database compatibility.' >&2
-            start_workers "$current"
-        else
-            compose "$target" rm -sf api web || echo 'Could not remove failed application containers.' >&2
         fi
+        # Started, not created again: the old containers keep their own settings, so an
+        # environment file prepared for the switch cannot send customer mail elsewhere.
+        compose "$current" start api mail-worker payment-worker ||
+            echo 'Recovery failed; check service logs and database compatibility.' >&2
+    elif (( status != 0 && switching )); then
+        compose "$target" rm -sf api web || echo 'Could not remove failed application containers.' >&2
     fi
     if [[ -n $staging ]]; then rm -rf -- "$staging"; fi
     if [[ -n $staged_state ]]; then rm -f -- "$staged_state"; fi
@@ -111,7 +114,8 @@ if [[ $1 == --rollback ]]; then
     # close its refund. One from before back-in-stock emails would stop all mail on an
     # unsent confirmation: requests nobody confirmed end here, because waiting for a
     # worker that cannot send would block the rollback. The older API also skips
-    # two-step verification, and the older worker can close legacy workshop jobs.
+    # two-step verification, and the older worker can close legacy workshop jobs and
+    # never sends the new ones.
     # Keep the stock alert guard last, so that a refusal above it deletes nothing.
     guards=(
         f_return_exchange 'size exchanges' \
@@ -132,17 +136,18 @@ if [[ $1 == --rollback ]]; then
         "SELECT EXISTS (SELECT FROM return_photos WHERE review_id IS NOT NULL OR thread_id IS NOT NULL)"
         f_two_step 'two-step sign-in factors' \
         "SELECT EXISTS (SELECT FROM two_step_factors WHERE last_accepted_step IS NOT NULL)"
-        f_workshop_reminders 'pending legacy workshop reminders' \
-        "SELECT EXISTS (SELECT FROM outbox_jobs AS job JOIN bookings AS booking ON job.payload->>'booking_id' = booking.id::text WHERE job.kind = 'remind_test_ride' AND job.status IN ('pending', 'leased') AND booking.service_code <> 'test-ride')"
+        f_workshop_reminders 'pending workshop reminders' \
+        "SELECT EXISTS (SELECT FROM outbox_jobs AS job LEFT JOIN bookings AS booking ON job.payload->>'booking_id' = booking.id::text WHERE job.status IN ('pending', 'leased') AND (job.kind = 'remind_workshop' OR (job.kind = 'remind_test_ride' AND booking.service_code <> 'test-ride')))"
         f_stock_alerts 'unsent back-in-stock confirmations' \
         "WITH ended AS (DELETE FROM mail_proofs WHERE purpose = 'stock_alert' AND used_at IS NULL) SELECT false"
     )
+    stopped=0
     for (( i = 0; i < ${#guards[@]}; i += 3 )); do
         marker=backend/migrations/versions/${guards[i]}.py
         if [[ ! -e $state/releases/$current/$marker || -e $state/releases/$target/$marker ]]; then continue; fi
-        if (( !switching )); then
+        if (( !stopped )); then
             # Stopped first: nothing new is written between this question and the switch.
-            switching=1
+            stopped=1
             compose "$current" stop api mail-worker payment-worker
         fi
         found=$(compose "$current" exec -T postgres sh -ec \
@@ -161,6 +166,11 @@ else
         test -f "$staging/compose.prod.yaml"
         mv -T -- "$staging" "$state/releases/$target"
         staging=
+    fi
+    # Compose takes a quoted blank for a value, the mail worker does not.
+    if compose "$target" config mail-worker | grep -E "^ +TORI_SMTP_[A-Z]+: (' +'|\" +\")$" >/dev/null; then
+        echo 'Not deployed: a TORI_SMTP_ value is only spaces. Fill it in or leave it empty.' >&2
+        exit 1
     fi
     compose "$target" build api web
     compose "$target" build copilot || echo 'Could not build the chat runtime; the shop uses its own chat.' >&2

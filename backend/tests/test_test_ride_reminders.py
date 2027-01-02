@@ -528,7 +528,10 @@ def test_workshop_reminder_follows_visit(
         make_due(key)
         with Session(engine) as db, db.begin():
             db.get_one(Booking, bid, with_for_update=True)
+            # The locked visit steps aside, so the mail behind it is not stopped.
+            assert deliver_mail(engine, isolated_mail)
             assert not deliver_mail(engine, isolated_mail)
+            assert isolated_mail.messages == []
         cancelled = client.post(
             f"/api/bookings/{bid}/cancel", headers=headers, json={"revision": 2}
         )

@@ -13,12 +13,12 @@ for (const width of [390, 1440]) {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), en ? "en" : "vi");
       await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
-      const row = { key, kind: "confirm_order", attempts: 5, order_id: orderId, time: "2026-12-22T06:00:00Z", can_retry: true };
+      const row = { key, kind: "confirm_order", attempts: 5, order_id: orderId, time: "2026-12-22T06:00:00Z", can_retry: true, maybe_sent: false };
       let retryCount = 0;
       await page.route((url) => url.pathname === apiPath, (route) => route.fulfill({ json: { rows: retryCount ? [] : [row], more: false } }));
       await page.route("**" + apiPath + "/retry", async (route) => {
         expect(route.request().method()).toBe("POST");
-        expect(route.request().postDataJSON()).toEqual({ key, attempts: 5 });
+        expect(route.request().postDataJSON()).toEqual({ key, attempts: 5, may_send_twice: false });
         retryCount++;
         await route.fulfill({ status: 204 });
       });
@@ -39,6 +39,30 @@ for (const width of [390, 1440]) {
       expect(retryCount).toBe(1);
     });
   }
+}
+
+for (const en of [true, false]) {
+  test("mail that may have arrived is sent again only after a warning, " + (en ? "en" : "vi"), async ({ page }) => {
+    await page.addInitScript((locale) => localStorage.setItem("tori-locale", locale), en ? "en" : "vi");
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+    const row = { key, kind: "confirm_order", attempts: 1, order_id: null, time: "2026-12-22T06:00:00Z", can_retry: true, maybe_sent: true };
+    await page.route((url) => url.pathname === apiPath, (route) => route.fulfill({ json: { rows: [row], more: false } }));
+    const sent: unknown[] = [];
+    await page.route("**" + apiPath + "/retry", async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ status: 204 });
+    });
+    await page.goto(pagePath);
+    await expect(page.getByText(en ? "May have been sent." : "Chưa rõ đã gửi hay chưa.")).toBeVisible();
+    const again = en ? "Send again anyway" : "Vẫn gửi lại";
+    await page.getByRole("button", { name: again }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText(en ? "may get it twice" : "có thể nhận hai thư");
+    expect(sent).toEqual([]);
+    await dialog.getByRole("button", { name: again }).click();
+    await expect(page.getByText(en ? "Queued for another delivery attempt." : "Đã xếp hàng để gửi lại.")).toBeVisible();
+    expect(sent).toEqual([{ key, attempts: 1, may_send_twice: true }]);
+  });
 }
 
 test("staff cannot open failed mail or request its data", async ({ page }) => {

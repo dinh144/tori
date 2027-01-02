@@ -2,11 +2,12 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
+import { ConfirmButton } from "./confirm-button";
 import { LoadStatus, PageButtons } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { Nothing } from "./states";
 
-type Row = { key: string; kind: string; time: string; attempts: number; order_id: string | null; can_retry: boolean };
+type Row = { key: string; kind: string; time: string; attempts: number; order_id: string | null; can_retry: boolean; maybe_sent: boolean };
 const kinds: Record<string, [string, string]> = {
   send_mail_proof: ["Thư tài khoản", "Account email"],
   confirm_order: ["Xác nhận đơn hàng", "Order confirmation"],
@@ -45,7 +46,7 @@ export function StaffMailFailures({ locale }: { locale: Locale }) {
     try {
       await request("/admin/mail-failures/retry", {
         method: "POST",
-        body: JSON.stringify({ key: row.key, attempts: row.attempts }),
+        body: JSON.stringify({ key: row.key, attempts: row.attempts, may_send_twice: row.maybe_sent }),
       });
       setOutcome("queued");
     } catch (failure) {
@@ -59,7 +60,7 @@ export function StaffMailFailures({ locale }: { locale: Locale }) {
   return <>
     <h1>{vi ? "Thư gửi thất bại" : "Failed email"}</h1>
     <div role="status">{outcome === "queued" && (vi ? "Đã xếp hàng để gửi lại." : "Queued for another delivery attempt.")}</div>
-    {outcome === "refused" && <p role="alert">{vi ? "Thư này không còn đủ điều kiện gửi lại." : "This email is no longer eligible for retry."}</p>}
+    {outcome === "refused" && <p role="alert">{vi ? "Không gửi lại được: thư đã hết hạn, đã có thư mới hơn hoặc đã được xếp hàng." : "Cannot be sent again: the email expired, a newer one replaced it, or it is already queued."}</p>}
     {outcome === "error" && <p role="alert">{vi ? "Không xác nhận được việc xếp hàng. Hãy kiểm tra lại danh sách." : "Could not confirm the retry. Check the list again."}</p>}
     {!data ? <><LoadStatus locale={locale} error={error} />
       {error && <Button variant="outline" onClick={() => setVersion((value) => value + 1)}>{vi ? "Tải lại" : "Reload"}</Button>}
@@ -68,7 +69,12 @@ export function StaffMailFailures({ locale }: { locale: Locale }) {
         <h2>{kinds[row.kind]?.[vi ? 0 : 1] ?? (vi ? "Thư hệ thống" : "System email")}</h2>
         <p><time dateTime={row.time}>{time.format(new Date(row.time))}</time> · {vi ? "Số lần thử" : "Attempts"} {count.format(row.attempts)}</p>
         {row.order_id && <p>{vi ? "Đơn hàng" : "Order"} <Link to={"/admin/orders/" + row.order_id}>{orderCode(row.order_id)}</Link></p>}
-        {row.can_retry
+        {row.maybe_sent && <p><strong>{vi ? "Chưa rõ đã gửi hay chưa." : "May have been sent."}</strong></p>}
+        {row.can_retry && row.maybe_sent
+          ? <ConfirmButton locale={locale} label={vi ? "Vẫn gửi lại" : "Send again anyway"} disabled={busy || refreshing} onConfirm={() => void retry(row)}
+              title={vi ? "Gửi lại thư có thể đã tới?" : "Send an email that may have arrived?"}
+              text={vi ? "Máy chủ thư có thể đã nhận thư này. Nếu gửi lại, khách có thể nhận hai thư giống nhau." : "The mail server may already have this email. If you send it again, the customer may get it twice."} />
+          : row.can_retry
           ? <Button type="button" variant="outline" disabled={busy || refreshing} onClick={() => void retry(row)}>{vi ? "Xếp hàng gửi lại" : "Queue retry"}</Button>
           : <p>{vi ? "Không thể gửi lại." : "Retry unavailable."}</p>}
       </li>)}

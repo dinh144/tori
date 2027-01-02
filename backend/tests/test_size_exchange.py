@@ -946,7 +946,7 @@ from sqlalchemy import create_engine, text
 args = sys.argv[1:]
 release = os.environ.get("TORI_RELEASE")
 if "compose" in args:
-    step = next(word for word in args if word in ("up", "stop", "exec"))
+    step = next(word for word in args if word in ("up", "start", "stop", "exec"))
     services = [
         word for word in args if word in ("api", "web", "mail-worker", "payment-worker")
     ]
@@ -978,7 +978,7 @@ if "psql" in " ".join(args):
     steps = (tmp_path / "steps").read_text().splitlines()
     # Nobody can approve an exchange between the question and the switch.
     question = ["new stop api mail-worker payment-worker", "new exec"]
-    back = ["new up api web", "new up mail-worker payment-worker"]
+    back = ["new start api mail-worker payment-worker"]
     switch = ["old up api web", "old up mail-worker payment-worker"]
     if state in ("requested", "same release"):
         assert result.returncode == 0, result.stderr
@@ -989,5 +989,6 @@ if "psql" in " ".join(args):
         assert ("Not rolled back" in result.stderr) == (state in ("held", "exchanged"))
         assert active.read_text() == "new\nold\n"
         # The shop is open again on the release it had.
-        tried = switch[:1] if state == "old release fails" else []
+        failed = state == "old release fails"
+        tried = [switch[0], "new up api web"] if failed else []
         assert steps == question + tried + back
