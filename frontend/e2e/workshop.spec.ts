@@ -50,13 +50,19 @@ for (const dark of [false, true]) {
     await expect(page.getByText("Pay at the store")).toBeVisible();
     await expect(page.getByText(/Price change:.*0/)).toBeVisible();
     await expect(page.getByText("Supplier substitution")).toBeVisible();
-    await expect(page.getByRole("listitem").filter({ hasText: /Brake cable.*Variant #42 · Lot CABLE-B · Fit evidence #102/ })).toHaveCount(2);
-    await expect(page.getByRole("listitem").filter({ hasText: /Brake cable.*Variant #41 · Lot CABLE-A · Fit evidence #101/ })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: /Brake cable.*×1/ })).toHaveCount(3);
+    await expect(page.getByText(/Variant #|CABLE-[AB]|Fit evidence #/)).toHaveCount(0);
     await page.getByRole("button", { name: "Approve version 3" }).click();
     await expect(page.getByText("You approved this exact version.")).toBeVisible();
     expect(checkoutRequests).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
     await page.screenshot({ path: testInfo.outputPath("consent.png") });
+    await page.route("**/api/bookings/assessment/quote", (route) => route.fulfill({
+      json: { ...quote, decision: "accepted", work_state: "finished", minutes_remaining: 0, payment: "paid" },
+    }));
+    await page.reload();
+    await expect(page.getByText("Repair finished.")).toBeVisible();
+    await expect(page.getByText(/Proposed start|0 min remaining/)).toHaveCount(0);
   });
 }
 

@@ -144,13 +144,13 @@ function partIdentity(part: Part, text: Text) {
   return `${text("Variant", "Biến thể")} #${part.variant_id} · ${text("Lot", "Lô hàng")} ${part.lot}`;
 }
 
-function QuoteSummary({ locale, quote }: { locale: Locale; quote: Quote }) {
+function QuoteSummary({ locale, quote, staff = false }: { locale: Locale; quote: Quote; staff?: boolean }) {
   const text = language(locale);
   const list = (lines: Line[]) => <ul>{lines.map((line, index) => <li key={index}>
     {line.description || text("Description pending", "Chưa có mô tả")} · {money(locale, line.amount_vnd)}
-    {line.part ? <> · ×{line.part.quantity} · {partIdentity(line.part, text)} · {line.fit_evidence_id != null
+    {line.part ? <> · ×{line.part.quantity}{staff && <> · {partIdentity(line.part, text)} · {line.fit_evidence_id != null
       ? `${text("Fit evidence", "Bằng chứng lắp vừa")} #${line.fit_evidence_id}`
-      : text("No fit evidence recorded", "Chưa ghi nhận bằng chứng lắp vừa")}</> : ` · ${line.minutes} ${text("min", "phút")}`}
+      : text("No fit evidence recorded", "Chưa ghi nhận bằng chứng lắp vừa")}</>}</> : ` · ${line.minutes} ${text("min", "phút")}`}
   </li>)}</ul>;
   return <>
     <p className="workshop-kicker">{text("Version", "Phiên bản")} {quote.version}</p>
@@ -163,7 +163,7 @@ function QuoteSummary({ locale, quote }: { locale: Locale; quote: Quote }) {
       <p>{text("Price change", "Chênh lệch giá")}: {money(locale, quote.delta_vnd ?? 0)}</p>
     </>}
     <p><strong>{text("Total", "Tổng cộng")}: {money(locale, quote.total_vnd)}</strong> · {text("Pay at the store", "Thanh toán tại cửa hàng")}</p>
-    {quote.starts_at && <p>{text("Proposed start (Vietnam)", "Giờ bắt đầu dự kiến (Việt Nam)")}: {when(locale, quote.starts_at, "medium")} · {quote.minutes_remaining} {text("min remaining", "phút còn lại")}</p>}
+    {quote.starts_at && quote.work_state !== "finished" && <p>{text("Proposed start (Vietnam)", "Giờ bắt đầu dự kiến (Việt Nam)")}: {when(locale, quote.starts_at, "medium")} · {quote.minutes_remaining} {text("min remaining", "phút còn lại")}</p>}
     <p role="status">{quote.decision === "refused" ? text("Declined. This work is not authorized.", "Đã từ chối. Xưởng không được làm công việc này.") :
       quote.decision === "accepted" ? text("You approved this exact version.", "Bạn đã duyệt đúng phiên bản này.") :
       !quote.complete ? text("Scope incomplete. Approval is unavailable.", "Phạm vi chưa đầy đủ. Chưa thể duyệt báo giá.") : text("Awaiting a decision for this version.", "Phiên bản này đang chờ quyết định.")}</p>
@@ -331,7 +331,7 @@ function AssessmentEditor({ locale, admin, refused, initial, onChange }: { local
       setBooking(await post<Booking>(`${path}/no-show`, { revision: booking.revision, reason: text("The customer did not arrive.", "Khách không đến.") })); onChange();
     })}>{text("Customer did not arrive", "Khách không đến")}</WaitButton>}
     {quote === undefined && error == null && <Loading locale={locale} rows={2} />}
-    {quote && <QuoteSummary locale={locale} quote={quote} />}
+    {quote && <QuoteSummary locale={locale} quote={quote} staff />}
     {!!quote?.consumed_parts.length && <>
       <h3>{text("Parts already consumed", "Phụ tùng đã sử dụng")}</h3>
       <ul>{quote.consumed_parts.map((part) => <li key={JSON.stringify([part.variant_id, part.lot])}>{partIdentity(part, text)} · ×{part.quantity}</li>)}</ul>

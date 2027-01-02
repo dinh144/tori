@@ -125,7 +125,7 @@ def main() -> None:
             from_cutout = urlsplit(source).netloc == cutout_host
             if from_cutout:
                 # One cut-out per product, so the other photos of that shop are dropped.
-                if cutout_used or not cutout.is_file():
+                if cutout_used or not (cutout.is_file() or stored and stored.is_file()):
                     continue
                 cutout_used = True
             if not (stored and stored.is_file()):

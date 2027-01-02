@@ -117,6 +117,8 @@
   /* Too narrow for that: each line of the cart ends in buttons, and the review of an order is all text to read. So the bird waits below them, in its room at the end of the footer, and passes behind the pay bar. */
   #root:has(.cart-page .cart-lines, .checkout-review) { position: relative; }
   body:has(.cart-page .cart-lines, .checkout-review) .chat-open { position: absolute; z-index: 10; }
+  #root:has(.rim-sizes[data-wrap]) { position: relative; }
+  body:has(.rim-sizes[data-wrap]) .chat-open { position: absolute; bottom: 1rem; }
   #root:has(.checkout-review) .site-footer { padding-bottom: 5.5rem; }
   /* The home page opens with links of its own down there and a visit with its fields, so the bird comes with the scrolling. */
   @supports (animation-timeline: scroll()) {

@@ -48,8 +48,10 @@ from tori.models import (
 )
 from tori.orders import (
     IdempotencyKey,
+    card_hold_until,
     lock_units,
     locked_order,
+    queue,
     restore_stock,
 )
 from tori.rates import database_time, return_cutoff
@@ -69,6 +71,7 @@ router = APIRouter()
 class CancelRequest(BaseModel):
     revision: int = Field(gt=0)
     shipment_ids: list[UUID] = Field(default_factory=list, max_length=2)
+    pending_card: bool = False
 
 
 ReturnIssue = Literal["change_of_mind", "faulty", "wrong", "wrong_fit"]
@@ -108,6 +111,8 @@ def action_digest(action: str, data: BaseModel) -> str:
             for field in ("issue", "revision", "photo_ids", "exchange_sku")
             if getattr(data, field) is None
         }
+    elif isinstance(data, CancelRequest) and not data.pending_card:
+        excluded.add("pending_card")
     elif getattr(data, "photo_ids", ...) is None:
         excluded.add("photo_ids")
     return hashlib.sha256(
@@ -441,6 +446,32 @@ def cancel_order(
         if prior is not None:
             return prior
         if order.revision != data.revision:
+            raise conflict("order_changed", revision=order.revision)
+        if data.pending_card:
+            payment = db.get(Payment, order.id, with_for_update=True)
+            now = database_time(db)
+            held_until = card_hold_until(order, payment)
+            if not data.shipment_ids and held_until is not None and now < held_until:
+                # Fence payment resumption. Only the payment worker releases the hold.
+                order.state = "checking"
+                order.abandoned = True
+                order.revision += 1
+                queue(db, order, "expire_session")
+                db.add(
+                    OrderHistory(
+                        order_id=order.id,
+                        operation="cancel_card_hold",
+                        actor_id=order.principal,
+                        recorded_at=now,
+                    )
+                )
+                result: dict[str, object] = {"revision": order.revision}
+                db.add(
+                    OrderAction(
+                        order_id=order.id, key=key, digest=digest, response=result
+                    )
+                )
+                return result
             raise conflict("order_changed", revision=order.revision)
         if order.state != "kept":
             raise conflict("order_not_accepted")

@@ -4063,6 +4063,103 @@ def stripe_fake() -> Iterator[FakeStripe]:
         app.dependency_overrides.pop(payment_adapter, None)
 
 
+@pytest.mark.parametrize("outcome", ["expired", "paid_first", "paid_during_cancel"])
+def test_customer_card_cancellation_waits_for_provider(
+    checkout_data: tuple[TestClient, str, list[int]],
+    stripe_fake: FakeStripe,
+    outcome: str,
+) -> None:
+    buyer, sku, stores = checkout_data
+    login = buyer.post("/api/auth/login", headers=headers, json=member_login())
+    assert login.status_code == 200, login.text
+    body = pay_request(
+        buyer, sku, 1, pickup_store_id=stores[0], pickup_slot_id=pickup_slot(stores[0])
+    )
+    cancel_key = {**headers, "Idempotency-Key": "cancel-hold"}
+    placed = buyer.post(
+        "/api/orders", headers={**headers, "Idempotency-Key": "place-hold"}, json=body
+    )
+    assert placed.status_code == 201, placed.text
+    order_id = UUID(placed.json()["order_id"])
+    path = f"/api/orders/{order_id}"
+    engine = database_engine()
+    payment_tick(engine, stripe_fake)
+    session = stripe_fake.find(order_id)
+    assert session is not None
+    detail = buyer.get(path).json()
+    summary = next(
+        row
+        for row in buyer.get("/api/me/orders").json()
+        if row["order_id"] == str(order_id)
+    )
+    assert detail["card_hold_until"] == summary["card_hold_until"] == detail["deadline"]
+    revision = {"revision": detail["revision"], "pending_card": True}
+    with TestClient(app, base_url=origin) as other:
+        assert (
+            other.post(f"{path}/cancel", headers=cancel_key, json=revision).status_code
+            == 401
+        )
+        start_guest(other)
+        assert (
+            other.post(f"{path}/cancel", headers=cancel_key, json=revision).status_code
+            == 404
+        )
+    paid = replace(
+        session, status="paid", intent_id=f"pi_{order_id.hex}", client_secret=None
+    )
+    if outcome == "paid_first":
+        stripe_fake.sessions[session.session_id] = paid
+        buyer.get(f"{path}/session")
+        refused = buyer.post(f"{path}/cancel", headers=cancel_key, json=revision)
+        assert refused.status_code == 409
+        assert buyer.get(path).json()["state"] == "kept"
+        return
+    requested = buyer.post(f"{path}/cancel", headers=cancel_key, json=revision)
+    assert requested.status_code == 200, requested.text
+    assert (
+        buyer.post(f"{path}/cancel", headers=cancel_key, json=revision).json()
+        == requested.json()
+    )
+    assert buyer.get(f"{path}/session").json() == {
+        "state": "checking",
+        "client_secret": None,
+    }
+    checking = buyer.get(path).json()
+    assert checking["state"] == "checking" and not checking["cancelled"]
+    assert checking["card_hold_until"] is None
+    assert stripe_fake.retrieve(session.session_id).status == "open"
+    with Session(engine) as db:
+        assert (
+            db.scalar(
+                select(Inventory.held)
+                .join(Variant)
+                .where(Variant.sku == sku, Inventory.store_id == stores[0])
+            )
+            == 1
+        )
+
+    paid_during_cancel = outcome == "paid_during_cancel"
+    if paid_during_cancel:
+        stripe_fake.sessions[session.session_id] = paid
+    payment_tick(engine, stripe_fake)
+    final = buyer.get(path).json()
+    assert final["state"] == "closed" and final["cancelled"]
+    with Session(engine) as db:
+        payment = db.get_one(Payment, order_id)
+        assert payment.state == ("reversal_due" if paid_during_cancel else "closed")
+        assert (
+            db.scalar(
+                select(Inventory.held)
+                .join(Variant)
+                .where(Variant.sku == sku, Inventory.store_id == stores[0])
+            )
+            == 0
+        )
+    assert stripe_fake.retrieve(session.session_id).status == (
+        "paid" if paid_during_cancel else "expired"
+    )
+
+
 def test_payment_worker_queues_confirmation_push_without_the_private_key(
     checkout_data: tuple[TestClient, str, list[int]],
     stripe_fake: FakeStripe,
@@ -4556,10 +4653,19 @@ def test_repair_quote_requires_fresh_exact_consent_and_releases_future_work(
         )
         first = staff.post(f"{private}/quotes", json=quote, headers=headers)
         assert first.status_code == 201, first.text
-        assert buyer.get(f"{public}/quote").json()["total_vnd"] == 200000
+        public_quote = buyer.get(f"{public}/quote").json()
+        assert public_quote["total_vnd"] == 200000
+        assert first.json()["lines"][1]["part"] == part
+        for scope in ("lines", "added", "removed"):
+            for item in public_quote[scope]:
+                assert "fit_evidence_id" not in item
+                if item["part"] is not None:
+                    assert item["part"] == {"quantity": 1}
         approved = buyer.post(f"{public}/consent", json=accept, headers=headers)
         assert approved.status_code == 200, approved.text
         assert approved.json()["work_state"] == "booked"
+        assert approved.json()["lines"][1]["part"] == {"quantity": 1}
+        assert "fit_evidence_id" not in approved.json()["lines"][1]
         calendar_path = f"/api/admin/workshop-calendar/{stores[0]}/{day}"
         calendar = staff.get(calendar_path)
         assert calendar.status_code == 200, calendar.text

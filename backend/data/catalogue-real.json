@@ -4656,7 +4656,14 @@
       "en": "A set of lights for the front and rear of the bike.",
       "vi": "Bộ đèn dành cho phía trước và phía sau xe."
     },
-    "photos": [],
+    "photos": [
+      {
+        "url": "/photos/giant-illuminator-light-combo/e0c908dfe31acd46.webp",
+        "angle": null,
+        "accessed_on": "2027-01-02",
+        "source_url": "https://giant.vn/wp-content/uploads/2019/06/570916_giant_light_illuminator_combo.jpg"
+      }
+    ],
     "sources": {
       "identity": {
         "url": "https://giant.vn/shop/bo-den-xe-dap-giant-illuminator-light-combo/",
@@ -4678,8 +4685,7 @@
       "weight",
       "specs",
       "geometry",
-      "mounting",
-      "photos"
+      "mounting"
     ]
   },
   {

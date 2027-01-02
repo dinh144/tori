@@ -162,6 +162,7 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
   const finish = variant?.options.finish;
   const labels = sizes?.values.map((value) => sizeName(value, locale)) ?? [];
   const chip = Math.max(53, ...labels.map((label) => 26 + label.length * 11));
+  const wrapSizes = labels.length * (chip + 8) > width - 16;
   const step = Math.min(chip + 14, (width - 16) / Math.max(1, labels.length)) / (radius - band / 2) * 180 / Math.PI;
   const tyre = useRoll(-Math.max(0, sizes?.values.indexOf(size ?? "") ?? 0) * step);
 
@@ -224,16 +225,16 @@ export function ProductStage({ product, variant, choose, gear = false, worn = fa
     <div className="product-wheel" style={{ "--crest": `${crest}px` } as CSSProperties}>
       <Tyre ref={tyre} className="product-tyre" radius={radius} crest={crest} band={band} spokes />
       <div className="product-photo" ref={photo} style={{ "--photo": `${photoHeight(width)}px` } as CSSProperties}>{photos(stand)}</div>
-      {!!sizes && sizes.values.length > 1 && <fieldset className="rim-sizes" style={{ top: crest + radius }}>
+      {!!sizes && sizes.values.length > 1 && <fieldset className="rim-sizes" data-wrap={wrapSizes || undefined} style={wrapSizes ? undefined : { top: crest + radius }}>
         <legend className="sr-only">{choiceName("size", sizes.values, locale)}</legend>
         {sizes.values.map((value, index) => {
           const { state, input } = option("size", value);
-          return <label key={value} data-state={state} style={{ width: Math.min(chip, step / 180 * Math.PI * (radius - band / 2) - 2), transform: `rotate(${(index - (labels.length - 1) / 2) * step}deg) translateY(${band / 2 - radius}px) translate(-50%, -50%)` }}>
+          return <label key={value} data-state={state} style={wrapSizes ? undefined : { width: Math.min(chip, step / 180 * Math.PI * (radius - band / 2) - 2), transform: `rotate(${(index - (labels.length - 1) / 2) * step}deg) translateY(${band / 2 - radius}px) translate(-50%, -50%)` }}>
             {input}<span>{labels[index]}</span>
           </label>;
         })}
       </fieldset>}
-      <div className="product-deal on-wheel" style={{ paddingTop: band + (narrow ? 14 : 26) }}>
+      <div className="product-deal on-wheel" style={{ paddingTop: (sizes && sizes.values.length > 1 && wrapSizes ? 0 : band) + (narrow ? 14 : 26) }}>
         <p className="size-hint" aria-live="polite">
           {moved || (height ? (vi ? `Cỡ ${sizeName(size, locale)}: cao ${height.min_cm} đến ${height.max_cm} cm.` : `Size ${sizeName(size, locale)}: ${height.min_cm} to ${height.max_cm} cm tall.`)
             : !sizes ? null
