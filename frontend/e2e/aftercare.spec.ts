@@ -71,7 +71,7 @@ for (const { locale, held } of [
   });
 }
 
-test("selects only eligible shipment and received unit, reviewing the order after a stale edit", async ({ page }) => {
+test("selects only eligible shipment and received unit, reviewing the order after a stale edit", async ({ page }, info) => {
   const path = "/orders/aftercare-browser-fixture";
   const returnedUnit = { unit_id: "bike-one", cutoff_at: "2027-01-20T17:00:00Z", change_of_mind: true };
   const order = {
@@ -83,7 +83,7 @@ test("selects only eligible shipment and received unit, reviewing the order afte
       { id: "bike-two", line_id: "bike", shipment_id: "unsent", disposition: "active", net_minor: 14_790_000 },
     ],
     shipments: [
-      { id: "received", status: "delivered", promised_on: "2027-01-11", tracking: "TRACK" },
+      { id: "received", status: "delivered", promised_on: "2027-01-11", delivered_at: "2027-01-10T03:00:00Z", tracking: "TRACK" },
       { id: "unsent", status: "preparing", promised_on: "2027-01-12", tracking: null },
     ],
     workshop: [],
@@ -119,6 +119,12 @@ test("selects only eligible shipment and received unit, reviewing the order afte
   });
   await page.goto(path);
   await expect(page.getByText("2 × Giant Escape Disc 2 · Cỡ M, Asphalt Green")).toBeVisible();
+  const delivered = page.getByRole("listitem").filter({ hasText: "TRACK" });
+  await expect(delivered.locator("time")).toHaveAttribute("datetime", "2027-01-10T03:00:00Z");
+  await expect(delivered).not.toContainText("Dự kiến");
+  await expect(page.getByRole("listitem").filter({ hasText: /Kiện hàng 2 ·/ })).toContainText("Dự kiến");
+  await delivered.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("delivered.png") });
   const shipment = page.getByRole("checkbox", { name: /Kiện hàng 2.*Món 2/ });
   const confirm = page.getByRole("checkbox", { name: "Tôi muốn hủy các món hàng này" });
   const cancel = page.getByRole("button", { name: "Hủy các kiện hàng đã chọn" });

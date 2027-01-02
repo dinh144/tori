@@ -63,6 +63,12 @@ test("books, reschedules, and cancels a test ride on live stack without guest 40
 
   // GuestDone probes /api/me on the private booking page to decide whether to show "Done on this computer".
   expect(unauthorized.filter((url) => !url.endsWith("/api/me"))).toEqual([]);
+  const back = page.getByRole("link", { name: vi ? "Quay lại đặt lịch thử xe" : "Back to test rides" });
+  await expect(back).toHaveAttribute("href", "/test-ride?store=hcmc");
+  await page.screenshot({ path: testInfo.outputPath("booking.png") });
+  await back.press("Enter");
+  await expect(page).toHaveURL(/\/test-ride\?store=hcmc$/);
+  await page.goBack();
 
   // Reschedule to a later slot and confirm the old slot reopens immediately.
   await page.getByRole("button", { name: vi ? "Đổi lịch" : "Reschedule" }).click();
@@ -103,8 +109,11 @@ test("books, reschedules, and cancels a test ride on live stack without guest 40
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("account page lists signed-in customer's test rides with booking link", async ({ page, baseURL }) => {
-  await page.addInitScript(() => { localStorage.setItem("tori-locale", "en"); });
+test("account page lists test rides with the localized handlebar and a booking link", async ({ page, request, baseURL, isMobile }, info) => {
+  expect((await request.get("/api/me/test-rides")).status()).toBe(401);
+  const locale = isMobile ? "vi" : "en";
+  await page.emulateMedia({ colorScheme: isMobile ? "dark" : "light", reducedMotion: "reduce" });
+  await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
   await page.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.fallback() : route.abort());
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -123,7 +132,7 @@ test("account page lists signed-in customer's test rides with booking link", asy
             starts_at: "2099-06-01T08:00:00+07:00",
             ends_at: "2099-06-01T08:30:00+07:00",
             state: "booked",
-            visit: { name_en: "Sirrus", name_vi: "Sirrus", size: "M", finish: "Gloss" },
+            visit: { name_en: "Brompton C Line", name_vi: "Brompton C Line", size: "High handlebar", finish: "Matt Black" },
           },
         ],
       });
@@ -132,8 +141,11 @@ test("account page lists signed-in customer's test rides with booking link", asy
   });
 
   await page.goto("/account");
-  await expect(page.getByRole("heading", { name: "Your test rides" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sirrus · size M · Gloss" })).toHaveAttribute("href", "/workshop/bookings/ride-1");
-  await expect(page.getByText("Booked", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: isMobile ? "Lịch thử xe của bạn" : "Your test rides" })).toBeVisible();
+  const ride = page.getByRole("link", { name: isMobile ? "Brompton C Line · Tay lái Cao, Matt Black" : "Brompton C Line · Handlebar High, Matt Black", exact: true });
+  await expect(ride).toHaveAttribute("href", "/workshop/bookings/ride-1");
+  await expect(page.getByText(isMobile ? "Đã đặt" : "Booked", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await ride.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("account-ride.png") });
 });

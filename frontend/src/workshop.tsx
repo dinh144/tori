@@ -178,6 +178,7 @@ const readQuote = <View extends Quote = Quote>(path: string) => read<View | null
 export function WorkshopBooking({ locale }: { locale: Locale }) {
   const text = language(locale);
   const { id } = useParams();
+  const stores = useStores();
   const path = `/bookings/${id}`;
   const [booking, setBooking] = useState<Booking>();
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -190,7 +191,9 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
     if (current.service_code === "repair-assessment") setQuote(await readQuote(path));
   };
   useEffect(() => { refresh().catch(setError); }, [path]);
-  const title = booking?.service_code === "test-ride" ? text("Test ride booking", "Lịch thử xe") : text("Workshop booking", "Lịch hẹn xưởng");
+  const testRide = booking?.service_code === "test-ride";
+  const storeCode = testRide && stores?.find((store) => store.id === booking.store_id)?.code;
+  const title = testRide ? text("Test ride booking", "Lịch thử xe") : text("Workshop booking", "Lịch hẹn xưởng");
   usePageTitle(booking && title);
   const act = async (callback: () => Promise<void>) => {
     setBusy(true); setError(undefined);
@@ -198,7 +201,9 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
     finally { setBusy(false); }
   };
   return <section className="workshop-page">
-    <Link to="/workshop">{text("Back to workshop", "Quay lại xưởng")}</Link>
+    <Link to={testRide ? `/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}` : "/workshop"}>
+      {testRide ? text("Back to test rides", "Quay lại đặt lịch thử xe") : text("Back to workshop", "Quay lại xưởng")}
+    </Link>
     <h1>{title}</h1>
     {error instanceof ApiError && error.code === "order_owner_sign_in_required" ? <NeedsAccount text={text} />
       : error != null && <p role="alert">{errorCopy(error, text)}</p>}

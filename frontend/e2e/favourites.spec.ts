@@ -80,18 +80,22 @@ test("the guest product heart works by keyboard and does not move the heading", 
 });
 
 test("the saved products have a page, and can be removed there", async ({ page, request }, info) => {
-  const [first] = await (await request.get("/api/bikes?limit=1")).json();
+  const productName = "Giant Escape Disc 2";
+  const [first] = await (await request.get(`/api/bikes?q=${encodeURIComponent(productName)}&limit=1`)).json();
   const list = { cards: [{ ...first, kind: "bike" }], gone: [{ slug: "old-frame", name: "Khung cũ" }] };
   await page.route("**/api/me/favourites?*", (route) => route.fulfill({ json: list }));
   await page.route("**/api/me/favourites/*", (route) => route.fulfill({ status: 204 }));
   await page.goto("/favourites");
   await expect(page.getByRole("heading", { level: 1, name: "Sản phẩm yêu thích" })).toBeVisible();
-  await expect(page.getByRole("link", { name: new RegExp(first.name) })).toBeVisible();
+  const product = page.getByRole("heading", { name: productName, exact: true });
+  await expect(product).toBeVisible();
+  await expect(product).toHaveCSS("letter-spacing", "normal");
+  expect(await product.evaluate((node) => parseFloat(getComputedStyle(node).wordSpacing))).toBeGreaterThan(0);
   await clean(page);
   await page.screenshot({ path: info.outputPath("favourites.png"), fullPage: true });
   await page.getByRole("button", { name: "Bỏ lưu: Khung cũ" }).click();
   await expect(page.getByText("Khung cũ")).toHaveCount(0);
-  await page.getByRole("button", { name: `Bỏ lưu: ${first.name}` }).click();
+  await page.getByRole("button", { name: `Bỏ lưu: ${productName}` }).click();
   await expect(page.getByText("Bạn chưa lưu sản phẩm nào.")).toBeVisible();
 });
 

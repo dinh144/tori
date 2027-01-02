@@ -102,11 +102,16 @@ test("a buyer saves a setup and sends it, staff approve then refuse it, and the 
   await expect(said).toBeFocused();
   await page.getByLabel("Đặt tên cho xe").fill(name);
   await page.getByLabel("Mô tả").fill("Giỏ mây phía trước để chở đồ.\nYên da màu nâu.");
+  const submittedSetup = await page.getByRole("combobox", { name: "Cấu hình", exact: true }).locator("option:checked").innerText();
   await page.screenshot({ path: info.outputPath("send.png"), fullPage: true });
   await page.getByRole("button", { name: "Gửi để duyệt" }).click();
   const mine = page.getByRole("list", { name: "Xe bạn đã gửi" }).getByRole("listitem").filter({ hasText: name });
   await expect(mine).toContainText("Chờ duyệt");
   await expect(mine).toContainText("Yên da màu nâu.");
+  await expect(mine.getByText(`Cấu hình đã gửi: ${submittedSetup}`, { exact: true })).toBeVisible();
+  await expect(page.getByText("Muốn gửi xe khác? Hãy lưu cấu hình mới bên dưới.")).toBeVisible();
+  await expect(page.getByText("Lưu một cấu hình trước, rồi bạn gửi được ở đây.")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("submitted-build.png") });
   await expect(said).toHaveText("Đã gửi xe. Nhân viên đọc trước khi xe được hiện.");
   await expect(said).toBeFocused();
 
@@ -116,6 +121,8 @@ test("a buyer saves a setup and sends it, staff approve then refuse it, and the 
   await expect(visitor.getByRole("heading", { name: "Bình chọn cùng Tori." })).toBeVisible();
   await expect(visitor.getByRole("status").filter({ hasText: "Đang tải" })).toHaveCount(0);
   await expect(shown).toHaveCount(0);
+  await expect(visitor.getByRole("link", { name: "Đăng nhập tài khoản khách hàng để gửi xe của bạn" })).toBeVisible();
+  await expect(visitor.getByRole("list", { name: "Xe bạn đã gửi" })).toHaveCount(0);
 
   const staff = await (await browser.newContext({ baseURL })).newPage();
   expect((await enter(staff, "aftercare-staff@example.test")).status()).toBe(200);
