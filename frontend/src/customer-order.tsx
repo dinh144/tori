@@ -214,7 +214,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
     && !order.workshop.some((visit) => ["booked", "checked_in"].includes(visit.state));
   const moneyBack = order && (order.cancelled || order.state === "closed" || returned) ? refundNote(order.refunds, money, locale, !!order.bank) : undefined;
   const headline = order && (returned ? moneyBack ? vi ? "Đã trả hàng" : "Order returned" : vi ? "Đã trả hàng và hoàn tiền" : "Order returned and refunded"
-    : status(order.cancelled ? "cancelled" : payment === "checking" ? "checking" : order.state));
+    : status(order.cancelled ? "cancelled" : payment === "checking" && order.state !== "closed" ? "checking" : order.state));
   const time = (value: string) => new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
 
   const reference = order && orderCode(order.id);
@@ -293,8 +293,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
         {result && order.appointment && <p>{status(order.appointment.ready ? "ready" : order.appointment.state)}</p>}
       </section>}
       <section className="order-payment">
-        {payment === "checking" && <p>{text.paymentStatus.checking[1]}</p>}
-        {moneyBack ? <p><strong>{moneyBack.amount}</strong> — {moneyBack.how}</p> : !result && payment !== "checking" &&
+        {moneyBack ? <p><strong>{moneyBack.amount}</strong> — {moneyBack.how}</p> : payment === "checking" ? <p>{text.paymentStatus.checking[1]}</p> : !result &&
           <p><strong>{text.paymentStatus[order.payment_status]?.[0]}</strong>{paymentStatusNote && ` — ${paymentStatusNote}`}</p>}
         {order.bank && <PartBoundary message={locale === "vi" ? "Không tải được phần chuyển khoản. Hãy tải lại trang." : "The bank transfer details could not load. Reload the page."}>
           <Suspense fallback={<Loading locale={locale} />}><BankPay bank={payment === "pending" ? order.bank : { ...order.bank, account: null }} deadline={order.deadline} locale={locale} /></Suspense></PartBoundary>}

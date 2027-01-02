@@ -135,9 +135,12 @@ for (const locale of locales) test(`an unpaid cash order says so to customer and
 });
 
 for (const locale of locales) test(`an order whose payment is checked says so once in ${locale}`, async ({ page }) => {
-  await open(page, locale, `/orders/${id}`, { ...customerOrder, state: "checking", payment_status: "checking" });
-  await expect(page.getByText(locale === "vi" ? "Chờ hệ thống xác nhận; không thanh toán lại." : "Wait for confirmation; do not pay again.", { exact: true })).toBeVisible();
-  await expect(page.getByText(locale === "vi" ? "Đang kiểm tra thanh toán" : /Checking payment|Payment being checked/)).toHaveCount(1);
+  for (const state of ["checking", "pending"]) {
+    await open(page, locale, `/orders/${id}`, { ...customerOrder, state, payment_status: "checking" });
+    await expect(page.getByText(locale === "vi" ? "Chờ hệ thống xác nhận; không thanh toán lại." : "Wait for confirmation; do not pay again.", { exact: true })).toBeVisible();
+    await expect(page.getByText(locale === "vi" ? "Đang kiểm tra thanh toán" : /Checking payment|Payment being checked/)).toHaveCount(1);
+    await expect(page.getByRole("link", { name: locale === "vi" ? "Tiếp tục thanh toán bằng thẻ" : "Resume card payment" })).toHaveCount(0);
+  }
 });
 
 for (const locale of locales) test(`an order whose goods were refunded without the delivery fee says so in ${locale}`, async ({ page }) => {
@@ -147,12 +150,13 @@ for (const locale of locales) test(`an order whose goods were refunded without t
 });
 
 for (const locale of locales) test(`an order that ended says one thing about its money in ${locale}`, async ({ page }) => {
-  test.slow(); // Eighteen states.
+  test.slow(); // Each combination loads a fresh order page.
   const vi = locale === "vi";
   const [half, unit] = [{ amount_minor: 425000, includes_delivery_fee: false }, { id: "unit", line_id: "line", shipment_id: null, net_minor: 850000, disposition: "restored" }];
   const [due, back] = [{ ...half, amount_minor: 850000, status: "due" }, { ...half, amount_minor: 850000, status: "succeeded" }];
   const ends = {
     cancelled: { state: "closed", cancelled: true, units: [unit] },
+    cancelledKept: { state: "kept", cancelled: true, units: [unit] },
     late: { state: "closed", cancelled: false, units: [unit] },
     returned: { state: "kept", cancelled: false, units: [unit] },
   };
@@ -162,8 +166,10 @@ for (const locale of locales) test(`an order that ended says one thing about its
     unpaid: [{ payment_status: "unpaid", state: "closed" }, [vi ? "Bạn không cần trả gì cho đơn này." : "You do not need to pay anything for this order."]],
     deposit: [{ payment_status: "checking", deposit_minor: 85000, cash: { ...cash, method: "cash_pickup", state: "void", deposit_minor: 85000 }, units: [{ ...unit, net_minor: 85000 }], refunds: [{ ...due, amount_minor: 85000 }] }, [vi ? "Bạn được hoàn 85.000 ₫" : "You get ₫85,000 back", card]],
     paid: [{ payment_status: "paid", refunds: [due] }, [all, card]],
+    verifying: [{ payment_status: "checking", refunds: [{ ...due, status: "checking" }] }, [all, card]],
     waiting: [{ payment_status: "checking", refunds: [{ ...due, status: "needs_review" }] }, [all, vi ? "Cửa hàng đang kiểm tra khoản hoàn này" : "The store is checking this refund"]],
     partly: [{ payment_status: "paid", refunds: [{ ...half, status: "succeeded" }, { ...half, status: "cash_due" }] }, [all, vi ? "đã hoàn 425.000 ₫" : "₫425,000 is already refunded", vi ? "Cửa hàng trả lại 425.000 ₫ bằng tiền mặt." : "The store pays ₫425,000 back in cash."]],
+    partlyRefunded: [{ payment_status: "partly_refunded", refunds: [{ ...half, status: "succeeded" }, { ...half, status: "due" }] }, [all, vi ? "đã hoàn 425.000 ₫" : "₫425,000 is already refunded", vi ? "Phần còn lại chưa hoàn" : "The rest is not refunded yet"]],
     refunded: [{ payment_status: "refunded", refunds: [back] }, [vi ? "Khoản tiền đã được hoàn." : "The money has been refunded."]],
   };
   let shown = {};
@@ -177,7 +183,7 @@ for (const locale of locales) test(`an order that ended says one thing about its
     const words = (await page.locator("main").innerText()).replace(/\s/g, " ");
     for (const sentence of expected) expect(words, `${end} ${money}`).toContain(sentence);
     if (money === "unpaid") continue;
-    expect(words, `${end} ${money}`).not.toMatch(/Đang kiểm tra thanh toán|không thanh toán lại|không (cần|phải) (trả|thanh toán)|Payment being checked|do not pay again|not (need|have) to pay|No further payment/);
+    expect(words, `${end} ${money}`).not.toMatch(/Đang kiểm tra thanh toán|không thanh toán lại|không (cần|phải) (trả|thanh toán)|Checking payment|Payment being checked|do not pay again|not (need|have) to pay|No further payment/);
   }
 });
 
