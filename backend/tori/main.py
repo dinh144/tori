@@ -54,6 +54,7 @@ from tori.hardware_fit import router as hardware_fit_router
 from tori.held_refunds import router as held_refunds_router
 from tori.journal import router as journal_router
 from tori.knowledge import learn_meanings
+from tori.label_scan import router as label_scan_router
 from tori.launch import router as launch_router
 from tori.maintenance import router as maintenance_router
 from tori.notifications import router as notices_router
@@ -212,6 +213,7 @@ app.include_router(workshop_advice_router, prefix="/api")
 app.include_router(maintenance_router, prefix="/api")
 app.include_router(demand_forecast_router, prefix="/api")
 app.include_router(suggestions_router, prefix="/api")
+app.include_router(label_scan_router, prefix="/api")
 
 
 @app.middleware("http")
