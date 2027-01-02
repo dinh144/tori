@@ -2192,7 +2192,7 @@ def test_transfer_invites_once_and_reserves_booking_only_after_arrival(
         )
         [ready] = order_mails(order_id)
         assert ready.purpose == "invite_pickup"
-        assert ready.subject == "Hàng trong đơn Tori của bạn đã có tại cửa hàng nhận"
+        assert ready.subject == "Hàng đã sẵn sàng để nhận"
         assert "000123" not in f"{ready.subject}{ready.body}"
         assert purposes(order_id) == []
         after = client.get(path).json()

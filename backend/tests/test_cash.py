@@ -773,8 +773,18 @@ def delivery_order(
 @pytest.mark.parametrize(
     ("locale", "comma", "code", "pay"),
     [
-        ("vi", ".", "Mã đơn hàng", "hãy trả tiền mặt cho người giao khi nhận hàng"),
-        ("en", ",", "Order ID", "pay cash to the courier on delivery"),
+        (
+            "vi",
+            ".",
+            "Mã đơn hàng",
+            "Hãy trả số tiền này bằng tiền mặt cho người giao khi nhận hàng.",
+        ),
+        (
+            "en",
+            ",",
+            "Order code",
+            "Pay this amount in cash to the courier when your order arrives.",
+        ),
     ],
 )
 def test_the_mail_of_an_order_paid_at_the_door_says_what_to_pay(
@@ -800,13 +810,16 @@ def test_the_mail_of_an_order_paid_at_the_door_says_what_to_pay(
         ).one()
     [mail] = order_mails(order_id)
     assert amount >= 200_000
+    lines = mail.body.splitlines()
+    assert f"{amount:,} ₫".replace(",", comma) in [
+        line.partition("\t")[2] for line in lines
+    ]
     for part in (
-        f"{code}: {order_id}",
-        f"- 1 × {name}",
-        f"{amount:,} ₫".replace(",", comma),
+        f"{code}\t{order_id.hex[:8].upper()}",
+        f"1 × {name}",
         pay,
     ):
-        assert part in mail.body
+        assert part in lines
     assert "Test address" not in mail.body
 
 

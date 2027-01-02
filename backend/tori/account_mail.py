@@ -587,8 +587,8 @@ def cash_door_text(
     status = mail_label(("Chưa thanh toán", "Unpaid"), locale)
     instruction = mail_label(
         (
-            "Hãy trả số tiền này cho người giao hàng khi nhận hàng.",
-            "Pay this amount to the courier when your order arrives.",
+            "Hãy trả số tiền này bằng tiền mặt cho người giao khi nhận hàng.",
+            "Pay this amount in cash to the courier when your order arrives.",
         ),
         locale,
     )
@@ -648,7 +648,13 @@ def render_message(message: MailMessage) -> tuple[str, str]:
     body = message.body.replace("\t", ": ")
     text = "\n\n".join(
         part
-        for part in ("Tori", message.subject, body, f"{action}\n{message.link}")
+        for part in (
+            "Tori",
+            message.subject,
+            body,
+            f"{action}\n{message.link}",
+            message.after_action,
+        )
         if part
     )
     return message.subject, f"{text}\n\n{contact}: {origin}/support"
