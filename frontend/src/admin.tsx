@@ -5,7 +5,7 @@ import { AdminJournalEditor } from "./admin-journal-editor";
 import { AdminJournalList } from "./admin-journal-list";
 import { AdminJournalPreview } from "./admin-journal-preview";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useParams } from "react-router";
 import { BirdControls } from "./bird-controls";
 import { CircleUserRound } from "lucide-react";
@@ -43,7 +43,7 @@ import { day } from "./warranty";
 import { workRefused } from "./staff-repair";
 import { TradeInDesk } from "./trade-in";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
-import { Loading, NavCount, Nothing, Rows, WaitButton } from "./states";
+import { ErrorState, Loading, NavCount, Nothing, PageHeader, Rows, WaitButton } from "./states";
 import { kinds } from "./staff-desk-controls";
 import "./staff-desk.css";
 import "./admin.css";
@@ -467,11 +467,13 @@ function AssistantSettings({ locale }: { locale: Locale }) {
   </section>;
 }
 
-export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; setLocale: (locale: Locale) => void; dark: boolean; setDark: (dark: boolean) => void }) {
+export function Admin({ locale, setLocale, dark, setDark, shopHeader }: { locale: Locale; setLocale: (locale: Locale) => void; dark: boolean; setDark: (dark: boolean) => void; shopHeader: ReactNode }) {
   const vi = locale === "vi";
   const [profile, setProfile] = useState<Profile | null>();
   const [twoStep, setTwoStep] = useState(false);
   const [error, setError] = useState(false);
+  const [identityFailed, setIdentityFailed] = useState(false);
+  const [identityAttempt, setIdentityAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [counts, setCounts] = useState<Record<string, number | undefined>>({});
   const count = useCallback((path: string, value?: number) => setCounts((old) => ({ ...old, [path]: value })), []);
@@ -480,12 +482,12 @@ export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; se
     const controller = new AbortController();
     void request<Profile>("/me", { signal: controller.signal }).then(setProfile, (failure) => {
       if (!controller.signal.aborted) {
-        setProfile(null);
-        if (!(failure instanceof RequestError) || failure.status !== 401) setError(true);
+        if (failure instanceof RequestError && failure.status === 401) setProfile(null);
+        else setIdentityFailed(true);
       }
     });
     return () => controller.abort();
-  }, []);
+  }, [identityAttempt]);
 
   const { forget } = useChat();
 
@@ -529,6 +531,20 @@ export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; se
   }
 
   const allowed = profile?.role === "admin" || profile?.role === "staff";
+  if (profile === undefined || identityFailed || profile && !allowed) return <>
+    <a className="skip-link" href="#main">{vi ? "Tới nội dung" : "Skip to content"}</a>
+    {shopHeader}
+    <main id="main" tabIndex={-1} className="admin-access">
+      {identityFailed ? <ErrorState title={vi ? "Không kiểm tra được tài khoản." : "Could not check the account."} action={
+        <Button type="button" variant="outline" onClick={() => { setIdentityFailed(false); setIdentityAttempt(identityAttempt + 1); }}>{vi ? "Thử lại" : "Try again"}</Button>
+      } /> : profile ? <section className="admin-access-panel">
+        <p className="admin-access-email">{profile.email}</p>
+        <PageHeader title={vi ? "Khu vực dành cho nhân viên" : "Staff only"} />
+        <Button render={<Link to="/account" />}>{vi ? "Về tài khoản" : "Back to account"}</Button>
+        <Link to="/">{vi ? "Về cửa hàng" : "Back to shop"}</Link>
+      </section> : <Loading locale={locale} />}
+    </main>
+  </>;
   const accountLabel = vi ? "Tài khoản" : "Account";
   const account = <Popover>
     <PopoverTrigger className="desk-account-trigger" aria-label={accountLabel}><CircleUserRound aria-hidden="true" /></PopoverTrigger>
@@ -553,14 +569,13 @@ export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; se
   return <NavCount value={count}><div className="admin-shell" data-admin-theme={dark ? "dark" : "light"}>
     <a className="skip-link" href="#main">{vi ? "Tới nội dung" : "Skip to content"}</a>
     <SidebarProvider className="desk-layout">
-      {allowed || profile === undefined ? <AdminNav locale={locale} role={profile?.role} counts={counts} account={account} /> : <aside className="admin-sidebar">
+      {allowed ? <AdminNav locale={locale} role={profile.role} counts={counts} account={account} /> : <aside className="admin-sidebar">
         <BrandLink to="/admin" /><Link to="/">{vi ? "Cửa hàng" : "View shop"} ↗</Link>
       </aside>}
       <div className="desk-body">
-      {profile !== undefined && !allowed && <header className="desk-bar">{account}</header>}
+      {!allowed && <header className="desk-bar">{account}</header>}
     <main id="main" tabIndex={-1} className="admin-main">
-      {profile === undefined ? <Loading locale={locale} />
-        : profile === null && twoStep ? <section className="admin-panel admin-login">
+      {profile === null && twoStep ? <section className="admin-panel admin-login">
           <TwoStepPrompt locale={locale} onBack={() => setTwoStep(false)} onVerified={(user) => {
             setTwoStep(false);
             setProfile(user);
@@ -572,7 +587,7 @@ export function Admin({ locale, setLocale, dark, setDark }: { locale: Locale; se
           <label>Email<input name="email" type="email" autoComplete="username" required /></label>
           <label>{vi ? "Mật khẩu" : "Password"}<input name="password" type="password" autoComplete="current-password" required /></label>
           <WaitButton type="submit" busy={busy}>{vi ? "Đăng nhập" : "Sign in"}</WaitButton>
-        </form> : !allowed ? <h1>{vi ? "Bạn không có quyền truy cập" : "Access denied"}</h1> : <Routes>
+        </form> : <Routes>
           <Route path="/admin" element={<PageBoundary locale={locale} path="/admin"><AdminOverview locale={locale} admin={profile.role === "admin"} /></PageBoundary>} />
           <Route path="/admin/orders" element={<StaffOrders locale={locale} />} />
           <Route path="/admin/counter" element={<PageBoundary locale={locale} path="/admin/counter"><CounterSales locale={locale} email={profile.email} admin={profile.role === "admin"} /></PageBoundary>} />

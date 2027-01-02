@@ -47,8 +47,8 @@ for (const locale of locales) test(`the account list says which orders are cance
   await page.route("**/api/me/orders", (route) => route.fulfill({ json: [row, { ...row, order_id: "gone", cancelled: true }] }));
   await open(page, locale, "/account", {});
   const list = page.locator(".account-orders > li");
-  await expect(list.first()).toContainText(locale === "vi" ? "Đã xác nhận · " : "Confirmed · ");
-  await expect(list.last()).toContainText(locale === "vi" ? "Đã hủy · " : "Cancelled · ");
+  await expect(list.first()).toContainText(locale === "vi" ? "Đã xác nhận" : "Confirmed");
+  await expect(list.last()).toContainText(locale === "vi" ? "Đã hủy" : "Cancelled");
   const card = list.getByRole("link", { name: locale === "vi" ? "Phiếu bàn giao" : "Handover Card" });
   await expect(card).toHaveCount(1);
   // Both at the same moment: a font that arrives between two measures moves the list.
@@ -64,11 +64,11 @@ for (const locale of locales) test(`an order has a short code people can say, an
   await open(page, locale, "/account", {});
   const list = page.locator(".account-orders > li");
   for (const [index, words] of (vi ? ["Đã đặt cọc", "Đã trả", "Chưa trả"] : ["Deposit paid", "Paid", "Not paid"]).entries())
-    await expect(list.nth(index)).toContainText(new RegExp(`Escape 3 · .*120.160.000.* · ${words}.*E0AF9251$`));
+    await expect(list.nth(index)).toContainText(new RegExp(`E0AF9251.*Escape 3 · .*${words}.*120[.,]160[.,]000`));
   await expect(list.nth(3)).not.toContainText(vi ? "Chưa trả" : "Not paid");
-  await expect(list.nth(4)).toContainText(vi ? "Đã hủy · " : "Cancelled · ");
-  await expect(list.nth(4)).toContainText(vi ? "· Chờ hoàn tiền — chưa hoàn" : "· Refund due — not yet refunded");
-  await expect(list.nth(5)).toContainText(vi ? "· Chờ hoàn tiền — chưa hoàn" : "· Refund due — not yet refunded");
+  await expect(list.nth(4)).toContainText(vi ? "Đã hủy" : "Cancelled");
+  await expect(list.nth(4)).toContainText(vi ? "Chờ hoàn tiền — chưa hoàn" : "Refund due — not yet refunded");
+  await expect(list.nth(5)).toContainText(vi ? "Chờ hoàn tiền — chưa hoàn" : "Refund due — not yet refunded");
   for (const path of [`/orders/${id}`, `/orders/${id}/result`]) {
     await page.route(`**/api/orders/${id}`, (route) => route.fulfill({ json: customerOrder }));
     await page.goto(path);

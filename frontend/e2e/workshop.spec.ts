@@ -46,7 +46,8 @@ for (const dark of [false, true]) {
     await page.getByLabel(/^Phone number or email/).fill("0901234567");
     await page.getByRole("button", { name: "Confirm time" }).click();
     await expect(page).toHaveURL(/\/workshop\/bookings\/assessment$/);
-    await expect(page.getByText(/^Jun 1, 2099, 8:00\s?[–-]\s?8:30\sAM · Vietnam time$/)).toBeVisible();
+    await expect(page.getByText(/^Jun 1, 2099, 8:00\s?[–-]\s?8:30\sAM$/)).toBeVisible();
+    await expect(page.getByText("Vietnam time", { exact: true })).toBeVisible();
     await expect(page.getByText("Pay at the store")).toBeVisible();
     await expect(page.getByText(/Price change:.*0/)).toBeVisible();
     await expect(page.getByText("Supplier substitution")).toBeVisible();
@@ -440,4 +441,47 @@ for (const [locale, save, answers] of [
     await page.getByRole("button", { name: save }).click();
     await expect(page.getByRole("alert").filter({ hasText: answer })).toBeVisible();
   }
+});
+
+test("a completed workshop visit leads with the service and status and has one exit", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/bookings/complete", (route) => route.fulfill({ json: {
+    id: "complete", service_code: "assembly", name: "Bike assembly", state: "completed", store_name_en: "Tori Hanoi",
+    starts_at: "2099-06-01T08:00:00+07:00", ends_at: "2099-06-01T08:30:00+07:00",
+  } }));
+  await page.goto("/workshop/bookings/complete");
+  const appointment = page.getByRole("region", { name: "Workshop booking" });
+  const record = appointment.getByRole("article");
+  await expect(record).toHaveText(/Bike assembly\s*Completed.*Vietnam time\s*Tori Hanoi/);
+  await expect(appointment.getByRole("link", { name: "Back to workshop" })).toHaveCount(1);
+  await expect(appointment.getByRole("button", { name: "Reschedule" })).toHaveCount(0);
+});
+
+test("a refused reschedule keeps the current visit and refreshes times only on request", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  const slot = "2099-06-01T09:00:00+07:00";
+  let reads = 0;
+  let writes = 0;
+  await page.route("**/api/bookings/visit", (route) => route.fulfill({ json: {
+    id: "visit", service_code: "assembly", name: "Bike assembly", state: "booked", store_name_en: "Tori Hanoi", store_id: 1, revision: 1,
+    starts_at: "2099-06-01T08:00:00+07:00", ends_at: "2099-06-01T08:30:00+07:00",
+  } }));
+  await page.route("**/api/workshop/availability?*", (route) => {
+    reads++;
+    return route.fulfill({ json: { starts_at: [slot], service_revision: 1 } });
+  });
+  await page.route("**/api/bookings/visit/reschedule", (route) => {
+    writes++;
+    return route.fulfill({ status: 409, json: { detail: { code: "workshop_unavailable" } } });
+  });
+  await page.goto("/workshop/bookings/visit");
+  await page.getByRole("button", { name: "Reschedule" }).press("Enter");
+  await page.getByLabel("Time (Vietnam)").selectOption(slot);
+  await page.getByRole("button", { name: "Confirm time" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not update booking." })).toContainText("That time is no longer available.");
+  await expect(page.getByText(/8:00\s?[–-]\s?8:30/)).toBeVisible();
+  await page.getByRole("button", { name: "Refresh times" }).press("Enter");
+  await expect.poll(() => reads).toBe(2);
+  expect(writes).toBe(1);
+  await expect(page.getByRole("button", { name: "Confirm time" })).toBeDisabled();
 });

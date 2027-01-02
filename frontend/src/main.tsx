@@ -233,8 +233,6 @@ function App() {
     document.documentElement.lang = locale;
     localStorage.setItem("tori-locale", locale);
   }, [locale]);
-  if (admin) return <Look locale={locale} dark={dark}><PageBoundary locale={locale} path={pathname}><Admin locale={locale} setLocale={setLocale} dark={dark} setDark={setDark} /></PageBoundary></Look>;
-
   const preferences = <>
     <label className="language">
       <span className="language-code" aria-hidden="true">{locale.toUpperCase()}</span>
@@ -250,10 +248,7 @@ function App() {
     </label>
   </>;
 
-  return (
-    <Look locale={locale} dark={dark}>
-      <a className="skip-link" href="#main">{locale === "vi" ? "Tới nội dung" : "Skip to content"}</a>
-      {!embeddedSupport && <NoticeBell locale={locale}>{(bell, menuItem) => <header className="site-header">
+  const shopHeader = <NoticeBell locale={locale}>{(bell, menuItem) => <header className="site-header">
         <BrandLink to="/" />
         <ShopMenu locale={locale} />
         <div className="settings">
@@ -266,7 +261,13 @@ function App() {
           <CartTray locale={locale} currency={currency} />
           <PhoneMenu locale={locale} sound={sound} preferences={preferences} notices={menuItem} />
         </div>
-      </header>}</NoticeBell>}
+      </header>}</NoticeBell>;
+  if (admin) return <Look locale={locale} dark={dark}><PageBoundary locale={locale} path={pathname}><Admin locale={locale} setLocale={setLocale} dark={dark} setDark={setDark} shopHeader={shopHeader} /></PageBoundary></Look>;
+
+  return (
+    <Look locale={locale} dark={dark}>
+      <a className="skip-link" href="#main">{locale === "vi" ? "Tới nội dung" : "Skip to content"}</a>
+      {!embeddedSupport && shopHeader}
       <main id="main" tabIndex={-1}>
         <PageBoundary locale={locale} path={pathname}><Routes>
           <Route index element={<Home locale={locale} currency={currency} />} />

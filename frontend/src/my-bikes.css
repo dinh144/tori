@@ -1,8 +1,77 @@
 .bike-book, .bike-item { display: grid; gap: 1rem; min-width: 0; overflow-wrap: anywhere; }
 .bike-book { grid-template-columns: minmax(0, 1fr); }
-.bike-book .detail { padding-block: 1.5rem; border-block-start: 1px solid var(--line); }
-.bike-book h2 { margin-block: .5rem; font-size: clamp(1.75rem, 3vw, 3rem); }
-.bike-book h3, .bike-item { padding-top: 1rem; border-top: 1px solid var(--line); }
-.bike-book small { color: var(--muted); }
+.bike-item { padding-top: 1rem; border-top: 1px solid var(--line); }
 .bike-item { margin-block: 1rem; }
 .bike-item label { display: grid; gap: .5rem; }
+
+.handover-record { display: grid; gap: 1rem; max-width: 70rem; margin-inline: auto; overflow-wrap: anywhere; }
+.handover-record .page-header { margin: 0; }
+.handover-record :is(h2, h3, p) { margin: 0; }
+.handover-back { justify-self: start; padding-block: .75rem; text-decoration: underline; }
+.handover-record article {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.handover-identity, .handover-facts { display: grid; gap: .5rem; align-content: start; justify-items: start; min-width: 0; }
+.handover-identity > p:first-child, .handover-events time { color: var(--muted); font-size: .875rem; }
+.handover-photo { min-width: 0; }
+.handover-photo .viewer { max-width: 16rem; }
+.handover-facts h3 { margin-top: .75rem; }
+.handover-events { display: grid; width: 100%; list-style: none; padding: 0; margin: 0; }
+.handover-events li { padding-block: .75rem; border-top: 1px solid var(--line); }
+.handover-facts > a { display: inline-flex; align-items: center; min-height: 3rem; text-decoration: underline; text-underline-offset: .18em; }
+.handover-facts > a[data-slot="button"] { text-decoration: none; }
+
+@media (min-width: 64rem) {
+  .handover-record article {
+    grid-template-columns: minmax(0, 22.5rem) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "identity facts" "photo facts";
+    column-gap: 2rem;
+    padding: 1.5rem;
+    align-items: start;
+  }
+  .handover-identity { grid-area: identity; }
+  .handover-photo { grid-area: photo; }
+  .handover-photo .viewer { max-width: none; }
+  .handover-facts { grid-area: facts; }
+}
+
+.bike-book { max-width: 70rem; margin-inline: auto; }
+.bike-book .page-header { margin: 0; }
+.bike-record {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.bike-record :is(h2, p) { margin: 0; }
+.bike-record-photo { min-width: 0; }
+.bike-record-photo .viewer { max-width: 16rem; }
+.bike-record-facts { display: grid; align-content: start; gap: .75rem; min-width: 0; }
+.bike-return-state { justify-self: start; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.bike-record-links { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.bike-record-links a { display: inline-flex; align-items: center; min-height: 3rem; height: auto; white-space: normal; }
+.bike-record-links a:not([data-slot="button"]) { text-decoration: underline; text-underline-offset: .18em; }
+
+@media (min-width: 64rem) {
+  .bike-record {
+    grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "photo title" "photo facts";
+    column-gap: 2rem;
+    padding: 1.5rem;
+    align-items: start;
+  }
+  .bike-record > header { grid-area: title; }
+  .bike-record-photo { grid-area: photo; }
+  .bike-record-photo .viewer { max-width: none; }
+  .bike-record-facts { grid-area: facts; }
+}
+.bike-book.bike-book-guest { max-inline-size: 27.5rem; justify-items: start; }

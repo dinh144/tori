@@ -6,7 +6,7 @@ import { useStores } from "./use-stores";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { DeskPicker, PageButtons } from "./staff-desk-controls";
-import { Loading, Nothing, useNavCount, WaitButton } from "./states";
+import { ErrorState, Loading, Nothing, PageHeader, useNavCount, WaitButton } from "./states";
 import { ViewTabs } from "./view-tabs";
 import { saved } from "./staff-saved";
 import { NoNamesHint } from "./no-names-hint";
@@ -125,7 +125,7 @@ export function SlotPicker({ locale, service, stores, storeId, bookingId, from, 
       {askContact && <label>{text("Phone number or email, so the store can reach you", "Số điện thoại hoặc email để cửa hàng liên hệ")}<Input value={contact} onChange={(event) => setContact(event.target.value)} maxLength={254} required /></label>}
     </div>
     {slots?.starts_at.length === 0 && <p role="status">{text("No available times on this date.", "Không còn khung giờ trống trong ngày này.")}</p>}
-    {error != null && <p role="alert">{errorCopy(error, text)} <button type="button" onClick={() => setAttempt(attempt + 1)}>{text("Refresh times", "Cập nhật giờ")}</button></p>}
+    {error != null && <p role="alert">{bookingId && slots ? <>{text("Could not update booking.", "Không cập nhật được lịch hẹn.")} </> : null}{errorCopy(error, text)} <button type="button" onClick={() => setAttempt(attempt + 1)}>{text("Refresh times", "Cập nhật giờ")}</button></p>}
     <WaitButton type="submit" busy={busy} disabled={!chosen}>{text("Confirm time", "Xác nhận giờ hẹn")}</WaitButton>
   </form>;
 }
@@ -200,26 +200,35 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
     try { await callback(); } catch (cause) { setError(cause); }
     finally { setBusy(false); }
   };
-  return <section className="workshop-page">
-    <Link to={testRide ? `/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}` : "/workshop"}>
-      {testRide ? text("Back to test rides", "Quay lại đặt lịch thử xe") : text("Back to workshop", "Quay lại xưởng")}
-    </Link>
-    <h1>{title}</h1>
+  const backTo = testRide ? `/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}` : "/workshop";
+  const backLabel = testRide ? text("Back to test rides", "Quay lại đặt lịch thử xe") : text("Back to workshop", "Quay lại xưởng");
+  const completed = booking?.state === "completed";
+  return <section className="workshop-page workshop-booking" aria-label={title}>
+    {!completed && <Link className="workshop-booking-back" to={backTo}>{backLabel}</Link>}
+    <PageHeader title={title} />
     {error instanceof ApiError && error.code === "order_owner_sign_in_required" ? <NeedsAccount text={text} />
-      : error != null && <p role="alert">{errorCopy(error, text)}</p>}
-    {!booking && error == null && <Loading locale={locale} />}
-    {booking && <article className="workshop-panel">
-      <h2>{booking[`name_${locale}`] || booking.name}</h2>
+      : error != null && !booking && (!(error instanceof ApiError) || error.status >= 500)
+        ? <ErrorState title={text("Could not load the appointment.", "Không tải được lịch hẹn.")}
+            action={<WaitButton type="button" variant="outline" busy={busy} onClick={() => void act(refresh)}>{text("Try again", "Thử lại")}</WaitButton>} />
+        : error != null && <p role="alert">{errorCopy(error, text)}</p>}
+    {!booking && (busy || error == null) && <Loading locale={locale} />}
+    {booking && <article className="workshop-panel workshop-booking-record">
+      <div className="workshop-booking-heading">
+        <h2>{booking[`name_${locale}`] || booking.name}</h2>
+        <p role="status">{bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")}</p>
+      </div>
+      <div className="workshop-booking-when">
+        <p>{clock(locale, "medium").formatRange(new Date(booking.starts_at), new Date(booking.ends_at))}</p>
+        <p>{text("Vietnam time", "Giờ Việt Nam")}</p>
+        <p>{booking[`store_name_${locale}`]}</p>
+      </div>
       {booking.visit && <p>{[booking.visit[`name_${locale}`] ?? booking.visit.name, options(booking.visit, locale)].filter(Boolean).join(" · ")}</p>}
       {booking.service_code === "test-ride" && <p>{text("Free.", "Miễn phí.")}</p>}
       {booking.service_code === "test-ride" && booking.state === "booked" && booking.reminder_at && <p>{text("A reminder email is scheduled for", "Thư nhắc lịch hẹn sẽ gửi vào")} {when(locale, booking.reminder_at, "medium")} ({text("Vietnam time", "giờ Việt Nam")}).</p>}
       {booking.service_code === "test-ride" && (booking.state === "cancelled_by_customer" || booking.state === "cancelled_by_shop") && <p>{text("No reminder email will be sent for this cancelled ride.", "Thư nhắc cho lịch thử xe đã hủy này sẽ không được gửi.")}</p>}
       {booking.service_code === "first-year-service" && <p>{text("Free first-year service. A missed visit uses it unless the store corrects it.", "Bảo dưỡng năm đầu miễn phí. Nếu vắng mặt, lượt này được tính là đã dùng trừ khi cửa hàng điều chỉnh.")}</p>}
-      <p>{booking[`store_name_${locale}`]}</p>
-      <p>{clock(locale, "medium").formatRange(new Date(booking.starts_at), new Date(booking.ends_at))} · {text("Vietnam time", "Giờ Việt Nam")}</p>
-      <p role="status">{bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")}</p>
       {booking.state === "booked" && <div className="workshop-actions">
-        <Button variant="outline" type="button" disabled={busy} aria-expanded={move} onClick={() => setMove(!move)}>{text("Reschedule", "Đổi lịch")}</Button>
+        <Button variant={quote?.complete && !quote.decision ? "outline" : "default"} type="button" disabled={busy} aria-expanded={move} onClick={() => setMove(!move)}>{text("Reschedule", "Đổi lịch")}</Button>
         <ConfirmButton locale={locale} disabled={busy} label={text("Cancel booking", "Hủy lịch hẹn")} keep={text("Keep booking", "Giữ lịch hẹn")}
           title={text("Cancel this booking?", "Hủy lịch hẹn này?")}
           text={text("This time opens up for others. To come after all, you need a new booking.", "Khung giờ này sẽ mở lại cho người khác. Nếu vẫn muốn đến, bạn cần đặt lịch mới.")}
@@ -245,6 +254,7 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
       </div>}</> : <p>{text("No quote yet. The workshop will inspect the bike first.", "Chưa có báo giá. Xưởng sẽ kiểm tra xe trước.")}</p>}
       <WaitButton variant="outline" busy={busy} onClick={() => act(refresh)}>{text("Refresh booking", "Cập nhật lịch hẹn")}</WaitButton>
     </article>}
+    {completed && <Link className="button button-line workshop-booking-back" to={backTo}>{backLabel}</Link>}
     {booking && <GuestDone locale={locale} />}
   </section>;
 }

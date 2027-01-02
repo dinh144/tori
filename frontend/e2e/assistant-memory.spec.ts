@@ -10,6 +10,8 @@ for (const locale of ["vi", "en"] as const) test(`the customer turns the assista
   // Both languages use one account: start from off.
   await page.request.put("/api/me/assistant", { headers: { origin: baseURL! }, data: { on: false } });
   await page.goto("/account");
+  const preferences = page.getByText(vi ? "Tùy chọn cá nhân" : "Personal preferences", { exact: true });
+  await preferences.press("Enter");
   const memory = page.getByRole("region", { name: vi ? "Trợ lý" : "Assistant", exact: true });
   const choice = memory.getByRole("switch", { name: vi ? "Trợ lý nhớ chiều cao và ngân sách của bạn" : "The assistant remembers your height and budget" });
   await expect(choice).not.toBeChecked();
@@ -31,6 +33,7 @@ for (const locale of ["vi", "en"] as const) test(`the customer turns the assista
   await budget.press("Enter");
   await expect(memory.getByRole("status")).toHaveText(vi ? "Đã lưu." : "Saved.");
   await page.reload();
+  await preferences.press("Enter");
   await expect(height).toHaveValue("172");
   await expect(budget).toHaveValue(vi ? "15.000.000" : "15,000,000");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

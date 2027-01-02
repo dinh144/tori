@@ -164,15 +164,16 @@ test("the pages of a Google or Facebook sign-up speak Vietnamese", async ({ page
   await page.goto("/account/social-check");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Kiểm tra email để tiếp tục");
   await page.goto("/account/social-confirm");
-  await expect(page.locator("main")).toContainText("Hãy mở liên kết trong email để tiếp tục.");
-  for (const [status, message] of [[409, "Hãy mở liên kết này trên chính trình duyệt bạn đã dùng để bắt đầu đăng ký."], [400, "Không thể xác nhận liên kết này. Quay lại đăng nhập"]] as const) {
+  await expect(page.locator("main")).toContainText("Mở liên kết trong trình duyệt đã dùng để đăng ký.");
+  for (const [status, message] of [[409, "Mở liên kết trong trình duyệt đã dùng để đăng ký."], [400, "Không thể xác nhận liên kết này."]] as const) {
     await page.route("**/api/auth/social/confirm", (route) => route.fulfill({ status, json: {} }));
     await page.goto("/account/social-check");
     await page.goto("/account/social-confirm#token=fixture");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Xác nhận email của bạn");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Xác nhận email");
     await expect(page.locator("main")).toContainText("Chỉ xác nhận nếu chính bạn đã bắt đầu đăng ký tài khoản này.");
-    await page.getByRole("button", { name: "Xác nhận" }).click();
+    await page.getByRole("button", { name: "Xác nhận đăng ký" }).click();
     await expect(page.getByRole("alert")).toHaveText(message);
+    await expect(page.locator("main").getByRole("link", { name: "Quay lại đăng nhập" })).toHaveAttribute("href", "/account/login");
   }
 });
 
@@ -199,7 +200,9 @@ for (const [locale, bike, visit] of [
   ] }));
   await page.goto("/account");
   const list = page.locator(".account-orders > li");
-  await expect(list.getByRole("link")).toHaveText([bike, visit, "OLD"]);
+  await expect(list.first()).toContainText(bike.replace(" · ", ""));
+  await expect(list.nth(1).getByRole("link")).toHaveAccessibleName(visit);
+  await expect(list.last().getByRole("link")).toHaveAccessibleName("OLD");
   await expect(list.first()).toContainText("GOODS");
 });
 
@@ -260,20 +263,26 @@ test("a signed-in member of staff learns why the cart does not open", async ({ p
 });
 
 for (const [locale, wrong, broken] of [
-  ["vi", "Email hoặc mật khẩu chưa đúng. Hãy thử lại, hoặc chọn “Quên mật khẩu?” bên dưới.", "Chưa đăng nhập được. Hãy thử lại sau ít phút."],
-  ["en", "The email address or password is not right. Try again, or choose “Forgot your password?” below.", "Could not sign you in. Try again in a few minutes."],
+  ["vi", "Email hoặc mật khẩu chưa đúng.", "Chưa đăng nhập được. Hãy thử lại sau ít phút."],
+  ["en", "Incorrect email or password.", "Could not sign you in. Try again in a few minutes."],
 ] as const) test(`a refused sign-in says what to do and not whether the account exists in ${locale}`, async ({ page }) => {
   await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
   let status = 401;
-  await page.route("**/api/auth/login", (route) => route.fulfill({ status, json: { detail: "" } }));
+  await page.route("**/api/auth/login", (route) => route.fulfill({ status, json: { detail: "Account does not exist" } }));
   await page.goto("/account/login");
-  await page.locator("input[name=email]").fill("buyer@example.test");
+  const email = page.locator("input[name=email]");
+  await email.fill("buyer@example.test");
   await page.locator("input[name=password]").fill("a wrong password");
   await page.locator("main form button[type=submit]").click();
-  await expect(page.getByRole("alert")).toHaveText(wrong);
+  const alert = page.locator("main form").getByRole("alert");
+  await expect(alert).toHaveText(wrong);
+  expect((await alert.boundingBox())!.y).toBeLessThan((await email.boundingBox())!.y);
+  await expect(email).toHaveValue("buyer@example.test");
+  await expect(page.locator("main form").getByRole("link", { name: locale === "vi" ? "Quên mật khẩu?" : "Forgot your password?" })).toHaveAttribute("href", "/account/forgot");
+  await expect(page).toHaveURL(/\/account\/login$/);
   status = 429;
   await page.locator("main form button[type=submit]").click();
-  await expect(page.getByRole("alert")).toHaveText(broken);
+  await expect(alert).toHaveText(broken);
 });
 
 test("rescheduling opens on the day of the visit, or today when that day is over", async ({ page }) => {
@@ -306,13 +315,14 @@ for (const [answers, notice] of [
   await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
   await page.route("**/api/me/orders", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/me/trade-ins", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Tori Hà Nội", name_en: "Tori Hanoi" }] }));
   await page.route("**/api/trade-ins", (route) => route.fulfill({ status: 201, json: {} }));
   let sent = 0;
   await page.route("**/api/trade-in-photos", (route) => route.fulfill({ status: answers[sent++] ?? 500, json: { id: "photo" } }));
-  await page.goto("/account");
+  await page.goto("/account/trade-in");
   const form = page.getByRole("region", { name: "Thu cũ đổi mới" });
   await form.locator("input[name=bike]").fill("Giant Escape 2019");
-  await form.getByLabel("Tình trạng").fill("Used");
+  await form.getByLabel("Tình trạng", { exact: true }).fill("Used");
   await form.locator("input[type=file]").setInputFiles({ name: "bike.jpg", mimeType: "image/jpeg", buffer: Buffer.from("photo") });
   await form.getByRole("button", { name: "Gửi yêu cầu báo giá" }).click();
   await expect(form).toContainText(notice);
@@ -333,11 +343,14 @@ test("the English workshop shows the dollars that its checkout charges", async (
 });
 
 test("an unknown journal article has a heading, and /trade-in opens the account page", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "buyer@example.test", role: "customer" } }));
+  await page.route("**/api/journal/khong-co-bai?*", (route) => route.fulfill({ status: 404 }));
   await page.goto("/journal/khong-co-bai");
   await expect(page.getByText("Không tìm thấy bài viết.")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nhật ký");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Không tìm thấy bài viết");
   await page.goto("/trade-in");
   await expect(page).toHaveURL("/account/trade-in");
+  await expect(page.getByRole("heading", { name: "Thông tin xe cũ" })).toBeVisible();
 });
 
 test("the review step asks a guest for no points and keeps the chat bird off its words", async ({ page }) => {

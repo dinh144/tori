@@ -91,7 +91,7 @@ test("the link in the email confirms on a press, and the account page cancels", 
   await soldOut(page, [alert]);
   await page.route("**/api/stock-alerts/confirm", (route) => route.fulfill({ json: alert }));
   await page.goto(`/account/stock-alert#token=${"t".repeat(43)}`);
-  await page.getByRole("button", { name: "Xác nhận email" }).click();
+  await page.getByRole("button", { name: "Xác nhận đăng ký" }).click();
   await expect(page.getByRole("status")).toContainText("Sirrus X 2.0 · M · Black");
   expect(page.url()).not.toContain("token");
   await clean(page);
@@ -106,7 +106,7 @@ test("the link in the email confirms on a press, and the account page cancels", 
   const stop = page.getByRole("button", { name: "Hủy yêu cầu" });
   await expect(stop).toBeVisible();
   await page.route("**/api/stock-alerts/confirm", (route) => route.fulfill({ status: 409, json: { detail: { code: "stock_alert_on" } } }));
-  await page.getByRole("button", { name: "Xác nhận email" }).click();
+  await page.getByRole("button", { name: "Xác nhận đăng ký" }).click();
   await expect(page.getByRole("alert")).toContainText("vẫn đang bật");
   await clean(page);
   await stop.click();
@@ -122,4 +122,23 @@ test("the link in the email confirms on a press, and the account page cancels", 
   await cancel.click();
   await expect(page.getByText("Bạn không chờ tin nào.")).toBeVisible();
   await expect(cancel).toHaveCount(0);
+});
+
+test("missing or refused stock proof leads to product search", async ({ page }) => {
+  let writes = 0;
+  await page.route("**/api/stock-alerts/confirm", (route) => {
+    writes++;
+    return route.fulfill({ status: 400, json: { detail: { code: "invalid_mail_proof" } } });
+  });
+  await page.goto("/account/stock-alert");
+  const main = page.locator("main");
+  const search = main.getByRole("link", { name: "Tìm sản phẩm" });
+  await expect(search).toHaveAttribute("href", "/search");
+  await page.goto(`/account/stock-alert#token=${"t".repeat(43)}`);
+  expect(writes).toBe(0);
+  await main.getByRole("button", { name: "Xác nhận đăng ký" }).press("Enter");
+  await expect(main.getByRole("alert")).toHaveText("Hãy tìm sản phẩm và đăng ký lại.");
+  await expect(search).toHaveAttribute("href", "/search");
+  await expect(main.getByRole("button", { name: "Hủy yêu cầu" })).toHaveCount(0);
+  expect(writes).toBe(1);
 });

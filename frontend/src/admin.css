@@ -108,3 +108,8 @@
   .desk-order-filters { width: 100%; }
   .desk-order-filters[data-open="false"] { display: none; }
 }
+.admin-access { max-inline-size: 29.5rem; margin-inline: auto; padding: 1.5rem 1rem; }
+.admin-access-panel { display: grid; justify-items: start; gap: 1rem; padding: clamp(1rem, 4vw, 1.5rem); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.admin-access-panel .page-header, .admin-access-email { margin: 0; }
+.admin-access-panel > a { display: inline-flex; align-items: center; min-height: var(--control-height); white-space: normal; }
+.admin-access-panel > a:not([data-slot="button"]) { text-decoration: underline; text-underline-offset: .18em; }
