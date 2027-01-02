@@ -241,8 +241,9 @@ test("shows a refused discount beside the code and lets the customer remove it",
   const review = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
   const refused = page.waitForResponse((response) => response.url().includes("/api/quotes") && response.status() === 409);
   await review.click();
-  expect((await (await refused).json()).detail.code).toBe("discount_unavailable");
-  await expect(page.getByRole("alert")).toContainText("không tồn tại");
+  expect((await (await refused).json()).detail).toMatchObject({ code: "discount_unavailable", discount_codes: ["KHONG-CO"] });
+  await expect(page.getByRole("alert")).toHaveText("Mã sau không dùng được: KHONG-CO. Hãy xóa mã để tiếp tục.");
+  await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toHaveCount(0);
   await page.getByRole("button", { name: "Xóa mã KHONG-CO" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -801,7 +802,7 @@ test("a step opened without its details falls back to the first one", async ({ p
   await expect(page.getByRole("heading", { name: "Nhận hàng" })).toBeFocused();
 });
 
-paymentTest("Back, reload and a second Pay after a lost response lead to the first order", async ({ page }) => {
+paymentTest("Back and reload after a lost card response let the customer resume the first order", async ({ page }) => {
   await reviewPickup(page);
   const keys: string[] = [];
   let first = "";
@@ -822,10 +823,14 @@ paymentTest("Back, reload and a second Pay after a lost response lead to the fir
   await expect(page.getByRole("heading", { name: "Kiểm tra đơn" })).toBeVisible();
   await page.goForward();
   await page.reload();
-  await pay.click();
-  await expect(page).toHaveURL(new RegExp(`/checkout\\?payment=${first}$`));
-  expect(new Set(keys).size).toBe(2);
+  await expect(page.getByRole("status")).toContainText("Bạn có đơn đang chờ thanh toán");
+  await expect(pay).toHaveCount(0);
+  const resume = page.getByRole("link", { name: "Mở phiên thanh toán" });
+  await expect(resume).toHaveAttribute("href", `/checkout?payment=${first}`);
   expect(await savedDraft(page)).toBeNull();
+  await resume.press("Enter");
+  await expect(page).toHaveURL(`/checkout?payment=${first}`);
+  expect(keys).toHaveLength(1);
 });
 
 for (const locale of ["vi", "en"] as const) {
