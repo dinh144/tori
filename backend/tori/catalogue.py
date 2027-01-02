@@ -1,10 +1,13 @@
+import csv
 import os
 import re
 from base64 import b64encode
 from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
+from functools import cache
 from html import escape
+from pathlib import Path
 from textwrap import shorten
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
@@ -59,6 +62,7 @@ from tori.models import (
 )
 from tori.popularity import popularity
 from tori.rates import charge_minor, database_time, latest_rate, local_time
+from tori.real_catalogue import read_variant_weights
 
 router = APIRouter()
 Language = Literal["vi", "en"]
@@ -119,6 +123,33 @@ class BikeCard(BaseModel):
     pre_owned: PreOwnedCard | None = None
 
 
+class EstimatedWeight(BaseModel):
+    grams: int
+    source_name: str
+    source_url: HttpUrl
+    accessed_on: date
+
+
+@cache
+def estimated_weights() -> dict[str, EstimatedWeight]:
+    data = Path(__file__).resolve().parents[1] / "data"
+    evidence = read_variant_weights(data / "weights.csv")
+    estimates = {}
+    with (data / "weight-comparisons.csv").open(newline="", encoding="utf-8") as file:
+        for row in csv.DictReader(file):
+            source = evidence[row["source_sku"]]
+            slug = row["product_slug"]
+            if slug in estimates or source.weight_basis != "bare":
+                raise ValueError(f"Invalid weight comparison for {slug}")
+            estimates[slug] = EstimatedWeight(
+                grams=(source.source_grams * 11 + 5) // 10,
+                source_name=row["source_name"],
+                source_url=HttpUrl(source.url),
+                accessed_on=source.access_date,
+            )
+    return estimates
+
+
 class VariantView(BaseModel):
     sku: str
     size: str | None
@@ -132,6 +163,7 @@ class VariantView(BaseModel):
     available: int
     # Without a recorded weight there is no delivery fee, so the shop cannot ship it.
     pickup_only: bool
+    estimated_weight: EstimatedWeight | None = None
     revision: int
 
 
@@ -823,6 +855,7 @@ def product_detail(
     if result is None:
         raise HTTPException(404, "Product not found")
     product, demo, translation, category_name, resolved_brand, resale = result
+    estimate = estimated_weights().get(product.slug)
     photo_rows = db.scalars(photo_query(product.id))
     rate = catalogue_rate(db, locale)
     # Only this product's stock, not a sum over the whole shop.
@@ -860,6 +893,7 @@ def product_detail(
             purchasable=purchasable,
             available=stock,
             pickup_only=variant.weight_grams is None,
+            estimated_weight=estimate if variant.weight_grams is None else None,
             revision=variant.revision,
             media=media_view(media),
         )
