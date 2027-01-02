@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { Button } from "./components/ui/button";
 import { formatPrice, orderCode, trackingText, type Currency, type Locale } from "./api";
-import { statusLabel } from "./staff-status";
+import { staffOrderStatus, statusLabel } from "./staff-status";
 import { DeskPicker } from "./staff-desk-controls";
 import { request, RequestError, useAdminData } from "./staff-request";
 import { pageName } from "./admin-nav";
@@ -34,15 +34,21 @@ type OwnedBike = { id: string; sku: string; last_event_id: number };
 type TradeInCredit = { id: string; bike: string; condition: string; photo_ids: string[]; amount_minor: number; currency: Currency; store_id: number; received_order_id?: string | null };
 type Order = Summary & {
   customer_name?: string | null;
+  customer_phone?: string | null;
+  customer_email?: string | null;
+  total_minor?: number | null;
+  payment_method?: string | null;
+  payment_status?: string;
+  amount_due_minor?: number | null;
   operator_store_id: number | null;
   counter?: CounterFacts | null;
   repair?: RepairFacts | null;
   delivery?: { address: string; phone: string } | null;
-  shipments: { id: string; store_id: number; status: string; promised_on: string; tracking: string | null; cash_delivery_attempts?: number }[];
+  shipments: { id: string; store_id: number; status: string; promised_on: string; delivered_at?: string | null; tracking: string | null; cash_delivery_attempts?: number }[];
   transfers: { id: string; source_store_id: number; destination_store_id: number; status: string }[];
   checks?: { id: number; recorded_at: string; recorded_by: string; bike_unit_id: string; kind: keyof typeof actions; sku: string; position: string | null; service: string | null }[];
   units: { last_event_id: number; owned_bike: OwnedBike | null; can_hand_over?: boolean; id: string; name: string; sku: string; size: string | null; finish: string | null; disposition: string; shipment_id: string | null; pickup_store_id?: number | null }[];
-  pickup: { store_id: number; starts_at: string; state: string; ready?: boolean; can_mark_ready?: boolean; trade_in_refund_minor?: number | null; trade_in_visits?: HandoverVisit[] } | null;
+  pickup: { store_id: number; starts_at: string; collected_at?: string | null; state: string; ready?: boolean; can_mark_ready?: boolean; trade_in_refund_minor?: number | null; trade_in_visits?: HandoverVisit[] } | null;
   cash?: { state: string; amount_minor: number; deposit_minor?: number } | null;
   cash_deadline?: string | null;
   cash_refunds?: { id: string; amount_minor: number; status: string }[];
@@ -188,6 +194,15 @@ export function StaffOrders({ locale, role }: { locale: Locale; role: string }) 
   </>;
 }
 
+const paymentWays: Record<string, Record<Locale, string>> = {
+  card: { vi: "Thẻ", en: "Card" },
+  card_deposit: { vi: "Đặt cọc bằng thẻ, trả tiền mặt tại cửa hàng", en: "Card deposit, cash at pickup" },
+  bank_transfer: { vi: "Chuyển khoản", en: "Bank transfer" },
+  cash_pickup: { vi: "Tiền mặt tại cửa hàng", en: "Cash at pickup" },
+  cash_delivery: { vi: "Tiền mặt khi giao hàng", en: "Cash on delivery" },
+  no_charge: { vi: "Không cần thanh toán", en: "No payment needed" },
+};
+
 export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
   const vi = locale === "vi";
   const { orderId } = useParams();
@@ -209,6 +224,10 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
   const receivedWith = data?.trade_in?.received_order_id;
   const checkBike = !!data?.trade_in && !receivedWith;
   const pickupStatus = useRef<HTMLParagraphElement>(null);
+  const time = (value: string) => new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date(value));
+  const phone = data?.customer_phone || data?.delivery?.phone;
 
   async function act(action: string, body?: object, key?: string) {
     setBusy(true);
@@ -234,9 +253,20 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
     <h1>{vi ? "Chi tiết đơn hàng" : "Order details"} {orderCode(orderId ?? "")}</h1>
     {error ? <p role="alert">{vi ? "Không tìm thấy đơn hàng hoặc bạn không có quyền truy cập." : "Order not found or access denied."}</p>
       : !data ? <Loading locale={locale} /> : <div className="staff-panels">
-      <p className="staff-id">{data.id} · {statusLabel(data.cancelled ? "cancelled" : data.state, locale)}{data.demo && ` · ${demoLabel(locale)}`}</p>
+      <p role="status">{staffOrderStatus(data, locale)}{data.demo && ` · ${demoLabel(locale)}`}</p>
       {data.customer_name?.trim() && <p><strong>{data.customer_name}</strong></p>}
-      {data.delivery && <p>{vi ? "Giao đến" : "Deliver to"}: <strong>{data.delivery.address}</strong> · {vi ? "Điện thoại" : "Phone"}: <strong>{data.delivery.phone}</strong></p>}
+      {phone && <p className="wrap-anywhere">{vi ? "Điện thoại" : "Phone"}: <strong>{phone}</strong></p>}
+      {data.customer_email && <p className="wrap-anywhere">{vi ? "Email của khách" : "Customer email"}: <strong>{data.customer_email}</strong></p>}
+      {data.delivery && <p className="wrap-anywhere">{vi ? "Giao đến" : "Deliver to"}: <strong>{data.delivery.address}</strong></p>}
+      {data.payment_status && <section className="admin-panel">
+        <h2>{vi ? "Thanh toán" : "Payment"}</h2>
+        <dl className="grid gap-1">
+          {data.total_minor != null && <div><dt className="inline">{vi ? "Tổng đơn hàng" : "Order total"}: </dt><dd className="inline font-semibold">{formatPrice(data.total_minor, locale, data.currency)}</dd></div>}
+          {data.payment_method && paymentWays[data.payment_method] && <div><dt className="inline">{vi ? "Phương thức" : "Method"}: </dt><dd className="inline">{paymentWays[data.payment_method][locale]}</dd></div>}
+          <div><dt className="inline">{vi ? "Trạng thái thanh toán" : "Payment status"}: </dt><dd className="inline">{payments[data.payment_status]?.[locale]}</dd></div>
+          {data.amount_due_minor != null && <div><dt className="inline">{vi ? "Còn phải trả" : "Amount due"}: </dt><dd className="inline font-semibold">{formatPrice(data.amount_due_minor, locale, data.currency)}</dd></div>}
+        </dl>
+      </section>}
       {!!data.payment_reviews.length && <p role="alert">{reviewText(data.payment_reviews, locale)}</p>}
       <StaffCash locale={locale} path={path} order={data} missed={trips.seen?.deliveries.some(({ trip }) => trip.state === "failed")} reload={async () => { setData(await request<Order>(path)); setActed((count) => count + 1); }} />
       {data.counter && <CounterAftercare locale={locale} repair={!!data.repair} path={path} facts={data.counter} units={data.units} reload={async () => { setData(await request<Order>(path)); }} />}
@@ -259,7 +289,9 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
       {data.units.map(unit => unit.owned_bike && <OwnedBikeEvidence key={unit.id} unit={unit} bike={unit.owned_bike}
         locale={locale} busy={busy} error={problem} save={body => act("/handover", body)} />)}
       {data.shipments.map((row) => <section key={row.id} className="admin-panel">
-        <h2>{vi ? "Giao hàng" : "Shipment"} · {storeOf(row.store_id)}</h2><p>{statusLabel(row.status, locale)}{!["returning", "returned", "cancelled"].includes(row.status) && ` · ${day(row.promised_on, locale)}`}{row.tracking && ` · ${trackingText(row.tracking, locale)}`}</p>
+        <h2>{vi ? "Giao hàng" : "Shipment"} · {storeOf(row.store_id)}</h2><p>{statusLabel(row.status, locale)}{row.tracking && ` · ${trackingText(row.tracking, locale)}`}</p>
+        {!["returning", "returned", "cancelled"].includes(row.status) && <p>{vi ? "Ngày dự kiến giao" : "Expected delivery date"}: <time dateTime={row.promised_on}>{day(row.promised_on, locale)}</time></p>}
+        {row.delivered_at && <p>{vi ? "Đã giao lúc" : "Delivered at"}: <time dateTime={row.delivered_at}>{time(row.delivered_at)}</time></p>}
         {missedDelivery(row, !!data.cash, locale) && <p>{missedDelivery(row, !!data.cash, locale)}</p>}
         {data.state === "kept" && row.status === "preparing" && <form className="staff-actions" onSubmit={(event) => {
           event.preventDefault();
@@ -277,8 +309,10 @@ export function StaffOrder({ locale, role }: { locale: Locale; role: string }) {
         {row.status === "in_transit" && (role === "admin" || data.operator_store_id === row.destination_store_id) && <WaitButton busy={busy} error={problem} onClick={() => void act(`/transfers/${row.id}/receive`)}>{vi ? "Nhận hàng chuyển kho" : "Receive transfer"}</WaitButton>}
       </section>)}
       {data.pickup && !data.repair && <section className="admin-panel"><h2>{vi ? "Nhận tại cửa hàng" : "Pickup"}</h2>
-        {/* starts_at is the booked slot, not the time of the collection. */}
-        <p ref={pickupStatus} tabIndex={-1}>{statusLabel(data.pickup.ready ? "ready_to_collect" : data.pickup.state, locale)}{!["collected", "released"].includes(data.pickup.state) && ` · ${new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(data.pickup.starts_at))}`}</p>
+        <p ref={pickupStatus} tabIndex={-1}>{statusLabel(data.pickup.ready ? "ready_to_collect" : data.pickup.state, locale)}</p>
+        <p>{vi ? "Cửa hàng" : "Store"}: {storeOf(data.pickup.store_id)} · <Link to="/stores">{vi ? "Xem vị trí" : "View location"}</Link></p>
+        <p>{vi ? "Giờ hẹn nhận hàng" : "Scheduled pickup"}: <time dateTime={data.pickup.starts_at}>{time(data.pickup.starts_at)}</time></p>
+        {data.pickup.collected_at && <p>{vi ? "Đã bàn giao lúc" : "Handed over at"}: <time dateTime={data.pickup.collected_at}>{time(data.pickup.collected_at)}</time></p>}
         {data.pickup.state === "booked" && <div className="staff-actions">
           {/* "Ready" stays last: it goes away once pressed, and a late second click must not mark the order collected. */}
           {receivedWith && data.cash?.state !== "cash_due" && <ReceivedBike order={receivedWith} locale={locale} />}

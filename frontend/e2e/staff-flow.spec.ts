@@ -14,6 +14,35 @@ async function desk(page: Page, locale: string, answers: Record<string, unknown>
 for (const locale of ["vi", "en"]) {
   const vi = locale === "vi";
 
+  test(`a collected card order shows the payment and handover in ${locale}`, async ({ page }) => {
+    const scheduled = "2030-01-03T02:00:00Z";
+    const collected = "2030-01-03T03:00:00Z";
+    await page.setViewportSize({ width: vi ? 390 : 1440, height: vi ? 844 : 900 });
+    await page.emulateMedia({ colorScheme: vi ? "light" : "dark", reducedMotion: "reduce" });
+    await desk(page, locale, {
+      "/api/stores": stores,
+      [`/api/admin/orders/${orderId}`]: {
+        ...order, total_minor: 6500125, payment_method: "card", payment_status: "paid", amount_due_minor: 0,
+        customer_phone: "0901234567", customer_email: "buyer@example.test",
+        pickup: { store_id: 2, state: "collected", starts_at: scheduled, collected_at: collected },
+      },
+    });
+    await page.goto(`/admin/orders/${orderId}`);
+    const main = page.getByRole("main");
+    await expect(main.getByRole("status").filter({ hasText: vi ? "Đã nhận hàng" : "collected" })).toHaveCount(1);
+    await expect(main.getByText(vi ? "Đã xác nhận" : "confirmed", { exact: true })).toHaveCount(0);
+    await expect(main.getByRole("heading", { name: vi ? "Thanh toán" : "Payment", exact: true })).toBeVisible();
+    await expect(main.getByText(vi ? "6.500.125 ₫" : "₫6,500,125", { exact: true })).toBeVisible();
+    await expect(main.getByText(vi ? "Thẻ" : "Card", { exact: true })).toBeVisible();
+    await expect(main.getByText(vi ? "Đã thanh toán" : "Paid", { exact: true })).toBeVisible();
+    await expect(main.getByText(vi ? "0 ₫" : "₫0", { exact: true })).toBeVisible();
+    await expect(main.getByText("buyer@example.test", { exact: true })).toBeVisible();
+    await expect(main.getByText("0901234567", { exact: true })).toBeVisible();
+    await expect(main.locator(`time[datetime="${scheduled}"]`)).toBeVisible();
+    await expect(main.locator(`time[datetime="${collected}"]`)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vi ? 390 : 1440);
+  });
+
   for (const answer of ["slow", "failed"]) test(`a ${answer} warranty request leaves the order search and list in ${locale}`, async ({ page }) => {
     await desk(page, locale, { "/api/admin/orders": [{ id: orderId, state: "kept", currency: "VND", payment_reviews: [] }] });
     let release = () => {};
@@ -195,7 +224,7 @@ for (const locale of ["vi", "en"]) {
     await page.goto("/admin/pickup-queue");
     await store.selectOption("2");
     await expect(page.getByText(name)).toBeVisible();
-    await page.getByRole("link", { name: new RegExp(orderId) }).click();
+    await page.getByRole("link", { name: new RegExp(code) }).click();
     await expect(page.getByText(name)).toBeVisible();
     await page.getByRole("link", { name: vi ? "← Hàng chờ nhận tại cửa hàng" : "← Pickup queue" }).click();
     await expect(store).toHaveValue("2");

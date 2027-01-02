@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
-import { formatPrice, type Locale } from "./api";
+import { formatPrice, orderCode, type Locale } from "./api";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "./components/ui/alert-dialog";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -21,7 +21,7 @@ type CashOrder = {
 };
 /** Stands where staff otherwise confirm the old bike. Plain text: the order may belong to another store. */
 export function ReceivedBike({ order, locale }: { order: string; locale: Locale }) {
-  return <p>{locale === "vi" ? "Đã nhận xe cũ cùng đơn" : "Old bike already received with order"} <span className="staff-id">{order}</span></p>;
+  return <p>{locale === "vi" ? "Đã nhận xe cũ cùng đơn" : "Old bike already received with order"} <span className="staff-id">{orderCode(order)}</span></p>;
 }
 
 type Question = { action: string; body: object; label: string; title: string; text: string; done: string };

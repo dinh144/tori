@@ -101,6 +101,10 @@ def test_desk_shows_each_store_its_refunds_and_when_all_is_cancelled(
         def shown(client: TestClient) -> list[dict[str, object]]:
             data = client.get(desk).json()
             assert data["currency"] == "VND"
+            assert data["payment_method"] == "card"
+            if client is not admin:
+                assert data["total_minor"] is None
+                assert data["customer_email"] is None
             return sorted(data["refunds"], key=lambda row: row["amount_minor"])
 
         def cancelled() -> set[bool]:
@@ -116,6 +120,9 @@ def test_desk_shows_each_store_its_refunds_and_when_all_is_cancelled(
             }
 
         assert shown(admin) == shown(one) == shown(two) == []
+        delivery = one.get(desk).json()["delivery"]
+        assert delivery["address"] == "Example address"
+        assert delivery["phone"]
         assert cancelled() == {False}
         units = admin.get(desk).json()["units"]
         assert {row["can_hand_over"] for row in units} == {False}
@@ -423,6 +430,18 @@ def test_order_date_on_the_list_and_the_customer_page_and_total_for_administrato
         # Order values add up to revenue, which one store cannot see.
         assert shown(staff, listed) == (at, None)
         assert shown(buyer, f"/api/orders/{order_id}") == (at, total)
+        detail = f"/api/admin/orders/{order_id}"
+        admin_detail = admin.get(detail).json()
+        assert admin_detail["customer_email"] == body["email"]
+        assert admin_detail["customer_phone"] == body["phone"]
+        assert admin_detail["total_minor"] == total
+        staff_detail = staff.get(detail).json()
+        assert staff_detail["total_minor"] == total
+        assert staff_detail["payment_method"] == "card"
+        assert staff_detail["payment_status"] == "unpaid"
+        assert staff_detail["amount_due_minor"] == total
+        assert staff_detail["customer_email"] is None
+        assert staff_detail["customer_phone"] is None
 
         statements: list[str] = []
 
@@ -436,8 +455,8 @@ def test_order_date_on_the_list_and_the_customer_page_and_total_for_administrato
             admin.get(listed, params={"limit": 100})
         finally:
             event.remove(engine, "before_cursor_execute", count)
-        # The session, the rows, their reviews and what was cancelled.
-        assert one <= 5 and len(statements) - one <= 5
+        # The session, its second look and last use, the rows, their reviews and what was cancelled.
+        assert one <= 6 and len(statements) - one <= 6
 
         # An order from before the time was stored has no date to show.
         with Session(engine) as db, db.begin():

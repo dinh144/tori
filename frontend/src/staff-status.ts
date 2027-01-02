@@ -22,3 +22,18 @@ const states: Record<string, string> = {
 export function statusLabel(state: string, locale: Locale) {
   return (locale === "vi" ? states[state] : englishStates[state]) ?? state.replaceAll("_", " ");
 }
+
+export function staffOrderStatus(order: {
+  state: string;
+  cancelled?: boolean;
+  pickup: { state: string } | null;
+  shipments: { status: string }[];
+}, locale: Locale) {
+  if (order.cancelled) return statusLabel("cancelled", locale);
+  if (order.pickup?.state === "collected") return statusLabel("collected", locale);
+  const shipments = order.shipments.filter(row => row.status !== "cancelled");
+  if (shipments.length && shipments.every(row => row.status === "delivered")) {
+    return statusLabel("delivered", locale);
+  }
+  return statusLabel(order.state, locale);
+}

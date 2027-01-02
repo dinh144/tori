@@ -245,7 +245,16 @@ def test_cash_pickup_exact_amount_store_and_replay(
         staff_login(other, stores[1 - pickup_index])
         desk = f"/api/admin/orders/{order_id}"
         path = f"{desk}/cash/pickup"
-        assert staff.get(desk).json()["cash"]["state"] == "cash_due"
+        before = staff.get(desk).json()
+        assert before["cash"]["state"] == "cash_due"
+        assert before["total_minor"] == before["amount_due_minor"] == amount
+        assert before["payment_method"] == "cash_pickup"
+        assert before["payment_status"] == "unpaid"
+        assert before["pickup"]["collected_at"] is None
+        assert before["customer_email"] is None
+        assert before["customer_phone"] is None
+        assert other.get(desk).status_code == 404
+        assert guest.get(desk).status_code == 403
         assert staff.post(f"{desk}/collect", headers=headers).status_code == 409
         receipt = {
             "action": "collect",
@@ -271,6 +280,10 @@ def test_cash_pickup_exact_amount_store_and_replay(
         collected = staff.post(path, headers=cash_headers("cash"), json=receipt)
         assert collected.status_code == 200, collected.text
         assert collected.json()["cash"]["state"] == "cash_received"
+        after = staff.get(desk).json()
+        assert after["payment_status"] == "paid"
+        assert after["amount_due_minor"] == 0
+        assert after["pickup"]["collected_at"] == collected.json()["recorded_at"]
         assert (
             staff.post(path, headers=cash_headers("cash"), json=receipt).json()
             == collected.json()

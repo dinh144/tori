@@ -16,11 +16,10 @@ const links = [
   ...policyLinks,
 ] as const;
 
-export function SiteFooter({ admin = false, locale = "vi" }: { admin?: boolean; locale?: Locale }) {
+export function SiteFooter({ locale = "vi" }: { locale?: Locale }) {
   const notice = <p><strong>{locale === "vi"
     ? "Đồ án môn học của sinh viên. Không bán hàng thật, thanh toán ở chế độ thử."
     : "Student coursework. Nothing is really sold; payments run in test mode."}</strong></p>;
-  if (admin) return <footer className="site-footer"><BrandLink to="/admin" logo={false} />{notice}</footer>;
   return <footer className="site-footer">
     <div className="footer-links">
       <BrandLink to="/" logo={false} />

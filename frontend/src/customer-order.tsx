@@ -217,7 +217,7 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
       {!result && <p role="status"><span>{headline}</span>{undelivered && `. ${undelivered}.`}</p>}
       {moneyBack ? <p><strong>{moneyBack.amount}</strong> — {moneyBack.how}</p> : !result && (order.state === "checking" && order.payment_status === "checking" ? <p>{paymentStatusNote}</p>
         : <p><strong>{text.paymentStatus[order.payment_status][0]}</strong>{paymentStatusNote && ` — ${paymentStatusNote}`}</p>)}
-      <p>{text.reference}: <strong>{orderCode(order.id)}</strong><br /><small>{vi ? "Mã đầy đủ, để tìm lại đơn" : "Full ID, to find the order again"}: {order.id}</small></p>
+      <p>{text.reference}: <strong>{orderCode(order.id)}</strong></p>
       {order.placed_at && <p>{order.repair ? vi ? "Ngày trả tiền" : "Paid on" : vi ? "Ngày đặt" : "Ordered on"}: <strong>{day(order.placed_at, locale)}</strong></p>}
       {!result && <div className="order-slip-notice" data-order-slip-notice>
         {locale === "vi" ? <>

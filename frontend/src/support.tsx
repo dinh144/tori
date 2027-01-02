@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import type { Locale } from "./api";
+import { orderCode, type Locale } from "./api";
 import { BirdMark } from "./bird-mark";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -227,10 +227,10 @@ export function Support({ locale }: { locale: Locale }) {
               : <WaitButton variant="outline" busy={busy} onClick={() => act("close")}>{vi ? "Kết thúc" : "End chat"}</WaitButton>)}
           </div> : <div className="support-intro"><BirdMark />
             <h2>{operator ? (vi ? "Chọn yêu cầu để hỗ trợ" : "Choose a request") : vi ? "Bạn cần Tori giúp gì?" : "How can Tori help?"}</h2>
-            {inbox.order_id && <p>{vi ? "Đơn hàng " : "Order "}{inbox.order_id}</p>}
+            {inbox.order_id && <p>{vi ? "Đơn hàng " : "Order "}{orderCode(inbox.order_id)}</p>}
             {!operator && <p>{vi ? "Gửi câu hỏi để vào hàng chờ. Không gửi mật khẩu hay thông tin thẻ." : "Send a question to join the queue. Keep passwords and card details private."}</p>}
           </div>}
-          {operator && thread?.order_id && <p>{thread.customer_name && <>{thread.customer_name} · </>}<Link to={`/admin/orders/${thread.order_id}`} state={{ from: "/admin/support" }}>{orderLabel(thread)} <span className="staff-id">{thread.order_id}</span></Link></p>}
+          {operator && thread?.order_id && <p>{thread.customer_name && <>{thread.customer_name} · </>}<Link to={`/admin/orders/${thread.order_id}`} state={{ from: "/admin/support" }}>{orderLabel(thread)} <span className="staff-id">{orderCode(thread.order_id)}</span></Link></p>}
           {thread && <div className="support-log" role="log" ref={log} tabIndex={0} onScroll={event => scrolled(event.currentTarget)}>
             {messages.map(m => <article key={m.seq} data-own={m.staff === operator}>
               <small>{m.staff ? (vi ? "Nhân viên" : "Team") : (vi ? "Khách hàng" : "Customer")} · {format.format(new Date(m.sent_at))}</small>

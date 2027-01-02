@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { formatPrice, type Locale } from "./api";
+import { formatPrice, orderCode, type Locale } from "./api";
 import { Button } from "./components/ui/button";
 import { LoadStatus } from "./staff-desk-controls";
 import { useAdminData } from "./staff-request";
@@ -30,7 +30,7 @@ export function CounterReceipt({ locale, desktop = false }: { locale: Locale; de
       <h1>{repair ? vi ? "Phiếu thu tiền sửa xe" : "Repair receipt" : vi ? "Phiếu bán hàng" : "Sales receipt"}</h1>
       <p><strong>Tori</strong> · {vi ? data.store_name_vi : data.store_name_en}<br />
         <time dateTime={data.sold_at}>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(data.sold_at))}</time></p>
-      <p>{vi ? "Mã đơn hàng" : "Order ID"}<br /><span className="wrap-anywhere">{data.order_id}</span></p>
+      <p>{vi ? "Mã đơn hàng" : "Order ID"}<br /><span className="wrap-anywhere">{orderCode(data.order_id)}</span></p>
       <ul>{data.lines.map((line, index) => <li key={index}>
         <strong>{line.name}</strong><small>{[line.sku, optionText(line.options, locale)].filter(Boolean).join(" · ")}</small>
         <span>{line.quantity} × {money(line.unit_minor)}</span><span>{money(line.quantity * line.unit_minor)}</span>

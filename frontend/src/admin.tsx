@@ -9,7 +9,6 @@ import type { FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useParams } from "react-router";
 import { BirdControls } from "./bird-controls";
 import { BrandLink } from "./bird-mark";
-import { SiteFooter } from "./site-footer";
 import { DeliveryAreas } from "./delivery-areas";
 import { DeliveryFees } from "./delivery-fees";
 import type { Locale, MakerNote } from "./api";
@@ -550,7 +549,6 @@ export function Admin({ locale, dark, setDark }: { locale: Locale; dark: boolean
         </Routes>}
       {error && <p role="alert">{vi ? "Không thể hoàn tất yêu cầu." : "Could not complete the request."}</p>}
     </main>
-    <SiteFooter admin locale={locale} />
     <Toaster />
   </div></NavCount>;
 }

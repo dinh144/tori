@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import type { Locale } from "./api";
+import { orderCode, type Locale } from "./api";
 import { LoadStatus, PageButtons } from "./staff-desk-controls";
 import { useAdminData } from "./staff-request";
 import { statusLabel } from "./staff-status";
@@ -16,7 +16,7 @@ const pageSize = 50;
 export function StaffReturns({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const [offset, setOffset] = useState(0);
-  const { data, error } = useAdminData<OpenReturn[]>(`/admin/returns?offset=${offset}`);
+  const { data, error } = useAdminData<OpenReturn[]>(`/admin/returns?offset=${offset}&locale=${locale}`);
   // Only an admin sees more than one store.
   const { data: stores } = useAdminData<Store[]>("/admin/desk-stores");
   const store = (id: number) => { const found = stores && stores.length > 1 && stores.find((row) => row.id === id); return found ? ` · ${storeName(found, locale)}` : ""; };
@@ -27,8 +27,8 @@ export function StaffReturns({ locale }: { locale: Locale }) {
     {data?.map((row) => <article key={row.id} className="admin-panel">
       <h2>{row.customer_name ?? (vi ? "Chưa có tên khách" : "No customer name")}</h2>
       <p>{row.exchange ? vi ? "Đổi hàng" : "Exchange" : vi ? "Trả hàng" : "Return"} · {statusLabel(row.status, locale)} · {day(row.requested_at, locale)}{store(row.store_id)}</p>
-      <p>{row.name} · {row.sku}</p>
-      <Link to={`/admin/orders/${row.order_id}`} state={{ from: "/admin/returns" }}>{vi ? "Mở đơn hàng" : "Open order"} <span className="staff-id">{row.order_id}</span></Link>
+      <p className="wrap-anywhere"><strong>{row.name === row.sku ? vi ? "Sản phẩm" : "Item" : row.name}</strong> <small>{row.sku}</small></p>
+      <Link to={`/admin/orders/${row.order_id}`} state={{ from: "/admin/returns" }}>{vi ? "Mở đơn hàng" : "Open order"} <span className="staff-id">{orderCode(row.order_id)}</span></Link>
     </article>)}
     {(offset > 0 || data?.length === pageSize) && <PageButtons locale={locale} offset={offset} go={setOffset} size={pageSize} more={data?.length === pageSize} />}
   </section>;

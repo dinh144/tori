@@ -358,7 +358,7 @@ for (const locale of locales) test(`an order names its workshop visit in the pag
 for (const locale of locales) test(`the desk names a confirmed order and says who decides on a return in ${locale}`, async ({ page }) => {
   const claim = { id: "claim", unit_id: "unit", status: "requested", reason: "Small", condition: null, verified_issue: null, inspection_reason: null };
   await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, returns: [claim] });
-  await expect(page.locator(".staff-id")).toHaveText(`${id} · ${locale === "vi" ? "Đã xác nhận" : "confirmed"}`);
+  await expect(page.getByRole("status").filter({ hasText: locale === "vi" ? "Đã xác nhận" : "confirmed" })).toHaveCount(1);
   const waits = page.getByRole("note").filter({ hasText: locale === "vi" ? "Đang chờ quản trị viên xử lý." : "Waiting for an admin." });
   await expect(waits).toBeVisible();
   await open(page, locale, `/admin/orders/${id}`, { ...deskOrder, returns: [claim] }, "admin");
