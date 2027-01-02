@@ -554,8 +554,14 @@ def revenue_report(
         )
 
     sales, _ = settlements(demo)
-    paid = select(sales.c.order_id).where(
-        sales.c.at >= midnight(first), sales.c.at < midnight(today + timedelta(days=1))
+    # A deposit order is paid twice; its units count once, with the first payment.
+    paid_at = func.min(sales.c.at)
+    paid = (
+        select(sales.c.order_id)
+        .group_by(sales.c.order_id)
+        .having(
+            paid_at >= midnight(first), paid_at < midnight(today + timedelta(days=1))
+        )
     )
     units = func.count(OrderUnit.id)
     sellers = (

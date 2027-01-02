@@ -400,6 +400,19 @@ def test_weekly_sellers_count_only_paid_units_in_the_week(till: Till) -> None:
     till.sell(at(6), [(store, 10), (store, 20)])
     till.sell(at(7), [(store, 10)])
     till.sell(at(0), [(store, 10)], outcome="reversal")
+    # A deposit of the week before, its rest paid in this one.
+    deposit, _ = till.sell(at(7), [(store, 10)])
+    till.db.add(
+        CaptureDecision(
+            settlement_key=f"cash:{deposit.id}",
+            source="cash",
+            order_id=deposit.id,
+            outcome="sale",
+            amount_minor=90,
+        )
+    )
+    till.note(deposit, "collect", at(1))
+    till.db.flush()
     [seller] = revenue_report(till.db, today, "7d", True).best_sellers
     assert (seller.sku, seller.units) == (till.variant.sku, 2)
 
