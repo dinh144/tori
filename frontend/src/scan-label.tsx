@@ -10,6 +10,7 @@ type Result = { found: boolean; slug?: string; section?: "bikes" | "gear"; name?
 export function ScanLabel({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const input = useRef<HTMLInputElement>(null);
+  const outcome = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<{ file: File; preview: string }>();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>();
@@ -18,6 +19,11 @@ export function ScanLabel({ locale }: { locale: Locale }) {
   useEffect(() => {
     if (selected) return () => URL.revokeObjectURL(selected.preview);
   }, [selected]);
+
+  // The send button is gone or was disabled by now: keep keyboard users at the answer.
+  useEffect(() => {
+    if (result || error) outcome.current?.focus();
+  }, [result, error]);
 
   function pick(files: FileList | null) {
     const file = files?.[0];
@@ -69,6 +75,7 @@ export function ScanLabel({ locale }: { locale: Locale }) {
       </Button></p>}
     </>}
 
+    <div ref={outcome} tabIndex={-1}>
     <p role="status">{busy ? (vi ? "Đang đọc nhãn…" : "Reading the label…") : result?.found && result.name && <>
       {vi ? "Sản phẩm gợi ý:" : "Suggested product:"} <strong>{result.name}</strong>
     </>}</p>
@@ -92,6 +99,7 @@ export function ScanLabel({ locale }: { locale: Locale }) {
         {vi ? "Xem sản phẩm" : "View product"}
       </Button>
     </div>}
+    </div>
     <p><button className="button-line" type="button" popoverTarget="search-bar">
       <Search aria-hidden /> {vi ? "Tìm bằng chữ" : "Search by text"}
     </button></p>

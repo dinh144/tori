@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_origin)])
 
 MAX_BYTES = 4 * 1024 * 1024
-# Vision calls cost roughly this many input tokens.
+# Booked for a call whose real cost is unknown, in billionths of a dollar: 0.2 US cents.
 SCAN_COST = 2_000_000
 
 

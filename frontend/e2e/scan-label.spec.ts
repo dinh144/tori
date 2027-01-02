@@ -41,6 +41,9 @@ for (const locale of ["en", "vi"] as const) {
     const product = page.getByRole("link", { name: vi ? "Xem sản phẩm" : "View product" });
     await expect(product).toHaveAttribute("href", "/gear/fixture-helmet");
     await expect(page.getByText(vi ? "Mũ bảo hiểm" : "Helmet", { exact: true })).toBeVisible();
+    // The send button is gone: the next Tab must reach the product, not the top of the page.
+    await page.keyboard.press("Tab");
+    await expect(product).toBeFocused();
     await expect(page).toHaveURL(/\/scan$/);
     expect(cartWrites).toEqual([]);
     expect(uploads).toBe(1);
