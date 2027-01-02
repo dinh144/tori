@@ -195,3 +195,12 @@ test("reviews and the condition of a pre-owned bike say when their files are gon
     await expect(page.getByRole("alert").filter({ hasText: text }).getByRole("button", { name: "Tải lại trang" })).toBeVisible();
   }
 });
+
+test("a gear page that cannot load has a heading, a reload and a way home", async ({ page }) => {
+  await page.route(/\/api\/products\/broken-gear(\?|$)/, (route) => route.fulfill({ status: 503 }));
+  await page.goto("/gear/broken-gear");
+  const failure = page.getByRole("main").getByRole("alert");
+  await expect(failure.getByRole("heading", { level: 1, name: "Không tải được trang này." })).toBeVisible();
+  await expect(failure.getByRole("button", { name: "Tải lại trang" })).toBeVisible();
+  await expect(failure.getByRole("link", { name: "Về trang chủ" })).toHaveAttribute("href", "/");
+});

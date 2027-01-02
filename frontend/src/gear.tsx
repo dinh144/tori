@@ -13,7 +13,8 @@ import { gearEntries } from "./shop-menu";
 import { ProductQuestions } from "./chat";
 import { ProductWarranty } from "./warranty";
 import { ProductReviews } from "./reviews";
-import { ErrorState, PageHeader } from "./states";
+import { PageFailed } from "./lazy-page";
+import { PageHeader } from "./states";
 import "./gear-detail.css";
 import { Discussion } from "./discussion";
 import { usePageTitle } from "./page-title";
@@ -65,8 +66,7 @@ export function GearPage({ locale, currency }: Display) {
   const { slug = "" } = useParams();
   const [result, setResult] = useState<{ key: string; product: GearDetail | "missing" | "error" }>();
   const [selection, setSelection] = useState<{ slug: string; sku: string }>();
-  const [attempt, setAttempt] = useState(0);
-  const key = `${slug}:${locale}:${attempt}`;
+  const key = `${slug}:${locale}`;
   const text = copy[locale];
 
   useEffect(() => {
@@ -90,8 +90,7 @@ export function GearPage({ locale, currency }: Display) {
   usePageTitle(typeof product === "object" ? product.name : product === "missing" ? text.missing : undefined);
   const vi = locale === "vi";
   if (product === undefined) return <DetailShape locale={locale} />;
-  if (product === "error") return <ErrorState title={vi ? "Không tải được sản phẩm." : "Couldn’t load product."}
-    action={<Button onClick={() => setAttempt((value) => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />;
+  if (product === "error") return <PageFailed locale={locale} />;
   if (product === "missing" || product.kind === "bike") return <div className="gear-missing">
     <PageHeader title={text.missing} />
     <Button popoverTarget="search-bar">{vi ? "Tìm sản phẩm khác" : "Find another product"}</Button>
