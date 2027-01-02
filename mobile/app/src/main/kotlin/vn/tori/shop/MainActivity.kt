@@ -15,14 +15,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,10 +31,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -100,6 +97,7 @@ import vn.tori.shop.feature.workshop.WorkshopScreen
 import vn.tori.shop.feature.workshop.WorkshopViewModel
 import vn.tori.shop.ui.common.Tab
 import vn.tori.shop.ui.common.Tabs
+import vn.tori.shop.ui.common.TabRail
 import vn.tori.shop.ui.theme.ToriTheme
 import java.util.UUID
 
@@ -127,7 +125,7 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
-/** One of the four main pages. Bikes is always the lowest, so "back" from the others leads there. */
+/** One of the five main pages. Bikes is always the lowest, so "back" from the others leads there. */
 @Serializable
 private data class Main(val tab: Tab) : NavKey
 
@@ -207,100 +205,110 @@ private fun ToriNav(opened: String?, onOpened: () -> Unit) {
     val current = backStack.lastOrNull()
     val tab = (current as? Main)?.tab
     LaunchedEffect(tab) { if (tab != Tab.ACCOUNT) account.clearDraft() }
-    Column {
-        // The bar stands on the phone's own buttons, so the page above it must not leave room for them again.
-        Box(Modifier.weight(1f).then(if (tab == null) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars))) {
-            NavDisplay(
-                backStack,
-                entryProvider = entryProvider {
-                    entry<Main> { key ->
-                        when (key.tab) {
-                            Tab.BIKES, Tab.GEAR -> {
-                                val gear = key.tab == Tab.GEAR
-                                CatalogueRoute(gear, onOpen = { backStack.add(Product(it.slug, gear)) }, ::open3d)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val inCart = cartState.cart?.count ?: 0
+        val rail = tab != null && (maxWidth >= 840.dp || (maxWidth >= 600.dp && maxHeight < 480.dp))
+        val bottomTabs = tab != null && !rail
+        Row(Modifier.fillMaxSize()) {
+            if (rail && tab != null) TabRail(tab, inCart, ::select)
+            Column(Modifier.weight(1f)) {
+                // The bottom bar already leaves space for the phone's system navigation.
+                val insets = if (bottomTabs) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier
+                Box(Modifier.weight(1f).then(insets)) {
+                    NavDisplay(
+                        backStack,
+                        entryProvider = entryProvider {
+                            entry<Main> { key ->
+                                when (key.tab) {
+                                    Tab.BIKES, Tab.GEAR -> {
+                                        val gear = key.tab == Tab.GEAR
+                                        CatalogueRoute(
+                                            gear,
+                                            onOpen = { backStack.add(Product(it.slug, gear)) },
+                                            onOpen3dSample = ::open3d,
+                                            onAssistant = { backStack.add(Assistant()) },
+                                        )
+                                    }
+                                    Tab.WORKSHOP -> WorkshopRoute(
+                                        cart = cart,
+                                        onBooked = { backStack.add(Appointment(it)) },
+                                        onOpenCart = { select(Tab.CART) },
+                                    )
+                                    Tab.CART -> CartRoute(
+                                        cart,
+                                        onOpen = { slug, gear -> backStack.add(Product(slug, gear)) },
+                                        onSelect = ::select,
+                                        onCheckout = { backStack.add(Web("/checkout", R.string.checkout_title)) },
+                                        onAssistant = { backStack.add(Assistant()) },
+                                    )
+                                    Tab.ACCOUNT -> AccountRoute(account, accountState, ::openOrder, context::openShopPage, ::openVisit)
+                                }
                             }
-                            Tab.WORKSHOP -> WorkshopRoute(
-                                cart = cart,
-                                onBooked = { backStack.add(Appointment(it)) },
-                                onOpenCart = { select(Tab.CART) },
-                            )
-                            Tab.CART -> CartRoute(
-                                cart,
-                                onOpen = { slug, gear -> backStack.add(Product(slug, gear)) },
-                                onSelect = ::select,
-                                onCheckout = { backStack.add(Web("/checkout", R.string.checkout_title)) },
-                            )
-                            Tab.ACCOUNT -> AccountRoute(account, accountState, ::openOrder, context::openShopPage, ::openVisit)
-                        }
-                    }
-                    entry<Product> { key ->
-                        ProductRoute(
-                            key.slug, key.gear, cart, ::back, ::open3d,
-                            onOpenCart = { select(Tab.CART) },
-                            onTestRide = { backStack.add(TestRide(key.slug, it)) },
-                            onAssistant = { backStack.add(Assistant(key.slug)) },
-                        )
-                    }
-                    entry<Assistant> { key ->
-                        AssistantRoute(
-                            model = assistant,
-                            account = account,
-                            viewingSlug = key.viewing,
-                            cart = cart,
-                            onBack = ::back,
-                            onOpenProduct = { slug, gear -> backStack.add(Product(slug, gear)) },
-                            onOpenCart = { select(Tab.CART) },
-                            onOpenBikes = { select(Tab.BIKES) },
-                            onOpenStaff = { backStack.add(Web("/support", R.string.assistant_staff)) },
-                        )
-                    }
-                    entry<Bike3d> { key -> Bike3dScreen(key.model, key.name, ::back, onOpenAr = { backStack.add(BikeAr(key.model)) }) }
-                    entry<BikeAr> { key -> ArScreen(key.model, ::back) }
-                    entry<Order> { key -> 
-                        OrderRoute(
-                            key.id, ::back,
-                            onOpenPage = { path, title -> backStack.add(Web(path, title)) },
-                            onSignIn = { select(Tab.ACCOUNT) },
-                            onRequest = { backStack.add(Request(key.id)) },
-                            onOpenVisit = { backStack.add(Appointment(it)) },
-                        )
-                    }
-                    entry<Request> { key -> RequestRoute(key.orderId, ::back) }
-                    entry<TestRide> { key ->
-                        TestRideRoute(key.slug, key.sku, ::back, onBooked = { back(); backStack.add(Appointment(it)) })
-                    }
-                    entry<Appointment> { key ->
-                        VisitRoute(key.id, ::back, onOpenPage = { backStack.add(Web("/workshop/bookings/${Uri.encode(key.id)}", R.string.visit)) })
-                    }
-                    entry<Web> { key ->
-                        DisposableEffect(Unit) {
-                            fun cookies() = CookieManager.getInstance().getCookie(BuildConfig.ORIGIN)
-                            val before = cookies()
-                            onDispose { onWebClosed(before, cookies(), account) }
-                        }
-                        WebScreen(BuildConfig.ORIGIN, key.path, stringResource(R.string.api_locale), stringResource(key.title), ::back)
-                    }
-                },
-            )
-            if (tab == Tab.BIKES || tab == Tab.GEAR) {
-                FloatingActionButton(
-                    onClick = { backStack.add(Assistant(null)) },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(16.dp),
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ) {
-                    Icon(painterResource(R.drawable.ic_assistant), stringResource(R.string.assistant_open))
+                            entry<Product> { key ->
+                                ProductRoute(
+                                    key.slug, key.gear, cart, ::back, ::open3d,
+                                    onOpenCart = { select(Tab.CART) },
+                                    onTestRide = { backStack.add(TestRide(key.slug, it)) },
+                                    onAssistant = { backStack.add(Assistant(key.slug)) },
+                                )
+                            }
+                            entry<Assistant> { key ->
+                                AssistantRoute(
+                                    model = assistant,
+                                    account = account,
+                                    viewingSlug = key.viewing,
+                                    cart = cart,
+                                    onBack = ::back,
+                                    onOpenProduct = { slug, gear -> backStack.add(Product(slug, gear)) },
+                                    onOpenCart = { select(Tab.CART) },
+                                    onOpenStaff = { backStack.add(Web("/support", R.string.assistant_staff)) },
+                                )
+                            }
+                            entry<Bike3d> { key -> Bike3dScreen(key.model, key.name, ::back, onOpenAr = { backStack.add(BikeAr(key.model)) }) }
+                            entry<BikeAr> { key -> ArScreen(key.model, ::back) }
+                            entry<Order> { key ->
+                                OrderRoute(
+                                    key.id, ::back,
+                                    onOpenPage = { path, title -> backStack.add(Web(path, title)) },
+                                    onSignIn = { select(Tab.ACCOUNT) },
+                                    onRequest = { backStack.add(Request(key.id)) },
+                                    onOpenVisit = { backStack.add(Appointment(it)) },
+                                )
+                            }
+                            entry<Request> { key -> RequestRoute(key.orderId, ::back) }
+                            entry<TestRide> { key ->
+                                TestRideRoute(key.slug, key.sku, ::back, onBooked = { back(); backStack.add(Appointment(it)) })
+                            }
+                            entry<Appointment> { key ->
+                                VisitRoute(key.id, ::back, onOpenPage = { backStack.add(Web("/workshop/bookings/${Uri.encode(key.id)}", R.string.visit)) })
+                            }
+                            entry<Web> { key ->
+                                DisposableEffect(Unit) {
+                                    fun cookies() = CookieManager.getInstance().getCookie(BuildConfig.ORIGIN)
+                                    val before = cookies()
+                                    onDispose { onWebClosed(before, cookies(), account) }
+                                }
+                                WebScreen(
+                                    BuildConfig.ORIGIN, key.path, stringResource(R.string.api_locale), stringResource(key.title), ::back,
+                                    onCart = { select(Tab.CART) },
+                                )
+                            }
+                        },
+                    )
                 }
+                if (bottomTabs && tab != null) Tabs(tab, inCart, ::select)
             }
         }
-        if (tab != null) Tabs(tab, cartState.cart?.count ?: 0, ::select)
     }
 }
 
 @Composable
-private fun CatalogueRoute(gear: Boolean, onOpen: (BikeCard) -> Unit, onOpen3dSample: (model: String, name: String) -> Unit) {
+private fun CatalogueRoute(
+    gear: Boolean,
+    onOpen: (BikeCard) -> Unit,
+    onOpen3dSample: (model: String, name: String) -> Unit,
+    onAssistant: () -> Unit,
+) {
     val api = (LocalContext.current.applicationContext as App).api
     val catalogue = viewModel(key = "catalogue-$gear") { CatalogueViewModel(api, gear) }
     val state by catalogue.state.collectAsStateWithLifecycle()
@@ -317,6 +325,7 @@ private fun CatalogueRoute(gear: Boolean, onOpen: (BikeCard) -> Unit, onOpen3dSa
         onOpen = onOpen,
         // Until the shop's data has 3D models, testers need another way to reach 3D and AR.
         onOpen3dSample = onOpen3dSample.takeIf { BuildConfig.BUILD_TYPE != "release" && !gear },
+        onAssistant = onAssistant,
     )
 }
 
@@ -355,7 +364,13 @@ private fun ProductRoute(
 }
 
 @Composable
-internal fun CartRoute(cart: CartViewModel, onOpen: (slug: String, gear: Boolean) -> Unit, onSelect: (Tab) -> Unit, onCheckout: () -> Unit) {
+internal fun CartRoute(
+    cart: CartViewModel,
+    onOpen: (slug: String, gear: Boolean) -> Unit,
+    onSelect: (Tab) -> Unit,
+    onCheckout: () -> Unit,
+    onAssistant: () -> Unit,
+) {
     val state by cart.state.collectAsStateWithLifecycle()
     val locale = stringResource(R.string.api_locale)
     // Also after checkout, which leaves an empty cart.
@@ -374,6 +389,7 @@ internal fun CartRoute(cart: CartViewModel, onOpen: (slug: String, gear: Boolean
         onShop = { onSelect(Tab.BIKES) },
         onSignIn = { onSelect(Tab.ACCOUNT) },
         onCheckout = onCheckout,
+        onAssistant = onAssistant,
     )
 }
 
@@ -571,7 +587,6 @@ private fun AssistantRoute(
     onBack: () -> Unit,
     onOpenProduct: (slug: String, gear: Boolean) -> Unit,
     onOpenCart: () -> Unit,
-    onOpenBikes: () -> Unit,
     onOpenStaff: () -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -593,7 +608,6 @@ private fun AssistantRoute(
         onConfirmProposal = { key, id -> model.confirmProposal(key, id, cart::refresh) },
         onDismissProposal = model::dismissProposal,
         onOpenCart = onOpenCart,
-        onOpenBikes = onOpenBikes,
         onOpenStaff = onOpenStaff,
         onRate = model::rate,
     )

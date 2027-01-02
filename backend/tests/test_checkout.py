@@ -3227,6 +3227,10 @@ def test_repeat_purchase_after_lost_pay_response(
     first = pay_request(
         client, sku, 2, discount_codes=[code], pickup_store_id=stores[0]
     )
+    lookup = f"/api/checkout/{first['checkout_id']}/order"
+    untouched = client.get(lookup)
+    assert untouched.status_code == 200, untouched.text
+    assert untouched.json() is None
     first_headers = {**headers, "Idempotency-Key": "first-purchase"}
     assert (
         client.post("/api/orders", headers=first_headers, json=first).status_code == 201
@@ -3238,6 +3242,10 @@ def test_repeat_purchase_after_lost_pay_response(
         assert first_order_id is not None
 
     cart = client.get("/api/cart").json()
+    recovered = client.get(lookup)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.headers["cache-control"] == "no-store"
+    assert recovered.json() == {"id": str(first_order_id), "state": "kept"}
     replay = client.post("/api/orders", headers=first_headers, json=first)
     assert replay.status_code == 201, replay.text
     assert replay.json()["order_id"] == str(first_order_id)
@@ -3290,6 +3298,9 @@ def test_repeat_purchase_after_lost_pay_response(
     )
     with TestClient(app, base_url=origin) as stranger:
         start_guest(stranger)
+        refused = stranger.get(lookup)
+        assert refused.status_code == 404, refused.text
+        assert refused.json()["detail"] == {"code": "checkout_not_found"}
         assert (
             stranger.post("/api/orders", headers=first_headers, json=first).status_code
             == 404

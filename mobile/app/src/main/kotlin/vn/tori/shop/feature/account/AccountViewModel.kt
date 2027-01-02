@@ -76,7 +76,7 @@ class AccountViewModel(
         draft = SignInDraft()
     }
 
-    /** Called each time the page opens; what is shown stays until the answer is here. */
+    /** Recheck the owner before showing the order list when the page opens or retries. */
     fun refresh() {
         if (state.value.busy || state.value.hidesPrivateContent) return
         if (state.value.profile is Load.Failed) mutableState.update { it.copy(profile = Load.Loading) }
@@ -85,11 +85,7 @@ class AccountViewModel(
         job = session.launch(viewModelScope) {
             val answer = verifyIdentity()
             if (answer is Load.Failed && answer.error == LoadError.SIGN_IN) return@launch
-            if (answer is Load.Failed && state.value.profile.data != null) {
-                mutableState.update { it.copy(error = answer.error) }
-                return@launch
-            }
-            mutableState.update { it.copy(profile = answer, error = null) }
+            mutableState.update { it.copy(profile = answer, orders = Load.Loading, error = null) }
             // The shop keeps no orders for its own staff.
             if (answer is Load.Ready && answer.data.role == "customer") {
                 val orders = session.run { load { api.orders() } }
@@ -97,9 +93,7 @@ class AccountViewModel(
                     endExpiredSession()
                     return@launch
                 }
-                mutableState.update {
-                    if (orders is Load.Failed && it.orders.data != null) it.copy(error = orders.error) else it.copy(orders = orders)
-                }
+                mutableState.update { it.copy(orders = orders) }
             }
         }
     }

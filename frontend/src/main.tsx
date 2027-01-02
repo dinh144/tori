@@ -216,8 +216,6 @@ function BikePage({ locale, currency }: Display) {
 
 function App() {
   const admin = useMatch("/admin/*");
-  const support = useMatch("/support");
-  const embeddedSupport = support && /\bAndroid\b[^)]*;\s*wv\)/.test(navigator.userAgent);
 
   const [locale, setLocale] = useState<Locale>(
     () => localStorage.getItem("tori-locale") === "en" ? "en" : "vi",
@@ -226,7 +224,7 @@ function App() {
   const currency = locale === "vi" ? "VND" : "USD";
   const copy = messages[locale];
   const { pathname, key: locationKey, state } = useLocation();
-  const embeddedPage = embeddedSupport || (embedded && /^\/(orders\/[^/]+(\/result)?|workshop\/bookings\/[^/]+)\/?$/.test(pathname));
+  const embeddedPage = embedded && /^\/(support|checkout|orders\/[^/]+(\/result)?|workshop\/bookings\/[^/]+)\/?$/.test(pathname);
   const navigation = useNavigationType();
   const sound = useShopSound(!admin);
 
@@ -316,7 +314,7 @@ function App() {
           <Route path="/faq" element={<Faq locale={locale} />} />
           <Route path="/assistant" element={<Assistant key={locale} locale={locale} />} />
           <Route path="/scan" element={<ScanLabel locale={locale} />} />
-          <Route path="/support" element={<Support locale={locale} embedded={!!embeddedSupport} />} />
+          <Route path="/support" element={<Support locale={locale} embedded={embedded} />} />
           <Route path="/trade-in" element={<Navigate to="/account/trade-in" replace />} />
           <Route path="/workshop" element={<Workshop locale={locale} currency={currency} />} />
           <Route path="/test-ride" element={<TestRide locale={locale} />} />
@@ -325,7 +323,7 @@ function App() {
           <Route path="/search" element={<SearchPage locale={locale} currency={currency} />} />
           <Route path="/gear/:slug" element={<GearPage locale={locale} currency={currency} />} />
           <Route path="/cart" element={<CartPage locale={locale} currency={currency} />} />
-          <Route path="/checkout" element={<CheckoutPage locale={locale} dark={dark} />} />
+          <Route path="/checkout" element={<CheckoutPage locale={locale} dark={dark} embedded={embedded} />} />
           <Route path="/orders/:orderId/result" element={<CustomerOrder locale={locale} result />} />
           <Route path="/orders/:orderId" element={<CustomerOrder locale={locale} />} />
           <Route path="/stores" element={<Stores locale={locale} />} />

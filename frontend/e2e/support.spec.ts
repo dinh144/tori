@@ -117,7 +117,10 @@ test("Android WebView support omits shop chrome and still requires sign-in", asy
   const embedded = await browser.newContext({ userAgent: android, viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "reduce" });
   try {
     const webview = await embedded.newPage();
-    await webview.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+    await webview.addInitScript(() => {
+      localStorage.setItem("tori-locale", "vi");
+      sessionStorage.setItem("tori-embedded", "android");
+    });
     await webview.route("**/api/**", (route) => route.fulfill({ status: 401, json: {} }));
     await webview.goto(new URL("/support", test.info().project.use.baseURL).href);
     await expect(webview.getByRole("heading", { name: "Trò chuyện với nhân viên" })).toBeVisible();

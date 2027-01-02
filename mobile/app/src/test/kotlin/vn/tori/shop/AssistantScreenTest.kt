@@ -1,10 +1,12 @@
 package vn.tori.shop
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -35,6 +37,7 @@ class AssistantScreenTest {
     private val state = mutableStateOf(AssistantState())
     private val sent = mutableListOf<String>()
     private val confirmed = mutableListOf<String>()
+    private var handoffs = 0
 
     private fun show(identity: Load<*> = Load.Ready(Unit)) = rule.setContent {
         ToriTheme {
@@ -51,8 +54,7 @@ class AssistantScreenTest {
                 onConfirmProposal = { _, id -> confirmed.add(id) },
                 onDismissProposal = {},
                 onOpenCart = {},
-                onOpenBikes = {},
-                onOpenStaff = {},
+                onOpenStaff = { handoffs++ },
                 onRate = { _, _ -> },
             )
         }
@@ -89,6 +91,58 @@ class AssistantScreenTest {
         rule.onNodeWithText("Private question").assertDoesNotExist()
         rule.onNodeWithText("Private draft").assertDoesNotExist()
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "+vi")
+    fun unrelatedStoredTextNeverShowsAndTheHandoffAppearsOnce() {
+        val turn = ChatTurn(
+            question = "Mua rồi đổi trả thế nào?",
+            text = "Trả góp tại cửa hàng.",
+            noticeCode = "no_model",
+            handoverReason = "other",
+            state = TurnState.FAILED,
+        )
+        state.value = AssistantState(turns = listOf(turn))
+        show()
+        rule.onNodeWithText(turn.question).assertIsDisplayed()
+        rule.onNodeWithText(turn.text).assertDoesNotExist()
+        rule.onNodeWithText("Chưa có câu trả lời phù hợp").assertIsDisplayed()
+        rule.onNodeWithText("Xem xe đạp").assertDoesNotExist()
+        rule.onAllNodes(hasText("Hỏi nhân viên")).assertCountEquals(1)
+        rule.onNodeWithText("Hỏi nhân viên").performClick()
+        rule.runOnIdle { assertEquals(1, handoffs) }
+    }
+
+    @Test
+    fun matchedAnswerFollowsItsStatusAndSource() {
+        val turn = ChatTurn(
+            question = "How do returns work?",
+            noticeCode = "no_model",
+            sources = listOf("Returns policy"),
+            text = "Open your order to request a return.",
+            state = TurnState.DONE,
+        )
+        state.value = AssistantState(turns = listOf(turn))
+        show()
+        val status = rule.onNodeWithText("The assistant is unavailable", substring = true).assertIsDisplayed()
+        val source = rule.onNodeWithText("Looked at: Returns policy").assertIsDisplayed()
+        val answer = rule.onNodeWithText(turn.text).assertIsDisplayed()
+        assertTrue(status.getUnclippedBoundsInRoot().bottom <= source.getUnclippedBoundsInRoot().top)
+        assertTrue(source.getUnclippedBoundsInRoot().bottom <= answer.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun retrySendsTheFailedQuestionWithoutClearingTheDraft() {
+        val turn = ChatTurn(question = "How do returns work?", noticeCode = "offline", retryable = true, state = TurnState.FAILED)
+        state.value = AssistantState(turns = listOf(turn), draft = "Another question")
+        show()
+        rule.onNodeWithText("Message not sent").assertIsDisplayed()
+        rule.onNodeWithText("Try again").performClick()
+        rule.runOnIdle {
+            assertEquals(listOf(turn.question), sent)
+            assertEquals("Another question", state.value.draft)
+        }
     }
 
     @Test
@@ -130,6 +184,10 @@ class AssistantScreenTest {
         val links = rule.onNodeWithText(linkText).performScrollTo().assertIsDisplayed()
         val confirm = rule.onNodeWithText(confirmText).performScrollTo().assertIsNotEnabled()
         assertTrue(links.getUnclippedBoundsInRoot().bottom <= confirm.getUnclippedBoundsInRoot().top)
+        if (title.startsWith("Thông")) {
+            val question = rule.onNodeWithText(turn.question).getUnclippedBoundsInRoot()
+            assertTrue(question.right < confirm.getUnclippedBoundsInRoot().left)
+        }
         rule.runOnIdle { assertEquals(emptyList<String>(), confirmed) }
 
         state.value = state.value.copy(confirmingKey = null)

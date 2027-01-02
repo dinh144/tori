@@ -93,9 +93,9 @@ class VisitScreenTest {
         // 02:00 UTC by the shop's clock.
         rule.onNodeWithText("09:00").performScrollTo().performClick()
         rule.onNodeWithText("Phone number or email").performScrollTo().performTextInput(" 0901234567 ")
-        rule.onNodeWithText("Confirm the time").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Confirm test ride").performScrollTo().assertIsNotEnabled()
         state.value = state.value.copy(time = "2026-12-28T02:00:00Z")
-        rule.onNodeWithText("Confirm the time").performClick()
+        rule.onNodeWithText("Confirm test ride").performClick()
         assertEquals(listOf("store 2", "bike SC3-Grey-L", "day 2026-12-29", "time 2026-12-28T02:00:00Z", "book 0901234567"), done)
     }
 
@@ -111,7 +111,7 @@ class VisitScreenTest {
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
         identity.value = Load.Ready(Unit)
         rule.onNodeWithText("0901234567").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Confirm the time").performScrollTo().performClick()
+        rule.onNodeWithText("Confirm test ride").performScrollTo().performClick()
         assertEquals(listOf("book 0901234567"), done)
     }
 
@@ -136,9 +136,9 @@ class VisitScreenTest {
     fun `no bike, no time and a closed book are three different things`() {
         val state = mutableStateOf(ride.copy(times = Load.Ready(FreeTimes(1, emptyList()))))
         rule.setContent { ToriTheme { TestRideScreen(state.value, {}, {}, {}, {}, {}, {}, {}, {}) } }
-        rule.onNodeWithText("No free times on this day. Choose another day.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("No times left that day. Choose another day.").performScrollTo().assertIsDisplayed()
         state.value = ride.copy(bikes = Load.Ready(emptyList()), bike = null)
-        rule.onNodeWithText("No store has this bike to ride right now.").assertIsDisplayed()
+        rule.onNodeWithText("No test bikes available").assertIsDisplayed()
         state.value = ride.copy(bikes = Load.Failed(LoadError.MISSING, "service_unavailable", 404))
         rule.onNodeWithText("The shop is not taking test rides right now.").assertIsDisplayed()
     }
@@ -149,7 +149,7 @@ class VisitScreenTest {
         RuntimeEnvironment.setFontScale(2f)
         show(ride.copy(time = "2026-12-28T02:00:00Z"))
         rule.onNodeWithText("Số điện thoại hoặc email").performScrollTo().performTextInput("an@example.test")
-        rule.onNodeWithText("Xác nhận giờ hẹn").performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("Xác nhận lịch thử xe").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(listOf("book an@example.test"), done)
     }
 

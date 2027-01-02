@@ -123,7 +123,7 @@ class AssistantTest {
                 sse(
                     "notice" to """{"code":"no_model"}""",
                     "text" to "\"Trả lời trong 7 ngày.\"",
-                    "done" to """{"mode":"fallback","product_ids":[],"sources":["Chính sách đổi trả"],"turn_id":"t2"}""",
+                    "done" to """{"mode":"fallback","product_ids":[],"sources":["Chính sách đổi trả"],"turn_id":"t2","answer_matched":true}""",
                 ),
                 200,
                 "text/event-stream",
@@ -148,6 +148,51 @@ class AssistantTest {
         val limited = model.state.await { !it.busy && it.turns.size == 3 }.turns.last()
         assertEquals(TurnState.FAILED, limited.state)
         assertEquals("too_many", limited.noticeCode)
+    }
+
+    @Test
+    fun `legacy fallback text and source are discarded without an explicit match`() {
+        shop.answers["POST /api/chat/stream"] = {
+            shop.reply(
+                sse(
+                    "notice" to """{"code":"no_model"}""",
+                    "text" to "\"Trả góp tại cửa hàng.\"",
+                    "done" to """{"mode":"fallback","sources":["Trả góp tại cửa hàng"],"turn_id":"old"}""",
+                ),
+                200,
+                "text/event-stream",
+            )
+        }
+        val model = AssistantViewModel(shop.api(), shop.assistant())
+        model.send("Mua rồi đổi trả thế nào?", "vi")
+        val turn = model.settled().turns.single()
+        assertEquals(TurnState.FAILED, turn.state)
+        assertEquals("", turn.text)
+        assertTrue(turn.sources.isEmpty())
+    }
+
+    @Test
+    fun `interrupted proposal cannot reach the cart`() {
+        shop.answers["POST /api/chat/stream"] = {
+            shop.reply(
+                sse(
+                    "text" to "\"I found a bike.\"",
+                    "proposal" to """{"id":"p1","sku":"FX2","unit_vnd":19900000,"quantity":1,"expires_at":"2027-01-03T00:00:00Z"}""",
+                ),
+                200,
+                "text/event-stream",
+            )
+        }
+        val model = AssistantViewModel(shop.api(), shop.assistant())
+        model.send("Add the bike", "en")
+        val turn = model.settled().turns.single()
+        assertTrue(turn.cut)
+        assertTrue(turn.retryable)
+        assertEquals("I found a bike.", turn.text)
+        assertNull(turn.proposal)
+        model.confirmProposal(turn.key, "p1")
+        assertNull(model.state.value.confirmingKey)
+        assertEquals(1, shop.asked.size)
     }
 
     private fun readHttpRequest(input: BufferedInputStream) {

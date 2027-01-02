@@ -3,14 +3,14 @@ package vn.tori.shop.feature.assistant
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import vn.tori.shop.data.api.AssistantCard
 import vn.tori.shop.data.api.AssistantClient
 import vn.tori.shop.data.api.AssistantEvent
@@ -45,6 +45,7 @@ data class ChatTurn(
     val noticeCode: String? = null,
     val turnId: String? = null,
     val cut: Boolean = false,
+    val retryable: Boolean = false,
     val rating: RatingChoice? = null,
     val state: TurnState = TurnState.ASKING,
 )
@@ -109,7 +110,8 @@ class AssistantViewModel(
                 updateTurn(key) { turn ->
                     if (turn.state != TurnState.ASKING) turn else turn.copy(
                         proposal = null,
-                        cut = turn.text.isNotEmpty(),
+                        text = turn.visibleText,
+                        cut = turn.visibleText.isNotEmpty(),
                         state = TurnState.STOPPED,
                     )
                 }
@@ -125,11 +127,13 @@ class AssistantViewModel(
                         turn
                     } else {
                         turn.copy(
+                            text = turn.visibleText,
                             cards = emptyList(),
                             comparison = false,
                             proposal = null,
                             noticeCode = error.code,
-                            cut = turn.text.isNotEmpty(),
+                            cut = turn.visibleText.isNotEmpty(),
+                            retryable = error.code in TRANSPORT_ERRORS,
                             state = TurnState.FAILED,
                         )
                     }
@@ -156,7 +160,12 @@ class AssistantViewModel(
             old.copy(
                 turns = old.turns.map { turn ->
                     if (turn.state == TurnState.ASKING) {
-                        turn.copy(proposal = null, cut = turn.text.isNotEmpty(), state = TurnState.STOPPED)
+                        turn.copy(
+                            proposal = null,
+                            text = turn.visibleText,
+                            cut = turn.visibleText.isNotEmpty(),
+                            state = TurnState.STOPPED,
+                        )
                     } else {
                         turn
                     }
@@ -177,7 +186,7 @@ class AssistantViewModel(
     }
 
     fun reset() {
-        if (state.value.busy || state.value.historyClearing) return
+        if (state.value.busy || state.value.historyClearing || state.value.confirmingKey != null) return
         writeClearPending(true)
         mutableState.value = AssistantState(historyClearing = true)
         resetJob = session.launch(viewModelScope) {
@@ -195,6 +204,8 @@ class AssistantViewModel(
 
     fun confirmProposal(turnKey: String, proposalId: String, onCartUpdated: () -> Unit = {}) {
         if (state.value.confirmingKey != null) return
+        val turn = state.value.turns.find { it.key == turnKey } ?: return
+        if (turn.confirmableProposal?.id != proposalId) return
         mutableState.update { it.copy(confirmingKey = turnKey) }
         session.launch(viewModelScope) {
             val outcome = load { api.confirmProposal(proposalId, ProposalConfirmation(true)) }
@@ -277,11 +288,14 @@ class AssistantViewModel(
                         if (turn.key != key) {
                             turn
                         } else {
-                            val failed = event.data.mode == "fallback" && (turn.cut || turn.text.isEmpty())
+                            val fallback = event.data.mode == "fallback"
+                            val matched = event.data.answerMatched && !turn.cut && turn.text.isNotBlank()
                             turn.copy(
-                                sources = (turn.sources + event.data.sources).distinct(),
-                                turnId = if (event.data.mode == "fallback") null else event.data.turnId,
-                                state = if (failed) TurnState.FAILED else TurnState.DONE,
+                                text = if (fallback && !matched && !turn.cut) "" else turn.text,
+                                sources = if (fallback && !matched && !turn.cut) emptyList() else event.data.sources.distinct(),
+                                proposal = if (fallback) null else turn.proposal,
+                                turnId = if (fallback) null else event.data.turnId,
+                                state = if (fallback && !matched) TurnState.FAILED else TurnState.DONE,
                             )
                         }
                     },
@@ -306,5 +320,12 @@ class AssistantViewModel(
         const val MAX_QUESTION_LENGTH = 640
         const val MAX_RECENT_PRODUCTS = 8
         const val MAX_KEPT_TURNS = 20
+        val TRANSPORT_ERRORS = setOf("offline", "assistant_interrupted", "expected_event_stream", "assistant_error", "assistant_unavailable")
     }
 }
+
+internal val ChatTurn.visibleText: String
+    get() = if (noticeCode == null || cut || state == TurnState.DONE) text else ""
+
+internal val ChatTurn.confirmableProposal: AssistantProposal?
+    get() = proposal?.takeIf { state == TurnState.DONE && !cut && noticeCode == null }

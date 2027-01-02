@@ -5,8 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -14,16 +14,17 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import vn.tori.shop.data.Visit
 import vn.tori.shop.data.api.AccountOrder
 import vn.tori.shop.data.api.Aftercare
@@ -54,21 +55,27 @@ class AccountScreenTest {
     private val customer = Load.Ready(Profile("an@example.test", "customer"))
     private val identity = mutableStateOf<Load<*>>(Load.Ready(Unit))
     private val draft = SignInDraft()
+    private val account = mutableStateOf(AccountState())
 
-    private fun show(state: AccountState, visits: List<Visit> = emptyList()) = rule.setContent {
-        ToriTheme {
-            AccountScreen(
-                state,
-                onRefresh = { done += "refresh" },
-                onSignIn = { email, password -> done += "$email/$password" },
-                onSignOut = { done += "out" },
-                onOpenOrder = { done += "order $it" },
-                onOpenWeb = { done += it },
-                visits = visits,
-                onOpenVisit = { done += "visit ${it.id}" },
-                identity = identity.value,
-                draft = draft,
-            )
+    private fun show(state: AccountState, visits: List<Visit> = emptyList()) {
+        account.value = state
+        rule.setContent {
+            ToriTheme {
+                AccountScreen(
+                    account.value,
+                    onRefresh = { done += "refresh" },
+                    onSignIn = { email, password -> done += "$email/$password" },
+                    onSignOut = { done += "out" },
+                    onOpenOrder = { done += "order $it" },
+                    onOpenWeb = { done += it },
+                    visits = visits,
+                    onOpenVisit = { done += "visit ${it.id}" },
+                    onTwoStep = { done += "verify $it" },
+                    onLeaveTwoStep = { done += "leave" },
+                    identity = identity.value,
+                    draft = draft,
+                )
+            }
         }
     }
 
@@ -88,15 +95,18 @@ class AccountScreenTest {
         assertEquals(listOf("an@example.test/a long password", "account/signup"), done)
     }
 
-    // Only the native mode knows how wide words are; a narrow button centres them.
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `the links to the website line up with the texts`() {
+    fun `recovery is by the password and provider help opens only on demand`() {
         show(AccountState(Load.Ready(null)))
-        val text = rule.onNodeWithText("Do you use Google or Facebook", substring = true).getUnclippedBoundsInRoot().left
-        listOf("Forgot your password?", "Create an account on the website", "Set a password on the website").forEach {
-            rule.onNodeWithText(it, useUnmergedTree = true).assertLeftPositionInRootIsEqualTo(text)
-        }
+        val recovery = rule.onNodeWithText("Forgot your password?")
+        val submit = rule.onNode(hasText("Sign in") and hasClickAction())
+        assertTrue(rule.onNodeWithText("Password").getUnclippedBoundsInRoot().bottom <= recovery.getUnclippedBoundsInRoot().top)
+        assertTrue(recovery.getUnclippedBoundsInRoot().bottom <= submit.getUnclippedBoundsInRoot().top)
+        recovery.performClick()
+        rule.onNodeWithText("Set a password on the website").assertDoesNotExist()
+        rule.onNodeWithText("Use Google or Facebook?").performScrollTo().performClick()
+        rule.onNodeWithText("Set a password on the website").performScrollTo().performClick()
+        assertEquals(listOf("account/forgot", "account/security"), done)
     }
 
     @Test
@@ -117,12 +127,66 @@ class AccountScreenTest {
     fun `a wrong password says so`() {
         show(AccountState(Load.Ready(null), error = LoadError.SIGN_IN))
         rule.onNodeWithText("The email address or password is not right.").performScrollTo().assertIsDisplayed()
+        rule.onNode(hasText("Sign in") and hasClickAction()).assertIsNotEnabled()
+        rule.onNodeWithText("Try again").assertDoesNotExist()
+        assertTrue(done.isEmpty())
+    }
+
+    @Test
+    fun `a shop that does not answer keeps the sign-in draft for manual retry`() {
+        show(AccountState(Load.Ready(null)))
+        rule.onNodeWithText("Email address").performTextInput("an@example.test")
+        rule.onNodeWithText("Password").performTextInput("a long password")
+        account.value = account.value.copy(busy = true)
+        rule.onNodeWithText("Signing in…").assertIsNotEnabled()
+        account.value = account.value.copy(busy = false, error = LoadError.OFFLINE)
+        rule.onNodeWithText("The shop hasn’t responded.").performScrollTo().assertIsDisplayed()
+        assertTrue(done.isEmpty())
+        rule.onNodeWithText("Try again").performScrollTo().performClick()
+        assertEquals(listOf("an@example.test/a long password"), done)
+    }
+
+    @Test
+    fun `an invalid recovery code clears and refocuses the field after verification`() {
+        show(AccountState(Load.Ready(null), twoStep = true), visits = listOf(visitOf(booking)))
+        val field = rule.onNodeWithText("Verification or recovery code")
+        val verify = rule.onNodeWithText("Verify")
+        verify.assertIsNotEnabled()
+        rule.onNodeWithText("Test ride: Sample City 3").assertDoesNotExist()
+        field.performTextInput("aB12-cD34")
+        field.performImeAction()
+        account.value = account.value.copy(busy = true)
+        rule.onNodeWithText("Verifying…").assertIsNotEnabled()
+        rule.onNodeWithText("Back to sign-in").assertIsNotEnabled()
+        rule.onNodeWithText("aB12-cD34").assertExists()
+
+        account.value = account.value.copy(busy = false, invalidCode = true, error = LoadError.SERVER)
+        field.assertIsFocused()
+        rule.onNodeWithText("aB12-cD34").assertDoesNotExist()
+        val feedback = rule.onNodeWithText("That code is invalid or has already been used. Try a new code.")
+        assertTrue(field.getUnclippedBoundsInRoot().bottom <= feedback.getUnclippedBoundsInRoot().top)
+        verify.assertIsNotEnabled()
+        assertEquals(listOf("verify aB12-cD34"), done)
+    }
+
+    @Test
+    fun `an expired challenge can only return to sign-in without exposing a saved visit`() {
+        show(AccountState(Load.Ready(null), twoStep = true, expiredCode = true), visits = listOf(visitOf(booking)))
+        rule.onNodeWithText("Your verification session expired.").assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        rule.onNodeWithText("Verify").assertDoesNotExist()
+        rule.onNodeWithText("Test ride: Sample City 3").assertDoesNotExist()
+        rule.onNodeWithText("Sign in again").performClick()
+        assertEquals(listOf("leave"), done)
     }
 
     @Test
     fun `a staff member sees when the last recovery code was used`() {
-        show(AccountState(Load.Ready(Profile("an@example.test", "staff")), recoveryCodesLeft = 0))
+        val cached = Load.Ready(listOf(AccountOrder("private-order", "kept", false, "VND", 500_000)))
+        show(AccountState(Load.Ready(Profile("an@example.test", "staff")), cached, recoveryCodesLeft = 0))
         rule.onNodeWithText("Recovery codes left: 0.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Orders").assertDoesNotExist()
+        rule.onNodeWithText("private-order").assertDoesNotExist()
     }
 
     @Test
@@ -136,14 +200,52 @@ class AccountScreenTest {
         rule.onNodeWithText("Confirmed").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Payment pending").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("$12.50").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Cancelled").performScrollTo().performClick()
+        rule.onNode(hasText("Cancelled") and hasText("View order") and hasClickAction()).performScrollTo().performClick()
         rule.onNodeWithText("Sign out").performScrollTo().performClick()
         assertEquals(listOf("order o2", "out"), done)
     }
 
     @Test
     fun `orders that did not load are asked for again`() {
-        show(AccountState(customer, Load.Failed(LoadError.OFFLINE)))
+        show(AccountState(customer), visits = listOf(visitOf(booking)))
+        rule.onNodeWithText("Loading orders…").assertIsDisplayed()
+        account.value = account.value.copy(orders = Load.Failed(LoadError.OFFLINE))
+        rule.onNodeWithText("Couldn’t load orders.").assertIsDisplayed()
+        rule.onNodeWithText("Test ride: Sample City 3").assertExists()
+        rule.onNodeWithText("Try again").performScrollTo().performClick()
+        assertEquals(listOf("refresh"), done)
+    }
+
+    @Test
+    fun `a visit jump focuses the device list below identity and orders`() {
+        val orders = Load.Ready(listOf(AccountOrder("o1", "kept", false, "VND", 500_000)))
+        show(AccountState(customer, orders), visits = listOf(visitOf(booking)))
+        val email = rule.onNodeWithText("an@example.test")
+        val orderSection = rule.onNode(hasText("Orders") and isHeading())
+        val visitSection = rule.onNode(hasText("Visits on this phone") and isHeading())
+        assertTrue(email.getUnclippedBoundsInRoot().bottom <= orderSection.getUnclippedBoundsInRoot().top)
+        assertTrue(orderSection.getUnclippedBoundsInRoot().bottom <= visitSection.getUnclippedBoundsInRoot().top)
+        rule.onNodeWithText("Go to saved visits").performClick()
+        visitSection.assertIsFocused()
+    }
+
+    @Test
+    fun `empty orders and saved visits are explained separately`() {
+        show(AccountState(customer, Load.Ready(emptyList())))
+        rule.onNodeWithText("No orders yet.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("No saved visits.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Go to saved visits").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failed identity refresh hides cached orders and phone visits`() {
+        val orders = Load.Ready(listOf(AccountOrder("private-order", "kept", false, "VND", 500_000)))
+        show(AccountState(customer, orders), visits = listOf(visitOf(booking)))
+        rule.onNodeWithText("private-order").assertExists()
+        account.value = account.value.copy(profile = Load.Failed(LoadError.OFFLINE))
+        rule.onNodeWithText("an@example.test").assertDoesNotExist()
+        rule.onNodeWithText("private-order").assertDoesNotExist()
+        rule.onNodeWithText("Test ride: Sample City 3").assertDoesNotExist()
         rule.onNodeWithText("Try again").performClick()
         assertEquals(listOf("refresh"), done)
     }
@@ -287,8 +389,8 @@ class AccountScreenTest {
     @Test
     fun `a visitor without an account finds the visit again`() {
         show(AccountState(Load.Ready(null)), visits = listOf(visitOf(booking)))
-        rule.onNodeWithText("Mon 28/12, 10:00", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Test ride: Sample City 3").performClick()
+        rule.onNodeWithText("Mon 28/12, 10:00", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Test ride: Sample City 3").performScrollTo().performClick()
         rule.onNodeWithText("Email address").performScrollTo().assertIsDisplayed()
         assertEquals(listOf("visit v1"), done)
     }

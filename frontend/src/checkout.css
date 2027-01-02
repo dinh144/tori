@@ -71,3 +71,4 @@
 .checkout-contact-errors { border-color: var(--destructive); }
 .checkout-empty-actions { display: grid; justify-items: center; gap: .75rem; }
 .checkout-empty-actions > a:last-child { padding-block: .75rem; }
+.checkout-disclosure { flex-basis: 100%; }

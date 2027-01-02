@@ -113,18 +113,18 @@ class RouteTest {
             shop.reply("""{"checkout_id":"c1","revision":1,"server_time":"2026-12-25T00:00:00Z","lines":[]}""")
         }
         val app = RuntimeEnvironment.getApplication() as App
-        show { CartRoute(app.cart, { _, _ -> }, {}, {}) }
+        show { CartRoute(app.cart, { _, _ -> }, {}, {}, {}) }
         val empty = "Your cart is empty."
         appears(empty)
         move(Lifecycle.State.CREATED)
         shop.answers["GET /api/me"] = broken
         val before = calls("/api/cart")
         move(Lifecycle.State.RESUMED)
-        appears("Refresh cart")
+        appears("Reload cart")
         rule.onNodeWithText(empty).assertDoesNotExist()
         assertEquals(before, calls("/api/cart"))
         shop.answers["GET /api/me"] = customer
-        rule.onNodeWithText("Refresh cart").performClick()
+        rule.onNodeWithText("Reload cart").performClick()
         appears(empty)
         rule.waitUntil(5_000) { calls("/api/cart") == before + 1 }
     }

@@ -36,6 +36,79 @@ async function addPickupItem(page: Page) {
   await expect(page.getByText("Đã thêm vào giỏ hàng.")).toBeVisible();
 }
 
+test("Android checkout shows the basket and policies without the shop chrome", async ({ page, isMobile }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tori-locale", "vi");
+    sessionStorage.setItem("tori-embedded", "android");
+  });
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "fixture", revision: 1, usd_rate: null, card_limit_vnd: 100_000_000, services: [],
+    lines: [{
+      sku: "FIXTURE", name_vi: "Giỏ xe", quantity: 1, options: {}, unit_vnd: 150_000,
+      unit_usd_minor: null, weight_grams: null, stock: [{ store_id: 1, available: 1 }],
+    }],
+  } }));
+  await page.goto("/checkout");
+  const main = page.getByRole("main");
+  await expect(page.locator(".site-header, .site-footer, .chat-open")).toHaveCount(0);
+  await expect(main.getByRole("heading", { name: "Thanh toán", exact: true })).toHaveCount(0);
+  const basket = main.getByRole("complementary");
+  await expect(basket).toBeVisible();
+  const panel = basket.locator(isMobile ? "details" : ".checkout-basket-wide");
+  if (isMobile) await panel.locator("summary").click();
+  await expect(main.getByText("Chỉ nhận tại cửa hàng: Giỏ xe")).toBeVisible();
+  await expect(panel.getByText("1 × Giỏ xe")).toBeVisible();
+  await expect(main.getByText("Chế độ thử: không trừ tiền thật.")).toBeVisible();
+  await expect(main.getByRole("link", { name: "Quyền riêng tư" })).toHaveAttribute("href", "/privacy");
+  await main.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  await expect(main.getByRole("textbox", { name: "Họ và tên" })).toBeFocused();
+  await expect(main.getByRole("alert")).toHaveText("Hãy kiểm tra lại các thông tin đã nhập.");
+});
+
+test("Android checkout refuses to resend an unconfirmed order after reload", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tori-locale", "en");
+    sessionStorage.setItem("tori-embedded", "android");
+    sessionStorage.setItem("tori-checkout", JSON.stringify({ checkout_id: "fixture", draft: { submitted: { checkout_id: "fixture" } } }));
+  });
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "new-cart", revision: 1, usd_rate: null, lines: [], services: [],
+  } }));
+  let writes = 0;
+  let lookups = 0;
+  await page.route("**/api/orders", (route) => {
+    if (route.request().method() === "POST") writes++;
+    return route.abort();
+  });
+  await page.route("**/api/checkout/fixture/order", (route) => {
+    expect(route.request().method()).toBe("GET");
+    const found = ++lookups > 1;
+    return route.fulfill({ status: found ? 200 : 503, json: found ? { id: "existing-order", state: "kept" } : {} });
+  });
+  await page.route("**/api/orders/existing-order", (route) => route.fulfill({ status: 401, json: {} }));
+  await page.goto("/checkout");
+  await expect.poll(() => lookups).toBe(1);
+  await expect(page.getByRole("alert")).toHaveText("Payment unconfirmed. Don’t pay again.");
+  await page.getByRole("button", { name: "Check order" }).click();
+  await expect(page).toHaveURL(/\/orders\/existing-order\/result$/);
+  expect(lookups).toBe(2);
+  expect(writes).toBe(0);
+});
+
+test("empty Android checkout has a direct cart link and no steps", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("tori-locale", "en");
+    sessionStorage.setItem("tori-embedded", "android");
+  });
+  await page.route("**/api/cart", (route) => route.fulfill({ json: {
+    checkout_id: "fixture", revision: 1, usd_rate: null, lines: [], services: [],
+  } }));
+  await page.goto("/checkout");
+  await expect(page.getByText("Your cart is empty.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to cart" })).toHaveAttribute("href", "/cart");
+  await expect(page.locator(".checkout-steps")).toHaveCount(0);
+});
+
 test("fills contact from the account and preserves a checkout draft", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
   let profile = { name: "Nguyễn Hà", phone: "0901234567" };

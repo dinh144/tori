@@ -31,7 +31,7 @@ class TestRideTest {
     private var today = LocalDate.of(2099, 1, 1)
     private var owner: String? = null
 
-    private fun model(): TestRideViewModel {
+    private fun model(sku: String = "B"): TestRideViewModel {
         shop.answers["GET /api/stores"] = {
             shop.reply("""[{"id":1,"code":"hcm","name_vi":"Hồ Chí Minh","name_en":"Ho Chi Minh City"},{"id":2,"code":"hn","name_vi":"Hà Nội","name_en":"Hanoi"}]""")
         }
@@ -42,7 +42,7 @@ class TestRideTest {
             shop.reply("""{"id":"v1","service_code":"test-ride","name_en":"Test ride","name_vi":"Thử xe","store_name_en":"Hanoi","store_name_vi":"Hà Nội",
                 "starts_at":"$time","state":"booked","visit":{"name_en":"City","name_vi":"Xe phố"}}""", 201)
         }
-        return TestRideViewModel(shop.api(), visits, "city", "B") { today }.apply { settled() }
+        return TestRideViewModel(shop.api(), visits, "city", sku) { today }.apply { settled() }
     }
 
     private fun TestRideViewModel.settled(): TestRideState = state.await { !it.busy && it.bikes !is Load.Loading && (it.bike == null || it.times !is Load.Loading) }
@@ -140,6 +140,47 @@ class TestRideTest {
         assertEquals("GET /api/workshop/availability?store_id=2&day=2099-01-02&service=test-ride", shop.asked.last())
     }
 
+    @Test
+    fun `an unavailable SKU requires a bike choice before a booking can be sent`() {
+        val model = model(sku = "not-available")
+        val state = model.state.value
+        assertTrue(state.needsBikeChoice)
+        model.chooseTime(time)
+        model.book("0901234567")
+        assertNull(model.state.value.time)
+        assertTrue(keys().isEmpty())
+
+        model.chooseBike(state.bikes.data!!.first())
+        model.chooseTime(time)
+        model.book("0901234567")
+        assertEquals("v1", model.settled().booked?.id)
+    }
+
+    @Test
+    fun `changing bikes clears the selected time and rejects options outside the offer`() {
+        val model = model()
+        val offered = model.state.value.bikes.data!!
+        model.chooseTime(time)
+        model.chooseBike(offered.last())
+        assertEquals(1, model.state.value.bike?.storeId)
+        assertEquals(time, model.state.value.time)
+
+        model.chooseBike(offered.first())
+        assertEquals("A", model.state.value.bike?.sku)
+        assertNull(model.state.value.time)
+        model.chooseTime("2099-01-02T03:15:00Z")
+        model.book("0901234567")
+        assertNull(model.state.value.time)
+        assertTrue(keys().isEmpty())
+
+        model.chooseTime(time)
+        model.chooseStore(2)
+        val state = model.settled()
+        assertEquals(2, state.bike?.storeId)
+        assertTrue(state.needsBikeChoice)
+        assertNull(state.time)
+    }
+
     private fun freeOn(vararg days: String) {
         shop.answers["GET /api/workshop/availability"] = {
             val day = shop.requests.last().target.substringAfter("day=").substringBefore('&')
@@ -218,5 +259,8 @@ class TestRideTest {
         val state = model.state.await { !it.busy && it.times.data?.startsAt?.isEmpty() == true }
         assertEquals("workshop_unavailable", state.problem!!.code)
         assertNull(state.time)
+        model.chooseTime(time)
+        model.book("0901234567")
+        assertEquals(1, keys().size)
     }
 }
