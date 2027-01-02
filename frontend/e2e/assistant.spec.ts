@@ -187,15 +187,47 @@ for (const ending of ["error event", "lost connection", "failure notice", "silen
   });
 }
 
-test("a busy minute asks the visitor to wait", async ({ page }) => {
-  await page.route("**/api/chat/stream", (route) => route.fulfill({ status: 429, json: { detail: "Too many questions" } }));
+test("assistant Send meets the shared control height", async ({ page, isMobile }) => {
+  await page.goto("/assistant");
+  const send = page.getByRole("button", { name: "Gửi câu hỏi", exact: true });
+  await expect(send).toBeVisible();
+  expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(isMobile ? 48 : 44);
+});
+
+test("a busy minute asks the visitor to wait and needs all three bike filters", async ({ page }) => {
+  const filters: unknown[] = [];
+  const recommendations: unknown[] = [];
+  await page.route("**/api/chat/stream", (route) => {
+    filters.push(route.request().postDataJSON().filters);
+    return route.fulfill({ status: 429, json: { detail: "Too many questions" } });
+  });
+  await page.route("**/api/recommendations", (route) => {
+    recommendations.push(route.request().postDataJSON());
+    return route.continue();
+  });
   await page.goto("/assistant");
   const question = page.getByRole("textbox", { name: "Câu hỏi cho AI" });
-  await question.fill("Tìm xe đi phố");
-  await question.press("Enter");
   const panel = page.locator(".assistant-main");
-  await expect(panel.locator("p:not(.sr-only)", { hasText: "Hãy đợi một phút" })).toBeVisible();
+  const send = panel.getByRole("button", { name: "Gửi câu hỏi", exact: true });
+  const ask = async (number: number) => {
+    await question.fill(`Tìm xe đi phố ${number}`);
+    await send.click();
+    await expect(send).toBeVisible();
+    await expect(panel.locator("p:not(.sr-only)", { hasText: "Hãy đợi một phút" }).last()).toBeVisible();
+  };
+  await ask(1);
+  expect(filters).toEqual([undefined]);
+  expect(recommendations).toEqual([]);
+  await page.locator(".assistant-bike-filters summary").click();
+  await page.locator("select[name=style]").selectOption("city");
+  await page.locator("input[name=size]").fill("M");
+  await ask(2);
+  expect(filters).toEqual([undefined, undefined]);
+  expect(recommendations).toEqual([]);
+  await page.locator("input[name=budget]").fill("14790000");
+  await ask(3);
   await expect(panel.getByRole("link", { name: /Giant Escape Disc 2/ })).toBeVisible();
+  expect(recommendations).toEqual([{ locale: "vi", style: "city", size: "M", budget_vnd: 14790000 }]);
   await expect(panel.getByText("AI chưa thể trả lời")).toHaveCount(0);
 });
 
@@ -205,6 +237,10 @@ for (const ending of ["Stop", "the deadline"] as const) {
     await page.route("**/api/chat/stream", (route) => route.fulfill({ status: 429, json: { detail: "Too many questions" } }));
     await page.route("**/api/recommendations", () => undefined); // Never answers.
     await page.goto("/assistant");
+    await page.locator(".assistant-bike-filters summary").click();
+    await page.locator("select[name=style]").selectOption("city");
+    await page.locator("input[name=size]").fill("M");
+    await page.locator("input[name=budget]").fill("14790000");
     const question = page.getByRole("textbox", { name: "Câu hỏi cho AI" });
     await question.fill("Tìm xe đi phố");
     const asked = page.waitForRequest("**/api/recommendations");

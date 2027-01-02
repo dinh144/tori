@@ -52,9 +52,9 @@
 .chat-rating small { padding-left: .5rem; }
 
 .chat-form { position: relative; }
-.chat-form textarea { display: block; min-height: 3.25rem; max-height: 9rem; padding: .8rem 3.75rem .8rem 1.1rem; font-size: 1rem; line-height: 1.5; background: var(--panel); border-radius: 1.65rem; resize: none; }
+.chat-form textarea { display: block; min-height: calc(var(--control-height) + .5rem); max-height: 9rem; padding: .8rem 3.75rem .8rem 1.1rem; font-size: 1rem; line-height: 1.5; background: var(--panel); border-radius: 1.65rem; resize: none; }
 .chat-form textarea:focus-visible { border-color: var(--inverse); outline: 1px solid var(--inverse); outline-offset: 0; box-shadow: none; }
-.chat-form [data-slot="button"] { position: absolute; right: .25rem; bottom: .25rem; width: 2.75rem; height: 2.75rem; min-height: 0; padding: 0; }
+.chat-form [data-slot="button"] { position: absolute; right: .25rem; bottom: .25rem; width: var(--control-height); height: var(--control-height); padding: 0; }
 .chat-form svg { width: 1.25rem; height: 1.25rem; }
 .chat-form [data-slot="button"]:disabled { background: var(--stage); border-color: transparent; }
 .chat .chat-privacy { font-size: .78rem; }

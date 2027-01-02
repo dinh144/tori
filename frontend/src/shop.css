@@ -99,7 +99,6 @@
   .compare-selectors label { grid-template-columns: 3.2rem minmax(0, 1fr); align-items: center; }
   .compare-options { display: grid; gap: 0; }
   .compare-options label { min-height: 2.75rem; }
-  .compare-three-stage { aspect-ratio: 4 / 3; }
 }
 
 /* Text links that stand alone are as tall as a finger on a phone. */

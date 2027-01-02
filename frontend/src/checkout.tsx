@@ -157,7 +157,7 @@ function Checkout({ locale, cardReady, embedded }: { locale: Locale; cardReady: 
   // An order that this tab sent, until it is known whether it was placed.
   const [submitted, setSubmitted] = useState(() => savedDraft<Draft>()?.draft.submitted);
   const [failed, setFailed] = useState(false);
-  const [pendingOrder, setPendingOrder] = useState<string>();
+  const [pendingOrder, setPendingOrder] = useState<{ id: string; state?: string }>();
   const [checking, setChecking] = useState(false);
   const [noOrder, setNoOrder] = useState(false);
   const recovery = useRef(false);
@@ -179,7 +179,7 @@ function Checkout({ locale, cardReady, embedded }: { locale: Locale; cardReady: 
         if (order) {
           clearDraft();
           if (order.state === "pending" || order.state === "checking") {
-            setPendingOrder(order.id);
+            setPendingOrder(order);
             setSubmitted(undefined);
           } else void navigate(orderPath(order), { replace: true });
           return;
@@ -191,7 +191,7 @@ function Checkout({ locale, cardReady, embedded }: { locale: Locale; cardReady: 
       if (current.checkout_id === submitted.checkout_id) {
         if (current.pending_order_id) {
           clearDraft();
-          setPendingOrder(current.pending_order_id);
+          setPendingOrder({ id: current.pending_order_id });
         }
       } else {
         // The server places nothing on a closed checkout: it names the order.
@@ -201,7 +201,7 @@ function Checkout({ locale, cardReady, embedded }: { locale: Locale; cardReady: 
       if (embedded || !(caught instanceof ShopApiError) || caught.status === 429 || caught.status >= 500) return setFailed(true);
       if (caught.code === "payment_unresolved" && caught.order) {
         clearDraft();
-        setPendingOrder(caught.order.id);
+        setPendingOrder(caught.order);
         setSubmitted(undefined);
         return;
       }
@@ -216,8 +216,8 @@ function Checkout({ locale, cardReady, embedded }: { locale: Locale; cardReady: 
     setSubmitted(undefined);
   }, [embedded, navigate, submitted]);
   useEffect(() => { void recover(); }, [recover]);
-  const blocked = pendingOrder ?? (submitted || retryCheckoutId ? undefined : cart?.pending_order_id);
-  if (blocked) return <PendingCheckout key={blocked} orderId={blocked} locale={locale} embedded={embedded} />;
+  const blocked = pendingOrder?.id ?? (submitted || retryCheckoutId ? undefined : cart?.pending_order_id);
+  if (blocked) return <PendingCheckout key={blocked} orderId={blocked} knownState={pendingOrder?.state} locale={locale} embedded={embedded} />;
   // A cart refresh can see a completed order before the placement response reaches this form.
   const checkoutId = retryCheckoutId ?? cart?.checkout_id;
   if (loaded && checkoutId && !submitted) return <CheckoutForm key={checkoutId} locale={locale} cardReady={cardReady} checkoutId={checkoutId} onBlocked={setPendingOrder} onRetryCheckout={setRetryCheckoutId}
@@ -248,7 +248,7 @@ function Checkout({ locale, cardReady, embedded }: { locale: Locale; cardReady: 
 }
 
 function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckout, onUncertain, embedded }: {
-  locale: Locale; cardReady: boolean; checkoutId: string; onBlocked: (orderId: string) => void; onRetryCheckout: (checkoutId: string | undefined) => void;
+  locale: Locale; cardReady: boolean; checkoutId: string; onBlocked: (order: { id: string; state: string }) => void; onRetryCheckout: (checkoutId: string | undefined) => void;
   onUncertain: (body: PayRequest) => void; embedded: boolean;
 }) {
   const navigate = useNavigate();
@@ -269,12 +269,15 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
   const [ward, setWard] = useState(draft?.ward ?? null);
   const [address, setAddress] = useState(draft?.address ?? "");
   const [codes, setCodes] = useState(draft?.codes ?? []);
-  const [wallet, setWallet] = useState<Wallet>();
+  const [wallet, setWallet] = useState<Wallet | null>();
+  const [walletAttempt, setWalletAttempt] = useState(0);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [profileEmail, setProfileEmail] = useState("");
   const [pickedAddressId, setPickedAddressId] = useState("");
   const [addressApplied, setAddressApplied] = useState(false);
   const [rewardPoints, setRewardPoints] = useState(draft?.points ?? "");
+  const [restoringPoints, setRestoringPoints] = useState(!!draft?.points);
+  const [removedPoints, setRemovedPoints] = useState(false);
   const [credits, setCredits] = useState<TradeIn[]>([]);
   const [tradeIn, setTradeIn] = useState(draft?.tradeIn ?? "");
   const [typedCode, setTypedCode] = useState("");
@@ -363,13 +366,22 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
           });
         })
         .catch(() => undefined);
-      const points = await shopRequest<Wallet>("/me/rewards");
-      if (active) setWallet(points);
       const rows = await shopRequest<TradeIn[]>("/me/trade-ins");
       if (active) setCredits(rows.filter((row) => row.usable));
     })().catch(() => undefined);
     return () => { active = false; };
   }, [draft, shop]);
+  const hasGoods = !!cart?.lines.length;
+  const readWallet = hasGoods && (!!draft?.points || (!!shop && shop !== "failed" && !shop.cash_sign_in_required));
+  useEffect(() => {
+    if (!readWallet) return;
+    let active = true;
+    void shopRequest<Wallet>("/me/rewards").then(
+      (result) => { if (active) setWallet(result); },
+      () => { if (active) setWallet(null); },
+    );
+    return () => { active = false; };
+  }, [readWallet, walletAttempt]);
   useEffect(() => {
     let active = true;
     void Promise.all([shopRequest<Store[]>("/stores"), shopRequest<ServedZone[]>("/zones")]).then(([locations, zones]) => {
@@ -401,14 +413,19 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
     else if (next < at) void navigate(next ? `/checkout?step=${next + 1}` : "/checkout", { replace: true });
   }
 
-  function clearOffer() {
+  const clearOffer = useCallback(() => {
     setPreview(undefined);
     setQuote(undefined);
     setSlot("");
     setSlots([]);
-    setError(undefined);
+    setFailure(undefined);
     setConsent(false);
     setAddressApplied(false);
+  }, []);
+
+  function retryWallet() {
+    setWallet(undefined);
+    setWalletAttempt((attempt) => attempt + 1);
   }
 
   function applySavedAddress() {
@@ -487,7 +504,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
     if (code === "payment_unresolved" && caught.order) {
       resetAttempt();
       clearDraft();
-      onBlocked(caught.order.id);
+      onBlocked(caught.order);
     } else if (caught.order) {
       clearDraft();
       void navigate(orderPath(caught.order), { replace: true });
@@ -538,7 +555,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
       goTo(1);
       setRewardPoints("");
       setError("rewardError", 1);
-      void shopRequest<Wallet>("/me/rewards").then(setWallet, () => setWallet(undefined));
+      retryWallet();
     } else if (code === "bike_not_found" || code === "bike_unavailable") setError("linkedBikeUnavailable");
     else if (code === "workshop_goods_unavailable") setError("workshopGoods");
     else if (code === "service_unavailable" || code === "workshop_fit_unavailable") setError("serviceGone");
@@ -589,7 +606,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
 
   async function project(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!cart || pending.current) return;
+    if (!cart || pending.current || waitingForPoints) return;
     const physical = cart.lines.length > 0;
     const pickup = physical && method === "pickup";
     const allCodes = physical ? withTypedCode() : [];
@@ -699,7 +716,18 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
   const goodsVnd = cart?.lines.reduce((sum, line) => sum + line.quantity * (line.unit_vnd ?? 0), 0) ?? 0;
   // A hint only: the server checks every limit again.
   const usablePoints = rewardTerms ? Math.min(wallet?.balance ?? 0, Math.floor(Math.min(Math.floor(goodsVnd * rewardTerms.max_percent / 100), rewardTerms.max_vnd) / rewardTerms.redeem_vnd)) : 0;
-  const points = cart?.lines.length && rewardTerms && usablePoints >= rewardTerms.min_points ? rewardPoints : "";
+  const points = hasGoods ? rewardPoints : "";
+  const waitingForPoints = hasGoods && restoringPoints;
+  const savedPointsNeedRemoval = !rewardTerms || !Number.isInteger(Number(points)) || Number(points) < rewardTerms.min_points || Number(points) > usablePoints;
+  useEffect(() => {
+    if (!waitingForPoints || !wallet || step !== 1) return;
+    if (savedPointsNeedRemoval) {
+      clearOffer();
+      setRewardPoints("");
+      setRemovedPoints(true);
+    }
+    setRestoringPoints(false);
+  }, [waitingForPoints, wallet, step, savedPointsNeedRemoval, clearOffer]);
   const hasCode = codes.length > 0 || !!typedCode.trim();
   const credit = method === "pickup" ? credits.find((row) => row.id === tradeIn) : undefined;
   const bikeCount = (cart?.lines ?? []).reduce((sum, line) => sum + (line.includes_bike ? line.quantity : 0), 0);
@@ -791,6 +819,7 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
       </div> : <>
     <StepList steps={text.steps} current={step} done={locale === "vi" ? "đã xong" : "done"} />
     <h2 tabIndex={-1} ref={heading}>{text.steps[step]}</h2>
+    {removedPoints && step > 0 && <p role="status">{vi ? "Điểm đã lưu không dùng được cho đơn này nên đã được bỏ." : "Your saved points could not be used on this order and were removed."}</p>}
     {problems.length ? <p role="alert">{problems.join(" ")} {text.fixCart}</p>
       : error?.code === "errors" && step === 0 ? invalidContact.length > 0 && <div className="checkout-contact-errors" role="alert" tabIndex={-1} ref={contactSummary}>
         <strong>{vi ? "Kiểm tra thông tin liên hệ" : "Check your contact details"}</strong>
@@ -869,8 +898,20 @@ function CheckoutForm({ locale, cardReady, checkoutId, onBlocked, onRetryCheckou
             </NativeSelect></label>{hint("tradeIn")}
             <p>{text.tradeInOnly}</p><p>{handoverNote(locale, true, !!credit?.received_order_id)}</p>{bikeCount > 1 && <p>{text.tradeInReturn}</p>}</>}
           </fieldset>}
+          {waitingForPoints && wallet === null && <>
+            <p role="alert">{vi ? "Không tải được điểm thưởng của bạn." : "Could not load your reward points."}</p>
+            <div className="toolbar">
+              <Button type="button" variant="outline" onClick={retryWallet}>{text.retry}</Button>
+              <Button type="button" variant="outline" onClick={() => {
+                clearOffer();
+                setRewardPoints("");
+                setRestoringPoints(false);
+              }}>{vi ? "Tiếp tục không dùng điểm" : "Continue without points"}</Button>
+            </div>
+          </>}
           <div className="toolbar"><Button type="button" variant="outline" onClick={() => goTo(0)}>{text.back}</Button>
-            <Button type="submit" disabled={problems.length > 0 || (!!cart.lines.length && method === "pickup" && (stores.length === 0 || (!!preview && !slots.length)))}>{text.review}</Button></div>
+            <Button type="submit" loading={waitingForPoints && wallet === undefined}
+              disabled={waitingForPoints || problems.length > 0 || (hasGoods && method === "pickup" && (stores.length === 0 || (!!preview && !slots.length)))}>{text.review}</Button></div>
         </fieldset>
         {loadFailed && <p role="alert">{text.error}</p>}
       </form>}

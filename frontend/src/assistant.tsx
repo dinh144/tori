@@ -53,13 +53,15 @@ export function Assistant({ locale }: { locale: Locale }) {
   const [orderError, setOrderError] = useState("");
   const [shoppingChat, setShoppingChat] = useState<string[]>([]);
 
-  function getFilters(): Filters | undefined {
+  function getFilters(): (Filters & { style: keyof typeof styles }) | undefined {
     if (!filter.current) return;
     const values = new FormData(filter.current);
-    const style = String(values.get("style") || "city");
-    const size = String(values.get("size") || "M").trim();
-    const budget_vnd = Number(values.get("budget") || Number.MAX_SAFE_INTEGER);
-    if (size && Number.isSafeInteger(budget_vnd) && budget_vnd > 0) return { locale, style, size, budget_vnd };
+    const style = String(values.get("style") ?? "");
+    const size = String(values.get("size") ?? "").trim();
+    const budget_vnd = Number(values.get("budget"));
+    if (Object.hasOwn(styles, style) && size && Number.isSafeInteger(budget_vnd) && budget_vnd > 0) {
+      return { locale, style: style as keyof typeof styles, size, budget_vnd };
+    }
   }
 
   function reset() {
@@ -96,12 +98,11 @@ export function Assistant({ locale }: { locale: Locale }) {
       <summary>{vi ? "Lọc xe" : "Bike filters"}</summary>
       <form ref={filter} onChange={reset} onSubmit={(event) => {
         event.preventDefault();
-        const values = new FormData(event.currentTarget);
-        const style = String(values.get("style")) as keyof typeof styles;
-        const size = String(values.get("size")).trim();
-        const budget_vnd = Number(values.get("budget"));
+        const preferences = getFilters();
+        if (!preferences) return;
+        const { style, size, budget_vnd } = preferences;
         void run(async () => {
-          const bikes = await send<Choice[]>({ intent: "recommend", locale, style, size, budget_vnd, thread_id: threadId });
+          const bikes = await send<Choice[]>({ intent: "recommend", ...preferences, thread_id: threadId });
           reset();
           setChoices(bikes);
           setShoppingChat([

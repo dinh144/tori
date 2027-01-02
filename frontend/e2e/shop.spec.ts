@@ -906,14 +906,21 @@ test("aligns bike prices and keeps favourite controls outside the photos", async
     return nodes.filter((node) => node.getBoundingClientRect().top === top)
       .map((node) => node.querySelector(".shop-tile > strong")!.getBoundingClientRect().top);
   });
-  expect(prices.length).toBeGreaterThanOrEqual(2);
+  expect(prices).toHaveLength(isMobile ? 2 : 4);
   expect(new Set(prices).size, prices.join(", ")).toBe(1);
   expect(prices[0]).toBeLessThan(isMobile ? 844 : 900);
   const first = bikes.first();
   await expect(first.getByRole("link", { name: /^Xem xe Brompton/ })).toBeVisible();
   const heart = first.getByRole("button", { name: /^Yêu thích:/ });
-  const photo = first.locator(".shop-photo");
-  expect((await heart.boundingBox())!.y + (await heart.boundingBox())!.height).toBeLessThanOrEqual((await photo.boundingBox())!.y);
+  const photo = (await first.locator(".shop-photo").boundingBox())!;
+  const price = (await first.locator(".shop-tile > strong").boundingBox())!;
+  const title = (await first.getByRole("heading", { level: 2 }).boundingBox())!;
+  const favourite = (await heart.boundingBox())!;
+  expect(photo.y + photo.height).toBeLessThanOrEqual(price.y);
+  expect(price.y + price.height).toBeLessThanOrEqual(favourite.y);
+  expect(favourite.x + favourite.width).toBeCloseTo(photo.x + photo.width);
+  expect(title.y + title.height).toBeGreaterThan(favourite.y);
+  expect(title.y).toBeLessThan(favourite.y + favourite.height);
   await heart.click();
   await expect(page).toHaveURL(/\/account\/login$/);
 });

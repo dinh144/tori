@@ -79,14 +79,25 @@ for (const vi of [true, false]) {
         },
       });
       let subscription: { endpoint: string; toJSON: () => { keys: typeof keys } } | null = null;
-      const registration = { pushManager: {
-        getSubscription: async () => subscription,
+      const shop = Object.assign(new EventTarget(), { state: "installing" });
+      const registration = { active: null as typeof shop | null, installing: shop, pushManager: {
+        getSubscription: async () => {
+          if (shop.state !== "activated") throw new Error("Shop worker is still installing");
+          return subscription;
+        },
         subscribe: async () => (subscription = { endpoint, toJSON: () => ({ keys }) }),
       } };
+      window.addEventListener("fixture:activate-shop-worker", () => {
+        registration.active = shop;
+        shop.state = "activated";
+        shop.dispatchEvent(new Event("statechange"));
+      }, { once: true });
       Object.defineProperty(navigator, "serviceWorker", {
         value: {
-          register: async () => registration,
-          ready: Promise.resolve(registration),
+          register: async (script: string) => script === "/shop-sw.js" ? registration : {},
+          ready: Promise.resolve({ pushManager: {
+            getSubscription: async () => { throw new Error("The counter worker cannot handle customer push"); },
+          } }),
         },
       });
     }, { endpoint, keys, vi });
@@ -130,6 +141,9 @@ for (const vi of [true, false]) {
     await expect(dialog.getByRole("alert")).toHaveText(vi ? "Trình duyệt không cho phép thông báo." : "The browser blocked notifications.");
     expect(changes).toEqual([]);
     await enable.press("Enter");
+    await expect(enable).toBeDisabled();
+    expect(changes).toEqual([]);
+    await page.evaluate(() => { window.dispatchEvent(new Event("fixture:activate-shop-worker")); });
     await expect(disable).toBeVisible();
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

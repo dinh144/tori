@@ -35,6 +35,21 @@ const unknown = page("Bạn có tin mới", "You have news", () => "/account");
 
 type PushInfo = { supported: boolean; vapid_public_key: string; subscribed: boolean };
 
+async function waitForActivation(registration: ServiceWorkerRegistration) {
+  const worker = registration.active ?? registration.installing ?? registration.waiting;
+  if (!worker) throw new Error("Shop service worker is missing");
+  await new Promise<void>((resolve, reject) => {
+    function changed() {
+      if (worker?.state !== "activated" && worker?.state !== "redundant") return;
+      worker.removeEventListener("statechange", changed);
+      if (worker.state === "activated") resolve();
+      else reject(new Error("Shop service worker did not activate"));
+    }
+    worker.addEventListener("statechange", changed);
+    changed();
+  });
+}
+
 function PushToggle({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const [info, setInfo] = useState<PushInfo | null>(null);
@@ -66,8 +81,8 @@ function PushToggle({ locale }: { locale: Locale }) {
           setError(vi ? "Trình duyệt không cho phép thông báo." : "The browser blocked notifications.");
           return;
         }
-        await navigator.serviceWorker.register("/shop-sw.js");
-        const reg = await navigator.serviceWorker.ready;
+        const reg = await navigator.serviceWorker.register("/shop-sw.js");
+        await waitForActivation(reg);
         const sub = await reg.pushManager.getSubscription() ?? await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(info.vapid_public_key).buffer as ArrayBuffer,
