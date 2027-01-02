@@ -33,6 +33,7 @@ from tori.assistant_preferences import router as assistant_preferences_router
 from tori.assistant_questions import router as assistant_questions_router
 from tori.auth import router as auth_router
 from tori.bench import router as bench_router
+from tori.bench_advice import router as bench_advice_router
 from tori.booking_api import router as booking_router
 from tori.builds import router as builds_router
 from tori.cash import router as cash_router
@@ -169,6 +170,7 @@ app.include_router(public_stock_router, prefix="/api")
 app.include_router(fit_router, prefix="/api")
 app.include_router(hardware_fit_router, prefix="/api")
 app.include_router(bench_router, prefix="/api")
+app.include_router(bench_advice_router, prefix="/api")
 app.include_router(fit_withdrawal_router, prefix="/api")
 app.include_router(checkout_router, prefix="/api")
 app.include_router(setups_router, prefix="/api")

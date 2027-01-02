@@ -1,4 +1,5 @@
 import type { Locale } from "./api";
+import { usdCents } from "./rate-credit";
 
 type Localized = Record<Locale, string>;
 export type FitResult = "fits" | "fits_by_specification" | "does_not_fit" | "unknown";
@@ -8,6 +9,7 @@ export interface BenchItem {
   slug: string;
   sku: string | null;
   name: string;
+  finish: string | null;
   price_vnd: number | null;
   poster_path: string | null;
   place: string;
@@ -45,6 +47,116 @@ export const verdicts: Record<FitResult, Localized> = {
 
 export const addable = (item: BenchItem) =>
   (item.fit.result === "fits" || item.fit.result === "fits_by_specification") && !!item.sku && item.price_vnd !== null;
+
+export type BuildFitStatus = "no_items" | "fits" | "check_at_store" | "unknown" | "incompatible";
+
+export interface BuildItemFact {
+  slug: string;
+  name: string;
+  price_vnd: number | null;
+  weight_grams: number | null;
+  weight_note: string | null;
+  in_stock: boolean;
+  fit: BenchItem["fit"];
+}
+
+export interface BuildSummary {
+  bike_slug: string;
+  bike_name: string;
+  bike_price_vnd: number | null;
+  bike_price_varies: boolean;
+  bike_weight_grams: number | null;
+  bike_weight_note: string | null;
+  total_price_vnd: number | null;
+  total_weight_grams: number | null;
+  known_weight_grams: number | null;
+  weight_approximate: boolean;
+  missing_price_items: string[];
+  missing_weight_items: string[];
+  fit_status: BuildFitStatus;
+  items: BuildItemFact[];
+}
+
+export interface BuildExplanation {
+  text: string;
+  tip?: string | null;
+  source: "model" | "fallback";
+  answered: boolean;
+  summary: BuildSummary;
+}
+
+export function explanationTip(
+  explanation: Pick<BuildExplanation, "tip">,
+  locale: Locale,
+): { label: string; text: string } | null {
+  const text = explanation.tip?.trim();
+  if (!text) return null;
+  return {
+    label: locale === "vi" ? "Gợi ý từ cửa hàng" : "Shop riding tip",
+    text,
+  };
+}
+
+/** Round each line before adding, as the cart does. */
+export function buildPriceAmount(
+  bike: number | null,
+  items: ReadonlyArray<{ price_vnd: number | null }>,
+  rate?: string,
+): number | null {
+  if (bike === null) return null;
+  let total = rate ? usdCents(bike, rate) : bike;
+  for (const { price_vnd } of items) {
+    if (price_vnd === null) return null;
+    total += rate ? usdCents(price_vnd, rate) : price_vnd;
+  }
+  return total;
+}
+
+export function formatWeight(grams: number, locale: Locale): string {
+  if (grams < 1000) return `${grams} g`;
+  const kg = (grams / 1000).toFixed(3).replace(/\.?0+$/, "");
+  return `${locale === "vi" ? kg.replace(".", ",") : kg} kg`;
+}
+
+export function formatWeightNote(note: string, locale: Locale): string {
+  if (locale !== "vi") return note;
+  return note
+    .replace(/^weight\s+/i, "")
+    .replace(/\bweight\s+size\b/gi, "cỡ")
+    .replace(/\bfrom\b/gi, "từ")
+    .replace(/(\d+)\.(\d+)/g, "$1,$2");
+}
+
+export function buildWeightLabel(summary: BuildSummary, locale: Locale): string {
+  if (summary.total_weight_grams !== null) {
+    const formatted = formatWeight(summary.total_weight_grams, locale);
+    if (!summary.weight_approximate) return formatted;
+    return locale === "vi" ? `~ ${formatted} (số liệu tham khảo)` : `~ ${formatted} (maker reference)`;
+  }
+  const missing = summary.missing_weight_items.join(", ");
+  const note = summary.bike_weight_note ? formatWeightNote(summary.bike_weight_note, locale) : null;
+  if (note && missing) {
+    return locale === "vi"
+      ? `Chưa biết (hãng ghi ${note}; thiếu số liệu ${missing})`
+      : `Unknown (maker reference: ${note}; missing exact weight for ${missing})`;
+  }
+  if (missing) {
+    return locale === "vi"
+      ? `Chưa biết (thiếu số liệu ${missing})`
+      : `Unknown (missing weight data for ${missing})`;
+  }
+  return locale === "vi" ? "Chưa biết" : "Unknown";
+}
+
+const fitStatusLabels: Record<BuildFitStatus, Localized> = {
+  no_items: { vi: "Chưa chọn phụ kiện", en: "No accessories selected" },
+  fits: { vi: "Vừa hoàn toàn", en: "Fits" },
+  check_at_store: { vi: "Hợp thông số, cửa hàng kiểm tra khi lắp", en: "Matches specifications, store checks when fitted" },
+  unknown: { vi: "Có món chưa rõ độ vừa", en: "Some items have unknown fit" },
+  incompatible: { vi: "Có món không vừa", en: "Some items do not fit" },
+};
+
+export const buildFitLabel = (status: BuildFitStatus, locale: Locale): string => fitStatusLabels[status][locale];
 
 export const reasons: Record<string, Localized> = {
   specifications_match: { vi: "Thông số của xe và phụ kiện khớp nhau. Cửa hàng kiểm tra lại khi lắp.", en: "The bike and item specifications match. The store checks again when fitting it." },
