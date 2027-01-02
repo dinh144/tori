@@ -23,7 +23,8 @@ import { filterSizes, sizeRange } from "./variant-choices";
 import { WheelTop } from "./wheel-top";
 
 const HeartButton = extraPart(async () => (await import("./favourites")).HeartButton);
-const Slider = extraPart(async () => (await import("./components/ui/slider")).Slider);
+const loadSlider = () => import("./components/ui/slider");
+const Slider = extraPart(async () => (await loadSlider()).Slider);
 
 const filterSheet = matchMedia("(max-width: 760px)");
 const sheetSnapshot = () => filterSheet.matches;
@@ -102,6 +103,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   filterRows?: 2 | 3; children?: ReactNode;
 }) {
   const copy = text[locale];
+  useEffect(() => { void loadSlider().catch(() => {}); }, []);
   const [address, setAddress] = useSearchParams();
   const [params, showParams] = useOptimistic(address);
   const group = groups.find(({ key }) => key === params.get(groupBy))?.key;
@@ -341,7 +343,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
           onChange={(event) => change(event.target.value, typed(event.target.value, side) ?? value)}
           onBlur={leave} onKeyDown={(event) => { if (event.key === "Enter") leave(); }} /></label>;
       })}
-      {where === "sheet" && phoneFilters && priceSlider}
+      {(phoneFilters ? where === "sheet" : where === "wide") && priceSlider}
       {(live("min_price_vnd", min)?.wrong || live("max_price_vnd", max)?.wrong) && <p id={`${where}-unread`} role="alert">{copy.unread}</p>}
       {swapped && <p id={`${where}-swapped`} role="alert">{copy.swapped}</p>}
     </fieldset>
@@ -372,7 +374,6 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     </WheelTop>
     <div className="list-filters">
       <div className="list-filters-wide" data-loading={!all || !stores ? filterRows : undefined}>
-        {!phoneFilters && priceSlider}
         {allButton}
         {/* A type without a cut-out has no place on the wheel. */}
         {present.filter(({ cutout }) => !cutout).map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}

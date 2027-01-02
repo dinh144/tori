@@ -119,8 +119,8 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 .list-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; padding-block: 1.1rem .4rem; }
 .list-filters-wide { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1.6rem; }
 /* The sizes, stores, brands and colours arrive later and take a second row, for bikes and riding gear a third. */
-.list-filters-wide[data-loading] { min-height: 10.15rem; align-content: start; }
-.list-filters-wide[data-loading="3"] { min-height: 13.6rem; }
+.list-filters-wide[data-loading] { min-height: 6.7rem; align-content: start; }
+.list-filters-wide[data-loading="3"] { min-height: 10.15rem; }
 .list-filters-phone { display: none; }
 .filter-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .filter-sizes > span { margin-right: .4rem; font-weight: 600; }
@@ -130,7 +130,7 @@ main:has(> .wheel-top) > :not(.wheel-top), .cart-page > :not(.wheel-top) {
 .filter-price label { flex-wrap: nowrap; }
 .filter-price label input { width: 8.6rem; }
 .filter-price-slider { flex-basis: 100%; min-width: 0; min-height: 2.75rem; }
-.list-filters-wide .filter-price-slider [data-slot="slider"] { width: min(100%, 27rem); }
+.list-filters-wide .filter-price { width: min(100%, 27rem); }
 .filter-price-slider [data-slot="slider-track"] { width: 100%; height: .25rem; background: var(--border); }
 .filter-price-slider [data-slot="slider-range"] { height: 100%; background: var(--primary); }
 .filter-price-slider [data-slot="slider-thumb"] { width: 1.35rem; height: 1.35rem; border: 2px solid var(--primary); background: var(--panel); transition: none; }

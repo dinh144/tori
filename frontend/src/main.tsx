@@ -31,6 +31,7 @@ import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { NoticeBell } from "./notice-bell";
 import { SoundToggle, useShopSound } from "./sound-toggle";
+import { mountCatalogueTools } from "./webmcp-registration";
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from "./components/ui/sheet";
 import { Switch } from "./components/ui/switch";
 // The styles of the lazy pages stay here: tokens.css must come after them.
@@ -200,15 +201,7 @@ function App() {
 
   useKeptFocus();
 
-  useEffect(() => {
-    if (import.meta.env.VITE_WEBMCP_ENABLED !== "true" || !("modelContext" in document)) return;
-    let active = true;
-    let dispose: (() => void) | undefined;
-    void import("./webmcp").then(({ registerCatalogueTools }) => {
-      if (active) dispose = registerCatalogueTools(pathname, locale, true);
-    }).catch(() => {});
-    return () => { active = false; dispose?.(); };
-  }, [pathname, locationKey, locale]);
+  useEffect(() => mountCatalogueTools(pathname, locale), [pathname, locationKey, locale]);
 
   // A link opens the next page at its top; Back and Forward keep the browser's own position.
   const page = useRef("");

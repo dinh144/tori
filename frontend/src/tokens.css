@@ -288,7 +288,7 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
 .phone-menu-popup button:is(:hover, :focus-visible) { color: var(--rim); border-color: currentColor; outline: none; }
 .phone-menu-popup button { color: inherit; background: none; border-color: transparent; box-shadow: none; min-height: 2.75rem; }
 .phone-menu-popup button[role="menuitem"] { position: absolute; right: var(--edge); top: .55rem; }
-.phone-menu-popup .phone-sound { display: none; align-items: center; gap: .65rem; padding-inline: .7rem; }
+.phone-menu-popup .phone-sound { display: inline-flex; align-items: center; gap: .65rem; padding-inline: .7rem; }
 
 .site-footer { display: grid; gap: var(--s-4); padding: var(--s-5) max(var(--edge), calc((100% - var(--page)) / 2 + var(--edge))) var(--s-4); background: var(--wheel); color: var(--on-wheel); --bird-eye: var(--wheel); }
 .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 2rem; font-weight: 600; }
@@ -418,7 +418,6 @@ html:has(.phone-menu-popup:popover-open) { overflow: hidden; }
   .site-header { display: flex; flex-wrap: wrap; justify-content: space-between; min-height: 58px; padding-block: 0; gap: .25rem; }
   .settings { flex-wrap: wrap; justify-content: flex-end; margin-inline: auto -.55rem; gap: 0; }
   .settings .header-sound { display: none; }
-  .phone-menu-popup .phone-sound { display: inline-flex; }
   .settings .cart-trigger { min-width: 2.75rem; padding-inline: .3rem; }
   .settings .cart-trigger .cart-trigger-icon { display: block; }
   /* Still the name of the button: with an aria-label, axe misses the number of the badge in "(1)". */

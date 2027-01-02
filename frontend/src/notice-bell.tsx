@@ -14,7 +14,7 @@ export function NoticeBell({ locale }: { locale: Locale }) {
   const load = useCallback(() => {
     asked.current?.abort();
     const controller = asked.current = new AbortController();
-    void fetch("/api/me/notices", { signal: controller.signal, referrerPolicy: "no-referrer" }).then(async (answer) => {
+    void fetch("/api/me/notices", { signal: controller.signal, cache: "no-store", referrerPolicy: "no-referrer" }).then(async (answer) => {
       if (!answer.ok) throw new Error("Notices unavailable");
       const notices = await answer.json() as Notices;
       if (controller.signal.aborted) return;

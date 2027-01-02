@@ -22,6 +22,7 @@ from tori.models import (
     ProductTranslation,
     User,
 )
+from tori.models import Session as LoginSession
 
 __all__ = ["checkout_data"]
 pytestmark = pytest.mark.skipif(
@@ -99,18 +100,41 @@ def test_guests_and_staff_have_none(
         assert (answer.status_code, answer.json()) == (200, None)
         if path.endswith("/notices"):
             assert answer.headers["X-Tori-Shop-Sound"] == "on"
+            assert answer.headers["Cache-Control"] == "no-store"
+    guest_headers = dict(answer.headers)
+    del guest_headers["x-tori-shop-sound"]
     assert save(guest, sku).status_code == 401
     staff = browser()
-    staff_login(staff, stores[0])
+    staff_id = staff_login(staff, stores[0])
     assert staff.get("/api/me/favourites/slugs").json()["customer"] is False
     staff_notices = staff.get("/api/me/notices")
     assert staff_notices.json() is None
-    assert "X-Tori-Shop-Sound" not in staff_notices.headers
+    assert dict(staff_notices.headers) == guest_headers
+    assert save(staff, sku).status_code == 401
+    admin = browser()
+    staff_login(admin, None)
+    admin_notices = admin.get("/api/me/notices")
+    assert (admin_notices.status_code, admin_notices.json()) == (200, None)
+    assert dict(admin_notices.headers) == guest_headers
+    assert save(admin, sku).status_code == 401
+
+    with Session(database_engine()) as db, db.begin():
+        login = db.scalars(
+            select(LoginSession).where(LoginSession.user_id == staff_id)
+        ).one()
+        login.expires_at = login.created_at
+    expired = staff.get("/api/me/notices")
+    assert (expired.status_code, expired.json()) == (200, None)
+    assert expired.headers["X-Tori-Shop-Sound"] == "on"
+    assert expired.headers["Cache-Control"] == "no-store"
     assert save(staff, sku).status_code == 401
     monkeypatch.setattr(favourites, "most", 0)
     customer = browser()
     sign_in(customer)
-    assert customer.get("/api/me/notices").headers["X-Tori-Shop-Sound"] == "on"
+    customer_notices = customer.get("/api/me/notices")
+    assert customer_notices.headers["X-Tori-Shop-Sound"] == "on"
+    assert customer_notices.headers["Cache-Control"] == "no-store"
+    assert set(customer_notices.headers) == set(answer.headers)
     assert save(customer, sku).json()["detail"]["code"] == "favourite_limit"
 
 
