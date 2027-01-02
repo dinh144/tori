@@ -16,6 +16,7 @@ import { collectNote, handoverNote, language, type TradeIn } from "./trade-in-no
 import { useStores } from "./use-stores";
 import { ViewTabs } from "./view-tabs";
 import "./trade-in-desk.css";
+import "./trade-in.css";
 
 const PreOwnedDesk = lazy(async () => ({ default: (await import("./admin-pre-owned")).PreOwnedDesk }));
 
@@ -109,58 +110,84 @@ function Details({ row, locale, photo }: { row: TradeIn; locale: Locale; photo: 
 }
 
 /** A member asks for a trade-in quote and sees the credit they hold. */
-export function TradeIns({ locale, focusHeading }: { locale: Locale; focusHeading?: boolean }) {
+export function TradeIns({ locale }: { locale: Locale }) {
   const text = language(locale);
   const stores = useStores();
-  const [rows, setRows] = useState<TradeIn[]>();
+  const [rows, setRows] = useState<TradeIn[] | null>();
   const [photos, setPhotos] = useState<File[]>([]);
   const [photoReview, setPhotoReview] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<"uploading" | "sending">();
+  const busy = phase !== undefined;
   const [notice, setNotice] = useState("");
+  const [problem, setProblem] = useState("");
   const uploads = useRef(new Map<File, string>());
   const key = useRef(crypto.randomUUID());
-  const load = () => shopRequest<TradeIn[]>("/me/trade-ins").then(setRows, () => setRows([]));
+  const historyRequest = useRef(0);
+  const load = async () => {
+    const request = ++historyRequest.current;
+    const result = await shopRequest<TradeIn[]>("/me/trade-ins").catch(() => null);
+    if (historyRequest.current === request) setRows(result);
+  };
   useEffect(() => { void load(); }, []);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (focusHeading) heading.current?.focus(); }, [focusHeading]);
-  return <section aria-labelledby="trade-in-title">
-    <h2 id="trade-in-title" ref={heading} tabIndex={focusHeading ? -1 : undefined}>{text("Trade in your bike", "Thu cũ đổi mới")}</h2>
-    <p>{text("Send photos of your old bike. The store quotes a credit for a new bike, valid for 30 days. After that you can ask again.", "Gửi ảnh xe cũ. Cửa hàng báo giá khoản thu cũ để trừ vào giá xe mới, có hiệu lực 30 ngày. Hết hạn, bạn có thể gửi yêu cầu lại.")} {handoverNote(locale)}</p>
-    <p><Link className="link" to="/pre-owned">{text("Browse inspected pre-owned bikes", "Xem xe cũ đã kiểm tra đang bán")}</Link></p>
-    {!rows ? <Loading locale={locale} rows={2} /> : !rows.length ? null
-      : <ul>{rows.map((row) => <li key={row.id}><Details row={row} locale={locale} photo={(id) => `/api/trade-ins/${row.id}/photos/${id}`} /></li>)}</ul>}
-    <form className="checkout-fields" onSubmit={async (event) => {
+  return <div className="trade-in-layout">
+    <div className="trade-in-overview">
+      <section aria-labelledby="trade-in-requests">
+        <h2 id="trade-in-requests">{text("Your quote requests", "Yêu cầu báo giá của bạn")}</h2>
+        {rows === null ? <ErrorState title={text("Could not load previous requests.", "Không tải được yêu cầu trước đây.")}
+          action={<Button type="button" variant="outline" onClick={() => { setRows(undefined); void load(); }}>{text("Try again", "Thử lại")}</Button>} />
+          : !rows ? <Loading locale={locale} rows={2} /> : !rows.length ? <Nothing>{text("No quote requests yet.", "Chưa có yêu cầu báo giá.")}</Nothing>
+            : <ul>{rows.map((row) => <li key={row.id}><Details row={row} locale={locale} photo={(id) => `/api/trade-ins/${row.id}/photos/${id}`} /></li>)}</ul>}
+      </section>
+      <section aria-labelledby="trade-in-terms">
+        <h2 id="trade-in-terms">{text("How the credit works", "Cách dùng khoản thu cũ")}</h2>
+        <p>{text("The store quotes a credit toward a new bike. The quote is valid for 30 days. After that you can ask again.", "Cửa hàng báo giá khoản thu cũ để trừ vào giá xe mới. Báo giá có hiệu lực 30 ngày. Hết hạn, bạn có thể gửi yêu cầu lại.")}</p>
+        <p>{handoverNote(locale)}</p>
+      </section>
+    </div>
+    <form className="trade-in-form" aria-labelledby="trade-in-form-title" onSubmit={async (event) => {
       event.preventDefault();
+      if (busy) return;
       const form = new FormData(event.currentTarget);
       const target = event.currentTarget;
-      setBusy(true); setNotice("");
+      setPhase("uploading"); setNotice(""); setProblem("");
       try {
         // A photo that arrived is kept for the next try.
         for (const file of photos) if (!uploads.current.has(file)) uploads.current.set(file, await upload(file));
+        setPhase("sending");
         await shopRequest("/trade-ins", "POST", { store_id: Number(form.get("store")), bike: form.get("bike"), condition: form.get("condition"), photo_ids: photos.map((file) => uploads.current.get(file)), ...(photoReview && { photo_review: true }) }, { "Idempotency-Key": key.current });
         key.current = crypto.randomUUID();
         target.reset(); setPhotos([]); setPhotoReview(false); uploads.current.clear();
         setNotice(text("Request sent. The store's quote will show here.", "Đã gửi yêu cầu. Báo giá của cửa hàng sẽ hiện ở đây."));
         await load();
-      } catch (cause) { setNotice(failure(cause, locale)); } finally { setBusy(false); }
+      } catch (cause) { setProblem(failure(cause, locale)); } finally { setPhase(undefined); }
     }}>
+      <h2 id="trade-in-form-title">{text("Tell us about your old bike", "Thông tin xe cũ")}</h2>
       <label>{text("Store that checks the bike", "Cửa hàng kiểm tra xe")}<NativeSelect name="store" required>
         {stores?.map((store) => <NativeSelectOption key={store.id} value={store.id}>{store[`name_${locale}`]}</NativeSelectOption>)}
       </NativeSelect></label>
       <label>{text("Old bike (brand, model, year)", "Xe cũ (hãng, mẫu, năm)")}<Input name="bike" required maxLength={200} /></label>
       <label>{text("Condition", "Tình trạng")}<Textarea name="condition" required maxLength={1000} /></label>
-      <p id="trade-in-photo-sharing">{text("Tori shares these photos with staff at the store reviewing your bike and the store handing over your new bike. If you opt in below, Anthropic also receives the photos with camera and location metadata removed. Photograph only the bike. Tori keeps attached photos for at most as long as the trade-in request.", "Tori chia sẻ ảnh với nhân viên ở cửa hàng kiểm tra xe cũ và cửa hàng giao xe mới. Nếu bạn đồng ý bên dưới, Anthropic cũng nhận ảnh đã xóa thông tin máy ảnh và vị trí chụp. Chỉ chụp xe đạp. Tori chỉ lưu ảnh đã đính kèm tối đa đến khi xóa yêu cầu thu cũ.")}</p>
-      <label className="flex items-start gap-2">
-        <input className="mt-1" type="checkbox" checked={photoReview} disabled={busy} aria-describedby="trade-in-photo-sharing" onChange={(event) => setPhotoReview(event.target.checked)} />
-        <span>{text("Let AI review my photos for visible wear (optional)", "Cho phép AI xem ảnh để gợi ý tình trạng hao mòn nhìn thấy (không bắt buộc)")}</span>
-      </label>
-      <FileDrop accept="image/jpeg,image/png" label={text("Photos of the old bike", "Ảnh xe cũ")} button={text("Choose photos", "Chọn ảnh")} disabled={busy}
-        onFiles={(files) => setPhotos([...photos, ...files].slice(0, 3))}>{text("1 to 3 JPEG or PNG photos.", "Từ 1 đến 3 ảnh JPEG hoặc PNG.")}</FileDrop>
-      {photos.length > 0 && <p className="wrap-anywhere">{photos.map((file) => file.name).join(", ")} <Button type="button" variant="ghost" disabled={busy} onClick={() => { setPhotos([]); uploads.current.clear(); }}>{text("Remove photos", "Bỏ ảnh")}</Button></p>}
-      <p role="status">{notice}</p>
+      <div className="trade-in-photos">
+        <div>
+          <p id="trade-in-photo-sharing">{text("Tori shares the photos with staff at the stores that check your old bike and hand over your new one. If you opt in, our photo review provider also receives the photos with camera and location details removed. Photograph only the bike. Tori keeps attached photos for at most as long as the trade-in request.", "Tori chia sẻ ảnh với nhân viên ở cửa hàng kiểm tra xe cũ và cửa hàng giao xe mới. Nếu bạn đồng ý, bên phân tích ảnh cũng nhận ảnh đã xóa thông tin máy ảnh và vị trí chụp. Chỉ chụp xe đạp. Tori chỉ lưu ảnh đính kèm đến khi xóa yêu cầu thu cũ.")}</p>
+          <Link className="link" to="/privacy">{text("Privacy policy", "Chính sách riêng tư")}</Link>
+          <label className="trade-in-consent">
+            <input type="checkbox" checked={photoReview} disabled={busy} aria-describedby="trade-in-photo-sharing" onChange={(event) => setPhotoReview(event.target.checked)} />
+            <span>{text("Let AI review my photos for visible wear (optional)", "Cho phép AI xem ảnh để gợi ý tình trạng hao mòn nhìn thấy (không bắt buộc)")}</span>
+          </label>
+        </div>
+        <div>
+          <FileDrop accept="image/jpeg,image/png" label={text("Photos of the old bike", "Ảnh xe cũ")} button={text("Choose photos", "Chọn ảnh")} disabled={busy}
+            onFiles={(files) => setPhotos([...photos, ...files].slice(0, 3))}>{text("1 to 3 JPEG or PNG photos.", "Từ 1 đến 3 ảnh JPEG hoặc PNG.")}</FileDrop>
+          {photos.length > 0 && <p>{photos.map((file) => file.name).join(", ")} <Button type="button" variant="ghost" disabled={busy} onClick={() => { setPhotos([]); uploads.current.clear(); }}>{text("Remove photos", "Bỏ ảnh")}</Button></p>}
+        </div>
+      </div>
       <WaitButton type="submit" busy={busy} disabled={!photos.length || !stores?.length}>{text("Ask for a quote", "Gửi yêu cầu báo giá")}</WaitButton>
+      <p role="status" className={busy || notice ? undefined : "sr-only"}>{phase === "uploading" ? text("Uploading photos…", "Đang tải ảnh…") : phase === "sending" ? text("Sending…", "Đang gửi…") : notice}</p>
+      {problem && <p role="alert">{problem}</p>}
     </form>
-  </section>;
+    <p className="trade-in-resale"><Link className="link" to="/pre-owned">{text("Browse inspected pre-owned bikes", "Xem xe cũ đã kiểm tra đang bán")}</Link></p>
+  </div>;
 }
 
 // From this amount on the server asks an administrator first (approval_from_vnd).

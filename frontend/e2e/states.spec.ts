@@ -115,11 +115,13 @@ for (const colorScheme of ["light", "dark"] as const) {
 test("my bikes asks to sign in only when that is the reason", async ({ page }) => {
   await answer(page, { "/api/me/bikes": 500 });
   await page.goto("/me/bikes");
-  await expect(page.getByRole("alert")).toHaveText("Không tải được danh sách xe. Hãy tải lại trang.");
+  await expect(page.getByRole("alert")).toHaveText("Không tải được danh sách xe.");
   await page.unrouteAll();
   await answer(page, { "/api/me/bikes": 401 });
   await page.reload();
-  await expect(page.getByRole("link", { name: "Đăng nhập để xem xe của bạn" })).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: "Đăng nhập", exact: true })).toHaveAttribute("href", "/account/login");
+  await expect(page.getByText("Đăng nhập để xem xe và bảo hành.")).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: "Thêm đơn hàng vào tài khoản" })).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 

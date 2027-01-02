@@ -226,9 +226,9 @@ test("recently viewed clears on sign-out and account deletion request", async ({
   await page.goto("/bikes/giant-defy-advanced-2");
   await expect(page.getByRole("heading", { name: "Giant Defy Advanced 2", level: 1 })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("tori-recently-viewed"))).not.toBeNull();
-  await page.goto("/account/security");
+  await page.goto("/account/security?section=deletion");
   await page.getByRole("button", { name: "Yêu cầu xóa tài khoản" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Yêu cầu xóa tài khoản" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Gửi yêu cầu xóa" }).click();
   await expect(page.getByRole("status").getByText("Đã gửi yêu cầu.")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("tori-recently-viewed"))).toBeNull();
 

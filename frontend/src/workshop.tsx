@@ -170,7 +170,7 @@ export function SlotPicker({ locale, service, stores, storeId, bookingId, from, 
       </div> : <label>{contactLabel}<Input value={contact} onChange={(event) => setContact(event.target.value)} maxLength={254} required /></label>)}
     </div>
     {!newRide && slots?.starts_at.length === 0 && <p role="status">{text("No available times on this date.", "Không còn khung giờ trống trong ngày này.")}</p>}
-    {error != null && <p role="alert">{newRide && loadError ? text("Couldn’t load times", "Không tải được giờ trống") : newRide && lostSlot ? text("This time is taken", "Giờ này đã kín") : errorCopy(error, text)}
+    {error != null && <p role="alert">{bookingId && slots ? <>{text("Could not update booking.", "Không cập nhật được lịch hẹn.")} </> : null}{newRide && loadError ? text("Couldn’t load times", "Không tải được giờ trống") : newRide && lostSlot ? text("This time is taken", "Giờ này đã kín") : errorCopy(error, text)}
       {(!newRide || loadError || lostSlot) && <> <button type="button" onClick={() => setAttempt(attempt + 1)}>{loadError && newRide ? text("Reload times", "Tải lại giờ") : text("Refresh times", "Cập nhật giờ")}</button></>}
     </p>}
     <WaitButton type="submit" busy={busy} disabled={newRide ? !slots?.starts_at.length || lostSlot : !chosen}>{busy && newRide ? text("Booking…", "Đang đặt lịch…") : action ?? text("Confirm time", "Xác nhận giờ hẹn")}</WaitButton>
@@ -268,13 +268,15 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
     try { await callback(); } catch (cause) { setError(cause); }
     finally { setBusy(false); }
   };
-  const workshop = !embedded && <Link to="/workshop">{text("Back to workshop", "Quay lại xưởng")}</Link>;
+  const backTo = testRide ? `/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}` : "/workshop";
+  const backLabel = testRide ? text("Back to test rides", "Quay lại đặt lịch thử xe") : text("Back to workshop", "Quay lại xưởng");
+  const completed = booking?.state === "completed";
   const heading = embedded ? <h1 className="sr-only">{title}</h1> : <PageHeader title={title} />;
   if (!booking) return <section className="workshop-page booking-recovery">
     {ownerRequired ? <>{heading}<NeedsAccount text={text} /></>
       : refused ? <>
         <PageHeader title={refusedTitle} description={text("Check the link or contact the store.", "Kiểm tra lại liên kết hoặc liên hệ cửa hàng.")} />
-        <div className="workshop-actions"><Button render={<Link to="/support" />}>{text("Contact support", "Liên hệ hỗ trợ")}</Button>{workshop}</div>
+        <div className="workshop-actions"><Button render={<Link to="/support" />}>{text("Contact support", "Liên hệ hỗ trợ")}</Button>{!embedded && <Link to={backTo}>{backLabel}</Link>}</div>
       </> : loadError != null ? <>
         {heading}
         <ErrorState title={text("Couldn’t load booking", "Chưa tải được lịch hẹn")} action={<Button variant="outline" onClick={() => setAttempt(attempt + 1)}>{text("Try again", "Thử lại")}</Button>} />
@@ -283,36 +285,39 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
         <p role="status">{text("Loading booking…", "Đang tải lịch hẹn…")}</p><Rows count={3} />
       </>}
   </section>;
-  return <section className="workshop-page">
-    {testRide ? !embedded && <Link to={`/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}`}>
-      {text("Back to test rides", "Quay lại đặt lịch thử xe")}
-    </Link> : workshop}
-    <h1 className={embedded ? "sr-only" : undefined}>{title}</h1>
+  return <section className="workshop-page workshop-booking" aria-label={title}>
+    {!completed && !embedded && <Link className="workshop-booking-back" to={backTo}>{backLabel}</Link>}
+    {heading}
     {error instanceof ApiError && error.code === "order_owner_sign_in_required" ? <NeedsAccount text={text} />
       : error != null && <><p role="alert">{errorCopy(error, text)}</p>
         <WaitButton variant="outline" busy={busy} onClick={() => act(refresh)}>{text("Reload appointment", "Tải lại lịch hẹn")}</WaitButton></>}
-    {booking && <article className="workshop-panel">
-      <h2>{booking[`name_${locale}`] || booking.name}</h2>
+    <article className="workshop-panel workshop-booking-record">
+      <div className="workshop-booking-heading">
+        <h2>{booking[`name_${locale}`] || booking.name}</h2>
+        <p role="status">{bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")}</p>
+      </div>
+      <div className="workshop-booking-when">
+        <p>{clock(locale, "medium").formatRange(new Date(booking.starts_at), new Date(booking.ends_at))}</p>
+        <p>{text("Vietnam time", "Giờ Việt Nam")}</p>
+        <p>{booking[`store_name_${locale}`]}</p>
+      </div>
       {booking.visit && <p>{[booking.visit[`name_${locale}`] ?? booking.visit.name, options(booking.visit, locale)].filter(Boolean).join(" · ")}</p>}
       {booking.service_code === "test-ride" && <p>{text("Free.", "Miễn phí.")}</p>}
       {booking.service_code === "test-ride" && booking.state === "booked" && booking.reminder_at && <p>{text("A reminder email is scheduled for", "Thư nhắc lịch hẹn sẽ gửi vào")} {when(locale, booking.reminder_at, "medium")} ({text("Vietnam time", "giờ Việt Nam")}).</p>}
       {booking.service_code === "test-ride" && (booking.state === "cancelled_by_customer" || booking.state === "cancelled_by_shop") && <p>{text("No reminder email will be sent for this cancelled ride.", "Thư nhắc cho lịch thử xe đã hủy này sẽ không được gửi.")}</p>}
       {booking.service_code === "first-year-service" && <p>{text("Free first-year service. A missed visit uses it unless the store corrects it.", "Bảo dưỡng năm đầu miễn phí. Nếu vắng mặt, lượt này được tính là đã dùng trừ khi cửa hàng điều chỉnh.")}</p>}
-      <p>{booking[`store_name_${locale}`]}</p>
-      <p>{clock(locale, "medium").formatRange(new Date(booking.starts_at), new Date(booking.ends_at))} · {text("Vietnam time", "Giờ Việt Nam")}</p>
-      <p role="status">{bookingStates[booking.state] ? text(...bookingStates[booking.state]) : text("Pending", "Đang chờ")}</p>
       {booking.state === "booked" && <div className="workshop-actions">
-        <Button variant="outline" type="button" disabled={busy} aria-expanded={move} onClick={() => setMove(!move)}>{text("Reschedule", "Đổi lịch")}</Button>
+        <Button variant={quote?.complete && !quote.decision ? "outline" : "default"} type="button" disabled={busy} aria-expanded={move} onClick={() => setMove(!move)}>{text("Reschedule", "Đổi lịch")}</Button>
         <ConfirmButton locale={locale} disabled={busy} label={text("Cancel booking", "Hủy lịch hẹn")} keep={text("Keep booking", "Giữ lịch hẹn")}
           title={text("Cancel this booking?", "Hủy lịch hẹn này?")}
           text={text("This time opens up for others. To come after all, you need a new booking.", "Khung giờ này sẽ mở lại cho người khác. Nếu vẫn muốn đến, bạn cần đặt lịch mới.")}
           onConfirm={() => void act(async () => setBooking(await post<Booking>(`${path}/cancel`, { revision: booking.revision })))} />
       </div>}
-    </article>}
-    {move && booking?.state === "booked" && <SlotPicker locale={locale} service={booking.service_code} stores={[]} storeId={booking.store_id} bookingId={booking.id} from={booking.starts_at} busy={busy} onPick={async (_, starts_at) => {
+    </article>
+    {move && booking.state === "booked" && <SlotPicker locale={locale} service={booking.service_code} stores={[]} storeId={booking.store_id} bookingId={booking.id} from={booking.starts_at} busy={busy} onPick={async (_, starts_at) => {
         setBusy(true); try { setBooking(await post<Booking>(`${path}/reschedule`, { revision: booking.revision, starts_at })); setMove(false); } finally { setBusy(false); }
     }} />}
-    {booking?.service_code === "repair-assessment" && <article className="workshop-panel">
+    {booking.service_code === "repair-assessment" && <article className="workshop-panel">
       <h2>{text("Repair quote", "Báo giá sửa chữa")}</h2>
       {quote ? <><QuoteSummary locale={locale} quote={quote} />
       {quote.payment && quote.payment !== "none" && <Suspense fallback={null}><RepairDue locale={locale} payment={quote.payment} total={quote.total_vnd} order={quote.order_id} /></Suspense>}
@@ -328,7 +333,8 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
       </div>}</> : <p>{text("No quote yet. The workshop will inspect the bike first.", "Chưa có báo giá. Xưởng sẽ kiểm tra xe trước.")}</p>}
       <WaitButton variant="outline" busy={busy} onClick={() => act(refresh)}>{text("Refresh booking", "Cập nhật lịch hẹn")}</WaitButton>
     </article>}
-    {booking && <GuestDone locale={locale} />}
+    {completed && !embedded && <Link className="button button-line workshop-booking-back" to={backTo}>{backLabel}</Link>}
+    <GuestDone locale={locale} />
   </section>;
 }
 

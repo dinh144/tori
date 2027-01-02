@@ -129,7 +129,7 @@ for (const vi of [true, false]) {
     await password.fill("incorrect password");
     await nextPassword.fill("the new password");
     await change.press("Enter");
-    await expect(page.locator("#password-title + [role=alert]")).toHaveText(vi ? "Mật khẩu hiện tại chưa đúng." : "The current password is not right.");
+    await expect(password).toHaveAccessibleDescription(vi ? "Mật khẩu hiện tại chưa đúng." : "The current password is not right.");
     if (await menu.isVisible() && await menu.getAttribute("aria-expanded") === "false") await menu.click();
     await bell.press("Enter");
     await expect(disable).toBeVisible();

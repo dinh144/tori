@@ -86,3 +86,14 @@
 .test-ride-layout fieldset { border: 0; padding: 0; margin: 0; }
 .test-ride-times input { inset: 0; inline-size: 100%; block-size: 100%; margin: 0; cursor: pointer; }
 .booking-recovery .workshop-actions { flex-direction: column; align-items: flex-start; }
+.workshop-booking { max-inline-size: 40rem; gap: var(--s-3); }
+.workshop-booking .page-header h1 { font-size: clamp(1.75rem, 3vw, 2.25rem); letter-spacing: normal; }
+.workshop-booking-back { justify-self: start; }
+.workshop-booking-record { justify-items: stretch; gap: var(--s-3); }
+.workshop-booking-heading { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: baseline; justify-content: space-between; }
+.workshop-booking-heading h2 { font-size: clamp(1.375rem, 2vw, 1.5rem); }
+.workshop-booking-heading p { font-weight: 650; color: var(--inverse); }
+.workshop-booking-when { border-block-start: 1px solid var(--line); padding-block-start: var(--s-2); }
+.workshop-booking-when p:first-child { font-weight: 650; font-variant-numeric: tabular-nums; }
+.workshop-booking-when p:nth-child(2) { color: var(--muted); }
+.workshop-booking-record .workshop-form { min-inline-size: 0; }

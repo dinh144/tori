@@ -254,8 +254,17 @@ test("asks for a trade-in quote with a photo and sees the quoted credit", async 
       return { status: 201, json: rows[0] };
     }
   });
-  await page.goto("/account");
+  await page.goto("/account/trade-in");
   await expect(page.getByRole("heading", { name: "Trade in your bike" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trade in your bike" })).toHaveCount(1);
+  const history = page.getByRole("region", { name: "Your quote requests" });
+  const form = page.getByRole("form", { name: "Tell us about your old bike" });
+  await expect(history).toContainText("No quote requests yet.");
+  const positions = await Promise.all([history.boundingBox(), form.boundingBox()]);
+  if (page.viewportSize()!.width >= 1024) expect(positions[0]!.x).toBeGreaterThan(positions[1]!.x);
+  else expect(positions[0]!.y).toBeLessThan(positions[1]!.y);
+  const resale = page.getByRole("link", { name: "Browse inspected pre-owned bikes" });
+  expect((await resale.boundingBox())!.y).toBeGreaterThan((await form.boundingBox())!.y);
   await page.getByLabel("Old bike (brand, model, year)").fill("Old Trek");
   await page.getByLabel("Condition").fill("Scratched");
   await page.getByLabel("Photos of the old bike").setInputFiles("e2e/sirrus.jpg");
@@ -285,11 +294,12 @@ for (const [width, height, theme, locale] of [[390, 844, "light", "vi"], [390, 8
         return { status: 201, json: {} };
       }
     }, locale);
-    await page.goto("/account");
+    await page.goto("/account/trade-in");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     const consent = page.getByRole("checkbox", { name: vi ? /Cho phép AI xem ảnh/ : /Let AI review my photos/ });
     await expect(consent).not.toBeChecked();
-    await expect(consent).toHaveAccessibleDescription(/Anthropic/);
+    await expect(consent).toHaveAccessibleDescription(vi ? /bên phân tích ảnh cũng nhận ảnh/ : /our photo review provider also receives the photos/);
+    await expect(page.getByRole("link", { name: vi ? "Chính sách riêng tư" : "Privacy policy" })).toHaveAttribute("href", "/privacy");
     await consent.focus();
     await page.keyboard.press("Space");
     await expect(consent).toBeChecked();
@@ -307,6 +317,55 @@ for (const [width, height, theme, locale] of [[390, 844, "light", "vi"], [390, 8
     expect(bodies).toEqual([{ store_id: 1, bike: "Old Trek", condition: "Scratched", photo_ids: ["photo"], photo_review: true }]);
   });
 }
+
+test("trade-in recovers history and keeps the photo and request key after a refused quote", async ({ page, baseURL }) => {
+  let historyAvailable = false;
+  let uploads = 0;
+  const requests: { key: string; body: unknown }[] = [];
+  await mock(page, baseURL, (path, method, body, headers) => {
+    if (path === "/me") return { json: { role: "customer", email: "buyer@example.test" } };
+    if (path === "/stores") return { json: stores };
+    if (path === "/me/trade-ins") return historyAvailable ? { json: [] } : { status: 503 };
+    if (path === "/trade-in-photos") { uploads++; return { status: 201, json: { id: "photo" } }; }
+    if (path === "/trade-ins" && method === "POST") {
+      requests.push({ key: headers["idempotency-key"], body });
+      return requests.length === 1 ? { status: 409, json: { detail: { code: "trade_in_open_limit" } } } : { status: 201, json: {} };
+    }
+  });
+  await page.goto("/account/trade-in");
+  const history = page.getByRole("region", { name: "Your quote requests" });
+  await expect(history.getByRole("alert")).toHaveText("Could not load previous requests.");
+  historyAvailable = true;
+  await history.getByRole("button", { name: "Try again" }).press("Enter");
+  await expect(history).toContainText("No quote requests yet.");
+  const form = page.getByRole("form", { name: "Tell us about your old bike" });
+  await form.getByLabel("Old bike (brand, model, year)").fill("Old Trek");
+  await form.getByLabel("Condition").fill("Scratched");
+  await form.getByLabel("Photos of the old bike").setInputFiles("e2e/sirrus.jpg");
+  const submit = form.getByRole("button", { name: "Ask for a quote" });
+  await submit.click();
+  await expect(form.getByRole("alert")).toHaveText("You already have three requests waiting for a quote.");
+  await expect(form.getByLabel("Condition")).toHaveValue("Scratched");
+  await submit.click();
+  await expect(form.getByRole("status")).toHaveText("Request sent. The store's quote will show here.");
+  expect(uploads).toBe(1);
+  expect(requests[0].key).toBeTruthy();
+  expect(requests).toEqual([requests[0], requests[0]]);
+  expect(requests[0].body).not.toHaveProperty("photo_review");
+});
+
+for (const role of ["guest", "staff"] as const) test(`trade-in refuses the quote form to ${role}`, async ({ page, baseURL }) => {
+  let historyReads = 0;
+  await mock(page, baseURL, (path) => {
+    if (path === "/me") return role === "guest" ? { status: 401 } : { json: { role, email: "staff@example.test" } };
+    if (path === "/me/trade-ins") { historyReads++; return { json: [] }; }
+  });
+  await page.goto("/account/trade-in");
+  if (role === "guest") await expect(page).toHaveURL("/account/login");
+  else await expect(page.getByRole("main").getByRole("alert")).toHaveText("Use a customer account to request a quote.");
+  await expect(page.getByRole("button", { name: "Ask for a quote" })).toHaveCount(0);
+  expect(historyReads).toBe(0);
+});
 
 test("store staff review the photo note and quote a trade-in credit", async ({ page, baseURL }, testInfo) => {
   const row = { id: "t1", store_id: 1, bike: "Old Trek", condition: "Scratched", status: "requested", credit_vnd: null, note: null, order_id: null, requested_at: slot, updated_at: slot, revision: 1, photo_ids: ["photo"], photo_findings: ["scratches", "rust", "500 VND"], usable: false, customer_email: "buyer@example.test" };
@@ -382,7 +441,7 @@ for (const locale of ["vi", "en"] as const) test(`the customer reads until when 
     ] };
   });
   await page.addInitScript((value) => { localStorage.setItem("tori-locale", value); }, locale);
-  await page.goto("/account");
+  await page.goto("/account/trade-in");
   const valid = page.getByRole("listitem").filter({ hasText: "Old Trek" });
   const over = page.getByRole("listitem").filter({ hasText: "Old Giant" });
   await expect(valid.getByText(locale === "vi" ? /Có hiệu lực đến 10:30.*24 thg 1, 2027/ : /Valid until Jan 24, 2027.*10:30 AM/)).toBeVisible();

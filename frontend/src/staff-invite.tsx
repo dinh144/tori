@@ -1,26 +1,29 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router";
 import type { Locale } from "./api";
+import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { usePageTitle } from "./page-title";
 import { refreshShopSoundSession } from "./shop-sound";
-import { Loading, WaitButton } from "./states";
+import { ErrorState, Loading, PageHeader, WaitButton } from "./states";
 
 const words = {
   vi: {
-    title: "Nhận lời mời làm nhân viên", missing: "Hãy mở lại liên kết trong lời mời.", unknown: "Không kiểm tra được bạn đã đăng nhập chưa. Hãy tải lại trang.",
+    title: "Lời mời làm nhân viên", missing: "Mở email mời hoặc nhờ quản trị viên gửi lại.", unknown: "Không kiểm tra được bạn đã đăng nhập chưa.",
+    shop: "Về cửa hàng", retry: "Thử lại",
     signedIn: (email: string) => `Bạn đang đăng nhập bằng ${email}. Tài khoản này sẽ có quyền nhân viên và các thiết bị khác của tài khoản sẽ bị đăng xuất.`,
     fresh: "Đặt mật khẩu để tạo tài khoản nhân viên với email đã nhận lời mời.", known: "Nếu email đó đã có tài khoản Tori, hãy đăng nhập trước rồi mở lại liên kết.",
     rule: "Mật khẩu cần ít nhất 12 ký tự.", password: "Mật khẩu mới", accept: "Nhận lời mời", login: "Đăng nhập", desk: "Mở trang quản lý",
-    failed: "Chưa nhận được lời mời. Liên kết có thể đã hết hạn, đã dùng, đã bị rút lại hoặc dành cho email khác. Nếu email của bạn đã có tài khoản, hãy đăng nhập bằng tài khoản đó rồi mở lại liên kết.",
+    failed: "Không thể nhận lời mời. Hãy kiểm tra tài khoản và liên kết.",
     offline: "Chưa gửi được. Hãy thử lại sau một phút.", joined: "Bạn đã là nhân viên của Tori.", created: "Đã tạo tài khoản nhân viên. Hãy đăng nhập bằng email đã nhận lời mời.",
   },
   en: {
-    title: "Accept the staff invitation", missing: "Open the link in the invitation again.", unknown: "Could not check whether you are signed in. Reload the page.",
+    title: "Staff invitation", missing: "Open your invitation email or ask the administrator to resend it.", unknown: "Could not check whether you are signed in.",
+    shop: "Back to shop", retry: "Try again",
     signedIn: (email: string) => `You are signed in as ${email}. This account will get staff access, and its other devices will be signed out.`,
     fresh: "Set a password to create a staff account for the invited email address.", known: "If that address already has a Tori account, sign in first, then open the link again.",
     rule: "The password needs at least 12 characters.", password: "New password", accept: "Accept invitation", login: "Sign in", desk: "Open the staff pages",
-    failed: "The invitation was not accepted. The link may have expired, been used or withdrawn, or be for another address. If your address already has an account, sign in to it, then open the link again.",
+    failed: "Could not accept. Check your account and invitation link.",
     offline: "Could not send this. Try again in a minute.", joined: "You are now on the Tori staff.", created: "The staff account is ready. Sign in with the invited email address.",
   },
 };
@@ -35,18 +38,27 @@ export default function StaffInvite({ locale }: { locale: Locale }) {
   // Undefined while unknown, null for nobody.
   const [email, setEmail] = useState<string | null>();
   const [status, setStatus] = useState<"ready" | "working" | "failed" | "offline" | "unknown" | "done">("ready");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     window.history.replaceState(window.history.state, "", location.pathname);
-    fetch("/api/me").then(async (answer) => {
-      if (!answer.ok && answer.status !== 401) throw new Error();
-      setEmail(answer.ok ? (await answer.json() as { email: string }).email : null);
-    }).catch(() => setStatus("unknown"));
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    fetch("/api/me", { signal: controller.signal }).then(async (answer) => {
+      if (!answer.ok && answer.status !== 401) throw new Error();
+      const address = answer.ok ? (await answer.json() as { email?: string }).email : null;
+      if (answer.ok && !address) throw new Error();
+      if (!controller.signal.aborted) setEmail(address);
+    }).catch(() => { if (!controller.signal.aborted) setStatus("unknown"); });
+    return () => controller.abort();
+  }, [token, attempt]);
 
   async function accept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (status === "working") return;
+    if (!token || email === undefined || status === "working" || status === "done") return;
     const password = new FormData(event.currentTarget).get("password");
     setStatus("working");
     try {
@@ -54,14 +66,14 @@ export default function StaffInvite({ locale }: { locale: Locale }) {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(email ? { token } : { token, password }),
       });
       if (answer.ok && email) refreshShopSoundSession();
-      setStatus(answer.ok ? "done" : answer.status === 400 || answer.status === 401 ? "failed" : "offline");
+      setStatus(answer.ok ? "done" : [400, 401, 403, 422].includes(answer.status) ? "failed" : "offline");
     } catch { setStatus("offline"); }
   }
 
-  return <section className="account-panel" aria-labelledby="account-title">
-    <h1 id="account-title">{copy.title}</h1>
-    {!token ? <p>{copy.missing}</p>
-      : status === "unknown" ? <p role="alert">{copy.unknown}</p>
+  return <section className="account-panel account-mail" aria-label={copy.title}>
+    <PageHeader title={copy.title} />
+    {!token ? <><p>{copy.missing}</p><Button className="account-mail-action" render={<Link to="/" />}>{copy.shop}</Button></>
+      : status === "unknown" ? <ErrorState title={copy.unknown} action={<Button type="button" variant="outline" onClick={() => { setStatus("ready"); setAttempt(attempt + 1); }}>{copy.retry}</Button>} />
       : status === "done" ? <p role="status" tabIndex={-1} ref={focus}>{email ? copy.joined : copy.created} {email ? <a href="/admin">{copy.desk}</a> : <Link to="/account/login">{copy.login}</Link>}</p>
       : email === undefined ? <Loading locale={locale} />
       : <form onSubmit={accept}>
