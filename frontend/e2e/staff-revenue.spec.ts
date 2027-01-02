@@ -221,16 +221,25 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
-test("the chart code loads for the revenue screen only", async ({ page }) => {
+test("the report and chart code load for the revenue screen only", async ({ page }) => {
   const files: string[] = [];
-  page.on("request", (request) => { if (/\/revenue-chart-[^/]+\.js$/.test(request.url())) files.push(request.url()); });
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "admin@example.test", role: "admin" } }));
+  await page.route("**/api/admin/**", (route) => route.fulfill({ json: [] }));
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    const chunk = /^\/assets\/(staff-revenue|revenue-chart)-[^/]+\.js$/.exec(path);
+    if (chunk) files.push(chunk[1]);
+  });
   for (const path of ["/", "/bikes", "/cart"]) {
     await page.goto(path);
     await expect(page.getByRole("main")).toBeVisible();
     await page.waitForLoadState("load");
   }
+  await page.goto("/admin/orders");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.waitForLoadState("networkidle");
   expect(files).toEqual([]);
   await open(page);
   await expect(chart(page)).toBeVisible();
-  expect(files).toHaveLength(1);
+  expect(files).toEqual(["staff-revenue", "revenue-chart"]);
 });
