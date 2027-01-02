@@ -169,6 +169,8 @@ for (const [locale, width, colorScheme] of [["en", 1440, "light"], ["vi", 390, "
       } } : { understood: false, answer: null, message: "Invented sales: $999" } });
     });
     const form = page.locator("form.revenue-question");
+    await expect(page.locator(".revenue-chart").first()).toBeVisible();
+    expect(await form.evaluate((element) => !!(element.compareDocumentPosition(document.querySelector(".revenue-chart")!) & Node.DOCUMENT_POSITION_PRECEDING))).toBe(true);
     const input = page.getByRole("textbox", { name: vi ? "Hỏi về doanh thu" : "Ask about revenue" });
     const status = form.getByRole("status");
     await input.fill(supported);

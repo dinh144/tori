@@ -50,7 +50,7 @@
 @page receipt { margin: 0; }
 
 @media print {
-  body:has(.counter-receipt) :is(.admin-sidebar, .admin-account, .site-footer, .counter-screen, .astryx-toast) { display: none; }
+  body:has(.counter-receipt) :is(.admin-sidebar, .desk-bar, .desk-account-menu, .site-footer, .counter-screen, .astryx-toast) { display: none; }
   body:has(.counter-receipt) .admin-shell { display: block; min-height: 0; background: none; }
   body:has(.counter-receipt) .admin-main { padding: 0; }
   .counter-receipt, .counter-receipt * { color: #000; background: none; border-color: #000; }

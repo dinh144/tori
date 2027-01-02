@@ -202,7 +202,12 @@ test("admin manages brands and tags lifecycle and blocks deleting in-use items",
   await expect(newTag).toHaveCount(0);
 
   for (const theme of ["light", "dark"]) {
-    if (theme === "dark") await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+    if (theme === "dark") {
+      const account = page.getByRole("button", { name: /^(Tài khoản|Account)$/ });
+      await account.click();
+      await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+      await page.keyboard.press("Escape");
+    }
     await expect(page.locator(".admin-shell")).toHaveAttribute("data-admin-theme", theme);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }

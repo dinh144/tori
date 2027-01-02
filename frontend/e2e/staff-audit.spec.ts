@@ -69,7 +69,12 @@ test("change log filters and pages with the keyboard", async ({ page }, info) =>
   await expect(page.getByText("Mã đối tượng: 20")).toBeVisible();
   const directory = process.env.TORI_ADMIN_SCREENSHOTS;
   for (const theme of ["light", "dark"]) {
-    if (theme === "dark") await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+    if (theme === "dark") {
+      const account = page.getByRole("button", { name: /^(Tài khoản|Account)$/ });
+      await account.click();
+      await page.getByRole("button", { name: /Giao diện tối|Dark theme/ }).click();
+      await page.keyboard.press("Escape");
+    }
     await expect(page.locator(".admin-shell")).toHaveAttribute("data-admin-theme", theme);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
     const file = `audit-${info.project.name}-${theme}.png`;

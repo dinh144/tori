@@ -44,7 +44,7 @@ from tori.models import (
 from tori.rates import local_time
 from tori.reconciliation import reconciliation_report
 from tori.refunds import ProviderRefund, apply_remote
-from tori.revenue import CurrencyReport, Period, money, revenue_report
+from tori.revenue import CurrencyReport, ReportPeriod, money, revenue_report
 from tori.staff_operations import all_time_revenue
 
 pytestmark = test_checkout.pytestmark
@@ -263,7 +263,7 @@ class Till:
         self.db.flush()
         return refund
 
-    def report(self, period: Period = "30d", demo: bool = True) -> CurrencyReport:
+    def report(self, period: ReportPeriod = "30d", demo: bool = True) -> CurrencyReport:
         [row] = revenue_report(self.db, today, period, demo).currencies
         return row
 
@@ -371,9 +371,20 @@ def test_a_refund_paid_by_hand_counts_on_the_day_staff_closed_it(till: Till) -> 
     assert paid_back == {2: 100}
 
 
-@pytest.mark.parametrize(("period", "days"), [("30d", 30), ("12w", 84), ("6m", 182)])
+def test_weekly_sellers_count_only_paid_units_in_the_week(till: Till) -> None:
+    store = till.stores[0]
+    till.sell(at(6), [(store, 10), (store, 20)])
+    till.sell(at(7), [(store, 10)])
+    till.sell(at(0), [(store, 10)], outcome="reversal")
+    [seller] = revenue_report(till.db, today, "7d", True).best_sellers
+    assert (seller.sku, seller.units) == (till.variant.sku, 2)
+
+
+@pytest.mark.parametrize(
+    ("period", "days"), [("7d", 7), ("30d", 30), ("12w", 84), ("6m", 182)]
+)
 def test_the_period_before_has_the_same_length_and_no_day_is_lost(
-    till: Till, period: Period, days: int
+    till: Till, period: ReportPeriod, days: int
 ) -> None:
     store = till.stores[0]
     for days_ago, amount in (
@@ -546,6 +557,7 @@ def test_only_administrators_read_the_report(
         staff_login(admin, None)
         assert guest.get(f"{path}/report").status_code == 403
         assert staff.get(f"{path}/report").status_code == 403
+        assert staff.get(f"{path}/report?period=7d").status_code == 403
         assert staff.get(path, params={"demo": False}).status_code == 403
         shown = admin.get(f"{path}/report", params={"period": "12w"})
         assert shown.status_code == 200

@@ -159,6 +159,7 @@ for (const scheme of ["light", "dark"] as const) {
       const slug = await createPost(page, baseURL!);
       await page.goto("/admin");
       if (await page.evaluate(() => innerWidth <= 760)) await page.getByRole("button", { name: "Mở menu" }).click();
+      await page.getByRole("button", { name: "Hàng bán và nội dung" }).click();
       const link = page.getByRole("navigation", { name: "Quản trị" }).getByRole("link", { name: "Nhật ký", exact: true });
       await link.focus();
       await link.press("Enter");

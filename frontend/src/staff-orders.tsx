@@ -147,27 +147,29 @@ function HeldRefund({ locale, role }: { locale: Locale; role: string }) {
 /** What each visit to the list showed, by its history entry. In memory only: a search can hold contact details, so a reload forgets it. */
 const lists = new Map<string, { filters: { q: string; state: string; store_id: string }; offset: number }>();
 
-export function StaffOrders({ locale, role }: { locale: Locale; role: string }) {
+export function StaffOrders({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
-  const { key, state: back } = useLocation();
-  const [{ filters, offset }, setList] = useState(lists.get(back?.list ?? key) ?? { filters: { q: "", state: "", store_id: "" }, offset: 0 });
+  const { key, state: back, search: params } = useLocation();
+  const [{ filters, offset }, setList] = useState(lists.get(back?.list ?? key) ?? { filters: { q: "", state: new URLSearchParams(params).get("state") === "payment_review" ? "payment_review" : "", store_id: "" }, offset: 0 });
   const setOffset = (next: number) => setList({ filters, offset: next });
   useEffect(() => { lists.set(key, { filters, offset }); }, [key, filters, offset]);
   const { data: stores } = useAdminData<Store[]>("/admin/desk-stores");
   const query = new URLSearchParams([["offset", String(offset)], ...Object.entries(filters).filter(([, value]) => value)]);
   const { data, error } = useAdminData<Row[]>(`/admin/orders?${query}`);
-  const { data: source } = useAdminData<{ orders: number; demo_orders: number }>("/admin/suggestions");
+  const [showFilters, setShowFilters] = useState(() => !!(back?.list && (filters.state || filters.store_id)));
+  const filterCount = Number(!!filters.state) + Number(!!filters.store_id);
   const { data: checks, error: checksFailed } = useAdminData<{ count: number }>(`/admin/payment-reviews${filters.store_id && `?store_id=${filters.store_id}`}`);
   const search = useRef<HTMLInputElement>(null);
   const filter = (change: Partial<typeof filters>) => setList({ filters: { ...filters, ...change }, offset: 0 });
   return <>
     <h1>{vi ? "Đơn hàng" : "Orders"}</h1>
-    <OpenWarrantyRequests locale={locale}>
-      {!!source?.demo_orders && <p role="note">{role !== "admin" ? (vi ? `Gợi ý mua thêm cho khách học từ các đơn hàng. Cửa hàng của bạn góp ${source.orders} đơn, trong đó ${source.demo_orders} đơn là dữ liệu demo.` : `The add-ons customers see are learned from orders. Your store has ${source.orders} of them; ${source.demo_orders} are demo data.`)
-        : vi ? `Gợi ý mua thêm cho khách đang học từ ${source.orders} đơn, trong đó ${source.demo_orders} đơn là dữ liệu demo.` : `The add-ons customers see are learned from ${source.orders} orders; ${source.demo_orders} of them are demo data.`}</p>}
-      <form className="staff-actions" role="search" onSubmit={(event) => { event.preventDefault(); filter({ q: String(new FormData(event.currentTarget).get("q")).trim() }); }}>
+      <form className="staff-actions desk-order-search" role="search" onSubmit={(event) => { event.preventDefault(); filter({ q: String(new FormData(event.currentTarget).get("q")).trim() }); }}>
         <Label className="grow">{vi ? "Tìm theo mã đơn, tên, điện thoại hoặc email" : "Search by order number, name, phone or email"}<Input type="search" name="q" ref={search} maxLength={320} defaultValue={filters.q} /></Label>
         <Button type="submit">{vi ? "Tìm" : "Search"}</Button>
+        <Button className="desk-order-filter-toggle" type="button" variant="outline" aria-expanded={showFilters} aria-controls="order-filters" onClick={() => setShowFilters(!showFilters)}>
+          {vi ? "Bộ lọc" : "Filters"}{filterCount ? ` (${filterCount})` : ""}
+        </Button>
+        <div className="desk-order-filters" id="order-filters" data-open={showFilters}>
         <Label>{vi ? "Trạng thái" : "Status"}<NativeSelect value={filters.state} onChange={(event) => filter({ state: event.target.value })}>
           <NativeSelectOption value="">{vi ? "Tất cả" : "All"}</NativeSelectOption>
           {["pending", "checking", "kept", "closed"].map((state) => <NativeSelectOption key={state} value={state}>{statusLabel(state, locale)}</NativeSelectOption>)}
@@ -177,7 +179,9 @@ export function StaffOrders({ locale, role }: { locale: Locale; role: string }) 
           <NativeSelectOption value="">{vi ? "Tất cả" : "All"}</NativeSelectOption>
           {stores.map((store) => <NativeSelectOption key={store.id} value={store.id}>{vi ? store.name_vi : store.name_en}</NativeSelectOption>)}
         </NativeSelect></Label>}
+        </div>
       </form>
+    <OpenWarrantyRequests locale={locale}>
       {checksFailed ? <p role="note">{vi ? "Không đếm được các đơn cần kiểm tra thanh toán. Hãy tải lại trang." : "Could not count the orders whose payment needs review. Reload the page."}</p>
         : !!checks?.count && <p role="note">{vi ? `${checks.count} đơn cần kiểm tra thanh toán.` : checks.count === 1 ? "1 order has a payment that needs review." : `${checks.count} orders have a payment that needs review.`}{" "}
           <Button type="button" variant="link" onClick={() => { if (search.current) search.current.value = ""; filter({ q: "", state: "payment_review" }); }}>{vi ? "Xem các đơn này" : "Show these orders"}</Button></p>}
