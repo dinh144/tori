@@ -209,6 +209,166 @@ for (const outcome of ["available", "ineligible", "continue"] as const) {
   });
 }
 
+const rewardDraft = {
+  contact: { name: "Ha Nguyen", phone: "0901234567", email: "buyer@example.test" },
+  ready: true, method: "pickup", store: "1", codes: [], points: "10", tradeIn: "", slots: [], slot: "",
+};
+const stand = { sku: "FIXTURE", name_en: "Bike stand", quantity: 1, options: {}, unit_vnd: 150_000,
+  unit_usd_minor: 600, stock: [{ store_id: 1, available: 1 }] };
+const rewardCart = { checkout_id: "fixture", revision: 1, usd_rate: null, services: [], lines: [stand] };
+const rewardWallet = { balance: 100, waiting: [], next_expiry: null, entries: [],
+  terms: { earn_vnd: 10000, redeem_vnd: 1000, min_points: 5, max_percent: 50, max_vnd: 1000000, expires_days: 365 },
+};
+
+async function rewardCheckout(page: Page, draft: object, cart = rewardCart) {
+  await page.addInitScript((draft) => {
+    localStorage.setItem("tori-locale", "en");
+    sessionStorage.setItem("tori-checkout", JSON.stringify({ checkout_id: "fixture", draft }));
+  }, draft);
+  await page.route("**/api/cart", (route) => route.fulfill({ json: cart }));
+  await page.route("**/api/stores", (route) => route.fulfill({ json: [{ id: 1, name_en: "Tori", name_vi: "Tori" }] }));
+  await page.route("**/api/checkout/payment-methods", (route) => route.fulfill({ json: { cash_methods: [], cash_sign_in_required: false } }));
+  await page.route("**/api/me/rewards", (route) => route.fulfill({ json: rewardWallet }));
+}
+
+for (const [difference, choices] of [
+  ["points", { points: "10" }],
+  ["codes", { points: "", codes: ["NEWCODE"] }],
+  ["trade-in", { points: "", tradeIn: "new-credit" }],
+] as const) {
+  test(`drops a restored quote with different ${difference}`, async ({ page }) => {
+    const quote = { cart: rewardCart, checkout_id: "fixture", cart_revision: 1, reward_points: 0,
+      discounts: [], trade_in_id: null, quote_id: "old-quote", expires_at: "2100-01-01T00:00:00Z",
+      currency: "USD", fee_minor: 0, discount_minor: 0, total_minor: 0, allocations: [], services: [], delivery_routes: [] };
+    await rewardCheckout(page, { ...rewardDraft, ...choices, quote });
+    await page.goto("/checkout?step=3");
+    await expect(page).toHaveURL(/checkout\?step=2$/);
+    await expect(page.getByText("Your cart or quote changed. Review fulfilment again.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Review order", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Place order without payment" })).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("tori-checkout")!).draft.quote)).toBeUndefined();
+  });
+}
+
+test("a wallet read that never answers offers retry and continuing without points", async ({ page }) => {
+  await page.clock.install();
+  await rewardCheckout(page, rewardDraft);
+  await page.route("**/api/me/rewards", () => {});
+  const read = page.waitForRequest("**/api/me/rewards");
+  await page.goto("/checkout?step=2");
+  await read;
+  await expect(page.getByRole("button", { name: "Review order", exact: true })).toBeDisabled();
+  await page.clock.fastForward(15_100);
+  await expect(page.getByText("Could not load your reward points.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Continue without points" }).click();
+  await expect(page.getByRole("button", { name: "Review order", exact: true })).toBeEnabled();
+});
+
+test("clears selected points when removing an item drops the cap below the minimum", async ({ page }) => {
+  const cheap = { ...stand, sku: "CHEAP", name_en: "Spoke", unit_vnd: 8_000, unit_usd_minor: 30 };
+  const cart = { ...rewardCart, lines: [stand, cheap] };
+  await rewardCheckout(page, rewardDraft, cart);
+  await page.route("**/api/cart/lines/FIXTURE?*", (route) => route.fulfill({ json: { ...cart, revision: 2, lines: [cheap] } }));
+  let quoted: object | undefined;
+  await page.route("**/api/quotes/preview", (route) => {
+    quoted = route.request().postDataJSON();
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto("/checkout?step=2");
+  const points = page.getByRole("spinbutton", { name: "Points to use" });
+  await expect(points).toHaveValue("10");
+  await points.fill("999");
+  await page.getByRole("button", { name: "Review order", exact: true }).click();
+  await expect(points).toHaveAttribute("aria-invalid", "true");
+  await expect(points).toHaveValue("999");
+  await expect(page.getByText("Enter points within the limits for this order, or leave this empty.")).toBeVisible();
+  await points.fill("10");
+  await page.locator(".cart-trigger").click();
+  await page.getByRole("button", { name: "Remove: Bike stand" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByText("Your saved points could not be used on this order and were removed.")).toBeVisible();
+  await page.getByRole("button", { name: "Review order", exact: true }).click();
+  await expect.poll(() => quoted).toBeDefined();
+  expect(quoted).not.toHaveProperty("reward_points");
+});
+
+const paymentOrder = { id: "review-order", revision: 1, currency: "USD", total_minor: 10_000, fee_minor: 0, discount_minor: 0,
+  lines: [], units: [], shipments: [], transfers: [], workshop: [], refunds: [], appointment: null,
+  aftercare: { cancel_pickup: false, cancel_shipment_ids: [], return_units: [], return_claims: [] },
+};
+
+test("payment recovery warns during review and resumes only an unpaid card order", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  let order: object = paymentOrder;
+  await page.route("**/api/orders/review-order", (route) => route.fulfill({ json: order }));
+  const cases = [
+    // An open card hold is unpaid; bank holds go to transfer details.
+    { state: "pending", payment_status: "unpaid", opens: true },
+    { state: "pending", payment_status: "unpaid", bank: { state: "pending", received: [] }, opens: false },
+    // Review reasons or missing payment data can coexist with a pending order.
+    { state: "pending", payment_status: "checking", warns: true },
+    { state: "checking", payment_status: "checking", warns: true },
+    { state: "checking", payment_status: "refunded", warns: true },
+    { state: "kept", payment_status: "checking", warns: true },
+    { state: "kept", payment_status: "deposit_paid" },
+    { state: "kept", payment_status: "unpaid" }, // Cash due
+    { state: "kept", payment_status: "paid" },
+    { state: "kept", payment_status: "no_charge" },
+    { state: "kept", payment_status: "partly_refunded" },
+    { state: "kept", payment_status: "refunded" },
+    { state: "closed", payment_status: "refunded" },
+    { state: "closed", payment_status: "unpaid" },
+    { state: "closed", payment_status: "checking", warns: true },
+    { state: "pending" }, // An incomplete response must never open payment.
+  ];
+  for (const { opens, warns, ...state } of cases) {
+    order = { ...paymentOrder, ...state };
+    await page.goto("/checkout?payment=review-order");
+    if (opens || warns || state.state === "pending" && !("bank" in state)) {
+      await expect(page.getByText("Order total", { exact: false })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Open payment session" })).toHaveCount(opens ? 1 : 0);
+      await expect(page.getByText("We’re checking your payment. Don’t pay again.")).toHaveCount(warns ? 1 : 0);
+    } else {
+      await expect(page).toHaveURL(/orders\/review-order\/result$/);
+      await expect(page.getByRole("button", { name: "Open payment session" })).toHaveCount(0);
+    }
+  }
+});
+
+test("checkout refreshes an order after a failed read and stops when it settles", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "en"));
+  await page.route("**/api/cart", (route) => route.fulfill({ json: { ...rewardCart, pending_order_id: paymentOrder.id } }));
+  let reads = 0;
+  await page.route("**/api/orders/review-order", (route) => {
+    reads++;
+    if (reads === 2) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { ...paymentOrder, ...(reads < 3 ? { state: "checking", payment_status: "checking" } : { state: "kept", payment_status: "paid" }) } });
+  });
+  await page.goto("/checkout");
+  const warning = page.getByText("We’re checking your payment. Don’t pay again.");
+  await expect(warning).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.fastForward(60_000);
+  expect(reads).toBe(1);
+  const failure = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/orders/review-order" && response.status() === 503);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await failure;
+  await expect(warning).toBeVisible();
+  await page.clock.fastForward(15_100);
+  await expect(page.getByText("Order confirmed", { exact: true })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await page.clock.fastForward(60_000);
+  expect(reads).toBe(3);
+});
+
 test("fills contact from the account and preserves a checkout draft", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
   let profile = { name: "Nguyễn Hà", phone: "0901234567" };
