@@ -14,7 +14,6 @@ import { DeskApp } from "./desk-app";
 import { clearDraft } from "./checkout-draft";
 import { clearRecentlyViewed } from "./recently-viewed";
 import { StaffOrder, StaffOrders } from "./staff-orders";
-import { AllReviews, ReviewDesk } from "./review-desk";
 import type { Category } from "./staff-categories";
 import { lifecycles, StaffProduct } from "./staff-product";
 import { Button } from "./components/ui/button";
@@ -36,6 +35,8 @@ import "./staff-products.css";
 
 // Loaded when opened: every staff page carries the rest of this file.
 const AssessmentDesk = lazyPage(async () => (await import("./workshop")).AssessmentDesk);
+const ReviewDesk = lazyPage(async () => (await import("./review-desk")).ReviewDesk);
+const AllReviews = lazyPage(async () => (await import("./review-desk")).AllReviews);
 const StaffAudit = lazyPage(async () => (await import("./staff-audit")).StaffAudit);
 const StaffKnowledge = lazyPage(async () => (await import("./staff-knowledge")).StaffKnowledge);
 const Support = lazyPage(async () => (await import("./support")).Support);
@@ -383,7 +384,9 @@ function ProductEditor({ locale, role }: { locale: Locale; role: string }) {
             )}</ul> : <p>{vi ? "Chưa có tồn kho." : "No inventory recorded."}</p>}
           </section>
         </div>
-        <ReviewDesk key={slug} slug={slug} locale={locale} />
+        <PartBoundary message={vi ? "Không tải được phần đánh giá. Hãy tải lại trang." : "The reviews could not load. Reload the page."}><Suspense fallback={<Loading locale={locale} rows={3} />}>
+          <ReviewDesk key={slug} slug={slug} locale={locale} />
+        </Suspense></PartBoundary>
       </>}
   </>;
 }
