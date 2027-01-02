@@ -246,7 +246,7 @@ test("the desk takes the cash of a pickup once, and only at its own store", asyn
   const id = await order(page, false);
   const other = await desk(browser, page, "cash-other-store@example.test");
   await other.goto(`/admin/orders/${id}`);
-  await expect(other.getByText("Không tìm thấy đơn hàng hoặc bạn không có quyền truy cập.")).toBeVisible();
+  await expect(other.getByRole("heading", { name: "Không mở được đơn hàng" })).toBeVisible();
 
   const staff = await desk(browser, page, "aftercare-staff@example.test");
   await staff.goto(`/admin/orders/${id}`);

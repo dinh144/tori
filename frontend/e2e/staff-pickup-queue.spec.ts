@@ -12,7 +12,7 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
     await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
-    await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
+    await page.route("**/api/admin/desk-stores*", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
     await page.route((url) => url.pathname === "/api/admin/pickup-queue/1", (route) => route.fulfill({ json: {
       day: "2030-01-03", items: [
         { order_id: earlier, step: "collect", sku: "TEST-A", name: "Test helmet", quantity: 2, state: "ready_to_collect", due_at: "2030-01-03T01:00:00Z", ...paid },
@@ -42,7 +42,10 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     await page.goto("/admin/pickup-queue");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(vi ? "Hàng chờ nhận tại cửa hàng" : "Pickup queue");
     const links = page.getByRole("link", { name: new RegExp(vi ? "Mở đơn hàng" : "Open order") });
-    await expect(links).toHaveText([earlier, later, pending].map((id) => `${vi ? "Mở đơn hàng" : "Open order"} ${id}`));
+    await expect(links).toHaveCount(3);
+    for (const [index, id] of [earlier, later, pending].entries()) {
+      await expect(links.nth(index)).toHaveAttribute("href", `/admin/orders/${id}`);
+    }
     await expect(page.getByText("Test helmet · TEST-A")).toBeVisible();
     await expect(page.getByRole("listitem").filter({ hasText: "Test helmet" })).toContainText(vi ? "Sẵn sàng để nhận" : "Ready to collect");
     await expect(page.getByText("× 2", { exact: false })).toBeVisible();
@@ -56,8 +59,9 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     const menu = page.getByRole("button", { name: vi ? "Mở menu" : "Open menu" });
     if (await menu.isVisible()) await menu.click();
     await page.getByRole("link", { name: vi ? "Kho hàng" : "Inventory" }).click();
-    await expect(page.getByText(vi ? "Hết hàng có thể bán · 0" : "Zero sellable stock · 0", { exact: true })).toBeVisible();
-    await expect(page.getByRole("listitem").getByText(vi ? "Chưa ghi nhận" : "Unrecorded", { exact: true })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "TEST-A" })).toContainText(vi ? "Hết hàng có thể bán" : "Zero sellable stock");
+    await expect(page.getByRole("row").filter({ hasText: "TEST-A" }).getByText("0", { exact: true })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "TEST-C" }).getByText(vi ? "Chưa ghi nhận" : "Unrecorded", { exact: true })).toBeVisible();
     const search = page.getByRole("searchbox", { name: vi ? "Tìm theo tên hoặc mã hàng" : "Find by name or SKU" });
     await search.fill("kudo");
     await expect(page.getByText("TEST-A", { exact: true })).toHaveCount(0);
@@ -66,16 +70,21 @@ for (const [locale, colorScheme] of [["vi", "light"], ["en", "dark"]] as const) 
     await fitsViewport();
     await page.screenshot({ path: testInfo.outputPath("stock-balances.png"), fullPage: true });
     await page.getByLabel(vi ? "Mức tồn kho" : "Stock level").selectOption("low");
-    await expect(page.getByText(vi ? "Sắp hết hàng · 2" : "Low stock · 2", { exact: true })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "TEST-B" })).toContainText(vi ? "Sắp hết hàng" : "Low stock");
     await expect(page.getByText("TEST-A", { exact: true })).toHaveCount(0);
     const goods = vi ? "Cỡ M, White" : "Size M, White";
-    await expect(page.getByRole("listitem").filter({ hasText: "TEST-B" })).toContainText(`Fizik Kudo MIPS · ${goods}`);
+    await expect(page.getByRole("row").filter({ hasText: "TEST-B" })).toContainText(`Fizik Kudo MIPS · ${goods}`);
     const lot = page.getByRole("button", { name: vi ? "Xem lô TEST-B" : "View lots TEST-B" });
     await lot.focus();
     await lot.press("Enter");
-    await expect(page.getByLabel(vi ? "Lọc lô theo SKU" : "Filter lots by SKU")).toBeFocused();
-    await expect(page.getByRole("heading", { name: "TEST-B · TEST-LOT" })).toBeVisible();
-    await expect(page.locator(".admin-panel").filter({ hasText: "TEST-B · TEST-LOT" })).toContainText(`Fizik Kudo MIPS · ${goods}`);
+    const details = page.getByRole("region", { name: "TEST-B", exact: true });
+    await expect(details.getByRole("heading", { name: "TEST-B" })).toBeFocused();
+    await expect(details.getByText("TEST-LOT", { exact: true })).toBeVisible();
+    await expect(details).toContainText(`Fizik Kudo MIPS · ${goods}`);
+    await expect(lot).toBeVisible({ visible: testInfo.project.name === "desktop" });
+    await details.getByRole("button", { name: vi ? "Về danh sách" : "Back to inventory" }).press("Enter");
+    await expect(lot).toBeFocused();
+    await expect(page.getByLabel(vi ? "Mức tồn kho" : "Stock level")).toHaveValue("low");
   });
 }
 
@@ -85,7 +94,7 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
     await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
-    await page.route("**/api/admin/desk-stores", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
+    await page.route("**/api/admin/desk-stores*", (route) => route.fulfill({ json: [{ id: 1, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
     const row = { order_id: earlier, step: "collect", sku: "TEST-A", quantity: 1, state: "booked", due_at: "2030-01-03T01:00:00Z" };
     let items: object[] = [{ ...row, unpaid_vnd: 6500125, pay_by: "2030-01-04T02:00:00Z" }];
     await page.route((url) => url.pathname === "/api/admin/pickup-queue/1", (route) => route.fulfill({ json: { day: "2030-01-03", items } }));
@@ -122,3 +131,16 @@ for (const [locale, colorScheme] of [["vi", "dark"], ["en", "light"]] as const) 
     await expect(page.getByText(vi ? "Không có việc nhận hàng đang chờ." : "No pending pickup work.")).toBeVisible();
   });
 }
+
+test("a queue read failure retries the selected store", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { email: "staff@example.test", role: "staff" } }));
+  await page.route("**/api/admin/desk-stores*", (route) => route.fulfill({ json: [{ id: 7, name_vi: "Hà Nội", name_en: "Hanoi" }] }));
+  let attempts = 0;
+  await page.route("**/api/admin/pickup-queue/7?*", (route) => ++attempts === 1
+    ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { day: "2027-01-02", items: [] } }));
+  await page.goto("/admin/pickup-queue?store=7");
+  await expect(page.getByRole("alert")).toHaveText("Không tải được hàng chờ");
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByText("Hôm nay không có việc nhận hàng đang chờ.")).toBeVisible();
+  expect(attempts).toBe(2);
+});

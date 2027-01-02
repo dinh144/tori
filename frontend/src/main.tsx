@@ -141,10 +141,11 @@ function NotFound({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   usePageTitle(messages[locale].unknown);
   return <div className="max-w-[35rem]">
-    <PageHeader title={messages[locale].unknown} description={vi ? "Kiểm tra lại đường dẫn hoặc về trang chủ." : "Check the address or return home."} />
+    <PageHeader title={messages[locale].unknown} description={vi ? "Kiểm tra lại đường dẫn." : "Check the address."} />
     <div className="toolbar">
       <Button render={<Link to="/" />}>{vi ? "Về trang chủ" : "Go home"}</Button>
       <Button variant="outline" onClick={() => document.getElementById("search-bar")?.showPopover()}>{vi ? "Tìm sản phẩm" : "Find products"}</Button>
+      <Link className="link" to="/bikes">{messages[locale].all}</Link>
     </div>
   </div>;
 }

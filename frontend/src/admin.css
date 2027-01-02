@@ -61,7 +61,7 @@
 .desk-period { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .desk-heading button { min-height: 44px; }
 .desk-heading button[aria-pressed=false] { color: var(--text); border: 1px solid var(--border); background: var(--panel); }
-.desk-data-note, .desk-warranty-note { color: var(--muted); font-size: var(--small); }
+.desk-data-note { color: var(--muted); font-size: var(--small); }
 .desk-data-note[data-slot="badge"] { border-color: var(--line); font-weight: 500; }
 .desk-tasks, .desk-charts, .desk-performance, .desk-quiet-tasks { gap: 1rem; font-variant-numeric: tabular-nums; }
 .desk-charts, .desk-performance { display: grid; }
@@ -81,17 +81,9 @@
 .desk-performance li { padding: .8rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .desk-performance ol { padding-left: 1rem; }
 .desk-tip:not(:empty) { background: var(--panel); padding: .6rem; border: 1px solid var(--line); }
-.desk-stock-balances { list-style: none; margin-block: 1rem; padding: 0; }
-.desk-stock-balances > li { border-block-start: 1px solid var(--line); padding-block: .65rem; font-variant-numeric: tabular-nums; }
-.desk-stock-balances small { color: var(--muted); }
 @media (max-width: 1150px) {
   .desk-performance { grid-template-columns: minmax(0,1fr); }
 }
-.desk-order-search { gap: .5rem; }
-.desk-order-search .desk-order-filter-toggle { display: none; }
-.desk-order-filters { display: flex; flex-wrap: wrap; gap: .5rem; min-width: 0; }
-.desk-warranty-note { margin-block: .5rem; min-height: 1.5rem; }
-.desk-warranty-note a { color: inherit; text-underline-offset: .2em; }
 .desk-body .admin-main h1 { margin-block: 0 1rem; overflow-wrap: anywhere; }
 .desk-body :is(.admin-product-list, .desk-records) {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
@@ -103,11 +95,6 @@
 .desk-record + .desk-record { border-block-start: 1px solid var(--line); }
 .desk-record :is(h2, p) { margin-block: 0 .35rem; }
 .desk-record p { color: var(--muted); }
-@media (max-width: 767px) {
-  .desk-order-search .desk-order-filter-toggle { display: inline-flex; }
-  .desk-order-filters { width: 100%; }
-  .desk-order-filters[data-open="false"] { display: none; }
-}
 .admin-access { max-inline-size: 29.5rem; margin-inline: auto; padding: 1.5rem 1rem; }
 .admin-access-panel { display: grid; justify-items: start; gap: 1rem; padding: clamp(1rem, 4vw, 1.5rem); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
 .admin-access-panel .page-header, .admin-access-email { margin: 0; }

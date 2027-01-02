@@ -459,7 +459,7 @@ test.describe("reviewed Sirrus media", () => {
 
 test("shows the admin sign-in to a logged-out visitor", async ({ page }) => {
   await page.goto("/admin/products");
-  await expect(page.getByRole("heading", { name: "Đăng nhập quản trị" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Đăng nhập nhân viên" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Đăng nhập" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sản phẩm", exact: true })).toHaveCount(0);
   await expect(page.getByText("Giant Defy Advanced 2")).toHaveCount(0);

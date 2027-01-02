@@ -260,7 +260,7 @@ test("the desk brings a chosen booking into view", async ({ page }) => {
   const booking = (index: number) => ({ id: `visit-${index}`, service_code: "test-ride", name: "Test Ride", name_vi: "Đạp thử xe", name_en: "Test Ride", state: "booked", revision: 1, starts_at: "2099-06-01T03:00:00Z", ends_at: "2099-06-01T03:30:00Z" });
   await page.route("**/api/admin/workshop/assessments?*", (route) => route.fulfill({ json: Array.from({ length: 30 }, (_, index) => booking(index)) }));
   await page.goto("/admin/workshop/assessments");
-  await page.getByRole("button", { name: /visit-0$/ }).click();
+  await page.getByRole("button", { name: /\bvisit-0\b/ }).click();
   await expect(page.getByRole("heading", { level: 2, name: /^Đạp thử xe/ })).toBeInViewport();
 });
 

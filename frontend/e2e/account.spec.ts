@@ -759,7 +759,7 @@ test("the staff gate retries identity and gives a customer an exit without mount
   await page.goto("/admin/orders");
   const main = page.locator("main");
   await expect(main.getByRole("alert")).toContainText("Could not check the account.");
-  await expect(main.getByRole("heading", { name: "Workspace sign-in" })).toHaveCount(0);
+  await expect(main.getByRole("heading", { name: "Staff sign-in" })).toHaveCount(0);
   ready = true;
   await main.getByRole("button", { name: "Try again" }).press("Enter");
   await expect(main.getByRole("heading", { name: "Staff only" })).toBeVisible();

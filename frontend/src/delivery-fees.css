@@ -1,0 +1,14 @@
+.delivery-tariff ul { margin: 0; padding: 0; list-style: none; }
+.delivery-tariff-head, .delivery-tariff-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  padding-block: .6rem;
+  font-variant-numeric: tabular-nums;
+}
+.delivery-tariff-head { color: var(--muted); }
+.delivery-tariff-row { min-height: 3rem; border-top: 1px solid var(--line); }
+.delivery-tariff-row > span, .delivery-tariff-head > :last-child { text-align: right; }
+.delivery-tariff-row > span { white-space: nowrap; }
+.delivery-tariff-row > div { grid-column: 1 / -1; }

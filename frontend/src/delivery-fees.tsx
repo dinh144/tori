@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Locale } from "./api";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./components/ui/alert-dialog";
@@ -7,8 +7,9 @@ import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { LocalityList, localityName } from "./delivery-areas";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { Loading, Nothing, WaitButton } from "./states";
+import { ErrorState, Nothing, PageHeader, Rows, WaitButton } from "./states";
 import { saved } from "./staff-saved";
+import "./delivery-fees.css";
 
 type Band = { max_weight_grams: number; fee_vnd: number; revision: number };
 
@@ -16,15 +17,14 @@ export function DeliveryFees({ locale, role }: { locale: Locale; role: string })
   const vi = locale === "vi";
   const [search, setSearch] = useSearchParams();
   const code = search.get("locality");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const trigger = useRef<HTMLElement>(null);
   return <div className="staff-panels">
-    <header>
-      <h1>{vi ? "Phí giao hàng" : "Delivery fees"}</h1>
-      <p>{vi ? "Quản lý phí theo khối lượng của từng khu vực." : "Manage weight-based delivery fees for each area."}</p>
-    </header>
-    {code ? <>
-      <div className="staff-actions"><Button variant="outline" onClick={() => setSearch({})}>{vi ? "Đổi khu vực" : "Change area"}</Button><Link to="/admin/delivery-areas">{vi ? "Khu vực giao hàng" : "Delivery areas"}</Link></div>
+    <PageHeader title={vi ? "Phí giao hàng" : "Delivery fees"} headingRef={heading} />
+    <LocalityList locale={locale} action={(row) => <Button variant="outline" aria-pressed={row.code === code} onClick={(event) => { trigger.current = event.currentTarget; setSearch({ locality: row.code }); }} aria-label={`${vi ? "Xem biểu phí" : "View fees for"} ${localityName(row, locale)}`}>{vi ? "Xem biểu phí" : "View rates"}</Button>} detail={code && <>
+      <div className="staff-actions"><Button variant="outline" onClick={() => { setSearch({}); requestAnimationFrame(() => (trigger.current?.isConnected ? trigger.current : heading.current)?.focus()); }}>{vi ? "Đổi khu vực" : "Change area"}</Button><Link to="/admin/delivery-areas">{vi ? "Khu vực giao hàng" : "Delivery areas"}</Link></div>
       <WeightBands key={code} code={code} locale={locale} canWrite={role === "admin"} />
-    </> : <LocalityList locale={locale} showCode={false} action={(row) => <Button variant="outline" onClick={() => setSearch({ locality: row.code })} aria-label={`${vi ? "Xem biểu phí" : "View fees for"} ${localityName(row, locale)}`}>{vi ? "Xem biểu phí" : "View fees"}</Button>} />}
+    </>} />
   </div>;
 }
 
@@ -33,13 +33,14 @@ function WeightBands({ code, locale, canWrite }: { code: string; locale: Locale;
   const [editing, setEditing] = useState<Band | "new" | null>(null);
   const [deleting, setDeleting] = useState<Band | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [message, setMessage] = useState("");
   const focusPanel = useCallback((element: HTMLHeadingElement | null) => element?.focus(), []);
   const focusForm = useCallback((element: HTMLLegendElement | null) => element?.focus(), []);
   const encoded = encodeURIComponent(code);
   const path = `/zones/${encoded}/weight-bands`;
-  const { data, error, setData } = useAdminData<Band[]>(path);
-  const named = useAdminData<{ items: { code: string; name_vi: string | null; name_en: string | null }[] }>(`/admin/zones?q=${encoded}`);
+  const { data, error, refreshing, setData } = useAdminData<Band[]>(`${path}?v=${retry}`);
+  const named = useAdminData<{ items: { code: string; name_vi: string | null; name_en: string | null; active?: boolean }[] }>(`/admin/zones?q=${encoded}`);
   const place = named.data?.items.find((row) => row.code === code);
   const integer = new Intl.NumberFormat(vi ? "vi-VN" : "en-US");
   const vnd = new Intl.NumberFormat(vi ? "vi-VN" : "en-US", { currency: "VND", style: "currency" });
@@ -84,14 +85,15 @@ function WeightBands({ code, locale, canWrite }: { code: string; locale: Locale;
   return <>
     <section className="admin-panel min-w-0" aria-label={vi ? "Biểu phí theo khối lượng" : "Weight bands"}>
       <h2 tabIndex={-1} ref={focusPanel} className="wrap-break-word">{named.data || named.error ? localityName(place, locale) : vi ? "Biểu phí theo khối lượng" : "Weight bands"}</h2>
-      <p>{vi ? "Các khoảng liền nhau, bắt đầu từ 1 g và tự điều chỉnh khi thay đổi ngưỡng. Đơn nặng hơn ngưỡng cuối không được giao hàng." : "Ranges start at 1 g with no gaps. Changing a boundary adjusts the adjacent range. Orders above the last boundary cannot be delivered."}</p>
-      {error ? <p role="alert">{vi ? "Không tải được biểu phí." : "Could not load fees."}</p>
-        : !data ? <Loading locale={locale} />
-        : !data.length ? <Nothing next={canWrite ? vi ? "Thêm khoảng phí để cửa hàng giao đến đây." : "Add a weight band so the shop can deliver here." : undefined}>{vi ? "Chưa có biểu phí." : "No weight bands."}</Nothing>
-        : <ul className="divide-y list-none p-0">{data.map((band, index) => {
+      {place?.active !== undefined && <p>{place.active ? vi ? "Hoạt động" : "Active" : vi ? "Đã ngừng" : "Retired"}</p>}
+      {canWrite && <p>{vi ? "Các khoảng liền nhau, bắt đầu từ 1 g và tự điều chỉnh khi thay đổi ngưỡng. Đơn nặng hơn ngưỡng cuối không được giao hàng." : "Ranges start at 1 g with no gaps. Changing a boundary adjusts the adjacent range. Orders above the last boundary cannot be delivered."}</p>}
+      {error && !refreshing ? <ErrorState title={vi ? "Không tải được biểu phí" : "Could not load rates"} action={<Button variant="outline" onClick={() => setRetry((value) => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />
+        : !data ? <><p role="status">{vi ? "Đang tải biểu phí…" : "Loading rates…"}</p><Rows count={3} /></>
+        : !data.length ? <Nothing next={canWrite ? vi ? "Thêm khoảng phí để cửa hàng giao đến đây." : "Add a weight band so the shop can deliver here." : undefined}>{vi ? "Chưa có biểu phí." : "No rates configured."}</Nothing>
+        : <div className="delivery-tariff"><div className="delivery-tariff-head"><span>{vi ? "Khối lượng (g)" : "Weight (g)"}</span><span>{vi ? "Phí (₫)" : "Fee (₫)"}</span></div><ul>{data.map((band, index) => {
           const range = `${integer.format((data[index - 1]?.max_weight_grams ?? 0) + 1)}–${integer.format(band.max_weight_grams)} g`;
-          return <li key={band.max_weight_grams} className="flex flex-wrap items-center justify-between gap-2 py-3">
-            <div><strong>{range}</strong> · {vnd.format(band.fee_vnd)}</div>
+          return <li key={band.max_weight_grams} className="delivery-tariff-row">
+            <strong>{range}</strong><span>{vnd.format(band.fee_vnd)}</span>
             {canWrite && Number.isSafeInteger(band.max_weight_grams) && Number.isSafeInteger(band.fee_vnd) && <div className="flex flex-wrap gap-2">
               <Button variant="outline" disabled={busy} aria-label={`${vi ? "Sửa khoảng" : "Edit band"} ${range}`} onClick={() => { setEditing(band); setMessage(""); }}>{vi ? "Sửa" : "Edit"}</Button>
               <AlertDialog open={deleting === band} onOpenChange={(open) => { setDeleting(open ? band : null); setMessage(""); }}>
@@ -111,7 +113,7 @@ function WeightBands({ code, locale, canWrite }: { code: string; locale: Locale;
               </AlertDialog>
             </div>}
           </li>;
-        })}</ul>}
+        })}</ul></div>}
       {message && !editing && !deleting && <p role="alert">{message}</p>}
       {data && canWrite && !editing && <Button disabled={busy} onClick={() => { setEditing("new"); setMessage(""); }}>{vi ? "Thêm khoảng phí" : "Add weight band"}</Button>}
     </section>
