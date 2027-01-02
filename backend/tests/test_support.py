@@ -291,6 +291,74 @@ def test_the_links_of_one_order_share_its_chats_until_they_expire(
     assert claimed.status_code == 409
 
 
+def test_only_the_stores_of_a_guest_order_read_its_chat(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    placed = buyer.post(
+        "/api/orders",
+        headers={"Origin": origin, "Idempotency-Key": "chat"},
+        json=test_checkout.pay_request(
+            buyer,
+            sku,
+            1,
+            pickup_store_id=stores[0],
+            pickup_slot_id=test_checkout.pickup_slot(stores[0]),
+        ),
+    )
+    order_id = UUID(placed.json()["order_id"])
+    other_store = stores[1]
+    guest = order_link(order_id, timedelta(hours=1))
+    body = {**message("Private"), "order_id": str(order_id)}
+    thread = guest.post(root, json=body).json()["id"]
+    with actor() as customer:
+        general = customer.post(root, json=message("Hello")).json()["id"]
+    path = f"{root}/{thread}"
+
+    def listed(client: TestClient) -> set[str]:
+        return {row["id"] for row in client.get(root).json()["threads"]}
+
+    def move(client: TestClient, store: int) -> None:
+        with Session(database_engine()) as db, db.begin():
+            login = db.get_one(Login, token_hash(client.cookies[session_cookie]))
+            db.get_one(User, login.user_id).store_id = store
+            db.flush()
+            # The move ends every sign-in, so this is the next one.
+            token = uuid4().hex
+            db.add(
+                Login(
+                    token_hash=token_hash(token),
+                    user_id=login.user_id,
+                    role="staff",
+                    expires_at=datetime.now(UTC) + timedelta(hours=1),
+                )
+            )
+        client.cookies.set(session_cookie, token)
+
+    staff, outsider, admin = actor("staff"), actor("staff"), actor("admin")
+    move(staff, stores[0])
+    move(outsider, other_store)
+    shown = listed(outsider)
+    assert thread not in shown and general in shown
+    assert outsider.post(f"{path}/claim").status_code == 404
+    assert outsider.get(f"{path}/messages").status_code == 404
+    assert {thread, general} <= listed(staff) & listed(admin)
+    assert outsider.post(f"{root}/{general}/claim").status_code == 200
+
+    assert staff.post(f"{path}/claim").status_code == 200
+    assert staff.get(f"{path}/messages").status_code == 200
+    # Whoever moves to another store leaves the chat to those who can read it.
+    move(staff, other_store)
+    assert thread not in listed(staff)
+    assert staff.get(f"{path}/messages").status_code == 404
+    assert staff.get(f"{path}/photos/{uuid4()}").status_code == 404
+    for action in ("close", "release"):
+        assert staff.post(f"{path}/{action}").status_code == 404
+    assert staff.post(f"{path}/messages", json=message("Hi")).status_code == 404
+    assert thread in listed(admin)
+    assert admin.post(f"{path}/claim").status_code == 200
+
+
 def test_two_administrators_cannot_overwrite_each_others_hours() -> None:
     admins = [actor("admin"), actor("admin")]
     hours = "/api/support/hours"

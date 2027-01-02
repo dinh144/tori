@@ -2082,6 +2082,8 @@ def test_rollback_stops_when_the_older_release_would_misread_account_data(
         saved.parent.mkdir(parents=True)
         if release == "new" or state == "same release":
             saved.touch()
+        # Both know the newer reminders, so nothing is asked about those.
+        (saved.parent / "f_workshop_reminders.py").touch()
     active = tmp_path / "state/active"
     active.write_text("new\nold\n")
     (tmp_path / "settings").touch()
@@ -2093,7 +2095,10 @@ def test_rollback_stops_when_the_older_release_would_misread_account_data(
 import os, sys
 from sqlalchemy import create_engine, text
 args = sys.argv[1:]
-if "compose" in args:
+if args[0] == "start":
+    with open({str(tmp_path / "steps")!r}, "a") as steps:
+        print(*args, file=steps)
+if "compose" in args and "config" not in args:
     step = next(word for word in args if word in ("up", "start", "stop", "exec"))
     services = [
         word for word in args if word in ("api", "web", "mail-worker", "payment-worker")
@@ -2127,7 +2132,8 @@ if "psql" in " ".join(args):
     )
     steps = (tmp_path / "steps").read_text().splitlines()
     question = ["new stop api mail-worker payment-worker", "new exec"]
-    back = ["new start api mail-worker payment-worker"]
+    names = ("api", "payment-worker", "mail-worker")
+    back = [" ".join(["start", *(f"tori-prod-{name}-1" for name in names)])]
     switch = ["old up api web", "old up mail-worker payment-worker"]
     if state in ("password notice", "deletion notice", "deletion"):
         assert result.returncode == 1

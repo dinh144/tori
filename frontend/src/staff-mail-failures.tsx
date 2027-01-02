@@ -8,7 +8,7 @@ import { request, RequestError, useAdminData } from "./staff-request";
 import { ErrorState, PageHeader } from "./states";
 import "./staff-mail-failures.css";
 
-type Row = { key: string; kind: string; time: string; attempts: number; order_id: string | null; can_retry: boolean; maybe_sent: boolean };
+type Row = { key: string; kind: string; time: string; attempts: number; order_id: string | null; can_retry: boolean; maybe_sent: boolean; provider_skips: boolean };
 const kinds: Record<string, [string, string]> = {
   send_mail_proof: ["Thư tài khoản", "Account email"],
   confirm_order: ["Xác nhận đơn hàng", "Order confirmation"],
@@ -32,7 +32,7 @@ export function StaffMailFailures({ locale }: { locale: Locale }) {
   const [offset, setOffset] = useState(0);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<{ key: string; result: "queued" | "refused" | "error" }>();
+  const [outcome, setOutcome] = useState<{ key: string; result: "queued" | "refused" | "skipped" | "error" }>();
   const { data, error, refreshing } = useAdminData<{ rows: Row[]; more: boolean }>(
     "/admin/mail-failures?offset=" + offset + "&v=" + version,
   );
@@ -40,6 +40,10 @@ export function StaffMailFailures({ locale }: { locale: Locale }) {
     dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh",
   });
   const count = new Intl.NumberFormat(locale);
+
+  const skipped = vi
+    ? "Không gửi lại được: dịch vụ thư đang dùng bỏ qua địa chỉ hoặc loại thư này."
+    : "Cannot be sent again: the current mail service skips this address or this kind of email.";
 
   async function retry(row: Row) {
     setBusy(true);
@@ -51,7 +55,9 @@ export function StaffMailFailures({ locale }: { locale: Locale }) {
       });
       setOutcome({ key: row.key, result: "queued" });
     } catch (failure) {
-      setOutcome({ key: row.key, result: failure instanceof RequestError && failure.status === 409 ? "refused" : "error" });
+      setOutcome({ key: row.key, result: failure instanceof RequestError && failure.status === 409
+        ? failure.code === "mail_provider_skips" ? "skipped" : "refused"
+        : "error" });
     } finally {
       setBusy(false);
       setVersion((value) => value + 1);
@@ -60,7 +66,7 @@ export function StaffMailFailures({ locale }: { locale: Locale }) {
 
   const feedback = outcome && (outcome.result === "queued"
     ? <p role="status">{vi ? "Đã xếp hàng để gửi lại." : "Queued for another delivery attempt."}</p>
-    : <p role="alert">{outcome.result === "refused"
+    : <p role="alert">{outcome.result === "skipped" ? skipped : outcome.result === "refused"
       ? (vi ? "Không gửi lại được: thư đã hết hạn, đã có thư mới hơn hoặc đã được xếp hàng." : "Cannot be sent again: the email expired, a newer one replaced it, or it is already queued.")
       : (vi ? "Không xác nhận được việc xếp hàng. Hãy kiểm tra lại danh sách." : "Could not confirm the retry. Check the list again.")}</p>);
   return <>
@@ -84,7 +90,7 @@ export function StaffMailFailures({ locale }: { locale: Locale }) {
               text={vi ? "Máy chủ thư có thể đã nhận thư này. Nếu gửi lại, khách có thể nhận hai thư giống nhau." : "The mail server may already have this email. If you send it again, the customer may get it twice."} />
           : row.can_retry
           ? <Button type="button" variant="outline" disabled={busy || refreshing} onClick={() => void retry(row)}>{vi ? "Xếp hàng gửi lại" : "Queue retry"}</Button>
-          : <p>{vi ? "Không thể gửi lại." : "Retry unavailable."}</p>}
+          : <p>{row.provider_skips ? skipped : vi ? "Không thể gửi lại." : "Retry unavailable."}</p>}
         </div>
         {outcome?.key === row.key && <div className="failed-mail-feedback">{feedback}</div>}
       </li>)}

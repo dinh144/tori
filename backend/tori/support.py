@@ -6,8 +6,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import DateTime, and_, cast, func, or_, select
+from sqlalchemy import DateTime, and_, cast, func, or_, select, true
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 from starlette.concurrency import run_in_threadpool
 
 from tori.account_export import linked_orders
@@ -39,7 +40,7 @@ from tori.return_photos import (
     photo_ids,
     photo_response,
 )
-from tori.staff_desk import order_scope
+from tori.staff_desk import StoreId, order_scope
 
 router = APIRouter(prefix="/support")
 mutation = [Depends(require_origin)]
@@ -139,12 +140,28 @@ def actor(request: Request, db: Database) -> Actor:
 Principal = Annotated[Actor, Depends(actor)]
 
 
+def in_store(store_id: StoreId) -> ColumnElement[bool]:
+    """A guest's chat is about an order, so only the stores of that order read it."""
+    return or_(
+        SupportThread.order_id.is_(None),
+        SupportThread.order_id.in_(select(Order.id).where(order_scope(store_id))),
+    )
+
+
+# Staff who moved to another store leave the chats they can no longer read.
+helping = and_(
+    User.id == SupportThread.claimant_id,
+    User.active,
+    or_(User.role == "admin", (User.role == "staff") & in_store(User.store_id)),
+)
+
+
 def assigned(db: Session, thread: SupportThread) -> UUID | None:
-    if thread.claimant_id:
-        user = db.get(User, thread.claimant_id)
-        if user and user.active and user.role in ("admin", "staff"):
-            return user.id
-    return None
+    return db.scalar(
+        select(User.id)
+        .join(SupportThread, helping)
+        .where(SupportThread.id == thread.id)
+    )
 
 
 def view(db: Session, thread: SupportThread) -> Thread:
@@ -230,11 +247,7 @@ def desk_contacts(
 
 @router.get("/threads")
 def inbox(person: Principal, db: Database) -> Inbox:
-    helping = and_(
-        User.id == SupportThread.claimant_id,
-        User.active,
-        User.role.in_(("admin", "staff")),
-    )
+    readable = true() if person.store_id is None else in_store(person.store_id)
     waiting = (
         select(
             SupportThread.id,
@@ -243,7 +256,7 @@ def inbox(person: Principal, db: Database) -> Inbox:
             .label("position"),
         )
         .outerjoin(User, helping)
-        .where(~SupportThread.closed, User.id.is_(None))
+        .where(~SupportThread.closed, User.id.is_(None), readable)
         .subquery()
     )
     query = (
@@ -530,6 +543,12 @@ def claim(thread_id: UUID, person: Principal, db: Database) -> Thread:
     if not person.operator:
         raise HTTPException(403, "staff_required")
     thread = locked(db, thread_id)
+    if person.store_id is not None and not db.scalar(
+        select(SupportThread.id).where(
+            SupportThread.id == thread_id, in_store(person.store_id)
+        )
+    ):
+        raise HTTPException(404, "thread_missing")
     if thread.closed or assigned(db, thread) not in (None, person.id):
         raise HTTPException(409, "unavailable")
     if thread.claimant_id != person.id:

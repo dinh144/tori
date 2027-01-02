@@ -243,7 +243,11 @@ def test_support_threads_name_the_customer_to_the_store_of_the_order(
             staff_login(clerk, stores[0])
             staff_login(stranger, stores[1])
             assert named(clerk) == named(admin) == [(name, str(order_id))] * 2
-            assert named(stranger) == [(None, None)] * 2
+            # The chat of a guest is for the stores of its order only.
+            rows = {row["id"]: row for row in stranger.get(root).json()["threads"]}
+            assert guest_thread not in rows
+            account = rows[threads[1]]
+            assert (account["customer_name"], account["order_id"]) == (None, None)
             # The chat of an account names no order, so the desk says which one it is.
             assert newest(clerk) == [False, True]
         # The customer's own list stays as it was.
