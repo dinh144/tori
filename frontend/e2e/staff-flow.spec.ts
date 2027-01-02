@@ -135,13 +135,13 @@ for (const locale of ["vi", "en"]) {
   test(`receipt refuses printing while loading, after a failure, and for an unavailable receipt in ${locale}`, async ({ page }) => {
     const path = `/api/admin/orders/${orderId}/receipt`;
     await desk(page, locale, {});
-    const reads = new Set<string>();
+    const queries = new Set<string>();
+    let down = true;
     let release = () => {};
     const held = new Promise<void>((resolve) => { release = resolve; });
     await page.route((url) => url.pathname === path, async (route) => {
-      const query = new URL(route.request().url()).search;
-      reads.add(query);
-      if (!query) {
+      queries.add(new URL(route.request().url()).search);
+      if (down) {
         await held;
         return route.fulfill({ status: 503, json: {} });
       }
@@ -154,11 +154,13 @@ for (const locale of ["vi", "en"]) {
     release();
     await expect(page.getByRole("alert")).toHaveText(vi ? "Không tải được phiếu" : "Could not load receipt");
     await expect(print).toHaveCount(0);
+    down = false;
     await page.getByRole("button", { name: vi ? "Thử lại" : "Retry" }).press("Enter");
     await expect(page.getByText(vi ? "Không có phiếu cho đơn này" : "No receipt for this order")).toBeVisible();
     await expect(print).toHaveCount(0);
     await expect(page.getByText("hidden@example.test")).toHaveCount(0);
-    expect([...reads]).toEqual(["", "?v=1"]);
+    // The counter app refuses a query on this address.
+    expect([...queries]).toEqual([""]);
   });
 
   for (const answer of ["slow", "failed"]) test(`a ${answer} warranty request leaves the order search and list in ${locale}`, async ({ page }) => {

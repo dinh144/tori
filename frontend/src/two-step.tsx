@@ -21,6 +21,7 @@ const twoStepWords = {
   vi: {
     title: "Xác minh hai bước",
     code: "Mã xác minh hoặc mã khôi phục",
+    source: "Lấy mã trong ứng dụng xác thực, hoặc dùng một mã khôi phục đã lưu.",
     authenticator: "Mã từ ứng dụng xác thực",
     submit: "Xác minh",
     restart: "Quay lại đăng nhập",
@@ -34,6 +35,7 @@ const twoStepWords = {
   en: {
     title: "Two-step verification",
     code: "Verification or recovery code",
+    source: "Get the code from your authenticator app, or use a recovery code you saved.",
     authenticator: "Code from your authenticator app",
     submit: "Verify",
     restart: "Back to sign-in",
@@ -108,7 +110,8 @@ export function TwoStepPrompt({ locale, onVerified, onBack }: {
     <h1 id={heading}>{copy.title}</h1>
     {problem && <p role="alert">{copy[problem]}</p>}
     {problem !== "expired" && <>
-      <label>{copy.code}<Input ref={field} name="code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={64} /></label>
+      <p id={`${heading}-source`}>{copy.source}</p>
+      <label>{copy.code}<Input ref={field} name="code" aria-describedby={`${heading}-source`} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={64} /></label>
       <WaitButton type="submit" busy={busy}>{copy.submit}</WaitButton>
     </>}
     <Button ref={expired} type="button" variant="outline" disabled={busy} onClick={back}>{copy.restart}</Button>

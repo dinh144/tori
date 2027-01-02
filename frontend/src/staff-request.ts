@@ -60,6 +60,8 @@ export function useAdminData<T>(path: string | null) {
     status: result?.path === same ? result.error : undefined,
     /** The page shows the answer to an older `v` while the new one is on its way: its revisions may be out of date. */
     refreshing: result?.path === same && result.asked !== path,
+    /** Asks the same address again; the counter app refuses a query where the shop defines none. */
+    retry: () => setRetry((version) => version + 1),
     setData: (data: T) => { if (path !== null) setResult({ path: same!, asked: path, data }); },
   };
 }

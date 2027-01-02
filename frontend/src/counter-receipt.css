@@ -51,13 +51,14 @@
 @media print {
   body:has(.counter-receipt) :is(.skip-link, .admin-sidebar, .desk-bar, .desk-account-menu, .site-footer, .counter-screen, .astryx-toast) { display: none; }
   body:has(.counter-receipt) .admin-shell { display: block; min-height: 0; background: none; }
-  body:has(.counter-receipt) { background: #fff; }
   body:has(.counter-receipt) .admin-main { padding: 0; }
+  /* Paper is white in the dark theme too. */
+  html:has(.counter-receipt), html:has(.counter-receipt) :is(body, .admin-shell, .admin-main) { color-scheme: light; background: #fff; }
   .counter-receipt, .counter-receipt * { color: #000; background: none; border-color: #000; }
   .counter-receipt,
   .counter-receipt:not(.counter-receipt-app) { display: block; page: receipt; max-width: 80mm; margin: 0; padding: 4mm; }
   .counter-receipt-content { padding: 0; border: 0; }
   .counter-receipt .page-header h1 { font-size: 1.5rem; margin-block-end: .75rem; }
-  .counter-receipt li { break-inside: avoid; }
+  .counter-receipt :is(li, dl) { break-inside: avoid; }
   .counter-receipt-content > p:last-child { color: #000; }
 }

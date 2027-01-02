@@ -30,12 +30,12 @@ async function accessible(page: Page, name: string) {
 
 const words = {
   vi: {
-    title: "Bán tại quầy", start: "Tiền mặt đầu ca (₫)", open: "Mở ca", scan: "Quét mã vạch, hoặc gõ mã hàng hay tên", cart: "Giỏ hàng", received: "Khách đưa (₫)", exact: "Đưa đủ", take: "Thu tiền", yes: "Đã nhận tiền", done: "Đã bán xong", print: "In phiếu",
-    receipt: "Phiếu bán hàng", order: "Mở đơn hàng", counted: "Tiền mặt đếm được (₫)", close: "Đóng ca", past: "Ca đã đóng", missing: "Còn thiếu",
+    title: "Bán tại quầy", start: "Tiền mặt đầu ca (₫)", open: "Mở ca", scan: "Quét mã hoặc nhập tên hàng", cart: "Giỏ hàng", received: "Khách đưa (₫)", exact: "Đưa đủ", take: /^Kiểm tra/, yes: "Đã nhận tiền", done: "Đã bán xong", print: "Xem phiếu",
+    receipt: "Phiếu bán hàng", order: "Mở đơn hàng", counted: "Tiền mặt đếm được (₫)", close: "Đóng ca", past: "Ca đã đóng", missing: /^Còn thiếu/,
   },
   en: {
-    title: "Counter sales", start: "Cash at the start (₫)", open: "Open shift", scan: "Scan a bar code, or type an item code or a name", cart: "Cart", received: "Cash received (₫)", exact: "Exact cash", take: "Take payment", yes: "Cash received", done: "Sale recorded", print: "Print receipt",
-    receipt: "Sales receipt", order: "Open the order", counted: "Cash counted (₫)", close: "Close shift", past: "Closed shifts", missing: "Still missing",
+    title: "Counter sales", start: "Cash at the start (₫)", open: "Open shift", scan: "Scan a code or enter an item name", cart: "Cart", received: "Cash received (₫)", exact: "Exact cash", take: /^Review/, yes: "Confirm receipt of cash", done: "Sale recorded", print: "View receipt",
+    receipt: "Sales receipt", order: "Open the order", counted: "Cash counted (₫)", close: "Close shift", past: "Closed shifts", missing: /^Short by/,
   },
 };
 
@@ -70,6 +70,7 @@ for (const locale of ["vi", "en"] as const) test(`counter payment layout and cas
     await scan.press("Enter");
     await expect(cart.getByText(item, { exact: false }).first()).toBeVisible();
   }
+  await cart.getByText(vi ? "Mã giảm giá" : "Discount code", { exact: true }).press("Enter");
   const apply = cart.getByRole("button", { name: vi ? "Dùng mã" : "Apply" });
   const exact = cart.getByRole("button", { name: copy.exact });
   const cash = cart.getByLabel(copy.received);
@@ -79,20 +80,19 @@ for (const locale of ["vi", "en"] as const) test(`counter payment layout and cas
     await page.setViewportSize({ width, height: phone ? 844 : 900 });
     const [scanBox, lineBox, cashBox] = await Promise.all([scan.boundingBox(), cart.getByRole("combobox").first().boundingBox(), cash.boundingBox()]);
     expect(lineBox!.y).toBeGreaterThan(scanBox!.y);
-    if (!phone) expect(lineBox!.x + lineBox!.width).toBeLessThan(cashBox!.x);
+    expect(cashBox!.y).toBeGreaterThan(lineBox!.y);
     const remove = (await cart.getByRole("button", { name: /LIGHT-01/ }).boundingBox())!;
     expect(remove.x).toBeGreaterThan(lineBox!.x);
-    const [field, action, exactBox] = await Promise.all([
-      cart.getByLabel(vi ? "Mã giảm giá" : "Discount code").boundingBox(), apply.boundingBox(), exact.boundingBox(),
-    ]);
-    expect(action!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
-    expect(Math.abs(action!.y - field!.y)).toBeLessThan(1);
-    expect(exactBox!.y).toBeGreaterThan(cashBox!.y + cashBox!.height);
-    await expect(take).toBeVisible();
-    await expect(amount).toBeVisible();
-    const [totalBox, takeBox] = await Promise.all([amount.boundingBox(), take.boundingBox()]);
-    expect(totalBox!.x + totalBox!.width).toBeLessThan(takeBox!.x);
-    expect(totalBox!.y).toBeLessThan(takeBox!.y + takeBox!.height);
+    for (const [input, button] of [[cart.getByLabel(vi ? "Nhập mã" : "Enter a code"), apply], [cash, exact]] as const) {
+      const [field, action] = await Promise.all([input.boundingBox(), button.boundingBox()]);
+      expect(action!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
+      expect(Math.abs(action!.y - field!.y)).toBeLessThan(1);
+      expect(Math.abs(action!.height - field!.height)).toBeLessThan(1);
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(take).toBeInViewport({ ratio: 1 });
+    await expect(take).toContainText(vi ? /500\.000/ : /500,000/);
+    if (!phone) await expect(amount).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   }
   await cash.fill("1000");
@@ -169,11 +169,12 @@ for (const locale of ["vi", "en"] as const) test(`a clerk opens the till, scans,
   await page.emulateMedia({ media: "screen" });
 
   await page.goto("/admin/counter");
+  await page.getByRole("button", { name: locale === "vi" ? "Ca bán hàng" : "Shift", exact: true }).press("Enter");
   await page.getByLabel(text.counted).fill("0");
   await page.getByRole("button", { name: text.close }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: text.close }).click();
   const past = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: text.past }) });
-  await expect(past.locator("summary")).toBeFocused();
+  await expect(past.locator("summary").first()).toBeFocused();
   await expect(past.getByRole("listitem")).toHaveCount(1);
   // The till held nothing, so the start and the sale are missing.
   await expect(past.getByText(/^-[\d.,₫\s]+$/)).toBeVisible();
@@ -207,8 +208,8 @@ test("emptying the basket never sends the first customer's contact with the next
   };
   await addItem();
   await enterFirstCustomer();
-  await cart.getByRole("button", { name: "Empty cart" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Empty cart" }).press("Enter");
+  await cart.getByRole("button", { name: "Clear cart" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Clear cart" }).press("Enter");
   await addItem();
   await contact.press("Enter");
   for (const field of [name, email, phone]) await expect(field).toHaveValue("");
@@ -248,14 +249,14 @@ test("without a connection the cart stays and no cash is taken; a lost answer is
   await page.goto("/admin/counter");
   await page.getByLabel("Tiền mặt đầu ca (₫)").fill("0");
   await page.getByRole("button", { name: "Mở ca", exact: true }).click();
-  await page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên").fill(sku);
+  await page.getByLabel("Quét mã hoặc nhập tên hàng").fill(sku);
   await page.keyboard.press("Enter");
   const cart = page.getByRole("region", { name: "Giỏ hàng" });
   await cart.getByRole("button", { name: "Đưa đủ" }).click();
-  const take = cart.getByRole("button", { name: "Thu tiền" });
+  const take = cart.getByRole("button", { name: /^Kiểm tra/ });
   await expect(take).toBeEnabled();
   await context.setOffline(true);
-  const cut = page.getByRole("alert").filter({ hasText: "Mất kết nối. Giỏ hàng được giữ trên máy này" });
+  const cut = page.getByRole("alert").filter({ hasText: "Không nhận tiền. Giỏ hàng vẫn ở đây." });
   await expect(cut).toBeVisible();
   await expect(take).toBeDisabled();
   await accessible(page, "counter-offline");
@@ -307,7 +308,7 @@ test("an admin links an unknown bar code to an item", async ({ page }) => {
   await page.goto("/admin/counter");
   await page.getByLabel("Tiền mặt đầu ca (₫)").fill("0");
   await page.getByRole("button", { name: "Mở ca", exact: true }).click();
-  await page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên").fill(code);
+  await page.getByLabel("Quét mã hoặc nhập tên hàng").fill(code);
   await page.keyboard.press("Enter");
   await page.getByLabel(`Mã hàng của mã vạch ${code}`).fill(sku);
   await accessible(page, "counter-barcode");
@@ -341,7 +342,7 @@ test("a scan reaches the cart wherever the focus is, and never changes a quantit
   await page.getByRole("button", { name: "Mở ca", exact: true }).click();
   const cart = page.getByRole("region", { name: "Giỏ hàng" });
   const quantity = cart.getByRole("combobox");
-  await expect(page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên")).toBeFocused();
+  await expect(page.getByLabel("Quét mã hoặc nhập tên hàng")).toBeFocused();
   await scanCode(page, sku);
   await expect(quantity).toHaveValue("1");
   await quantity.selectOption("3");
@@ -351,7 +352,7 @@ test("a scan reaches the cart wherever the focus is, and never changes a quantit
   // Digits too: a bar code nobody knows leaves the quantity alone.
   await quantity.focus();
   await scanCode(page, "96385074");
-  await expect(page.getByText("Không tìm thấy “96385074”.")).toBeVisible();
+  await expect(page.getByText("Không tìm thấy “96385074”. Thử tên hoặc mã hàng.")).toBeVisible();
   await expect(quantity).toHaveValue("4");
   const received = cart.getByLabel("Khách đưa (₫)");
   // Typed as in the price filter of the shop.
@@ -369,7 +370,7 @@ test("a scan reaches the cart wherever the focus is, and never changes a quantit
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
   // One more item while the clerk is asked for the cash: the sum is another one, so the question goes.
-  await cart.getByRole("button", { name: "Thu tiền" }).click();
+  await cart.getByRole("button", { name: /^Kiểm tra/ }).click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   await scanCode(page, sku);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -384,7 +385,7 @@ test("a scan reaches the cart wherever the focus is, and never changes a quantit
   await quantity.selectOption("1");
   await expect(page.getByRole("alert").filter({ hasText: "không được thêm" })).toHaveCount(0);
   await cart.getByRole("button", { name: "Đưa đủ" }).click();
-  await cart.getByRole("button", { name: "Thu tiền" }).click();
+  await cart.getByRole("button", { name: /^Kiểm tra/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Đã nhận tiền" }).click();
   await expect(page.getByRole("heading", { name: "Đã bán xong" })).toBeFocused();
   // The next customer's item, without a click first.
@@ -402,16 +403,16 @@ test("two tabs of one clerk sell two carts, not one", async ({ page, context }) 
   const tabs = [page, second];
   for (const tab of tabs) {
     await tab.goto("/admin/counter");
-    await expect(tab.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên")).toBeVisible();
+    await expect(tab.getByLabel("Quét mã hoặc nhập tên hàng")).toBeVisible();
   }
   const orders = new Set<string>();
   for (const tab of tabs) {
     await tab.bringToFront();
     const cart = tab.getByRole("region", { name: "Giỏ hàng" });
-    await tab.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên").fill(sku);
+    await tab.getByLabel("Quét mã hoặc nhập tên hàng").fill(sku);
     await tab.keyboard.press("Enter");
     await cart.getByRole("button", { name: "Đưa đủ" }).click();
-    await cart.getByRole("button", { name: "Thu tiền" }).click();
+    await cart.getByRole("button", { name: /^Kiểm tra/ }).click();
     await tab.getByRole("alertdialog").getByRole("button", { name: "Đã nhận tiền" }).click();
     await expect(tab.getByRole("heading", { name: "Đã bán xong" })).toBeVisible();
     orders.add(await tab.getByRole("link", { name: "Mở đơn hàng" }).getAttribute("href") ?? "");
@@ -430,7 +431,7 @@ test("after a price change each line shows the price that the total is made of",
     await route.fulfill({ response, json: (await response.json()).map((item: object) => ({ ...item, unit_vnd: 12_345 })) });
   });
   await page.goto("/admin/counter");
-  await page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên").fill(sku);
+  await page.getByLabel("Quét mã hoặc nhập tên hàng").fill(sku);
   await page.keyboard.press("Enter");
   const cart = page.getByRole("region", { name: "Giỏ hàng" });
   await expect(cart.getByRole("button", { name: "Đưa đủ" })).toBeEnabled();
@@ -443,12 +444,12 @@ test("an ended login is named as such, and the cart stays", async ({ page, conte
   const store = await closeTill(page);
   await page.request.post(`/api/admin/till/${store}`, { headers: headers(page), data: { opening_vnd: 0 } });
   await page.goto("/admin/counter");
-  await page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên").fill(sku);
+  await page.getByLabel("Quét mã hoặc nhập tên hàng").fill(sku);
   await page.keyboard.press("Enter");
   const cart = page.getByRole("region", { name: "Giỏ hàng" });
   await cart.getByRole("button", { name: "Đưa đủ" }).click();
   await context.clearCookies();
-  await cart.getByRole("button", { name: "Thu tiền" }).click();
+  await cart.getByRole("button", { name: /^Kiểm tra/ }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Đã nhận tiền" }).click();
   await expect(cart.getByText("Phiên đăng nhập đã hết").first()).toBeVisible();
   await expect(cart.getByRole("combobox")).toHaveValue("1");
@@ -464,7 +465,7 @@ async function slowCounter(page: Page) {
   const items = await (await page.request.get(`/api/admin/counter/${store}/items?q=TORI`)).json() as { sku: string; available: number }[];
   const other = items.find((item) => item.available > 0 && item.sku !== sku)!.sku;
   await page.goto("/admin/counter");
-  await expect(page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên")).toBeFocused();
+  await expect(page.getByLabel("Quét mã hoặc nhập tên hàng")).toBeFocused();
   await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 6 });
   return other;
 }
@@ -472,7 +473,7 @@ async function slowCounter(page: Page) {
 test("a scanner that stops for a moment inside a code still gives the whole code", async ({ page }) => {
   test.slow();
   await slowCounter(page);
-  const scan = page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên");
+  const scan = page.getByLabel("Quét mã hoặc nhập tên hàng");
   const cart = page.getByRole("region", { name: "Giỏ hàng" });
   const quantity = cart.getByRole("combobox");
   for (let count = 1; count <= 2; count++) {
@@ -485,7 +486,7 @@ test("a scanner that stops for a moment inside a code still gives the whole code
   await received.fill("9000000");
   await received.focus();
   await scanCode(page, "96385074", 120);
-  await expect(page.getByText("Không tìm thấy “96385074”.")).toBeVisible();
+  await expect(page.getByText("Không tìm thấy “96385074”. Thử tên hoặc mã hàng.")).toBeVisible();
   await expect(received).toHaveValue("9.000.000");
   await closeTill(page);
 });
@@ -493,10 +494,10 @@ test("a scanner that stops for a moment inside a code still gives the whole code
 test("no scan is lost while earlier answers are out: the order stays, and what was not added is named", async ({ page }) => {
   test.slow();
   const other = await slowCounter(page);
-  const scan = page.getByLabel("Quét mã vạch, hoặc gõ mã hàng hay tên");
+  const scan = page.getByLabel("Quét mã hoặc nhập tên hàng");
   const cart = page.getByRole("region", { name: "Giỏ hàng" });
   const quantity = (code: string) => cart.getByLabel(`Số lượng ${code}`);
-  const take = cart.getByRole("button", { name: "Thu tiền" });
+  const take = cart.getByRole("button", { name: /^Kiểm tra/ });
   const held: (() => void)[] = [];
   await page.route("**/api/admin/counter/*/items?*", async (route) => {
     const place = held.length;

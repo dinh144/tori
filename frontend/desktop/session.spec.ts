@@ -11,7 +11,7 @@ const sale = { order_id: order, total_minor: 100, received_minor: 100, change_mi
 const reply = (body: unknown, status = 200) => ({ status, body });
 const item = { sku: "TEST", name_vi: "Item", name_en: "Item", options: {}, unit_vnd: 100, available: 1, quantity: 1 };
 
-async function start(page: Page, respond: (path: string, method: string, body: string | null) => unknown, sent = true) {
+async function start(page: Page, respond: (path: string, method: string, body: string | null) => unknown, sent: boolean | null = true) {
   await page.exposeFunction("counterReply", respond);
   await page.addInitScript(({ email, cart }) => {
     const bridge = window as unknown as {
@@ -23,12 +23,12 @@ async function start(page: Page, respond: (path: string, method: string, body: s
       if (result === "connection") throw result;
       return result;
     } } };
-    if (!sessionStorage.getItem("counter-test-seeded")) {
+    if (cart && !sessionStorage.getItem("counter-test-seeded")) {
       localStorage.setItem(`tori-counter ${email} 1`, JSON.stringify(cart));
       sessionStorage.setItem("counter-test-seeded", "1");
     }
-  }, { email: first.email, cart: { key: order, lines: sent ? [] : [item], codes: [], sent } });
-  await page.goto("/");
+  }, { email: first.email, cart: sent === null ? null : { key: order, lines: sent ? [] : [item], codes: [], sent } });
+  await page.goto(".");
   await page.getByRole("button", { name: "English" }).click();
 }
 
@@ -37,6 +37,94 @@ async function signIn(page: Page) {
   await page.getByLabel("Password").fill("counter-test");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
+
+test("sale opens on search with store and shift visible and counting tucked away", async ({ page }, info) => {
+  test.slow(); // Six viewport and theme combinations before the scan checks.
+  const itemReply = Promise.withResolvers<ReturnType<typeof reply>>();
+  const paths: string[] = [];
+  await start(page, (path, method) => {
+    expect(method).toBe("GET");
+    paths.push(path);
+    if (path === "/me") return reply(first);
+    if (path === stores) return reply([{ id: 1, name_vi: "Tori Quận 1", name_en: "Tori District 1" }]);
+    if (path === till) return reply({ shift, past: [] });
+    if (path.endsWith("?q=UNKNOWN1")) return itemReply.promise;
+    if (path.endsWith("?q=TEST")) return reply([{ ...item, exact: true }]);
+    if (path.startsWith("/admin/counter/1/quote?")) return reply({ total_minor: 100, units: { TEST: 100 } });
+    throw new Error(`Unexpected request: ${path}`);
+  }, null);
+  await expect(page.getByText("Tori District 1")).toBeVisible();
+  await expect(page.getByText(/^Shift open/)).toBeVisible();
+  await page.getByRole("button", { name: "Tiếng Việt" }).click();
+  const scanVi = page.getByRole("searchbox", { name: "Quét mã hoặc nhập tên hàng" });
+  await page.keyboard.press("Control+k");
+  await expect(scanVi).toBeFocused();
+  await expect(page.getByText("Tori Quận 1")).toBeVisible();
+  await expect(page.getByText(/^Ca đang mở/)).toBeVisible();
+  const shiftToggle = page.getByRole("button", { name: "Ca bán hàng", exact: true });
+  const count = page.getByLabel("Tiền mặt đếm được (₫)");
+  await expect(shiftToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(count).toBeHidden();
+  await shiftToggle.press("Enter");
+  await expect(count).toBeVisible();
+  await shiftToggle.press("Enter");
+  await expect(count).toBeHidden();
+
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+      const search = (await scanVi.boundingBox())!;
+      const find = (await page.getByRole("button", { name: "Tìm", exact: true }).boundingBox())!;
+      expect(search.y).toBe(find.y);
+      const cart = (await page.getByRole("region", { name: "Giỏ hàng" }).getByRole("heading").boundingBox())!;
+      if (width === 1440) expect(cart.x).toBeGreaterThan(find.x + find.width);
+      else expect(cart.y).toBeGreaterThan(search.y + search.height);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await scanVi.focus();
+      if (width !== 768) await page.screenshot({ path: info.outputPath(`counter__sale__${width}__${colorScheme}__vi.jpg`), fullPage: true });
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const options = page.getByRole("button", { name: "Tùy chọn" });
+  await expect(options).toHaveAttribute("aria-expanded", "false");
+  await options.press("Enter");
+  await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
+  await options.press("Enter");
+  await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeHidden();
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await scanVi.fill("UNKNOWN1");
+  await scanVi.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Đang tìm…" })).toBeVisible();
+  await scanVi.fill("TEST");
+  await scanVi.press("Enter");
+  await expect.poll(() => paths.some((path) => path.endsWith("?q=TEST"))).toBe(true);
+  itemReply.resolve(reply([]));
+  await expect(page.getByRole("combobox", { name: "Số lượng TEST" })).toHaveValue("1");
+  await expect(page.getByRole("alert").filter({ hasText: /UNKNOWN1.*chưa được thêm/ })).toBeVisible();
+  await page.getByRole("button", { name: "Đã xem" }).press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "UNKNOWN1" })).toHaveCount(0);
+  await expect(scanVi).toBeFocused();
+});
+
+test("sale retries a store lookup and explains an empty assignment", async ({ page }) => {
+  let attempts = 0;
+  await start(page, (path, method) => {
+    expect(method).toBe("GET");
+    if (path === "/me") return reply(first);
+    // The desktop bridge refuses this route with a query, so the retry must ask the same address.
+    if (path === stores) return ++attempts === 1 ? reply(null, 403) : reply([]);
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  await expect(page.getByRole("alert")).toHaveText("Couldn’t load the counter.");
+  await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+  await expect(page.getByText("No store is assigned to this account.")).toBeVisible();
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  expect(attempts).toBe(2);
+});
 
 test("installer sign-in fits both themes and viewport sizes with keyboard and reduced motion", async ({ page }) => {
   await start(page, (path) => {
@@ -52,7 +140,7 @@ test("installer sign-in fits both themes and viewport sizes with keyboard and re
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       const theme = page.getByRole("button", { name: colorScheme === "dark" ? "Light theme" : "Dark theme" });
       await expect(theme).toBeVisible();
-      const heading = page.getByRole("heading", { name: "Sign in to the counter" });
+      const heading = page.getByRole("heading", { name: "Counter sign-in" });
       await expect(heading).toBeVisible();
       await expect(heading).toHaveCSS("font-family", /Manrope Variable/);
       await expect(email).toHaveCSS("font-family", /Be Vietnam Pro/);
@@ -87,7 +175,7 @@ test("a delayed /me cannot overlap sign-out, and a refused login does not restor
   });
   const offline = () => page.evaluate(() => { window.dispatchEvent(new Event("counter-offline")); });
   const signOut = page.getByRole("button", { name: "Sign out" });
-  const reconnect = page.getByRole("button", { name: "Retry connection" });
+  const reconnect = page.getByRole("button", { name: "Reconnect" });
   await expect(signOut).toBeEnabled();
   await offline();
   await reconnect.click();
@@ -99,7 +187,7 @@ test("a delayed /me cannot overlap sign-out, and a refused login does not restor
   await offline();
   await expect(reconnect).toBeDisabled();
   logout.resolve(reply(null, 204));
-  await expect(page.getByRole("heading", { name: "Sign in to the counter" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Counter sign-in" })).toBeVisible();
   await signIn(page);
   await expect(page.getByRole("alert")).toHaveText("The email or password is incorrect.");
   await expect(page.getByRole("heading", { name: "Counter sales" })).toHaveCount(0);
@@ -130,6 +218,7 @@ test("password refusal distinguishes credentials, rate limits, network and serve
     await signIn(page);
     await expect(page.getByRole("alert")).toHaveText(en);
     await expect(page.getByLabel("Password")).toHaveValue("");
+    await expect(page.getByLabel("Email")).toHaveValue(next.email);
     await page.getByRole("button", { name: "Tiếng Việt" }).click();
     await expect(page.getByRole("alert")).toHaveText(vi);
     await page.getByRole("button", { name: "English" }).click();
@@ -183,7 +272,7 @@ test("leaving two-step sign-in sends sign-out and ignores a lost connection", as
   try {
     await signIn(page);
     await page.getByRole("button", { name: "Back to sign-in" }).press("Enter");
-    const form = page.getByRole("heading", { name: "Sign in to the counter" });
+    const form = page.getByRole("heading", { name: "Counter sign-in" });
     await expect(form).toBeVisible();
     await expect.poll(() => sent).toEqual(["POST"]);
     logout.resolve("connection");
@@ -239,11 +328,11 @@ for (const store of [1, 2]) test(`a clerk at store ${store} does not inherit a r
     throw new Error(`Unexpected request: ${path}`);
   });
   await page.getByRole("button", { name: "Check", exact: true }).click();
-  await page.getByRole("link", { name: "Print receipt" }).click();
+  await page.getByRole("link", { name: "View receipt" }).click();
   await expect(page.getByRole("heading", { name: "Sales receipt" })).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sales receipt" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Sign in to the counter" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Counter sign-in" })).toHaveCount(0);
   logout.resolve(reply(null, 204));
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Counter sales", exact: true })).toBeVisible({ timeout: 1_000 });
@@ -266,9 +355,9 @@ for (const body of [{ detail: { code: "unavailable" } }, null]) {
     });
     if (failedPath === receipt) {
       await page.getByRole("button", { name: "Check", exact: true }).click();
-      await page.getByRole("link", { name: "Print receipt" }).click();
+      await page.getByRole("link", { name: "View receipt" }).click();
     }
-    await page.getByRole("button", { name: "Retry connection" }).click({ timeout: 1_000 });
+    await page.getByRole("button", { name: "Reconnect" }).click({ timeout: 1_000 });
     if (failedPath === receipt) await expect(page.getByRole("heading", { name: "Sales receipt" })).toBeVisible();
     else await expect(page.getByRole("button", { name: "Check", exact: true })).toBeVisible();
     expect(methods.every((method) => method === "GET")).toBe(true);
@@ -292,8 +381,8 @@ for (const recorded of [true, false]) test(`Retry does not replay a 503 payment 
   await page.getByText("Customer contact (optional)").press("Enter");
   await page.getByLabel("Email", { exact: true }).fill("first-customer@example.test");
   const pay = async () => {
-    await page.getByRole("button", { name: "Take payment" }).press("Enter");
-    await page.getByRole("alertdialog").getByRole("button", { name: "Cash received" }).press("Enter");
+    await page.getByRole("button", { name: /^Review/ }).press("Enter");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm receipt of cash" }).press("Enter");
   };
   await page.evaluate(() => {
     const write = Storage.prototype.setItem;
@@ -318,7 +407,7 @@ for (const recorded of [true, false]) test(`Retry does not replay a 503 payment 
   const saved = await page.evaluate((email) => localStorage.getItem(`tori-counter ${email} 1`), first.email);
   expect(JSON.parse(saved ?? "null")).toMatchObject({ key: order, sent: true });
   expect(saved).not.toContain("first-customer@example.test");
-  await page.getByRole("button", { name: "Retry connection" }).click();
+  await page.getByRole("button", { name: "Reconnect" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeEnabled();
   await page.reload();
   await page.getByRole("button", { name: "English" }).click();
@@ -329,7 +418,7 @@ for (const recorded of [true, false]) test(`Retry does not replay a 503 payment 
     await expect(page.getByText(/The last sale was not recorded/).first()).toBeVisible();
     await page.getByText("Customer contact (optional)").press("Enter");
     await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
-    await expect(page.getByRole("button", { name: "Take payment" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Review/ })).toBeDisabled();
   }
   expect(mutations).toEqual([salePath]);
 });
@@ -371,7 +460,7 @@ test("the counter walk shows sale, receipt, network error and shift in both lang
         }
         if (screen === "receipt") {
           const slip = (await page.locator(".counter-receipt").boundingBox())!;
-          const actions = (await page.locator(".counter-receipt-actions").boundingBox())!;
+          const actions = (await page.locator(".counter-receipt-print").boundingBox())!;
           expect(Math.abs(slip.x + slip.width / 2 - width / 2)).toBeLessThan(1);
           expect(actions.x).toBe(slip.x);
         }
@@ -388,23 +477,24 @@ test("the counter walk shows sale, receipt, network error and shift in both lang
   await expect(search).toBeFocused();
   await capture("sale");
   await page.getByRole("button", { name: "Exact cash" }).click();
-  await page.getByRole("button", { name: "Take payment" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Cash received" }).click();
-  await page.getByRole("link", { name: "Print receipt" }).click();
+  await page.getByRole("button", { name: /^Review/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirm receipt of cash" }).click();
+  await page.getByRole("link", { name: "View receipt" }).click();
   await expect(page.getByRole("heading", { name: "Sales receipt" })).toBeVisible();
   await capture("receipt");
-  await page.getByRole("link", { name: "Counter sales" }).click();
+  await page.getByRole("link", { name: "Back to counter" }).click();
 
   offline = true;
   await search.fill("Wahoo");
   await search.press("Enter");
-  const retry = page.getByRole("button", { name: "Retry connection" });
+  const retry = page.getByRole("button", { name: "Reconnect" });
   await expect(retry).toBeVisible();
   await capture("network-error");
   offline = false;
   await retry.click();
   await expect(retry).toHaveCount(0);
 
+  await page.getByRole("button", { name: "Shift", exact: true }).press("Enter");
   const close = page.getByRole("button", { name: "Close shift" });
   await expect(close).toBeDisabled();
   await page.getByLabel("Cash counted (₫)").fill("200100");
