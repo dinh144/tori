@@ -545,3 +545,11 @@
   .record-list td { display: flex; justify-content: space-between; gap: var(--space-8); white-space: normal; }
   .record-label { display: inline; text-align: start; color: var(--muted); }
 }
+
+/* Every fold-out row: the whole row is the target and a chevron replaces the browser's triangle. */
+:where(summary) { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); min-height: 2.75rem; cursor: pointer; }
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: ""; flex: none; width: .55rem; height: .55rem; margin: 0 .3rem .25rem 0; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; }
+details[open] > summary::after { margin-bottom: -.25rem; rotate: 225deg; }
+@media (prefers-reduced-motion: no-preference) { summary::after { transition: rotate .2s; } }
