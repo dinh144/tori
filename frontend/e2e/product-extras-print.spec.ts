@@ -447,8 +447,28 @@ test("the order slip waits for the bank transfer section", async ({ page }) => {
     release();
   }
   await expect(sheet.locator("#bank-pay")).toBeVisible();
+  const bank = await sheet.locator("#bank-pay").boundingBox();
+  const goods = await sheet.getByRole("heading", { name: /^(Sản phẩm|Items)$/ }).boundingBox();
+  expect(bank!.y).toBeLessThan(goods!.y);
   await page.emulateMedia({ media: "screen" });
   await expect(print).toBeVisible();
+});
+
+test("the order slip cannot print when the bank transfer section fails", async ({ page }) => {
+  await page.route(/\/(?:src\/bank-pay\.tsx|assets\/bank-pay-[\w-]+\.js)(?:\?.*)?$/, (route) => route.abort());
+  await page.route("**/api/orders/*/warranty", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/orders/*/first-service", (route) => route.fulfill({ json: [] }));
+  await page.route(`**/api/orders/${sampleOrder.id}`, (route) => route.fulfill({ json: {
+    ...sampleOrder,
+    bank: { state: "captured", amount_minor: sampleOrder.total_minor, content: "test", account: null, received: [] },
+  } }));
+  await page.goto(`/orders/${sampleOrder.id}`);
+  const sheet = page.locator(".order-sheet");
+  await expect(sheet.getByRole("alert")).toContainText(/Không tải được phần chuyển khoản|bank transfer details could not load/);
+  await expect(sheet.getByRole("button", { name: /Cập nhật trạng thái|Refresh status/ })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /In phiếu đơn hàng|Print order slip/ })).toBeHidden();
+  await page.emulateMedia({ media: "print" });
+  await expect(sheet).toBeHidden();
 });
 
 test("official product video only loads after click and respects reduced motion", async ({ page }) => {

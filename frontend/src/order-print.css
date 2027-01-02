@@ -10,8 +10,8 @@
   margin-block: 1.25rem;
 }
 
-/* The bank transfer section can still be loading after the order has arrived. */
-.order-sheet:has(> .order-print-head):has(> .loading-rows) > .order-actions > button + button {
+/* Payment and trade-in sections can load or fail after the order has arrived. */
+.order-sheet:has(> .order-print-head):has(> :is(.loading-rows, p[role="alert"])) > .order-actions > button + button {
   display: none;
 }
 
@@ -70,7 +70,7 @@
     .chat-button, .chat-open, .chat-panel, .pointer-layer),
   .order-sheet :is(.no-print, .loading-rows, .loading, button, form),
   .order-sheet details:not(.order-warranty > details),
-  .checkout-page.order-sheet:is(:not(:has(> .order-print-head)), :has(> .loading-rows)),
+  .checkout-page.order-sheet:is(:not(:has(> .order-print-head)), :has(> :is(.loading-rows, p[role="alert"]))),
   .order-sheet > h1,
   .order-sheet li[data-print-meta] > img {
     display: none !important;
@@ -126,6 +126,7 @@
   }
 
   .order-sheet > .order-slip-notice ~ p:has(> strong),
+  .order-sheet > section:has(> #bank-pay),
   .order-sheet > .order-pickup {
     order: 2;
   }
