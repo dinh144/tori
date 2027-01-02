@@ -11,10 +11,11 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, JsonValue, StringConstraints, TypeAdapter
-from sqlalchemy import func, or_, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import func, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.orm import Session
 
+from tori.catalogue import MakerNote
 from tori.db import database_engine
 from tori.models import (
     Bike,
@@ -42,6 +43,7 @@ KINDS = {
     "wear": "wear",
     "electronics": "electronics",
 }
+BOX_NOTES_FILENAME = "box-notes-2026-12-29.json"
 
 
 class Price(BaseModel):
@@ -61,6 +63,38 @@ class Item(BaseModel):
     price: Price | None
     official_logo: dict[str, JsonValue] | None
     missing: list[str]
+
+
+class BoxNotes(BaseModel):
+    box_contents: MakerNote
+    assembly: MakerNote
+
+
+def read_box_notes(path: Path) -> dict[str, BoxNotes]:
+    return TypeAdapter(dict[str, BoxNotes]).validate_json(path.read_bytes())
+
+
+def fill_box_notes(db: Session, notes: dict[str, BoxNotes]) -> None:
+    for slug, pair in sorted(notes.items()):
+        db.execute(
+            update(Product)
+            .where(
+                Product.slug == slug,
+                Product.kind == "bike",
+                or_(Product.box_contents.is_(None), Product.assembly.is_(None)),
+            )
+            .values(
+                box_contents=func.coalesce(
+                    Product.box_contents,
+                    literal(pair.box_contents.model_dump(mode="json"), JSONB),
+                ),
+                assembly=func.coalesce(
+                    Product.assembly,
+                    literal(pair.assembly.model_dump(mode="json"), JSONB),
+                ),
+                revision=Product.revision + 1,
+            )
+        )
 
 
 # "From 11.3 kg" is the lightest build, not the weight of the bike on sale.
@@ -148,6 +182,16 @@ def seed_real_catalogue(
     records = TypeAdapter(list[dict[str, JsonValue]]).validate_json(
         snapshot.read_bytes()
     )
+    notes_path = snapshot.with_name(BOX_NOTES_FILENAME)
+    notes = read_box_notes(notes_path) if notes_path.exists() else {}
+    bike_slugs = {
+        slug
+        for row in records
+        if row.get("department") == "bikes" and isinstance(slug := row.get("id"), str)
+    }
+    unknown = notes.keys() - bike_slugs
+    if unknown:
+        raise ValueError(f"Box notes refer to unknown bike slugs: {sorted(unknown)}")
     stores = db.scalars(select(Store.id).where(Store.code.in_(["hcmc", "hanoi"]))).all()
     if len(stores) != 2:
         raise RuntimeError("Apply the store migration before importing the catalogue")
@@ -224,6 +268,7 @@ def seed_real_catalogue(
                     )
                 )
             )
+        pair = notes.get(item.id)
         product_id = db.scalar(
             insert(Product)
             .values(
@@ -235,6 +280,7 @@ def seed_real_catalogue(
                 specs=specs,
                 lifecycle="active",
                 provenance=record,
+                **(pair.model_dump(mode="json") if pair is not None else {}),
             )
             .on_conflict_do_nothing(index_elements=[Product.slug])
             .returning(Product.id)
@@ -290,6 +336,7 @@ def seed_real_catalogue(
         added += 1
     if weights or legacy_weights:
         backfill_variant_weights(db, snapshots, weights, legacy_weights)
+    fill_box_notes(db, notes)
     return added
 
 
