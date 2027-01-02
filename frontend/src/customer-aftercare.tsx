@@ -7,6 +7,7 @@ import { Input } from "./components/ui/input";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Textarea } from "./components/ui/textarea";
 import { ConfirmButton } from "./confirm-button";
+import { embedded } from "./embedded";
 import { WaitButton } from "./states";
 import { optionText } from "./variant-choices";
 import { storeName, type Store } from "./use-stores";
@@ -36,7 +37,7 @@ const exchangeErrors = ["exchange_price_differs", "exchange_out_of_stock", "exch
 
 const copy = {
   en: {
-    cancel: "Cancel goods", pickup: "Cancel all goods for pickup", shipments: "Cancel selected shipments", shipment: "Shipment",
+    noActions: "No actions available", cancel: "Cancel goods", pickup: "Cancel all goods for pickup", shipments: "Cancel selected shipments", shipment: "Shipment",
     cancelTerms: "Cancellation applies only to the selected goods, not workshop visits.", confirm: "I want to cancel these goods", cancelTitle: "Cancel and get {amount} back?", cancelRefund: "We refund {amount} the way you paid. This cannot be undone: to get these goods again you place a new order.", cancelUnpaidTitle: "Cancel these goods?", cancelUnpaid: "No money was paid for them, so there is nothing to refund. This cannot be undone: to get these goods again you place a new order.", keepGoods: "Keep goods",
     returns: "Request a return", issue: "Return type", choose: "Choose a return type", reason: "Reason for return", send: "Send return request", unit: "Unit",
     terms: "Returns are reviewed before any refund. Delivery fees are not refunded for returns.", cutoff: "Change-of-mind cutoff (exclusive)",
@@ -56,7 +57,7 @@ const copy = {
     statuses: { requested: "Awaiting review", approved: "Approved", received: "Received for inspection", rejected: "Rejected", completed: "Return completed", withdrawn: "Withdrawn", exchanged: "Exchanged" },
   },
   vi: {
-    cancel: "Hủy hàng", pickup: "Hủy toàn bộ hàng nhận tại cửa hàng", shipments: "Hủy các kiện hàng đã chọn", shipment: "Kiện hàng",
+    noActions: "Không còn thao tác khả dụng", cancel: "Hủy hàng", pickup: "Hủy toàn bộ hàng nhận tại cửa hàng", shipments: "Hủy các kiện hàng đã chọn", shipment: "Kiện hàng",
     cancelTerms: "Chỉ hủy hàng đã chọn, không hủy lịch hẹn xưởng.", confirm: "Tôi muốn hủy các món hàng này", cancelTitle: "Hủy và nhận lại {amount}?", cancelRefund: "Chúng tôi hoàn {amount} theo cách bạn đã trả. Không thể hoàn tác: muốn mua lại, bạn phải đặt đơn mới.", cancelUnpaidTitle: "Hủy các món hàng này?", cancelUnpaid: "Chưa có khoản tiền nào được trả cho hàng này nên không có gì phải hoàn. Không thể hoàn tác: muốn mua lại, bạn phải đặt đơn mới.", keepGoods: "Giữ hàng",
     returns: "Yêu cầu trả hàng", issue: "Loại yêu cầu trả hàng", choose: "Chọn loại yêu cầu", reason: "Lý do trả hàng", send: "Gửi yêu cầu trả hàng", unit: "Món",
     terms: "Yêu cầu được xem xét trước khi hoàn tiền. Phí giao hàng không được hoàn khi trả hàng.", cutoff: "Hạn đổi ý (không bao gồm thời điểm này)",
@@ -214,26 +215,31 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
     });
   }
 
+  const cancellable = aftercare.cancel_pickup || eligibleShipments.length > 0;
+  const cancelForm = <>
+    <p className="no-print">{text.cancelTerms}</p>
+    <div className="checkout-fields no-print">
+      <fieldset className="checkout-fields" disabled={disabled}>
+        {eligibleShipments.map((shipment) => <label key={shipment.id}>
+          <input type="checkbox" checked={selectedShipments.includes(shipment.id)} onChange={(event) => {
+            startSelection();
+            setShipmentIds(event.target.checked ? [...selectedShipments, shipment.id] : selectedShipments.filter((id) => id !== shipment.id));
+            setConfirmed(false);
+          }} /> {text.shipment} {order.shipments.indexOf(shipment) + 1} · {day(shipment.promised_on, locale)} · {order.units.filter((unit) => unit.shipment_id === shipment.id).map((unit) => unitLabel(unit.id)).join(", ")}
+        </label>)}
+        <label><input type="checkbox" checked={currentSelection && confirmed} onChange={(event) => { startSelection(); setConfirmed(event.target.checked); }} required /> {text.confirm}</label>
+      </fieldset>
+      <ConfirmButton locale={locale} disabled={disabled || !currentSelection || !confirmed || (!aftercare.cancel_pickup && !selectedShipments.length)} label={aftercare.cancel_pickup ? text.pickup : text.shipments}
+        title={(refund ? text.cancelTitle : text.cancelUnpaidTitle).replace("{amount}", money(refund))} text={(refund ? text.cancelRefund : text.cancelUnpaid).replace("{amount}", money(refund))} keep={text.keepGoods}
+        onConfirm={() => void submit({ endpoint: "cancel", done: "cancelled", key: crypto.randomUUID(), body: { revision: order.revision, shipment_ids: selectedShipments } })} />
+    </div>
+  </>;
+
   return <>
-    {(aftercare.cancel_pickup || eligibleShipments.length > 0) && <>
-      <h2 className="no-print">{text.cancel}</h2>
-      <p className="no-print">{text.cancelTerms}</p>
-      <div className="checkout-fields no-print">
-        <fieldset className="checkout-fields" disabled={disabled}>
-          {eligibleShipments.map((shipment) => <label key={shipment.id}>
-            <input type="checkbox" checked={selectedShipments.includes(shipment.id)} onChange={(event) => {
-              startSelection();
-              setShipmentIds(event.target.checked ? [...selectedShipments, shipment.id] : selectedShipments.filter((id) => id !== shipment.id));
-              setConfirmed(false);
-            }} /> {text.shipment} {order.shipments.indexOf(shipment) + 1} · {day(shipment.promised_on, locale)} · {order.units.filter((unit) => unit.shipment_id === shipment.id).map((unit) => unitLabel(unit.id)).join(", ")}
-          </label>)}
-          <label><input type="checkbox" checked={currentSelection && confirmed} onChange={(event) => { startSelection(); setConfirmed(event.target.checked); }} required /> {text.confirm}</label>
-        </fieldset>
-        <ConfirmButton locale={locale} disabled={disabled || !currentSelection || !confirmed || (!aftercare.cancel_pickup && !selectedShipments.length)} label={aftercare.cancel_pickup ? text.pickup : text.shipments}
-          title={(refund ? text.cancelTitle : text.cancelUnpaidTitle).replace("{amount}", money(refund))} text={(refund ? text.cancelRefund : text.cancelUnpaid).replace("{amount}", money(refund))} keep={text.keepGoods}
-          onConfirm={() => void submit({ endpoint: "cancel", done: "cancelled", key: crypto.randomUUID(), body: { revision: order.revision, shipment_ids: selectedShipments } })} />
-      </div>
-    </>}
+    {cancellable && (embedded
+      ? <details className="order-new-return no-print" name="order-action"><summary>{text.cancel}</summary>{cancelForm}</details>
+      : <><h2 className="no-print">{text.cancel}</h2>{cancelForm}</>)}
+    {embedded && !cancellable && !aftercare.return_claims.length && !aftercare.return_units.length && <p>{text.noActions}</p>}
     {aftercare.return_claims.length > 0 && <><h2 id="order-return-requests" tabIndex={-1}>{text.claims}</h2><ul>{aftercare.return_claims.map((claim) => <li key={claim.id}>
       {unitLabel(claim.unit_id, !claim.exchange)} · {text.statuses[claim.status as keyof typeof text.statuses] ?? claim.status} · {time(claim.requested_at)}
       {claim.exchange && ` · ${text.exchangeTo} ${optionText(claim.exchange.options, locale)}`}
@@ -259,7 +265,7 @@ export function CustomerAftercare({ locale, path, order, stores, money, time, re
         <img className="h-20 w-20 object-cover" src={`/api${path}/return-photos/${id}`} alt={`${text.photo} ${index + 1}`} loading="lazy" />
       </a>)}</span>}
     </li>)}</ul></>}
-    {aftercare.return_units.length > 0 && <details className="order-new-return no-print" open={!aftercare.return_claims.some((claim) => claim.status === "requested")}>
+    {aftercare.return_units.length > 0 && <details className="order-new-return no-print" name={embedded ? "order-action" : undefined} open={!embedded && !aftercare.return_claims.some((claim) => claim.status === "requested")}>
       <summary>{text.returns}</summary>
       <p className="no-print">{text.terms}</p>
       <form className="checkout-fields no-print" onSubmit={(event) => {

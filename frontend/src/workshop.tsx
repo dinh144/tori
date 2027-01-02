@@ -1,3 +1,4 @@
+import { embedded } from "./embedded";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { formatPrice, type Locale } from "./api";
@@ -267,27 +268,29 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
     try { await callback(); } catch (cause) { setError(cause); }
     finally { setBusy(false); }
   };
-  const workshop = <Link to="/workshop">{text("Back to workshop", "Quay lại xưởng")}</Link>;
+  const workshop = !embedded && <Link to="/workshop">{text("Back to workshop", "Quay lại xưởng")}</Link>;
+  const heading = embedded ? <h1 className="sr-only">{title}</h1> : <PageHeader title={title} />;
   if (!booking) return <section className="workshop-page booking-recovery">
-    {ownerRequired ? <><PageHeader title={title} /><NeedsAccount text={text} /></>
+    {ownerRequired ? <>{heading}<NeedsAccount text={text} /></>
       : refused ? <>
         <PageHeader title={refusedTitle} description={text("Check the link or contact the store.", "Kiểm tra lại liên kết hoặc liên hệ cửa hàng.")} />
         <div className="workshop-actions"><Button render={<Link to="/support" />}>{text("Contact support", "Liên hệ hỗ trợ")}</Button>{workshop}</div>
       </> : loadError != null ? <>
-        <PageHeader title={title} />
+        {heading}
         <ErrorState title={text("Couldn’t load booking", "Chưa tải được lịch hẹn")} action={<Button variant="outline" onClick={() => setAttempt(attempt + 1)}>{text("Try again", "Thử lại")}</Button>} />
       </> : <>
-        <PageHeader title={title} />
+        {heading}
         <p role="status">{text("Loading booking…", "Đang tải lịch hẹn…")}</p><Rows count={3} />
       </>}
   </section>;
   return <section className="workshop-page">
-    {testRide ? <Link to={`/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}`}>
+    {testRide ? !embedded && <Link to={`/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}`}>
       {text("Back to test rides", "Quay lại đặt lịch thử xe")}
     </Link> : workshop}
-    <h1>{title}</h1>
+    <h1 className={embedded ? "sr-only" : undefined}>{title}</h1>
     {error instanceof ApiError && error.code === "order_owner_sign_in_required" ? <NeedsAccount text={text} />
-      : error != null && <p role="alert">{errorCopy(error, text)}</p>}
+      : error != null && <><p role="alert">{errorCopy(error, text)}</p>
+        <WaitButton variant="outline" busy={busy} onClick={() => act(refresh)}>{text("Reload appointment", "Tải lại lịch hẹn")}</WaitButton></>}
     {booking && <article className="workshop-panel">
       <h2>{booking[`name_${locale}`] || booking.name}</h2>
       {booking.visit && <p>{[booking.visit[`name_${locale}`] ?? booking.visit.name, options(booking.visit, locale)].filter(Boolean).join(" · ")}</p>}
@@ -305,10 +308,10 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
           text={text("This time opens up for others. To come after all, you need a new booking.", "Khung giờ này sẽ mở lại cho người khác. Nếu vẫn muốn đến, bạn cần đặt lịch mới.")}
           onConfirm={() => void act(async () => setBooking(await post<Booking>(`${path}/cancel`, { revision: booking.revision })))} />
       </div>}
-      {move && booking.state === "booked" && <SlotPicker locale={locale} service={booking.service_code} stores={[]} storeId={booking.store_id} bookingId={booking.id} from={booking.starts_at} busy={busy} onPick={async (_, starts_at) => {
-        setBusy(true); try { setBooking(await post<Booking>(`${path}/reschedule`, { revision: booking.revision, starts_at })); setMove(false); } finally { setBusy(false); }
-      }} />}
     </article>}
+    {move && booking?.state === "booked" && <SlotPicker locale={locale} service={booking.service_code} stores={[]} storeId={booking.store_id} bookingId={booking.id} from={booking.starts_at} busy={busy} onPick={async (_, starts_at) => {
+        setBusy(true); try { setBooking(await post<Booking>(`${path}/reschedule`, { revision: booking.revision, starts_at })); setMove(false); } finally { setBusy(false); }
+    }} />}
     {booking?.service_code === "repair-assessment" && <article className="workshop-panel">
       <h2>{text("Repair quote", "Báo giá sửa chữa")}</h2>
       {quote ? <><QuoteSummary locale={locale} quote={quote} />

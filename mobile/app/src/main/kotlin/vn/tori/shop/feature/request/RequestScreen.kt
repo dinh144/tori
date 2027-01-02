@@ -1,20 +1,19 @@
 package vn.tori.shop.feature.request
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -23,13 +22,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import vn.tori.shop.R
@@ -42,8 +45,9 @@ import vn.tori.shop.ui.common.Choice
 import vn.tori.shop.ui.common.ErrorWithRetry
 import vn.tori.shop.ui.common.Loading
 import vn.tori.shop.ui.common.PageTitle
-import vn.tori.shop.ui.common.Problem
+import vn.tori.shop.ui.common.Panel
 import vn.tori.shop.ui.common.Soft
+import vn.tori.shop.ui.common.TwoPanes
 import vn.tori.shop.ui.common.isVietnamese
 import vn.tori.shop.ui.common.pageBar
 import vn.tori.shop.ui.common.shopTime
@@ -78,43 +82,63 @@ fun RequestScreen(
         when (val order = state.order) {
             Load.Loading -> Centred(Modifier.padding(padding)) { Loading() }
             is Load.Failed -> ErrorWithRetry(order.error, onRetry, Modifier.padding(padding), R.string.order_missing)
-            is Load.Ready -> Column(
-                Modifier.padding(top = padding.calculateTopPadding()).imePadding().verticalScroll(rememberScrollState())
-                    .padding(24.dp).navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                when (state.outcome) {
-                    Outcome.SENT -> Text(stringResource(R.string.request_sent), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    Outcome.REFUSED -> Problem(R.string.request_refused)
-                    else -> Unit
+            is Load.Ready -> if (state.asks.isEmpty()) {
+                Centred(Modifier.padding(padding)) {
+                    Result(state)
+                    if (state.outcome != Outcome.SENT) Text(stringResource(R.string.request_none), textAlign = TextAlign.Center)
+                    Button(onBack) { Text(stringResource(R.string.request_back)) }
                 }
-                if (state.asks.isEmpty()) Text(stringResource(R.string.request_none))
-                else Form(state, order.data, onAsk, onUnit, onPickPhotos, onDropPhotos, onSend, onText)
+            } else {
+                TwoPanes(
+                    Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
+                    lead = { Choices(state, order.data, onAsk, onUnit) },
+                    detail = {
+                        if (state.ask != null) Details(state, state.ask, order.data, onPickPhotos, onDropPhotos, onSend, onText)
+                        else {
+                            Result(state)
+                            if (state.outcome == Outcome.SENT) Button(onBack, Modifier.fillMaxWidth()) { Text(stringResource(R.string.request_back)) }
+                        }
+                    },
+                )
             }
         }
     }
 }
 
+/** The reason decides which items can be chosen. */
 @Composable
-private fun ColumnScope.Form(
+private fun Choices(state: RequestState, order: OrderDetail, onAsk: (Ask) -> Unit, onUnit: (String) -> Unit) {
+    val vi = isVietnamese()
+    Panel(R.string.request_kind) {
+        val (repair, returns) = state.asks.partition { it == Ask.WARRANTY }
+        listOf(R.string.request_repair to repair, R.string.request_returns to returns).forEach { (name, asks) ->
+            if (asks.isNotEmpty()) {
+                Soft(stringResource(name))
+                Options { asks.forEach { Choice(stringResource(it.label), it == state.ask, { onAsk(it) }, enabled = !state.busy) } }
+            }
+        }
+    }
+    state.ask?.let { ask ->
+        Panel(R.string.request_item) {
+            Options { state.units(ask).forEach { id -> Choice(unitName(order, id, vi), id == state.unitId, { onUnit(id) }, enabled = !state.busy) } }
+        }
+    }
+}
+
+@Composable
+private fun Details(
     state: RequestState,
+    ask: Ask,
     order: OrderDetail,
-    onAsk: (Ask) -> Unit,
-    onUnit: (String) -> Unit,
     onPickPhotos: () -> Unit,
     onDropPhotos: () -> Unit,
     onSend: (String) -> Unit,
     onText: (String) -> Unit,
-) {
+) = Panel {
     val vi = isVietnamese()
-    Group(R.string.request_kind) { state.asks.forEach { Choice(stringResource(it.label), it == state.ask, { onAsk(it) }, enabled = !state.busy) } }
-    val ask = state.ask ?: return
     Soft(stringResource(if (ask == Ask.WARRANTY) R.string.request_warranty_note else R.string.request_return_note))
-    Group(R.string.request_item) {
-        state.units(ask).forEach { id -> Choice(unitName(order, id, vi), id == state.unitId, { onUnit(id) }, enabled = !state.busy) }
-    }
     if (ask == Ask.CHANGE_OF_MIND) {
-        order.aftercare.returnable.find { it.unitId == state.unitId }?.let { Soft(stringResource(R.string.request_until, shopTime(it.until, vi))) }
+        order.aftercare.returnable.find { it.unitId == state.unitId }?.let { Text(stringResource(R.string.request_until, shopTime(it.until, vi))) }
     }
     OutlinedTextField(
         value = state.text,
@@ -125,17 +149,37 @@ private fun ColumnScope.Form(
         minLines = 3,
     )
     if (ask == Ask.FAULTY) Photos(state, onPickPhotos, onDropPhotos)
-    when (state.outcome) {
-        Outcome.UNSURE -> Problem(R.string.request_unsure)
-        Outcome.PHOTO_BAD -> Problem(R.string.photo_bad)
-        Outcome.PHOTO_LIMIT -> Problem(R.string.photo_limit)
-        Outcome.PHOTO_FAILED -> Problem(R.string.photo_not_sent)
-        else -> Unit
-    }
+    state.unitId?.let { Soft(stringResource(R.string.request_recap, stringResource(ask.label), unitName(order, it, vi))) }
+    Result(state)
     Button({ onSend(state.text) }, Modifier.fillMaxWidth(), enabled = !state.busy && state.unitId != null && state.text.isNotBlank()) {
         Text(stringResource(if (state.outcome == Outcome.UNSURE) R.string.request_again else R.string.request_send))
     }
-    if (state.busy) Loading()
+}
+
+/** How the request stands. It takes the focus, so that the answer is never out of view. */
+@Composable
+private fun Result(state: RequestState) {
+    val (text, error) = when {
+        state.busy -> R.string.request_sending to false
+        else -> when (state.outcome) {
+            Outcome.SENT -> R.string.request_sent to false
+            Outcome.REFUSED -> R.string.request_refused to true
+            Outcome.UNSURE -> R.string.request_unsure to true
+            Outcome.PHOTO_BAD -> R.string.photo_bad to true
+            Outcome.PHOTO_LIMIT -> R.string.photo_limit to true
+            Outcome.PHOTO_FAILED -> R.string.photo_not_sent to true
+            null -> return
+        }
+    }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(text) { focus.requestFocus() }
+    Column(
+        Modifier.fillMaxWidth().focusRequester(focus).focusable().semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(text), color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -157,7 +201,5 @@ private fun Photos(state: RequestState, onPick: () -> Unit, onDrop: () -> Unit) 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Group(title: Int, options: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+private fun Options(options: @Composable () -> Unit) =
     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { options() }
-}

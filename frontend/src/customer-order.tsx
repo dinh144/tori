@@ -1,3 +1,4 @@
+import { embedded } from "./embedded";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { Printer } from "lucide-react";
@@ -367,10 +368,11 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
         </>}
       </div>}
       <div className="order-actions no-print">
-        <Button type="button" variant={resume || order.can_book || activeReturn ? "outline" : "default"} onClick={() => window.print()}>
+        {/* The web view of the app cannot print. */}
+        {!embedded && <Button type="button" variant={resume || order.can_book || activeReturn ? "outline" : "default"} onClick={() => window.print()}>
           <Printer aria-hidden="true" />
           {vi ? "In phiếu đơn hàng" : "Print order slip"}
-        </Button>
+        </Button>}
         {refresh}
       </div>
     </>}

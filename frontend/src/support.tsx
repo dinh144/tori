@@ -28,7 +28,7 @@ async function request<T>(path: string, data?: unknown, signal?: AbortSignal): P
   return response.json();
 }
 
-export function Support({ locale }: { locale: Locale }) {
+export function Support({ locale, embedded }: { locale: Locale; embedded?: boolean }) {
   const { pathname, state } = useLocation();
   const vi = locale === "vi";
   const desk = pathname === "/admin/support";
@@ -38,7 +38,7 @@ export function Support({ locale }: { locale: Locale }) {
   const [offline, setOffline] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"" | "retry" | "threads" | "messages">("");
+  const [failed, setFailed] = useState<"" | "retry" | "unconfirmed" | "threads" | "messages">("");
   const [draft, setDraft] = useState(() => Array.isArray(state?.shoppingChat)
     ? state.shoppingChat.filter((line: unknown) => typeof line === "string").join("\n").slice(0, 2000) : "");
   const [refresh, update] = useState(0);
@@ -168,7 +168,7 @@ export function Support({ locale }: { locale: Locale }) {
         return;
       }
       if (error === 409 && sending) uploadAgain(chosen);
-      setFailed(error === 429 ? "messages" : error === 409 && sending && !selected ? "threads" : "retry");
+      setFailed(error === 429 ? "messages" : error === 409 && sending && !selected ? "threads" : sending && (typeof error !== "number" || error >= 500) ? "unconfirmed" : "retry");
     } finally {
       sendingNow.current = false;
       setStep("");
@@ -191,8 +191,19 @@ export function Support({ locale }: { locale: Locale }) {
   }
 
   return <section className="support">
-    {desk ? <h1>{vi ? "Hỗ trợ trực tuyến" : "Live support"}</h1> : <PageHeader title={vi ? "Trò chuyện với nhân viên" : "Chat with staff"} />}
-    {signedOut && <>
+    {desk ? <h1>{vi ? "Hỗ trợ trực tuyến" : "Live support"}</h1>
+      : embedded ? <h1 className="sr-only">{vi ? "Trò chuyện với nhân viên" : "Chat with staff"}</h1>
+      : <PageHeader title={vi ? "Trò chuyện với nhân viên" : "Chat with staff"} />}
+    {signedOut && embedded && <div className="support-room"><div className="support-intro"><BirdMark />
+      <h2>{vi ? "Đăng nhập hoặc mở đơn hàng đã đặt để trò chuyện" : "Sign in or open a guest order to chat"}</h2>
+      <p>{vi ? "Mở đơn hàng đặt không cần tài khoản rồi quay lại trang này." : "Open an order you placed without an account, then come back to this page."}</p>
+      <div className="support-ways">
+        <Button render={<Link to="/account/login" state={{ next: "/support", threadId: state?.threadId, shoppingChat: state?.shoppingChat }} />}>{vi ? "Đăng nhập để trò chuyện" : "Sign in to chat"}</Button>
+        <Button variant="outline" render={<Link to="/account/order-access" />}>{vi ? "Mở đơn hàng đã đặt" : "Open guest order"}</Button>
+      </div>
+      <p>{vi ? "Không cần tài khoản: " : "No account needed: "}<Link className="link" to="/test-ride">{vi ? "Đặt lịch thử xe" : "Book a test ride"}</Link> · <Link className="link" to="/workshop">{vi ? "Đánh giá sửa chữa miễn phí" : "Free repair assessment"}</Link></p>
+    </div></div>}
+    {signedOut && !embedded && <>
       <div className="support-access">
         <div className="support-member"><Button render={<Link to="/account/login" state={{ next: "/support", threadId: state?.threadId, shoppingChat: state?.shoppingChat }} />}>{vi ? "Đăng nhập để trò chuyện" : "Sign in to chat"}</Button></div>
         <section className="support-guest" aria-labelledby="support-guest-heading">
@@ -209,7 +220,7 @@ export function Support({ locale }: { locale: Locale }) {
     </>}
     {offline && (desk ? <p role="status" className="notice" data-tone="info">{vi ? "Đang kết nối lại…" : "Reconnecting…"}</p>
       : <ErrorState title={vi ? "Không tải được tin nhắn" : "Couldn’t load messages"} action={<Button variant="outline" onClick={() => update((value) => value + 1)}>{vi ? "Thử lại" : "Try again"}</Button>} />)}
-    {!inbox && !signedOut && !offline && <><p role="status">{vi ? "Đang tải cuộc trò chuyện…" : "Loading conversation…"}</p><Rows count={4} /></>}
+    {!inbox && !signedOut && !offline && <div className={embedded ? "support-room" : undefined}><p role="status">{vi ? "Đang tải cuộc trò chuyện…" : "Loading conversation…"}</p><Rows count={4} /></div>}
     {inbox && <>
       <p className="support-hours" role="status">
         {inbox.open ? (vi ? "Trong giờ hỗ trợ" : "Within support hours") : inbox.next_open
@@ -265,6 +276,7 @@ export function Support({ locale }: { locale: Locale }) {
           {photoError && <p role="alert">{photoError}</p>}
           {failed === "threads" && <p role="alert">{vi ? "Bạn đang có ba cuộc trò chuyện chưa kết thúc. Hãy viết tiếp trong một cuộc, hoặc kết thúc bớt rồi gửi lại." : "You already have three open conversations. Write in one of them, or end one and send again."}</p>}
           {failed === "messages" && <p role="alert">{vi ? "Bạn đã gửi nhiều tin trong ít phút. Hãy đợi 10 phút rồi gửi lại; tin đang viết vẫn còn đây." : "You sent many messages in a few minutes. Wait 10 minutes, then send again; your draft stays here."}</p>}
+          {failed === "unconfirmed" && <p role="alert">{vi ? "Chưa xác nhận tin nhắn. Kiểm tra cuộc trò chuyện trước khi gửi lại; tin đang viết vẫn còn đây." : "Message unconfirmed. Check the conversation before you send again; your draft stays here."}</p>}
           {failed === "retry" && <p role="alert">{vi ? "Không thể hoàn tất. Kiểm tra cuộc trò chuyện và thử lại." : "Could not complete the request. Check the conversation and retry."}</p>}
         </div>
       </div>

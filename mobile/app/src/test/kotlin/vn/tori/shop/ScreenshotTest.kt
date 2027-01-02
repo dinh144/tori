@@ -7,6 +7,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import vn.tori.shop.data.api.Load
@@ -80,6 +81,17 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = "+night")
     fun orderDark() = capture { OrderScreen(orderOnItsWay, {}, {}, {}, {}, {}, {}, {}, {}) }
+
+    @Test
+    @Config(qualifiers = "+vi-w1280dp-h800dp-land")
+    fun orderWideVietnamese() = capture { OrderScreen(orderOnItsWay, {}, {}, {}, {}, {}, {}, {}, {}) }
+
+    @Test
+    @Config(qualifiers = "+vi")
+    fun requestLargeTextVietnamese() {
+        RuntimeEnvironment.setFontScale(2f)
+        capture { RequestScreen(request.copy(ask = Ask.FAULTY, unitId = "u1"), {}, {}, {}, {}, {}, {}, {}) }
+    }
 
     @Test
     @Config(qualifiers = "+vi")

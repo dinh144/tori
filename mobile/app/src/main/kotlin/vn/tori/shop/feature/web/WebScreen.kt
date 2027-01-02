@@ -74,7 +74,7 @@ fun way(origin: String, from: String, address: String): Way = when {
  */
 fun entryPage(path: String, locale: String): String {
     fun quoted(text: String) = JsonPrimitive(text).toString().replace("<", "\\u003c")
-    return "<!doctype html><script>localStorage.setItem('tori-locale',${quoted(locale)});location.replace(${quoted(path)})</script>"
+    return "<!doctype html><script>sessionStorage.setItem('tori-embedded','android');localStorage.setItem('tori-locale',${quoted(locale)});location.replace(${quoted(path)})</script>"
 }
 
 /** The part of [address] after the shop's own name, or null for any other site, such as a bank. */

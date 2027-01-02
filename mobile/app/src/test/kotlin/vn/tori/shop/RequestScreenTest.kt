@@ -65,7 +65,7 @@ class RequestScreenTest {
     @Test
     fun `a faulty item is described, shown and sent`() {
         show(request)
-        rule.onNodeWithText("Return: faulty").performClick()
+        rule.onNodeWithText("Faulty item").performClick()
         state.value = state.value.copy(ask = Ask.FAULTY)
         rule.onNodeWithText("Sample Bottle · Clear · item 1").performScrollTo().performClick()
         rule.onNodeWithText("Describe the fault").performScrollTo().performTextInput("Cracked")
