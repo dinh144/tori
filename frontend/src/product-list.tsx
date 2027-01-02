@@ -90,7 +90,7 @@ export function ProductTile({ card, path, tag, stock, transition, eager = false,
 }
 
 /** A list of products with its filters in the address, so a reload, a link and the back button keep them. */
-export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, sizesPerGroup, filterRows = 2, locale, currency, children }: Display & {
+export function ProductList<Card extends ProductCard>({ title, groupBy, groups, load, stockLabel, count, stock, show, path, tag, actions, transitionName, sizesPerGroup, locale, currency, children }: Display & {
   title: string;
   /** The address parameter and card field that hold the group. */
   groupBy: "category" | "kind"; groups: ProductGroup[];
@@ -99,8 +99,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   path: (card: Card) => string; tag: (card: Card) => string; actions?: (card: Card) => ReactNode; transitionName?: (slug: string) => string;
   /** A size means something else on a glove than on a bike: offer sizes only within a group. */
   sizesPerGroup?: boolean;
-  /** How many rows the filters take on a wide screen once they are all there. */
-  filterRows?: 2 | 3; children?: ReactNode;
+  children?: ReactNode;
 }) {
   const copy = text[locale];
   useEffect(() => { void loadSlider().catch(() => {}); }, []);
@@ -322,8 +321,7 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       onValueChange={(values) => { if (typeof values !== "number") setSliding(values); }}
       onValueCommitted={commitSlider} />
   </div>;
-  const fields = (where: "wide" | "sheet") => <>
-    {where === "sheet" && sizeButtons}
+  const priceFields = (where: "wide" | "sheet") =>
     <fieldset className="filter-price">
       <legend>{`${copy.price} (${unit})`}</legend>
       {([["min_price_vnd", copy.above, copy.from, min, "from"], ["max_price_vnd", copy.below, copy.to, max, "to"]] as const).map(([name, short, label, value, side], index) => {
@@ -346,25 +344,23 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       {(phoneFilters ? where === "sheet" : where === "wide") && priceSlider}
       {(live("min_price_vnd", min)?.wrong || live("max_price_vnd", max)?.wrong) && <p id={`${where}-unread`} role="alert">{copy.unread}</p>}
       {swapped && <p id={`${where}-swapped`} role="alert">{copy.swapped}</p>}
-    </fieldset>
-    <label><input type="checkbox" checked={inStock} onChange={(event) => set({ in_stock: event.target.checked ? "true" : "" })} /> {stockLabel}</label>
-    {!!stores?.length && <div className="filter-sizes filter-stores" role="group" aria-label={copy.at}>
+    </fieldset>;
+  const stockFilter = <label><input type="checkbox" checked={inStock} onChange={(event) => set({ in_stock: event.target.checked ? "true" : "" })} /> {stockLabel}</label>;
+  const storeButtons = !!stores?.length && <div className="filter-sizes filter-stores" role="group" aria-label={copy.at}>
       <span aria-hidden="true">{copy.at}</span>
       {stores.map((item) => <Button variant="outline" key={item.code} aria-pressed={item.code === store} onClick={() => set({ store: item.code === store ? "" : item.code })}>{storeName(item, locale)}</Button>)}
-    </div>}
-    {where === "wide" && sizeButtons}
-    {([["brand", copy.brand, brand, brands.map((name) => [name, name])], ["colour", copy.colour, colour, colours.map((name) => [name, colourNames[name][locale]])]] as const).map(([name, label, value, options]) =>
+    </div>;
+  const selectFilters = ([["brand", copy.brand, brand, brands.map((name) => [name, name])], ["colour", copy.colour, colour, colours.map((name) => [name, colourNames[name][locale]])]] as const).map(([name, label, value, options]) =>
       options.length > 0 && <label className="catalogue-sort" key={name}>{label} <select value={value} onChange={(event) => set({ [name]: event.target.value })}>
         <option value="">{copy.all}</option>
         {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-      </select></label>)}
-    <label className="catalogue-sort">{copy.sort} <select value={sort} onChange={(event) => set({ sort: event.target.value === "default" ? "" : event.target.value })}>
+      </select></label>);
+  const sortFilter = <label className="catalogue-sort">{copy.sort} <select value={sort} onChange={(event) => set({ sort: event.target.value === "default" ? "" : event.target.value })}>
       <option value="default">{copy.defaultSort}</option>
       <option value="popular">{copy.popular}</option>
       <option value="price_asc">{copy.ascending}</option>
       <option value="price_desc">{copy.descending}</option>
-    </select></label>
-  </>;
+    </select></label>;
   const allButton = <Button variant="outline" aria-pressed={!group} onClick={() => pickGroup("")}>{copy.all}</Button>;
 
   return <>
@@ -373,11 +369,20 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
       <p>{copy.hint}</p>
     </WheelTop>
     <div className="list-filters">
-      <div className="list-filters-wide" data-loading={!all || !stores ? filterRows : undefined}>
-        {allButton}
-        {/* A type without a cut-out has no place on the wheel. */}
-        {present.filter(({ cutout }) => !cutout).map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
-        {fields("wide")}</div>
+      <div className="list-filters-wide" data-loading={!all || !stores ? "" : undefined}>
+        <div className="catalogue-filter-primary">
+          {allButton}
+          {priceFields("wide")}
+          {stockFilter}
+        </div>
+        <div className="catalogue-filter-choices">
+          {/* A type without a cut-out has no place on the wheel. */}
+          {present.filter(({ cutout }) => !cutout).map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key === group ? "" : key)}>{name}</Button>)}
+          {storeButtons}
+          {sizeButtons}
+        </div>
+        <div className="catalogue-filter-selects">{selectFilters}{sortFilter}</div>
+      </div>
       <div className="list-filters-phone">
         <Sheet>
           <SheetTrigger render={<Button variant="outline" />}>{copy.filters}{active.length > 0 && ` (${active.length})`}</SheetTrigger>
@@ -387,7 +392,12 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
               {allButton}
               {present.map(({ key, name }) => <Button variant="outline" key={key} aria-pressed={key === group} onClick={() => pickGroup(key)}>{name}</Button>)}
             </div>
-            {fields("sheet")}
+            {sizeButtons}
+            {priceFields("sheet")}
+            {stockFilter}
+            {storeButtons}
+            {selectFilters}
+            {sortFilter}
             <SheetFooter>
               {active.length > 0 && <Button variant="outline" onClick={clear}>{copy.clear}</Button>}
               <SheetClose render={<Button variant="outline" />}>{show}{items && ` (${items.length})`}</SheetClose>

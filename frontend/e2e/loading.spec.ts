@@ -43,9 +43,11 @@ test("the bikes heading keeps its height when Manrope loads", async ({ page }) =
   expect(Math.abs(await height() - before)).toBeLessThanOrEqual(1);
 });
 
-for (const path of ["/bikes", "/riding-gear", "/parts-tools"]) {
-  test(`${path} keeps as many rows for its filters as they take`, async ({ page, isMobile }) => {
+for (const [path, locale] of ["/bikes", "/riding-gear", "/parts-tools"].flatMap((path) => (["vi", "en"] as const).map((locale) => [path, locale] as const))) {
+  test(`${path} keeps as many rows for its filters as they take (${locale})`, async ({ page, isMobile }) => {
     test.skip(isMobile, "a phone has the filters behind one button");
+    await page.emulateMedia({ colorScheme: locale === "vi" ? "light" : "dark", reducedMotion: "reduce" });
+    await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
     let release = () => {};
     const held = new Promise<void>((resolve) => { release = resolve; });
     await page.route("**/api/**", async (route) => { await held; await route.fallback(); });
@@ -53,11 +55,19 @@ for (const path of ["/bikes", "/riding-gear", "/parts-tools"]) {
     const filters = page.locator(".list-filters-wide");
     await expect(filters).toHaveAttribute("data-loading");
     await page.evaluate(() => document.fonts.ready);
-    const height = () => filters.evaluate((node) => Math.round(node.getBoundingClientRect().height));
-    const kept = await height();
+    const height = async (width: number) => {
+      await page.setViewportSize({ width, height: 900 });
+      return filters.evaluate((node) => Math.round(node.getBoundingClientRect().height));
+    };
+    const widths = [1440, 1120, 900, 761];
+    const kept = new Map<number, number>();
+    for (const width of widths) kept.set(width, await height(width));
     release();
     await expect(filters).not.toHaveAttribute("data-loading");
-    expect(Math.abs(await height() - kept)).toBeLessThanOrEqual(1);
+    for (const [width, before] of kept) {
+      expect(Math.abs(await height(width) - before), `${width} px`).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
   });
 }
 
