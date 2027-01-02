@@ -112,6 +112,8 @@ def update_store(
     response.headers["Cache-Control"] = "no-store"
     with db.begin():
         actor = staff_user(request, db, admin_only=True)
+        if not 0 < store_id <= 2_147_483_647:
+            raise HTTPException(404, detail={"code": "unknown_store"})
         store = db.get(Store, store_id, with_for_update=True)
         if store is None:
             raise HTTPException(404, detail={"code": "unknown_store"})

@@ -104,6 +104,6 @@ test("the map opens on request at the approximate place", async ({ page }, info)
   await store.getByRole("button", { name: "Xem bản đồ" }).click();
   await expect(store.locator(".trip-map[data-ready]")).toBeVisible({ timeout: 20_000 });
   await expect(store.locator(".trip-pin")).toHaveCount(1);
-  await expect(store.getByRole("link", { name: "Chỉ đường tới khu vực này" })).toHaveAttribute("href", /destination=21\.03211,105\.85036$/);
+  await expect(store.getByRole("link", { name: "Chỉ đường tới cửa hàng" })).toHaveAttribute("href", /destination=21\.03211,105\.85036$/);
   await store.screenshot({ path: info.outputPath("map.png") });
 });

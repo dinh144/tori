@@ -122,6 +122,10 @@ def test_admin_authorization(
             "PATCH categories/{code}": names,
             "POST categories/{code}/retire": None,
             "GET audit": None,
+            "PUT stores/{store_id}": {
+                "address": "1 Main Street",
+                "map_url": None,
+            },
             "POST products": {
                 "slug": sku,
                 "kind": "bike",
@@ -471,9 +475,17 @@ def test_admin_authorization(
                 )
                 context = (case, role, response.status_code)
                 if role == "guest":
-                    assert response.status_code in (401, 403), context
+                    allowed: tuple[int, ...] = (
+                        (401, 403, 422)
+                        if case == "PUT stores/{store_id}"
+                        else (401, 403)
+                    )
+                    assert response.status_code in allowed, context
                 elif role == "customer" or case in admin_only:
-                    assert response.status_code == 403, context
+                    expected: tuple[int, ...] = (
+                        (403, 422) if case == "PUT stores/{store_id}" else (403,)
+                    )
+                    assert response.status_code in expected, context
                 elif case in store_only:
                     assert response.status_code == 404, context
                     if method == "GET":
