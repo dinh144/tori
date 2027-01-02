@@ -9,7 +9,13 @@ import test_checkout
 from fastapi.testclient import TestClient
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.orm import Session
-from test_cash import sign_in
+from test_cash import (
+    cash_headers,
+    delivery_order,
+    delivery_zone,
+    pickup_order,
+    sign_in,
+)
 from test_checkout import (
     create_paid_split_delivery,
     headers,
@@ -17,6 +23,7 @@ from test_checkout import (
     origin,
     pay_request,
     pickup_slot,
+    set_price,
     staff_login,
 )
 
@@ -33,11 +40,13 @@ from tori.models import (
     Refund,
     Service,
     Shipment,
+    Transfer,
     User,
     Variant,
     WorkshopDay,
 )
 from tori.orders import decide_capture, expire_due
+from tori.rates import database_time, local_time
 
 pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
@@ -59,6 +68,15 @@ def place(sku: str, store: int, state: str, **contact: str) -> UUID:
     with Session(database_engine()) as db, db.begin():
         db.get_one(Order, order_id).state = state
     return order_id
+
+
+def shown_status(client: TestClient, order_id: UUID) -> str:
+    """The payment status, which the list and the page of the order must agree on."""
+    [row] = client.get("/api/admin/orders", params={"q": str(order_id)}).json()
+    page = client.get(f"/api/admin/orders/{order_id}").json()
+    assert page["payment_status"] == row["payment_status"]
+    status: str = row["payment_status"]
+    return status
 
 
 def hold_refunds(order_id: UUID) -> None:
@@ -574,12 +592,7 @@ def test_a_store_reads_refunded_once_its_whole_part_is_back(
             staff_login(client, store)
 
         def shown() -> list[str]:
-            return [
-                client.get("/api/admin/orders", params={"q": str(order_id)}).json()[0][
-                    "payment_status"
-                ]
-                for client in (admin, one, two)
-            ]
+            return [shown_status(client, order_id) for client in (admin, one, two)]
 
         refund([first])
         # The first store still keeps the money for its visit.
@@ -589,6 +602,136 @@ def test_a_store_reads_refunded_once_its_whole_part_is_back(
         refund([second])
         # Only the delivery fee, which is no store's, was kept.
         assert shown() == ["partly_refunded", "refunded", "refunded"]
+
+
+def test_one_refund_over_two_stores_is_split_and_waits_for_both(
+    checkout_data: tuple[TestClient, str, list[int]],
+) -> None:
+    buyer, sku, stores = checkout_data
+    order_id = create_paid_split_delivery(buyer, sku, stores)
+    with Session(database_engine()) as db, db.begin():
+        units = db.scalars(
+            select(OrderUnit)
+            .join(Shipment, OrderUnit.shipment_id == Shipment.id)
+            .where(Shipment.order_id == order_id)
+            .order_by(Shipment.store_id)
+        ).all()
+        order = db.get_one(Order, order_id)
+        sale = capture_for_refund(db, order)
+        # The second item goes back only in part here.
+        made = reserve_refund(
+            db, order, sale, uuid4().hex, list(units), at_most=6_500_125 + 1_000
+        )
+        assert made is not None
+        refund_id = made.id
+    with (
+        TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as admin,
+        TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as one,
+        TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as two,
+    ):
+        desks = (admin, one, two)
+        for client, store in zip(desks, (None, *stores[:2]), strict=True):
+            staff_login(client, store)
+        for client, amount in zip(desks, (6_501_125, 6_500_125, 1_000), strict=True):
+            page = client.get(f"/api/admin/orders/{order_id}").json()
+            assert [row["amount_minor"] for row in page["refunds"]] == [amount]
+            # The customer paid, so a refund on its way leaves nothing to collect.
+            assert page["amount_due_minor"] == 0
+            assert shown_status(client, order_id) == "refund_due"
+        with Session(database_engine()) as db, db.begin():
+            db.get_one(Refund, refund_id).status = "succeeded"
+        assert [shown_status(client, order_id) for client in desks] == [
+            "partly_refunded",
+            "refunded",
+            "partly_refunded",
+        ]
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_a_refused_cash_delivery_leaves_nothing_due(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    sign_in(buyer)
+    set_price(sku, 800_000)
+    delivery_zone(sku, stores[0])
+    with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as staff:
+        staff_login(staff, stores[0])
+        order_id, path, amount = delivery_order(buyer, sku, staff)
+        desk = f"/api/admin/orders/{order_id}"
+        assert staff.get(desk).json()["amount_due_minor"] == amount
+        refused = staff.post(
+            f"{path}/cash",
+            headers=cash_headers("refuse"),
+            json={"action": "refuse", "reason": "Changed mind"},
+        )
+        assert refused.status_code == 200, refused.text
+        page = staff.get(desk).json()
+        assert (page["state"], page["cash"]["state"]) == ("kept", "void")
+        assert page["amount_due_minor"] == 0
+
+
+@pytest.mark.parametrize("checkout_data", ["accessory"], indirect=True)
+def test_only_the_store_that_hands_over_sees_the_cash_due(
+    checkout_data: tuple[TestClient, str, list[int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buyer, sku, stores = checkout_data
+    monkeypatch.setenv("TORI_CASH_ENABLED", "1")
+    sign_in(buyer)
+    order_id, amount = pickup_order(buyer, sku, stores[0])
+    with Session(database_engine()) as db, db.begin():
+        sent = Transfer(
+            order_id=order_id,
+            source_store_id=stores[1],
+            destination_store_id=stores[0],
+            status="arrived",
+        )
+        db.add(sent)
+        db.flush()
+        unit = db.scalars(
+            select(OrderUnit).join(OrderLine).where(OrderLine.order_id == order_id)
+        ).one()
+        unit.source_store_id, unit.transfer_id = stores[1], sent.id
+
+    def check() -> None:
+        for store in (None, *stores[:2]):
+            with TestClient(app, base_url=origin, client=(uuid4().hex, 5000)) as desk:
+                staff_login(desk, store)
+                page = desk.get(f"/api/admin/orders/{order_id}").json()
+                due = None if store == stores[1] else amount
+                assert page["amount_due_minor"] == due
+                assert (page["cash"] and page["cash"]["amount_minor"]) == due
+                assert (page["cash_deadline"] is None) == (due is None)
+
+    check()
+    # A visit at the other store does not hide the cash from the pickup store.
+    with Session(database_engine()) as db, db.begin():
+        starts = database_time(db) + timedelta(days=400)
+        day = starts.astimezone(local_time).date()
+        db.merge(WorkshopDay(store_id=stores[1], day=day, intervals=[[480, 1020]]))
+        db.flush()
+        db.add(
+            Booking(
+                id=uuid4(),
+                order_id=order_id,
+                service_code="quick-check",
+                service_revision=1,
+                name="Quick Check",
+                store_id=stores[1],
+                day=day,
+                starts_at=starts,
+                ends_at=starts + timedelta(hours=1),
+                state="booked",
+                gross_minor=0,
+                discount_minor=0,
+                net_minor=0,
+                policy={},
+            )
+        )
+    check()
 
 
 def test_an_old_payment_to_check_is_counted_and_found_behind_newer_orders(
