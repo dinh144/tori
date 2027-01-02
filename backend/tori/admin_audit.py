@@ -152,10 +152,11 @@ AuditAction = Literal[
 ]
 
 
-# What the log may keep of a change. Nothing a customer wrote, no name, address or
+# What the log may keep of a change. Nothing a customer wrote, no name or customer address or
 # number of a customer: the log is append-only, so a deletion could not remove it.
 AuditField = Literal[
     "active",
+    "address",
     "after_days",
     "alt_en",
     "alt_vi",
@@ -216,6 +217,7 @@ AuditField = Literal[
     "max_percent",
     "max_vnd",
     "max_weight_grams",
+    "map_url",
     "min_points",
     "min_vnd",
     "minutes",

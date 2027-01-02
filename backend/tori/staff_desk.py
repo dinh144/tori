@@ -675,8 +675,9 @@ def order_detail(
                 ).first()
             if receipt_row is not None:
                 history, email, store = receipt_row
+                details = history.details or {}
                 receipt = CashReceipt(
-                    amount_minor=int(history.details["amount_minor"]),
+                    amount_minor=int(details["amount_minor"]),
                     recorded_at=history.recorded_at,
                     recorded_by=email,
                     store_id=store.id,

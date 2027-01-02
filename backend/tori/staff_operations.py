@@ -20,7 +20,13 @@ from sqlalchemy.orm import Session
 
 from tori.accents import fold, folded
 from tori.account_security import require_recent_sign_in
-from tori.admin_audit import audit_change, changed, product_names, store_names
+from tori.admin_audit import (
+    AuditField,
+    audit_change,
+    changed,
+    product_names,
+    store_names,
+)
 from tori.availability import sellable_quantity, sellable_variant
 from tori.checkout import conflict
 from tori.db import Database
@@ -109,7 +115,10 @@ def update_store(
         store = db.get(Store, store_id, with_for_update=True)
         if store is None:
             raise HTTPException(404, detail={"code": "unknown_store"})
-        before = {"address": store.address, "map_url": store.map_url}
+        before: dict[AuditField, str | None] = {
+            "address": store.address,
+            "map_url": store.map_url,
+        }
         store.address = data.address.strip()
         store.map_url = str(data.map_url) if data.map_url else None
         audit_change(
