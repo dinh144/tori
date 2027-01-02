@@ -9,12 +9,9 @@ import { pathTitle, shopDescription, tabTitle, usePageTitle } from "./page-title
 import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
-import { Ownership } from "./ownership";
-import { ProductWarranty } from "./warranty";
 import { ProductShape } from "./states";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
 import "./assistant.css";
-import { ProductReviews } from "./reviews";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
 import { SiteFooter } from "./site-footer";
@@ -43,6 +40,9 @@ import "./tokens.css";
 import "virtual:theme.css";
 import "./motion.css";
 
+const ProductWarranty = extraPart(async () => (await import("./warranty")).ProductWarranty);
+const Ownership = extraPart(async () => (await import("./ownership")).Ownership);
+const ProductReviews = extraPart(async () => (await import("./reviews")).ProductReviews);
 const Discussion = extraPart(async () => (await import("./discussion")).Discussion);
 const ProductList = lazyPage(async () => (await import("./product-list")).ProductList<ProductCard>);
 const Admin = lazyPage(async () => (await import("./admin")).Admin);
