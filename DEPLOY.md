@@ -166,6 +166,9 @@ ls -t .tori-deploy/backups | head -n 3
 
 ### Khóa lưu trữ xác minh hai bước / Two-step storage key
 
+- **Tiếng Việt.** Hệ thống mặc định đóng đăng ký xác minh hai bước. Phát hành bản Android và bản cài đặt quầy có hỗ trợ xác minh hai bước, rồi xác nhận nhân viên đã cập nhật. Sau đó đặt `TORI_TWO_STEP_ENROLLMENT=on` trên mọi bản sao API. Tắt đăng ký vẫn yêu cầu tài khoản đã đăng ký hoàn tất bước xác minh khi đăng nhập.
+- **English.** Two-step enrollment is closed by default. Distribute the Android and counter installers that support two-step verification and confirm staff have updated. Then set `TORI_TWO_STEP_ENROLLMENT=on` on every API replica. Closing enrollment still requires enrolled accounts to complete verification at sign-in.
+
 - **Tiếng Việt.** Chạy `alembic upgrade head` theo quy trình triển khai thông thường. Tạo khóa bằng `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode("ascii"))'` trong môi trường API tin cậy. Đặt `TORI_TWO_STEP_KEY` trong `.env.prod`, dùng cùng một khóa trên mọi bản sao API rồi tạo lại dịch vụ API. Giữ khóa ngoài Git và nhật ký, đồng thời sao lưu riêng với cơ sở dữ liệu. Nếu thiếu khóa, hệ thống ẩn phần thiết lập và tài khoản đã bật xác minh vẫn có thể dùng mã khôi phục. Khôi phục khóa cũ để dùng lại mã từ ứng dụng xác thực. Quản trị viên có thể đặt lại xác minh cho nhân viên trong trang quản lý tài khoản.
 - **English.** Run `alembic upgrade head` through the normal deployment process. Generate a key with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode("ascii"))'` in a trusted API environment. Set `TORI_TWO_STEP_KEY` in `.env.prod`, use the same key on every API replica, then recreate the API service. Keep the key out of Git and logs and back it up separately from the database. If the key is missing, enrollment is hidden and enrolled accounts can still use recovery codes. Restore the original key to resume using authenticator codes. Admins can reset two-step verification for staff from the user management page.
 
@@ -225,7 +228,7 @@ WHERE j.status IN ('pending', 'leased', 'unknown')
   AND j.kind IN ('send_mail_proof', 'confirm_order', 'notify_shipped',
                  'notify_shipped_simulated', 'notify_delivered', 'notify_returned',
                  'invite_pickup', 'notify_fit_withdrawal', 'notify_missed',
-                 'notify_not_delivered', 'notify_warranty', 'remind_test_ride',
+                 'notify_not_delivered', 'notify_warranty', 'remind_test_ride', 'remind_workshop',
                  'notify_back_in_stock', 'notify_ride')
 ORDER BY j.next_run_at;
 SQL

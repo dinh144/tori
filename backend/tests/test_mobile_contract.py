@@ -5,8 +5,12 @@ Then run the tests in mobile/ and change the app's classes to match.
 """
 
 import json
+import os
 from pathlib import Path
 from typing import Any
+
+import pytest
+from cryptography.fernet import Fernet
 
 from tori.main import app
 
@@ -127,6 +131,61 @@ def test_the_app_can_still_read_the_api() -> None:
     for body in saved["bodies"].values():
         name = body["$ref"].rpartition("/")[2]
         assert now["schemas"][name]["required"] == saved["schemas"][name]["required"]
+
+
+@pytest.mark.skipif(
+    "TORI_TEST_DATABASE_URL" not in os.environ,
+    reason="Set TORI_TEST_DATABASE_URL to a migrated disposable PostgreSQL database",
+)
+def test_previous_android_sign_in_during_two_step_rollout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from test_two_step import (
+        AuthenticatorClock,
+        account,
+        browser,
+        code,
+        enroll,
+        login,
+        origin,
+        pending,
+        settings,
+        verify,
+    )
+
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
+    monkeypatch.setenv("TORI_TWO_STEP_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr("tori.two_step.datetime", AuthenticatorClock)
+    monkeypatch.delenv("TORI_TWO_STEP_ENROLLMENT", raising=False)
+    _, email = account()
+    _, enrolled = account()
+    with browser() as old_android, browser() as setup, browser() as sign_in:
+        answer = login(old_android, email)
+        assert answer.status_code == 200
+        # The previous Android Profile requires both of these strings.
+        assert answer.json() == {"email": email, "role": "staff"}
+        assert old_android.get(settings).json() == {
+            "available": False,
+            "enabled": False,
+        }
+        assert old_android.post(f"{settings}/setup").status_code == 403
+
+        monkeypatch.setenv("TORI_TWO_STEP_ENROLLMENT", "on")
+        _, recovery = enroll(setup, enrolled)
+        draft = old_android.post(f"{settings}/setup")
+        assert draft.status_code == 200
+        monkeypatch.setenv("TORI_TWO_STEP_ENROLLMENT", "off")
+        assert (
+            old_android.post(
+                f"{settings}/confirm", json={"code": code(draft.json()["key"])}
+            ).status_code
+            == 403
+        )
+        pending(sign_in, enrolled)
+        assert sign_in.post(verify, json={"code": "invalid"}).status_code == 400
+        assert sign_in.get("/api/me").status_code == 401
+        assert sign_in.post(verify, json={"code": recovery[0]}).status_code == 200
 
 
 if __name__ == "__main__":

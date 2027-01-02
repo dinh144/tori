@@ -68,6 +68,49 @@ def test_a_second_rollback_does_not_bring_the_newer_release_back(
     assert not (tmp_path / "calls").exists()
 
 
+@pytest.mark.parametrize("blocked", ["none", "enrolled", "legacy_reminder"])
+def test_rollback_parks_workshop_reminders_and_protects_sign_in(
+    script: Script, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked: str
+) -> None:
+    active = tmp_path / "state" / "active"
+    active.write_text("new\nold\n")
+    migrations = tmp_path / "state/releases/new/backend/migrations/versions"
+    (migrations / "f_two_step.py").touch()
+    (migrations / "f_workshop_reminders.py").touch()
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(
+        docker.read_text()
+        + """case "$*" in *psql*)
+    query=$(cat)
+    echo "$query" >> "$CALLS"
+    case "$BLOCKED:$query" in
+        enrolled:*two_step_factors*|legacy_reminder:*remind_test_ride*) echo t;;
+        *) echo f;;
+    esac;;
+esac
+"""
+    )
+    monkeypatch.setenv("BLOCKED", blocked)
+
+    done = script(root / "rollback.sh")
+    calls = (tmp_path / "calls").read_text()
+    assert calls.index("stop api mail-worker") < calls.index("FROM two_step_factors")
+    assert "UPDATE outbox_jobs" not in calls and "DELETE FROM outbox_jobs" not in calls
+    if blocked == "enrolled":
+        assert done.returncode == 1
+        assert "two-step sign-in factors" in done.stderr
+        assert active.read_text() == "new\nold\n"
+    elif blocked == "legacy_reminder":
+        assert done.returncode == 1
+        assert "pending legacy workshop reminders" in done.stderr
+        assert active.read_text() == "new\nold\n"
+    else:
+        assert "job.kind = 'remind_test_ride'" in calls
+        assert "remind_workshop" not in calls
+        assert done.returncode == 0, done.stderr
+        assert active.read_text() == "old\nnew\n"
+
+
 def test_the_deploy_entry_works_in_a_fresh_clone(
     script: Script, tmp_path: Path
 ) -> None:

@@ -23,7 +23,10 @@ async function start(page: Page, respond: (path: string, method: string) => unkn
       if (result === "connection") throw result;
       return result;
     } } };
-    localStorage.setItem(`tori-counter ${email} 1`, JSON.stringify(cart));
+    if (!sessionStorage.getItem("counter-test-seeded")) {
+      localStorage.setItem(`tori-counter ${email} 1`, JSON.stringify(cart));
+      sessionStorage.setItem("counter-test-seeded", "1");
+    }
   }, { email: first.email, cart: { key: order, lines: sent ? [] : [item], codes: [], sent } });
   await page.goto("/");
   await page.getByRole("button", { name: "English" }).click();
@@ -125,6 +128,34 @@ test("leaving two-step sign-in sends sign-out and ignores a lost connection", as
   }
 });
 
+test("the counter accepts the previous profile response and waits for two-step verification", async ({ page }) => {
+  const previousProfile = { email: next.email, role: "staff" };
+  let logins = 0;
+  let checks = 0;
+  await start(page, (path) => {
+    if (path === "/me") return reply(null, 401);
+    if (path === "/auth/login") return ++logins === 1 ? reply(previousProfile) : reply({ two_step_required: true }, 202);
+    if (path === "/logout") return reply(null, 204);
+    if (path === "/auth/two-step") return ++checks === 1 ? reply({ detail: { code: "two_step_invalid" } }, 400) : reply(previousProfile);
+    if (path === stores) return reply([]);
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const desk = page.getByRole("heading", { name: "Counter sales" });
+  await signIn(page);
+  await expect(desk).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await signIn(page);
+  const code = page.getByLabel("Verification or recovery code");
+  await expect(code).toBeFocused();
+  await code.fill("111111");
+  await page.getByRole("button", { name: "Verify" }).press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(/invalid or has already been used/);
+  await expect(desk).toHaveCount(0);
+  await code.fill("222222");
+  await page.getByRole("button", { name: "Verify" }).press("Enter");
+  await expect(desk).toBeVisible();
+});
+
 for (const store of [1, 2]) test(`a clerk at store ${store} does not inherit a receipt after login`, async ({ page }) => {
   const logout = Promise.withResolvers<ReturnType<typeof reply>>();
   let currentStore = 1;
@@ -195,13 +226,37 @@ for (const recorded of [true, false]) test(`Retry does not replay a 503 payment 
   await page.getByRole("button", { name: "Exact cash" }).click();
   await page.getByText("Customer contact (optional)").press("Enter");
   await page.getByLabel("Email", { exact: true }).fill("first-customer@example.test");
-  await page.getByRole("button", { name: "Take payment" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Cash received" }).click();
+  const pay = async () => {
+    await page.getByRole("button", { name: "Take payment" }).press("Enter");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cash received" }).press("Enter");
+  };
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("tori-counter ")) throw new DOMException("Storage unavailable", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  await pay();
+  await expect(page.getByRole("alert").filter({ hasText: "Cannot save this sale on this device" }).first()).toBeVisible();
+  expect(mutations).toEqual([]);
+  await page.reload();
+  await page.getByRole("button", { name: "English" }).click();
+  await page.getByRole("button", { name: "Exact cash" }).click();
+  await page.getByText("Customer contact (optional)").press("Enter");
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
+  await page.getByLabel("Email", { exact: true }).fill("first-customer@example.test");
+  await pay();
   const check = page.getByRole("button", { name: "Check", exact: true });
   await expect(check).toBeVisible();
   await expect(page.getByLabel("Email", { exact: true })).toHaveCount(0);
+  const saved = await page.evaluate((email) => localStorage.getItem(`tori-counter ${email} 1`), first.email);
+  expect(JSON.parse(saved ?? "null")).toMatchObject({ key: order, sent: true });
+  expect(saved).not.toContain("first-customer@example.test");
   await page.getByRole("button", { name: "Retry connection" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeEnabled();
+  await page.reload();
+  await page.getByRole("button", { name: "English" }).click();
   await expect(check).toBeVisible();
   await check.click();
   if (recorded) await expect(page.getByRole("heading", { name: "Sale recorded" })).toBeVisible();

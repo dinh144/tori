@@ -75,9 +75,11 @@ addEventListener("push", (event) => {
 addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = event.notification.data?.url ?? "/account";
-  event.waitUntil(clients.matchAll({ type: "window" }).then((all) => {
+  event.waitUntil(clients.matchAll({ type: "window" }).then(async (all) => {
     for (const client of all) {
-      if (new URL(client.url).pathname === url && "focus" in client) return client.focus();
+      if (new URL(client.url).pathname !== url) continue;
+      const refreshed = await client.navigate(url).catch(() => null);
+      if (refreshed) return refreshed.focus();
     }
     return clients.openWindow(url);
   }));

@@ -84,6 +84,8 @@ notice_lifetime = timedelta(hours=24)
 mail_kind = "send_mail_proof"
 # Keep the persisted kind and keys used by reminders already in the outbox.
 reminder_mail_kind = "remind_test_ride"
+workshop_reminder_mail_kind = "remind_workshop"
+reminder_mail_kinds = (reminder_mail_kind, workshop_reminder_mail_kind)
 stock_mail_kind = "notify_back_in_stock"
 ride_mail_kind = "notify_ride"
 test_ride_reminder_lead = timedelta(days=1)
@@ -118,7 +120,7 @@ mail_job_kinds = (
     mail_kind,
     "confirm_order",
     *order_mail_kinds,
-    reminder_mail_kind,
+    *reminder_mail_kinds,
     stock_mail_kind,
     ride_mail_kind,
 )
@@ -1144,7 +1146,7 @@ def queue_visit_reminder(
     if db.scalar(
         select(
             exists().where(
-                OutboxJob.kind == reminder_mail_kind,
+                OutboxJob.kind.in_(reminder_mail_kinds),
                 OutboxJob.payload["booking_id"].astext == str(booking.id),
                 OutboxJob.status.in_(("done", "unknown")),
                 OutboxJob.lease_generation > 0,
@@ -1170,7 +1172,11 @@ def queue_visit_reminder(
         insert(OutboxJob)
         .values(
             operation_key=key,
-            kind=reminder_mail_kind,
+            kind=(
+                reminder_mail_kind
+                if booking.service_code == "test-ride"
+                else workshop_reminder_mail_kind
+            ),
             order_id=booking.order_id,
             payload=payload,
             next_run_at=run_at,
@@ -1193,7 +1199,7 @@ def cancel_visit_reminders(db: Session, booking_ids: UUID | Iterable[UUID]) -> i
         db.scalars(
             select(OutboxJob)
             .where(
-                OutboxJob.kind == reminder_mail_kind,
+                OutboxJob.kind.in_(reminder_mail_kinds),
                 OutboxJob.payload["booking_id"].astext.in_(ids),
                 OutboxJob.status.in_(("pending", "leased")),
             )
@@ -1253,7 +1259,7 @@ def visit_reminder_message(
             f"{origin}/support to reschedule or cancel."
         )
     link = f"{origin}/workshop/bookings/{booking.id}"
-    return MailMessage(email, reminder_mail_kind, link, subject, body)
+    return MailMessage(email, job.kind, link, subject, body)
 
 
 def test_ride_reminder_text(
@@ -1595,7 +1601,7 @@ def deliver_mail(engine: Engine, adapter: MailAdapter) -> bool:
             job.lease_until = None
             close_stock_alert(db, job)
             return True
-        if job.kind == reminder_mail_kind:
+        if job.kind in reminder_mail_kinds:
             booking_id = UUID(job.payload["booking_id"])
             # Booking changes lock the booking before the outbox. Skip contention
             # here so a change can finish before the worker reads or sends its mail.
@@ -1790,7 +1796,7 @@ def record_send(
         if job.kind == mail_kind:
             proof = db.get(MailProof, UUID(payload["proof_id"]))
             give_up_at = proof.expires_at if proof is not None else now
-        elif job.kind == reminder_mail_kind:
+        elif job.kind in reminder_mail_kinds:
             booking = db.get(Booking, UUID(payload["booking_id"]))
             give_up_at = booking.starts_at if booking is not None else now
         else:
@@ -2025,7 +2031,7 @@ def prepare_message(
             return MailMessage(email, "confirm_order", link, subject, body)
         text = order_mail(db, job, order)
         return None if text is None else MailMessage(email, job.kind, link, *text)
-    if job.kind == reminder_mail_kind:
+    if job.kind in reminder_mail_kinds:
         return visit_reminder_message(db, job, origin)
     if job.kind == stock_mail_kind:
         return stock_message(db, job, origin)

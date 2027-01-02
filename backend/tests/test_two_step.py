@@ -73,6 +73,7 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", os.environ["TORI_TEST_DATABASE_URL"])
     monkeypatch.setenv("APP_ORIGIN", origin)
     monkeypatch.setenv("TORI_TWO_STEP_KEY", Fernet.generate_key().decode())
+    monkeypatch.setenv("TORI_TWO_STEP_ENROLLMENT", "on")
     monkeypatch.setattr("tori.two_step.datetime", AuthenticatorClock)
     monkeypatch.setattr(AuthenticatorClock, "step", 60_000_000)
 
@@ -782,6 +783,28 @@ def test_two_step_migration_round_trip_preserves_existing_accounts_and_sessions(
         with engine.connect() as connection:
             assert connection.execute(users).all() == accounts_before
             assert connection.execute(sessions).all() == sessions_before
+
+    with Session(engine) as db, db.begin():
+        user_id = db.scalars(select(User.id).where(User.role == "admin")).one()
+        db.add(
+            TwoStepFactor(
+                user_id=user_id,
+                encrypted_secret=b"test factor",
+                last_accepted_step=1,
+                recovery_hashes=["test recovery hash"],
+            )
+        )
+    status, output = run("alembic", "downgrade", previous)
+    assert status != 0
+    assert "two-step enrollment exists" in output
+    assert inspect(engine).has_table(challenges)
+    with Session(engine) as db, db.begin():
+        factor = db.get_one(TwoStepFactor, user_id)
+        assert factor.recovery_hashes == ["test recovery hash"]
+        db.delete(factor)
+    status, output = run("alembic", "downgrade", previous)
+    assert status == 0, output
+    assert not inspect(engine).has_table(factors)
 
 
 def test_recovery_material_is_private(caplog: pytest.LogCaptureFixture) -> None:

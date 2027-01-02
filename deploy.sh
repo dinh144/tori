@@ -110,8 +110,9 @@ if [[ $1 == --rollback ]]; then
     # transfers refuses the report of the money, never closes such an order and cannot
     # close its refund. One from before back-in-stock emails would stop all mail on an
     # unsent confirmation: requests nobody confirmed end here, because waiting for a
-    # worker that cannot send would block the rollback. Keep this one last, so that a
-    # refusal above it deletes nothing.
+    # worker that cannot send would block the rollback. The older API also skips
+    # two-step verification, and the older worker can close legacy workshop jobs.
+    # Keep the stock alert guard last, so that a refusal above it deletes nothing.
     guards=(
         f_return_exchange 'size exchanges' \
         "SELECT EXISTS (SELECT FROM return_claims WHERE exchange_lot IS NOT NULL OR status = 'exchanged')"
@@ -129,6 +130,10 @@ if [[ $1 == --rollback ]]; then
         "SELECT EXISTS (SELECT FROM payments JOIN orders ON orders.id = payments.order_id WHERE method = 'bank_transfer' AND orders.state IN ('pending', 'checking')) OR EXISTS (SELECT FROM refunds WHERE settlement_key LIKE 'bank:%' AND status <> 'succeeded') OR EXISTS (SELECT FROM bank_transfers WHERE outcome = 'unmatched')"
         f_review_chat_photos 'photos of reviews and chats' \
         "SELECT EXISTS (SELECT FROM return_photos WHERE review_id IS NOT NULL OR thread_id IS NOT NULL)"
+        f_two_step 'two-step sign-in factors' \
+        "SELECT EXISTS (SELECT FROM two_step_factors WHERE last_accepted_step IS NOT NULL)"
+        f_workshop_reminders 'pending legacy workshop reminders' \
+        "SELECT EXISTS (SELECT FROM outbox_jobs AS job JOIN bookings AS booking ON job.payload->>'booking_id' = booking.id::text WHERE job.kind = 'remind_test_ride' AND job.status IN ('pending', 'leased') AND booking.service_code <> 'test-ride')"
         f_stock_alerts 'unsent back-in-stock confirmations' \
         "WITH ended AS (DELETE FROM mail_proofs WHERE purpose = 'stock_alert' AND used_at IS NULL) SELECT false"
     )
