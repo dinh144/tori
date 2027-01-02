@@ -1,5 +1,3 @@
-import { request, RequestError } from "./staff-request";
-
 const preference = "tori-sound";
 const cues = {
   cart: { from: 520, to: 700, length: .10 },
@@ -15,8 +13,8 @@ let output: GainNode | undefined;
 let resuming: Promise<void> | undefined;
 let changed: (() => void) | undefined;
 let revision = 0;
-let session: AbortController | undefined;
 let sessionAllowsSound = false;
+export const shopSoundSessionChange = "tori-shop-sound-session";
 
 function inShop() {
   return !/^\/(admin|staff)(\/|$)/i.test(window.location.pathname);
@@ -42,22 +40,14 @@ function updateSound() {
 }
 
 export function refreshShopSoundSession() {
-  if (!motion) return;
-  session?.abort();
-  const controller = session = new AbortController();
-  sessionAllowsSound = false;
-  muteSound();
-  const checked = (allowed: boolean) => {
-    if (controller.signal.aborted) return;
-    sessionAllowsSound = allowed;
-    updateSound();
-  };
-  void request<{ role: string }>("/me", {
-    signal: controller.signal, cache: "no-store", referrerPolicy: "no-referrer",
-  }).then(
-    (profile) => checked(profile?.role === "customer"),
-    (error: unknown) => checked(error instanceof RequestError && error.status === 401),
-  );
+  setShopSoundSession(false);
+  window.dispatchEvent(new Event(shopSoundSessionChange));
+}
+
+export function setShopSoundSession(allowed: boolean) {
+  if (sessionAllowsSound === allowed) return;
+  sessionAllowsSound = allowed;
+  updateSound();
 }
 
 function unlock() {
@@ -103,20 +93,16 @@ export function mountShopSound(onChange: () => void) {
   window.addEventListener("pointerdown", onGesture, true);
   window.addEventListener("pointerup", onGesture, true);
   window.addEventListener("keydown", onGesture, true);
-  window.addEventListener("focus", refreshShopSoundSession);
-  refreshShopSoundSession();
+  onChange();
 
   return () => {
     window.removeEventListener("pointerdown", onGesture, true);
     window.removeEventListener("pointerup", onGesture, true);
     window.removeEventListener("keydown", onGesture, true);
-    window.removeEventListener("focus", refreshShopSoundSession);
     motion?.removeEventListener("change", updateSound);
     motion = undefined;
     changed = undefined;
     activated = false;
-    session?.abort();
-    session = undefined;
     sessionAllowsSound = false;
     muteSound();
     if (context) void context.close().catch(() => {});

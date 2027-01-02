@@ -279,7 +279,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     {missing && <p className="notice" data-tone="info">{copy.missing}</p>}
     {sentTo && <SignupSent locale={locale} email={sentTo} change={() => setSentTo("")} />}
     {!missing && !sentTo && notice !== "changed" && notice !== "requested" && <form onSubmit={submit}>
-      {email && <label>{copy.email}<Input type="email" name="email" autoFocus={sentTo === ""} autoComplete="email" maxLength={254} required /></label>}
+      {email && <label>{mode === "login" && location.state?.next === "/checkout" ? "Email" : copy.email}<Input type="email" name="email" autoFocus={sentTo === ""} autoComplete="email" maxLength={254} required /></label>}
       {order && <label>{copy.fullOrder}<Input name="order_id" maxLength={36} required /></label>}
       {passwordProof && <p id="password-rule">{locale === "vi" ? "Mật khẩu cần ít nhất 12 ký tự." : "The password needs at least 12 characters."}</p>}
       {(passwordProof || mode === "login") && <label>{copy[passwordProof ? "newPassword" : "password"]}

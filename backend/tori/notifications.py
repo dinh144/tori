@@ -43,6 +43,8 @@ def notices(request: Request, response: Response, db: Database) -> Notices | Non
         user = lock_login_user(request, db, lock=False)
     except HTTPException:  # The session ended.
         return None
+    if user is None or user.role == "customer":
+        response.headers["X-Tori-Shop-Sound"] = "on"
     if user is None or user.role != "customer":
         return None
     items = [

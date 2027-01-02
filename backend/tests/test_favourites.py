@@ -97,15 +97,20 @@ def test_guests_and_staff_have_none(
     for path in ("/api/me/favourites", "/api/me/favourites/slugs", "/api/me/notices"):
         answer = guest.get(path)
         assert (answer.status_code, answer.json()) == (200, None)
+        if path.endswith("/notices"):
+            assert answer.headers["X-Tori-Shop-Sound"] == "on"
     assert save(guest, sku).status_code == 401
     staff = browser()
     staff_login(staff, stores[0])
     assert staff.get("/api/me/favourites/slugs").json()["customer"] is False
-    assert staff.get("/api/me/notices").json() is None
+    staff_notices = staff.get("/api/me/notices")
+    assert staff_notices.json() is None
+    assert "X-Tori-Shop-Sound" not in staff_notices.headers
     assert save(staff, sku).status_code == 401
     monkeypatch.setattr(favourites, "most", 0)
     customer = browser()
     sign_in(customer)
+    assert customer.get("/api/me/notices").headers["X-Tori-Shop-Sound"] == "on"
     assert save(customer, sku).json()["detail"]["code"] == "favourite_limit"
 
 
