@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { Link, useParams } from "react-router";
 import type { Locale } from "./api";
+import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { FileDrop } from "./file-drop";
 import { busyWaits, maxBytes, photoTypes, sendPhoto } from "./photo-upload";
 import { request, RequestError, useAdminData } from "./staff-request";
-import { Loading, Nothing, WaitButton } from "./states";
+import { ErrorState, Loading, PageHeader, show, WaitButton } from "./states";
 import { saved } from "./staff-saved";
+import "./staff-product-photos.css";
 
 type Photo = { id: string; url: string; alt_vi: string; alt_en: string; retired: boolean };
 type Queued = { key: number; file: File; preview: string; alt_vi: string; alt_en: string; progress?: number; note?: string; failed?: boolean };
@@ -24,6 +27,10 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
   const [status, setStatus] = useState("");
   const [failure, setFailure] = useState("");
   const active = data?.filter((photo) => !photo.retired) ?? [];
+  const retired = data?.filter((photo) => photo.retired) ?? [];
+  const [selected, setSelected] = useState("");
+  const chosen = active.find((photo) => photo.id === selected) ?? active[0];
+  const gallery = useRef<HTMLHeadingElement>(null);
   const [queue, setQueue] = useState<Queued[]>([]);
   const lastKey = useRef(0);
   const previews = useRef(new Set<string>());
@@ -79,6 +86,7 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
           const photo = await sendPhoto<Photo>(url, item.file, (progress) => update(item.key, { progress }));
           rows = [...rows.filter((row) => !row.retired), photo, ...rows.filter((row) => row.retired)];
           setData(rows);
+          setSelected(photo.id);
           drop(item);
         } catch (failure) {
           if (failure instanceof RequestError && failure.status === 503 && attempt < busyWaits.length) {
@@ -98,6 +106,12 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
     setBusy(false);
   }
 
+  async function reload() {
+    try {
+      setData(await request<Photo[]>(path));
+    } catch { /* The page already says that loading failed. */ }
+  }
+
   async function change(action: () => Promise<void>) {
     if (!data || busy) return;
     setBusy(true);
@@ -111,13 +125,6 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
     } finally {
       setBusy(false);
     }
-  }
-
-  function altFields(photo: Photo) {
-    return <>
-      <label>{vi ? "Mô tả ảnh tiếng Việt" : "Vietnamese alt text"}<Input name="alt_vi" defaultValue={photo.alt_vi} maxLength={300} required /></label>
-      <label>{vi ? "Mô tả ảnh tiếng Anh" : "English alt text"}<Input name="alt_en" defaultValue={photo.alt_en} maxLength={300} required /></label>
-    </>;
   }
 
   function save(event: FormEvent<HTMLFormElement>, photo: Photo) {
@@ -144,56 +151,87 @@ function ProductPhotos({ locale, slug }: { locale: Locale; slug: string }) {
     void change(async () => {
       const saved = await request<Photo>(`${path}/${photo.id}/retire`, { method: "POST" });
       setData([...data!.filter((row) => row.id !== photo.id), saved]);
+      gallery.current?.focus();
     });
   }
 
-  return <>
+  const choose = (id: string) => {
+    flushSync(() => setSelected(id));
+    show(document.getElementById(`photo-${id}`));
+  };
+
+  return <div className="photos-page">
     <Link className="back-link" to={product}>← {vi ? "Sản phẩm" : "Product"}</Link>
-    <h1>{vi ? "Ảnh sản phẩm" : "Product photos"}</h1>
-    <p className="wrap-anywhere">{slug}</p>
-    <p>{vi ? "Ảnh đầu tiên hiển thị trên danh sách. Ngừng dùng ảnh không thay đổi đơn hàng đã đặt." : "The first photo appears in listings. Retiring a photo does not change placed orders."}</p>
-    <form className="admin-panel mb-3" onSubmit={(event) => void upload(event)}>
-      <h2>{vi ? "Tải ảnh lên" : "Upload photos"}</h2>
-      <fieldset disabled={busy}>
+    <PageHeader title={vi ? "Ảnh sản phẩm" : "Product photos"} description={slug} />
+    <div className="photos-columns">
+      <section className="admin-panel photos-gallery" aria-labelledby="photos-gallery-heading">
+        <h2 id="photos-gallery-heading" ref={gallery} tabIndex={-1}>{vi ? "Bộ ảnh" : "Gallery"}{data && ` · ${active.length}/${maxPhotos}`}</h2>
+        {error ? <ErrorState title={vi ? "Không tải được bộ ảnh." : "Could not load the gallery."}
+          action={<Button type="button" variant="outline" onClick={() => void reload()}>{vi ? "Thử lại" : "Retry"}</Button>} />
+          : !data ? <Loading locale={locale} rows={2} />
+          : active.length > 0 && <ol className="photos-thumbs">{active.map((photo, index) => <li key={photo.id}>
+            <button type="button" aria-pressed={photo === chosen} aria-label={`${vi ? "Mở ảnh" : "Open photo"} ${index + 1}${index ? "" : vi ? ", ảnh bìa" : ", cover"}: ${photo[vi ? "alt_vi" : "alt_en"]}`} onClick={() => choose(photo.id)}>
+              <img src={photo.url} alt="" loading="lazy" />
+              <span>{index ? index + 1 : vi ? "Ảnh bìa" : "Cover"}</span>
+            </button>
+          </li>)}</ol>}
         <FileDrop accept="image/jpeg,image/png" label={vi ? "Tệp ảnh" : "Image files"} button={vi ? "Chọn ảnh" : "Choose photos"} disabled={busy} onFiles={add}>
+          {data && !active.length && <strong>{vi ? "Chưa có ảnh. Chọn ảnh bìa đầu tiên." : "No photos. Choose the first cover."}<br /></strong>}
           {vi ? "Kéo ảnh vào đây hoặc chọn từ máy. JPEG hoặc PNG, tối đa 8 MiB và 4096 px mỗi chiều." : "Drop photos here or choose them. JPEG or PNG, up to 8 MiB and 4096 px per side."}
         </FileDrop>
-        {!!queue.length && <ul className="grid list-none gap-3 p-0" aria-label={vi ? "Ảnh chờ tải lên" : "Photos to upload"}>
-          {queue.map((item) => <li key={item.key} className="grid gap-3 rounded-lg border border-(--line) p-3 sm:grid-cols-[8rem_minmax(0,1fr)]">
-            <img className="aspect-square w-32 rounded-lg bg-(--stage) object-contain" src={item.preview} alt="" />
-            <div role="group" aria-label={item.file.name}>
-              <p className="wrap-anywhere">{item.file.name} · {fileSize(item.file.size)}</p>
-              <label>{vi ? "Mô tả ảnh tiếng Việt" : "Vietnamese alt text"}<Input value={item.alt_vi} maxLength={300} required pattern=".*\S.*" onChange={(event) => update(item.key, { alt_vi: event.target.value })} /></label>
-              <label>{vi ? "Mô tả ảnh tiếng Anh" : "English alt text"}<Input value={item.alt_en} maxLength={300} required pattern=".*\S.*" onChange={(event) => update(item.key, { alt_en: event.target.value })} /></label>
-              {item.progress !== undefined && <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.progress} aria-label={`${vi ? "Đang tải" : "Uploading"} ${item.file.name}`} className="my-2 h-1.5 overflow-hidden rounded-full bg-(--stage)">
-                <div className="h-full bg-(--inverse) transition-transform duration-300 ease-linear motion-reduce:transition-none" style={{ transform: `translateX(${item.progress - 100}%)` }} />
-              </div>}
-              {item.note && <p role={item.failed ? "alert" : "status"} className="notice" data-tone={item.failed ? undefined : "info"}>{item.note}</p>}
-              <Button type="button" variant="ghost" aria-label={`${vi ? "Bỏ" : "Remove"} ${item.file.name}`} onClick={() => drop(item)}>{vi ? "Bỏ" : "Remove"}</Button>
-            </div>
-          </li>)}
-        </ul>}
-        <WaitButton type="submit" busy={busy} disabled={!data || !queue.length}>{vi ? "Tải ảnh lên" : "Upload"}</WaitButton>
         <p role="status">{status}</p>
-      </fieldset>
-    </form>
-    {error ? <p role="alert">{vi ? "Không tải được bộ ảnh." : "Could not load the gallery."}</p>
-      : !data ? <Loading locale={locale} rows={2} />
-      : !data.length ? <Nothing next={vi ? "Chọn ảnh ở biểu mẫu trên để tải lên." : "Choose photos in the form above to upload them."}>{vi ? "Chưa có ảnh tải lên." : "No uploaded photos yet."}</Nothing>
-      : <div className="grid gap-3 lg:grid-cols-2">{data.map((photo, index) => <form className="admin-panel" key={photo.id} aria-label={`${vi ? "Ảnh" : "Photo"} ${index + 1}`} onSubmit={(event) => save(event, photo)}>
-        <h2>{vi ? "Ảnh" : "Photo"} {index + 1}{photo.retired && (vi ? " · Đã ngừng dùng" : " · Retired")}</h2>
-        <img className="my-2 aspect-video w-full object-contain" src={photo.url} alt={photo[vi ? "alt_vi" : "alt_en"]} loading="lazy" />
-        {!photo.retired && <fieldset disabled={busy}>
-          {altFields(photo)}
-          <div className="flex flex-wrap gap-2">
-            <WaitButton type="submit" busy={busy} error={failure}>{vi ? "Lưu mô tả" : "Save alt text"}</WaitButton>
-            <WaitButton type="button" busy={busy} error={failure} variant="outline" disabled={index === 0} onClick={() => move(index, -1)}>{vi ? "Đưa lên" : "Move up"}</WaitButton>
-            <WaitButton type="button" busy={busy} error={failure} variant="outline" disabled={index + 1 === active.length} onClick={() => move(index, 1)}>{vi ? "Đưa xuống" : "Move down"}</WaitButton>
-            <WaitButton type="button" busy={busy} error={failure} variant="outline" onClick={() => retire(photo)}>{vi ? "Ngừng dùng" : "Retire"}</WaitButton>
+        {retired.length > 0 && <details>
+          <summary>{vi ? "Ảnh đã ngừng dùng" : "Retired photos"} ({retired.length})</summary>
+          <ul className="photos-thumbs">{retired.map((photo) => <li key={photo.id}><img src={photo.url} alt={photo[vi ? "alt_vi" : "alt_en"]} loading="lazy" /></li>)}</ul>
+        </details>}
+      </section>
+      {(queue.length > 0 || chosen) && <div className="photos-side">
+        {queue.length > 0 && <form className="admin-panel" onSubmit={(event) => void upload(event)}>
+          <h2>{vi ? "Ảnh chờ tải lên" : "Photos to upload"}</h2>
+          <fieldset disabled={busy}>
+            <ul className="photos-queue" aria-label={vi ? "Ảnh chờ tải lên" : "Photos to upload"}>
+              {queue.map((item) => <li key={item.key}>
+                <img src={item.preview} alt="" />
+                <div role="group" aria-label={item.file.name}>
+                  <p>{item.file.name} · {fileSize(item.file.size)}</p>
+                  <label>{vi ? "Mô tả ảnh tiếng Việt" : "Vietnamese alt text"}<Input value={item.alt_vi} maxLength={300} required pattern=".*\S.*" onChange={(event) => update(item.key, { alt_vi: event.target.value })} /></label>
+                  <label>{vi ? "Mô tả ảnh tiếng Anh" : "English alt text"}<Input value={item.alt_en} maxLength={300} required pattern=".*\S.*" onChange={(event) => update(item.key, { alt_en: event.target.value })} /></label>
+                  {item.progress !== undefined && <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.progress} aria-label={`${vi ? "Đang tải" : "Uploading"} ${item.file.name}`} className="my-2 h-1.5 overflow-hidden rounded-full bg-(--stage)">
+                    <div className="h-full bg-(--inverse) transition-transform duration-300 ease-linear motion-reduce:transition-none" style={{ transform: `translateX(${item.progress - 100}%)` }} />
+                  </div>}
+                  {item.note && <p role={item.failed ? "alert" : "status"} className="notice" data-tone={item.failed ? undefined : "info"}>{item.note}</p>}
+                  <Button type="button" variant="ghost" aria-label={`${vi ? "Bỏ" : "Remove"} ${item.file.name}`} onClick={() => drop(item)}>{vi ? "Bỏ" : "Remove"}</Button>
+                </div>
+              </li>)}
+            </ul>
+            <WaitButton type="submit" busy={busy} disabled={!data}>{vi ? "Tải ảnh lên" : "Upload photos"}</WaitButton>
+          </fieldset>
+        </form>}
+        {/* Every form stays on the page, so text that is not saved yet survives a look at another photo. */}
+        {active.map((photo, index) => <form className="admin-panel photos-editor" key={photo.id} id={`photo-${photo.id}`} hidden={photo !== chosen} aria-label={`${vi ? "Ảnh" : "Photo"} ${index + 1}`} onSubmit={(event) => save(event, photo)}>
+          <div className="photos-editor-head">
+            <h2>{vi ? "Ảnh" : "Photo"} {index + 1}</h2>
+            {!index && <Badge variant="success">{vi ? "Ảnh bìa" : "Cover"}</Badge>}
           </div>
-        </fieldset>}
-      </form>)}</div>}
-  </>;
+          <img src={photo.url} alt={photo[vi ? "alt_vi" : "alt_en"]} loading="lazy" />
+          {!index && <p>{vi ? "Ảnh bìa hiển thị trên danh sách sản phẩm." : "The cover appears in product listings."}</p>}
+          <fieldset disabled={busy}>
+            <label>{vi ? "Mô tả ảnh tiếng Việt" : "Vietnamese alt text"}<Input name="alt_vi" defaultValue={photo.alt_vi} maxLength={300} required /></label>
+            <label>{vi ? "Mô tả ảnh tiếng Anh" : "English alt text"}<Input name="alt_en" defaultValue={photo.alt_en} maxLength={300} required /></label>
+            <div className="photos-actions">
+              <WaitButton type="submit" variant={queue.length ? "outline" : "default"} busy={busy} error={failure}>{vi ? "Lưu mô tả" : "Save alt text"}</WaitButton>
+              <WaitButton type="button" busy={busy} error={failure} variant="outline" disabled={index === 0} onClick={() => move(index, -1)}>{vi ? "Đưa lên" : "Move up"}</WaitButton>
+              <WaitButton type="button" busy={busy} error={failure} variant="outline" disabled={index + 1 === active.length} onClick={() => move(index, 1)}>{vi ? "Đưa xuống" : "Move down"}</WaitButton>
+            </div>
+            <div className="photos-retire">
+              <p>{vi ? "Ngừng dùng ảnh không thay đổi đơn hàng đã đặt." : "Retiring a photo does not change placed orders."}</p>
+              <WaitButton type="button" busy={busy} error={failure} variant="outline" onClick={() => retire(photo)}>{vi ? "Ngừng dùng" : "Retire"}</WaitButton>
+            </div>
+          </fieldset>
+        </form>)}
+      </div>}
+    </div>
+  </div>;
 }
 
 type VideoRecord = {
@@ -250,6 +288,12 @@ function ProductVideoEditor({ locale, slug }: { locale: Locale; slug: string }) 
     }
   }
 
+  async function reload() {
+    try {
+      setData(await request<VideoRecord | null>(path));
+    } catch { /* The page already says that loading failed. */ }
+  }
+
   async function remove() {
     if (busy || !data) return;
     setBusy(true);
@@ -266,10 +310,12 @@ function ProductVideoEditor({ locale, slug }: { locale: Locale; slug: string }) 
     }
   }
 
-  return <section className="admin-panel" aria-labelledby="official-video-heading">
-    <h2 id="official-video-heading">{vi ? "Video chính hãng" : "Official video"}</h2>
+  return <details className="admin-panel photos-video">
+    <summary><h2>{vi ? "Video chính hãng" : "Official video"}</h2>{data !== undefined && <small>{data ? data[vi ? "title_vi" : "title_en"] : vi ? "Chưa có video" : "No video yet"}</small>}</summary>
     <p>{vi ? "Tối đa 1 video cho mỗi sản phẩm. Video chỉ tải khi khách bấm xem." : "At most one video per product. It loads only after the visitor clicks."}</p>
-    {error ? <p role="alert">{vi ? "Không tải được thông tin video." : "Could not load video details."}</p>
+    {error ? <ErrorState title={vi ? "Không tải được thông tin video." : "Could not load video details."}
+      action={<Button type="button" variant="outline" onClick={() => void reload()}>{vi ? "Thử lại" : "Retry"}</Button>} />
+      : data === undefined ? <Loading locale={locale} rows={2} />
       : <form key={data ? `v-${data.revision}` : "none"} onSubmit={(event) => void save(event)}>
         <fieldset disabled={busy}>
           <label>{vi ? "Nguồn video (YouTube, Vimeo hoặc .mp4/.webm nội bộ)" : "Video URL (YouTube, Vimeo, or same-origin .mp4/.webm)"}
@@ -287,15 +333,15 @@ function ProductVideoEditor({ locale, slug }: { locale: Locale; slug: string }) 
           <label>{vi ? "Ảnh bìa nội bộ (tùy chọn)" : "Local poster path (optional)"}
             <Input name="poster_path" defaultValue={data?.poster_path ?? ""} maxLength={300} placeholder="/photos/..." />
           </label>
-          <div className="flex flex-wrap gap-2">
-            <WaitButton type="submit" busy={busy}>{vi ? "Lưu video" : "Save video"}</WaitButton>
+          <div className="photos-actions">
+            <WaitButton type="submit" variant="outline" busy={busy}>{vi ? "Lưu video" : "Save video"}</WaitButton>
             {data && <WaitButton type="button" variant="outline" busy={busy} onClick={() => void remove()}>{vi ? "Gỡ video" : "Remove video"}</WaitButton>}
           </div>
           {status && <p role="status" className="notice" data-tone="success">{status}</p>}
           {failure && <p role="alert">{failure}</p>}
         </fieldset>
       </form>}
-  </section>;
+  </details>;
 }
 
 export function StaffProductPhotos({ locale }: { locale: Locale }) {

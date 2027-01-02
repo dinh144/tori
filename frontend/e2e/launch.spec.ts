@@ -32,12 +32,16 @@ test("an admin opens an item, a buyer votes and takes it back, and the reason sh
   const enter = (one: typeof page, email: string) => one.request.post("/api/auth/login", { headers, data: { email, password: "aftercare-fixture" } });
   expect((await enter(page, "delivery-admin@example.test")).status()).toBe(200);
   await page.goto("/admin/launch");
+  // The form is open at once only while the list is empty.
+  const create = page.getByRole("button", { name: "Tạo bản nháp" });
+  await expect(create.or(page.getByLabel("Tên tiếng Việt"))).toBeVisible();
+  if (await create.isVisible()) await create.click();
   await page.getByLabel("Tên tiếng Việt").fill(name);
   await page.getByLabel("Tên tiếng Anh").fill("Rain cape");
   await page.getByLabel("Giới thiệu tiếng Việt").fill("Che cả người và giỏ xe.");
   await page.getByLabel("Giới thiệu tiếng Anh").fill("Covers the rider and the basket.");
-  await page.getByRole("button", { name: "Thêm bản nháp" }).click();
-  const managed = page.getByRole("list", { name: "Các mục bình chọn" }).getByRole("listitem").filter({ hasText: name });
+  await page.getByRole("button", { name: "Lưu bản nháp" }).click();
+  const managed = page.locator(".directory").getByRole("listitem").filter({ hasText: name });
   await expect(managed.locator(".no-photo")).toHaveCount(0);
   await expect(managed).toContainText("Bản nháp");
 
