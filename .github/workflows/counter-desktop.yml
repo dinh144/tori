@@ -88,9 +88,9 @@ jobs:
           name: counter-screenshots-${{ matrix.os }}
           path: ${{ runner.temp }}/counter-screenshots/*.png
           if-no-files-found: warn
-      - name: Check counter sign-in layout and keyboard navigation
+      - name: Check the desktop counter with mocked IPC
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: |
           npm exec --yes --package=pnpm@12.30.1 -- pnpm exec playwright install --with-deps chromium
-          npm exec --yes --package=pnpm@12.30.1 -- pnpm exec playwright test --config desktop/playwright.config.ts --grep 'installer sign-in'
+          npm exec --yes --package=pnpm@12.30.1 -- pnpm exec playwright test --config desktop/playwright.config.ts session.spec.ts

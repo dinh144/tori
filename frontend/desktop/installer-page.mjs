@@ -32,7 +32,7 @@ email.value = "installer-smoke@example.test";
 password.value = "invalid-test-password";
 submit.click();
 
-await waitFor(() => visible('[role="alert"]', "Không thể đăng nhập."));
+await waitFor(() => visible('[role="alert"]', "Email hoặc mật khẩu không đúng."));
 await waitFor(() => visible(`${form} h1`, "Đăng nhập quầy bán hàng"));
 if (email.value || password.value) throw new Error("Rejected login left values in the form");
 await window.__TAURI__.core.invoke("counter_request", {

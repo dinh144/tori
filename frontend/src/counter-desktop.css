@@ -1,4 +1,21 @@
 .admin-shell.counter-desktop { grid-template-columns: minmax(0, 1fr); }
 .counter-desktop > .admin-main { align-content: start; }
-.counter-desktop > .admin-main > header { align-items: center; }
-.counter-desktop-signin { width: 100%; max-width: 28rem; }
+.counter-desktop > .admin-main > header { align-items: center; margin-block-start: 0; }
+.counter-desktop > .admin-main > header .wordmark { margin-inline-end: auto; }
+.counter-desktop-signin {
+  width: 100%;
+  max-width: 28rem;
+  margin: clamp(1rem, 8vh, 5rem) auto 0;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border: 1px solid var(--line);
+}
+.counter-desktop-signin h1 { margin-block: 0 .75rem; }
+.counter-desktop-signin label { margin: 0; }
+.counter-desktop :is(.counter-receipt-actions, .counter-receipt) {
+  width: 100%;
+  max-width: 26rem;
+  margin-inline: auto;
+}
+@media print {
+  .counter-desktop .counter-receipt { width: auto; max-width: 80mm; margin-inline: 0; }
+}

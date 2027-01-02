@@ -379,18 +379,18 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
   const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState(false);
   /** Scans that did not reach the cart: they stay on the page until the clerk has read them. */
-  const [missed, setMissed] = useState<{ term: string; text: string }[]>([]);
+  const [missed, setMissed] = useState<{ term: string; reason: "pending" | "connection" | "unavailable" }[]>([]);
   const queue = useRef(Promise.resolve());
   const closed = useRef(locked);
   useEffect(() => { closed.current = locked; });
 
-  const miss = (term: string, text: string) => setMissed((old) => [...old, { term, text }]);
+  const miss = (term: string, reason: (typeof missed)[number]["reason"]) => setMissed((old) => [...old, { term, reason }]);
   function put(item: CounterItem, term: string) {
     add(item);
     setMessage(vi ? `Đã thêm ${itemName(item, locale)}.` : `${itemName(item, locale)} added.`);
     setMissed((old) => { const index = old.findIndex((row) => row.term === term); return old.filter((_, place) => place !== index); });
   }
-  const late = (term: string) => miss(term, vi ? `“${term}” chưa được thêm. Hãy quét lại khi lần bán vừa rồi xong.` : `“${term}” was not added. Scan it again when the last sale is done.`);
+  const late = (term: string) => miss(term, "pending");
 
   /** Asks at once, but reads the answers in the order of the scans, so a slow one is neither passed nor lost. */
   function look(term: string, scanned = false) {
@@ -401,7 +401,7 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
     return queue.current = queue.current.then(async () => {
       const items = await answer;
       count(-1);
-      if (!items) return miss(term, vi ? `Chưa tìm được “${term}”. Hãy kiểm tra kết nối rồi quét lại.` : `Could not look up “${term}”. Check the connection, then scan again.`);
+      if (!items) return miss(term, "connection");
       const [whole, second] = items.filter((item) => item.exact);
       if (whole && !second && whole.available > 0) {
         if (closed.current) return late(term);
@@ -411,7 +411,7 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
       }
       setFound({ term, items });
       // A typed name is a search, a code is goods on the desk.
-      if (scanned || /\d/.test(term) && (whole || !items.length)) miss(term, vi ? `“${term}” chưa được thêm. Hãy tìm lại món này.` : `“${term}” was not added. Look for this item again.`);
+      if (scanned || /\d/.test(term) && (whole || !items.length)) miss(term, "unavailable");
     });
   }
 
@@ -438,6 +438,11 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
 
   // The answer below already tells about its own code.
   const unread = missed.filter(({ term }) => term !== found?.term);
+  const missedCopy = {
+    pending: (term: string) => vi ? `“${term}” chưa được thêm. Hãy quét lại khi lần bán vừa rồi xong.` : `“${term}” was not added. Scan it again when the last sale is done.`,
+    connection: (term: string) => vi ? `Chưa tìm được “${term}”. Hãy kiểm tra kết nối rồi tìm lại.` : `Could not look up “${term}”. Check the connection, then try again.`,
+    unavailable: (term: string) => vi ? `“${term}” chưa được thêm. Hãy tìm lại món này.` : `“${term}” was not added. Look for this item again.`,
+  };
   return <section className="admin-panel" aria-labelledby="counter-search">
     <h2 id="counter-search">{vi ? "Tìm hàng" : "Find items"}</h2>
     <form className="staff-actions" role="search" onSubmit={(event) => {
@@ -452,7 +457,7 @@ function ItemSearch({ locale, store, admin, add, look: count, input, locked, qui
     </form>
     <p role="status">{!quiet && message}</p>
     {failed && <p role="alert">{failed}</p>}
-    {!!unread.length && <div role="alert" className="notice">{unread.map(({ text }, index) => <p key={index}>{text}</p>)}
+    {!!unread.length && <div role="alert" className="notice">{unread.map(({ term, reason }, index) => <p key={index}>{missedCopy[reason](term)}</p>)}
       <Button variant="outline" onClick={() => { setMissed((old) => old.filter((row) => !unread.includes(row))); input.current?.focus(); }}>{vi ? "Đã xem" : "Got it"}</Button></div>}
     {found && (found.items.length ? <ul className="counter-lines">{found.items.map((item) => <li key={item.sku}>
       <div><strong>{itemName(item, locale)}</strong><RecallWarning slug={item.slug} locale={locale} /><small>{[item.sku, optionText(item.options, locale), formatPrice(item.unit_vnd, locale, "VND"), item.available ? `${vi ? "còn" : "in stock"} ${item.available}` : vi ? "hết hàng ở cửa hàng này" : "out of stock at this store"].filter(Boolean).join(" · ")}</small></div>
