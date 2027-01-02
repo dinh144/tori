@@ -249,6 +249,8 @@ function OrderView({ locale, orderId, result }: { locale: Locale; orderId: strin
     {failed === "transport" && <p role="alert">{vi ? "Không cập nhật được đơn hàng." : "Could not refresh order."}</p>}
     <div className="order-record">
       <p>{text.reference}: <strong>{reference}</strong></p>
+      {/* The guest lookup takes only the whole ID. */}
+      <p><small>{vi ? "Mã đơn hàng đầy đủ" : "Full order ID"}: <span className="select-all wrap-anywhere">{order.id}</span></small></p>
       {order.placed_at && <p>{order.repair ? vi ? "Ngày trả tiền" : "Paid on" : vi ? "Ngày đặt" : "Ordered on"}: <strong>{day(order.placed_at, locale)}</strong></p>}
       {!result && <p className="order-status" role="status">
         <strong>{collected ? status("collected") : headline}</strong>{undelivered && `. ${undelivered}.`}
