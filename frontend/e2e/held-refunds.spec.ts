@@ -26,6 +26,8 @@ for (const [locale, words] of [
   const waiting = page.getByRole("region").nth(1);
   await expect(waiting).toContainText(words.waits);
   await expect(waiting.getByRole("button")).toHaveCount(0);
+  await expect(waiting.locator("summary")).toHaveCount(0);
+  await expect(card.locator("details[open]")).toHaveCount(1);
 
   const sent: unknown[] = [];
   await page.route("**/api/admin/refunds/*/paid-by-hand", async (route) => {

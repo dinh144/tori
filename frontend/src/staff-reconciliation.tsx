@@ -5,9 +5,10 @@ import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { NativeSelect } from "./components/ui/native-select";
 import { Switch } from "./components/ui/switch";
-import { LoadStatus, type Store } from "./staff-desk-controls";
+import type { Store } from "./staff-desk-controls";
 import { useAdminData } from "./staff-request";
-import { Nothing } from "./states";
+import { ErrorState, Nothing, PageHeader } from "./states";
+import "./staff-reconciliation.css";
 
 const reasons = {
   order_stripe: ["Tiền thẻ lệch so với đơn hàng", "Card capture differs from the order"],
@@ -85,19 +86,16 @@ export function StaffReconciliation({ locale }: { locale: Locale }) {
     setParams(next, { replace: true });
   }
   const date = new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeZone: "UTC" });
-  return <>
+  return <section className="reconciliation">
     <Link to="/admin/revenue">{vi ? "Về doanh thu" : "Back to revenue"}</Link>
-    <h1>{vi ? "Đối soát thanh toán" : "Payment reconciliation"}</h1>
-    <p>{vi
-      ? "Đối chiếu hồ sơ tại cửa hàng. Ngày tính theo giờ Việt Nam: thẻ theo ngày đặt đơn, tiền mặt theo ngày nhận, chuyển khoản theo ngày giao dịch và khoản hoàn theo ngày trả."
-      : "Compares the shop’s records. Dates use Vietnam time: order date for cards, handover for cash, transfer date for bank payments and repayment date for refunds."}</p>
+    <PageHeader title={vi ? "Đối soát thanh toán" : "Payment reconciliation"} />
     <div className="staff-actions">
       <label>{vi ? "Kỳ" : "Period"}<NativeSelect value={period} onChange={(event) => select("period", event.target.value)}>
         <option value="30d">{vi ? "30 ngày" : "30 days"}</option>
         <option value="12w">{vi ? "12 tuần" : "12 weeks"}</option>
         <option value="6m">{vi ? "6 tháng" : "6 months"}</option>
       </NativeSelect></label>
-      <label>{vi ? "Cửa hàng" : "Store"}<NativeSelect value={store} disabled={!stores.data} onChange={(event) => select("store_id", event.target.value)}>
+      <label>{vi ? "Cửa hàng" : "Store"}<NativeSelect aria-describedby="reconciliation-store-note" value={store} disabled={!stores.data} onChange={(event) => select("store_id", event.target.value)}>
         <option value="">{vi ? "Tất cả cửa hàng" : "All stores"}</option>
         {store && !knownStore && <option value={store} disabled>{unavailableStore
           ? (vi ? "Cửa hàng không tồn tại" : "Store not found")
@@ -108,15 +106,25 @@ export function StaffReconciliation({ locale }: { locale: Locale }) {
       {hasDemo && demo && <Badge variant="outline" className="desk-data-note">{vi ? "Có dữ liệu mẫu" : "Includes demo data"}</Badge>}
     </div>
     {stores.error && <p role="alert">{vi ? "Không tải được danh sách cửa hàng." : "Could not load the store list."}</p>}
-    <p>{vi
-      ? "Khi lọc theo cửa hàng, mỗi đơn được tính toàn bộ ở mọi cửa hàng xử lý đơn đó. Khoản chuyển chưa rõ đơn chỉ hiện khi xem tất cả cửa hàng."
-      : "A store filter includes the full order at each store that handles it. Unmatched transfers appear under All stores."}</p>
+    <p id="reconciliation-store-note">{vi
+      ? "Khoản chuyển chưa rõ đơn chỉ hiện khi xem tất cả cửa hàng."
+      : "Unmatched transfers appear under All stores."}</p>
     {unavailableStore ? <p role="alert">{vi
       ? "Không tìm thấy cửa hàng đã chọn. Hãy chọn một cửa hàng khác hoặc xem tất cả cửa hàng."
       : "The selected store could not be found. Choose another store or view all stores."}</p>
       : store && stores.error ? null
-      : !data ? <><LoadStatus locale={locale} error={error} />{error && <Button variant="outline" disabled={refreshing} onClick={() => setRetry(retry + 1)}>{vi ? "Thử lại" : "Try again"}</Button>}</> : <>
-      <p>{date.formatRange(new Date(data.first_day), new Date(data.last_day))}</p>
+      : !data ? error && !refreshing
+        ? <ErrorState title={vi ? "Không tải được dữ liệu đối soát" : "Couldn’t load reconciliation data"}
+          action={<Button variant="outline" onClick={() => setRetry(retry + 1)}>{vi ? "Thử lại" : "Try again"}</Button>} />
+        : <p role="status">{vi ? "Đang đối soát…" : "Reconciling…"}</p> : <>
+      <p>{date.formatRange(new Date(data.first_day), new Date(data.last_day))} · {vi ? "Giờ Việt Nam" : "Vietnam time"}</p>
+      <details className="reconciliation-notes">
+        <summary>{vi ? "Cách tính theo kỳ và cửa hàng" : "How dates and stores are counted"}</summary>
+        <p>{vi
+          ? "Thẻ tính theo ngày đặt đơn, tiền mặt theo ngày nhận, chuyển khoản theo ngày giao dịch và khoản hoàn theo ngày trả."
+          : "Card payments use order date, cash uses handover date, bank payments use transfer date and refunds use repayment date."}</p>
+        <p>{vi ? "Mỗi cửa hàng xử lý đơn đều được tính toàn bộ giá trị đơn." : "Each store that handles an order includes its full value."}</p>
+      </details>
       {data.currencies.length ? <div className="staff-panels">{data.currencies.map((row) => {
         const money = (amount: number) => formatPrice(amount, locale, row.currency);
         const sums = [
@@ -124,16 +132,16 @@ export function StaffReconciliation({ locale }: { locale: Locale }) {
           [vi ? "Đã thu tiền mặt" : "Cash taken", row.cash_minor],
           [vi ? "Đã nhận chuyển khoản" : "Bank transfers", row.bank_minor],
           [vi ? "Đã hoàn tiền" : "Refunds paid", row.refunded_minor],
-          [vi ? "Tiền thu ròng" : "Net received", row.net_minor],
         ] as const;
-        return <section className="admin-panel min-w-0" key={row.currency} aria-labelledby={`reconcile-${row.currency}`}>
+        return <section className="admin-panel reconciliation-balance" key={row.currency} aria-labelledby={`reconcile-${row.currency}`}>
           <h2 id={`reconcile-${row.currency}`}>{row.currency}</h2>
-          <dl className="grid grid-cols-2 gap-2 tabular-nums">
-            {sums.map(([label, amount]) => <div className="contents" key={label}><dt>{label}</dt><dd className="m-0 text-end">{money(amount)}</dd></div>)}
-          </dl>
+          <p className="reconciliation-net"><span>{vi ? "Tiền thu ròng" : "Net received"}</span><strong>{money(row.net_minor)}</strong></p>
+          {row.differences.length > 0 && <a className="reconciliation-jump" href={`#reconcile-differences-${row.currency}`}>{vi ? "Xem chênh lệch" : "View differences"}</a>}
+          <div className="reconciliation-differences" id={`reconcile-differences-${row.currency}`} tabIndex={-1}>
           <h3>{vi ? "Chênh lệch" : "Differences"}</h3>
           {row.differences.length ? <ul className="grid list-none gap-3 p-0">
             {row.differences.map((item, index) => <li className="border-t border-sidebar-border pt-3" key={`${item.order_id}-${item.reason}-${index}`}>
+              <p>{reasons[item.reason]?.[vi ? 0 : 1] ?? (vi ? "Cần kiểm tra hồ sơ" : "Check the records")}</p>
               <div className="flex flex-wrap justify-between gap-x-3">
                 {item.order_id
                   ? <Link to={`/admin/orders/${item.order_id}`} state={{ from: pathname + search }}>{vi ? "Đơn" : "Order"} {orderCode(item.order_id)}</Link>
@@ -149,11 +157,14 @@ export function StaffReconciliation({ locale }: { locale: Locale }) {
                   </div>
                 </dl> : item.amount_minor !== null && <strong className="tabular-nums">{money(item.amount_minor)}</strong>}
               </div>
-              <span>{reasons[item.reason]?.[vi ? 0 : 1] ?? (vi ? "Cần kiểm tra hồ sơ" : "Check the records")}</span>
             </li>)}
           </ul> : <p>{vi ? "Không có chênh lệch." : "No differences."}</p>}
+          </div>
+          <dl className="reconciliation-methods">
+            {sums.map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{money(amount)}</dd></div>)}
+          </dl>
         </section>;
-      })}</div> : <Nothing>{vi ? "Kỳ này không có giao dịch hay chênh lệch." : "No transactions or differences in this period."}</Nothing>}
+      })}</div> : <Nothing>{vi ? "Không có giao dịch" : "No transactions"}</Nothing>}
     </>}
-  </>;
+  </section>;
 }

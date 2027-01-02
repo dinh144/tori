@@ -1,0 +1,90 @@
+.product-draft {
+  padding-inline: min(var(--s-3), 8%);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+
+.product-draft fieldset {
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.product-draft-layout,
+.product-draft-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+}
+
+.product-draft-layout > * {
+  min-inline-size: 0;
+}
+
+.product-draft label:not(.catalog-check) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.product-draft .catalog-check {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.product-draft .catalog-check input {
+  flex: none;
+}
+
+.product-draft-descriptions {
+  border-block: 1px solid var(--line);
+}
+
+.product-draft-descriptions summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  list-style: none;
+  min-block-size: 3rem;
+  padding-block: var(--space-8);
+  cursor: pointer;
+}
+
+.product-draft-descriptions summary::-webkit-details-marker {
+  display: none;
+}
+
+.product-draft .product-draft-save button {
+  min-block-size: 3rem;
+  inline-size: 100%;
+  white-space: normal;
+}
+
+.product-draft :is(input, select, textarea):not([type="checkbox"]) {
+  min-block-size: 3rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding-inline: min(1rem, 8%);
+}
+
+.product-draft-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+@container (min-width: 48rem) {
+  .product-draft-layout {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-areas:
+      "content category"
+      "content extras"
+      "descriptions extras"
+      "descriptions save";
+    grid-template-rows: auto auto auto 1fr;
+    align-items: start;
+    column-gap: var(--space-32);
+  }
+
+  .product-draft-category { grid-area: category; }
+  .product-draft-content { grid-area: content; }
+  .product-draft-extras { grid-area: extras; }
+  .product-draft-descriptions { grid-area: descriptions; }
+  .product-draft-save { grid-area: save; }
+}

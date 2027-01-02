@@ -11,6 +11,8 @@ import { LoadStatus, PageButtons } from "./staff-desk-controls";
 import { reviewReasons } from "./staff-orders";
 import { statusLabel } from "./staff-status";
 import { request, RequestError, useAdminData } from "./staff-request";
+import { ErrorState, PageHeader } from "./states";
+import "./staff-refunds.css";
 
 type Held = { id: string; order_id: string; amount_minor: number; currency: Currency; reason: string; can_settle: boolean; can_retry: boolean };
 type Sent = { path: "retry" | "paid-by-hand"; body?: object; key: string };
@@ -101,7 +103,7 @@ export function StaffRefunds({ locale }: { locale: Locale }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; order?: string; log?: boolean }>();
   const [offset, setOffset] = useState(0);
-  const { data, error } = useAdminData<Held[]>(`/admin/refunds?offset=${offset}&v=${version}`);
+  const { data, error, refreshing } = useAdminData<Held[]>(`/admin/refunds?offset=${offset}&v=${version}`);
   const status = useRef<HTMLDivElement>(null);
   // A click without an answer is sent again as it was, so the server knows it is the same one.
   const unanswered = useRef(new Map<string, Partial<Record<Sent["path"], Sent>>>());
@@ -142,22 +144,29 @@ export function StaffRefunds({ locale }: { locale: Locale }) {
   }
 
   return <>
-    <h1>{vi ? "Khoản hoàn tiền bị giữ" : "Held refunds"}</h1>
-    <p>{vi ? "Cửa hàng chưa hoàn được các khoản này. Chỉ trả tiền cho khách sau khi trang này báo đã đóng khoản đó." : "The shop could not send these refunds. Pay a customer only after this page says that refund is closed."}</p>
+    <PageHeader title={vi ? "Khoản hoàn tiền bị giữ" : "Held refunds"} />
     <div ref={status} role="status" tabIndex={-1} className={notice && "notice"} data-tone={notice?.order && "success"}>{notice && <p>{notice.text}{notice.order && <> <Link to={`/admin/orders/${notice.order}`}>{vi ? "Mở đơn hàng" : "Open the order"}</Link></>}{notice.log && <> <Link to="/admin/audit">{vi ? "Nhật ký thay đổi" : "Change log"}</Link>.</>}</p>}</div>
-    {!data ? <LoadStatus locale={locale} error={error} /> : !data.length ? <p>{vi ? "Không có khoản nào bị giữ." : "No refund is held."}</p> : <div className="staff-panels">
-      {data.map((row) => { const amount = formatPrice(row.amount_minor, locale, row.currency); return <section className="admin-panel" key={row.id} aria-labelledby={`${row.id} ${row.id}-order`}>
-        <h2 id={row.id}>{amount}</h2>
+    {!data ? error && !refreshing
+      ? <ErrorState title={vi ? "Không tải được các khoản hoàn tiền." : "Couldn’t load held refunds."}
+        action={<Button variant="outline" onClick={() => setVersion(value => value + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} />
+      : <p>{vi ? "Đang kiểm tra khoản hoàn tiền…" : "Checking refunds…"}</p>
+      : !data.length ? <p>{vi ? "Không có khoản nào bị giữ." : "No refund is held."}</p> : <div className="refund-queue">
+      {data.map((row) => { const amount = formatPrice(row.amount_minor, locale, row.currency); return <section className="admin-panel refund-queue-row" key={row.id} aria-labelledby={`${row.id} ${row.id}-order`}>
+        <div>
         <p className="wrap-anywhere" id={`${row.id}-order`}>{vi ? "Đơn hàng" : "Order"}: <Link to={`/admin/orders/${row.order_id}`}>{orderCode(row.order_id)}</Link></p>
+        <h2 id={row.id}>{amount}</h2>
         <p>{reviewReasons[row.reason]?.[locale] ?? statusLabel(row.reason, locale)}</p>
-        {row.can_settle ? <>
+        </div>
+        {row.can_settle ? <details name="refund-options" open={row.id === data.find(item => item.can_settle)?.id}>
+          <summary>{vi ? "Xem cách xử lý" : "Review refund options"}</summary>
+          <p>{vi ? "Chỉ tự trả tiền sau khi trang này báo đã đóng khoản hoàn." : "Pay by hand only after this page confirms the refund is closed."}</p>
           {row.can_retry && <div className="staff-actions"><ConfirmButton locale={locale} disabled={busy} label={vi ? "Gửi lại qua Stripe" : "Send again with Stripe"}
             title={vi ? `Gửi lại ${amount} qua Stripe?` : `Send ${amount} again with Stripe?`}
             text={vi ? "Tiền về cách khách đã thanh toán. Trong lúc chờ Stripe trả lời, đừng trả tiền cho khách bằng cách khác." : "The money goes back the way the customer paid. While Stripe has not answered, do not pay the customer another way."}
             onConfirm={() => void send(row, { path: "retry" }, vi ? "Sẽ gửi lại trong ít phút. Nếu Stripe lại từ chối, khoản này trở lại danh sách. Đừng tự trả tiền cho khách." : "It will be sent within minutes. If Stripe refuses again, it comes back to this list. Do not pay the customer yourself.")} /></div>}
           <PaidByHand row={row} amount={amount} locale={locale} busy={busy}
             onConfirm={(reason) => void send(row, { path: "paid-by-hand", body: { amount_minor: row.amount_minor, reason } }, vi ? `Đã đóng. Hãy trả khách ${amount} ngay, đúng một lần.` : `Closed. Pay the customer ${amount} now, once.`)} />
-        </> : <p>{vi ? "Cửa hàng tự kiểm tra lại mỗi 10 phút và có thể vẫn gửi khoản này. Đừng tự trả tiền cho khách." : "The shop checks again every 10 minutes and may still send it. Do not pay the customer yourself."}</p>}
+        </details> : <p>{vi ? "Cửa hàng tự kiểm tra lại mỗi 10 phút và có thể vẫn gửi khoản này. Đừng tự trả tiền cho khách." : "The shop checks again every 10 minutes and may still send it. Do not pay the customer yourself."}</p>}
       </section>; })}
     </div>}
     {(offset > 0 || data?.length === pageSize) && <PageButtons locale={locale} offset={offset} go={setOffset} size={pageSize} more={data?.length === pageSize} />}

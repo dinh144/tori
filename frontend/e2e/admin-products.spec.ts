@@ -35,6 +35,80 @@ async function draft(page: Page) {
   return { slug, headers, path: `/api/admin/products/${slug}/skus` };
 }
 
+for (const [locale, name, group, category, address, save, missing, descriptions] of [
+  ["vi", "Tên", "Nhóm sản phẩm", "Danh mục", "Địa chỉ trang", "Lưu bản nháp", "Nhập tên tiếng Anh.", "Mô tả (không bắt buộc)"],
+  ["en", "Name", "Product group", "Category", "Page address", "Save draft", "Enter the English name.", "Descriptions (optional)"],
+] as const) test(`the product draft keeps both names together and refuses a missing translation in ${locale}`, async ({ page }) => {
+  await page.addInitScript((value) => localStorage.setItem("tori-locale", value), locale);
+  await signIn(page, "delivery-admin@example.test");
+  const longTag = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  await page.route("**/api/admin/tags", (route) => route.fulfill({ json: [
+    { code: "long-tag", name_vi: longTag, name_en: longTag, retired: false, revision: 1, product_count: 0 },
+  ] }));
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/admin/products") writes++;
+  });
+  await page.goto("/admin/products/new");
+  const viName = page.getByRole("group", { name: "Tiếng Việt" }).getByLabel(name, { exact: true });
+  const enName = page.getByRole("group", { name: "English" }).getByLabel(name, { exact: true });
+  const optional = page.locator("summary").filter({ hasText: descriptions });
+  const vietnameseDescription = page.locator('textarea[name="vi-description"]');
+  const submit = page.getByRole("button", { name: save });
+  await expect(vietnameseDescription).toBeHidden();
+  await optional.focus();
+  await page.keyboard.press("Enter");
+  await expect(vietnameseDescription).toBeVisible();
+  await vietnameseDescription.fill("Đèn nhỏ.");
+  await optional.press("Enter");
+  await expect(vietnameseDescription).toBeHidden();
+  await page.getByRole("combobox", { name: group, exact: true }).selectOption("accessory");
+  await page.getByRole("combobox", { name: category, exact: true }).selectOption("front-light");
+  await viName.fill("Đèn trước");
+  await enName.fill("   ");
+  await submit.press("Enter");
+  await expect(enName).toBeFocused();
+  await expect(enName).toHaveAccessibleDescription(missing);
+  await expect(viName).toHaveValue("Đèn trước");
+  await expect(page.getByLabel(address)).toHaveValue("den-truoc");
+  expect(writes).toBe(0);
+
+  await expect(page.getByRole("checkbox", { name: longTag })).toBeVisible();
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  await expect(submit).toBeVisible();
+  const layout = await submit.locator("xpath=ancestor::form").evaluate((form) => ({
+    internalOverflow: form.scrollWidth - form.clientWidth,
+    right: form.getBoundingClientRect().right,
+  }));
+  expect(layout.internalOverflow).toBeLessThanOrEqual(1);
+  expect(layout.right).toBeLessThanOrEqual(768);
+});
+
+test("a product draft can retry a category read", async ({ page }) => {
+  await signIn(page, "delivery-admin@example.test");
+  await page.route("**/api/admin/categories?v=0", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/admin/products/new");
+  await expect(page.getByRole("alert")).toContainText("Không tải được danh mục.");
+  await expect(page.getByRole("button", { name: "Lưu bản nháp" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await page.getByLabel("Nhóm sản phẩm").selectOption("accessory");
+  await page.getByLabel("Danh mục").selectOption("front-light");
+});
+
+test("staff cannot open or create a private product draft", async ({ page }) => {
+  await signIn(page, "aftercare-staff@example.test");
+  await page.goto("/admin/products/new");
+  await expect(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lưu bản nháp" })).toHaveCount(0);
+  const response = await page.request.post("/api/admin/products", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { slug: "refused-draft", kind: "accessory", category: "front-light", vi: { name: "Đèn", description: "" }, en: { name: "Light", description: "" } },
+  });
+  expect(response.status()).toBe(403);
+});
+
 test("a product goes from a draft to an order, a new price and the archive", async ({ page, browser, isMobile }) => {
   test.setTimeout(120_000);
   const tag = `${isMobile ? "phone" : "desk"}-${Date.now()}`;

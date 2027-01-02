@@ -565,6 +565,7 @@ test("the desk sees why a deletion must wait and confirms the rest", async ({ pa
     const blocked = page.getByRole("region", { name: "blocked@example.test" });
     await expect(blocked.getByRole("listitem")).toHaveCount(3);
     await expect(blocked).toContainText(locale === "vi" ? "Yêu cầu bảo hành chưa xử lý xong" : "A warranty claim is still open");
+    await blocked.locator("summary").press("Enter");
     await expect(blocked.getByRole("button")).toBeDisabled();
     for (const theme of ["light", "dark"]) {
       const shell = page.locator(".admin-shell");
@@ -583,6 +584,7 @@ test("the desk sees why a deletion must wait and confirms the rest", async ({ pa
   }
   const ready = page.getByRole("region", { name: "ready@example.test" });
   for (const answer of ["Sign out, sign in again with your password, then confirm. If you only sign in with Google or Facebook, first set a password: in the shop, open Account, then Security and data.", "Not deleted: something is still open.", "The account's personal data was deleted."]) {
+    if (await ready.locator("details").getAttribute("open") === null) await ready.locator("summary").press("Enter");
     await ready.getByRole("button", { name: "Confirm deletion" }).click();
     await expect(page.getByRole("alertdialog")).toContainText("ready@example.test will lose the account.");
     await page.getByRole("alertdialog").getByRole("button", { name: "Confirm deletion" }).click();
@@ -618,6 +620,7 @@ test("shop staff cannot open the deletion desk", async ({ page }) => {
   await page.goto("/admin/account-deletions");
   await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Account deletions" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to orders" })).toHaveAttribute("href", "/admin/orders");
 });
 
 test("the privacy page is reached from every page and fits", async ({ page }, info) => {

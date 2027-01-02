@@ -1,0 +1,28 @@
+.review-moderation-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .75rem;
+  margin-block: 1rem;
+  max-width: 36rem;
+}
+.review-moderation-list {
+  display: grid;
+  gap: .5rem;
+}
+.review-moderation-row {
+  display: grid;
+  gap: .75rem;
+  padding: .75rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.review-moderation-row > div, .review-moderation-row > details { min-width: 0; }
+.review-moderation-row article { margin: 0; padding: .5rem 0 0; border: 0; }
+.review-moderation-row form { display: grid; gap: .5rem; margin-top: .5rem; }
+.review-moderation-row form p { margin: 0; color: var(--muted); }
+@media (min-width: 64rem) {
+  .review-moderation-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); padding: 1rem; }
+  .review-moderation-row > details { align-self: start; border-inline-start: 1px solid var(--line); padding-inline-start: 1rem; }
+}

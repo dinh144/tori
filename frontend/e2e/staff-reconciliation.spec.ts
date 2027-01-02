@@ -43,6 +43,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await demo.press("Space");
     await expect(demo).not.toBeChecked();
     await expect(page.getByRole("region", { name: "VND" })).toContainText(en ? "245,000" : "245.000");
+    await expect(page.getByRole("link", { name: en ? "View differences" : "Xem chênh lệch" })).toHaveAttribute("href", "#reconcile-differences-VND");
+    await expect(page.getByText(en ? "Each store that handles an order includes its full value." : "Mỗi cửa hàng xử lý đơn đều được tính toàn bộ giá trị đơn.")).toBeHidden();
     const difference = page.getByRole("listitem").filter({ hasText: en ? "Card capture differs from the order" : "Tiền thẻ lệch so với đơn hàng" });
     await expect(difference).toContainText(en ? "Actual" : "Thực tế");
     await expect(difference).toContainText(en ? "$9.75" : "9,75");

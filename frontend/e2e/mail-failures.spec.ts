@@ -36,6 +36,7 @@ for (const width of [390, 1440]) {
       await page.keyboard.press("Enter");
       await expect(page.getByText(en ? "Queued for another delivery attempt." : "Đã xếp hàng để gửi lại.")).toBeVisible();
       await expect(order).toHaveCount(0);
+      await expect(page.getByText(en ? "No failed email" : "Không có thư gửi thất bại", { exact: true })).toBeVisible();
       expect(retryCount).toBe(1);
     });
   }
@@ -74,4 +75,19 @@ test("staff cannot open failed mail or request its data", async ({ page }) => {
   await page.goto(pagePath);
   await expect(page.getByRole("heading", { level: 1, name: "Bạn không có quyền truy cập" })).toBeVisible();
   expect(requests).toEqual([]);
+});
+
+test("staff can return to orders after retrying an unavailable profile lookup", async ({ page }) => {
+  let available = false;
+  await page.route("**/api/me", (route) => available
+    ? route.fulfill({ json: { role: "staff", email: "staff@example.test" } })
+    : route.fulfill({ status: 503 }));
+  await page.goto(pagePath);
+  await expect(page.getByRole("alert")).toContainText("Không kiểm tra được tài khoản");
+  await expect(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toHaveCount(0);
+  available = true;
+  await page.getByRole("button", { name: "Thử lại" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toBeVisible();
+  await page.getByRole("link", { name: "Về đơn hàng" }).press("Enter");
+  await expect(page).toHaveURL(/orders$/);
 });

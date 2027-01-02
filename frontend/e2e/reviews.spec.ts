@@ -102,6 +102,15 @@ for (const locale of ["vi", "en"]) {
         await expect(entries.filter({ hasText: "Khách mẫu 07" }).getByText(label, { exact: true })).toBeVisible();
         await expect(entries.filter({ hasText: body })).toBeVisible();
         await expect(entries.getByText(label, { exact: true })).toHaveCount(1);
+        if (path === "/admin/reviews") {
+          const row = page.locator(".review-moderation-row").filter({ hasText: body });
+          const reason = row.getByRole("textbox", { name: vi ? "Lý do thay đổi" : "Reason for change" });
+          await expect(reason).toBeHidden();
+          await row.locator("summary").press("Enter");
+          await expect(reason).toBeVisible();
+          await page.locator(".review-moderation-row").filter({ hasText: "Khách mẫu 07" }).locator("summary").press("Enter");
+          await expect(reason).toBeHidden();
+        }
       }
       for (const hide of [true, false]) {
         await page.goto("/admin/products/giant-escape-disc-2");
@@ -208,4 +217,17 @@ test("a buyer reviews a received accessory and a visitor sees it", async ({ page
   await page.getByRole("alertdialog").getByRole("button", { name: "Xóa đánh giá" }).click();
   await expect(section.getByText("Đã xóa đánh giá.")).toBeVisible();
   await expect(section.locator("article").getByText(body)).toHaveCount(0);
+});
+
+test("store staff cannot read or moderate the review queue", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ json: { role: "staff", email: "staff@example.test" } }));
+  const requests: string[] = [];
+  await page.route("**/api/admin/reviews**", (route) => {
+    requests.push(route.request().method());
+    return route.fulfill({ status: 403 });
+  });
+  await page.goto("/admin/reviews");
+  await expect(page.getByRole("heading", { name: "Bạn không có quyền truy cập" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Lý do thay đổi" })).toHaveCount(0);
+  expect(requests).toEqual([]);
 });
