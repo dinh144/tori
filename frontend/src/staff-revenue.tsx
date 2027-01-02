@@ -1,13 +1,14 @@
-import { Suspense, useState } from "react";
+import { Suspense, useState, type FormEvent } from "react";
 import type { Locale } from "./api";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
 import { Skeleton } from "./components/ui/skeleton";
 import { Switch } from "./components/ui/switch";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "./components/ui/table";
 import { lazyPage } from "./lazy-page";
 import { kinds, LoadStatus } from "./staff-desk-controls";
-import { useAdminData } from "./staff-request";
+import { request, RequestError, useAdminData } from "./staff-request";
 import { Loading, Nothing } from "./states";
 import { ViewTabs } from "./view-tabs";
 import "./staff-revenue.css";
@@ -37,6 +38,59 @@ const moneyIn = (currency: string, locale: Locale) => {
 /** Shop days come as dates without a time, so UTC keeps the day. */
 const dayRange = (first: string, last: string, locale: Locale, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).formatRange(new Date(first), new Date(last));
+
+const metricNames = {
+  net_revenue: ["Doanh thu ròng", "Net revenue"],
+  gross_sales: ["Đã thu", "Captured"],
+  refunds: ["Đã hoàn tiền", "Refunded"],
+  order_count: ["Số đơn hàng", "Orders"],
+};
+type RevenueAnswer = {
+  metric: keyof typeof metricNames; first_day: string; last_day: string;
+  currencies: { currency: string; value: number }[];
+};
+
+function RevenueQuestion({ locale, demo }: { locale: Locale; demo: boolean }) {
+  const vi = locale === "vi";
+  const [question, setQuestion] = useState("");
+  const [state, setState] = useState<"idle" | "pending" | "refused" | "denied" | "unavailable">("idle");
+  const [answer, setAnswer] = useState<RevenueAnswer | null>(null);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!question.trim() || state === "pending") return;
+    setAnswer(null);
+    setState("pending");
+    try {
+      const result = await request<{ understood: boolean; answer: RevenueAnswer | null }>("/admin/revenue/ask", {
+        method: "POST", body: JSON.stringify({ question: question.trim(), demo }),
+      });
+      setAnswer(result.understood ? result.answer : null);
+      setState(result.understood && result.answer ? "idle" : "refused");
+    } catch (error) {
+      setState(error instanceof RequestError && (error.status === 401 || error.status === 403) ? "denied" : "unavailable");
+    }
+  }
+  return <form className="admin-panel revenue-question" onSubmit={submit}>
+    <label htmlFor="revenue-question">{vi ? "Hỏi về doanh thu" : "Ask about revenue"}</label>
+    <p id="revenue-question-hint">{vi ? "Chọn một chỉ số trong 30 ngày, 12 tuần hoặc 6 tháng qua. Ví dụ: Doanh thu ròng trong 30 ngày qua?" : "Ask for one metric over the last 30 days, 12 weeks or 6 months. For example: Net revenue in the last 30 days?"}</p>
+    <div className="revenue-question-controls">
+      <Input id="revenue-question" aria-describedby="revenue-question-hint" required maxLength={500} value={question} onChange={(event) => setQuestion(event.target.value)} />
+      <Button type="submit" disabled={!question.trim() || state === "pending"}>{vi ? "Hỏi" : "Ask"}</Button>
+    </div>
+    <div role="status">
+      {state === "pending" && (vi ? "Đang tra báo cáo…" : "Checking the report…")}
+      {state === "refused" && (vi ? "Không thể trả lời câu hỏi này. Hãy hỏi về một chỉ số trong 30 ngày, 12 tuần hoặc 6 tháng qua." : "This question can’t be answered. Ask for one metric over the last 30 days, 12 weeks or 6 months.")}
+      {state === "denied" && (vi ? "Cần đăng nhập bằng tài khoản quản trị để xem câu trả lời." : "Sign in as an administrator to see an answer.")}
+      {state === "unavailable" && (vi ? "Chưa thể trả lời. Hãy thử lại hoặc xem báo cáo bên dưới." : "Answers are unavailable. Try again or use the report below.")}
+      {answer && <>
+        <p><strong>{metricNames[answer.metric][vi ? 0 : 1]}</strong>{" · "}{dayRange(answer.first_day, answer.last_day, locale, { dateStyle: "medium" })}</p>
+        {answer.currencies.length ? <dl className="revenue-figures">{answer.currencies.map(({ currency, value }) => <div key={currency}>
+          <dt>{currency}</dt><dd>{answer.metric === "order_count" ? new Intl.NumberFormat(locale).format(value) : moneyIn(currency, locale)(value)}</dd>
+        </div>)}</dl> : <p>{vi ? "Kỳ này chưa có khoản thu." : "No money was taken in this period."}</p>}
+      </>}
+    </div>
+  </form>;
+}
 
 /** The same three columns for the days, the stores and the kinds of goods, with their sum. */
 function MoneyTable({ locale, title, first, rows, total, currency, shares }: {
@@ -113,6 +167,7 @@ export function StaffRevenue({ locale }: { locale: Locale }) {
   return <><h1>{vi ? "Doanh thu" : "Revenue"}</h1>
     <p>{vi ? "Tiền mặt tính vào ngày trao hàng, thẻ vào ngày đặt hàng, tiền hoàn vào ngày trả lại khách." : "Cash counts on the day of handover, a card on the day of the order, a refund on the day it was paid back."}</p>
     {hasDemo && <div className="toolbar revenue-demo"><label><Switch checked={demo} onCheckedChange={setDemo} /> {vi ? "Tính cả đơn mẫu" : "Include demo orders"}</label>{demo && <Badge variant="warning">{vi ? "Có dữ liệu mẫu" : "Includes demo data"}</Badge>}</div>}
+    <RevenueQuestion key={String(demo)} locale={locale} demo={demo} />
     <ViewTabs label={vi ? "Kỳ" : "Period"} value={period} choose={setPeriod} views={[["30d", vi ? "30 ngày" : "30 days"], ["12w", vi ? "12 tuần" : "12 weeks"], ["6m", vi ? "6 tháng" : "6 months"]]}>
       {!data ? <><LoadStatus locale={locale} error={error} />{error && <Button variant="outline" disabled={refreshing} onClick={() => setTries(tries + 1)}>{vi ? "Thử lại" : "Try again"}</Button>}</> : <>
         <h2>{full(data.first_day, data.last_day)}</h2>

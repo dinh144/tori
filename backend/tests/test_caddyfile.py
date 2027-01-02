@@ -4,6 +4,19 @@ from pathlib import Path
 from fastapi.routing import APIRoute
 
 from tori import after_sale, launch, product_photos, return_photos, reviews, support
+from tori.label_scan import MAX_BYTES
+
+
+def test_label_scan_has_its_own_upload_limit() -> None:
+    text = (Path(__file__).parents[2] / "frontend" / "Caddyfile").read_text()
+    scan = re.search(
+        r"handle /api/scan-label \{\s+request_body \{\s+max_size (\d+)\s+\}"
+        r"\s+reverse_proxy api:8000\s+\}",
+        text,
+    )
+    assert scan is not None
+    assert int(scan[1]) == MAX_BYTES + 1024
+    assert scan.start() < text.index("handle @api")
 
 
 def test_every_photo_upload_passes_the_larger_limit_of_the_proxy() -> None:

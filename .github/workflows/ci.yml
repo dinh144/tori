@@ -374,6 +374,7 @@ jobs:
           --exclude-name "POST /api/me/deletion"
           --exclude-name "POST /api/me/password"
           --exclude-name "POST /api/auth/email/reset"
+          --exclude-name "POST /api/admin/revenue/ask"
           --report junit
           --report-dir fuzz-report
       # Schemathesis masks Tori's cookies already (schemathesis.toml); this catches any it missed.
