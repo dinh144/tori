@@ -6,7 +6,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "f_topeak_price"
-down_revision = "f_money_event_dates"
+down_revision = "f_illuminator_photo"
 branch_labels = None
 depends_on = None
 
