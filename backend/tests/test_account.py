@@ -302,7 +302,12 @@ def test_signup_requires_mailbox_proof(monkeypatch: pytest.MonkeyPatch) -> None:
             client.post("/api/auth/login", json=login, headers=headers).status_code
             == 200
         )
-        assert client.get("/api/me").json() == {"email": email, "role": "customer"}
+        assert client.get("/api/me").json() == {
+            "email": email,
+            "role": "customer",
+            "name": None,
+            "phone": None,
+        }
 
         old_cookie = client.cookies.get(session_cookie)
         assert (
@@ -338,7 +343,12 @@ def test_signup_requires_mailbox_proof(monkeypatch: pytest.MonkeyPatch) -> None:
             == 204
         )
         # Signed in by the reset itself, before more guesses could lock them out.
-        assert client.get("/api/me").json() == {"email": email, "role": "customer"}
+        assert client.get("/api/me").json() == {
+            "email": email,
+            "role": "customer",
+            "name": None,
+            "phone": None,
+        }
         assert (
             client.get(
                 "/api/me", headers={"Cookie": f"{session_cookie}={old_cookie}"}

@@ -95,7 +95,12 @@ def test_password_login_rotation_logout_and_origin(
     assert "HttpOnly" in response.headers["set-cookie"]
     assert "Secure" in response.headers["set-cookie"]
     old_cookie = client.cookies.get("__Host-tori")
-    assert client.get("/api/me").json() == {"email": email, "role": "customer"}
+    assert client.get("/api/me").json() == {
+        "email": email,
+        "role": "customer",
+        "name": None,
+        "phone": None,
+    }
     assert (
         client.post(
             "/api/auth/login", json=data, headers={"Origin": origin}
@@ -691,6 +696,8 @@ def test_oauth_state_verified_email_and_linking(
         assert client.get("/api/me").json() == {
             "email": f"new-{email}",
             "role": "customer",
+            "name": None,
+            "phone": None,
         }
     else:
         assert success.headers["location"] == "/account/social-check"
