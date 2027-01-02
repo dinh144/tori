@@ -1,5 +1,5 @@
-import { useRef, useSyncExternalStore } from "react";
-import type { KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, NavLink, useNavigate, useSearchParams } from "react-router";
 import { useListFocus } from "@astryxdesign/core/hooks";
@@ -26,42 +26,52 @@ export const entries = [
 // The pages whose filters and sort order a search takes along.
 const lists = new Set(["/search", "/bikes", "/riding-gear", "/parts-tools"]);
 const menuOnly = new Set<string>(["assistant", "launch", "account"]);
-const phoneSound = () => matchMedia("(max-width: 43.75em)");
-function watchPhoneSound(update: () => void) {
-  const query = phoneSound();
-  query.addEventListener("change", update);
-  return () => query.removeEventListener("change", update);
-}
-
-// The phone menu lists every entry; the wide header keeps the account beside the cart, voting in the footer and the chat in its corner.
 export function ShopMenu({ locale }: { locale: Locale }) {
   return <nav aria-label={locale === "vi" ? "Danh mục cửa hàng" : "Shop navigation"}>
     {entries.filter(([path]) => !menuOnly.has(path)).map(([path, name]) => <NavLink key={path} to={`/${path}`}>{name[locale]}</NavLink>)}
   </nav>;
 }
 
-/** The entries over the whole phone screen. The browser's own popover opens, closes on Escape and gives the focus back. */
-export function PhoneMenu({ locale, sound }: { locale: Locale; sound?: boolean }) {
-  const showSound = useSyncExternalStore(watchPhoneSound, () => phoneSound().matches);
+/** The compact navigation and preferences below the shop bar. */
+export function PhoneMenu({ locale, sound, preferences, notices }: {
+  locale: Locale; sound?: boolean; preferences?: ReactNode; notices?: ReactNode;
+}) {
   const { listRef, handleKeyDown } = useListFocus<HTMLDivElement>({ itemSelector: '[role="menuitem"], [role="menuitemcheckbox"]' });
+  const trigger = useRef<HTMLButtonElement>(null);
+  const first = useRef<HTMLAnchorElement>(null);
+  const [open, setOpen] = useState(false);
   const label = locale === "vi" ? "Mở menu" : "Open menu";
-  const close = () => listRef.current?.hidePopover();
+  const close = (restore = true) => {
+    setOpen(false);
+    if (restore) trigger.current?.focus();
+  };
+  useLayoutEffect(() => {
+    if (open) first.current?.focus();
+  }, [open]);
   const keys = (event: KeyboardEvent) => {
-    if (event.key === "Tab") close();
-    else handleKeyDown(event);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    } else if (!event.defaultPrevented && !(event.target as Element).closest("select, [role=switch]")) {
+      handleKeyDown(event);
+    }
   };
   return <div className="phone-menu">
-    <button type="button" popoverTarget="phone-menu" aria-haspopup="menu" aria-label={label}>
+    <button ref={trigger} id="phone-menu-trigger" type="button" onClick={() => open ? close() : setOpen(true)}
+      aria-controls="phone-menu" aria-expanded={open} aria-haspopup="menu" aria-label={label}>
       <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M3 8h18M3 16h18" /></svg>
     </button>
-    {createPortal(<div ref={listRef} id="phone-menu" popover="auto" role="menu" aria-label={label} className="phone-menu-popup"
-      onKeyDown={keys}>
-      {/* Native autofocus runs as the popover opens, before any further keyboard input. */}
-      {entries.map(([path, name], index) => <Link key={path} role="menuitem" to={`/${path}`} onClick={close}
-        ref={index === 0 ? (link) => { link?.setAttribute("autofocus", ""); } : undefined}>{name[locale]}</Link>)}
-      {showSound && <SoundToggle locale={locale} on={sound} menu />}
-      <button type="button" role="menuitem" onClick={close}>{locale === "vi" ? "Đóng" : "Close"}</button>
-    </div>, document.body)}
+    <div hidden={!open} ref={listRef} id="phone-menu" role="menu" aria-label={label} className="phone-menu-popup"
+      onKeyDown={keys} onClick={(event) => {
+        if ((event.target as Element).closest("[aria-controls=notices]")) close(false);
+      }}>
+      {entries.map(([path, name], index) => <NavLink key={path} role="menuitem" to={`/${path}`} onClick={() => close()}
+        ref={index === 0 ? first : undefined}>{name[locale]}</NavLink>)}
+      <div className="menu-preferences" role="none">{preferences}</div>
+      <SoundToggle locale={locale} on={sound} menu />
+      {notices}
+      <button type="button" role="menuitem" onClick={() => close()}>{locale === "vi" ? "Đóng" : "Close"}</button>
+    </div>
   </div>;
 }
 

@@ -63,7 +63,7 @@ test("the phone leaves the stock, exchange credit and back link clear", async ({
   });
   await page.goto("/bikes/giant-defy-advanced-2");
   await expect(page.locator(".product-buy")).toHaveCSS("position", "static");
-  await expect(page.locator(".chat-open")).toHaveCSS("position", "absolute");
+  await expect(page.locator(".site-header .chat-open")).toBeVisible();
   const credit = page.getByRole("link", { name: "Rates By Exchange Rate API" });
   await credit.focus();
   await expect(credit).toBeInViewport({ ratio: 1 });

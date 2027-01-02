@@ -247,3 +247,18 @@ test("the report and chart code load for the revenue screen only", async ({ page
   await expect(chart(page)).toBeVisible();
   expect(files).toEqual(["staff-revenue", "revenue-chart"]);
 });
+
+
+test("revenue records keep the same values in a table and in labelled phone cards", async ({ page }) => {
+  await open(page);
+  const table = page.getByRole("table", { name: "Theo cửa hàng" });
+  const label = table.locator(".record-label").first();
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect(table).toHaveCSS("display", "table");
+  await expect(label).toBeHidden();
+  const desktop = await rows(page, "Theo cửa hàng");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(label).toBeVisible();
+  await expect(label).toHaveText("Đã thu");
+  expect(await rows(page, "Theo cửa hàng")).toEqual(desktop);
+});

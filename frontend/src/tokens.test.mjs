@@ -76,3 +76,12 @@ for (const mode of ["light", "dark"]) {
     }
   });
 }
+
+test("the shared controls use the responsive target and a distinct danger palette", () => {
+  assert.match(stylesheet, /--control-height: 44px/);
+  assert.match(stylesheet, /--control-height: 48px/);
+  const source = readFileSync(new URL("./theme.ts", import.meta.url), "utf8");
+  assert.match(source, /minHeight: "var\(--control-height\)"/);
+  assert.match(source, /"variant:destructive": \{[^}]*backgroundColor: "var\(--destructive\)"/);
+  assert.match(source, /"variant:ghost": \{[^}]*borderColor: "transparent"/);
+});

@@ -5,7 +5,6 @@
 .loading-title { width: min(60%, 24rem); height: var(--h-1); margin-bottom: 1.5rem; }
 .loading-row { height: 3.4rem; border-radius: calc(var(--radius) * .5); }
 .bar { height: 1em; margin-block: .275em; }
-.shop-photo[data-slot="skeleton"]::after { content: none; }
 .product-shape { min-height: calc(100svh - 5rem); }
 .product-shape .product-head { width: min(18rem, 100%); }
 .product-shape .product-head .bar { width: 100%; }
@@ -88,3 +87,10 @@ h2[data-slot="toast-title"] { margin: 0; font-size: 1rem; line-height: 1.4; lett
 .toolbar + [role="tabpanel"] { margin-top: 1rem; }
 .workshop-panel [role="tabpanel"] { display: grid; gap: .75rem; justify-items: start; }
 .workshop-panel [role="tabpanel"] > :is(.loading-rows, .nothing) { width: 100%; }
+
+
+.page-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-12) var(--space-24); margin-bottom: var(--space-24); }
+.page-header h1 { margin: 0; }
+.page-header p { margin: var(--space-8) 0 0; color: var(--muted); }
+.error-state { display: grid; justify-items: start; gap: var(--space-12); padding-block: var(--space-12); }
+.error-state p { margin: 0; }

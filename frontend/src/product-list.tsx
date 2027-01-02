@@ -74,19 +74,24 @@ const tilesAtOnce = 100;
 // The last question this page prepared itself. Kept for the next list, as the unsent question is.
 let written = "";
 
-/** One product of a list: photo, name, price and stock, all one link. */
-export function ProductTile({ card, path, tag, stock, transition, eager = false, locale, currency }: Display & { card: ProductCard; path: string; tag: string; stock: string; transition?: string; eager?: boolean }) {
-  return <Link className="shop-tile" to={path} viewTransition={!!transition}>
-    <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transition }}>
-      <ProductPhoto slug={cardPhoto(card)} path={card.poster_path} name="" locale={locale} upload loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} sizes="(max-width: 760px) 38vw, 23vw" />
-    </span>
-    <small>{tag}</small>
-    <BrandLogo brand={card.brand} name={card.name} />
-    <h2>{card.name}</h2>
-    <strong>{priceText(card.from_price_vnd, card.from_price_usd_minor, card.price_converted, { locale, currency })}</strong>
-    {!!card.sizes.length && <small>{sizeRange(card.sizes, locale)}</small>}
-    {card.from_price_vnd !== null && <small data-in={card.available > 0}>{stock}</small>}
-  </Link>;
+/** The catalogue card keeps its detail link and favourite control independent. */
+export function ProductTile({ card, path, tag, stock, transition, eager = false, favourite, locale, currency }: Display & {
+  card: ProductCard; path: string; tag: string; stock: string; transition?: string; eager?: boolean; favourite?: ReactNode;
+}) {
+  return <div className="product-card">
+    <Link className="shop-tile" to={path} viewTransition={!!transition}>
+      <span className="shop-photo" data-bike={!!bikeCutout(card.slug) || undefined} data-plain={!cutouts[card.slug] || undefined} style={{ viewTransitionName: transition }}>
+        <ProductPhoto slug={cardPhoto(card)} path={card.poster_path} name="" locale={locale} upload loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} sizes="(max-width: 760px) 45vw, 25vw" />
+      </span>
+      <strong>{priceText(card.from_price_vnd, card.from_price_usd_minor, card.price_converted, { locale, currency })}</strong>
+      <h2>{card.name}</h2>
+      {!!card.sizes.length && <small>{sizeRange(card.sizes, locale)}</small>}
+      {card.from_price_vnd !== null && <small data-in={card.available > 0}>{stock}</small>}
+      <small>{tag}</small>
+      <BrandLogo brand={card.brand} name={card.name} />
+    </Link>
+    {favourite && <div className="card-favourite">{favourite}</div>}
+  </div>;
 }
 
 /** A list of products with its filters in the address, so a reload, a link and the back button keep them. */
@@ -432,8 +437,8 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
     {!!listed?.length && <ul className="shop-list" aria-label={title} aria-busy={items === undefined || undefined} ref={list}>
       {tiles!.map((card, index) => <li key={card.slug}>
         <ProductTile card={card} path={path(card)} tag={tag(card)} stock={`${card.available > 0 ? stock(card.available, card) : copy.soldOut}${place ? ` ${copy.where} ${storeName(place, locale)}` : ""}`}
-          transition={transitionName?.(card.slug)} eager={index < 2} locale={locale} currency={currency} />
-        <HeartButton slug={card.slug} name={card.name} locale={locale} />
+          transition={transitionName?.(card.slug)} eager={index < 2} locale={locale} currency={currency}
+          favourite={<HeartButton slug={card.slug} name={card.name} locale={locale} />} />
         {actions?.(card)}
       </li>)}
     </ul>}

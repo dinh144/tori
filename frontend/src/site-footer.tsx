@@ -5,7 +5,7 @@ import { BrandLink } from "./bird-mark";
 import { InstallApp } from "./install-app";
 import { policyLinks } from "./policy-links";
 
-const links = [
+const shopping = [
   ["bench", { vi: "Ráp thử", en: "Ride Bench" }],
   ["fit", { vi: "Tìm cỡ xe", en: "Find my fit" }],
   ["compare", { vi: "So sánh xe", en: "Compare bikes" }],
@@ -13,7 +13,6 @@ const links = [
   ["me/bikes", { vi: "Xe của tôi", en: "My bikes" }],
   ["journal", { vi: "Nhật ký", en: "Journal" }],
   ["faq", { vi: "Câu hỏi thường gặp", en: "FAQ" }],
-  ...policyLinks,
 ] as const;
 
 export function SiteFooter({ locale = "vi" }: { locale?: Locale }) {
@@ -23,7 +22,12 @@ export function SiteFooter({ locale = "vi" }: { locale?: Locale }) {
   return <footer className="site-footer">
     <div className="footer-links">
       <BrandLink to="/" logo={false} />
-      {links.map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
+      <nav aria-label={locale === "vi" ? "Mua sắm và hỗ trợ" : "Shopping and support"}>
+        {shopping.map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
+      </nav>
+      <nav aria-label={locale === "vi" ? "Chính sách" : "Policies"}>
+        {policyLinks.map(([path, name]) => <Link key={path} to={`/${path}`}>{name[locale]}</Link>)}
+      </nav>
       <PointerControl locale={locale} />
     </div>
     <InstallApp locale={locale} />
