@@ -141,8 +141,8 @@ class RouteTest {
             override val activityResultRegistry = registry
         }
         show { CompositionLocalProvider(LocalActivityResultRegistryOwner provides results) { RequestRoute("o1", {}) } }
-        appears("Return: faulty")
-        rule.onNodeWithText("Return: faulty").performClick()
+        appears("Faulty item")
+        rule.onNodeWithText("Faulty item").performClick()
         rule.onNodeWithText("Describe the fault").performScrollTo().performTextInput("Cracked")
         rule.onNodeWithText("Choose photos of the fault").performScrollTo().performClick()
         move(Lifecycle.State.CREATED)

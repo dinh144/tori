@@ -445,7 +445,7 @@ internal fun OrderRoute(
         state = state,
         onBack = onBack,
         onRefresh = if (identity is Load.Failed) verify else model::refresh,
-        onOpenPage = { onOpenPage("/orders/${Uri.encode(id)}", R.string.order) },
+        onOpenPage = { onOpenPage("/orders/${Uri.encode(id)}", R.string.order_web) },
         onPay = { onOpenPage("/checkout?payment=${Uri.encode(id)}", R.string.checkout_title) },
         onSignIn = onSignIn,
         onRequest = onRequest,

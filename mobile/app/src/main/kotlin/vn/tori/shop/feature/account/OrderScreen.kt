@@ -2,14 +2,11 @@ package vn.tori.shop.feature.account
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,8 +39,10 @@ import vn.tori.shop.ui.common.ErrorWithRetry
 import vn.tori.shop.ui.common.LineUp
 import vn.tori.shop.ui.common.Loading
 import vn.tori.shop.ui.common.PageTitle
+import vn.tori.shop.ui.common.Panel
 import vn.tori.shop.ui.common.Problem
 import vn.tori.shop.ui.common.Soft
+import vn.tori.shop.ui.common.TwoPanes
 import vn.tori.shop.ui.common.formatMoney
 import vn.tori.shop.ui.common.isVietnamese
 import vn.tori.shop.ui.common.pageBar
@@ -82,29 +81,60 @@ fun OrderScreen(
             } else {
                 ErrorWithRetry(order.error, onRefresh, Modifier.padding(padding), R.string.order_missing)
             }
-            is Load.Ready -> Column(
-                Modifier.padding(top = padding.calculateTopPadding()).verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                state.problem?.let { Problem(it) }
-                Head(order.data, onPay)
-                Goods(order.data)
-                Parcels(order.data, state)
-                Progress(order.data, state.pickupStore, onOpenVisit, reminder)
-                Warranty(order.data, state.warranty)
-                Claims(order.data, state.stores)
-                if (order.data.aftercare.returnable.isNotEmpty() || state.warranty.data.orEmpty().any { it.canRequest }) {
-                    Button(onRequest) { Text(stringResource(R.string.request)) }
-                }
-                OutlinedButton(onRefresh, enabled = !state.refreshing) { Text(stringResource(R.string.order_refresh)) }
-                OutlinedButton(onOpenPage) { Text(stringResource(R.string.order_web)) }
-            }
+            is Load.Ready -> TwoPanes(
+                Modifier.padding(padding),
+                leadWidth = 360.dp,
+                leadAtEnd = true,
+                lead = { wide ->
+                    state.problem?.let { Problem(it) }
+                    Panel {
+                        Head(order.data)
+                        if (wide) Adjustments(order.data)
+                        Terms(order.data)
+                        val rest = actions(order.data, state, onPay, onOpenVisit, onRequest, onOpenPage)
+                        rest.first().let { (name, go) -> Button(go, Modifier.fillMaxWidth()) { Text(stringResource(name)) } }
+                        if (wide) Links(rest.drop(1), state, onRefresh)
+                    }
+                },
+                detail = { wide ->
+                    Parcels(order.data, state, onRefresh)
+                    PickupTime(order.data, state.pickupStore, reminder)
+                    Goods(order.data)
+                    if (!wide && order.data.hasAdjustments) Panel(R.string.order_price) { Adjustments(order.data) }
+                    Visits(order.data, onOpenVisit)
+                    Refunds(order.data)
+                    Warranty(order.data, state.warranty)
+                    Claims(order.data, state.stores)
+                    if (!wide) Links(actions(order.data, state, onPay, onOpenVisit, onRequest, onOpenPage).drop(1), state, onRefresh)
+                },
+            )
         }
     }
 }
 
+/** What can be done with this order now, the most useful first. */
+private fun actions(
+    order: OrderDetail,
+    state: OrderState,
+    onPay: () -> Unit,
+    onOpenVisit: (String) -> Unit,
+    onRequest: () -> Unit,
+    onOpenPage: () -> Unit,
+): List<Pair<Int, () -> Unit>> = buildList {
+    if (order.state == "pending" && !order.cancelled && order.paymentStatus == "unpaid" && order.totalMinor > 0) add(R.string.order_pay to onPay)
+    order.workshop.filter { it.state == "booked" }.minByOrNull { it.startsAt }?.let { add(R.string.order_visit to { onOpenVisit(it.id) }) }
+    if (order.aftercare.returnable.isNotEmpty() || state.warranty.data.orEmpty().any { it.canRequest }) add(R.string.order_request to onRequest)
+    add(R.string.order_web to onOpenPage)
+}
+
 @Composable
-private fun Head(order: OrderDetail, onPay: () -> Unit) {
+private fun Links(actions: List<Pair<Int, () -> Unit>>, state: OrderState, onRefresh: () -> Unit) = Column {
+    actions.forEach { (name, go) -> TextButton(go, LineUp) { Text(stringResource(name)) } }
+    TextButton(onRefresh, LineUp, enabled = !state.refreshing) { Text(stringResource(R.string.order_refresh)) }
+}
+
+@Composable
+private fun Head(order: OrderDetail) {
     val vi = isVietnamese()
     fun money(amount: Long) = formatMoney(amount, order.currency, vi)
     Text(
@@ -112,10 +142,41 @@ private fun Head(order: OrderDetail, onPay: () -> Unit) {
         Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.headlineSmall,
     )
-    Payment(order)
-    if (order.state == "pending" && !order.cancelled && order.paymentStatus == "unpaid" && order.totalMinor > 0) {
-        Button(onPay) { Text(stringResource(R.string.order_pay)) }
+    Column {
+        Soft(stringResource(R.string.order_id, order.id))
+        order.placedAt?.let { Soft(stringResource(R.string.order_placed, shopDay(it, vi))) }
     }
+    Text(stringResource(R.string.order_total, money(order.totalMinor)), style = MaterialTheme.typography.titleLarge)
+    val deposit = order.depositMinor
+    val rest = order.totalMinor - deposit
+    if (deposit > 0 && order.state != "closed") {
+        Column {
+            Text(stringResource(if (order.cash == null) R.string.deposit_card else R.string.deposit_card_paid, money(deposit)))
+            Text(stringResource(if (order.cash?.state == "cash_received") R.string.deposit_rest_paid else R.string.deposit_rest, money(rest)))
+        }
+    }
+    Payment(order)
+}
+
+private val OrderDetail.hasAdjustments get() = feeMinor > 0 || discountMinor > 0 || rewardMinor > 0 || tradeInMinor > 0
+
+/** What makes the total differ from the price of the goods. */
+@Composable
+private fun Adjustments(order: OrderDetail) {
+    val vi = isVietnamese()
+    if (order.hasAdjustments) Column {
+        listOf(
+            R.string.order_fee to order.feeMinor, R.string.order_discount to order.discountMinor,
+            R.string.order_points to order.rewardMinor, R.string.order_trade_in to order.tradeInMinor,
+        ).forEach { (name, amount) -> if (amount > 0) Text(stringResource(name, formatMoney(amount, order.currency, vi))) }
+    }
+}
+
+/** What is still to be paid and until when, and what became of an old bike. */
+@Composable
+private fun Terms(order: OrderDetail) {
+    val vi = isVietnamese()
+    fun money(amount: Long) = formatMoney(amount, order.currency, vi)
     order.tradeInRefusal?.let {
         Text(stringResource(R.string.refused_handover, it.reason))
         Text(stringResource(if (it.creditKept) R.string.refused_credit_kept else R.string.refused_credit_ended))
@@ -133,19 +194,6 @@ private fun Head(order: OrderDetail, onPay: () -> Unit) {
     if (deposit > 0) {
         if (order.state == "pending" || order.state == "checking") Text(stringResource(R.string.deposit_note, money(deposit), money(rest)))
         if (order.state == "closed" && order.refunds.isNotEmpty()) Text(stringResource(R.string.deposit_back, money(deposit)))
-    }
-    Column {
-        Text(stringResource(R.string.order_id, order.id))
-        order.placedAt?.let { Text(stringResource(R.string.order_placed, shopDay(it, vi))) }
-        listOf(
-            R.string.order_fee to order.feeMinor, R.string.order_discount to order.discountMinor,
-            R.string.order_points to order.rewardMinor, R.string.order_trade_in to order.tradeInMinor,
-        ).forEach { (name, amount) -> if (amount > 0) Text(stringResource(name, money(amount))) }
-        Text(stringResource(R.string.order_total, money(order.totalMinor)), style = MaterialTheme.typography.titleMedium)
-        if (deposit > 0 && order.state != "closed") {
-            Text(stringResource(if (order.cash == null) R.string.deposit_card else R.string.deposit_card_paid, money(deposit)))
-            Text(stringResource(if (order.cash?.state == "cash_received") R.string.deposit_rest_paid else R.string.deposit_rest, money(rest)))
-        }
     }
 }
 
@@ -188,11 +236,18 @@ private fun Goods(order: OrderDetail) {
 }
 
 @Composable
-private fun Parcels(order: OrderDetail, state: OrderState) {
+private fun Parcels(order: OrderDetail, state: OrderState, onRefresh: () -> Unit) {
     if (order.shipments.isEmpty()) return
     val vi = isVietnamese()
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.delivery), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    Panel(R.string.delivery) {
+        if (order.shipments.any { it.hasLeft }) {
+            // Before the journey, so that nobody takes it for a real one.
+            if (state.deliveries?.deliveries?.isNotEmpty() == true) Soft(stringResource(R.string.trip_simulated))
+            if (state.deliveriesLate) {
+                Problem(R.string.trip_late)
+                TextButton(onRefresh, LineUp, enabled = !state.refreshing) { Text(stringResource(R.string.trip_refresh)) }
+            }
+        }
         order.shipments.forEach { parcel ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -213,10 +268,6 @@ private fun Parcels(order: OrderDetail, state: OrderState) {
                 }?.let { Text(stringResource(it)) }
                 state.deliveries?.let { seen -> seen.deliveries.find { it.shipmentId == parcel.id }?.let { Ride(it, seen.serverTime) } }
             }
-        }
-        if (order.shipments.any { it.hasLeft }) {
-            if (state.deliveriesLate) Problem(R.string.trip_late)
-            if (state.deliveries?.deliveries?.isNotEmpty() == true) Soft(stringResource(R.string.trip_simulated))
         }
     }
 }
@@ -258,8 +309,7 @@ private fun Warranty(order: OrderDetail, warranty: Load<List<UnitWarranty>>) {
     val units = warranty.data.orEmpty()
     if (units.isEmpty()) return
     val vi = isVietnamese()
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.warranty), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    Panel(R.string.warranty) {
         units.forEach { unit ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(unitName(order, unit.unitId, vi), style = MaterialTheme.typography.titleSmall)
@@ -327,30 +377,37 @@ private fun claimState(status: String): String = when (status) {
 }?.let { stringResource(it) } ?: status
 
 @Composable
-private fun Progress(order: OrderDetail, pickupStore: Store?, onOpenVisit: (String) -> Unit, reminder: @Composable () -> Unit) {
+private fun PickupTime(order: OrderDetail, pickupStore: Store?, reminder: @Composable () -> Unit) {
     val vi = isVietnamese()
     if (order.appointment != null || order.canBook || order.pickupStoreId != null) {
         val visit = order.appointment
-        Section(
-            R.string.pickup,
+        Panel(R.string.pickup) {
             listOfNotNull(
+                visit?.startsAt?.takeIf { visit.state !in setOf("collected", "released") }?.let { shopTime(it, vi) },
                 pickupStore?.name(vi),
                 visit?.let { stateText(if (it.ready) "ready" else it.state) },
-                visit?.startsAt?.takeIf { visit.state !in setOf("collected", "released") }?.let { shopTime(it, vi) },
                 if (order.canBook) stringResource(R.string.order_can_book) else null,
-            ),
-        )
-    }
-    if (order.appointment?.state == "booked") reminder()
-    if (order.workshop.isNotEmpty()) {
-        Column {
-            Text(stringResource(R.string.workshop), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            order.workshop.forEach { visit ->
-                val words = "${visit.name(vi)} · ${shopTime(visit.startsAt, vi)} · ${stateText(visit.state)}"
-                if (visit.state == "booked") TextButton({ onOpenVisit(visit.id) }, LineUp) { Text(words) } else Text(words)
-            }
+            ).forEach { Text(it) }
+            if (visit?.state == "booked") reminder()
         }
     }
+}
+
+@Composable
+private fun Visits(order: OrderDetail, onOpenVisit: (String) -> Unit) {
+    if (order.workshop.isEmpty()) return
+    val vi = isVietnamese()
+    Panel(R.string.workshop) {
+        order.workshop.forEach { visit ->
+            val words = "${visit.name(vi)} · ${shopTime(visit.startsAt, vi)} · ${stateText(visit.state)}"
+            if (visit.state == "booked") TextButton({ onOpenVisit(visit.id) }, LineUp) { Text(words) } else Text(words)
+        }
+    }
+}
+
+@Composable
+private fun Refunds(order: OrderDetail) {
+    val vi = isVietnamese()
     Section(
         R.string.refunds,
         order.refunds.map {
@@ -365,10 +422,7 @@ private fun Progress(order: OrderDetail, pickupStore: Store?, onOpenVisit: (Stri
 @Composable
 private fun Section(title: Int, rows: List<String>) {
     if (rows.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-        rows.forEach { Text(it) }
-    }
+    Panel(title) { rows.forEach { Text(it) } }
 }
 
 @Composable

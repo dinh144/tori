@@ -46,6 +46,16 @@ class ArScreenTest {
     }
 
     @Test
+    fun `after a second failure both ways stay`() {
+        rule.setContent {
+            ToriTheme { ArScreen({}) { _, onSessionFailed, _, _ -> LaunchedEffect(Unit) { onSessionFailed(IllegalStateException()) } } }
+        }
+        rule.onNodeWithText("Try again").performClick()
+        rule.onNodeWithText("Try again").assertIsDisplayed()
+        rule.onNodeWithText("Back to 3D").assertIsDisplayed()
+    }
+
+    @Test
     fun `an unsupported device can return straight to 3D`() {
         var backs = 0
         rule.setContent {
@@ -77,7 +87,7 @@ class ArScreenTest {
             }
         }
         rule.onNodeWithText("Cần quyền truy cập camera để xem AR.").assertIsDisplayed()
-        rule.onNodeWithText("Thử lại").performClick()
+        rule.onNodeWithText("Mở cài đặt").performClick()
         assertEquals(0, requested)
         assertEquals(1, settings)
         rule.onNodeWithText("Quay lại chế độ 3D").performClick()

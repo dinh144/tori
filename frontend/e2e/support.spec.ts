@@ -143,7 +143,7 @@ for (const locale of ["vi", "en"] as const) test(`a guest reads what works witho
   await page.evaluate(() => history.replaceState({ ...history.state, usr: { shoppingChat: ["Summary line"] } }, ""));
   await page.reload();
   const main = page.getByRole("main");
-  await expect(main.getByRole("link", { name: vi ? "Mở đơn hàng đã đặt" : "Open your guest order" })).toHaveAttribute("href", "/account/order-access");
+  await expect(main.getByRole("link", { name: vi ? "Mở đơn hàng đã đặt" : "Open guest order" })).toHaveAttribute("href", "/account/order-access");
   await expect(main.getByRole("link", { name: vi ? "Đặt lịch thử xe" : "Book a test ride" })).toHaveAttribute("href", "/test-ride");
   await expect(main.getByRole("link", { name: vi ? "Đánh giá sửa chữa miễn phí" : "Free repair assessment" })).toHaveAttribute("href", "/workshop");
   await main.getByRole("link", { name: vi ? "Đăng nhập để trò chuyện" : "Sign in to chat" }).click();

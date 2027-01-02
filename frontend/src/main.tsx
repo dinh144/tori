@@ -13,6 +13,7 @@ import { ProductWarranty } from "./warranty";
 import { Ownership } from "./ownership";
 import { ErrorState, PageHeader } from "./states";
 import { ChatDock, ChatProvider, ProductQuestions } from "./chat";
+import { embedded } from "./embedded";
 import "./assistant.css";
 import { PartViewer } from "./handover";
 import { BrandLink } from "./bird-mark";
@@ -203,6 +204,7 @@ function App() {
   const currency = locale === "vi" ? "VND" : "USD";
   const copy = messages[locale];
   const { pathname, key: locationKey, state } = useLocation();
+  const embeddedPage = embeddedSupport || (embedded && /^\/(orders\/[^/]+(\/result)?|workshop\/bookings\/[^/]+)\/?$/.test(pathname));
   const navigation = useNavigationType();
   const sound = useShopSound(!admin);
 
@@ -258,7 +260,7 @@ function App() {
   return (
     <Look locale={locale} dark={dark}>
       <a className="skip-link" href="#main">{locale === "vi" ? "Tới nội dung" : "Skip to content"}</a>
-      {!embeddedSupport && <NoticeBell locale={locale}>{(bell, menuItem) => <header className="site-header">
+      {!embeddedPage && <NoticeBell locale={locale}>{(bell, menuItem) => <header className="site-header">
         <BrandLink to="/" />
         <ShopMenu locale={locale} />
         <div className="settings">
@@ -272,7 +274,7 @@ function App() {
           <PhoneMenu locale={locale} sound={sound} preferences={preferences} notices={menuItem} />
         </div>
       </header>}</NoticeBell>}
-      <main id="main" tabIndex={-1}>
+      <main id="main" tabIndex={-1} className={embeddedPage ? "embedded-page" : undefined}>
         <PageBoundary locale={locale} path={pathname}><Routes>
           <Route index element={<Home locale={locale} currency={currency} />} />
           <Route path="/bench" element={<RideBench locale={locale} currency={currency} />} />
@@ -291,7 +293,7 @@ function App() {
           <Route path="/faq" element={<Faq locale={locale} />} />
           <Route path="/assistant" element={<Assistant key={locale} locale={locale} />} />
           <Route path="/scan" element={<ScanLabel locale={locale} />} />
-          <Route path="/support" element={<Support locale={locale} />} />
+          <Route path="/support" element={<Support locale={locale} embedded={!!embeddedSupport} />} />
           <Route path="/trade-in" element={<Navigate to="/account/trade-in" replace />} />
           <Route path="/workshop" element={<Workshop locale={locale} currency={currency} />} />
           <Route path="/test-ride" element={<TestRide locale={locale} />} />
@@ -314,7 +316,7 @@ function App() {
           <Route path="*" element={<Missing locale={locale}>{copy.unknown}</Missing>} />
         </Routes></PageBoundary>
       </main>
-      {!embeddedSupport && <SiteFooter locale={locale} />}
+      {!embeddedPage && <SiteFooter locale={locale} />}
     </Look>
   );
 }

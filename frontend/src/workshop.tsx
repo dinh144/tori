@@ -1,3 +1,4 @@
+import { embedded } from "./embedded";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { formatPrice, type Locale } from "./api";
@@ -201,12 +202,13 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
     finally { setBusy(false); }
   };
   return <section className="workshop-page">
-    <Link to={testRide ? `/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}` : "/workshop"}>
+    {!embedded && <Link to={testRide ? `/test-ride${storeCode ? `?${new URLSearchParams({ store: storeCode })}` : ""}` : "/workshop"}>
       {testRide ? text("Back to test rides", "Quay lại đặt lịch thử xe") : text("Back to workshop", "Quay lại xưởng")}
-    </Link>
-    <h1>{title}</h1>
+    </Link>}
+    <h1 className={embedded ? "sr-only" : undefined}>{title}</h1>
     {error instanceof ApiError && error.code === "order_owner_sign_in_required" ? <NeedsAccount text={text} />
-      : error != null && <p role="alert">{errorCopy(error, text)}</p>}
+      : error != null && <><p role="alert">{errorCopy(error, text)}</p>
+        <WaitButton variant="outline" busy={busy} onClick={() => act(refresh)}>{text("Reload appointment", "Tải lại lịch hẹn")}</WaitButton></>}
     {!booking && error == null && <Loading locale={locale} />}
     {booking && <article className="workshop-panel">
       <h2>{booking[`name_${locale}`] || booking.name}</h2>
@@ -225,10 +227,10 @@ export function WorkshopBooking({ locale }: { locale: Locale }) {
           text={text("This time opens up for others. To come after all, you need a new booking.", "Khung giờ này sẽ mở lại cho người khác. Nếu vẫn muốn đến, bạn cần đặt lịch mới.")}
           onConfirm={() => void act(async () => setBooking(await post<Booking>(`${path}/cancel`, { revision: booking.revision })))} />
       </div>}
-      {move && booking.state === "booked" && <SlotPicker locale={locale} service={booking.service_code} stores={[]} storeId={booking.store_id} bookingId={booking.id} from={booking.starts_at} busy={busy} onPick={async (_, starts_at) => {
-        setBusy(true); try { setBooking(await post<Booking>(`${path}/reschedule`, { revision: booking.revision, starts_at })); setMove(false); } finally { setBusy(false); }
-      }} />}
     </article>}
+    {move && booking?.state === "booked" && <SlotPicker locale={locale} service={booking.service_code} stores={[]} storeId={booking.store_id} bookingId={booking.id} from={booking.starts_at} busy={busy} onPick={async (_, starts_at) => {
+        setBusy(true); try { setBooking(await post<Booking>(`${path}/reschedule`, { revision: booking.revision, starts_at })); setMove(false); } finally { setBusy(false); }
+    }} />}
     {booking?.service_code === "repair-assessment" && <article className="workshop-panel">
       <h2>{text("Repair quote", "Báo giá sửa chữa")}</h2>
       {quote ? <><QuoteSummary locale={locale} quote={quote} />
