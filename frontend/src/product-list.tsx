@@ -260,6 +260,8 @@ export function ProductList<Card extends ProductCard>({ title, groupBy, groups, 
   const live = (name: string, value: string) => drafts[name]?.value === value && drafts[name].unit === unit ? drafts[name] : undefined;
   const [sliding, setSliding] = useState<readonly number[]>();
   const phoneFilters = useSyncExternalStore(watchFilterSheet, sheetSnapshot);
+  // The other layout has its own slider: a drag cut off by the change was never applied.
+  useEffect(() => setSliding(undefined), [phoneFilters]);
   const units = (vnd: number) => rate ? dollars(String(vnd)) : vnd;
   const highest = (all ?? []).reduce((peak, card) => Math.max(peak, card.from_price_vnd ?? 0), 0);
   const peak = units(highest);

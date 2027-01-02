@@ -198,3 +198,35 @@ test("a list of hundreds shows its first page at once and draws the rest on requ
   await expect(page).toHaveURL(/\/bikes$/);
   await expect(tiles).toHaveCount(100);
 });
+
+for (const way of ["button", "backdrop"]) test(`a filter sheet closed by its ${way} in the wide layout leaves the focus on something visible`, async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Only a phone has the sheet");
+  await page.goto("/bikes");
+  await page.getByRole("button", { name: "Bộ lọc" }).tap();
+  const sheet = page.getByRole("dialog", { name: "Bộ lọc" });
+  await expect(sheet).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator(".list-filters-wide")).toBeVisible();
+  if (way === "button") await sheet.getByRole("button", { name: /^Xem xe/ }).tap();
+  else await page.touchscreen.tap(420, 5);
+  await expect(page.locator("[data-slot=sheet-content]")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body && !!document.activeElement?.getClientRects().length)).toBe(true);
+});
+
+test("a price drag cut off by the phone layout leaves no price behind", async ({ page, isMobile }) => {
+  test.skip(isMobile, "The mouse drags here");
+  await page.goto("/bikes");
+  const wide = page.locator(".list-filters-wide");
+  await expect(wide.getByRole("slider", { name: "Giá tối đa (VND)" })).toBeEnabled();
+  const box = (await wide.locator('[data-slot="slider-track"]').boundingBox())!;
+  const highest = wide.getByRole("textbox", { name: "Giá tối đa (VND)" });
+  await page.mouse.move(box.x + box.width * .75, box.y + 2);
+  await page.mouse.down();
+  await expect(highest).not.toHaveValue("");
+  await page.setViewportSize({ width: 700, height: 900 });
+  await expect(wide).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(highest).toHaveValue("");
+  await page.mouse.up();
+  await expect(page).not.toHaveURL(/price/);
+});
