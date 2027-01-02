@@ -108,7 +108,7 @@ test("refuses a stale edit in another tab and refreshes without silently retryin
   await expect(page.getByRole("button", { name: "Giỏ hàng (3)", exact: true })).toBeVisible();
 });
 
-test("shows photo, line totals and subtotal, and keeps one checkout button in reach", async ({ page }) => {
+test("shows photo, line totals and subtotal with one checkout link in the summary", async ({ page }) => {
   const line = (sku: string, slug: string, name: string, more: object) => ({
     sku, product_slug: slug, name_vi: name, name_en: name, bike_unit_id: null, quantity: 1, unit_vnd: null, unit_usd_minor: null,
     includes_bike: false, options: {}, stock: [{ store_id: 1, available: 4 }], ...more,
@@ -139,9 +139,9 @@ test("shows photo, line totals and subtotal, and keeps one checkout button in re
   lines = lines.filter(({ sku }) => sku !== "C");
   await page.reload();
   await expect(checkout).toHaveCount(1);
+  await checkout.focus();
   await expect(checkout).toBeInViewport({ ratio: 1 });
-  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight / 3, behavior: "instant" }));
-  await expect(checkout).toBeInViewport({ ratio: 1 });
+  expect(await checkout.evaluate((link) => getComputedStyle(link.parentElement!).position)).not.toBe("fixed");
 });
 
 test("a cart photo that does not load is not replaced by one of another colour", async ({ page }) => {
@@ -166,7 +166,7 @@ test("the cart tray marks a converted price from the moment it opens", async ({ 
   // From here the catalogue, which knows that the maker gave the price in another currency, never answers.
   await page.route("**/api/products?*", () => {});
   await page.getByRole("button", { name: "Giỏ hàng (1)", exact: true }).click();
-  await expect(page.getByRole("dialog").locator(".cart-deal strong")).toHaveText(/^≈\s52\.413\.780\s*₫$/);
+  await expect(page.getByRole("dialog").locator(".cart-unit-price")).toHaveText(/^≈\s52\.413\.780\s*₫$/);
 });
 
 for (const [quantity, available, advice] of [
@@ -178,4 +178,37 @@ for (const [quantity, available, advice] of [
   } }));
   await page.goto("/cart");
   await expect(page.locator(".cart-summary").getByRole("status")).toHaveText(new RegExp(`\\. ${advice}$`));
+});
+
+test("keeps a rejected edit at the server quantity and updates the drawer subtotal on success", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tori-locale", "vi"));
+  let quantity = 1;
+  let refused = true;
+  const cart = () => ({
+    checkout_id: "cart-layout-fixture", revision: quantity, card_limit_vnd: 100_000_000, usd_rate: null, services: [],
+    lines: [{ sku: "TEST-SENSOR", name_vi: "Cảm biến thử", name_en: "Test sensor", options: {}, quantity,
+      unit_vnd: 999000, unit_usd_minor: null, includes_bike: false, weight_grams: 15, stock: [{ store_id: 1, available: 3 }] }],
+  });
+  await page.route("**/api/cart", (route) => route.fulfill({ json: cart() }));
+  await page.route("**/api/cart/lines/*", (route) => {
+    if (refused) return route.fulfill({ status: 409, json: { detail: { code: "stock_unavailable" } } });
+    quantity = route.request().method() === "DELETE" ? 0 : route.request().postDataJSON().quantity;
+    return route.fulfill({ json: { ...cart(), lines: quantity ? cart().lines : [] } });
+  });
+  await page.goto("/cart");
+  await page.getByRole("button", { name: "Tăng số lượng: Cảm biến thử" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Cảm biến thử" })).toContainText("Không cập nhật được số lượng.");
+  await expect(page.getByRole("button", { name: "Giỏ hàng (1)" })).toBeVisible();
+  refused = false;
+  await page.getByRole("button", { name: "Giỏ hàng (1)" }).click();
+  const dialog = page.getByRole("dialog", { name: "Giỏ hàng" });
+  await expect(dialog.locator("dd")).toContainText("999.000");
+  await dialog.getByRole("button", { name: "Tăng số lượng: Cảm biến thử" }).click();
+  await expect(dialog.locator("dd")).toContainText("1.998.000");
+  await dialog.getByRole("button", { name: "Xóa: Cảm biến thử" }).click();
+  await expect(dialog.getByRole("link", { name: "Xem giỏ hàng" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Tiếp tục mua sắm" }).click();
+  await expect(page.getByRole("button", { name: "Giỏ hàng (0)" })).toBeFocused();
+  await expect(page.getByRole("link", { name: "Xem đồ đi xe", exact: true })).toHaveAttribute("href", "/riding-gear");
+  await expect(page.getByRole("main")).not.toContainText("Thêm vào giỏ không giữ hàng.");
 });
