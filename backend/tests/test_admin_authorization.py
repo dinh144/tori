@@ -236,6 +236,8 @@ def test_admin_authorization(
             "GET revenue": None,
             "GET revenue/report": None,
             "POST revenue/ask": {"question": "doanh thu"},
+            "GET mail-failures": None,
+            "POST mail-failures/retry": {"key": "mail:test", "attempts": 1},
             "GET assistant": None,
             "PATCH assistant": {"enabled": False},
             "GET assistant/turns": None,
