@@ -30,6 +30,7 @@ export const kinds: Record<string, { name: Pair; says: Pair }> = {
   "staff.unlock": { name: ["Mở khóa tài khoản", "Unlock account"], says: ["đã mở khóa tài khoản của {person}", "unlocked the account of {person}"] },
   "staff.withdraw": { name: ["Rút lời mời", "Withdraw invitation"], says: ["đã rút lời mời của {person}", "withdrew the invitation of {person}"] },
   "role.change": { name: ["Đổi vai trò", "Change role"], says: ["đã đổi vai trò của {person}", "changed the role of {person}"] },
+  "staff.two_step_reset": { name: ["Đặt lại xác minh hai bước", "Reset two-step verification"], says: ["đã đặt lại xác minh hai bước cho {person}", "reset two-step verification for {person}"] },
   "delivery.coverage": { name: ["Sửa vùng giao hàng", "Edit delivery coverage"], says: ["đã sửa vùng giao hàng {}", "edited the delivery area {}"] },
   "delivery.fee": { name: ["Sửa phí giao hàng", "Edit delivery fee"], says: ["đã sửa phí giao hàng đến {một khu vực}", "edited the delivery fee to {an area}"] },
   "delivery.fee_remove": { name: ["Xóa mức phí giao hàng", "Remove delivery fee"], says: ["đã xóa một mức phí giao hàng đến {một khu vực}", "removed a delivery fee to {an area}"] },

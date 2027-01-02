@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 from tori.account_mail import queue_proof, recipient_allowed
 from tori.address import ascii_domain, normalize_email
 from tori.auth import (
+    SignInResult,
+    begin_two_step,
     failure_key,
     issue_session,
     oauth_headers,
@@ -22,6 +24,7 @@ from tori.auth import (
     session_cookie,
     social_signup_cookie,
     token_hash,
+    two_step_response,
 )
 from tori.checkout import cash_phone, lock_login_user
 from tori.db import Database
@@ -33,6 +36,7 @@ from tori.models import (
     User,
 )
 from tori.models import Session as LoginSession
+from tori.two_step import enabled_factor, end_challenges
 
 router = APIRouter(dependencies=[Depends(require_origin)])
 
@@ -237,6 +241,7 @@ def forgot(data: Mailbox, request: Request, db: Database) -> Response:
 def set_password(db: Session, user: User, data: NewPassword) -> None:
     """The caller holds the user row. Links mailed before this stop working."""
     user.password_hash = passwords.hash(data.password.get_secret_value())
+    end_challenges(db, user.id)
     db.execute(
         update(MailProof)
         .where(
@@ -248,7 +253,9 @@ def set_password(db: Session, user: User, data: NewPassword) -> None:
     )
 
 
-@router.post("/auth/email/reset", status_code=204)
+@router.post(
+    "/auth/email/reset", status_code=204, responses={202: {"model": SignInResult}}
+)
 def reset(data: LimitedProof, request: Request, db: Database) -> Response:
     candidate = db.scalar(proof_query(data, "reset"))
     if candidate is None or candidate.user_id is None:
@@ -260,16 +267,20 @@ def reset(data: LimitedProof, request: Request, db: Database) -> Response:
         raise invalid_proof()
     set_password(db, user, data)
     user.email_verified_at = user.email_verified_at or func.clock_timestamp()
-    # issue_session ends the one in this browser.
     here = token_hash(request.cookies.get(session_cookie, ""))
+    factor = enabled_factor(db, user)
     db.execute(
         delete(LoginSession).where(
-            LoginSession.user_id == user.id, LoginSession.token_hash != here
+            LoginSession.user_id == user.id,
+            *([LoginSession.token_hash != here] if factor is None else []),
         )
     )
     # The owner proved the mailbox: guesses no longer lock them out.
     db.execute(delete(LoginLimit).where(LoginLimit.client == failure_key(email)))
-    # Signed in at once, so guesses that go on cannot lock them out again first.
+    if factor is not None:
+        challenge = two_step_response()
+        begin_two_step(db, request, challenge, user, proved=True)
+        return challenge
     response = Response(status_code=204)
     issue_session(db, request, response, user, proved=True)
     return response

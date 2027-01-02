@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -70,6 +71,8 @@ fun AccountScreen(
     onOpenWeb: (path: String) -> Unit,
     visits: List<Visit>,
     onOpenVisit: (Visit) -> Unit,
+    onTwoStep: (String) -> Unit = {},
+    onLeaveTwoStep: () -> Unit = {},
 ) {
     Scaffold(topBar = { TopAppBar(title = { PageTitle(stringResource(R.string.account)) }, colors = pageBar()) }) { padding ->
         when (val profile = state.profile) {
@@ -81,10 +84,18 @@ fun AccountScreen(
             ) {
                 VisitList(visits, onOpenVisit)
                 val user = profile.data
-                if (user == null) {
+                if (state.twoStep) {
+                    TwoStepSignIn(state, onTwoStep, onLeaveTwoStep)
+                } else if (user == null) {
                     SignIn(state, onSignIn, onOpenWeb)
                 } else {
                     Text(user.email, style = MaterialTheme.typography.titleMedium)
+                    state.recoveryCodesLeft?.let {
+                        Text(
+                            stringResource(R.string.two_step_recovery_left, it),
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                     if (user.role == "customer") Orders(state.orders, onRefresh, onOpenOrder) else Text(stringResource(R.string.staff_account))
                     state.error?.let { Problem(it) }
                     Soft(stringResource(R.string.sign_out_note))
@@ -93,6 +104,39 @@ fun AccountScreen(
             }
         }
     }
+}
+
+@Composable
+private fun TwoStepSignIn(state: AccountState, onVerify: (String) -> Unit, onBack: () -> Unit) {
+    var code by remember { mutableStateOf("") }
+    val ready = !state.busy && code.isNotBlank()
+    fun send() {
+        if (ready) {
+            onVerify(code)
+            code = ""
+        }
+    }
+    Text(stringResource(R.string.two_step_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+    when {
+        state.expiredCode -> Problem(R.string.two_step_expired)
+        state.invalidCode -> Problem(R.string.two_step_invalid)
+        state.error == LoadError.BUSY -> Problem(R.string.sign_in_busy)
+        else -> state.error?.let { Problem(it) }
+    }
+    if (!state.expiredCode) {
+        OutlinedTextField(
+            value = code,
+            onValueChange = { code = it.take(64) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.two_step_code)) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { send() }),
+            singleLine = true,
+            enabled = !state.busy,
+        )
+        Button(::send, Modifier.fillMaxWidth(), enabled = ready) { Text(stringResource(R.string.two_step_verify)) }
+    }
+    TextButton(onBack, enabled = !state.busy) { Text(stringResource(R.string.two_step_back)) }
 }
 
 /** Also for a visitor without an account: the phone is then the only way back to a booking. */

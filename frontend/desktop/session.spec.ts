@@ -100,6 +100,31 @@ test("a delayed /me cannot overlap sign-out, and a refused login does not restor
   expect(reads).toBe(2);
 });
 
+test("leaving two-step sign-in sends sign-out and ignores a lost connection", async ({ page }) => {
+  const logout = Promise.withResolvers<"connection">();
+  const sent: string[] = [];
+  await start(page, (path, method) => {
+    if (path === "/me") return reply(null, 401);
+    if (path === "/auth/login") return reply({ two_step_required: true }, 202);
+    if (path === "/logout") {
+      sent.push(method);
+      return logout.promise;
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  try {
+    await signIn(page);
+    await page.getByRole("button", { name: "Back to sign-in" }).press("Enter");
+    const form = page.getByRole("heading", { name: "Sign in to the counter" });
+    await expect(form).toBeVisible();
+    await expect.poll(() => sent).toEqual(["POST"]);
+    logout.resolve("connection");
+    await expect(form).toBeVisible();
+  } finally {
+    logout.resolve("connection");
+  }
+});
+
 for (const store of [1, 2]) test(`a clerk at store ${store} does not inherit a receipt after login`, async ({ page }) => {
   const logout = Promise.withResolvers<ReturnType<typeof reply>>();
   let currentStore = 1;

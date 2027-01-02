@@ -298,7 +298,10 @@ private fun AccountRoute(account: AccountViewModel, onOpenOrder: (String) -> Uni
     LaunchedEffect(Unit) { app.visits.refresh(app.api) }
     val state by account.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { account.refresh() }
-    AccountScreen(state, account::refresh, account::signIn, account::signOut, onOpenOrder, onOpenWeb, visits, onOpenVisit)
+    AccountScreen(
+        state, account::refresh, account::signIn, account::signOut, onOpenOrder, onOpenWeb, visits, onOpenVisit,
+        onTwoStep = account::verifyTwoStep, onLeaveTwoStep = account::leaveTwoStep,
+    )
 }
 
 @Composable

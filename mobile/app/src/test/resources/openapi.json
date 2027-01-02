@@ -85,7 +85,10 @@
       "$ref": "#/components/schemas/CartView"
     },
     "POST /api/auth/login": {
-      "$ref": "#/components/schemas/Profile"
+      "$ref": "#/components/schemas/SignInResult"
+    },
+    "POST /api/auth/two-step": {
+      "$ref": "#/components/schemas/TwoStepProfile"
     },
     "POST /api/bookings/assessment-session": null,
     "POST /api/bookings/test-rides": {
@@ -111,6 +114,9 @@
     },
     "POST /api/auth/login": {
       "$ref": "#/components/schemas/Credentials"
+    },
+    "POST /api/auth/two-step": {
+      "$ref": "#/components/schemas/TwoStepCode"
     },
     "POST /api/bookings/test-rides": {
       "$ref": "#/components/schemas/TestRideRequest"
@@ -206,6 +212,7 @@
       "service_id": true
     },
     "POST /api/auth/login": {},
+    "POST /api/auth/two-step": {},
     "POST /api/bookings/assessment-session": {},
     "POST /api/bookings/test-rides": {
       "Idempotency-Key": true
@@ -2149,6 +2156,29 @@
       ],
       "type": "object"
     },
+    "SignInResult": {
+      "properties": {
+        "email": {
+          "anyOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        },
+        "role": {
+          "anyOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        },
+        "two_step_required": {
+          "anyOf": [
+            { "type": "boolean" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "type": "object"
+    },
     "SlotView": {
       "properties": {
         "available": {
@@ -2538,6 +2568,40 @@
         "failed_at",
         "failed_reason",
         "revision"
+      ],
+      "type": "object"
+    },
+    "TwoStepCode": {
+      "properties": {
+        "code": { "type": "string" }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "TwoStepProfile": {
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "recovery_codes_left": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "email",
+        "role"
       ],
       "type": "object"
     },

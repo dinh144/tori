@@ -36,6 +36,7 @@ fn route(method: &Method, path: &str) -> Option<Route> {
     let (query, fields, sale): (&[&str], &[&str], bool) = match (method.as_str(), segments.as_slice()) {
         ("GET", ["me"] | ["admin", "desk-stores"]) => (&[], &[], false),
         ("POST", ["auth", "login"]) => (&[], &["email", "password"], false),
+        ("POST", ["auth", "two-step"]) => (&[], &["code"], false),
         ("POST", ["logout"]) => (&[], &[], false),
         ("GET", ["admin", "till", place]) if store(place) => (&["v"], &[], false),
         ("POST", ["admin", "till", place]) if store(place) => (&[], &["opening_vnd"], false),
@@ -167,6 +168,8 @@ mod tests {
             assert!(route(&Method::GET, path).is_none(), "{path}");
         }
         assert!(route(&Method::DELETE, "/admin/counter/1/sales").is_none());
+        assert_eq!(route(&Method::POST, "/auth/two-step").unwrap().fields, &["code"]);
+        assert!(route(&Method::GET, "/auth/two-step").is_none());
     }
 
     #[test]

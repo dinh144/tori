@@ -330,6 +330,9 @@ def lock_login_user(
     if user is None:
         raise HTTPException(401, detail={"code": "session_required"})
     if lock:
+        # The join may have seen a session that was revoked while we waited for User.
+        if db.scalar(found.with_only_columns(LoginSession.id)) is None:
+            raise HTTPException(401, detail={"code": "session_required"})
         note_use(db, token)
     return user
 

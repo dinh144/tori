@@ -13,6 +13,7 @@ import vn.tori.shop.data.api.Credentials
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
 import vn.tori.shop.data.api.Profile
+import vn.tori.shop.data.api.SignInCode
 import vn.tori.shop.data.api.ToriApi
 import vn.tori.shop.data.api.data
 import vn.tori.shop.data.api.load
@@ -26,6 +27,10 @@ data class AccountState(
     val busy: Boolean = false,
     /** Why the last sign-in, sign-out or refresh did not work. */
     val error: LoadError? = null,
+    val twoStep: Boolean = false,
+    val invalidCode: Boolean = false,
+    val expiredCode: Boolean = false,
+    val recoveryCodesLeft: Int? = null,
 )
 
 /**
@@ -43,6 +48,7 @@ class AccountViewModel(
     val state: StateFlow<AccountState> = mutableState.asStateFlow()
 
     private var job: Job? = null
+    private var leavingTwoStep: Job? = null
 
     /** Called each time the page opens; what is shown stays until the answer is here. */
     fun refresh() {
@@ -55,7 +61,7 @@ class AccountViewModel(
             if (answer is Load.Failed && answer.error == LoadError.SIGN_IN) {
                 // The same as a sign-out, unless nobody was signed in: a visitor keeps the visits.
                 if (handOver(null)) onSession()
-                mutableState.update { AccountState(profile = Load.Ready(null), error = it.error) }
+                mutableState.update { it.copy(profile = Load.Ready(null), orders = Load.Loading, recoveryCodesLeft = null) }
                 return@launch
             }
             if (answer is Load.Failed && state.value.profile.data != null) {
@@ -96,31 +102,68 @@ class AccountViewModel(
         return other
     }
 
-    fun signIn(email: String, password: String) = change {
-        // The server trims and lowers the address itself.
-        api.signIn(Credentials(email, password))
-    }
-
-    fun signOut() = change {
-        api.signOut()
-        null
-    }
-
-    private fun change(work: suspend () -> Profile?) {
+    fun signIn(email: String, password: String) {
         if (state.value.busy) return
         job?.cancel()
         mutableState.update { it.copy(busy = true, error = null) }
         job = viewModelScope.launch {
+            leavingTwoStep?.join()
+            when (val answer = load { api.signIn(Credentials(email, password)) }) {
+                is Load.Failed -> mutableState.update { it.copy(busy = false, error = answer.error) }
+                is Load.Ready -> {
+                    val result = answer.data
+                    when {
+                        result.twoStepRequired == true -> mutableState.update {
+                            it.copy(profile = Load.Ready(null), busy = false, twoStep = true)
+                        }
+                        result.email != null && result.role != null -> signedIn(Profile(result.email, result.role))
+                        else -> mutableState.update { it.copy(busy = false, error = LoadError.SERVER) }
+                    }
+                }
+                Load.Loading -> Unit
+            }
+        }
+    }
+
+    fun verifyTwoStep(code: String) = change(
+        { api.verifyTwoStep(SignInCode(code)) },
+    ) { signedIn(Profile(it.email, it.role), it.recoveryCodesLeft) }
+
+    fun leaveTwoStep() {
+        if (state.value.busy || !state.value.twoStep) return
+        leavingTwoStep = viewModelScope.launch { load { api.signOut() } }
+        mutableState.update {
+            it.copy(twoStep = false, error = null, invalidCode = false, expiredCode = false)
+        }
+    }
+
+    fun signOut() = change({ api.signOut() }) { signedIn(null) }
+
+    private fun <T> change(work: suspend () -> T, done: (T) -> Unit) {
+        if (state.value.busy) return
+        job?.cancel()
+        mutableState.update { it.copy(busy = true, error = null, invalidCode = false, expiredCode = false) }
+        job = viewModelScope.launch {
             val answer = load(work)
             if (answer is Load.Failed) {
-                mutableState.update { it.copy(busy = false, error = answer.error) }
+                mutableState.update {
+                    it.copy(
+                        busy = false,
+                        error = answer.error,
+                        invalidCode = answer.code == "two_step_invalid",
+                        expiredCode = answer.code == "two_step_expired",
+                    )
+                }
                 return@launch
             }
-            handOver(answer.data?.email)
-            // First, so that no page shows the new account beside the old cart.
-            onSession()
-            mutableState.value = AccountState(profile = answer)
-            refresh()
+            if (answer is Load.Ready) done(answer.data)
         }
+    }
+
+    private fun signedIn(user: Profile?, recoveryCodesLeft: Int? = null) {
+        handOver(user?.email)
+        onSession()
+        mutableState.value = AccountState(profile = Load.Ready(user), recoveryCodesLeft = recoveryCodesLeft)
+        refresh()
     }
 }

@@ -115,3 +115,9 @@ test("one day is not one days", () => {
   expect(days(2, "en")).toContain("lead time 2 days.");
   expect(days(1, "vi")).toContain("thời gian chuẩn bị 1 ngày.");
 });
+
+test("a staff two-step reset names the action and the account in both languages", () => {
+  const change = { action: "staff.two_step_reset", person_email: "staff@example.test" };
+  expect(say(change, "en")).toContain("reset two-step verification for staff@example.test");
+  expect(say(change, "vi")).toContain("đã đặt lại xác minh hai bước cho staff@example.test");
+});

@@ -11,9 +11,10 @@ import { LoadStatus, PageButtons, StoreSelect, type Store } from "./staff-desk-c
 import { Nothing, WaitButton } from "./states";
 import { saved } from "./staff-saved";
 import { NoNamesHint } from "./no-names-hint";
+import { ConfirmButton } from "./confirm-button";
 
 type Stock = { sku: string; lot: string; on_hand: number; held: number; revision: number; name?: string | null; options?: Record<string, string> };
-type User = { id: string; email: string; role: string; store_id: number | null; active: boolean };
+type User = { id: string; email: string; role: string; store_id: number | null; active: boolean; two_step_enabled: boolean };
 type Slot = { id: number; starts_at: string; ends_at: string; capacity: number; revision: number; closed: boolean; appointments: { order_id: string; customer_name?: string | null; state: string }[] };
 type Workshop = { revision: number; intervals: number[][]; bookings: { id: string; order_id: string | null; name: string; name_en?: string; name_vi?: string; starts_at: string; ends_at: string; state: string; revision: number }[] };
 
@@ -128,6 +129,14 @@ function UserRole({ row, stores, email, locale, mutation }: { row: User; stores:
       <label>{row.active ? (vi ? "Lý do khóa" : "Reason for the lock") : (vi ? "Lý do mở khóa" : "Reason to unlock")}<input name="reason" required maxLength={1000} /></label>
       <WaitButton type="submit" variant="outline" busy={mutation.busy} error={mutation.error} place={`lock:${row.id}`}>{row.active ? (vi ? "Khóa tài khoản" : "Lock account") : (vi ? "Mở khóa" : "Unlock")}</WaitButton>
     </form>}
+    {row.role === "staff" && row.two_step_enabled && <ConfirmButton
+      locale={locale} of={row.email}
+      label={vi ? "Đặt lại xác minh hai bước" : "Reset two-step verification"}
+      title={vi ? "Đặt lại xác minh hai bước?" : "Reset two-step verification?"}
+      text={vi ? "Thao tác này đăng xuất nhân viên trên mọi thiết bị và tắt xác minh hai bước để họ có thể thiết lập lại." : "This signs the staff member out everywhere and turns off two-step verification so they can set it up again."}
+      disabled={mutation.busy}
+      onConfirm={() => { void mutation.save(`/admin/users/${row.id}/two-step/reset`, "POST", {}); }}
+    />}
   </section>;
 }
 

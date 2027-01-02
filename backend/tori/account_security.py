@@ -1,6 +1,9 @@
+import secrets
+from base64 import b32encode
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
+from urllib.parse import quote, urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -11,20 +14,33 @@ from sqlalchemy.orm import Session
 from tori.account import NewPassword, set_password
 from tori.account_mail import queue_proof
 from tori.auth import (
+    check_two_step_code,
     count_attempt,
     current_user,
     issue_session,
+    lock_two_step_address,
     password_request,
     passwords,
     rate_limit,
     require_origin,
     session_cookie,
     token_hash,
+    two_step_limit,
 )
 from tori.checkout import conflict, lock_login_user
 from tori.db import Database
 from tori.models import Session as LoginSession
-from tori.models import User
+from tori.models import TwoStepFactor, User
+from tori.two_step import (
+    TwoStepCode,
+    accept_code,
+    accept_totp,
+    end_challenges,
+    recovery_digest,
+    seal_secret,
+    staff_roles,
+    two_step_cipher,
+)
 
 router = APIRouter(prefix="/me")
 mutation = [Depends(require_origin)]
@@ -93,6 +109,127 @@ def other_sessions(request: Request, user: User) -> ColumnElement[bool]:
         LoginSession.user_id == user.id,
         LoginSession.token_hash != current_hash(request),
     )
+
+
+class TwoStepSetup(BaseModel):
+    key: str
+    uri: str
+
+
+class TwoStepDisable(TwoStepCode):
+    password: SecretStr = Field(min_length=1, max_length=256)
+
+
+@router.get("/two-step")
+def two_step_state(request: Request, db: Database) -> dict[str, bool]:
+    user = lock_account(request, db)
+    factor = db.get(TwoStepFactor, user.id) if user.role in staff_roles else None
+    return {
+        "available": user.role in staff_roles and two_step_cipher() is not None,
+        "enabled": factor is not None and factor.last_accepted_step is not None,
+    }
+
+
+@router.post("/two-step/setup", dependencies=mutation)
+def setup_two_step(request: Request, db: Database) -> TwoStepSetup:
+    user = lock_account(request, db)
+    cipher = two_step_cipher()
+    if user.role not in staff_roles or cipher is None:
+        raise HTTPException(403, detail={"code": "two_step_unavailable"})
+    require_recent_sign_in(request, db)
+    two_step_limit(db, request, user.id, "setup")
+    factor = db.get(TwoStepFactor, user.id)
+    if factor is not None and factor.last_accepted_step is not None:
+        raise conflict("two_step_enabled")
+    secret = secrets.token_bytes(20)
+    encrypted = seal_secret(cipher, user.id, secret)
+    if factor is None:
+        db.add(TwoStepFactor(user_id=user.id, encrypted_secret=encrypted))
+    else:
+        factor.encrypted_secret = encrypted
+    key = b32encode(secret).decode("ascii")
+    label = quote(user.email, safe="")
+    query = urlencode({"secret": key, "issuer": "Tori"})
+    db.commit()
+    return TwoStepSetup(key=key, uri=f"otpauth://totp/Tori:{label}?{query}")
+
+
+@router.post("/two-step/confirm", dependencies=mutation)
+def confirm_two_step(
+    data: TwoStepCode, request: Request, response: Response, db: Database
+) -> dict[str, list[str]]:
+    address_key = lock_two_step_address(db, request)
+    user = lock_account(request, db)
+    cipher = two_step_cipher()
+    if user.role not in staff_roles or cipher is None:
+        raise HTTPException(403, detail={"code": "two_step_unavailable"})
+    require_recent_sign_in(request, db)
+    factor = db.get(TwoStepFactor, user.id)
+    if factor is None or factor.last_accepted_step is not None:
+        raise HTTPException(400, detail={"code": "two_step_invalid"})
+    if not check_two_step_code(
+        db,
+        address_key,
+        user.id,
+        lambda: accept_totp(
+            cipher, factor, data.code.get_secret_value().strip(), pending=True
+        ),
+    ):
+        raise HTTPException(400, detail={"code": "two_step_invalid"})
+    codes = [secrets.token_hex(16) for _ in range(10)]
+    factor.recovery_hashes = [recovery_digest(code) for code in codes]
+    db.execute(delete(LoginSession).where(other_sessions(request, user)))
+    issue_session(db, request, response, user, proved=True)
+    return {"recovery_codes": codes}
+
+
+async def disable_request(
+    data: TwoStepDisable, request: Request, response: Response
+) -> AsyncIterator[TwoStepDisable]:
+    def count(db: Session) -> None:
+        user = current_user(request, response, db)
+        if user.role not in staff_roles:
+            raise HTTPException(403, detail={"code": "two_step_unavailable"})
+        # Password attempts have their own cap. Only requests that reach the
+        # authenticator use the shared code-attempt budget.
+        two_step_limit(db, request, user.id, "disable-password")
+        db.commit()
+
+    async with password_request(count):
+        yield data
+
+
+@router.post("/two-step/disable", status_code=204, dependencies=mutation)
+def disable_two_step(
+    data: Annotated[TwoStepDisable, Depends(disable_request, scope="function")],
+    request: Request,
+    db: Database,
+) -> Response:
+    address_key = lock_two_step_address(db, request)
+    user = lock_account(request, db)
+    if user.role not in staff_roles:
+        raise HTTPException(403, detail={"code": "two_step_unavailable"})
+    factor = db.get(TwoStepFactor, user.id)
+    if (
+        factor is None
+        or factor.last_accepted_step is None
+        or user.password_hash is None
+        or not passwords.verify(data.password.get_secret_value(), user.password_hash)
+    ):
+        raise HTTPException(400, detail={"code": "two_step_disable_refused"})
+    if not check_two_step_code(
+        db,
+        address_key,
+        user.id,
+        lambda: accept_code(two_step_cipher(), factor, data.code.get_secret_value()),
+    ):
+        raise HTTPException(400, detail={"code": "two_step_disable_refused"})
+    end_challenges(db, user.id)
+    db.delete(factor)
+    db.execute(delete(LoginSession).where(other_sessions(request, user)))
+    response = Response(status_code=204)
+    issue_session(db, request, response, user, proved=True)
+    return response
 
 
 @router.get("/password")

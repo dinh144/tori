@@ -1,11 +1,14 @@
 package vn.tori.shop
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import mockwebserver3.MockResponse
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import vn.tori.shop.data.api.Load
@@ -92,6 +95,48 @@ class AccountTest {
         shop.answers["POST /api/auth/login"] = { shop.reply("""{"detail":"Too many sign-in attempts"}""", 429) }
         model.signIn("an@example.test", "wrong")
         assertEquals(LoadError.BUSY, settled { it.error != null }.error)
+        assertEquals(0, changes)
+    }
+
+    @Test
+    fun `staff stay signed out until the second step succeeds`() {
+        serve(role = "staff")
+        val profile = """{"email":"an@example.test","role":"staff","recovery_codes_left":0}"""
+        shop.answers["POST /api/auth/login"] = { shop.reply("""{"two_step_required":true}""", 202) }
+        shop.answers["POST /api/auth/two-step"] = {
+            shop.reply("""{"detail":{"code":"two_step_invalid"}}""", 400)
+        }
+        model.signIn("an@example.test", "a long password")
+        assertNull(settled { it.twoStep }.profile.data)
+        assertEquals(0, changes)
+        model.verifyTwoStep("123456")
+        assertNull(settled { it.invalidCode }.profile.data)
+        assertEquals(0, changes)
+        shop.answers["POST /api/auth/two-step"] = {
+            cookie("secret", 600, profile, 200)
+        }
+        model.verifyTwoStep("654321")
+        val signedIn = settled { it.profile.data != null }
+        assertEquals("staff", signedIn.profile.data!!.role)
+        assertEquals(0, signedIn.recoveryCodesLeft)
+        assertEquals(1, changes)
+    }
+
+    @Test
+    fun `going back sends sign-out and an unavailable server does not keep the prompt open`() {
+        serve(role = "staff")
+        shop.answers["POST /api/auth/login"] = { shop.reply("""{"two_step_required":true}""", 202) }
+        val sent = CountDownLatch(1)
+        shop.answers["POST /api/logout"] = {
+            sent.countDown()
+            shop.reply(code = 503)
+        }
+        model.signIn("an@example.test", "a long password")
+        settled { it.twoStep }
+        model.leaveTwoStep()
+        assertNull(settled { !it.twoStep }.profile.data)
+        assertTrue(sent.await(5, TimeUnit.SECONDS))
+        assertNull(model.state.value.error)
         assertEquals(0, changes)
     }
 
