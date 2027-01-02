@@ -26,15 +26,26 @@ fi
 compose() {
     local release=$1
     shift
-    TORI_RELEASE=$release docker compose --env-file "$TORI_ENV_FILE" \
-        -f "$state/releases/$release/compose.prod.yaml" "$@"
+    local -x TORI_RELEASE=$release
+    local command=(docker --log-level=error compose --env-file "$TORI_ENV_FILE"
+        -f "$state/releases/$release/compose.prod.yaml")
+    # Compose can quote a piece of a secret when it reads the file, so it does that unseen first.
+    if ! "${command[@]}" config --quiet </dev/null >/dev/null 2>&1; then
+        echo "Docker Compose cannot read $TORI_ENV_FILE: look for an unmatched quote or an empty required value." >&2
+        return 1
+    fi
+    "${command[@]}" "$@"
 }
 
-# Compose quotes the line it cannot read, and that line can hold a password.
 check_environment() {
     if ! compose "$1" config --quiet >/dev/null 2>&1; then
         echo "Nothing changed: Docker Compose cannot read $TORI_ENV_FILE. Look for an unmatched quote or an empty required value." >&2
         exit 1
+    fi
+    # Compose names what follows the $, which is a piece of the value.
+    if TORI_RELEASE=$1 docker compose --env-file "$TORI_ENV_FILE" \
+        -f "$state/releases/$1/compose.prod.yaml" config --quiet 2>&1 | grep 'variable is not set' >/dev/null; then
+        echo "A value in $TORI_ENV_FILE is cut at a dollar sign. Put that value in single quotes." >&2
     fi
 }
 

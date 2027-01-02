@@ -1096,7 +1096,8 @@ def recipient_allowed(
     """Counts one mail to email; callers still answer as if it was sent.
 
     Reset links pass kind="reset": other mails then cannot use up the owner's
-    way back into an account that guesses have locked.
+    way back into an account that guesses have locked. Links to an order pass
+    kind="access": sign-up mails cannot use up those either.
     """
     local, _, domain = normalize_email(email).rpartition("@")
     # One inbox for every +tag and domain spelling: the mail still goes to the

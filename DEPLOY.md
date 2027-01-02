@@ -550,6 +550,9 @@ Khôi phục thật, thay toàn bộ dữ liệu đang chạy và chép lại �
 
 Trang ngừng khoảng 10 giây lúc đổi. Lệnh in `Restored` khi trang đã trả lời lại; nếu in `Not restored` thì dữ liệu đang chạy còn nguyên.
 
+- **Tiếng Việt.** `--live` kết thúc mọi phiên đăng nhập và phiên của khách vãng lai, đồng thời hủy lời mời nhân viên, liên kết đặt lại mật khẩu và liên kết đơn hàng còn mở trong bản sao lưu. Mọi người phải đăng nhập lại; hãy gửi lại các lời mời còn cần. Mật khẩu, xác minh hai bước, vai trò và trạng thái khóa tài khoản trở về như lúc sao lưu: kiểm tra lại danh sách nhân viên ngay, gỡ quyền của người đã nghỉ.
+- **English.** `--live` ends every sign-in and guest session and cancels the staff invitations, password reset links and order links that were still open in the backup. Everyone has to sign in again; send the invitations you still need again. Passwords, two-step verification, roles and blocked accounts go back to what they were at the time of the backup: check the staff list at once and remove the access of people who have left.
+
 **Mọi thứ khách và nhân viên làm sau giờ sao lưu biến mất khỏi trang**: đơn hàng, tiền mặt đã ghi, trả hàng, thu cũ, đánh giá, tài khoản mới. Stripe không lùi theo. Cơ sở dữ liệu cũ được giữ lại với tên `before_restore_...` mà lệnh in ra. Trước khi xóa nó, xem các đơn đã mất (thay số và giờ UTC trong tên tệp sao lưu):
 
 ```sh
