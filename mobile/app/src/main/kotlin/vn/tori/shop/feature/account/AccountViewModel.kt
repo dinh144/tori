@@ -1,5 +1,9 @@
 package vn.tori.shop.feature.account
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -37,6 +41,12 @@ data class AccountState(
     val hidesPrivateContent: Boolean get() = twoStep || leavingTwoStep
 }
 
+/** What a visitor typed to sign in. Only in memory: saved state would write the password to disk. */
+class SignInDraft {
+    var email by mutableStateOf("")
+    val password = TextFieldState()
+}
+
 /**
  * [owner] is the address of who signed in last on this phone, kept when the app closes: a session can end meanwhile.
  * [onSession] runs after every sign-in and sign-out, because the cart then belongs to somebody else.
@@ -52,11 +62,19 @@ class AccountViewModel(
     private val mutableState = MutableStateFlow(AccountState())
     val state: StateFlow<AccountState> = mutableState.asStateFlow()
 
+    var draft by mutableStateOf(SignInDraft())
+        private set
+
     private var job: Job? = null
     private var leavingTwoStep: Job? = null
     private var expiryCheck: Job? = null
     private var sessionStarted = false
     private var role: String? = null
+
+    /** A new draft, because an emptied field could still undo to the password. */
+    fun clearDraft() {
+        draft = SignInDraft()
+    }
 
     /** Called each time the page opens; what is shown stays until the answer is here. */
     fun refresh() {
@@ -142,6 +160,7 @@ class AccountViewModel(
     }
 
     private fun changed(keepBookings: Boolean = false) {
+        clearDraft()
         session.advance(keepBookings)
         onSession()
     }
@@ -173,8 +192,10 @@ class AccountViewModel(
         // The server trims and lowers the address itself.
         change({ api.signIn(Credentials(email, password)) }) { result ->
             when {
-                result.twoStepRequired == true ->
+                result.twoStepRequired == true -> {
+                    clearDraft()
                     mutableState.value = AccountState(profile = Load.Ready(null), twoStep = true)
+                }
                 result.email != null && result.role != null -> signedIn(Profile(result.email, result.role))
                 else -> mutableState.update { it.copy(busy = false, error = LoadError.SERVER) }
             }

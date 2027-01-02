@@ -48,10 +48,12 @@ import io.github.sceneview.loaders.ModelLoader
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelLoader
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import vn.tori.shop.R
 import vn.tori.shop.data.api.Load
 import vn.tori.shop.data.api.LoadError
@@ -61,6 +63,8 @@ import vn.tori.shop.ui.common.ErrorWithRetry
 import vn.tori.shop.ui.common.Loading
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 
 /** [model] is the resolved address of a GLB file. Orbit and zoom come from SceneView. */
 @Composable
@@ -145,19 +149,35 @@ internal fun rememberBikeModel(loader: ModelLoader, model: String): Load<Filamen
         value = if (instance == null) Load.Failed(LoadError.OFFLINE) else Load.Ready(instance)
     }.value
 
-private val modelHttp = OkHttpClient()
+internal val modelHttp = OkHttpClient.Builder().callTimeout(2, TimeUnit.MINUTES).build()
+
+/** The shop's own models are below 2 MB; a file this large would not fit in a phone's memory for an app. */
+private const val MAX_MODEL_BYTES = 50L * 1024 * 1024
+
+/** Leaving the page ends the download. */
+private suspend fun download(model: String, limit: Long): ByteBuffer = suspendCancellableCoroutine { waiting ->
+    val call = modelHttp.newCall(Request.Builder().url(model).build())
+    waiting.invokeOnCancellation { call.cancel() }
+    call.enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = waiting.resumeWithException(e)
+
+        override fun onResponse(call: Call, response: Response) = waiting.resumeWith(
+            runCatching {
+                response.use {
+                    if (!it.isSuccessful) throw IOException("Model request failed")
+                    val source = it.body.source()
+                    if (it.body.contentLength() > limit || source.request(limit + 1)) throw IOException("Model is too large")
+                    ByteBuffer.wrap(source.readByteArray())
+                }
+            },
+        )
+    })
+}
 
 /** Read signed assets here so even SceneView's own failure logs only work with a buffer. */
-internal suspend fun <T : Any> loadBikeModel(model: String, decode: (ByteBuffer) -> T): T? {
+internal suspend fun <T : Any> loadBikeModel(model: String, limit: Long = MAX_MODEL_BYTES, decode: (ByteBuffer) -> T): T? {
     try {
-        val buffer = runInterruptible(Dispatchers.IO) {
-            val request = Request.Builder().url(model).build()
-            modelHttp.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("Model request failed")
-                ByteBuffer.wrap(response.body.bytes())
-            }
-        }
-        return decode(buffer)
+        return decode(download(model, limit))
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: IOException) {

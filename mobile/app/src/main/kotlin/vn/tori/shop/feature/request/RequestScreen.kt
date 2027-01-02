@@ -23,11 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -73,6 +68,7 @@ fun RequestScreen(
     onPickPhotos: () -> Unit,
     onDropPhotos: () -> Unit,
     onSend: (text: String) -> Unit,
+    onText: (String) -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -93,7 +89,7 @@ fun RequestScreen(
                     else -> Unit
                 }
                 if (state.asks.isEmpty()) Text(stringResource(R.string.request_none))
-                else Form(state, order.data, onAsk, onUnit, onPickPhotos, onDropPhotos, onSend)
+                else Form(state, order.data, onAsk, onUnit, onPickPhotos, onDropPhotos, onSend, onText)
             }
         }
     }
@@ -108,10 +104,9 @@ private fun ColumnScope.Form(
     onPickPhotos: () -> Unit,
     onDropPhotos: () -> Unit,
     onSend: (String) -> Unit,
+    onText: (String) -> Unit,
 ) {
     val vi = isVietnamese()
-    var text by remember { mutableStateOf("") }
-    LaunchedEffect(state.outcome) { if (state.outcome == Outcome.SENT) text = "" }
     Group(R.string.request_kind) { state.asks.forEach { Choice(stringResource(it.label), it == state.ask, { onAsk(it) }, enabled = !state.busy) } }
     val ask = state.ask ?: return
     Soft(stringResource(if (ask == Ask.WARRANTY) R.string.request_warranty_note else R.string.request_return_note))
@@ -122,8 +117,8 @@ private fun ColumnScope.Form(
         order.aftercare.returnable.find { it.unitId == state.unitId }?.let { Soft(stringResource(R.string.request_until, shopTime(it.until, vi))) }
     }
     OutlinedTextField(
-        value = text,
-        onValueChange = { text = it.take(1000) },
+        value = state.text,
+        onValueChange = onText,
         modifier = Modifier.fillMaxWidth(),
         enabled = !state.busy,
         label = { Text(stringResource(if (ask == Ask.WARRANTY || ask == Ask.FAULTY) R.string.request_fault else R.string.request_reason)) },
@@ -137,7 +132,7 @@ private fun ColumnScope.Form(
         Outcome.PHOTO_FAILED -> Problem(R.string.photo_not_sent)
         else -> Unit
     }
-    Button({ onSend(text) }, Modifier.fillMaxWidth(), enabled = !state.busy && state.unitId != null && text.isNotBlank()) {
+    Button({ onSend(state.text) }, Modifier.fillMaxWidth(), enabled = !state.busy && state.unitId != null && state.text.isNotBlank()) {
         Text(stringResource(if (state.outcome == Outcome.UNSURE) R.string.request_again else R.string.request_send))
     }
     if (state.busy) Loading()

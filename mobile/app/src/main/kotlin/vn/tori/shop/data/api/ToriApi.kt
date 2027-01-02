@@ -669,16 +669,17 @@ fun toriClient(
             response.close()
             throw ShopCookieRejected()
         }
-        // Booking reports its own refusal after clearing the session.
-        if (response.code == 401 && version == (session?.version ?: 0L) &&
-            request.url.encodedPath !in locallyHandledUnauthorizedPaths
-        ) {
+        if (response.code == 401) {
             val code = try {
                 shopCode(response.peekBody(4096).string())
             } catch (_: IOException) {
                 null
             }
-            onUnauthorized(version, code)
+            val path = request.url.encodedPath
+            // Other refusals, such as "customers only", leave a sign-in that still works.
+            if (code == "session_required" || path == "/api/me") response.networkResponse?.request?.let(cookies::dropEndedSession)
+            // Booking reports its own refusal after clearing the session.
+            if (version == (session?.version ?: 0L) && path !in locallyHandledUnauthorizedPaths) onUnauthorized(version, code)
         }
         response
     }

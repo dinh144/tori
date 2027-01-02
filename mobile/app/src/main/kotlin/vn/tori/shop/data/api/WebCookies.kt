@@ -4,6 +4,7 @@ import android.webkit.CookieManager
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 
@@ -21,6 +22,17 @@ internal fun CookieJar.rejectedShopCookie(response: Response): Boolean {
     if (expected.isEmpty()) return false
     val kept = loadForRequest(url)
     return expected.any { cookie -> kept.none { it.name == cookie.name && it.value == cookie.value } }
+}
+
+/**
+ * Forgets the sign-in that the shop refused as ended in [sent]; sent again, it would block the visitor's cart, chat and bookings.
+ * The guest and order cookies beside it are from before that sign-in. A sign-in that is newer than [sent] stays.
+ */
+internal fun CookieJar.dropEndedSession(sent: Request) {
+    val ended = cookieValue(sent.header("Cookie"), SHOP_COOKIE_PREFIX) ?: return
+    if (loadForRequest(sent.url).none { it.name == SHOP_COOKIE_PREFIX && it.value == ended }) return
+    val gone = listOf(SHOP_COOKIE_PREFIX, "$SHOP_COOKIE_PREFIX-guest", "$SHOP_COOKIE_PREFIX-order")
+    saveFromResponse(sent.url, gone.mapNotNull { Cookie.parse(sent.url, "$it=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax") })
 }
 
 private fun cookieValue(cookies: String?, name: String) =

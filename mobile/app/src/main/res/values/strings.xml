@@ -123,6 +123,7 @@
     <string name="workshop_title">Workshop</string>
     <string name="workshop_lead">Book a service at a Tori workshop, or start with a free repair assessment.</string>
     <string name="workshop_off">The workshop is not taking bookings right now.</string>
+    <string name="workshop_open_limit">You already have two repair assessments to come. Move or cancel one first.</string>
     <string name="workshop_fault_label">What is wrong with the bike?</string>
     <string name="workshop_fault_safety">If the brakes, steering, wheels, fork or frame feel wrong, or you are not sure, do not ride the bike. Bring it in or call the store.</string>
     <string name="workshop_fault_privacy">We do not keep these words and staff do not see them, so tell the store when you arrive.</string>

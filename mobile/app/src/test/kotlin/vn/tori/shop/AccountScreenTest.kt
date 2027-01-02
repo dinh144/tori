@@ -41,6 +41,7 @@ import vn.tori.shop.feature.account.AccountScreen
 import vn.tori.shop.feature.account.AccountState
 import vn.tori.shop.feature.account.OrderScreen
 import vn.tori.shop.feature.account.OrderState
+import vn.tori.shop.feature.account.SignInDraft
 import vn.tori.shop.ui.theme.ToriTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -52,6 +53,7 @@ class AccountScreenTest {
     private val done = mutableListOf<String>()
     private val customer = Load.Ready(Profile("an@example.test", "customer"))
     private val identity = mutableStateOf<Load<*>>(Load.Ready(Unit))
+    private val draft = SignInDraft()
 
     private fun show(state: AccountState, visits: List<Visit> = emptyList()) = rule.setContent {
         ToriTheme {
@@ -65,6 +67,7 @@ class AccountScreenTest {
                 visits = visits,
                 onOpenVisit = { done += "visit ${it.id}" },
                 identity = identity.value,
+                draft = draft,
             )
         }
     }
@@ -97,13 +100,17 @@ class AccountScreenTest {
     }
 
     @Test
-    fun `unverified identity hides the sign-in fields and typed email`() {
+    fun `unverified identity hides the sign-in fields, and what was typed comes back`() {
         show(AccountState(Load.Ready(null)))
         rule.onNodeWithText("Email address").performTextInput("an@example.test")
+        rule.onNodeWithText("Password").performTextInput("a long password")
         identity.value = Load.Failed(LoadError.OFFLINE)
         rule.onNodeWithText("No connection. Check your network and try again.").assertIsDisplayed()
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
         rule.onNodeWithText("an@example.test").assertDoesNotExist()
+        identity.value = Load.Ready(Unit)
+        rule.onNode(hasText("Sign in") and hasClickAction()).performScrollTo().performClick()
+        assertEquals(listOf("an@example.test/a long password"), done)
     }
 
     @Test

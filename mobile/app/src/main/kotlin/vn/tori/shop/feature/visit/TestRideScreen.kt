@@ -24,10 +24,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -86,6 +82,7 @@ fun TestRideScreen(
     onBook: (contact: String) -> Unit,
     identity: Load<*> = Load.Ready(Unit),
     onVerify: () -> Unit = {},
+    onContact: (String) -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -116,7 +113,7 @@ fun TestRideScreen(
                 ) {
                     Text(stringResource(R.string.ride_note))
                     Wishes(state, bikes.data, state.bike, onStore, onBike, onDay, onTime, onRetryTimes)
-                    Send(state, onBook)
+                    Send(state, onContact, onBook)
                 }
             }
         }
@@ -172,11 +169,10 @@ private fun Wishes(
 }
 
 @Composable
-private fun Send(state: TestRideState, onBook: (String) -> Unit) {
-    var contact by remember { mutableStateOf("") }
+private fun Send(state: TestRideState, onContact: (String) -> Unit, onBook: (String) -> Unit) {
     OutlinedTextField(
-        value = contact,
-        onValueChange = { contact = it.take(254) },
+        value = state.contact,
+        onValueChange = onContact,
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.ride_contact)) },
         supportingText = { Text(stringResource(R.string.ride_contact_note)) },
@@ -185,7 +181,7 @@ private fun Send(state: TestRideState, onBook: (String) -> Unit) {
         singleLine = true,
     )
     state.problem?.let { Problem(rideProblem(it)) }
-    Button({ onBook(contact.trim()) }, Modifier.fillMaxWidth(), enabled = !state.busy && state.time != null && contact.isNotBlank()) {
+    Button({ onBook(state.contact.trim()) }, Modifier.fillMaxWidth(), enabled = !state.busy && state.time != null && state.contact.isNotBlank()) {
         Text(stringResource(R.string.ride_book))
     }
     if (state.busy) Loading()

@@ -31,6 +31,7 @@ data class TestRideState(
     val day: LocalDate = days.first(),
     val times: Load<FreeTimes> = Load.Loading,
     val time: String? = null,
+    val contact: String = "",
     val busy: Boolean = false,
     val problem: Load.Failed? = null,
     val booked: Booking? = null,
@@ -60,7 +61,7 @@ class TestRideViewModel(
     init {
         visits.session.onChange(viewModelScope) {
             sent = null
-            mutableState.update { it.copy(booked = null, busy = false, problem = null, time = null) }
+            mutableState.update { it.copy(booked = null, busy = false, problem = null, contact = "", time = null) }
         }
         refresh()
     }
@@ -116,6 +117,8 @@ class TestRideViewModel(
     }
 
     fun chooseTime(time: String) = mutableState.update { it.copy(time = time, problem = null) }
+
+    fun updateContact(text: String) = mutableState.update { it.copy(contact = text.take(254)) }
 
     /** As on the website: until the visitor picks a day, the first one with a free time, or the first day when none has. */
     fun loadTimes() {

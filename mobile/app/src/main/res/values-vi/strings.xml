@@ -122,6 +122,7 @@
     <string name="workshop_title">Xưởng xe</string>
     <string name="workshop_lead">Đặt lịch dịch vụ tại xưởng Tori hoặc bắt đầu bằng buổi đánh giá sửa chữa miễn phí.</string>
     <string name="workshop_off">Xưởng hiện tạm ngừng nhận lịch hẹn.</string>
+    <string name="workshop_open_limit">Bạn đang có hai lịch đánh giá sửa chữa chưa xong. Hãy đổi hoặc hủy một lịch trước.</string>
     <string name="workshop_fault_label">Xe bị gì?</string>
     <string name="workshop_fault_safety">Nếu thấy phanh, tay lái, bánh xe, phuộc hoặc khung có gì không ổn, hoặc bạn không chắc, đừng đạp xe. Hãy mang xe đến xưởng hoặc gọi cho cửa hàng.</string>
     <string name="workshop_fault_privacy">Tori không lưu nội dung này và nhân viên không thấy, nên hãy kể lại với cửa hàng khi bạn đến.</string>

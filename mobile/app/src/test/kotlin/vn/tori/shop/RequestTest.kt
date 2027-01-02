@@ -1,11 +1,13 @@
 package vn.tori.shop
 
+import androidx.lifecycle.SavedStateHandle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import vn.tori.shop.data.api.Load
+import vn.tori.shop.data.api.Session
 import vn.tori.shop.feature.request.Ask
 import vn.tori.shop.feature.request.Outcome
 import vn.tori.shop.feature.request.RequestState
@@ -19,6 +21,9 @@ class RequestTest {
         """{"unit_id":"$unit","name":"Bike","size":"M","received_at":null,"saved_with_order":true,"requests":[],"can_request":$can,
             "terms":[{"part":{"vi":"Khung","en":"Frame"},"term":"lifetime","ends_on":null},{"part":{"vi":"Phanh","en":"Brakes"},"term":24,"ends_on":"2028-01-01"}]}"""
 
+    private val saved = SavedStateHandle()
+    private val session = Session()
+
     private fun model(): RequestViewModel {
         shop.answers["GET /api/orders/o1"] = {
             shop.reply(orderJson(""","aftercare":{"return_units":[{"unit_id":"u1","cutoff_at":"2026-01-01T00:00:00Z","change_of_mind":false},
@@ -29,7 +34,7 @@ class RequestTest {
         shop.answers["POST /api/orders/o1/return-photos"] = { shop.reply("""{"id":"p${++count}"}""", 201) }
         shop.answers["POST /api/orders/o1/returns"] = { shop.reply("""{"claim_ids":["c1"]}""", 201) }
         shop.answers["POST /api/orders/o1/warranty-requests"] = { shop.reply("""{"request_id":"w1"}""", 201) }
-        return RequestViewModel(shop.api(), "o1") { if (it == "broken") null else it.encodeToByteArray() }.apply { settled() }
+        return RequestViewModel(shop.api(), "o1", saved, session) { if (it == "broken") null else it.encodeToByteArray() }.apply { settled() }
     }
 
     private fun RequestViewModel.settled(): RequestState = state.await { !it.busy && it.order !is Load.Loading }
@@ -42,6 +47,31 @@ class RequestTest {
         assertEquals(listOf("u1"), state.units(Ask.WARRANTY))
         assertEquals(listOf("u1", "u2"), state.units(Ask.FAULTY))
         assertEquals(listOf("u2"), state.units(Ask.CHANGE_OF_MIND))
+    }
+
+    @Test
+    fun `the words outlive the app until they are sent or the session changes`() {
+        val first = model()
+        first.choose(Ask.WARRANTY)
+        first.updateText("The frame creaks")
+        val again = model()
+        assertEquals("The frame creaks", again.state.value.text)
+        assertEquals(setOf("text"), saved.keys())
+
+        again.choose(Ask.WARRANTY)
+        val answer = shop.answers.getValue("POST /api/orders/o1/warranty-requests")
+        shop.answers["POST /api/orders/o1/warranty-requests"] = { shop.reply("oops", 502) }
+        again.send(again.state.value.text)
+        assertEquals("The frame creaks", again.settled().text)
+        shop.answers["POST /api/orders/o1/warranty-requests"] = answer
+        again.send(again.state.value.text)
+        assertEquals(Outcome.SENT to "", again.settled().let { it.outcome to it.text })
+        assertEquals("", model().state.value.text)
+
+        again.updateText("Another fault")
+        session.advance()
+        assertEquals("", again.state.value.text)
+        assertEquals("", model().state.value.text)
     }
 
     @Test
