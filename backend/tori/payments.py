@@ -352,6 +352,7 @@ class SessionWork:
     key: str | None = None
     request: dict[str, Any] | None = None
     review_if_missing: bool = False
+    close_if_missing: bool = False
 
 
 def prepare_job(engine: Engine, work: Work) -> SessionWork:
@@ -373,7 +374,22 @@ def prepare_job(engine: Engine, work: Work) -> SessionWork:
             raise LostLease()
         if payment.provider_session_id is not None:
             return SessionWork("reconcile", session_id=payment.provider_session_id)
+        if order.state == "closed":
+            return SessionWork("done")
         sent = payment.first_sent_at
+        creation = db.get(OutboxJob, f"create_session:{order.id}")
+        if (
+            sent is not None
+            and order.abandoned
+            and (
+                creation is None
+                or creation.status != "leased"
+                or creation.lease_until is None
+                or creation.lease_until <= now
+            )
+        ):
+            # No request is on its way and none follows, nor did a client secret go out.
+            return SessionWork("recover", close_if_missing=True)
         if sent is not None and now - sent >= safe_send_age:
             return SessionWork("recover", review_if_missing=True)
         live = order.state == "pending" and now < order.deadline
@@ -432,6 +448,9 @@ def process_job(engine: Engine, adapter: PaymentAdapter, work: Work) -> None:
             and result.status == "open"
         ):
             status = "pending"
+        if result is None and prep.close_if_missing:
+            close_without_capture(db, work.order_id)
+            status = "done"
         if result is None and prep.review_if_missing:
             record_check(db, work.order_id, "session_not_found")
             status = "needs_review"

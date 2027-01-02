@@ -140,8 +140,9 @@ def test_stripe_session_state_and_frozen_vnd_request(
     expired = adapter.retrieve(opened.session_id)
     assert expired.status == "expired" and not expired.client_secret
     assert not expired.definitive_no_capture
-    intent["status"] = "canceled"
-    assert adapter.retrieve(opened.session_id).definitive_no_capture
+    for status in ("requires_payment_method", "canceled"):
+        intent["status"] = status
+        assert adapter.retrieve(opened.session_id).definitive_no_capture
 
     session.update(status="complete", payment_status="paid")
     intent.update(status="succeeded", amount_received=100_000)

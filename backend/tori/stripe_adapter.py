@@ -175,8 +175,12 @@ class StripeAdapter:
             status=status,
             intent_id=intent.id if intent is not None else None,
             client_secret=session.client_secret if status == "open" else None,
+            # An expired session takes no new attempt; one that runs may still finish.
             definitive_no_capture=status == "expired"
-            and (intent is None or intent.status == "canceled"),
+            and (
+                intent is None
+                or intent.status in ("canceled", "requires_payment_method")
+            ),
         )
 
     @provider_call()
