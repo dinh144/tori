@@ -53,6 +53,7 @@ const labels = {
     reset: "Set a new password", "order-access": "Find a guest order", claim: "Claim a guest order", email: "Email address", password: "Password",
     newPassword: "New password", order: "Order ID", fullOrder: "Full order ID", send: "Send email", open: "Open order", confirm: "Claim this order", next: "Continue",
     requested: "If these details match, a link will arrive by email. Open it in your browser to continue.",
+    resetRequested: "If this address is eligible, we’ll try to email a reset link. Email can be delayed or expire before it is sent. Check your spam folder and request a new link if you haven’t received one after 30 minutes.",
     changed: "Password saved. You can now sign in.", error: "Could not complete this request. Check your details or request a new link.",
     wrongLogin: "The email address or password is not right. Try again, or choose “Forgot your password?” below.", failedLogin: "Could not sign you in. Try again in a few minutes.", tooMany: "Could not complete this request. Try again in a few minutes.",
     missing: "Open the link from your email to continue.", clear: "Remove guest access from this browser", cleared: "Guest access removed.",
@@ -75,6 +76,7 @@ const labels = {
     reset: "Đặt mật khẩu mới", "order-access": "Tìm đơn hàng mua không cần tài khoản", claim: "Thêm đơn hàng vào tài khoản", email: "Địa chỉ email", password: "Mật khẩu",
     newPassword: "Mật khẩu mới", order: "Mã đơn hàng", fullOrder: "Mã đơn hàng đầy đủ", send: "Gửi email", open: "Mở đơn hàng", confirm: "Thêm đơn hàng này", next: "Tiếp tục",
     requested: "Nếu thông tin khớp, bạn sẽ nhận được liên kết qua email. Hãy mở liên kết trong trình duyệt để tiếp tục.",
+    resetRequested: "Nếu địa chỉ này có thể đặt lại mật khẩu, chúng tôi sẽ cố gắng gửi liên kết qua email. Email có thể đến chậm hoặc hết hạn trước khi được gửi. Hãy kiểm tra thư rác và yêu cầu liên kết mới nếu sau 30 phút bạn vẫn chưa nhận được.",
     changed: "Đã lưu mật khẩu. Bạn có thể đăng nhập ngay.", error: "Không thể hoàn tất yêu cầu. Hãy kiểm tra thông tin hoặc yêu cầu liên kết mới.",
     wrongLogin: "Email hoặc mật khẩu chưa đúng. Hãy thử lại, hoặc chọn “Quên mật khẩu?” bên dưới.", failedLogin: "Chưa đăng nhập được. Hãy thử lại sau ít phút.", tooMany: "Chưa thực hiện được yêu cầu. Hãy thử lại sau ít phút.",
     missing: "Hãy mở liên kết trong email để tiếp tục.", clear: "Xóa quyền xem đơn hàng trên trình duyệt này", cleared: "Đã xóa quyền xem đơn hàng.",
@@ -165,8 +167,8 @@ function SignupSent({ locale, email, change }: { locale: Locale; email: string; 
   }
 
   return <>
-    <p role="status" ref={status} tabIndex={-1} className="notice [overflow-wrap:anywhere]" data-tone="info">{sent > 1 && (vi ? "Đã yêu cầu gửi lại. " : "Requested again. ")}{vi ? "Nếu địa chỉ này chưa có tài khoản, một liên kết sẽ được gửi đến " : "If this address has no account yet, a link will arrive at "}<strong>{email}</strong>{vi ? ". Hãy mở liên kết để đặt mật khẩu. Nếu đã có tài khoản, hãy đăng nhập hoặc đặt lại mật khẩu." : ". Open it to set your password. If it already has one, sign in or reset the password."}</p>
-    <p>{vi ? "Chưa thấy email? Hãy xem cả thư rác và kiểm tra địa chỉ ở trên." : "No email yet? Look in your spam folder too, and check the address above."}</p>
+    <p role="status" ref={status} tabIndex={-1} className="notice [overflow-wrap:anywhere]" data-tone="info">{sent > 1 && (vi ? "Đã yêu cầu gửi lại. " : "Requested again. ")}{vi ? "Nếu địa chỉ này chưa có tài khoản, chúng tôi sẽ cố gắng gửi liên kết đến " : "If this address has no account yet, we’ll try to send a link to "}<strong>{email}</strong>{vi ? ". Hãy mở liên kết để đặt mật khẩu. Nếu đã có tài khoản, hãy đăng nhập hoặc đặt lại mật khẩu." : ". Open it to set your password. If it already has one, sign in or reset the password."}</p>
+    <p>{vi ? "Email có thể đến chậm hoặc hết hạn trước khi được gửi. Hãy kiểm tra địa chỉ và thư rác. Nếu sau 30 phút vẫn chưa nhận được, hãy thử lại." : "Email can be delayed or expire before it is sent. Check the address and your spam folder. If it hasn’t arrived after 30 minutes, try again."}</p>
     {failed && <p role="alert">{labels[locale].tooMany}</p>}
     {/* The server sends one inbox three emails in half an hour. */}
     {sent < 3 ? <WaitButton type="button" busy={busy} disabled={early} onClick={() => void again()}>{early ? vi ? "Gửi lại được sau 30 giây" : "Send again in 30 seconds" : vi ? "Gửi lại email" : "Send the email again"}</WaitButton>
@@ -290,7 +292,7 @@ function AccountForm({ locale, mode }: { locale: Locale; mode: AccountMode }) {
     {mode === "login" && location.state?.reason === "recent_sign_in_required" && <p role="status">{locale === "vi" ? "Để tải dữ liệu hoặc xóa tài khoản, bạn cần đăng nhập lại bằng mật khẩu. Sau đó bạn sẽ quay về trang bảo mật. Nếu bạn đăng nhập bằng Google hoặc Facebook, hãy đặt mật khẩu ở trang bảo mật trước." : "To download your data or delete your account, sign in again with your password. You will then return to the security page. If you sign in with Google or Facebook, set a password on the security page first."}</p>}
     {mode === "login" && location.state?.reason === "two_step_setup" && <p role="status">{locale === "vi" ? "Hãy đăng nhập lại bằng mật khẩu để thiết lập xác minh hai bước. Nếu chưa có mật khẩu, hãy đặt mật khẩu ở trang bảo mật trước." : "Sign in again with your password to set up two-step verification. If you do not have a password yet, set one on the security page first."}</p>}
     {mode === "claim" && <p>{token ? copy.claimHelp : copy.claimFirst} <Link target="_blank" rel="noreferrer" to="/account/login">{copy.login}</Link></p>}
-    {notice && <p role="status" className="notice" data-tone={notice === "requested" ? "info" : "success"}>{copy[notice]}</p>}
+    {notice && <p role="status" className="notice" data-tone={notice === "requested" ? "info" : "success"}>{notice === "requested" && mode === "forgot" ? copy.resetRequested : copy[notice]}</p>}
     {(failed || oauthErrorMessage) && <p role="alert">{failed ? copy[failed] : oauthErrorMessage}</p>}
     {missing && <p className="notice" data-tone="info">{copy.missing}</p>}
     {sentTo && <SignupSent locale={locale} email={sentTo} change={() => setSentTo("")} />}

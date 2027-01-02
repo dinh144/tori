@@ -12,6 +12,7 @@ import test_rewards
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
+from test_account_mail import smtp as smtp_fixture
 from test_cash import sign_in
 from test_checkout import headers, origin, staff_login, start_guest
 from test_rewards import buyer_id
@@ -53,6 +54,7 @@ pytestmark = test_checkout.pytestmark
 checkout_data = test_checkout.checkout_data
 shop = test_rewards.shop
 Shop = tuple[TestClient, TestClient, str, list[int]]
+smtp_server = smtp_fixture.__wrapped__  # type: ignore[attr-defined]
 
 
 def open_day(
@@ -444,7 +446,9 @@ def test_reminder_lifecycle_reschedule_cancel_and_idempotency(
     assert len(isolated_mail.messages) == 1
 
 
-@pytest.mark.parametrize("outcome", ["send", "cancel", "erase_contact"])
+@pytest.mark.parametrize(
+    "outcome", ["send", "smtp", "crashed", "cancel", "erase_contact"]
+)
 def test_workshop_reminder_follows_visit(
     checkout_data: tuple[TestClient, str, list[int]],
     isolated_mail: FakeMailtrap,
@@ -521,6 +525,39 @@ def test_workshop_reminder_follows_visit(
             assessment.request_data = {**assessment.request_data, "contact": None}
         assert deliver_mail(engine, isolated_mail)
         assert isolated_mail.messages == []
+        return
+
+    if outcome == "smtp":
+        adapter, server = smtp_server(monkeypatch)
+        with Session(engine) as db, db.begin():
+            assessment = db.get_one(Assessment, bid)
+            assessment.request_data = {
+                **assessment.request_data,
+                "contact": f"{sku}@tori.internal",
+            }
+        assert deliver_mail(engine, adapter)
+        server.getreply.assert_called_once()
+        job = job_row(key)
+        assert job is not None and job.status == "done"
+        assert job.payload["smtp_attempt"] is True
+        return
+    if outcome == "crashed":
+        # A worker died while submitting: neither a new time nor a retry sends again.
+        with Session(engine) as db, db.begin():
+            dead = db.get_one(OutboxJob, key)
+            dead.status, dead.lease_generation = "leased", 1
+            dead.lease_until = func.clock_timestamp() + timedelta(minutes=1)
+            dead.payload = {**dead.payload, "smtp_attempt": True}
+        again = client.post(
+            f"/api/bookings/{bid}/reschedule",
+            headers=headers,
+            json={"revision": 2, "starts_at": first},
+        )
+        assert again.status_code == 200, again.text
+        assert again.json()["reminder_at"] is None
+        job = job_row(key)
+        assert job is not None and job.status == "unknown"
+        assert job_row(reminder_key(bid, 3)) is None
         return
 
     sending, release = Event(), Event()

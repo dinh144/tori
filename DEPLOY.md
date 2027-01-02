@@ -134,10 +134,10 @@ Không bao giờ nạp các tệp `frontend/e2e/*.sql`: chúng tạo tài khoả
 **Tài khoản quản trị đầu tiên.** Bật đăng nhập Google ở bước 6, đăng nhập trang một lần bằng tài khoản Google của bạn, rồi chạy (thay email):
 
 ```sh
-docker exec tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE users SET role = '"'admin'"' WHERE email = '"'ban@gmail.com'"' AND email_verified_at IS NOT NULL"'
+docker exec tori-prod-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE users SET role = '"'admin'"' WHERE email = '"'admin@example.test'"' AND email_verified_at IS NOT NULL"'
 ```
 
-Phải in `UPDATE 1`. Quản trị viên và nhân viên nên đăng nhập bằng Google. Mail của Tori đang vào hộp thư thử Mailtrap, nên ai xem được hộp thư đó cũng đặt lại được mật khẩu của mọi tài khoản. Chỉ trưởng nhóm giữ quyền vào hộp thư.
+Phải in `UPDATE 1`. Quản trị viên và nhân viên nên đăng nhập bằng Google. Người có quyền đọc hộp thư thử Mailtrap có thể dùng liên kết đặt lại mật khẩu được gửi vào đó. Chỉ trưởng nhóm giữ quyền vào hộp thư.
 
 ## 5. Sao lưu hằng đêm và dọn đĩa
 
@@ -182,13 +182,13 @@ Mở `nano .env.prod`, điền dòng cần bật, lưu lại rồi chạy:
 ./deploy.sh "$(head -n 1 .tori-deploy/active)"
 ```
 
-Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hình mới. Chỉ dùng khóa **thử nghiệm** (test, sandbox). Khóa nào trống thì tính năng đó tắt, trang vẫn chạy.
+Lệnh này giữ nguyên phiên bản đang chạy, chỉ áp dụng cấu hình mới. Dùng khóa **thử nghiệm** (test, sandbox) cho thanh toán. Cấu hình thư thật nằm bên dưới.
 
 | Tính năng | Điền vào `.env.prod` | Đăng ký ở trang dịch vụ |
 |---|---|---|
 | Thẻ Stripe | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `VITE_STRIPE_PUBLISHABLE_KEY` | Webhook `https://<SITE>/api/webhooks/stripe` |
 | Chuyển khoản VietQR (SePay chế độ thử) | `TORI_BANK_BIN`, `TORI_BANK_NAME`, `TORI_BANK_ACCOUNT`, `TORI_BANK_HOLDER`, `SEPAY_WEBHOOK_SECRET`; không bắt buộc: `SEPAY_API_TOKEN`. `TORI_BANK_ACCOUNT` phải là tài khoản ảo của chế độ thử (`SBSEPAY` và 12 ký tự) | Webhook `https://<SITE>/api/webhooks/sepay`, kiểu HMAC-SHA256, JSON |
-| Gửi mail | `MAILTRAP_API_TOKEN`, `MAILTRAP_SANDBOX_ID` | |
+| Hộp thư thử | `MAILTRAP_API_TOKEN`, `MAILTRAP_SANDBOX_ID` | |
 | Đăng nhập Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://<SITE>/api/auth/google/callback` |
 | Đăng nhập Facebook | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | `https://<SITE>/api/auth/facebook/callback` |
 | Trợ lý | `ANTHROPIC_API_KEY` | Đặt hạn mức chi tiêu cho khóa |
@@ -202,7 +202,34 @@ docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml exec api p
 
 `VAPID_SUBJECT` là email liên hệ dạng `mailto:ban@gmail.com` hoặc địa chỉ trang. Không có thì để trống, dùng `APP_ORIGIN`.
 
-Lời mời nhân viên chưa đi qua mail: Mailtrap chỉ là hộp thư thử, người được mời không nhận được gì, nên quản trị viên thấy liên kết đúng một lần và tự gửi cho người đó. Chỉ khi Tori đã gửi được mail thật tới hộp thư của người nhận mới thêm dòng `TORI_MAIL_ON: "1"` vào `environment` của dịch vụ `api` trong `compose.prod.yaml`; từ đó lời mời đi qua mail và trang không hiện liên kết nữa.
+### Gửi thư thật / Real email delivery
+
+1. Triển khai bản đã nêu Gmail của Google trên trang Quyền riêng tư, vẫn dùng Mailtrap. Trước khi bật SMTP, tạm dừng `api`, `payment-worker` và `mail-worker` trong thời gian bảo trì, rồi chạy truy vấn bên dưới. Với mỗi thư đang chờ, quyết định rõ sẽ gửi hay hủy. Nếu còn thư chưa được duyệt, khởi động lại ở chế độ Mailtrap để xử lý rồi kiểm tra lại. Đối soát thư `unknown` riêng, không tự gửi lại.
+2. Điền đủ `TORI_SMTP_HOST` (`smtp.gmail.com`), `TORI_SMTP_PORT` (`587`, STARTTLS), `TORI_SMTP_USER`, `TORI_SMTP_PASSWORD` (mật khẩu ứng dụng Google) và `TORI_SMTP_FROM` (địa chỉ gửi đã xác minh). Giới hạn quyền đọc tệp (`chmod 600 .env.prod`). Đặt hạn mức phù hợp với tài khoản, kể cả thư gửi ngoài Tori. Mặc định là 10 lần thử mỗi phút và 100 lần trong 24 giờ trượt, làm tròn theo giờ.
+3. Triển khai lại với `TORI_MAIL_ON=0`. Công tắc này chỉ điều khiển thư mời nhân viên. Yêu cầu đặt lại mật khẩu một lần cho tài khoản thử có địa chỉ thật do bạn quản lý. Kiểm tra hộp thư đến, thư rác, người gửi, nội dung và liên kết. Sau khi nhận được thư thử, đặt `TORI_MAIL_ON=1` và triển khai lại để gửi thư mời nhân viên.
+4. Trước khi về Mailtrap hoặc chạy `./rollback.sh`, dừng các tiến trình ở bước 1 và kiểm tra lại hàng đợi. Xử lý hết thư mời nhân viên đang chờ hoặc hủy lời mời và cấp liên kết mới sau khi quay lại. Đối soát các thư `leased` đã bắt đầu gửi SMTP và đánh dấu `unknown` nếu chưa rõ kết quả, để bản cũ không gửi lại. Xóa giá trị `TORI_MAIL_ON` và cả năm giá trị kết nối SMTP, giữ cấu hình Mailtrap. Sau khi triển khai, kiểm tra trạng thái và nhật ký `mail-worker` cùng các thư `unknown`.
+
+1. Deploy the release that names Gmail by Google on the Privacy page while still using Mailtrap. Before enabling SMTP, stop `api`, `payment-worker` and `mail-worker` during maintenance and run the query below. Decide explicitly which waiting jobs to send or cancel. If any remain unapproved, resume in Mailtrap mode to handle them and check again. Reconcile `unknown` jobs separately and leave automatic retries off for them.
+2. Set all five connection values. Use `smtp.gmail.com`, port `587` with STARTTLS, the Gmail username, a Google App Password and a verified sender. Restrict the environment file to the deploy account. Account for any mail sent outside Tori when setting the quotas. Defaults are 10 attempts per minute and 100 per rolling 24 hours, rounded conservatively by hour.
+3. Redeploy with `TORI_MAIL_ON=0`. This switch controls staff invitations only. Request one password reset for a test account with a real inbox you control. Check the inbox and spam folder, sender, message and link. Once it arrives, set `TORI_MAIL_ON=1` and redeploy to enable invitation emails.
+4. Before returning to Mailtrap or running `./rollback.sh`, stop the services in step 1 and check the queue again. Resolve waiting staff invitations or revoke them and issue fresh links after rollback. Reconcile `leased` jobs that started SMTP submission and mark uncertain outcomes `unknown` so the old worker cannot resend them. Clear `TORI_MAIL_ON` and the five SMTP connection values and retain the Mailtrap settings. After deployment, check `mail-worker` health, logs and any `unknown` jobs.
+
+```sh
+docker compose -p tori-prod --env-file .env.prod -f compose.prod.yaml stop api payment-worker mail-worker
+docker exec -i tori-prod-postgres-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT j.operation_key, j.kind, p.purpose, j.status, j.next_run_at,
+       j.payload->>'smtp_attempt' AS smtp_submission_started
+FROM outbox_jobs j
+LEFT JOIN mail_proofs p ON j.kind = 'send_mail_proof' AND p.id::text = j.payload->>'proof_id'
+WHERE j.status IN ('pending', 'leased', 'unknown')
+  AND j.kind IN ('send_mail_proof', 'confirm_order', 'notify_shipped',
+                 'notify_shipped_simulated', 'notify_delivered', 'notify_returned',
+                 'invite_pickup', 'notify_fit_withdrawal', 'notify_missed',
+                 'notify_not_delivered', 'notify_warranty', 'remind_test_ride',
+                 'notify_back_in_stock', 'notify_ride')
+ORDER BY j.next_run_at;
+SQL
+```
 
 Migration `f_assistant_limits` đặt hạn mức chi tiêu của trợ lý đang để trống thành 2 USD mỗi ngày và 20 USD mỗi tháng. Quản trị viên không muốn có hạn mức thì xóa trống lại ô đó ở `/admin/assistant` sau khi đưa bản này lên.
 

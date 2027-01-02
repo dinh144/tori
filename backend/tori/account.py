@@ -230,10 +230,10 @@ def forgot(data: Mailbox, request: Request, db: Database) -> Response:
                 User.active,
                 User.password_hash.is_not(None),
             )
-            # A deletion under way empties this row: wait, then look again.
-            .with_for_update()
+            # Serialize with deletion and password changes, without waiting for login.
+            .with_for_update(read=True, key_share=True)
         )
-        if user_id is not None and recipient_allowed(db, data.email, "reset"):
+        if recipient_allowed(db, data.email, "reset"):
             queue_proof(db, "reset", data.email, user_id=user_id)
     return Response(status_code=202, headers={"Cache-Control": "no-store"})
 

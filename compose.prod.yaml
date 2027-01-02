@@ -11,12 +11,20 @@ x-postgres-image: &postgres-image pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e
 x-api-image: &api-image ${COMPOSE_PROJECT_NAME:-tori-prod}-api:${TORI_RELEASE:-local}
 
 x-order-push-enabled: &order-push-enabled ${VAPID_PRIVATE_KEY:+1}
+x-smtp: &smtp
+  TORI_SMTP_HOST: ${TORI_SMTP_HOST:-}
+  TORI_SMTP_PORT: ${TORI_SMTP_PORT:-}
+  TORI_SMTP_USER: ${TORI_SMTP_USER:-}
+  TORI_SMTP_PASSWORD: ${TORI_SMTP_PASSWORD:-}
+  TORI_SMTP_FROM: ${TORI_SMTP_FROM:-}
+  TORI_SMTP_PER_MINUTE: ${TORI_SMTP_PER_MINUTE:-10}
+  TORI_SMTP_PER_DAY: ${TORI_SMTP_PER_DAY:-100}
 
 # A worker without a key stays idle. One whose provider refuses the key exits. It gets
 # five tries 30 seconds apart, then stays idle and unhealthy. Docker's on-failure:5 would not come back after a reboot.
 x-worker-loop: &worker-loop |
   rm -f /tmp/gave-up
-  if [ -z "$$MAILTRAP_API_TOKEN$$STRIPE_SECRET_KEY$$VAPID_PRIVATE_KEY" ]; then
+  if [ -z "$$MAILTRAP_API_TOKEN$$MAILTRAP_SANDBOX_ID$$STRIPE_SECRET_KEY$$VAPID_PRIVATE_KEY$$TORI_SMTP_HOST$$TORI_SMTP_PORT$$TORI_SMTP_USER$$TORI_SMTP_PASSWORD$$TORI_SMTP_FROM" ]; then
     echo "No key for $$0: this feature is off."
     exec sleep infinity
   fi
@@ -69,6 +77,8 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
+      TORI_SMTP_CONFIGURED: "${TORI_SMTP_HOST:+${TORI_SMTP_PORT:+${TORI_SMTP_USER:+${TORI_SMTP_PASSWORD:+${TORI_SMTP_FROM:+1}}}}}"
+      TORI_MAIL_ON: ${TORI_MAIL_ON:-0}
       TORI_REFRESH_RATES: ${TORI_REFRESH_RATES:-1}
       TORI_LOW_STOCK_THRESHOLD: ${TORI_LOW_STOCK_THRESHOLD:-0}
       TORI_CASH_ENABLED: ${TORI_CASH_ENABLED:-0}
@@ -119,11 +129,13 @@ services:
 
   mail-worker:
     <<: *worker
+    stop_grace_period: 25s
     command: [sh, -c, *worker-loop, tori.account_mail]
     environment:
       TINI_KILL_PROCESS_GROUP: "1"
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
+      <<: *smtp
       MAILTRAP_API_TOKEN: ${MAILTRAP_API_TOKEN:-}
       MAILTRAP_SANDBOX_ID: ${MAILTRAP_SANDBOX_ID:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
