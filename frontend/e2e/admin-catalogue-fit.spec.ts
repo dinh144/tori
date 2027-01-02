@@ -572,11 +572,17 @@ test("admin manages 3D hotspots, fit evidence withdrawal, and sees audit entries
 
   // Fit evidence withdrawal
   await page.goto("/admin/fit-evidence");
+  await page.getByText("Cách thêm bằng chứng").click();
   await expect(page.getByText(/gửi kết quả kiểm tra lắp ráp, mã hàng và lô phụ kiện/i)).toBeVisible();
   const card = page.locator('[data-evidence-id="42"]');
   await expect(card).toBeVisible();
   await expect(card).toContainText("Vừa (Cửa hàng đã đo và lắp thử cặp này.)");
-  await card.getByRole("button", { name: "Thu hồi bằng chứng" }).click();
+  await card.getByText("Xem bằng chứng").click();
+  // No sources were recorded with it, so it stands as it is.
+  await expect(card.getByText('"kind": "inspected"')).toBeVisible();
+  await expect(card.getByText(/^1 đơn đang xử lý liên quan\. Thu hồi sẽ/)).toBeVisible();
+  await card.getByRole("button", { name: "Xác nhận thu hồi" }).click();
+  await expect(card.getByRole("alert")).toHaveText("Vui lòng nhập lý do thu hồi.");
   await card.getByLabel("Lý do thu hồi").fill("Lô phụ kiện thay đổi dung sai");
   await card.getByRole("button", { name: "Xác nhận thu hồi" }).click();
   await expect(card.getByText("Đã thu hồi", { exact: true })).toBeVisible();
@@ -795,7 +801,7 @@ test("admin reaches every fit evidence record past the first 50", async ({ page 
 
   // Withdrawn from the second page, the record moves to the end and no other one is lost.
   const card = page.locator('[data-evidence-id="150"]');
-  await card.getByRole("button", { name: "Thu hồi bằng chứng" }).click();
+  await card.getByText("Xem bằng chứng").click();
   await card.getByLabel("Lý do thu hồi").fill("Sai lô");
   await card.getByRole("button", { name: "Xác nhận thu hồi" }).click();
   await expect(card).toHaveCount(0);

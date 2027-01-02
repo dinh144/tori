@@ -1,0 +1,12 @@
+.launch-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(17rem, 40%)), 1fr)); gap: 0 var(--space-16); }
+.launch-page .admin-panel h2 { margin-block: 0 var(--space-12); }
+.launch-note { color: var(--muted); font-size: var(--small); }
+.launch-name { display: flex; align-items: center; gap: var(--space-12); }
+.launch-name img { flex: none; width: 3rem; aspect-ratio: 3 / 2; border-radius: calc(var(--radius) * .35); background: var(--stage); object-fit: contain; }
+.launch-page .service-badge { white-space: normal; text-align: start; border-radius: var(--radius); }
+.launch-item .poster { margin-block-end: var(--space-12); border-radius: calc(var(--radius) * .6); }
+.launch-item dl { margin: 0 0 var(--space-12); }
+.launch-item dt { color: var(--muted); font-size: var(--small); }
+.launch-item dd { margin: 0 0 var(--space-12); }
+.launch-item details { margin-block-start: var(--space-12); }
+@container (min-width: 54rem) { .directory-page.launch-page :is(.directory-heads, .directory-row) { grid-template-columns: 1.6fr 6rem 1.2fr; } }

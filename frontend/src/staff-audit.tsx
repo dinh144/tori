@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { formatPrice, orderCode, type Currency, type Locale } from "./api";
-import { kindName, kinds, pieces, type Change } from "./change-log-words";
+import { account, kindName, kinds, pieces, type Change } from "./change-log-words";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { NativeSelect } from "./components/ui/native-select";
 import { useAdminData } from "./staff-request";
-import { Loading, Nothing } from "./states";
+import { ErrorState, Loading, Nothing, PageHeader } from "./states";
 import { storeName, useStores } from "./use-stores";
+import "./staff-audit.css";
 
 const steps: ["submitted" | "approved" | "rejected" | "handover", [string, string]][] = [
   ["submitted", ["chờ quản trị viên duyệt", "waits for an administrator"]],
@@ -30,16 +31,28 @@ function parcelStep(details: Entry["details"], vi: boolean) {
   if (details?.return) return vi ? "Hàng đã về cửa hàng" : "Back at the store";
 }
 
+/** What was done, for a row that already names the person and the order. */
+function deed(entry: Entry, locale: Locale) {
+  const actor = `${account(entry.actor_email, entry.actor_id, locale)} `;
+  return pieces({ ...entry, order_id: null }, locale).map((piece, index) => index || !piece.text.startsWith(actor) ? piece : { ...piece, text: piece.text.slice(actor.length) });
+}
+
 export function StaffAudit({ locale }: { locale: Locale }) {
   const vi = locale === "vi";
   const stores = useStores();
   const [filters, setFilters] = useState("");
   const [cursors, setCursors] = useState<number[]>([]);
   const [rangeError, setRangeError] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [datesOpen, setDatesOpen] = useState(false);
+  const [dates, setDates] = useState({ since: "", until: "" });
   const query = new URLSearchParams(filters);
   if (cursors.length) query.set("before", String(cursors.at(-1)));
-  const { data, error } = useAdminData<AuditPage>(`/admin/audit?${query}`);
+  if (version) query.set("v", String(version));
+  const { data, error, refreshing } = useAdminData<AuditPage>(`/admin/audit?${query}`);
 
+  const day = (value: string) => value ? new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(`${value}T00:00:00+07:00`)) : "…";
+  const range = dates.since || dates.until ? `${day(dates.since)} – ${day(dates.until)}` : vi ? "Tất cả" : "All";
   const amount = (value: number | null | undefined) => value == null ? vi ? "không có" : "none" : formatPrice(value, locale, "VND");
 
   function apply(event: FormEvent<HTMLFormElement>) {
@@ -49,7 +62,7 @@ export function StaffAudit({ locale }: { locale: Locale }) {
     const since = String(form.get("since"));
     const until = String(form.get("until"));
     setRangeError(Boolean(since && until && since > until));
-    if (since && until && since > until) return;
+    if (since && until && since > until) { setDatesOpen(true); return; }
     const actor = String(form.get("actor")).trim();
     if (actor) params.set(uuid.test(actor) ? "actor_id" : "actor_email", actor);
     const action = String(form.get("action"));
@@ -60,37 +73,51 @@ export function StaffAudit({ locale }: { locale: Locale }) {
     setCursors([]);
   }
 
-  return <>
-    <h1>{vi ? "Nhật ký thay đổi" : "Change log"}</h1>
-    <form className="admin-panel grid gap-2 sm:grid-cols-2" onSubmit={apply}>
+  const date = (name: "since" | "until", label: string) => <label>{label}<Input type="date" name={name} value={dates[name]} onChange={(event) => setDates({ ...dates, [name]: event.target.value })}
+    aria-invalid={rangeError || undefined} aria-describedby={rangeError ? "audit-range" : undefined} /></label>;
+
+  return <div className="audit-page">
+    <PageHeader title={vi ? "Nhật ký thay đổi" : "Change log"} />
+    <form className="admin-panel audit-filter" onSubmit={apply}>
       <label>{vi ? "Email hoặc mã người thực hiện" : "Actor email or ID"}<Input name="actor" maxLength={320} /></label>
       <label>{vi ? "Hành động" : "Action"}<NativeSelect name="action">
         <option value="">{vi ? "Tất cả" : "All"}</option>
         {Object.keys(kinds).map((key) => <option key={key} value={key}>{kindName(key, locale)}</option>)}
       </NativeSelect></label>
-      <label>{vi ? "Từ ngày (giờ Việt Nam)" : "From date (Vietnam time)"}<Input type="date" name="since" aria-invalid={rangeError || undefined} aria-describedby={rangeError ? "audit-range" : undefined} /></label>
-      <label>{vi ? "Đến ngày (giờ Việt Nam)" : "To date (Vietnam time)"}<Input type="date" name="until" aria-invalid={rangeError || undefined} aria-describedby={rangeError ? "audit-range" : undefined} /></label>
-      <div><Button type="submit">{vi ? "Lọc" : "Filter"}</Button></div>
+      <div className="audit-range-toggle"><Button variant="outline" aria-expanded={datesOpen} aria-controls="audit-dates" onClick={() => setDatesOpen(!datesOpen)}>{`${vi ? "Khoảng ngày" : "Date range"}: ${range}`}</Button></div>
+      <div id="audit-dates" className="audit-dates" data-open={datesOpen}>
+        {date("since", vi ? "Từ ngày (giờ Việt Nam)" : "From date (Vietnam time)")}
+        {date("until", vi ? "Đến ngày (giờ Việt Nam)" : "To date (Vietnam time)")}
+      </div>
+      <Button type="submit">{vi ? "Lọc" : "Filter"}</Button>
+      {rangeError && <p id="audit-range" role="alert">{vi ? "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu." : "The end date must be on or after the start date."}</p>}
     </form>
-    {rangeError && <p id="audit-range" role="alert">{vi ? "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu." : "The end date must be on or after the start date."}</p>}
-    {error ? <p role="alert">{vi ? "Không thể tải nhật ký." : "Could not load the change log."}</p> : !data ? <Loading locale={locale} rows={8} /> :
-      data.entries.length ? <ul className="desk-records">
-        {data.entries.map((entry) => { const store = stores?.find((item) => item.id === entry.store_id); return <li className="desk-record" key={entry.id}>
-          <strong>{kindName(entry.action, locale)}</strong>
-          <p><time dateTime={entry.occurred_at}>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(entry.occurred_at))}</time></p>
-          <p>{pieces(entry, locale).map(({ text, lang }, index) => <span key={index} lang={lang}>{text}</span>)}</p>
-          {!entry.changes && !entry.details && <p><small>{vi ? "Mục này được ghi khi nhật ký chưa lưu tên và giá trị trước, sau." : "This entry was written without names and without the values before and after."}</small></p>}
-          {entry.subject_id && (!entry.changes || /^(support\.|trade_in\.|account\.delete$|repair\.)/.test(entry.action)) && <p>{vi ? "Mã đối tượng" : "Subject ID"}: {entry.subject_id}</p>}
-          {entry.order_id && <p>{vi ? "Đơn hàng" : "Order"}: <Link to={`/admin/orders/${entry.order_id}`}>{orderCode(entry.order_id)}</Link></p>}
-          {entry.refund && <p>{vi ? "Hoàn tiền" : "Refund"}: {[formatPrice(entry.refund.amount_minor, locale, entry.refund.currency), entry.refund.reason === "[deleted]" ? vi ? "lý do đã được xóa cùng tài khoản" : "reason removed with the account" : entry.refund.reason].filter(Boolean).join(" · ")}</p>}
-          {entry.store_id !== null && <p>{vi ? "Cửa hàng" : "Store"}: {store ? storeName(store, locale) : entry.store_id}</p>}
-          {parcelStep(entry.details, vi) && <p>{parcelStep(entry.details, vi)}</p>}
-          {entry.details?.new_vnd !== undefined && ((entry.details.old_vnd ?? entry.details.new_vnd) != null || steps.some(([key]) => entry.details?.[key])) && <p>{vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}{steps.map(([key, names]) => entry.details?.[key] && ` · ${names[vi ? 0 : 1]}`)}</p>}
-        </li>; })}
-      </ul> : <Nothing next={vi ? "Đổi khoảng ngày hoặc bộ lọc rồi tìm lại." : "Change the dates or filters and search again."}>{vi ? "Không có thay đổi." : "No changes found."}</Nothing>}
-    <div className="staff-actions">
+    {error ? <ErrorState title={vi ? "Không tải được nhật ký." : "Could not load the change log."} detail={vi ? "Bộ lọc vẫn được giữ nguyên." : "Your filters are kept."}
+      action={<Button loading={refreshing} onClick={() => setVersion(version + 1)}>{vi ? "Thử lại" : "Retry"}</Button>} /> : !data ? <Loading locale={locale} rows={8} /> :
+      data.entries.length ? <div className="audit-log">
+        <div className="audit-heads" aria-hidden="true">{(vi ? ["Thời gian", "Người thực hiện", "Hành động", "Đơn hàng", "Cửa hàng", "Chi tiết"] : ["Time", "Actor", "Action", "Order", "Store", "Details"]).map((head) => <span key={head}>{head}</span>)}</div>
+        <ul>
+          {data.entries.map((entry) => { const store = stores?.find((item) => item.id === entry.store_id); return <li key={entry.id}>
+            <strong className="audit-action">{kindName(entry.action, locale)}</strong>
+            <time className="audit-time" dateTime={entry.occurred_at}>{new Intl.DateTimeFormat(vi ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(entry.occurred_at))}</time>
+            <p className="audit-actor">{account(entry.actor_email, entry.actor_id, locale)}</p>
+            {entry.order_id && <p className="audit-order"><span className="audit-label">{vi ? "Đơn hàng" : "Order"}: </span><Link to={`/admin/orders/${entry.order_id}`}>{orderCode(entry.order_id)}</Link></p>}
+            {entry.store_id !== null && <p className="audit-store"><span className="audit-label">{vi ? "Cửa hàng" : "Store"}: </span>{store ? storeName(store, locale) : entry.store_id}</p>}
+            <div className="audit-details">
+              {/* An action of a newer release has no sentence; its raw name already heads the row. */}
+              {kinds[entry.action] && <p className="audit-deed">{deed(entry, locale).map(({ text, lang }, index) => <span key={index} lang={lang}>{text}</span>)}</p>}
+              {entry.refund && <p>{vi ? "Hoàn tiền" : "Refund"}: {[formatPrice(entry.refund.amount_minor, locale, entry.refund.currency), entry.refund.reason === "[deleted]" ? vi ? "lý do đã được xóa cùng tài khoản" : "reason removed with the account" : entry.refund.reason].filter(Boolean).join(" · ")}</p>}
+              {parcelStep(entry.details, vi) && <p>{parcelStep(entry.details, vi)}</p>}
+              {entry.details?.new_vnd !== undefined && ((entry.details.old_vnd ?? entry.details.new_vnd) != null || steps.some(([key]) => entry.details?.[key])) && <p>{vi ? "Khoản thu cũ" : "Trade-in credit"}: {amount(entry.details.old_vnd)} → {amount(entry.details.new_vnd)}{steps.map(([key, names]) => entry.details?.[key] && ` · ${names[vi ? 0 : 1]}`)}</p>}
+              {entry.subject_id && (!entry.changes || /^(support\.|trade_in\.|account\.delete$|repair\.)/.test(entry.action)) && <p><small>{vi ? "Mã đối tượng" : "Subject ID"}: {entry.subject_id}</small></p>}
+              {!entry.changes && !entry.details && <p><small>{vi ? "Mục này được ghi khi nhật ký chưa lưu tên và giá trị trước, sau." : "This entry was written without names and without the values before and after."}</small></p>}
+            </div>
+          </li>; })}
+        </ul>
+      </div> : <Nothing next={vi ? "Đổi khoảng ngày hoặc bộ lọc rồi tìm lại." : "Change the dates or filters and search again."}>{vi ? "Không có thay đổi phù hợp." : "No matching changes."}</Nothing>}
+    {!(data && !data.next_before && !cursors.length) && <div className="staff-actions">
       <Button variant="outline" disabled={!cursors.length} onClick={() => setCursors(cursors.slice(0, -1))}>{vi ? "Trang trước" : "Previous"}</Button>
       <Button variant="outline" disabled={!data?.next_before} onClick={() => { if (data?.next_before) setCursors([...cursors, data.next_before]); }}>{vi ? "Trang sau" : "Next"}</Button>
-    </div>
-  </>;
+    </div>}
+  </div>;
 }

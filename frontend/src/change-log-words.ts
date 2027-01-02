@@ -326,7 +326,7 @@ function phrases(name: string, values: unknown[], locale: Locale): string[] {
 }
 
 /** An account by its address; one that was deleted has none any more. */
-function account(email: string | null | undefined, id: string | undefined, locale: Locale) {
+export function account(email: string | null | undefined, id: string | undefined, locale: Locale) {
   if (email && !email.endsWith("@deleted.invalid")) return email;
   return email ? pick(locale, ["một tài khoản đã xóa", "a deleted account"]) : id ?? pick(locale, ["một tài khoản", "an account"]);
 }

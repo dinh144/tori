@@ -1,0 +1,36 @@
+.audit-page { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
+.audit-page p { margin: 0; }
+.audit-filter { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: var(--space-12); margin-block-end: var(--space-16); }
+.admin-panel.audit-filter label { min-width: 0; margin: 0; }
+.audit-filter :is(input, select) { width: 100%; }
+.audit-page .audit-filter > button { min-height: 2.75rem; }
+.audit-range-toggle button { width: 100%; }
+.audit-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); align-items: end; gap: var(--space-12); }
+.audit-dates[data-open="false"] { display: none; }
+.audit-log { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: var(--small); font-variant-numeric: tabular-nums; }
+.audit-log ul { margin: 0; padding: 0; list-style: none; }
+.audit-heads { display: none; }
+.audit-log li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); grid-template-areas: "action time" "actor actor" "order order" "store store" "details details"; gap: var(--space-4) var(--space-12); padding: var(--space-12); }
+.audit-log li + li { border-block-start: 1px solid var(--line); }
+.audit-action { grid-area: action; }
+.audit-time { grid-area: time; text-align: end; }
+.audit-actor { grid-area: actor; }
+.audit-order { grid-area: order; }
+.audit-store { grid-area: store; }
+.audit-details { grid-area: details; }
+.audit-time, .audit-label, .audit-details small { color: var(--muted); }
+.audit-details small { font-size: inherit; }
+.audit-deed::first-letter { text-transform: uppercase; }
+
+@container (min-width: 60rem) {
+  .audit-filter { grid-template-columns: 1.5fr 1.2fr 2.4fr auto; }
+  .audit-range-toggle { display: none; }
+  .audit-dates, .audit-dates[data-open="false"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .audit-filter > p { grid-column: 1 / -1; }
+  .audit-heads, .audit-log li { display: grid; grid-template-columns: 6.5rem 1.7fr 1.1fr 5.5rem .9fr 2.5fr; gap: var(--space-4) var(--space-16); padding: var(--space-12) var(--space-16); }
+  .audit-heads { align-items: center; min-height: 40px; padding-block: var(--space-4); border-block-end: 1px solid var(--line); color: var(--muted); font-weight: 600; }
+  .audit-log li { grid-template-areas: "time actor action order store details"; min-height: 48px; }
+  .audit-time { text-align: start; }
+  /* The heads show what these say; a screen reader still hears them. */
+  .audit-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
