@@ -162,8 +162,23 @@ export function DepositRule({ locale, limit }: { locale: Locale; limit: number }
 
 export const pickupOnlyNames = (cart: Cart, locale: Locale) => cart.lines.filter((line) => line.weight_grams === null).map((line) => lineName(line, locale));
 
+function mountCartStatusMark(mark: SVGSVGElement | null) {
+  if (!mark || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  let mounted = true;
+  let stop: (() => void) | undefined;
+  void import("./cart-status-mark").then(({ playCartStatusMark }) => {
+    if (mounted) stop = playCartStatusMark(mark);
+  }).catch(() => {}); // The check and confirmation text already show.
+  return () => {
+    mounted = false;
+    stop?.();
+  };
+}
+
 /** Adds one more unit of a SKU; a list of SKUs adds each one not yet in the cart, so a retry after a partial add does not double any. */
-export function AddToCart({ sku, locale, loose = false, label, name }: { sku: string | readonly string[]; locale: Locale; loose?: boolean; label?: string; name?: string }) {
+export function AddToCart({ sku, locale, loose = false, label, name, showMark = false }: {
+  sku: string | readonly string[]; locale: Locale; loose?: boolean; label?: string; name?: string; showMark?: boolean;
+}) {
   const { busy, run, notice } = useCart();
   // A number: that many of the SKUs are in the cart, the others failed.
   const [result, setResult] = useState<"added" | "failed" | number>();
@@ -193,7 +208,14 @@ export function AddToCart({ sku, locale, loose = false, label, name }: { sku: st
 
   return <div className="purchase">
     <WaitButton className="w-full" variant={name ? "outline" : undefined} busy={busy} disabled={!skus.length} aria-label={name && `${action}: ${name}`} onClick={() => void add()}>{action}</WaitButton>
-    {result === "added" && <p role="status" className="notice" data-tone="success">{text.added} <Link to="/cart">{text.page}</Link></p>}
+    {result === "added" && <p role="status" className="notice" data-tone="success">
+      {showMark && <svg ref={mountCartStatusMark} className="cart-status-mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"
+        fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M7.5 12.25 10.5 15.25 16.75 8.75" />
+      </svg>}
+      {text.added} <Link to="/cart">{text.page}</Link>
+    </p>}
     {result === "failed" && notice && <p role="alert">{text[notice]}</p>}
     {typeof result === "number" && <p role="alert">{text.partial(result, skus.length)} {notice && text[notice]}</p>}
   </div>;

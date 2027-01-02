@@ -33,6 +33,16 @@ main:has(> .product) > :is(.reviews, .chat-about) { width: calc(100% - 2 * var(-
 .product-head small, .photo-note, .size-hint, .near { color: var(--muted); }
 .product-deal { display: grid; align-content: start; gap: var(--space-8); }
 .product-deal p, .product-photo .viewer > p { margin: 0; }
+.notice:has(> .cart-status-mark)::before { content: none; }
+.cart-status-mark {
+  position: absolute;
+  inset-inline-start: 1.05rem;
+  inset-block-start: calc(.7rem + (1lh - 1.2rem) / 2);
+  width: 1.2rem;
+  height: 1.2rem;
+  color: var(--tone);
+  pointer-events: none;
+}
 .product-links { gap: var(--space-16); }
 .product-links a, .size-hint a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .product-fulfilment { padding: var(--space-16); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
