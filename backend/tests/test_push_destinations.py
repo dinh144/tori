@@ -23,7 +23,7 @@ def subscription(endpoint: str) -> Subscribe:
     ],
 )
 def test_supported_push_subscription(endpoint: str) -> None:
-    assert subscription(endpoint).endpoint == endpoint
+    assert subscription(endpoint).endpoint == str(httpx.URL(endpoint))
 
 
 @pytest.mark.parametrize(
@@ -73,3 +73,37 @@ def test_push_does_not_follow_redirects() -> None:
         assert post.call_args.kwargs["follow_redirects"] is False
         assert post.call_args.kwargs["trust_env"] is False
     assert requests == [httpx.URL(endpoint)]
+
+
+def test_blank_vapid_subject_uses_the_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(push, "_private_key", None)
+    monkeypatch.setattr(push, "_public_key_bytes", b"")
+    monkeypatch.setattr(push, "_vapid_subject", "")
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", "AQ")
+    monkeypatch.setenv("VAPID_SUBJECT", "")
+    monkeypatch.setenv("APP_ORIGIN", "https://shop.example.test")
+    push._load_vapid()
+    assert push._vapid_subject == "https://shop.example.test"
+
+
+@pytest.mark.parametrize(
+    ("status", "result"),
+    [(201, "sent"), (410, "gone"), (503, "retry"), (None, "retry")],
+)
+def test_push_transport_distinguishes_retryable_failures(
+    status: int | None, result: str
+) -> None:
+    def respond(*args: object, **kwargs: object) -> httpx.Response:
+        if status is None:
+            raise httpx.ReadTimeout("timed out")
+        return httpx.Response(status)
+
+    with (
+        patch.object(push, "_private_key", object()),
+        patch.object(push, "_encrypt", return_value=(b"fixture", b"")),
+        patch.object(push, "_vapid_token", return_value="fixture"),
+        patch.object(httpx, "post", side_effect=respond),
+    ):
+        assert (
+            push.send_push("https://fcm.googleapis.com/fixture", "", "", {}) == result
+        )

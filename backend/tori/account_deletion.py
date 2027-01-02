@@ -62,7 +62,6 @@ from tori.models import (
     OrderUnit,
     OutboxJob,
     Payment,
-    PushSubscription,
     Quote,
     Refund,
     RepairLine,
@@ -779,7 +778,6 @@ def erase(db: Database, user: User, owned: list[UUID], visits: list[UUID]) -> No
     db.execute(delete(Setup).where(Setup.user_id == user.id))
     db.execute(delete(Favourite).where(Favourite.user_id == user.id))
     db.execute(delete(Notice).where(Notice.user_id == user.id))
-    db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
     # The place goes back to the ride.
     db.execute(delete(RideSignup).where(RideSignup.user_id == user.id))
     db.execute(delete(DiscussionPost).where(DiscussionPost.author_id == user.id))

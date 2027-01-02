@@ -45,7 +45,7 @@ order_mail_notices: dict[str, Kind] = {
 }
 
 
-def note(db: Session, user_id: UUID, kind: Kind, reference: UUID | None) -> None:
+def note(db: Session, user_id: UUID, kind: Kind, reference: UUID | None) -> UUID | None:
     """Tell a customer. Another notice of the same thing takes the place of the old.
 
     Nothing is flushed: the event may be half written. And `user_id` has no foreign
@@ -57,7 +57,7 @@ def note(db: Session, user_id: UUID, kind: Kind, reference: UUID | None) -> None
             User.id == user_id, User.role == "customer", User.active
         )
         if db.scalar(customer) is None:
-            return
+            return None
         theirs = Notice.user_id == user_id
         db.execute(
             delete(Notice).where(
@@ -72,7 +72,9 @@ def note(db: Session, user_id: UUID, kind: Kind, reference: UUID | None) -> None
             .offset(kept - 1)
         )
         db.execute(delete(Notice).where(Notice.id.in_(old)))
-        db.add(Notice(id=uuid4(), user_id=user_id, kind=kind, reference=reference))
+        notice_id = uuid4()
+        db.add(Notice(id=notice_id, user_id=user_id, kind=kind, reference=reference))
+        return notice_id
 
 
 push_kinds: set[str] = {
@@ -89,15 +91,15 @@ def note_order(db: Session, order: Order, job: str) -> None:
         with db.no_autoflush:
             claim = db.get(OrderClaim, order.id)
         user_id = claim.user_id if claim else order.principal
-        note(db, user_id, kind, order.id)
-        if kind in push_kinds:
+        notice_id = note(db, user_id, kind, order.id)
+        if notice_id is not None and kind in push_kinds:
             db.execute(
                 insert(OutboxJob)
                 .values(
                     operation_key=f"push:{order.id}:{kind}",
                     kind=f"push_{kind}",
                     order_id=order.id,
-                    payload={"kind": kind, "user_id": str(user_id)},
+                    payload={"notice_id": str(notice_id), "user_id": str(user_id)},
                 )
                 .on_conflict_do_nothing()
             )

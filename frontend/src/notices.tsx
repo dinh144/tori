@@ -43,16 +43,15 @@ function PushToggle({ locale }: { locale: Locale }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    (async () => {
-      const server = await request<PushInfo>("/me/push").catch(() => null);
-      if (!server?.supported) return;
-      const reg = await navigator.serviceWorker?.ready;
-      const sub = await reg?.pushManager?.getSubscription();
-      setInfo({ ...server, subscribed: !!sub });
-    })();
+    const controller = new AbortController();
+    void request<PushInfo>("/me/push", { signal: controller.signal }).then(setInfo, () => {});
+    return () => controller.abort();
   }, []);
 
-  if (!info?.supported || !("serviceWorker" in navigator) || !("PushManager" in window)) return null;
+  if (!info?.supported) return null;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    return <p>{vi ? "Trình duyệt này không hỗ trợ thông báo đơn hàng." : "This browser does not support order alerts."}</p>;
+  }
 
   async function toggle() {
     if (!info) return;
@@ -60,25 +59,17 @@ function PushToggle({ locale }: { locale: Locale }) {
     setError("");
     try {
       if (info.subscribed) {
-        const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.getSubscription();
-        if (sub) {
-          await request("/me/push/unsubscribe", {
-            method: "POST",
-            body: JSON.stringify({ endpoint: sub.endpoint }),
-          });
-          await sub.unsubscribe();
-        }
+        await request("/me/push/unsubscribe", { method: "POST" });
         setInfo({ ...info, subscribed: false });
       } else {
         const permission = await Notification.requestPermission();
         if (permission !== "granted") {
           setError(vi ? "Trình duyệt không cho phép thông báo." : "The browser blocked notifications.");
-          setBusy(false);
           return;
         }
+        await navigator.serviceWorker.register("/shop-sw.js");
         const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.subscribe({
+        const sub = await reg.pushManager.getSubscription() ?? await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(info.vapid_public_key).buffer as ArrayBuffer,
         });
@@ -89,10 +80,17 @@ function PushToggle({ locale }: { locale: Locale }) {
         });
         setInfo({ ...info, subscribed: true });
       }
-    } catch {
-      setError(vi ? "Chưa bật được thông báo đẩy." : "Could not toggle push notifications.");
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.code === "push_endpoint_in_use") {
+        setError(vi ? "Thông báo trên trình duyệt này đang bật cho phiên đăng nhập khác." : "Order alerts in this browser are enabled for another sign-in session.");
+      } else if (failure instanceof RequestError && failure.code === "push_device_limit") {
+        setError(vi ? "Bạn đã bật thông báo trên số thiết bị tối đa." : "You’ve reached the device limit for order alerts.");
+      } else {
+        setError(vi ? "Chưa đổi được cài đặt thông báo đơn hàng." : "Could not change your order alert setting.");
+      }
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   const Icon = info.subscribed ? BellOff : BellRing;

@@ -1,14 +1,12 @@
-"""Web Push notifications for order status changes.
-
-Sends a push to every subscription of the customer when a bell notice is written.
-The VAPID key pair comes from the environment; without it, pushes are silently skipped.
-"""
+"""Web Push transport for order alerts."""
 
 import json
 import logging
 import os
 import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
+from binascii import Error as BadBase64
+from typing import Literal
 from uuid import UUID
 
 import httpx
@@ -26,14 +24,15 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from tori.models import PushSubscription
+from tori.models import Order, OrderClaim
 
 log = logging.getLogger(__name__)
 
 _PUSH_HOSTS = frozenset({"fcm.googleapis.com", "updates.push.services.mozilla.com"})
+max_subscriptions = 5
+PushResult = Literal["sent", "gone", "retry", "rejected"]
 
 _private_key: EllipticCurvePrivateKey | None = None
 _public_key_bytes: bytes = b""
@@ -42,7 +41,7 @@ _vapid_subject: str = ""
 
 def _load_vapid() -> None:
     global _private_key, _public_key_bytes, _vapid_subject
-    raw = os.environ.get("VAPID_PRIVATE_KEY", "")
+    raw = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
     if not raw:
         return
     key_bytes = urlsafe_b64decode(raw + "==")
@@ -50,12 +49,14 @@ def _load_vapid() -> None:
     _public_key_bytes = _private_key.public_key().public_bytes(
         Encoding.X962, PublicFormat.UncompressedPoint
     )
-    _vapid_subject = os.environ.get("VAPID_SUBJECT", os.environ.get("APP_ORIGIN", ""))
+    _vapid_subject = os.environ.get("VAPID_SUBJECT", "").strip() or os.environ.get(
+        "APP_ORIGIN", ""
+    )
 
 
 try:
     _load_vapid()
-except (ValueError, UnsupportedAlgorithm):
+except (ValueError, BadBase64, UnsupportedAlgorithm):
     log.warning("VAPID_PRIVATE_KEY is malformed; push notifications are off")
 
 
@@ -129,20 +130,24 @@ def _pad(key: str) -> bytes:
     return urlsafe_b64decode(key + "==")
 
 
-def send_push(endpoint: str, p256dh: str, auth: str, payload: dict[str, str]) -> bool:
-    """Send one push message. Returns False on permanent failure (gone endpoint)."""
+def send_push(
+    endpoint: str, p256dh: str, auth: str, payload: dict[str, str]
+) -> PushResult:
     if _private_key is None:
-        return True  # No VAPID key: skip silently.
+        return "rejected"
     try:
         url = validate_push_endpoint(endpoint)
     except ValueError:
-        return True
+        return "gone"
     try:
         body, _ = _encrypt(
             json.dumps(payload, ensure_ascii=False).encode(),
             _pad(p256dh),
             _pad(auth),
         )
+    except (ValueError, BadBase64, UnsupportedAlgorithm):
+        return "gone"
+    try:
         token = _vapid_token(url)
         pub_b64 = urlsafe_b64encode(_public_key_bytes).rstrip(b"=").decode()
         response = httpx.post(
@@ -158,22 +163,21 @@ def send_push(endpoint: str, p256dh: str, auth: str, payload: dict[str, str]) ->
             follow_redirects=False,
             trust_env=False,
         )
-        return response.status_code not in (404, 410)
-    except (ValueError, UnsupportedAlgorithm, jwt.PyJWTError, httpx.HTTPError):
+    except httpx.RequestError:
+        return "retry"
+    except (ValueError, UnsupportedAlgorithm, jwt.PyJWTError):
         log.warning("Web Push delivery failed")
-        return True  # Keep the subscription on transient errors.
+        return "rejected"
+    status = response.status_code
+    if 200 <= status < 300:
+        return "sent"
+    if status in (404, 410):
+        return "gone"
+    return "retry" if status in (408, 429) or status >= 500 else "rejected"
 
 
-def push_to_user(db: Session, user_id: UUID, payload: dict[str, str]) -> None:
-    """Send a push to every subscription of this user; remove gone ones."""
-    if _private_key is None:
-        return
-    subs = db.scalars(
-        select(PushSubscription).where(PushSubscription.user_id == user_id)
-    ).all()
-    gone: list[UUID] = []
-    for sub in subs:
-        if not send_push(sub.endpoint, sub.p256dh, sub.auth, payload):
-            gone.append(sub.id)
-    if gone:
-        db.execute(delete(PushSubscription).where(PushSubscription.id.in_(gone)))
+def push_order(db: Session, order_id: UUID | None, user_id: UUID) -> Order | None:
+    if order_id is None or (order := db.get(Order, order_id)) is None:
+        return None
+    claim = db.get(OrderClaim, order_id)
+    return order if (claim.user_id if claim else order.principal) == user_id else None

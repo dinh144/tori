@@ -385,6 +385,61 @@ def test_a_customer_ends_one_session_or_all_others() -> None:
     assert stranger.get("/api/me").status_code == 200
 
 
+def test_push_opt_in_belongs_to_the_exact_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "fixture")
+    email = register()
+    first, second, stranger = sign_in(email), sign_in(email), sign_in(register())
+    endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4()}"
+    body = {"endpoint": endpoint, "keys": {"p256dh": "fixture", "auth": "fixture"}}
+    path = "/api/me/push"
+    assert browser().post(f"{path}/subscribe", json=body).status_code == 401
+    assert first.post(f"{path}/subscribe", json=body).status_code == 204
+    for other in (second, stranger):
+        assert other.get(path).json()["subscribed"] is False
+        assert other.post(f"{path}/subscribe", json=body).status_code == 409
+        assert other.post(f"{path}/unsubscribe").status_code == 204
+        assert first.get(path).json()["subscribed"] is True
+    assert first.post("/api/logout").status_code == 204
+    assert second.post(f"{path}/subscribe", json=body).status_code == 204
+    owner = sign_in(email)
+    device = next(
+        row for row in owner.get("/api/me/sessions").json() if not row["current"]
+    )
+    assert owner.delete(f"/api/me/sessions/{device['id']}").status_code == 204
+    assert second.post(f"{path}/subscribe", json=body).status_code == 401
+    assert stranger.post(f"{path}/subscribe", json=body).status_code == 204
+
+
+def test_push_device_cap_and_disabled_registration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    email = register()
+    first, second = sign_in(email), sign_in(email)
+    path = "/api/me/push"
+    body = {
+        "endpoint": f"https://fcm.googleapis.com/fcm/send/{uuid4()}",
+        "keys": {"p256dh": "fixture", "auth": "fixture"},
+    }
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "")
+    assert first.get(path).json()["supported"] is False
+    assert (
+        first.post(f"{path}/subscribe", json=body).json()["detail"]["code"]
+        == "push_unavailable"
+    )
+    monkeypatch.setattr("tori.notifications.vapid_public_key", lambda: "fixture")
+    monkeypatch.setattr("tori.notifications.max_subscriptions", 1)
+    assert first.post(f"{path}/subscribe", json=body).status_code == 204
+    body["endpoint"] = f"https://fcm.googleapis.com/fcm/send/{uuid4()}"
+    assert (
+        second.post(f"{path}/subscribe", json=body).json()["detail"]["code"]
+        == "push_device_limit"
+    )
+    assert first.post(f"{path}/unsubscribe").status_code == 204
+    assert second.post(f"{path}/subscribe", json=body).status_code == 204
+
+
 def test_ended_sessions_are_neither_listed_nor_kept() -> None:
     email = register()
     sign_in(email)

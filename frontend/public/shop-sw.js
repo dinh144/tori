@@ -43,26 +43,33 @@ const offline = `<!doctype html>
 addEventListener("install", () => skipWaiting());
 
 addEventListener("push", (event) => {
-  const data = event.data?.json() ?? {};
-  const kind = data.kind ?? "";
-  const locale = data.locale ?? "vi";
-  const vi = locale === "vi";
-  const titles = {
-    order_confirmed: vi ? "Đơn hàng đã xác nhận" : "Order confirmed",
-    order_shipped: vi ? "Đơn hàng đã gửi" : "Order shipped",
-    order_delivered: vi ? "Đơn hàng đã giao" : "Order delivered",
-    order_ready: vi ? "Đơn hàng sẵn sàng nhận" : "Order ready for pickup",
-  };
-  const title = titles[kind] ?? "Tori";
-  const code = data.order_code ? ` #${data.order_code}` : "";
-  event.waitUntil(
-    self.registration.showNotification(title + code, {
+  event.waitUntil((async () => {
+    const message = event.data?.json();
+    if (!message?.subscription_id || !message?.notice_id) return;
+    const response = await fetch("/api/me/push/message", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(message),
+    });
+    if (!response.ok) return;
+    const { kind, locale, order_code, order_id } = await response.json();
+    const vi = locale === "vi";
+    const titles = {
+      order_confirmed: vi ? "Đơn hàng đã xác nhận" : "Order confirmed",
+      order_shipped: vi ? "Đơn hàng đã gửi" : "Order shipped",
+      order_delivered: vi ? "Đơn hàng đã giao" : "Order delivered",
+      order_ready: vi ? "Đơn hàng sẵn sàng nhận" : "Order ready for pickup",
+    };
+    if (!Object.hasOwn(titles, kind) || !order_id) return;
+    await self.registration.showNotification(`${titles[kind]} #${order_code}`, {
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      tag: `order-${data.order_id ?? ""}`,
-      data: { url: data.order_id ? `/orders/${data.order_id}` : "/account" },
-    })
-  );
+      tag: `order-${order_id}`,
+      data: { url: `/orders/${order_id}` },
+    });
+  })().catch(() => {}));
 });
 
 addEventListener("notificationclick", (event) => {

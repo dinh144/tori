@@ -14,7 +14,7 @@ x-api-image: &api-image ${COMPOSE_PROJECT_NAME:-tori-prod}-api:${TORI_RELEASE:-l
 # five tries 30 seconds apart, then stays idle and unhealthy. Docker's on-failure:5 would not come back after a reboot.
 x-worker-loop: &worker-loop |
   rm -f /tmp/gave-up
-  if [ -z "$$MAILTRAP_API_TOKEN$$STRIPE_SECRET_KEY" ]; then
+  if [ -z "$$MAILTRAP_API_TOKEN$$STRIPE_SECRET_KEY$$VAPID_PRIVATE_KEY" ]; then
     echo "No key for $$0: this feature is off."
     exec sleep infinity
   fi

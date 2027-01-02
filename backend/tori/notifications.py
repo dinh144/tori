@@ -5,14 +5,21 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 
-from tori.auth import require_origin
+from tori.auth import require_origin, session_cookie, token_hash
 from tori.checkout import lock_login_user
 from tori.db import Database
 from tori.models import Notice, PushSubscription
-from tori.notices import kept
-from tori.push import validate_push_endpoint, vapid_public_key
+from tori.models import Session as LoginSession
+from tori.notices import kept, push_kinds
+from tori.push import (
+    max_subscriptions,
+    push_order,
+    validate_push_endpoint,
+    vapid_public_key,
+)
 from tori.rates import database_time
 
 router = APIRouter()
@@ -102,8 +109,7 @@ class Subscribe(BaseModel):
     @field_validator("endpoint")
     @classmethod
     def supported_endpoint(cls, endpoint: str) -> str:
-        validate_push_endpoint(endpoint)
-        return endpoint
+        return str(validate_push_endpoint(endpoint))
 
 
 class PushStatus(BaseModel):
@@ -113,20 +119,37 @@ class PushStatus(BaseModel):
 
 
 @router.get("/me/push")
-def push_status(request: Request, db: Database) -> PushStatus:
+def push_status(request: Request, response: Response, db: Database) -> PushStatus:
+    response.headers["Cache-Control"] = "no-store"
     key = vapid_public_key()
     try:
-        user = lock_login_user(request, db, lock=False)
+        _, session_id = push_session(request, db, lock=False)
     except HTTPException:
         return PushStatus(supported=bool(key), vapid_public_key=key, subscribed=False)
-    if user is None or user.role != "customer":
-        return PushStatus(supported=bool(key), vapid_public_key=key, subscribed=False)
     has = db.scalar(
-        select(PushSubscription.id).where(PushSubscription.user_id == user.id).limit(1)
+        select(PushSubscription.id).where(PushSubscription.session_id == session_id)
     )
     return PushStatus(
-        supported=bool(key), vapid_public_key=key, subscribed=has is not None
+        supported=bool(key),
+        vapid_public_key=key,
+        subscribed=bool(key) and has is not None,
     )
+
+
+def push_session(request: Request, db: Database, *, lock: bool) -> tuple[UUID, UUID]:
+    user = lock_login_user(request, db, lock=lock)
+    token = request.cookies.get(session_cookie)
+    if user is not None and user.role == "customer" and token:
+        found = select(LoginSession.id).where(
+            LoginSession.token_hash == token_hash(token),
+            LoginSession.expires_at > func.clock_timestamp(),
+        )
+        session_id = db.scalar(
+            found.with_for_update(read=True, key_share=True) if lock else found
+        )
+        if session_id is not None:
+            return user.id, session_id
+    raise HTTPException(401, detail={"code": "customer_session_required"})
 
 
 @router.post(
@@ -134,42 +157,105 @@ def push_status(request: Request, db: Database) -> PushStatus:
 )
 def subscribe(data: Subscribe, request: Request, db: Database) -> Response:
     with db.begin():
-        user = lock_login_user(request, db, lock=False)
-        if user is None or user.role != "customer":
-            raise HTTPException(401, detail={"code": "customer_session_required"})
-        # Replace an existing subscription at the same endpoint.
+        user_id, session_id = push_session(request, db, lock=True)
+        if not vapid_public_key():
+            raise HTTPException(409, detail={"code": "push_unavailable"})
         db.execute(
-            delete(PushSubscription).where(PushSubscription.endpoint == data.endpoint)
+            delete(PushSubscription).where(
+                PushSubscription.user_id == user_id,
+                PushSubscription.session_id.in_(
+                    select(LoginSession.id).where(
+                        LoginSession.user_id == user_id,
+                        LoginSession.expires_at <= func.clock_timestamp(),
+                    )
+                ),
+            )
         )
-        db.add(
-            PushSubscription(
-                id=uuid4(),
-                user_id=user.id,
+        others = db.scalar(
+            select(func.count())
+            .select_from(PushSubscription)
+            .where(
+                PushSubscription.user_id == user_id,
+                PushSubscription.session_id != session_id,
+            )
+        )
+        if others is not None and others >= max_subscriptions:
+            raise HTTPException(409, detail={"code": "push_device_limit"})
+        subscription_id = uuid4()
+        written = db.scalar(
+            insert(PushSubscription)
+            .values(
+                id=subscription_id,
+                user_id=user_id,
+                session_id=session_id,
                 endpoint=data.endpoint,
                 p256dh=data.keys.p256dh,
                 auth=data.keys.auth,
             )
+            .on_conflict_do_update(
+                index_elements=[PushSubscription.endpoint],
+                set_={
+                    "id": subscription_id,
+                    "p256dh": data.keys.p256dh,
+                    "auth": data.keys.auth,
+                },
+                where=PushSubscription.session_id == session_id,
+            )
+            .returning(PushSubscription.id)
+        )
+        if written is None:
+            raise HTTPException(409, detail={"code": "push_endpoint_in_use"})
+        db.execute(
+            delete(PushSubscription).where(
+                PushSubscription.session_id == session_id,
+                PushSubscription.id != written,
+            )
         )
     return Response(status_code=204)
-
-
-class Unsubscribe(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    endpoint: str = Field(max_length=600)
 
 
 @router.post(
     "/me/push/unsubscribe", status_code=204, dependencies=[Depends(require_origin)]
 )
-def unsubscribe(data: Unsubscribe, request: Request, db: Database) -> Response:
+def unsubscribe(request: Request, db: Database) -> Response:
     with db.begin():
-        user = lock_login_user(request, db, lock=False)
-        if user is None or user.role != "customer":
-            raise HTTPException(401, detail={"code": "customer_session_required"})
+        _, session_id = push_session(request, db, lock=True)
         db.execute(
-            delete(PushSubscription).where(
-                PushSubscription.user_id == user.id,
-                PushSubscription.endpoint == data.endpoint,
-            )
+            delete(PushSubscription).where(PushSubscription.session_id == session_id)
         )
     return Response(status_code=204)
+
+
+class PushMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subscription_id: UUID
+    notice_id: UUID
+
+
+@router.post("/me/push/message", dependencies=[Depends(require_origin)])
+def push_message(
+    data: PushMessage, request: Request, response: Response, db: Database
+) -> dict[str, str]:
+    from tori.account_mail import order_locale
+
+    user_id, session_id = push_session(request, db, lock=False)
+    subscription = db.get(PushSubscription, data.subscription_id)
+    notice = db.get(Notice, data.notice_id)
+    if (
+        not vapid_public_key()
+        or subscription is None
+        or subscription.session_id != session_id
+        or subscription.user_id != user_id
+        or notice is None
+        or notice.kind not in push_kinds
+        or notice.user_id != user_id
+        or (order := push_order(db, notice.reference, user_id)) is None
+    ):
+        raise HTTPException(404, detail={"code": "push_message_not_found"})
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "kind": notice.kind,
+        "order_id": str(order.id),
+        "order_code": str(order.id)[:8].upper(),
+        "locale": order_locale(order),
+    }
