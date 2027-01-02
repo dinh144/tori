@@ -332,22 +332,9 @@ def test_a_lock_ends_everything_and_an_unlock_gives_it_back(shop: Shop) -> None:
     ]
     assert [answer.status_code for answer in forgot] == [202, 202]
     assert [answer.content for answer in forgot] == [b"", b""]
-    with Session(database_engine()) as db:
-        proofs = db.scalars(
-            select(MailProof).where(MailProof.email.in_((email, missing)))
-        ).all()
-        assert {proof.email for proof in proofs} == {email, missing}
-        assert all(
-            proof.purpose == "reset" and proof.user_id is None for proof in proofs
-        )
-        assert not db.scalar(
-            select(MailProofToken).where(
-                MailProofToken.proof_id.in_([proof.id for proof in proofs])
-            )
-        )
+    # A locked account is treated like an unknown address: no proof and no mail.
     mail = FakeMailtrap()
-    assert deliver_mail(database_engine(), mail)
-    assert deliver_mail(database_engine(), mail)
+    assert not deliver_mail(database_engine(), mail)
     assert not mail.messages
     with Session(database_engine()) as db:
         assert not db.scalar(
