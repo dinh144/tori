@@ -751,9 +751,10 @@ def test_two_step_migration_round_trip_preserves_existing_accounts_and_sessions(
     assert not inspect(engine).has_table(factors)
     assert not inspect(engine).has_table(challenges)
 
+    admin_id, _ = account("admin")
+    customer_id, _ = account("customer")
     with Session(engine) as db, db.begin():
-        for role in ("admin", "customer"):
-            user_id, _ = account(role)
+        for user_id, role in ((admin_id, "admin"), (customer_id, "customer")):
             db.add(
                 LoginSession(
                     token_hash=token_hash(secrets.token_urlsafe(32)),
@@ -785,11 +786,10 @@ def test_two_step_migration_round_trip_preserves_existing_accounts_and_sessions(
             assert connection.execute(sessions).all() == sessions_before
 
     with Session(engine) as db, db.begin():
-        user_id = db.scalars(select(User.id).where(User.role == "admin")).one()
         db.add(
             TwoStepFactor(
-                user_id=user_id,
-                encrypted_secret=b"test factor",
+                user_id=admin_id,
+                encrypted_secret=b"fixture",
                 last_accepted_step=1,
                 recovery_hashes=["test recovery hash"],
             )
@@ -797,11 +797,18 @@ def test_two_step_migration_round_trip_preserves_existing_accounts_and_sessions(
     status, output = run("alembic", "downgrade", previous)
     assert status != 0
     assert "two-step enrollment exists" in output
+    assert "Downgrade would discard two-step sign-in factors" in output
     assert inspect(engine).has_table(challenges)
-    with Session(engine) as db, db.begin():
-        factor = db.get_one(TwoStepFactor, user_id)
+    with Session(engine) as db:
+        factor = db.get_one(TwoStepFactor, admin_id)
+        assert factor.encrypted_secret == b"fixture"
+        assert factor.last_accepted_step == 1
         assert factor.recovery_hashes == ["test recovery hash"]
-        db.delete(factor)
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == revision
+        assert db.execute(users).all() == accounts_before
+        assert db.execute(sessions).all() == sessions_before
+    with Session(engine) as db, db.begin():
+        db.delete(db.get_one(TwoStepFactor, admin_id))
     status, output = run("alembic", "downgrade", previous)
     assert status == 0, output
     assert not inspect(engine).has_table(factors)

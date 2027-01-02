@@ -120,6 +120,7 @@ export function CustomerBell({ locale, data, setData, cancel, load }: {
   const navigate = useNavigate();
   const [fresh, setFresh] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
+  const [openCount, setOpenCount] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
 
@@ -152,6 +153,7 @@ export function CustomerBell({ locale, data, setData, cancel, load }: {
       // Opening the list reads it; what was new stays marked until the list is closed.
       onToggle={(event) => {
         if (event.newState !== "open") return setFresh([]);
+        setOpenCount((count) => count + 1);
         const ids = data.items.filter((one) => !one.read).map((one) => one.id);
         setFresh(ids);
         read(ids);
@@ -161,7 +163,7 @@ export function CustomerBell({ locale, data, setData, cancel, load }: {
       {failed && <p role="alert">{vi ? "Chưa đánh dấu được là đã đọc. Hãy thử lại." : "Could not mark as read. Try again."}</p>}
       <div className="toolbar">
         {!!data.items.length && <Button variant="outline" onClick={() => { setFresh([]); read(data.items.map((one) => one.id)); title.current?.focus(); }}>{vi ? "Đánh dấu đã đọc tất cả" : "Mark all as read"}</Button>}
-        <PushToggle locale={locale} />
+        {openCount > 0 && <PushToggle key={openCount} locale={locale} />}
         <Button variant="outline" onClick={() => panel.current?.hidePopover()}>{vi ? "Đóng" : "Close"}</Button>
       </div>
       {data.items.length ? <ul>

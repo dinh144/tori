@@ -49,18 +49,16 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("LOCK TABLE two_step_factors IN ACCESS EXCLUSIVE MODE")
     op.execute("""
-        DO $$
-        BEGIN
+        DO $$ BEGIN
+            LOCK TABLE two_step_factors, two_step_challenges IN ACCESS EXCLUSIVE MODE;
             IF EXISTS (
-                SELECT FROM two_step_factors
-                WHERE last_accepted_step IS NOT NULL
+                SELECT FROM two_step_factors WHERE last_accepted_step IS NOT NULL
             ) THEN
-                RAISE EXCEPTION 'Cannot downgrade while two-step enrollment exists';
+                RAISE EXCEPTION 'Cannot downgrade while two-step enrollment exists. '
+                    'Downgrade would discard two-step sign-in factors';
             END IF;
-        END
-        $$
+        END $$
     """)
     op.drop_table("two_step_challenges")
     op.drop_table("two_step_factors")

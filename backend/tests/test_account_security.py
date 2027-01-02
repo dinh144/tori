@@ -401,9 +401,20 @@ def test_push_opt_in_belongs_to_the_exact_session(
         assert other.post(f"{path}/subscribe", json=body).status_code == 409
         assert other.post(f"{path}/unsubscribe").status_code == 204
         assert first.get(path).json()["subscribed"] is True
+    old_session = browser()
+    old_session.cookies.set(session_cookie, first.cookies[session_cookie])
+    assert change(first, "not the password") == (400, {"code": "wrong_password"})
+    assert first.get(path).json()["subscribed"] is True
+    assert change(first, old_password) == (204, None)
+    assert first.get(path).json()["subscribed"] is False
+    assert old_session.post(f"{path}/subscribe", json=body).status_code == 401
+    assert second.post(f"{path}/subscribe", json=body).status_code == 401
+    assert first.post(f"{path}/subscribe", json=body).status_code == 204
+    assert first.get(path).json()["subscribed"] is True
     assert first.post("/api/logout").status_code == 204
+    second = sign_in(email, new_password)
     assert second.post(f"{path}/subscribe", json=body).status_code == 204
-    owner = sign_in(email)
+    owner = sign_in(email, new_password)
     device = next(
         row for row in owner.get("/api/me/sessions").json() if not row["current"]
     )

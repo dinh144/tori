@@ -324,6 +324,7 @@ test("social sign-in errors are explained in Vietnamese and English", async ({ p
 });
 
 test("social check and confirmation work in both languages", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/account/social-check");
   for (const [locale, checkHeading, confirmHeading, missingText, backText] of [
     ["vi", "Kiểm tra email để tiếp tục", "Xác nhận email của bạn", "Hãy mở liên kết trong email để tiếp tục.", "Quay lại đăng nhập"],
@@ -355,17 +356,23 @@ test("social check and confirmation work in both languages", async ({ page }) =>
 
   await page.evaluate(() => localStorage.setItem("tori-locale", "vi"));
   await page.goto("/account/login");
-  await page.goto(`/account/social-confirm#token=${token}`);
+  await page.goto(`/account/social-confirm?next=checkout#token=${token}`);
   await expect(page).toHaveURL(/\/account\/social-confirm$/);
   expect(submitted).toBe(0);
 
   const submitButton = page.getByRole("button", { name: "Xác nhận" });
-  await submitButton.click();
+  await submitButton.press("Enter");
   await expect(page.getByRole("alert")).toContainText("trình duyệt bạn đã dùng");
-  await submitButton.click();
+  await expect(page).toHaveURL(/\/account\/social-confirm$/);
+  await submitButton.press("Enter");
   await expect(page.getByRole("alert")).toContainText("Không thể xác nhận liên kết này");
   await expect(page.getByRole("alert").getByRole("link", { name: "Quay lại đăng nhập" })).toHaveAttribute("href", "/account/login");
-  await submitButton.click();
-  await expect(page).toHaveURL(/\/account$/);
+  await submitButton.press("Enter");
+  await expect(page).toHaveURL(/\/checkout$/);
   expect(submitted).toBe(3);
+
+  await page.evaluate(() => localStorage.setItem("tori-locale", "en"));
+  await page.goto(`/account/social-confirm?next=${encodeURIComponent("https://example.test/checkout")}#token=${token}`);
+  await page.getByRole("button", { name: "Confirm", exact: true }).press("Enter");
+  await expect(page).toHaveURL(/\/account$/);
 });

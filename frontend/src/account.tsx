@@ -564,6 +564,7 @@ function SocialConfirmation({ locale }: { locale: Locale }) {
   const { invalidate } = useCart();
   const { forget } = useChat();
   const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token"));
+  const destination = new URLSearchParams(location.search).get("next") === "checkout" ? "/checkout" : "/account";
   const [status, setStatus] = useState<"ready" | "working" | "failed" | "other-browser">("ready");
 
   useEffect(() => {
@@ -579,7 +580,7 @@ function SocialConfirmation({ locale }: { locale: Locale }) {
       refreshShopSoundSession();
       forget(false);
       invalidate();
-      navigate("/account", { replace: true });
+      navigate(destination, { replace: true });
     } catch (error) {
       setStatus(error === 409 ? "other-browser" : "failed");
     }

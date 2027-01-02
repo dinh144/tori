@@ -111,7 +111,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
 }) {
   const copy = words[locale];
   const chat = useChat();
-  const { turns, busy, flow, viewing, draft, setDraft } = chat;
+  const { turns, busy, clearing, flow, viewing, draft, setDraft } = chat;
   const questions = useQuestions(locale, turns.length ? undefined : viewing);
   const log = useRef<HTMLDivElement>(null);
   const newest = turns.at(-1);
@@ -130,7 +130,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
   }
 
   function write() {
-    if (busy || paused || (!draft.trim() && !shop?.photo)) return;
+    if (busy || clearing || paused || (!draft.trim() && !shop?.photo)) return;
     ask(draft.trim() || shop?.photoQuestion || "", undefined, shop?.photo);
     if (shop?.photo) shop.clearPhoto();
     setDraft("");
@@ -149,11 +149,13 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
   ] : chosen;
 
   return <div className={shop ? "chat shop-chat" : "chat"}>
+    {clearing === "pending" && <p role="status">{copy.clearing}</p>}
+    {clearing === "failed" && <p role="alert">{copy.clearFailed}</p>}
     <div className="chat-log" ref={log} role="log" aria-live="off" aria-label={copy.log} tabIndex={0}>
       {!turns.length && <div className="chat-hello">
         {shop ? shop.intro : <><BirdMark /><p>{copy.hello}</p></>}
         <ul className="chat-choices">{(questions.length ? questions : copy.ideas).map((idea) => <li key={idea}>
-          <Button variant="outline" onClick={() => ask(idea)}>{idea}</Button>
+          <Button variant="outline" disabled={!!clearing} onClick={() => ask(idea)}>{idea}</Button>
         </li>)}</ul>
         <small>{copy.kept}</small>
       </div>}
@@ -183,7 +185,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
                 <RecallWarning slug={proposal.slug} locale={locale} />
                 <small>{copy.expires} {shopTime(proposal.expires_at, locale)}</small>
                 <div className="chat-choices">
-                  <Button disabled={chat.confirming || busy} onClick={() => void chat.confirm(index, proposal.id)}>{copy.confirm}</Button>
+                  <Button disabled={chat.confirming || busy || !!clearing} onClick={() => void chat.confirm(index, proposal.id)}>{copy.confirm}</Button>
                   <Button variant="outline" disabled={chat.confirming} onClick={() => chat.dismiss(index)}>{copy.dismiss}</Button>
                 </div>
               </div>}
@@ -191,7 +193,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
               {turn.state === "stopped" && <p className="chat-status">{copy.stopped}</p>}
               {turn.state === "failed" && <p role="alert">{why(copy, turn.notice, turn.cut)}</p>}
               {turn.state === "failed" && last && !paused && <div className="chat-choices">
-                {!turn.photo && !copy.limits[turn.notice ?? ""] && <Button variant="outline" onClick={() => ask(turn.question, index)}>{copy.again}</Button>}
+                {!turn.photo && !copy.limits[turn.notice ?? ""] && <Button variant="outline" disabled={!!clearing} onClick={() => ask(turn.question, index)}>{copy.again}</Button>}
                 {turn.notice !== "too_many" && !getFilters && <Link className="button" to="/assistant">{copy.filter}</Link>}
               </div>}
               {turn.state === "done" && !!turn.sources.length && <small className="chat-late">{copy.read}{turn.sources.join(", ")}</small>}
@@ -223,7 +225,7 @@ export function Talk({ locale, threadId, getFilters, chosen = [], input, shop }:
         }} />
       <VoiceInput locale={locale} draft={draft} setDraft={setDraft} limit={limit} question={shown} announce={chat.announce} />
       {busy ? <Button type="button" aria-label={copy.stop} title={copy.stop} onClick={(event) => { chat.stop(); event.currentTarget.form?.querySelector("textarea")?.focus(); }}><Square aria-hidden="true" /></Button>
-        : <Button type="submit" aria-label={copy.ask} title={copy.ask} disabled={paused || chat.confirming || (!draft.trim() && !shop?.photo)}><ArrowUp aria-hidden="true" /></Button>}
+        : <Button type="submit" aria-label={copy.ask} title={copy.ask} disabled={paused || chat.confirming || !!clearing || (!draft.trim() && !shop?.photo)}><ArrowUp aria-hidden="true" /></Button>}
     </form>
     <small className="chat-privacy" id="chat-privacy">{copy.privacy}{shop && ` ${shop.privacy}`}</small>
     <p className="sr-only" aria-live="polite" aria-atomic="true">{chat.announcement}</p>

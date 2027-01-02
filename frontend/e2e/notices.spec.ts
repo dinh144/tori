@@ -64,6 +64,15 @@ for (const vi of [true, false]) {
     }, { endpoint, keys, vi });
     let subscribed = false;
     const changes: unknown[] = [];
+    await page.route("**/api/me", (route) => route.fulfill({ json: { email: "order@example.test", role: "customer" } }));
+    await page.route("**/api/me/password", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { set: true } });
+      if (route.request().postDataJSON().current_password !== "the old password") {
+        return route.fulfill({ status: 400, json: { detail: { code: "wrong_password" } } });
+      }
+      subscribed = false;
+      return route.fulfill({ status: 204 });
+    });
     await page.route("**/api/me/notices", (route) => route.fulfill({ json: { unread: 0, items: [] } }));
     await page.route("**/api/me/push", (route) =>
       route.fulfill({ json: { supported: true, vapid_public_key: "AQ", subscribed } }));
@@ -85,7 +94,7 @@ for (const vi of [true, false]) {
     const enable = dialog.getByRole("button", { name: vi ? "Bật thông báo đơn hàng" : "Turn on order alerts" });
     const disable = dialog.getByRole("button", { name: vi ? "Tắt thông báo đẩy" : "Turn off push" });
 
-    await page.goto("/stores");
+    await page.goto("/account/security");
     await bell.press("Enter");
     await enable.press("Enter");
     await expect(dialog.getByRole("alert")).toHaveText(vi ? "Trình duyệt không cho phép thông báo." : "The browser blocked notifications.");
@@ -95,11 +104,30 @@ for (const vi of [true, false]) {
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-    await page.reload();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    const password = page.getByLabel(vi ? "Mật khẩu hiện tại" : "Current password");
+    const nextPassword = page.getByLabel(vi ? "Mật khẩu mới (ít nhất 12 ký tự)" : "New password (at least 12 characters)");
+    const change = page.getByRole("button", { name: vi ? "Đổi mật khẩu" : "Change password" });
+    await password.fill("incorrect password");
+    await nextPassword.fill("the new password");
+    await change.press("Enter");
+    await expect(page.locator("#password-title + [role=alert]")).toHaveText(vi ? "Mật khẩu hiện tại chưa đúng." : "The current password is not right.");
     await bell.press("Enter");
+    await expect(disable).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await password.fill("the old password");
+    await change.press("Enter");
+    await expect(page.locator("#password-title + [role=status]")).toContainText(vi ? "hãy bật lại trong mục Thông báo" : "turn them on again in Notifications");
+    await bell.press("Enter");
+    await expect(enable).toBeVisible();
+    expect(changes).toEqual([{ endpoint, keys }]);
+    await enable.press("Enter");
+    await expect(disable).toBeVisible();
     await disable.press("Enter");
     await expect(enable).toBeVisible();
-    expect(changes).toEqual([{ endpoint, keys }, "unsubscribe"]);
+    expect(changes).toEqual([{ endpoint, keys }, { endpoint, keys }, "unsubscribe"]);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
   });
