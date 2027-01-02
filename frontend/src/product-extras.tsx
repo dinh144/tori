@@ -6,12 +6,29 @@ import type { Display, Locale, ProductCard } from "./api";
 import { BrandLogo } from "./brand-logo";
 import { Button } from "./components/ui/button";
 import { bikeCutout, cutouts } from "./cutouts";
+import { useJournal, type ArticleSummary } from "./journal";
 import { ProductPhoto } from "./media";
 import { clearRecentlyViewed, removeRecentlyViewed, useRecentlyViewed } from "./recently-viewed";
 import { sizeRange } from "./variant-choices";
 
 const productPath = (kind: ProductCard["kind"], slug: string) =>
   kind === "bike" ? `/bikes/${encodeURIComponent(slug)}` : `/gear/${encodeURIComponent(slug)}`;
+
+export function ProductGuides({ slug, locale }: { slug: string; locale: Locale }) {
+  const guides = useJournal<Pick<ArticleSummary, "slug" | "title">[]>(
+    `/products/${encodeURIComponent(slug)}/guides?locale=${locale}`,
+  )?.data;
+  if (!guides?.length) return null;
+
+  return <section className="product-facts" aria-labelledby="product-guides-heading">
+    <h2 id="product-guides-heading">{locale === "vi" ? "Bài viết liên quan" : "Related guides"}</h2>
+    <ul className="space-y-2">
+      {guides.map((guide) => <li key={guide.slug}>
+        <Link className="link" to={`/journal/${guide.slug}`}>{guide.title}</Link>
+      </li>)}
+    </ul>
+  </section>;
+}
 
 export function SimilarProducts({ slug, outOfStock, allOutOfStock, locale, currency }: Display & {
   slug: string;

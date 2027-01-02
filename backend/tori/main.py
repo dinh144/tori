@@ -71,6 +71,7 @@ from tori.product_photos import router as photo_router
 from tori.product_video import router as product_video_router
 from tori.public_stock import router as public_stock_router
 from tori.rates import refresh_daily
+from tori.reconciliation import router as reconciliation_router
 from tori.repair import router as repair_router
 from tori.repair_payment import router as repair_payment_router
 from tori.return_photos import drop_left_photos
@@ -96,6 +97,7 @@ from tori.suggestions import router as suggestions_router
 from tori.support import router as support_router
 from tori.warranty import router as warranty_router
 from tori.workshop_advice import router as workshop_advice_router
+from tori.workshop_report import router as workshop_report_router
 
 
 def expire_cash_orders(engine: Engine) -> None:
@@ -188,6 +190,8 @@ app.include_router(staff_invites_router, prefix="/api")
 app.include_router(staff_operations_router, prefix="/api")
 app.include_router(revenue_router, prefix="/api")
 app.include_router(revenue_query_router, prefix="/api")
+app.include_router(reconciliation_router, prefix="/api")
+app.include_router(workshop_report_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")
 app.include_router(assistant_ai_router, prefix="/api")
 app.include_router(assistant_internal_router)

@@ -23,6 +23,18 @@ for (const [locale, title, link, words] of [
     const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(violations.map(({ id, nodes }) => `${id} ${nodes.map(({ target }) => target)}`)).toEqual([]);
   }
+  const topics = article.getByRole("group", { name: locale === "vi" ? "Chủ đề" : "Topics" });
+  const payment = topics.getByRole("button", { name: locale === "vi" ? "Thanh toán" : "Payment" });
+  await payment.press("Enter");
+  await expect(payment).toBeFocused();
+  await expect(payment).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/faq\?topic=payment$/);
+  await expect(article.getByRole("heading", { level: 2 })).toHaveCount(2);
+  await expect(article).toContainText(words[2]);
+  await expect(article).not.toContainText(words[1]);
+  await page.goBack();
+  await expect(topics.getByRole("button", { name: locale === "vi" ? "Tất cả" : "All" })).toHaveAttribute("aria-pressed", "true");
+  await expect(article.getByRole("heading", { level: 2 })).toHaveCount(9);
 });
 
 test("an empty list offers all products, the common questions and the assistant with the wish filled in", async ({ page }) => {

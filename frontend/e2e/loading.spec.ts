@@ -43,9 +43,11 @@ test("the bikes heading keeps its height when Manrope loads", async ({ page }) =
   expect(Math.abs(await height() - before)).toBeLessThanOrEqual(1);
 });
 
-for (const path of ["/bikes", "/riding-gear", "/parts-tools"]) {
-  test(`${path} keeps as many rows for its filters as they take`, async ({ page, isMobile }) => {
+for (const [path, locale] of ["/bikes", "/riding-gear", "/parts-tools"].flatMap((path) => (["vi", "en"] as const).map((locale) => [path, locale] as const))) {
+  test(`${path} keeps as many rows for its filters as they take (${locale})`, async ({ page, isMobile }) => {
     test.skip(isMobile, "a phone has the filters behind one button");
+    await page.emulateMedia({ colorScheme: locale === "vi" ? "light" : "dark", reducedMotion: "reduce" });
+    await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
     let release = () => {};
     const held = new Promise<void>((resolve) => { release = resolve; });
     await page.route("**/api/**", async (route) => { await held; await route.fallback(); });
@@ -53,13 +55,51 @@ for (const path of ["/bikes", "/riding-gear", "/parts-tools"]) {
     const filters = page.locator(".list-filters-wide");
     await expect(filters).toHaveAttribute("data-loading");
     await page.evaluate(() => document.fonts.ready);
-    const height = () => filters.evaluate((node) => Math.round(node.getBoundingClientRect().height));
-    const kept = await height();
+    const height = async (width: number) => {
+      await page.setViewportSize({ width, height: 900 });
+      return filters.evaluate((node) => Math.round(node.getBoundingClientRect().height));
+    };
+    const widths = [1440, 1120, 900, 761];
+    const kept = new Map<number, number>();
+    for (const width of widths) kept.set(width, await height(width));
     release();
     await expect(filters).not.toHaveAttribute("data-loading");
-    expect(Math.abs(await height() - kept)).toBeLessThanOrEqual(1);
+    for (const [width, before] of kept) {
+      expect(Math.abs(await height(width) - before), `${width} px`).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
   });
 }
+
+test("the catalogue requests the slider when its filters show and keeps typed prices usable", async ({ page, isMobile }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const chunk = /\/assets\/slider-[^/]+\.js$/;
+  await page.route(chunk, async (route) => { await held; await route.continue(); });
+  const requested = page.waitForRequest(chunk);
+  await page.goto("/bikes", { waitUntil: "domcontentloaded" });
+  try {
+    // A phone asks for it when the filters open, a wide page at once: neither waits for the prices.
+    if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click();
+    await requested;
+    const filters = isMobile ? page.getByRole("dialog") : page.locator(".list-filters-wide");
+    const price = filters.getByRole("group", { name: "Giá (VND)", exact: true });
+    const space = price.locator(".filter-price-slider");
+    const height = () => space.evaluate((node) => node.getBoundingClientRect().height);
+    await expect(space).toBeVisible();
+    await expect(space.getByRole("slider")).toHaveCount(0);
+    const kept = await height();
+    await price.getByRole("textbox", { name: "Giá từ (VND)" }).fill("1000000");
+    await price.getByRole("textbox", { name: "Giá tối đa (VND)" }).fill("30000000");
+    await expect(page).toHaveURL((url) => url.searchParams.get("min_price_vnd") === "1000000" && url.searchParams.get("max_price_vnd") === "30000000");
+    release();
+    await expect(space.getByRole("slider", { name: "Giá từ (VND)" })).toHaveAttribute("aria-valuenow", "1000000");
+    expect(Math.abs(await height() - kept)).toBeLessThanOrEqual(1);
+  } finally {
+    release();
+  }
+});
 
 test("the staff orders do not jump while the sign-in and the warranty requests are on their way", async ({ page }) => {
   await page.route("**/api/admin/**", (route) => route.fulfill({ json: [] }));

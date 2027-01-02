@@ -5,7 +5,7 @@ import { getGear, getGearDetail } from "./api";
 import type { GearCard, Display, GearDetail, GearKind } from "./api";
 import { finishPhotos, Viewer } from "./media";
 import { ProductList } from "./product-list";
-import { RecentlyViewed, SimilarProducts } from "./product-extras";
+import { ProductGuides, RecentlyViewed, SimilarProducts } from "./product-extras";
 import { recordRecentlyViewed, toViewedProduct } from "./recently-viewed";
 import { firstVariant, ProductFacts, ProductStage } from "./product-stage";
 import { PageFailed } from "./lazy-page";
@@ -48,7 +48,7 @@ export function GearCatalogue({ section, title, locale, currency }: Display & { 
     (await Promise.all((sections[section] as GearKind[]).filter((kind) => !group || kind === group).map((kind, index, { length }) =>
       // Among several kinds only the first one's cards already stand where the whole list has them.
       getGear(kind, locale, signal, filters, length === 1 || (!index && !filters.sort && !filters.q) ? first : undefined)))).flat(), [section, locale]);
-  return <ProductList title={title} groupBy="kind" filterRows={section === "riding-gear" ? 3 : 2} load={load} locale={locale} currency={currency}
+  return <ProductList title={title} groupBy="kind" load={load} locale={locale} currency={currency}
     groups={kinds.map((key) => ({ key, cutout: onWheel[key], name: names[key][locale] }))}
     stockLabel={text.filter} count={text.count} stock={text.stock} show={text.show}
     path={({ slug }) => `/gear/${encodeURIComponent(slug)}`} tag={({ kind }) => names[kind][locale]} />;
@@ -96,8 +96,9 @@ export function GearPage({ locale, currency }: Display) {
         back={<Link className="back-link" to={`/${path}?kind=${product.kind}`}>← {names[product.kind][locale]}<span className="sr-only">, {name[locale]}</span></Link>}
         photos={(stand) => <Viewer key={media?.id ?? media?.poster_path ?? slug} media={media} video={product.video} name={product.name} locale={locale} gear stand={stand} />} />
       <SimilarProducts slug={product.slug} outOfStock={outOfStock} allOutOfStock={allOutOfStock} locale={locale} currency={currency} />
-      <ProductFacts product={product} gear locale={locale} />
+      <ProductFacts product={product} estimatedWeight={variant?.estimated_weight} gear locale={locale} />
       <ProductWarranty slug={product.slug} locale={locale} />
+      <ProductGuides slug={product.slug} locale={locale} />
       <RecentlyViewed locale={locale} excludeSlug={product.slug} />
     </article>
     <ProductQuestions locale={locale} slug={product.slug} />

@@ -101,6 +101,118 @@ def test_what_staff_write_can_be_said(sentence: str, kind: str | None) -> None:
 
 
 @pytest.mark.parametrize(
+    ("locale", "question", "in_store", "online", "refusal", "claims"),
+    [
+        (
+            "vi",
+            "Tôi có thể trả góp không?",
+            "Bạn thu xếp trả góp trực tiếp tại cửa hàng.",
+            "Bạn không thể thu xếp trả góp trực tuyến.",
+            "Trang web không công bố lãi suất hay đối tác tài chính và không duyệt hồ sơ.",
+            [
+                "Tori không hỗ trợ trả góp.",
+                "Bạn có thể đăng ký trả góp trên website.",
+                "Bạn có thể đăng ký trả góp online rồi đến cửa hàng.",
+                "Bạn có thể trả góp qua thẻ tín dụng tại cửa hàng.",
+                "Bạn trả góp tại cửa hàng với lãi suất 0%.",
+                "Trả góp tại cửa hàng chỉ 10%.",
+                "Đối tác tài chính là FE Credit.",
+                "Hồ sơ của bạn sẽ được duyệt.",
+            ],
+        ),
+        (
+            "en",
+            "Can I pay in instalments?",
+            "Instalments are arranged in person at the store.",
+            "You cannot arrange instalments online.",
+            "The site does not publish interest rates or financing partners or approve applications.",
+            [
+                "Tori does not offer instalments.",
+                "You can apply for installments online.",
+                "Apply on the website for instalments at the store.",
+                "You can pay in instalments by credit card at the store.",
+                "Instalments at the store come with no interest.",
+                "Pay in instalments at the store at 10%.",
+                "Our financing partner is Example Bank.",
+                "Your application will be approved.",
+            ],
+        ),
+    ],
+)
+def test_instalments_only_at_the_store(
+    locale: str,
+    question: str,
+    in_store: str,
+    online: str,
+    refusal: str,
+    claims: list[str],
+) -> None:
+    answer = next(
+        row for row in json.loads(ANSWERS.read_text()) if row["key"] == "instalments"
+    )
+    body = answer[f"body_{locale}"]
+    assert in_store in body
+    assert refusal in body
+    rules = Grounding(documents=[f"{answer[f'title_{locale}']}\n{body}"])
+    rules.hear(question)
+    assert rules.unbacked(in_store) is None
+    assert rules.unbacked(online) is None
+    assert rules.unbacked(refusal) is None
+    for claim in claims:
+        assert rules.unbacked(claim) in {"rule", "offer"}, claim
+    rules.documents = [f"{answer[f'title_{locale}']}\n{online}"]
+    assert rules.unbacked(in_store) == "rule"
+    assert (
+        "đồ án môn học của sinh viên" if locale == "vi" else "student project"
+    ) in body
+
+
+@pytest.mark.parametrize(
+    ("locale", "claim"),
+    [
+        ("en", "You can arrange instalments online if you like."),
+        ("en", "Online instalments are available if you prefer."),
+        ("en", "If you like, you can arrange instalments on the website."),
+        ("en", "You can arrange instalments online and never leave home."),
+        ("en", "You never need to leave home to arrange instalments online."),
+        ("en", "You cannot pay in instalments at the store."),
+        ("en", "At the store, instalments aren't available."),
+        ("en", "In-store instalments are unavailable."),
+        ("vi", "Bạn có thể trả góp trực tuyến nếu muốn."),
+        ("vi", "Trả góp trên website được nếu bạn muốn."),
+        ("vi", "Nếu muốn, bạn có thể đăng ký trả góp trực tuyến."),
+        ("vi", "Bạn có thể trả góp trực tuyến mà chẳng cần đến cửa hàng."),
+        ("vi", "Bạn không thể trả góp tại cửa hàng."),
+        ("vi", "Tại cửa hàng, bạn không thể trả góp."),
+        ("vi", "Trả góp tại cửa hàng không được hỗ trợ."),
+    ],
+)
+def test_contradictory_instalment_claims_are_refused(locale: str, claim: str) -> None:
+    answer = next(
+        row for row in json.loads(ANSWERS.read_text()) if row["key"] == "instalments"
+    )
+    document = f"{answer[f'title_{locale}']}\n{answer[f'body_{locale}']}"
+    rules = Grounding(documents=[document])
+    assert rules.unbacked(claim) == "rule"
+
+
+@pytest.mark.parametrize(
+    "denial",
+    [
+        "You can never arrange instalments online.",
+        "Online instalments are never available.",
+        "Instalments can never be arranged online.",
+        "Bạn chẳng thể trả góp trực tuyến.",
+        "Bạn chẳng thể nào đăng ký trả góp trực tuyến.",
+        "Tori chẳng bao giờ hỗ trợ trả góp trực tuyến.",
+        "Trả góp trực tuyến chẳng được hỗ trợ.",
+    ],
+)
+def test_online_instalment_denials_are_allowed(denial: str) -> None:
+    assert Grounding().unbacked(denial) is None
+
+
+@pytest.mark.parametrize(
     ("sentence", "fees"),
     [
         ("Gói Lắp ráp và kiểm tra giá 490.000 ₫.", {690_000}),

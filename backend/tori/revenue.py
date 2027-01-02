@@ -117,17 +117,38 @@ def is_demo_sale() -> ColumnElement[bool]:
     return CaptureDecision.order_id.in_(select(Order.id).where(by_demo_customer()))
 
 
-def money(demo: bool, start: datetime, end: datetime) -> CTE:
-    """Sales and settled refunds from `start` until `end`, cut into the parts of one
-    store and one kind."""
+def cash_handover() -> ColumnElement[bool]:
+    return or_(
+        OrderHistory.operation == "collect",
+        OrderHistory.operation.startswith("deliver:"),
+    )
+
+
+def refund_handover() -> ColumnElement[bool]:
+    return OrderHistory.operation.in_(
+        (
+            "cash:refund:" + cast(Refund.id, Text),
+            "cash:by_hand:" + cast(Refund.id, Text),
+        )
+    )
+
+
+def order_money_date() -> ColumnElement[datetime]:
+    return func.coalesce(func.order_placed_at(Order.snapshot), Order.deadline)
+
+
+def settlements(
+    demo: bool,
+    *,
+    sales_only: bool = True,
+    capture_scope: ColumnElement[bool] | None = None,
+) -> tuple[CTE, CTE]:
+    """The capture and settled refund ledger, before choosing a period."""
     collected = (
         select(func.min(OrderHistory.recorded_at))
         .where(
             OrderHistory.order_id == CaptureDecision.order_id,
-            or_(
-                OrderHistory.operation == "collect",
-                OrderHistory.operation.startswith("deliver:"),
-            ),
+            cash_handover(),
         )
         .scalar_subquery()
     )
@@ -144,7 +165,9 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
         select(
             CaptureDecision.settlement_key,
             CaptureDecision.order_id,
-            Payment.currency,
+            CaptureDecision.source,
+            CaptureDecision.outcome,
+            func.coalesce(Payment.currency, Order.currency).label("currency"),
             CaptureDecision.amount_minor.label("amount"),
             (
                 func.coalesce(
@@ -170,25 +193,34 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
         )
         .join(Order, Order.id == CaptureDecision.order_id)
         .join(placed, true())
-        .join(Payment, Payment.order_id == CaptureDecision.order_id)
-        .where(CaptureDecision.outcome == "sale")
     )
+    if sales_only:
+        sales_query = sales_query.join(
+            Payment, Payment.order_id == CaptureDecision.order_id
+        ).where(CaptureDecision.outcome == "sale")
+    else:
+        sales_query = sales_query.outerjoin(
+            Payment, Payment.order_id == CaptureDecision.order_id
+        )
     if not demo:
         sales_query = sales_query.where(~by_demo_customer())
+    if capture_scope is not None:
+        sales_query = sales_query.where(capture_scope)
     all_sales = sales_query.cte("all_sales")
-    paid_back = (
-        select(OrderHistory.recorded_at)
-        .where(
-            OrderHistory.order_id == Refund.order_id,
-            OrderHistory.operation.in_(
-                # Paid at the desk, or by hand after Stripe refused.
-                (
-                    "cash:refund:" + cast(Refund.id, Text),
-                    "cash:by_hand:" + cast(Refund.id, Text),
-                )
+    manual_refund = (
+        select(
+            OrderHistory.recorded_at,
+            cast(OrderHistory.details["amount_minor"].astext, BigInteger).label(
+                "amount"
             ),
         )
-        .scalar_subquery()
+        .where(
+            OrderHistory.order_id == Refund.order_id,
+            refund_handover(),
+        )
+        .order_by(OrderHistory.recorded_at, OrderHistory.id)
+        .limit(1)
+        .lateral()
     )
     sent = (
         select(func.max(RefundAttempt.first_sent_at))
@@ -205,12 +237,36 @@ def money(demo: bool, start: datetime, end: datetime) -> CTE:
             all_sales.c.currency,
             Refund.amount_minor.label("amount"),
             case((Refund.includes_delivery_fee, all_sales.c.fee), else_=0).label("fee"),
-            func.coalesce(paid_back, sent, Refund.next_attempt_at).label("at"),
+            manual_refund.c.amount.label("manual_amount"),
+            func.coalesce(manual_refund.c.recorded_at, sent).label("evidence_at"),
+            func.coalesce(
+                manual_refund.c.recorded_at, sent, Refund.next_attempt_at
+            ).label("at"),
         )
         .join(all_sales, all_sales.c.settlement_key == Refund.settlement_key)
+        .outerjoin(manual_refund, true())
         .where(Refund.status == "succeeded")
         .cte("all_refunds")
     )
+    return all_sales, all_refunds
+
+
+def has_demo_sales(db: Session) -> bool:
+    return bool(
+        db.scalar(
+            select(
+                select(CaptureDecision.settlement_key)
+                .where(CaptureDecision.outcome == "sale", is_demo_sale())
+                .exists()
+            )
+        )
+    )
+
+
+def money(demo: bool, start: datetime, end: datetime) -> CTE:
+    """Sales and settled refunds from `start` until `end`, cut into the parts of one
+    store and one kind."""
+    all_sales, all_refunds = settlements(demo)
     # Cut to the period before the items are looked up. A refund may be of an older sale.
     sales, refunds = (
         select(rows).where(rows.c.at >= start, rows.c.at < end).cte(name)
@@ -480,14 +536,7 @@ def revenue_report(
         previous_first_day=before,
         previous_last_day=first - timedelta(days=1),
         step_days=step,
-        has_demo=db.scalar(
-            select(
-                select(CaptureDecision.settlement_key)
-                .where(CaptureDecision.outcome == "sale", is_demo_sale())
-                .exists()
-            )
-        )
-        or False,
+        has_demo=has_demo_sales(db),
         currencies=[
             currency_report(currency)
             for currency in sorted({row.currency for row in rows}, reverse=True)

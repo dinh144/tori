@@ -62,12 +62,13 @@ export function CashChoice({ locale, method, body, chosen, busy, onChoose, onCar
   const cash = method === "cash_pickup" ? vi ? "Trả tiền mặt tại quầy khi nhận hàng" : "Pay cash at the counter when you collect" : vi ? "Trả tiền mặt cho người giao khi nhận hàng" : "Pay cash to the courier on delivery";
   const bank = answer.bank !== undefined && formatPrice(answer.bank, locale, "VND");
   const byCash = !!chosen && chosen !== "bank_transfer";
+  const choose = (payment?: PayMethod) => { if (!busy) onChoose(payment); };
   return <>
-    {(amount || bank || chosen) && <fieldset className="checkout-fields" disabled={busy}>
+    {(amount || bank || chosen) && <fieldset className="checkout-fields" aria-disabled={busy}>
       <legend>{vi ? "Cách trả tiền" : "How to pay"}</legend>
-      {card && <label><input type="radio" name="pay-method" checked={!chosen} onChange={() => onChoose()} />{vi ? "Trả bằng thẻ ngay bây giờ" : "Pay by card now"}</label>}
-      {(bank || chosen === "bank_transfer") && <label><input type="radio" name="pay-method" checked={chosen === "bank_transfer"} onChange={() => onChoose("bank_transfer")} /><span>{vi ? "Chuyển khoản bằng mã VietQR (chế độ thử)" : "Bank transfer with a VietQR code (test mode)"}{bank && <> · <strong>{bank}</strong></>}</span></label>}
-      {method && (amount || byCash) && <label><input type="radio" name="pay-method" checked={byCash} onChange={() => onChoose(method)} /><span>{cash}{amount && <> · <strong>{amount}</strong></>}</span></label>}
+      {card && <label><input type="radio" name="pay-method" checked={!chosen} onChange={() => choose()} />{vi ? "Trả bằng thẻ ngay bây giờ" : "Pay by card now"}</label>}
+      {(bank || chosen === "bank_transfer") && <label><input type="radio" name="pay-method" checked={chosen === "bank_transfer"} onChange={() => choose("bank_transfer")} /><span>{vi ? "Chuyển khoản bằng mã VietQR (chế độ thử)" : "Bank transfer with a VietQR code (test mode)"}{bank && <> · <strong>{bank}</strong></>}</span></label>}
+      {method && (amount || byCash) && <label><input type="radio" name="pay-method" checked={byCash} onChange={() => choose(method)} /><span>{cash}{amount && <> · <strong>{amount}</strong></>}</span></label>}
     </fieldset>}
     {answer.reason && <p>{bank ? online(cashReason(answer.reason, locale), card) : cashReason(answer.reason, locale)}{answer.reason === "cash_sign_in_required" && <> <SignIn locale={locale} /></>}</p>}
   </>;

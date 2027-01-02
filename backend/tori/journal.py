@@ -105,9 +105,12 @@ class PostDetail(Content):
     revision: int
 
 
-class ArticleSummary(BaseModel):
+class GuideLink(BaseModel):
     slug: str
     title: str
+
+
+class ArticleSummary(GuideLink):
     description: str
     published_at: datetime
     cover_url: str | None
@@ -430,6 +433,33 @@ def article(
         published_at=post.published_at,
         cover_url=shown_cover(db, post),
     )
+
+
+@router.get("/products/{slug}/guides")
+def product_guides(
+    db: Database, response: Response, slug: str, locale: Language = "vi"
+) -> list[GuideLink]:
+    response.headers["Cache-Control"] = "no-store"
+    category = (
+        select(Product.category)
+        .where(Product.slug == slug, Product.lifecycle == "active")
+        .correlate(None)
+        .scalar_subquery()
+    )
+    title = JournalPost.title_vi if locale == "vi" else JournalPost.title_en
+    rows = db.execute(
+        select(JournalPost.slug, title)
+        .join(Product, Product.id == JournalPost.cover_product_id)
+        .where(
+            JournalPost.state == "published",
+            Product.lifecycle == "active",
+            Product.category == category,
+        )
+        .order_by(JournalPost.published_at.desc(), JournalPost.slug)
+    )
+    return [
+        GuideLink(slug=post_slug, title=post_title) for post_slug, post_title in rows
+    ]
 
 
 router.include_router(admin)

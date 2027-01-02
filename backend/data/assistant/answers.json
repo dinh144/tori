@@ -323,10 +323,10 @@
   },
   {
     "key": "instalments",
-    "title_vi": "Trả góp",
-    "body_vi": "Trang web không có trả góp. Bạn trả toàn bộ số tiền một lần, trừ đơn được đặt cọc: trả trước 10% bằng thẻ, phần còn lại trả tại cửa hàng khi nhận hàng.",
-    "title_en": "Paying in instalments",
-    "body_en": "The website does not offer instalments. You pay the whole amount at once, except for an order with a deposit: 10% now by card and the rest at the store when you collect."
+    "title_vi": "Trả góp tại cửa hàng",
+    "body_vi": "Bạn thu xếp trả góp trực tiếp tại cửa hàng. Trang web này là đồ án môn học của sinh viên và không hỗ trợ trả góp trực tuyến. Trang web không công bố lãi suất hay đối tác tài chính và không duyệt hồ sơ. Đặt cọc là hình thức riêng: với đơn được đặt cọc, bạn trả trước 10% bằng thẻ và trả phần còn lại tại cửa hàng khi nhận hàng.",
+    "title_en": "Pay in instalments at the store",
+    "body_en": "Instalments are arranged in person at the store. This website is a student project and does not offer online instalments. The site does not publish interest rates or financing partners or approve applications. A deposit is separate: for eligible orders, you pay 10% now by card and the rest at the store when you collect."
   },
   {
     "key": "invoice",

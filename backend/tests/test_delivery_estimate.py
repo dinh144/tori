@@ -22,6 +22,8 @@ from tori.models import (
     ExchangeRate,
     Inventory,
     Order,
+    Product,
+    ProductTranslation,
     Quote,
     Shipment,
     ShippingWeightBand,
@@ -287,6 +289,93 @@ def previews(client: TestClient, sku: str) -> dict[str, Response]:
         )
         for locale in ("vi", "en")
     }
+
+
+def test_comparison_weight_is_display_only(
+    checkout_data: tuple[TestClient, str, list[int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tori import catalogue
+
+    client, sku, stores = checkout_data
+    delivery_zone(sku, stores[0])
+    estimates = catalogue.estimated_weights()
+    monkeypatch.setattr(
+        catalogue, "estimated_weights", lambda: {sku: estimates["giant-escape-disc-2"]}
+    )
+    with Session(database_engine()) as db, db.begin():
+        db.add(ShippingWeightBand(locality=sku, max_weight_grams=2_000, fee_vnd=30_000))
+        product = db.scalar(select(Product).where(Product.slug == sku))
+        assert product is not None
+        db.add(
+            ProductTranslation(
+                product_id=product.id, locale="vi", name="Xe thử", description=""
+            )
+        )
+        variant = db.scalar(select(Variant).where(Variant.sku == sku))
+        assert variant is not None
+        variant.weight_grams = None
+
+    def detail() -> dict[str, object]:
+        response = client.get(f"/api/products/{sku}")
+        assert response.status_code == 200, response.text
+        return dict(response.json()["variants"][0])
+
+    displayed = detail()
+    assert displayed["pickup_only"] is True
+    estimate = displayed["estimated_weight"]
+    assert isinstance(estimate, dict)
+    assert estimate["grams"] == 12_991
+    assert estimate["source_name"] == "Trek FX 2 Gen 4"
+
+    cart = client.get("/api/cart").json()
+    cart = client.put(
+        f"/api/cart/lines/{sku}",
+        headers=headers,
+        json={
+            "checkout_id": cart["checkout_id"],
+            "revision": cart["revision"],
+            "quantity": 1,
+        },
+    ).json()
+    checkout = {
+        "checkout_id": cart["checkout_id"],
+        "revision": cart["revision"],
+        "locale": "vi",
+        "delivery_locality": sku,
+        "delivery_address": "Test",
+    }
+
+    def check_delivery_refusal(code: str) -> None:
+        shown = client.get(
+            "/api/delivery-estimate", params={"sku": sku, "locality": sku}
+        ).json()
+        assert shown["refusal"] == code and shown["fee_vnd"] is None
+        quote = client.post("/api/quotes", headers=headers, json=checkout)
+        assert quote.status_code == 409
+        assert quote.json()["detail"]["code"] == code
+
+    check_delivery_refusal("delivery_weight_missing")
+    with Session(database_engine()) as db, db.begin():
+        variant = db.scalar(select(Variant).where(Variant.sku == sku))
+        assert variant is not None
+        variant.weight_grams = 50_001
+
+    assert detail()["estimated_weight"] is None
+    check_delivery_refusal("delivery_weight_unserved")
+
+    with Session(database_engine()) as db, db.begin():
+        variant = db.scalar(select(Variant).where(Variant.sku == sku))
+        assert variant is not None
+        variant.weight_grams = 300
+
+    shown = client.get(
+        "/api/delivery-estimate", params={"sku": sku, "locality": sku}
+    ).json()
+    assert shown["fee_vnd"] == 30_000
+    quote = client.post("/api/quotes", headers=headers, json=checkout)
+    assert quote.status_code == 201, quote.text
+    assert quote.json()["shipping_weight_grams"] == 300
+    assert quote.json()["fee_minor"] == 30_000
 
 
 def compare_fees(client: TestClient, sku: str, fees: dict[str, int | str]) -> None:

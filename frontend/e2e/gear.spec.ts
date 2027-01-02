@@ -16,6 +16,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.getByText("Không có sản phẩm phù hợp.")).toBeVisible();
     await maximum.fill("6000000");
     await expect(filters.getByRole("alert")).toHaveText("Giá từ đang cao hơn giá tối đa.");
+    await expect(filters.getByRole("slider", { name: "Giá từ (VND)" })).toBeDisabled();
+    await expect(filters.getByRole("slider", { name: "Giá tối đa (VND)" })).toBeDisabled();
     await maximum.fill("7500000");
     const inStock = filters.getByRole("checkbox", { name: "Chỉ hiện hàng có sẵn" });
     await inStock.click();
@@ -166,6 +168,65 @@ test("keeps every filter when they are chosen faster than the page draws", async
   await expect(from).toHaveValue("1234567");
   await expect(page).toHaveURL(/size=L.*min_price_vnd=1234567/);
 });
+
+for (const [path, close] of [["/bikes", "Xem xe"], ["/riding-gear", "Xem sản phẩm"]] as const) {
+  test(`the price handles share the typed filter and keep it on reload (${path})`, async ({ page, isMobile }) => {
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+    await page.goto(`${path}?sort=price_asc`);
+    const open = async () => { if (isMobile) await page.getByRole("button", { name: /^Bộ lọc/ }).click(); };
+    await open();
+    const filters = isMobile ? page.getByRole("dialog") : page.locator(".list-filters-wide");
+    const price = filters.getByRole("group", { name: "Giá (VND)", exact: true });
+    const from = price.getByRole("slider", { name: "Giá từ (VND)" });
+    const to = price.getByRole("slider", { name: "Giá tối đa (VND)" });
+    const typed = price.getByRole("textbox", { name: "Giá từ (VND)" });
+    await expect(from).toBeEnabled();
+    if (!isMobile) {
+      await typed.focus();
+      await page.keyboard.press("Shift+Tab");
+      await expect(filters.getByRole("button").first()).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(typed).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(price.getByRole("textbox", { name: "Giá tối đa (VND)" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(from).toBeFocused();
+    }
+    const track = filters.locator('[data-slot="slider-track"]');
+    await track.scrollIntoViewIfNeeded();
+    const box = (await track.boundingBox())!;
+    if (isMobile) {
+      await track.tap({ position: { x: Math.round(box.width * .75), y: 2 } });
+    } else {
+      await page.mouse.move(box.x + box.width * .75, box.y + 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * .85, box.y + 2, { steps: 5 });
+      await expect(page).not.toHaveURL(/max_price_vnd/);
+      await page.mouse.up();
+    }
+    await expect(page).toHaveURL(/max_price_vnd=/);
+    await to.press("End");
+    await expect(page).not.toHaveURL(/max_price_vnd/);
+    await from.press("ArrowRight");
+    await expect(from).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(to).toBeFocused();
+    await to.press("ArrowLeft");
+    await expect(page).toHaveURL((url) => url.searchParams.has("min_price_vnd") && url.searchParams.has("max_price_vnd") && url.searchParams.get("sort") === "price_asc");
+    const min = new URL(page.url()).searchParams.get("min_price_vnd")!;
+    await expect(typed).toHaveValue(min);
+    await page.reload();
+    await open();
+    await expect(from).toHaveAttribute("aria-valuenow", min);
+    await to.press("End");
+    await expect(page).not.toHaveURL(/max_price_vnd/);
+    if (isMobile) {
+      await expect(filters.getByRole("button", { name: new RegExp(`^${close} \\(\\d+\\)$`) })).toBeVisible();
+      expect(await filters.evaluate((sheet) => sheet.scrollWidth <= sheet.clientWidth)).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
 
 test("shows every type name whole on a very wide screen", async ({ page, isMobile }) => {
   test.skip(isMobile, "Only a desktop is this wide");

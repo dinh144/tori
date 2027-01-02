@@ -48,6 +48,7 @@ async function arrowTo(page: Page, reached: () => Promise<boolean>) {
 
 async function type(page: Page, name: string, value: string) {
   await tabTo(page, page.getByRole("textbox", { name, exact: true }));
+  await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type(value);
 }
 
@@ -61,9 +62,9 @@ async function choosePlace(page: Page, name: string, typed: string, chosen: stri
   await expect(field).toBeFocused();
 }
 
-test("a bike is found, chosen and brought to the review with the keyboard alone", async ({ page }) => {
+for (const colorScheme of ["light", "dark"] as const) test(`a bike is bought with the keyboard alone in ${colorScheme} mode`, async ({ page, isMobile }) => {
   test.slow();
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme });
   await page.goto("/");
   const main = page.getByRole("main");
   await press(page, main.getByRole("link", { name: "Xem xe", exact: true }).first());
@@ -101,32 +102,51 @@ test("a bike is found, chosen and brought to the review with the keyboard alone"
   await press(page, main.getByRole("link", { name: "Thanh toán" }));
   await expect(page).toHaveURL(/\/checkout$/);
   await expect(main).toBeFocused();
-  await type(page, "Họ và tên", "Keyboard Buyer");
-  await type(page, "Email", "keyboard-buyer@example.test");
-  await type(page, "Điện thoại", "0900000000");
-  await press(page, page.getByRole("button", { name: "Tiếp tục", exact: true }));
-  await expect(page.getByRole("heading", { name: "Nhận hàng", exact: true })).toBeFocused();
-
-  // Pickup: the times come after the first press of the button, above it.
+  const email = `cash-keyboard-${isMobile ? "phone" : "desktop"}@example.test`;
+  const fulfilment = page.getByRole("heading", { name: "Nhận hàng", exact: true });
+  const contact = async () => {
+    await type(page, "Họ và tên", "Keyboard Buyer");
+    await type(page, "Email", email);
+    await type(page, "Điện thoại", `09000000${isMobile ? 1 : 2}${colorScheme === "dark" ? 3 : 4}`);
+    await press(page, page.getByRole("button", { name: "Tiếp tục", exact: true }));
+    await expect(fulfilment).toBeFocused();
+  };
   const store = page.getByRole("combobox", { name: "Cửa hàng", exact: true });
-  await tabTo(page, store);
-  await arrowTo(page, async () => await store.locator("option:checked").textContent() === "Thành phố Hồ Chí Minh");
   const check = page.getByRole("button", { name: "Kiểm tra đơn", exact: true });
-  await press(page, check);
-  const times = page.getByRole("combobox", { name: "Giờ nhận hàng" });
-  await expect(times).toBeFocused();
-  await seen(page);
-  await page.keyboard.press("ArrowDown");
-  await expect(times).not.toHaveValue("");
-  await press(page, check);
   const review = page.getByRole("heading", { name: "Kiểm tra đơn", exact: true });
-  await expect(review).toBeFocused();
-  await seen(page);
-  await expect(main).toContainText(/Trek Marlin 6 Gen 3 · 1 ×/);
+  const pickup = async () => {
+    await tabTo(page, store);
+    await arrowTo(page, async () => await store.locator("option:checked").textContent() === "Thành phố Hồ Chí Minh");
+    await press(page, check);
+    const times = page.getByRole("combobox", { name: "Giờ nhận hàng" });
+    await expect(times).toBeFocused();
+    await seen(page);
+    await page.keyboard.press("ArrowDown");
+    await expect(times).not.toHaveValue("");
+    await press(page, check);
+    await expect(review).toBeFocused();
+    await seen(page);
+    await expect(main).toContainText(/Trek Marlin 6 Gen 3 · 1 ×/);
+  };
+  await contact();
+  await pickup();
+  const cash = main.getByRole("radio", { name: /Trả tiền mặt tại quầy khi nhận hàng/ });
+  const signIn = main.getByText(/Hãy đăng nhập nếu bạn muốn trả tiền khi nhận hàng/);
+  await expect(signIn).toBeVisible();
+  await expect(cash).toHaveCount(0);
+  await press(page, signIn.getByRole("link", { name: "Đăng nhập" }));
+  await expect(page).toHaveURL(/\/account\/login$/);
+  const login = main.locator("form");
+  const loginEmail = login.getByLabel("Địa chỉ email", { exact: true });
+  const password = login.getByLabel("Mật khẩu", { exact: true });
+  await tabTo(page, loginEmail);
+  await page.keyboard.type(email);
+  await tabTo(page, password);
+  await page.keyboard.type("aftercare-fixture");
+  await press(page, login.getByRole("button", { name: "Đăng nhập" }));
+  await expect(page).toHaveURL(/\/checkout$/);
+  await contact();
 
-  // Delivery, from the same review.
-  await press(page, main.getByRole("button", { name: "Quay lại", exact: true }));
-  await expect(page.getByRole("heading", { name: "Nhận hàng", exact: true })).toBeFocused();
   const way = page.getByRole("combobox", { name: "Cách nhận hàng" });
   await tabTo(page, way);
   await arrowTo(page, async () => await way.inputValue() === "delivery");
@@ -137,6 +157,30 @@ test("a bike is found, chosen and brought to the review with the keyboard alone"
   await expect(review).toBeFocused();
   await seen(page);
   await expect(main.getByText(/350\.000/)).toBeVisible();
-  await page.keyboard.press("Tab");
+  await press(page, main.getByRole("button", { name: "Quay lại", exact: true }));
+  await expect(fulfilment).toBeFocused();
+  await tabTo(page, way);
+  await page.keyboard.press("ArrowUp");
+  await expect(way).toHaveValue("pickup");
+  await pickup();
+
+  await expect(cash).toBeVisible();
+  await tabTo(page, main.getByRole("radio", { checked: true }));
+  await page.keyboard.press("ArrowUp");
+  await expect(cash).toBeChecked();
+  await expect(cash).toBeFocused();
   await seen(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await press(page, main.getByRole("button", { name: "Đặt hàng, trả tiền khi nhận" }));
+  await expect(page).toHaveURL(/\/orders\/[^/]+\/result$/);
+  await expect(main.getByRole("heading", { level: 1 })).toBeFocused();
+  await seen(page);
+  await expect(main.getByText(/Chưa thanh toán\. Hãy trả .* tiền mặt khi nhận hàng\./)).toContainText(/Trả tại quầy của cửa hàng nhận hàng/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await press(page, main.getByRole("link", { name: "Xem chi tiết đơn hàng" }));
+  await expect(page).toHaveURL(/\/orders\/[^/]+$/);
+  await expect(main.getByRole("heading", { name: "Chi tiết đơn hàng" })).toBeFocused();
+  await seen(page);
+  await expect(main).toContainText(/1 × Trek Marlin 6 Gen 3/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

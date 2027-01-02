@@ -115,6 +115,45 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(regions.filter({ hasText: message })).toHaveCount(1);
     });
 
+    test("product guides appear only after publication and open by keyboard", async ({ page, baseURL }, info) => {
+      await signIn(page, baseURL!);
+      const locale = scheme === "light" ? "vi" : "en";
+      await page.addInitScript((language) => localStorage.setItem("tori-locale", language), locale);
+      const photos = await (await page.request.get("/api/admin/journal/photos")).json() as
+        { product_id: number; product_slug: string; url: string }[];
+      const product = "journal-test-product";
+      const photo = photos.find((entry) => entry.product_slug === product)!;
+      const slug = `journal-guide-${randomUUID()}`;
+      const headers = { Origin: baseURL! };
+      const draft = await page.request.post(admin, {
+        headers, data: { slug, ...content, cover: { product_id: photo.product_id, url: photo.url } },
+      });
+      expect(draft.status()).toBe(201);
+
+      const heading = locale === "vi" ? "Bài viết liên quan" : "Related guides";
+      const section = page.getByRole("region", { name: heading });
+      const loaded = page.waitForResponse(`**/api/products/${product}/guides?locale=${locale}`);
+      await page.goto(`/gear/${product}`);
+      expect(await (await loaded).json()).toEqual([]);
+      await expect(section).toHaveCount(0);
+
+      const publication = await page.request.post(`${admin}/${slug}/publish`, { headers, data: { revision: 1 } });
+      expect(publication.status()).toBe(200);
+      await page.reload();
+      const guide = section.getByRole("link", { name: content[locale].title });
+      await expect(guide).toHaveAttribute("href", `/journal/${slug}`);
+      await screenshot(page, info, "product-guides");
+      await guide.focus();
+      await guide.press("Enter");
+      await expect(page).toHaveURL(`/journal/${slug}`);
+      const archived = await page.request.post(`${admin}/${slug}/archive`, { headers, data: { revision: 2 } });
+      expect(archived.status()).toBe(200);
+      const reloaded = page.waitForResponse(`**/api/products/${product}/guides?locale=${locale}`);
+      await page.goto(`/gear/${product}`);
+      expect(await (await reloaded).json()).toEqual([]);
+      await expect(section).toHaveCount(0);
+    });
+
     test("admin journal list opens from administration", async ({ page, baseURL }, info) => {
       await signIn(page, baseURL!);
       const slug = await createPost(page, baseURL!);

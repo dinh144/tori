@@ -488,6 +488,22 @@ def test_photo_writes_are_admin_only_and_reject_other_formats(
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize(
+    "path", ["/api/review-photos", "/api/support/photos", "/api/trade-in-photos"]
+)
+def test_private_photo_uploads_require_a_session_and_reject_non_images(
+    workspace: tuple[str, str, str], path: str
+) -> None:
+    unique, _, _ = workspace
+    with TestClient(app, base_url=origin, client=(unique, 5000)) as client:
+        refused = client.post(path, headers={"Origin": origin}, content=png())
+        assert refused.status_code == 401, refused.text
+        sign_in(client, unique, "customer")
+        assert client.post(path, content=png()).status_code == 403
+        invalid = client.post(path, headers={"Origin": origin}, content=b"not an image")
+        assert invalid.status_code == 415, invalid.text
+
+
 @pytest.mark.skipif(
     not (shutil.which("magick") or shutil.which("convert")),
     reason="ImageMagick is not installed",

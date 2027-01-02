@@ -54,12 +54,39 @@ test("the price filter takes dollars on an English page", async ({ page, isMobil
   await most.fill("1000");
   await expect(most).toHaveValue("1000");
   await expect(page).toHaveURL(/max_price_vnd=250001\d\d$/);
+  const high = page.getByRole("slider", { name: "Maximum price (USD)" });
+  const low = page.getByRole("slider", { name: "Minimum price (USD)" });
+  await expect(high).toHaveAttribute("aria-valuenow", "1000");
+  await low.press("End");
+  await expect(low).toHaveAttribute("aria-valuenow", "1000");
+  await expect(page).toHaveURL((url) =>
+    url.searchParams.get("min_price_vnd") === "24999875" && url.searchParams.get("max_price_vnd") === "25000124");
+  // The lower handle cannot cross the upper handle.
+  await low.press("ArrowRight");
+  await expect(low).toHaveAttribute("aria-valuenow", "1000");
+  await expect(page.getByText("The minimum price is above the maximum.")).toHaveCount(0);
+  await low.press("Home");
+  await expect(page).not.toHaveURL(/min_price_vnd/);
   if (isMobile) await page.getByRole("button", { name: /^Show bikes/ }).click();
   await expect(page.getByRole("button", { name: "Remove filter: Up to $1,000.00" })).toBeVisible();
   await expect(page.locator("ul.shop-list")).not.toHaveAttribute("aria-busy", "true");
   const prices = await page.locator(".shop-tile > strong").allTextContents();
   expect(prices.length).toBeGreaterThan(0);
   for (const price of prices) expect(Number(price.replace(/[^\d.]/g, ""))).toBeLessThanOrEqual(1000);
+});
+
+test("a USD handle cannot cross a saved VND bound rounded to the same dollar", async ({ page, isMobile }) => {
+  await dollars(page);
+  await page.goto("/bikes?max_price_vnd=24990000");
+  if (isMobile) await page.getByRole("button", { name: /^Filters/ }).click();
+  const high = page.getByRole("slider", { name: "Maximum price (USD)" });
+  const low = page.getByRole("slider", { name: "Minimum price (USD)" });
+  await expect(high).toHaveAttribute("aria-valuenow", "1000");
+  await expect(low).toBeEnabled();
+  await low.press("End");
+  await expect(page).toHaveURL((url) =>
+    url.searchParams.get("min_price_vnd") === "24990000" && url.searchParams.get("max_price_vnd") === "24990000");
+  await expect(page.getByText("The minimum price is above the maximum.")).toHaveCount(0);
 });
 
 test("an English page shows the bench and the workshop in the dollars that checkout charges", async ({ page }) => {

@@ -273,10 +273,46 @@ _gift = re.compile(
     r"|\bbớt (?:cho|giá|thêm)\b",
     re.IGNORECASE,
 )
+_instalment_words = r"\b(?:trả góp|mua góp|instal{1,2}ments?)\b"
+_instalments = re.compile(_instalment_words, re.IGNORECASE)
+_at_store = (
+    r"\b(?:(?:tại|ở) cửa hàng|(?:at|in) (?:the |a |our )?(?:store|shop)|in[- ]store)\b"
+)
+_store_instalments = re.compile(
+    rf"(?=.*{_at_store}){_instalment_words}|{_at_store}.*{_instalment_words}",
+    re.IGNORECASE,
+)
+_online_words = (
+    r"\b(?:online|trực tuyến|(?:trên|qua) (?:trang web|website|web)"
+    r"|(?:on|through|via) (?:the |our |this )?(?:website|site))\b"
+)
+_online = re.compile(_online_words, re.IGNORECASE)
+_financing_terms = re.compile(
+    r"\b(?:không (?:tính )?lãi(?: suất)?|no interest|interest[- ]free|lãi suất|tiền lãi"
+    r"|interest(?: rates?)?|APR|(?:đối tác|công ty) tài chính|financ(?:e|ing) partners?"
+    r"|(?:duyệt|chấp thuận) (?:hồ sơ|đơn)|(?:được|bao) duyệt"
+    r"|approv\w*|đủ điều kiện|qualif\w*|qua thẻ tín dụng|(?:by|with) credit card)\b",
+    re.IGNORECASE,
+)
+_no_instalments = re.compile(
+    r"\b(?:không(?! chỉ\b)|chưa|no|not(?! only\b)|cannot|unavailable|unsupported)\b"
+    r"|n['’]t\b",
+    re.IGNORECASE,
+)
+_instalment_denial = re.compile(
+    r"\b(?:never\s+(?:(?:arrange|offer|support|allow|provide|do|accept|apply for|(?:buy|pay) in)\s+)?"
+    r"|chẳng\s+(?:(?:thể(?: nào)?|có|bao giờ)\s+)?(?:(?:thu xếp|đăng ký|hỗ trợ|cho phép)\s+)?)"
+    rf"(?:{_online_words}\s+)?{_instalment_words}"
+    rf"|{_instalment_words}\s+(?:(?:{_online_words}|{_at_store})\s+)?"
+    r"(?:(?:(?:is|are|was|were|can|will|may|has|have)\s+)?never\s+(?:(?:be|been)\s+)?"
+    r"(?:available|offered|supported|allowed|arranged)\b"
+    r"|chẳng\s+(?:được (?:hỗ trợ|chấp nhận)\b|khả dụng\b|được(?=\s*[.!?]?\s*$)))",
+    re.IGNORECASE,
+)
 # What many shops do. This one does it only when a document says so.
 _common: dict[Kind, tuple[str, ...]] = {
     "rule": (
-        r"trả góp|trả sau|instal+ments?",
+        r"trả sau",
         r"chuyển khoản|ck|bank transfers?",
         r"momo|zalo ?pay|vnpay|ví điện tử|e-?wallets?",
         r"(?:apple|google) ?pay|paypal|(?:mã|quét) qr|qr code",
@@ -686,6 +722,9 @@ class Rules:
         written = " \n".join(self.documents)
         known = quantities(written)
         waiting = bool(_while_on.search(text))
+        about_instalments = bool(
+            _instalments.search(text) or _instalments.search("".join(self.heard[:1]))
+        )
         denied = absent = False
         for clause in _with_denial(clauses.split(text)):
             goes_on = not _own_subject.search(clause)
@@ -711,6 +750,35 @@ class Rules:
                 return "rule"
             if text.rstrip().endswith("?"):
                 continue
+            if about_instalments and (
+                (terms := _financing_terms.search(clause))
+                and not negated.search(clause[: terms.start()])
+            ):
+                return "rule"
+            if instalment := _instalments.search(clause):
+                condition = _unless.search(clause)
+                # A trailing condition can qualify an offer without denying it.
+                claim = (
+                    clause[: condition.start()]
+                    if condition and condition.start() > instalment.end()
+                    else clause
+                )
+                online = _online.search(claim)
+                if _no_instalments.search(claim) or _instalment_denial.search(claim):
+                    if not online and not self._made_up(
+                        _store_instalments, "Instalments at the store"
+                    ):
+                        return "rule"
+                elif online or (
+                    not denied
+                    and not _unless.match(clause.lstrip())
+                    and (
+                        not _store_instalments.search(clause)
+                        or shares
+                        or self._made_up(_store_instalments, clause)
+                    )
+                ):
+                    return "rule"
             for service, kind in _services:
                 # "Nhắn Zalo" names a way, and "đổi mới nếu lỗi" promises, too.
                 silent = absent if kind == "contact" else denied
